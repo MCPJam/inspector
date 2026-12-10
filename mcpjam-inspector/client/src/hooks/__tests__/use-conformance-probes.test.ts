@@ -1,5 +1,11 @@
 import { act, renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const { enabledFlags } = vi.hoisted(() => ({
+  enabledFlags: new Set<string>(),
+}));
+vi.mock("posthog-js/react", () => ({
+  useFeatureFlagEnabled: (key: string) => enabledFlags.has(key),
+}));
 import { MCP_TASKS_CHECK_IDS } from "@mcpjam/sdk/browser";
 import {
   LOG_LEVEL_ADVICE,
@@ -248,6 +254,48 @@ describe("probesAfterRun", () => {
     ).toEqual({ tasksProbe: other });
   });
 
+  it("keeps S501's own tool unless S501 ran", () => {
+    const saved = { serverRequestsProbe: { toolName: "s501-ask" } };
+    const draft = { serverRequestsProbe: { toolName: "new-s501-ask" } };
+    expect(
+      probesAfterRun(
+        saved,
+        draft,
+        { protocol: ["modern-input-requests-known-kinds"] },
+        "2026-07-28",
+      ),
+    ).toEqual(saved);
+    expect(
+      probesAfterRun(
+        saved,
+        draft,
+        { protocol: ["modern-server-requests-use-mrtr"] },
+        "2026-07-28",
+      ),
+    ).toEqual(draft);
+  });
+
+  it("keeps S500's own tool unless S500 ran", () => {
+    const saved = { inputRequestKeysProbe: { toolName: "s500-ask" } };
+    const draft = { inputRequestKeysProbe: { toolName: "new-s500-ask" } };
+    expect(
+      probesAfterRun(
+        saved,
+        draft,
+        { protocol: ["modern-server-requests-use-mrtr"] },
+        "2026-07-28",
+      ),
+    ).toEqual(saved);
+    expect(
+      probesAfterRun(
+        saved,
+        draft,
+        { protocol: ["modern-input-request-keys-unique"] },
+        "2026-07-28",
+      ),
+    ).toEqual(draft);
+  });
+
   it("keeps the capability override unless that check ran", () => {
     const saved = { loggingCapabilityProbe };
     const draft = { loggingCapabilityProbe: { toolName: "new-capability-log" } };
@@ -388,6 +436,22 @@ describe("useConformanceProbeStore", () => {
     const next = renderHook(() => useConformanceProbeStore());
     expect(next.result.current.probesFor("alpha")).toEqual({});
   });
+  it("keeps the Apps UI tool out of browser storage", () => {
+    // The server's saved inputs in the backend are the only copy.
+    const uiToolResultProbe = { toolName: "show_chart" };
+    const { result, unmount } = renderHook(() => useConformanceProbeStore());
+    act(() => result.current.setProbes("alpha", { uiToolResultProbe }));
+    expect(result.current.probesFor("alpha")).toEqual({ uiToolResultProbe });
+    expect(window.localStorage.length).toBe(0);
+    expect(window.sessionStorage.length).toBe(0);
+    unmount();
+    window.localStorage.setItem(
+      "mcpjam.conformance.probes.v1:alpha",
+      JSON.stringify({ uiToolResultProbe }),
+    );
+    const next = renderHook(() => useConformanceProbeStore());
+    expect(next.result.current.probesFor("alpha")).toEqual({});
+  });
   it("keeps prompt picks out of browser storage", () => {
     // Convex holds the only saved copy; the browser keeps picks in memory.
     const promptOverrides = {
@@ -493,6 +557,10 @@ describe("Tasks probe", () => {
 });
 
 describe("Tasks per-check settings", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    enabledFlags.clear();
+  });
   it("sends only selected overrides and uses the update override answers", () => {
     const probes = {
       tasksProbe,
@@ -534,7 +602,7 @@ describe("Tasks per-check settings", () => {
       ).inputResponses,
     ).toBeUndefined();
   });
-  it("keeps unselected overrides through storage and reads old defaults with their answers", () => {
+  it("without the new checks flag, keeps unselected overrides through storage and across a reload", () => {
     const probes = {
       tasksProbe,
       tasksOverrides: {
@@ -555,6 +623,55 @@ describe("Tasks per-check settings", () => {
       ),
     );
     expect(readStoredProbes("overrides-test").tasksOverrides).toEqual(
+      probes.tasksOverrides,
+    );
+    // A reload: a new store reads the picks back from the browser.
+    store.unmount();
+    const reloaded = renderHook(() => useConformanceProbeStore());
+    expect(
+      reloaded.result.current.probesFor("overrides-test").tasksOverrides,
+    ).toEqual(probes.tasksOverrides);
+  });
+  it("with the new checks flag, keeps unselected overrides for this session, never writes them to storage, and reads old defaults with their answers", () => {
+    enabledFlags.add("conformance-new-checks");
+    const probes = {
+      tasksProbe,
+      tasksOverrides: {
+        "tasks-inline-result": { toolName: "finish" },
+        "tasks-update-ack-shape": { toolName: "" },
+      },
+    };
+    const store = renderHook(() => useConformanceProbeStore());
+    act(() =>
+      store.result.current.setProbes(
+        "overrides-test",
+        probesAfterRun(
+          {},
+          probes,
+          { tasks: ["tasks-invalid-task-id-rejected"] },
+          "auto",
+        ),
+      ),
+    );
+    expect(
+      store.result.current.probesFor("overrides-test").tasksOverrides,
+    ).toEqual(probes.tasksOverrides);
+    expect(
+      window.localStorage.getItem(
+        "mcpjam.conformance.probes.v1:overrides-test",
+      ),
+    ).toBeNull();
+    // With a suite default, the entry holds the default and no overrides.
+    act(() => store.result.current.setProbes("default-test", probes));
+    expect(
+      window.localStorage.getItem("mcpjam.conformance.probes.v1:default-test"),
+    ).toBe(JSON.stringify({ tasksProbe }));
+    // An entry an older build wrote is still read, to move it to the server.
+    window.localStorage.setItem(
+      "mcpjam.conformance.probes.v1:legacy-test",
+      JSON.stringify({ tasksProbe, tasksOverrides: probes.tasksOverrides }),
+    );
+    expect(readStoredProbes("legacy-test").tasksOverrides).toEqual(
       probes.tasksOverrides,
     );
     window.localStorage.setItem(

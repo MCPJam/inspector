@@ -1264,7 +1264,11 @@ describe("PlaygroundMain — local Claude Code", () => {
       type("keep this draft");
       await submit();
       expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
-      expect(ensureReadyMock).not.toHaveBeenCalled();
+      // Focusing the field can trigger the controller's background renewal.
+      // A send would make a separate call without the renewal signal.
+      for (const call of ensureReadyMock.mock.calls) {
+        expect(call).toEqual(["project-1", false, expect.any(AbortSignal), undefined, "claude-code"]);
+      }
       expect(screen.getByTestId("chat-input-field")).toHaveValue("keep this draft");
     });
 

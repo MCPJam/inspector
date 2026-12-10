@@ -7,6 +7,7 @@ import {
 import {
   conformanceSuiteConfigs,
   isSelected,
+  probeInputStatus,
   probesAfterRun,
   protocolProbeFields,
   protocolRunOptions,
@@ -40,6 +41,22 @@ function inCatalogOrder(ids: string[]): string[] {
 }
 
 describe("protocolSdkFields", () => {
+  it("persists and sends the S488 pick separately from the output probe", () => {
+    const absentParamHeaderProbe = { toolName: "lookup", arguments: {} };
+    const probes = { toolCallProbe: echo, absentParamHeaderProbe };
+    const restored = decodeStoredProbes(encodeStoredProbes(probes));
+    expect(restored).toEqual(probes);
+    if (restored instanceof Error) throw restored;
+    const checkIds: MCPCheckId[] = ["modern-param-header-not-expected-when-absent"];
+    const selected = protocolRunOptions(restored, { protocol: checkIds }, "2026-07-28");
+    expect(protocolSdkFields({
+      checkIds: selected.checkIds,
+      ...protocolProbeFields(selected.probes),
+    })).toEqual({
+      checkIds,
+      absentParamHeaderProbe,
+    });
+  });
   it("hands the output-schema check's tool to the SDK as a tool-call fixture", () => {
     expect(
       protocolSdkFields({
@@ -49,6 +66,13 @@ describe("protocolSdkFields", () => {
     ).toEqual({
       checkIds: ["modern-tool-output-schema-conformant"],
       fixtures: { toolCalls: [echo] },
+    });
+  });
+
+  it("does not let S488 call a tool chosen only for the output-schema check", () => {
+    expect(protocolSdkFields({ toolCallProbe: echo })).toEqual({
+      fixtures: { toolCalls: [echo] },
+      absentParamHeaderProbe: null,
     });
   });
 
@@ -199,6 +223,30 @@ describe("stored probes", () => {
     expect(decodeStoredProbes(stored)).toEqual(probes);
   });
 
+  it("round-trips S501's own input tool", () => {
+    const probes: ConformanceProbes = {
+      serverRequestsProbe: { toolName: "hello-elicit", arguments: { a: 1 } },
+    };
+    const stored = encodeStoredProbes(probes);
+    expect(stored.serverRequestsProbe).toEqual({
+      toolName: "hello-elicit",
+      arguments: '{"a":1}',
+    });
+    expect(decodeStoredProbes(stored)).toEqual(probes);
+  });
+
+  it("round-trips S500's own input tool", () => {
+    const probes: ConformanceProbes = {
+      inputRequestKeysProbe: { toolName: "hello-elicit", arguments: { a: 1 } },
+    };
+    const stored = encodeStoredProbes(probes);
+    expect(stored.inputRequestKeysProbe).toEqual({
+      toolName: "hello-elicit",
+      arguments: '{"a":1}',
+    });
+    expect(decodeStoredProbes(stored)).toEqual(probes);
+  });
+
   it("round-trips the missing Mcp-Name error code check's own probe", () => {
     const probes: ConformanceProbes = {
       missingNameHeaderErrorCodeProbe: {
@@ -325,6 +373,24 @@ describe("stored probes", () => {
     ).toEqual({ promptOverrides: {} });
   });
 
+  it("sends and reads each Tasks check's own tool only with the new checks flag", () => {
+    const probes: ConformanceProbes = {
+      tasksOverrides: {
+        "tasks-inline-result": { toolName: "finish", arguments: { a: 1 } },
+      },
+    };
+    const saved = {
+      "tasks-inline-result": { toolName: "finish", arguments: '{"a":1}' },
+    };
+    // Off, as on a backend that does not know the field: the key is absent.
+    expect(encodeStoredProbes(probes)).toEqual({ promptOverrides: {} });
+    expect(encodeStoredProbes(probes)).not.toHaveProperty("tasksOverrides");
+    expect(decodeStoredProbes({ tasksOverrides: saved })).toEqual({});
+    expect(encodeStoredProbes(probes, true).tasksOverrides).toEqual(saved);
+    expect(encodeStoredProbes({}, true).tasksOverrides).toEqual({});
+    expect(decodeStoredProbes({ tasksOverrides: saved }, true)).toEqual(probes);
+  });
+
   it("does not save the missing Mcp-Name check's own field left on Not set", () => {
     // The backend refuses a blank tool, which would fail the whole save.
     expect(
@@ -403,6 +469,32 @@ describe("conformanceSuiteConfigs", () => {
 
   it("sends the input tool for S132 picked alone", () => {
     const picked: MCPCheckId[] = ["modern-input-requests-known-kinds"];
+    const { protocol } = conformanceSuiteConfigs(
+      { selection: { protocol: picked, protocolAdvice: [] }, probes },
+      "2026-07-28",
+    );
+    expect(protocol).toEqual({
+      checkIds: picked,
+      readinessIds: [],
+      inputRequiredProbe: echo,
+    });
+  });
+
+  it("sends the input tool for S501 picked alone", () => {
+    const picked: MCPCheckId[] = ["modern-server-requests-use-mrtr"];
+    const { protocol } = conformanceSuiteConfigs(
+      { selection: { protocol: picked, protocolAdvice: [] }, probes },
+      "2026-07-28",
+    );
+    expect(protocol).toEqual({
+      checkIds: picked,
+      readinessIds: [],
+      inputRequiredProbe: echo,
+    });
+  });
+
+  it("sends the input tool for S500 picked alone", () => {
+    const picked: MCPCheckId[] = ["modern-input-request-keys-unique"];
     const { protocol } = conformanceSuiteConfigs(
       { selection: { protocol: picked, protocolAdvice: [] }, probes },
       "2026-07-28",
@@ -623,6 +715,105 @@ describe("the stream notifications check's own tool", () => {
       "2025-11-25",
     );
     expect(protocol).not.toHaveProperty("streamNotificationsProbe");
+  });
+});
+
+describe("S501's own input tool", () => {
+  const inputRequiredProbe = { toolName: "shared-ask" };
+  const serverRequestsProbe = { toolName: "s501-ask" };
+
+  it("routes its probe next to the shared input probe", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: {
+          protocol: [
+            "modern-server-requests-use-mrtr",
+            "modern-input-requests-known-kinds",
+          ],
+        },
+        probes: { inputRequiredProbe, serverRequestsProbe },
+      },
+      "2026-07-28",
+    );
+    expect(protocol).toMatchObject({ inputRequiredProbe, serverRequestsProbe });
+  });
+
+  it("is not sent when S501 is not picked", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: { protocol: ["modern-input-requests-known-kinds"] },
+        probes: { inputRequiredProbe, serverRequestsProbe },
+      },
+      "2026-07-28",
+    );
+    expect(protocol).toMatchObject({ inputRequiredProbe });
+    expect(protocol).not.toHaveProperty("serverRequestsProbe");
+  });
+
+  it("counts as set from its own tool or the shared one", () => {
+    const id = "modern-server-requests-use-mrtr";
+    expect(probeInputStatus(id, {})).toBe("missing");
+    expect(probeInputStatus(id, { serverRequestsProbe })).toBe("set");
+    expect(probeInputStatus(id, { inputRequiredProbe })).toBe("set");
+  });
+});
+
+describe("S500's own input tool", () => {
+  const inputRequiredProbe = { toolName: "shared-ask" };
+  const inputRequestKeysProbe = { toolName: "s500-ask" };
+  const serverRequestsProbe = { toolName: "s501-ask" };
+
+  it("routes its probe next to the shared and S501 input probes", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: {
+          protocol: [
+            "modern-input-request-keys-unique",
+            "modern-server-requests-use-mrtr",
+            "modern-input-requests-known-kinds",
+          ],
+        },
+        probes: { inputRequiredProbe, inputRequestKeysProbe, serverRequestsProbe },
+      },
+      "2026-07-28",
+    );
+    expect(protocol).toMatchObject({
+      inputRequiredProbe,
+      inputRequestKeysProbe,
+      serverRequestsProbe,
+    });
+  });
+
+  it("is not sent when S500 is not picked", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: { protocol: ["modern-server-requests-use-mrtr"] },
+        probes: { inputRequiredProbe, inputRequestKeysProbe },
+      },
+      "2026-07-28",
+    );
+    expect(protocol).toMatchObject({ inputRequiredProbe });
+    expect(protocol).not.toHaveProperty("inputRequestKeysProbe");
+  });
+
+  it("is not sent on a 2025 version, where S500 does not run", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: { protocol: ["modern-input-request-keys-unique"] },
+        probes: { inputRequestKeysProbe },
+      },
+      "2025-11-25",
+    );
+    expect(protocol).not.toHaveProperty("inputRequestKeysProbe");
+  });
+
+  it("counts as set from its own tool or the shared one", () => {
+    const id = "modern-input-request-keys-unique";
+    expect(probeInputStatus(id, {})).toBe("missing");
+    expect(probeInputStatus(id, { inputRequestKeysProbe })).toBe("set");
+    expect(probeInputStatus(id, { inputRequiredProbe })).toBe("set");
+    // S501's own tool is not S500's.
+    expect(probeInputStatus(id, { serverRequestsProbe })).toBe("missing");
   });
 });
 

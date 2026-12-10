@@ -868,7 +868,7 @@ describe("a refused box provision", () => {
     expect(body.code).toBe("RATE_LIMITED");
     expect(body.details).toMatchObject({
       reason: "PLAYGROUND_SANDBOX_PROVISION_FAILED",
-      code: "at_capacity",
+      code: "sandbox_at_capacity",
     });
     expect(response.headers.get("retry-after")).toBe("3");
     expect(runUnifiedAssistantTurnMock).not.toHaveBeenCalled();
@@ -2480,6 +2480,33 @@ describe("environment-normalized API compatibility", () => {
     } finally {
       intent.mockRestore();
       completed.mockRestore();
+    }
+  });
+
+  it("names the rule a refused send broke", async () => {
+    const rejected = vi.spyOn(chatSendTelemetry, "markChatSendRejected");
+    const schema = vi.spyOn(chatSendTelemetry, "markChatSendSchemaRejected");
+    const thrown = vi.spyOn(chatSendTelemetry, "markThrownChatSendRejection");
+    try {
+      const { projectId: _omitted, ...noTarget } = firstTurn();
+      expect((await turn({ ...noTarget, projectId: PROJECT })).status).toBe(400);
+      expect(rejected).toHaveBeenCalledWith(expect.anything(), "first_turn_target_required");
+
+      expect((await turn({ ...firstTurn({ serverIds: [] }), message: "" })).status).toBe(400);
+      expect(schema).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        expect.objectContaining({ message: "" }),
+      );
+
+      const { projectId: _project, ...noProject } = firstTurn({ serverIds: [] });
+      expect((await turn(noProject)).status).toBe(400);
+      expect(rejected).toHaveBeenCalledWith(expect.anything(), "project_required");
+      expect(thrown).toHaveBeenCalled();
+    } finally {
+      rejected.mockRestore();
+      schema.mockRestore();
+      thrown.mockRestore();
     }
   });
 

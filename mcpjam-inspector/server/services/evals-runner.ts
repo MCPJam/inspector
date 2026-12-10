@@ -25,6 +25,9 @@ import {
 import { assertNativeDiscovery } from "../utils/harness/native-discovery.js";
 import { mergeViewToolEvidence } from "./evals/view-tool-evidence.js";
 import { evalWidgetServerCall } from "./evals/view-tool-policy.js";
+import { evalToolCallTimeoutForServer } from "@/shared/eval-tool-call-timeout";
+import { buildHostConnectionPins } from "./host-connection-pins";
+import { WEB_CALL_TIMEOUT_MS } from "@/shared/hosted-web-timeouts";
 import {
   InvalidClientProfileError,
   resolveBrowserHostCapabilities,
@@ -5287,6 +5290,10 @@ const runLocalIteration = async ({
 }: RunIterationAiSdkParams & {
   emit?: StreamEmit;
 }): Promise<EvalIterationOutcome> => {
+  const toolCallTimeoutForServer = evalToolCallTimeoutForServer(
+    budgets,
+    buildHostConnectionPins(suiteHostConfig ?? {}, WEB_CALL_TIMEOUT_MS).requestTimeoutByServerId,
+  );
   const resolvedTest = resolveEvalTestCase(test);
   // A stored effort matters only to a case that invokes a model: a pinned-only
   // case never does, so a legacy value on it is inert, not refused.
@@ -5577,7 +5584,7 @@ const runLocalIteration = async ({
   // try so the finally can dispose even on a mid-stream abort.
   const browser = await createBrowserSessionContext({
     enableViewTools: true,
-    callWidgetTool: evalWidgetServerCall(toolPolicyGate, mcpClientManager),
+    callWidgetTool: evalWidgetServerCall(toolPolicyGate, mcpClientManager, toolCallTimeoutForServer),
     getWorkspacePresentation: () => projectWorkspaceTranscript(acc.conversationMessages, test.hostConfigOverride?.hostContext ?? suiteHostConfig?.hostContext, workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride)),
     // Model-free (pinned-only) iterations pass no model: no Computer Use, but
     // the harness still renders pinned widgets and records observations.
@@ -5632,10 +5639,12 @@ const runLocalIteration = async ({
   // A pinned-only case (render check) with no authored predicates defaults to
   // "the widget rendered" — the model-free equivalent of the legacy probe
   // verdict. Mirrors the former runIterationWithAiSdk post-loop. Out here so
-  // the failure path declares the same checks.
+  // the failure path declares the same checks. A frozen run's prompts become
+  // pinned calls, and a prompt case has no such default, so only a frozen case
+  // that had prompt steps goes without it.
   const effectivePredicates = test.successPredicates?.length
     ? test.successPredicates
-    : !test.frozenRun && isPinnedOnly({ caseType: test.caseType, promptTurns, steps: test.steps })
+    : !test.frozenRun?.hasPromptSteps && isPinnedOnly({ caseType: test.caseType, promptTurns, steps: test.steps })
       ? ([{ type: "widgetRendered" }] as NonNullable<
           typeof test.successPredicates
         >)
@@ -5684,6 +5693,7 @@ const runLocalIteration = async ({
         respectToolVisibility: hostPolicy?.respectToolVisibility,
         runUnloadedToolCalls: resolvedExecution.runUnloadedToolCalls,
         modelVisibleMcpToolResults: hostPolicy?.modelVisibleMcpToolResults,
+        toolCallTimeoutForServer,
         ...(resolvedExecution.harness
           ? { harness: resolvedExecution.harness }
           : {}),
@@ -6003,6 +6013,7 @@ const runLocalIteration = async ({
       // iteration clock the runner already armed, so a wedged provider call
       // costs one turn rather than the iteration's whole allowance.
       turnTimeoutMs: budgets.turnTimeoutMs,
+      toolCallTimeoutForServer,
       turnRetries: budgets.turnRetries,
       browser,
       mcpClientManager,
@@ -6882,6 +6893,10 @@ const runHostedIterationWithBrowser = async (
   },
   browser: BrowserSessionContext,
 ): Promise<EvalIterationOutcome> => {
+  const toolCallTimeoutForServer = evalToolCallTimeoutForServer(
+    budgets,
+    buildHostConnectionPins(suiteHostConfig ?? {}, WEB_CALL_TIMEOUT_MS).requestTimeoutByServerId,
+  );
   const resolvedTest = resolveEvalTestCase(test);
   assertNoStoredAdvancedReasoningEffort(resolvedTest.advancedConfig);
   const toolPolicyGate = resolveEnforcementGate({
@@ -6894,7 +6909,7 @@ const runHostedIterationWithBrowser = async (
     annotations: toolAnnotations ?? new Map(),
     ...(toolPolicyWarnings ? { warnings: toolPolicyWarnings } : {}),
   });
-  browser.setWidgetToolCallPolicy(evalWidgetServerCall(toolPolicyGate, mcpClientManager));
+  browser.setWidgetToolCallPolicy(evalWidgetServerCall(toolPolicyGate, mcpClientManager, toolCallTimeoutForServer));
 
   // A web client's turns act as the run's owner on the accounts it froze.
   let webClientRun: WebClientRunContext | undefined;
@@ -7574,6 +7589,7 @@ const runHostedIterationWithBrowser = async (
       respectToolVisibility: hostPolicy?.respectToolVisibility,
         runUnloadedToolCalls: resolvedExecution.runUnloadedToolCalls,
       modelVisibleMcpToolResults: hostPolicy?.modelVisibleMcpToolResults,
+      toolCallTimeoutForServer,
       ...(resolvedExecution.harness
         ? { harness: resolvedExecution.harness }
         : {}),
@@ -7913,6 +7929,7 @@ const runHostedIterationWithBrowser = async (
     ...(webTurnVideos ? { webTurnVideos } : {}),
     // See the local path: one turn's slice of the run's frozen budget.
     turnTimeoutMs: budgets.turnTimeoutMs,
+    toolCallTimeoutForServer,
     iterationDeadlineAt,
     browser,
     prepared,

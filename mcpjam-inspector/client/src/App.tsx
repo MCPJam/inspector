@@ -2978,9 +2978,7 @@ export function ServersRedirectRoute() {
 
 export function HomeRoute() {
   const {
-    activeProject,
     activeProjectId,
-    convexProjectId,
     homeOrganizationId,
     isHomeContextResolving,
   } = useAppRouteContext();
@@ -2991,13 +2989,6 @@ export function HomeRoute() {
       // App). Null → the welcome "Get started" state.
       organizationId={homeOrganizationId ?? null}
       projectId={activeProjectId ?? null}
-      shareTarget={
-        activeProject && {
-          projectId: convexProjectId,
-          resourceName: activeProject.name,
-          path: routePaths.home,
-        }
-      }
       isContextLoading={isHomeContextResolving}
     />
   );
@@ -3742,6 +3733,7 @@ export default function App() {
     reconnectServerWithResult,
     reconnectServerForClientSwitch,
     ensureServersReady,
+    signInToMock,
     ensureHostedServerIdsForNames,
     isConnectionPreflightPending,
     syncAgentStatus,
@@ -4045,6 +4037,15 @@ export default function App() {
   // banner behind a spinner that never ends.
   const isSettledSignedOut =
     !isWorkOsLoading && !workOsUser && !isAuthLoading && !isAuthenticated;
+  // A signed-in user whose org list loaded empty (e.g. they deleted their only
+  // org) never gets a project: the project state pins the id to "none". Home
+  // shows its "Get started" state for them, so there is nothing to wait for.
+  // Guests are excluded: they have no orgs by design and do get a project.
+  const isSignedInWithoutOrganization =
+    !!workOsUser &&
+    isAuthenticated &&
+    !isLoadingOrganizations &&
+    selectableOrganizations.length === 0;
   const shouldHoldHostedHomeRouteForAppReady =
     HOSTED_MODE &&
     !skipsAppStartup &&
@@ -4055,8 +4056,8 @@ export default function App() {
       !isAuthenticated ||
       isLoadingRemoteProjects ||
       !areServersHydrated ||
-      !activeProjectId ||
-      activeProjectId === "none");
+      ((!activeProjectId || activeProjectId === "none") &&
+        !isSignedInWithoutOrganization));
   const openFirstRunServerConnection = useCallback(
     async (draft: FirstRunServerDraft) => {
       // A token retry or edited submission replaces any OAuth authorization
@@ -6788,40 +6789,44 @@ export default function App() {
               activeServerSelectorProps={activeServerSelectorProps}
               clientBootstrapProps={clientBootstrapProps}
             />
-            <AppChromePanel
-              settings={settingsShellActive}
-              headerHidden={appChromeHeaderHidden || settingsShellActive}
-            >
-              <PendingOrganizationDeletions />
-              {announcementsEnabled && showTrialDecisionNotice ? (
-                <div className="border-b border-border/60 px-4 py-3">
-                  <Alert>
-                    <AlertTriangle className="h-4 w-4" />
-                    <AlertTitle>Billing decision required</AlertTitle>
-                    <AlertDescription>
-                      This organization&apos;s trial has ended. An owner must
-                      upgrade or choose the free plan to restore full access.
-                    </AlertDescription>
-                  </Alert>
-                </div>
-              ) : null}
-              <AppRouteReactContext.Provider value={routeContext}>
-                {locationContext ? (
-                  <Outlet context={routeContext} />
-                ) : (
-                  <NoRouterRouteBody activeTab={activeTab} />
-                )}
-              </AppRouteReactContext.Provider>
-            </AppChromePanel>
+            {/* The header spans the working panel and the Ask dock, so its
+              actions stay in the top-right corner while chat is open. */}
+            <div className="relative flex min-h-0 min-w-0 flex-1 flex-row">
+              <AppChromePanel
+                settings={settingsShellActive}
+                headerHidden={appChromeHeaderHidden || settingsShellActive}
+              >
+                <PendingOrganizationDeletions />
+                {announcementsEnabled && showTrialDecisionNotice ? (
+                  <div className="border-b border-border/60 px-4 py-3">
+                    <Alert>
+                      <AlertTriangle className="h-4 w-4" />
+                      <AlertTitle>Billing decision required</AlertTitle>
+                      <AlertDescription>
+                        This organization&apos;s trial has ended. An owner must
+                        upgrade or choose the free plan to restore full access.
+                      </AlertDescription>
+                    </Alert>
+                  </div>
+                ) : null}
+                <AppRouteReactContext.Provider value={routeContext}>
+                  {locationContext ? (
+                    <Outlet context={routeContext} />
+                  ) : (
+                    <NoRouterRouteBody activeTab={activeTab} />
+                  )}
+                </AppRouteReactContext.Provider>
+              </AppChromePanel>
+              <div className={settingsShellActive ? "hidden" : "contents"}>
+                <AgentSidePanelMount
+                  hidden={settingsShellActive}
+                  projectId={activeProjectId ?? null}
+                  organizationId={activeOrganizationId ?? null}
+                  activeTab={activeTab}
+                />
+              </div>
+            </div>
           </SidebarInset>
-          <div className={settingsShellActive ? "hidden" : "contents"}>
-            <AgentSidePanelMount
-              hidden={settingsShellActive}
-              projectId={activeProjectId ?? null}
-              organizationId={activeOrganizationId ?? null}
-              activeTab={activeTab}
-            />
-          </div>
         </div>
         <TrialDecisionDialog
           eligible={announcementsEnabled && showTrialDecisionModal}
@@ -6945,6 +6950,7 @@ export default function App() {
         <ServerActionsProvider
           actions={{
             ensureServersReady,
+            signInToMock,
             ensureHostedServerIdsForNames,
             runtimeDisconnectServer: handleRuntimeDisconnect,
             reconnectServer: reconnectServerForClientSwitch,

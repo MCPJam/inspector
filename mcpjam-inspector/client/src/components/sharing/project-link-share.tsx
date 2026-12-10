@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode, type Ref } from "react";
 import { Check, Ellipsis, Link2, Share2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import {
@@ -19,11 +19,28 @@ import { copyToClipboard } from "@/lib/clipboard";
 import { HOSTED_MODE } from "@/lib/config";
 import { buildProjectShareUrl } from "@/lib/project-share-link";
 import { isProjectIdShape } from "@/lib/project-route";
+import { routePaths } from "@/lib/app-navigation";
+import type { Project } from "@/state/app-types";
 
 export interface ProjectLinkTarget {
   projectId: string | null | undefined;
   resourceName: string;
+  resourceType:
+    | "project"
+    | "eval suite"
+    | "eval run"
+    | "eval result"
+    | "eval iteration"
+    | "swarm run"
+    | "swarm session";
   path: string;
+}
+
+export interface ProjectLink {
+  url: string;
+  projectName: string;
+  resourceName: string;
+  resourceType: ProjectLinkTarget["resourceType"];
 }
 
 function useShareableProject(projectId: ProjectLinkTarget["projectId"]) {
@@ -41,7 +58,7 @@ function useShareableProject(projectId: ProjectLinkTarget["projectId"]) {
   ) {
     return null;
   }
-  return { projectName, electron };
+  return projectName;
 }
 
 export function useCanShareProject(projectId: ProjectLinkTarget["projectId"]) {
@@ -49,21 +66,43 @@ export function useCanShareProject(projectId: ProjectLinkTarget["projectId"]) {
 }
 
 export function useProjectLink(target: ProjectLinkTarget | null) {
-  const project = useShareableProject(target?.projectId);
-  if (!project || !target) return null;
-  const { projectId, path, resourceName } = target;
+  const projectName = useShareableProject(target?.projectId);
+  return projectName !== null && target
+    ? resolveProjectLink(target, projectName, true)
+    : null;
+}
+
+export function getProjectHomeLink(
+  project: Pick<Project, "name" | "sharedProjectId">,
+  signedIn: boolean,
+) {
+  return resolveProjectLink(
+    {
+      projectId: project.sharedProjectId,
+      resourceName: project.name,
+      resourceType: "project",
+      path: routePaths.home,
+    },
+    project.name,
+    signedIn,
+  );
+}
+
+function resolveProjectLink(
+  { projectId, path, resourceName, resourceType }: ProjectLinkTarget,
+  projectName: string,
+  signedIn: boolean,
+): ProjectLink | null {
   const url = buildProjectShareUrl({
     projectId,
     path,
     origin: window.location.origin,
     hosted: HOSTED_MODE,
-    electron: project.electron,
-    signedIn: true,
+    electron: window.isElectron === true,
+    signedIn,
   });
-  return url ? { url, resourceName, projectName: project.projectName } : null;
+  return url ? { url, resourceName, resourceType, projectName } : null;
 }
-
-type ProjectLink = NonNullable<ReturnType<typeof useProjectLink>>;
 
 function LinkCopy({ url }: { url: string }) {
   const input = useRef<HTMLInputElement>(null);
@@ -114,6 +153,41 @@ function LinkCopy({ url }: { url: string }) {
   );
 }
 
+export function ProjectLinkPane({
+  link,
+  headingId,
+  headingRef,
+}: {
+  link: ProjectLink;
+  headingId: string;
+  headingRef: Ref<HTMLHeadingElement>;
+}) {
+  return (
+    <>
+      <div className="min-w-0 space-y-1">
+        <h2
+          id={headingId}
+          ref={headingRef}
+          tabIndex={-1}
+          className="text-base font-semibold leading-snug outline-none"
+        >
+          Share {link.resourceType}
+        </h2>
+        <p id={`${headingId}-resource`} className="break-words text-sm font-medium">
+          {link.resourceName}
+        </p>
+      </div>
+      <div className="grid min-w-0 gap-2">
+        <p className="break-words text-sm text-muted-foreground">
+          {link.resourceType === "project" ? "Project" : link.projectName} members
+          can open this link.
+        </p>
+        <LinkCopy key={link.url} url={link.url} />
+      </div>
+    </>
+  );
+}
+
 function ProjectLinkPopover({
   link,
   open,
@@ -124,7 +198,6 @@ function ProjectLinkPopover({
   restoreFocus?: () => void;
 }) {
   const headingId = useId();
-  const audienceId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const interactedOutside = useRef(false);
 
@@ -134,7 +207,7 @@ function ProjectLinkPopover({
       sideOffset={8}
       className="grid max-h-[var(--radix-popover-content-available-height)] w-[min(25rem,calc(100vw-1.5rem))] gap-4 overflow-y-auto p-4"
       aria-labelledby={headingId}
-      aria-describedby={audienceId}
+      aria-describedby={`${headingId}-resource`}
       onClick={(event) => event.stopPropagation()}
       onInteractOutside={() => {
         interactedOutside.current = true;
@@ -153,20 +226,12 @@ function ProjectLinkPopover({
           : undefined
       }
     >
-      <div className="min-w-0 space-y-1">
-        <h2
-          id={headingId}
-          ref={heading}
-          tabIndex={-1}
-          className="break-words text-base font-semibold leading-snug outline-none"
-        >
-          Share {link.resourceName}
-        </h2>
-        <p id={audienceId} className="text-sm text-muted-foreground">
-          {link.projectName} members can open this link.
-        </p>
-      </div>
-      <LinkCopy key={open ? link.url : "closed"} url={link.url} />
+      <ProjectLinkPane
+        key={open ? link.url : "closed"}
+        link={link}
+        headingId={headingId}
+        headingRef={heading}
+      />
     </PopoverContent>
   );
 }

@@ -511,6 +511,29 @@ describe("ServerConnectionCard", () => {
       });
     });
 
+    it("lets turning a mock row on start its sign-in", () => {
+      // A mock saves no auth of its own; only connecting it says it needs
+      // sign-in. Rows read from the backend carry the address as a URL.
+      const server = createServer({
+        connectionStatus: "disconnected",
+        config: { url: new URL("https://mock.mcpjam.invalid/mock1") } as any,
+      });
+      const onReconnect = vi.fn().mockResolvedValue(undefined);
+      render(
+        <ServerConnectionCard
+          server={server}
+          {...defaultProps}
+          onReconnect={onReconnect}
+        />
+      );
+
+      fireEvent.click(screen.getByRole("switch"));
+
+      expect(onReconnect).toHaveBeenCalledWith("test-server", {
+        allowInteractiveOAuthFlow: true,
+      });
+    });
+
     it("catches rejected reconnect promises and clears reconnect loading state", async () => {
       const server = createServer({ connectionStatus: "disconnected" });
       const onReconnect = vi.fn().mockImplementation(

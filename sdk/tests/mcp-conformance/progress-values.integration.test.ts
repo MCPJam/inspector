@@ -23,6 +23,7 @@ import {
 } from "../../src/server-features/check-intrusiveness.js";
 import { checkRef } from "../../src/server-features/check-map/index.js";
 import { conformanceCheckSourceUrl } from "../../src/conformance-sources.js";
+import { isTimedOutCheck } from "../../src/conformance-timeout.js";
 
 const ID: MCPCheckId = "progress-values-increase";
 const TOOL = "hello-progress";
@@ -52,6 +53,12 @@ interface ServerOptions {
   loginWall?: boolean;
   /** Leave `tools` out of the advertised capabilities. */
   noTools?: boolean;
+  /** Send the progress and the answer as one JSON-RPC batch in one event. */
+  batch?: boolean;
+  /** Send the progress, then keep the call open with no answer. */
+  hang?: boolean;
+  /** Send the progress, then hand the answer to polling with `retry: 1000`. */
+  pollLater?: boolean;
 }
 
 interface Sent {
@@ -165,6 +172,37 @@ function progressServer(options: ServerOptions, sent: Sent[]): typeof fetch {
           `event: message\ndata: ${JSON.stringify(frame)}\n\n`;
         const updates = frames.map(encode).join("");
         const headers = { "Content-Type": "text/event-stream" };
+        if (options.pollLater) {
+          // The stream closes with no answer and asks for a call-back later
+          // than the check's deadline allows.
+          const body = frames
+            .map(
+              (frame, index) =>
+                `id: ev-${index + 1}\nretry: 1000\n${encode(frame)}`
+            )
+            .join("");
+          return new Response(body, { headers });
+        }
+        if (options.hang) {
+          // The progress arrives, then the tool works past the deadline.
+          return new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                controller.enqueue(new TextEncoder().encode(updates));
+                init?.signal?.addEventListener("abort", () =>
+                  controller.error(new DOMException("aborted", "AbortError"))
+                );
+              },
+            }),
+            { headers }
+          );
+        }
+        if (options.batch) {
+          return new Response(encode([...frames, answer]), {
+            status: callError?.status ?? 200,
+            headers,
+          });
+        }
         if (options.streamEnd === "reset") {
           let sent = false;
           return new Response(
@@ -202,6 +240,7 @@ async function run(options: {
   progressProbe?: { toolName: string; arguments?: Record<string, unknown> } | null;
   /** The output-schema check's tools, which this check must not use. */
   toolCalls?: Array<{ toolName: string; arguments?: Record<string, unknown> }>;
+  checkTimeout?: number;
 }): Promise<{ check: MCPCheckResult; sent: Sent[] }> {
   const sent: Sent[] = [];
   const progressProbe =
@@ -211,7 +250,7 @@ async function run(options: {
     protocolVersion: options.version,
     checkIds: [ID],
     readinessIds: [],
-    checkTimeout: 5_000,
+    checkTimeout: options.checkTimeout ?? 5_000,
     ...(progressProbe ? { progressProbe } : {}),
     ...(options.toolCalls ? { fixtures: { toolCalls: options.toolCalls } } : {}),
     fetchFn: progressServer(options.server ?? {}, sent),
@@ -440,6 +479,85 @@ describe("S304 on the 2026 wire", () => {
     });
     expect(verdict(check)).toBe("failed");
   });
+});
+
+describe("S304 and JSON-RPC batches", () => {
+  it("passes rising values inside a 2025-03-26 batch", async () => {
+    const { check, sent } = await run({
+      version: "2025-03-26",
+      server: { values: [1, 2, 3], batch: true },
+    });
+
+    expect(verdict(check)).toBe("passed");
+    expect(check.details).toMatchObject({ progressValues: [1, 2, 3] });
+    // The answer was in the batch, so no call-back stream is opened.
+    expect(sent.filter((entry) => entry.method === "GET")).toHaveLength(0);
+  });
+
+  it("fails a repeated value inside a 2025-03-26 batch", async () => {
+    const { check } = await run({
+      version: "2025-03-26",
+      server: { values: [1, 1], batch: true },
+    });
+
+    expect(verdict(check)).toBe("failed");
+  });
+
+  it("does not read a batch on 2025-11-25, which has none", async () => {
+    const { check } = await run({
+      version: "2025-11-25",
+      server: { values: [1, 1], batch: true },
+    });
+
+    expect(verdict(check)).toBe("could-not-run");
+  });
+});
+
+describe("S304 when the call outlasts the deadline", () => {
+  const versions = ["2025-03-26", "2025-11-25", "2026-07-28"] as const;
+
+  it.each(versions)(
+    "could not run when only rising values arrived in time (%s)",
+    async (version) => {
+      const { check, sent } = await run({
+        version,
+        server: { values: [1, 2], hang: true },
+        checkTimeout: 300,
+      });
+
+      expect(verdict(check)).toBe("could-not-run");
+      expect(isTimedOutCheck(check)).toBe(true);
+      expect(check.details).toMatchObject({ progressValues: [1, 2] });
+      // A local deadline is not a server handoff to polling.
+      expect(sent.filter((entry) => entry.method === "GET")).toHaveLength(0);
+    }
+  );
+
+  it("could not run when the answer is handed to polling past the deadline", async () => {
+    const { check, sent } = await run({
+      version: "2025-11-25",
+      server: { values: [1, 2], pollLater: true },
+      checkTimeout: 300,
+    });
+
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain("asked to be called back after 1000 ms");
+    expect(check.details).toMatchObject({ progressValues: [1, 2] });
+    expect(sent.filter((entry) => entry.method === "GET")).toHaveLength(0);
+  });
+
+  it.each(versions)(
+    "still fails a repeated value that arrived in time (%s)",
+    async (version) => {
+      const { check } = await run({
+        version,
+        server: { values: [1, 1], hang: true },
+        checkTimeout: 300,
+      });
+
+      expect(verdict(check)).toBe("failed");
+    }
+  );
 });
 
 describe("S304 on the 2025 wire", () => {

@@ -78,6 +78,7 @@ import { useMcpToolResultImagePreviews } from "@/components/chat-v2/shared/mcp-t
 import { McpToolResultImagePreviewGrid } from "@/components/chat-v2/shared/mcp-tool-result-image-preview-grid";
 import { webSearchRefusalCodeOf } from "@/lib/web-search-refusal";
 import { WebSearchRefusalNotice } from "./web-search-refusal-notice";
+import { CLIENT_REFUSAL_LABEL, ClientRefusalLabel } from "@/components/shared/client-refusal-label";
 
 import { ToolApprovalCard, type ApprovalVisualState } from "./tool-approval-card";
 import { REVOKED_LOCAL_FOLDER_APPROVAL_REASON, STOPPED_HARNESS_APPROVAL_REASON } from "@/lib/transcript-tool-approvals";
@@ -245,6 +246,8 @@ export function ToolPart({
     }
   }, [state, label, toolCallId, part]);
   const toolState = getToolStateMeta(state);
+  const clientRefused = state === "output-error" &&
+    "clientRefused" in part && part.clientRefused === true;
   const StatusIcon = toolState?.Icon;
   const approvalStopped = part.state === "output-denied" &&
     (part.approval?.reason === STOPPED_HARNESS_APPROVAL_REASON ||
@@ -900,12 +903,21 @@ export function ToolPart({
   const renderToolError = () =>
     hasError ? (
       <div className="space-y-1">
-        <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/70">
-          Error
-        </div>
+        {clientRefused ? (
+          <ClientRefusalLabel />
+        ) : (
+          <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/70">
+            Error
+          </div>
+        )}
         <div
           data-ph-no-capture
-          className="ph-no-capture rounded border border-destructive/40 bg-destructive/10 p-2 text-destructive"
+          className={cn(
+            "ph-no-capture rounded border p-2",
+            clientRefused
+              ? "border-warning/40 bg-warning/10 text-warning-foreground"
+              : "border-destructive/40 bg-destructive/10 text-destructive",
+          )}
         >
           {errorText}
         </div>
@@ -1051,10 +1063,12 @@ export function ToolPart({
             state !== "input-available" && (
               <span
                 className="inline-flex h-5 w-5 items-center justify-center"
-                title={toolState.label}
+                title={clientRefused ? CLIENT_REFUSAL_LABEL : toolState.label}
               >
-                <StatusIcon className={toolState.className} />
-                <span className="sr-only">{toolState.label}</span>
+                <StatusIcon className={clientRefused ? "h-4 w-4 text-warning" : toolState.className} />
+                <span className="sr-only">
+                  {clientRefused ? CLIENT_REFUSAL_LABEL : toolState.label}
+                </span>
               </span>
             )}
           {!needsApproval && !hideDiagnosticsUI && (

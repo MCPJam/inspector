@@ -17,8 +17,17 @@ const fn = {
 
 type Row = Record<string, unknown>;
 
-/** `climbs:get`: the climb, the baseline run's numbers for each target, and the rounds in order. */
-export type ClimbRow = { climb: Row; baseline: unknown; rounds: Row[] };
+/**
+ * `climbs:get`: the climb, the baseline run's numbers for each target, the
+ * rounds in order, and the mock asked for or the latest round's, with its
+ * sign-in (null before any round).
+ */
+export type ClimbRow = {
+  climb: Row;
+  baseline: unknown;
+  rounds: Row[];
+  mock?: Row | null;
+};
 
 const client = async (c: Context) =>
   createConvexClient(await getConvexBearerForRequest(c));
@@ -33,10 +42,13 @@ export const startClimb = async (
   },
 ): Promise<string> => (await client(c)).mutation(fn.start, args);
 
+/** `mockId` names the mock whose sign-in the read shows; the backend refuses one not of the climb's server. */
 export const readClimb = async (
   c: Context,
   climbId: string,
-): Promise<ClimbRow> => (await client(c)).query(fn.get, { climbId });
+  mockId?: string,
+): Promise<ClimbRow> =>
+  (await client(c)).query(fn.get, { climbId, ...(mockId ? { mockId } : {}) });
 
 export const listClimbs = async (
   c: Context,

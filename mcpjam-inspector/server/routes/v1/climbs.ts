@@ -47,6 +47,8 @@ const roundBody = z.strictObject({
   summary: z.string().trim().min(1).max(500),
 });
 
+const readQuery = z.object({ mock: text.optional() });
+
 function projectIdOf(c: Context): string {
   const projectId = c.req.param("projectId") ?? "";
   requireProjectIdArg(projectId, "v1.climbs");
@@ -54,10 +56,10 @@ function projectIdOf(c: Context): string {
 }
 
 /** The climb the path names, or a 404 when it is another project's. */
-async function climbOf(c: Context, projectId: string) {
+async function climbOf(c: Context, projectId: string, mockId?: string) {
   let read;
   try {
-    read = await readClimb(c, c.req.param("climbId") ?? "");
+    read = await readClimb(c, c.req.param("climbId") ?? "", mockId);
   } catch (error) {
     throw gatedReadError(error, "Climb", "v1.climbs");
   }
@@ -95,9 +97,10 @@ climbs.get("/projects/:projectId/climbs", async (c) => {
   }
 });
 
-// GET /v1/projects/:projectId/climbs/:climbId
+// GET /v1/projects/:projectId/climbs/:climbId?mock=<mockId>
 climbs.get("/projects/:projectId/climbs/:climbId", async (c) => {
-  const read = await climbOf(c, projectIdOf(c));
+  const { mock } = parseWithSchema(readQuery, { mock: c.req.query("mock") });
+  const read = await climbOf(c, projectIdOf(c), mock);
   return v1Resource(c, {
     ...read,
     climb: publicDoc(read.climb),

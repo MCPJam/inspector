@@ -85,7 +85,7 @@ function TriageRowItem({ row }: { row: TriageRow }) {
           onClick={() =>
             copyWithToast(
               buildFixPrompt(row),
-              "Fix prompt copied — paste into your agent",
+              "Fix prompt copied. Paste it into your agent.",
             )
           }
         >
@@ -205,7 +205,7 @@ export function AiTriageCard({
       onClick={() =>
         copyWithToast(
           buildTopNPrompt(topRows),
-          `Copied ${topRows.length} fix prompt${topRows.length === 1 ? "" : "s"} — paste into your agent`,
+          `Copied ${topRows.length} fix prompt${topRows.length === 1 ? "" : "s"}. Paste it into your agent.`,
         )
       }
     >
@@ -245,16 +245,15 @@ export function AiTriageCard({
       ) : !hasRows ? (
         noInsights ? (
           <div className="px-3 py-3 text-sm text-muted-foreground">
-            {serverQuality.summary?.trim() ||
-              "The analysis produced no per-tool or per-workflow insights."}
+            {serverQuality.summary?.trim()}
             <p className="mt-1 text-xs text-warning">
-              No per-tool/workflow breakdown was produced — the analysis may
-              have been truncated. Re-run to retry.
+              The analysis did not return a breakdown by tool or workflow.
+              Run the analysis again.
             </p>
           </div>
         ) : (
           <div className="px-3 py-3 text-sm text-muted-foreground">
-            No actionable issues — all tools rated good and workflows optimal.
+            No actionable issues. All tools rated good and all workflows rated optimal.
           </div>
         )
       ) : (
