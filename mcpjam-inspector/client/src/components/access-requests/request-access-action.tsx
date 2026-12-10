@@ -125,6 +125,14 @@ function SignedInRequestButton({
       const pending = consumePendingAccessRequest(projectId);
       if (pending) {
         resumedRef.current = true;
+        if (sentAt !== null) {
+          trackProjectAccessRequestResumed({
+            outcome: "sent",
+            projectIdHash: sha256HexClient(projectId),
+            preSigninAnonId: pending.anonId,
+          });
+          return;
+        }
         void send({
           fromSigninResume: true,
           preSigninAnonId: pending.anonId,

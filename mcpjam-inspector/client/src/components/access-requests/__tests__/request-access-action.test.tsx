@@ -2,6 +2,8 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   readPendingAccessRequest,
+  readSentRequests,
+  rememberSentRequest,
   savePendingAccessRequest,
   sha256HexClient,
 } from "../pending-access-request";
@@ -170,5 +172,31 @@ describe("RequestAccessAction signed-out resume", () => {
       }),
     );
     expect(requestAccessMock).not.toHaveBeenCalled();
+  });
+
+  it("does not resend or restart cooldown when a request was already sent in the window", () => {
+    const projectId = "proj_already_sent";
+    const originalSentAt = Date.now() - 60_000;
+    rememberSentRequest(`user_1:${projectId}`, originalSentAt);
+    savePendingAccessRequest(projectId, "anon_pre_signin_123");
+
+    authState.user = { id: "user_1" };
+    dbUserState.ready = true;
+
+    render(<RequestAccessAction projectId={projectId} />);
+
+    expect(
+      screen.getByRole("button", { name: "Request sent" }),
+    ).toBeDisabled();
+    expect(requestAccessMock).not.toHaveBeenCalled();
+    expect(readSentRequests()[`user_1:${projectId}`]).toBe(originalSentAt);
+    expect(analyticsMocks.track).toHaveBeenCalledWith(
+      "project_access_request_resumed",
+      expect.objectContaining({
+        outcome: "sent",
+        project_id_hash: sha256HexClient(projectId),
+        pre_signin_anon_id: "anon_pre_signin_123",
+      }),
+    );
   });
 });
