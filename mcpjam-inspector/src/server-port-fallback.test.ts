@@ -30,6 +30,34 @@ function listenBlocker(port: number): Promise<{
   });
 }
 
+function fakeFailingCreateServer(code: string): typeof net.createServer {
+  return (() => {
+    const handlers: Record<string, Array<(...args: unknown[]) => void>> = {};
+    const server = {
+      once(ev: string, fn: (...args: unknown[]) => void) {
+        (handlers[ev] ||= []).push(fn);
+      },
+      on(ev: string, fn: (...args: unknown[]) => void) {
+        (handlers[ev] ||= []).push(fn);
+      },
+      removeListener() {},
+      close(cb?: (err?: Error) => void) {
+        cb?.();
+      },
+      listen(port: number) {
+        queueMicrotask(() => {
+          const err = new Error(
+            `listen ${code} 127.0.0.1:${port}`,
+          ) as NodeJS.ErrnoException;
+          err.code = code;
+          handlers["error"]?.forEach((fn) => fn(err));
+        });
+      },
+    };
+    return server as unknown as ReturnType<typeof net.createServer>;
+  }) as unknown as typeof net.createServer;
+}
+
 describe("probeFreePort", () => {
   it("returns the first port when it's free", async () => {
     // Pick an ephemeral port we know is currently free.
@@ -79,38 +107,28 @@ describe("probeFreePort", () => {
   it("throws after maxAttempts when every port fails", async () => {
     // Inject a createServer that always emits EADDRINUSE so we don't need to
     // occupy a whole range of real ports.
-    const fakeCreateServer = (() => {
-      const handlers: Record<string, Array<(...args: unknown[]) => void>> = {};
-      const server = {
-        once(ev: string, fn: (...args: unknown[]) => void) {
-          (handlers[ev] ||= []).push(fn);
-        },
-        on(ev: string, fn: (...args: unknown[]) => void) {
-          (handlers[ev] ||= []).push(fn);
-        },
-        removeListener() {},
-        close(cb?: (err?: Error) => void) {
-          cb?.();
-        },
-        listen() {
-          queueMicrotask(() => {
-            const err = new Error("address in use") as NodeJS.ErrnoException;
-            err.code = "EADDRINUSE";
-            handlers["error"]?.forEach((fn) => fn(err));
-          });
-        },
-      };
-      return server as unknown as ReturnType<typeof net.createServer>;
-    }) as typeof net.createServer;
-
     const onAttemptFailed = vi.fn();
     await expect(
       probeFreePort("127.0.0.1", 60000, 4, {
-        createServerImpl: fakeCreateServer,
+        createServerImpl: fakeFailingCreateServer("EADDRINUSE"),
         onAttemptFailed,
       }),
     ).rejects.toThrow(/No free port available after 4 attempts/);
     expect(onAttemptFailed).toHaveBeenCalledTimes(4);
+  });
+
+  it("rethrows the non-conflict listen error instead of NoFreePortError when attempts fail with EACCES", async () => {
+    const onAttemptFailed = vi.fn();
+    const error = await probeFreePort("127.0.0.1", 80, 3, {
+      createServerImpl: fakeFailingCreateServer("EACCES"),
+      onAttemptFailed,
+    }).catch((err: unknown) => err);
+
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(NoFreePortError);
+    expect((error as NodeJS.ErrnoException).code).toBe("EACCES");
+    expect(onAttemptFailed).toHaveBeenCalledTimes(3);
+    expect(describeStartupFailure(error)).toEqual({ code: "startup_failed" });
   });
 });
 
