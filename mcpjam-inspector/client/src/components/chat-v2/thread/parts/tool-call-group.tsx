@@ -88,22 +88,36 @@ function ToolMarks({ calls }: { calls: ToolCallGroupItem[] }) {
   return (
     <span className="flex shrink-0 items-center gap-0.5" aria-hidden>
       {marks.map((Icon, index) => (
-        <span
-          key={index}
-          className={cn(
-            "chat-row-enter chat-mark flex h-5 w-5 items-center justify-center rounded-md border border-primary/25",
-            live.has(Icon) && "chat-mark-live",
-          )}
-          style={{ animationDelay: `${index * 40}ms` }}
-        >
-          <Icon className="h-3 w-3 text-primary" />
-        </span>
+        <ToolMark key={index} icon={Icon} live={live.has(Icon)} index={index} />
       ))}
     </span>
   );
 }
 
-function Payload({ label, value }: { label: string; value: unknown }) {
+export function ToolMark({
+  icon: Icon,
+  live = false,
+  index = 0,
+}: {
+  icon: LucideIcon;
+  live?: boolean;
+  index?: number;
+}) {
+  return (
+    <span
+      className={cn(
+        "chat-row-enter chat-mark flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-primary/25",
+        live && "chat-mark-live",
+      )}
+      style={{ animationDelay: `${index * 40}ms` }}
+      aria-hidden
+    >
+      <Icon className="h-3 w-3 text-primary" />
+    </span>
+  );
+}
+
+export function Payload({ label, value }: { label: string; value: unknown }) {
   const text =
     typeof value === "string" ? value : JSON.stringify(value, null, 2);
   return (
@@ -118,7 +132,7 @@ function Payload({ label, value }: { label: string; value: unknown }) {
   );
 }
 
-function Reveal({ open, children }: { open: boolean; children: React.ReactNode }) {
+export function Reveal({ open, children }: { open: boolean; children: React.ReactNode }) {
   return (
     <div
       className={cn(

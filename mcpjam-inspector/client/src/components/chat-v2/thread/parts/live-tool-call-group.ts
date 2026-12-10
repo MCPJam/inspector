@@ -45,7 +45,7 @@ const ICONS: [RegExp, LucideIcon][] = [
   [/create|update|write|edit|set|add|delete|remove|save/, Pencil],
 ];
 
-function toolIcon(toolName: string): LucideIcon {
+export function toolIcon(toolName: string): LucideIcon {
   const name = toolName.toLowerCase();
   return ICONS.find(([pattern]) => pattern.test(name))?.[1] ?? Wrench;
 }
