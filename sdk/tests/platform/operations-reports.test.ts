@@ -170,6 +170,13 @@ describe("report operations", () => {
     expect(result.reports).toEqual([SUMMARY]);
   });
 
+  it("preserves the continuation for an empty filtered page", async () => {
+    const {client,requests} = clientWith({[`GET ${BASE}/reports`]: {items:[], nextCursor:"page+2"}});
+    const result = await listReportsOperation.execute({query:"archive",cursor:"page+1",limit:20},ctx(client));
+    expect(requests.at(-1)?.key).toBe(`GET ${BASE}/reports?limit=20&cursor=page%2B1&query=archive`);
+    expect(result).toMatchObject({reports:[],nextCursor:"page+2"});
+  });
+
   it("links each report to its page in the Reports tab", async () => {
     const { client } = clientWith({
       [`GET ${BASE}/servers`]: { items: SERVERS },

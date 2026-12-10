@@ -89,14 +89,28 @@ export function resolveMcpResourceIndicator(
 ): readonly string[] | undefined {
   switch (clientId) {
     case PRODUCTION_WORKOS_CLIENT_ID:
-      return [PRODUCTION_MCP_RESOURCE, PRODUCTION_REPORTS_RESOURCE];
+      return [PRODUCTION_MCP_RESOURCE];
     case LEGACY_STAGING_WORKOS_CLIENT_ID:
-      return [STAGING_MCP_RESOURCE, STAGING_REPORTS_RESOURCE];
+      return [STAGING_MCP_RESOURCE];
     case STAGING_WORKOS_CLIENT_ID:
       // Deep-vanilla is shared by staging and the local development worker.
-      return [DEVELOPMENT_MCP_RESOURCE, STAGING_MCP_RESOURCE, DEVELOPMENT_REPORTS_RESOURCE, STAGING_REPORTS_RESOURCE];
+      return [DEVELOPMENT_MCP_RESOURCE, STAGING_MCP_RESOURCE];
     default:
       return undefined;
+  }
+}
+
+export function isReportsResource(audience: string): boolean {
+  return [PRODUCTION_REPORTS_RESOURCE, STAGING_REPORTS_RESOURCE, DEVELOPMENT_REPORTS_RESOURCE].includes(audience);
+}
+
+/** Only the dedicated Reports gateway can exchange these resource tokens. */
+export function resolveReportsResourceIndicators(clientId?: string): readonly string[] {
+  switch (clientId) {
+    case PRODUCTION_WORKOS_CLIENT_ID: return [PRODUCTION_REPORTS_RESOURCE];
+    case LEGACY_STAGING_WORKOS_CLIENT_ID: return [STAGING_REPORTS_RESOURCE];
+    case STAGING_WORKOS_CLIENT_ID: return [DEVELOPMENT_REPORTS_RESOURCE, STAGING_REPORTS_RESOURCE];
+    default: return [];
   }
 }
 
@@ -263,6 +277,9 @@ export async function verifyAuthKitToken(
     );
   }
 
+  if ((Array.isArray(payload.aud) ? payload.aud : [payload.aud]).some(aud => typeof aud === "string" && isReportsResource(aud))) {
+    throw new AuthKitVerificationError("Reports requires its dedicated gateway");
+  }
   const sub = typeof payload.sub === "string" ? payload.sub : undefined;
   if (!sub) {
     throw new AuthKitVerificationError("Verified token is missing `sub`");
@@ -554,6 +571,7 @@ export async function classifyAuthKitBearer(
       : Array.isArray(payload.aud)
         ? payload.aud
         : [];
+  if (audiences.some(aud => typeof aud === "string" && isReportsResource(aud))) return { kind: "invalid", reason: "audience" };
   // Decided on `sub` alone, before the audience split: an agent token must
   // never fall through to the user path below, where its registration id
   // would be treated as a user. `act` is not a signal on its own, because

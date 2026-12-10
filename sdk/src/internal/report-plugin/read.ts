@@ -25,12 +25,14 @@ export async function readReport(client: ReportsReader, ref: ReportRef): Promise
   return report;
 }
 
-export async function searchReports(client: ReportsReader, projectId: string, query = "") {
-  const page = await client.listReports({ projectId, limit: 50 });
-  const text = query.trim().toLocaleLowerCase();
-  return page.items.filter(r => r.projectId === projectId &&
-    (!text || r.productName.toLocaleLowerCase().includes(text) || r.reportId === query))
-    .slice(0, 20).map(summary);
+export async function searchReports(client: ReportsReader, projectId: string, query?: string, cursor?: string) {
+  const page = await client.listReports({ projectId, limit: 20, query, cursor });
+  // Earlier gateways ignore the search parameter. Keep their existing scoped
+  // reads useful during rollout and never expose another project's summaries.
+  const text = (query ?? "").trim().toLowerCase();
+  const reports = page.items.filter(r => r.projectId === projectId &&
+    (!text || r.productName.toLowerCase().includes(text) || r.reportId === query?.trim())).map(summary);
+  return { reports, nextCursor: page.nextCursor ?? null };
 }
 
 export function reportResourceUri(projectId:string,reportId:string,version?:number|null,findingId?:string) {

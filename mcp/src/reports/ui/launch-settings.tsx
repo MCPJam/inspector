@@ -1,6 +1,6 @@
 import type { PlatformReportPlanningGoals } from "@mcpjam/sdk/platform";
 import { Input } from "@mcpjam/design-system/input";
-import { scopeClients, toggle, scopeWorkload, type Choices } from "./goals-model";
+import { countNoun, scopeClients, toggle, scopeWorkload, type Choices } from "./goals-model";
 export function LaunchSettings({
   plan,
   data,
@@ -73,8 +73,9 @@ export function LaunchSettings({
         </datalist>
       </label>
       <p>
-        <strong>{count.sessions} swarm sessions</strong> ({count.goals} goals × {plan.sessionsPerGoal}{" "}
-        sessions × {count.clients} clients), plus one conformance run. Credit price is unknown.
+        <strong>{countNoun(count.sessions, "swarm session")}</strong> ({countNoun(count.goals, "goal")} ×{" "}
+        {countNoun(plan.sessionsPerGoal, "session")} × {countNoun(count.clients, "client")}), plus one
+        conformance run. Credit price is unknown.
       </p>
       <label>
         Is the connected account a test account?

@@ -70,16 +70,16 @@ export abstract class ReportClient extends ToolErrorsClient {
     );
   }
 
-  /** The project's reports, newest first, optionally for one server. */
+  /** One page of the project's reports, newest first. Continue with the same project, server and query. */
   listReports(
-    params: { projectId: string; serverId?: string; limit?: number },
+    params: { projectId: string; serverId?: string; limit?: number; cursor?: string; query?: string },
     options?: RequestOptions
   ): Promise<PlatformPage<PlatformReportSummary>> {
-    const { projectId, serverId, limit } = params;
+    const { projectId, serverId, limit, cursor, query } = params;
     return this.request(
       "GET",
       reportsPath(projectId),
-      { query: { serverId, limit } },
+      { query: { serverId, limit, cursor, query } },
       options
     );
   }
