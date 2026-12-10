@@ -102,6 +102,8 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
   "get /models": "listModels",
   "get /organizations": "listOrganizations",
   "get /me/features": "getMyFeatures",
+  "get /report-preferences": "getReportPreferences",
+  "patch /report-preferences": "updateReportPreferences",
   "get /chat-sessions": "listChatSessions",
 
   // Registry (directory + curated cards)

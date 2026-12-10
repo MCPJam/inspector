@@ -12,6 +12,7 @@ import {
   type PlatformReportCreateBody,
   type PlatformReportExportBody,
   type PlatformReportPdf,
+  type PlatformReportPreferences,
   type PlatformReportSummary,
 } from "./report-types.js";
 
@@ -31,6 +32,19 @@ export abstract class ReportClient extends ToolErrorsClient {
       { body: { serverId, productName, website, idempotencyKey } },
       options
     );
+  }
+
+  /** The signed-in reviewer's effective defaults after access checks. */
+  getReportPreferences(options?: RequestOptions): Promise<PlatformReportPreferences> {
+    return this.request("GET", "/report-preferences", {}, options);
+  }
+
+  /** Omitted fields keep their value. Null clears a nullable default. */
+  updateReportPreferences(
+    patch: Partial<PlatformReportPreferences>,
+    options?: RequestOptions
+  ): Promise<PlatformReportPreferences> {
+    return this.request("PATCH", "/report-preferences", { body: patch }, options);
   }
 
   /** A report with one version's document: `version`, else the latest. */

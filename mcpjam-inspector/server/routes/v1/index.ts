@@ -76,6 +76,7 @@ import widgetSessions from "./widget-sessions.js";
 import registry from "./registry.js";
 import organizations from "./organizations.js";
 import meFeatures from "./me-features.js";
+import reportPreferences from "./report-preferences.js";
 import evalChecks from "./eval-checks.js";
 import spendBudget from "./spend-budget.js";
 import projects from "./projects.js";
@@ -390,6 +391,7 @@ v1.route("/", organizations);
 // Which gated features are on for the caller, so a surface can hide a beta
 // they don't have. Guest-DENIED by default, like `/me`.
 v1.route("/", meFeatures);
+v1.route("/", reportPreferences);
 v1.route("/", evalChecks);
 v1.route("/", spendBudget);
 v1.route("/", projects);
