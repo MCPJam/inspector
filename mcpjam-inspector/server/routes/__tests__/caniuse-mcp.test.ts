@@ -151,6 +151,13 @@ describe("public caniuse MCP", () => {
       );
       expect(assumed.map(({ id }) => id)).toContain("opencode");
       expect(assumed.map(({ status }) => status)).not.toContain("unsupported");
+      const positiveDefault = await client.callTool({
+        name: "get_support",
+        arguments: { capability: "run-calls-to-unloaded-tools", clients: ["opencode"] },
+      });
+      expect(positiveDefault.structuredContent?.clients).toEqual([
+        expect.objectContaining({ id: "opencode", status: "untested" }),
+      ]);
       // A probed client that lacks it still says so.
       expect(rows).toContainEqual(
         expect.objectContaining({ id: "codex-cli", status: "unsupported" }),

@@ -118,13 +118,15 @@ function getSupport(
   const entry = matrix.capabilities.find(({ slug }) => slug === capability);
   if (!entry)
     throw new CaniuseInputError(
-      `Unknown public capability "${capability}". Use search_capabilities to find its slug.`,
+      `Couldn't find a capability named "${capability}". Search the capability list to find the right name.`,
     );
   const { field } = entry;
   const availableSlices = capabilitySlices(field, matrix.subjects);
   if (slice !== undefined && !availableSlices.includes(slice)) {
     throw new CaniuseInputError(
-      `Invalid slice for ${capability}. Available slices: ${JSON.stringify(availableSlices)}.`,
+      availableSlices.length
+        ? `Choose one of these options for ${capability}: ${availableSlices.join(", ")}.`
+        : `Look up ${capability} without a version or mode filter.`,
     );
   }
 
@@ -136,7 +138,7 @@ function getSupport(
         const subject = byId.get(id);
         if (!subject)
           throw new CaniuseInputError(
-            `Unknown client "${id}". Use list_clients for exact IDs.`,
+            `Couldn't find a client named "${id}". Check the client list for the exact name.`,
           );
         return subject;
       })
@@ -158,9 +160,9 @@ function getSupport(
       return {
         id: clientId(subject),
         name: subject.hostName,
-        // An assumed profile was never measured, so what it lacks is unknown.
+        // A real extension probe can establish support independently of the profile defaults.
         status:
-          provenance === "assumed" && status === "unsupported"
+          provenance === "assumed" && !evidence
             ? "untested"
             : status,
         profileProvenance: provenance,
