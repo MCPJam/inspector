@@ -155,6 +155,8 @@ export interface ToolBehavior {
   pollIntervalMs?: number;
   /** Tool metadata for `tools/list`. */
   description?: string;
+  /** Optional `outputSchema` for `tools/list`. */
+  outputSchema?: Record<string, unknown>;
 }
 
 /**
@@ -839,6 +841,9 @@ export async function serveExtensionTasksFixture(
             name,
             description: behavior.description ?? name,
             inputSchema: { type: "object", properties: {} },
+            ...(behavior.outputSchema
+              ? { outputSchema: behavior.outputSchema }
+              : {}),
           })),
         };
 
