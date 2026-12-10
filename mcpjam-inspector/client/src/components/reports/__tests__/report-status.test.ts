@@ -184,10 +184,10 @@ describe("reportStepRows", () => {
 
   it("names who approved each checkpoint and what waits for review", () => {
     const rows = byTitle(reportStepRows(at.goalsReview(), people, NOW));
-    // The search stopped early, so its step is done with problems.
+    // Not every link was read, so its step is done with problems.
     expect(rows["Search the product's website"]).toMatchObject({
       state: "warning",
-      meta: "15:00. Stopped with 2 of 3 pages read.",
+      meta: "15:00. Read 2 of 3 pages.",
     });
     expect(rows["Checkpoint 1: inventory"]).toMatchObject({
       state: "done",
