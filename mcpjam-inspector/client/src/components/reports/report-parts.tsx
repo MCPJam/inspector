@@ -210,32 +210,6 @@ export function SourcesTable({
   );
 }
 
-/**
- * Where a later view of the report goes. Each slot names the work that fills
- * it, so the page says plainly what it can't show yet.
- */
-export function ReportSlot({
-  slot,
-  title,
-  children,
-}: {
-  /** Which later view this is, for tests and for the PR that fills it. */
-  slot: "reader" | "history";
-  title: string;
-  children: ReactNode;
-}) {
-  return (
-    <section
-      className="space-y-1 rounded-lg border border-dashed border-border px-4 py-3 text-sm"
-      data-testid={`report-slot-${slot}`}
-      data-report-slot={slot}
-    >
-      <p className="font-medium text-foreground">{title}</p>
-      <div className="text-muted-foreground">{children}</div>
-    </section>
-  );
-}
-
 /** A surface cell in a read-only feature table. */
 function SurfaceMark({ on }: { on: boolean }) {
   return on ? (

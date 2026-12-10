@@ -105,7 +105,8 @@ export type ReportSource = {
 };
 
 export type DraftPersona =
-  { personaId: string } | { name: string; role: string; notes?: string };
+  | { personaId: string }
+  | { name: string; role: string; notes?: string };
 
 /** A persona and goal the generation step drafted for features no goal covers. */
 export type ReportDraft = {
@@ -413,6 +414,7 @@ export type ContinueReportBody =
       version?: number;
       review?: ReviewBody;
     }
+  | { step: "published"; action: "redraft"; version: number }
   | { step: ReportStep; action: "cancel" };
 
 /**
