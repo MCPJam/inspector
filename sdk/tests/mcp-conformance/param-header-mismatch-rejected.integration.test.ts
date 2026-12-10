@@ -61,6 +61,8 @@ async function run(options: {
   callStreamBreaks?: number;
   /** The tool call answers this status with this JSON body. */
   callJson?: { status: number; body: unknown };
+  /** The tool call answers with one SSE event, finished or cut off before its blank line. */
+  callSse?: { status: number; finished: boolean };
   customHeaders?: Record<string, string>;
   /** Replace server/discover's capabilities with this value. */
   capabilities?: unknown;
@@ -123,6 +125,37 @@ async function run(options: {
         });
         return new Response(body, {
           status: options.callStreamBreaks,
+          headers: { "Content-Type": "text/event-stream" },
+        });
+      }
+      if (options.callSse) {
+        log.push("tools/call (sse)");
+        const { id } = JSON.parse(String(init?.body));
+        const reply = JSON.stringify({
+          jsonrpc: "2.0",
+          id,
+          error: { code: -32020, message: "Header mismatch" },
+        });
+        const { finished } = options.callSse;
+        let sent = false;
+        // The stream ends a moment after the event, so the reader has the
+        // event before the stream breaks, as on a real connection.
+        const body = new ReadableStream<Uint8Array>({
+          async pull(controller) {
+            if (!sent) {
+              sent = true;
+              controller.enqueue(
+                new TextEncoder().encode(`data: ${reply}\n${finished ? "\n" : ""}`)
+              );
+              return;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 20));
+            if (finished) controller.close();
+            else controller.error(new Error("connection reset"));
+          },
+        });
+        return new Response(body, {
+          status: options.callSse.status,
           headers: { "Content-Type": "text/event-stream" },
         });
       }
@@ -429,6 +462,27 @@ describe("S124 an Mcp-Param header is compared with the body (2026-07-28)", () =
       expect(calls(log)).toEqual(["tools/call (broken stream)"]);
     }
   );
+
+  it("passes a refusal sent as a finished SSE event", async () => {
+    const { check, log } = await run({
+      callSse: { status: 200, finished: true },
+      toolCalls: EU,
+    });
+    expect([check.status, check.error?.message]).toEqual(["passed", undefined]);
+    expect(check.details).toMatchObject({ jsonRpcCode: -32020 });
+    expect(calls(log)).toEqual(["tools/call (sse)"]);
+  });
+
+  it("could not run when the stream breaks before the refusal's SSE event is finished", async () => {
+    // A client never dispatches an event cut off before its blank line.
+    const { check, log } = await run({
+      callSse: { status: 200, finished: false },
+      toolCalls: EU,
+    });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain("ended before a JSON-RPC reply");
+    expect(calls(log)).toEqual(["tools/call (sse)"]);
+  });
 
   it.each([401, 403, 429])(
     "could not run when the call is answered HTTP %i with a JSON-RPC error: the header was never judged",

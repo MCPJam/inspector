@@ -30,6 +30,7 @@ import {
 } from "../../mcp-client-manager/mcp-header-mirror.js";
 import type { MCPCheckResult } from "../types.js";
 import {
+  dispatched,
   inFrontOfServerMessage,
   jsonRpcMessages,
   type JsonRpcErrorShape,
@@ -74,11 +75,12 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 /**
  * The JSON-RPC response to the check's call, if the answer carried one: a
  * `jsonrpc: "2.0"` message with the call's id and a result or a well-formed
- * error. A notification, a reply to another id, or an `error` field outside
- * a JSON-RPC response is not the server answering this call.
+ * error. A notification, a reply to another id, an `error` field outside a
+ * JSON-RPC response, or an SSE event cut off before its blank line is not the
+ * server answering this call.
  */
 function replyToCall(result: RawHttpResult): CallReply | undefined {
-  for (const message of jsonRpcMessages(result)) {
+  for (const message of jsonRpcMessages(dispatched(result))) {
     const response = asRecord(message);
     if (
       response?.jsonrpc !== "2.0" ||
