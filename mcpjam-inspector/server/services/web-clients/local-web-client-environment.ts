@@ -17,7 +17,6 @@ import {
   webClientVendorForRuntime,
   type WebClientVendor,
 } from "@/shared/web-clients";
-import { configuredInspectorPublicUrl } from "../../utils/inspector-public-url.js";
 import { logger } from "../../utils/logger.js";
 import { mockTransportOf } from "../../utils/mock-servers.js";
 import { isOutsideRepository } from "../../utils/outside-repository.js";
@@ -27,6 +26,12 @@ import { createPlaywrightDriver } from "../../utils/harness/real-ui/playwright-d
 import { launchTurnBrowser } from "./local-browser-launch.js";
 import { localWebConnectors, type LocalConnectorRegistry } from "./local-connectors.js";
 import { localTurnGate, type LocalTurnGate } from "./local-turn-gate.js";
+import {
+  createWebClientsRelay,
+  webClientsRelay,
+  WebClientsRelayReplacedError,
+  type WebClientsRelay,
+} from "./public-origin.js";
 import { pause } from "./run-web-client-turn.js";
 import type {
   WebClientEnvironment,
@@ -226,28 +231,56 @@ export function createLocalWebClientEnvironment(deps: {
 
 /**
  * The local Inspector's per-turn environment, for a member with the flag on.
- * The vendor's app reaches the connectors only over public HTTPS, so a turn
- * without a tunnel URL stops before it opens a browser.
+ * The vendor's app reaches the connectors only over public HTTPS: the
+ * configured address, else MCPJam's relay, which the turn opens with the
+ * member's bearer when it isn't up yet. A turn with neither stops before it
+ * opens a browser.
  */
+/** The address the vendor's app dials, or why this turn can't have one. */
+async function publicAddressFor(
+  relay: WebClientsRelay,
+  bearer: string | undefined,
+): Promise<string> {
+  let origin: string;
+  try {
+    origin = await relay.ensureOrigin(bearer);
+  } catch (error) {
+    if (error instanceof WebClientsRelayReplacedError) throw error;
+    logger.warn("[web-clients] the relay tunnel could not open", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    throw new Error(
+      "MCPJam couldn't connect this Inspector to its relay, so the vendor's app can't reach it. Check your internet connection, then send again.",
+    );
+  }
+  if (!origin.startsWith("https://")) {
+    throw new Error(
+      "The vendor's app can't reach this Inspector: its public address isn't HTTPS. Set MCPJAM_INSPECTOR_PUBLIC_URL to an HTTPS address or remove it, restart the Inspector, then send again.",
+    );
+  }
+  return origin;
+}
+
 export function createLocalWebClientEnvironmentFactory(
   options: {
     env?: NodeJS.ProcessEnv;
     registry?: LocalConnectorRegistry;
     launch?: LaunchLocalBrowser;
     gate?: LocalTurnGate;
+    relay?: WebClientsRelay;
   } = {},
 ): WebClientEnvironmentFactory {
   const env = options.env ?? process.env;
+  // The forwarding endpoint reads the same relay, so connector URLs and the
+  // address it answers on agree.
+  const relay =
+    options.relay ??
+    (options.env ? createWebClientsRelay({ env: options.env }) : webClientsRelay);
   return async (turn) => {
     const vendor = webClientVendorForRuntime(turn.runtimeId);
     if (!vendor) throw new Error(`Not a web client runtime: ${turn.runtimeId}`);
     const flagSubject = await (options.gate ?? localTurnGate)(turn.bearer, vendor);
-    const publicBaseUrl = configuredInspectorPublicUrl(env);
-    if (!publicBaseUrl?.startsWith("https://")) {
-      throw new Error(
-        "The vendor's app can't reach this Inspector: it has no public HTTPS address. Start a tunnel to this Inspector's port, set MCPJAM_INSPECTOR_PUBLIC_URL to the tunnel's HTTPS URL, restart the Inspector, then run again.",
-      );
-    }
+    const publicBaseUrl = await publicAddressFor(relay, turn.bearer);
     return createLocalWebClientEnvironment({
       vendor,
       publicBaseUrl,

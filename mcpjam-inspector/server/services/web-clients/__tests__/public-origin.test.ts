@@ -1,0 +1,134 @@
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import {
+  createWebClientsRelay,
+  webClientsInstallIdPath,
+  WebClientsRelayReplacedError,
+} from "../public-origin";
+
+type OnEnded = (code: number) => void;
+
+function relayWith(
+  ensureTunnel = vi.fn(
+    async (_id: string, _bearer: string | undefined, _onEnded: OnEnded) =>
+      "https://slug1.tunnels.mcpjam.com/?k=secret",
+  ),
+  env: NodeJS.ProcessEnv = {},
+) {
+  let connected = true;
+  const relay = createWebClientsRelay({
+    env,
+    installId: () => "install-test",
+    ensureTunnel,
+    isConnected: () => connected,
+  });
+  return {
+    relay,
+    ensureTunnel,
+    setConnected: (value: boolean) => (connected = value),
+    endWith: (code: number) => ensureTunnel.mock.calls.at(-1)![2](code),
+  };
+}
+
+describe("web clients relay origin", () => {
+  it("keeps a configured address and never opens the relay", async () => {
+    const { relay, ensureTunnel } = relayWith(undefined, {
+      MCPJAM_INSPECTOR_PUBLIC_URL: "https://tunnel.example/some/path",
+    });
+    expect(relay.origin()).toBe("https://tunnel.example");
+    await expect(relay.ensureOrigin("Bearer t")).resolves.toBe(
+      "https://tunnel.example",
+    );
+    expect(relay.state()).toBe("ready");
+    expect(ensureTunnel).not.toHaveBeenCalled();
+  });
+
+  it("opens the relay once with the member's bearer and answers its origin", async () => {
+    const { relay, ensureTunnel } = relayWith();
+    expect(relay.origin()).toBeUndefined();
+    const [a, b] = await Promise.all([
+      relay.ensureOrigin("Bearer t"),
+      relay.ensureOrigin("Bearer t"),
+    ]);
+    expect(a).toBe("https://slug1.tunnels.mcpjam.com");
+    expect(b).toBe(a);
+    expect(ensureTunnel).toHaveBeenCalledTimes(1);
+    expect(ensureTunnel.mock.calls[0]!.slice(0, 2)).toEqual([
+      "install-test",
+      "Bearer t",
+    ]);
+    expect(relay.origin()).toBe(a);
+    expect(relay.state()).toBe("ready");
+  });
+
+  it("reports connecting while the relay socket reconnects", async () => {
+    const { relay, setConnected } = relayWith();
+    await relay.ensureOrigin("Bearer t");
+    setConnected(false);
+    expect(relay.state()).toBe("connecting");
+  });
+
+  it("mints a fresh grant with the last bearer when the grant expires", async () => {
+    const { relay, ensureTunnel, endWith } = relayWith();
+    await relay.ensureOrigin("Bearer t");
+    endWith(4000);
+    expect(relay.origin()).toBeUndefined();
+    await vi.waitFor(() => expect(ensureTunnel).toHaveBeenCalledTimes(2));
+    expect(ensureTunnel.mock.calls[1]![1]).toBe("Bearer t");
+    await vi.waitFor(() =>
+      expect(relay.origin()).toBe("https://slug1.tunnels.mcpjam.com"),
+    );
+  });
+
+  it("leaves a failed re-grant to the next caller's fresh bearer", async () => {
+    const ensureTunnel = vi.fn(
+      async (_id: string, bearer: string | undefined, _onEnded: OnEnded) => {
+        if (bearer === "Bearer stale") throw new Error("Authentication required");
+        return "https://slug1.tunnels.mcpjam.com/?k=s";
+      },
+    );
+    const { relay, endWith } = relayWith(ensureTunnel);
+    await relay.ensureOrigin("Bearer stale").catch(() => undefined);
+    expect(relay.state()).toBe("unreachable");
+    await expect(relay.ensureOrigin("Bearer fresh")).resolves.toBe(
+      "https://slug1.tunnels.mcpjam.com",
+    );
+    endWith(4002);
+    await expect(relay.ensureOrigin("Bearer fresh")).resolves.toBe(
+      "https://slug1.tunnels.mcpjam.com",
+    );
+  });
+
+  it("doesn't take the address back from another copy of this install", async () => {
+    const { relay, ensureTunnel, endWith } = relayWith();
+    await relay.ensureOrigin("Bearer t");
+    endWith(4001);
+    expect(relay.state()).toBe("replaced");
+    await expect(relay.ensureOrigin("Bearer t")).rejects.toBeInstanceOf(
+      WebClientsRelayReplacedError,
+    );
+    expect(ensureTunnel).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps one install id per profile folder", () => {
+    const dir = mkdtempSync(join(tmpdir(), "web-clients-"));
+    const env = { MCPJAM_WEB_CLIENTS_PROFILE_DIR: dir };
+    const ids: string[] = [];
+    const ensureTunnel = vi.fn(async (id: string) => {
+      ids.push(id);
+      return "https://slug1.tunnels.mcpjam.com/?k=s";
+    });
+    return Promise.all([
+      createWebClientsRelay({ env, ensureTunnel }).ensureOrigin("Bearer t"),
+    ]).then(async () => {
+      await createWebClientsRelay({ env, ensureTunnel }).ensureOrigin("Bearer t");
+      expect(ids[0]).toMatch(/^install-[0-9a-f-]{36}$/);
+      expect(ids[1]).toBe(ids[0]);
+      expect(readFileSync(webClientsInstallIdPath(env), "utf8").trim()).toBe(
+        ids[0],
+      );
+    });
+  });
+});
