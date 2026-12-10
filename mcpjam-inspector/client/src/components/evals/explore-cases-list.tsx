@@ -152,7 +152,7 @@ export function ExploreCasesList({
             const leftBorder = caseRowLeftBorder(c._id, aggregate, latest);
             const title = caseRowOutcomeTitle(c._id, aggregate, latest);
             const selected = selectedCaseId === c._id;
-            const a11yPrefix = c.isNegativeTest ? "Negative case — " : "";
+            const a11yPrefix = c.isNegativeTest ? "Negative case: " : "";
             return (
               <button
                 key={c._id}

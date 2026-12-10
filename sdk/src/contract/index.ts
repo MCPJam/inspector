@@ -67,6 +67,8 @@ export {
   sha256Hex,
 } from "./canonical.js";
 
+export { jsonBytesWithin, MAX_CHECKED_SCHEMA_BYTES } from "./json-bytes.js";
+
 export {
   evaluationConfigSnapshotSchema,
   resolvedScoreDefinitionSchema,
@@ -1166,7 +1168,14 @@ export {
   stampScorerRollupIdentities,
 } from "./scorer-rollup.js";
 
-export { caseSourceSchema, type CaseSource } from "./case-source.js";
+export {
+  caseCreateSourceSchema,
+  caseSourceSchema,
+  sessionCaseSourceSchema,
+  type CaseCreateSource,
+  type CaseSource,
+  type SessionCaseSource,
+} from "./case-source.js";
 export {
   buildStageAuthoredCase,
   type StageCaseSource,
@@ -1217,6 +1226,7 @@ export * from "./goal-completion.js";
 export * from "./judge-settings.js";
 export * from "./code-evaluators.js";
 export * from "./swarm-session-verdict.js";
+export * from "./goal-judge-result.js";
 export {
   ITERATION_ERROR_SCORER_ID,
   TOOL_EXECUTION_SCORER_ID,
@@ -1236,6 +1246,15 @@ export * from "./eval-lifecycle.js";
 
 export * from "./recorded-app-case.js";
 export * from "./session-case.js";
+export type {
+  FrozenGoalBlock,
+  FrozenGoalCriterion,
+  ProposedRunCase,
+  ProposedRunCaseBody,
+  ProposedRunSkip,
+  RunCaseNote,
+  RunCaseNoteCode,
+} from "./run-cases.js";
 export * from "./recorded-app-trace.js";
 export * from "./input-answers.js";
 export * from "./tool-approvals.js";

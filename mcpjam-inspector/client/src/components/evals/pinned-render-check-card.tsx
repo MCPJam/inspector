@@ -86,7 +86,7 @@ export function PinnedRenderCheckCard({
         />
       ) : null}
       <p className="text-[11px] text-muted-foreground">
-        No model — this turn calls the tool and renders its widget.
+        This turn calls the tool and renders its widget without a model.
       </p>
     </section>
   );

@@ -66,17 +66,17 @@ describe("CaniuseCapabilityPage", () => {
     renderCapability("event-delivery");
     const nav = within(screen.getByRole("navigation", { name: "Browse capabilities" }));
     const search = nav.getByRole("searchbox", { name: "Search capabilities" });
-    expect(nav.getByRole("link", { name: "MCP Events" })).toHaveAttribute("aria-current", "page");
+    expect(nav.getByRole("link", { name: "Event delivery" })).toHaveAttribute("aria-current", "page");
     fireEvent.change(search, { target: { value: "Sampling" } });
     expect(nav.getByRole("link", { name: "Sampling" })).toHaveAttribute("href", "/capabilities/sampling");
-    expect(nav.queryByText("MCP Events")).not.toBeInTheDocument();
+    expect(nav.queryByText("Event delivery")).not.toBeInTheDocument();
     const sampling = nav.getByRole("link", { name: "Sampling" });
     sampling.focus();
     fireEvent.click(sampling);
     expect(sampling).toHaveFocus();
     expect(search).toHaveValue("Sampling");
     fireEvent.click(nav.getByRole("button", { name: "Clear search" }));
-    expect(nav.getByRole("link", { name: "MCP Events" })).toHaveAttribute("aria-current", "page");
+    expect(nav.getByRole("link", { name: "Event delivery" })).toHaveAttribute("aria-current", "page");
   });
 
   it("restores a mode from the URL, shares the same mode and prepares the PNG", async () => {
@@ -122,10 +122,27 @@ describe("CaniuseCapabilityPage", () => {
     expect(new URL(x.href).searchParams.get("url")).toBe("https://caniuse.dev/capabilities/supported-protocol-versions");
   });
 
+  it.each([
+    ["skills-over-mcp", "Skills over MCP"],
+    ["mcp-events", "Events"],
+    ["client-credentials", "Client Credentials"],
+  ])("lists the %s extension with every client untested", (slug, title) => {
+    renderCapability(slug);
+    expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
+    expect(
+      screen.getByText("No published client results yet."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "No result" })).toBeVisible();
+    expect(
+      screen.queryByRole("region", { name: "Not supported" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/No probe runs yet/)).toBeVisible();
+  });
+
   it("shows Tasks without claiming any published results", () => {
     renderCapability("mcp-tasks");
     expect(
-      screen.getByRole("heading", { name: "MCP Tasks" }),
+      screen.getByRole("heading", { name: "Tasks" }),
     ).toBeInTheDocument();
     expect(
       screen.getByText("No published client results yet."),

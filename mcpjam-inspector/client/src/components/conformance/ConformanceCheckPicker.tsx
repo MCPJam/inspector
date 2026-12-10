@@ -28,14 +28,16 @@ import {
   type CatalogEntry,
 } from "./ConformanceCheckRows";
 import {
-  APPS_CATALOG,
+  appsCatalog,
   OAUTH_ADVICE_CATALOG,
-  OAUTH_CATALOG,
+  OAUTH_SCORABLE_CATALOG,
+  oauthUnscoredCatalog,
   TASKS_ADVICE_CATALOG,
-  TASKS_CATALOG,
+  tasksCatalog,
   protocolAdviceCatalog,
   protocolCatalog,
   shownTasksCatalog,
+  useNewChecksEnabled,
   useTasksUpdateCheckEnabled,
 } from "./conformance-catalogs";
 import { Collapse, SUITE_COPY } from "./conformance-ui";
@@ -45,13 +47,15 @@ export type CheckSuite = "protocol" | "apps" | "tasks";
 
 const CHECK_SUITES = ["protocol", "apps", "tasks"] as const;
 
+/** `newChecks`: whether this user sees the checks behind `conformance-new-checks`. */
 export function checkCatalogs(
   versionPin: ProtocolVersionPin,
+  newChecks = false,
 ): Record<CheckSuite, CatalogEntry[]> {
   return {
-    protocol: protocolCatalog(versionPin),
-    apps: APPS_CATALOG,
-    tasks: TASKS_CATALOG,
+    protocol: protocolCatalog(versionPin, newChecks),
+    apps: appsCatalog(newChecks),
+    tasks: tasksCatalog(newChecks),
   };
 }
 
@@ -103,6 +107,7 @@ export function withPicked(
   catalog: CatalogEntry[],
   ids: string[],
   picked: boolean,
+  newChecks = false,
 ): ConformanceSelection {
   const next = pickedIds(selection, suite, catalog);
   for (const id of ids) {
@@ -117,7 +122,7 @@ export function withPicked(
   const all = (
     adviceSuite
       ? adviceCatalogs("auto")[adviceSuite]
-      : checkCatalogs("auto")[suite as CheckSuite]
+      : checkCatalogs("auto", newChecks)[suite as CheckSuite]
   ).map((entry) => entry.id);
   const kept = all.filter((id) =>
     shown.has(id) ? next.has(id) : stored === undefined || stored.includes(id),
@@ -178,17 +183,19 @@ export function withOAuthStep(
   id: string,
   scored: boolean,
 ): ConformanceSelection {
+  if (oauthUnscoredCatalog(true).some((entry) => entry.id === id))
+    return selection;
   // Checking a box while the flow is off turns it on with only that check
   // counting, as the other suites' rows do.
   const unscored = new Set(
     selection.oauth === false
-      ? OAUTH_CATALOG.map((entry) => entry.id)
+      ? OAUTH_SCORABLE_CATALOG.map((entry) => entry.id)
       : (selection.oauthUnscored ?? []),
   );
   if (scored) unscored.delete(id);
   else unscored.add(id);
   // Nothing left counting: the flow would run for no score, so leave it out.
-  if (OAUTH_CATALOG.every((entry) => unscored.has(entry.id))) {
+  if (OAUTH_SCORABLE_CATALOG.every((entry) => unscored.has(entry.id))) {
     return withOAuthSuite(selection, false);
   }
   const next: ConformanceSelection = { ...selection, oauth: true };
@@ -259,9 +266,10 @@ export function ConformanceCheckPicker({
    */
   inputsSettling?: boolean;
 }) {
+  const newChecks = useNewChecksEnabled();
   const catalogs = {
-    ...checkCatalogs(versionPin),
-    tasks: shownTasksCatalog(useTasksUpdateCheckEnabled()),
+    ...checkCatalogs(versionPin, newChecks),
+    tasks: shownTasksCatalog(useTasksUpdateCheckEnabled(), newChecks),
   };
   const advice = adviceCatalogs(versionPin);
   const adviceCatalog = (suite: AdviceSuite) =>
@@ -284,7 +292,16 @@ export function ConformanceCheckPicker({
               isPicked: (id: string) => picked.has(id),
               onChange: suiteRuns
                 ? (id: string, value: boolean) =>
-                    onChange(withPicked(selection, list, catalog, [id], value))
+                    onChange(
+                      withPicked(
+                        selection,
+                        list,
+                        catalog,
+                        [id],
+                        value,
+                        newChecks,
+                      ),
+                    )
                 : undefined,
             }
           : undefined,
@@ -304,6 +321,7 @@ export function ConformanceCheckPicker({
           catalog,
           catalog.map((entry) => entry.id),
           value,
+          newChecks,
         )
       : next;
   };
@@ -366,6 +384,7 @@ export function ConformanceCheckPicker({
                   catalog,
                   catalog.map((entry) => entry.id),
                   value,
+                  newChecks,
                 );
                 onChange(
                   adviceSuite ? withAllAdvice(next, adviceSuite, value) : next,
@@ -379,7 +398,9 @@ export function ConformanceCheckPicker({
                   : undefined
               }
               onCheckChange={(id, value) =>
-                onChange(withPicked(selection, suite, catalog, [id], value))
+                onChange(
+                  withPicked(selection, suite, catalog, [id], value, newChecks),
+                )
               }
               suiteExtra={renderSuiteExtra?.(suite)}
               renderExtra={renderExtra}
@@ -400,7 +421,8 @@ export function ConformanceCheckPicker({
         <SuiteChecks
           title={SUITE_COPY.oauth.title}
           description={SUITE_COPY.oauth.description}
-          catalog={OAUTH_CATALOG}
+          catalog={OAUTH_SCORABLE_CATALOG}
+          unscoredCatalog={oauthUnscoredCatalog(newChecks)}
           countLabel={countLabel}
           defaultOpen={defaultOpen}
           onSuiteChange={(value) =>
@@ -434,6 +456,7 @@ function SuiteChecks({
   title,
   description,
   catalog,
+  unscoredCatalog,
   countLabel,
   defaultOpen,
   onSuiteChange,
@@ -453,6 +476,7 @@ function SuiteChecks({
   title: string;
   description: string;
   catalog: CatalogEntry[];
+  unscoredCatalog?: CatalogEntry[];
   countLabel: (picked: number, total: number) => string;
   defaultOpen: boolean;
   onSuiteChange: (picked: boolean) => void;
@@ -592,6 +616,14 @@ function SuiteChecks({
             renderTag={renderTag}
             notApplicableReason={notApplicableReason}
           />
+          {unscoredCatalog?.length ? (
+            <div className="border-t border-border/60">
+              <CatalogList
+                catalog={unscoredCatalog}
+                heading="Runs with OAuth without counting toward the score."
+              />
+            </div>
+          ) : null}
           {advice ? (
             <div className="border-t border-border/60">
               <CatalogList

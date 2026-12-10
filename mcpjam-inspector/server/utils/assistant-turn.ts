@@ -266,6 +266,7 @@ export interface RunAssistantTurnOptions
    * unpoliced path.
    */
   harnessToolPolicy?: MCPJamHandlerOptions["harnessToolPolicy"];
+  toolCallTimeoutForServer?: MCPJamHandlerOptions["toolCallTimeoutForServer"];
   /** Reports back what the run FROZE about evidence, as the mint saw it. */
   onHarnessEvidenceDecision?: MCPJamHandlerOptions["onHarnessEvidenceDecision"];
   onHarnessPolicyBlocks?: MCPJamHandlerOptions["onHarnessPolicyBlocks"];
@@ -540,6 +541,7 @@ function buildHandlerOptions(
       ? { harnessToolPolicy: opts.harnessToolPolicy }
       : {}),
     onHarnessPolicyBlocks: opts.onHarnessPolicyBlocks,
+    toolCallTimeoutForServer: opts.toolCallTimeoutForServer,
     onBoxSkillsWritten: opts.onBoxSkillsWritten,
     ...(opts.journeyRunId ? { journeyRunId: opts.journeyRunId } : {}),
     ...(opts.hostId ? { hostId: opts.hostId } : {}),
