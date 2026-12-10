@@ -1,6 +1,12 @@
 /** A finding's problem and suggested fix. */
 import { useRef, useState } from "react";
 import { AlertTriangle, ArrowUpRight, Wrench } from "lucide-react";
+import { USER_VALUE_STAGE_LABELS } from "@mcpjam/sdk/contract";
+import { Badge } from "@mcpjam/design-system/badge";
+import {
+  VerdictBadge,
+  type VerdictTone,
+} from "@/components/conformance/conformance-ui";
 import { CopyFixPromptButton } from "@/components/shared/CopyFixPromptButton";
 import {
   Sheet,
@@ -100,6 +106,60 @@ export function findingTargetLabel(finding: ActionableFinding): string | null {
     : OWNERS[finding.actionTarget] ?? null;
 }
 
+type Severity = NonNullable<ActionableFinding["severity"]>;
+
+const SEVERITY_TONE: Record<Severity, VerdictTone> = {
+  critical: "danger",
+  high: "danger",
+  medium: "warning",
+  low: "neutral",
+  info: "neutral",
+};
+
+/** A finding's severity, Critical to Info, as an uppercase chip. */
+export function FindingSeverityBadge({ severity }: { severity: Severity }) {
+  return (
+    <VerdictBadge
+      label={severity.toUpperCase()}
+      tone={SEVERITY_TONE[severity]}
+    />
+  );
+}
+
+/** What one affected unit is called: evals count iterations, swarms sessions. */
+function unitNoun(finding: ActionableFinding): "iteration" | "session" {
+  return finding.affected.unit === "sessions" ? "session" : "iteration";
+}
+
+/**
+ * A report finding's severity, User Value Chain stage and share of sessions.
+ * Eval findings carry no stage, so they show none of it.
+ */
+export function FindingClassification({
+  finding,
+}: {
+  finding: ActionableFinding;
+}) {
+  if (!finding.stage) return null;
+  return (
+    <div
+      className="flex flex-wrap items-center gap-2"
+      data-testid="unified-finding-classification"
+    >
+      {finding.severity ? (
+        <FindingSeverityBadge severity={finding.severity} />
+      ) : null}
+      <Badge variant="outline" className="font-normal">
+        {USER_VALUE_STAGE_LABELS[finding.stage]}
+      </Badge>
+      <span className="text-xs tabular-nums text-muted-foreground">
+        {finding.affected.count} of {finding.affected.total}{" "}
+        {finding.affected.unit}
+      </span>
+    </div>
+  );
+}
+
 export function FindingDetailsContent({
   finding,
   provenance,
@@ -129,11 +189,15 @@ export function FindingDetailsContent({
           .map((e) => e.iterationId!),
     ),
   ];
+  const unit = unitNoun(finding);
   const affectedRows: AffectedIterationRow[] = affectedIds.map(
     (id) =>
       iterationRows[id] ?? {
         iterationId: id,
-        caseTitle: "Iteration not loaded on this page",
+        caseTitle:
+          unit === "session"
+            ? "Session not loaded on this page"
+            : "Iteration not loaded on this page",
         iterationNumber: null,
         client: null,
         model: null,
@@ -196,17 +260,17 @@ export function FindingDetailsContent({
       <section className="border-t border-border/60 pt-5">
         <h5 className="mb-3 font-semibold">
           {finding.affected.count === 1
-            ? "Affected iteration"
-            : `Affected iterations · ${finding.affected.count} of ${finding.affected.total}`}
+            ? `Affected ${unit}`
+            : `Affected ${unit}s · ${finding.affected.count} of ${finding.affected.total}`}
         </h5>
         <AffectedIterationsList
           rows={affectedRows}
           total={finding.affected.count}
-          ariaLabel="Affected iterations"
+          ariaLabel={`Affected ${unit}s`}
+          unit={unit}
           {...(onOpenEvidence
             ? {
-                onOpen: (id: string) =>
-                  onOpenEvidence({ kind: "iteration", id }),
+                onOpen: (id: string) => onOpenEvidence({ kind: unit, id }),
               }
             : {})}
         />
@@ -292,7 +356,7 @@ export function FindingDetailsContent({
           {aiWording ? <p>Wording by AI from cited evidence.</p> : null}
           {aiUnproven ? (
             <p>
-              Suggested cause, not proven. Rerun the affected iterations to test
+              Suggested cause, not proven. Rerun the affected {unit}s to test
               the change.
             </p>
           ) : null}
@@ -305,8 +369,8 @@ export function FindingDetailsContent({
           ) : null}
           {judgeCoverage ? (
             <p data-testid="unified-finding-judge-coverage">
-              {judgeCoverage}. Ungraded iterations are not counted as passing
-              this judge.
+              {judgeCoverage}. Ungraded {unit}s are not counted as passing this
+              judge.
             </p>
           ) : null}
         </div>
@@ -364,6 +428,11 @@ export function FindingSummary({
       data-action-target={finding.actionTarget}
       data-actionability={finding.actionability}
     >
+      {finding.stage ? (
+        <div className="mb-4">
+          <FindingClassification finding={finding} />
+        </div>
+      ) : null}
       <div
         className="grid grid-cols-1 md:grid-cols-2"
         aria-label={lead ? "Primary finding" : "Additional finding"}
