@@ -24,7 +24,7 @@ import { SWARM_QUERIES, type SwarmOverview } from "@/lib/swarm-api";
 import { cn } from "@/lib/utils";
 import { SwarmsEmptyHero } from "./swarms-empty-hero";
 import type { FindingsPersonaDoc } from "./findings/findings-derivation";
-import { PersonaPixelAvatar } from "./persona-pixel-avatar";
+import { SwarmPersonaPill } from "./swarm-persona-pill";
 import { SwarmOverviewReport } from "./swarm-overview-report";
 import { describeSwarmIdentity } from "./swarm-run-header";
 import { overviewWaves } from "./swarm-run-wave";
@@ -465,23 +465,7 @@ function PersonaPills({
     <span className="flex w-full min-w-0 items-center gap-1.5">
       {names.slice(0, 2).map((name) => {
         const persona = personas.find((item) => item.name === name);
-        return (
-          <Badge
-            key={name}
-            variant="outline"
-            title={name}
-            className="h-6 min-w-0 shrink justify-start gap-1 rounded-full bg-background py-0 pr-2 pl-1 font-normal"
-          >
-            <PersonaPixelAvatar
-              seed={persona?._id ?? name}
-              shapeIndex={persona?.avatarShape}
-              paletteIndex={persona?.avatarPalette}
-              size="sm"
-              className="size-5! animate-none [&>svg]:size-5"
-            />
-            <span className="min-w-0 truncate">{name}</span>
-          </Badge>
-        );
+        return <SwarmPersonaPill key={name} name={name} persona={persona} />;
       })}
       {hidden.length > 0 && (
         <Tooltip>

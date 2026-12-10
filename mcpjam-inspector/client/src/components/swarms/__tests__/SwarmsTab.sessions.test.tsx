@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { JourneySessionRow } from "@/lib/swarm-api";
 
 // NewJourneyButton's Advanced → Judge section pulls the model catalog via
 // useAvailableModels (AppStateProvider-coupled); these tests render SwarmsTab
@@ -132,6 +133,7 @@ let projectSessionsStatus:
   | "LoadingMore"
   | "Exhausted" = "Exhausted";
 const projectSessionsLoadMore = vi.fn();
+let additionalProjectSessions: JourneySessionRow[] = [];
 let personaSessionsStatus: "CanLoadMore" | "LoadingMore" | "Exhausted" =
   "Exhausted";
 const personaSessionsLoadMore = vi.fn();
@@ -236,6 +238,7 @@ vi.mock("convex/react", () => ({
                   chatSessionId: "synth_run-1_host-2_0",
                   firstMessagePreview: "hola",
                 },
+                ...additionalProjectSessions,
               ],
         status: projectSessionsStatus,
         loadMore: projectSessionsLoadMore,
@@ -309,6 +312,7 @@ import { openPersonasTab } from "./swarms-tab-test-helpers";
 beforeEach(() => {
   paginatedCalls.length = 0;
   projectSessionsStatus = "Exhausted";
+  additionalProjectSessions = [];
   projectSessionsLoadMore.mockReset();
   personaSessionsStatus = "Exhausted";
   personaSessionsLoadMore.mockReset();
@@ -453,11 +457,17 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
     expect(screen.queryByText("Loading sessions…")).toBeNull();
 
     rerender(panel("run-1"));
-    expect(screen.getByText("Select a conversation to view")).toBeInTheDocument();
     expect(screen.getByText("hello")).toBeInTheDocument();
   });
 
-  it("keeps project-wide session metrics on the top-level Sessions tab", () => {
+  it("shows selected-run metrics on the top-level Sessions tab", () => {
+    additionalProjectSessions = [{
+      ...session,
+      id: "thread-other-run",
+      journeyRunId: "run-other",
+      firstMessagePreview: "another opening message",
+      conversation: { goal: "Review the other run" },
+    }];
     render(
       <SwarmsSessionsPanel
         projectId="proj-1"
@@ -471,7 +481,13 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
     expect(
       within(panel).getByTestId("swarm-sessions-metric-shell"),
     ).toBeInTheDocument();
-    expect(within(panel).getByText(/653 sessions in scope/i)).toBeInTheDocument();
+    expect(within(panel).getByText(/14 sessions in scope/i)).toBeInTheDocument();
+    expect(within(panel).queryByText(/653 sessions in scope/i)).toBeNull();
+    expect(within(panel).getByText("hello")).toBeInTheDocument();
+    expect(within(panel).queryByText("another opening message")).toBeNull();
+    fireEvent.click(within(panel).getByRole("button", { name: /Review the other run/ }));
+    expect(within(panel).queryByText("hello")).toBeNull();
+    expect(within(panel).getByText("another opening message")).toBeInTheDocument();
   });
 
   it("opens the specific run named in a run-only deep link", async () => {
@@ -661,7 +677,7 @@ describe("SwarmsTab — top-level Journeys view", () => {
       within(panel).getByTestId("swarms-sessions-persona-filter")
     ).toHaveTextContent("All personas");
 
-    // Select via preview text — name appears twice (title + persona badge).
+    // The opening message leads the conversation row.
     fireEvent.click(within(panel).getByText("hello"));
 
     const viewer = await screen.findByTestId("viewer");
@@ -673,6 +689,9 @@ describe("SwarmsTab — top-level Journeys view", () => {
     expect(viewer.getAttribute("data-hide-internal-screenshot-calls")).toBe(
       "true",
     );
+    fireEvent.click(screen.getByRole("button", { name: "Back to conversations" }));
+    expect(within(panel).getByText("hello")).toBeInTheDocument();
+    expect(screen.queryByTestId("viewer")).toBeNull();
   });
 
   it("filters the visible list by client (host) without changing the query", async () => {

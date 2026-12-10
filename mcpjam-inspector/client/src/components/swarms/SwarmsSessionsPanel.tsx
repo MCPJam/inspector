@@ -1,17 +1,8 @@
-/**
- * Flat Sessions browser for Swarms — list + detail over project `chatSessions`
- * with `sourceType: "swarm"`. Defaults to all personas; the top-bar persona
- * picker narrows to `listSessionsByPersona`. Mirrors the Scenarios Sessions layout.
- */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePaginatedQuery } from "convex/react";
-import { MessageSquare } from "lucide-react";
+import { ArrowLeft, MessageSquare } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
-import {
-  ResizableHandle,
-  ResizablePanel,
-  ResizablePanelGroup,
-} from "@/components/ui/resizable";
+import { ScrollArea } from "@mcpjam/design-system/scroll-area";
 import {
   Select,
   SelectContent,
@@ -19,10 +10,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@mcpjam/design-system/select";
-import {
-  SessionListChrome,
-  ShareUsageThreadList,
-} from "@/components/connection/share-usage/ShareUsageThreadList";
 import { sessionCountLabel } from "@/components/connection/share-usage/session-list-format";
 import { ShareUsageThreadDetail } from "@/components/connection/share-usage/ShareUsageThreadDetail";
 import {
@@ -40,13 +27,17 @@ import {
   SWARM_QUERIES,
   groupSwarmSessionsByGoal,
   groupSwarmSessionsByRun,
-  journeySessionRowToThread,
   type JourneySessionRow,
 } from "@/lib/swarm-api";
 
-type SessionsGroupBy = "session" | "run" | "goal";
 import { buildSwarmPath } from "@/lib/app-navigation";
 import type { ProjectLinkTarget } from "@/components/sharing/project-link-share";
+import { SwarmSessionConversationRow } from "./swarm-session-conversation-row";
+import { SwarmSessionsRunHistory, swarmSessionRunLabel } from "./swarm-sessions-run-history";
+import type { SwarmPersonaIdentity } from "./swarm-persona-pill";
+import { cn } from "@/lib/utils";
+
+type SessionsGroupBy = "session" | "run" | "goal";
 
 export function SwarmsSessionsPanel({
   projectId,
@@ -61,7 +52,7 @@ export function SwarmsSessionsPanel({
   journeyRunIds,
 }: {
   projectId: string;
-  personas: ReadonlyArray<{ _id: string; name: string; role?: string }>;
+  personas: readonly SwarmPersonaIdentity[];
   /** Project hosts — resolves display names for the host filter. */
   hosts?: ReadonlyArray<{ hostId: string; name: string }>;
   /** When set, narrows the list to that persona; `null` = all project sessions. */
@@ -82,7 +73,6 @@ export function SwarmsSessionsPanel({
   journeyRunIds?: ReadonlyArray<string> | ReadonlySet<string>;
 }) {
   const filtered = Boolean(personaRefId);
-  const personaName = personas.find((p) => p._id === personaRefId)?.name;
   const queryName = filtered
     ? SWARM_QUERIES.listSessionsByPersona
     : SWARM_QUERIES.listSessionsByProject;
@@ -148,6 +138,7 @@ export function SwarmsSessionsPanel({
   );
 
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
+  const [selectedRunId, setSelectedRunId] = useState<string | null>();
 
   // Reset selection when the persona filter changes; re-seed from the deep
   // link when it still applies.
@@ -156,6 +147,7 @@ export function SwarmsSessionsPanel({
     if (prevPersonaRef.current === personaRefId) return;
     prevPersonaRef.current = personaRefId;
     setHostFilter(null);
+    setSelectedRunId(undefined);
     setSelectedThreadId(initialThreadId ?? null);
   }, [personaRefId, initialThreadId]);
 
@@ -180,8 +172,10 @@ export function SwarmsSessionsPanel({
   }
   useEffect(() => {
     if (appliedInitialRef.current || !initialThreadId) return;
-    if (rows.some((r) => r.id === initialThreadId)) {
+    const linkedRow = rows.find((row) => row.id === initialThreadId);
+    if (linkedRow) {
       appliedInitialRef.current = true;
+      setSelectedRunId(linkedRow.journeyRunId ?? null);
       setSelectedThreadId(initialThreadId);
     }
   }, [initialThreadId, rows]);
@@ -215,16 +209,17 @@ export function SwarmsSessionsPanel({
     // budget, so the walk continues until the cap and then stops.
   }, [status, loadMore, autoPagingAllowed, autoPagesLoaded]);
 
-  const threads = useMemo(
-    () => rows.map((r) => journeySessionRowToThread(r, personaName)),
-    [rows, personaName]
-  );
-  const threadsById = useMemo(
-    () => new Map(threads.map((thread) => [thread._id, thread])),
-    [threads]
-  );
   const runGroups = useMemo(() => groupSwarmSessionsByRun(rows), [rows]);
   const goalGroups = useMemo(() => groupSwarmSessionsByGoal(rows), [rows]);
+  const byRun = groupBy === "run";
+  const activeRun =
+    runGroups.find((group) => group.runId === selectedRunId) ?? runGroups[0];
+  const activeRunMetricIds = useMemo(
+    () => (activeRun?.runId ? [activeRun.runId] : undefined),
+    [activeRun?.runId],
+  );
+  const labelForRun = (group: (typeof runGroups)[number]) =>
+    swarmSessionRunLabel(group, runLabels, goalLabels);
   const canLoadMore =
     status === "CanLoadMore" || status === "LoadingMore";
   const isGrouped = groupBy === "run" || groupBy === "goal";
@@ -236,6 +231,21 @@ export function SwarmsSessionsPanel({
   const selectedRow = useMemo(
     () => rows.find((r) => r.id === selectedThreadId) ?? null,
     [rows, selectedThreadId]
+  );
+
+  const renderRow = (row: JourneySessionRow) => (
+    <SwarmSessionConversationRow
+      key={row.id}
+      row={row}
+      goalLabel={row.journeyRefId ? goalLabels?.get(row.journeyRefId) : undefined}
+      hostName={hosts.find((host) => host.hostId === row.hostId)?.name}
+      persona={personas.find((persona) => persona._id === row.personaRefId)}
+      selected={row.id === selectedThreadId}
+      onSelect={() => {
+        setSelectedRunId(row.journeyRunId ?? null);
+        setSelectedThreadId(row.id);
+      }}
+    />
   );
 
   function sessionTarget(row: JourneySessionRow): ProjectLinkTarget | null {
@@ -263,167 +273,184 @@ export function SwarmsSessionsPanel({
       ? <span role="status">Loading sessions…</span>
       : groupBy === "run" || groupBy === "goal"
         ? null
-        : sessionCountLabel(threads.length, { canLoadMore });
+        : sessionCountLabel(rows.length, { canLoadMore });
 
-  const filterTriggerClass = "h-7 w-auto min-w-0 gap-1.5 px-2.5 text-xs";
+  const filterTriggerClass = "w-auto max-w-full min-w-0";
 
   return (
     <div
       className="flex h-full min-h-0 flex-col"
       data-testid="swarms-sessions-panel"
     >
-      <ErrorBoundary fallback={null}>
-        <SwarmSessionsMetricStrip
-          projectId={projectId}
-          personaRefId={personaRefId}
-          journeyRunIds={metricRunIds}
-        />
-      </ErrorBoundary>
-
-      <div className="min-h-0 flex-1 overflow-hidden">
-        <ResizablePanelGroup direction="horizontal" className="h-full">
-          <ResizablePanel defaultSize={32} minSize={22}>
-            <div className="flex h-full min-h-0 flex-col overflow-hidden">
-              <SessionListChrome
-                countLabel={
-                  listCountLabel ??
-                  (groupBy === "goal" ? (
-                    <SwarmSessionsGroupCount
-                      groups={goalGroups}
-                      canLoadMore={canLoadMore}
-                      unit="goal"
-                    />
-                  ) : (
-                    <SwarmSessionsGroupCount
-                      groups={runGroups}
-                      canLoadMore={canLoadMore}
-                      unit="run"
-                    />
-                  ))
-                }
-              >
-                <Select
-                  value={groupBy}
-                  onValueChange={(value) => {
-                    if (
-                      value === "run" ||
-                      value === "goal" ||
-                      value === "session"
-                    ) {
-                      setGroupBy(value);
-                    }
-                  }}
-                >
-                  <SelectTrigger
-                    data-testid="swarms-sessions-group-by"
-                    className={filterTriggerClass}
-                    aria-label="Group sessions by"
-                  >
-                    <SelectValue placeholder="Group by sessions" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="session">By session</SelectItem>
-                    <SelectItem value="run">By run</SelectItem>
-                    <SelectItem value="goal">By goal</SelectItem>
-                  </SelectContent>
-                </Select>
-                <Select
-                  value={personaRefId ?? "all"}
-                  onValueChange={(value) =>
-                    onPersonaRefIdChange(value === "all" ? null : value)
-                  }
-                >
-                  <SelectTrigger
-                    data-testid="swarms-sessions-persona-filter"
-                    className={filterTriggerClass}
-                    aria-label="Filter sessions by persona"
-                  >
-                    <SelectValue placeholder="Personas" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All personas</SelectItem>
-                    {personas.map((persona) => (
-                      <SelectItem key={persona._id} value={persona._id}>
-                        {persona.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {hostOptions.length > 0 ? (
-                  <Select
-                    value={hostFilter ?? "all"}
-                    onValueChange={(value) =>
-                      setHostFilter(value === "all" ? null : value)
-                    }
-                  >
-                    <SelectTrigger
-                      data-testid="swarms-sessions-host-filter"
-                      className={filterTriggerClass}
-                      aria-label="Filter sessions by client"
-                    >
-                      <SelectValue placeholder="Clients" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">All clients</SelectItem>
-                      {hostOptions.map((h) => (
-                        <SelectItem key={h.hostId} value={h.hostId}>
-                          {h.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                ) : null}
-                {status === "CanLoadMore" && !autoPagingAllowed ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="ml-auto h-7 shrink-0 text-xs"
-                    data-testid="swarms-sessions-load-more"
-                    // One click, one page. Resetting the budget here would
-                    // re-arm auto-paging and drain several more pages on top
-                    // of this click — the opposite of handing the reader the
-                    // pace.
-                    onClick={() => loadMore(DEFAULT_PAGE_SIZE)}
-                  >
-                    Load more
-                  </Button>
-                ) : null}
-              </SessionListChrome>
-              <div className="min-h-0 flex-1 overflow-hidden">
-                {isLoadingSessions ? (
-                  <SwarmSessionListSkeleton grouped={isGrouped} />
-                ) : isGrouped ? (
-                  <SwarmSessionsGroupedList
-                    groups={groupBy === "goal" ? goalGroups : runGroups}
-                    threadsById={threadsById}
-                    selectedThreadId={selectedThreadId}
-                    onSelectThread={setSelectedThreadId}
-                    runLabels={groupBy === "goal" ? goalLabels : runLabels}
-                    groupUnit={groupBy === "goal" ? "goal" : "run"}
-                  />
-                ) : (
-                  <ShareUsageThreadList
-                    threads={threads}
-                    selectedThreadId={selectedThreadId}
-                    onSelectThread={setSelectedThreadId}
-                  />
-                )}
-              </div>
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-4 py-3">
+        <div className="mr-auto text-sm font-semibold text-card-foreground">
+          {listCountLabel ??
+            (groupBy === "goal" ? (
+              <SwarmSessionsGroupCount
+                groups={goalGroups}
+                canLoadMore={canLoadMore}
+                unit="goal"
+              />
+            ) : (
+              <SwarmSessionsGroupCount
+                groups={runGroups}
+                canLoadMore={canLoadMore}
+                unit="run"
+              />
+            ))}
+        </div>
+        <Select
+          value={groupBy}
+          onValueChange={(value) => {
+            if (
+              value === "run" ||
+              value === "goal" ||
+              value === "session"
+            ) {
+              setGroupBy(value);
+            }
+          }}
+        >
+          <SelectTrigger
+            data-testid="swarms-sessions-group-by"
+            className={filterTriggerClass}
+            aria-label="Group sessions by"
+          >
+            <SelectValue placeholder="Group by sessions" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="session">By session</SelectItem>
+            <SelectItem value="run">By run</SelectItem>
+            <SelectItem value="goal">By goal</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select
+          value={personaRefId ?? "all"}
+          onValueChange={(value) =>
+            onPersonaRefIdChange(value === "all" ? null : value)
+          }
+        >
+          <SelectTrigger
+            data-testid="swarms-sessions-persona-filter"
+            className={filterTriggerClass}
+            aria-label="Filter sessions by persona"
+          >
+            <SelectValue placeholder="Personas" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All personas</SelectItem>
+            {personas.map((persona) => (
+              <SelectItem key={persona._id} value={persona._id}>
+                {persona.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {hostOptions.length > 0 ? (
+          <Select
+            value={hostFilter ?? "all"}
+            onValueChange={(value) =>
+              setHostFilter(value === "all" ? null : value)
+            }
+          >
+            <SelectTrigger
+              data-testid="swarms-sessions-host-filter"
+              className={filterTriggerClass}
+              aria-label="Filter sessions by client"
+            >
+              <SelectValue placeholder="Clients" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All clients</SelectItem>
+              {hostOptions.map((h) => (
+                <SelectItem key={h.hostId} value={h.hostId}>
+                  {h.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : null}
+        {status === "CanLoadMore" && !autoPagingAllowed ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="shrink-0"
+            data-testid="swarms-sessions-load-more"
+            // One click, one page. Resetting the budget here would
+            // re-arm auto-paging and drain several more pages on top
+            // of this click — the opposite of handing the reader the
+            // pace.
+            onClick={() => loadMore(DEFAULT_PAGE_SIZE)}
+          >
+            Load more
+          </Button>
+        ) : null}
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
+        <div
+          className={cn(
+            "h-48 max-h-[40%] min-h-0 shrink-0 overflow-hidden border-b lg:h-auto lg:max-h-none lg:w-[clamp(14rem,30%,24rem)] lg:border-r lg:border-b-0",
+            selectedRow && "hidden lg:block",
+          )}
+        >
+          {isLoadingSessions ? (
+            <SwarmSessionListSkeleton grouped={isGrouped} />
+          ) : byRun ? (
+            <SwarmSessionsRunHistory
+              groups={runGroups}
+              activeGroup={activeRun}
+              labelFor={labelForRun}
+              onSelect={(group) => {
+                setSelectedRunId(group.runId);
+                setSelectedThreadId(null);
+              }}
+            />
+          ) : groupBy === "goal" ? (
+            <SwarmSessionsGroupedList
+              groups={goalGroups}
+              renderRow={renderRow}
+              selectedThreadId={selectedThreadId}
+              runLabels={goalLabels}
+              groupUnit="goal"
+            />
+          ) : (
+            <ScrollArea className="h-full">{rows.map(renderRow)}</ScrollArea>
+          )}
+        </div>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          {byRun && activeRun && !isLoadingSessions && (
+            <h2 className="shrink-0 px-4 pt-3 pb-2 text-base font-semibold break-words">
+              {labelForRun(activeRun)}
+            </h2>
+          )}
+          {(!byRun || activeRun?.runId) && (
+            <ErrorBoundary fallback={null}>
+              <SwarmSessionsMetricStrip
+                projectId={projectId}
+                personaRefId={personaRefId}
+                journeyRunIds={byRun ? activeRunMetricIds ?? metricRunIds : metricRunIds}
+              />
+            </ErrorBoundary>
+          )}
+          {selectedRow && (
+            <div className={cn("shrink-0 border-b px-3 py-1", !byRun && "lg:hidden")}>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setSelectedThreadId(null)}>
+                <ArrowLeft aria-hidden />
+                Back to conversations
+              </Button>
             </div>
-          </ResizablePanel>
-          <ResizableHandle withHandle />
-          <ResizablePanel defaultSize={68} minSize={40}>
-            <div className="h-full overflow-hidden">
+          )}
+          <div className="min-h-0 flex-1 overflow-hidden">
               {isLoadingSessions ? (
-                <SwarmSessionDetailSkeleton />
-              ) : selectedThreadId ? (
+                byRun ? <SwarmSessionListSkeleton grouped={false} /> : <SwarmSessionDetailSkeleton />
+              ) : selectedRow ? (
                 <ShareUsageThreadDetail
-                  threadId={selectedThreadId}
-                  shareTarget={selectedRow ? sessionTarget(selectedRow) : null}
+                  threadId={selectedRow.id}
+                  shareTarget={sessionTarget(selectedRow)}
                   hideInternalScreenshotCalls
                   promote={
-                    selectedRow?.projectId
+                    selectedRow.projectId
                       ? {
                           projectId: selectedRow.projectId,
                           // The Swarms route is gated at project member
@@ -433,16 +460,22 @@ export function SwarmsSessionsPanel({
                       : undefined
                   }
                 />
+              ) : byRun && activeRun ? (
+                <ScrollArea className="h-full">
+                  <section aria-label="Conversations">
+                    {activeRun.rows.map(renderRow)}
+                  </section>
+                </ScrollArea>
               ) : (
                 <div className="flex h-full items-center justify-center px-6">
                   <div className="text-center">
                     <MessageSquare className="mx-auto mb-2 h-8 w-8 text-muted-foreground/50" />
                     <p className="text-sm text-muted-foreground">
-                      {threads.length === 0
+                      {rows.length === 0
                         ? emptyListCopy
                         : "Select a conversation to view"}
                     </p>
-                    {!filtered && threads.length === 0 ? (
+                    {!filtered && rows.length === 0 ? (
                       <p className="mt-1 text-xs text-muted-foreground/70">
                         Run a goal to generate sessions, or filter by persona.
                       </p>
@@ -451,8 +484,7 @@ export function SwarmsSessionsPanel({
                 </div>
               )}
             </div>
-          </ResizablePanel>
-        </ResizablePanelGroup>
+        </div>
       </div>
     </div>
   );

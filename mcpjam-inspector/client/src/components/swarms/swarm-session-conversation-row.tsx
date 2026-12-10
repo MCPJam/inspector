@@ -1,0 +1,66 @@
+import { Badge } from "@mcpjam/design-system/badge";
+import { ChevronRight } from "lucide-react";
+import type { JourneySessionRow } from "@/lib/swarm-api";
+import { cn } from "@/lib/utils";
+import { JourneyHostLogoMark } from "./journey-host-logo";
+import { SwarmPersonaPill, type SwarmPersonaIdentity } from "./swarm-persona-pill";
+
+const startTime = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "short",
+  timeStyle: "medium",
+});
+
+export function SwarmSessionConversationRow({
+  row,
+  goalLabel,
+  hostName,
+  persona,
+  selected,
+  onSelect,
+}: {
+  row: JourneySessionRow;
+  goalLabel?: string;
+  hostName?: string;
+  persona?: SwarmPersonaIdentity;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const title =
+    row.firstMessagePreview?.trim() ||
+    row.conversation?.goal.trim() ||
+    goalLabel ||
+    "Swarm conversation";
+  const personaName =
+    persona?.name ?? row.personaLabel ?? row.visitorDisplayName ?? "Unknown persona";
+  const clientName = row.conversation?.clientName || hostName || "Unknown client";
+
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      aria-pressed={selected}
+      className={cn(
+        "flex w-full min-w-0 items-center gap-3 border-b px-4 py-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+        selected ? "bg-muted" : "hover:bg-muted/50",
+      )}
+    >
+      <span className="min-w-0 flex-1 space-y-1.5">
+        <span className="line-clamp-2 text-sm font-medium break-words">{title}</span>
+        <span className="flex flex-wrap items-center gap-1.5">
+          <SwarmPersonaPill name={personaName} persona={persona} />
+          <Badge variant="secondary" className="h-6 min-w-0 gap-1 font-normal">
+            <JourneyHostLogoMark label={clientName} hostStyle={row.conversation?.hostStyle} />
+            <span className="min-w-0 truncate">{clientName}</span>
+          </Badge>
+          <time
+            className="text-xs text-muted-foreground"
+            dateTime={new Date(row.startedAt).toISOString()}
+          >
+            {startTime.format(row.startedAt)}
+          </time>
+        </span>
+      </span>
+      <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+    </button>
+  );
+}
