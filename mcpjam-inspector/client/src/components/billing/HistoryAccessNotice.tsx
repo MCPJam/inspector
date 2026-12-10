@@ -2,51 +2,64 @@ import { useSyncExternalStore } from "react";
 import { Clock } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@mcpjam/design-system/cn";
-import { useOrganizationBillingStatus } from "@/hooks/useOrganizationBilling";
+import type { PremiumnessState } from "@/hooks/useOrganizationBilling";
 import { buildOrganizationPath, useAppNavigate } from "@/lib/app-navigation";
-import { HISTORY_ACCESS_UPGRADE_COPY } from "@/lib/billing-entitlements";
+import {
+  HISTORY_ACCESS_UPGRADE_COPY,
+  isBillingEnforcementActive,
+} from "@/lib/billing-entitlements";
 
-let activeBillingOrganizationId: string | null = null;
-const orgListeners = new Set<() => void>();
-
-export function setActiveBillingOrganizationId(orgId: string | null): void {
-  if (activeBillingOrganizationId === orgId) return;
-  activeBillingOrganizationId = orgId;
-  queueMicrotask(() => {
-    orgListeners.forEach((listener) => listener());
-  });
+export interface FreeHistoryAccessState {
+  organizationId: string | null;
+  isLimited: boolean;
 }
 
-function subscribeActiveBillingOrg(listener: () => void): () => void {
-  orgListeners.add(listener);
-  return () => {
-    orgListeners.delete(listener);
-  };
-}
+let freeHistoryAccessState: FreeHistoryAccessState = {
+  organizationId: null,
+  isLimited: false,
+};
+const stateListeners = new Set<() => void>();
 
-export function useActiveBillingOrganizationId(): string | null {
-  return useSyncExternalStore(
-    subscribeActiveBillingOrg,
-    () => activeBillingOrganizationId,
-    () => null,
+export function isFreeHistoryAccessLimited(
+  premiumness: PremiumnessState | undefined,
+): boolean {
+  return (
+    isBillingEnforcementActive(premiumness) &&
+    premiumness?.effectivePlan === "free" &&
+    premiumness?.source !== "trial"
   );
 }
 
-export function useFreeHistoryAccess(organizationId?: string | null) {
-  const activeOrgId = useActiveBillingOrganizationId();
-  const resolvedOrgId = organizationId ?? activeOrgId;
-  const billing = useOrganizationBillingStatus(resolvedOrgId);
-  const isLimited =
-    !!resolvedOrgId &&
-    !!billing &&
-    billing.billingConfigured &&
-    billing.effectivePlan === "free" &&
-    billing.trialStatus !== "active";
+export function setFreeHistoryAccessState(next: FreeHistoryAccessState): void {
+  if (
+    freeHistoryAccessState.organizationId === next.organizationId &&
+    freeHistoryAccessState.isLimited === next.isLimited
+  ) {
+    return;
+  }
+  freeHistoryAccessState = next;
+  queueMicrotask(() => {
+    stateListeners.forEach((listener) => listener());
+  });
+}
 
+function subscribeFreeHistoryAccess(listener: () => void): () => void {
+  stateListeners.add(listener);
+  return () => {
+    stateListeners.delete(listener);
+  };
+}
+
+export function useFreeHistoryAccess(organizationId?: string | null) {
+  const snapshot = useSyncExternalStore(
+    subscribeFreeHistoryAccess,
+    () => freeHistoryAccessState,
+    () => freeHistoryAccessState,
+  );
+  const resolvedOrgId = organizationId ?? snapshot.organizationId;
   return {
-    isLimited,
+    isLimited: snapshot.isLimited && !!resolvedOrgId,
     organizationId: resolvedOrgId,
-    canManageBilling: billing?.canManageBilling ?? false,
   };
 }
 

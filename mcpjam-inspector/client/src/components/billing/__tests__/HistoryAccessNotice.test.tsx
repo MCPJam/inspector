@@ -1,9 +1,11 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { ConvexError } from "convex/values";
+import type { PremiumnessState } from "@/hooks/useOrganizationBilling";
 import {
   HistoryAccessNotice,
-  setActiveBillingOrganizationId,
+  isFreeHistoryAccessLimited,
+  setFreeHistoryAccessState,
 } from "../HistoryAccessNotice";
 import {
   getBillingErrorMessage,
@@ -13,7 +15,6 @@ import {
 } from "@/lib/billing-entitlements";
 
 const mockNavigate = vi.fn();
-const mockUseOrganizationBillingStatus = vi.fn();
 
 vi.mock("@/lib/app-navigation", () => ({
   useAppNavigate: () => mockNavigate,
@@ -21,24 +22,45 @@ vi.mock("@/lib/app-navigation", () => ({
     `/organizations/${orgId}/${section}`,
 }));
 
-vi.mock("@/hooks/useOrganizationBilling", () => ({
-  useOrganizationBillingStatus: (...args: unknown[]) =>
-    mockUseOrganizationBillingStatus(...args),
-}));
+function makePremiumness(
+  overrides: Partial<PremiumnessState> = {},
+): PremiumnessState {
+  return {
+    plan: "free",
+    enforcementState: "active",
+    effectivePlan: "free",
+    billingInterval: null,
+    source: "free",
+    decisionRequired: false,
+    gates: [],
+    ...overrides,
+  };
+}
 
 describe("HistoryAccessNotice", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    setActiveBillingOrganizationId("org_free");
+    setFreeHistoryAccessState({ organizationId: null, isLimited: false });
+  });
+
+  it("enforces Free history limit only when billing enforcement is active and outside trial", () => {
+    expect(isFreeHistoryAccessLimited(makePremiumness())).toBe(true);
+    expect(
+      isFreeHistoryAccessLimited(
+        makePremiumness({ enforcementState: "disabled" }),
+      ),
+    ).toBe(false);
+    expect(
+      isFreeHistoryAccessLimited(makePremiumness({ effectivePlan: "pro" })),
+    ).toBe(false);
+    expect(
+      isFreeHistoryAccessLimited(makePremiumness({ source: "trial" })),
+    ).toBe(false);
+    expect(isFreeHistoryAccessLimited(undefined)).toBe(false);
   });
 
   it("renders exact 7-day notice and navigates to plans on Free", () => {
-    mockUseOrganizationBillingStatus.mockReturnValue({
-      billingConfigured: true,
-      effectivePlan: "free",
-      trialStatus: "none",
-      canManageBilling: true,
-    });
+    setFreeHistoryAccessState({ organizationId: "org_free", isLimited: true });
 
     render(<HistoryAccessNotice />);
 
@@ -53,13 +75,8 @@ describe("HistoryAccessNotice", () => {
     expect(mockNavigate).toHaveBeenCalledWith("/organizations/org_free/plans");
   });
 
-  it("renders compact variant on Free", () => {
-    mockUseOrganizationBillingStatus.mockReturnValue({
-      billingConfigured: true,
-      effectivePlan: "free",
-      trialStatus: "none",
-      canManageBilling: true,
-    });
+  it("renders compact variant on Free with explicit organizationId", () => {
+    setFreeHistoryAccessState({ organizationId: "org_free", isLimited: true });
 
     render(<HistoryAccessNotice variant="compact" organizationId="org_123" />);
     expect(screen.getByText(HISTORY_ACCESS_UPGRADE_COPY)).toBeInTheDocument();
@@ -67,25 +84,9 @@ describe("HistoryAccessNotice", () => {
     expect(mockNavigate).toHaveBeenCalledWith("/organizations/org_123/plans");
   });
 
-  it("hides notice on paid plans and active trials", () => {
-    mockUseOrganizationBillingStatus.mockReturnValue({
-      billingConfigured: true,
-      effectivePlan: "pro",
-      trialStatus: "none",
-      canManageBilling: true,
-    });
-    const { rerender } = render(<HistoryAccessNotice />);
-    expect(
-      screen.queryByTestId("history-access-notice"),
-    ).not.toBeInTheDocument();
-
-    mockUseOrganizationBillingStatus.mockReturnValue({
-      billingConfigured: true,
-      effectivePlan: "free",
-      trialStatus: "active",
-      canManageBilling: true,
-    });
-    rerender(<HistoryAccessNotice />);
+  it("hides notice when history access is unlimited", () => {
+    setFreeHistoryAccessState({ organizationId: "org_pro", isLimited: false });
+    render(<HistoryAccessNotice />);
     expect(
       screen.queryByTestId("history-access-notice"),
     ).not.toBeInTheDocument();
