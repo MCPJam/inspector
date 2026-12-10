@@ -1,13 +1,15 @@
 /**
  * `mcpjam cloud reports`: start an evaluation report on a saved server, read
- * it, list the project's reports and answer the step a report waits at. Every
- * command runs the operation of the same name, so the CLI, the SDK, REST and
- * MCP return the same results. Reports are in beta.
+ * it, list the project's reports, answer the step a report waits at and
+ * export a published version as a PDF. Every command runs the operation of
+ * the same name, so the CLI, the SDK, REST and MCP return the same results.
+ * Reports are in beta.
  *
  *   mcpjam cloud reports create --server "Acme Notes" --product "Acme Notes" --website https://acme-notes.example
  *   mcpjam cloud reports get --report <id>
  *   mcpjam cloud reports continue --report <id> --step inventory_review --action approve --inventory-file inventory.json
  *   mcpjam cloud reports continue --report <id> --step goals_review --action approve --goals-file goals.json
+ *   mcpjam cloud reports export --report <id>
  */
 import { Option, type Command } from "commander";
 import {
@@ -17,6 +19,7 @@ import {
 import {
   continueReportOperation,
   createReportOperation,
+  exportReportOperation,
   getReportOperation,
   listReportsOperation,
   type PlatformOperation,
@@ -40,6 +43,14 @@ const CONTINUE_TIMEOUT_MS = 120_000;
 const CONTINUE_TIMEOUT_ADVICE =
   "The report may have moved on without this command seeing it. With the same --project, read it with " +
   "`mcpjam cloud reports get --report <id>` and answer the step it is at now. Answering a step the report has left is refused, so the runs can't be launched twice.";
+
+/**
+ * The first export of a version prints it in Chromium, twice, and uploads the
+ * file, which can outlast the 30s default for a long report.
+ */
+const EXPORT_TIMEOUT_MS = 120_000;
+const EXPORT_TIMEOUT_ADVICE =
+  "The export may still be printing the PDF. Run the same command again in a minute. Once the file is stored, an export returns it at once.";
 
 /**
  * The input held to the operation's schema, so a mistyped flag or a malformed
@@ -233,6 +244,34 @@ export function registerReportsCommands(cloud: Command): void {
     {
       defaultTimeoutMs: CONTINUE_TIMEOUT_MS,
       timeoutAdvice: CONTINUE_TIMEOUT_ADVICE,
+    },
+  );
+
+  bindOperation(
+    addProjectOption(
+      reports
+        .command("export")
+        .description(
+          "Export a published version as a PDF and return a signed link to it. The first export prints the file; later ones return the same file",
+        )
+        .requiredOption("--report <id>", "The report's ID")
+        .option(
+          "--report-version <n>",
+          "A published version's number. Defaults to the newest published version",
+        ),
+    ),
+    exportReportOperation,
+    (options: Options & { report: string; reportVersion?: string }) =>
+      checked(exportReportOperation, {
+        project: options.project,
+        report: options.report,
+        version: parseIntegerOption(options.reportVersion, "--report-version", {
+          min: 1,
+        }),
+      }),
+    {
+      defaultTimeoutMs: EXPORT_TIMEOUT_MS,
+      timeoutAdvice: EXPORT_TIMEOUT_ADVICE,
     },
   );
 }

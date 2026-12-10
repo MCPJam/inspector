@@ -24,6 +24,7 @@ export type ReportVersion = {
   sha256: string | null;
   /** A signed artifact link to the version's JSON. */
   documentUrl: string;
+  pdfUrl: string | null;
 };
 
 export const listReportVersions = makeFunctionReference<
