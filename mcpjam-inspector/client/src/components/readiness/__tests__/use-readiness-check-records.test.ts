@@ -10,12 +10,18 @@ vi.mock("@/lib/apis/directory-readiness-api", () => api);
 
 const pending = vi.hoisted(() => ({ version: false, plugin: false }));
 vi.mock("@/hooks/usePluginImportApi", () => {
-  const a = { pluginId: "a", versions: [{ pluginVersionId: "a_v1" }, { pluginVersionId: "a_v2" }] };
-  const b = { pluginId: "b", versions: [{ pluginVersionId: "b_v1" }] };
+  const a = {
+    pluginId: "a",
+    displayName: "Package A",
+    versions: [{ pluginVersionId: "a_v1" }, { pluginVersionId: "a_v2", declaredVersion: "2.0.0" }],
+  };
+  const b = { pluginId: "b", displayName: "Package B", versions: [{ pluginVersionId: "b_v1" }] };
   const packages = [a, b];
   return {
     usePluginVersion: (id?: string) => pending.version ? undefined :
-      packages.find(({ versions }) => versions.some(({ pluginVersionId }) => pluginVersionId === id)),
+      packages.flatMap(({ pluginId, versions }) =>
+        versions.map((version) => ({ ...version, pluginId })),
+      ).find(({ pluginVersionId }) => pluginVersionId === id),
     useProjectPlugin: (id?: string) => pending.plugin ? undefined :
       packages.find(({ pluginId }) => pluginId === id),
   };
@@ -38,7 +44,11 @@ it("compares versions of the displayed ChatGPT run's package only", async () => 
     { initialProps: "current" },
   );
   await waitFor(() =>
-    expect(result.current).toEqual({ checkedAt: 3, original: findings }),
+    expect(result.current).toEqual({
+      checkedAt: 3,
+      gradedPackage: { id: "a", name: "Package A", version: "2.0.0" },
+      original: findings,
+    }),
   );
   expect(api.getHostedReadinessReport).toHaveBeenCalledExactlyOnceWith(
     "same_package",
@@ -47,9 +57,12 @@ it("compares versions of the displayed ChatGPT run's package only", async () => 
   );
 
   rerender("other_package");
-  await waitFor(() => expect(result.current).toEqual({ checkedAt: 1 }));
+  await waitFor(() => expect(result.current).toEqual({
+    checkedAt: 1, gradedPackage: { id: "b", name: "Package B" },
+  }));
   rerender("failed_package_b");
   await waitFor(() => expect(result.current?.unavailable).toBe(true));
+  expect(result.current?.gradedPackage).toBeUndefined();
   expect(api.getHostedReadinessReport).toHaveBeenCalledTimes(1);
 });
 
@@ -80,7 +93,11 @@ it("waits for package lookups before reporting a failed baseline read", async ()
     pending.plugin = false;
     rerender();
     await waitFor(() =>
-      expect(result.current).toEqual({ checkedAt: 3, unavailable: true }),
+      expect(result.current).toEqual({
+        checkedAt: 3,
+        gradedPackage: { id: "a", name: "Package A", version: "2.0.0" },
+        unavailable: true,
+      }),
     );
   } finally {
     pending.version = false;
