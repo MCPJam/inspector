@@ -179,7 +179,7 @@ Check ids:
 - `prompts-list`
 - `resources-list`
 - `protocol-invalid-method-error`: requires the JSON-RPC error `-32601`; on `2026-07-28` it also requires HTTP 404, and `-32601` on any other status fails
-- `localhost-host-rebinding-rejected`: runs on local and remote servers in both protocol eras. It requires HTTP 403 when pinned to `2025-11-25` or `2026-07-28`, and accepts any 4xx on earlier pins or unpinned runs. It reports `skipped` with `skipReason: "could-not-run"` if a remote server accepts the Origin or if the request without Origin is refused or cannot complete.
+- `localhost-host-rebinding-rejected` (SDK 12.4.0): runs on local and remote servers in both protocol eras. It requires HTTP 403 when the run pins or negotiates `2025-11-25` or `2026-07-28`. It accepts any 4xx for an earlier version or when the run has no pinned or negotiated version. It reports `skipped` with `skipReason: "could-not-run"` if a remote server accepts the Origin or if the request without Origin is refused or cannot complete.
 - `server-sse-polling-session`
 - `server-sse-streams-functional`
 - `notification-post-accepted` (2025 revisions only)
