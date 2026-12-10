@@ -98,6 +98,7 @@ const TASKS_CHECK_IDS_BY_CATEGORY: Record<
     "tasks-get-status-valid",
     "tasks-cancel-ack-shape",
     "tasks-update-ack-shape",
+    "tasks-input-requests-complete",
     "tasks-ttl-integer-shape",
     "tasks-undeclared-capability-names-requirements",
   ],

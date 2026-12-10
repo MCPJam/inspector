@@ -1,3 +1,4 @@
+import { runInputRequestsCompleteCheck } from "./input-requests-complete.js";
 import { TASKS_READINESS_CATALOG } from "../conformance-catalog.js";
 
 import {
@@ -495,6 +496,8 @@ export async function runReadChecks(context: TaskCheckContext) {
       );
     }
   }
+
+  await runInputRequestsCompleteCheck(context);
 
   if (selected.has("tasks-ttl-integer-shape")) {
     const stepStartedAt = Date.now();
