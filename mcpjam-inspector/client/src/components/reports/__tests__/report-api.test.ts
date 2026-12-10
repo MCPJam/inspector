@@ -94,7 +94,7 @@ describe("failed writes", () => {
       new Response("<html>Bad gateway</html>", { status: 502 }),
     );
     await expect(retry()).rejects.toMatchObject({
-      message: "MCPJam answered with an error (502). Try again.",
+      message: "MCPJam could not save the report. Try again.",
       status: 502,
     });
   });

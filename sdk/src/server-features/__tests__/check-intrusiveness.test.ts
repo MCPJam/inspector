@@ -65,6 +65,7 @@ describe("check intrusiveness", () => {
     for (const id of [
       "modern-logs-require-log-level",
       "modern-stream-notifications-relate-to-request",
+      "modern-missing-name-header-status",
       "modern-missing-name-header-error-code",
       "modern-undeclared-capability-error",
       "modern-tool-output-schema-conformant",

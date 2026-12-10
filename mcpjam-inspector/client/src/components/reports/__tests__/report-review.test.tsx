@@ -159,7 +159,7 @@ describe("checkpoint 3", () => {
   });
 
   it("publishes with no disagreement", async () => {
-    await show();
+    const version = await show();
     await call("run-1", "Agree");
     await call("run-2", "Agree");
     await flag("Keep it counted");
@@ -174,6 +174,7 @@ describe("checkpoint 3", () => {
     );
     expect(postedBody(state.authFetch.mock.calls)).toEqual({
       step: "report_review",
+      version: version.version,
       action: "approve",
       review: {
         verdicts: [
@@ -219,7 +220,7 @@ describe("checkpoint 3", () => {
   });
 
   it("blocks publishing at two disagreements and offers Re-draft", async () => {
-    await show();
+    const version = await show();
     await call("run-1", "Disagree");
     await call("run-2", "Disagree");
     await flag("Move to test-setup exclusions");
@@ -241,6 +242,7 @@ describe("checkpoint 3", () => {
     await waitFor(() => expect(state.authFetch).toHaveBeenCalledTimes(1));
     expect(postedBody(state.authFetch.mock.calls)).toEqual({
       step: "report_review",
+      version: version.version,
       action: "redraft",
       review: {
         exclusions: [
@@ -263,6 +265,7 @@ describe("checkpoint 3", () => {
         /Moved to test-setup exclusions/,
       ),
     ).toBeInTheDocument();
+    expect(card().getByRole("button", { name: "Re-draft" })).toBeEnabled();
     await call("run-1", "Agree");
     await call("run-2", "Agree");
     await rate("Info");
@@ -320,7 +323,7 @@ describe("checkpoint 3", () => {
     const document = acmeNotesDraft();
     document.review = null;
     document.findings[1].severity = "Low";
-    await show(document);
+    const version = await show(document);
     expect(
       screen.getByText(
         "Nothing in this draft needs a decision. Read it below, then approve and publish it.",
@@ -331,6 +334,7 @@ describe("checkpoint 3", () => {
     await waitFor(() => expect(state.authFetch).toHaveBeenCalledTimes(1));
     expect(postedBody(state.authFetch.mock.calls)).toEqual({
       step: "report_review",
+      version: version.version,
       action: "approve",
     });
   });

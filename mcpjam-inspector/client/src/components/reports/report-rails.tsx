@@ -192,7 +192,7 @@ function LaunchFailed({
   report,
   projectId,
   people,
-  title = "Couldn't start the runs",
+  title = "Check the launch details before trying again.",
   error,
 }: {
   report: ReportView;
