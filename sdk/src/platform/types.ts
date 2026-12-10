@@ -1885,7 +1885,13 @@ export type PlatformEvalRunGroupEntry =
        * created for it. Unvalidated on the wire; parse it with
        * `parseCreditRecovery`.
        */
-      error: { code: string; message: string; recovery?: CreditRecovery };
+      error: {
+        code: string;
+        message: string;
+        recovery?: CreditRecovery;
+        /** Whether this launch replayed a key already refused for credits. */
+        idempotentReplay?: boolean;
+      };
     };
 
 /**
