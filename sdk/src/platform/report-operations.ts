@@ -27,7 +27,7 @@ import {
   toServerInfo,
   type ResolvedServerInfo,
 } from "./operation-support.js";
-import { noPermalink } from "./permalinks.js";
+import { derivePermalinks, type PlatformResourceRef } from "./permalinks.js";
 import { operationInputError } from "./resource-selectors.js";
 import type { SelectedProjectInfo } from "./show-servers.js";
 import type { PlatformReport, PlatformReportSummary } from "./report-types.js";
@@ -274,10 +274,12 @@ export type GetReportResult = Scoped<{ report: PlatformReport }>;
 export type ListReportsResult = Scoped<{ reports: PlatformReportSummary[] }>;
 export type ContinueReportResult = Scoped<{ report: PlatformReport }>;
 
-const noLink = noPermalink(
-  "route-not-addressable",
-  "No `reports/:reportId` route yet: the Reports tab that shows a report isn't in the app, so a link would open a page that doesn't exist."
-);
+/** A report's page in the app's Reports tab. */
+const reportLink = (report: PlatformReportSummary): PlatformResourceRef => ({
+  type: "evaluation_report",
+  id: report.reportId,
+  projectId: report.projectId,
+});
 
 const BETA =
   "In beta: an organization outside the beta is refused, and the error names the feature.";
@@ -291,7 +293,7 @@ export const createReportOperation: PlatformOperation<
   description: `Start an evaluation report on a saved server. The report first searches the web and the product's website for its features (step coverage), then waits at checkpoint 1 (inventory_review) for a person to approve the inventory with continue_report. Returns the report at step coverage; read it with get_report until it reaches inventory_review. Spends: the search runs web searches, page reads and a model call. ${BETA}`,
   readOnly: false,
   risk: "spend",
-  permalink: noLink,
+  permalink: derivePermalinks((result) => [reportLink(result.report)]),
   inputSchema: createInput,
   async execute(input, context) {
     const { client, signal } = context;
@@ -328,7 +330,7 @@ export const getReportOperation: PlatformOperation<
   title: "Get an evaluation report",
   description: `Read one evaluation report: its step and when that step started, what a checkpoint waits on (the inventory at inventory_review; at goals_review, \`proposals\`: the project's goals that cover the inventory's features and drafted personas and goals for the rest, to send back with continue_report; the chosen goals, clients and settings after goals_review), the launch and its last error, each approval with who and when, the drafted versions, and one version's document: the latest, or \`version\`. \`document\` is null until a draft exists. ${BETA}`,
   readOnly: true,
-  permalink: noLink,
+  permalink: derivePermalinks((result) => [reportLink(result.report)]),
   inputSchema: getInput,
   async execute(input, context) {
     const { project } = await resolveProjectOrThrow(context, input.project);
@@ -348,7 +350,7 @@ export const listReportsOperation: PlatformOperation<
   title: "List evaluation reports",
   description: `List a project's evaluation reports, newest first, optionally for one server. Each row has the report's step; read one with get_report. ${BETA}`,
   readOnly: true,
-  permalink: noLink,
+  permalink: derivePermalinks((result) => result.reports.map(reportLink)),
   inputSchema: listInput,
   async execute(input, context) {
     const { client, signal } = context;
@@ -373,7 +375,7 @@ export const continueReportOperation: PlatformOperation<
   description: `Answer the step an evaluation report waits at, named as you last read it: a call for any other step is refused, so a repeated call changes nothing. \`approve\` a checkpoint with its edits: inventory_review takes \`inventory\`; goals_review takes \`goals\` (existing goals and get_report's drafts, 1 to 50 in all; clients; sessions per goal; judge model; and the required test-account answer), saves the drafts to the project as goals, saves the judge model and seeding on each chosen goal, and launches the swarm run and the conformance run before it returns; report_review takes \`review\` (the sampled verdicts' answers, exclusions and severities) and publishes. \`retry\` a failed launch at launching. \`redraft\` at report_review or published drafts the next version from the same sessions with a fresh sample; it can carry \`review\` exclusions and severities. \`cancel\` at any step but published stops the report and leaves the runs it started alone. Returns the report after the change. Spends: approving goals_review launches the runs. ${BETA}`,
   readOnly: false,
   risk: "spend",
-  permalink: noLink,
+  permalink: derivePermalinks((result) => [reportLink(result.report)]),
   inputSchema: continueInput,
   async execute(input, context) {
     checkContinue(input);

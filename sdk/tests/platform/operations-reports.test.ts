@@ -3,6 +3,7 @@ import {
   PlatformApiClient,
   continueReportOperation,
   createReportOperation,
+  derivePermalinksFor,
   getReportOperation,
   listReportsOperation,
   type ContinueReportInput,
@@ -162,6 +163,32 @@ describe("report operations", () => {
       `GET ${BASE}/reports?serverId=srv-1&limit=5`
     );
     expect(result.reports).toEqual([SUMMARY]);
+  });
+
+  it("links each report to its page in the Reports tab", async () => {
+    const { client } = clientWith({
+      [`GET ${BASE}/servers`]: { items: SERVERS },
+      [`GET ${BASE}/reports`]: { items: [SUMMARY] },
+    });
+    const input = { server: "notes", limit: 5 };
+    const result = await listReportsOperation.execute(input, ctx(client));
+    const errors: unknown[] = [];
+    const links = derivePermalinksFor(
+      listReportsOperation,
+      result,
+      input,
+      { appOrigin: "https://app.mcpjam.com" },
+      (error) => errors.push(error)
+    );
+    expect(errors).toEqual([]);
+    expect(links).toMatchObject([
+      {
+        path: "/reports/report-1?project=project-1",
+        url: "https://app.mcpjam.com/reports/report-1?project=project-1",
+        label: "Open report",
+        resource: { type: "evaluation_report", id: "report-1" },
+      },
+    ]);
   });
 
   it("continue_report sends the step, the action and that checkpoint's edits", async () => {
