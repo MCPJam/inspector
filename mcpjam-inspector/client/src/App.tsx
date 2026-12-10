@@ -6981,7 +6981,12 @@ export default function App() {
             <AutoOAuthAuthorizationDialog />
             <LauncherProjectChoiceDialog />
             <UnavailableOrganizationDialog
-              isAuthenticated={isAuthenticated}
+              isAuthenticated={
+                !!workOsUser &&
+                isAuthenticated &&
+                !isWorkOsLoading &&
+                !isAuthLoading
+              }
               routeTab={activeTab}
               routeOrganizationId={routeOrganizationId}
               isLoadingOrganizations={isLoadingOrganizations}
