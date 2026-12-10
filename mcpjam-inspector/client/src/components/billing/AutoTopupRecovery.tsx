@@ -199,7 +199,7 @@ const statusCopy: Record<
   processing: {
     title: "Payment processing",
     message:
-      "We’re checking the payment with Stripe. This page will update when we have the result.",
+      "We’re checking the payment with Stripe. You can close this page and check Billing later.",
   },
   review: {
     title: "Payment needs review",
