@@ -1,3 +1,5 @@
+import type { DeliveryErrorCategory } from "../mcp-client-manager/events-ext-schemas.js";
+
 /** The two committed report transitions that a verified webhook may receive. */
 export type PlatformReportEventName =
   | "report.review_required"
@@ -31,14 +33,7 @@ export type PlatformReportEventSubscription = {
   deliveryStatus?: {
     active: boolean;
     lastDeliveryAt: string | null;
-    lastError:
-      | "connection_refused"
-      | "timeout"
-      | "tls_error"
-      | "http_4xx"
-      | "http_5xx"
-      | "challenge_failed"
-      | null;
+    lastError: DeliveryErrorCategory | null;
     failedSince?: string;
   };
 };

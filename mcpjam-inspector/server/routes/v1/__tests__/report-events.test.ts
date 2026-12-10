@@ -1,6 +1,7 @@
 import "../../../test/support/legacy-api-key-backend.js";
 import { Hono } from "hono";
 import { getFunctionName } from "convex/server";
+import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const remote = vi.hoisted(() => ({
@@ -101,6 +102,31 @@ describe("report webhook routes", () => {
       expect(args).toEqual({ ...body, projectId, reportId });
     }
   });
+
+  it.each([
+    ["http_4xx", "http_4xx"],
+    ["sensitive receiver response", "challenge_failed"],
+  ])(
+    "returns only the protocol category for an unreachable callback",
+    async (upstream, expected) => {
+      remote.action.mockRejectedValue(
+        new ConvexError({
+          code: "CALLBACK_ENDPOINT_ERROR",
+          reason: upstream,
+          message: "sensitive receiver response",
+        }),
+      );
+      const res = await request(path, { name, delivery });
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.details).toEqual({
+        code: "CALLBACK_ENDPOINT_ERROR",
+        reason: expected,
+      });
+      expect(JSON.stringify(body)).not.toContain("sensitive receiver response");
+      expect(JSON.stringify(body)).not.toContain(delivery.secret);
+    },
+  );
 
   it("removes only the principal's named webhook tuple", async () => {
     remote.mutation.mockResolvedValue({ resultType: "complete" });

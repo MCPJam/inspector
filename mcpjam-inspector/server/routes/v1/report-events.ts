@@ -1,7 +1,10 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { makeFunctionReference } from "convex/server";
-import { isValidWebhookSecret } from "@mcpjam/sdk/events";
+import {
+  DELIVERY_ERROR_CATEGORIES,
+  isValidWebhookSecret,
+} from "@mcpjam/sdk/events";
 import type {
   PlatformReportEventSubscribe,
   PlatformReportEventSubscription,
@@ -12,10 +15,10 @@ import {
   getConvexBearerForRequest,
   getDelegatedOrganizationId,
 } from "../../utils/v1-convex-token.js";
-import { parseWithSchema } from "../web/errors.js";
+import { ErrorCode, WebRouteError, parseWithSchema } from "../web/errors.js";
 import { readJsonObjectBody } from "./adapter.js";
 import { createConvexClient } from "./convex-client.js";
-import { translateConvexWriteError } from "./convex-errors.js";
+import { convexErrorData, translateConvexWriteError } from "./convex-errors.js";
 import {
   requireConvexIdParam,
   requireProjectIdArg,
@@ -100,6 +103,20 @@ reportEvents.post(path, async (c) => {
       await convex.action(subscribe, { ...body, projectId, reportId }),
     );
   } catch (error) {
+    // The Work host needs a protocol category. The receiver's response text
+    // or headers must never become part of the public diagnostics.
+    const data = convexErrorData(error);
+    if (data?.code === "CALLBACK_ENDPOINT_ERROR") {
+      const reason =
+        DELIVERY_ERROR_CATEGORIES.find((value) => value === data.reason) ??
+        "challenge_failed";
+      throw new WebRouteError(
+        400,
+        ErrorCode.VALIDATION_ERROR,
+        "The callback could not be verified. Check its HTTPS endpoint and retry the subscription.",
+        { code: "CALLBACK_ENDPOINT_ERROR", reason },
+      );
+    }
     throw translateConvexWriteError(error, { resource: "Report subscription" });
   }
 });
