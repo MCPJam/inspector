@@ -6839,6 +6839,16 @@ export class PlatformApiClient extends ReportClient {
     let response: Response;
     let raw: string;
     try {
+      externalSignal?.throwIfAborted();
+      // Synchronous work, including serialization, can exhaust the budget
+      // before the timer can run. A timed-out write must never be dispatched.
+      if (Date.now() >= timeout.at) {
+        throw new PlatformApiError(
+          `Request to ${path} timed out after ${timeoutMs}ms`,
+          "TIMEOUT",
+          { status: 0, endpoint: path }
+        );
+      }
       try {
         response = await this.fetchFn(url, {
           method,
