@@ -1,4 +1,7 @@
-import type { ProposedRunCase, ProposedRunSkip } from "../contract/run-cases.js";
+import type {
+  ProposedRunCase,
+  ProposedRunSkip,
+} from "../contract/run-cases.js";
 import type { PlatformApiClient } from "./client.js";
 import { isPlatformApiError } from "./errors.js";
 import { operationInputError } from "./resource-selectors.js";
@@ -26,7 +29,8 @@ export interface ProposeEvalCasesResult {
 }
 
 /** What one goal or session gives: a case, or why not. */
-export type ProposedOutcome = { case: ProposedRunCase } | { skip: ProposedRunSkip };
+export type ProposedOutcome =
+  { case: ProposedRunCase } | { skip: ProposedRunSkip };
 
 /** The call's time ran out, or the API's wait would pass it: end the page here. */
 export class PageEnd extends Error {}
@@ -52,9 +56,11 @@ export function deadlineClient(
         // The client rethrows an abort from our own signal as it is, with no
         // code, so the clock is what tells the deadline apart.
         if (Date.now() >= deadline) throw new PageEnd();
-        if (!isPlatformApiError(error) || error.code !== "RATE_LIMITED") throw error;
+        if (!isPlatformApiError(error) || error.code !== "RATE_LIMITED")
+          throw error;
         const wait = error.retryAfter;
-        if (wait === undefined || Date.now() + wait * 1000 >= deadline) throw new PageEnd();
+        if (wait === undefined || Date.now() + wait * 1000 >= deadline)
+          throw new PageEnd();
         await new Promise((resolve) => setTimeout(resolve, wait * 1000));
       }
     }
@@ -63,13 +69,16 @@ export function deadlineClient(
     get(target, key, receiver) {
       const value: unknown = Reflect.get(target, key, receiver);
       if (typeof value !== "function") return value;
-      return (...args: unknown[]) => read(() => Promise.resolve(value.apply(target, args)));
+      return (...args: unknown[]) =>
+        read(() => Promise.resolve(value.apply(target, args)));
     },
   });
 }
 
 /** One read per key, shared by every candidate that needs it. */
-export function memo<T>(load: (key: string) => Promise<T>): (key: string) => Promise<T> {
+export function memo<T>(
+  load: (key: string) => Promise<T>
+): (key: string) => Promise<T> {
   const cache = new Map<string, Promise<T>>();
   return (key) => {
     let hit = cache.get(key);
@@ -118,7 +127,8 @@ export async function fillPage(
     const next = selected[offset + PROPOSE_EVAL_CASES_POOL];
     if (next) running.push(settle(next));
   }
-  if (result.nextCursor === undefined && end < units.length) result.nextCursor = writeCursor(end);
+  if (result.nextCursor === undefined && end < units.length)
+    result.nextCursor = writeCursor(end);
   // The cursor and the skips print before the cases, so a cut text result keeps them.
   return {
     project,
@@ -142,7 +152,10 @@ function settle(unit: () => Promise<ProposedOutcome>): Promise<Settled> {
  * Adds a case while the page stays under the size budget. A case over the
  * budget by itself is returned alone, with a note.
  */
-function addCase(result: ProposeEvalCasesResult, proposed: ProposedRunCase): "added" | "alone" | "full" {
+function addCase(
+  result: ProposeEvalCasesResult,
+  proposed: ProposedRunCase
+): "added" | "alone" | "full" {
   const page = {
     ...result,
     nextCursor: writeCursor(Number.MAX_SAFE_INTEGER),
@@ -180,5 +193,7 @@ function readCursor(cursor: string | undefined, units: number): number {
 
 /** The cursor's text, or "" when it isn't base64. */
 function decodeCursor(cursor: string): string {
-  return cursor.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(cursor) ? atob(cursor) : "";
+  return cursor.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(cursor)
+    ? atob(cursor)
+    : "";
 }

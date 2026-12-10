@@ -68,7 +68,9 @@ describe("new-check helpers", () => {
       ...MCP_CHECK_IDS,
       "test-new-protocol-check",
     ]);
-    expect(visibleMcpTasksCheckIds(undefined)).toEqual([...MCP_TASKS_CHECK_IDS]);
+    expect(visibleMcpTasksCheckIds(undefined)).toEqual([
+      ...MCP_TASKS_CHECK_IDS,
+    ]);
     expect(visibleMcpTasksCheckIds(true)).toContain("test-new-tasks-check");
     expect(visibleMcpAppsCheckIds(false)).toEqual([...MCP_APPS_CHECK_IDS]);
     expect(visibleMcpAppsCheckIds(true)).toContain("test-new-apps-check");
@@ -81,14 +83,14 @@ describe("protocol suite gate", () => {
 
   it("refuses a new id by name while off, like a typo", () => {
     expect(() =>
-      normalizeMCPConformanceConfig({ ...SERVER, checkIds }),
+      normalizeMCPConformanceConfig({ ...SERVER, checkIds })
     ).toThrow("Unknown MCP conformance check id: test-new-protocol-check");
     expect(() =>
       normalizeMCPConformanceConfig({
         ...SERVER,
         checkIds,
         __newChecks: false,
-      }),
+      })
     ).toThrow("Unknown MCP conformance check id: test-new-protocol-check");
   });
 
@@ -112,7 +114,7 @@ describe("tasks suite gate", () => {
 
   it("refuses a new id by name while off", () => {
     expect(() =>
-      normalizeMCPTasksConformanceConfig({ ...SERVER, checkIds }),
+      normalizeMCPTasksConformanceConfig({ ...SERVER, checkIds })
     ).toThrow(/test-new-tasks-check/);
   });
 
@@ -128,7 +130,7 @@ describe("tasks suite gate", () => {
 
   it("refuses a new id in a plan while off", () => {
     expect(() => planTasksConformance({ checkIds })).toThrow(
-      /test-new-tasks-check/,
+      /test-new-tasks-check/
     );
   });
 });
@@ -138,7 +140,7 @@ describe("apps suite gate", () => {
 
   it("refuses a new id by name while off", () => {
     expect(() =>
-      normalizeMCPAppsConformanceConfig({ ...SERVER, checkIds }),
+      normalizeMCPAppsConformanceConfig({ ...SERVER, checkIds })
     ).toThrow(/test-new-apps-check/);
   });
 

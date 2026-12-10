@@ -731,7 +731,7 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
         credentials,
         fixtures: input.toolCallFixtures ?? [],
         outcomes: input.uiToolCalls ?? [],
-      }),
+      })
     );
   }
 

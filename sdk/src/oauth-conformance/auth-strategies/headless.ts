@@ -50,9 +50,11 @@ export async function completeHeadlessAuthorization({
       const nextUrl = new URL(location, currentUrl).toString();
       if (isRedirectToCallback(nextUrl, redirectUrl)) {
         const callbackUrl = new URL(nextUrl);
-        recordCallbackCodeCount?.(callbackUrl.searchParams.getAll("code").length);
+        recordCallbackCodeCount?.(
+          callbackUrl.searchParams.getAll("code").length
+        );
         recordCallbackStateCount?.(
-          callbackUrl.searchParams.getAll("state").length,
+          callbackUrl.searchParams.getAll("state").length
         );
         const code = callbackUrl.searchParams.get("code");
         const returnedState =

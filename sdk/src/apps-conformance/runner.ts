@@ -44,9 +44,7 @@ export { APPS_CHECK_METADATA } from "./check-results.js";
 function buildCheckSelection(
   config: NormalizedMCPAppsConformanceConfig
 ): Set<MCPAppsCheckId> {
-  return new Set(
-    config.checkIds ?? visibleMcpAppsCheckIds(config.newChecks),
-  );
+  return new Set(config.checkIds ?? visibleMcpAppsCheckIds(config.newChecks));
 }
 
 function summarizeChecks(checks: MCPAppsCheckResult[]) {

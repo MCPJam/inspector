@@ -169,7 +169,7 @@ function buildCheckSelection(
         .filter(([, category]) => config.categories.includes(category))
         .map(([checkId]) => checkId),
       NEW_MCP_CHECK_IDS,
-      config.newChecks,
+      config.newChecks
     ),
     ...retiredAdvice,
   ]);

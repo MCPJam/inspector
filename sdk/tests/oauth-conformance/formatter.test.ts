@@ -190,11 +190,11 @@ describe("OAuth conformance human formatter", () => {
       const [verdict, unscored] = output.split("\nUnscored failures\n");
 
       expect(verdict).toContain(
-        `Steps: 1 passed step, ${passed ? "0 failed steps" : "1 failed step"}, 0 skipped steps, 1 unscored failure`,
+        `Steps: 1 passed step, ${passed ? "0 failed steps" : "1 failed step"}, 0 skipped steps, 1 unscored failure`
       );
 
       expect(verdict).toContain(
-        `OAuth conformance: ${passed ? "PASSED" : "FAILED"}`,
+        `OAuth conformance: ${passed ? "PASSED" : "FAILED"}`
       );
       expect(verdict).not.toContain("oauth_authorization_response_single_code");
       if (passed) {
@@ -203,9 +203,9 @@ describe("OAuth conformance human formatter", () => {
         expect(verdict).toContain("\nFailure\nStep: verify_list_tools");
       }
       expect(unscored).toContain(
-        "OAuth Check: One Authorization Code: The authorization response included the code parameter more than once.",
+        "OAuth Check: One Authorization Code: The authorization response included the code parameter more than once."
       );
-    },
+    }
   );
 
   it("renders a compact summary for HTML failures without dumping the full body", () => {
@@ -521,7 +521,7 @@ describe("OAuth conformance suite human formatter", () => {
     expect(output).toContain("OAuth conformance suite: PASSED");
     expect(output).toContain("PASS flow-duplicate");
     expect(output).toContain(
-      "Unscored failures\n[flow-duplicate] OAuth Check: One Authorization Code: The authorization response included the code parameter more than once.",
+      "Unscored failures\n[flow-duplicate] OAuth Check: One Authorization Code: The authorization response included the code parameter more than once."
     );
     expect(output).not.toContain("Failure details");
     expect(output).not.toContain("[flow-clean]");

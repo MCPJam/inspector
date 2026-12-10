@@ -2,7 +2,10 @@
  * The shapes of a climb: a series of rounds that each try one change on a mock
  * of a server and rerun the same eval suite against it.
  */
-import type { RoundFieldChange, ServerChange } from "../mocks/server-changes.js";
+import type {
+  RoundFieldChange,
+  ServerChange,
+} from "../mocks/server-changes.js";
 
 export type PlatformClimbTargetKind =
   "pass_rate" | "goal" | "finding" | "tokens" | "tool_calls";
@@ -272,4 +275,5 @@ export interface PlatformClimbRoundChanges {
   changes: RoundFieldChange[];
 }
 
-export type PlatformClimbChanges = PlatformClimbHandOver | PlatformClimbRoundChanges;
+export type PlatformClimbChanges =
+  PlatformClimbHandOver | PlatformClimbRoundChanges;

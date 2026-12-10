@@ -462,10 +462,23 @@ describe("the session reader propose_eval_cases shares", () => {
   it("counts the messages cut where a replay needs them whole: a prompt or a tool call's arguments", async () => {
     const transcript = [
       { ...messages[0], truncated: true },
-      { ...messages[1], truncated: true, truncatedFields: [{ path: "content[0].input.city", reason: "length" }] },
-      { ...messages[2], truncated: true, truncatedFields: [{ path: "content[0].text", reason: "length" }] },
+      {
+        ...messages[1],
+        truncated: true,
+        truncatedFields: [{ path: "content[0].input.city", reason: "length" }],
+      },
+      {
+        ...messages[2],
+        truncated: true,
+        truncatedFields: [{ path: "content[0].text", reason: "length" }],
+      },
       // The same reply stored as a plain string is cut at `content`.
-      { role: "assistant", content: "Sunny.", truncated: true, truncatedFields: [{ path: "content", reason: "length" }] },
+      {
+        role: "assistant",
+        content: "Sunny.",
+        truncated: true,
+        truncatedFields: [{ path: "content", reason: "length" }],
+      },
     ];
     const { client } = setup(undefined, { transcript });
     const read = await readSessionForCase({ client }, "session-1", undefined);
@@ -477,7 +490,12 @@ describe("the session reader propose_eval_cases shares", () => {
     const { client } = setup(undefined, { turns: [turns[1]], receipts: [] });
     const read = await readSessionForCase({ client }, "session-1", undefined);
     const compiled = compileSessionRead(read, {});
-    expect(compiled.issues.map((issue) => issue.code)).toEqual(["server_unnamed", "spans_partial"]);
-    expect(compiled.issues.map((issue) => issue.message)).toEqual(compiled.notes);
+    expect(compiled.issues.map((issue) => issue.code)).toEqual([
+      "server_unnamed",
+      "spans_partial",
+    ]);
+    expect(compiled.issues.map((issue) => issue.message)).toEqual(
+      compiled.notes
+    );
   });
 });

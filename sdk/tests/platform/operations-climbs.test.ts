@@ -162,21 +162,41 @@ describe("climb operations", () => {
     const start = async (runContext?: Record<string, unknown>) => {
       const { client } = clientWith({
         [`GET ${BASE}/servers`]: { items: SERVERS },
-        [`POST ${BASE}/climbs`]: { id: "climb-1", ...(runContext ? { runContext } : {}) },
+        [`POST ${BASE}/climbs`]: {
+          id: "climb-1",
+          ...(runContext ? { runContext } : {}),
+        },
       });
-      return run(startClimbOperation, { run: "run-0", server: "markets" }, client);
+      return run(
+        startClimbOperation,
+        { run: "run-0", server: "markets" },
+        client
+      );
     };
-    const off = { hostConfigId: "host-1", clientName: "MCPJam", models: ["model-a"], progressiveTools: "off" };
+    const off = {
+      hostConfigId: "host-1",
+      clientName: "MCPJam",
+      models: ["model-a"],
+      progressiveTools: "off",
+    };
     const warned = await start(off);
     expect(warned.runContext).toEqual(off);
-    expect(warned.warning).toMatch(/^MCPJam has Progressive tools off, so every round sends the model every tool's definition on every step\./);
-    expect(warned.warning).toMatch(/run the suite on a client with Progressive tools on or Auto and climb from that run\.$/);
+    expect(warned.warning).toMatch(
+      /^MCPJam has Progressive tools off, so every round sends the model every tool's definition on every step\./
+    );
+    expect(warned.warning).toMatch(
+      /run the suite on a client with Progressive tools on or Auto and climb from that run\.$/
+    );
     for (const progressiveTools of ["on", "auto", "native"]) {
-      expect(await start({ ...off, progressiveTools })).not.toHaveProperty("warning");
+      expect(await start({ ...off, progressiveTools })).not.toHaveProperty(
+        "warning"
+      );
     }
     // A platform that does not say leaves the warning out.
     expect(await start()).not.toHaveProperty("warning");
-    expect((await start({ models: ["model-a"], progressiveTools: "off" })).warning).toMatch(/^The baseline run's client has Progressive tools off/);
+    expect(
+      (await start({ models: ["model-a"], progressiveTools: "off" })).warning
+    ).toMatch(/^The baseline run's client has Progressive tools off/);
   });
 
   it("get, list and stop use the climb routes", async () => {
@@ -205,7 +225,11 @@ describe("climb operations", () => {
   });
 
   it("get_climb carries the run's client and models, and a member's reason and time, as the platform answers them", async () => {
-    const runContext = { hostConfigId: "host-1", clientName: "Cursor", models: ["model-a"] };
+    const runContext = {
+      hostConfigId: "host-1",
+      clientName: "Cursor",
+      models: ["model-a"],
+    };
     const decided = {
       climbId: "climb-1",
       number: 1,
@@ -221,14 +245,19 @@ describe("climb operations", () => {
       reasons: ["aim_did_not_move"],
       moves: [],
       decidedBy: "member",
-      decisionReason: "The finding cleared; the pass rate fell on the real tool's timeouts.",
+      decisionReason:
+        "The finding cleared; the pass rate fell on the real tool's timeouts.",
       decidedAt: 1_765_000_000_000,
       createdAt: 1,
       settledAt: 2,
     };
     const older = { ...CLIMB, id: "climb-0" };
     const { client } = clientWith({
-      [`GET ${BASE}/climbs/climb-1`]: { climb: { ...CLIMB, runContext }, baseline: {}, rounds: [SETTLED_BASELINE, decided] },
+      [`GET ${BASE}/climbs/climb-1`]: {
+        climb: { ...CLIMB, runContext },
+        baseline: {},
+        rounds: [SETTLED_BASELINE, decided],
+      },
       [`GET ${BASE}/climbs`]: { climbs: [{ ...CLIMB, runContext }, older] },
     });
     const read = await run(getClimbOperation, { climb: "climb-1" }, client);
@@ -236,7 +265,10 @@ describe("climb operations", () => {
     expect(read.rounds[1]).toEqual(decided);
     // A climb from before the platform recorded them reads without them.
     const listed = await run(listClimbsOperation, {}, client);
-    expect(listed.climbs.map((c) => c.runContext)).toEqual([runContext, undefined]);
+    expect(listed.climbs.map((c) => c.runContext)).toEqual([
+      runContext,
+      undefined,
+    ]);
   });
 });
 
@@ -250,21 +282,52 @@ describe("get_climb_changes", () => {
       bestRound: 2,
       fromVersion: 1,
       toVersion: 3,
-      keptRounds: [{ number: 2, summary: "Clearer search description", decidedBy: "rule" }],
+      keptRounds: [
+        { number: 2, summary: "Clearer search description", decidedBy: "rule" },
+      ],
       revertedInside: [],
       keptElsewhere: [],
-      changes: [{ target: "tool", name: "search", path: "tools.search.description", instruction: "Change it.", now: "a", to: "b" }],
+      changes: [
+        {
+          target: "tool",
+          name: "search",
+          path: "tools.search.description",
+          instruction: "Change it.",
+          now: "a",
+          to: "b",
+        },
+      ],
       prompt: "Change the MCP server",
     };
-    const roundView = { view: "round", climbId: "climb-1", round: 1, against: 0, changes: [] };
+    const roundView = {
+      view: "round",
+      climbId: "climb-1",
+      round: 1,
+      against: 0,
+      changes: [],
+    };
     const { client, requests } = clientWith({
-      [`GET ${BASE}/climbs/climb-1/changes`]: (/* the query is checked below */) => requests.at(-1)?.key.includes("round=") ? roundView : handOver,
+      [`GET ${BASE}/climbs/climb-1/changes`]: (
+        /* the query is checked below */
+      ) => (requests.at(-1)?.key.includes("round=") ? roundView : handOver),
     });
-    const read = await run(getClimbChangesOperation, { climb: "climb-1" }, client);
+    const read = await run(
+      getClimbChangesOperation,
+      { climb: "climb-1" },
+      client
+    );
     expect(read).toMatchObject(handOver);
     expect(read.project).toMatchObject({ id: PROJECT.id });
-    expect(await run(getClimbChangesOperation, { climb: "climb-1", round: 1 }, client)).toMatchObject(roundView);
-    expect(requests.map((r) => r.key).filter((key) => !key.endsWith("/projects"))).toEqual([
+    expect(
+      await run(
+        getClimbChangesOperation,
+        { climb: "climb-1", round: 1 },
+        client
+      )
+    ).toMatchObject(roundView);
+    expect(
+      requests.map((r) => r.key).filter((key) => !key.endsWith("/projects"))
+    ).toEqual([
       `GET ${BASE}/climbs/climb-1/changes`,
       `GET ${BASE}/climbs/climb-1/changes?round=1`,
     ]);
@@ -650,20 +713,37 @@ describe("submit_climb_round", () => {
 
   it("refuses a change round once 10 change rounds are kept or reverted, before starting any run", async () => {
     const changes = (verdicts: string[]) =>
-      verdicts.map((verdict, i) => ({ number: i + 1, kind: "change", status: "settled", verdict }));
-    const nineDecided = Array.from({ length: 9 }, (_, i) => (i < 5 ? "reverted" : "kept"));
+      verdicts.map((verdict, i) => ({
+        number: i + 1,
+        kind: "change",
+        status: "settled",
+        verdict,
+      }));
+    const nineDecided = Array.from({ length: 9 }, (_, i) =>
+      i < 5 ? "reverted" : "kept"
+    );
     const { launched, operation } = launcher();
     const full = clientWith({
-      ...baseRoutes({}, [SETTLED_BASELINE, ...changes([...nineDecided, "kept"])]),
+      ...baseRoutes({}, [
+        SETTLED_BASELINE,
+        ...changes([...nineDecided, "kept"]),
+      ]),
       [`GET ${BASE}/eval-runs/run-0`]: noEnvBaseline,
     });
-    const refused = (await run(operation, input, full.client).catch((e: unknown) => e)) as { message: string; details?: { code?: string } };
-    expect(refused.message).toContain("kept or reverted 10 change rounds, the most one climb takes");
+    const refused = (await run(operation, input, full.client).catch(
+      (e: unknown) => e
+    )) as { message: string; details?: { code?: string } };
+    expect(refused.message).toContain(
+      "kept or reverted 10 change rounds, the most one climb takes"
+    );
     expect(refused.details?.code).toBe("CLIMB_ROUND_LIMIT");
     expect(launched).toEqual([]);
     // A round left not decided is a retry, not one of the ten.
     const retried = clientWith({
-      ...baseRoutes({}, [SETTLED_BASELINE, ...changes([...nineDecided, "not_decided"])]),
+      ...baseRoutes({}, [
+        SETTLED_BASELINE,
+        ...changes([...nineDecided, "not_decided"]),
+      ]),
       [`GET ${BASE}/eval-runs/run-0`]: noEnvBaseline,
     });
     await run(operation, input, retried.client);

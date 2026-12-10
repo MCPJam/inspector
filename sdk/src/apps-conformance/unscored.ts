@@ -23,7 +23,7 @@ type AppsVerdict = Pick<
  */
 export function appsVerdict(
   checks: readonly (OutcomeCheckLike & { id: string })[],
-  newIds: readonly string[] = NEW_MCP_APPS_CHECK_IDS,
+  newIds: readonly string[] = NEW_MCP_APPS_CHECK_IDS
 ): AppsVerdict {
   const scored = checks.filter((check) => !newIds.includes(check.id));
   const pending = checks.filter((check) => newIds.includes(check.id));
@@ -45,7 +45,9 @@ export function appsVerdict(
         ? `${buildOutcomeSummary(scored)}, ${pending.length} pending (unscored new checks)`
         : buildOutcomeSummary(scored),
     ...(pending.length > 0
-      ? { profile: { pendingCheckIds: pending.map((check) => check.id).sort() } }
+      ? {
+          profile: { pendingCheckIds: pending.map((check) => check.id).sort() },
+        }
       : {}),
   };
 }

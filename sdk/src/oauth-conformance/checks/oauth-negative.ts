@@ -87,7 +87,7 @@ function buildTokenRequestHeaders(
 /** The run's authenticated MCP request, sent with `token` as the bearer token. */
 export function buildInvalidTokenMcpRequest(
   input: Pick<OAuthNegativeCheckInput, "config">,
-  token = "invalid-access-token",
+  token = "invalid-access-token"
 ): {
   method: string;
   url: string;
@@ -132,7 +132,7 @@ export function buildInvalidTokenMcpRequest(
     headers,
     body: buildInitializeRequestBody({
       protocolVersion: resolveInitializeProtocolVersion(
-        input.config.protocolVersion,
+        input.config.protocolVersion
       ),
       authMode: input.config.auth.mode,
       clientName: "MCPJam SDK OAuth Conformance",

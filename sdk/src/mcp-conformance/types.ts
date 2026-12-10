@@ -151,8 +151,7 @@ export const MCP_CHECK_IDS = [
  * `conformance-new-checks` flag ({@link NEW_MCP_CHECK_IDS}).
  */
 export type MCPCheckId =
-  | (typeof MCP_CHECK_IDS)[number]
-  | (typeof NEW_MCP_CHECK_IDS)[number];
+  (typeof MCP_CHECK_IDS)[number] | (typeof NEW_MCP_CHECK_IDS)[number];
 
 export type MCPCheckStatus = "passed" | "failed" | "skipped";
 

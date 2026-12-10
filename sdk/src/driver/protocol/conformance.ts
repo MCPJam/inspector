@@ -141,7 +141,8 @@ const mcpOptions = {
 type JsOnly =
   | "signal"
   | "fetchFn"
-  | "__suppressTelemetry" | "__newChecks"
+  | "__suppressTelemetry"
+  | "__newChecks"
   | "loggingCapabilityProbe"
   | "streamNotificationsProbe"
   | "serverRequestsProbe"
@@ -363,7 +364,11 @@ type _RunKeys = Expect<
   KeysCovered<
     z.infer<typeof runConformanceConfig>,
     RunConformanceConfig,
-    "signal" | "login" | "__suppressTelemetry" | "__newChecks" | "__telemetryRunSource"
+    | "signal"
+    | "login"
+    | "__suppressTelemetry"
+    | "__newChecks"
+    | "__telemetryRunSource"
   >
 >;
 

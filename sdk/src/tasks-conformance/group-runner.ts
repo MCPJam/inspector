@@ -322,7 +322,13 @@ export class TaskGroupRunner extends TaskOperations {
             selected.has(CREATED_TASK_READABLE_ID) &&
             wire === "extension" &&
             createdTaskId
-              ? await readCreatedTask(manager, serverId, createdTaskId, sent, received)
+              ? await readCreatedTask(
+                  manager,
+                  serverId,
+                  createdTaskId,
+                  sent,
+                  received
+                )
               : undefined;
           this.config.signal?.throwIfAborted();
           if (selected.has("tasks-result-type-discipline")) {

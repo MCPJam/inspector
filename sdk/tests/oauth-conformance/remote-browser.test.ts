@@ -178,7 +178,11 @@ describe("createRemoteBrowserAuthorizationController state count (S092)", () => 
       timeoutMs: 5_000,
       recordCallbackStateCount,
     });
-    controller.deliverCode({ code: "c", state: "other", stateParameterCount: 2 });
+    controller.deliverCode({
+      code: "c",
+      state: "other",
+      stateParameterCount: 2,
+    });
 
     await expect(authorizePromise).rejects.toThrow(/state mismatch/i);
     expect(recordCallbackStateCount).toHaveBeenCalledExactlyOnceWith(2);

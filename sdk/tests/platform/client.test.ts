@@ -874,9 +874,14 @@ describe("PlatformApiClient", () => {
         })
         .mockResolvedValueOnce(jsonResponse({ id: "prj_1", name: "Alpha" }));
 
-      await makeClient(fetchMock).createProject({ body }, { idempotencyKey: "key_1" });
+      await makeClient(fetchMock).createProject(
+        { body },
+        { idempotencyKey: "key_1" }
+      );
 
-      expect(requestOf(fetchMock, 1).init.body).toBe(JSON.stringify({ name: "Alpha" }));
+      expect(requestOf(fetchMock, 1).init.body).toBe(
+        JSON.stringify({ name: "Alpha" })
+      );
     });
 
     it("throws the refusal at once when the wait would pass the request's timeout", async () => {
@@ -921,7 +926,9 @@ describe("PlatformApiClient", () => {
 
     it("refuses a retry count that isn't a finite number", () => {
       for (const rateLimitRetries of [Number.NaN, Number.POSITIVE_INFINITY]) {
-        expect(() => makeClient(vi.fn(), { rateLimitRetries })).toThrow(RangeError);
+        expect(() => makeClient(vi.fn(), { rateLimitRetries })).toThrow(
+          RangeError
+        );
       }
     });
 

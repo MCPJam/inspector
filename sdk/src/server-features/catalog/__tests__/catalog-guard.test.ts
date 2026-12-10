@@ -25,9 +25,7 @@ import {
 } from "../revisions.js";
 import { SPEC_PINS } from "../spec-refs.js";
 
-import {
-  visibleMcpCheckIds,
-} from "../../../conformance-new-checks.js";
+import { visibleMcpCheckIds } from "../../../conformance-new-checks.js";
 
 // The records cover the checks behind the `conformance-new-checks` flag too.
 const MCP_CHECK_IDS = visibleMcpCheckIds(true);

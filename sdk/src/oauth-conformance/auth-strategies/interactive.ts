@@ -354,7 +354,7 @@ export async function createInteractiveAuthorizationSession(options?: {
       // S092 counts state even when its value is wrong: a repeated state is
       // what it looks for, and the mismatch below still fails the sign-in.
       recordActiveCallbackStateCount?.(
-        requestUrl.searchParams.getAll("state").length,
+        requestUrl.searchParams.getAll("state").length
       );
     }
     if (
@@ -362,7 +362,7 @@ export async function createInteractiveAuthorizationSession(options?: {
       (activeExpectedState === undefined || state === activeExpectedState)
     ) {
       recordActiveCallbackCodeCount?.(
-        requestUrl.searchParams.getAll("code").length,
+        requestUrl.searchParams.getAll("code").length
       );
     }
     const oauthError = requestUrl.searchParams.get("error");

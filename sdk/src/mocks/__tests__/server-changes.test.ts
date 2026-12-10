@@ -23,7 +23,11 @@ const listing: ServerListing = {
         },
       },
     },
-    { name: "get_page", description: "Reads a page.", inputSchema: { type: "object" } },
+    {
+      name: "get_page",
+      description: "Reads a page.",
+      inputSchema: { type: "object" },
+    },
     { name: "old_name", description: "Old.", inputSchema: { type: "object" } },
   ],
   prompts: [{ name: "summarize", description: "Summarize a page." }],
@@ -31,12 +35,17 @@ const listing: ServerListing = {
 // The listing with a tool that has no description; search_docs' "limit" has none either.
 const withUndescribedTool: ServerListing = {
   ...listing,
-  tools: [...(listing.tools ?? []), { name: "list_pages", inputSchema: { type: "object" } }],
+  tools: [
+    ...(listing.tools ?? []),
+    { name: "list_pages", inputSchema: { type: "object" } },
+  ],
 };
 
 describe("roundChanges", () => {
   it("reads the value before a round from the real server when the mock did not state it", () => {
-    const after: MockDefinition = { tools: { search_docs: { description: "Search the docs by keyword." } } };
+    const after: MockDefinition = {
+      tools: { search_docs: { description: "Search the docs by keyword." } },
+    };
     expect(roundChanges({}, after, listing)).toEqual([
       {
         target: "tool",
@@ -54,19 +63,44 @@ describe("roundChanges", () => {
 
   it("compares with the earlier version, and a field the round stopped stating goes back to the real value", () => {
     const before: MockDefinition = {
-      tools: { search_docs: { description: "First try." }, get_page: { title: "Page" } },
+      tools: {
+        search_docs: { description: "First try." },
+        get_page: { title: "Page" },
+      },
     };
-    const after: MockDefinition = { tools: { search_docs: { description: "Second try." } } };
+    const after: MockDefinition = {
+      tools: { search_docs: { description: "Second try." } },
+    };
     const changes = roundChanges(before, after, listing);
-    expect(changes.map((c) => [c.path, c.kind, c.before, c.beforeFrom, c.after, c.afterFrom])).toEqual([
+    expect(
+      changes.map((c) => [
+        c.path,
+        c.kind,
+        c.before,
+        c.beforeFrom,
+        c.after,
+        c.afterFrom,
+      ])
+    ).toEqual([
       ["tools.get_page.title", "removed", "Page", "mock", undefined, undefined],
-      ["tools.search_docs.description", "changed", "First try.", "mock", "Second try.", "mock"],
+      [
+        "tools.search_docs.description",
+        "changed",
+        "First try.",
+        "mock",
+        "Second try.",
+        "mock",
+      ],
     ]);
   });
 
   it("reads a parameter's real description from the tool's input schema", () => {
     const after: MockDefinition = {
-      tools: { search_docs: { params: { query: { description: "Two or three keywords." } } } },
+      tools: {
+        search_docs: {
+          params: { query: { description: "Two or three keywords." } },
+        },
+      },
     };
     const [change] = roundChanges(undefined, after, listing);
     expect(change).toMatchObject({
@@ -79,11 +113,14 @@ describe("roundChanges", () => {
   it("says a round gave a description where neither the mock nor the real server had one", () => {
     const after: MockDefinition = {
       tools: {
-        search_docs: { params: { limit: { description: "At most this many results." } } },
+        search_docs: {
+          params: { limit: { description: "At most this many results." } },
+        },
         list_pages: { description: "Lists every page." },
       },
     };
-    const summaries = (read?: ServerListing) => roundChanges({}, after, read).map((c) => [c.summary, c.before]);
+    const summaries = (read?: ServerListing) =>
+      roundChanges({}, after, read).map((c) => [c.summary, c.before]);
     expect(summaries(withUndescribedTool)).toEqual([
       ['Gave "list_pages" a description', undefined],
       ['Gave the parameter "limit" of "search_docs" a description', undefined],
@@ -91,17 +128,30 @@ describe("roundChanges", () => {
     // Unread, the real server may well have one, so the change list's words stand.
     expect(summaries(undefined)).toEqual([
       ['Changed the description of "list_pages"', undefined],
-      ['Rewrote the description of the parameter "limit" of "search_docs"', undefined],
+      [
+        'Rewrote the description of the parameter "limit" of "search_docs"',
+        undefined,
+      ],
     ]);
   });
 
   it("reads each side's real value from the tool that side answered as", () => {
-    const before: MockDefinition = { tools: { alias: { answer: { tool: "search_docs" } } } };
-    const after: MockDefinition = {
-      tools: { alias: { answer: { tool: "get_page" }, description: "Reads one page." } },
+    const before: MockDefinition = {
+      tools: { alias: { answer: { tool: "search_docs" } } },
     };
-    const change = roundChanges(before, after, listing).find((c) => c.path === "tools.alias.description");
-    expect(change).toMatchObject({ before: "Searches docs.", beforeFrom: "server", after: "Reads one page." });
+    const after: MockDefinition = {
+      tools: {
+        alias: { answer: { tool: "get_page" }, description: "Reads one page." },
+      },
+    };
+    const change = roundChanges(before, after, listing).find(
+      (c) => c.path === "tools.alias.description"
+    );
+    expect(change).toMatchObject({
+      before: "Searches docs.",
+      beforeFrom: "server",
+      after: "Reads one page.",
+    });
   });
 
   it("leaves the value before out when the listing is not readable", () => {
@@ -125,7 +175,10 @@ describe("serverChanges", () => {
       tools: {
         search_docs: {
           description: "Search the docs by keyword.",
-          params: { limit: { fixed: 5 }, query: { description: "Two or three keywords." } },
+          params: {
+            limit: { fixed: 5 },
+            query: { description: "Two or three keywords." },
+          },
           annotations: { readOnlyHint: true },
         },
       },
@@ -142,7 +195,8 @@ describe("serverChanges", () => {
         target: "tool",
         name: "search_docs",
         path: "tools.search_docs.annotations.readOnlyHint",
-        instruction: 'Set the "readOnlyHint" annotation of the tool "search_docs".',
+        instruction:
+          'Set the "readOnlyHint" annotation of the tool "search_docs".',
         to: true,
       },
       {
@@ -157,7 +211,8 @@ describe("serverChanges", () => {
         target: "tool",
         name: "search_docs",
         path: "tools.search_docs.params.limit.fixed",
-        instruction: 'Remove the parameter "limit" from the tool "search_docs", and use this value for it in the server.',
+        instruction:
+          'Remove the parameter "limit" from the tool "search_docs", and use this value for it in the server.',
         now: { type: "number" },
         to: 5,
       },
@@ -165,7 +220,8 @@ describe("serverChanges", () => {
         target: "tool",
         name: "search_docs",
         path: "tools.search_docs.params.query.description",
-        instruction: 'Change the description of the parameter "query" of the tool "search_docs".',
+        instruction:
+          'Change the description of the parameter "query" of the tool "search_docs".',
         now: "Words to find.",
         to: "Two or three keywords.",
       },
@@ -175,11 +231,14 @@ describe("serverChanges", () => {
   it("asks to give a description the real server lacks, and to change one it may have when unread", () => {
     const best: MockDefinition = {
       tools: {
-        search_docs: { params: { limit: { description: "At most this many results." } } },
+        search_docs: {
+          params: { limit: { description: "At most this many results." } },
+        },
         list_pages: { description: "Lists every page." },
       },
     };
-    const instructions = (read?: ServerListing) => serverChanges({}, best, read).map((c) => c.instruction);
+    const instructions = (read?: ServerListing) =>
+      serverChanges({}, best, read).map((c) => c.instruction);
     expect(instructions(withUndescribedTool)).toEqual([
       'Give the tool "list_pages" this description.',
       'Give the parameter "limit" of the tool "search_docs" this description.',
@@ -193,14 +252,25 @@ describe("serverChanges", () => {
   it("asks to change, not add, an item whose family the saved listing left out", () => {
     // A large listing is saved with its tools only.
     const toolsOnly: ServerListing = { tools: listing.tools };
-    const best: MockDefinition = { prompts: { summarize: { description: "Summarize one page in three lines." } } };
-    expect(serverChanges({}, best, toolsOnly).map((c) => [c.instruction, c.now])).toEqual([
+    const best: MockDefinition = {
+      prompts: {
+        summarize: { description: "Summarize one page in three lines." },
+      },
+    };
+    expect(
+      serverChanges({}, best, toolsOnly).map((c) => [c.instruction, c.now])
+    ).toEqual([
       ['Change the description of the prompt "summarize".', undefined],
     ]);
   });
 
   it("marks saved answers and a tool the server lacks as stand-ins", () => {
-    const cases = [{ when: { path: "/missing" }, result: { content: [{ type: "text", text: "No such page." }] } }];
+    const cases = [
+      {
+        when: { path: "/missing" },
+        result: { content: [{ type: "text", text: "No such page." }] },
+      },
+    ];
     const best: MockDefinition = {
       tools: {
         get_page: { answer: { from: "saved", cases } },
@@ -234,7 +304,9 @@ describe("serverChanges", () => {
         new_name: { description: "Clearer.", answer: { tool: "old_name" } },
       },
     };
-    expect(serverChanges({}, best, listing).map((c) => [c.instruction, c.now, c.to])).toEqual([
+    expect(
+      serverChanges({}, best, listing).map((c) => [c.instruction, c.now, c.to])
+    ).toEqual([
       ['Rename the tool "old_name" to "new_name".', "old_name", "new_name"],
       ['Change the description of the tool "new_name".', "Old.", "Clearer."],
     ]);
@@ -243,12 +315,19 @@ describe("serverChanges", () => {
   it("hides, changes prompts, and leaves out the records a mock starts from", () => {
     const best: MockDefinition = {
       tools: { get_page: { hidden: true } },
-      prompts: { summarize: { description: "Summarize one page in three lines." } },
+      prompts: {
+        summarize: { description: "Summarize one page in three lines." },
+      },
       seed: { pages: { a: { title: "A" } } },
     };
-    expect(serverChanges({}, best, listing).map((c) => [c.instruction, c.now])).toEqual([
+    expect(
+      serverChanges({}, best, listing).map((c) => [c.instruction, c.now])
+    ).toEqual([
       ['Stop listing the tool "get_page".', undefined],
-      ['Change the description of the prompt "summarize".', "Summarize a page."],
+      [
+        'Change the description of the prompt "summarize".',
+        "Summarize a page.",
+      ],
     ]);
   });
 
@@ -260,7 +339,9 @@ describe("serverChanges", () => {
 
 describe("handOverPrompt", () => {
   it("is empty when nothing was kept", () => {
-    expect(handOverPrompt({ serverName: "docs", keptRounds: [], changes: [] })).toBe("");
+    expect(
+      handOverPrompt({ serverName: "docs", keptRounds: [], changes: [] })
+    ).toBe("");
   });
 
   it("names the server, the kept rounds and each change with its values", () => {
@@ -269,14 +350,23 @@ describe("handOverPrompt", () => {
       {
         tools: {
           search_docs: { description: "Search the docs by keyword." },
-          get_page: { answer: { from: "saved", cases: [{ result: { content: [] } }] } },
+          get_page: {
+            answer: { from: "saved", cases: [{ result: { content: [] } }] },
+          },
         },
       },
       listing
     );
     const prompt = handOverPrompt({
       serverName: "docs",
-      ranWith: { clientName: " Claude Code ", models: ["anthropic/claude-sonnet-4.5", " openai/gpt-5", "anthropic/claude-sonnet-4.5"] },
+      ranWith: {
+        clientName: " Claude Code ",
+        models: [
+          "anthropic/claude-sonnet-4.5",
+          " openai/gpt-5",
+          "anthropic/claude-sonnet-4.5",
+        ],
+      },
       keptRounds: [
         { number: 1, summary: "Clearer search description" },
         { number: 3, summary: "Answer missing pages", byMember: true },
@@ -286,31 +376,60 @@ describe("handOverPrompt", () => {
       bestRunId: "run_9",
     });
     expect(prompt).toContain('Change the MCP server "docs" in its source code');
-    expect(prompt).toContain("run with anthropic/claude-sonnet-4.5 and openai/gpt-5 on Claude Code.");
-    expect(prompt).toContain("Kept: round 1 (Clearer search description) and round 3 (Answer missing pages).");
+    expect(prompt).toContain(
+      "run with anthropic/claude-sonnet-4.5 and openai/gpt-5 on Claude Code."
+    );
+    expect(prompt).toContain(
+      "Kept: round 1 (Clearer search description) and round 3 (Answer missing pages)."
+    );
     expect(prompt).toContain("A member kept round 3 by their own choice");
     expect(prompt).toContain('1. (stand-in) Make the tool "get_page" answer');
     expect(prompt).toContain(
       '2. Change the description of the tool "search_docs".\n   Now:\n   ```\n   Searches docs.\n   ```\n   Change to:\n   ```\n   Search the docs by keyword.\n   ```'
     );
-    expect(prompt).toContain("Changes marked (stand-in) were answered by the mock itself");
-    expect(prompt).toContain("`mcpjam cloud eval run --suite suite_1` and compare it with the climb's best run, run_9.");
+    expect(prompt).toContain(
+      "Changes marked (stand-in) were answered by the mock itself"
+    );
+    expect(prompt).toContain(
+      "`mcpjam cloud eval run --suite suite_1` and compare it with the climb's best run, run_9."
+    );
     expect(prompt).not.toContain("—");
   });
 
   it("says what the rounds ran with as far as the run recorded it", () => {
-    const changes = serverChanges({}, { tools: { search_docs: { description: "Search the docs by keyword." } } }, listing);
+    const changes = serverChanges(
+      {},
+      {
+        tools: { search_docs: { description: "Search the docs by keyword." } },
+      },
+      listing
+    );
     const intro = (ranWith?: HandOverRanWith) =>
-      handOverPrompt({ serverName: "docs", ranWith, keptRounds: [{ number: 1, summary: "Clearer search" }], changes }).split("\n")[2];
-    expect(intro({ clientName: "Cursor" })).toContain("did better with them, run with Cursor. Kept:");
-    expect(intro({ models: ["openai/gpt-5"] })).toContain("did better with them, run with openai/gpt-5. Kept:");
-    expect(intro({ clientName: " ", models: [" "] })).toContain("did better with them. Kept:");
+      handOverPrompt({
+        serverName: "docs",
+        ranWith,
+        keptRounds: [{ number: 1, summary: "Clearer search" }],
+        changes,
+      }).split("\n")[2];
+    expect(intro({ clientName: "Cursor" })).toContain(
+      "did better with them, run with Cursor. Kept:"
+    );
+    expect(intro({ models: ["openai/gpt-5"] })).toContain(
+      "did better with them, run with openai/gpt-5. Kept:"
+    );
+    expect(intro({ clientName: " ", models: [" "] })).toContain(
+      "did better with them. Kept:"
+    );
     expect(intro()).toContain("did better with them. Kept:");
   });
 });
 
 describe("handOverRounds", () => {
-  const round = (number: number, against: number, extra: Record<string, unknown> = {}) => ({
+  const round = (
+    number: number,
+    against: number,
+    extra: Record<string, unknown> = {}
+  ) => ({
     number,
     kind: number === 0 ? ("baseline" as const) : ("change" as const),
     runId: `run_${number}`,
@@ -360,19 +479,28 @@ describe("handOverRounds", () => {
   });
 
   it("covers nothing when the best run's round is not kept", () => {
-    const picked = handOverRounds([round(0, -1), round(1, 0, { verdict: "reverted" })], "run_1");
+    const picked = handOverRounds(
+      [round(0, -1), round(1, 0, { verdict: "reverted" })],
+      "run_1"
+    );
     expect(picked.best?.number).toBe(1);
     expect(picked.kept).toEqual([]);
   });
 
   it("covers no change round while round 0 is the best", () => {
-    const picked = handOverRounds([round(0, -1), round(1, 0, { verdict: "reverted" })], "run_0");
+    const picked = handOverRounds(
+      [round(0, -1), round(1, 0, { verdict: "reverted" })],
+      "run_0"
+    );
     expect(picked.best?.number).toBe(0);
     expect(picked.kept).toEqual([]);
   });
 
   it("ignores a best run whose round has not settled", () => {
-    const picked = handOverRounds([round(0, -1, { status: "running" })], "run_0");
+    const picked = handOverRounds(
+      [round(0, -1, { status: "running" })],
+      "run_0"
+    );
     expect(picked.best).toBeUndefined();
     expect(picked.base).toBeUndefined();
   });

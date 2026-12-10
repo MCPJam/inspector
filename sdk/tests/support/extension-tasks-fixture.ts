@@ -1049,10 +1049,16 @@ export async function serveExtensionTasksFixture(
           },
         });
         for (const note of stream.notifications ?? []) {
-          write({ method: note.method, params: { ...note.params, _meta: meta } });
+          write({
+            method: note.method,
+            params: { ...note.params, _meta: meta },
+          });
         }
         if (stream.keepOpen) return;
-        write({ id: message.id, result: { resultType: "complete", _meta: meta } });
+        write({
+          id: message.id,
+          result: { resultType: "complete", _meta: meta },
+        });
         res.end();
         return;
       }

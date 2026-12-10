@@ -86,7 +86,9 @@ function answerMetadataWith(
   };
 }
 
-function discoveryStatus(result: { steps: Array<{ step: string; status: string }> }) {
+function discoveryStatus(result: {
+  steps: Array<{ step: string; status: string }>;
+}) {
   return result.steps.find(({ step }) => step === DISCOVERY)?.status;
 }
 
@@ -155,14 +157,14 @@ describe("oauth_as_metadata_json_object", () => {
 
   it.each([
     // A JSON string and broken JSON both reach the grader as text.
-    ["{\"issuer\": ", "text"],
+    ['{"issuer": ', "text"],
     ['"metadata"', "text"],
     // A double-encoded document is a JSON string, not a JSON object.
     [JSON.stringify(JSON.stringify({ issuer: "https://as.example" })), "text"],
     ["42", "a JSON number"],
     ["null", "JSON null"],
     ["true", "a JSON boolean"],
-    ["[{\"issuer\":\"x\"}]", "a JSON array"],
+    ['[{"issuer":"x"}]', "a JSON array"],
   ])("fails a 200 body of %s (%s)", async (rawBody, what) => {
     const server = await startOAuth({
       authorizationServerMetadataResponse: { rawBody },
@@ -249,11 +251,15 @@ describe("oauth_as_metadata_json_object", () => {
     // flows stop at the same place: `{}` is a JSON object discovery cannot
     // use, `[]` is not a JSON object.
     const passing = await run(
-      await startOAuth({ authorizationServerMetadataResponse: { rawBody: "{}" } }),
+      await startOAuth({
+        authorizationServerMetadataResponse: { rawBody: "{}" },
+      }),
       "2025-11-25"
     );
     const failing = await run(
-      await startOAuth({ authorizationServerMetadataResponse: { rawBody: "[]" } }),
+      await startOAuth({
+        authorizationServerMetadataResponse: { rawBody: "[]" },
+      }),
       "2025-11-25"
     );
     expect(passing.row?.status).toBe("passed");
@@ -356,7 +362,7 @@ describe("oauth_as_metadata_json_object", () => {
     expectDiscovery(server, [OAUTH]);
   });
 
-  it("skips on 2025-03-26, even for a \"[]\" metadata body", async () => {
+  it('skips on 2025-03-26, even for a "[]" metadata body', async () => {
     const server = await startOAuth({
       authorizationServerMetadataResponse: { rawBody: "[]" },
     });

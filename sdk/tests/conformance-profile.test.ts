@@ -9,7 +9,10 @@ import {
   CONFORMANCE_CHECKER_VERSION,
   type ConformanceProfile,
 } from "../src/conformance-profile.js";
-import { computeConformanceScore, scoreFromOAuthResult } from "../src/conformance-score.js";
+import {
+  computeConformanceScore,
+  scoreFromOAuthResult,
+} from "../src/conformance-score.js";
 import { toConformanceReport } from "../src/conformance-reporting.js";
 import { deriveOAuthRunOutcome } from "../src/oauth-conformance/runner.js";
 import {
@@ -27,47 +30,68 @@ it("keeps newly shipped OAuth checks out of the score", () => {
     expect.arrayContaining([
       "oauth_authorization_response_single_code",
       "oauth_token_response_no_store",
-    ]),
+    ])
   );
 });
 
 it.each([
-  ...(["oauth_authorization_response_single_code", "oauth_authorization_response_single_state"] as const)
-    .flatMap((checkId) => [
-      { checkId, status: "failed", pending: true },
-      { checkId, status: "passed", pending: true },
-      { checkId, status: "skipped", pending: undefined },
-    ] as const),
-])("keeps $checkId ($status) out of the OAuth score and verdict", ({ checkId, status, pending }) => {
-  const evidence = { title: "", summary: "", durationMs: 0, logs: [], httpAttempts: [] };
-  const steps: ConformanceResult["steps"] = [
-    { ...evidence, step: "request_without_token", status: "passed" },
-    {
+  ...(
+    [
+      "oauth_authorization_response_single_code",
+      "oauth_authorization_response_single_state",
+    ] as const
+  ).flatMap(
+    (checkId) =>
+      [
+        { checkId, status: "failed", pending: true },
+        { checkId, status: "passed", pending: true },
+        { checkId, status: "skipped", pending: undefined },
+      ] as const
+  ),
+])(
+  "keeps $checkId ($status) out of the OAuth score and verdict",
+  ({ checkId, status, pending }) => {
+    const evidence = {
+      title: "",
+      summary: "",
+      durationMs: 0,
+      logs: [],
+      httpAttempts: [],
+    };
+    const steps: ConformanceResult["steps"] = [
+      { ...evidence, step: "request_without_token", status: "passed" },
+      {
+        ...evidence,
+        step: checkId,
+        status,
+        ...(status === "skipped"
+          ? { skipReason: "could-not-run" as const }
+          : {}),
+      },
+    ];
+    const verdict = deriveOAuthRunOutcome({ steps, flowComplete: true });
+    const result: ConformanceResult = {
       ...evidence,
-      step: checkId,
-      status,
-      ...(status === "skipped" ? { skipReason: "could-not-run" as const } : {}),
-    },
-  ];
-  const verdict = deriveOAuthRunOutcome({ steps, flowComplete: true });
-  const result: ConformanceResult = {
-    ...evidence,
-    ...verdict,
-    passed: verdict.outcome === "passed",
-    serverUrl: "https://mcp.example.com",
-    protocolVersion: "2025-11-25",
-    registrationStrategy: "preregistered",
-    steps,
-  };
-  // Always unscored: a graded row is pending, a skipped one is left out.
-  const counts = { failed: 0, couldNotRun: 0, pending: pending ? 1 : 0 };
-  expect(verdict.outcome).toBe("passed");
-  expect(scoreFromOAuthResult(result)).toMatchObject({ ...counts, outcome: "passed" });
-  const report = toConformanceReport(result);
-  expect(report.outcome).toBe("passed");
-  expect(report.score).toMatchObject(counts);
-  expect(report.groups[0]?.cases[1]?.pending).toBe(pending);
-});
+      ...verdict,
+      passed: verdict.outcome === "passed",
+      serverUrl: "https://mcp.example.com",
+      protocolVersion: "2025-11-25",
+      registrationStrategy: "preregistered",
+      steps,
+    };
+    // Always unscored: a graded row is pending, a skipped one is left out.
+    const counts = { failed: 0, couldNotRun: 0, pending: pending ? 1 : 0 };
+    expect(verdict.outcome).toBe("passed");
+    expect(scoreFromOAuthResult(result)).toMatchObject({
+      ...counts,
+      outcome: "passed",
+    });
+    const report = toConformanceReport(result);
+    expect(report.outcome).toBe("passed");
+    expect(report.score).toMatchObject(counts);
+    expect(report.groups[0]?.cases[1]?.pending).toBe(pending);
+  }
+);
 
 function passed(id: string): OutcomeCheckLike {
   return { id, status: "passed" };

@@ -11,9 +11,7 @@ import {
   MCP_READINESS_IDS,
   READINESS_ERAS,
 } from "../src/mcp-conformance/types.js";
-import {
-  MCP_APPS_READINESS_IDS,
-} from "../src/apps-conformance/types.js";
+import { MCP_APPS_READINESS_IDS } from "../src/apps-conformance/types.js";
 import { CORE_CHECKS } from "../src/mcp-conformance/checks/core.js";
 import { TOOL_CHECKS } from "../src/mcp-conformance/checks/tools.js";
 import { PROMPT_CHECKS } from "../src/mcp-conformance/checks/prompts.js";

@@ -6,10 +6,7 @@ import {
   type PlatformToolErrorGroup,
   type PlatformToolErrors,
 } from "../../src/platform/index.js";
-import {
-  MODEL_TEXT_CAP,
-  toolSuccess,
-} from "../../src/internal/mcp-surface.js";
+import { MODEL_TEXT_CAP, toolSuccess } from "../../src/internal/mcp-surface.js";
 
 const PROJECT = {
   id: "project-1",

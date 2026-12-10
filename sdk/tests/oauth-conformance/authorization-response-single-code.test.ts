@@ -2,9 +2,7 @@ import { gradeAuthorizationResponseCode } from "../../src/oauth-conformance/chec
 
 describe("gradeAuthorizationResponseCode", () => {
   it("cannot check uniqueness when the callback carries no code", () => {
-    expect(
-      gradeAuthorizationResponseCode({ codeParameterCount: 0 }),
-    ).toEqual({
+    expect(gradeAuthorizationResponseCode({ codeParameterCount: 0 })).toEqual({
       status: "skipped",
       skipReason: "could-not-run",
       error: { message: "The callback carried no code to check" },

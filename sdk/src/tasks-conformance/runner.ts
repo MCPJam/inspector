@@ -41,8 +41,7 @@ export class MCPTasksConformanceTest {
     this.config.signal?.throwIfAborted();
     return mergeTasksConformanceResults(
       results,
-      this.config.checkIds ??
-        visibleMcpTasksCheckIds(this.config.newChecks),
+      this.config.checkIds ?? visibleMcpTasksCheckIds(this.config.newChecks),
       Date.now() - started
     );
   }
