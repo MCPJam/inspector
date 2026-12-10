@@ -221,8 +221,8 @@ function searchMeta(report: ReportView, now: number): string | undefined {
       return `${when}. The search couldn't run.`;
     case "partial":
       return sources.length > 0
-        ? `${when}. Stopped with ${read} of ${pages(sources.length)} read.`
-        : `${when}. Stopped before every page was read.`;
+        ? `${when}. Read ${read} of ${pages(sources.length)}.`
+        : `${when}. Not every page was read.`;
     case "complete":
       return sources.length > 0 ? `${when}. Read ${pages(read)}.` : `${when}.`;
   }

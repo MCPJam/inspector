@@ -562,6 +562,16 @@ const UNDOCUMENTED_GROUPS: ReadonlyArray<UndocumentedGroup> = [
     reason: "Not shown to everyone yet, and it has no per-organization gate.",
     routes: ["get /projects/{projectId}/eval-suites/{suiteId}/run-disclosure"],
   },
+  // Evaluation reports.
+  {
+    features: ["evaluation-reports"],
+    routes: [
+      "post /projects/{projectId}/reports",
+      "get /projects/{projectId}/reports",
+      "get /projects/{projectId}/reports/{reportId}",
+      "post /projects/{projectId}/reports/{reportId}/continue",
+    ],
+  },
   // The unified sessions feed.
   {
     features: ["unified-sessions"],

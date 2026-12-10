@@ -530,6 +530,11 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
     "dismissSwarmFinding",
   "post /projects/{projectId}/journey-findings/{findingId}/undismiss":
     "undismissSwarmFinding",
+  // Evaluation reports (beta).
+  "post /projects/{projectId}/reports": "createReport",
+  "get /projects/{projectId}/reports": "listReports",
+  "get /projects/{projectId}/reports/{reportId}": "getReport",
+  "post /projects/{projectId}/reports/{reportId}/continue": "continueReport",
   "post /projects/{projectId}/eval-runs/{runId}/insights":
     "requestEvalRunInsights",
   "delete /projects/{projectId}/eval-runs/{runId}/insights":

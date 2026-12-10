@@ -145,12 +145,12 @@ const SOURCE_STATE: Record<
     label: "Read",
     icon: <Check className="size-3.5 text-success" aria-hidden />,
   },
-  failed: {
+  unreadable: {
     label: "Couldn't read",
     icon: <CircleAlert className="size-3.5 text-warning" aria-hidden />,
   },
   not_read: {
-    label: "Not read, the search stopped",
+    label: "Not read",
     icon: <Minus className="size-3.5 text-muted-foreground" aria-hidden />,
   },
 };
