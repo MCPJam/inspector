@@ -328,3 +328,11 @@ export interface PlatformReportPdf {
 /** The project's report routes. */
 export const reportsPath = (projectId: string, tail = "") =>
   `/projects/${encodeURIComponent(projectId)}/reports${tail}`;
+
+/** Per-reviewer defaults. Use an empty client list to clear the selection. */
+export type PlatformReportPreferences = {
+  projectId: string | null;
+  hostIds: string[];
+  sessionsPerGoal: number | null;
+  judgeModel: string | null;
+};
