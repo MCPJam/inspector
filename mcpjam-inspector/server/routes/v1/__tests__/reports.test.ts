@@ -16,6 +16,7 @@ import { getFunctionName, type FunctionReference } from "convex/server";
 const mocks = vi.hoisted(() => ({
   drain: { draining: false },
   query: vi.fn(),
+  action: vi.fn(),
   mutation: vi.fn(),
   validateGuestToken: vi.fn(),
   launchSwarmRun: vi.fn(),
@@ -30,6 +31,9 @@ vi.mock("convex/browser", () => ({
     setAuth() {}
     query(...args: unknown[]) {
       return mocks.query(...args);
+    }
+    action(...args: unknown[]) {
+      return mocks.action(...args);
     }
     mutation(...args: unknown[]) {
       return mocks.mutation(...args);
@@ -203,6 +207,7 @@ beforeEach(() => {
   queries = {
     "reports:get": () => report(),
     "reports:list": () => [],
+    "reports:listVersions": () => [],
     "servers:getProjectServers": () => [
       { _id: SERVER, name: "Acme Notes MCP" },
     ],
@@ -241,6 +246,7 @@ beforeEach(() => {
       return handler(args);
     },
   );
+  mocks.action.mockResolvedValue(report({ step: "published" }));
   mocks.launchSwarmRun.mockResolvedValue({
     status: 202,
     body: { swarmRunId: GROUP, launch: { state: "running" } },
@@ -394,7 +400,7 @@ describe("GET /projects/:projectId/reports/:reportId", () => {
     });
   });
 
-  it("answers 404 for a version, since none is served yet", async () => {
+  it("answers 404 for a missing version", async () => {
     const res = await request("GET", `${BASE}/${REPORT}?version=2`);
     expect(res.status).toBe(404);
     expect(await res.json()).toMatchObject({ code: "NOT_FOUND" });
@@ -480,18 +486,27 @@ describe("POST /projects/:projectId/reports/:reportId/continue", () => {
     expect(mocks.mutation).not.toHaveBeenCalled();
   });
 
-  it("forwards review only when it is sent", async () => {
+  it("reviews the frozen version and re-drafts without edits", async () => {
     queries["reports:get"] = () => report({ step: "report_review" });
     const review = { severities: [{ findingId: "f1", severity: "High" }] };
     await request("POST", continuePath, {
-      body: { step: "report_review", action: "approve" },
+      body: { step: "report_review", action: "redraft" },
     });
     await request("POST", continuePath, {
-      body: { step: "report_review", action: "approve", review },
+      body: { step: "report_review", action: "approve", version: 2, review },
     });
-    const sent = calls(mocks.mutation, "reports:continueReport");
-    expect(sent[0]).not.toHaveProperty("review");
-    expect(sent[1]).toMatchObject({ review });
+    const sent = calls(mocks.action, "reports/drafting:reviewVersion");
+    expect(sent).toEqual([
+      { reportId: REPORT, step: "report_review", action: "redraft" },
+      {
+        reportId: REPORT,
+        step: "report_review",
+        action: "approve",
+        version: 2,
+        review,
+      },
+    ]);
+    expect(mocks.mutation).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -637,6 +652,7 @@ describe("POST /projects/:projectId/reports/:reportId/continue", () => {
     expect(calls(mocks.mutation, "reports:recordLaunch")).toEqual([
       {
         reportId: REPORT,
+        expectedAttempt: 0,
         outcome: {
           status: "launched",
           swarmRunGroupId: GROUP,
@@ -756,6 +772,7 @@ describe("POST /projects/:projectId/reports/:reportId/continue", () => {
     expect(calls(mocks.mutation, "reports:recordLaunch")).toEqual([
       {
         reportId: REPORT,
+        expectedAttempt: 0,
         outcome: {
           status: "failed",
           error: {
@@ -801,6 +818,7 @@ describe("POST /projects/:projectId/reports/:reportId/continue", () => {
         selection: SELECTION,
         launch: LAUNCH,
       });
+    queries["reports:get"] = mutations["reports:continueReport"];
     mutations["reports:recordLaunch"] = () => {
       throw refusal("CONFLICT", "This report already launched other runs.");
     };
