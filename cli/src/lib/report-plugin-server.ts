@@ -1,12 +1,12 @@
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { createReportsServer } from "@mcpjam/sdk/internal/report-plugin";
+import { createReportsConnection } from "@mcpjam/sdk/internal/report-plugin";
 import { preflightCloudCredentials } from "./cloud-context.js";
 import { describeCloudCredential } from "./credential-describe.js";
 import { buildPlatformClient } from "./platform-client.js";
 
-export function createCliReportsServer(version: string) {
-  const server = createReportsServer({
+export async function createCliReportsServer(version: string) {
+  const server = await createReportsConnection({
     version,
     confirmationKey: randomBytes(32).toString("base64url"),
     resolveClient(caller) {

@@ -1,0 +1,79 @@
+import { McpServer, ProtocolError } from "@modelcontextprotocol/server";
+import { z } from "zod";
+import { isPlatformApiError } from "../../platform/errors.js";
+import { isValidWebhookSecret } from "../../mcp-client-manager/events-ext.js";
+import { reportId } from "./read.js";
+
+export const REPORT_EVENTS_EXTENSION = "io.modelcontextprotocol/events";
+const names = ["report.review_required", "report.published"] as const;
+const type = z.enum(names);
+const scope = z.strictObject({ projectId: reportId, reportId });
+const destination = z.object({ mode: z.literal("webhook"), url: z.url({ protocol: /^https$/ }).max(2048) });
+const unsubscribe = z.object({ name: type, arguments: scope, delivery: destination.strict() });
+const subscribe = unsubscribe.extend({
+  delivery: destination.extend({ secret: z.string().max(120).refine(isValidWebhookSecret, "Supply a valid webhook signing secret.") }).strict(),
+  ttlMs: z.number().int().positive().nullable().optional(),
+  cursor: z.string().max(512).nullable().optional(),
+  maxAgeMs: z.number().int().nonnegative().optional(),
+});
+const subscribed = z.object({
+  resultType: z.literal("complete"), id: z.string().min(1), refreshBefore: z.iso.datetime({ offset: true }).nullable(),
+  cursor: z.string().nullable(), truncated: z.boolean(),
+  deliveryStatus: z.object({ active: z.boolean(), lastDeliveryAt: z.string().nullable(), lastError: z.string().nullable(),
+    failedSince: z.string().nullable().optional() }).optional(),
+});
+type Flat<T extends { arguments: object }> = Omit<T, "arguments"> & T["arguments"];
+export interface ReportsEventClient {
+  getReportEventStatus(options?: { signal?: AbortSignal }): Promise<{ webhook: boolean }>;
+  subscribeReportEvents(input: Flat<z.infer<typeof subscribe>>): Promise<z.input<typeof subscribed>>;
+  unsubscribeReportEvents(input: Flat<z.infer<typeof unsubscribe>>): Promise<{ resultType: "complete" }>;
+}
+const scopeSchema = { type: "object", required: ["projectId", "reportId"],
+  additionalProperties: false, properties: { projectId: { type: "string" }, reportId: { type: "string" } } };
+const payloadSchema = { type: "object", required: ["projectId", "reportId", "step", "version"],
+  additionalProperties: false, properties: { ...scopeSchema.properties, step: { type: "string" }, version: { type: ["integer", "null"] } } };
+
+/** Discovery reflects what the authenticated deployment can actually deliver. */
+export async function reportWebhooksAvailable(client: () => ReportsEventClient | Promise<ReportsEventClient>) {
+  try { return (await (await client()).getReportEventStatus({ signal: AbortSignal.timeout(3000) })).webhook; }
+  catch { return false; } // Older deployments, signed-out connections, and unavailable senders support reads only.
+}
+
+function protocolFailure(error: unknown): never {
+  if (isPlatformApiError(error)) {
+    if (error.status === 401 || error.status === 403) throw new ProtocolError(-32024, "Access to this report subscription was denied.");
+    if (error.status === 404) throw new ProtocolError(-32023, "This report or subscription is unavailable.");
+    if (error.status === 429) throw new ProtocolError(-32025, "The report subscription quota was reached.");
+    if (error.status === 422) throw new ProtocolError(-32027, "Webhook verification failed.");
+    if (error.status === 400) throw new ProtocolError(-32602, "The report subscription parameters are invalid.");
+    if (error.status === 503) throw new ProtocolError(-32026, "Webhook delivery is unavailable.");
+  }
+  // Errors from the HTTP client can include request details. No callback secret, bearer or URL belongs in the RPC error.
+  throw new ProtocolError(-32603, "The report subscription could not be updated. Try again.");
+}
+
+/** The host owns opt-in and supplies its webhook on subscribe. Listing never creates a watch. */
+export function registerReportEvents(server: McpServer, client: () => ReportsEventClient | Promise<ReportsEventClient>) {
+  // ChatGPT Work reads the draft top-level declaration. MCP beta clients negotiate the extension identifier.
+  const capabilities = { events: {}, extensions: { [REPORT_EVENTS_EXTENSION]: {} } };
+  server.server.registerCapabilities(capabilities);
+  const catalog = names.map(name => ({ name,
+    title: name === names[0] ? "Report ready for review" : "Report published",
+    description: name === names[0] ? "A report entered a checkpoint that needs your review." : "A reviewed report version has been published.",
+    delivery: ["webhook"], inputSchema: scopeSchema, payloadSchema }));
+  server.server.setRequestHandler("events/list", { params: z.object({ cursor: z.string().optional() }).optional() },
+    async params => {
+      if (params?.cursor !== undefined) throw new ProtocolError(-32602, "This event catalog has no additional pages.");
+      return { resultType: "complete", events: catalog };
+    });
+  server.server.setRequestHandler("events/subscribe", { params: subscribe, result: subscribed }, async input => {
+    const { arguments: ref, ...rest } = input;
+    try { return await (await client()).subscribeReportEvents({ ...rest, ...ref }); }
+    catch (error) { return protocolFailure(error); }
+  });
+  server.server.setRequestHandler("events/unsubscribe", { params: unsubscribe, result: z.object({ resultType: z.literal("complete") }) }, async input => {
+    const { arguments: ref, ...rest } = input;
+    try { return await (await client()).unsubscribeReportEvents({ ...rest, ...ref }); }
+    catch (error) { return protocolFailure(error); }
+  });
+}
