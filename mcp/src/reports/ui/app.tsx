@@ -10,7 +10,7 @@ type Row = Pick<PlatformReport, "projectId" | "reportId" | "productName" | "step
 type Location = { view?: "status" | "workspace" | "library"; report?: Row; version?: number | null;
   projects?: { id: string; name: string }[]; projectId?: string; reports?: Row[] };
 const info = { name: "MCPJam Reports", version: "1.0.0" };
-const capabilities = { availableDisplayModes: ["inline", "fullscreen"] as ("inline" | "fullscreen")[] };
+const capabilities = { experimental: {}, availableDisplayModes: ["inline", "fullscreen"] as ("inline" | "fullscreen")[] };
 export function ReportsApp() {
   const [location, setLocation] = useState<Location>({});
   const [report, setReport] = useState<PlatformReport | null>(null);
