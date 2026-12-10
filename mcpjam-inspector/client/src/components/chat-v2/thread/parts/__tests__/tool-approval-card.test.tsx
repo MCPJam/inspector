@@ -25,8 +25,7 @@ describe("ToolApprovalCard", () => {
       actions,
     );
     expect(actions.className).toContain("shrink-0");
-    // Wrapped in a narrow card, they line up under the summary text.
-    expect(actions.className).toContain("@max-[24rem]:pl-9.5");
+    expect(actions.className).toContain("ml-auto");
     expect(row.className).toContain("flex-wrap");
     const summary = screen.getByText("Search mcp jam documentation · swarms");
     expect(summary.className).toContain("truncate");
@@ -46,6 +45,9 @@ describe("ToolApprovalCard", () => {
     expect(screen.getByRole("button", { name: /approve/i }).className).toMatch(
       /\bbg-primary\b/,
     );
+    expect(
+      screen.getByRole("button", { name: /approve/i }).querySelector("svg"),
+    ).toBeNull();
   });
 
   // The person approves the literal command, not the model's description.

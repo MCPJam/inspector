@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, ChevronDown, ShieldCheck, ShieldX } from "lucide-react";
+import { ChevronDown, ShieldCheck, ShieldX } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@/lib/chat-utils";
 import { Payload, Reveal, ToolMark } from "./tool-call-group";
@@ -100,15 +100,13 @@ export function ToolApprovalCard({
         </button>
 
         {pending ? (
-          // Wrapped under the call, the buttons start where the summary text does.
-          <div className="flex shrink-0 items-center gap-1 @max-[24rem]:basis-full @max-[24rem]:pl-9.5 @min-[24rem]:ml-auto">
+          <div className="ml-auto flex shrink-0 items-center gap-1">
             <Button
               type="button"
               size="sm"
               onClick={() => onDecision(true)}
               className="h-7 rounded-lg"
             >
-              <Check className="size-3.5" />
               Approve
             </Button>
             <Button
