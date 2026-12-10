@@ -338,9 +338,7 @@ export function DirectoryChecks({
                 Back to check setup
               </Button>
               <h1 className="text-2xl font-semibold tracking-tight">
-                {hasResults
-                  ? `${directoryName} check results`
-                  : `${directoryName} readiness`}
+                {directoryName} {hasResults ? "check results" : "readiness"}
               </h1>
               <p className="text-sm text-muted-foreground">
                 {server.server.name}
@@ -388,11 +386,7 @@ export function DirectoryChecks({
               </div>
             )}
             {session.conflict && (
-              <ConflictNotice
-                flow={flow}
-                session={session}
-                people={NO_PEOPLE}
-              />
+              <ConflictNotice flow={flow} session={session} people={NO_PEOPLE} />
             )}
             {hasResults && (running || failure || refreshing || cancelled) && (
               <p className="text-sm text-muted-foreground" role="status">
