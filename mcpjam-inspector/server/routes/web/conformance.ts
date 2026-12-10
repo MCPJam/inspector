@@ -32,6 +32,7 @@ import {
   startOAuthConformance,
   submitOAuthConformanceCode,
 } from "../shared/conformance";
+import { appsRunSelection } from "../shared/conformance-apps-tool-call";
 import { oauthInsufficientScopeProbeSchema } from "../shared/conformance-probes";
 import { requestNewChecks } from "../shared/conformance-new-checks";
 import {
@@ -454,7 +455,7 @@ conformanceWeb.post("/apps", async (c) =>
           ...config,
           protocolVersion: parsed.protocolVersion,
           signal: AbortSignal.any([controller.signal, c.req.raw.signal]),
-          ...(parsed.checkIds ? { checkIds: parsed.checkIds } : {}),
+          ...appsRunSelection(parsed),
           newChecks,
         }),
         HOSTED_SUITE_DEADLINE_MS,
@@ -640,6 +641,8 @@ conformanceWeb.post("/oauth/start", async (c) =>
 const oauthAuthorizeSchema = z.object({
   sessionId: z.string().min(1),
   code: z.string().min(1),
+  codeParameterCount: z.number().int().nonnegative().optional(),
+  stateParameterCount: z.number().int().nonnegative().optional(),
   state: z.string().optional(),
   iss: z.string().optional(),
 });

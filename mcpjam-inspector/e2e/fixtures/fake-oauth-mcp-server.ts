@@ -27,6 +27,7 @@ export interface FakeMcpServer {
 export interface FakeOAuthMcpServerOptions {
   acceptAnyBearerToken?: boolean;
   protocolVersion?: string;
+  tokenResponseHeaders?: Record<string, string>;
   omitAuthorizationServerMetadata?: boolean;
   /**
    * Make `/token` fail with an OAuth error response. `echoInErrorDescription`
@@ -47,6 +48,10 @@ export interface FakeOAuthMcpServerOptions {
    * `code_challenge_methods_supported` at all is expressed.
    */
   authorizationServerMetadata?: Record<string, unknown>;
+  authorizationServerMetadataResponse?: {
+    status?: number;
+    oidcStatus?: number;
+  };
   /** Same merge semantics, for the protected-resource metadata document. */
   protectedResourceMetadata?: Record<string, unknown>;
   /**
@@ -73,6 +78,13 @@ export interface FakeOAuthMcpServerOptions {
    * Omitted by default, matching servers that don't send it.
    */
   authorizationResponseIss?: boolean;
+  /**
+   * `"no-redirect"`: `/authorize` answers 200 with a sign-in page and never
+   * redirects to the callback, so sign-in cannot finish.
+   *
+   * Omitted by default: `/authorize` redirects to the callback.
+   */
+  authorizeFailure?: "no-redirect";
   https?: Pick<ServerOptions, "cert" | "key">;
   /**
    * Name this scope in the `/mcp` 401 challenge (`Bearer scope="…"`).
@@ -294,9 +306,18 @@ export async function startFakeOAuthMcpServer(
           sendJson(response, 404, { error: "not_found" });
           return;
         }
+        const metadataResponse = options.authorizationServerMetadataResponse;
+        const status =
+          (url.pathname === "/.well-known/openid-configuration"
+            ? metadataResponse?.oidcStatus
+            : undefined) ?? metadataResponse?.status ?? 200;
+        if (status >= 300) {
+          sendJson(response, status, { error: "metadata_unavailable" });
+          return;
+        }
         sendJson(
           response,
-          200,
+          status,
           applyMetadataOverrides(
             {
               issuer: origin,
@@ -336,6 +357,12 @@ export async function startFakeOAuthMcpServer(
         const state = url.searchParams.get("state");
         if (!redirectUri) {
           sendJson(response, 400, { error: "missing_redirect_uri" });
+          return;
+        }
+
+        if (options.authorizeFailure === "no-redirect") {
+          response.writeHead(200, { "Content-Type": "text/html" });
+          response.end("<html>Sign in</html>");
           return;
         }
 
@@ -400,12 +427,17 @@ export async function startFakeOAuthMcpServer(
           }
         }
 
-        sendJson(response, 200, {
-          access_token: ACCESS_TOKEN,
-          refresh_token: REFRESH_TOKEN,
-          token_type: "Bearer",
-          expires_in: 3600,
-        });
+        sendJson(
+          response,
+          200,
+          {
+            access_token: ACCESS_TOKEN,
+            refresh_token: REFRESH_TOKEN,
+            token_type: "Bearer",
+            expires_in: 3600,
+          },
+          options.tokenResponseHeaders,
+        );
         return;
       }
 

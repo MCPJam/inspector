@@ -7,7 +7,10 @@ import { describe, expect, it } from "vitest";
 import { agentRouteCapture } from "../agent-failure-capture";
 import { PROJECT_ACCESS_REFUSED_CODE } from "../../../shared/agent-failure-class";
 
-const capture = agentRouteCapture("web.mcpjam-agent");
+const capture = agentRouteCapture(
+  "web.mcpjam-agent",
+  new Request("http://localhost/api/web/mcpjam-agent"),
+);
 
 describe("agentRouteCapture", () => {
   it("files the project-membership refusal as routine, under its own code", () => {
@@ -17,9 +20,9 @@ describe("agentRouteCapture", () => {
       details: { code: PROJECT_ACCESS_REFUSED_CODE },
     });
 
-    expect(policy.tags).toMatchObject({ page_class: "routine" });
-    expect(policy.level).toBe("warning");
-    expect(policy.fingerprint).toEqual([
+    expect(policy?.tags).toMatchObject({ page_class: "routine" });
+    expect(policy?.level).toBe("warning");
+    expect(policy?.fingerprint).toEqual([
       "mcpjam_agent",
       "web.mcpjam-agent",
       PROJECT_ACCESS_REFUSED_CODE,
@@ -32,7 +35,7 @@ describe("agentRouteCapture", () => {
   ])("keeps a FORBIDDEN with %s an incident", (_label, details) => {
     const policy = capture({ status: 403, code: "FORBIDDEN", details });
 
-    expect(policy.tags).toMatchObject({ page_class: "incident" });
-    expect(policy.level).toBe("error");
+    expect(policy?.tags).toMatchObject({ page_class: "incident" });
+    expect(policy?.level).toBe("error");
   });
 });
