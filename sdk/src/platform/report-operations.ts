@@ -253,6 +253,9 @@ const continueInput = z.object({
     .describe(
       "approve a checkpoint, retry a failed launch (launching), redraft (report_review or published) or cancel."
     ),
+  version: z.number().int().min(1).optional().describe(
+    "The report version you reviewed. A newer version requires a fresh review."
+  ),
   inventory: inventoryInput.optional(),
   goals: goalsInput.optional(),
   review: reviewInput.optional(),
@@ -375,13 +378,14 @@ export const continueReportOperation: PlatformOperation<
   async execute(input, context) {
     checkContinue(input);
     const { project } = await resolveProjectOrThrow(context, input.project);
-    const { step, action, inventory, goals, review } = input;
+    const { step, action, version, inventory, goals, review } = input;
     const updated = await context.client.continueReport(
       {
         projectId: project.id,
         reportId: input.report,
         step,
         action,
+        version,
         inventory,
         goals: goals && { ...goals, personaIds: goals.personaIds ?? [] },
         review,
@@ -423,6 +427,9 @@ function checkContinue(input: ContinueReportInput): void {
     );
   }
   const expected = editFor(input);
+  if (input.version !== undefined && expected?.edit !== "review") {
+    throw operationInputError("Send a version only when publishing or re-drafting a report.");
+  }
   for (const edit of ["inventory", "goals", "review"] as const) {
     if (input[edit] !== undefined && edit !== expected?.edit) {
       throw operationInputError(
