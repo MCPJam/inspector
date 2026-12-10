@@ -49,7 +49,10 @@ export function SectionHeading({
       <span className="w-5 shrink-0 text-sm tabular-nums text-muted-foreground">
         {n}
       </span>
-      <h2 className="text-lg font-semibold tracking-tight text-foreground">
+      <h2
+        id={`${sectionAnchor(n)}-title`}
+        className="text-lg font-semibold tracking-tight text-foreground"
+      >
         {title}
       </h2>
       {status ? (
@@ -204,32 +207,6 @@ export function SourcesTable({
         </TableBody>
       </Table>
     </div>
-  );
-}
-
-/**
- * Where a later view of the report goes. Each slot names the work that fills
- * it, so the page says plainly what it can't show yet.
- */
-export function ReportSlot({
-  slot,
-  title,
-  children,
-}: {
-  /** Which later view this is, for tests and for the PR that fills it. */
-  slot: "reader" | "history";
-  title: string;
-  children: ReactNode;
-}) {
-  return (
-    <section
-      className="space-y-1 rounded-lg border border-dashed border-border px-4 py-3 text-sm"
-      data-testid={`report-slot-${slot}`}
-      data-report-slot={slot}
-    >
-      <p className="font-medium text-foreground">{title}</p>
-      <div className="text-muted-foreground">{children}</div>
-    </section>
   );
 }
 

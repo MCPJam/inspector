@@ -4,6 +4,7 @@ import {
   continueReportOperation,
   createReportOperation,
   derivePermalinksFor,
+  exportReportOperation,
   getReportOperation,
   listReportsOperation,
   type ContinueReportInput,
@@ -445,5 +446,36 @@ describe("report operations", () => {
       { step: "published", action: "redraft", version: 2, review },
       { step: "failed", action: "cancel" },
     ]);
+  });
+
+  it("export_report asks for a version, or else the newest published one", async () => {
+    const pdf = {
+      reportId: "report-1",
+      version: 2,
+      fileName: "evaluation-report-v2.pdf",
+      url: "https://files.test/report-1-v2.pdf",
+      reused: false,
+    };
+    const { client, requests } = clientWith({
+      [`POST ${BASE}/reports/report-1/export`]: pdf,
+    });
+    const result = await exportReportOperation.execute(
+      { report: "report-1", version: 2 },
+      ctx(client)
+    );
+    await exportReportOperation.execute({ report: "report-1" }, ctx(client));
+    expect(requests).toEqual([
+      { key: `POST ${BASE}/reports/report-1/export`, body: { version: 2 } },
+      { key: `POST ${BASE}/reports/report-1/export`, body: {} },
+    ]);
+    expect(result).toEqual({
+      project: { id: "project-1", name: "Acme", organizationId: "org-a" },
+      pdf,
+    });
+    const parsed = exportReportOperation.inputSchema.safeParse({
+      report: "report-1",
+      version: 0,
+    });
+    expect(parsed.success).toBe(false);
   });
 });

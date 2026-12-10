@@ -288,6 +288,24 @@ export interface PlatformReportContinueBody {
   review?: PlatformReportReviewInput;
 }
 
+/** `POST /projects/:projectId/reports/:reportId/export`. */
+export interface PlatformReportExportBody {
+  /** A published version's number; the newest published one when left out. */
+  version?: number;
+}
+
+/** A published version's PDF, stored on the version by its first export. */
+export interface PlatformReportPdf {
+  reportId: string;
+  version: number;
+  /** A name to save the file as. */
+  fileName: string;
+  /** A signed link to the stored PDF. */
+  url: string;
+  /** True when an earlier export had stored the file, so it wasn't printed again. */
+  reused: boolean;
+}
+
 /** The project's report routes. */
 export const reportsPath = (projectId: string, tail = "") =>
   `/projects/${encodeURIComponent(projectId)}/reports${tail}`;

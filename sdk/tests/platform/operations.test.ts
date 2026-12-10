@@ -2572,6 +2572,7 @@ describe("operation catalog consistency", () => {
     get_report: { report: "r" },
     list_reports: {},
     continue_report: { report: "r", step: "coverage", action: "cancel" },
+    export_report: { report: "r" },
     list_server_accounts: { server: "s" },
     get_server_account: { server: "s", account: "test-automation-1" },
     upload_server_account_tokens: {
@@ -3200,8 +3201,10 @@ describe("operation catalog consistency", () => {
       "submit_climb_round",
       "stop_climb",
       // A report's start runs a search, and continuing one launches runs.
+      // Exporting stores the PDF on the version the first time.
       "create_report",
       "continue_report",
+      "export_report",
       "archive_goal",
       "create_swarm",
       "update_swarm",
