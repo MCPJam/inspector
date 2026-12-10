@@ -102,6 +102,51 @@ describe("a report request's deadline", () => {
     }
   });
 
+  it("does not send a report write when serializing its body consumes the remaining budget", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    try {
+      const fetch = vi.fn(async () => Response.json({}));
+      const client = new PlatformApiClient({
+        baseUrl: "https://platform.example/api/v1",
+        timeoutMs: 100,
+        getAuth: () => {
+          vi.setSystemTime(99);
+          return "fixture";
+        },
+        fetch,
+      });
+      const inventory = {
+        get features() {
+          vi.setSystemTime(101);
+          return [
+            {
+              name: "Notes",
+              surface: "mcp" as const,
+              sources: [{ url: "https://notes.example" }],
+            },
+          ];
+        },
+      };
+      await expect(
+        client.continueReport({
+          projectId: "project",
+          reportId: "report",
+          step: "inventory_review",
+          action: "approve",
+          inventory,
+        })
+      ).rejects.toMatchObject({
+        code: "TIMEOUT",
+        status: 0,
+        endpoint: "/projects/project/reports/report/continue",
+      });
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("releases a token exchange whose provider stalls after headers", async () => {
     const controller = new AbortController();
     const fetch = async () => new Response(new ReadableStream({ start() {} }));
