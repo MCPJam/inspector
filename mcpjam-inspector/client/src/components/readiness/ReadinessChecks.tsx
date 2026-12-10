@@ -13,8 +13,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@mcpjam/design-system/select";
-import { ConformanceServerPicker } from "@/components/conformance/ConformancePageChrome";
 import { DirectoryChecks } from "./DirectoryChecks";
+import { ReadinessCheckStart } from "./ReadinessCheckStart";
 import { useReadinessCheckStatus } from "./ReadinessCheckStatus";
 import type { SavedServer } from "./ReadinessPage";
 import { useCheckSubmission } from "./use-readiness-check-records";
@@ -23,7 +23,6 @@ const DIRECTORIES = [
   { name: "Claude", logo: "/claude_logo.png", flow: CLAUDE_CONNECTOR_FLOW },
   { name: "ChatGPT", logo: "/openai_logo.png", flow: CHATGPT_PLUGIN_FLOW },
 ] as const;
-const UPCOMING_PHASES = ["Prepare", "Submit", "Track"];
 
 function DirectoryLabel({ name, logo }: { name: string; logo: string }) {
   return (
@@ -38,12 +37,14 @@ function ServerChecks({
   projectId,
   server,
   directory,
-  renderHeader,
+  selection,
+  onSubmissions,
 }: {
   projectId: string;
   server: SavedServer;
   directory: DirectoryFlow["directory"];
-  renderHeader: (action?: ReactNode) => ReactNode;
+  selection: ReactNode;
+  onSubmissions: () => void;
 }) {
   const [attempt, setAttempt] = useState(0);
   const claude = useCheckSubmission(projectId, server.id, CLAUDE_CONNECTOR_FLOW.id, attempt);
@@ -104,7 +105,8 @@ function ServerChecks({
         server={server}
         flow={flow}
         directoryName={name}
-        renderHeader={renderHeader}
+        selection={selection}
+        onSubmissions={onSubmissions}
         statusStrip={
           <section aria-label="Submission status" className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border py-2">
             <h2 className="text-xs font-medium">Submission status</h2>
@@ -147,33 +149,48 @@ export function ReadinessChecks({
     useState<DirectoryFlow["directory"]>("claude");
   const directoryChoice = DIRECTORIES[directory === "claude" ? 0 : 1];
   const server = servers.find(({ server }) => server.name === selected);
-  const renderHeader = (runAction?: ReactNode) => (
-    <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3 border-b border-border">
-      <div className="space-y-2">
-        <h1 className="text-2xl font-semibold tracking-tight">
-          Marketplace readiness
-        </h1>
-        <p className="text-sm">
-          Check a saved server against Claude or ChatGPT before you submit.
-        </p>
-        <ConformanceServerPicker
-          servers={servers.map((entry) => entry.server)}
-          loading={loading}
-          selectedName={server?.server.name ?? null}
-          onSelect={onSelect}
-        />
+  const selection = (
+    <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-3">
+      <div className="min-w-0 space-y-1.5">
+        <label id="readiness-server-label" className="text-sm font-medium">
+          Saved server
+        </label>
+        <Select
+          value={server?.server.name ?? ""}
+          onValueChange={onSelect}
+          disabled={loading || !servers.length}
+        >
+          <SelectTrigger
+            aria-labelledby="readiness-server-label"
+            className="w-full"
+          >
+            <SelectValue
+              placeholder={loading ? "Loading servers…" : "Select a server"}
+            />
+          </SelectTrigger>
+          <SelectContent>
+            {servers.map(({ server }) => (
+              <SelectItem key={server.name} value={server.name}>
+                {server.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button variant="ghost" size="sm" onClick={onSubmissions}>
-          Saved submissions
-        </Button>
+      <div className="min-w-0 space-y-1.5">
+        <label id="readiness-directory-label" className="text-sm font-medium">
+          Directory
+        </label>
         <Select
           value={directory}
           onValueChange={(value) =>
             setDirectory(value === "openai" ? "openai" : "claude")
           }
         >
-          <SelectTrigger aria-label="Directory" size="sm" className="w-40">
+          <SelectTrigger
+            aria-labelledby="readiness-directory-label"
+            className="w-full"
+          >
             <SelectValue>
               <DirectoryLabel {...directoryChoice} />
             </SelectValue>
@@ -189,42 +206,38 @@ export function ReadinessChecks({
             ))}
           </SelectContent>
         </Select>
-        {runAction}
       </div>
-      <ol
-        aria-label="Submission phases"
-        className="flex w-full list-decimal flex-wrap items-center gap-x-9 gap-y-2 border-t border-border py-3 pl-5 text-xs"
-      >
-        <li aria-current="step" className="font-semibold">
-          <Badge variant="secondary">Check</Badge>
-        </li>
-        {UPCOMING_PHASES.map((phase) => (
-          <li key={phase}>{phase} (upcoming)</li>
-        ))}
-      </ol>
-    </header>
+    </div>
   );
 
   return (
     <div className="h-full min-h-0 overflow-y-auto bg-background text-foreground">
-      <main className="mx-auto max-w-7xl px-4 py-5 sm:px-8 sm:py-7">
+      <main className="mx-auto h-full max-w-7xl">
         {projectId && server ? (
           <ServerChecks
             key={`${projectId}:${server.id}`}
             projectId={projectId}
             server={server}
             directory={directory}
-            renderHeader={renderHeader}
+            selection={selection}
+            onSubmissions={onSubmissions}
           />
         ) : (
-          <>
-            {renderHeader()}
-            <p className="py-5 text-sm text-muted-foreground">
-              {loading
-                ? "Loading saved servers…"
-                : "Choose a saved server to run marketplace checks."}
-            </p>
-          </>
+          <ReadinessCheckStart selection={selection}>
+            {!loading && (
+              <p className="text-sm text-muted-foreground">
+                {servers.length
+                  ? "Choose a saved server to run checks."
+                  : "Save a server in Connect to run checks."}
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button disabled>Run checks</Button>
+              <Button variant="ghost" onClick={onSubmissions}>
+                Saved submissions
+              </Button>
+            </div>
+          </ReadinessCheckStart>
         )}
       </main>
     </div>

@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
-import { ArrowRight, LoaderCircle, Play } from "lucide-react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import type { DirectoryFlow } from "@mcpjam/sdk/browser";
 import { Badge } from "@mcpjam/design-system/badge";
 import { Button } from "@mcpjam/design-system/button";
@@ -27,6 +27,8 @@ import { checkProgress } from "./check-progress";
 import { ReadinessCheckProgress } from "./ReadinessCheckProgress";
 import { ReadinessCheckStart, ReadinessRunNotice } from "./ReadinessCheckStart";
 import { ReadinessCheckResults } from "./ReadinessCheckResults";
+import { ConflictNotice } from "./ConflictNotice";
+import { NO_PEOPLE } from "./AnswerOrigin";
 import { PackagePicker } from "./ReadinessPackagePicker";
 import type { SavedServer } from "./ReadinessPage";
 import { sentenceOf } from "./error-sentence";
@@ -39,7 +41,8 @@ export function DirectoryChecks({
   server,
   flow,
   directoryName,
-  renderHeader,
+  selection,
+  onSubmissions,
   statusStrip,
   progressStatus,
   submissionId,
@@ -51,7 +54,8 @@ export function DirectoryChecks({
   server: SavedServer;
   flow: DirectoryFlow;
   directoryName: string;
-  renderHeader: (runAction?: ReactNode) => ReactNode;
+  selection: ReactNode;
+  onSubmissions: () => void;
   statusStrip: ReactNode;
   progressStatus: ReactNode;
   submissionId?: string;
@@ -78,6 +82,7 @@ export function DirectoryChecks({
   }>();
   const [error, setError] = useState<string>();
   const [showProgress, setShowProgress] = useState(false);
+  const [showSetup, setShowSetup] = useState(true);
   const starting = useRef(false);
   const { view, run } = session;
   const scope = submissionId ? { projectId, submissionId } : undefined;
@@ -94,9 +99,10 @@ export function DirectoryChecks({
     plugin?.versions.filter((entry) => entry.status === "ready") ?? [];
   const selectedVersion =
     version || (!chosenPackage ? view?.pluginVersionId : undefined);
-  const versionId = versions.find(
+  const readyVersion = versions.find(
     (entry) => entry.pluginVersionId === selectedVersion,
-  )?.pluginVersionId;
+  );
+  const versionId = readyVersion?.pluginVersionId;
   const resultsRunId = view?.resultsRunId ?? undefined;
   const history = useResultHistory(
     projectId, server.id, flow.directory, submissionId, resultsRunId,
@@ -116,7 +122,6 @@ export function DirectoryChecks({
     windowRun?.status === "completed" && windowRun.id !== resultsRunId;
   const failure =
     error ??
-    session.error ??
     run.error ??
     (recordState === "error"
       ? "Could not load saved checks. Select Retry loading checks to try again."
@@ -157,6 +162,9 @@ export function DirectoryChecks({
     setPendingRun(undefined);
     setConsent(undefined);
     try {
+      if (!(await session.saveNow())) {
+        return;
+      }
       const target = confirmed?.scope ?? {
         projectId,
         submissionId: await ensureSubmission(),
@@ -197,6 +205,8 @@ export function DirectoryChecks({
       );
       setPendingRun({ id: receipt.runId, previousId: windowRun?.id });
       session.watchRun(receipt.runId);
+      setShowProgress(false);
+      setShowSetup(false);
     } catch (failure) {
       setError(`Could not start readiness checks. ${sentenceOf(failure)} Select Retry checks to start a new run.`);
     } finally {
@@ -206,6 +216,11 @@ export function DirectoryChecks({
   }
 
   const hasResults = Boolean(resultsRunId);
+  const changeSetup = async () => {
+    if (!(await session.saveNow())) return;
+    setShowProgress(false);
+    setShowSetup(true);
+  };
   const cancelled = windowRun?.status === "cancelled";
   const packageControls = isChatgpt && (
     <>
@@ -242,25 +257,26 @@ export function DirectoryChecks({
       </Button>
     ) : (
       <Button
-        size="sm"
+        size={showSetup ? "default" : "sm"}
         onClick={() => void start()}
         disabled={
           recordState !== "ready" ||
           running ||
+          (refreshing && !session.error) ||
           Boolean(consent) ||
           run.status === "unavailable" ||
           (isChatgpt && (enabled !== true || !versionId))
         }
       >
-        {running && <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />}
-        {!running && !hasResults && !failure && !cancelled && <Play aria-hidden="true" />}
         {running
           ? "Running checks…"
-          : failure || cancelled
-            ? "Retry checks"
-            : hasResults
-              ? "Run checks again"
-              : "Run checks"}
+          : refreshing && !session.error
+            ? "Loading results…"
+            : failure || cancelled
+              ? "Retry checks"
+              : hasResults && !showSetup
+                ? "Run checks again"
+                : "Run checks"}
       </Button>
     );
   const runNotice = (
@@ -278,112 +294,180 @@ export function DirectoryChecks({
 
   return (
     <>
-      {renderHeader(hasResults ? runAction : undefined)}
-      {statusStrip}
-      {hasResults && (
-        <div className="space-y-3 pt-5">
+      {showSetup ? (
+        <ReadinessCheckStart
+          selection={<fieldset disabled={launching}>{selection}</fieldset>}
+        >
           {packageControls}
           {runNotice}
-          {(running || failure || refreshing || cancelled) && (
-            <p className="text-xs text-muted-foreground" role="status">
-              {refreshing ? "Updating results. " : ""}Previous results
-              {checkedAt ? ` from ${dayOf(checkedAt)}` : ""}
+          {recordState === "loading" && (
+            <p role="status" className="text-sm text-muted-foreground">
+              Loading saved checks…
             </p>
           )}
-        </div>
-      )}
-      {hasResults && showProgress ? (
-        <ReadinessCheckProgress
-          blockers={totals.blockers}
-          progress={progress}
-          comparisonPending={!history}
-          unavailable={history?.unavailable}
-          status={progressStatus}
-          onBack={() => setShowProgress(false)}
-        />
+          <div className="flex flex-wrap gap-2">
+            {runAction}
+            {(hasResults || (running && !launching)) && (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setChosenPackage(undefined);
+                  setVersion("");
+                  setShowSetup(false);
+                }}
+              >
+                {running ? "View current run" : "View last results"}
+              </Button>
+            )}
+            <Button variant="ghost" onClick={onSubmissions}>
+              Saved submissions
+            </Button>
+          </div>
+        </ReadinessCheckStart>
       ) : (
-        <div className="space-y-5 py-5">
-          {hasResults && (
-            <section
-              className="space-y-3"
-              aria-label="Readiness result summary"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs text-muted-foreground">
-                  Rules as of{" "}
-                  {new Date(flow.version).toLocaleDateString("en-US", {
-                    dateStyle: "medium",
-                    timeZone: "UTC",
-                  })}
-                  {checkedAt && ` · Last checked ${dayOf(checkedAt)}`}
-                </p>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setShowProgress(true)}
-                >
-                  Progress &amp; status <ArrowRight aria-hidden="true" />
-                </Button>
+        <div className="px-4 py-5 sm:px-8 sm:py-7">
+          <header className="flex flex-wrap items-end justify-between gap-3 border-b pb-4">
+            <div className="space-y-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="-ml-2"
+                onClick={() => void changeSetup()}
+              >
+                <ArrowLeft aria-hidden="true" />
+                Back to check setup
+              </Button>
+              <h1 className="text-2xl font-semibold tracking-tight">
+                {hasResults
+                  ? `${directoryName} check results`
+                  : `${directoryName} readiness`}
+              </h1>
+              <p className="text-sm text-muted-foreground">
+                {server.server.name}
+                {isChatgpt && plugin?.displayName && ` · ${plugin.displayName}`}
+                {isChatgpt &&
+                  readyVersion?.declaredVersion &&
+                  ` · ${readyVersion.declaredVersion}`}
+              </p>
+            </div>
+            {(!running || hasResults) && runAction}
+          </header>
+          <ol
+            aria-label="Submission phases"
+            className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b py-2 text-xs text-muted-foreground"
+          >
+            <li aria-current="step">
+              <Badge variant="secondary">Check</Badge>
+            </li>
+            {["Prepare", "Submit", "Track"].map((phase) => (
+              <li key={phase}>{phase} (upcoming)</li>
+            ))}
+          </ol>
+          <div className="space-y-3 pt-4">
+            {runNotice}
+            {!hasResults && refreshing && !session.error && (
+              <p role="status" className="text-sm text-muted-foreground">
+                Loading check results…
+              </p>
+            )}
+            {session.error && (
+              <div
+                role="alert"
+                className="flex flex-wrap items-center gap-2 text-sm text-destructive"
+              >
+                {session.error}
+                {hasResults && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void session.saveNow()}
+                  >
+                    Retry saving
+                  </Button>
+                )}
               </div>
-              <div className="space-y-1">
-                <h2 className="text-xl font-semibold tracking-tight">
-                  {directoryName} check results
-                </h2>
-                <p className="text-sm text-muted-foreground">
-                  Follow {directoryName}’s portal order. The directory decides
-                  whether to approve your submission.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Badge
-                  variant="outline"
-                  className={
-                    totals.blockers
-                      ? "border-destructive/40 bg-destructive/5 text-destructive"
-                      : undefined
-                  }
-                >
-                  {totals.blockers
-                    ? `${totals.blockers} ${totals.blockers === 1 ? "blocker" : "blockers"}`
-                    : "No blockers found"}
-                </Badge>
-                {[
-                  [`${totals.fields} fields to fill`, "border-warning/55 bg-warning/10"],
-                  [`${totals.flags} likely flags`, "border-warning/55 bg-warning/10"],
-                  [`${totals.unchecked} not checked`, "border-dashed text-muted-foreground"],
-                  [`${totals.passed} passed`, "border-success/40 bg-success/10"],
-                ].map(([label, className]) => (
-                  <Badge key={label} variant="outline" className={className}>
-                    {label}
-                  </Badge>
-                ))}
-              </div>
-              {progress && (
-                <p className="text-sm text-muted-foreground">
-                  {progress.cleared} of {progress.original} original blockers
-                  cleared · {progress.added} new{" "}
-                  {progress.added === 1 ? "blocker" : "blockers"}
-                </p>
-              )}
-            </section>
-          )}
-          <ReadinessCheckResults
-            key={resultsRunId ?? "empty"}
-            flow={flow}
-            scope={scope}
-            runId={resultsRunId}
-            steps={steps}
-            beforeResults={running ? runNotice : (
-              <ReadinessCheckStart
-                directoryName={directoryName}
-                server={server.server}
-                loading={recordState === "loading"}
-                runNotice={runNotice}
-                runAction={runAction}
-                packageControls={packageControls}
+            )}
+            {session.conflict && (
+              <ConflictNotice
+                flow={flow}
+                session={session}
+                people={NO_PEOPLE}
               />
             )}
-          />
+            {hasResults && (running || failure || refreshing || cancelled) && (
+              <p className="text-sm text-muted-foreground" role="status">
+                {refreshing ? "Updating results. " : ""}Showing results
+                {checkedAt
+                  ? ` from ${dayOf(checkedAt)}`
+                  : " from the previous run"}
+                .
+              </p>
+            )}
+          </div>
+          {!hasResults && isChatgpt && !running && (
+            <div className="pt-3">{packageControls}</div>
+          )}
+          {resultsRunId &&
+            (showProgress ? (
+              <ReadinessCheckProgress
+                blockers={totals.blockers}
+                progress={progress}
+                comparisonPending={!history}
+                unavailable={history?.unavailable}
+                status={progressStatus}
+                onBack={() => setShowProgress(false)}
+              />
+            ) : (
+              <div className="space-y-5 py-5">
+                <section
+                  className="space-y-2 rounded-lg border bg-card px-4 py-3"
+                  aria-label="Readiness result summary"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-muted-foreground">
+                      Rules as of{" "}
+                      {new Date(flow.version).toLocaleDateString("en-US", {
+                        dateStyle: "medium",
+                        timeZone: "UTC",
+                      })}
+                      {checkedAt && ` · Last checked ${dayOf(checkedAt)}`}
+                    </p>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setShowProgress(true)}
+                    >
+                      Progress &amp; status <ArrowRight aria-hidden="true" />
+                    </Button>
+                  </div>
+                  <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm tabular-nums text-muted-foreground">
+                    <span className="font-medium text-foreground">
+                      {totals.blockers + totals.fields} to fix
+                      {totals.blockers > 0 &&
+                        ` (${totals.blockers} ${totals.blockers === 1 ? "blocker" : "blockers"})`}
+                    </span>
+                    <span>{totals.flags} to review</span>
+                    <span>{totals.unchecked} not checked</span>
+                    <span>{totals.passed} passed</span>
+                  </div>
+                  {progress && (
+                    <p className="text-sm text-muted-foreground">
+                      {progress.cleared} of {progress.original} original
+                      blockers cleared · {progress.added} new{" "}
+                      {progress.added === 1 ? "blocker" : "blockers"}
+                    </p>
+                  )}
+                </section>
+                <ReadinessCheckResults
+                  flow={flow}
+                  scope={scope}
+                  runId={resultsRunId}
+                  steps={steps}
+                  session={session}
+                />
+                {statusStrip}
+              </div>
+            ))}
         </div>
       )}
       {consent && (

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import {
   directoryFlowField,
   type DirectoryFlow,
@@ -7,10 +7,15 @@ import {
 } from "@mcpjam/sdk/browser";
 import { Badge } from "@mcpjam/design-system/badge";
 import { Button } from "@mcpjam/design-system/button";
-import { citationOf, EvidenceDrawer } from "./EvidenceDrawer";
-import { evidenceNote, EvidenceStatusBadge } from "./EvidenceStatus";
+import { EvidenceDrawer } from "./EvidenceDrawer";
+import { evidenceNote } from "./EvidenceStatus";
 import { severityOf, SOURCE } from "./McpjamChecks";
 import { PortalStepRail } from "./PortalStepRail";
+import { AnswerOrigin, NO_PEOPLE } from "./AnswerOrigin";
+import { PackageField } from "./OpenAiMetadata";
+import { PortalField } from "./PortalField";
+import { buildProjectPluginPath, useAppNavigate } from "@/lib/app-navigation";
+import type { DirectorySubmissionSession } from "@/hooks/use-directory-submission";
 import type { SubmissionScope } from "@/lib/apis/directory-submissions-api";
 
 const OUTCOMES = [
@@ -37,16 +42,20 @@ export function ReadinessCheckResults({
   scope,
   runId,
   steps,
-  beforeResults,
+  session,
 }: {
   flow: DirectoryFlow;
   scope?: SubmissionScope;
-  runId?: string;
+  runId: string;
   steps?: PlacedStep[];
-  beforeResults: ReactNode;
+  session: DirectorySubmissionSession;
 }) {
+  const navigate = useAppNavigate();
   const [selectedStep, setSelectedStep] = useState<number>();
-  const [evidence, setEvidence] = useState<PlacedFinding>();
+  const [evidence, setEvidence] = useState<{
+    entry: PlacedFinding;
+    runId: string;
+  }>();
   const firstFinding =
     steps?.find((step) => step.counts.blockers > 0) ??
     steps?.find(
@@ -64,14 +73,26 @@ export function ReadinessCheckResults({
   const findings = [...(result?.findings ?? [])].sort(
     (a, b) => OUTCOMES.indexOf(outcome(a)) - OUTCOMES.indexOf(outcome(b)),
   );
-  const passes = findings.filter((entry) =>
-    ["Passed", "Does not apply"].includes(outcome(entry)),
+  const collapsedOutcomes = ["Passed", "Does not apply", "Not checked"];
+  const collapsed = findings.filter((entry) =>
+    collapsedOutcomes.includes(outcome(entry)),
   );
-  const outstanding = findings.filter((entry) => !passes.includes(entry));
+  const outstanding = findings.filter((entry) => !collapsed.includes(entry));
+  const listingFields = step.id === "listing" ? step.fields : [];
+  const packageFields = listingFields.filter(
+    (field) => field.managedBy === "package",
+  );
+  const savedPluginId = session.view?.pluginId;
+  const editableFields = listingFields.filter(
+    (field) => field.managedBy !== "package",
+  );
+  const fieldIssues =
+    result?.fieldIssues.filter(
+      (issue) => !editableFields.some(({ key }) => key === issue.key),
+    ) ?? [];
   const row = (entry: PlacedFinding) => {
     const status = outcome(entry);
     const finding = entry.finding;
-    const rule = citationOf(finding.source);
     const observation =
       evidenceNote(entry, labelFor) ?? SOURCE[finding.provenance];
     return (
@@ -92,35 +113,21 @@ export function ReadinessCheckResults({
             >
               {status}
             </Badge>
-            {status !== "Not checked" && (
-              <EvidenceStatusBadge status={entry.evidenceStatus} />
-            )}
           </div>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            <p>{observation}</p>
-            <Button
-              size="sm"
-              variant="link"
-              className="h-auto p-0 underline"
-              onClick={() => setEvidence(entry)}
-            >
-              Show evidence<span className="sr-only"> for {finding.title}</span>
-            </Button>
-          </div>
-          {rule && (
-            <a
-              className="inline-block text-xs text-muted-foreground underline underline-offset-2"
-              href={rule.url}
-              target="_blank"
-              rel="noreferrer"
-            >
-              {rule.label}
-            </a>
-          )}
-          {status !== "Not checked" && finding.remediation && (
-            <p className="text-sm">{finding.remediation}</p>
-          )}
+          <p className="text-sm text-muted-foreground">
+            {status !== "Not checked" && finding.remediation
+              ? finding.remediation
+              : observation}
+          </p>
         </div>
+        <Button
+          size="sm"
+          variant="link"
+          className="h-auto p-0 underline"
+          onClick={() => setEvidence({ entry, runId })}
+        >
+          Show evidence<span className="sr-only"> for {finding.title}</span>
+        </Button>
       </li>
     );
   };
@@ -129,10 +136,10 @@ export function ReadinessCheckResults({
     <div className="grid items-start gap-5 md:grid-cols-[14rem_minmax(0,1fr)]">
       <PortalStepRail
         label="Directory portal steps"
+        labeledCounts
         showCompletionMarks={false}
-        preview={!runId}
-        active={runId ? active : -1}
-        marked={() => Boolean(runId)}
+        active={active}
+        marked={() => true}
         onSelect={(index) => {
           setSelectedStep(index);
           setEvidence(undefined);
@@ -148,59 +155,133 @@ export function ReadinessCheckResults({
           };
         })}
       />
-      {runId ? (
-        <section className="min-w-0 md:border-l md:border-border md:pl-6">
-          <h2 className="text-base font-semibold">{step.title}</h2>
-          {outstanding.length > 0 && (
-            <ul className="divide-y divide-border">{outstanding.map(row)}</ul>
-          )}
-          {result && result.fieldIssues.length > 0 && (
-            <section className="mt-3 rounded-md border border-border p-3">
-              <h3 className="text-sm font-medium">Fields to fill</h3>
-              <ul className="mt-2 space-y-2 text-sm">
-                {result.fieldIssues.map((issue) => (
-                  <li key={`${issue.key}:${issue.code}`}>
-                    <span className="font-medium">{labelFor(issue.key)}</span>
-                    <p className="text-muted-foreground">{issue.message}</p>
-                  </li>
-                ))}
-              </ul>
-              <a
-                className="mt-2 inline-block text-sm underline"
-                href={flow.source.url}
-                target="_blank"
-                rel="noreferrer"
+      <section className="min-w-0 md:border-l md:border-border md:pl-6">
+        <h2 className="text-lg font-semibold">{step.title}</h2>
+        {editableFields.length > 0 && (
+          <section
+            className="my-4 max-w-2xl space-y-4"
+            aria-label="Listing fields"
+          >
+            <p className="text-sm text-muted-foreground">
+              Changes save automatically. Run checks again to refresh findings.
+            </p>
+            {session.saving && (
+              <p role="status" className="text-sm text-muted-foreground">
+                Saving listing…
+              </p>
+            )}
+            {editableFields.map((field) => {
+              const issue = session.issues.find(({ key }) => key === field.key);
+              return (
+                <PortalField
+                  key={field.key}
+                  field={field}
+                  value={session.values[field.key]}
+                  issue={issue}
+                  mark={
+                    <AnswerOrigin
+                      field={field}
+                      answer={session.answers.find(
+                        ({ key }) => key === field.key,
+                      )}
+                      issue={issue}
+                      people={NO_PEOPLE}
+                      onConfirm={() => session.confirm(field.key)}
+                    />
+                  }
+                  onChange={(value) => session.setAnswer(field.key, value)}
+                />
+              );
+            })}
+          </section>
+        )}
+        {packageFields.length > 0 && (
+          <section
+            className="my-4 space-y-4 rounded-lg border p-4"
+            aria-label="Package metadata"
+          >
+            <p className="text-sm text-muted-foreground">
+              These fields come from the saved package. Edit the package source
+              and select the new version to check your changes.
+            </p>
+            {savedPluginId && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => navigate(buildProjectPluginPath(savedPluginId))}
               >
-                View official requirements
-              </a>
-            </section>
-          )}
-          {passes.length > 0 && (
-            <details className="mt-3 rounded-md border border-border px-3 py-2">
-              <summary className="cursor-pointer text-sm font-medium">
-                {passes.filter((entry) => outcome(entry) === "Passed").length}{" "}
-                passed
-                {passes.some((entry) => outcome(entry) === "Does not apply") &&
-                  ` · ${passes.filter((entry) => outcome(entry) === "Does not apply").length} do not apply`}
-              </summary>
-              <ul className="divide-y divide-border">{passes.map(row)}</ul>
-            </details>
-          )}
-          {!result?.findings.length && !result?.fieldIssues.length && (
+                View saved package
+              </Button>
+            )}
+            <dl className="space-y-3">
+              {packageFields.map((field) => (
+                <PackageField
+                  key={field.key}
+                  field={field}
+                  value={session.values[field.key]}
+                  findings={[]}
+                />
+              ))}
+            </dl>
+          </section>
+        )}
+        {outstanding.length > 0 && (
+          <ul className="divide-y divide-border">{outstanding.map(row)}</ul>
+        )}
+        {fieldIssues.length > 0 && (
+          <section className="mt-3 rounded-md border border-border p-3">
+            <h3 className="text-sm font-medium">Fields to fill</h3>
+            <ul className="mt-2 space-y-2 text-sm">
+              {fieldIssues.map((issue) => (
+                <li key={`${issue.key}:${issue.code}`}>
+                  <span className="font-medium">{labelFor(issue.key)}</span>
+                  <p className="text-muted-foreground">{issue.message}</p>
+                </li>
+              ))}
+            </ul>
+            <a
+              className="mt-2 inline-block text-sm underline"
+              href={flow.source.url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              View official requirements
+            </a>
+          </section>
+        )}
+        {collapsed.length > 0 && (
+          <details className="mt-3 rounded-md border border-border px-3 py-2">
+            <summary className="cursor-pointer text-sm font-medium">
+              {collapsedOutcomes
+                .flatMap((status) => {
+                  const count = collapsed.filter(
+                    (entry) => outcome(entry) === status,
+                  ).length;
+                  return count
+                    ? [
+                        `${count} ${status === "Does not apply" ? "do not apply" : status.toLowerCase()}`,
+                      ]
+                    : [];
+                })
+                .join(" · ")}
+            </summary>
+            <ul className="divide-y divide-border">{collapsed.map(row)}</ul>
+          </details>
+        )}
+        {!listingFields.length &&
+          !result?.findings.length &&
+          !fieldIssues.length && (
             <p className="mt-2 text-sm text-muted-foreground">
               No results for this portal step.
             </p>
           )}
-        </section>
-      ) : (
-        beforeResults
-      )}
-      {evidence && scope && runId && (
+      </section>
+      {evidence?.runId === runId && scope && (
         <EvidenceDrawer
           flow={flow}
           scope={scope}
           resultsRunId={runId}
-          entry={evidence}
+          entry={evidence.entry}
           onClose={() => setEvidence(undefined)}
         />
       )}

@@ -1,9 +1,86 @@
 import type { ReactNode } from "react";
-import { Globe } from "lucide-react";
-import { Badge } from "@mcpjam/design-system/badge";
+import { FileText, LoaderCircle, Search } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { ErrorCard } from "@/components/ui/error-card";
-import type { SavedServer } from "./ReadinessPage";
+
+function ClientExample({ claude }: { claude?: boolean }) {
+  const name = claude ? "Claude" : "ChatGPT";
+  return (
+    <article
+      aria-label={`${name} example`}
+      className={`w-full rounded-xl border bg-card text-card-foreground lg:w-11/12 ${claude ? "lg:-rotate-2" : "lg:ml-auto lg:rotate-2"}`}
+    >
+      <header className="flex items-center gap-2 border-b px-4 py-2.5 text-sm font-medium">
+        <img
+          src={claude ? "/claude_logo.png" : "/openai_logo.png"}
+          alt=""
+          className="size-4"
+        />
+        {name}
+      </header>
+      <div className="space-y-3 p-4 text-sm">
+        <p className="ml-auto w-fit rounded-lg bg-muted px-3 py-1.5">
+          How do I undo the last deploy?
+        </p>
+        <p className="flex items-center gap-2 text-xs text-muted-foreground">
+          <Search aria-hidden="true" className="size-3.5" />
+          {claude ? "Used Docs connector" : "Searched deployment docs"}
+        </p>
+        {claude ? (
+          <p className="font-serif text-base">
+            Open <strong>Deployments → Production</strong>, select the last
+            healthy release, and choose <strong>Roll back</strong>.
+          </p>
+        ) : (
+          <div>
+            <p className="font-medium">Roll back to the last healthy release</p>
+            <ol className="ml-5 list-decimal">
+              <li>Open Deployments → Production.</li>
+              <li>Select the last healthy release and choose Roll back.</li>
+            </ol>
+          </div>
+        )}
+        <p className="flex w-fit items-center gap-1.5 rounded-md border px-2 py-1 text-xs text-muted-foreground">
+          <FileText aria-hidden="true" className="size-3.5" />
+          Deployment rollback guide
+        </p>
+      </div>
+    </article>
+  );
+}
+
+export function ReadinessCheckStart({
+  selection,
+  children,
+}: {
+  selection: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <section className="grid min-h-full items-center gap-8 px-5 py-10 sm:px-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] lg:gap-16 lg:px-12">
+      <div className="w-full max-w-md space-y-5">
+        <h1 className="max-w-[18ch] text-pretty text-4xl font-semibold tracking-tight xl:text-5xl">
+          Bring your server to Claude and ChatGPT
+        </h1>
+        <p className="max-w-[42ch] text-muted-foreground">
+          You’ve built the server. See what’s ready and what to fix before you
+          submit.
+        </p>
+        <div className="space-y-3">
+          {selection}
+          {children}
+        </div>
+      </div>
+      <figure className="mx-auto grid w-full max-w-xl gap-3 lg:gap-1">
+        <ClientExample claude />
+        <ClientExample />
+        <figcaption className="pt-2 text-xs text-muted-foreground">
+          Simulated conversations
+        </figcaption>
+      </figure>
+    </section>
+  );
+}
 
 export function ReadinessRunNotice({
   directoryName,
@@ -23,25 +100,27 @@ export function ReadinessRunNotice({
   return (
     <>
       {running && (
-        <section
-          className="space-y-3 rounded-lg border border-border p-5"
-          aria-label="Check progress"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <p className="font-semibold" role="status">
-              Running {directoryName} checks
-            </p>
-            {onCancel && (
-              <Button size="sm" variant="outline" onClick={onCancel}>
-                Cancel run
-              </Button>
-            )}
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4">
+          <div className="flex items-start gap-3" role="status">
+            <LoaderCircle
+              aria-hidden="true"
+              className="mt-0.5 size-4 text-muted-foreground motion-safe:animate-spin"
+            />
+            <div>
+              <p className="text-sm font-medium">
+                Running {directoryName} checks
+              </p>
+              <p className="text-sm text-muted-foreground">
+                Checking the connection, tools, and available submission
+                details.
+              </p>
+            </div>
           </div>
-          <div
-            role="progressbar"
-            aria-label={`Running ${directoryName} checks`}
-            className="h-2 rounded-full bg-primary/25 motion-safe:animate-pulse"
-          />
+          {onCancel && (
+            <Button size="sm" variant="outline" onClick={onCancel}>
+              Cancel run
+            </Button>
+          )}
         </section>
       )}
       {!running && failure && <ErrorCard error={failure} />}
@@ -56,66 +135,5 @@ export function ReadinessRunNotice({
         </p>
       )}
     </>
-  );
-}
-
-export function ReadinessCheckStart({
-  directoryName,
-  server,
-  loading,
-  runNotice,
-  runAction,
-  packageControls,
-}: {
-  directoryName: string;
-  server: SavedServer["server"];
-  loading: boolean;
-  runNotice: ReactNode;
-  runAction: ReactNode;
-  packageControls: ReactNode;
-}) {
-  const config = server.config;
-  const address = config && "url" in config ? String(config.url) : "";
-  const endpoint = URL.canParse(address) ? new URL(address) : undefined;
-  const location = endpoint ? endpoint.host + endpoint.pathname : undefined;
-  return (
-    <div className="space-y-4 md:max-w-2xl">
-      <section
-        className="space-y-3 rounded-xl border border-border p-5 sm:p-6"
-        aria-label="Run readiness checks"
-      >
-        <Badge variant="secondary">
-          {loading ? "Loading saved checks…" : "No checks run"}
-        </Badge>
-        <div className="space-y-1">
-          <h2 className="text-lg font-semibold">
-            Check readiness for {directoryName}
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            See blockers, missing submission fields, and what needs manual review.
-          </p>
-        </div>
-        {runNotice}
-        {packageControls}
-        {runAction}
-      </section>
-      <section className="flex items-center gap-3 rounded-lg border border-border px-4 py-3">
-        <Globe
-          className="size-5 shrink-0 text-muted-foreground"
-          aria-hidden="true"
-        />
-        <div className="min-w-0">
-          <p className="truncate text-sm font-medium">{server.name}</p>
-          {location && (
-            <p
-              title={location}
-              className="truncate font-code text-xs text-muted-foreground"
-            >
-              {location}
-            </p>
-          )}
-        </div>
-      </section>
-    </div>
   );
 }

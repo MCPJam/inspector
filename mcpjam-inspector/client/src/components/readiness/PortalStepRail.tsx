@@ -63,6 +63,7 @@ export function PortalStepRail({
   onSelect,
   showCompletionMarks = true,
   preview = false,
+  labeledCounts = false,
 }: {
   label: string;
   steps: readonly RailStep[];
@@ -71,11 +72,26 @@ export function PortalStepRail({
   onSelect: (index: number) => void;
   showCompletionMarks?: boolean;
   preview?: boolean;
+  labeledCounts?: boolean;
 }) {
   return (
-    <nav aria-label={label} className="w-56 shrink-0 pt-1">
-      {preview && <p className="px-2.5 pb-2 text-xs font-medium text-muted-foreground">Portal steps</p>}
-      <ol className="flex flex-col gap-0.5">
+    <nav
+      aria-label={label}
+      className={cn("shrink-0 pt-1", !labeledCounts && "w-56")}
+    >
+      {(preview || labeledCounts) && (
+        <p className="px-2.5 pb-2 text-xs font-medium text-muted-foreground">
+          Portal steps
+        </p>
+      )}
+      <ol
+        className={cn(
+          "gap-0.5",
+          labeledCounts
+            ? "grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1"
+            : "flex flex-col",
+        )}
+      >
         {steps.map((step, index) => {
           const toFix = marked(index) ? step.toFix : 0;
           // The portal's tick: nothing required is missing. Never a pass of
@@ -93,6 +109,7 @@ export function PortalStepRail({
                 onClick={() => onSelect(index)}
                 className={cn(
                   "flex w-full items-center gap-3 rounded-lg px-2.5 py-1.5 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                  labeledCounts && "items-start py-2",
                   preview
                     ? "text-muted-foreground"
                     : index === active
@@ -115,25 +132,46 @@ export function PortalStepRail({
                     index + 1
                   )}
                 </span>
-                <span className="min-w-0 flex-1 truncate">
+                <span
+                  className={cn("min-w-0 flex-1", !labeledCounts && "truncate")}
+                >
                   {step.title}
                   {done ? <span className="sr-only">, complete</span> : null}
+                  {labeledCounts && (
+                    <span className="flex flex-wrap gap-x-2.5 text-xs tabular-nums text-muted-foreground">
+                      {toFix > 0 && (
+                        <span className="font-medium text-foreground">
+                          {toFix} to fix
+                        </span>
+                      )}
+                      {step.likelyFlags > 0 && (
+                        <span>{step.likelyFlags} to review</span>
+                      )}
+                      {step.notChecked > 0 && (
+                        <span>{step.notChecked} not checked</span>
+                      )}
+                    </span>
+                  )}
                 </span>
-                <Count
-                  value={toFix}
-                  label="to fix"
-                  className="bg-destructive/20 text-destructive"
-                />
-                <Count
-                  value={step.likelyFlags}
-                  label="likely flags"
-                  className="border border-dashed border-warning text-foreground"
-                />
-                <Count
-                  value={step.notChecked}
-                  label="not checked"
-                  className="border border-dashed border-muted-foreground/60 text-muted-foreground"
-                />
+                {!labeledCounts && (
+                  <>
+                    <Count
+                      value={toFix}
+                      label="to fix"
+                      className="bg-destructive/20 text-destructive"
+                    />
+                    <Count
+                      value={step.likelyFlags}
+                      label="likely flags"
+                      className="border border-dashed border-warning text-foreground"
+                    />
+                    <Count
+                      value={step.notChecked}
+                      label="not checked"
+                      className="border border-dashed border-muted-foreground/60 text-muted-foreground"
+                    />
+                  </>
+                )}
               </button>
             </li>
           );
