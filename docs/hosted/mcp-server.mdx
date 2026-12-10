@@ -6,7 +6,7 @@ icon: "plug"
 
 Connect your agent to your MCPJam account.
 
-- **Access:** Projects, saved servers, and evals.
+- **Access:** Projects, saved servers, evals, goals, and swarms.
 - **Client support:** Remote MCP over Streamable HTTP with OAuth sign-in.
 - **Setup:** No MCPJam installation or API key required.
 
@@ -192,9 +192,7 @@ actions. Do not assume every client will prompt before running them.
 
 ## Costs
 
-Most tools are free to call. These spend your organization's MCPJam credits,
-or the model-provider keys your organization configured, and their
-descriptions say so:
+Most tools are free to call. The 10 tools below are all of the credit-spending tools currently exposed on the Hosted MCP Server (drawing from your organization's MCPJam credits or the model-provider keys your organization configured), and their descriptions say so:
 
 | Tool | Spends on |
 | --- | --- |
@@ -270,7 +268,7 @@ recently updated project, so name the project when you have several.
 feature is not enabled for your account. A refusal for a feature carries
 `details.code: "FEATURE_UNAVAILABLE"` and names the feature.
 
-**`RATE_LIMITED`.** Either a per-minute/daily usage limit, a transient credit hold, or a credit/spend-budget limit was reached. Per-minute/daily usage limits and transient `wait` refusals (such as `holds_committed`, 15-second delay) include when the tool can be called again (`Retry-After`). Credit and spend-budget refusals with a concrete recovery step (`buy_credits`, `upgrade_plan`, `raise_budget`, `ask_admin`, or `contact_support`) are not retryable and omit `Retry-After`; follow the step in the error message (see [Out of MCPJam credits](/troubleshooting/error-codes#out-of-mcpjam-credits) and [Rate limits](/reference/public-api#rate-limits)).
+**`RATE_LIMITED`.** Either a per-minute/daily usage limit, a transient credit hold, or a credit/spend-budget limit was reached. Per-minute/daily usage limits and transient `wait` refusals (such as `holds_committed`, 15-second delay) include when the tool can be called again (`Retry-After`). Credit and spend-budget refusals with a concrete recovery step (`buy_credits`, `upgrade_plan`, `raise_budget`, `ask_admin`, or `contact_support`) are not retryable and omit `Retry-After`; the MCP tool error surfaces the required step as text in the tool error message (calling the underlying `/api/v1` endpoints directly returns the structured `recovery` object in JSON; see [Out of MCPJam credits](/troubleshooting/error-codes#out-of-mcpjam-credits) and [Rate limits](/reference/public-api#rate-limits)).
 
 **`TARGET_REQUIRED` from `run_eval_suite`.** The suite is attached to several
 environments or clients. The error lists them; tell your agent which one to run.

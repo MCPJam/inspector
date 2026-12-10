@@ -234,24 +234,42 @@ Retry-After: 7
 Honor `Retry-After`, add jittered exponential backoff, and expect these limits
 to be tuned during the preview.
 
-Other `429`s, the per-minute brakes and daily budgets described with the
-endpoints below, carry `Retry-After` whenever the refusal knows when it
-lifts and waiting is the right step (for example, per-minute rate limits,
-transient in-flight credit holds with `refusalReason: "holds_committed"` and a
-15-second `Retry-After`, or callers without plan/org facts such as guests on
-`allowance_exhausted` where `recovery.action` is `"wait"` and `isRetryable` is
-`true`).
+Other `429`s on `/api/v1` — the per-minute brakes and daily launch caps
+described with the endpoints below — carry `Retry-After` whenever the refusal
+knows when it lifts and waiting is the right step.
 
-Credit and spend-budget `429` responses with a concrete recovery step
-(`buy_credits`, `upgrade_plan`, `raise_budget`, `ask_admin`, or
-`contact_support`) intentionally omit `Retry-After` and set
-`isRetryable: false`; read the top-level `recovery` object
-(`{ version: 1, reason, action, actor, url?, plan?, resetAt? }`, where
-`resetAt` is Unix epoch milliseconds when present) instead of backing off and
-retrying. Note the envelope difference: hosted model/stream refusals put prose
-in top-level `error` alongside `isRetryable`, `retryAfter`, `refusalReason?`,
-and `recovery`, whereas `/api/v1` spend/fee refusals keep `{ code, message, details }`
-with top-level `recovery` when applicable. See
+Spend and credit refusals work differently depending on the surface:
+
+- **Public API (`/api/v1`)**: uses the canonical `{ code, message, details, recovery? }`
+  envelope (no top-level `isRetryable`, `retryAfter`, or `refusalReason` — branch
+  on `recovery.action` instead):
+  - **Spend budget reached**: `429 RATE_LIMITED` with
+    `details: { reason: "spend_budget_reached" }` and top-level `recovery`
+    (`action: "raise_budget"`). `Retry-After` is intentionally omitted; do not
+    back off and retry.
+  - **Credits, locked wallet, or transient holds**: `403 FORBIDDEN` with
+    `details: { reason: "platform_fee_required" }` and top-level `recovery`
+    (`buy_credits`, `upgrade_plan`, `ask_admin`, `contact_support`, or `wait`
+    for `holds_committed` with `recovery.resetAt` 15 seconds ahead).
+    Note: eval runs that fail before starting with `platform_fee_required` are
+    skipped by both explicit `idempotencyKey` and 30-second keyless dedupe
+    lookup, so retrying with the same key after funding starts a fresh run
+    (`deduped` omitted).
+- **Hosted model and stream endpoints** (separate from `/api/v1`, and the only
+  endpoints guests can hit): return `429` with top-level
+  `{ ok: false, code, error, details, isRetryable, retryAfter, refusalReason?, recovery }`,
+  where `retryAfter` is in **milliseconds** (`0` when `recovery.action !== "wait"`).
+  Concrete recovery steps set `isRetryable: false`, `retryAfter: 0`, and omit
+  `Retry-After` and error-prose reset times (keeping any reset timestamp in
+  `recovery.resetAt`). Only `wait` refusals (`recovery.action: "wait"`,
+  `isRetryable: true`) — such as transient in-flight credit holds
+  (`refusalReason: "holds_committed"`, `retryAfter: 15000`, `Retry-After: 15`)
+  or callers without plan/org facts such as guests on `allowance_exhausted` —
+  send `Retry-After` (in seconds, only when `retryAfter > 0`).
+
+`recovery` always has shape
+`{ version: 1, reason, action, actor, url?, plan?, resetAt? }` (`resetAt` in
+Unix epoch milliseconds when present). See
 [Out of MCPJam credits](/troubleshooting/error-codes#out-of-mcpjam-credits) for
 the full plan, role, and reason mapping (including `actor: "owner_or_admin"`
 forwarding and locked wallets). For other `429` responses without `Retry-After`,

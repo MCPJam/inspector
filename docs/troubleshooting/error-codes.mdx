@@ -733,32 +733,38 @@ it runs, so a cheaper model or a shorter conversation can fit where this one did
 not.
 
 **Next steps**
+- **Guest (not signed in)**: Sign in to unlock the signed-in free allowance, wait for the reset time shown in the warning, or add your own API key under **Settings → LLM Providers** for chat.
 - **Free plan (owner)**: The limit dialog shows **Compare plans** to upgrade, and **Learn more about BYOK** to understand how provider keys and MCPJam credits work separately.
 - **Free plan (admin or member)**: The dialog shows a **Request upgrade** link to email an organization owner.
 - **Paid plan (owner or admin)**: The dialog shows **Buy credits** to add shared credits to your organization.
 - **Paid plan (member)**: The dialog shows a **Request credits** link to email an organization owner.
-- Add your own API key under **Settings → LLM Providers** for chat (BYOK does not cover Swarm, Evals, or other MCPJam-billed features).
+- Add your own API key under **Settings → LLM Providers** for Playground chat (personal Settings BYOK covers Playground chat; for Evals, switch to an organization-configured provider key or run locally with your own key, while MCPJam-billed platform fees and Swarm require MCPJam credits).
 - If your organization uses its own keys for all AI features, model tokens are billed by its providers instead; see [Organization AI key policy](#organization-ai-key-policy).
 
-**Programmatic `recovery` contract (`429` spend refusals)**
+**Programmatic `recovery` contract (hosted model/stream vs. `/api/v1`)**
 
-Hosted model and stream spend refusals return HTTP `429` with top-level `{ ok: false, code, error, details, isRetryable, retryAfter, refusalReason?, recovery }`. Public API (`/api/v1`) spend/fee refusals return the canonical `{ code, message, details }` envelope (`429 RATE_LIMITED` for spend budget, `403 FORBIDDEN` for `platform_fee_required`) with top-level `recovery` when applicable.
+Two HTTP envelopes return `recovery` depending on which surface refused the request:
+
+1. **Hosted model & stream endpoints (`429`)**: top-level `{ ok: false, code, error, details, isRetryable, retryAfter, refusalReason?, recovery }`. `retryAfter` is a number in **milliseconds** (`0` whenever `recovery.action !== "wait"`); the HTTP `Retry-After` header (in seconds) is sent **only** when `retryAfter > 0`.
+2. **Public API (`/api/v1`) spend and fee refusals**: canonical `{ code, message, details, recovery? }` envelope — **no** top-level `isRetryable`, `retryAfter`, or `refusalReason` (branch on `recovery.action` instead):
+   - `429 RATE_LIMITED` with `details: { reason: "spend_budget_reached" }` and `recovery` (`action: "raise_budget"`, `Retry-After` omitted).
+   - `403 FORBIDDEN` with `details: { reason: "platform_fee_required" }` and `recovery` (covers out-of-credits `buy_credits`/`upgrade_plan`/`ask_admin`, locked wallet `contact_support`, and transient `holds_committed` with `recovery.action: "wait"` and `recovery.resetAt` 15 seconds ahead).
 
 `recovery` has shape `{ version: 1, reason, action, actor, url?, plan?, resetAt? }`, where `actor` is `"caller" | "owner_or_admin" | "support"` (`"owner_or_admin"` means a non-billing member should forward `recovery.url` to an owner or admin) and `resetAt` is a Unix epoch timestamp in milliseconds (`number`) when present.
 
-| Situation | `refusalReason` / `recovery.reason` | `recovery.action` | `recovery.actor` | `isRetryable` | `Retry-After` & reset time |
-|---|---|---|---|---|---|
-| Free plan (owner/admin/member) | `allowance_exhausted` / `insufficient_for_request` | `upgrade_plan` | `caller` (billing manager) or `owner_or_admin` (member) | `false` | `Retry-After` omitted; reset time omitted from error prose, available in `recovery.resetAt` |
-| Paid plan out of credits | `allowance_exhausted` / `insufficient_for_request` | `buy_credits` | `caller` (owner/admin) or `owner_or_admin` (member) | `false` | `Retry-After` omitted; reset time omitted from error prose, available in `recovery.resetAt` |
-| Organization spend budget reached | `budget_reached` | `raise_budget` | `caller` (owner/admin) or `owner_or_admin` (member) | `false` | `Retry-After` omitted; no reset time |
-| Invoiced / custom plan (no self-serve top-up or upgrade) | `allowance_exhausted` / `insufficient_for_request` | `contact_support` (billing manager) or `ask_admin` (member) | `support` or `owner_or_admin` | `false` | `Retry-After` omitted; any reset time in `recovery.resetAt` |
-| Locked wallet (disputed payment) | `wallet_locked` | `contact_support` | `support` | `false` | `Retry-After` omitted; no reset time |
-| Transient in-flight credit holds | `holds_committed` | `wait` | `caller` | `true` | `Retry-After: 15` (15-second delay); `recovery.resetAt` set (`now + 15s`) |
-| Guest / caller without plan or org facts | `allowance_exhausted` (or shared free allowance pause) | `wait` | `caller` | `true` | `Retry-After` sent; retry window in error prose and `recovery.resetAt` when known |
+| Situation | HTTP & surface | `refusalReason` / `recovery.reason` | `recovery.action` | `recovery.actor` | `isRetryable` (hosted) | `Retry-After` & reset time |
+|---|---|---|---|---|---|---|
+| Free plan (owner/admin/member) | `429` hosted, `403` `/api/v1` (`platform_fee_required`) | `allowance_exhausted` / `insufficient_for_request` | `upgrade_plan` | `caller` (owner or admin) or `owner_or_admin` (member; in UI, admins see **Request upgrade** to email an owner) | `false` | `Retry-After` omitted (`retryAfter: 0`); reset time omitted from error prose, available in `recovery.resetAt` |
+| Paid plan out of credits | `429` hosted, `403` `/api/v1` (`platform_fee_required`) | `allowance_exhausted` / `insufficient_for_request` | `buy_credits` | `caller` (owner/admin) or `owner_or_admin` (member) | `false` | `Retry-After` omitted (`retryAfter: 0`); reset time omitted from error prose, available in `recovery.resetAt` |
+| Organization spend budget reached | `429` hosted, `429` `/api/v1` (`spend_budget_reached`) | `budget_reached` | `raise_budget` | `caller` (owner/admin) or `owner_or_admin` (member) | `false` | `Retry-After` omitted (`retryAfter: 0`); no reset time |
+| Invoiced / custom plan (no self-serve top-up or upgrade) | `429` hosted, `403` `/api/v1` (`platform_fee_required`) | `allowance_exhausted` / `insufficient_for_request` | `contact_support` (owner/admin) or `ask_admin` (member) | `support` or `owner_or_admin` | `false` | `Retry-After` omitted (`retryAfter: 0`); any reset time in `recovery.resetAt` |
+| Locked wallet (disputed payment) | `429` hosted, `403` `/api/v1` (`platform_fee_required`) | `wallet_locked` | `contact_support` | `support` | `false` | `Retry-After` omitted (`retryAfter: 0`); no reset time |
+| Transient in-flight credit holds | `429` hosted, `403` `/api/v1` (`platform_fee_required`) | `holds_committed` | `wait` | `caller` | `true` | Hosted: `Retry-After: 15`, `retryAfter: 15000`, `recovery.resetAt` (`now + 15s`); error prose says to retry in a few seconds. `/api/v1`: `recovery.resetAt` (`now + 15s`) |
+| Guest / caller without plan or org facts (hosted endpoints only; guests cannot call `/api/v1`) | `429` hosted (`code: "user_rate_limit"` or `"platform_free_budget_exhausted"`) | `allowance_exhausted` | `wait` | `caller` | `true` | `Retry-After` sent only when `retryAfter > 0` (omitted when reset time is unknown); retry window in error prose and `recovery.resetAt` when known |
 
 **Swarm and Eval runs**
 
-When credits run out during a Swarm or Eval run, blocked work stops and you receive one credit-exhaustion prompt per run, or one per swarm when a swarm launches several runs at once. Completed results are preserved. Buying credits does not automatically restart the run; start a new run once credits are available.
+When credits run out during a Swarm or Eval run, blocked work stops and you receive one credit-exhaustion prompt per run, or one per swarm when a swarm launches several runs at once. Completed results are preserved. Buying credits does not automatically restart a stopped run: start a new run once credits are available (or, for a swarm run whose launch stopped mid-fan-out, call `resume_swarm_run` to start the goals that were not launched yet).
 
 <Warning>
   Bring-your-own-key covers chat. Swarm persona generation and persona-driver

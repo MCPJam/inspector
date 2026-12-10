@@ -211,9 +211,11 @@ The enable/connect toggle on a server card or detail modal reuses existing crede
 
 ### "MCPJam model limit reached" warning
 
-MCPJam provides free frontier models for chat. When you hit the daily usage limit, the chat surface shows a warning:
+MCPJam provides free frontier models for chat. When a guest (or caller without plan/org facts) hits the daily usage limit, the chat surface shows a warning with the retry window:
 
 > **MCPJam model limit reached.** Add your own API key under LLM Providers in Settings to continue now, or try again in _N_ minutes.
+
+Signed-in organizations instead see the concrete recovery step (for example, upgrading from Free to Pro or buying credits on a paid plan) without a retry window in the error prose; any reset timestamp is returned programmatically in `recovery.resetAt` (see [Out of MCPJam credits](/troubleshooting/error-codes#out-of-mcpjam-credits)).
 
 This is an expected quota state, not an error with your MCP server.
 
@@ -223,7 +225,7 @@ This is an expected quota state, not an error with your MCP server.
 2. Add an API key for any supported provider (OpenAI, Anthropic, Gemini, etc.)
 3. Select that provider's model in the chat model picker
 
-**To wait for the limit to reset:** The warning includes the retry window. Free quota resets daily.
+**To wait for the limit to reset:** For guests, the warning includes the retry window (and `Retry-After` when known). For signed-in Free organizations, free quota resets daily and the reset timestamp is available in `recovery.resetAt`.
 
 ## Desktop app startup failures
 

@@ -14218,6 +14218,48 @@
             "type": "object",
             "description": "Optional, unstructured context bag.",
             "additionalProperties": true
+          },
+          "recovery": {
+            "type": "object",
+            "description": "Optional structured next step returned on credit, spend-budget, and platform-fee refusals (`429 RATE_LIMITED` with `details.reason: \"spend_budget_reached\"`, or `403 FORBIDDEN` with `details.reason: \"platform_fee_required\"`). `/api/v1` does not emit top-level `isRetryable` or `refusalReason`; branch on `recovery.action`.",
+            "required": ["version", "reason", "action", "actor"],
+            "properties": {
+              "version": {
+                "type": "integer",
+                "enum": [1]
+              },
+              "reason": {
+                "type": "string",
+                "description": "Machine-readable refusal reason (for example `allowance_exhausted`, `insufficient_for_request`, `budget_reached`, `holds_committed`, `wallet_locked`, or `auto_topup_declined`)."
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "upgrade_plan",
+                  "buy_credits",
+                  "ask_admin",
+                  "raise_budget",
+                  "contact_support",
+                  "wait"
+                ]
+              },
+              "actor": {
+                "type": "string",
+                "enum": ["caller", "owner_or_admin", "support"]
+              },
+              "url": {
+                "type": "string",
+                "description": "Billing, plans, or budget URL to open (or forward to an owner/admin when `actor` is `owner_or_admin`)."
+              },
+              "plan": {
+                "type": "string",
+                "description": "Target plan tier when `action` is `upgrade_plan`."
+              },
+              "resetAt": {
+                "type": "integer",
+                "description": "Unix epoch timestamp in milliseconds when the allowance or hold resets, if known."
+              }
+            }
           }
         }
       },
@@ -19753,7 +19795,7 @@
           "idempotencyKey": {
             "type": "string",
             "maxLength": 256,
-            "description": "Write-idempotency key. A repeat call with the same key (same actor and suite) returns the EXISTING run instead of creating and billing a second one, except when the prior run failed before starting with internal stop reason `platform_fee_required` (an unpaid platform fee; `stopReason` is internal and not a field on `EvalRun`, so retrying with the same key after funding starts a fresh run). The `Idempotency-Key` header carries the same value and WINS over this field: it is the transport-level channel unattended clients control, whereas a body key could be shaped by model output."
+            "description": "Write-idempotency key. A repeat call with the same key (same actor and suite) returns the EXISTING run instead of creating and billing a second one, except when the prior run failed before starting with internal stop reason `platform_fee_required` (an unpaid platform fee; `stopReason` is internal and not a field on `EvalRun`, so retrying with the same key after funding starts a fresh run). Without an explicit key, identical launches within the 30-second keyless dedupe window also return the existing run (skipping `platform_fee_required` runs). The `Idempotency-Key` header carries the same value and WINS over this field: it is the transport-level channel unattended clients control, whereas a body key could be shaped by model output."
           },
           "sourceHash": {
             "type": "string",
@@ -37395,7 +37437,7 @@
         }
       },
       "Forbidden": {
-        "description": "Key is valid but not allowed to do this.",
+        "description": "Key is valid but not allowed to do this, or the organization could not cover a required platform fee (`details.reason: \"platform_fee_required\"`, which includes a top-level `recovery` object for out-of-credits, locked wallet, or transient `holds_committed`).",
         "content": {
           "application/json": {
             "schema": {
@@ -37447,10 +37489,10 @@
         }
       },
       "RateLimited": {
-        "description": "Rate limit or spend/credit refusal. Per-key rate limits (60 requests/minute sustained, bursts up to 10) and `wait` refusals (such as transient in-flight credit holds with `refusalReason: \"holds_committed\"` and a 15-second delay) include `Retry-After` and should be retried after that delay with jitter. Credit and spend-budget `429` refusals with a concrete recovery step (`buy_credits`, `upgrade_plan`, `raise_budget`, `ask_admin`, or `contact_support`) intentionally omit `Retry-After`, set `isRetryable: false`, and return a top-level `recovery` object (`{ version: 1, reason, action, actor, url?, plan?, resetAt? }`, with `resetAt` in Unix epoch milliseconds) — follow `recovery` instead of retrying.",
+        "description": "Rate limit or spend-budget refusal. Per-key rate limits (60 requests/minute sustained, bursts up to 10) and daily launch caps include `Retry-After` and should be retried after that delay with jitter. Organization spend-budget refusals (`details.reason: \"spend_budget_reached\"`) intentionally omit `Retry-After` and return a top-level `recovery` object (`action: \"raise_budget\"`) — follow `recovery` instead of retrying. (`/api/v1` does not emit top-level `isRetryable` or `refusalReason`; branch on `recovery.action`.)",
         "headers": {
           "Retry-After": {
-            "description": "Seconds to wait before retrying.",
+            "description": "Seconds to wait before retrying. Present on per-key rate limits and daily caps; intentionally omitted on spend-budget `429` refusals that return `recovery`.",
             "schema": {
               "type": "integer"
             }
