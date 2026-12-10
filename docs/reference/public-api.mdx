@@ -185,7 +185,7 @@ is stable and machine-readable; `message` is human-readable and may change;
 | `UNAUTHORIZED` | 401 | Missing, invalid, revoked, or orphaned key |
 | `OAUTH_REQUIRED` | 401 | The **target MCP server** needs an OAuth grant; distinct from a bad key |
 | `AUTH_REQUIRED` | 403 | The **target MCP server** allowed the connection and asked for sign-in on this call. `details.authChallenge` carries the parsed challenge. Your key is fine; see [Sign-in challenges](#sign-in-challenges) |
-| `FORBIDDEN` | 403 | Key is valid but not allowed to do this, or the **target MCP server** rejected the credentials MCPJam presented (retrying with a different MCPJam key will not help; reconnect or re-authorize the server) |
+| `FORBIDDEN` | 403 | Key is valid but not allowed to do this, the **target MCP server** rejected the credentials MCPJam presented (retrying with a different MCPJam key will not help; reconnect or re-authorize the server), or the organization could not cover a required platform fee (`details.reason: "platform_fee_required"` with top-level `recovery` for out-of-credits, locked wallet, or transient `holds_committed`; `Retry-After` is omitted) |
 | `VALIDATION_ERROR` | 400 | Malformed body or parameters |
 | `NOT_FOUND` | 404 | Unknown project, server, or resource |
 | `CONFLICT` | 409 | The resource isn't in a state that accepts this write, such as a stale `expectedRevision`, a duplicate name, or an environment that can't currently be launched. Re-read and retry |
@@ -251,6 +251,8 @@ Spend and credit refusals work differently depending on the surface:
     `details: { reason: "platform_fee_required" }` and top-level `recovery`
     (`buy_credits`, `upgrade_plan`, `ask_admin`, `contact_support`, or `wait`
     for `holds_committed` with `recovery.resetAt` 15 seconds ahead).
+    `Retry-After` is omitted on `/api/v1` `403` responses (for
+    `holds_committed`, wait until `recovery.resetAt`).
     Note: eval runs that fail before starting with `platform_fee_required` are
     skipped by both explicit `idempotencyKey` and 30-second keyless dedupe
     lookup, so retrying with the same key after funding starts a fresh run
@@ -258,14 +260,16 @@ Spend and credit refusals work differently depending on the surface:
 - **Hosted model and stream endpoints** (separate from `/api/v1`, and the only
   endpoints guests can hit): return `429` with top-level
   `{ ok: false, code, error, details, isRetryable, retryAfter, refusalReason?, recovery }`,
-  where `retryAfter` is in **milliseconds** (`0` when `recovery.action !== "wait"`).
+  where `retryAfter` is in **milliseconds** (`0` when `recovery.action !== "wait"`
+  or when a reset time is unknown).
   Concrete recovery steps set `isRetryable: false`, `retryAfter: 0`, and omit
   `Retry-After` and error-prose reset times (keeping any reset timestamp in
   `recovery.resetAt`). Only `wait` refusals (`recovery.action: "wait"`,
   `isRetryable: true`) — such as transient in-flight credit holds
   (`refusalReason: "holds_committed"`, `retryAfter: 15000`, `Retry-After: 15`)
   or callers without plan/org facts such as guests on `allowance_exhausted` —
-  send `Retry-After` (in seconds, only when `retryAfter > 0`).
+  include the retry window in error prose and send `Retry-After` (in seconds)
+  when `retryAfter > 0` (omitting `Retry-After` when `retryAfter === 0`).
 
 `recovery` always has shape
 `{ version: 1, reason, action, actor, url?, plan?, resetAt? }` (`resetAt` in

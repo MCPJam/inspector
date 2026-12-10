@@ -1731,6 +1731,17 @@
           },
           {
             "$ref": "#/components/parameters/ciHeader"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Write-idempotency key (wins over body `idempotencyKey`). A repeat call with the same key returns the existing run instead of starting a new one, except when the prior run failed before starting with internal stop reason `platform_fee_required`.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
           }
         ],
         "requestBody": {
@@ -2406,6 +2417,17 @@
           },
           {
             "$ref": "#/components/parameters/runId"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Write-idempotency key (wins over body `idempotencyKey`). A repeat call with the same key returns the existing rerun instead of starting a new one, except when the prior run failed before starting with internal stop reason `platform_fee_required`.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
           }
         ],
         "requestBody": {
@@ -3931,6 +3953,17 @@
           },
           {
             "$ref": "#/components/parameters/ciHeader"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Write-idempotency key (wins over body `idempotencyKey`). Derives `runGroupId` and per-target run keys so retries replay already-started targets instead of double-launching, except targets whose prior run failed before starting with internal stop reason `platform_fee_required`.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
           }
         ],
         "requestBody": {
@@ -19794,6 +19827,7 @@
           },
           "idempotencyKey": {
             "type": "string",
+            "minLength": 1,
             "maxLength": 256,
             "description": "Write-idempotency key. A repeat call with the same key (same actor and suite) returns the EXISTING run instead of creating and billing a second one, except when the prior run failed before starting with internal stop reason `platform_fee_required` (an unpaid platform fee; `stopReason` is internal and not a field on `EvalRun`, so retrying with the same key after funding starts a fresh run). Without an explicit key, identical launches within the 30-second keyless dedupe window also return the existing run (skipping `platform_fee_required` runs). The `Idempotency-Key` header carries the same value and WINS over this field: it is the transport-level channel unattended clients control, whereas a body key could be shaped by model output."
           },
@@ -19958,6 +19992,7 @@
           },
           "idempotencyKey": {
             "type": "string",
+            "minLength": 1,
             "maxLength": 256,
             "description": "Makes the whole launch replayable. The `runGroupId` is DERIVED from this key and each target's run key is derived from that, so a retry after a crash mid-launch returns the original run ids rather than double-launching the targets that already started. Targets whose prior run failed before starting with internal stop reason `platform_fee_required` (not exposed as a field on `EvalRun`) are not replayed and start a fresh run on retry. Without an explicit key, each target uses the same 30-second keyless dedupe window (also skipping `platform_fee_required` runs). The `Idempotency-Key` header carries the same value and wins over this field."
           },
@@ -37437,7 +37472,7 @@
         }
       },
       "Forbidden": {
-        "description": "Key is valid but not allowed to do this, or the organization could not cover a required platform fee (`details.reason: \"platform_fee_required\"`, which includes a top-level `recovery` object for out-of-credits, locked wallet, or transient `holds_committed`).",
+        "description": "Key is valid but not allowed to do this, or the organization could not cover a required platform fee (`details.reason: \"platform_fee_required\"`, which includes a top-level `recovery` object for out-of-credits, locked wallet, or transient `holds_committed` with `recovery.resetAt` 15 seconds ahead; `Retry-After` is omitted).",
         "content": {
           "application/json": {
             "schema": {
@@ -37489,7 +37524,7 @@
         }
       },
       "RateLimited": {
-        "description": "Rate limit or spend-budget refusal. Per-key rate limits (60 requests/minute sustained, bursts up to 10) and daily launch caps include `Retry-After` and should be retried after that delay with jitter. Organization spend-budget refusals (`details.reason: \"spend_budget_reached\"`) intentionally omit `Retry-After` and return a top-level `recovery` object (`action: \"raise_budget\"`) — follow `recovery` instead of retrying. (`/api/v1` does not emit top-level `isRetryable` or `refusalReason`; branch on `recovery.action`.)",
+        "description": "Rate limit or spend-budget refusal. Per-key rate limits (60 requests/minute sustained, bursts up to 10) and daily launch caps include `Retry-After` and should be retried after that delay with jitter. Organization spend-budget refusals (`details.reason: \"spend_budget_reached\"`) intentionally omit `Retry-After` and return a top-level `recovery` object (always `action: \"raise_budget\"`, with `actor: \"caller\"` for owners/admins or `\"owner_or_admin\"` for members) — follow `recovery` instead of retrying. (`/api/v1` does not emit top-level `isRetryable` or `refusalReason`; branch on `recovery.action`.)",
         "headers": {
           "Retry-After": {
             "description": "Seconds to wait before retrying. Present on per-key rate limits and daily caps; intentionally omitted on spend-budget `429` refusals that return `recovery`.",
