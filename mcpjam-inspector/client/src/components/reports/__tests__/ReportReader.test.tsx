@@ -30,6 +30,7 @@ function version(n: number, overrides: Partial<ReportVersion> = {}) {
     createdAt: T + n * DAY,
     publishedAt: T + n * DAY,
     sha256: null,
+    pdfUrl: null,
     documentUrl: `https://files.example/version-${n}.json`,
     ...overrides,
   } satisfies ReportVersion;
@@ -148,6 +149,14 @@ describe("ReportReaderView", () => {
       screen.getByRole("heading", { level: 2, name: "Key findings" }),
     ).toBeVisible();
     expect(artifacts.fetchArtifact).toHaveBeenCalledTimes(2);
+  });
+
+  it("explains when a version's file is missing", async () => {
+    await renderReader([version(1, { documentUrl: null })]);
+    expect(screen.getByTestId("report-load-failure")).toHaveTextContent(
+      "The report file is unavailable.",
+    );
+    expect(artifacts.fetchArtifact).not.toHaveBeenCalled();
   });
 
   it("refuses a document the contract doesn't accept", async () => {

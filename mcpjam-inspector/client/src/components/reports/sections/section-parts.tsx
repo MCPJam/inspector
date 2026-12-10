@@ -1,6 +1,5 @@
 /** Pieces the report's numbered sections share. */
 import type { ReactNode } from "react";
-import { ArrowUpRight } from "lucide-react";
 import {
   Table,
   TableBody,
@@ -14,7 +13,12 @@ import type {
   EvaluationReportLink,
 } from "@mcpjam/sdk/contract";
 import { cn } from "@/lib/utils";
-import { useReportLinkResolver } from "../report-links";
+import { ProductLink } from "../report-parts";
+export {
+  sectionAnchor as reportSectionAnchor,
+  SubHeading,
+  Prose,
+} from "../report-parts";
 
 /** What a section body draws from: the version's document and its project. */
 export type ReportSectionBodyProps = {
@@ -22,9 +26,6 @@ export type ReportSectionBodyProps = {
   /** The report's project, for product links. */
   projectId: string;
 };
-
-/** The anchor the contents rail links a numbered section to. */
-export const reportSectionAnchor = (n: number) => `report-section-${n}`;
 
 /** A link to the run, session or check an item came from. */
 export function EvidenceLink({
@@ -39,65 +40,12 @@ export function EvidenceLink({
   kind: EvaluationReportLink["kind"];
   children: ReactNode;
 }) {
-  const resolve = useReportLinkResolver(projectId);
   const link = links.find((candidate) => candidate.kind === kind);
-  const target = link ? resolve(link) : null;
-  if (!target) return null;
-  return (
-    <a
-      href={target.href}
-      onClick={(event) => {
-        if (event.metaKey || event.ctrlKey || event.shiftKey) return;
-        event.preventDefault();
-        target.open();
-      }}
-      className="inline-flex items-center gap-0.5 text-sm font-medium text-foreground underline-offset-4 hover:underline"
-    >
+  return link ? (
+    <ProductLink projectId={projectId} link={link}>
       {children}
-      <ArrowUpRight className="size-3.5" aria-hidden />
-    </a>
-  );
-}
-
-export function SectionHeading({ n, title }: { n: number; title: string }) {
-  return (
-    <div
-      id={reportSectionAnchor(n)}
-      className="flex scroll-mt-6 items-baseline gap-3 border-b border-border/60 pb-2"
-    >
-      <span className="w-5 shrink-0 text-sm tabular-nums text-muted-foreground">
-        {n}
-      </span>
-      <h2
-        id={`${reportSectionAnchor(n)}-title`}
-        className="text-lg font-semibold tracking-tight text-foreground"
-      >
-        {title}
-      </h2>
-    </div>
-  );
-}
-
-export function SubHeading({ children }: { children: ReactNode }) {
-  return (
-    <h3 className="mt-6 mb-2 text-sm font-semibold text-foreground">
-      {children}
-    </h3>
-  );
-}
-
-export function Prose({
-  children,
-  className,
-}: {
-  children: ReactNode;
-  className?: string;
-}) {
-  return (
-    <p className={cn("mt-3 max-w-[68ch] text-sm leading-6", className)}>
-      {children}
-    </p>
-  );
+    </ProductLink>
+  ) : null;
 }
 
 /** Label and value pairs, one per line. */
