@@ -30,7 +30,7 @@ function call(transport: Transport, id: number) {
 }
 
 describe("tool outcome transport", () => {
-  it("counts a cancellation once even if a response is attempted later", async () => {
+  it("counts a same-transport cancellation before the handler finishes or the transport closes", async () => {
     const resume = Promise.withResolvers<void>();
     const start = Promise.withResolvers<void>();
     const { transport, onCompletion } = await connect(async () => {
@@ -45,6 +45,7 @@ describe("tool outcome transport", () => {
       method: "notifications/cancelled",
       params: { requestId: 1 },
     });
+    expect(onCompletion).toHaveBeenCalledTimes(1);
     resume.resolve();
     await transport.close();
     expect(onCompletion).toHaveBeenCalledExactlyOnceWith({

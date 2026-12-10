@@ -61,7 +61,12 @@ function outcome(message: Message, statusClass?: PlatformStatusClass): ToolOutco
   return { outcome: "error", error_category: "dispatch" };
 }
 
-/** Observe the real terminal RPC response without parsing or cloning HTTP bodies. */
+/**
+ * Observe the terminal RPC response or abandonment on this transport.
+ * Hosted HTTP uses a fresh server for every POST. A legacy cancellation POST
+ * cannot correlate with a call on another transport. An observed close of the
+ * original transport before a response still counts as abandonment.
+ */
 export class ToolOutcomeServer extends McpServer {
   readonly registeredTools = new Set<string>();
   private readonly calls = new Map<string | number, {

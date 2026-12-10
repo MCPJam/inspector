@@ -97,7 +97,12 @@ function mcpRequest(
   params: Record<string, unknown>,
   bearer?: string
 ): Request {
-  const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method, params });
+  const body = JSON.stringify({
+    jsonrpc: "2.0",
+    ...(method.startsWith("notifications/") ? {} : { id: 1 }),
+    method,
+    params,
+  });
   return new Request(`${ORIGIN}/mcp`, {
     method: "POST",
     headers: {
@@ -392,27 +397,47 @@ describe("worker usage events", () => {
     expect(JSON.stringify(captured)).not.toContain(sensitive);
   });
 
+  it("records the tool response after a standalone legacy cancellation POST", async () => {
+    const { captured, ctx, settle } = harness();
+    const token = await authkitToken();
+    const env = makeEnv();
+    const { started, finishProject } = mockPendingListProjects();
+    const call = worker.fetch(
+      mcpRequest("tools/call", { name: "list_projects", arguments: {} }, token),
+      env,
+      ctx
+    );
+
+    await started;
+    try {
+      const cancellation = await worker.fetch(
+        mcpRequest("notifications/cancelled", { requestId: 1 }, token),
+        env,
+        ctx
+      );
+      expect(cancellation.status).toBe(202);
+      await settle();
+      expect(captured).toEqual([]);
+    } finally {
+      finishProject();
+    }
+
+    const response = await call;
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain("structuredContent");
+    await settle();
+    expect(captured).toMatchObject([{
+      event: "mcp_tool_call_completed",
+      properties: { tool_name: "list_projects", outcome: "ok" },
+    }]);
+  });
+
   it.each(["legacy", "modern"])(
     "counts a disconnected tool call once on %s HTTP",
     async (era) => {
       const { captured, ctx, settle } = harness();
       const abort = new AbortController();
-      let finishProject!: (response: Response) => void;
-      const projectResponse = new Promise<Response>((resolve) => {
-        finishProject = resolve;
-      });
-      let projectStarted!: () => void;
-      const started = new Promise<void>((resolve) => {
-        projectStarted = resolve;
-      });
-      const fallback = vi.mocked(fetch).getMockImplementation()!;
-      vi.mocked(fetch).mockImplementation((target, init) => {
-        if (!String(target).startsWith("https://app.example.test/api/v1/projects")) {
-          return fallback(target, init);
-        }
-        projectStarted();
-        return projectResponse;
-      });
+      const { started, finishProject } = mockPendingListProjects();
       const modern = era === "modern";
       const request = mcpRequest("tools/call", {
         name: "list_projects",
@@ -432,7 +457,7 @@ describe("worker usage events", () => {
       const response = worker.fetch(new Request(request, { signal: abort.signal }), makeEnv(), ctx);
       await started;
       abort.abort(new DOMException("Client timed out", "TimeoutError"));
-      finishProject(Response.json({ items: [] }));
+      finishProject();
       const result = await response;
       await result.body?.cancel();
       await settle();
@@ -485,6 +510,22 @@ describe("worker usage events", () => {
     expect(captured).toEqual([]);
   });
 });
+
+function mockPendingListProjects() {
+  const started = Promise.withResolvers<void>();
+  const response = Promise.withResolvers<Response>();
+  const fallback = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementation((target, init) => {
+    const url = new URL(target instanceof Request ? target.url : String(target));
+    if (url.pathname !== "/api/v1/projects") return fallback(target, init);
+    started.resolve();
+    return response.promise;
+  });
+  return {
+    started: started.promise,
+    finishProject: () => response.resolve(Response.json({ items: [] })),
+  };
+}
 
 function mockListProjects(response: Response): () => number {
   const fallback = vi.mocked(fetch).getMockImplementation()!;
