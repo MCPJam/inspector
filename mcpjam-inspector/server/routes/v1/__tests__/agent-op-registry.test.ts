@@ -2265,6 +2265,19 @@ describe("tier derives from operation.risk", () => {
       reason:
         "v1 ships MCP/CLI/UI first; the Slack/Discord bot follows once volume is seen",
     },
+    // Until the reports routes are mounted. The change that mounts them gates
+    // both behind a proposal and removes these two entries.
+    create_report: {
+      tier: "excluded",
+      reason:
+        "Spend derives gated, but no v1 route starts a report yet, so a " +
+        "proposal would be approved into a 404.",
+    },
+    continue_report: {
+      tier: "excluded",
+      reason:
+        "The same as create_report: no v1 route answers a report's step yet.",
+    },
   };
 
   const placementOf = (name: string): Placement | "unregistered" => {
