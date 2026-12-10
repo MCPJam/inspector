@@ -31,7 +31,7 @@ import type { SwarmLaunchRequest } from "../../services/swarm-launch/request.js"
 export type ReportView = Omit<
   PlatformReport,
   "versions" | "documentVersion" | "document"
-> & { latestVersion?: number | null };
+>;
 
 /** An interface as an object type, which Convex takes as arguments. */
 type Plain<T> = { [K in keyof T]: T[K] };

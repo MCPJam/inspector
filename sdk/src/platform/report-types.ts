@@ -8,6 +8,7 @@
 import type {
   EvaluationReport,
   EvaluationReportFeature,
+  EvaluationReportSource,
 } from "../contract/evaluation-report.js";
 import type {
   EvaluationReportAction,
@@ -16,6 +17,7 @@ import type {
   EvaluationReportSeverity,
   EvaluationReportStep,
   EvaluationReportSurface,
+  EvaluationReportWaitingFor,
 } from "../contract/evaluation-report-vocabulary.js";
 
 /** A report as `list_reports` lists it. */
@@ -33,10 +35,17 @@ export interface PlatformReportSummary {
   stepAttempt: number;
   /** Why the report failed; set at step `failed`. */
   failure: { step: EvaluationReportStep; reason: string; at: number } | null;
+  /** The newest draft or published version, or null before the first draft. */
+  latestVersion: number | null;
   createdBy: string;
   createdAt: number;
   updatedAt: number;
 }
+
+/** A page coverage found or tried to read, with its stored source ID. */
+export type PlatformReportSource = Omit<EvaluationReportSource, "id"> & {
+  sourceId: string;
+};
 
 /** A feature in the report's inventory, with the pages that show it. */
 export interface PlatformReportFeature {
@@ -187,6 +196,14 @@ export interface PlatformReport extends PlatformReportSummary {
    * absent from a backend that doesn't propose yet.
    */
   proposals?: PlatformReportProposals | null;
+  /** Pages as of this read. Checkpoint write responses can omit the source list. */
+  sources?: PlatformReportSource[];
+  /** Billed coverage searches and page reads. */
+  coverageSpend: { searches: number; pageReads: number; costUsd: number } | null;
+  /** What is still keeping the report from drafting, as of the last check. */
+  waitingFor: EvaluationReportWaitingFor[] | null;
+  /** When the swarm sessions settled, in epoch milliseconds. */
+  runsSettledAt: number | null;
   selection: PlatformReportSelection | null;
   launch: PlatformReportLaunch | null;
   endRevisionId: string | null;
@@ -233,16 +250,20 @@ export interface PlatformReportDraftInput {
   noMcpTool?: boolean;
 }
 
+/** Select existing environments or ask the report to set up project hosts. */
+export type PlatformReportClients =
+  | { environmentIds: string[]; hostIds?: never }
+  | { hostIds: string[]; environmentIds?: never };
+
 /** Checkpoint 2's approval: the goals to run, the clients and settings. */
-export interface PlatformReportGoalsInput {
+export type PlatformReportGoalsInput = {
   personaIds: string[];
   goalIds: string[];
   drafts?: PlatformReportDraftInput[];
-  environmentIds: string[];
   sessionsPerGoal: number;
   judgeModel?: string;
   testAccount: boolean;
-}
+} & PlatformReportClients;
 
 /** Checkpoint 3's answers, or what a re-draft applies. */
 export interface PlatformReportReviewInput {
