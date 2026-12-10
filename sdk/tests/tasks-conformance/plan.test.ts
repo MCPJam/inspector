@@ -278,4 +278,19 @@ describe("group report aggregation", () => {
       `Unknown MCP Tasks check: ${id}`
     );
   });
+  it("gives the listen check its own task", () => {
+    const id = "tasks-listen-no-progress-or-log";
+    const groups = planTasksConformance({
+      newChecks: true,
+      toolName: "job",
+      checkIds: ["tasks-ttl-shape", id, "tasks-inline-result"],
+    });
+    expect(groups.map((group) => group.checkIds)).toEqual([
+      ["tasks-ttl-shape", "tasks-inline-result"],
+      [id],
+    ]);
+    expect(() => planTasksConformance({ checkIds: [id] })).toThrow(
+      `Unknown MCP Tasks check: ${id}`
+    );
+  });
 });

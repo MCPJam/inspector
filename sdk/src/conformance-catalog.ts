@@ -564,6 +564,11 @@ export const TASKS_CHECK_CATALOG = {
     description:
       "After a client answers only some of a task's input requests, the task still lists the unanswered ones in inputRequests while it waits for them.",
   },
+  "tasks-listen-no-progress-or-log": {
+    title: "No Progress Or Logs On A Task's Listen Stream",
+    description:
+      "The server sends no progress or log notifications on a subscriptions/listen stream opened for a task.",
+  },
 } as const satisfies Record<MCPTasksCheckId, ConformanceCheckInfo>;
 
 /**

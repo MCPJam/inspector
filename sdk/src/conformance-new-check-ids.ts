@@ -28,6 +28,7 @@ export const NEW_MCP_TASKS_CHECK_IDS = [
   "tasks-input-request-key-one-request",
   "tasks-input-request-keys-unique",
   "tasks-input-requests-complete",
+  "tasks-listen-no-progress-or-log",
   "tasks-partial-update-keeps-unanswered",
 ] as const satisfies readonly string[];
 
@@ -42,6 +43,7 @@ export const NEW_MCP_TASKS_TOOL_CHECK_IDS = [
   "tasks-input-request-key-one-request",
   "tasks-input-request-keys-unique",
   "tasks-input-requests-complete",
+  "tasks-listen-no-progress-or-log",
   "tasks-partial-update-keeps-unanswered",
 ] as const satisfies readonly (typeof NEW_MCP_TASKS_CHECK_IDS)[number][];
 

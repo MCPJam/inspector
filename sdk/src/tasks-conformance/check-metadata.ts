@@ -136,4 +136,11 @@ export const CHECK_METADATA: Record<
     description:
       "After a client answers only some of a task's input requests, the task still lists the unanswered ones in inputRequests while it waits for them.",
   },
+  "tasks-listen-no-progress-or-log": {
+    id: "tasks-listen-no-progress-or-log",
+    category: "lifecycle",
+    title: "No Progress Or Logs On A Task's Listen Stream",
+    description:
+      "The server sends no progress or log notifications on a subscriptions/listen stream opened for a task.",
+  },
 };
