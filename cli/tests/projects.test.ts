@@ -635,6 +635,9 @@ async function startConnectionFixture(options: {
   /** Make the create refuse, so a test can assert what survives the trip from
    * the backend's error envelope out to the CLI's own. */
   createRefusal?: { status: number; body: unknown };
+  /** Make every status check refuse, so a test can assert what the user still
+   * has once the create went through but watching it failed. */
+  pollRefusal?: { status: number; body: unknown };
 }): Promise<{
   baseUrl: string;
   createBodies: unknown[];
@@ -697,6 +700,11 @@ async function startConnectionFixture(options: {
     }
     if (url.pathname.startsWith("/api/v1/server-connections/")) {
       polls += 1;
+      if (options.pollRefusal) {
+        res.statusCode = options.pollRefusal.status;
+        res.end(JSON.stringify(options.pollRefusal.body));
+        return;
+      }
       res.end(JSON.stringify(remaining.shift() ?? options.created));
       return;
     }
@@ -1268,6 +1276,41 @@ test("server connect that gives up while discovering still prints the link once"
       /If the server needs sign-in or a project choice, open:/,
     );
     assert.doesNotMatch(run.stderr, /Open this link to finish connecting/);
+  } finally {
+    process.exitCode = 0;
+    await fixture.close();
+  }
+});
+
+test("server connect whose first status check fails still prints the request id and link", async () => {
+  // The create went through, so the request runs in the cloud whatever the
+  // status endpoint says. Throwing before printing anything left a request the
+  // user could neither follow nor finish.
+  const fixture = await startConnectionFixture({
+    created: {
+      connectionRequestId: "scr_1",
+      status: "discovering",
+      handoffUrl: HANDOFF_URL,
+    },
+    pollRefusal: {
+      status: 503,
+      body: { code: "SERVICE_UNAVAILABLE", message: "try again later" },
+    },
+  });
+  try {
+    const run = await captureProcessOutput(() =>
+      main(connectArgv(fixture.baseUrl), { telemetry: telemetryDisabled }),
+    );
+
+    assert.notEqual(run.result.exitCode, 0);
+    assert.ok(fixture.polls >= 1);
+    assert.equal(occurrences(run.stderr, HANDOFF_URL), 1);
+    assert.match(
+      run.stderr,
+      /If the server needs sign-in or a project choice, open:/,
+    );
+    assert.match(run.stderr, /connect-status --request scr_1/);
+    assert.match(run.stderr, /connect-cancel --request scr_1/);
   } finally {
     process.exitCode = 0;
     await fixture.close();

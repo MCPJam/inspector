@@ -143,6 +143,54 @@ describe("buildStepResultRecords after executeSteps", () => {
     ]);
   });
 
+  it("marks a saved denial failed when the server does not declare its tool", async () => {
+    const steps: TestStep[] = [
+      {
+        id: "t0",
+        kind: "toolCall",
+        serverName: "store",
+        toolName: "delete-cart",
+        arguments: {},
+        approval: "deny",
+      },
+      { id: "p1", kind: "prompt", prompt: "check out" },
+    ];
+    const reason =
+      'Cannot replay a denial for "delete-cart" because the selected server does not declare it.';
+    const records = await run(steps, {
+      onPrompt: answered,
+      onToolCall: answered,
+    });
+    expect(records.map((r) => [r.stepId, r.status, r.reason])).toEqual([
+      ["t0", "fail", reason],
+      ["p1", "skipped", reason],
+    ]);
+  });
+
+  it("marks the step failed when its widget follow-up turn's model call fails", async () => {
+    const steps: TestStep[] = [
+      { id: "p0", kind: "prompt", prompt: "open the cart" },
+      { id: "p1", kind: "prompt", prompt: "check out" },
+    ];
+    browser.drainFollowUps.mockReturnValueOnce(["add the redbull"] as never);
+    const records = await run(steps, {
+      onPrompt: answered,
+      onToolCall: answered,
+      onFollowUp: async () => ({
+        iterationError: "provider overloaded",
+        errorSource: "model",
+      }),
+    });
+    expect(records.map((r) => [r.stepId, r.status, r.reason])).toEqual([
+      ["p0", "fail", "provider overloaded"],
+      [
+        "p1",
+        "skipped",
+        "widget follow-up turn errored (step 0): provider overloaded",
+      ],
+    ]);
+  });
+
   it("leaves every engine step ok when nothing fails", async () => {
     const steps: TestStep[] = [
       { id: "p0", kind: "prompt", prompt: "open the cart" },

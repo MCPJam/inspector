@@ -387,6 +387,14 @@ export const NEXT_ACTION_BY_INFRA_CLASS: Readonly<Record<string, string>> =
   });
 
 /**
+ * The action for an `auth` infra error on the `platform` layer: a hosted web
+ * client's browser session was signed out. The `auth` class's own action names
+ * a provider API key, which this failure never involved.
+ */
+export const DECISION_SUMMARY_PLATFORM_AUTH_NEXT_ACTION =
+  "the hosted client account was signed out for this run; sign that account in again, then re-run";
+
+/**
  * The action when no failure category was established.
  *
  * Deliberately says to go and look rather than naming a system: with no
