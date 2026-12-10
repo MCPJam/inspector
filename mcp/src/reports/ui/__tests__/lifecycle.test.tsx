@@ -67,4 +67,31 @@ describe("Reports workspace lifecycle", () => {
     await waitFor(()=>expect(lifetimes.at(-1)).not.toBe(old)); expect(old.aborted).toBe(true);
     const newest=lifetimes.at(-1); root.unmount();expect(newest?.aborted).toBe(true);
   });
+  it("can open an older report by continuing a filtered page", async () => {
+    host.callServerTool.mockImplementation(async ({arguments: a}) => ({
+      content:[], structuredContent:a.cursor ? {reports:[row("Report 51")],nextCursor:null} : {reports:[],nextCursor:"next-page"},
+    }));
+    render(<ReportsApp/>); await act(() => host.ontoolresult({content:[],structuredContent:{view:"library",projectId:"p",reports:[row("Recent")]}}));
+    fireEvent.change(screen.getByLabelText("Find reports"),{target:{value:"Older"}});
+    fireEvent.keyDown(screen.getByLabelText("Find reports"),{key:"Enter"});
+    await waitFor(()=>expect(screen.getByText("No matching reports on this page.")).toBeDefined());
+    fireEvent.click(screen.getByRole("button",{name:"Load more reports"}));
+    await waitFor(()=>expect(screen.getByRole("button",{name:/Report 51/})).toBeDefined());
+    expect(host.callServerTool.mock.calls.map(([r])=>r.arguments)).toEqual([{projectId:"p",query:"Older"},{projectId:"p",query:"Older",cursor:"next-page"}]);
+    expect(screen.queryByRole("button",{name:"Load more reports"})).toBeNull();
+  });
+  it("keeps the latest search when an earlier page arrives late", async () => {
+    const slow=deferred<{content:never[]; structuredContent:{reports: ReturnType<typeof row>[]}}>();
+    host.callServerTool.mockImplementation(({arguments:a})=>a.query==="first" ? slow.promise :
+      Promise.resolve({content:[],structuredContent:{reports:[row("latest")],nextCursor:null}}));
+    render(<ReportsApp/>); await act(() => host.ontoolresult({content:[],structuredContent:{view:"library",projectId:"p",reports:[]}}));
+    for (const query of ["first","second"]) {
+      fireEvent.change(screen.getByLabelText("Find reports"),{target:{value:query}});
+      fireEvent.click(screen.getByRole("button",{name:"Search reports"}));
+    }
+    await waitFor(()=>expect(screen.getByRole("button",{name:/latest/})).toBeDefined());
+    await act(async()=>{slow.resolve({content:[],structuredContent:{reports:[row("earlier")]}});await slow.promise;});
+    expect(screen.queryByRole("button",{name:/earlier/})).toBeNull();
+  });
+
 });

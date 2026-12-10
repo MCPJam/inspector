@@ -83,6 +83,8 @@ const getInput = z.object({
 });
 const listInput = z.object({
   project,
+  cursor: z.string().min(1).max(8192).optional().describe("Continue a page with the same project, server and query."),
+  query: z.string().max(120).optional().describe("Find a report by its product name or exact report ID."),
   server: text.optional().describe("Only this server's reports (name or ID)."),
   limit: z
     .number()
@@ -307,7 +309,7 @@ export type CreateReportResult = Scoped<{
   report: PlatformReport;
 }>;
 export type GetReportResult = Scoped<{ report: PlatformReport }>;
-export type ListReportsResult = Scoped<{ reports: PlatformReportSummary[] }>;
+export type ListReportsResult = Scoped<{ reports: PlatformReportSummary[]; nextCursor?: string }>;
 export type ContinueReportResult = Scoped<{ report: PlatformReport }>;
 export type ExportReportInput = z.infer<typeof exportInput>;
 export type ExportReportResult = Scoped<{ pdf: PlatformReportPdf }>;
@@ -397,10 +399,10 @@ export const listReportsOperation: PlatformOperation<
       ? await resolveSavedServer(client, project, input.server, signal)
       : undefined;
     const page = await client.listReports(
-      { projectId: project.id, serverId: server?.id, limit: input.limit },
+      { projectId: project.id, serverId: server?.id, limit: input.limit, cursor: input.cursor, query: input.query },
       { signal }
     );
-    return { project: toSelectedProjectInfo(project), reports: page.items };
+    return { project: toSelectedProjectInfo(project), reports: page.items, ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}) };
   },
 };
 
