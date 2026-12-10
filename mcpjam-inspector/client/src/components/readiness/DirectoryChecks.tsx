@@ -325,6 +325,7 @@ export function DirectoryChecks({
               Saved submissions
             </Button>
           </div>
+          {statusStrip}
         </ReadinessCheckStart>
       ) : (
         <div className="px-4 py-5 sm:px-8 sm:py-7">
@@ -453,9 +454,9 @@ export function DirectoryChecks({
                   session={session}
                   savedPluginId={history?.gradedPackage?.id}
                 />
-                {statusStrip}
               </div>
             ))}
+          {!showProgress && statusStrip}
         </div>
       )}
       {consent && (

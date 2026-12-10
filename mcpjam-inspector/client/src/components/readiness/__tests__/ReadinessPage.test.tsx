@@ -648,6 +648,24 @@ describe("ReadinessRoute", () => {
     );
   });
 
+  it("records status on a saved server before its first check", async () => {
+    api.recordSubmissionEvent.mockResolvedValue(
+      recordedEvent({ kind: "status", state: "in-review" }),
+    );
+    renderRoute("");
+    const status = await screen.findByRole("button", { name: "Record status for Claude" });
+    await waitFor(() => expect(status).toBeEnabled());
+    await userEvent.click(status);
+    const dialog = within(screen.getByRole("dialog"));
+    await userEvent.click(dialog.getByRole("button", { name: "Record status" }));
+    expect(await screen.findByRole("button", { name: "Update status for Claude" })).toBeVisible();
+    expect(api.recordSubmissionEvent).toHaveBeenCalledWith(
+      { projectId: "proj_1", submissionId: "sub_1" },
+      expect.objectContaining({ kind: "status", state: "in-review" }),
+    );
+    expect(api.startDirectorySubmissionRun).not.toHaveBeenCalled();
+  });
+
   it("keeps the ChatGPT tab when picking the same server or switching to another saved submission", async () => {
     const current = { ...pluginSubmission(), pluginId: "plugin_one" };
     const next = { ...current, id: "sub_other", serverId: "srv_2" };
