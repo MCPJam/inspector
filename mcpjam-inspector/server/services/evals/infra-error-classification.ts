@@ -397,6 +397,7 @@ const WEB_CLIENT_ROWS: Record<string, Row> = {
     layer: "platform",
     retryable: false,
   },
+  not_enabled: { class: "configuration", layer: "platform", retryable: false },
 };
 
 /**
