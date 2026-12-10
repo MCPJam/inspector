@@ -368,6 +368,18 @@ describe("launchJourneyRun", () => {
     expect(startRunMock).toHaveBeenCalledTimes(1);
   });
 
+  it("creates a scoped cloud run without reading general journey or host configuration", async () => {
+    createRunMock.mockResolvedValue(created());
+    queryMock.mockRejectedValue(new Error("General configuration is unavailable"));
+    const bindJourneyBearer = vi.fn(async () => async () => "single-run-token");
+    await launchJourneyRun({ ...DEPS, bindJourneyBearer }, { ...INPUT, waveId: "swarm" });
+    await settle();
+    expect(queryMock).not.toHaveBeenCalled();
+    expect(ensureMock).not.toHaveBeenCalled();
+    expect(createRunMock.mock.calls[0]?.[2]).toMatchObject({ runtimeVenue: "hosted" });
+    expect(startRunMock).toHaveBeenCalledTimes(1);
+  });
+
   it("ends an accepted run when permission for its runner cannot be established", async () => {
     createRunMock.mockResolvedValue(created());
     const bindJourneyBearer = vi.fn(async () => { throw new Error("Run grant unavailable"); });
