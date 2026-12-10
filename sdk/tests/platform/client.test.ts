@@ -877,6 +877,30 @@ describe("PlatformApiClient", () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
+    it("throws the refusal when the wait ends after the request's timeout", async () => {
+      // A busy event loop can run the wait's timer late: here the clock
+      // passes the deadline while the client waits.
+      let now = 1_000_000;
+      const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+      try {
+        const fetchMock = vi.fn(async () => {
+          setTimeout(() => {
+            now += 5_000;
+          }, 0);
+          return limited();
+        });
+
+        const error = await makeClient(fetchMock, { timeoutMs: 1000 })
+          .getMe()
+          .catch((caught: unknown) => caught);
+
+        expect((error as PlatformApiError).code).toBe("RATE_LIMITED");
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
     it("refuses a retry count that isn't a finite number", () => {
       for (const rateLimitRetries of [Number.NaN, Number.POSITIVE_INFINITY]) {
         expect(() => makeClient(vi.fn(), { rateLimitRetries })).toThrow(RangeError);

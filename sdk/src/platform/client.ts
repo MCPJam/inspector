@@ -6790,6 +6790,8 @@ export class PlatformApiClient extends ToolErrorsClient {
             : undefined;
         if (waitMs === undefined || Date.now() + waitMs >= timeout.at) throw error;
         await waitUnlessAborted(waitMs, options?.signal);
+        // A timer can fire late, and no try starts once the deadline has passed.
+        if (Date.now() >= timeout.at) throw error;
       }
     }
   }

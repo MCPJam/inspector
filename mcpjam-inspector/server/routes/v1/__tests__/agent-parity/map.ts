@@ -64,7 +64,9 @@ export const NOT_BACKEND_PREFIXES: Readonly<Record<string, string>> = {
  * App calls whose capability agents reach through a DIFFERENT function: the
  * backend function → the operation that covers it.
  */
-export const COVERED: Readonly<Record<string, string>> = {};
+export const COVERED: Readonly<Record<string, string>> = {
+  "testSuites:getTestIterationGoalJudge": "list_eval_run_iterations",
+};
 
 /**
  * App calls agents should not have: a function, or `module:*` for a whole
