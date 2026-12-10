@@ -123,6 +123,7 @@ import {
 } from "./param-header-missing.js";
 import { runParamHeaderNotExpectedWhenAbsentCheck } from "./param-header-not-expected-when-absent.js";
 import { runMissingClientCapabilitiesCheck } from "./missing-client-capabilities.js";
+import { runMissingEnvelopeStatusCheck } from "./missing-envelope-status.js";
 import { runMissingProtocolVersionCheck } from "./missing-protocol-version.js";
 import { runMissingMetaCheck } from "./missing-meta.js";
 import {
@@ -393,6 +394,13 @@ const MODERN_CHECK_METADATA = {
     title: "Missing MCP-Protocol-Version Header Rejected",
     description:
       "A request with no MCP-Protocol-Version header is refused with HTTP 400 and the HeaderMismatch error (-32020), unless the server still serves clients older than 2025-06-18.",
+  },
+  "modern-missing-envelope-status-400": {
+    id: "modern-missing-envelope-status-400",
+    category: "protocol",
+    title: "Missing _meta Fields Get HTTP 400",
+    description:
+      "A request that lacks a required _meta field is refused with HTTP 400 Bad Request.",
   },
   "modern-missing-client-capabilities-rejected": {
     id: "modern-missing-client-capabilities-rejected",
@@ -3928,6 +3936,8 @@ async function runModernCheck(
       return await couldNotRunOnTimeout(MODERN_CHECK_METADATA[id], ctx.config, () =>
         runMissingVersionHeaderCheck(ctx, state)
       );
+    case "modern-missing-envelope-status-400":
+      return await runMissingEnvelopeStatusCheck(MODERN_CHECK_METADATA[id], ctx);
     case "modern-missing-client-capabilities-rejected":
       return await runMissingClientCapabilitiesCheck(MODERN_CHECK_METADATA[id], ctx);
     case "modern-missing-meta-rejected":
