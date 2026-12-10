@@ -152,48 +152,55 @@ const draftInput = z.object({
     ),
 });
 
+const goalSettings = z.object({
+  personaIds: z
+    .array(text)
+    .max(50)
+    .optional()
+    .describe("Existing personas chosen (list_personas)."),
+  goalIds: z
+    .array(text)
+    .max(MAX_GOALS)
+    .describe(
+      "Existing goals to run (list_goals, or get_report's proposals.goals). May be empty when drafts are sent."
+    ),
+  drafts: z
+    .array(draftInput)
+    .max(MAX_GOALS)
+    .optional()
+    .describe(
+      "Drafted personas and goals to save and run: send get_report's proposals.drafts back as returned, edited or not, leaving out the ones to drop."
+    ),
+  sessionsPerGoal: z
+    .number()
+    .int()
+    .min(1)
+    .max(5)
+    .describe("Sessions per goal and client, 1 to 5."),
+  judgeModel: text
+    .optional()
+    .describe("The judge model. It is saved on every chosen goal."),
+  testAccount: z
+    .boolean()
+    .describe(
+      "Whether the account connected to the server is a test account. Sessions create prefixed records in it either way."
+    ),
+});
+
+const reportClients = z.array(text).min(1).max(10);
 const goalsInput = z
-  .object({
-    personaIds: z
-      .array(text)
-      .max(50)
-      .optional()
-      .describe("Existing personas chosen (list_personas)."),
-    goalIds: z
-      .array(text)
-      .max(MAX_GOALS)
-      .describe(
-        "Existing goals to run (list_goals, or get_report's proposals.goals). May be empty when drafts are sent."
+  .xor([
+    goalSettings.extend({
+      environmentIds: reportClients.describe(
+        "Choose 1 to 10 environments that include the report's server."
       ),
-    drafts: z
-      .array(draftInput)
-      .max(MAX_GOALS)
-      .optional()
-      .describe(
-        "Drafted personas and goals to save and run: send get_report's proposals.drafts back as returned, edited or not, leaving out the ones to drop."
+    }),
+    goalSettings.extend({
+      hostIds: reportClients.describe(
+        "Choose 1 to 10 project hosts. Each will evaluate only the report's server."
       ),
-    environmentIds: z
-      .array(text)
-      .min(1)
-      .max(10)
-      .describe(
-        "The clients: 1 to 10 environments, each including the report's server."
-      ),
-    sessionsPerGoal: z
-      .number()
-      .int()
-      .min(1)
-      .max(5)
-      .describe("Sessions per goal and client, 1 to 5."),
-    judgeModel: text
-      .optional()
-      .describe("The judge model. It is saved on every chosen goal."),
-    testAccount: z
-      .boolean()
-      .describe(
-        "Whether the account connected to the server is a test account. Sessions create prefixed records in it either way."
-      ),
-  })
+    }),
+  ])
   .refine(({ goalIds, drafts = [] }) => {
     const goals = goalIds.length + drafts.length;
     return goals >= 1 && goals <= MAX_GOALS;
