@@ -10,6 +10,13 @@ export const CHECK_METADATA: Record<
     description:
       'A task-eligible tools/call returns either a normal tool result or a flat CreateTaskResult with resultType "task" and a server-generated taskId.',
   },
+  "tasks-created-task-readable": {
+    id: "tasks-created-task-readable",
+    category: "creation",
+    title: "Created Task Is Readable Right Away",
+    description:
+      "The server returns a new task only once tasks/get can read it. A tasks/get sent right after the task is created gets the task.",
+  },
   "tasks-undeclared-creation-refused": {
     id: "tasks-undeclared-creation-refused",
     category: "creation",
