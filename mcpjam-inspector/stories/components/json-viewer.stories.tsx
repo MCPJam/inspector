@@ -60,7 +60,7 @@ export const LongResult: Story = {
 
 /** With the toolbar: copy, and the view and edit toggle. */
 export const WithToolbar: Story = {
-  args: { viewOnly: false, readOnly: true, height: 260 },
+  args: { viewOnly: false, height: 260 },
   render: (args) => (
     <div className="max-w-md">
       <JsonEditor {...args} />
