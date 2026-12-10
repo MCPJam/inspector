@@ -347,14 +347,6 @@ export function ToolPart({
   const traceDisplayText = readTraceDisplayText(part);
   const hasAttachedTraceDisplay = traceDisplayText !== undefined;
   const hasInput = inputData !== undefined && inputData !== null;
-  const paramCount = useMemo(() => {
-    if (!hasInput) return 0;
-    if (Array.isArray(inputData)) return inputData.length;
-    if (typeof inputData === "object") {
-      return Object.keys(inputData as Record<string, unknown>).length;
-    }
-    return 1;
-  }, [hasInput, inputData]);
   const hasOutput =
     resultDisplayData !== undefined && resultDisplayData !== null;
   const hasError = state === "output-error" && !!errorText;
@@ -951,7 +943,6 @@ export function ToolPart({
       harnessTarget={harnessTarget}
       appToolAttribution={appToolAttribution}
       pageToolAttribution={pageToolAttribution}
-      paramCount={paramCount}
       hasInput={hasInput}
       inputData={inputData}
       visualState={personDenied ? "denied" : approvalVisualState}

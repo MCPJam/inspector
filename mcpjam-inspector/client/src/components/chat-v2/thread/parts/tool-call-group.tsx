@@ -8,6 +8,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { JsonEditor } from "@/components/ui/json-editor";
 import "./chat-motion.css";
 import "./reasoning-part.css";
 
@@ -118,16 +119,21 @@ export function ToolMark({
 }
 
 export function Payload({ label, value }: { label: string; value: unknown }) {
-  const text =
-    typeof value === "string" ? value : JSON.stringify(value, null, 2);
   return (
     <div className="flex flex-col gap-1">
       <span className="text-[10px] font-semibold uppercase tracking-wide text-foreground/75">
         {label}
       </span>
-      <pre className="max-h-48 overflow-auto rounded-md bg-muted/40 px-2.5 py-2 font-mono text-[11px] leading-relaxed text-foreground/90">
-        {text}
-      </pre>
+      <div className="max-h-48 overflow-auto rounded-md border border-border/30 bg-muted/20">
+        <JsonEditor
+          height="100%"
+          value={value}
+          className="p-2 text-[11px]"
+          collapsible
+          defaultExpandDepth={2}
+          viewOnly
+        />
+      </div>
     </div>
   );
 }

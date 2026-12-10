@@ -112,19 +112,29 @@ function asGroupableTool(
     : tool;
 }
 
+/** The call in plain words: "Search mcp docs · login bug". */
+export function toolCallSummary(toolName: string, input: unknown): string {
+  const step = isHarnessActivityToolName(toolName)
+    ? describeHarnessToolStep(
+        toolName,
+        input && typeof input === "object"
+          ? (input as Record<string, unknown>)
+          : undefined,
+      )
+    : undefined;
+  return step
+    ? [step.verb, step.detail].filter(Boolean).join(" ")
+    : [humanizeToolName(toolName), inputDetail(input)]
+        .filter(Boolean)
+        .join(" · ");
+}
+
 export function toToolCallGroupItem(part: ToolPartLike): ToolCallGroupItem {
   const info = getToolInfo(part);
-  const step = isHarnessActivityToolName(info.toolName)
-    ? describeHarnessToolStep(info.toolName, info.input)
-    : undefined;
   return {
     id: info.toolCallId ?? info.toolName,
     toolName: info.toolName,
-    summary: step
-      ? [step.verb, step.detail].filter(Boolean).join(" ")
-      : [humanizeToolName(info.toolName), inputDetail(info.input)]
-          .filter(Boolean)
-          .join(" · "),
+    summary: toolCallSummary(info.toolName, info.input),
     status: toolStatus(info.toolState, info.errorText),
     icon: toolIcon(info.toolName),
     input: info.input,

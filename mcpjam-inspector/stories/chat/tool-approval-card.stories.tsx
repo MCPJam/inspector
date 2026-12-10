@@ -12,7 +12,6 @@ const meta = {
   parameters: { layout: "padded" },
   args: {
     displayLabel: "search_mcp_jam_documentation",
-    paramCount: 1,
     hasInput: true,
     inputData: { query: "run swarms against a local MCP server" },
     visualState: "pending",

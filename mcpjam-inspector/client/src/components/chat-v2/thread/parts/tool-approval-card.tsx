@@ -3,13 +3,13 @@ import { Check, ChevronDown, ShieldCheck, ShieldX } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@/lib/chat-utils";
 import { Payload, Reveal, ToolMark } from "./tool-call-group";
-import { toolIcon } from "./live-tool-call-group";
+import { toolCallSummary, toolIcon } from "./live-tool-call-group";
 
 export type ApprovalVisualState = "pending" | "approved" | "denied";
 
 /**
- * A tool call waiting on the person, drawn like a grouped tool call: the
- * tool's mark and name, its arguments a click away, and Approve and Deny that
+ * A tool call waiting on the person: the grouped tool call's row (mark, the
+ * call in plain words, its input a click away) with Approve and Deny, which
  * wrap under the call when the transcript is narrow.
  */
 export function ToolApprovalCard({
@@ -17,7 +17,6 @@ export function ToolApprovalCard({
   harnessTarget,
   appToolAttribution,
   pageToolAttribution,
-  paramCount,
   hasInput,
   inputData,
   visualState,
@@ -27,75 +26,72 @@ export function ToolApprovalCard({
   harnessTarget?: string | null;
   appToolAttribution?: { appName: string } | null;
   pageToolAttribution?: { origin?: string } | null;
-  paramCount: number;
   hasInput: boolean;
   inputData: unknown;
   visualState: ApprovalVisualState;
   onDecision: (approved: boolean) => void;
 }) {
-  const [paramsExpanded, setParamsExpanded] = useState(false);
+  const [open, setOpen] = useState(false);
   const pending = visualState === "pending";
-  const canExpand = pending && hasInput && paramCount > 0;
-  const sources = [
-    appToolAttribution?.appName,
-    pageToolAttribution?.origin?.replace(/^https?:\/\//, ""),
-  ].filter((source): source is string => Boolean(source));
+  // A harness command is approved as its literal line (the target), never as
+  // the model's description of it.
+  const summary = toolCallSummary(
+    displayLabel,
+    harnessTarget ? undefined : inputData,
+  );
+  const meta = [
+    appToolAttribution?.appName && `from ${appToolAttribution.appName}`,
+    pageToolAttribution?.origin &&
+      `from ${pageToolAttribution.origin.replace(/^https?:\/\//, "")}`,
+  ].filter((value): value is string => Boolean(value));
   return (
     <div
       data-slot="tool-approval"
-      className={cn(
-        "rounded-xl border bg-card text-card-foreground",
-        pending ? "border-primary/40" : "border-border/60",
-      )}
+      className="@container rounded-xl border border-border/60 bg-card text-card-foreground"
     >
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 py-1.5 pl-3 pr-1.5">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 py-1 pl-1 pr-1.5">
         <button
           type="button"
-          disabled={!canExpand}
-          aria-expanded={canExpand ? paramsExpanded : undefined}
-          onClick={() => setParamsExpanded((value) => !value)}
-          className="flex min-w-[min(100%,12rem)] flex-1 items-center gap-2.5 rounded-lg py-0.5 text-left text-sm disabled:cursor-default"
+          disabled={!hasInput}
+          aria-expanded={hasInput ? open : undefined}
+          onClick={() => setOpen((value) => !value)}
+          className="flex min-w-[min(100%,12rem)] flex-1 items-center gap-2.5 rounded-lg px-2 py-1 text-left text-sm disabled:cursor-default"
         >
-          <ToolMark icon={toolIcon(displayLabel)} />
-          <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
-            <span className="shrink-0 text-foreground/75">Run</span>
+          <ToolMark icon={toolIcon(displayLabel)} live={pending} />
+          <span className="flex min-w-0 flex-1 items-baseline gap-2">
             <span
-              className="min-w-0 truncate font-mono text-[13px] text-foreground"
+              className="min-w-0 truncate text-foreground/75"
               title={displayLabel}
             >
-              {displayLabel}
+              {summary}
             </span>
             {harnessTarget && (
               <span
                 data-testid="tool-approval-target"
-                className="min-w-0 truncate font-mono text-xs text-foreground/75"
+                className="min-w-0 truncate font-mono text-[11px] text-foreground/75"
                 title={harnessTarget}
               >
                 {harnessTarget}
               </span>
             )}
-            {sources.map((source) => (
+            <span className="hidden min-w-0 shrink-[2] truncate font-mono text-[11px] text-foreground/75 @lg:inline">
+              {displayLabel}
+            </span>
+            {meta.map((value) => (
               <span
-                key={source}
-                className="min-w-0 truncate text-xs text-foreground/75"
-                title={source}
+                key={value}
+                className="min-w-0 shrink-[2] truncate font-mono text-[11px] text-foreground/75"
+                title={value}
               >
-                from {source}
+                {value}
               </span>
             ))}
           </span>
-          {pending && (
-            <span className="shrink-0 text-xs text-foreground/75">
-              {paramCount > 0
-                ? `${paramCount} parameter${paramCount === 1 ? "" : "s"}`
-                : "No parameters"}
-            </span>
-          )}
-          {canExpand && (
+          {hasInput && (
             <ChevronDown
               className={cn(
                 "h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-200 motion-reduce:transition-none",
-                paramsExpanded && "rotate-180",
+                open && "rotate-180",
               )}
               aria-hidden
             />
@@ -107,8 +103,9 @@ export function ToolApprovalCard({
             <Button
               type="button"
               size="sm"
+              variant="contrast"
               onClick={() => onDecision(true)}
-              className="h-7 rounded-lg bg-primary-strong text-primary-strong-foreground hover:bg-primary-strong/90"
+              className="h-7 rounded-lg"
             >
               <Check className="size-3.5" />
               Approve
@@ -135,8 +132,8 @@ export function ToolApprovalCard({
         )}
       </div>
 
-      {canExpand && (
-        <Reveal open={paramsExpanded}>
+      {hasInput && (
+        <Reveal open={open}>
           <div className="border-t border-border/40 px-3 pb-3 pt-2">
             <Payload label="Input" value={inputData} />
           </div>
