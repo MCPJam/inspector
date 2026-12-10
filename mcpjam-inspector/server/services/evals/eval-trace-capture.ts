@@ -27,7 +27,11 @@ import {
   classifyToolAuthChallenge,
   type ToolAuthChallengeFinding,
 } from "./run-setup-signals.js";
-import { errorSpanFields, toolSpanFields } from "./tool-span-fields.js";
+import {
+  errorSpanFields,
+  pauseReasonOf,
+  toolSpanFields,
+} from "./tool-span-fields.js";
 import {
   attachToolTraceContext,
   type TraceparentFor,
@@ -110,19 +114,19 @@ type BackendStepToolPhase = {
 };
 
 /** Human-readable stored name for LLM spans (Raw JSON / exporters). */
-function formatRecordedLlmSpanName(modelId?: string): string {
+export function formatRecordedLlmSpanName(modelId?: string): string {
   const id = typeof modelId === "string" ? modelId.trim() : "";
   return id.length > 0 ? `${id} · response` : "LLM";
 }
 
-function formatAiSdkStepSpanId(
+export function formatAiSdkStepSpanId(
   promptIndex: number,
   stepNumber: number,
 ): string {
   return `prompt-${promptIndex}-step-${stepNumber}`;
 }
 
-function formatBackendStepSpanId(
+export function formatBackendStepSpanId(
   promptIndex: number,
   stepIndex: number,
 ): string {
@@ -293,15 +297,8 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
         if (stepMeta && stepMeta.firstToolStartAt == null) {
           stepMeta.firstToolStartAt = toolStartedAt;
         }
-        const sent = await attachToolTraceContext(
-          ctx.traceparentFor,
-          {
-            localSpanId: `tool-${toolCallId}`,
-            promptIndex: resolvedPromptIndex,
-            toolOrigin: origin,
-          },
-          options,
-        );
+        // Open before the value is computed: a turn that fails meanwhile
+        // still records this call, whose span the value names.
         ctx.openTools.set(toolCallId, {
           toolName: name,
           stepNumber,
@@ -311,8 +308,18 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
           promptIndex: resolvedPromptIndex,
           // A turn that fails mid-call still names the skill it was loading.
           ...toolSkillSpanField(raw, input),
-          ...(sent.traceparent ? { traceparent: sent.traceparent } : {}),
         });
+        const sent = await attachToolTraceContext(
+          ctx.traceparentFor,
+          {
+            localSpanId: `tool-${toolCallId}`,
+            promptIndex: resolvedPromptIndex,
+            toolOrigin: origin,
+          },
+          options,
+        );
+        const open = ctx.openTools.get(toolCallId);
+        if (open && sent.traceparent) open.traceparent = sent.traceparent;
         let success = true;
         // A call a policy gate blocked, or the case's saved decision denied,
         // never reached its server, so it is no tool span. A call the person
@@ -369,9 +376,11 @@ export function wrapToolSetForEvalTrace<T extends Record<string, unknown>>(
           }
           return result;
         } catch (err) {
-          success = false;
+          // Stopping to wait for the user is not a failure: the span stays ok
+          // and writes no error span; a sign-in keeps its challenge.
+          success = pauseReasonOf(err) !== undefined;
           outcome = { error: err };
-          mcpErrorCode = extractMcpErrorCode(err);
+          if (!success) mcpErrorCode = extractMcpErrorCode(err);
           authChallenge = classifyToolAuthChallenge(
             { error: err },
             { serverId, toolName: name },
@@ -1007,9 +1016,10 @@ export function wrapBackendToolsForTrace<T extends Record<string, unknown>>(
           }
           return result;
         } catch (error) {
-          success = false;
+          // A pause is not a failure (as in the wrapper above).
+          success = pauseReasonOf(error) !== undefined;
           outcome = { error };
-          mcpErrorCode = extractMcpErrorCode(error);
+          if (!success) mcpErrorCode = extractMcpErrorCode(error);
           authChallenge = classifyToolAuthChallenge(
             { error },
             { serverId: raw._serverId, toolName: name },

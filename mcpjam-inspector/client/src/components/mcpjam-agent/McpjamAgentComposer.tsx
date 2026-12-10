@@ -128,11 +128,11 @@ export function McpjamAgentComposer({
   const textareaClasses = isScenarioMode
     ? cn(
         "min-h-[64px] w-full resize-none overflow-y-auto overscroll-contain border-none bg-transparent dark:bg-transparent px-4",
-        "pt-2 pb-3 text-base text-foreground placeholder:text-muted-foreground/70",
+        "pt-2 pb-3 text-base text-foreground placeholder:text-foreground/75",
         "outline-none focus-visible:outline-none focus-visible:ring-0 shadow-none focus-visible:shadow-none",
         isStreaming && "cursor-not-allowed text-muted-foreground",
       )
-    : "min-h-[5.5rem] resize-none rounded-none border-0 bg-transparent px-4 py-3 text-[15px] leading-[1.625] caret-foreground shadow-none outline-none focus-visible:border-0 focus-visible:ring-0 md:text-[15px]";
+    : "min-h-[5.5rem] resize-none rounded-none border-0 bg-transparent px-4 py-3 text-[15px] leading-[1.625] caret-foreground shadow-none outline-none placeholder:text-foreground/75 focus-visible:border-0 focus-visible:ring-0 md:text-[15px]";
 
   const footerClasses = isScenarioMode
     ? "flex items-center justify-end gap-2 px-2 min-w-0"
@@ -180,14 +180,14 @@ export function McpjamAgentComposer({
         {!isScenarioMode ? (
           <span
             className={cn(
-              "text-[11px] leading-none text-muted-foreground/70 transition-opacity",
+              "text-[11px] leading-none text-foreground/75 transition-opacity",
               showHint ? "opacity-100" : "opacity-0",
             )}
           >
             {hintText}
           </span>
         ) : showHint ? (
-          <span className="mr-auto text-[11px] leading-none text-muted-foreground/70">
+          <span className="mr-auto text-[11px] leading-none text-foreground/75">
             {hintText}
           </span>
         ) : null}

@@ -5,9 +5,11 @@
  * each mode answers with, so suites built on the fixture can rely on them.
  */
 
+import { spawnSync } from "node:child_process";
 import http from "node:http";
 import { createHash, randomBytes } from "node:crypto";
 import type { AddressInfo } from "node:net";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { MCPClientManager } from "../../src/mcp-client-manager/index.js";
 import {
@@ -24,6 +26,21 @@ import {
   type LazyAuthServer,
   type LazyAuthServerOptions,
 } from "./lazy-auth-server.js";
+
+it("rejects an invalid --audience-bound-tokens option before starting", () => {
+  const script = fileURLToPath(
+    new URL("./start-lazy-auth-server.ts", import.meta.url)
+  );
+  const result = spawnSync(
+    process.execPath,
+    ["--import", "tsx", script, "--audience-bound-tokens", "typo"],
+    { encoding: "utf8", timeout: 10_000 }
+  );
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain(
+    "--audience-bound-tokens must be enforced or unchecked"
+  );
+}, 15_000);
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -96,7 +113,7 @@ const HTTP_CHALLENGES: Array<
   [
     "http401",
     (o) =>
-      `Bearer error="invalid_token", error_description="Sign in to see your orders", resource_metadata="${prmUrl(o)}", scope="orders:read"`,
+      `Bearer error="invalid_token", error_description="Sign in to see your orders", scope="orders:read", resource_metadata="${prmUrl(o)}"`,
   ],
   ["http401-bare", () => "Bearer"],
   ["http401-noheader", () => null],
@@ -108,12 +125,12 @@ const HTTP_CHALLENGES: Array<
   [
     "http403-noscope",
     (o) =>
-      `Bearer error="invalid_token", error_description="Sign in to see your orders", resource_metadata="${prmUrl(o)}", scope="orders:read"`,
+      `Bearer error="invalid_token", error_description="Sign in to see your orders", scope="orders:read", resource_metadata="${prmUrl(o)}"`,
   ],
 ];
 
 const fullMetaChallenge = (o: string) =>
-  `Bearer resource_metadata="${prmUrl(o)}", error="insufficient_scope", error_description="You need to login to continue"`;
+  `Bearer error="insufficient_scope", error_description="You need to login to continue", resource_metadata="${prmUrl(o)}"`;
 
 /** The `_meta["mcp/www_authenticate"]` of a tokenless `get_my_orders`, per meta mode. */
 const META_CHALLENGES: Array<[LazyAuthMode, (origin: string) => unknown]> = [
@@ -124,7 +141,7 @@ const META_CHALLENGES: Array<[LazyAuthMode, (origin: string) => unknown]> = [
   [
     "meta-no-error-description",
     (o) => [
-      `Bearer resource_metadata="${prmUrl(o)}", error="insufficient_scope"`,
+      `Bearer error="insufficient_scope", resource_metadata="${prmUrl(o)}"`,
     ],
   ],
 ];
@@ -610,6 +627,88 @@ describe("conformance QA options", () => {
     expect(body).not.toHaveProperty("refresh_token");
   });
 
+  it("rotates refresh tokens by default: a refresh returns a new one and spends the old one", async () => {
+    const server = await start({ mode: "http401", autoApprove: true });
+    const { clientId, body } = await signInAutoApproved(server, "orders:read");
+    const first = body.refresh_token as string;
+    const refreshed = await postForm(`${server.origin}/token`, {
+      grant_type: "refresh_token",
+      refresh_token: first,
+      client_id: clientId,
+    });
+    expect(refreshed.status).toBe(200);
+    expect(refreshed.body.refresh_token).toBeTruthy();
+    expect(refreshed.body.refresh_token).not.toBe(first);
+    const reused = await postForm(`${server.origin}/token`, {
+      grant_type: "refresh_token",
+      refresh_token: first,
+      client_id: clientId,
+    });
+    expect(reused.status).toBe(400);
+  });
+
+  it("rotateRefreshTokens false: a refresh returns the same refresh token, still valid", async () => {
+    const server = await start({
+      mode: "http401",
+      autoApprove: true,
+      rotateRefreshTokens: false,
+    });
+    const { clientId, body } = await signInAutoApproved(
+      server,
+      "orders:read orders:write"
+    );
+    const first = body.refresh_token as string;
+    const narrowed = await postForm(`${server.origin}/token`, {
+      grant_type: "refresh_token",
+      refresh_token: first,
+      client_id: clientId,
+      scope: "orders:read",
+    });
+    expect(narrowed.status).toBe(200);
+    expect(narrowed.body.refresh_token).toBe(first);
+    // The kept token still holds the whole original grant.
+    const again = await postForm(`${server.origin}/token`, {
+      grant_type: "refresh_token",
+      refresh_token: first,
+      client_id: clientId,
+    });
+    expect(again.status).toBe(200);
+    expect(again.body.scope).toBe("orders:read orders:write");
+    expect(again.body.refresh_token).toBe(first);
+  });
+
+  it("revokeAccessTokensOnRefresh: a refresh revokes the client's earlier access token", async () => {
+    const server = await start({
+      mode: "http401",
+      autoApprove: true,
+      revokeAccessTokensOnRefresh: true,
+    });
+    const { clientId, body } = await signInAutoApproved(server, "orders:read");
+    const first = body.access_token as string;
+    expect((await callTool(server, "get_my_orders", {}, first)).status).toBe(
+      200
+    );
+    const refreshed = await postForm(`${server.origin}/token`, {
+      grant_type: "refresh_token",
+      refresh_token: body.refresh_token as string,
+      client_id: clientId,
+    });
+    expect(refreshed.status).toBe(200);
+    expect((await callTool(server, "get_my_orders", {}, first)).status).toBe(
+      401
+    );
+    expect(
+      (
+        await callTool(
+          server,
+          "get_my_orders",
+          {},
+          refreshed.body.access_token as string
+        )
+      ).status
+    ).toBe(200);
+  });
+
   it("scopeOnEveryRequest: a valid token without the scope is refused at initialize", async () => {
     const server = await start({
       mode: "http401",
@@ -905,7 +1004,7 @@ describe("legacy HTTP+SSE transport", () => {
     const refused = await callToolAt(sse.messagesUrl, "get_my_orders");
     expect(refused.status).toBe(401);
     expect(refused.headers.get("www-authenticate")).toBe(
-      `Bearer error="invalid_token", error_description="Sign in to see your orders", resource_metadata="${server.resourceMetadataUrl}", scope="orders:read"`
+      `Bearer error="invalid_token", error_description="Sign in to see your orders", scope="orders:read", resource_metadata="${server.resourceMetadataUrl}"`
     );
 
     const accepted = await callToolAt(sse.messagesUrl, "list_products");
@@ -931,7 +1030,7 @@ describe("legacy HTTP+SSE transport", () => {
     const message = await sse.nextMessage();
     expect(message.result.isError).toBe(true);
     expect(message.result._meta[META_WWW_AUTHENTICATE_KEY]).toEqual([
-      `Bearer resource_metadata="${server.resourceMetadataUrl}", error="insufficient_scope", error_description="You need to login to continue"`,
+      `Bearer error="insufficient_scope", error_description="You need to login to continue", resource_metadata="${server.resourceMetadataUrl}"`,
     ]);
   });
 });

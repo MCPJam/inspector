@@ -288,6 +288,13 @@ export type BaseServerConfig = {
   };
   /** Request timeout in milliseconds */
   timeout?: number;
+  /**
+   * Extra time, in milliseconds, a request may spend in a client-side
+   * admission queue before it is sent. It raises the hard request timeout
+   * only, so a queued request keeps all of `timeout` for the server, and
+   * `timeout` itself still reports the server's budget.
+   */
+  admissionWaitMs?: number;
   /** Client version to report */
   version?: string;
   /**
@@ -858,6 +865,8 @@ export interface ExecuteToolRequest {
   metadata?: Record<string, unknown>;
   /** Request options for the tool call */
   request?: ClientRequestOptions;
+  /** Timeout for tools/call wire requests, independent of setup and discovery. */
+  toolCallTimeoutMs?: number;
   /** Honor the connection's saved tool cancellation policy and await the wire result. */
   respectCancellationPolicy?: boolean;
   /** Task options for task-augmented tool calls (2025-11-25 legacy wire only) */
@@ -871,6 +880,8 @@ export interface ExecuteToolRequest {
   allowTaskResult?: boolean;
   /** Explicit retry policy for tool execution */
   retry?: RetryPolicy;
+  /** Counts this call's requests and user wait; set by the tool closure. */
+  meter?: import("./tool-call-summary.js").ToolCallMeter;
 }
 
 // ============================================================================

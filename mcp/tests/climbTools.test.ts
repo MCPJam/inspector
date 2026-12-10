@@ -1,0 +1,151 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  getClimbOperation,
+  submitClimbRoundOperation,
+} from "@mcpjam/sdk/platform";
+import { runPlatformOperation } from "../src/tools/platformTools.js";
+import type { PlatformToolContext } from "../src/server.js";
+
+type ToolResult = {
+  isError?: boolean;
+  content: Array<{ text: string }>;
+  structuredContent?: Record<string, any>;
+};
+
+const context: PlatformToolContext = {
+  getBearerToken: async () => ({ ok: true, token: "user-jwt" }),
+  runtimeEnv: {
+    PLATFORM_API_URL: "https://staging.example.com/api/v1",
+    MCPJAM_APP_ORIGIN: "https://staging.example.com",
+  },
+  features: { climbs: true },
+};
+const project = "project-1";
+const BASE = `/api/v1/projects/${project}`;
+const PROJECT = {
+  id: project,
+  name: "Acme Orders",
+  description: null,
+  icon: null,
+  organizationId: "org-a",
+  visibility: null,
+  createdAt: 1,
+  updatedAt: 2,
+};
+const SERVERS = [
+  {
+    id: "real",
+    projectId: project,
+    name: "Acme Orders",
+    transportType: "http",
+    url: "https://x.test/mcp",
+  },
+  {
+    id: "mock-1",
+    projectId: project,
+    name: "Acme Orders mock",
+    transportType: "http",
+    url: "https://mock.mcpjam.invalid/mock-1",
+  },
+];
+const CLIMB = {
+  id: "climb-1",
+  projectId: project,
+  suiteId: "suite-1",
+  baselineRunId: "run-0",
+  serverId: "real",
+  targets: [{ key: "pass_rate", kind: "pass_rate", title: "Pass rate" }],
+  state: "ready",
+  bestRunId: "run-0",
+  createdAt: 1,
+  updatedAt: 1,
+};
+const signIn = (over: Record<string, unknown>) => ({
+  faultsOn: [],
+  differsFromBaseline: false,
+  yours: { state: "live", missingScopes: [] },
+  ...over,
+});
+
+function stubApi(mockSignIn: Record<string, unknown>) {
+  const requests: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: unknown, init?: RequestInit) => {
+      const url = new URL(String(input));
+      const key = `${init?.method ?? "GET"} ${url.pathname}`;
+      requests.push(key + url.search);
+      if (url.pathname.endsWith("/projects"))
+        return Response.json({ items: [PROJECT] });
+      if (key === `GET ${BASE}/servers`)
+        return Response.json({ items: SERVERS });
+      if (key === `GET ${BASE}/climbs/climb-1`) {
+        const mock = {
+          id: "mock-1",
+          name: "Acme Orders mock",
+          headVersion: 2,
+          signIn: signIn(mockSignIn),
+        };
+        return Response.json({ climb: CLIMB, baseline: {}, rounds: [], mock });
+      }
+      if (key === `GET ${BASE}/eval-runs/run-0`)
+        return Response.json({
+          id: "run-0",
+          suiteId: "suite-1",
+          status: "completed",
+          environment: null,
+        });
+      if (key === `GET ${BASE}/eval-runs/run-0/server-facts`)
+        return Response.json({ servers: [{ serverId: "real" }] });
+      if (key === `GET ${BASE}/mock-servers/mock-1`)
+        return Response.json({
+          view: "summary",
+          id: "mock-1",
+          baseServerId: "real",
+          headVersion: 2,
+          version: 2,
+        });
+      throw new Error(`unexpected ${key}`);
+    }),
+  );
+  return requests;
+}
+
+const call = async (
+  operation: Parameters<typeof runPlatformOperation>[1],
+  input: object,
+) => (await runPlatformOperation(context, operation, input)) as ToolResult;
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("climbs and mock sign-in", () => {
+  it("get_climb reads the climb with the mock it names", async () => {
+    const requests = stubApi({});
+    const result = await call(getClimbOperation, {
+      climb: "climb-1",
+      mock: "Acme Orders mock",
+    });
+    expect(result.structuredContent?.mock?.signIn?.yours).toEqual({
+      state: "live",
+      missingScopes: [],
+    });
+    expect(requests).toContain(`GET ${BASE}/climbs/climb-1?mock=mock-1`);
+  });
+
+  it("submit_climb_round answers a tool error for a fault that is on, before any run starts", async () => {
+    const requests = stubApi({ faultsOn: ["refresh-refused"] });
+    const result = await call(submitClimbRoundOperation, {
+      climb: "climb-1",
+      mock: "Acme Orders mock",
+      summary: "Unchanged",
+      kind: "baseline",
+    });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]!.text).toContain(
+      "The mock has faults on (refresh-refused).",
+    );
+    expect(
+      requests.some((key) => key.includes("/eval-runs/run-0/iterations")),
+    ).toBe(false);
+  });
+});

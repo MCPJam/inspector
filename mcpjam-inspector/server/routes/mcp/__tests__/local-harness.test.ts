@@ -1,8 +1,18 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const accountRollout = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => true));
 const setupMock = vi.hoisted(() => vi.fn());
-const offConsent = vi.hoisted(() => ({ acknowledge: vi.fn(async () => ({})), read: vi.fn(async () => null as any), member: vi.fn(async () => ({})) }));
-vi.mock("../../../utils/harness/local/authorization.js", async importOriginal => ({ ...await importOriginal<typeof import("../../../utils/harness/local/authorization.js")>(), readLocalHarnessAuthorization: offConsent.read, acknowledgeLocalHarnessAutoApprove: offConsent.acknowledge, updateAuthorizedWorkspace: vi.fn(async () => {}) }));
+const revokeAuthorizationMock = vi.hoisted(() => vi.fn(async () => 2));
+const offConsent = vi.hoisted(() => ({ acknowledge: vi.fn(async () => ({})), read: vi.fn(async (..._args: unknown[]): Promise<{ autoApproveAcknowledgedAt: string } | null> => null), member: vi.fn(async () => ({})), revoked: vi.fn(async () => false) }));
+vi.mock("../../../utils/harness/local/authorization.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../../utils/harness/local/authorization.js")>(),
+  readLocalHarnessConsentState: async (...args: unknown[]) => ({
+    authorization: await offConsent.read(...args),
+    revoked: await offConsent.revoked(),
+  }),
+  acknowledgeLocalHarnessAutoApprove: offConsent.acknowledge,
+  updateAuthorizedWorkspace: vi.fn(async () => {}),
+  revokeLocalHarnessAuthorization: revokeAuthorizationMock,
+}));
 vi.mock("../../../utils/harness/local/readiness.js", async importOriginal => ({
   ...await importOriginal<typeof import("../../../utils/harness/local/readiness.js")>(), setupLocalHarness: setupMock, localHarnessAccountEnabled: accountRollout, verifyLocalHarnessMember: offConsent.member,
 }));
@@ -10,6 +20,10 @@ const evalVenue = vi.hoisted(() => vi.fn());
 vi.mock("../../../utils/harness/local/eval-venue.js", () => ({ localEvalVenue: evalVenue }));
 import { Hono } from "hono";
 import { LocalHarnessConsentContextChangedError } from "../../../utils/harness/local/consent-terms.js";
+import {
+  registerLocalHarnessSession,
+  resetLocalHarnessRegistryForTests,
+} from "../../../utils/harness/local/session-registry.js";
 
 /**
  * The local-harness control routes' CONTRACTS.
@@ -33,6 +47,7 @@ const {
   registerWorkspaceGrantMock,
   resolveWorkspaceGrantMock,
   grantLocalHarnessConsentMock,
+  revokeLocalHarnessGrantsMock,
   getLocalMachineIdMock,
   resolveSuggestedWorkspaceMock,
   resolveManagedBundleMock,
@@ -46,6 +61,7 @@ const {
   registerWorkspaceGrantMock: vi.fn(),
   resolveWorkspaceGrantMock: vi.fn(),
   grantLocalHarnessConsentMock: vi.fn(),
+  revokeLocalHarnessGrantsMock: vi.fn(async () => 0),
   getLocalMachineIdMock: vi.fn(),
   resolveSuggestedWorkspaceMock: vi.fn(),
   resolveManagedBundleMock: vi.fn(),
@@ -84,7 +100,7 @@ vi.mock("../../../utils/harness/local/grants.js", async () => {
     resolveWorkspaceGrant: resolveWorkspaceGrantMock,
     grantLocalHarnessConsent: grantLocalHarnessConsentMock,
     getLocalMachineId: getLocalMachineIdMock,
-    revokeLocalHarnessGrants: vi.fn(async () => 0),
+    revokeLocalHarnessGrants: revokeLocalHarnessGrantsMock,
   };
 });
 
@@ -166,6 +182,7 @@ const READY_STATUS = {
 beforeEach(() => {
   vi.clearAllMocks();
   offConsent.read.mockResolvedValue(null);
+  offConsent.revoked.mockResolvedValue(false);
   offConsent.member.mockResolvedValue({});
   offConsent.acknowledge.mockResolvedValue({});
   verifyAuthKitTokenMock.mockResolvedValue({ sub: "user_1" });
@@ -627,6 +644,88 @@ describe("POST /consent/grant", () => {
     );
     expect(response.status).toBe(409);
     expect(grantLocalHarnessConsentMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /consent/revoke", () => {
+  afterEach(resetLocalHarnessRegistryForTests);
+
+  const request = (body: object) =>
+    createApp().request("/api/mcp/local-harness/consent/revoke", {
+      method: "POST",
+      headers: AUTH,
+      body: JSON.stringify(body),
+    });
+
+  it.each([
+    { projectId: "proj_1" },
+    { projectId: "proj_1", forget: true },
+    { projectId: "proj_1", forget: true, grantId: "cached" },
+  ])("forgets only the verified actor and project: %j", async (body) => {
+    const response = await request(body);
+
+    expect(response.status).toBe(200);
+    expect(revokeAuthorizationMock).toHaveBeenCalledExactlyOnceWith(
+      "authkit:user_1",
+      "proj_1",
+    );
+    expect(revokeLocalHarnessGrantsMock).not.toHaveBeenCalled();
+    await expect(response.json()).resolves.toEqual({ ok: true, removed: 2 });
+  });
+
+  it("scopes single-grant revocation to the verified actor", async () => {
+    const response = await request({ grantId: "cached", userId: "other" });
+
+    expect(response.status).toBe(200);
+    expect(revokeLocalHarnessGrantsMock).toHaveBeenCalledExactlyOnceWith({
+      grantId: "cached",
+      userId: "authkit:user_1",
+    });
+    expect(revokeAuthorizationMock).not.toHaveBeenCalled();
+  });
+
+  it("stops only the caller's sessions bound to the revoked grant", async () => {
+    const bindings = [
+      { userId: "authkit:user_1", grantId: "cached" },
+      { userId: "authkit:user_2", grantId: "cached" },
+      { userId: "authkit:user_1", grantId: "newer" },
+    ];
+    const stops = bindings.map((binding, index) => {
+      const stop = vi.fn(async () => ({ stopped: true }));
+      registerLocalHarnessSession({
+        ...binding,
+        sessionId: `session_${index}`,
+        projectId: "proj_1",
+        workspaceGrantId: "shared",
+        runtimeId: "runtime",
+        brokerRunId: null,
+        gateway: null,
+        revokeLease: null,
+        releaseRuntime: null,
+        startedAt: Date.now(),
+        stop,
+      });
+      return stop;
+    });
+
+    expect((await request({ grantId: "cached" })).status).toBe(200);
+
+    expect(stops[0]).toHaveBeenCalledOnce();
+    expect(stops[1]).not.toHaveBeenCalled();
+    expect(stops[2]).not.toHaveBeenCalled();
+  });
+});
+
+describe("Revoked consent availability", () => {
+  it("returns only the verified actor's project and client status", async () => {
+    offConsent.revoked.mockResolvedValue(true);
+    const response = await createApp().request(
+      "/api/mcp/local-harness/availability?projectId=proj_1&harnessId=codex&userId=someone-else",
+      { headers: AUTH },
+    );
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({ consentRevoked: true });
+    expect(offConsent.read).toHaveBeenCalledWith("authkit:user_1", "mach_1", "proj_1", "codex");
   });
 });
 

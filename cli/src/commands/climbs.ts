@@ -6,7 +6,7 @@
  *
  *   mcpjam cloud climbs start --run <id> --server "docs"
  *   mcpjam cloud climbs round --climb <id> --mock "docs (mock)" --aim pass_rate --summary "Clearer search description"
- *   mcpjam cloud climbs get --climb <id>
+ *   mcpjam cloud climbs get --climb <id> --mock "docs (mock)"
  *   mcpjam cloud climbs changes --climb <id> --format human
  */
 import type { Command } from "commander";
@@ -113,11 +113,21 @@ export function registerClimbsCommands(cloud: Command): void {
     addProjectOption(
       climbs
         .command("get")
-        .description("Read a climb: the client and models its rounds run with, targets, baseline numbers, and rounds with a member's reason for each keep or revert")
+        .description(
+          "Read a climb: the client and models its rounds run with, targets, baseline numbers, rounds with a member's reason for each keep or revert, and the mock's sign-in",
+        )
         .requiredOption("--climb <id>", "The climb's ID")
+        .option(
+          "--mock <id-or-name>",
+          "The mock whose sign-in to show (defaults to the latest round's)",
+        ),
     ),
     getClimbOperation,
-    (options: Options & { climb: string }) => ({ project: options.project, climb: options.climb })
+    (options: Options & { climb: string; mock?: string }) => ({
+      project: options.project,
+      climb: options.climb,
+      mock: options.mock,
+    }),
   );
 
   bindOperation(

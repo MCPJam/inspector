@@ -8,6 +8,10 @@ import {
   wrapToolSetForEvalTrace,
 } from "../eval-trace-capture";
 import { bindToolTraceContext } from "../../trace-context/tool-trace-context";
+import {
+  markServerVerifiedApproval,
+  requiresServerVerifiedApproval,
+} from "../../../utils/tool-approval-token";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import { deriveSpanId, deriveTraceId } from "@/shared/trace-identity";
 
@@ -111,6 +115,31 @@ describe("trace context in the direct engine's wrapper", () => {
     );
   });
 
+  it("a turn failing while the call's value is computed keeps the call", async () => {
+    const seen: Record<string, unknown> = {};
+    const { ctx, tools: t } = wrapped(seen);
+    let computed!: () => void;
+    const computing = new Promise<void>((resolve) => (computed = resolve));
+    ctx.traceparentFor = async (call) => {
+      await computing;
+      return traceparentFor(call);
+    };
+    const call = t.echo_meta.execute({}, { toolCallId: "c6", messages: [] });
+    finalizeAiSdkTraceOnFailure(ctx, 2_000, {
+      completedStepCount: 0,
+      lastStepEndedAt: 1_000,
+    });
+    expect(ctx.recordedSpans.find((s) => s.id === "tool-c6")).toMatchObject({
+      status: "error",
+    });
+    computed();
+    await call;
+    // The value the server got names the span the failed turn recorded.
+    expect(toolCallMetadataOf(seen.echo_meta)).toEqual({
+      traceparent: await expected("tool-c6"),
+    });
+  });
+
   it("with no binding, the options reach the tool unchanged", async () => {
     const seen: Record<string, unknown> = {};
     const ctx = createAiSdkEvalTraceContext(1_000);
@@ -193,6 +222,16 @@ describe("trace context in the hosted engine's wrapper", () => {
     expect(toolCallMetadataOf(seen.echo_meta)).toEqual({
       traceparent: await expected(id),
     });
+  });
+
+  // An approved call runs through this wrapper, and its approval is checked
+  // on the wrapped entry.
+  it("keeps the mark that makes a tool's approval verify", () => {
+    const t = wrapBackendToolsForTrace(
+      { gated: markServerVerifiedApproval({ execute: async () => ({}) }) },
+      { runStartedAt: 1_000, promptIndex: 0, stepIndex: 0, spans: [] },
+    );
+    expect(requiresServerVerifiedApproval(t.gated)).toBe(true);
   });
 
   it("with no binding and no options, the tool gets no options", async () => {

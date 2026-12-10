@@ -44,10 +44,12 @@ const baseServerConfig = {
 /**
  * Server-config fields not carried: the events wire profile is plan step 17,
  * the capability fields aren't documented, the loggers are undocumented
- * callbacks, and `baseFetch` can't cross a process boundary.
+ * callbacks, and `baseFetch` can't cross a process boundary. Nor, then, can
+ * `admissionWaitMs`, which only allows for a `baseFetch` that queues requests.
  */
 export type BaseOmitted =
   | "eventsWireProfile"
+  | "admissionWaitMs"
   | "capabilities"
   | "clientCapabilities"
   | "modernClientCapabilities"

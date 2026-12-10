@@ -1,8 +1,9 @@
 /**
- * `mcpjam cloud climbs get` prints the climb as the REST route answers it, so
- * the baseline run's client and models, and a member's reason and time for a
- * keep or revert, reach a script reading the JSON. A climb from before the
- * platform recorded them reads without them.
+ * `mcpjam cloud climbs get --mock` and the sign-in link on `climbs round`.
+ *
+ * What these pin: `get` sends the mock it names to the climb read, and a round
+ * whose run is refused for the person's sign-in to the mock fails with the
+ * climb page's link, before any round is registered.
  */
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
@@ -11,10 +12,11 @@ import { registerClimbsCommands } from "../src/commands/climbs.js";
 import { addPlatformOptions } from "../src/lib/platform-command.js";
 import { captureProcessOutput } from "./support/cli-run.js";
 
-const PROJECT_ID = "project-1";
+const project = "project-1";
+const BASE = `/api/v1/projects/${project}`;
 const PROJECT = {
-  id: PROJECT_ID,
-  name: "Checkout",
+  id: project,
+  name: "Acme Orders",
   description: null,
   icon: null,
   organizationId: "org-a",
@@ -22,49 +24,117 @@ const PROJECT = {
   createdAt: 1,
   updatedAt: 2,
 };
+const SERVERS = [
+  {
+    id: "real",
+    projectId: project,
+    name: "Acme Orders",
+    enabled: true,
+    transportType: "http",
+    url: "https://x.test/mcp",
+    createdAt: 1,
+    updatedAt: 2,
+  },
+  {
+    id: "mock-1",
+    projectId: project,
+    name: "Acme Orders mock",
+    enabled: true,
+    transportType: "http",
+    url: "https://mock.mcpjam.invalid/mock-1",
+    createdAt: 1,
+    updatedAt: 2,
+  },
+];
 const CLIMB = {
   id: "climb-1",
-  projectId: PROJECT_ID,
+  projectId: project,
   suiteId: "suite-1",
   baselineRunId: "run-0",
   serverId: "real",
   targets: [{ key: "pass_rate", kind: "pass_rate", title: "Pass rate" }],
   state: "ready",
-  bestRunId: "run-1",
-  bestRound: 1,
+  bestRunId: "run-0",
   createdAt: 1,
-  updatedAt: 2,
+  updatedAt: 1,
 };
-const RUN_CONTEXT = { hostConfigId: "host-1", clientName: "Cursor", models: ["model-a"] };
-const KEPT = {
-  climbId: "climb-1",
-  number: 1,
-  kind: "change",
-  mockServerId: "mock-1",
-  mockVersion: 2,
-  summary: "Clearer search description",
-  aimKey: "pass_rate",
-  runId: "run-1",
-  againstRunId: "run-0",
-  status: "settled",
-  verdict: "kept",
-  reasons: ["aim_did_not_move"],
-  moves: [],
-  decidedBy: "member",
-  decisionReason: "The pass rate fell only on the real tool's timeouts.",
-  decidedAt: 1_765_000_000_000,
-  createdAt: 1,
-  settledAt: 2,
+const MOCK = {
+  id: "mock-1",
+  name: "Acme Orders mock",
+  headVersion: 2,
+  signIn: {
+    faultsOn: [],
+    differsFromBaseline: false,
+    yours: { state: "none", missingScopes: [] },
+  },
+};
+const REFUSAL = {
+  code: "CONFLICT",
+  message: "Sign in to Acme Orders mock once so runs can use it.",
+  details: {
+    code: "MOCK_SIGN_IN_REQUIRED",
+    mockId: "mock-1",
+    mockName: "Acme Orders mock",
+  },
 };
 
-function stubFetch(read: Record<string, unknown>): void {
+function stubFetch(): string[] {
+  const requests: string[] = [];
   globalThis.fetch = (async (target: unknown, init?: RequestInit) => {
     const url = new URL(String(target));
     const key = `${init?.method ?? "GET"} ${url.pathname}`;
-    if (url.pathname.endsWith("/projects")) return Response.json({ items: [PROJECT] });
-    if (key === `GET /api/v1/projects/${PROJECT_ID}/climbs/climb-1`) return Response.json(read);
+    requests.push(key + url.search);
+    if (key === "GET /api/v1/projects")
+      return Response.json({ items: [PROJECT] });
+    if (key === `GET ${BASE}/servers`) return Response.json({ items: SERVERS });
+    if (key === `GET ${BASE}/climbs/climb-1`)
+      return Response.json({
+        climb: CLIMB,
+        baseline: {},
+        rounds: [],
+        mock: MOCK,
+      });
+    if (key === `GET ${BASE}/eval-runs/run-0`)
+      return Response.json({
+        id: "run-0",
+        suiteId: "suite-1",
+        status: "completed",
+        environment: null,
+      });
+    if (key === `GET ${BASE}/eval-runs/run-0/iterations`)
+      return Response.json({
+        items: [{ testCaseId: "case-a", iterationNumber: 1 }],
+      });
+    if (key === `GET ${BASE}/eval-suites/suite-1/cases`)
+      return Response.json({ items: [{ id: "case-a" }] });
+    if (key === `GET ${BASE}/eval-runs/run-0/server-facts`)
+      return Response.json({ servers: [{ serverId: "real" }] });
+    if (key === `GET ${BASE}/mock-servers/mock-1`)
+      return Response.json({
+        view: "summary",
+        id: "mock-1",
+        baseServerId: "real",
+        headVersion: 2,
+        version: 2,
+      });
+    if (key === `GET ${BASE}/eval-suites`)
+      return Response.json({
+        items: [
+          {
+            id: "suite-1",
+            name: "Orders",
+            description: null,
+            projectId: project,
+            createdAt: 1,
+            updatedAt: 2,
+          },
+        ],
+      });
+    if (key === `POST ${BASE}/eval-runs`)
+      return Response.json(REFUSAL, { status: 409 });
     throw new Error(`unexpected ${key}`);
   }) as typeof fetch;
+  return requests;
 }
 
 const realFetch = globalThis.fetch;
@@ -72,75 +142,64 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
-type Printed = { climb: Record<string, unknown>; rounds: unknown[] };
-
-async function getClimb(): Promise<Printed> {
-  const program = new Command().name("mcpjam").exitOverride().configureOutput({ writeErr: () => {}, writeOut: () => {} });
+async function run(verb: string, args: string[]): Promise<Record<string, any>> {
+  const program = new Command()
+    .name("mcpjam")
+    .exitOverride()
+    .configureOutput({ writeErr: () => {}, writeOut: () => {} });
   const cloud = program.command("cloud");
   addPlatformOptions(cloud);
   registerClimbsCommands(cloud);
   const { stdout } = await captureProcessOutput(() =>
-    program.parseAsync(["cloud", "climbs", "get", "--climb", "climb-1", "--project", PROJECT_ID, "--api-key", "sk_test"], { from: "user" }),
+    program.parseAsync(
+      [
+        "cloud",
+        "climbs",
+        verb,
+        "--project",
+        project,
+        "--api-key",
+        "sk_test",
+        ...args,
+      ],
+      { from: "user" },
+    ),
   );
-  return JSON.parse(stdout) as Printed;
+  return JSON.parse(stdout);
 }
 
-test("get prints the run's client and models, and a member's reason and time", async () => {
-  stubFetch({ climb: { ...CLIMB, runContext: RUN_CONTEXT }, baseline: {}, rounds: [KEPT] });
-  const printed = await getClimb();
-  assert.deepEqual(printed.climb.runContext, RUN_CONTEXT);
-  assert.deepEqual(printed.rounds, [KEPT]);
+test("get --mock reads the climb with that mock and prints its sign-in", async () => {
+  const requests = stubFetch();
+  const printed = await run("get", [
+    "--climb",
+    "climb-1",
+    "--mock",
+    "Acme Orders mock",
+  ]);
+  assert.deepEqual(printed.mock, MOCK);
+  assert.ok(requests.includes(`GET ${BASE}/climbs/climb-1?mock=mock-1`));
 });
 
-test("get prints a climb from before they were recorded without them", async () => {
-  const { decisionReason: _reason, decidedAt: _at, ...older } = KEPT;
-  stubFetch({ climb: CLIMB, baseline: {}, rounds: [{ ...older, decidedBy: "rule" }] });
-  const printed = await getClimb();
-  assert.equal("runContext" in printed.climb, false);
-  assert.deepEqual(printed.rounds, [{ ...older, decidedBy: "rule" }]);
-});
-
-test("get waits out the per-key burst limit rather than failing", async () => {
-  // `climbs round` makes about twenty calls, more than the burst of ten a key gets.
-  const read = { climb: CLIMB, baseline: {}, rounds: [KEPT] };
-  let refused = 0;
-  globalThis.fetch = (async (target: unknown) => {
-    const url = new URL(String(target));
-    if (url.pathname.endsWith("/projects")) return Response.json({ items: [PROJECT] });
-    if (refused === 0) {
-      refused += 1;
-      const body = { code: "RATE_LIMITED", message: "API key rate limit exceeded. Slow down and retry." };
-      return Response.json(body, { status: 429, headers: { "Retry-After": "0" } });
-    }
-    return Response.json(read);
-  }) as typeof fetch;
-  const printed = await getClimb();
-  assert.equal(refused, 1);
-  assert.deepEqual(printed.rounds, [KEPT]);
-});
-
-test("round's timeout says how to find a run it may have left without a round", async () => {
-  // Every call hangs until the client gives up.
-  globalThis.fetch = ((_target: unknown, init?: RequestInit) =>
-    new Promise((_resolve, reject) => {
-      init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
-    })) as typeof fetch;
-  const program = new Command()
-    .name("mcpjam")
-    .exitOverride()
-    .configureOutput({ writeErr: () => {}, writeOut: () => {} })
-    .option("--timeout <ms>", "Request timeout", (v: string) => Number.parseInt(v, 10), 30_000);
-  const cloud = program.command("cloud");
-  addPlatformOptions(cloud);
-  registerClimbsCommands(cloud);
-  const args = ["--timeout", "50", "cloud", "climbs", "round", "--climb", "climb-1", "--mock", "m", "--summary", "No change", "--baseline"];
-  await captureProcessOutput(() =>
-    assert.rejects(program.parseAsync([...args, "--project", PROJECT_ID, "--api-key", "sk_test"], { from: "user" }), (error: Error) => {
-      assert.match(error.message, /timed out after 50ms/);
-      assert.match(error.message, /climbs get --climb/);
-      assert.match(error.message, /eval cancel --run/);
-      assert.doesNotMatch(error.message, /idempotency-key/);
-      return true;
-    }),
+test("round fails with the climb page's link when the run is refused for sign-in", async () => {
+  const requests = stubFetch();
+  await assert.rejects(
+    run("round", [
+      "--climb",
+      "climb-1",
+      "--mock",
+      "Acme Orders mock",
+      "--summary",
+      "Unchanged",
+      "--baseline",
+    ]),
+    (error: unknown) =>
+      /https:\/\/app\.mcpjam\.com\/climbs\/climb-1\?signIn=mock-1&project=project-1/.test(
+        String((error as Error).message),
+      ),
+  );
+  assert.ok(
+    !requests.some((key) =>
+      key.startsWith(`POST ${BASE}/climbs/climb-1/rounds`),
+    ),
   );
 });

@@ -284,7 +284,7 @@ describe("ScoreResultsPage pending profile stamp", () => {
 
     await waitFor(() => {
       expect(
-        screen.getAllByText(/1 pending \(unscored by this profile\)/).length,
+        screen.getAllByText(/1 pending \(unscored\)/).length,
       ).toBeGreaterThan(0);
     });
 
@@ -312,7 +312,7 @@ describe("ScoreResultsPage pending profile stamp", () => {
     });
 
     expect(
-      screen.queryByText(/pending \(unscored by this profile\)/),
+      screen.queryByText(/pending \(unscored\)/),
     ).not.toBeInTheDocument();
     expect(screen.queryByText("unscored")).not.toBeInTheDocument();
     expect(screen.getByText("Wire schema is valid")).toBeInTheDocument();

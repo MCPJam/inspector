@@ -7,6 +7,7 @@
  * session token, which the background bearer is not) and admission (the
  * launch was admitted once; a drain that began since waits for it).
  */
+import { estimateGoalCost } from "./judge-estimate.js";
 import type { ManagerCallerContext } from "../../routes/web/auth.js";
 import {
   launchJourneyRun,
@@ -66,6 +67,8 @@ export interface SwarmLaunchPorts extends RunGroupLaunchPorts<SwarmItemParams> {
     bearer: string,
     args: { projectId: string; runs: SwarmFundingPreviewRunInput[] },
   ) => Promise<SwarmFundingPreview>;
+  /** One goal's run cost estimate, for the judge's spend on a plan. */
+  estimateGoal: typeof estimateGoalCost;
   resolveLocalHarness: (
     bearer: string,
     projectId: string,
@@ -82,6 +85,7 @@ export function defaultSwarmLaunchPorts(): SwarmLaunchPorts {
     plan: planSwarmLaunch,
     previewFunding: (bearer, args) =>
       previewSwarmFunding(requireConvexHttpUrl(), bearer, args),
+    estimateGoal: estimateGoalCost,
     resolveLocalHarness: resolveLaunchLocalHarness,
     launchGoal: launchJourneyRun,
   };
@@ -111,7 +115,7 @@ export function swarmLaunchAdapter(args: {
       items.some((item) => (item.params.expectedSponsored ?? 0) > 0))
         ? 1
         : PARALLEL_GOALS,
-    launchItem: (item, { bearer, runGroupId }) =>
+    launchItem: (item, { bearer, runGroupId, generation, mcpTraffic }) =>
       ports.launchGoal(
         {
           bearerToken: bearer,
@@ -121,7 +125,20 @@ export function swarmLaunchAdapter(args: {
           localHarness,
           admitted: true,
         },
-        launchInput(projectId, item, runGroupId),
+        {
+          ...launchInput(projectId, item, runGroupId),
+          ...(mcpTraffic
+            ? {
+                swarmMcpTraffic: {
+                  swarmRunId: runGroupId,
+                  swarmGeneration: generation,
+                  ...(mcpTraffic.requestsPerMinute
+                    ? { requestsPerMinute: mcpTraffic.requestsPerMinute }
+                    : {}),
+                },
+              }
+            : {}),
+        },
       ),
     classifyError: classifySwarmLaunchError,
     describeError: describeSwarmLaunchError,
@@ -177,6 +194,7 @@ export function swarmLaunchView(
     swarmRunId: record.runGroupId,
     swarmId: record.swarmId ?? null,
     sourceSwarmRunId: record.sourceRunGroupId ?? null,
+    ...(record.mcpTraffic ? { mcpTraffic: record.mcpTraffic } : {}),
     state: record.state,
     createdAt: record.createdAt,
     ...(record.finishedAt !== undefined

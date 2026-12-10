@@ -16,13 +16,15 @@ vi.mock("convex/react", () => ({
     return args === "skip" ? undefined : data[getFunctionName(ref)];
   },
   useMutation: (ref: never) => (mutations[getFunctionName(ref)] ??= vi.fn()),
-  // As Convex answers it: each query's value, or the Error it failed with.
-  useQueries: (wanted: Record<string, { query: never; args: { mockId: string; version: number } }>) =>
+  // As Convex answers it: each mock version's value, or the Error it failed
+  // with. Other queries, such as the sign-in reads, stay loading.
+  useQueries: (wanted: Record<string, { query: never; args: { mockId?: string; version?: number } }>) =>
     Object.fromEntries(
-      Object.entries(wanted).map(([name, { query, args }]) => {
+      Object.entries(wanted).flatMap(([name, { query, args }]) => {
+        if (getFunctionName(query) !== "mockServers:getMock") return [];
         const key = `${args.mockId}@${args.version}`;
         versionReads.push(`${getFunctionName(query)} ${key}`);
-        return [name, key in versions ? versions[key] : new Error(`no version ${key}`)];
+        return [[name, key in versions ? versions[key] : new Error(`no version ${key}`)]];
       }),
     ),
 }));
