@@ -18,6 +18,20 @@ vi.mock("../run-server-groups", () => ({ RunServerGroups: () => null }));
 const track = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/analytics", () => ({ track }));
 
+const flags = vi.hoisted(() => ({ on: new Set<string>() }));
+vi.mock("@/lib/feature-flags", async (orig) => ({
+  ...(await orig<typeof import("@/lib/feature-flags")>()),
+  useFeatureFlagEnabled: (key: string) => (flags.on.has(key) ? true : undefined),
+}));
+// It reads Convex; its own test covers the dialog.
+vi.mock("../../climbs/ClimbFromRunButton", () => ({
+  ClimbFromRunAction: (props: { runId: string; serverNames?: string[] }) => (
+    <button type="button">
+      Climb from {props.runId} on {props.serverNames?.join(", ")}
+    </button>
+  ),
+}));
+
 function makeRun(
   overrides: Partial<EvalSuiteRun> & { _id: string },
 ): EvalSuiteRun {
@@ -626,6 +640,39 @@ describe("EvaluateRunPage cancel", () => {
     expect(screen.queryByTestId("evaluate-run-page-cancel")).toBeNull();
   });
 
+  it("offers a climb from a completed run with climbs on", () => {
+    const page = (run: EvalSuiteRun) =>
+      render(
+        <EvaluateRunPage
+          run={run}
+          hostNamesById={hostNamesById}
+          otherRuns={[]}
+          defaultCompareRunId={null}
+          onCompareWithRun={vi.fn()}
+        >
+          <div>run body</div>
+        </EvaluateRunPage>,
+      );
+    const completed = makeRun({
+      _id: "run-a",
+      configSnapshot: { tests: [], environment: { servers: ["orders"] } },
+    });
+    flags.on = new Set(["climbs-enabled"]);
+    try {
+      const { unmount } = page(completed);
+      expect(screen.getByRole("button", { name: "Climb from run-a on orders" })).toBeTruthy();
+      unmount();
+      // A run still going can't be climbed from yet.
+      const going = page(running("run-b"));
+      expect(screen.queryByRole("button", { name: /^Climb from/ })).toBeNull();
+      going.unmount();
+    } finally {
+      flags.on = new Set();
+    }
+    page(completed);
+    expect(screen.queryByRole("button", { name: /^Climb from/ })).toBeNull();
+  });
+
   it("offers no cancel once the run has finished", () => {
     render(
       <EvaluateRunPage
@@ -692,5 +739,43 @@ describe("EvaluateRunPage cancel", () => {
     );
 
     expect(screen.queryByTestId("evaluate-run-page-cancel")).toBeNull();
+  });
+});
+
+describe("a run cancelled during a write", () => {
+  it("names the uncertain write and carries it into Run again", async () => {
+    const user = userEvent.setup();
+    const cancelled = makeRun({ _id: "run", status: "cancelled", result: "cancelled" });
+    const iteration = (suiteRunId: string, toolName: string) =>
+      ({ _id: `it-${suiteRunId}`, suiteRunId, status: "cancelled", result: "cancelled",
+        actualToolCalls: [{ toolName, arguments: {} }],
+        metadata: { stopReason: "user_cancelled", uncertainWrites: [{ toolName }] },
+      }) as unknown as EvalIteration;
+    render(
+      <EvaluateRunPage
+        run={cancelled}
+        iterations={[iteration("run", "create_item"), iteration("other", "delete_item")]}
+        hostNamesById={hostNamesById}
+        otherRuns={[]}
+        defaultCompareRunId={null}
+        onCompareWithRun={vi.fn()}
+        launchReview={{
+          suite: { _id: "suite-1", name: "Suite", environment: { servers: [] } } as EvalSuite,
+          cases: [],
+          hostNamesById,
+          onStart: vi.fn(),
+        }}
+      >
+        <div />
+      </EvaluateRunPage>,
+    );
+    expect(screen.getByTestId("evaluate-run-uncertain-writes")).toHaveTextContent(
+      "Cancelled while create_item was running. Its result is unknown",
+    );
+    expect(screen.queryByText(/delete_item/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Run again" }));
+    expect(
+      within(screen.getByRole("dialog")).getByText("Running again can repeat create_item."),
+    ).toBeVisible();
   });
 });

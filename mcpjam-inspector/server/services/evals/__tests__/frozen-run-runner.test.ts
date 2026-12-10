@@ -422,4 +422,19 @@ describe("a frozen run in the runner", () => {
       }),
     ]);
   });
+
+  it("checks that a view rendered for a case of only toolCall steps, as a live run does", async () => {
+    await run(
+      [{ id: "c1", kind: "toolCall", serverName: "Flights", toolName: "list_flights", arguments: { to: "LIM" } }],
+      { query: "" },
+    );
+
+    const finish = finalized();
+    // The case has no prompt step, so the frozen run keeps the default check a
+    // live run gives it; the stubbed browser rendered nothing.
+    expect(finish.result).toBe("failed");
+    expect(finish.metadata.predicates).toEqual([
+      expect.objectContaining({ predicate: { type: "widgetRendered" }, passed: false }),
+    ]);
+  });
 });

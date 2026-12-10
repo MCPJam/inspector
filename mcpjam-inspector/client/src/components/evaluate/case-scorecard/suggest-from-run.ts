@@ -562,7 +562,7 @@ export function suggestScorers(input: SuggestInput): SuggestOutput {
           basis: "held",
           purpose: "Check what the answer says",
           label: `Response contains "${needle}"`,
-          evidence: `Every answer contained "${needle}" — from your goal sentence`,
+          evidence: `Every answer contained "${needle}" (from your goal sentence)`,
           predicate,
           placement: { kind: "wholeRun" },
           role: "advisory",

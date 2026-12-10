@@ -513,6 +513,98 @@ it.each(["logout", "account", "retry"])(
   },
 );
 
+// A self-hosted tab whose inspector process is gone: Convex still rejects the
+// expired token over its direct socket, and every refresh goes to the dead
+// loopback server. Same outcome for the user, filed apart from real failures.
+it("files a failed recovery as routine when the local inspector stopped answering", async () => {
+  let rejected = false;
+  auth.getAccessToken.mockImplementation(async () => {
+    if (!rejected) return jwt(1);
+    throw new TypeError("Failed to fetch");
+  });
+  const { peer, close } = setup();
+  try {
+    await waitFor(() => expect(peer.active.size).toBe(9));
+    await act(async () => {
+      rejected = true;
+      peer.rejectIdentity();
+    });
+    await waitFor(
+      () => expect(useSessionRefreshStore.getState().status).toBe("failed"),
+      { timeout: 10000 },
+    );
+    const episodes = vi
+      .mocked(reportCaught)
+      .mock.calls.filter(
+        ([, options]) => options.source === "convex_auth_recovery",
+      );
+    expect(episodes).toHaveLength(1);
+    expect(episodes[0][1]).toMatchObject({
+      level: "warning",
+      tags: {
+        page_class: "routine",
+        auth_recovery_failure: "local_server_unreachable",
+      },
+      fingerprint: ["convex_auth_recovery", "local_server_unreachable"],
+      extra: expect.objectContaining({ outcome: "failed", mode: "workos" }),
+    });
+  } finally {
+    await close();
+  }
+}, 15000);
+
+// The scheduled refresh that a rejection supersedes can still end against a
+// dead server. That is not what the recovery fetch saw, so a recovery that
+// fails because the server refused its token keeps paging.
+it("a superseded fetch that found no local server does not mark the recovery routine", async () => {
+  let release!: (token: string) => void;
+  const recoveryFetch = new Promise<string>((resolve) => {
+    release = resolve;
+  });
+  let calls = 0;
+  auth.getAccessToken.mockImplementation(() => {
+    calls += 1;
+    if (calls <= 2) return Promise.resolve(jwt(calls));
+    if (calls === 4) return recoveryFetch;
+    if (calls < 8) return Promise.reject(new TypeError("Failed to fetch"));
+    return Promise.resolve(jwt(calls));
+  });
+  const { peer, close } = setup();
+  try {
+    await waitFor(() => expect(peer.active.size).toBe(9));
+    // Call 3 is the scheduled refresh; the rejection starts call 4 while the
+    // scheduled one waits to retry, and calls 5-7 exhaust it.
+    await waitFor(() => expect(calls).toBe(3));
+    await act(async () => peer.rejectIdentity());
+    await waitFor(() => expect(calls).toBe(4));
+    await waitFor(() => expect(calls).toBe(7), { timeout: 10000 });
+    await waitFor(() =>
+      expect(reportCaught).toHaveBeenCalledWith(
+        new Error("workos_token_refresh failed"),
+        expect.objectContaining({
+          tags: expect.objectContaining({ page_class: "routine" }),
+        }),
+      ),
+    );
+    peer.rejectFreshTokens();
+    await act(async () => release(jwt(4)));
+    const episodes = () =>
+      vi
+        .mocked(reportCaught)
+        .mock.calls.filter(
+          ([, options]) => options.source === "convex_auth_recovery",
+        );
+    await waitFor(() => expect(episodes()).toHaveLength(1), {
+      timeout: 10000,
+    });
+    expect(episodes()[0][1].extra).toMatchObject({ outcome: "failed" });
+    expect(episodes()[0][1].tags).toBeUndefined();
+    expect(episodes()[0][1].fingerprint).toBeUndefined();
+  } finally {
+    await close();
+  }
+}, 20000);
+
 it("repeated rejection of fresh tokens stays blocked after the SDK gives up", async () => {
   auth.getAccessToken.mockResolvedValue(jwt(1));
   const { peer, view, close } = setup();
@@ -544,6 +636,9 @@ it("repeated rejection of fresh tokens stays blocked after the SDK gives up", as
       outcome: "failed",
       mode: "workos",
     });
+    // The server answered every refresh, so this is a real recovery failure.
+    expect(episodes[0][1].tags).toBeUndefined();
+    expect(episodes[0][1].fingerprint).toBeUndefined();
     const logs = JSON.stringify([
       episodes,
       vi.mocked(Sentry.captureMessage).mock.calls,

@@ -37,15 +37,36 @@ describe("runProtocolConformance tool-call probe", () => {
     });
   });
 
-  it("sends S124's own tool call to the SDK, apart from the fixtures", async () => {
+  it("sends S129's own tool next to the shared tools/call fixture", async () => {
     configs.length = 0;
-    const paramHeaderMismatchRejectedProbe = {
-      toolName: "hello-region",
-      arguments: { region: "eu" },
-    };
-    await runProtocolConformance({ ...BASE, paramHeaderMismatchRejectedProbe });
-    expect(configs[0]).toMatchObject({ paramHeaderMismatchRejectedProbe });
-    expect(configs[0]).not.toHaveProperty("fixtures");
+    await runProtocolConformance({
+      ...BASE,
+      toolCallProbe: { toolName: "weather" },
+      missingNameHeaderStatusProbe: { toolName: "hello" },
+    });
+    expect(configs[0]).toMatchObject({
+      missingNameHeaderStatusProbe: { toolName: "hello" },
+      fixtures: { toolCalls: [{ toolName: "weather" }] },
+    });
+  });
+
+  it("sends S124's own tool next to the shared tools/call fixture", async () => {
+    configs.length = 0;
+    await runProtocolConformance({
+      ...BASE,
+      toolCallProbe: { toolName: "weather" },
+      paramHeaderMismatchRejectedProbe: {
+        toolName: "hello-region",
+        arguments: { region: "eu" },
+      },
+    });
+    expect(configs[0]).toMatchObject({
+      paramHeaderMismatchRejectedProbe: {
+        toolName: "hello-region",
+        arguments: { region: "eu" },
+      },
+      fixtures: { toolCalls: [{ toolName: "weather" }] },
+    });
   });
 
   it("sends the named tool to the SDK as its one tools/call fixture", async () => {
@@ -59,6 +80,31 @@ describe("runProtocolConformance tool-call probe", () => {
         toolCalls: [{ toolName: "weather", arguments: { city: "Lima" } }],
       },
     });
+  });
+
+  it("sends the missing Mcp-Name error code check's own tool beside the fixture", async () => {
+    configs.length = 0;
+    await runProtocolConformance({
+      ...BASE,
+      toolCallProbe: { toolName: "weather" },
+      missingNameHeaderErrorCodeProbe: { toolName: "hello" },
+    });
+    expect(configs[0]).toMatchObject({
+      fixtures: { toolCalls: [{ toolName: "weather" }] },
+      missingNameHeaderErrorCodeProbe: { toolName: "hello" },
+    });
+  });
+
+  it("sends the progress check's tool as its own probe, not as a fixture", async () => {
+    configs.length = 0;
+    await runProtocolConformance({
+      ...BASE,
+      progressProbe: { toolName: "count-up", arguments: { steps: 3 } },
+    });
+    expect(configs[0]).toMatchObject({
+      progressProbe: { toolName: "count-up", arguments: { steps: 3 } },
+    });
+    expect(configs[0]).not.toHaveProperty("fixtures");
   });
 
   it("sends no fixtures when no tool is named", async () => {

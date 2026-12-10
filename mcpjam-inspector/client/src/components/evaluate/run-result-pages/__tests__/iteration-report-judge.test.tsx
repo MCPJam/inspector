@@ -1,13 +1,15 @@
 import type { ComponentProps } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import type { GoalJudgeResult } from "@mcpjam/sdk/contract";
 import type { EvalIteration, EvalSuiteRun } from "../../../evals/types";
 import type { IterationDetails } from "../../../evals/iteration-details";
 import { buildRunResultsMatrix } from "../../run-results-matrix-model";
 import { IterationReport } from "../iteration-report";
 
+const requestGoalCompletion = vi.hoisted(() => vi.fn());
 vi.mock("../../../evals/use-goal-completion", () => ({
-  useGoalCompletion: () => ({ canRequest: false }),
+  useGoalCompletion: () => ({ canRequest: true, requestGoalCompletion }),
 }));
 const selected = vi.hoisted(() => ({ run: null as EvalSuiteRun | null }));
 vi.mock("../../../evals/use-selected-run", () => ({
@@ -51,7 +53,25 @@ const iteration: EvalIteration = {
     expectedToolCalls: [],
     expectedOutput: "Report the returned sum.",
   },
+  judges: {
+    goalCompletion: {
+      status: "scored",
+      verdict: {
+        score: 1,
+        passed: true,
+        threshold: 0.7,
+        model: "judge",
+        explanation: "Reported the tool-provided 42.",
+        gradedAt: 2,
+      },
+      stageDelivery: "applied",
+    },
+  },
 };
+/** The iteration, with the platform's answer for it. */
+function judged(goalCompletion: GoalJudgeResult): EvalIteration {
+  return { ...iteration, judges: { goalCompletion } };
+}
 const run: EvalSuiteRun = {
   _id: "run",
   suiteId: "suite",
@@ -87,18 +107,23 @@ const run: EvalSuiteRun = {
   },
 };
 
-function openReport(fullIterationPage = false) {
+function openReport(
+  fullIterationPage = false,
+  onEditJudge?: () => void,
+  shown: EvalIteration = iteration,
+) {
   const target = buildRunResultsMatrix({
     run,
     runs: [],
-    iterations: [iteration],
+    iterations: [shown],
     hostNamesById: new Map(),
   }).targets[0]!;
   render(
     <IterationReport
       fullIterationPage={fullIterationPage}
-      iteration={iteration}
+      iteration={shown}
       target={target}
+      onEditJudge={onEditJudge}
     />,
   );
   if (fullIterationPage) {
@@ -112,6 +137,7 @@ function openReport(fullIterationPage = false) {
 }
 
 beforeEach(() => {
+  requestGoalCompletion.mockClear();
   selected.run = run;
 });
 
@@ -150,15 +176,54 @@ it("shows the judge score and reason on the full iteration page", () => {
   expect(outcome.getByText("Reported the tool-provided 42.")).toBeVisible();
 });
 
+it("shows no answer when the platform sent none", () => {
+  const { judges: _judges, ...unanswered } = iteration;
+  const outcome = openReport(false, undefined, unanswered);
+  expect(outcome.queryByTestId("judge-answer-row")).toBeNull();
+  expect(outcome.queryByText("Judging…")).toBeNull();
+});
+
 it("shows pending grading before the judge answers", () => {
   selected.run = {
     ...run,
     goalCompletionStatus: "pending",
     goalCompletion: undefined,
   };
-  const outcome = openReport();
+  const outcome = openReport(
+    false,
+    undefined,
+    judged({ status: "running", reason: null }),
+  );
   expect(outcome.getByText("Judging…")).toBeVisible();
   expect(outcome.queryByText("Not measured")).toBeNull();
+});
+
+it("shows a re-grade as judging while the run still holds the earlier score", () => {
+  const outcome = openReport(
+    false,
+    undefined,
+    judged({ status: "running", reason: "regrade" }),
+  );
+  expect(outcome.getByText("Judging…")).toBeVisible();
+  expect(outcome.queryByText(/100%/)).toBeNull();
+});
+
+it("shows a kept score while the run retries its other iterations", () => {
+  // Retrying only the failed iterations leaves this one's score in place.
+  selected.run = { ...run, goalCompletionStatus: "pending" };
+  const outcome = openReport();
+  expect(outcome.getByText(/100%/)).toBeVisible();
+  expect(outcome.queryByText("Judging…")).toBeNull();
+  expect(outcome.queryByText("Waiting for the judge.")).toBeNull();
+});
+
+it("says the judge is off when the run turned it off", () => {
+  const outcome = openReport(
+    false,
+    undefined,
+    judged({ status: "not_applicable", reason: "judge_off" }),
+  );
+  expect(outcome.getByText("Judge is off for this suite")).toBeVisible();
 });
 
 it("shows a failed judge separately from a failed outcome", () => {
@@ -167,7 +232,77 @@ it("shows a failed judge separately from a failed outcome", () => {
     goalCompletionStatus: "failed",
     goalCompletion: undefined,
   };
-  expect(openReport().getByText(/could not grade/)).toBeVisible();
+  const outcome = openReport(
+    false,
+    undefined,
+    judged({ status: "error", errorCode: "judge_failed" }),
+  );
+  expect(outcome.getByText(/could not grade/)).toBeVisible();
+  fireEvent.click(outcome.getByRole("button", { name: "Retry" }));
+  expect(requestGoalCompletion).toHaveBeenCalledOnce();
+});
+
+it("routes an organization-judge refusal to suite settings instead of retrying", () => {
+  selected.run = {
+    ...run,
+    goalCompletionStatus: "failed",
+    goalCompletionErrorCode: "org_keys_required",
+    configSnapshot: {
+      tests: [],
+      judgeConfig: { goalCompletion: { role: "required" } },
+    },
+    goalCompletion: { ...run.goalCompletion!, cases: [] },
+  };
+  const onEditJudge = vi.fn();
+  const outcome = openReport(
+    true,
+    onEditJudge,
+    judged({ status: "error", errorCode: "org_keys_required" }),
+  );
+
+  expect(outcome.getByText(/Grading needs an organization judge model/)).toBeVisible();
+  expect(outcome.queryByRole("button", { name: "Retry" })).toBeNull();
+  fireEvent.click(outcome.getByRole("button", { name: "Open suite settings" }));
+  expect(onEditJudge).toHaveBeenCalledOnce();
+  expect(requestGoalCompletion).not.toHaveBeenCalled();
+});
+
+it("tells readers who cannot edit how to recover from the same refusal", () => {
+  selected.run = {
+    ...run,
+    goalCompletionStatus: "failed",
+    goalCompletionErrorCode: "org_keys_required",
+    configSnapshot: {
+      tests: [],
+      judgeConfig: { goalCompletion: { role: "required" } },
+    },
+    goalCompletion: undefined,
+  };
+  const outcome = openReport(
+    false,
+    undefined,
+    judged({ status: "error", errorCode: "org_keys_required" }),
+  );
+  expect(outcome.getByText(/Ask a suite editor/)).toBeVisible();
+  expect(outcome.queryByRole("button", { name: "Open suite settings" })).toBeNull();
+  expect(outcome.queryByRole("button", { name: "Retry" })).toBeNull();
+});
+
+it("directs advisory judge recovery to the run results", () => {
+  selected.run = {
+    ...run,
+    goalCompletionStatus: "failed",
+    goalCompletionErrorCode: "org_keys_required",
+    goalCompletion: undefined,
+  };
+  const outcome = openReport(
+    false,
+    vi.fn(),
+    judged({ status: "error", errorCode: "org_keys_required" }),
+  );
+  expect(outcome.getByText(/Choose one on the run results/)).toBeVisible();
+  expect(outcome.queryByRole("button", { name: "Retry" })).toBeNull();
+  expect(outcome.queryByRole("button", { name: "Open suite settings" })).toBeNull();
 });
 
 it("updates the open report when the judge finishes after execution", () => {
@@ -182,20 +317,20 @@ it("updates the open report when the judge finishes after execution", () => {
     goalCompletionStatus: "pending",
     goalCompletion: undefined,
   };
-  const report = () => (
-    <IterationReport iteration={iteration} target={target} />
+  const report = (shown: EvalIteration) => (
+    <IterationReport iteration={shown} target={target} />
   );
-  const view = render(report());
+  const view = render(report(judged({ status: "running", reason: null })));
   expect(screen.getByText("Judging…")).toBeVisible();
   selected.run = run;
-  view.rerender(report());
+  view.rerender(report(iteration));
   expect(screen.getByText(/100%/)).toBeVisible();
   expect(screen.queryByText("Judging…")).toBeNull();
 });
 
 it("keeps an opted-out case out of pending grading", () => {
   const skipped = {
-    ...iteration,
+    ...judged({ status: "skipped", reason: "case_opted_out" }),
     testCaseSnapshot: {
       ...iteration.testCaseSnapshot!,
       judgeConfigOverride: { goalCompletion: { enabled: false } },
@@ -224,7 +359,14 @@ it.each([
 ] as const)(
   "waits for the judge on a %s iteration only when the judge grades it",
   (status, waits) => {
-    const ended = { ...iteration, status };
+    const ended = {
+      ...judged(
+        waits
+          ? { status: "running", reason: null }
+          : { status: "not_applicable", reason: "not_completed" },
+      ),
+      status,
+    };
     selected.run = {
       ...run,
       goalCompletionStatus: "pending",
@@ -251,7 +393,10 @@ it.each([
 );
 
 it("offers no retry when grading failed on an iteration the judge never grades", () => {
-  const ended = { ...iteration, status: "failed" as const };
+  const ended = {
+    ...judged({ status: "not_applicable", reason: "not_completed" }),
+    status: "failed" as const,
+  };
   selected.run = {
     ...run,
     goalCompletionStatus: "failed",

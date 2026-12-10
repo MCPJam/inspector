@@ -45,6 +45,8 @@ import { answerSkillsMethod, registerItemHandlers } from "./item-handlers.js";
 import { definitionServesSkills, skillsCapability } from "./mock-skills.js";
 import { ownsItems } from "./resolve-items.js";
 import { assertRequestForward, registerToolHandlers } from "./tool-handlers.js";
+import { gateHandler, mockToolAuth } from "./auth/serve.js";
+import type { MockAuthHost, MockToolAuth } from "./auth/serve.js";
 
 /** Which capability each family of methods needs; other methods pass to the real server as they are. */
 const METHOD_FAMILIES: Array<
@@ -209,6 +211,13 @@ export interface BuildMockOptions {
    * each handler has its own.
    */
   bus?: ServerEventBus;
+  /**
+   * The request's sign-in, for a definition with an `auth` section: who the
+   * mock token names (or no one), where challenges point, and whether an
+   * anonymous live call may go out. `buildMock` throws without it for such a
+   * definition, so a mock that asks for sign-in is never served open.
+   */
+  auth?: MockAuthHost;
 }
 
 async function buildServer(
@@ -217,6 +226,7 @@ async function buildServer(
   options: BuildMockOptions,
   era: "legacy" | "modern",
   bus: () => ServerNotifier,
+  auth: MockToolAuth | undefined,
   request?: Request
 ): Promise<Server> {
   const signal = request?.signal;
@@ -266,6 +276,7 @@ async function buildServer(
     notifierFor: (ctx?: ServerContext) => notifierFor(era, bus, ctx),
     tasks,
     records: options.records,
+    auth,
   };
   if (mockCapabilities.tools) registerToolHandlers(server, context);
   const itemContext = {
@@ -386,13 +397,15 @@ async function buildServer(
  * The result is `createMcpHandler`'s handler: call `handler.fetch(request)`
  * with a web `Request` to get a `Response`. Build one per caller, because
  * `real` is that caller's connection. Without `real`, the mock has no real
- * tools to list or forward to.
+ * tools to list or forward to. A definition with an `auth` section is served
+ * behind the sign-in gate, which needs `options.auth`.
  */
 export function buildMock(
   definition: MockDefinition,
   real: MockRealServer = NO_REAL_SERVER,
   options: BuildMockOptions = {}
 ): McpHttpHandler {
+  const auth = mockToolAuth(definition, options.auth);
   // The factory runs once per request, after the handler exists; the handler
   // owns the bus the `subscriptions/listen` streams read.
   const handler: McpHttpHandler = createMcpHandler(
@@ -403,9 +416,10 @@ export function buildMock(
         options,
         ctx.era,
         () => handler.notify,
+        auth,
         ctx.requestInfo
       ),
     { legacy: "stateless", ...(options.bus && { bus: options.bus }) }
   );
-  return handler;
+  return auth ? gateHandler(handler, auth) : handler;
 }

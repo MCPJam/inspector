@@ -173,7 +173,7 @@ export function ExportTracesModal({
               Include content &amp; artifacts
               <span className="block text-xs text-muted-foreground">
                 Prompts, outputs, tool args/results, and screenshots. Off by
-                default — these can contain secrets.
+                default because they can contain secrets.
               </span>
             </span>
           </label>

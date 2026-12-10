@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { authorizeLocalHarness, readLocalHarnessAuthorization, revokeLocalHarnessAuthorization, updateAuthorizedWorkspace, acknowledgeLocalHarnessAutoApprove } from "../authorization.js";
+import { authorizeLocalHarness, readLocalHarnessAuthorization, readLocalHarnessConsentState, revokeLocalHarnessAuthorization, updateAuthorizedWorkspace, acknowledgeLocalHarnessAutoApprove } from "../authorization.js";
 import { LOCAL_HARNESS_POLICY_VERSION } from "../targets.js";
 import { localHarnessStateRoot } from "../grants.js";
 import {
@@ -28,6 +28,18 @@ beforeEach(async () => { root = await mkdtemp(join(tmpdir(), "local-authorize-")
 afterEach(async () => { onAuthorizationPrepared.mockReset(); vi.useRealTimers(); vi.unstubAllEnvs(); await rm(root, { recursive: true, force: true }); });
 afterEach(resetLocalHarnessRegistryForTests);
 describe("durable local authorization", () => {
+  it("distinguishes a revoked Codex authorization from first setup for the verified scope", async () => {
+    const scope = [binding.userId, binding.machineId, binding.projectId, "codex"] as const;
+    expect(await readLocalHarnessConsentState(...scope)).toMatchObject({ authorization: null, revoked: false });
+    await authorizeLocalHarness({ ...binding, harnessId: "codex" });
+    await revokeLocalHarnessAuthorization(binding.userId, binding.projectId);
+    expect(await readLocalHarnessConsentState(...scope)).toMatchObject({ authorization: null, revoked: true });
+    expect(await readLocalHarnessConsentState("other", binding.machineId, binding.projectId, "codex")).toMatchObject({ revoked: false });
+    expect(await readLocalHarnessConsentState(binding.userId, binding.machineId, "other", "codex")).toMatchObject({ revoked: false });
+    expect(await readLocalHarnessConsentState(binding.userId, binding.machineId, binding.projectId)).toMatchObject({ revoked: false });
+    await authorizeLocalHarness({ ...binding, harnessId: "codex" });
+    expect(await readLocalHarnessConsentState(...scope)).toMatchObject({ authorization: { harnessId: "codex" }, revoked: false });
+  });
   it("survives execution credential expiry and is bound to member, project and machine", async () => {
     await authorizeLocalHarness(binding);
     vi.useFakeTimers(); vi.setSystemTime(Date.now() + 30 * 24 * 60 * 60 * 1000);

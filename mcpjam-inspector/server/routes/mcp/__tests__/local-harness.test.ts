@@ -2,10 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const accountRollout = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => true));
 const setupMock = vi.hoisted(() => vi.fn());
 const revokeAuthorizationMock = vi.hoisted(() => vi.fn(async () => 2));
-const offConsent = vi.hoisted(() => ({ acknowledge: vi.fn(async () => ({})), read: vi.fn(async () => null as any), member: vi.fn(async () => ({})) }));
+const offConsent = vi.hoisted(() => ({ acknowledge: vi.fn(async () => ({})), read: vi.fn(async (..._args: unknown[]): Promise<{ autoApproveAcknowledgedAt: string } | null> => null), member: vi.fn(async () => ({})), revoked: vi.fn(async () => false) }));
 vi.mock("../../../utils/harness/local/authorization.js", async importOriginal => ({
   ...await importOriginal<typeof import("../../../utils/harness/local/authorization.js")>(),
-  readLocalHarnessAuthorization: offConsent.read,
+  readLocalHarnessConsentState: async (...args: unknown[]) => ({
+    authorization: await offConsent.read(...args),
+    revoked: await offConsent.revoked(),
+  }),
   acknowledgeLocalHarnessAutoApprove: offConsent.acknowledge,
   updateAuthorizedWorkspace: vi.fn(async () => {}),
   revokeLocalHarnessAuthorization: revokeAuthorizationMock,
@@ -179,6 +182,7 @@ const READY_STATUS = {
 beforeEach(() => {
   vi.clearAllMocks();
   offConsent.read.mockResolvedValue(null);
+  offConsent.revoked.mockResolvedValue(false);
   offConsent.member.mockResolvedValue({});
   offConsent.acknowledge.mockResolvedValue({});
   verifyAuthKitTokenMock.mockResolvedValue({ sub: "user_1" });
@@ -709,6 +713,19 @@ describe("POST /consent/revoke", () => {
     expect(stops[0]).toHaveBeenCalledOnce();
     expect(stops[1]).not.toHaveBeenCalled();
     expect(stops[2]).not.toHaveBeenCalled();
+  });
+});
+
+describe("Revoked consent availability", () => {
+  it("returns only the verified actor's project and client status", async () => {
+    offConsent.revoked.mockResolvedValue(true);
+    const response = await createApp().request(
+      "/api/mcp/local-harness/availability?projectId=proj_1&harnessId=codex&userId=someone-else",
+      { headers: AUTH },
+    );
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({ consentRevoked: true });
+    expect(offConsent.read).toHaveBeenCalledWith("authkit:user_1", "mach_1", "proj_1", "codex");
   });
 });
 

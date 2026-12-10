@@ -141,11 +141,12 @@ describe("POST /api/web/conformance/protocol probe tools", () => {
       logProbe: { toolName: "emit-logs", arguments: { count: 2 } },
       loggingCapabilityProbe: { toolName: "capability-logs" },
       streamNotificationsProbe: { toolName: "stream-logs" },
-      paramHeaderMismatchRejectedProbe: {
-        toolName: "hello-region",
-        arguments: { region: "eu" },
-      },
+      missingNameHeaderErrorCodeProbe: { toolName: "hello" },
+      missingNameHeaderStatusProbe: { toolName: "hello" },
+      paramHeaderMismatchRejectedProbe: { toolName: "hello-region" },
       inputRequiredProbe: { toolName: "ask-user" },
+      serverRequestsProbe: { toolName: "s501-ask" },
+      inputRequestKeysProbe: { toolName: "s500-ask" },
       toolCallProbe: { toolName: "weather" },
     });
 
@@ -155,11 +156,12 @@ describe("POST /api/web/conformance/protocol probe tools", () => {
         logProbe: { toolName: "emit-logs", arguments: { count: 2 } },
         loggingCapabilityProbe: { toolName: "capability-logs" },
         streamNotificationsProbe: { toolName: "stream-logs" },
-        paramHeaderMismatchRejectedProbe: {
-          toolName: "hello-region",
-          arguments: { region: "eu" },
-        },
+        missingNameHeaderErrorCodeProbe: { toolName: "hello" },
+        missingNameHeaderStatusProbe: { toolName: "hello" },
+        paramHeaderMismatchRejectedProbe: { toolName: "hello-region" },
         inputRequiredProbe: { toolName: "ask-user" },
+        serverRequestsProbe: { toolName: "s501-ask" },
+        inputRequestKeysProbe: { toolName: "s500-ask" },
         toolCallProbe: { toolName: "weather" },
       }),
     );
