@@ -67,7 +67,7 @@ describe("a failed launch", () => {
     show(at.launching("No credits left on this project."));
     expect(screen.getAllByText("Launch failed")[0]).toBeInTheDocument();
     const failed = within(screen.getByTestId("launch-failed"));
-    expect(failed.getByText("Couldn't start the runs")).toBeInTheDocument();
+    expect(failed.getByText("Check the launch details before trying again.")).toBeInTheDocument();
     expect(
       failed.getByText("No credits left on this project."),
     ).toBeInTheDocument();
