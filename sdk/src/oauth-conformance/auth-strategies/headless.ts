@@ -17,6 +17,8 @@ export interface HeadlessAuthorizationInput {
   expectedState?: string;
   recordCallbackCodeCount?: (count: number) => void;
   recordCallbackStateCount?: (count: number) => void;
+  /** Called with the callback's `iss` before any check can fail sign-in. */
+  recordCallbackIss?: (iss: string | undefined) => void;
   request: TrackedRequestFn;
 }
 
@@ -26,6 +28,7 @@ export async function completeHeadlessAuthorization({
   expectedState,
   recordCallbackCodeCount,
   recordCallbackStateCount,
+  recordCallbackIss,
   request,
 }: HeadlessAuthorizationInput): Promise<AuthorizationCodeResult> {
   let currentUrl = authorizationUrl;
@@ -55,6 +58,9 @@ export async function completeHeadlessAuthorization({
         recordCallbackStateCount?.(
           callbackUrl.searchParams.getAll("state").length,
         );
+        // Before the checks below: S306 grades iss even if they fail sign-in.
+        const iss = callbackUrl.searchParams.get("iss") ?? undefined;
+        recordCallbackIss?.(iss);
         const code = callbackUrl.searchParams.get("code");
         const returnedState = callbackUrl.searchParams.get("state") ?? undefined;
 
@@ -70,7 +76,6 @@ export async function completeHeadlessAuthorization({
           );
         }
 
-        const iss = callbackUrl.searchParams.get("iss");
         return { code, ...(iss ? { iss } : {}) };
       }
 
