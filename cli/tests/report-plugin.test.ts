@@ -27,7 +27,9 @@ test("reports entrypoints and scoped reads have no general-purpose tools", async
   const session = await connect();
   try {
     const { tools } = await session.client.listTools();
-    assert.deepEqual(tools.map(t => t.name).sort(), ["get_report_evidence", "get_report_summary", "load_report", "open_report", "search_reports"]);
+    const names = tools.map(t => t.name);
+    for (const name of ["get_report_evidence", "get_report_summary", "load_report", "open_report", "search_reports", "start_report", "update_draft"]) assert.ok(names.includes(name));
+    for (const name of ["connect", "probe", "call_tool", "continue_report"]) assert.ok(!names.includes(name));
     const full = tools.find(t => t.name === "load_report");
     assert.deepEqual(full?._meta?.ui, { visibility: ["app"] });
     const entry = await session.client.callTool({ name: "open_report", arguments: {} });

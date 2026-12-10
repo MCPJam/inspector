@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createReportsServer } from "@mcpjam/sdk/internal/report-plugin";
 import { preflightCloudCredentials } from "./cloud-context.js";
@@ -7,6 +8,7 @@ import { buildPlatformClient } from "./platform-client.js";
 export function createCliReportsServer(version: string) {
   const server = createReportsServer({
     version,
+    confirmationKey: randomBytes(32).toString("base64url"),
     resolveClient(caller) {
       // An explicit, invalid key must not silently select the stored account.
       const apiKey = process.env.MCPJAM_API_KEY?.trim();

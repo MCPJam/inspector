@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Button } from "@mcpjam/design-system/button";
+import { Inventory } from "./inventory";
+import { ResearchForm, type ResearchRequest } from "./research-form";
 import { createRoot } from "react-dom/client";
 import { useApp, useDocumentTheme } from "@modelcontextprotocol/ext-apps/react";
 import type { PlatformReport } from "@mcpjam/sdk/platform";
@@ -7,10 +10,10 @@ import "@mcpjam/design-system/tokens.css";
 import "./style.css";
 
 type Row = Pick<PlatformReport, "projectId" | "reportId" | "productName" | "step" | "latestVersion">;
-type Location = { view?: "status" | "workspace" | "library"; report?: Row; version?: number | null;
+type Location = { view?: "status" | "workspace" | "library" | "start"; start?: ResearchRequest; report?: Row; version?: number | null;
   projects?: { id: string; name: string }[]; projectId?: string; reports?: Row[] };
 const info = { name: "MCPJam Reports", version: "1.0.0" };
-const capabilities = { availableDisplayModes: ["inline", "fullscreen"] as ("inline" | "fullscreen")[] };
+const capabilities = { experimental: {}, availableDisplayModes: ["inline", "fullscreen"] as ("inline" | "fullscreen")[] };
 export function ReportsApp() {
   const [location, setLocation] = useState<Location>({});
   const [report, setReport] = useState<PlatformReport | null>(null);
@@ -36,15 +39,26 @@ export function ReportsApp() {
   useEffect(() => {
     if (!app || location.view !== "workspace" || !row) return;
     let alive = true;
-    setBusy(true); setError(""); setReport(null); setFindingId("");
+    setBusy(true); setError("");
+    setReport(old => old?.projectId === row.projectId && old.reportId === row.reportId ? old : null);
     void callReport<{ report: PlatformReport }>(app, "load_report", {
       projectId: row.projectId, reportId: row.reportId, ...(location.version ? { version: location.version } : {}),
     }).then(data => { if (alive) setReport(data.report); })
-      .catch((e: Error) => { if (alive) setError(e.message); })
+      .catch((e: Error) => { if (alive) {setReport(null); setError(e.message);} })
       .finally(() => { if (alive) setBusy(false); });
     return () => { alive = false; };
   }, [app, location.view, row, location.version, refresh]);
   useEffect(() => { setWebError(""); return report ? publishFindingTools(report, pick, e => setWebError(e.message)) : undefined; }, [report, pick]);
+  useEffect(() => {
+    if (!row || location.view !== "workspace" || location.version) return;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    function watch() {
+      if (timer !== undefined) clearInterval(timer);
+      if (document.visibilityState !== "hidden") timer = setInterval(() => setRefresh(n => n + 1), 15000);
+    }
+    watch(); document.addEventListener("visibilitychange", watch);
+    return () => { if (timer !== undefined) clearInterval(timer); document.removeEventListener("visibilitychange", watch); };
+  }, [row, location.view, location.version]);
   async function openProject(projectId: string) {
     if (!app) return;
     const id = ++generation.current;
@@ -69,6 +83,11 @@ export function ReportsApp() {
     {(error || connectionError) && <p role="alert">{error || connectionError?.message}</p>}
     {busy && <p role="status">Loading report…</p>}
     {location.view === "status" && row && <><p>{row.step.replaceAll("_", " ")}</p><button onClick={expand}>Open full report</button></>}
+    {app && location.view === "start" && (location.start?.projectId || location.projectId) && <ResearchForm
+      key={location.start?.idempotencyKey ?? location.projectId} app={app} projectId={location.start?.projectId ?? location.projectId ?? ""}
+      initial={location.start} onStarted={r => setLocation({view:"workspace",report:r})}
+      onClose={() => { const id = location.start?.projectId ?? location.projectId; if (id) void openProject(id); }}/>}
+    {app && location.view === "library" && location.projectId && <Button onClick={() => setLocation({view:"start",projectId:location.projectId})}>New report</Button>}
     {location.projects?.map(p => <button key={p.id} onClick={() => openProject(p.id)}>{p.name}</button>)}
     {location.projects?.length === 0 && <p>You don’t have access to a project yet.</p>}
     {location.reports?.map(r => <button key={r.reportId} onClick={() => setLocation({ view: "workspace", report: r })}>
@@ -76,6 +95,9 @@ export function ReportsApp() {
     {location.reports?.length === 0 && <p>No reports in this project yet.</p>}
     {location.view === "workspace" && <button onClick={() => setRefresh(n => n + 1)}>Refresh report</button>}
     {report && <><p>{report.step.replaceAll("_", " ")}{report.documentVersion && ` · Version ${report.documentVersion}`}</p>
+      {app && report.step === "inventory_review" && <Inventory key={report.reportId} app={app} report={report} onRefresh={()=>setRefresh(n=>n+1)}/>}
+      {report.step === "coverage" && <p>Research is underway. The sourced features will appear here for review.</p>}
+      {report.step === "generation" && <p>The inventory was approved. Personas and goals are being prepared for review.</p>}
       {report.document && <section aria-label="Findings"><h2>Findings</h2>
         {report.document.findings.map(f => <button aria-pressed={findingId === f.id} key={f.id} onClick={() => pick(f.id)}>{f.title}</button>)}
         {current && <article><h3>{current.title}</h3><p>{current.summary}</p><h4>Observed</h4><p>{current.observed}</p></article>}
