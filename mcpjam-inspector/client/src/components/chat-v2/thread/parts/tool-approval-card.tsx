@@ -104,7 +104,6 @@ export function ToolApprovalCard({
             <Button
               type="button"
               size="sm"
-              variant="contrast"
               onClick={() => onDecision(true)}
               className="h-7 rounded-lg"
             >

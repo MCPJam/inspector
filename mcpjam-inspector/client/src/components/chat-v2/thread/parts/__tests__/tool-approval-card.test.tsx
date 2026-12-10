@@ -39,6 +39,13 @@ describe("ToolApprovalCard", () => {
       expect(screen.getByText(text).className).not.toMatch(/muted-foreground/);
   });
 
+  it("fills Approve with the brand Jam orange", () => {
+    renderCard();
+    expect(screen.getByRole("button", { name: /approve/i }).className).toMatch(
+      /\bbg-primary\b/,
+    );
+  });
+
   // The person approves the literal command, not the model's description.
   it("names a harness command by its target, not its description", () => {
     render(
