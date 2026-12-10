@@ -22,6 +22,7 @@ export async function handleHostedReports(request: Request, env: Env, auth: Auth
     version: "0.2.0",
     jsonSchemaValidator: new CfWorkerJsonSchemaValidator(),
     confirmationKey: env.REPORTS_CONFIRMATION_KEY,
+    webhookCacheScope: { baseUrl, token },
     viewHtml: () => REPORT_APP_HTML,
     resolveClient: name => new PlatformApiClient({
       baseUrl,

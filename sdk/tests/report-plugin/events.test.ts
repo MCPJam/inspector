@@ -25,6 +25,21 @@ describe("Reports event publisher", () => {
     api.getReportEventStatus.mockRejectedValueOnce(new Error("unsupported"));
     expect(await reportWebhooksAvailable(() => api)).toBe(false);
   });
+  it("allows a cold capability lookup and shares only same-deployment, same-bearer HTTP hints", async () => {
+    const api = backend();
+    api.getReportEventStatus.mockImplementationOnce(async ({ signal }: { signal: AbortSignal }) => {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(resolve, 3100);
+        signal.addEventListener("abort", () => { clearTimeout(timer); reject(new Error("timed out")); }, { once: true });
+      });
+      return { webhook: true };
+    }).mockResolvedValue({ webhook: false });
+    const scope = { baseUrl: "https://first.example", token: "test-one" };
+    expect(await Promise.all([reportWebhooksAvailable(() => api, scope), reportWebhooksAvailable(() => api, scope)])).toEqual([true, true]);
+    expect(await reportWebhooksAvailable(() => api, { ...scope, token: "test-two" })).toBe(false);
+    expect(await reportWebhooksAvailable(() => api, { ...scope, baseUrl: "https://second.example" })).toBe(false);
+    expect(api.getReportEventStatus).toHaveBeenCalledTimes(3);
+  });
   it("lists without enrolling, delegates the scoped tuple on refresh and stop, and refuses other delivery modes", async () => {
     const server = new McpServer({ name: "reports-test", version: "1" });
     const api = backend();

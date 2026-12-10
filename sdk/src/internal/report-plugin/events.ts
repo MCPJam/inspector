@@ -4,6 +4,7 @@ import { isPlatformApiError } from "../../platform/errors.js";
 import { DELIVERY_ERROR_CATEGORIES } from "../../mcp-client-manager/events-ext-schemas.js";
 import { isValidWebhookSecret } from "../../mcp-client-manager/events-ext.js";
 import { reportId } from "./read.js";
+import { hashCanonicalJson } from "../../plugin-bundle/hashes.js";
 
 export const REPORT_EVENTS_EXTENSION = "io.modelcontextprotocol/events";
 const names = ["report.review_required", "report.published"] as const;
@@ -48,10 +49,36 @@ const scopeSchema = { type: "object", required: ["projectId", "reportId"],
 const payloadSchema = { type: "object", required: ["projectId", "reportId", "step", "version"],
   additionalProperties: false, properties: { ...scopeSchema.properties, step: { type: "string" }, version: { type: ["integer", "null"] } } };
 
-/** Discovery reflects what the authenticated deployment can actually deliver. */
-export async function reportWebhooksAvailable(client: () => ReportsEventClient | Promise<ReportsEventClient>) {
-  try { return (await (await client()).getReportEventStatus({ signal: AbortSignal.timeout(3000) })).webhook; }
-  catch { return false; } // Older deployments, signed-out connections, and unavailable senders support reads only.
+const probeTimeoutMs = 15_000;
+const statusCache = new Map<string, { expiresAt: number; result: Promise<boolean> }>();
+
+/** A cold authenticated gateway and its key provider can take several seconds. */
+async function checkWebhooks(client: () => ReportsEventClient | Promise<ReportsEventClient>) {
+  try {
+    return (await (await client()).getReportEventStatus({ signal: AbortSignal.timeout(probeTimeoutMs) })).webhook;
+  } catch {
+    return false;
+  }
+}
+
+/** Stateless HTTP spins up a server for each request. Cache only the capability hint.
+ * Subscriptions always authorize the current user, scope and active sender again. */
+export async function reportWebhooksAvailable(
+  client: () => ReportsEventClient | Promise<ReportsEventClient>,
+  scope?: { baseUrl: string; token: string },
+) {
+  if (!scope) return checkWebhooks(client);
+  const key = await hashCanonicalJson([scope.baseUrl, scope.token]);
+  const now = Date.now(), cached = statusCache.get(key);
+  if (cached && cached.expiresAt > now) return cached.result;
+  statusCache.delete(key);
+  if (statusCache.size >= 128) {
+    const oldest = statusCache.keys().next();
+    if (!oldest.done) statusCache.delete(oldest.value);
+  }
+  const result = checkWebhooks(client);
+  statusCache.set(key, { expiresAt: now + 30_000, result });
+  return result;
 }
 
 function protocolFailure(error: unknown): never {

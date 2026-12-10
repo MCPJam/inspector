@@ -103,9 +103,9 @@ export function createReportsServer(options: ReportServerOptions) {
 }
 
 /** A transport performs its availability check before attaching the server. */
-export async function createReportsConnection(options: ReportServerOptions) {
+export async function createReportsConnection(options: ReportServerOptions & { webhookCacheScope?: { baseUrl: string; token: string } }) {
   const server = createReportsServer(options);
   const client = () => options.resolveClient(server.server.getClientVersion()?.name);
-  if (await reportWebhooksAvailable(client)) registerReportEvents(server, client);
+  if (await reportWebhooksAvailable(client, options.webhookCacheScope)) registerReportEvents(server, client);
   return server;
 }
