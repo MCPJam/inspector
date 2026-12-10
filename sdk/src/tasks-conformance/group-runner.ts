@@ -79,7 +79,10 @@ import {
   createdTaskReadableResult,
   readCreatedTask,
 } from "./created-task-readable.js";
-import { runInputRequestKeyChecks } from "./input-request-keys.js";
+import {
+  runInputRequestKeyChecks,
+  sameInputRequest,
+} from "./input-request-keys.js";
 export class TaskGroupRunner extends TaskOperations {
   async run(): Promise<MCPTasksConformanceResult> {
     const startedAt = Date.now();
@@ -643,6 +646,9 @@ export class TaskGroupRunner extends TaskOperations {
           let inputRequiredTask: Record<string, unknown> | undefined;
           let inputLeg: InputRequiredLeg | undefined;
           const answered = new Set<string>();
+          /** Each answered key, with the request it held when the answer went in. */
+          const answeredRequests = new Map<string, unknown>();
+          let changedInputKeys: string[] | undefined;
           const inputSnapshots: Record<string, unknown>[] = [];
           const polled =
             createdTaskId && [...selected].some(taskCheckUsesInput)
@@ -682,6 +688,22 @@ export class TaskGroupRunner extends TaskOperations {
                         leg.outcome === "no-matching-responses"
                       ) {
                         inputLeg ??= leg;
+                        // An answered key that now holds another request has
+                        // broken the key rule for good, and this run never
+                        // answers a key twice: waiting on would only spend the
+                        // poll budget before the same verdict.
+                        const shown = isRecord(task.inputRequests)
+                          ? task.inputRequests
+                          : {};
+                        const changed = leg.requested.filter(
+                          (key) =>
+                            answeredRequests.has(key) &&
+                            !sameInputRequest(answeredRequests.get(key), shown[key])
+                        );
+                        if (changed.length > 0) {
+                          changedInputKeys = changed;
+                          return false;
+                        }
                         // The server can repeat acknowledged keys until the update takes effect.
                         return leg.requested.length > 0 &&
                           leg.requested.every(key => answered.has(key));
@@ -694,7 +716,15 @@ export class TaskGroupRunner extends TaskOperations {
                         inputLeg = leg;
                       if (leg.outcome !== "updated") return false;
                       inputSnapshots.push(task);
-                      for (const key of leg.answered ?? []) answered.add(key);
+                      for (const key of leg.answered ?? []) {
+                        answered.add(key);
+                        answeredRequests.set(
+                          key,
+                          isRecord(task.inputRequests)
+                            ? task.inputRequests[key]
+                            : undefined
+                        );
+                      }
                       return true;
                     },
                   }
@@ -800,6 +830,7 @@ export class TaskGroupRunner extends TaskOperations {
             finalTask,
             inputSnapshots,
             repeatedInputKeys,
+            changedInputKeys,
             createdTaskId,
             creationResult,
             noTask,

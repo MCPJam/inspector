@@ -45,6 +45,23 @@ export type InputKeyEvent =
   /** A `tasks/update` the server acknowledged, with the keys it answered. */
   | { kind: "answered"; keys: string[] };
 
+/**
+ * Whether two requests shown under one key are the same request. Key order
+ * does not count, and neither does `params._meta`: it is metadata about the
+ * message, not part of the question, and a server may stamp it fresh on every
+ * `tasks/get` (a new `traceparent`, say) while it asks the same thing.
+ */
+export function sameInputRequest(a: unknown, b: unknown): boolean {
+  return canonical(withoutRequestMeta(a)) === canonical(withoutRequestMeta(b));
+}
+
+function withoutRequestMeta(request: unknown): unknown {
+  if (!isRecord(request) || !isRecord(request.params)) return request;
+  if (!Object.hasOwn(request.params, "_meta")) return request;
+  const { _meta: _ignored, ...params } = request.params;
+  return { ...request, params };
+}
+
 /** The run's `tasks/get` answers and acknowledged answers for one task, in order. */
 export function readInputKeyTimeline(
   sent: unknown[],
@@ -112,6 +129,11 @@ export interface InputKeyFindings {
     how: "came-back" | "new-request";
     request: unknown;
   };
+  /**
+   * Keys the last `tasks/get` answer was waiting on (`input_required`) that
+   * no answer was delivered for.
+   */
+  unansweredKeys: string[];
 }
 
 export function findInputKeyProblems(
@@ -127,11 +149,12 @@ export function findInputKeyProblems(
   const findings: InputKeyFindings = {
     reads: 0,
     keys: [],
+    unansweredKeys: [],
     comparedKeys: [],
     deliveredKeys: [],
     ended: false,
   };
-  const same = (a: unknown, b: unknown) => canonical(a) === canonical(b);
+  const same = sameInputRequest;
   for (const event of events) {
     if (event.kind === "answered") {
       for (const key of event.keys) {
@@ -170,6 +193,12 @@ export function findInputKeyProblems(
     (key) => (shownIn.get(key) ?? 0) > 1
   );
   findings.deliveredKeys = [...delivered.keys()];
+  const lastRead = events.filter((event) => event.kind === "read").at(-1);
+  if (lastRead?.kind === "read" && lastRead.status === "input_required") {
+    findings.unansweredKeys = Object.keys(lastRead.requests).filter(
+      (key) => !delivered.has(key)
+    );
+  }
   return findings;
 }
 
@@ -309,6 +338,25 @@ function answerNotFollowed(
   const { inputLeg, createdTaskId, operations } = context;
   if (findings.deliveredKeys.length > 0) {
     if (findings.ended) return undefined;
+    // The run stops at once when the task waits on a key it has no answer
+    // for, so no time limit was reached: the answer is the setup to add.
+    const configured = operations.config.inputResponses ?? {};
+    const waitingOn = findings.unansweredKeys.filter(
+      (key) => !Object.hasOwn(configured, key)
+    );
+    if (pollError === undefined && waitingOn.length > 0) {
+      const one = waitingOn.length === 1;
+      const message = `The task is waiting for input under ${waitingOn
+        .map(quote)
+        .join(", ")}, but this check has no answer for ${
+        one ? "that key" : "those keys"
+      }. Add ${one ? "an answer for it" : "answers for them"} in setup, then run again.`;
+      return couldNotRun(id, message, {
+        answered: findings.deliveredKeys,
+        requested: waitingOn,
+        ...needsSetupDetails("tasksProbe", message),
+      });
+    }
     return couldNotRun(
       id,
       pollError === undefined

@@ -15,6 +15,8 @@ export interface TaskCheckContext {
   wire: TasksWire;
   inputSnapshots: Record<string, unknown>[];
   repeatedInputKeys?: string[];
+  /** Answered keys that later held another request, which stopped the poll. */
+  changedInputKeys?: string[];
   legacyCreatedTask?: Record<string, unknown>;
   finalTask?: Record<string, unknown>;
   createdTaskId?: string;

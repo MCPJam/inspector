@@ -136,6 +136,8 @@ export async function runReadChecks(context: TaskCheckContext) {
             ? `reading task ${createdTaskId} failed before it reached a terminal status (last status: ${String(
                 finalTask.status
               )}): ${errorMessage(context.pollError)}`
+            : context.changedInputKeys
+            ? `The server put a new request under keys this run already answered: ${JSON.stringify(context.changedInputKeys)}. This run does not answer a key twice, so the task stayed waiting for input and never reached a terminal status.`
             : context.repeatedInputKeys
             ? `The server kept requesting keys this run already answered: ${JSON.stringify(context.repeatedInputKeys)}. The task was still waiting for input at the polling deadline.`
             : `task did not reach a terminal status within ${

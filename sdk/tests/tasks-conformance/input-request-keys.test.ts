@@ -91,6 +91,25 @@ const reusesKey = (again: Record<string, unknown>): TaskPhase[] => [
   DONE,
 ];
 const neverAsks = (): TaskPhase[] => [WORKING, DONE];
+/** The first request, with a `traceparent` in `params._meta` that names one span. */
+const stamped = (span: string) => {
+  const name = FIRST.name as { method: string; params: Record<string, unknown> };
+  return {
+    name: {
+      ...name,
+      params: { ...name.params, _meta: { traceparent: `00-0af7651916cd43dd8448eb211c80319c-${span}-01` } },
+    },
+  };
+};
+/** A second question, under its own key. */
+const CONFIRM = {
+  method: "elicitation/create",
+  params: {
+    mode: "form",
+    message: "Shall we go on?",
+    requestedSchema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
+  },
+};
 
 async function run(
   phases: TaskPhase[],
@@ -242,6 +261,26 @@ describe("the record the input key checks read", () => {
   it("reads the same request with its members in another order as the same request", () => {
     const reordered = { name: Object.fromEntries(Object.entries(FIRST.name as object).reverse()) };
     expect(findInputKeyProblems([read(FIRST), read(reordered)]).swapped).toBeUndefined();
+  });
+
+  it("reads a request whose only change is params._meta as the same request, before and after its answer", () => {
+    const findings = findInputKeyProblems([
+      read(stamped("00f067aa0ba902b7")),
+      read(stamped("b7ad6b7169203331")),
+      answered,
+      read(stamped("53995c3f42cd8ad8")),
+    ]);
+    expect(findings.swapped).toBeUndefined();
+    expect(findings.reused).toBeUndefined();
+    // Any other change in params is still another request.
+    const asked = (message: string) => ({ name: { ...(FIRST.name as object), params: { message } } });
+    expect(findInputKeyProblems([read(asked("a")), read(asked("b"))]).swapped).toMatchObject({ key: "name" });
+  });
+
+  it("names the keys the last read waits on that no answer went to", () => {
+    const waiting = findInputKeyProblems([read(FIRST), answered, read({ ...FIRST, confirm: CONFIRM })]);
+    expect(waiting.unansweredKeys).toEqual(["confirm"]);
+    expect(findInputKeyProblems([read(FIRST), answered, read({}, "completed")]).unansweredKeys).toEqual([]);
   });
 
   it("finds a key that holds another request before any answer", () => {
@@ -591,4 +630,68 @@ describe("tasks-input-request-keys-unique", () => {
     expect(await grades(reusesKey(FIRST))).toEqual({ [UNIQUE]: "failed", [NOT_REUSED]: "failed", [ONE_REQUEST]: "passed" });
     expect(await grades(swapsRequest())).toEqual({ [UNIQUE]: "failed", [NOT_REUSED]: "passed", [ONE_REQUEST]: "failed" });
   });
+});
+
+describe("what the input key checks compare, and when the run stops", () => {
+  const answers = { inputResponses: ANSWER };
+
+  it("passes all three checks when only params._meta changes from one read to the next", async () => {
+    const ids = [ONE_REQUEST, NOT_REUSED, UNIQUE];
+    const phases: TaskPhase[] = [
+      WORKING,
+      { status: "input_required", inputRequests: stamped("00f067aa0ba902b7"), pollIntervalMs: 5 },
+      waits(stamped("b7ad6b7169203331")),
+      // tasks/update is eventually consistent: the answered request may still show, stamped anew.
+      { status: "input_required", pollIntervalMs: 5, polls: 4, extra: { inputRequests: stamped("53995c3f42cd8ad8") } },
+      DONE,
+    ];
+    const results = await run(phases, ids, answers);
+    for (const id of ids) {
+      expect([id, grade(results.get(id)), results.get(id)?.error?.message]).toEqual([id, "passed", undefined]);
+    }
+  });
+
+  it("stops reading and fails at once when an answered key holds a new request", async () => {
+    // Right after the answer, key `name` holds another request, for good.
+    const phases: TaskPhase[] = [waits(), { status: "input_required", pollIntervalMs: 5, extra: { inputRequests: OTHER } }];
+    const startedAt = Date.now();
+    const results = await run(phases, [NOT_REUSED, UNIQUE, "tasks-inline-result"], { ...answers, pollTimeoutMs: 4_000 });
+    // A few reads show the new request; the run used to read on until the time limit.
+    expect(Date.now() - startedAt).toBeLessThan(2_000);
+    expect(grade(results.get(NOT_REUSED))).toBe("failed");
+    expect(results.get(NOT_REUSED)?.error?.message).toContain('key "name" held a new request after its answer was delivered');
+    expect(grade(results.get(UNIQUE))).toBe("failed");
+    const inline = results.get("tasks-inline-result");
+    expect(grade(inline)).toBe("could-not-run");
+    expect(inline?.error?.message).toContain('The server put a new request under keys this run already answered: ["name"]');
+  });
+
+  it("still waits when the answered key shows its old request after the answer", async () => {
+    const phases: TaskPhase[] = [waits(), { status: "input_required", pollIntervalMs: 5, polls: 6, extra: { inputRequests: FIRST } }, DONE];
+    const entry = (await run(phases, [UNIQUE], answers)).get(UNIQUE);
+    expect([grade(entry), entry?.error?.message]).toEqual(["passed", undefined]);
+  });
+
+  it.each([NOT_REUSED, UNIQUE])(
+    "%s: could not run, naming the key and the setup, when the task waits on a key it has no answer for",
+    async (id) => {
+      const later: TaskPhase[] = [
+        waits(),
+        { status: "input_required", inputRequests: { confirm: CONFIRM }, awaitInputKeys: ["confirm"], pollIntervalMs: 5 },
+        DONE,
+      ];
+      const atOnce: TaskPhase[] = [
+        { status: "input_required", inputRequests: { ...FIRST, confirm: CONFIRM }, awaitInputKeys: ["name", "confirm"], pollIntervalMs: 5 },
+        DONE,
+      ];
+      for (const phases of [later, atOnce]) {
+        const entry = (await run(phases, [id], { ...answers, pollTimeoutMs: 20_000 })).get(id);
+        expect(grade(entry)).toBe("could-not-run");
+        expect(entry?.error?.message).toBe(
+          'The task is waiting for input under "confirm", but this check has no answer for that key. Add an answer for it in setup, then run again.'
+        );
+        expect(entry?.details).toMatchObject({ answered: ["name"], requested: ["confirm"], missingInput: "tasksProbe" });
+      }
+    }
+  );
 });
