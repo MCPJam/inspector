@@ -116,8 +116,15 @@ export type ReportDraft = {
 export type ReportProposals = {
   /** Project goals matched to inventory features. */
   goals: { goalId: string; featureIds: string[] }[];
+  /** Project personas, with the features their matched goals use. */
+  personas?: { personaId: string; featureIds: string[] }[];
   /** `noMcpTool`: the server has no tool for the draft's features. */
   drafts: (ReportDraft & { noMcpTool: boolean })[];
+  /** Features no project goal or draft covers, in inventory order. */
+  uncoveredFeatureIds?: string[];
+  /** Why matching or drafting didn't run, written for the person. Drafts are empty then. */
+  outcomeReason?: string | null;
+  writtenAt?: number;
 };
 
 /** One report, as `reports:get` returns it. */
