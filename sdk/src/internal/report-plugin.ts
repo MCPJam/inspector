@@ -47,15 +47,15 @@ export function createReportsServer(options: ReportServerOptions) {
         const report = await readReport(c, { projectId, reportId, version });
         return reportResult({ view: "workspace", report: summary(report), version: report.documentVersion }, report.productName);
       }
-      if (projectId) return reportResult({ view: "library", projectId, reports: await searchReports(c, projectId) }, "Reports in this project");
+      if (projectId) return reportResult({ view: "library", projectId, ...await searchReports(c, projectId) }, "Reports in this project");
       const page = await c.listProjects({});
       return reportResult({ view: "library", projects: page.items.map(({ id, name }) => ({ id, name })) }, "Choose a project to view its reports.");
     });
-  server.registerTool("search_reports", { title: "Find reports", description: "Find evaluation reports within a project you can access.",
-    inputSchema: projectRef.extend({ query: z.string().max(120).optional() }), annotations: readOnly },
-    async ({ projectId, query }) => {
-      const reports = await searchReports(await client(), projectId, query);
-      return reportResult({ reports }, JSON.stringify(reports));
+  server.registerTool("search_reports", { title: "Find reports", description: "Find reports by product name or exact ID in a project. Continue with nextCursor and the same search, even after an empty page.",
+    inputSchema: projectRef.extend({ query: z.string().max(120).optional(), cursor: z.string().min(1).max(8192).optional() }), annotations: readOnly },
+    async ({ projectId, query, cursor }) => {
+      const page = await searchReports(await client(), projectId, query, cursor);
+      return reportResult(page, JSON.stringify(page));
     });
   server.registerTool("get_report_summary", { title: "Report progress", description: "Show progress and the current review checkpoint.",
     inputSchema: reportRef, annotations: readOnly, _meta: ui(REPORT_STATUS) }, async ref => {

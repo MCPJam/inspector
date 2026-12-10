@@ -1,12 +1,18 @@
 * { box-sizing: border-box }
 body { margin: 0; background: var(--background); color: var(--foreground); font: 15px/1.55 system-ui, sans-serif }
 main { margin: auto; max-width: 54rem; padding: clamp(1rem, 4vw, 2.75rem); overflow-wrap: anywhere }
-.eyebrow { color: var(--muted-foreground); font-size: .78rem; font-weight: 650; letter-spacing: .05em }
+.eyebrow { color: var(--foreground); font-size: .78rem; font-weight: 650; letter-spacing: .05em }
 h1, h2, h3 { color: var(--card-foreground); line-height: 1.16; text-wrap: balance }
 h1 { margin: .4rem 0 1rem; font-size: clamp(1.5rem, 4vw, 2.25rem) }
 button { display: block; margin: .5rem 0; padding: .6rem .85rem; color: var(--foreground); background: var(--card); border: 1px solid var(--border); border-radius: .55rem; cursor: pointer; font: inherit; text-align: start }
 button:hover, button[aria-pressed=true] { background: var(--accent) }
 button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px }
-small { color: var(--muted-foreground) }
+small { color: var(--foreground) }
 article { border-inline-start: 3px solid var(--primary); padding-inline-start: 1rem }
-[role=alert] { color: var(--destructive) }
+[role=alert] { color: var(--foreground); border-inline-start: 3px solid var(--destructive); padding-inline-start: .75rem }
+
+.report-library-search { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; margin-block: 1rem; }
+.report-library-search label { display: grid; gap: .25rem; flex: 1 1 15rem; font-weight: 550; }
+.report-library-search input { width: 100%; min-width: 0; background: var(--background); color: var(--foreground); border: 1px solid var(--input); border-radius: .5rem; padding: .6rem .8rem; font: inherit; }
+.report-library-search input:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.report-library-search button { margin: 0; }
