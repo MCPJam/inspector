@@ -210,6 +210,7 @@ export const TASKS_CHECK_INTRUSIVENESS = {
   "tasks-get-status-valid": "side-effecting",
   "tasks-cancel-ack-shape": "side-effecting",
   "tasks-update-ack-shape": "side-effecting",
+  "tasks-input-requests-complete": "side-effecting",
   "tasks-ttl-integer-shape": "side-effecting",
   "tasks-undeclared-capability-names-requirements": "side-effecting",
 } as const satisfies TasksIntrusiveness;
