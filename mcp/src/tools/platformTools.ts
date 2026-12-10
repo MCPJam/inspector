@@ -167,6 +167,7 @@ import {
   listReviewFindingsOperation,
   startClimbOperation,
   getClimbOperation,
+  getClimbChangesOperation,
   listClimbsOperation,
   submitClimbRoundOperation,
   stopClimbOperation,
@@ -366,6 +367,7 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
   // CLIMBS. A round starts a paid eval run.
   startClimbOperation,
   getClimbOperation,
+  getClimbChangesOperation,
   listClimbsOperation,
   submitClimbRoundOperation,
   stopClimbOperation,

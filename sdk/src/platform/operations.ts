@@ -182,6 +182,7 @@ import {
 } from "./review-operations.js";
 import {
   createSubmitClimbRoundOperation,
+  getClimbChangesOperation,
   getClimbOperation,
   listClimbsOperation,
   startClimbOperation,
@@ -19732,6 +19733,7 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   // Climbs: try changes on a mock of the server, one round at a time.
   startClimbOperation,
   getClimbOperation,
+  getClimbChangesOperation,
   listClimbsOperation,
   submitClimbRoundOperation,
   stopClimbOperation,
