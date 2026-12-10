@@ -435,6 +435,7 @@ export function createModelMrtrAdapter(options: Options) {
               version: 1,
               continuationId: submission.continuationId,
               outcome: "completed",
+              toolError: true,
               pluginModelOperation: owned,
             },
           } as unknown as UIMessageChunk);
@@ -478,6 +479,9 @@ export function createModelMrtrAdapter(options: Options) {
             version: 1,
             continuationId: submission.continuationId,
             outcome: "completed",
+            ...((result as { isError?: unknown }).isError === true
+              ? { toolError: true }
+              : {}),
             pluginModelOperation: owned,
           },
         } as unknown as UIMessageChunk);
