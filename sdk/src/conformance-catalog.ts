@@ -43,6 +43,21 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Ping",
     description: "Server responds to ping requests.",
   },
+  "meta-key-prefix-format": {
+    title: "Metadata Key Prefix Format",
+    description:
+      "The server uses dot-separated labels followed by a slash for each _meta key prefix.",
+  },
+  "meta-key-prefix-label-edges": {
+    title: "Metadata Prefix Labels",
+    description:
+      "In each _meta key, every part of the prefix separated by dots starts with a letter and ends with a letter or digit.",
+  },
+  "meta-key-prefix-label-chars": {
+    title: "Metadata Prefix Label Characters",
+    description:
+      "Between the first and last characters of each label in a _meta key prefix, the server uses only letters, digits and hyphens.",
+  },
   "logging-set-level": {
     title: "Logging Set Level",
     description: "Server accepts logging/setLevel requests.",
@@ -65,6 +80,15 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Capabilities Consistent",
     description:
       "Advertised server capabilities match the features actually exposed: a tools, prompts or resources listing the server did not declare is asked for and returns nothing.",
+  },
+  "messages-utf8-encoded": {
+    title: "UTF-8 Message Encoding",
+    description: "The server sends every JSON-RPC message in UTF-8.",
+  },
+  "meta-key-name-edges": {
+    title: "Metadata Key Names",
+    description:
+      "The server starts and ends each nonempty name in a _meta key with a letter (A–Z or a–z) or a digit (0–9).",
   },
   "tools-list": {
     title: "Tools List",
@@ -135,6 +159,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "Server's error response to a readable request carries that request's id, not null or another value.",
   },
+  "late-cancellation-tolerated": {
+    title: "Late Cancellation Tolerated",
+    description:
+      "Checks whether the server still answers requests after receiving a cancellation for a request it already answered.",
+  },
   "localhost-host-rebinding-rejected": {
     title: "Reject Invalid Origin",
     description:
@@ -152,6 +181,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Notification POST Accepted",
     description:
       "An accepted notification-only POST returns HTTP 202 Accepted with no body. An HTTP error leaves acceptance unverified.",
+  },
+  "notification-refusal-http-error": {
+    title: "Notification Refusal Uses HTTP Error",
+    description:
+      "A server that cannot accept a notification answers with an HTTP error status like 400, not with HTTP 200 and a JSON-RPC error.",
   },
   "get-stream-or-405": {
     title: "GET Opens SSE Or Returns 405",
@@ -237,10 +271,45 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "An Mcp-Name header disagreeing with the body target is rejected with HTTP 400 and JSON-RPC -32020.",
   },
+  "modern-param-header-base64-decoded": {
+    title: "Base64 Mcp-Param Header Decoded",
+    description:
+      "A Base64 Mcp-Param header (=?base64?…?=) is decoded before the server compares it with the body, so a correctly encoded value is accepted.",
+  },
+  "modern-param-header-mismatch": {
+    title: "Mcp-Param Header Mismatch",
+    description:
+      "An Mcp-Param header disagreeing with the body argument is rejected with HTTP 400 and JSON-RPC -32020.",
+  },
   "modern-param-header-missing-rejected": {
     title: "Missing Mcp-Param Header Rejected",
     description:
       "A tools/call whose Mcp-Param header is missing while the body has the value is rejected with HTTP 400 and JSON-RPC -32020.",
+  },
+  "modern-missing-name-header-error-code": {
+    title: "Missing Mcp-Name Header Error Code",
+    description:
+      "The server answers JSON-RPC error -32020 when a tool call arrives without the Mcp-Name header.",
+  },
+  "modern-param-header-not-expected-when-absent": {
+    title: "No Mcp-Param Header for Absent Arguments",
+    description:
+      "The server does not reject a tool call for omitting an Mcp-Param header when its argument is omitted or null.",
+  },
+  "progress-values-increase": {
+    title: "Progress Values Increase",
+    description:
+      "Each progress notification for a request carries a higher progress value than the one before.",
+  },
+  "progress-token-from-active-request": {
+    title: "Progress Token From Active Request",
+    description:
+      "Every progress notification uses a progress token that an open request gave.",
+  },
+  "progress-only-while-in-progress": {
+    title: "Progress Only While In Progress",
+    description:
+      "Progress notifications for a tool call stop once the server answers it.",
   },
   "modern-unsupported-version-error": {
     title: "Unsupported Envelope Version",
@@ -257,6 +326,31 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "The server answers HTTP 400 Bad Request when it refuses a tool call that has no Mcp-Name header.",
   },
+  "modern-missing-version-header-rejected": {
+    title: "Missing MCP-Protocol-Version Header Rejected",
+    description:
+      "A request with no MCP-Protocol-Version header is refused with HTTP 400 and the HeaderMismatch error (-32020), unless the server still serves clients older than 2025-06-18.",
+  },
+  "modern-missing-envelope-status-400": {
+    title: "Missing _meta Fields Get HTTP 400",
+    description:
+      "A request that lacks a required _meta field is refused with HTTP 400 Bad Request.",
+  },
+  "modern-missing-client-capabilities-rejected": {
+    title: "Missing Client Capabilities Rejected",
+    description:
+      "A request with no client capabilities in its _meta is refused with the Invalid params error (-32602).",
+  },
+  "modern-missing-meta-rejected": {
+    title: "Missing _meta Rejected",
+    description:
+      "A request with no _meta is refused with the Invalid params error (-32602).",
+  },
+  "modern-missing-protocol-version-rejected": {
+    title: "Missing Protocol Version In _meta Rejected",
+    description:
+      "A request with no protocol version in its _meta is refused with the Invalid params error (-32602).",
+  },
   "modern-header-names-case-insensitive": {
     title: "Header Names Are Case-Insensitive",
     description:
@@ -271,6 +365,16 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Input Requests Known Kinds",
     description:
       "Each inputRequests value in an input_required answer is an elicitation/create, sampling/createMessage or roots/list request.",
+  },
+  "modern-server-requests-use-mrtr": {
+    title: "Server Asks For Input Inside Its Answer",
+    description:
+      "When a tool needs input, the server asks inside an input_required answer and never sends its own request while answering.",
+  },
+  "modern-input-request-keys-unique": {
+    title: "Input Request Keys Are Unique",
+    description:
+      "When a tool needs input, each question in the server's input_required answer has its own key, never one used twice.",
   },
   "modern-removed-methods-not-found": {
     title: "Removed Methods Rejected",
@@ -312,6 +416,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "A subscription emits only the requested notification types and tags every message with the subscription id.",
   },
+  "modern-no-requests-on-listen-stream": {
+    title: "No Server Requests On Subscription Streams",
+    description:
+      "A subscriptions/listen stream carries notifications and its closing result, never a request from the server.",
+  },
   "wire-schema-valid": {
     title: "Wire Schema Valid",
     description:
@@ -351,6 +460,11 @@ export const APPS_CHECK_CATALOG = {
     description:
       "UI resource metadata uses valid csp, permissions, domain, and prefersBorder shapes.",
   },
+  "ui-tool-result-content-present": {
+    title: "UI Tool Result Has Content",
+    description:
+      "A tool that shows a UI still returns at least one content item in its result.",
+  },
 } as const satisfies Record<MCPAppsCheckId, ConformanceCheckInfo>;
 
 /** Tasks suite. Keys follow `MCP_TASKS_CHECK_IDS` order. */
@@ -359,6 +473,11 @@ export const TASKS_CHECK_CATALOG = {
     title: "Result Type Discipline",
     description:
       'A task-eligible tools/call returns either a normal tool result or a flat CreateTaskResult with resultType "task" and a server-generated taskId.',
+  },
+  "tasks-created-task-readable": {
+    title: "Created Task Is Readable Right Away",
+    description:
+      "The server returns a new task only once tasks/get can read it. A tasks/get sent right after the task is created gets the task.",
   },
   "tasks-undeclared-creation-refused": {
     title: "Undeclared Task Creation Refused",
@@ -395,6 +514,11 @@ export const TASKS_CHECK_CATALOG = {
     description:
       "Each observed task status carries the payload its status requires: `result` on completed, `error` on failed, `inputRequests` on input_required.",
   },
+  "tasks-get-status-valid": {
+    title: "Task Read Includes A Valid Status",
+    description:
+      "Every tasks/get answer includes the task's status, and it is one of working, input_required, completed, failed or cancelled.",
+  },
   "tasks-cancel-ack-shape": {
     title: "Cancel Acknowledged With An Empty Result",
     description:
@@ -404,6 +528,16 @@ export const TASKS_CHECK_CATALOG = {
     title: "Update Acknowledged With An Empty Result",
     description:
       'tasks/update answering a task\'s input_required is acknowledged with an empty result carrying resultType "complete"; the task is not required to reach a terminal status afterwards.',
+  },
+  "tasks-input-requests-complete": {
+    title: "Input Requests Listed While Waiting For Input",
+    description:
+      "A task that is waiting for input lists the requests it is waiting on. An input_required task with no inputRequests, or an empty one, fails.",
+  },
+  "tasks-input-request-key-one-request": {
+    title: "Input Request Key Keeps One Request",
+    description:
+      "While a task waits for input, each key in inputRequests holds the same request on every tasks/get. The server does not use one key for two different requests.",
   },
   "tasks-ttl-integer-shape": {
     title: "TTL And Poll Interval Are Integers",
@@ -437,10 +571,6 @@ export const READINESS_CATALOG = {
     title: "Explicit Session Termination",
     description:
       "A DELETE ends the session or gets 405. A 2026-07-28 server answers stray GET and DELETE with 405.",
-  },
-  "readiness-protocol-version-header-required": {
-    title: "Protocol Version Header Required",
-    description: "A POST without the MCP-Protocol-Version header is rejected.",
   },
   "readiness-server-identity": {
     title: "Server Identity",

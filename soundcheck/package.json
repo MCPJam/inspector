@@ -10,7 +10,7 @@
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "test:auth": "node --test tests/auth-smoke.test.mjs",
-    "test:release": "node --experimental-strip-types --test tests/release-status.test.mjs"
+    "test:release": "node --experimental-strip-types --test tests/release-status.test.mjs tests/bot-release.test.mjs"
   },
   "dependencies": {
     "@mcpjam/design-system": "*",

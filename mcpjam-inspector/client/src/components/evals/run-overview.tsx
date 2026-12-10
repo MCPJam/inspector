@@ -579,7 +579,7 @@ export function RunOverview({
                   }
                   title={
                     undeletableSelectedRuns.length > 0
-                      ? `${undeletableSelectedRuns.length} selected run(s) were started by someone else — only a project admin can delete those`
+                      ? `${undeletableSelectedRuns.length} selected run(s) were started by someone else. Only a project admin can delete them.`
                       : undefined
                   }
                 >

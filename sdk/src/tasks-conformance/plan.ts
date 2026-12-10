@@ -1,5 +1,5 @@
+import { visibleMcpTasksCheckIds } from "../conformance-new-checks.js";
 import {
-  MCP_TASKS_CHECK_IDS,
   isTasksToolCheck,
   taskCheckUsesInput,
   type MCPTasksCheckOverrides,
@@ -64,7 +64,7 @@ export function validateTaskOverrides(value: unknown): MCPTasksCheckOverrides {
 }
 
 /** Object key order is irrelevant; array order and primitive types are not. */
-function canonical(value: unknown): string {
+export function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   if (value !== null && typeof value === "object")
     return `{${Object.entries(value)
@@ -94,10 +94,13 @@ export function planTasksConformance(
   options: MCPTasksRunOptions
 ): MCPTasksRunGroup[] {
   const overrides = validateTaskOverrides(options.checkOverrides ?? {});
-  const selected = new Set(options.checkIds ?? MCP_TASKS_CHECK_IDS);
+  const visible: readonly MCPTasksCheckId[] = visibleMcpTasksCheckIds(
+    options.newChecks
+  );
+  const selected = new Set(options.checkIds ?? visible);
   const groups = new Map<string, MCPTasksRunGroup>();
   for (const id of selected) {
-    if (!MCP_TASKS_CHECK_IDS.includes(id))
+    if (!visible.includes(id))
       throw new Error(`Unknown MCP Tasks check: ${id}`);
     const setup = isTasksToolCheck(id)
       ? (overrides[id] ?? {

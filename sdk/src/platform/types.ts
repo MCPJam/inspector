@@ -50,10 +50,21 @@ import type {
   SuiteScriptsInput,
 } from "../contract/code-evaluators.js";
 import type { PlatformGoalJudge } from "./goal-judge.js";
+import type {
+  PlatformFrozenGoal,
+  PlatformGoalLineage,
+} from "./goal-lineage.js";
 export type {
   PlatformGoalJudge,
   PlatformGoalJudgeWrite,
 } from "./goal-judge.js";
+export type {
+  PlatformFrozenGoal,
+  PlatformFrozenGoalCriterion,
+  PlatformGoalLineage,
+  PlatformGoalLineageUpdate,
+  PlatformGoalSource,
+} from "./goal-lineage.js";
 import type {
   JudgeRubric,
   JudgeEvidenceManifest,
@@ -64,6 +75,7 @@ import type {
 } from "./browser-agent-contract.js";
 import type { PlatformBrowserToolPolicy } from "./browser-policy.js";
 import type { PlatformSwarmOverviewSwarmRun } from "./swarm-run-read-types.js";
+import type { PlatformSessionGoalScore } from "./swarm-run-judge-types.js";
 import type { ExecutionRecord } from "../host-config/execution-record.js";
 import type {
   ModelReasoningEffort,
@@ -795,6 +807,14 @@ export interface PlatformChatSessionDetail {
   sessionId: string;
   projectId: string | null;
   origin: string | null;
+  /**
+   * The goal run, and its goal, that produced a goal-run session, in a swarm
+   * run or not; null for any other session. `goalId` is also null when the run
+   * can't be read, so check `goalRunId` to tell the kind of session. Absent on
+   * servers that predate the fields.
+   */
+  goalRunId?: string | null;
+  goalId?: string | null;
   modelId: string | null;
   version: number | null;
   startedAt: number | null;
@@ -2504,6 +2524,11 @@ export interface PlatformEvalCaseBase {
   inputAnswers?: InputAnswer[];
   /** What the run decides when the model calls a tool that needs approval. */
   toolApprovals?: ToolApproval[];
+  /**
+   * Whether a tool call that returns an error fails the case. False only
+   * when the case turned it off.
+   */
+  failOnToolError?: boolean;
   createdAt: number | null;
   updatedAt: number | null;
 }
@@ -4254,7 +4279,8 @@ export interface PlatformTunnelClosed {
 // execution count is `iterations` — what the UI's Iterations stepper has
 // always written.
 
-export interface PlatformGoal {
+/** Lineage fields (`judgeNote`, `sources`, `possibleGap`) appear when set. */
+export interface PlatformGoal extends PlatformGoalLineage {
   id: string;
   projectId: string;
   name: string;
@@ -4344,6 +4370,8 @@ export interface PlatformGoalRun {
   }>;
   createdAt: number;
   lastHeartbeatAt?: number;
+  /** The goal as this run launched it. Detail read only. */
+  frozenGoal?: PlatformFrozenGoal;
   /** Common insights envelope (detail response only; lists stay compact).
    * Absent on servers deployed before the envelope existed. */
   insights?: PlatformInsightsEnvelope;
@@ -4396,8 +4424,14 @@ export interface PlatformGoalRunSession {
    */
   outcome?: string | null;
   readiness: unknown;
-  goalScore: unknown;
+  goalScore: PlatformSessionGoalScore | null;
   messageCount: number;
+  /**
+   * Tool results the session stored, from every server and from the client's
+   * own tools. Absent on rows that predate the counter, and on servers that
+   * predate the field.
+   */
+  toolCallCount?: number;
   preview?: string;
   modelId?: string;
   startedAt: number | null;
@@ -4604,8 +4638,14 @@ export interface PlatformJourneyRunSession {
    */
   outcome?: string | null;
   readiness: unknown;
-  goalScore: unknown;
+  goalScore: PlatformSessionGoalScore | null;
   messageCount: number;
+  /**
+   * Tool results the session stored, from every server and from the client's
+   * own tools. Absent on rows that predate the counter, and on servers that
+   * predate the field.
+   */
+  toolCallCount?: number;
   preview?: string;
   modelId?: string;
   startedAt: number | null;

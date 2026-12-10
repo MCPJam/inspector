@@ -2,7 +2,7 @@ import type { HarnessV1 } from "@ai-sdk/harness";
 
 import type { HarnessMcpJson } from "../mcp-config.js";
 import { withForwardingResume } from "./bridge-refresh.js";
-import { claudeProxyRelaySource } from "./claude-proxy-relay.js";
+import { pausedProxyRelaySource, proxyRefreshControlSource } from "./paused-proxy-relay.js";
 import {
   HARNESS_TOOL_CATALOG_QUERY,
   MAX_SEALED_PLAINTEXT_BYTES,
@@ -26,24 +26,8 @@ export function patchClaudeForwardingResume(source: string): string {
       "Claude bridge does not support forwarding configuration refresh.",
     );
   return source
-    .replace(turn, `${claudeProxyRelaySource}\nvar ${marker};\n${turn}`)
-    .replace(
-      control,
-      `      case "mcpjam-refresh-mcp": {
-        let ok = false;
-        try {
-          if (typeof msg.id !== "string" || msg.id.length > 64 || !${marker}) throw new Error("Unavailable");
-          await ${marker}(msg.servers);
-          ok = true;
-        } catch {
-          // The host receives a refusal; do not leak configuration or resume.
-          ok = false;
-        }
-        sendControl(ws, { type: "mcpjam-mcp-refreshed", id: msg.id, ok });
-        return;
-      }
-${control}`,
-    )
+    .replace(turn, `${pausedProxyRelaySource}\nvar ${marker};\n${turn}`)
+    .replace(control, `${proxyRefreshControlSource}${control}`)
     .replace(queryStart, `  const pausedMcpRelay = await mcpjamOpenPausedMcpRelay(mcpServers);
   if (pausedMcpRelay) Object.assign(mcpServers, pausedMcpRelay.config);
   let q;

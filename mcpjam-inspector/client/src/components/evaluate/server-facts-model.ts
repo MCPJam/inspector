@@ -73,7 +73,7 @@ export function payloadBasisNote(server: ServerFactsServer): string {
       : "the tool catalog as we retained it, which is smaller than what the server sent";
   return server.payload.complete
     ? basis
-    : `${basis} — incomplete, some fields were not kept`;
+    : `${basis} (incomplete because some fields were not kept)`;
 }
 
 /**
@@ -162,7 +162,7 @@ export function unavailableReasonCopy(
     case "snapshotPartial":
       return "One or more servers could not be listed. The servers that answered are shown; the rest are not zero, they are unmeasured.";
     case "setupNotObserved":
-      return "The run recorded no setup audit, so connect and discovery are unmeasured — not failed.";
+      return "The run recorded no setup audit, so connect and discovery were not measured.";
     default:
       return null;
   }

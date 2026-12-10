@@ -1396,6 +1396,7 @@ export type EvalSuiteRun = {
     skipped: number;
   };
   goalCompletionStatus?: "pending" | "completed" | "failed";
+  goalCompletionErrorCode?: string;
   goalCompletionStageFanout?: "pending" | "completed" | "failed";
   metadataAttributionStageFanout?: "pending" | "completed" | "failed";
   goalCompletion?: {

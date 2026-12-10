@@ -10,6 +10,13 @@ export const CHECK_METADATA: Record<
     description:
       'A task-eligible tools/call returns either a normal tool result or a flat CreateTaskResult with resultType "task" and a server-generated taskId.',
   },
+  "tasks-created-task-readable": {
+    id: "tasks-created-task-readable",
+    category: "creation",
+    title: "Created Task Is Readable Right Away",
+    description:
+      "The server returns a new task only once tasks/get can read it. A tasks/get sent right after the task is created gets the task.",
+  },
   "tasks-undeclared-creation-refused": {
     id: "tasks-undeclared-creation-refused",
     category: "creation",
@@ -59,6 +66,13 @@ export const CHECK_METADATA: Record<
     description:
       "Each observed task status carries the payload its status requires: `result` on completed, `error` on failed, `inputRequests` on input_required.",
   },
+  "tasks-get-status-valid": {
+    id: "tasks-get-status-valid",
+    category: "lifecycle",
+    title: "Task Read Includes A Valid Status",
+    description:
+      "Every tasks/get answer includes the task's status, and it is one of working, input_required, completed, failed or cancelled.",
+  },
   "tasks-cancel-ack-shape": {
     id: "tasks-cancel-ack-shape",
     category: "lifecycle",
@@ -72,6 +86,20 @@ export const CHECK_METADATA: Record<
     title: "Update Acknowledged With An Empty Result",
     description:
       'tasks/update answering a task\'s input_required is acknowledged with an empty result carrying resultType "complete"; the task is not required to reach a terminal status afterwards.',
+  },
+  "tasks-input-requests-complete": {
+    id: "tasks-input-requests-complete",
+    category: "lifecycle",
+    title: "Input Requests Listed While Waiting For Input",
+    description:
+      "A task that is waiting for input lists the requests it is waiting on. An input_required task with no inputRequests, or an empty one, fails.",
+  },
+  "tasks-input-request-key-one-request": {
+    id: "tasks-input-request-key-one-request",
+    category: "lifecycle",
+    title: "Input Request Key Keeps One Request",
+    description:
+      "While a task waits for input, each key in inputRequests holds the same request on every tasks/get. The server does not use one key for two different requests.",
   },
   "tasks-ttl-integer-shape": {
     id: "tasks-ttl-integer-shape",

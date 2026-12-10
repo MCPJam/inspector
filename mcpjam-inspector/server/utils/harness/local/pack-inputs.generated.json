@@ -2,11 +2,11 @@
   "schema": 2,
   "harnesses": {
     "claude-code": {
-      "fingerprint": "sha256:4b47f29194ebc2b753ad1dbba8855e5087dfc1b23cceaddbd22065b25dd7e9c8",
+      "fingerprint": "sha256:8a440ce273ac2519684dcd2208e63a66f2677860dd5c8b81294222841a7ad0de",
       "inputs": {
         "pack-dependency-closure": "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
         ".github/workflows/local-harness-pack.yml": "sha256:0f3afb13d8d01806fcd36bd2a84528d1916f08612b2f73947ffbb31b8a791d97",
-        "mcpjam-inspector/scripts/build-local-harness-pack.mjs": "sha256:a8cc582119b7ecdf824ca675074b49d92e30d3bd57d7b246e9f50b8e4b66d89c",
+        "mcpjam-inspector/scripts/build-local-harness-pack.mjs": "sha256:1e223b10d07ea3ee9db29a04ff57713a0e8889b8dd1264773d32d40a0c4fc381",
         "mcpjam-inspector/scripts/check-local-harness-inputs.mjs": "sha256:d5dd9ebd218430eb0cca6c705b9c94f28d03f94ea3f5b04ef158e15803e06213",
         "mcpjam-inspector/scripts/local-harness-pack-harnesses.mjs": "sha256:89eda8f785d769cca750a58ddad4d5e954368a824e7e8916cc3c558c2b0bbeeb",
         "mcpjam-inspector/scripts/local-harness-pack-recipes/claude-code-vendor/package.json": "sha256:cee525b50081693a6de3c989a48ebbcdc2c9c1d68b50b8f7818c62477d7c58f6",
@@ -24,11 +24,11 @@
       }
     },
     "codex": {
-      "fingerprint": "sha256:d1a2cf519b7654a26bddd966b4444e78e3328bbb8464cba1b50bdd0472e34749",
+      "fingerprint": "sha256:ae9e6febbf7b475e342799cb9328f29a82518ac49b6c1c69b8e09b1f5dca47ed",
       "inputs": {
         "pack-dependency-closure": "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
         ".github/workflows/local-harness-pack.yml": "sha256:0f3afb13d8d01806fcd36bd2a84528d1916f08612b2f73947ffbb31b8a791d97",
-        "mcpjam-inspector/scripts/build-local-harness-pack.mjs": "sha256:a8cc582119b7ecdf824ca675074b49d92e30d3bd57d7b246e9f50b8e4b66d89c",
+        "mcpjam-inspector/scripts/build-local-harness-pack.mjs": "sha256:1e223b10d07ea3ee9db29a04ff57713a0e8889b8dd1264773d32d40a0c4fc381",
         "mcpjam-inspector/scripts/check-local-harness-inputs.mjs": "sha256:d5dd9ebd218430eb0cca6c705b9c94f28d03f94ea3f5b04ef158e15803e06213",
         "mcpjam-inspector/scripts/local-harness-pack-harnesses.mjs": "sha256:89eda8f785d769cca750a58ddad4d5e954368a824e7e8916cc3c558c2b0bbeeb",
         "mcpjam-inspector/scripts/local-harness-pack-recipes/codex-vendor-checksums.json": "sha256:3a80944ded76b8fd685366974832c84da5c6455ee573787187978147a02e49f6",
@@ -47,11 +47,11 @@
       }
     },
     "copilot-cli": {
-      "fingerprint": "sha256:bad38e4856ca79e02a7cce1186fbf1139395b60ed6a3b7297f0e90d15d2ad7c5",
+      "fingerprint": "sha256:1eada24f2ad04f98e7070c11f7f140af19934e7bbdf1c792ea3c71e300709796",
       "inputs": {
         "pack-dependency-closure": "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
         ".github/workflows/local-harness-pack.yml": "sha256:0f3afb13d8d01806fcd36bd2a84528d1916f08612b2f73947ffbb31b8a791d97",
-        "mcpjam-inspector/scripts/build-local-harness-pack.mjs": "sha256:a8cc582119b7ecdf824ca675074b49d92e30d3bd57d7b246e9f50b8e4b66d89c",
+        "mcpjam-inspector/scripts/build-local-harness-pack.mjs": "sha256:1e223b10d07ea3ee9db29a04ff57713a0e8889b8dd1264773d32d40a0c4fc381",
         "mcpjam-inspector/scripts/check-local-harness-inputs.mjs": "sha256:d5dd9ebd218430eb0cca6c705b9c94f28d03f94ea3f5b04ef158e15803e06213",
         "mcpjam-inspector/scripts/local-harness-pack-harnesses.mjs": "sha256:89eda8f785d769cca750a58ddad4d5e954368a824e7e8916cc3c558c2b0bbeeb",
         "mcpjam-inspector/scripts/local-harness-pack-recipes/copilot-cli-vendor-checksums.json": "sha256:265f9ac2c2e3eeb2d3a51fac392f40e55f8019c7b88008d6a0c35fe25313b039",
@@ -72,11 +72,11 @@
       }
     },
     "cursor": {
-      "fingerprint": "sha256:bd8709a0fa64b505b7eda03038c46aff39b811b6b67593898c7cbb38aa08eeda",
+      "fingerprint": "sha256:5fbdfdaed25387359ae2504c09734eac3ad5bfdf8d8b937572e139ed54f6e160",
       "inputs": {
         "pack-dependency-closure": "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
         ".github/workflows/local-harness-pack.yml": "sha256:0f3afb13d8d01806fcd36bd2a84528d1916f08612b2f73947ffbb31b8a791d97",
-        "mcpjam-inspector/scripts/build-local-harness-pack.mjs": "sha256:a8cc582119b7ecdf824ca675074b49d92e30d3bd57d7b246e9f50b8e4b66d89c",
+        "mcpjam-inspector/scripts/build-local-harness-pack.mjs": "sha256:1e223b10d07ea3ee9db29a04ff57713a0e8889b8dd1264773d32d40a0c4fc381",
         "mcpjam-inspector/scripts/check-local-harness-inputs.mjs": "sha256:d5dd9ebd218430eb0cca6c705b9c94f28d03f94ea3f5b04ef158e15803e06213",
         "mcpjam-inspector/scripts/local-harness-pack-harnesses.mjs": "sha256:89eda8f785d769cca750a58ddad4d5e954368a824e7e8916cc3c558c2b0bbeeb",
         "mcpjam-inspector/scripts/local-harness-pack-recipes/cursor-vendor-checksums.json": "sha256:7fb9d060b39f25e08148897f4f954cabbc145a9fcd7eb3878145eb055cbe5d01",
@@ -91,20 +91,22 @@
       }
     },
     "opencode": {
-      "fingerprint": "sha256:f7effc28f9f9029f26e99a63f9c65b9aed02aaefbddc7bef49b5f8264c702b1e",
+      "fingerprint": "sha256:f38e928a2c13661a2647ec73fb428f892243398682bfc53607b49e09d16e34cf",
       "inputs": {
         "pack-dependency-closure": "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
         ".github/workflows/local-harness-pack.yml": "sha256:0f3afb13d8d01806fcd36bd2a84528d1916f08612b2f73947ffbb31b8a791d97",
-        "mcpjam-inspector/scripts/build-local-harness-pack.mjs": "sha256:a8cc582119b7ecdf824ca675074b49d92e30d3bd57d7b246e9f50b8e4b66d89c",
+        "mcpjam-inspector/scripts/build-local-harness-pack.mjs": "sha256:1e223b10d07ea3ee9db29a04ff57713a0e8889b8dd1264773d32d40a0c4fc381",
         "mcpjam-inspector/scripts/check-local-harness-inputs.mjs": "sha256:d5dd9ebd218430eb0cca6c705b9c94f28d03f94ea3f5b04ef158e15803e06213",
         "mcpjam-inspector/scripts/local-harness-pack-harnesses.mjs": "sha256:89eda8f785d769cca750a58ddad4d5e954368a824e7e8916cc3c558c2b0bbeeb",
         "mcpjam-inspector/scripts/local-harness-pack-recipes/opencode-vendor-checksums.json": "sha256:0addc6d4ba93819cfbdd6915da84f00d937e05a0eccfc9f79082dd4ea35c1ad3",
         "mcpjam-inspector/scripts/local-harness-pack-recipes/opencode-vendor/package.json": "sha256:ccc308496a59716fa6dbf730db9321c7c30653506f7a7f4b96b328364d1436df",
         "mcpjam-inspector/scripts/local-harness-pack-recipes/opencode-vendor/pnpm-lock.yaml": "sha256:c37d5ffbcfd981f306e50edc1fa7fb1c8b93ce8be1921c3064210216e20f77b0",
-        "mcpjam-inspector/scripts/local-harness-pack-recipes/opencode.mjs": "sha256:583b6884c4bb01984f805a2993522fadea15ced5969b62a4fa674e14e2964e73",
+        "mcpjam-inspector/scripts/local-harness-pack-recipes/opencode.mjs": "sha256:0762376f4ef09e09dbd9c53c42bc77ec9b50572d774cd901f62ebb7a1cce31ba",
         "mcpjam-inspector/scripts/local-harness-toolchain.json": "sha256:082b07969a7f74b1546e12c52761865bfb96e77ca882506c31755086a51a6a23",
         "mcpjam-inspector/scripts/read-local-harness-toolchain.mjs": "sha256:c15e4c3799e32e5c0daf26bde9ae58bf836e7d323788d75e5d0a788c74e59e96",
         "mcpjam-inspector/server/utils/harness/local/tree-digest.ts": "sha256:ce5d175559ced7156f05a5a22117566f42ee7b472c94fc0b48147f54b1c94f8e",
+        "mcpjam-inspector/server/utils/harness/opencode-bootstrap/config-dependencies/package-lock.json": "sha256:52becc71af82c02e3350fd24bbd745f404ec507d005c48388c8bb1ebe0dcf551",
+        "mcpjam-inspector/server/utils/harness/opencode-bootstrap/config-dependencies/package.json": "sha256:9f7c852c4f27f36461f664e8967350011867824387b86e479c8530aaedc08ad6",
         "mcpjam-inspector/tools/mcpjam-job-launcher/go.mod": "sha256:8d05b9270aecb283d89ffe17110a2e73a2d6c86cce72ec03ce61bef3882191de",
         "mcpjam-inspector/tools/mcpjam-job-launcher/go.sum": "sha256:8636998393adc6606e3d7fcff44b7be8b73925f3ef8d2cd17339dd02adbbcc17",
         "mcpjam-inspector/tools/mcpjam-job-launcher/main.go": "sha256:c3c5a24c16ff609cb7660845b8460d32134c4d4073928cb45b94e5cb6b93a57d",

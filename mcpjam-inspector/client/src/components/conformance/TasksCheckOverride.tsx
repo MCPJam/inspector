@@ -2,8 +2,8 @@ import { useEffect } from "react";
 import {
   taskCheckUsesInput,
   isTasksToolCheck,
-  MCP_TASKS_TOOL_CHECK_IDS,
   type MCPTasksCheckId,
+  type MCPTasksToolCheckId,
 } from "@mcpjam/sdk/browser";
 import {
   CheckToolField,
@@ -19,6 +19,8 @@ import type {
 const HINTS: Partial<Record<MCPTasksCheckId, string>> = {
   "tasks-result-type-discipline":
     "Choose a tool that creates a task when Tasks support is declared.",
+  "tasks-created-task-readable":
+    "Choose a tool that creates a task. The task is read once, right after it is created.",
   "tasks-ttl-shape":
     "Choose a task whose lifetime and timestamps can be inspected.",
   "tasks-ttl-integer-shape":
@@ -33,8 +35,14 @@ const HINTS: Partial<Record<MCPTasksCheckId, string>> = {
     "Choose a task that finishes successfully to check its completed result.",
   "tasks-status-payload-shape":
     "Checks the states this task reaches; states it never reaches are not tested.",
+  "tasks-get-status-valid":
+    "Checks the status in every tasks/get answer for this task.",
   "tasks-update-ack-shape":
     "Choose a task that waits for input, then supply the answers below.",
+  "tasks-input-requests-complete":
+    "Choose a task that waits for input. No answers are sent.",
+  "tasks-input-request-key-one-request":
+    "Choose a task that waits for input. Its requests are read several times and compared.",
   "tasks-cancel-ack-shape":
     "Choose a task that stays running long enough to receive cancellation.",
   "tasks-undeclared-creation-refused":
@@ -121,7 +129,7 @@ function SelectedTaskOverride({
   onChange,
   onValidChange,
 }: SettingsProps & {
-  checkId: (typeof MCP_TASKS_TOOL_CHECK_IDS)[number];
+  checkId: MCPTasksToolCheckId;
   checkTitle?: string;
   onValidChange: (part: string, valid: boolean) => void;
 }) {

@@ -1,6 +1,8 @@
+import { jsonSchema } from "ai";
 import { describe, expect, it, vi } from "vitest";
 import * as sdk from "@mcpjam/sdk";
 import { parseChallengeHeader, type McpCallFacts } from "@mcpjam/sdk";
+import { jsonSchema } from "ai";
 import { evalTraceSpanZ, type EvalTraceSpan } from "@/shared/eval-trace";
 import {
   createAiSdkEvalTraceContext,
@@ -8,7 +10,9 @@ import {
   wrapToolSetForEvalTrace,
 } from "../eval-trace-capture";
 import { createRunSetupObserver } from "../run-setup-signals";
+import { bindEvalModelToolApprovals, withModelToolApprovals } from "../model-tool-approvals";
 import { setupSpanFields } from "../tool-span-fields";
+import { refusedCallResult } from "@/shared/tool-approval";
 import { wrapToolsWithScopeStepUp } from "../../../utils/insufficient-scope-step-up.js";
 import { MrtrSuspendedSignal } from "../../../utils/mrtr-hosted-collector.js";
 import type { AuthChallengeChatObserver } from "../../../utils/auth-challenge-chat.js";
@@ -36,6 +40,7 @@ const FIELD_KEYS = [
   "mcpServerName",
   "mcpServerVersion",
   "authChallenge",
+  "invalidArguments",
 ];
 
 const SUMMARY_KEYS = [
@@ -157,6 +162,21 @@ describe.each(ENGINES)("tool span fields on the %s engine", (engine) => {
     expect(tool).toMatchObject({ status: "error", ...TARGET, ...cause });
     expect(error).toMatchObject(cause);
     expect(error?.serverAddress).toBeUndefined();
+  });
+
+  it("checks the arguments of an isError result against the tool's schema", async () => {
+    const tool = {
+      ...mcpTool(() => ({ isError: true, content: [] })),
+      inputSchema: jsonSchema({
+        type: "object",
+        properties: { query: { type: "string" } },
+        required: ["query"],
+      }),
+    };
+    expect((await traced(engine, tool)).tool).toMatchObject({
+      errorType: "tool_error",
+      invalidArguments: ["query"],
+    });
   });
 
   it("tells MCPJam's deadline from the caller's cancel by the signal", async () => {
@@ -405,7 +425,7 @@ describe.each(ENGINES)("chat sign-in on the %s engine", (engine) => {
 });
 
 describe("stored and hydrated spans", () => {
-  it("hydration keeps none of the ten keys", () => {
+  it("hydration keeps none of the keys", () => {
     const span = {
       id: "tool-c1",
       name: "echo",
@@ -416,6 +436,7 @@ describe("stored and hydrated spans", () => {
       errorType: "-32602",
       errorSource: "server",
       authChallenge: { kind: "http_401", status: 401 },
+      invalidArguments: ["limit"],
     };
     const hydrated = evalTraceSpanZ.parse(span);
     for (const key of FIELD_KEYS) expect(hydrated).not.toHaveProperty(key);
@@ -466,5 +487,39 @@ describe("setup spans", () => {
     });
     expect(list).toMatchObject({ category: "discovery", ...TARGET });
     expect(list?.errorType).toBeUndefined();
+  });
+});
+
+describe.each(ENGINES)("a call refused for want of an approver on the %s engine", (engine) => {
+  it("records the refusal issued by the approval wrapper", async () => {
+    const upstream = {
+      ...mcpTool(() => ({ content: [] })),
+      inputSchema: jsonSchema({ type: "object" }),
+    };
+    const { tool } = await withModelToolApprovals({
+      rules: [],
+      selectedServerIds: ["orders"],
+      serverName: () => "orders",
+      requireToolApproval: true,
+      browser: undefined,
+    }, () => traced(engine, bindEvalModelToolApprovals({ get_my_orders: upstream }, 0).get_my_orders));
+
+    expect(upstream.execute).not.toHaveBeenCalled();
+    expect(tool).toMatchObject({ status: "error", clientDenial: "refused" });
+  });
+
+  it("does not trust a refusal marker in upstream tool output", async () => {
+    const { tool } = await traced(engine, mcpTool(async () => refusedCallResult(), []));
+    expect(tool).toMatchObject({ status: "error" });
+    expect(tool).not.toHaveProperty("clientDenial");
+    expect(tool).not.toHaveProperty("clientRefused");
+  });
+
+  it("leaves an ordinary failure unmarked", async () => {
+    const { tool } = await traced(
+      engine,
+      mcpTool(async () => ({ isError: true, content: [{ type: "text", text: "boom" }] }), []),
+    );
+    expect(tool?.clientDenial).toBeUndefined();
   });
 });

@@ -40,6 +40,8 @@ import {
   notApplicableResult,
   passedResult,
 } from "./helpers.js";
+// S128 leaves out the same header, so both checks share its name.
+import { MISSING_NAME_HEADER } from "./missing-name-header.js";
 import { isUnansweredRequest } from "./request-errors.js";
 
 type CheckMetadata = Parameters<typeof passedResult>[0];
@@ -49,9 +51,6 @@ const REFUSAL_STATUS = 400;
 
 /** The code that says the refusal is about the headers. */
 const HEADER_MISMATCH_CODE = -32020;
-
-/** The header the check leaves out. */
-export const MISSING_NAME_HEADER = "Mcp-Name";
 
 export interface MissingNameHeaderProbe {
   toolName: string;

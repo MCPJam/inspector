@@ -63,6 +63,31 @@ describe("runProtocolConformance tool-call probe", () => {
     });
   });
 
+  it("sends the missing Mcp-Name error code check's own tool beside the fixture", async () => {
+    configs.length = 0;
+    await runProtocolConformance({
+      ...BASE,
+      toolCallProbe: { toolName: "weather" },
+      missingNameHeaderErrorCodeProbe: { toolName: "hello" },
+    });
+    expect(configs[0]).toMatchObject({
+      fixtures: { toolCalls: [{ toolName: "weather" }] },
+      missingNameHeaderErrorCodeProbe: { toolName: "hello" },
+    });
+  });
+
+  it("sends the progress check's tool as its own probe, not as a fixture", async () => {
+    configs.length = 0;
+    await runProtocolConformance({
+      ...BASE,
+      progressProbe: { toolName: "count-up", arguments: { steps: 3 } },
+    });
+    expect(configs[0]).toMatchObject({
+      progressProbe: { toolName: "count-up", arguments: { steps: 3 } },
+    });
+    expect(configs[0]).not.toHaveProperty("fixtures");
+  });
+
   it("sends no fixtures when no tool is named", async () => {
     configs.length = 0;
     await runProtocolConformance(BASE);

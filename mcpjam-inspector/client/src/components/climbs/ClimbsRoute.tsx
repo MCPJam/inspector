@@ -1,5 +1,6 @@
+import { useCallback } from "react";
 import { Mountain } from "lucide-react";
-import { useParams } from "react-router";
+import { useParams, useSearchParams } from "react-router";
 import { useAppRouteContext } from "@/lib/app-route-context";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { routePaths } from "@/lib/app-navigation";
@@ -15,6 +16,21 @@ export function ClimbsRoute() {
   const { convexProjectId } = useAppRouteContext();
   const enabled = useFeatureFlagEnabled("climbs-enabled");
   const { climbId } = useParams<{ climbId?: string }>();
+  // An agent's sign-in link names the mock: `/climbs/<climb>?signIn=<mock>`.
+  const [params, setParams] = useSearchParams();
+  const linkMockId = params.get("signIn") ?? undefined;
+  const dropLink = useCallback(
+    () =>
+      setParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          next.delete("signIn");
+          return next;
+        },
+        { replace: true },
+      ),
+    [setParams],
+  );
 
   // Redirect only on an explicit `false`: the flag is `undefined` while it loads.
   if (enabled === false) {
@@ -40,7 +56,13 @@ export function ClimbsRoute() {
       )}
     >
       {climbId ? (
-        <ClimbPage key={climbId} climbId={climbId} projectId={convexProjectId} />
+        <ClimbPage
+          key={climbId}
+          climbId={climbId}
+          projectId={convexProjectId}
+          linkMockId={linkMockId}
+          onLinkDone={dropLink}
+        />
       ) : (
         <ClimbList projectId={convexProjectId} />
       )}

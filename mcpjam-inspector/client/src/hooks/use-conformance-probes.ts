@@ -18,16 +18,21 @@
  * without one those checks could not run either.
  *
  * Protocol defaults for saved servers live in Convex; their drafts stay in
- * session. Tasks defaults and overrides, and the advice's own log tool, also
- * persist in browser storage.
+ * session. The Tasks suite default and the advice's own log tool also persist
+ * in browser storage. So does each Tasks check's own tool, unless this user
+ * has the `conformance-new-checks` flag: then it is saved in Convex instead.
  */
 import { useCallback, useRef, useState } from "react";
 import {
   taskCheckUsesInput,
   MCP_LOG_LEVELS,
-  MCP_TASKS_TOOL_CHECK_IDS,
   isTasksToolCheck,
 } from "@mcpjam/sdk/browser";
+import { useNewChecksEnabled } from "@/components/conformance/conformance-catalogs";
+import {
+  isHiddenCheckId,
+  shownTasksToolCheckIds,
+} from "@/shared/conformance-new-checks";
 import {
   PROBE_KEYS,
   type ConformanceProbe,
@@ -39,12 +44,15 @@ import {
 // Which checks call which tool, and what a run sends, are shared with the
 // hosted executor; this module adds the browser's own storage.
 export {
+  INPUT_REQUEST_KEYS_CHECK,
   LOGGING_CAPABILITY_CHECK,
   LOG_LEVEL_ADVICE,
   LOGS_CHECK,
+  MISSING_NAME_HEADER_ERROR_CODE_CHECK,
   MISSING_NAME_HEADER_STATUS_CHECK,
   PROBE_CHECKS,
   PROBE_KEYS,
+  SERVER_REQUESTS_CHECK,
   STREAM_NOTIFICATIONS_CHECK,
   TASK_ANSWERS_CHECK,
   logLevelOverrideApplies,
@@ -115,6 +123,8 @@ export function readStoredProbes(serverName: string): ConformanceProbes {
     const raw = window.localStorage.getItem(STORAGE_PREFIX + serverName);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as Record<string, unknown>;
+    // With `conformance-new-checks` these are read only: the next save moves
+    // them to the server and this entry is written without them.
     const tasksOverrides: NonNullable<ConformanceProbes["tasksOverrides"]> = {};
     if (isRecord(parsed.tasksOverrides))
       for (const [id, value] of Object.entries(parsed.tasksOverrides)) {
@@ -147,12 +157,18 @@ export function readStoredProbes(serverName: string): ConformanceProbes {
   }
 }
 
-function writeStoredProbes(serverName: string, probes: ConformanceProbes) {
+function writeStoredProbes(
+  serverName: string,
+  probes: ConformanceProbes,
+  newChecks: boolean,
+) {
   try {
     const key = STORAGE_PREFIX + serverName;
+    // Saved with the server instead when the flag is on.
+    const tasksOverrides = newChecks ? undefined : probes.tasksOverrides;
     if (
       PROBE_KEYS.every((name) => !probes[name]) &&
-      !Object.keys(probes.tasksOverrides ?? {}).length &&
+      !Object.keys(tasksOverrides ?? {}).length &&
       !probes.logLevelOverride &&
       !probes.loggingCapabilityProbe
     ) {
@@ -162,7 +178,7 @@ function writeStoredProbes(serverName: string, probes: ConformanceProbes) {
         key,
         JSON.stringify({
           tasksProbe: probes.tasksProbe,
-          tasksOverrides: probes.tasksOverrides,
+          tasksOverrides,
           logLevelOverride: probes.logLevelOverride,
           loggingCapabilityProbe: probes.loggingCapabilityProbe,
         }),
@@ -188,6 +204,7 @@ export function useConformanceProbeStore(): {
   // Read from storage once per server: the tab asks on every render, and a
   // fresh object each time would also look like a change to its readers.
   const loaded = useRef(new Map<string, ConformanceProbes>());
+  const newChecks = useNewChecksEnabled();
   const probesFor = useCallback(
     (serverName: string) => {
       const set = changed.get(serverName);
@@ -204,22 +221,32 @@ export function useConformanceProbeStore(): {
   const setProbes = useCallback(
     (serverName: string, probes: ConformanceProbes) => {
       setChanged((prev) => new Map(prev).set(serverName, probes));
-      writeStoredProbes(serverName, probes);
+      writeStoredProbes(serverName, probes, newChecks);
     },
-    [],
+    [newChecks],
   );
   return { probesFor, setProbes };
 }
 
-/** Only selected inputs can block Run, including a default used by at least one check. */
-export function taskProbePartIsSelected(part: string, probes: ConformanceProbes, selected?: readonly string[]): boolean {
+/**
+ * Only selected inputs can block Run, including a default used by at least one check.
+ * A check behind `conformance-new-checks` counts only when `newChecks` is true.
+ */
+export function taskProbePartIsSelected(
+  part: string,
+  probes: ConformanceProbes,
+  selected?: readonly string[],
+  newChecks = false,
+): boolean {
   if (part === "tasksProbe" || part === "tasksProbeAnswers") {
-    return MCP_TASKS_TOOL_CHECK_IDS.some(id =>
-      (!selected || selected.includes(id)) &&
-      !probes.tasksOverrides?.[id] &&
-      (part === "tasksProbe" || taskCheckUsesInput(id))
+    return shownTasksToolCheckIds(newChecks).some(
+      (id) =>
+        (!selected || selected.includes(id)) &&
+        !probes.tasksOverrides?.[id] &&
+        (part === "tasksProbe" || taskCheckUsesInput(id)),
     );
   }
   const check = part.replace(/:answers$/, "");
+  if (isHiddenCheckId(check, newChecks)) return false;
   return !isTasksToolCheck(check) || !selected || selected.includes(check);
 }

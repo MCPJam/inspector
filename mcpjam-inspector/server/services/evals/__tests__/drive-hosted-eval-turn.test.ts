@@ -35,6 +35,7 @@ vi.mock("../../../utils/assistant-turn.js", () => ({
 }));
 
 import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
+import { trackIterationCalls } from "../cancelled-turn-calls";
 import type { ToolCallStep } from "@/shared/steps";
 import type {
   PromptTraceSummary,
@@ -1809,4 +1810,34 @@ describe("a failed turn's log line captures only what the engine's reporter did 
     );
     error.mockRestore();
   });
+});
+
+it("keeps a cancelled turn's dispatched calls and names its open write", async () => {
+  let aborted = false;
+  runAssistantTurnMock.mockImplementationOnce(async (options) => {
+    const event = { stepIndex: 0, promptIndex: 0, serverId: "items" };
+    options.onToolCall?.({ ...event, toolCallId: "c1", toolName: "list_items", input: {} });
+    await options.onToolResult?.({ toolCallId: "c1", toolName: "list_items", output: {} } as never);
+    options.onToolCall?.({ ...event, toolCallId: "c2", toolName: "create_item", input: { name: "a" } });
+    aborted = true;
+    return completedAssistantTurnResult(options);
+  });
+  const params = baseParams({ isAborted: () => aborted });
+  params.mcpClientManager = {
+    ...params.mcpClientManager,
+    getAllToolAnnotations: () => ({}),
+  } as never;
+  const iterationCalls = trackIterationCalls(params.mcpClientManager);
+  params.acc.iterationCalls = iterationCalls;
+
+  expect(await driveHostedEvalTurn(params)).toEqual({ kind: "cancelled" });
+  expect(params.acc.toolsCalledByPrompt).toEqual([
+    [
+      { toolName: "list_items", arguments: {}, toolCallId: "c1" },
+      { toolName: "create_item", arguments: { name: "a" }, toolCallId: "c2" },
+    ],
+  ]);
+  expect(iterationCalls.uncertainWrites()).toEqual([
+    { toolName: "create_item", serverId: "items", toolCallId: "c2" },
+  ]);
 });

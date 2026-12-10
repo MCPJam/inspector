@@ -1,5 +1,6 @@
 import { makeFunctionReference } from "convex/server";
 import type { RemoteServer } from "@/hooks/useProjects";
+import type { ClimbMock } from "./climb-sign-in-api";
 
 /** Every backend reference the Climb screens use, kept in one place. */
 export type TargetKind =
@@ -67,6 +68,8 @@ export type ClimbDetail = {
   climb: ClimbDoc;
   baseline: Record<string, TargetNumber>;
   rounds: Round[];
+  /** The mock shown with its sign-in; absent from an older backend. */
+  mock?: ClimbMock | null;
 };
 
 /** A climb as the list returns it. Older backends send neither count. */
@@ -81,9 +84,10 @@ export const listClimbs = makeFunctionReference<
   ClimbListItem[]
 >("climbs:listForProject");
 
+/** `mockId`: the mock to show with its sign-in; by default the latest round's. */
 export const getClimb = makeFunctionReference<
   "query",
-  { climbId: string },
+  { climbId: string; mockId?: string },
   ClimbDetail
 >("climbs:get");
 

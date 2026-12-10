@@ -1,7 +1,8 @@
 /**
- * Reads one fact off a mock grant without verifying it. Only the backend signs
- * or checks a grant, so nothing here is a security decision: it only lets the
- * HTTP door turn away a grant offered as a bearer before any backend call.
+ * Reads one fact off a mock grant or a mock token without verifying it. Only
+ * the backend signs or checks either, so nothing here is a security decision:
+ * it only lets the HTTP door turn away a grant offered as a bearer before any
+ * backend call, and send a mock token to the backend's token door.
  */
 
 const GRANT_PURPOSE = "mock-grant";
@@ -22,4 +23,13 @@ function payloadOf(token: string): Record<string, unknown> | null {
 /** True when `token` is shaped as, and says it is, a mock grant. */
 export function looksLikeMockGrant(token: string): boolean {
   return payloadOf(token)?.purpose === GRANT_PURPOSE;
+}
+
+/** A mock's issuer: `<origin>/api/web/mock-auth/<mock>`, or its `/moved` address. */
+const MOCK_ISSUER_PATH = /^\/api\/web\/mock-auth\/[^/]+(?:\/moved)?$/;
+
+/** True when `token` is shaped as, and says it is, an access token a mock's issuer signed. */
+export function looksLikeMockToken(token: string): boolean {
+  const iss = payloadOf(token)?.iss;
+  return typeof iss === "string" && URL.canParse(iss) && MOCK_ISSUER_PATH.test(new URL(iss).pathname);
 }

@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { MCPClientManager } from "@mcpjam/sdk";
 import type { ToolPolicyGate } from "./tool-policy-gate.js";
 import { VIEW_TOOL_SERVER_ID } from "./view-tool-policy-name.js";
+import type { ToolCallTimeoutForServer } from "@/shared/eval-tool-call-timeout";
 
 /** Reuse the full gate, including the benchmark manifest, at actual dispatch. */
 async function dispatch(
@@ -32,11 +33,15 @@ async function dispatch(
 export function evalWidgetServerCall(
   gate: ToolPolicyGate | null | undefined,
   manager: Pick<MCPClientManager, "executeTool">,
+  toolCallTimeoutForServer?: ToolCallTimeoutForServer,
 ) {
   return (serverId: string, name: string, input: Record<string, unknown>) =>
-    dispatch(gate, serverId, name, input, () =>
-      manager.executeTool(serverId, name, input),
-    );
+    dispatch(gate, serverId, name, input, () => {
+      const timeout = toolCallTimeoutForServer?.(serverId);
+      return timeout === undefined
+        ? manager.executeTool(serverId, name, input)
+        : manager.executeTool(serverId, name, input, { toolCallTimeoutMs: timeout });
+    });
 }
 
 export function guardEvalViewTools(

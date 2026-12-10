@@ -33,6 +33,7 @@ import type { RecorderProps } from "@/components/chat-v2/thread/recorder-types";
 import type { DisplayMode } from "@/stores/ui-playground-store";
 import {
   adaptTraceToUiMessages,
+  getHarnessModelRequests,
   type TraceEnvelope,
   type AdaptedTraceResult,
   type TraceMessage,
@@ -62,6 +63,7 @@ import type { TestStep } from "@/shared/steps";
 import type { EvalStepStatus } from "@/shared/eval-stream-events";
 import { RefusedToolCalls } from "./refused-tool-calls";
 import { ToolCallsPayloadInspector } from "./tool-calls-payload-inspector";
+import type { ToolCallComparisonOptions } from "./tool-call-payload-data";
 import { TraceViewerLegacyTools } from "./trace-viewer-legacy-tools";
 import { extractRefusedToolCalls } from "@/shared/eval-tool-call-projection";
 import {
@@ -71,6 +73,7 @@ import {
 import { TraceToolCallAccounts } from "./run-accounts-context";
 import type { TraceRawRequestPayloadHistory } from "./trace-raw-view";
 import { TraceRawView } from "./trace-raw-view";
+import { HarnessRequestSummary } from "./harness-request-summary";
 import { EvalRawPayloadInspector } from "./eval-raw-payload-inspector";
 import type { HarnessBuiltinToolInfo } from "@/hooks/useHarnessBuiltinTools";
 import type { TraceDetailPlacement } from "./use-trace-detail-direction";
@@ -158,8 +161,8 @@ interface TraceViewerProps {
   expectedToolCalls?: TraceViewerEvalToolCall[];
   /** Tool calls observed for this iteration; enables the Tools tab. */
   actualToolCalls?: TraceViewerEvalToolCall[];
-  /** Existing expected-vs-actual argument check result for this iteration. */
-  argumentCheckPassed?: boolean | null;
+  /** Tool-call matching options. Null disables comparison; omission uses defaults. */
+  toolCallComparisonOptions?: ToolCallComparisonOptions | null;
   /** Authored step list (the run's testCaseSnapshot). When present, enables the
    *  step-aligned "Steps" tab — one row per step, mirroring the left pane. */
   steps?: TestStep[];
@@ -428,7 +431,7 @@ export function TraceViewer({
   chromeDensity = "default",
   expectedToolCalls = [],
   actualToolCalls = [],
-  argumentCheckPassed,
+  toolCallComparisonOptions,
   steps,
   stepStatusById,
   iterationResult = null,
@@ -538,6 +541,7 @@ export function TraceViewer({
     () => getTraceTurnRuntimeByPromptIndex(trace),
     [trace]
   );
+  const harnessRequests = useMemo(() => getHarnessModelRequests(trace), [trace]);
   const turnEventByPromptIndex = useMemo(
     () => traceTurnEventsByPromptIndex(trace),
     [trace]
@@ -975,6 +979,11 @@ export function TraceViewer({
           </div>
         ) : null}
 
+        {(effectiveViewMode === "timeline" || effectiveViewMode === "raw") &&
+          harnessRequests.length > 0 && (
+            <HarnessRequestSummary requests={harnessRequests} />
+          )}
+
         {effectiveViewMode === "raw" && (
           <div
             className={cn(
@@ -1023,7 +1032,7 @@ export function TraceViewer({
         {effectiveViewMode === "browser" && (
           <div
             className={cn(
-              "min-w-0 flex flex-col",
+              "min-w-0 flex flex-col p-4",
               flexFillChrome
                 ? "min-h-0 flex-1"
                 : "min-h-0 max-h-[min(70vh,36rem)]"
@@ -1125,6 +1134,11 @@ export function TraceViewer({
                   hasRecordedSpans ? timelineViewportMaxMs : undefined
                 }
                 turnRuntimeByPromptIndex={turnRuntimeByPromptIndex}
+                turnSummaries={
+                  !Array.isArray(trace) && "turns" in trace
+                    ? trace.turns
+                    : undefined
+                }
                 turnEventByPromptIndex={turnEventByPromptIndex}
                 fillContent={fillContent}
                 detailPlacement={traceDetailPlacement}
@@ -1241,9 +1255,10 @@ export function TraceViewer({
                 expected={expectedToolCalls}
                 actual={gradedActualToolCalls}
                 traceMessages={traceMessages}
+                traceSpans={recordedSpans}
                 excludedCallIds={refusedToolCalls.map(({ toolCallId }) => toolCallId)}
                 isLoading={isLoading}
-                argumentCheckPassed={argumentCheckPassed}
+                comparisonOptions={toolCallComparisonOptions}
               />
               <RefusedToolCalls
                 calls={refusedToolCalls}
