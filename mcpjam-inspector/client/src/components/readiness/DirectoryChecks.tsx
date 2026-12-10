@@ -450,13 +450,6 @@ export function DirectoryChecks({
                     <span>{totals.unchecked} not checked</span>
                     <span>{totals.passed} passed</span>
                   </div>
-                  {progress && (
-                    <p className="text-sm text-muted-foreground">
-                      {progress.cleared} of {progress.original} original
-                      blockers cleared · {progress.added} new{" "}
-                      {progress.added === 1 ? "blocker" : "blockers"}
-                    </p>
-                  )}
                 </section>
                 <ReadinessCheckResults
                   flow={flow}

@@ -101,20 +101,12 @@ export function ReadinessRunNotice({
     <>
       {running && (
         <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4">
-          <div className="flex items-start gap-3" role="status">
+          <div className="flex items-center gap-3" role="status">
             <LoaderCircle
               aria-hidden="true"
-              className="mt-0.5 size-4 text-muted-foreground motion-safe:animate-spin"
+              className="size-4 text-muted-foreground motion-safe:animate-spin"
             />
-            <div>
-              <p className="text-sm font-medium">
-                Running {directoryName} checks
-              </p>
-              <p className="text-sm text-muted-foreground">
-                Checking the connection, tools, and available submission
-                details.
-              </p>
-            </div>
+            <p className="text-sm font-medium">Running {directoryName} checks</p>
           </div>
           {onCancel && (
             <Button size="sm" variant="outline" onClick={onCancel}>
