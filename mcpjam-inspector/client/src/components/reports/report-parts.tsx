@@ -49,7 +49,10 @@ export function SectionHeading({
       <span className="w-5 shrink-0 text-sm tabular-nums text-muted-foreground">
         {n}
       </span>
-      <h2 className="text-lg font-semibold tracking-tight text-foreground">
+      <h2
+        id={`${sectionAnchor(n)}-title`}
+        className="text-lg font-semibold tracking-tight text-foreground"
+      >
         {title}
       </h2>
       {status ? (
