@@ -94,6 +94,13 @@ export const CHECK_METADATA: Record<
     description:
       "A task that is waiting for input lists the requests it is waiting on. An input_required task with no inputRequests, or an empty one, fails.",
   },
+  "tasks-input-request-key-not-reused": {
+    id: "tasks-input-request-key-not-reused",
+    category: "lifecycle",
+    title: "Answered Input Request Key Not Reused",
+    description:
+      "After the answer to an input request is delivered, the server does not ask a new question under the same key.",
+  },
   "tasks-input-request-key-one-request": {
     id: "tasks-input-request-key-one-request",
     category: "lifecycle",

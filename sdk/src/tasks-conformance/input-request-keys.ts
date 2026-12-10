@@ -1,3 +1,4 @@
+import { needsSetupDetails } from "../conformance-input.js";
 import type { TaskCheckContext } from "./check-context.js";
 import { TERMINAL_STATUSES } from "./evidence.js";
 import {
@@ -28,11 +29,15 @@ import {
  *
  * `tasks/update` is eventually consistent: a `tasks/get` sent right after an
  * answer may still show the answered request. So a key that is still there
- * with the same request is never a failure. A key that holds a different
- * request is.
+ * with the same request is never a failure. Only two things are: the key
+ * holds a different request, or the key is shown again after a `tasks/get`
+ * showed it gone.
  */
 export const INPUT_KEY_ONE_REQUEST_ID =
   "tasks-input-request-key-one-request" satisfies MCPTasksCheckId;
+
+export const INPUT_KEY_NOT_REUSED_ID =
+  "tasks-input-request-key-not-reused" satisfies MCPTasksCheckId;
 
 export type InputKeyEvent =
   /** A `tasks/get` answer: the task's status and the requests it showed. */
@@ -88,6 +93,8 @@ export interface InputKeyFindings {
   keys: string[];
   /** Keys that two or more answers showed, so their requests were compared. */
   comparedKeys: string[];
+  /** Keys whose answer the server acknowledged. */
+  deliveredKeys: string[];
   /** The last `tasks/get` answer showed a finished task. */
   ended: boolean;
   /** The first key that held two different requests. */
@@ -98,25 +105,38 @@ export interface InputKeyFindings {
     /** The other request showed up after the key's answer was delivered. */
     afterAnswer: boolean;
   };
+  /** The first key the server used again after its answer was delivered. */
+  reused?: {
+    key: string;
+    /** `came-back`: shown again after a read without it. `new-request`: it holds another request. */
+    how: "came-back" | "new-request";
+    request: unknown;
+  };
 }
 
 export function findInputKeyProblems(
   events: InputKeyEvent[]
 ): InputKeyFindings {
   const first = new Map<string, unknown>();
+  const last = new Map<string, unknown>();
   const shownIn = new Map<string, number>();
-  /** Keys whose answer the server acknowledged. */
-  const delivered = new Set<string>();
+  /** Answered keys, each with the request it held when the answer went in. */
+  const delivered = new Map<string, unknown>();
+  /** Answered keys that a later `tasks/get` no longer showed. */
+  const gone = new Set<string>();
   const findings: InputKeyFindings = {
     reads: 0,
     keys: [],
     comparedKeys: [],
+    deliveredKeys: [],
     ended: false,
   };
   const same = (a: unknown, b: unknown) => canonical(a) === canonical(b);
   for (const event of events) {
     if (event.kind === "answered") {
-      for (const key of event.keys) delivered.add(key);
+      for (const key of event.keys) {
+        if (!delivered.has(key)) delivered.set(key, last.get(key));
+      }
       continue;
     }
     findings.reads += 1;
@@ -132,12 +152,24 @@ export function findInputKeyProblems(
           afterAnswer: delivered.has(key),
         };
       }
+      if (!findings.reused && delivered.has(key)) {
+        if (gone.has(key)) {
+          findings.reused = { key, how: "came-back", request };
+        } else if (!same(delivered.get(key), request)) {
+          findings.reused = { key, how: "new-request", request };
+        }
+      }
+      last.set(key, request);
+    }
+    for (const key of delivered.keys()) {
+      if (!Object.hasOwn(event.requests, key)) gone.add(key);
     }
   }
   findings.keys = [...first.keys()];
   findings.comparedKeys = findings.keys.filter(
     (key) => (shownIn.get(key) ?? 0) > 1
   );
+  findings.deliveredKeys = [...delivered.keys()];
   return findings;
 }
 
@@ -260,10 +292,131 @@ function oneRequestResult(
   });
 }
 
+function reusedMessage(reused: NonNullable<InputKeyFindings["reused"]>) {
+  return `key ${quote(reused.key)} ${
+    reused.how === "came-back"
+      ? "came back in inputRequests after its answer was delivered and a tasks/get had shown it gone"
+      : "held a new request after its answer was delivered"
+  }. A server must not reuse a key after the response for it was delivered`;
+}
+
+const ANSWERS_REJECTED_MESSAGE =
+  "The server rejected your input answers, so no answer was delivered. Fix the answers in setup, then run again.";
+const ANSWERS_UNMATCHED_MESSAGE =
+  "The prefilled answers did not match any key the task requested.";
+const ANSWERS_MISSING_MESSAGE =
+  "The task asked for input, but this check has no input answers. Add answers in setup, then run again.";
+
+/**
+ * What is still unknown after a run with no reuse in sight: no answer reached
+ * the server, or the task was not seen to its end. `undefined` once an answer
+ * was delivered and the task finished.
+ */
+function answerNotFollowed(
+  id: MCPTasksCheckId,
+  context: TaskCheckContext,
+  { findings, pollError }: InputKeyObservation
+): MCPTasksCheckResult | undefined {
+  const { inputLeg, createdTaskId, operations } = context;
+  if (findings.deliveredKeys.length > 0) {
+    if (findings.ended) return undefined;
+    return couldNotRun(
+      id,
+      pollError === undefined
+        ? `task ${createdTaskId} did not finish within ${operations.config.pollTimeoutMs}ms after the answer was delivered, so it is unknown whether ${findings.deliveredKeys.map(quote).join(", ")} comes back`
+        : `polling task ${createdTaskId} failed after the answer was delivered: ${errorMessage(pollError)}`,
+      { answered: findings.deliveredKeys }
+    );
+  }
+  if (!inputLeg) {
+    // The task never stayed waiting, so no answer was sent. That is not a
+    // setup problem: say what stopped the read instead.
+    const shown = findings.keys.map(quote).join(", ");
+    return couldNotRun(
+      id,
+      pollError !== undefined
+        ? `polling task ${createdTaskId} failed before an answer to ${shown} could be sent: ${errorMessage(pollError)}`
+        : findings.ended
+          ? `task ${createdTaskId} finished before an answer to ${shown} could be sent, so no key was answered`
+          : `task ${createdTaskId} did not stay waiting for input within ${operations.config.pollTimeoutMs}ms, so no answer to ${shown} was sent`,
+      { requested: findings.keys }
+    );
+  }
+  const requested = inputLeg.requested;
+  if (inputLeg.outcome === "update-rejected") {
+    // Answers that cannot fit what the task asked for are the caller's setup
+    // to fix; either way no response was delivered, so there is no key to
+    // watch afterwards.
+    return inputLeg.answersProblem
+      ? couldNotRun(id, ANSWERS_REJECTED_MESSAGE, {
+          requested,
+          answered: inputLeg.answered,
+          answersProblem: inputLeg.answersProblem,
+          ...needsSetupDetails("tasksProbe", ANSWERS_REJECTED_MESSAGE),
+        })
+      : couldNotRun(
+          id,
+          `tasks/update was rejected (${inputLeg.code ?? "no code"}: ${
+            inputLeg.message ?? "no message"
+          }), so no answer was delivered; check the configured inputResponses`,
+          { requested, answered: inputLeg.answered }
+        );
+  }
+  if (inputLeg.outcome === "updated") {
+    return couldNotRun(
+      id,
+      "tasks/update was not acknowledged with a result object, so it is unknown whether the answer was delivered",
+      { requested, answered: inputLeg.answered }
+    );
+  }
+  const message =
+    inputLeg.outcome === "no-matching-responses"
+      ? ANSWERS_UNMATCHED_MESSAGE
+      : ANSWERS_MISSING_MESSAGE;
+  return couldNotRun(id, message, {
+    requested,
+    ...needsSetupDetails("tasksProbe", message),
+  });
+}
+
+function notReusedResult(
+  context: TaskCheckContext,
+  observation: InputKeyObservation,
+  startedAt: number
+): MCPTasksCheckResult {
+  const id = INPUT_KEY_NOT_REUSED_ID;
+  const { findings } = observation;
+  if (context.wire === "extension" && findings.reused) {
+    return failed(id, Date.now() - startedAt, reusedMessage(findings.reused), {
+      key: findings.reused.key,
+      request: findings.reused.request,
+    });
+  }
+  return (
+    withoutInputRequests(id, context, observation) ??
+    answerNotFollowed(id, context, observation) ??
+    passed(id, Date.now() - startedAt, {
+      answered: findings.deliveredKeys,
+      reads: findings.reads,
+    })
+  );
+}
+
+const INPUT_KEY_CHECKS = {
+  [INPUT_KEY_ONE_REQUEST_ID]: oneRequestResult,
+  [INPUT_KEY_NOT_REUSED_ID]: notReusedResult,
+} satisfies Partial<Record<MCPTasksCheckId, typeof oneRequestResult>>;
+const INPUT_KEY_CHECK_IDS = Object.keys(INPUT_KEY_CHECKS) as Array<
+  keyof typeof INPUT_KEY_CHECKS
+>;
+
 export async function runInputRequestKeyChecks(context: TaskCheckContext) {
   const { selected, checks } = context;
-  if (!selected.has(INPUT_KEY_ONE_REQUEST_ID)) return;
+  const ids = INPUT_KEY_CHECK_IDS.filter((id) => selected.has(id));
+  if (ids.length === 0) return;
   const startedAt = Date.now();
   const observation = await observeInputKeys(context);
-  checks.push(oneRequestResult(context, observation, startedAt));
+  for (const id of ids) {
+    checks.push(INPUT_KEY_CHECKS[id](context, observation, startedAt));
+  }
 }

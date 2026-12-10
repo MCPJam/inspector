@@ -334,6 +334,7 @@ export const TASKS_CHECK_SOURCES = {
   "tasks-input-requests-complete": {
     modern: `${TASKS_EXTENSION_SPEC}#response`,
   },
+  "tasks-input-request-key-not-reused": { modern: `${TASKS_EXTENSION_SPEC}#task-update-requests` },
   "tasks-input-request-key-one-request": { modern: `${TASKS_EXTENSION_SPEC}#task-update-requests` },
   "tasks-ttl-integer-shape": {
     // The integer types are stated by the schema's `Task`.
