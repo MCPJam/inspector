@@ -104,6 +104,7 @@ const headerSchema = z
   })
   .strict();
 
+/** A swarm target: one client with its model, from one environment. */
 const clientSchema = z
   .object({
     id,

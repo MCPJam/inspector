@@ -139,6 +139,7 @@ export const EVALUATION_REPORT_LINK_KINDS = [
   "persona",
   "goal",
   "client",
+  "environment",
   "finding",
   "conformance_run",
 ] as const;

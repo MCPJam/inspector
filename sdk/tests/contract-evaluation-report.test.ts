@@ -80,7 +80,10 @@ function acmeNotesReport(): EvaluationReport {
     model: "test-model",
     version: "1.0.0",
     protocolVersion: "2025-11-25",
-    links: [{ kind: "client" as const, id: `host_${id}` }],
+    links: [
+      { kind: "environment" as const, id: `environment_${id}` },
+      { kind: "client" as const, id: `host_${id}` },
+    ],
   });
   return {
     schemaVersion: 6,
