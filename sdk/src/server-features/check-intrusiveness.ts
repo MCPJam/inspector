@@ -151,6 +151,8 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "progress-only-while-in-progress": "side-effecting",
   "modern-unsupported-version-error": "side-effecting",
   "modern-missing-method-header-rejected": "side-effecting",
+  // Calls the tool the user names for it, or a tool fixture (S129).
+  "modern-missing-name-header-status": "side-effecting",
   "modern-missing-version-header-rejected": "side-effecting",
   // Sends tools/list with the client capabilities left out of _meta (S232).
   "modern-missing-envelope-status-400": "side-effecting",

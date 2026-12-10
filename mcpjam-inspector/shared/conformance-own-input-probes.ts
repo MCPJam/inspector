@@ -1,7 +1,7 @@
 /**
  * The checks that have their own tool next to a shared one, like S005's
  * `loggingCapabilityProbe` next to `logProbe`: S501 and S500 next to the
- * shared `inputRequiredProbe`, S128 next to the output check's
+ * shared `inputRequiredProbe`, S128 and S129 next to the output check's
  * `toolCallProbe`. Each own tool is saved with the server in Convex; without
  * one, the check calls the shared tool.
  */
@@ -16,6 +16,9 @@ export const INPUT_REQUEST_KEYS_CHECK: MCPCheckId =
 /** S128, which sends one tool call with no Mcp-Name header, with its own tool. */
 export const MISSING_NAME_HEADER_ERROR_CODE_CHECK: MCPCheckId =
   "modern-missing-name-header-error-code";
+/** S129, which sends one tool call with no Mcp-Name header, with its own tool. */
+export const MISSING_NAME_HEADER_STATUS_CHECK: MCPCheckId =
+  "modern-missing-name-header-status";
 
 /** Each check with its own tool, and the probe key that holds it. */
 export const OWN_INPUT_PROBES = [
@@ -24,6 +27,10 @@ export const OWN_INPUT_PROBES = [
   {
     checkId: MISSING_NAME_HEADER_ERROR_CODE_CHECK,
     key: "missingNameHeaderErrorCodeProbe",
+  },
+  {
+    checkId: MISSING_NAME_HEADER_STATUS_CHECK,
+    key: "missingNameHeaderStatusProbe",
   },
 ] as const;
 

@@ -211,6 +211,7 @@ function normalizeToolProbe(
     | "loggingCapabilityProbe"
     | "absentParamHeaderProbe"
     | "streamNotificationsProbe"
+    | "missingNameHeaderStatusProbe"
     | "missingNameHeaderErrorCodeProbe"
     | "serverRequestsProbe"
     | "inputRequestKeysProbe"
@@ -462,6 +463,18 @@ export function normalizeMCPConformanceConfig(
         ),
       },
       "missingNameHeaderErrorCodeProbe",
+    ),
+    // Like S128's probe, this one stands in for a `fixtures.toolCalls` entry,
+    // so its arguments get the same container check.
+    missingNameHeaderStatusProbe: normalizeToolProbe(
+      config.missingNameHeaderStatusProbe && {
+        ...config.missingNameHeaderStatusProbe,
+        arguments: assertFixtureArgumentsContainer(
+          config.missingNameHeaderStatusProbe.arguments,
+          "missingNameHeaderStatusProbe",
+        ),
+      },
+      "missingNameHeaderStatusProbe",
     ),
     serverRequestsProbe: normalizeToolProbe(
       config.serverRequestsProbe,

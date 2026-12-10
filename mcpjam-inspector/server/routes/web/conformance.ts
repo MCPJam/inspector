@@ -416,6 +416,7 @@ conformanceWeb.post("/protocol", async (c) =>
           streamNotificationsProbe: parsed.streamNotificationsProbe,
           missingNameHeaderErrorCodeProbe:
             parsed.missingNameHeaderErrorCodeProbe,
+          missingNameHeaderStatusProbe: parsed.missingNameHeaderStatusProbe,
           logLevelFilteringProbe: parsed.logLevelFilteringProbe,
           inputRequiredProbe: parsed.inputRequiredProbe,
           serverRequestsProbe: parsed.serverRequestsProbe,

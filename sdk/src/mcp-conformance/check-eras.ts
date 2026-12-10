@@ -167,6 +167,7 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "progress-only-while-in-progress": ["legacy", "modern"],
   "modern-unsupported-version-error": ["modern"],
   "modern-missing-method-header-rejected": ["modern"],
+  "modern-missing-name-header-status": ["modern"],
   "modern-missing-version-header-rejected": ["modern"],
   "modern-missing-envelope-status-400": ["modern"],
   "modern-missing-client-capabilities-rejected": ["modern"],

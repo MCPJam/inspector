@@ -213,6 +213,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-missing-method-header-rejected": {
     modern: `${MODERN_STREAMABLE_HTTP}#standard-request-headers`,
   },
+  "modern-missing-name-header-status": {
+    modern: `${MODERN_STREAMABLE_HTTP}#server-validation`,
+  },
   "modern-missing-version-header-rejected": {
     modern: `${MODERN_STREAMABLE_HTTP}#protocol-version-header`,
   },

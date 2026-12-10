@@ -76,6 +76,8 @@ export const conformanceProbeFields = {
   streamNotificationsProbe: conformanceProbeSchema.optional(),
   /** S128's tool; absent ⇒ the SDK falls back to `toolCallProbe`. */
   missingNameHeaderErrorCodeProbe: conformanceProbeSchema.optional(),
+  /** S129's tool; absent ⇒ the SDK falls back to `toolCallProbe`. */
+  missingNameHeaderStatusProbe: conformanceProbeSchema.optional(),
   /** The log level filtering advice's own tool; absent ⇒ it uses `logProbe`. */
   logLevelFilteringProbe: conformanceLogProbeSchema.optional(),
   inputRequiredProbe: conformanceProbeSchema.optional(),
@@ -108,6 +110,7 @@ export type ConformanceProbes = Pick<
   | "loggingCapabilityProbe"
   | "streamNotificationsProbe"
   | "missingNameHeaderErrorCodeProbe"
+  | "missingNameHeaderStatusProbe"
   | "logLevelFilteringProbe"
   | "inputRequiredProbe"
   | "serverRequestsProbe"

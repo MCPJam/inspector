@@ -20,6 +20,7 @@ const STORED_PROBE_KEYS = [
   "serverRequestsProbe",
   "inputRequestKeysProbe",
   "missingNameHeaderErrorCodeProbe",
+  "missingNameHeaderStatusProbe",
   "insufficientScopeProbe",
   "uiToolResultProbe",
 ] as const;
