@@ -176,8 +176,11 @@ export function asActionableFinding(
     actionability: "investigate",
     severity: finding.severity ? SEVERITY[finding.severity] : null,
     confidence: "medium",
-    observed: finding.observed,
-    recommendation: finding.fix,
+    observed:
+      finding.observed.trim() ||
+      finding.summary.trim() ||
+      "This finding has no recorded observation.",
+    recommendation: finding.fix.trim() || "This finding has no suggested fix.",
     acceptanceCriteria: finding.verification,
     affected: {
       count: item.sessionIds.length,

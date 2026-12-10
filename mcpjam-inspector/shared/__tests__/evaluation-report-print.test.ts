@@ -79,6 +79,21 @@ describe("evaluationReportPrintHtml", () => {
       "3.1 Agents leave out the folder High, Tool call stage, 1 of 4 sessions",
     );
     expect(words).toContain("Sessions Test Client B session 1 3.2");
+    expect(words).toContain(
+      "What the sessions showed 2 failed calls in 1 session.",
+    );
+    expect(words).toContain("Fix Default the folder to the user");
+  });
+
+  it("omits empty finding sections while keeping the title and sessions", () => {
+    const report = acmeNotesReport();
+    report.findings = [
+      { ...report.findings[0]!, observed: " ", fix: "", verification: [] },
+    ];
+    const html = evaluationReportPrintHtml(report, OPTIONS);
+    expect(text(html)).toContain("3.1 Agents leave out the folder");
+    expect(text(html)).toContain("Sessions Test Client B session 1");
+    expect(html).not.toMatch(/<h4>(?:What the sessions showed|Fix)<\/h4>/);
   });
 
   it("escapes report text, which comes from servers and web pages", () => {
