@@ -447,6 +447,40 @@ describe("OrganizationsTab billing", () => {
     });
   });
 
+  it("offers account switching to a member opening a payment link", () => {
+    mockUseOrganizationQueries.mockReturnValue({
+      sortedOrganizations: [
+        {
+          _id: "org-1",
+          name: "Org One",
+          createdBy: "user_1",
+          createdAt: 1,
+          updatedAt: 1,
+          myRole: "member",
+        },
+      ],
+      isLoading: false,
+    });
+    const originalUrl = window.location.href;
+    const paymentPath = "/organizations/org-1/billing?autoReloadPayment=attempt";
+    window.history.replaceState({}, "", paymentPath);
+    try {
+      render(<OrganizationsTab organizationId="org-1" section="billing" />);
+      expect(
+        screen.getByRole("heading", { name: "Billing access required" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Switch account" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Confirm payment" }),
+      ).toBeNull();
+      expect(window.location.pathname + window.location.search).toBe(paymentPath);
+    } finally {
+      window.history.replaceState({}, "", originalUrl);
+    }
+  });
+
   it.each(["plans", "billing"] as const)(
     "%s keeps billing management without a tax verification card",
     (section) => {

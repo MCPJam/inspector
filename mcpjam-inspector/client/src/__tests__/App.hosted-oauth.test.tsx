@@ -1564,6 +1564,10 @@ describe("App hosted OAuth callback handling", () => {
     expect(
       await screen.findByText("This organization isn't available"),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Switch account" }),
+    ).toBeInTheDocument();
+    expect(window.location.pathname + window.location.search).toBe(paymentPath);
   });
 
   it("passes the valid organization route into app state for project actions", async () => {

@@ -9,6 +9,7 @@ import {
   DialogTitle,
 } from "@mcpjam/design-system/dialog";
 import { getInvalidOrganizationRouteNavigationTarget } from "@/lib/app-navigation";
+import { AutoTopupSwitchAccountButton } from "@/components/billing/AutoTopupSwitchAccountButton";
 
 interface UnavailableOrganizationDialogProps {
   isAuthenticated: boolean;
@@ -19,6 +20,7 @@ interface UnavailableOrganizationDialogProps {
   isDeletionPending: boolean;
   isDeleted: boolean;
   isSeatPending: boolean;
+  isAutoTopupPaymentLink?: boolean;
   accountEmail?: string;
   onContinue: () => void;
 }
@@ -32,6 +34,7 @@ export function UnavailableOrganizationDialog({
   isDeletionPending,
   isDeleted,
   isSeatPending,
+  isAutoTopupPaymentLink,
   accountEmail,
   onContinue,
 }: UnavailableOrganizationDialogProps) {
@@ -61,12 +64,15 @@ export function UnavailableOrganizationDialog({
           <DialogTitle>This organization isn&apos;t available</DialogTitle>
           <DialogDescription>
             {accountEmail && <>You&apos;re signed in as {accountEmail}. </>}
-            {isSeatPending
+            {isAutoTopupPaymentLink
+              ? "Only an organization owner or admin can confirm this payment. Ask one to confirm it, or switch to an account with billing access."
+              : isSeatPending
               ? "Your seat is awaiting payment. Ask an organization admin to complete the payment."
               : "Sign in with the email address that received the invitation, or ask an organization admin to invite this account."}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
+          {isAutoTopupPaymentLink && <AutoTopupSwitchAccountButton />}
           <Button onClick={onContinue}>Go to your projects</Button>
         </DialogFooter>
       </DialogContent>

@@ -17,10 +17,13 @@ import {
   useCurrentSearchParam,
 } from "@/lib/app-navigation";
 import { loadAutoTopupAuthentication } from "@/lib/auto-topup-stripe";
+import { AUTO_RELOAD_PAYMENT_PARAM } from "@/lib/billing-deep-link";
+import { AutoTopupDialog } from "./AutoTopupDialogBody";
 
 type PaymentStatus =
   | "awaiting_authentication"
   | "processing"
+  | "review"
   | "succeeded"
   | "expired"
   | "failed"
@@ -37,9 +40,16 @@ type Payment = {
 type RecoveryArgs = { organizationId: string; attemptId: string };
 type Result =
   | { status: "challenge"; clientSecret: string; sequence: number }
-  | { status: "closed" | "busy" | "succeeded" | "processing" | "failed" };
+  | {
+      status:
+        | "closed"
+        | "busy"
+        | "succeeded"
+        | "processing"
+        | "failed"
+        | "retry";
+    };
 
-const PAYMENT_PARAM = "autoReloadPayment";
 const getPayment = makeFunctionReference<
   "query",
   { organizationId: string; attemptId?: string },
@@ -59,7 +69,7 @@ export function AutoTopupRecovery({
 }: {
   organizationId: string;
 }) {
-  const attemptId = useCurrentSearchParam(PAYMENT_PARAM);
+  const attemptId = useCurrentSearchParam(AUTO_RELOAD_PAYMENT_PARAM);
   return (
     <ErrorBoundary
       key={`${organizationId}:${attemptId ?? ""}`}
@@ -105,7 +115,7 @@ function Recovery({
             variant="outline"
             onClick={() => {
               navigate(
-                `${billingPath}?${new URLSearchParams({ [PAYMENT_PARAM]: payment.attemptId })}`,
+                `${billingPath}?${new URLSearchParams({ [AUTO_RELOAD_PAYMENT_PARAM]: payment.attemptId })}`,
               );
             }}
           >
@@ -115,9 +125,15 @@ function Recovery({
           </Button>
         }
       >
-        {payment.status === "awaiting_authentication"
-          ? "Your bank requires a security check for your auto-reload payment."
-          : "Check the status of your auto-reload payment."}
+        {payment.status === "awaiting_authentication" ? (
+          <>
+            Your bank requires a security check for your auto-reload payment.
+            {" Confirm by "}
+            <PaymentDeadline expiresAt={payment.expiresAt} />.
+          </>
+        ) : (
+          "Check the status of your auto-reload payment."
+        )}
       </AppBanner>
     );
   }
@@ -146,7 +162,30 @@ function Recovery({
       </AppBanner>
     );
   }
-  return <PaymentPanel payment={payment} organizationId={organizationId} />;
+  return (
+    <PaymentPanel
+      payment={payment}
+      organizationId={organizationId}
+      canManageAutoReload={view?.eligible === true}
+      onBack={() => navigate(billingPath)}
+    />
+  );
+}
+
+function PaymentDeadline({ expiresAt }: { expiresAt: number }) {
+  const date = new Date(expiresAt);
+  return (
+    <time dateTime={date.toISOString()}>
+      {date.toLocaleString(undefined, {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+        timeZoneName: "short",
+      })}
+    </time>
+  );
 }
 
 const statusCopy: Record<
@@ -162,34 +201,42 @@ const statusCopy: Record<
     message:
       "We’re checking the payment with Stripe. This page will update when we have the result.",
   },
+  review: {
+    title: "Payment needs review",
+    message: "Contact support for an update on this payment.",
+  },
   expired: {
     title: "Confirmation expired",
-    message:
-      "The confirmation window closed. Open Auto-reload settings to authorize future refills.",
+    message: "The deadline to confirm this payment has passed.",
   },
   failed: {
-    title: "Payment did not complete",
-    message:
-      "Open Auto-reload settings to review your card and authorize future refills.",
+    title: "Couldn’t complete this payment",
+    message: "The bank security check didn’t complete.",
   },
   closed: {
     title: "Payment closed",
-    message: "This auto-reload payment is no longer eligible for confirmation.",
+    message: "You can no longer confirm this payment.",
   },
 };
 
 function PaymentPanel({
   payment,
   organizationId,
+  canManageAutoReload,
+  onBack,
 }: {
   payment: Payment;
   organizationId: string;
+  canManageAutoReload: boolean;
+  onBack: () => void;
 }) {
   const start = useAction(begin);
   const complete = useAction(finish);
   const confirming = useRef(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [checkStatus, setCheckStatus] = useState(false);
+  const [manageOpen, setManageOpen] = useState(false);
 
   const args = { organizationId, attemptId: payment.attemptId };
   const confirm = async () => {
@@ -200,29 +247,41 @@ function PaymentPanel({
     try {
       const authenticate = await loadAutoTopupAuthentication(
         import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY ?? "",
-      );
+      ).catch(() => {
+        setFeedback(
+          "Couldn’t open the bank security check. Reload Billing and try again.",
+        );
+        return null;
+      });
+      if (!authenticate) return;
       let result = await start(args);
       if (result.status === "challenge") {
         const { sequence, clientSecret } = result;
         // Even an interrupted challenge can be followed by a Stripe state change.
-        try {
-          await authenticate({ clientSecret });
-        } finally {
-          result = await complete({ ...args, sequence });
-        }
+        const reconcile = () => complete({ ...args, sequence });
+        result = await authenticate({ clientSecret }).then(
+          reconcile,
+          reconcile,
+        );
       }
       if (result.status === "busy") {
         setFeedback(
-          "A confirmation is already in progress. Wait a moment, then try again.",
+          "A confirmation is already in progress. Finish it in the other tab or try again in a few minutes.",
         );
-      } else if (result.status === "closed" || result.status === "failed") {
+      } else if (result.status === "retry") {
         setFeedback(
-          "The bank check did not complete. If this payment is still open, select Confirm payment to try again.",
+          "Couldn’t complete the bank security check. Select Confirm payment to try again.",
+        );
+      } else {
+        setCheckStatus(true);
+        setFeedback(
+          "Checking the payment with Stripe. Reload Billing if the status doesn’t update.",
         );
       }
     } catch {
+      setCheckStatus(true);
       setFeedback(
-        "Could not complete the bank security check. Select Confirm payment to try again.",
+        "Couldn’t check the payment status. Reload Billing before trying again.",
       );
     } finally {
       confirming.current = false;
@@ -235,6 +294,7 @@ function PaymentPanel({
   }).format(payment.amountCents / 100);
   const { status } = payment;
   const awaiting = status === "awaiting_authentication";
+  const needsSettings = status === "expired" || status === "failed";
   const copy = status === "awaiting_authentication" ? null : statusCopy[status];
   return (
     <Card>
@@ -250,6 +310,9 @@ function PaymentPanel({
         >
           {copy?.message ??
             "Your bank requires an additional security check. Automatic reloads are paused while this payment awaits confirmation. Credits will be added once payment succeeds."}
+          {needsSettings &&
+            canManageAutoReload &&
+            " To resume auto-reload, review your card and authorize it again."}
         </p>
         <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_1fr]">
           <dt className="text-muted-foreground">Organization</dt>
@@ -268,25 +331,40 @@ function PaymentPanel({
             <>
               <dt className="text-muted-foreground">Confirm by</dt>
               <dd>
-                <time dateTime={new Date(payment.expiresAt).toISOString()}>
-                  {new Date(payment.expiresAt).toLocaleString(undefined, {
-                    month: "short",
-                    day: "numeric",
-                    year: "numeric",
-                    hour: "numeric",
-                    minute: "2-digit",
-                    timeZoneName: "short",
-                  })}
-                </time>
+                <PaymentDeadline expiresAt={payment.expiresAt} />
               </dd>
             </>
           )}
         </dl>
         {awaiting && feedback && <AppBanner>{feedback}</AppBanner>}
-        {awaiting && (
+        {awaiting && !checkStatus && (
           <Button disabled={busy} onClick={() => void confirm()}>
             {busy ? "Checking payment…" : "Confirm payment"}
           </Button>
+        )}
+        {awaiting && checkStatus && (
+          <Button variant="outline" onClick={() => window.location.reload()}>
+            Reload Billing
+          </Button>
+        )}
+        {needsSettings && canManageAutoReload ? (
+          <>
+            <Button variant="outline" onClick={() => setManageOpen(true)}>
+              Manage auto-reload
+            </Button>
+            <AutoTopupDialog
+              organizationId={organizationId}
+              canManage
+              open={manageOpen}
+              onOpenChange={setManageOpen}
+            />
+          </>
+        ) : (
+          (needsSettings || status === "closed") && (
+            <Button variant="outline" onClick={onBack}>
+              Back to billing
+            </Button>
+          )
         )}
       </CardContent>
     </Card>

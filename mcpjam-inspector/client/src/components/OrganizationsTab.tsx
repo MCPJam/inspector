@@ -82,7 +82,10 @@ import {
   getBillingErrorMessage,
   isGateAccessDenied,
 } from "@/lib/billing-entitlements";
-import type { CheckoutIntentWithOrganization } from "@/lib/billing-deep-link";
+import {
+  AUTO_RELOAD_PAYMENT_PARAM,
+  type CheckoutIntentWithOrganization,
+} from "@/lib/billing-deep-link";
 import type { OrganizationRouteSection } from "@/lib/app-navigation";
 import { SettingsPageShell } from "@/components/settings/SettingsPageShell";
 import { SettingsStatePanel } from "@/components/settings/SettingsStatePanel";
@@ -96,6 +99,7 @@ import { OrganizationSharingPolicyCard } from "./organization/OrganizationSharin
 import { OrganizationSecuritySection } from "./organization/OrganizationSecuritySection";
 import { OrganizationBillingSection } from "./organization/OrganizationBillingSection";
 import { AutoTopupRecovery } from "./billing/AutoTopupRecovery";
+import { AutoTopupSwitchAccountButton } from "./billing/AutoTopupSwitchAccountButton";
 import { OrganizationCurrentPlanPanel } from "./organization/OrganizationCurrentPlanPanel";
 import { OrganizationMemberRow } from "./organization/OrganizationMemberRow";
 import { OrganizationModelsSection } from "./organization/OrganizationModelsSection";
@@ -518,6 +522,8 @@ export function OrganizationsTab({
   const appNavigate = useAppNavigate();
   const { user, signIn } = useInspectorAuth();
   const { isAuthenticated, isLoading: isAuthLoading } = useConvexAuth();
+  const recoveryAttempt = useCurrentSearchParam(AUTO_RELOAD_PAYMENT_PARAM);
+  const isPaymentLink = section === "billing" && recoveryAttempt !== null;
 
   const { sortedOrganizations, isLoading } = useOrganizationQueries({
     isAuthenticated,
@@ -546,11 +552,14 @@ export function OrganizationsTab({
     return (
       <OrganizationStateShell organizationId={organizationId}>
         <h2 className="text-lg font-semibold">
-          Sign in to manage organizations
+          {isPaymentLink
+            ? "Sign in to confirm your payment"
+            : "Sign in to manage organizations"}
         </h2>
         <p className="max-w-prose text-sm text-muted-foreground">
-          Members, models, and billing live on your organization. Sign in to
-          manage them.
+          {isPaymentLink
+            ? "Sign in with an account that has billing access for this organization."
+            : "Members, models, and billing live on your organization. Sign in to manage them."}
         </p>
         <Button
           onClick={() => {
@@ -620,6 +629,18 @@ export function OrganizationsTab({
     ) : undefined);
 
   if (!hasAccess && !sectionChild) {
+    if (isPaymentLink) {
+      return (
+        <OrganizationStateShell organizationId={organization._id}>
+          <h2 className="text-lg font-semibold">Billing access required</h2>
+          <p className="max-w-prose text-sm text-muted-foreground">
+            Ask an organization owner or admin to confirm this payment, or
+            switch to an account with billing access.
+          </p>
+          <AutoTopupSwitchAccountButton />
+        </OrganizationStateShell>
+      );
+    }
     return <OrganizationAccessRestricted organization={organization} />;
   }
 
