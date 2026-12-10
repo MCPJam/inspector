@@ -29,7 +29,7 @@ import {
   useReportVersions,
   type ReportVersion,
 } from "./report-version-api";
-import { ReportDocument } from "./sections/ReportDocument";
+import { ReportSections } from "./ReportSections";
 
 import { ExportPdf } from "./ExportPdf";
 
@@ -49,37 +49,88 @@ export function ReportReader({
   reportId,
   projectId,
   toolbar,
+  publishedOnly = false,
 }: {
+  publishedOnly?: boolean;
   reportId: string;
   projectId: string;
   /** Actions on the version being read, such as exporting it. */
   toolbar?: (version: ReportVersion) => ReactNode;
 }) {
-  const versions = useReportVersions(reportId);
+  const [cursors, setCursors] = useState<number[]>([]);
+  const cursor = cursors.at(-1);
+  const newest = useReportVersions(reportId);
+  const earlier = useReportVersions(
+    cursor === undefined ? null : reportId,
+    cursor,
+  );
+  const versions = cursor === undefined ? newest : earlier;
+  const oldest = versions?.at(-1);
   return (
-    <ReportReaderView
-      versions={versions}
-      projectId={projectId}
-      toolbar={toolbar}
-    />
+    <>
+      <ReportReaderView
+        key={cursor ?? "newest"}
+        versions={
+          publishedOnly
+            ? versions?.filter((row) => row.status === "published")
+            : versions
+        }
+        newest={
+          publishedOnly
+            ? newest?.find((row) => row.status === "published")
+            : newest?.[0]
+        }
+        projectId={projectId}
+        toolbar={toolbar}
+        onNewest={cursor === undefined ? undefined : () => setCursors([])}
+      />
+      {(cursor !== undefined || (oldest && oldest.version > 1)) && (
+        <nav aria-label="Report version pages" className="mt-4 flex gap-2">
+          {cursor !== undefined && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setCursors((current) => current.slice(0, -1))}
+            >
+              Newer versions
+            </Button>
+          )}
+          {oldest && oldest.version > 1 && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                setCursors((current) => [...current, oldest.version])
+              }
+            >
+              Earlier versions
+            </Button>
+          )}
+        </nav>
+      )}
+    </>
   );
 }
 
 /** The picker and the chosen version, from versions already read. */
 export function ReportReaderView({
   versions,
+  newest,
+  onNewest,
   projectId,
   toolbar,
 }: {
   /** Newest first; undefined while loading. */
   versions: ReportVersion[] | undefined;
+  newest?: ReportVersion;
+  onNewest?: () => void;
   projectId: string;
   toolbar?: (version: ReportVersion) => ReactNode;
 }) {
   const [picked, setPicked] = useState<number | null>(null);
   if (versions === undefined) return <Loading />;
-  const latest = versions[0];
-  if (!latest) {
+  const first = versions[0];
+  if (!first) {
     return (
       <p className="text-sm text-muted-foreground">
         No version of this report has been written yet. The draft appears here
@@ -88,7 +139,8 @@ export function ReportReaderView({
     );
   }
   const current =
-    versions.find((version) => version.version === picked) ?? latest;
+    versions.find((version) => version.version === picked) ?? first;
+  const latest = newest ?? first;
   return (
     <div data-testid="report-reader">
       <div className="mb-8 flex flex-wrap items-center gap-3">
@@ -123,7 +175,7 @@ export function ReportReaderView({
           </div>
         )}
       </div>
-      {current !== latest ? (
+      {current.version !== latest.version ? (
         <Alert layout="detailed" tone="info" className="mb-8">
           <Info data-slot="alert-icon" aria-hidden />
           <AlertTitle className="text-sm">
@@ -135,7 +187,7 @@ export function ReportReaderView({
               variant="outline"
               size="sm"
               className="mt-2 w-fit"
-              onClick={() => setPicked(latest.version)}
+              onClick={onNewest ?? (() => setPicked(latest.version))}
             >
               Read version {latest.version}
             </Button>
@@ -172,7 +224,13 @@ function VersionDocument({
   projectId: string;
 }) {
   const document = useReportDocument(version);
-  return <ReportDocument document={document} projectId={projectId} />;
+  return (
+    <ReportSections
+      document={document}
+      projectId={projectId}
+      version={version}
+    />
+  );
 }
 
 function Loading() {

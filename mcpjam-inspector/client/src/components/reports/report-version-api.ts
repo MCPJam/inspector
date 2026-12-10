@@ -1,11 +1,3 @@
-/**
- * The reader's backend reads, in one place: a report's versions and one
- * version's frozen document.
- *
- * `reports:listVersions` belongs to the drafting PR in the backend and isn't
- * in the backend interface sheet yet. This module is the only place that
- * names it.
- */
 import { use } from "react";
 import { getFunctionName, makeFunctionReference } from "convex/server";
 import {
@@ -23,23 +15,26 @@ export type ReportVersion = {
   /** The document's SHA-256, set when the version is published. */
   sha256: string | null;
   /** A signed artifact link to the version's JSON. */
-  documentUrl: string;
+  documentUrl: string | null;
   pdfUrl: string | null;
 };
 
 export const listReportVersions = makeFunctionReference<
   "query",
-  { reportId: string },
+  { reportId: string; beforeVersion?: number },
   ReportVersion[]
 >("reports:listVersions");
 
 /** Newest first; `undefined` while loading. */
 export function useReportVersions(
-  reportId: string,
+  reportId: string | null,
+  beforeVersion?: number,
 ): ReportVersion[] | undefined {
   return useArtifactQuery<ReportVersion[]>(
     getFunctionName(listReportVersions),
-    { reportId },
+    reportId === null
+      ? "skip"
+      : { reportId, ...(beforeVersion !== undefined && { beforeVersion }) },
   );
 }
 
@@ -54,7 +49,11 @@ export class ReportVersionError extends Error {
 const UNREADABLE =
   "It isn't in a report format this page can read. Reload the page to get the latest MCPJam, then try again.";
 
-async function loadDocument(url: string): Promise<EvaluationReport> {
+async function loadDocument(url: string | null): Promise<EvaluationReport> {
+  if (!url)
+    throw new ReportVersionError(
+      "The report file is unavailable. Reload the page to check again.",
+    );
   const response = await fetchArtifact(url);
   if (!response.ok) {
     throw new ReportVersionError("MCPJam didn't return the file. Try again.");
@@ -81,7 +80,7 @@ const documents = new Map<string, Promise<EvaluationReport>>();
 
 /** Which read of a document a version names. */
 export function reportVersionKey(version: ReportVersion): string {
-  return `${version.reportId}:${version.version}:${version.status}`;
+  return `${version.reportId}:${version.version}:${version.status}:${version.sha256 ?? ""}`;
 }
 
 /**
@@ -93,6 +92,10 @@ export function useReportDocument(version: ReportVersion): EvaluationReport {
   const key = reportVersionKey(version);
   let pending = documents.get(key);
   if (!pending) {
+    if (documents.size >= 12) {
+      const oldest = documents.keys().next();
+      if (!oldest.done) documents.delete(oldest.value);
+    }
     pending = loadDocument(version.documentUrl);
     documents.set(key, pending);
   }

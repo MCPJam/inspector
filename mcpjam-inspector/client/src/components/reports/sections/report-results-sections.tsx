@@ -35,6 +35,7 @@ import {
   reportSectionAnchor,
   type ReportSectionBodyProps,
 } from "./section-parts";
+import { SessionVerdicts } from "./SessionVerdicts";
 import { useReportLinkResolver } from "../report-links";
 
 export function KeyFindingsSection({
@@ -57,7 +58,11 @@ export function KeyFindingsSection({
           <li key={refText(item.ref)}>
             {item.text}{" "}
             <a
-              href={`#${reportSectionAnchor(item.ref.section)}`}
+              href={
+                "finding" in item.ref
+                  ? `#report-finding-${item.ref.finding}`
+                  : `#${reportSectionAnchor(item.ref.section)}`
+              }
               className="text-muted-foreground underline-offset-4 hover:underline"
             >
               {refText(item.ref)}
@@ -133,6 +138,7 @@ export function ResultsSection({
           ],
         }))}
       />
+      <SessionVerdicts document={report} projectId={projectId} />
       <p className="mt-3">
         <EvidenceLink
           projectId={projectId}
@@ -235,6 +241,7 @@ export function FindingsSection({
         {findings.map((item) => (
           <article
             key={item.finding.id}
+            id={`report-finding-${item.number}`}
             className="border-t border-border/60 pt-5"
             data-testid="report-finding"
           >
@@ -266,8 +273,14 @@ export function FindingsSection({
 
 export function ToolErrorsSection({
   document: report,
+  projectId,
 }: ReportSectionBodyProps) {
   const rows = toolErrorsByCause(report);
+  const cases = new Map(report.runs.map((run) => [run.id, run]));
+  const examples = (report.toolErrors?.groups ?? []).flatMap((group) => {
+    const run = group.example.runId && cases.get(group.example.runId);
+    return run ? [{ group, run }] : [];
+  });
   return (
     <>
       <Prose>{toolErrorsProse(report)}</Prose>
@@ -293,6 +306,28 @@ export function ToolErrorsSection({
           />
         </div>
       ) : null}
+      {examples.length > 0 && (
+        <details className="mt-3 text-sm">
+          <summary className="cursor-pointer font-medium">
+            Example errors
+          </summary>
+          <ul className="mt-2 space-y-2">
+            {examples.map(({ group, run }, i) => (
+              <li key={i}>
+                <span className="font-mono">{group.tool}</span> ·{" "}
+                {group.example.error}{" "}
+                <EvidenceLink
+                  projectId={projectId}
+                  links={run.links}
+                  kind="session"
+                >
+                  View session trace
+                </EvidenceLink>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </>
   );
 }
