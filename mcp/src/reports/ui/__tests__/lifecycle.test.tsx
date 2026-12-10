@@ -94,4 +94,26 @@ describe("Reports workspace lifecycle", () => {
     expect(screen.queryByRole("button",{name:/earlier/})).toBeNull();
   });
 
+  it("retains an initial library page whose tool result omitted the empty query", async () => {
+    host.callServerTool.mockResolvedValue({content:[],structuredContent:{reports:[row("second")],nextCursor:null}});
+    render(<ReportsApp/>); await act(()=>host.ontoolresult({content:[],structuredContent:{view:"library",projectId:"p",reports:[row("first")],nextCursor:"next"}}));
+    fireEvent.click(screen.getByRole("button",{name:"Load more reports"}));
+    await waitFor(()=>expect(screen.getByRole("button",{name:/second/})).toBeDefined());
+    expect(screen.getByRole("button",{name:/first/})).toBeDefined();
+  });
+  it("releases report selection and WebMCP tools on returning to the library", async () => {
+    const signals: AbortSignal[] = [];
+    Object.defineProperty(window.document,"modelContext",{configurable:true,value:{
+      registerTool: (_tool: unknown, opts: {signal:AbortSignal})=>signals.push(opts.signal),
+    }});
+    host.callServerTool.mockImplementation(async ({name})=>name==="load_report" ? read("one",1) :
+      {content:[],structuredContent:{reports:[row("another")],nextCursor:null}});
+    render(<ReportsApp/>); await emit("workspace","one",1);
+    await waitFor(()=>expect(signals.length).toBeGreaterThan(0));
+    fireEvent.click(screen.getByRole("button",{name:"Back to reports"}));
+    await waitFor(()=>expect(screen.getByRole("button",{name:/another/})).toBeDefined());
+    expect(signals.every(s=>s.aborted)).toBe(true);
+    expect(screen.queryByRole("heading",{name:"Findings"})).toBeNull();
+  });
+
 });
