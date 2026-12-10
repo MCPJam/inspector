@@ -355,10 +355,7 @@ export function FindingDetailsContent({
         <div className="space-y-2 border-l-2 border-border pl-3 text-xs text-muted-foreground">
           {aiWording ? <p>Wording by AI from cited evidence.</p> : null}
           {aiUnproven ? (
-            <p>
-              Suggested cause, not proven. Rerun the affected {unit}s to test
-              the change.
-            </p>
+            <p>{`Rerun the affected ${unit}s to test this possible cause.`}</p>
           ) : null}
           {caveat ? <p data-testid="unified-finding-caveat">{caveat}</p> : null}
           {recurrence ? (
