@@ -29,6 +29,8 @@ describe("ToolApprovalCard", () => {
     const summary = screen.getByText("Search mcp jam documentation · swarms");
     expect(summary.className).toContain("truncate");
     expect(summary.title).toBe("search_mcp_jam_documentation");
+    // The summary carries the call's arguments, so session replay skips it.
+    expect(summary).toHaveAttribute("data-ph-no-capture");
   });
 
   it("keeps small labels at reading contrast", () => {

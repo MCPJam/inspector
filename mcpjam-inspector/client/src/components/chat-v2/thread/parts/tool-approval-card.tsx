@@ -60,7 +60,8 @@ export function ToolApprovalCard({
           <ToolMark icon={toolIcon(displayLabel)} live={pending} />
           <span className="flex min-w-0 flex-1 items-baseline gap-2">
             <span
-              className="min-w-0 truncate text-foreground/75"
+              data-ph-no-capture
+              className="ph-no-capture min-w-0 truncate text-foreground/75"
               title={displayLabel}
             >
               {summary}

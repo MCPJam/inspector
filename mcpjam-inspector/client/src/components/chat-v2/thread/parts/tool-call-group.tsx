@@ -178,7 +178,10 @@ function ToolCallRow({
         className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-muted/50 disabled:cursor-default disabled:hover:bg-transparent"
       >
         <StatusGlyph status={call.status} />
-        <span className="min-w-0 flex-1 truncate text-foreground">
+        <span
+          data-ph-no-capture
+          className="ph-no-capture min-w-0 flex-1 truncate text-foreground"
+        >
           {call.summary}
         </span>
         <span className="hidden shrink-0 font-mono text-[11px] text-foreground/75 sm:inline">
@@ -243,8 +246,9 @@ export function ToolCallGroup({
         <span className="min-w-0 flex-1 truncate">
           <span
             key={label}
+            data-ph-no-capture
             className={cn(
-              "chat-text-swap inline-block max-w-full truncate align-bottom text-foreground/75",
+              "ph-no-capture chat-text-swap inline-block max-w-full truncate align-bottom text-foreground/75",
               running && "reasoning-shimmer-text chat-shimmer-brand",
             )}
           >
