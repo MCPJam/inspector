@@ -871,21 +871,29 @@ export function ProjectRunsTable({
 
   if (rows.length === 0 && !isLoadingFirstPage && !isFiltering) {
     if (emptyState) {
-      return emptyState;
+      return (
+        <div className="flex flex-1 flex-col">
+          <HistoryAccessNotice className="mb-3" />
+          {emptyState}
+        </div>
+      );
     }
     return (
-      <div className="flex flex-1 items-center justify-center">
-        <div className="mx-auto max-w-md p-6 text-center">
-          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-muted">
-            <GitBranch className="h-7 w-7 text-muted-foreground" />
+      <div className="flex flex-1 flex-col">
+        <HistoryAccessNotice className="mx-6 mt-5" />
+        <div className="flex flex-1 items-center justify-center">
+          <div className="mx-auto max-w-md p-6 text-center">
+            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-muted">
+              <GitBranch className="h-7 w-7 text-muted-foreground" />
+            </div>
+            <h2 className="mb-2 text-lg font-semibold text-foreground">
+              No runs yet
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              Runs from the SDK, the app, schedules, and GitHub checks all land
+              here.
+            </p>
           </div>
-          <h2 className="mb-2 text-lg font-semibold text-foreground">
-            No runs yet
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            Runs from the SDK, the app, schedules, and GitHub checks all land
-            here.
-          </p>
         </div>
       </div>
     );

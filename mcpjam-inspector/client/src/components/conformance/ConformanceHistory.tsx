@@ -249,10 +249,16 @@ export function ConformanceHistory({
 
     if (rows.length === 0) {
       return (
-        <ConformanceHistoryEmpty
-          title={NO_RUNS_TITLE}
-          description={NO_RUNS_DESCRIPTION}
-        />
+        <section
+          className="flex flex-1 flex-col space-y-3"
+          aria-label="Run history"
+        >
+          <HistoryAccessNotice />
+          <ConformanceHistoryEmpty
+            title={NO_RUNS_TITLE}
+            description={NO_RUNS_DESCRIPTION}
+          />
+        </section>
       );
     }
   }
