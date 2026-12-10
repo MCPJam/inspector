@@ -45,6 +45,19 @@ describe("web clients relay origin", () => {
     expect(ensureTunnel).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["the npm launcher's localhost BASE_URL", { BASE_URL: "http://localhost:6274" }],
+    ["a plain-http address", { MCPJAM_INSPECTOR_PUBLIC_URL: "http://tunnel.example" }],
+    ["a private HTTPS address", { MCPJAM_INSPECTOR_PUBLIC_URL: "https://192.168.1.4:6274" }],
+  ])("uses the relay instead of %s", async (_label, env) => {
+    const { relay, ensureTunnel } = relayWith(undefined, env);
+    expect(relay.origin()).toBeUndefined();
+    await expect(relay.ensureOrigin("Bearer t")).resolves.toBe(
+      "https://slug1.tunnels.mcpjam.com",
+    );
+    expect(ensureTunnel).toHaveBeenCalledTimes(1);
+  });
+
   it("opens the relay once with the member's bearer and answers its origin", async () => {
     const { relay, ensureTunnel } = relayWith();
     expect(relay.origin()).toBeUndefined();

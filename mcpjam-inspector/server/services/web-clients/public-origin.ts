@@ -2,10 +2,12 @@
  * The public HTTPS origin claude.ai and chatgpt.com use to reach this
  * Inspector's web client forwarding endpoint.
  *
- * A deployment that configures one (`MCPJAM_INSPECTOR_PUBLIC_URL` or
- * `BASE_URL`) keeps it: hosted Inspectors and self-hosted setups with their
- * own tunnel. Otherwise a local Inspector gets one from MCPJam's relay, under
- * the `web-clients` tunnel scope, with no setup from the member:
+ * A deployment that configures a public HTTPS one (`MCPJAM_INSPECTOR_PUBLIC_URL`
+ * or `BASE_URL`) keeps it: hosted Inspectors and self-hosted setups with their
+ * own tunnel. Anything else, such as the `http://localhost` `BASE_URL` the npm
+ * launcher always sets, can't be dialed by the vendor's app, so a local
+ * Inspector gets one from MCPJam's relay, under the `web-clients` tunnel scope,
+ * with no setup from the member (the harness proxy decides the same way):
  *
  *   - the first caller that brings a member's bearer (a turn, or the pane's
  *     status check) opens the tunnel, so it is usually up before the first send;
@@ -20,6 +22,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { configuredInspectorPublicUrl } from "../../utils/inspector-public-url.js";
+import { isPubliclyReachableUrl } from "../../utils/localhost-check.js";
 import { logger } from "../../utils/logger.js";
 import { CLOSE_REPLACED } from "../relay-client.js";
 import { ensureScopedTunnel } from "../ensure-server-tunnel.js";
@@ -33,12 +36,14 @@ export type WebClientsRelayState =
 
 const SCOPE = "web-clients";
 
-/** The configured origin, when the deployment names an http(s) one. */
+/** The configured origin, when the vendor's app can dial it. */
 function configuredOrigin(env: NodeJS.ProcessEnv): string | undefined {
   const configured = configuredInspectorPublicUrl(env);
   if (!configured || !URL.canParse(configured)) return undefined;
   const url = new URL(configured);
-  return /^https?:$/.test(url.protocol) ? url.origin : undefined;
+  return url.protocol === "https:" && isPubliclyReachableUrl(configured)
+    ? url.origin
+    : undefined;
 }
 
 /**

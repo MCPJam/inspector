@@ -241,9 +241,9 @@ async function publicAddressFor(
   relay: WebClientsRelay,
   bearer: string | undefined,
 ): Promise<string> {
-  let origin: string;
   try {
-    origin = await relay.ensureOrigin(bearer);
+    // Always HTTPS: the relay's, or a configured public HTTPS address.
+    return await relay.ensureOrigin(bearer);
   } catch (error) {
     if (error instanceof WebClientsRelayReplacedError) throw error;
     logger.warn("[web-clients] the relay tunnel could not open", {
@@ -253,12 +253,6 @@ async function publicAddressFor(
       "MCPJam couldn't connect this Inspector to its relay, so the vendor's app can't reach it. Check your internet connection, then send again.",
     );
   }
-  if (!origin.startsWith("https://")) {
-    throw new Error(
-      "The vendor's app can't reach this Inspector: its public address isn't HTTPS. Set MCPJAM_INSPECTOR_PUBLIC_URL to an HTTPS address or remove it, restart the Inspector, then send again.",
-    );
-  }
-  return origin;
 }
 
 export function createLocalWebClientEnvironmentFactory(

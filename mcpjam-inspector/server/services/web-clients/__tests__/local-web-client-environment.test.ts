@@ -395,14 +395,6 @@ describe("the local Inspector's startup", () => {
     await expect(webClientEnvironmentFor(turn)).rejects.toThrow("Sign in to use ChatGPT web.");
   });
 
-  it("stops a turn whose configured address isn't HTTPS", async () => {
-    const factory = createLocalWebClientEnvironmentFactory({
-      env: { MCPJAM_INSPECTOR_PUBLIC_URL: "http://localhost:6274" },
-      gate: async () => "user_1",
-    });
-    await expect(factory(turn)).rejects.toThrow(/public address isn't HTTPS/);
-  });
-
   it("dials the relay with the turn's bearer when no address is configured", async () => {
     const ensureOrigin = vi.fn(async () => "https://abc.tunnels.mcpjam.com");
     const factory = createLocalWebClientEnvironmentFactory({
