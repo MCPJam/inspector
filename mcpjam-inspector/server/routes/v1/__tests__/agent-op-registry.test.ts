@@ -168,6 +168,7 @@ describe("agent op registry", () => {
     expect([...WRITE_OPERATION_NAMES].sort()).toEqual(
       [
         "backtest_eval_run",
+        "export_report",
         "generate_publishing_pack",
         "update_publishing_pack",
         "save_publishing_pack_revision",

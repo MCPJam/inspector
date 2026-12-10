@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +8,7 @@ import type { ReportVersion } from "../report-version-api";
 
 const artifacts = vi.hoisted(() => ({
   fetchArtifact: vi.fn<(url: string) => Promise<Response>>(),
+  authFetch: vi.fn<(path: string, init?: RequestInit) => Promise<Response>>(),
   versions:
     vi.fn<
       (
@@ -20,7 +20,10 @@ const artifacts = vi.hoisted(() => ({
 vi.mock("@/lib/artifact-urls", () => ({
   fetchArtifact: artifacts.fetchArtifact,
   useArtifactQuery: artifacts.versions,
+  registerArtifactUrls: vi.fn(),
+  useFreshArtifactUrl: (url: string | null) => url,
 }));
+vi.mock("@/lib/session-token", () => ({ authFetch: artifacts.authFetch }));
 vi.mock("@/lib/clipboard", () => ({ copyToClipboard: async () => true }));
 
 const DAY = 86_400_000;
@@ -43,9 +46,9 @@ function version(n: number, overrides: Partial<ReportVersion> = {}) {
   } satisfies ReportVersion;
 }
 
-const json = (body: unknown) =>
+const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
-    status: 200,
+    status,
     headers: { "content-type": "application/json" },
   });
 
@@ -62,18 +65,9 @@ async function settle(step: () => void | Promise<void>) {
 
 const PROJECT = "k17abcdefghijklmnop";
 
-function renderReader(
-  versions: ReportVersion[] | undefined,
-  toolbar?: (current: ReportVersion) => ReactNode,
-) {
+function renderReader(versions: ReportVersion[] | undefined) {
   return settle(() => {
-    render(
-      <ReportReaderView
-        versions={versions}
-        projectId={PROJECT}
-        toolbar={toolbar}
-      />,
-    );
+    render(<ReportReaderView versions={versions} projectId={PROJECT} />);
   });
 }
 
@@ -82,6 +76,7 @@ beforeEach(() => {
   artifacts.fetchArtifact.mockImplementation(async () =>
     json(acmeNotesReport()),
   );
+  artifacts.authFetch.mockReset();
 });
 
 describe("ReportReaderView", () => {
@@ -150,18 +145,15 @@ describe("ReportReaderView", () => {
     expect(screen.queryByText("You're reading version 1")).toBeNull();
   });
 
-  it("names a draft as one", async () => {
-    await renderReader(
-      [version(1, { status: "draft", publishedAt: null })],
-      (current) => <span>Tools for version {current.version}</span>,
-    );
+  it("names a draft as one, with nothing to export", async () => {
+    await renderReader([version(1, { status: "draft", publishedAt: null })]);
     expect(screen.getByRole("combobox", { name: "Version" })).toHaveTextContent(
       "Version 1, draft",
     );
     expect(
       screen.getByText("Drafted Dec 11, 2025, not published"),
     ).toBeVisible();
-    expect(screen.getByText("Tools for version 1")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Export PDF" })).toBeNull();
     expect(
       screen.getByRole("heading", { level: 2, name: "Methodology" }),
     ).toBeVisible();
@@ -208,6 +200,112 @@ describe("ReportReaderView", () => {
     await renderReader([version(1)]);
     const failure = screen.getByTestId("report-load-failure");
     expect(failure).toHaveTextContent("Check your connection, then try again.");
+    expect(failure).not.toHaveTextContent("offline");
+  });
+
+  it("exports a published version and then links to its PDF", async () => {
+    const current = version(2);
+    artifacts.authFetch.mockResolvedValueOnce(
+      json({
+        reportId: current.reportId,
+        version: 2,
+        fileName: "evaluation-report-v2.pdf",
+        url: "https://files.example/version-2.pdf",
+        reused: false,
+      }),
+    );
+    await renderReader([current]);
+    await settle(() =>
+      fireEvent.click(screen.getByRole("button", { name: "Export PDF" })),
+    );
+    expect(artifacts.authFetch).toHaveBeenCalledWith(
+      `/api/v1/projects/${PROJECT}/reports/${current.reportId}/export`,
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ version: 2 }),
+      }),
+    );
+    expect(screen.getByRole("link", { name: "Download PDF" })).toHaveAttribute(
+      "href",
+      "https://files.example/version-2.pdf",
+    );
+  });
+
+  it("links to a PDF an earlier export stored", async () => {
+    await renderReader([
+      version(1, { pdfUrl: "https://files.example/version-1.pdf" }),
+    ]);
+    expect(screen.getByRole("link", { name: "Download PDF" })).toHaveAttribute(
+      "href",
+      "https://files.example/version-1.pdf",
+    );
+    expect(screen.queryByRole("button", { name: "Export PDF" })).toBeNull();
+  });
+
+  it("says why an export failed and offers Try again when it can help", async () => {
+    artifacts.authFetch.mockResolvedValueOnce(
+      json(
+        {
+          code: "INTERNAL_ERROR",
+          message:
+            "The PDF export failed. Export this version again.",
+        },
+        500,
+      ),
+    );
+    await renderReader([version(1)]);
+    await settle(() =>
+      fireEvent.click(screen.getByRole("button", { name: "Export PDF" })),
+    );
+    const failure = screen.getByTestId("report-export-failure");
+    expect(failure).toHaveTextContent("Couldn't export the PDF");
+    expect(failure).toHaveTextContent(
+      "Export this version again.",
+    );
+    artifacts.authFetch.mockResolvedValueOnce(
+      json({ url: "https://files.example/version-1.pdf" }),
+    );
+    await settle(() =>
+      fireEvent.click(
+        within(failure).getByRole("button", { name: "Try again" }),
+      ),
+    );
+    expect(artifacts.authFetch).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId("report-export-failure")).toBeNull();
+    expect(screen.getByRole("link", { name: "Download PDF" })).toBeVisible();
+  });
+
+  it("gives no Try again when the Inspector can't print", async () => {
+    artifacts.authFetch.mockResolvedValueOnce(
+      json(
+        {
+          code: "FEATURE_NOT_SUPPORTED",
+          message:
+            "Install Chromium on the Inspector server with npx playwright install chromium, then export the PDF again.",
+        },
+        422,
+      ),
+    );
+    await renderReader([version(1)]);
+    await settle(() =>
+      fireEvent.click(screen.getByRole("button", { name: "Export PDF" })),
+    );
+    const failure = screen.getByTestId("report-export-failure");
+    expect(failure).toHaveTextContent("npx playwright install chromium");
+    expect(
+      within(failure).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+    expect(screen.getByRole("button", { name: "Export PDF" })).toBeEnabled();
+  });
+
+  it("says to check the connection when the Inspector doesn't answer", async () => {
+    artifacts.authFetch.mockRejectedValueOnce(new TypeError("offline"));
+    await renderReader([version(1)]);
+    await settle(() =>
+      fireEvent.click(screen.getByRole("button", { name: "Export PDF" })),
+    );
+    const failure = screen.getByTestId("report-export-failure");
+    expect(failure).toHaveTextContent("Check your connection and try again.");
     expect(failure).not.toHaveTextContent("offline");
   });
 

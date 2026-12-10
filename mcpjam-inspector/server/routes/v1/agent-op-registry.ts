@@ -252,6 +252,7 @@ import {
   getReportOperation,
   listReportsOperation,
   continueReportOperation,
+  exportReportOperation,
   type PlatformOperation,
 } from "@mcpjam/sdk/platform";
 import type {
@@ -2752,6 +2753,7 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
   },
   { operation: getReportOperation, tier: "direct" },
   { operation: listReportsOperation, tier: "direct" },
+  { operation: exportReportOperation, tier: "direct" },
   {
     operation: continueReportOperation,
     tier: "gated",

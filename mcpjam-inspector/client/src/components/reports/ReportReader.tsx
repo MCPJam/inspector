@@ -31,6 +31,8 @@ import {
 } from "./report-version-api";
 import { ReportSections } from "./ReportSections";
 
+import { ExportPdf } from "./ExportPdf";
+
 export function versionLabel(version: ReportVersion): string {
   return version.status === "draft"
     ? `Version ${version.version}, draft`
@@ -160,7 +162,18 @@ export function ReportReaderView({
         <span className="text-sm text-muted-foreground">
           {versionNote(current)}
         </span>
-        {toolbar ? <div className="ml-auto">{toolbar(current)}</div> : null}
+        {(current.status === "published" || toolbar) && (
+          <div className="ml-auto">
+            {toolbar?.(current)}
+            {current.status === "published" && (
+              <ExportPdf
+                key={reportVersionKey(current)}
+                projectId={projectId}
+                version={current}
+              />
+            )}
+          </div>
+        )}
       </div>
       {current.version !== latest.version ? (
         <Alert layout="detailed" tone="info" className="mb-8">

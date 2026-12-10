@@ -1,10 +1,11 @@
 /**
  * The evaluation report operations: start a report on a saved server, read
- * it, list a project's reports and answer the step it waits at. A report
- * finds the product's features (checkpoint 1), proposes personas and goals
- * (checkpoint 2), runs one swarm run with a conformance run, drafts the report
- * when the runs settle and publishes it after a review (checkpoint 3). Every
- * one is behind the `evaluation-reports` beta, which the backend answers.
+ * it, list a project's reports, answer the step it waits at and export a
+ * published version as a PDF. A report finds the product's features
+ * (checkpoint 1), proposes personas and goals (checkpoint 2), runs one swarm
+ * run with a conformance run, drafts the report when the runs settle and
+ * publishes it after a review (checkpoint 3). Every one is behind the
+ * `evaluation-reports` beta, which the backend answers.
  */
 import { z } from "zod";
 import {
@@ -30,7 +31,11 @@ import {
 import { derivePermalinks, type PlatformResourceRef } from "./permalinks.js";
 import { operationInputError } from "./resource-selectors.js";
 import type { SelectedProjectInfo } from "./show-servers.js";
-import type { PlatformReport, PlatformReportSummary } from "./report-types.js";
+import type {
+  PlatformReport,
+  PlatformReportPdf,
+  PlatformReportSummary,
+} from "./report-types.js";
 
 const text = z.string().trim().min(1);
 const note = z.string().trim().min(1).max(1_000);
@@ -261,6 +266,19 @@ const continueInput = z.object({
   review: reviewInput.optional(),
 });
 
+const exportInput = z.object({
+  project,
+  report,
+  version: z
+    .number()
+    .int()
+    .min(1)
+    .optional()
+    .describe(
+      "A published version's number. Defaults to the newest published version."
+    ),
+});
+
 export type CreateReportInput = z.infer<typeof createInput>;
 export type GetReportInput = z.infer<typeof getInput>;
 export type ListReportsInput = z.infer<typeof listInput>;
@@ -273,6 +291,8 @@ export type CreateReportResult = Scoped<{
 export type GetReportResult = Scoped<{ report: PlatformReport }>;
 export type ListReportsResult = Scoped<{ reports: PlatformReportSummary[] }>;
 export type ContinueReportResult = Scoped<{ report: PlatformReport }>;
+export type ExportReportInput = z.infer<typeof exportInput>;
+export type ExportReportResult = Scoped<{ pdf: PlatformReportPdf }>;
 
 /** A report's page in the app's Reports tab. */
 const reportLink = (report: PlatformReportSummary): PlatformResourceRef => ({
@@ -395,6 +415,31 @@ export const continueReportOperation: PlatformOperation<
       { signal: context.signal }
     );
     return { project: toSelectedProjectInfo(project), report: updated };
+  },
+};
+
+export const exportReportOperation: PlatformOperation<
+  ExportReportInput,
+  ExportReportResult
+> = {
+  name: "export_report",
+  title: "Export an evaluation report as a PDF",
+  description: `Export a published version of an evaluation report as a PDF: the newest published version, or \`version\`. The first export prints the version and stores the file on it; later exports return the same file. Returns a signed link to the PDF and a name to save it as. A draft can't be exported: publish it at report_review first. Printing needs Chromium where the Inspector runs. ${BETA}`,
+  readOnly: false,
+  // It stores a file once and charges nothing: a published version never
+  // changes, so every later export returns the same file.
+  risk: "none",
+  permalink: derivePermalinks((result) => [{
+    type: "evaluation_report", id: result.pdf.reportId, projectId: result.project.id,
+  }]),
+  inputSchema: exportInput,
+  async execute(input, context) {
+    const { project } = await resolveProjectOrThrow(context, input.project);
+    const pdf = await context.client.exportReport(
+      { projectId: project.id, reportId: input.report, version: input.version },
+      { signal: context.signal }
+    );
+    return { project: toSelectedProjectInfo(project), pdf };
   },
 };
 
