@@ -1,12 +1,18 @@
 /**
- * One report: at each step the centre and the right rail show what the report
- * is doing, inside the frame every step shares.
+ * One report. Checkpoint 1 gets its own view, which keeps its edits until the
+ * inventory is approved; every other step shows what the report is doing in
+ * the centre and on the right, inside the same frame.
  */
 import { FileText } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useAppNavigate } from "@/lib/app-navigation";
+import {
+  ApprovedInventory,
+  InventoryCheckpoint,
+  inventoryApproved,
+} from "./InventoryCheckpoint";
 import { ReportFrame, type ReportPageProps } from "./ReportFrame";
 import { SearchProgress } from "./SearchProgress";
 import {
@@ -19,7 +25,7 @@ import { Prose, ReportSlot, SectionHeading } from "./report-parts";
 import { NowCard } from "./report-rails";
 import { PERSONAS_SECTION } from "./report-status";
 
-/** What the centre shows at each step. */
+/** What the centre shows for the steps without a checkpoint. */
 function StepCenter({ report }: { report: ReportView }) {
   switch (report.step) {
     case "coverage":
@@ -39,6 +45,7 @@ function StepCenter({ report }: { report: ReportView }) {
               Checkpoint 2 opens when they're ready.
             </Prose>
           </section>
+          <ApprovedInventory report={report} />
         </div>
       );
     case "launching":
@@ -66,11 +73,16 @@ function StepCenter({ report }: { report: ReportView }) {
         </ReportSlot>
       );
     default:
-      return null;
+      return inventoryApproved(report) ? (
+        <ApprovedInventory report={report} />
+      ) : null;
   }
 }
 
 function ReportBody(props: ReportPageProps) {
+  if (props.report.step === "inventory_review") {
+    return <InventoryCheckpoint key={props.report.reportId} {...props} />;
+  }
   return (
     <ReportFrame
       {...props}
