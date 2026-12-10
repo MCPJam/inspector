@@ -246,7 +246,7 @@ export function registerServerConnectCommands(servers: Command): void {
           // A failed status check says nothing about the request itself, which
           // keeps running in the cloud. The error still decides the exit code.
           await writeStillRunning(
-            `Could not check request ${created.connectionRequestId}; it continues in the cloud.\n`,
+            `Could not check request ${created.connectionRequestId}. Its current state is unknown.\n`,
           );
           throw error;
         }

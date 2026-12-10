@@ -1283,9 +1283,8 @@ test("server connect that gives up while discovering still prints the link once"
 });
 
 test("server connect whose first status check fails still prints the request id and link", async () => {
-  // The create went through, so the request runs in the cloud whatever the
-  // status endpoint says. Throwing before printing anything left a request the
-  // user could neither follow nor finish.
+  // Create succeeded, but an unavailable status endpoint does not tell us
+  // whether the request is still running. Keep the ID available for recovery.
   const fixture = await startConnectionFixture({
     created: {
       connectionRequestId: "scr_1",
@@ -1308,6 +1307,10 @@ test("server connect whose first status check fails still prints the request id 
     assert.match(
       run.stderr,
       /If the server needs sign-in or a project choice, open:/,
+    );
+    assert.match(
+      run.stderr,
+      /Could not check request scr_1\. Its current state is unknown\./,
     );
     assert.match(run.stderr, /connect-status --request scr_1/);
     assert.match(run.stderr, /connect-cancel --request scr_1/);
