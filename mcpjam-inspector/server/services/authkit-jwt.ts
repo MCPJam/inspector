@@ -263,7 +263,7 @@ export async function verifyAuthKitToken(
     ? [deps.clientId, ...mcpResource]
     : deps.clientId;
 
-  let payload;
+  let payload: JWTPayload;
   try {
     ({ payload } = await jwtVerify(token, getKey, {
       issuer: unverifiedIssuer,
