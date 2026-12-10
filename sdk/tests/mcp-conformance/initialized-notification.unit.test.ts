@@ -297,6 +297,18 @@ describe("Notification POST Accepted grades the handshake's notification", () =>
     });
   });
 
+  it("could not verify acceptance after a JSON-RPC error on HTTP 200", async () => {
+    const check = await run({ initialized: "error-200" });
+
+    // The server refused, so this is not the 202 rule's case to fail.
+    expect(check).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      details: { status: 200 },
+      error: { message: expect.stringContaining("refused the notification") },
+    });
+  });
+
   it("fails a 202 that carries a body", async () => {
     const check = await run({ initialized: "accepted-with-body" });
 

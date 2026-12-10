@@ -30,6 +30,7 @@ export interface LifecycleServerOptions {
     | "accepted-with-body"
     | "ok-200"
     | "ok-200-json"
+    | "error-200"
     | "http-400"
     | "http-503"
     | "unreachable";
@@ -153,6 +154,16 @@ export function createLifecycleServer(
       if (options.initialized === "unreachable") throw new Unreachable();
       if (options.initialized === "http-400") return { status: 400 };
       if (options.initialized === "http-503") return { status: 503 };
+      if (options.initialized === "error-200") {
+        // Refused in the body, but on HTTP 200 instead of an HTTP error.
+        return {
+          status: 200,
+          body: {
+            jsonrpc: "2.0",
+            error: { code: -32600, message: "Notification not accepted" },
+          },
+        };
+      }
       if (session !== undefined) ready.add(session);
       stateless += 1;
       if (options.initialized === "accepted-with-body") {
