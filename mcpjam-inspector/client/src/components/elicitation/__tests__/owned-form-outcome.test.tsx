@@ -231,6 +231,38 @@ describe("owned form response outcome", () => {
       expect(outcomes()).toEqual([]);
     });
 
+    it("does not count an answer whose form closed while its lookup failed", async () => {
+      let fail!: (error: unknown) => void;
+      state.lookup = new Promise((_, reject) => (fail = reject));
+      const view = render(
+        <OwnedPluginFormHost projectId="project" workspaceId="workspace" />,
+      );
+      fireEvent.change(await screen.findByLabelText(/note/i), {
+        target: { value: "hello" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Accept", exact: true }));
+      view.unmount();
+      fail(new Error("503"));
+      await settled();
+      expect(state.mutate).not.toHaveBeenCalled();
+      expect(outcomes()).toEqual([]);
+    });
+
+    it("does not send an Accept whose lookup failed, and counts the failure", async () => {
+      state.lookup = Promise.reject(new Error("503"));
+      render(<OwnedPluginFormHost projectId="project" workspaceId="workspace" />);
+      fireEvent.change(await screen.findByLabelText(/note/i), {
+        target: { value: "hello" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Accept", exact: true }));
+      await waitFor(() =>
+        expect(outcomes()).toEqual([
+          expect.objectContaining({ outcome: "failure", error_code: "other" }),
+        ]),
+      );
+      expect(state.mutate).not.toHaveBeenCalled();
+    });
+
     it("records a failure when the server never accepts the retry", async () => {
       const chat = codexChat();
       await answer("Accept", "codex", 0);

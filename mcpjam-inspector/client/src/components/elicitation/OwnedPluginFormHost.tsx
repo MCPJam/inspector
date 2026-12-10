@@ -379,9 +379,15 @@ function OwnedRequest({
       },
       async () => {
         if (answer.action === "accept") {
-          const owned = await resolveTarget();
+          let owned: Awaited<ReturnType<typeof resolveTarget>> | undefined;
+          try {
+            owned = await resolveTarget();
+          } catch (error) {
+            if (answerRef.current) throw error;
+          }
           // The request closed during the lookup, which withdrew the answer.
-          if (!answerRef.current) throw new DOMException(undefined, "AbortError");
+          if (!owned || !answerRef.current)
+            throw new DOMException(undefined, "AbortError");
           applied = legacyFormAnswerApplied(owned);
         }
         await sendResponse(answer);
