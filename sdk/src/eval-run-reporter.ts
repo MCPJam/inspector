@@ -23,7 +23,7 @@ import {
   generateExternalRunId,
   printRunUrl,
   projectRunVerdict,
-  reportEvalResults,
+  submitEvalReport,
   reportCaseRunEvaluations,
   startEvalRun,
   requireReportingCapabilities,
@@ -574,7 +574,7 @@ class EvalRunReporterImpl implements EvalRunReporter {
       };
 
       try {
-        const oneShotResult = await reportEvalResults(reportInput);
+        const oneShotResult = await submitEvalReport(reportInput);
         this.reportingError = undefined;
         this.acknowledgedCount += this.buffered.length;
         this.buffered = [];

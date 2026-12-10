@@ -1306,7 +1306,7 @@ async function reportEvalResultsInternal(
   return finishReportedRun(config, input, finalized);
 }
 
-export async function reportEvalResults(
+export async function submitEvalReport(
   input: ReportEvalResultsInput
 ): Promise<ReportEvalResultsOutput> {
   try {
@@ -1323,9 +1323,27 @@ export async function reportEvalResults(
   }
 }
 
+/** Reports a run, or returns null without sending anything when disabled. */
+export function reportEvalResults(
+  input: ReportEvalResultsInput & { enabled: false }
+): Promise<null>;
+export function reportEvalResults(
+  input: ReportEvalResultsInput & { enabled?: true }
+): Promise<ReportEvalResultsOutput>;
+export function reportEvalResults(
+  input: ReportEvalResultsInput
+): Promise<ReportEvalResultsOutput | null>;
+export async function reportEvalResults(
+  input: ReportEvalResultsInput
+): Promise<ReportEvalResultsOutput | null> {
+  if (input.enabled === false) return null;
+  return submitEvalReport(input);
+}
+
 export async function reportEvalResultsSafely(
   input: ReportEvalResultsInput
 ): Promise<ReportEvalResultsOutput | null> {
+  if (input.enabled === false) return null;
   try {
     return await reportEvalResultsInternal(input);
   } catch (error) {

@@ -3,7 +3,7 @@ import type {
   EvalReportingReceipt,
   ReportEvalResultsInput,
 } from "./eval-reporting-types.js";
-import { reportEvalResults } from "./report-eval-results.js";
+import { submitEvalReport } from "./report-eval-results.js";
 
 /** Safe for logs: transport error bodies may contain credentials or trace content. */
 export function reportingReceiptError(_error: unknown): {
@@ -60,7 +60,7 @@ export async function captureEvalReporting(
     : 0;
   try {
     input = snapshotReportingInput(input);
-    const report = await reportEvalResults(input);
+    const report = await submitEvalReport(input);
     return {
       receipt: {
         schemaVersion: 1,
