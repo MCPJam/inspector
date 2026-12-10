@@ -776,6 +776,12 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
   list_climbs: "The Climbs page lists climbs; agents read them on the API, CLI and MCP.",
   submit_climb_round: "A round starts a paid eval run on a mock; a coding agent submits it on the API, CLI and MCP, behind an approval.",
   stop_climb: "A climb is stopped from the Climbs page; agents stop one on the API, CLI and MCP.",
+
+  // Evaluation reports (beta): no v1 route serves them yet. The change that mounts the routes decides these.
+  create_report: "No v1 route starts a report yet, and starting one spends on a web search.",
+  get_report: "No v1 route serves a report yet, so chat could only answer with a 404.",
+  list_reports: "No v1 route lists reports yet, so chat could only answer with a 404.",
+  continue_report: "No v1 route answers a report's step yet, and approving goals_review launches paid runs.",
 };
 
 const OPERATIONS_BY_ID = new Map(

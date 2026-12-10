@@ -82,6 +82,11 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   list_climbs: { command: "cloud climbs list" },
   submit_climb_round: { command: "cloud climbs round" },
   stop_climb: { command: "cloud climbs stop" },
+  // ── Evaluation reports (beta) ───────────────────────────────────────────
+  create_report: { command: "cloud reports create" },
+  get_report: { command: "cloud reports get" },
+  list_reports: { command: "cloud reports list" },
+  continue_report: { command: "cloud reports continue" },
   // `default` runs the same operation as `rename`, with `isDefault` in place
   // of a name.
   list_server_accounts: { command: "cloud server-accounts list" },
