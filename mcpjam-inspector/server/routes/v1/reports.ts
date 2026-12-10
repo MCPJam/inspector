@@ -165,6 +165,8 @@ const draftSchema = z.strictObject({
     }),
   ]),
   goal: z.strictObject({ name: z.string().optional(), goal: z.string() }),
+  /** Sent back as `proposals.drafts` returned it. */
+  noMcpTool: z.boolean().optional(),
 });
 
 const goalsSchema = z
