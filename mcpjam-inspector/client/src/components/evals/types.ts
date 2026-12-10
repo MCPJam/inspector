@@ -4,6 +4,7 @@ import type {
   RequestedModelSelection,
 } from "@mcpjam/sdk/browser";
 import type { CaseSource } from "@mcpjam/sdk/contract";
+import type { PlatformJudgeResults } from "@mcpjam/sdk/platform";
 import type {
   EvalSuiteFileCaseImport,
   SuiteGatePolicyV1,
@@ -603,6 +604,11 @@ export type EvalIterationUsage = {
 };
 export type EvalIteration = {
   _id: string;
+  /**
+   * Where this iteration stands with each judge, as the platform decides it.
+   * Absent from a platform that predates it, and from reads that don't carry it.
+   */
+  judges?: PlatformJudgeResults;
   testCaseId?: string;
   projectId?: string;
   testCaseSnapshot?: {
