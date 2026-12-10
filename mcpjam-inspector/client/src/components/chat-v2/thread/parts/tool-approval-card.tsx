@@ -36,9 +36,10 @@ export function ToolApprovalCard({
   const [paramsExpanded, setParamsExpanded] = useState(false);
   const pending = visualState === "pending";
   const canExpand = pending && hasInput && paramCount > 0;
-  const source =
-    appToolAttribution?.appName ??
-    pageToolAttribution?.origin?.replace(/^https?:\/\//, "");
+  const sources = [
+    appToolAttribution?.appName,
+    pageToolAttribution?.origin?.replace(/^https?:\/\//, ""),
+  ].filter((source): source is string => Boolean(source));
   return (
     <div
       data-slot="tool-approval"
@@ -73,11 +74,15 @@ export function ToolApprovalCard({
                 {harnessTarget}
               </span>
             )}
-            {source && (
-              <span className="min-w-0 truncate text-xs text-foreground/75">
+            {sources.map((source) => (
+              <span
+                key={source}
+                className="min-w-0 truncate text-xs text-foreground/75"
+                title={source}
+              >
                 from {source}
               </span>
-            )}
+            ))}
           </span>
           {pending && (
             <span className="shrink-0 text-xs text-foreground/75">

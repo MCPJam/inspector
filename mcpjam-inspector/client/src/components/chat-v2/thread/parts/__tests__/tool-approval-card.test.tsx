@@ -54,4 +54,27 @@ describe("ToolApprovalCard", () => {
     expect(screen.getByText("Input")).toBeInTheDocument();
     expect(screen.getByText(/"swarms"/)).toBeInTheDocument();
   });
+
+  it("names both sources, each in full on hover", () => {
+    render(
+      <ToolApprovalCard
+        displayLabel="create_ticket"
+        appToolAttribution={{ appName: "Linear Issues Workspace" }}
+        pageToolAttribution={{ origin: "https://app.example.com" }}
+        paramCount={0}
+        hasInput={false}
+        inputData={undefined}
+        visualState="pending"
+        onDecision={() => {}}
+      />,
+    );
+    expect(screen.getByText("from Linear Issues Workspace")).toHaveAttribute(
+      "title",
+      "Linear Issues Workspace",
+    );
+    expect(screen.getByText("from app.example.com")).toHaveAttribute(
+      "title",
+      "app.example.com",
+    );
+  });
 });
