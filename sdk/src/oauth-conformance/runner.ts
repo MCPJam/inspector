@@ -980,6 +980,11 @@ export class OAuthConformanceTest {
             const recordCallbackStateCount = (count: number) => {
               callbackStateParameterCount = count;
             };
+            // The strategy calls this before it checks the callback, so S306
+            // still sees an error callback that fails sign-in.
+            const recordCallbackIss = (iss: string | undefined) => {
+              authorizationResponse = iss ? { iss } : {};
+            };
             const authorizationResult =
               this.config.auth.mode === "interactive"
                 ? await interactiveSession!.authorize({
@@ -987,6 +992,7 @@ export class OAuthConformanceTest {
                     expectedState: state.state,
                     recordCallbackCodeCount,
                     recordCallbackStateCount,
+                    recordCallbackIss,
                     timeoutMs: this.config.stepTimeout,
                     openUrl: this.config.auth.openUrl,
                     signal: this.config.signal,
@@ -1000,9 +1006,11 @@ export class OAuthConformanceTest {
                     expectedState: state.state,
                     recordCallbackCodeCount,
                     recordCallbackStateCount,
+                    recordCallbackIss,
                     request: trackedRequest,
                   });
 
+            // A strategy passed in through deps may not call recordCallbackIss.
             authorizationResponse = authorizationResult.iss
               ? { iss: authorizationResult.iss }
               : {};

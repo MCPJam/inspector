@@ -69,6 +69,43 @@ const ROWS: Array<{
     message:
       "Sign-in did not get back to the callback, so there was no authorization response to read. Fix the failed step and run again.",
   },
+  // An error callback fails sign-in, but it is still an authorization
+  // response, so its iss is graded like any other.
+  {
+    row: "P1: an error callback has iss and the metadata says true",
+    server: {
+      authorizeFailure: "error-redirect",
+      authorizationResponseIss: true,
+      authorizationServerMetadata: { [FIELD]: true },
+    },
+    modern: "Pass",
+  },
+  {
+    row: "F1: an error callback has iss and the metadata has no field",
+    server: {
+      authorizeFailure: "error-redirect",
+      authorizationResponseIss: true,
+    },
+    modern: "Fail",
+    message: `The authorization response had iss, but the authorization server metadata has no ${FIELD}. Set it to true.`,
+  },
+  {
+    row: "F1: an error callback has iss and the metadata says false",
+    server: {
+      authorizeFailure: "error-redirect",
+      authorizationResponseIss: true,
+      authorizationServerMetadata: { [FIELD]: false },
+    },
+    modern: "Fail",
+    message: `The authorization response had iss, but the authorization server metadata sets ${FIELD} to false. Set it to true.`,
+  },
+  {
+    row: "S1: an error callback has no iss",
+    server: { authorizeFailure: "error-redirect" },
+    modern: "Skip",
+    message:
+      "The authorization response had no iss, so this rule does not apply.",
+  },
 ];
 
 // The OAuth fake runs over TLS: from 2025-06-18 on, sign-in stops at an
@@ -155,6 +192,16 @@ describe("S306: iss in the authorization response is advertised in metadata", ()
       } else if (server.authorizeFailure) {
         expect(authorize.length, trace).toBeGreaterThan(0);
         expect(token).toEqual([]);
+        // Grading the callback never rescues the sign-in.
+        const signIn = result.steps.find(
+          ({ step }) => step === "received_authorization_code"
+        );
+        expect(signIn?.status, trace).toBe("failed");
+        if (server.authorizeFailure === "error-redirect") {
+          expect(signIn?.error?.message).toBe(
+            "Authorization server redirected to the callback URL without a code parameter"
+          );
+        }
       } else {
         // Sign-in went through: the row is about the callback, not a
         // sign-in that stopped early.
