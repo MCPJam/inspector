@@ -187,9 +187,9 @@ describe("the launch", () => {
     data["swarmRuns:getSwarmRun"] = null;
     state.authFetch.mockImplementation(async () => answer(at.launching()));
     show(at.launching("No credits left on this project."));
-    expect(screen.getByText("The swarm run didn't start.")).toBeInTheDocument();
+    expect(screen.getByText("The swarm run is unavailable. Check the launch details and retry.")).toBeInTheDocument();
     expect(
-      screen.getByText("The conformance run didn't start."),
+      screen.getByText("The report is waiting for its conformance run. Check the launch details and retry."),
     ).toBeInTheDocument();
     // Nothing waits for a draft until the runs start.
     expect(screen.queryByTestId("report-waiting")).toBeNull();
@@ -260,7 +260,7 @@ describe("what the draft waits for", () => {
   it("names the cut-off", () => {
     show(at.later("running", { waitingFor: ["runs"] }));
     expect(screen.getByTestId("report-waiting")).toHaveTextContent(
-      "If anything is still going at Dec 5, 15:10, 24 hours after the runs started, the draft is written with what exists.",
+      "After Dec 5, 15:10, the draft uses the results available.",
     );
     expect(waitLine("runs")).toHaveTextContent(
       "Swarm run5 of 8 sessions finished.",

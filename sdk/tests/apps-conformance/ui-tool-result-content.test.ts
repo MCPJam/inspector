@@ -105,6 +105,42 @@ describe("ui-tool-result-content-present: grading", () => {
     expect(check.details).toMatchObject({ missingInput: "login" });
   });
 
+  it("fails on an empty result even when another UI tool's call was refused for login", () => {
+    for (const outcomes of [
+      [
+        { toolName: UI_TOOL, error: new MCPAuthError("Unauthorized", 401) },
+        { toolName: "other", result: { content: [] } },
+      ],
+      [
+        { toolName: "other", result: { content: [] } },
+        { toolName: UI_TOOL, error: new MCPAuthError("Unauthorized", 401) },
+      ],
+    ]) {
+      const check = grade(
+        outcomes,
+        [{ toolName: UI_TOOL }, { toolName: "other" }],
+        [UI_TOOL, "other"],
+      );
+      expect(check.status).toBe("failed");
+      expect(check.error?.message).toBe(
+        "Tool other returned an empty content array. A UI tool must still return at least one content item.",
+      );
+    }
+  });
+
+  it("W1: could not run, not passed, when one UI tool passes and another is refused for login", () => {
+    const check = grade(
+      [
+        { toolName: "other", result: { content: TEXT } },
+        { toolName: UI_TOOL, error: new MCPAuthError("Unauthorized", 401) },
+      ],
+      [{ toolName: UI_TOOL }, { toolName: "other" }],
+      [UI_TOOL, "other"],
+    );
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.details).toMatchObject({ missingInput: "login" });
+  });
+
   it("W2: could not run, never passes, when the named tool is not a UI tool", () => {
     const check = grade([], [{ toolName: "plain" }]);
     expect(verdict(check)).toBe("could-not-run");
