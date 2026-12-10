@@ -24,6 +24,7 @@ export function ReportsApp() {
     created.ontoolresult = async result => {
       generation.current++; setReport(null); setError(""); setBusy(false);
       if (result.isError) {
+        setLocation({}); setFindingId("");
         const first = result.content?.find(block => block.type === "text");
         setError(first?.type === "text" ? first.text : "Refresh the report to try again.");
       } else setLocation((result.structuredContent ?? {}) as Location);
@@ -36,12 +37,14 @@ export function ReportsApp() {
   useEffect(() => {
     if (!app || location.view !== "workspace" || !row) return;
     let alive = true;
+    const selection = generation.current;
+    const current = () => alive && selection === generation.current;
     setBusy(true); setError(""); setReport(null); setFindingId("");
     void callReport<{ report: PlatformReport }>(app, "load_report", {
       projectId: row.projectId, reportId: row.reportId, ...(location.version ? { version: location.version } : {}),
-    }).then(data => { if (alive) setReport(data.report); })
-      .catch((e: Error) => { if (alive) setError(e.message); })
-      .finally(() => { if (alive) setBusy(false); });
+    }).then(data => { if (current()) setReport(data.report); })
+      .catch((e: Error) => { if (current()) setError(e.message); })
+      .finally(() => { if (current()) setBusy(false); });
     return () => { alive = false; };
   }, [app, location.view, row, location.version, refresh]);
   useEffect(() => { setWebError(""); return report ? publishFindingTools(report, pick, e => setWebError(e.message)) : undefined; }, [report, pick]);
@@ -57,10 +60,11 @@ export function ReportsApp() {
   }
   async function expand() {
     if (!app || !row) return;
+    const selection = generation.current;
     try {
       if (app.getHostContext()?.availableDisplayModes?.includes("fullscreen")) await app.requestDisplayMode({ mode: "fullscreen" });
-      setLocation({ ...location, view: "workspace" });
-    } catch (e) { setError(e instanceof Error ? e.message : "Could not open the report."); }
+      if (selection === generation.current) setLocation({ ...location, view: "workspace" });
+    } catch (e) { if (selection === generation.current) setError(e instanceof Error ? e.message : "Could not open the report."); }
   }
   const current = report?.document?.findings.find(f => f.id === findingId);
   return <main aria-busy={busy}>
@@ -74,7 +78,7 @@ export function ReportsApp() {
     {location.reports?.map(r => <button key={r.reportId} onClick={() => setLocation({ view: "workspace", report: r })}>
       {r.productName} <small>{r.step.replaceAll("_", " ")}</small></button>)}
     {location.reports?.length === 0 && <p>No reports in this project yet.</p>}
-    {location.view === "workspace" && <button onClick={() => setRefresh(n => n + 1)}>Refresh report</button>}
+    {location.view === "workspace" && row && <div className="report-buttons"><button onClick={() => void openProject(row.projectId)}>Back to reports</button><button onClick={() => setRefresh(n => n + 1)}>Refresh report</button></div>}
     {report && <><p>{report.step.replaceAll("_", " ")}{report.documentVersion && ` · Version ${report.documentVersion}`}</p>
       {report.document && <section aria-label="Findings"><h2>Findings</h2>
         {report.document.findings.map(f => <button aria-pressed={findingId === f.id} key={f.id} onClick={() => pick(f.id)}>{f.title}</button>)}
