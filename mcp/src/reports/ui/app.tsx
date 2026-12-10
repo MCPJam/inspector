@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import { Inventory } from "./inventory";
 import { ResearchForm, type ResearchRequest } from "./research-form";
@@ -53,7 +53,8 @@ export function ReportsApp() {
       .finally(() => { if (current()) setBusy(false); });
     return () => { alive = false; };
   }, [app, location.view, row, location.version, refresh]);
-  useEffect(() => { setWebError(""); return report && location.view === "workspace" ? publishFindingTools(report, pick, e => setWebError(e.message)) : undefined; }, [report, pick, location.view]);
+  // Remove the prior document’s browser tools before its replacement becomes visible.
+  useLayoutEffect(() => { setWebError(""); return report && location.view === "workspace" ? publishFindingTools(report, pick, e => setWebError(e.message)) : undefined; }, [report, pick, location.view]);
   useEffect(() => {
     if (!row || location.view !== "workspace" || location.version) return;
     let timer: ReturnType<typeof setInterval> | undefined;
