@@ -32,23 +32,66 @@ URL, and the user must be allowed to use the project; without one the answer is
 served at `/.well-known/oauth-protected-resource/mcp/<connectorId>`. A
 `capability` connector treats its unguessable id as the credential and is for
 internal tests only. Every connector answers `404` unless
-`web-clients-enabled` is on.
+`web-clients-enabled` is on for the member who created it.
 
-## Run it locally behind a tunnel
+## Run Claude web or ChatGPT web from a local Inspector
 
-A local Inspector can register a capability connector for any MCP server it
-can reach, so a person or an agent can point Claude web or ChatGPT web at it.
+A local Inspector (`npx @mcpjam/inspector`, or `npm run dev:worktree -w
+@mcpjam/inspector -- <N> --no-worker`) runs Claude web and ChatGPT web turns
+itself (`local-web-client-environment.ts`) for a signed-in member who has the
+PostHog flag `web-clients-enabled`. There is no flag file, tunnel or setting
+to prepare:
 
-1. Turn the flag on for this process with a flag file, then start the
-   Inspector (`npm run dev:worktree -w @mcpjam/inspector -- <N> --no-worker`, or
-   `npx @mcpjam/inspector`):
+- **The flag is per member.** Each turn, and each request the forwarding
+  endpoint answers, asks PostHog about the member who started it (for a
+  forwarded request, the member who created the connector). A guest or a
+  member without the flag gets a refusal saying the feature isn't on for the
+  account. A flag file (`MCPJAM_FEATURE_FLAGS_FILE`) still overrides PostHog.
+- **The public address is maintained automatically.** The vendor's MCP client reaches the
+  connector through MCPJam's relay under the `web-clients` scope. The
+  Inspector connects it when a web client pane opens or the first turn
+  starts, reconnects after a network drop, and renews its grant before it
+  expires. The relay admits only `/mcp/<connectorId>` and the protected
+  resource metadata paths. Self-hosted setups that already serve the
+  Inspector on a public HTTPS origin set `MCPJAM_INSPECTOR_PUBLIC_URL`
+  instead, and the relay is not used.
+- **Sign-in starts from the Playground.** A prompt sent while the vendor
+  account is signed out waits, a sign-in window opens on the vendor's
+  profile, and the prompt sends once sign-in finishes. The window is
+  Playwright's Chromium started as a plain browser with no automation flags,
+  so the member answers any human check themselves. The profile lives in
+  `~/.mcpjam/web-clients/<vendor>-profile`, or under
+  `MCPJAM_WEB_CLIENTS_PROFILE_DIR` when set to a folder outside the
+  repository (a turn refuses a profile inside it).
+- **Chromium installs in the background** when the Inspector starts. A turn
+  never waits on the install: while it runs, the turn stops with "The browser
+  for Claude web and ChatGPT web is still installing (N%). Send your message
+  again when it finishes." When the install failed or the executable is
+  missing, the turn names `npx playwright install chromium`
+  (`local-browser-launch.ts`). The failure kind is `browser_not_installed`,
+  which recovery does not retry.
 
-   ```sh
-   echo '{"web-clients-enabled": true}' > /tmp/mcpjam-flags.json
-   export MCPJAM_FEATURE_FLAGS_FILE=/tmp/mcpjam-flags.json
-   ```
+Each turn opens a browser window on the profile, adds the connector, sends
+the prompt and closes the window. Set `MCPJAM_WEB_CLIENTS_HEADLESS=true` to
+run without a window. A turn's browser drops Playwright's
+`--enable-automation` flag so it reuses the profile's cookies, but nothing
+answers a check for it: when the vendor asks for a sign-in or a human check,
+the turn stops with "Needs sign-in" and the Playground offers sign-in again.
 
-2. Register the server. The session token is the one in the Inspector's access
+A server reaches the vendor's app with the URL and headers this Inspector
+connects to it with, so a server must be connected over HTTP, with an access
+token rather than a refresh token. Each server keeps one connector per vendor,
+and a refreshed token replaces the old one in it. One turn at a time uses a
+profile: a turn that finds it open in another Inspector or a sign-in window
+stops as already running, and you send again once that one is done.
+
+## Drive the vendor app by hand (engineering)
+
+For debugging the endpoint without a turn, a local Inspector can register a
+capability connector for any MCP server it can reach. This is an engineering
+tool, not something members are asked to do.
+
+1. Register the server. The session token is the one in the Inspector's access
    link (or set `MCPJAM_SESSION_TOKEN` before starting it). Headers are kept in
    the Inspector's memory and never echoed back.
 
@@ -60,14 +103,12 @@ can reach, so a person or an agent can point Claude web or ChatGPT web at it.
    # {"connectorId":"…","path":"/mcp/…"}
    ```
 
-3. Expose the Inspector's port with any HTTPS tunnel (for example
-   `cloudflared tunnel --url http://localhost:6274`) and add
-   `https://<tunnel host>/mcp/<connectorId>` as a custom connector in the
-   vendor app. The endpoint answers before the Inspector's host allowlist, so
-   it answers on the tunnel host; the rest of the Inspector stays behind that
-   allowlist and its session token.
+2. Add `<public origin>/mcp/<connectorId>` as a custom connector in the vendor
+   app, where the public origin is the relay's or `MCPJAM_INSPECTOR_PUBLIC_URL`.
+   The endpoint answers before the Inspector's host allowlist; the rest of the
+   Inspector stays behind that allowlist and its session token.
 
-4. Tool calls are refused until a turn window is open. The runtime opens one per
+3. Tool calls are refused until a turn window is open. The runtime opens one per
    turn; driving the vendor app by hand, open one yourself. It approves only
    the tools in `allowTools`, or every call when the body is `{}`:
 
@@ -83,42 +124,6 @@ can reach, so a person or an agent can point Claude web or ChatGPT web at it.
 `DELETE /api/web-clients/local-connectors/<connectorId>` removes one. The
 registry lives in the process: a restart forgets it, and the vendor app then
 needs the connector removed and added again.
-
-## Run Claude web or ChatGPT web from a local Inspector
-
-With the flag file on at startup, a local Inspector runs Claude web and
-ChatGPT web turns itself (`local-web-client-environment.ts`): the browser is
-Chromium on this machine, on a profile you signed in to by hand, and each
-server the client uses gets a capability connector in the registry above.
-
-1. Sign in once per vendor. The profile lives in
-   `~/.mcpjam/web-clients/<vendor>-profile`, or under
-   `MCPJAM_WEB_CLIENTS_PROFILE_DIR` when you set it to a folder outside the
-   repository (a turn refuses a profile inside it):
-
-   ```sh
-   npx tsx --tsconfig server/tsconfig.json scripts/web-clients-local-tracer.ts --sign-in --vendor chatgpt
-   ```
-
-2. Turn the flag on with the flag file (step 1 of the section above), start a
-   tunnel to the Inspector's port, set `MCPJAM_INSPECTOR_PUBLIC_URL` to the
-   tunnel's HTTPS URL, then start the Inspector.
-
-3. Run a client whose runtime is Claude web or ChatGPT web. Each turn opens a
-   browser window on the profile, adds the connector, sends the prompt and
-   closes the window. Set `MCPJAM_WEB_CLIENTS_HEADLESS=true` to run without a
-   window. Step 1's sign-in window is a plain browser with no automation
-   flags; a turn's browser drops Playwright's `--enable-automation` flag so it
-   reuses the profile's cookies, but nothing answers a check for it. When the
-   vendor asks for a sign-in or a human check, the turn stops with
-   "Needs sign-in"; sign in with step 1, then run again.
-
-A server reaches the vendor's app with the URL and headers this Inspector
-connects to it with, so a server must be connected over HTTP, with an access
-token rather than a refresh token. Each server keeps one connector per vendor,
-and a refreshed token replaces the old one in it. One turn at a time uses a
-profile: a turn that finds it open in another Inspector or a sign-in window
-stops as already running, and you send again once that one is done.
 
 ## Opening turn windows from the runtime
 

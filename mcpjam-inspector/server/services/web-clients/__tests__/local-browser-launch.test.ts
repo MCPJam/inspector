@@ -16,6 +16,7 @@ vi.mock("playwright", () => ({
   chromium: { launchPersistentContext, executablePath: () => "/pw/chromium" },
 }));
 
+import { RealUiError } from "../../../utils/harness/real-ui/page-module";
 import {
   PROFILE_IN_USE_MESSAGE,
   isProfileInUse,
@@ -173,11 +174,22 @@ describe("isProfileInUse", () => {
 });
 
 describe("launchTurnBrowser", () => {
+  const ready = { installState: () => ({ status: "ready" as const }), executableExists: () => true };
+
+  /** The failure a turn stops on, with no browser launched. */
+  async function refusal(options: Parameters<typeof launchTurnBrowser>[1]) {
+    launchPersistentContext.mockClear();
+    const error = await launchTurnBrowser("/home/p", options).catch((caught: unknown) => caught);
+    expect(launchPersistentContext).not.toHaveBeenCalled();
+    expect(error).toBeInstanceOf(RealUiError);
+    return (error as RealUiError).failure;
+  }
+
   it("drops Playwright's automation flag on the profile", async () => {
     const page = {};
     const close = vi.fn();
     launchPersistentContext.mockResolvedValueOnce({ pages: () => [page], close });
-    const browser = await launchTurnBrowser("/home/p", { headless: true });
+    const browser = await launchTurnBrowser("/home/p", { headless: true, ...ready });
     expect(launchPersistentContext).toHaveBeenCalledWith("/home/p", {
       headless: true,
       ignoreDefaultArgs: ["--enable-automation"],
@@ -186,5 +198,76 @@ describe("launchTurnBrowser", () => {
     expect(browser.page).toBe(page);
     await browser.close();
     expect(close).toHaveBeenCalled();
+  });
+
+  it("checks Playwright's own executable before it launches", async () => {
+    const executableExists = vi.fn(() => true);
+    launchPersistentContext.mockResolvedValueOnce({ pages: () => [{}], close: vi.fn() });
+    await launchTurnBrowser("/home/p", { headless: true, installState: () => ({ status: "idle" }), executableExists });
+    expect(executableExists).toHaveBeenCalledWith("/pw/chromium");
+    expect(launchPersistentContext).toHaveBeenCalled();
+  });
+
+  it("asks for the message again while Chromium is still installing, with its progress", async () => {
+    const failure = await refusal({
+      headless: true,
+      installState: () => ({ status: "installing", percent: 41.6 }),
+      executableExists: () => false,
+    });
+    expect(failure).toEqual({
+      kind: "browser_not_installed",
+      step: "connector",
+      message:
+        "The browser for Claude web and ChatGPT web is still installing (42%). Send your message again when it finishes.",
+    });
+  });
+
+  it("leaves out the progress when the installer has not reported one", async () => {
+    const failure = await refusal({
+      headless: true,
+      installState: () => ({ status: "installing" }),
+      executableExists: () => false,
+    });
+    expect(failure.message).toBe(
+      "The browser for Claude web and ChatGPT web is still installing. Send your message again when it finishes.",
+    );
+  });
+
+  it("names the install command when the background install failed", async () => {
+    const failure = await refusal({
+      headless: true,
+      installState: () => ({ status: "failed", error: "Download failed", attempts: 3 }),
+      executableExists: () => true,
+    });
+    expect(failure.kind).toBe("browser_not_installed");
+    expect(failure.message).toBe(
+      "The browser for Claude web and ChatGPT web did not install. Run npx playwright install chromium in a terminal, then send your message again.",
+    );
+  });
+
+  it("names the install command when Chromium's executable is missing", async () => {
+    const failure = await refusal({
+      headless: true,
+      installState: () => ({ status: "idle" }),
+      executableExists: () => false,
+    });
+    expect(failure.kind).toBe("browser_not_installed");
+    expect(failure.message).toContain("Run npx playwright install chromium in a terminal");
+  });
+
+  it("maps Playwright's missing-executable launch error to the same failure", async () => {
+    launchPersistentContext.mockRejectedValueOnce(
+      new Error("browserType.launchPersistentContext: Executable doesn't exist at /pw/chromium"),
+    );
+    const error = await launchTurnBrowser("/home/p", { headless: true, ...ready }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(RealUiError);
+    expect((error as RealUiError).failure.kind).toBe("browser_not_installed");
+    expect((error as RealUiError).message).not.toContain("Executable doesn't exist");
+  });
+
+  it("passes any other launch error through", async () => {
+    const crash = new Error("Target page, context or browser has been closed");
+    launchPersistentContext.mockRejectedValueOnce(crash);
+    await expect(launchTurnBrowser("/home/p", { headless: true, ...ready })).rejects.toBe(crash);
   });
 });
