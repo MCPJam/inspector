@@ -7,6 +7,7 @@ import type { MCPClientManager } from "@mcpjam/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import {
+  HOSTED_ELICITATION_VERSION,
   HOSTED_HARNESS_INPUT_VERSION,
   HOSTED_PLAYGROUND_FORM_CONSUMER_VERSION,
 } from "../../../../shared/hosted-elicitation";
@@ -20,21 +21,22 @@ vi.mock("../../../config.js", async (original) => ({
   ...(await original<typeof import("../../../config.js")>()),
   HOSTED_MODE: true,
 }));
-vi.mock("../../../routes/web/hosted-elicitation.js", async (original) => ({
-  ...(await original<
-    typeof import("../../../routes/web/hosted-elicitation.js")
-  >()),
-  resolveElicitationGate: () => ({
-    effectiveClientCapabilities: gate.capabilities,
-    enabled: gate.elicitation,
-  }),
-  HostedElicitationBridge: class {
-    callback = m.hostedCallback;
-    async dispose() {
-      m.order.push("withdraw elicitations");
-    }
-  },
-}));
+vi.mock("../../../routes/web/hosted-elicitation.js", async (original) => {
+  const actual = await original<typeof import("../../../routes/web/hosted-elicitation.js")>();
+  return {
+    ...actual,
+    resolveElicitationGate: (args: Parameters<typeof actual.resolveElicitationGate>[0]) =>
+      args.clientVersion !== undefined
+        ? actual.resolveElicitationGate({ ...args, serviceCredentialAvailable: true })
+        : { effectiveClientCapabilities: gate.capabilities, enabled: gate.elicitation },
+    HostedElicitationBridge: class {
+      callback = m.hostedCallback;
+      async dispose() {
+        m.order.push("withdraw elicitations");
+      }
+    },
+  };
+});
 vi.mock("../../../routes/web/auth.js", async (original) => ({
   ...(await original<typeof import("../../../routes/web/auth.js")>()),
   createAuthorizedManager: m.authorize.mockImplementation(async () => ({
@@ -81,6 +83,7 @@ const setup = {
   modelDefinition: { id: "openai/gpt-5-mini", provider: "openai" },
   turnMode: "interactive",
   isHostAuthoritative: false,
+  executionTarget: { kind: "adhoc", projectId: "project-1" },
   effectiveServerIds: ["server-1"],
   effectiveServerNames: ["Server"],
   resolvedExecution: {},
@@ -340,6 +343,65 @@ describe("managed connection ownership", () => {
       await resources.dispose();
     }
   });
+
+  it.each([
+    { harness: "claude-code", paneSupportsForm: true },
+    { harness: "claude-code", paneSupportsForm: false },
+    { harness: "opencode", paneSupportsForm: true },
+    { harness: "opencode", paneSupportsForm: false },
+  ] as const)(
+    "uses the saved $harness pane's form capabilities ($paneSupportsForm), not the shared client",
+    async ({ harness, paneSupportsForm }) => {
+      const forms = { elicitation: { form: {} } };
+      const resources = new TurnResources((error) => {
+        throw error;
+      });
+      const app = new Hono();
+      app.post("/", async (c) => {
+        const prepared = await prepareManagedConnections({
+          c,
+          rawBody: {
+            hostedHarnessInputVersion: HOSTED_HARNESS_INPUT_VERSION,
+            hostedPlaygroundFormConsumerVersion: HOSTED_PLAYGROUND_FORM_CONSUMER_VERSION,
+          },
+          bearerToken: "bearer",
+          rpcCollector: createHostedRpcLogCollector({}),
+          resources,
+          setup: {
+            ...setup,
+            hostedBody: {
+              ...setup.hostedBody,
+              hostedElicitationVersion: HOSTED_ELICITATION_VERSION,
+              clientCapabilities: paneSupportsForm ? {} : forms,
+            },
+            hostId: "saved-host",
+            executionTarget: { kind: "host", hostId: "saved-host" },
+            hostRuntimeConfig: {
+              hostId: "saved-host",
+              clientCapabilities: paneSupportsForm ? forms : undefined,
+            },
+            resolvedExecution: { ...setup.resolvedExecution, harness },
+          },
+          onOAuthServerUrls: () => {},
+        });
+        return c.json({ proxy: prepared.playgroundProxyForms });
+      });
+      try {
+        const response = await app.request("/", { method: "POST" });
+        expect(await response.json()).toEqual({
+          proxy: paneSupportsForm && harness === "claude-code",
+        });
+        const authorizeOptions = m.authorize.mock.calls.at(-1)?.[7] as
+          | { mrtrInputCollectorForServer?: (serverId: string, orgId?: string) => unknown }
+          | undefined;
+        expect(typeof authorizeOptions?.mrtrInputCollectorForServer?.("server-1", "ordinary-org")).toBe(
+          paneSupportsForm ? "function" : "undefined",
+        );
+      } finally {
+        await resources.dispose();
+      }
+    },
+  );
 
   it.each([true, false])(
     "resolves the bearer again for a 401 refresh, an exchanged token's too: %s",

@@ -9,11 +9,7 @@ import { qualifiedForwardingRuntime } from "../../utils/harness/forwarding/runti
 import { hostedForwardingSurface } from "../../utils/harness/harness-mcp-plan.js";
 import { getHarnessAdapter } from "../../utils/harness/registry.js";
 import { chatTurnIsolatedServerIds } from "../../utils/plugin-server-isolation.js";
-import {
-  HOSTED_ELICITATION_VERSION,
-  HOSTED_HARNESS_INPUT_VERSION,
-  HOSTED_PLAYGROUND_FORM_CONSUMER_VERSION,
-} from "../../../shared/hosted-elicitation.js";
+import { HOSTED_ELICITATION_VERSION } from "../../../shared/hosted-elicitation.js";
 import { hasServiceCredential } from "../service-credential.js";
 import { PluginInvocationError } from "../plugin-host/invocation.js";
 import { describePluginError } from "../../../shared/plugin-diagnostics.js";
@@ -55,6 +51,7 @@ import {
   resolveElicitationGate,
 } from "../../routes/web/hosted-elicitation.js";
 import {
+  resolveManagedHarnessInputGate,
   resolveManagedMrtrRouting,
   resolveTurnElicitationBridges,
 } from "./managed-elicitation.js";
@@ -125,6 +122,7 @@ export async function prepareManagedConnections(args: {
     | "accessVersion"
     | "surface"
     | "hostId"
+    | "executionTarget"
     | "modelDefinition"
     | "turnMode"
     | "hostRuntimeConfig"
@@ -160,7 +158,6 @@ export async function prepareManagedConnections(args: {
     modelDefinition,
     turnMode,
     hostRuntimeConfig,
-    isHostAuthoritative,
     effectiveServerIds,
     effectiveServerNames,
     xaaPolicy,
@@ -178,9 +175,11 @@ export async function prepareManagedConnections(args: {
       )
     : undefined;
 
+  const { hostedHarnessInput, playgroundFormConsumer, hostOwnsElicitation } =
+    resolveManagedHarnessInputGate(rawBody, args.setup, !!c.get("guestId"));
   const { effectiveClientCapabilities, enabled: elicitationEnabled } =
     resolveElicitationGate({
-      hostAuthoritative: isHostAuthoritative,
+      hostAuthoritative: hostOwnsElicitation,
       hostClientCapabilities: hostRuntimeConfig?.clientCapabilities,
       bodyClientCapabilities: hostedBody.clientCapabilities,
       clientVersion: hostedBody.hostedElicitationVersion,
@@ -298,7 +297,7 @@ export async function prepareManagedConnections(args: {
     hostDeclaresElicitation(managedElicitation.clientCapabilities)
       ? managedElicitation.collectorForServer
       : undefined;
-  const inputHostId = isHostAuthoritative ? hostRuntimeConfig?.hostId : hostId;
+  const inputHostId = hostOwnsElicitation ? hostRuntimeConfig?.hostId : hostId;
   const harnessInputModes = harnessElicitationModes(effectiveClientCapabilities);
   const harnessAdapter = resolvedExecution.harness
     ? getHarnessAdapter(resolvedExecution.harness)
@@ -306,21 +305,14 @@ export async function prepareManagedConnections(args: {
   const nativeOwnedInput = harnessAdapter && qualifiedForwardingRuntime(harnessAdapter)?.ownedInput === true;
   const hostedInputTurn =
     !!elicitationBridge &&
-    rawBody.hostedHarnessInputVersion === HOSTED_HARNESS_INPUT_VERSION &&
-    (turnRail === "hosted" || turnRail === "org") &&
+    hostedHarnessInput &&
     typeof inputHostId === "string" &&
     hostedForwardingSurface({ hostId: inputHostId, scenarioId, localExecution: !!rawBody.harnessExecutionTarget });
   const playgroundForms =
     hostedInputTurn &&
-    turnMode === "interactive" &&
-    args.setup.surface === undefined &&
-    !c.get("guestId") &&
+    playgroundFormConsumer &&
     !!convexBearer &&
-    !!hostedBody.projectId &&
-    !!hostedBody.chatSessionId &&
-    !resolvedExecution.agentLoop &&
-    harnessInputModes.includes("form") &&
-    rawBody.hostedPlaygroundFormConsumerVersion === HOSTED_PLAYGROUND_FORM_CONSUMER_VERSION;
+    harnessInputModes.includes("form");
   const harnessInput =
     elicitationBridge &&
     harnessAdapter &&
