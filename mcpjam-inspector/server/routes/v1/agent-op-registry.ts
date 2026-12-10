@@ -248,6 +248,10 @@ import {
   setEvalSuiteScheduleOperation,
   updateEvalCaseOperation,
   updateEvalSuiteOperation,
+  createReportOperation,
+  getReportOperation,
+  listReportsOperation,
+  continueReportOperation,
   type PlatformOperation,
 } from "@mcpjam/sdk/platform";
 import type {
@@ -267,6 +271,13 @@ import {
   describeSwarmRunStop,
   swarmRunTarget,
 } from "./swarm-run-proposals.js";
+import {
+  describeReportContinue,
+  describeReportCreate,
+  reportContinueSeverity,
+  reportServerTarget,
+  reportTarget,
+} from "./report-proposals.js";
 import { MCPJAM_HOSTED_ORIGIN } from "../../config.js";
 import { logger } from "../../utils/logger.js";
 
@@ -2724,6 +2735,36 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
     ],
   },
 
+  // ── EVALUATION REPORTS (beta) ─────────────────────────────────────────
+  //
+  // Starting a report spends on its web search; approving checkpoint 2, or
+  // retrying its launch, launches paid runs. The reads are direct.
+  {
+    operation: createReportOperation,
+    tier: "gated",
+    proposal: {
+      describe: describeReportCreate,
+      buttonLabel: "Start it",
+      kind: "start",
+      confirmSeverity: "spend",
+      target: reportServerTarget,
+    },
+  },
+  { operation: getReportOperation, tier: "direct" },
+  { operation: listReportsOperation, tier: "direct" },
+  {
+    operation: continueReportOperation,
+    tier: "gated",
+    proposal: {
+      describe: describeReportContinue,
+      buttonLabel: "Confirm",
+      // Every answer but cancel starts the report's next step.
+      kind: "start",
+      confirmSeverity: reportContinueSeverity,
+      target: reportTarget,
+    },
+  },
+
   // ── USER TESTING ──────────────────────────────────────────────────────
   //
   // Same derivation as Swarms above: the tier comes off `operation.risk`.
@@ -3249,16 +3290,6 @@ export const EXCLUDED_FROM_AGENT: Readonly<Record<string, string>> = {
   // bot relaying a channel's text to the MCPJam team needs its own disclosure.
   send_feedback:
     "v1 ships MCP/CLI/UI first; the Slack/Discord bot follows once volume is seen.",
-  // Evaluation reports (beta). No v1 route serves them yet; the change that
-  // mounts the routes registers each one here with a tier instead.
-  create_report:
-    "No v1 route starts a report yet, so the call would 404. Starting one spends on a web search, so its entry needs a proposal.",
-  get_report:
-    "No v1 route serves a report yet, so the read would 404 until the reports routes are mounted.",
-  list_reports:
-    "No v1 route lists reports yet, so the read would 404 until the reports routes are mounted.",
-  continue_report:
-    "No v1 route answers a report's step yet. Approving goals_review launches paid runs, so its entry needs a proposal.",
 };
 
 const DIRECT_ENTRIES = AGENT_OP_REGISTRY.filter(
