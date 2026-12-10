@@ -1,0 +1,430 @@
+/**
+ * Every backend name the Reports screens use, kept in one place.
+ *
+ * Reads are live Convex queries, as the Swarms and Climb screens read theirs.
+ * Writes go through the Inspector server's report routes and never through a
+ * Convex mutation: approving checkpoint 2 launches the swarm and the
+ * conformance run there.
+ *
+ * The view types mirror the backend's `ReportSummary` and `ReportView`, down
+ * to the fields the screens read. Optional fields are ones a later backend
+ * slice adds; the screens work without them.
+ */
+import { useMemo } from "react";
+import { useConvexAuth, useQuery } from "convex/react";
+import { makeFunctionReference } from "convex/server";
+import {
+  EVALUATION_REPORT_STEPS,
+  type EvaluationReportCheckpoint,
+  type EvaluationReportCoverageOutcome,
+  type EvaluationReportStep,
+  type EvaluationReportSurface,
+} from "@mcpjam/sdk/contract";
+import { useHostList } from "@/hooks/useClients";
+import { useProjectEnvironments } from "@/hooks/useProjectEnvironments";
+import {
+  shouldQueryProjectId,
+  useProjectMembers,
+  type RemoteServer,
+} from "@/hooks/useProjects";
+import { useTaskOwnerId } from "@/hooks/use-task-owner-id";
+import { authFetch } from "@/lib/session-token";
+
+// ── View types ──────────────────────────────────────────────────────────
+
+export const REPORT_STEPS = EVALUATION_REPORT_STEPS;
+export type ReportStep = EvaluationReportStep;
+/** The steps that wait for a person: checkpoints 1 to 3. */
+export type ReportCheckpoint = EvaluationReportCheckpoint;
+export type ReportSurface = EvaluationReportSurface;
+/** Every page read, stopped at a limit, or written by hand. */
+export type CoverageOutcome = EvaluationReportCoverageOutcome;
+
+/** The coverage search's limits, as the engineering spec sets them for B3. */
+export const COVERAGE_SECONDS = 15;
+export const COVERAGE_PAGE_LIMIT = 20;
+
+/** A report as `reports:list` returns it. */
+export type ReportSummary = {
+  reportId: string;
+  projectId: string;
+  serverId: string;
+  productName: string;
+  website: string;
+  step: ReportStep;
+  /** When the current step started. */
+  stepStartedAt: number;
+  failure: { step: ReportStep; reason: string; at: number } | null;
+  createdBy: string;
+  createdAt: number;
+  updatedAt: number;
+  /** The clients chosen at checkpoint 2. */
+  environmentIds?: string[] | null;
+  /** The newest published version. */
+  latestVersion?: number | null;
+  /** Why the launch failed, while the report waits in `launching` for a retry. */
+  launchError?: string | null;
+};
+
+export type ReportFeatureSource = {
+  url: string;
+  title: string | null;
+  sourceId: string | null;
+};
+
+/** One feature on one surface, with the pages that describe it. */
+export type ReportFeature = {
+  id: string;
+  name: string;
+  surface: ReportSurface;
+  description: string | null;
+  sources: ReportFeatureSource[];
+};
+
+export type ReportSourceStatus = "read" | "failed" | "not_read";
+
+/** A link the coverage search found; `not_read` means the search stopped first. */
+export type ReportSource = {
+  sourceId: string;
+  url: string;
+  title: string | null;
+  status: ReportSourceStatus;
+  readAt: number | null;
+};
+
+export type DraftPersona =
+  { personaId: string } | { name: string; role: string; notes?: string };
+
+/** A persona and goal the generation step drafted for features no goal covers. */
+export type ReportDraft = {
+  draftId: string;
+  featureIds: string[];
+  persona: DraftPersona;
+  goal: { name?: string; goal: string };
+};
+
+export type ReportProposals = {
+  /** Project goals matched to inventory features. */
+  goals: { goalId: string; featureIds: string[] }[];
+  /** `noMcpTool`: the server has no tool for the draft's features. */
+  drafts: (ReportDraft & { noMcpTool: boolean })[];
+};
+
+/** One report, as `reports:get` returns it. */
+export type ReportView = ReportSummary & {
+  history: { step: ReportStep; at: number }[];
+  approvals: {
+    step: ReportCheckpoint;
+    approvedBy: string;
+    approvedAt: number;
+  }[];
+  cancellation: {
+    step: ReportStep;
+    cancelledBy: string;
+    cancelledAt: number;
+  } | null;
+  inventory: {
+    features: ReportFeature[];
+    outcome: CoverageOutcome;
+    outcomeReason: string | null;
+    writtenAt: number;
+  } | null;
+  selection: {
+    personaIds: string[];
+    goalIds: string[];
+    environmentIds: string[];
+    sessionsPerGoal: number;
+    judgeModel: string | null;
+    testAccount: boolean;
+  } | null;
+  launch: {
+    launchedBy: string;
+    launchedAt: number | null;
+    error: { code: string | null; message: string; at: number } | null;
+  } | null;
+  sources?: ReportSource[];
+  proposals?: ReportProposals | null;
+};
+
+/** A persona saved in the project, as `personas:listPersonas` returns it. */
+export type ProjectPersona = {
+  _id: string;
+  name: string;
+  role: string;
+  notes?: string;
+  avatarShape?: number;
+  avatarPalette?: number;
+};
+
+/** A goal saved in the project, as `journeys:listJourneysByProject` returns it. */
+export type ProjectGoal = {
+  _id: string;
+  personaRefId: string;
+  name?: string;
+  goal: string;
+};
+
+// ── Reads ───────────────────────────────────────────────────────────────
+
+const listReports = makeFunctionReference<
+  "query",
+  { projectId: string },
+  ReportSummary[]
+>("reports:list");
+const getReport = makeFunctionReference<
+  "query",
+  { reportId: string },
+  ReportView | null
+>("reports:get");
+const listProjectPersonas = makeFunctionReference<
+  "query",
+  { projectId: string },
+  ProjectPersona[]
+>("personas:listPersonas");
+const listProjectGoals = makeFunctionReference<
+  "query",
+  { projectId: string },
+  ProjectGoal[]
+>("journeys:listJourneysByProject");
+/** The same server list Climb names its servers from. */
+const getProjectServers = makeFunctionReference<
+  "query",
+  { projectId: string },
+  RemoteServer[]
+>("servers:getProjectServers");
+
+const projectArgs = (projectId: string, enabled = true) =>
+  enabled && shouldQueryProjectId(projectId) ? { projectId } : "skip";
+
+/** `undefined` while loading. A failed read throws to the route's error boundary. */
+export function useReportList(projectId: string): ReportSummary[] | undefined {
+  return useQuery(listReports, projectArgs(projectId));
+}
+
+/** `undefined` while loading, `null` when the report doesn't exist. */
+export function useReport(reportId: string): ReportView | null | undefined {
+  return useQuery(getReport, { reportId });
+}
+
+export function useProjectServers(
+  projectId: string,
+): RemoteServer[] | undefined {
+  return useQuery(getProjectServers, projectArgs(projectId));
+}
+
+/** The project's saved personas and goals, read only while checkpoint 2 is open. */
+export function useProjectPersonasAndGoals(
+  projectId: string,
+  enabled: boolean,
+) {
+  const personas = useQuery(
+    listProjectPersonas,
+    projectArgs(projectId, enabled),
+  );
+  const goals = useQuery(listProjectGoals, projectArgs(projectId, enabled));
+  return { personas, goals };
+}
+
+export type ReportPeople = {
+  /** The signed-in account. */
+  you: string | undefined;
+  nameOf: (userId: string | null | undefined) => string | undefined;
+};
+
+/** Reports name accounts by id; the page shows the project members' names. */
+export function useReportPeople(projectId: string): ReportPeople {
+  const { isAuthenticated } = useConvexAuth();
+  const you = useTaskOwnerId();
+  const { members } = useProjectMembers({
+    isAuthenticated,
+    projectId: shouldQueryProjectId(projectId) ? projectId : null,
+  });
+  return useMemo(() => {
+    const names = new Map(
+      members.flatMap((member) =>
+        member.userId && member.user?.name
+          ? [[member.userId, member.user.name] as const]
+          : [],
+      ),
+    );
+    return {
+      you,
+      nameOf: (userId) => (userId ? names.get(userId) : undefined),
+    };
+  }, [you, members]);
+}
+
+export type ReportClient = {
+  environmentId: string;
+  name: string;
+  hostStyle?: string | null;
+};
+
+/** Names the clients behind environment ids, read only when a report has some. */
+export function useReportClients(
+  projectId: string,
+  enabled: boolean,
+): (environmentIds: readonly string[]) => ReportClient[] {
+  const { isAuthenticated } = useConvexAuth();
+  const scoped = enabled && shouldQueryProjectId(projectId) ? projectId : null;
+  const environments = useProjectEnvironments(scoped, { includeAdhoc: true });
+  const { hosts } = useHostList({ isAuthenticated, projectId: scoped });
+  return useMemo(() => {
+    const hostById = new Map(hosts.map((host) => [host.hostId, host]));
+    const hostOf = new Map(
+      (environments ?? []).map((environment) => [
+        environment.environmentId,
+        environment.hostId,
+      ]),
+    );
+    return (environmentIds) =>
+      environmentIds.flatMap((environmentId) => {
+        const host = hostById.get(hostOf.get(environmentId) ?? "");
+        return host
+          ? [
+              {
+                environmentId,
+                name: host.displayName ?? host.name,
+                hostStyle: host.hostStyle,
+              },
+            ]
+          : [];
+      });
+  }, [hosts, environments]);
+}
+
+// ── Writes, through the Inspector server ────────────────────────────────
+
+export const REPORTS_ROUTE = "/api/v1/projects/:projectId/reports";
+export const REPORT_CONTINUE_ROUTE =
+  "/api/v1/projects/:projectId/reports/:reportId/continue";
+
+export type CreateReportBody = {
+  serverId: string;
+  productName: string;
+  website: string;
+  /** One per dialog opening, so a repeated submit returns the same report. */
+  idempotencyKey: string;
+};
+
+/** One feature as checkpoint 1 approves it. `id` keeps a feature the search proposed. */
+export type InventoryInputFeature = {
+  id?: string;
+  name: string;
+  surface: ReportSurface;
+  description?: string;
+  sources: { url: string; title?: string; sourceId?: string }[];
+};
+
+export type GoalsBody = {
+  personaIds: string[];
+  goalIds: string[];
+  drafts?: ReportDraft[];
+  /** The clients picked; the route makes each an environment that holds the report's server. */
+  hostIds: string[];
+  sessionsPerGoal: number;
+  /** Left out, each goal keeps its own judge. */
+  judgeModel?: string;
+  testAccount: boolean;
+};
+
+/** Names the step it answers, so a stale page's call is refused. */
+export type ContinueReportBody =
+  | {
+      step: "inventory_review";
+      action: "approve";
+      inventory: { features: InventoryInputFeature[] };
+    }
+  | { step: "goals_review"; action: "approve"; goals: GoalsBody }
+  | { step: "launching"; action: "retry" }
+  | { step: ReportStep; action: "cancel" };
+
+/** A refused or failed write, with the server's own sentence when it sent one. */
+export class ReportRequestError extends Error {
+  readonly status: number;
+  readonly code?: string;
+  constructor(message: string, status: number, code?: string, cause?: unknown) {
+    super(message, cause === undefined ? undefined : { cause });
+    this.name = "ReportRequestError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function routePath(route: string, params: Record<string, string>): string {
+  return route.replace(/:(\w+)/g, (_, name: string) =>
+    encodeURIComponent(params[name] ?? ""),
+  );
+}
+
+type RoutePayload = Partial<ReportView> & { code?: string; message?: string };
+
+/** The answer's JSON, or `null` when the body isn't JSON, such as a proxy's error page. */
+async function readPayload(response: Response): Promise<RoutePayload | null> {
+  const text = await response.text();
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return parsed !== null && typeof parsed === "object"
+      ? (parsed as RoutePayload)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+async function postReportRoute(
+  path: string,
+  body: unknown,
+): Promise<ReportView> {
+  let response: Response;
+  try {
+    response = await authFetch(path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch (error) {
+    throw new ReportRequestError(
+      "MCPJam didn't answer. Check your connection and try again.",
+      0,
+      undefined,
+      error,
+    );
+  }
+  const payload = await readPayload(response);
+  if (!response.ok) {
+    throw new ReportRequestError(
+      payload?.message?.trim() ||
+        `MCPJam answered with an error (${response.status}). Try again.`,
+      response.status,
+      payload?.code,
+    );
+  }
+  if (!payload || typeof payload.reportId !== "string") {
+    throw new ReportRequestError(
+      "Couldn't read MCPJam's answer. Reload the page to see where the report is.",
+      response.status,
+    );
+  }
+  return payload as ReportView;
+}
+
+/** Starts a report and its coverage search. */
+export function createReport(
+  projectId: string,
+  body: CreateReportBody,
+): Promise<ReportView> {
+  return postReportRoute(routePath(REPORTS_ROUTE, { projectId }), body);
+}
+
+/** Approves the open checkpoint with its edits, retries a failed launch, or cancels. */
+export function continueReport(
+  projectId: string,
+  reportId: string,
+  body: ContinueReportBody,
+): Promise<ReportView> {
+  return postReportRoute(
+    routePath(REPORT_CONTINUE_ROUTE, { projectId, reportId }),
+    body,
+  );
+}
