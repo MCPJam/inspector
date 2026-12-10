@@ -60,6 +60,7 @@ export type {
 } from "./goal-judge.js";
 export type {
   PlatformFrozenGoal,
+  PlatformFrozenGoalCriterion,
   PlatformGoalLineage,
   PlatformGoalLineageUpdate,
   PlatformGoalSource,
@@ -74,6 +75,7 @@ import type {
 } from "./browser-agent-contract.js";
 import type { PlatformBrowserToolPolicy } from "./browser-policy.js";
 import type { PlatformSwarmOverviewSwarmRun } from "./swarm-run-read-types.js";
+import type { PlatformSessionGoalScore } from "./swarm-run-judge-types.js";
 import type { ExecutionRecord } from "../host-config/execution-record.js";
 import type {
   ModelReasoningEffort,
@@ -805,6 +807,14 @@ export interface PlatformChatSessionDetail {
   sessionId: string;
   projectId: string | null;
   origin: string | null;
+  /**
+   * The goal run, and its goal, that produced a goal-run session, in a swarm
+   * run or not; null for any other session. `goalId` is also null when the run
+   * can't be read, so check `goalRunId` to tell the kind of session. Absent on
+   * servers that predate the fields.
+   */
+  goalRunId?: string | null;
+  goalId?: string | null;
   modelId: string | null;
   version: number | null;
   startedAt: number | null;
@@ -4414,8 +4424,14 @@ export interface PlatformGoalRunSession {
    */
   outcome?: string | null;
   readiness: unknown;
-  goalScore: unknown;
+  goalScore: PlatformSessionGoalScore | null;
   messageCount: number;
+  /**
+   * Tool results the session stored, from every server and from the client's
+   * own tools. Absent on rows that predate the counter, and on servers that
+   * predate the field.
+   */
+  toolCallCount?: number;
   preview?: string;
   modelId?: string;
   startedAt: number | null;
@@ -4622,8 +4638,14 @@ export interface PlatformJourneyRunSession {
    */
   outcome?: string | null;
   readiness: unknown;
-  goalScore: unknown;
+  goalScore: PlatformSessionGoalScore | null;
   messageCount: number;
+  /**
+   * Tool results the session stored, from every server and from the client's
+   * own tools. Absent on rows that predate the counter, and on servers that
+   * predate the field.
+   */
+  toolCallCount?: number;
   preview?: string;
   modelId?: string;
   startedAt: number | null;

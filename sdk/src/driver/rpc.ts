@@ -14,7 +14,7 @@ export type RpcId = number | string;
 
 export type RpcHandler = (
   params: unknown,
-  context: { requestId: RpcId }
+  context: { requestId: RpcId; abortSignal: AbortSignal }
 ) => Promise<unknown>;
 
 type Pending = {
@@ -78,6 +78,7 @@ function settleReply(entry: Pending, id: RpcId, reply: Json): void {
 export class RpcConnection {
   private nextId = 1;
   private readonly pending = new Map<RpcId, Pending>();
+  private readonly incoming = new Map<RpcId, AbortController>();
   private readonly handlers = new Map<string, RpcHandler>();
   private closed = false;
   private readonly closeListeners: Array<() => void> = [];
@@ -181,6 +182,13 @@ export class RpcConnection {
       return;
     }
     const id = isRpcId(rawId) ? rawId : undefined;
+    if (decoded.method === "driver.cancel" && id === undefined) {
+      const target = isRecord(decoded.params)
+        ? decoded.params.requestId
+        : undefined;
+      if (isRpcId(target)) this.incoming.get(target)?.abort();
+      return;
+    }
     if (typeof decoded.method === "string") {
       void this.dispatch(decoded.method, decoded.params, id);
       return;
@@ -214,15 +222,20 @@ export class RpcConnection {
       return;
     }
     const requestId = id ?? `notification:${method}`;
+    const controller = new AbortController();
+    if (id !== undefined) this.incoming.set(id, controller);
     try {
       const result = await currentRequest.run({ requestId }, () =>
-        handler(params, { requestId })
+        handler(params, { requestId, abortSignal: controller.signal })
       );
       if (id !== undefined)
         this.send({ jsonrpc: "2.0", id, result: result ?? null });
     } catch (error) {
       if (id !== undefined)
         this.send({ jsonrpc: "2.0", id, error: toRpcError(error) });
+    } finally {
+      if (id !== undefined && this.incoming.get(id) === controller)
+        this.incoming.delete(id);
     }
   }
 }
