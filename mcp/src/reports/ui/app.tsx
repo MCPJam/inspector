@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@mcpjam/design-system/button";
+import { ReportDocument } from "./report-document";
+import { ReportRecovery } from "./recovery";
 import { Goals } from "./goals";
 import { Inventory } from "./inventory";
 import { ResearchForm, type ResearchRequest } from "./research-form";
@@ -11,7 +13,7 @@ import "@mcpjam/design-system/tokens.css";
 import "./style.css";
 
 type Row = Pick<PlatformReport, "projectId" | "reportId" | "productName" | "step" | "latestVersion">;
-type Location = { view?: "status" | "workspace" | "library" | "start"; start?: ResearchRequest; report?: Row; version?: number | null; workload?: {goals:number;clients:number;sessions:number}; planningRevision?:number;
+type Location = { view?: "status" | "workspace" | "library" | "start"; start?: ResearchRequest; report?: Row; version?: number | null; pinnedVersion?: number | null; workload?: {goals:number;clients:number;sessions:number}; planningRevision?:number;
   projects?: { id: string; name: string }[]; projectId?: string; reports?: Row[] };
 const info = { name: "MCPJam Reports", version: "1.0.0" };
 const capabilities = { experimental: {}, availableDisplayModes: ["inline", "fullscreen"] as ("inline" | "fullscreen")[] };
@@ -30,7 +32,7 @@ export function ReportsApp() {
       if (result.isError) {
         const first = result.content?.find(block => block.type === "text");
         setError(first?.type === "text" ? first.text : "Refresh the report to try again.");
-      } else setLocation((result.structuredContent ?? {}) as Location);
+      } else { const next = (result.structuredContent ?? {}) as Location; setLocation({ ...next, version: next.pinnedVersion }); }
     };
   } });
   const theme = useDocumentTheme();
@@ -77,7 +79,7 @@ export function ReportsApp() {
       setLocation({ ...location, view: "workspace" });
     } catch (e) { setError(e instanceof Error ? e.message : "Could not open the report."); }
   }
-  const current = report?.document?.findings.find(f => f.id === findingId);
+  const showVersion = (version?:number) => { setFindingId(""); setLocation(loc => ({...loc,version})); };
   return <main aria-busy={busy}>
     <div className="eyebrow">MCPJam Reports</div>
     <h1>{row?.productName ?? "Evaluation reports"}</h1>
@@ -100,11 +102,8 @@ export function ReportsApp() {
       {app && report.step === "goals_review" && <Goals key={report.reportId} app={app} report={report} onRefresh={()=>setRefresh(n=>n+1)}/>}
       {report.step === "coverage" && <p>Research is underway. The sourced features will appear here for review.</p>}
       {report.step === "generation" && <p>The inventory was approved. Personas and goals are being prepared for review.</p>}
-      {report.document && <section aria-label="Findings"><h2>Findings</h2>
-        {report.document.findings.map(f => <button aria-pressed={findingId === f.id} key={f.id} onClick={() => pick(f.id)}>{f.title}</button>)}
-        {current && <article><h3>{current.title}</h3><p>{current.summary}</p><h4>Observed</h4><p>{current.observed}</p></article>}
-        {!report.document.findings.length && <p>No findings in this version.</p>}
-      </section>}</>}
+      {app && report.document && <ReportDocument key={report.reportId+":"+report.documentVersion} app={app} report={report} dark={theme==="dark"} findingId={findingId} onSelect={pick} onVersion={showVersion} onRefresh={()=>setRefresh(n=>n+1)}/>}
+      {app && !location.version && <ReportRecovery key={report.reportId+report.step} app={app} report={report} onRefresh={()=>setRefresh(n=>n+1)}/>}</>}
     {webError && <small role="status">{webError} You can still select findings here.</small>}
   </main>;
 }

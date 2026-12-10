@@ -247,7 +247,7 @@ export const reportPlanningInputSchema = z.union([
   }),
 ]);
 
-const reviewInput = z
+export const reportReviewInputSchema = z
   .object({
     verdicts: z
       .array(
@@ -308,7 +308,7 @@ const continueInput = z.object({
   testAccount: z.boolean().optional().describe("Fresh test-account answer when approving saved goals."),
   inventory: inventoryInput.optional(),
   goals: goalsInput.optional(),
-  review: reviewInput.optional(),
+  review: reportReviewInputSchema.optional(),
 });
 
 const exportInput = z.object({

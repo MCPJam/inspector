@@ -1,5 +1,6 @@
 import type { PlatformApiClient } from "../platform/client.js";
 import { reportConsent } from "./report-plugin/consent.js";
+import { registerReportReview } from "./report-plugin/review.js";
 import { registerResearch } from "./report-plugin/research.js";
 import { registerLaunch, reportWorkload } from "./report-plugin/launch.js";
 import { registerPlanSave } from "./report-plugin/planning.js";
@@ -54,7 +55,7 @@ export function createReportsServer(options: ReportServerOptions) {
       if (reportId || version !== undefined) {
         if (!projectId || !reportId) throw new Error("Choose a project and report to open this version.");
         const report = await readReport(c, { projectId, reportId, version });
-        return reportResult({ view: "workspace", report: summary(report), version: report.documentVersion }, report.productName);
+        return reportResult({ view: "workspace", report: summary(report), version: report.documentVersion, pinnedVersion: version ?? null }, report.productName);
       }
       if (projectId) return reportResult({ view: "library", projectId, reports: await searchReports(c, projectId) }, "Reports in this project");
       const page = await c.listProjects({});
@@ -69,7 +70,7 @@ export function createReportsServer(options: ReportServerOptions) {
   server.registerTool("get_report_summary", { title: "Report progress", description: "Show progress and the current review checkpoint.",
     inputSchema: reportRef, annotations: readOnly, _meta: ui(REPORT_STATUS) }, async ref => {
       const r = await readReport(await client(), ref);
-      const data = { view: "status", report: summary(r), checkpoint: r.checkpoint, version: r.documentVersion,
+      const data = { view: "status", report: summary(r), checkpoint: r.checkpoint, version: r.documentVersion, pinnedVersion: ref.version ?? null,
         planningRevision:r.planningRevision ?? 0,
         ...(r.planning?.step === "goals_review" ? {workload:reportWorkload(r.planning.goals)} : {}),
         findings: r.document?.findings.length ?? 0, waitingFor: r.waitingFor };
@@ -87,5 +88,6 @@ export function createReportsServer(options: ReportServerOptions) {
   registerResearch(server, client, consent);
   registerPlanSave(server, client);
   registerLaunch(server, client, consent);
+  registerReportReview(server, client, consent);
   return server;
 }
