@@ -87,13 +87,22 @@ describe("evaluationReportPrintHtml", () => {
 
   it("omits empty finding sections while keeping the title and sessions", () => {
     const report = acmeNotesReport();
+    const finding = report.findings[0]!;
     report.findings = [
-      { ...report.findings[0]!, observed: " ", fix: "", verification: [] },
+      {
+        ...finding,
+        summary: finding.title,
+        impact: finding.title,
+        observed: " ",
+        fix: "",
+        verification: [],
+      },
     ];
     const html = evaluationReportPrintHtml(report, OPTIONS);
     expect(text(html)).toContain("3.1 Agents leave out the folder");
     expect(text(html)).toContain("Sessions Test Client B session 1");
     expect(html).not.toMatch(/<h4>(?:What the sessions showed|Fix)<\/h4>/);
+    expect(html).not.toContain("<p>Agents leave out the folder");
   });
 
   it("escapes report text, which comes from servers and web pages", () => {
