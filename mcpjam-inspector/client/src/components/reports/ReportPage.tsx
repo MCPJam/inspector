@@ -63,14 +63,14 @@ function StepCenter({ report }: { report: ReportView }) {
       // Slot: I4 shows the draft here through <ReportSections>.
       return (
         <ReportSlot slot="checkpoint-3" title="The draft">
-          The draft can't be read on this page yet.
+          Read this draft with the get_report tool.
         </ReportSlot>
       );
     case "published":
       // Slot: I5 puts the reader here: the version picker and <ReportSections>.
       return (
         <ReportSlot slot="reader" title="The published report">
-          The published report can't be read on this page yet.
+          Read the published report with the get_report tool.
         </ReportSlot>
       );
     default:
