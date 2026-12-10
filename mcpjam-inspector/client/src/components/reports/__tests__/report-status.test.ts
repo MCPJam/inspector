@@ -206,7 +206,7 @@ describe("reportStepRows", () => {
     );
     expect(rows["Swarm and conformance runs"]).toMatchObject({
       state: "failed",
-      meta: "Couldn't start the runs",
+      meta: "Check the launch details, then try starting the runs again.",
     });
     expect(rows["Checkpoint 2: personas and goals"].meta).toBe(
       "Approved by Ada Park, 15:10",
