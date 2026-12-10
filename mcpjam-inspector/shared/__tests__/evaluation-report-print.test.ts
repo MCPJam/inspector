@@ -74,11 +74,39 @@ describe("evaluationReportPrintHtml", () => {
   });
 
   it("names each finding's sessions as the rest of the report does", () => {
-    const words = text(evaluationReportPrintHtml(acmeNotesReport(), OPTIONS));
+    const html = evaluationReportPrintHtml(acmeNotesReport(), OPTIONS);
+    const words = text(html);
+    expect(html).toContain(
+      "<p>create_note fails without a folder. Notes aren&#39;t saved on the first try.</p>",
+    );
     expect(words).toContain(
       "3.1 Agents leave out the folder High, Tool call stage, 1 of 4 sessions",
     );
     expect(words).toContain("Sessions Test Client B session 1 3.2");
+    expect(words).toContain(
+      "What the sessions showed 2 failed calls in 1 session.",
+    );
+    expect(words).toContain("Fix Default the folder to the user");
+  });
+
+  it("omits empty finding sections while keeping the title and sessions", () => {
+    const report = acmeNotesReport();
+    const finding = report.findings[0]!;
+    report.findings = [
+      {
+        ...finding,
+        summary: finding.title,
+        impact: finding.title,
+        observed: " ",
+        fix: "",
+        verification: [],
+      },
+    ];
+    const html = evaluationReportPrintHtml(report, OPTIONS);
+    expect(text(html)).toContain("3.1 Agents leave out the folder");
+    expect(text(html)).toContain("Sessions Test Client B session 1");
+    expect(html).not.toMatch(/<h4>(?:What the sessions showed|Fix)<\/h4>/);
+    expect(html).not.toContain("<p>Agents leave out the folder");
   });
 
   it("escapes report text, which comes from servers and web pages", () => {

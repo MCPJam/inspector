@@ -125,6 +125,11 @@ function findingsBody(report: EvaluationReport): Html {
   const names = sessionNames(report);
   return markup`${prose(findingsProse(report))}
     ${numberedFindings(report).map(({ number, finding, sessionIds }) => {
+      const description = new Set([
+        finding.summary.trim(),
+        finding.impact.trim(),
+      ]);
+      description.delete(finding.title.trim());
       const sessions = sessionIds.flatMap((id) => {
         const name = names.get(sessionRun(report, id)?.id ?? "");
         return name ? [name] : [];
@@ -136,9 +141,9 @@ function findingsBody(report: EvaluationReport): Html {
           `${stageLabel(finding.stage)} stage`,
           `${sessionIds.length} of ${plural(report.runs.length, "session")}`,
         ].join(", ")}</p>
-        <p>${finding.summary} ${finding.impact}</p>
-        <h4>What the sessions showed</h4><p>${finding.observed}</p>
-        <h4>Fix</h4><p>${finding.fix}</p>
+        ${prose([...description].join(" ").trim())}
+        ${finding.observed.trim() ? markup`<h4>What the sessions showed</h4><p>${finding.observed}</p>` : null}
+        ${finding.fix.trim() ? markup`<h4>Fix</h4><p>${finding.fix}</p>` : null}
         ${finding.verification.length > 0 ? markup`<h4>How to check the fix</h4><ul>${finding.verification.map((step) => markup`<li>${step}</li>`)}</ul>` : null}
         ${sessions.length > 0 ? markup`<h4>Sessions</h4><p>${sessions.join(", ")}</p>` : null}
       </article>`;
