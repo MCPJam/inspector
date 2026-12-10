@@ -510,12 +510,26 @@ describe("ReadinessRoute", () => {
 
   it("keeps the results and package link when a run for another package fails to start", async () => {
     const blocker = finding("openai.tools.descriptions", "violated");
+    const passed = finding("openai.policy.checkout-links", "satisfied");
+    const outdated = finding("openai.policy.third-party-apis", "satisfied");
+    const findings = [blocker, passed, outdated];
+    const steps = (packageChanged = false) => placeDirectoryResults({
+      flow: CHATGPT_PLUGIN_FLOW,
+      answers: [],
+      findings,
+      findingFreshness: (finding) => ({
+        staleBecause: [
+          ...(packageChanged ? ["pluginVersionId"] : []),
+          ...(finding === outdated ? ["rules"] : []),
+        ],
+      }),
+    });
     const checked = {
       ...pluginSubmission(),
       resultsRunId: "current_a",
       pluginId: "plugin_one",
       pluginVersionId: "version_7",
-      steps: placeDirectoryResults({ flow: CHATGPT_PLUGIN_FLOW, answers: [], findings: [blocker] }),
+      steps: steps(),
     };
     api.getDirectoryFlow.mockResolvedValue(CHATGPT_PLUGIN_FLOW);
     api.getDirectorySubmission.mockResolvedValue(checked);
@@ -530,7 +544,7 @@ describe("ReadinessRoute", () => {
     history.getHostedReadinessReport.mockReturnValue(baseline.promise);
     api.updateDirectorySubmission.mockResolvedValue({
       ...checked, pluginId: "plugin_two", pluginVersionId: "version_b",
-      revision: checked.revision + 1,
+      revision: checked.revision + 1, steps: steps(true),
     });
     api.startDirectorySubmissionRun.mockRejectedValue(new Error("Package run unavailable."));
     render(
@@ -542,6 +556,10 @@ describe("ReadinessRoute", () => {
     await userEvent.click(screen.getByRole("combobox", { name: "Directory" }));
     await userEvent.click(await screen.findByRole("option", { name: "ChatGPT" }));
     await openLastResults();
+    const summary = () => within(screen.getByRole("region", { name: "Readiness result summary" }));
+    expect(summary().getByText("6 to fix (1 blocker)")).toBeVisible();
+    expect(summary().getByText("1 not checked")).toBeVisible();
+    expect(summary().getByText("1 passed")).toBeVisible();
     await userEvent.click(await screen.findByRole("button", { name: "Progress & status" }));
     expect(screen.getByRole("heading", { name: "1 blocker remaining" })).toBeVisible();
     expect(screen.queryByText("The original run is unavailable for comparison.")).not.toBeInTheDocument();
@@ -565,6 +583,9 @@ describe("ReadinessRoute", () => {
     const header = screen.getByRole("heading", { name: "ChatGPT check results" }).parentElement;
     expect(header).toHaveTextContent("QA plugin · 1.2.0");
     expect(header).not.toHaveTextContent("Other QA plugin");
+    expect(summary().getByText("6 to fix (1 blocker)")).toBeVisible();
+    expect(summary().getByText("1 not checked")).toBeVisible();
+    expect(summary().getByText("1 passed")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: /Metadata & Skills/ }));
     expect(screen.getByRole("button", { name: "View saved package" })).toBeVisible();
     await userEvent.click(

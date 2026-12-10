@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
-import type { DirectoryFlow } from "@mcpjam/sdk/browser";
+import { placeDirectoryResults, type DirectoryFlow } from "@mcpjam/sdk/browser";
 import { Badge } from "@mcpjam/design-system/badge";
 import { Button } from "@mcpjam/design-system/button";
 import {
@@ -17,6 +17,7 @@ import {
   startDirectorySubmissionRun,
   updateDirectorySubmission,
   type SubmissionScope,
+  type SubmissionView,
 } from "@/lib/apis/directory-submissions-api";
 import {
   getTestPlan,
@@ -35,6 +36,29 @@ import { sentenceOf } from "./error-sentence";
 import { isConfirmed, recordConfirmed } from "./test-plan-consent";
 import { TestPlanConsentDialog } from "./TestPlanConsentDialog";
 import { useResultHistory } from "./use-readiness-check-records";
+
+function stepsForCheckedPackage(flow: DirectoryFlow, view: SubmissionView) {
+  if (flow.directory !== "openai") return view.steps;
+  const entries = view.steps.flatMap(({ findings }) => findings);
+  if (!entries.some(({ staleBecause }) => staleBecause?.includes("pluginVersionId"))) {
+    return view.steps;
+  }
+
+  // Check displays the completed run's package. Keep other changes to its evidence.
+  const placed = new Map(entries.map((entry) => [entry.finding.id, entry]));
+  return placeDirectoryResults({
+    flow,
+    answers: view.answers,
+    findings: entries.map(({ finding }) => finding),
+    findingFreshness(finding) {
+      const entry = placed.get(finding.id);
+      return {
+        staleBecause: entry?.staleBecause?.filter((key) => key !== "pluginVersionId") ?? [],
+        expiredWithoutInputs: entry?.evidenceStatus === "not-tested",
+      };
+    },
+  });
+}
 
 export function DirectoryChecks({
   projectId,
@@ -130,7 +154,7 @@ export function DirectoryChecks({
       ? (windowRun.errorMessage ?? "Readiness checks did not finish. Select Retry checks to run them again.")
       : undefined);
   const answered = new Set(view?.answers.map(({ key }) => key));
-  const steps = view?.steps.map((step) => {
+  const steps = view && stepsForCheckedPackage(flow, view).map((step) => {
     const fieldIssues = knownDirectoryFieldIssues(flow, step.fieldIssues, answered);
     return { ...step, fieldIssues, counts: { ...step.counts, toFix: fieldIssues.length } };
   });
@@ -151,7 +175,7 @@ export function DirectoryChecks({
     history?.original &&
     checkProgress(
       history.original,
-      view?.steps.flatMap(({ findings }) => findings) ?? [],
+      steps?.flatMap(({ findings }) => findings) ?? [],
     );
 
   async function start(confirmed?: NonNullable<typeof consent>) {
