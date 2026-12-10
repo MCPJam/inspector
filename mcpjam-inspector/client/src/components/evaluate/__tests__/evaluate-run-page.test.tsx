@@ -435,24 +435,33 @@ describe("run heading and scope", () => {
       status: "completed",
     }) as unknown as EvalIteration;
 
-  it("names the suite in the heading when the suite is in scope", () => {
-    render(
-      <EvaluateRunPage
-        run={makeRun({ _id: "current" })}
-        suiteName="Excalidraw"
-        hostNamesById={hostNamesById}
-        otherRuns={[]}
-        defaultCompareRunId={null}
-        onCompareWithRun={vi.fn()}
-      >
-        <p>body</p>
-      </EvaluateRunPage>,
-    );
+  it.each([
+    [1, "Run #1"],
+    [undefined, "Run j1234567"],
+  ] as const)(
+    "places the run badge before the suite heading for run number %s",
+    (runNumber, label) => {
+      render(
+        <EvaluateRunPage
+          run={makeRun({ _id: "j1234567890abcdef", runNumber })}
+          suiteName="Excalidraw"
+          hostNamesById={hostNamesById}
+          otherRuns={[]}
+          defaultCompareRunId={null}
+          onCompareWithRun={vi.fn()}
+        >
+          <p>body</p>
+        </EvaluateRunPage>,
+      );
 
-    expect(
-      screen.getByRole("heading", { name: "Run #1 of Excalidraw" }),
-    ).toBeVisible();
-  });
+      const header = within(screen.getByTestId("evaluate-run-header"));
+      const title = header.getByRole("heading", { name: "Excalidraw" });
+      const runBadge = header.getByText(label);
+      expect(title).toBeVisible();
+      expect(runBadge).toHaveAttribute("data-slot", "badge");
+      expect(title.previousElementSibling).toBe(runBadge);
+    },
+  );
 
   it("counts cases, iterations, and pairings from this page's runs only", () => {
     render(

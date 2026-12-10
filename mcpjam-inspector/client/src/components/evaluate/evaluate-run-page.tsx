@@ -180,6 +180,9 @@ export function EvaluateRunPage({
     run,
     relatedRuns ?? otherRuns,
   );
+  const runLabel = targets[0].runNumber
+    ? `Run #${targets[0].runNumber}`
+    : `Run ${formatRunId(targets[0]._id)}`;
   const scope = runScopeSummary(targets, iterations);
   const targetIds = new Set<string>(targets.map((target) => target._id));
   const uncertainWrites = uncertainWriteToolNames(
@@ -216,12 +219,22 @@ export function EvaluateRunPage({
           >
             <div className="flex min-w-0 flex-[1_1_20rem] flex-col gap-1.5">
               <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                <h2 className="min-w-0 truncate text-2xl font-bold leading-8 tracking-tight text-foreground">
-                  {targets[0].runNumber
-                    ? `Run #${targets[0].runNumber}`
-                    : `Run ${formatRunId(targets[0]._id)}`}
-                  {suiteName ? ` of ${suiteName}` : ""}
-                </h2>
+                <div className="flex min-w-0 max-w-full items-center gap-2">
+                  {suiteName && (
+                    <Badge
+                      variant="outline"
+                      className="shrink-0 bg-card text-card-foreground"
+                    >
+                      {runLabel}
+                    </Badge>
+                  )}
+                  <h2
+                    className="min-w-0 truncate text-2xl font-bold leading-8 tracking-tight text-foreground"
+                    title={suiteName || undefined}
+                  >
+                    {suiteName || runLabel}
+                  </h2>
+                </div>
                 <RunActivity runs={targets} iterations={iterations} />
               </div>
               <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">

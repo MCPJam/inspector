@@ -3,3 +3,5 @@
 ---
 
 Make Evaluate runs easier to scan with clearer client and model summary cards, visible running and queued case counts, and failure shortcuts above a full-width results table.
+
+Show the run number in a badge before the suite title.
