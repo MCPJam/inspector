@@ -11,6 +11,12 @@ const harnessState = vi.hoisted(() => ({
   streamError: undefined as Error | undefined,
   session: {
     sessionId: "session-1",
+    detach: vi.fn(async () => ({
+      type: "resume-session",
+      harnessId: "claude-code",
+      specificationVersion: "harness-v1",
+      data: {},
+    })),
     stop: vi.fn(async () => ({})),
     destroy: vi.fn(async () => {}),
   },
@@ -141,6 +147,13 @@ function baseOptions(overrides: Record<string, unknown> = {}) {
     requireToolApproval: false,
     sourceType: "eval",
     harness: "claude-code",
+    evalIterationId: "iteration-1",
+    evalExecutionAttemptId: "attempt-1",
+    evalHostConfigId: "host-config-1",
+    harnessSandboxBinding: {
+      sandboxRowId: "sandbox-row-1",
+      sandboxId: "sandbox-1",
+    },
     ...overrides,
   };
 }

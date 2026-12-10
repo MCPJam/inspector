@@ -136,7 +136,7 @@ export function summarizeRecording(
       label: formatRecordingDuration(meta.durationMs),
       ...(typeof meta.distinctFrames === "number"
         ? {
-            title: `${meta.distinctFrames.toLocaleString()} distinct frames — identical frames are dropped, so an idle page costs none`,
+            title: `${meta.distinctFrames.toLocaleString()} distinct frames. Identical frames are not recorded again`,
           }
         : {}),
     });
@@ -145,6 +145,18 @@ export function summarizeRecording(
     parts.push({ key: "fps", label: `${meta.fps} fps` });
   }
   return parts;
+}
+
+/**
+ * What the recording shows. A web client's video is the vendor's own window
+ * (Claude web, ChatGPT web), not MCPJam's browser drawing the App.
+ */
+export function recordingCaption(
+  meta: ReplayVideoMeta | null | undefined,
+): string {
+  return meta?.source === "vendor"
+    ? "screen recording of the web client's window in this run"
+    : "screen recording of the app interactions in this run";
 }
 
 /** `m:ss`, or `h:mm:ss` past an hour. Wall clock, as the recorder measured it. */
@@ -502,7 +514,7 @@ export function BrowserStepFilmstrip({
         <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           Replay
           <span className="ml-1.5 font-normal normal-case text-muted-foreground/70">
-            screen recording of the app interactions in this run
+            {recordingCaption(videoMeta)}
           </span>
         </h3>
         {resolvedVideoUrl &&
@@ -561,14 +573,14 @@ export function BrowserStepFilmstrip({
             data-testid="browser-replay-video-unavailable"
           >
             {isRunning
-              ? "Finalizing replay — the recording is written when the run ends."
+              ? "Finalizing replay. The recording is written when the run ends."
               : videoFailed
                 ? hasAnyScreenshot
-                  ? "Recording failed to load — screenshots preserved."
+                  ? "Recording failed to load. Screenshots are still available."
                   : "Recording failed to load, and no screenshots were captured."
                 : hasAnyScreenshot
-                  ? "Video unavailable — screenshots preserved."
-                  : "Partial capture — no recording, and no screenshots survived."}
+                  ? "Video unavailable. Screenshots are still available."
+                  : "Partial capture. No recording or screenshots are available."}
           </p>
         )}
       </div>

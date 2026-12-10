@@ -55,6 +55,8 @@ const ROUTE_DEBT_ALLOWLIST: Readonly<Record<string, string>> = {
   get_swarm: "swarms/definitions/:swarmId",
   create_swarm: "swarms/definitions/:swarmId",
   update_swarm: "swarms/definitions/:swarmId",
+  // A mock's sign-ins: shown only on a climb's page, which a mock does not name.
+  list_mock_sign_ins: "servers/:mockId/sign-ins",
   // Cloud Skills: the /skills surface selects a skill as component state.
   list_project_skills: "skills/:skillId",
   get_project_skill: "skills/:skillId",

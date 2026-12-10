@@ -1,6 +1,10 @@
 import { renderHook } from "@testing-library/react";
 import { expect, it } from "vitest";
-import { useConformanceInputs } from "../use-conformance-inputs";
+import {
+  mergeConformanceInputs,
+  useConformanceInputs,
+} from "../use-conformance-inputs";
+import { probesAfterRun } from "../use-conformance-probes";
 import type { ConformanceProbes } from "../use-conformance-probes";
 
 it("keeps merged inputs stable and retains local Tasks choices after shared inputs arrive", () => {
@@ -22,4 +26,107 @@ it("keeps merged inputs stable and retains local Tasks choices after shared inpu
   expect(result.current("alpha")).toBe(merged);
   rerender({ shared: {} });
   expect(result.current("constructor")).toBe(local);
+});
+
+it("uses shared S005 defaults over local run snapshots, including clearing", () => {
+  const logProbe = { toolName: "hello-log" };
+  const localCapabilityProbe = { toolName: "old-hello-tool" };
+  const sharedCapabilityProbe = { toolName: "hello-typed" };
+  const saved = probesAfterRun(
+    { logProbe },
+    { logProbe, loggingCapabilityProbe: localCapabilityProbe },
+    {
+      protocol: [
+        "logging-capability-declared",
+        "modern-logs-require-log-level",
+      ],
+    },
+    "2026-07-28",
+  );
+
+  expect(saved.loggingCapabilityProbe).toEqual(localCapabilityProbe);
+  expect(
+    mergeConformanceInputs(
+      { logProbe, loggingCapabilityProbe: sharedCapabilityProbe },
+      saved,
+    ),
+  ).toEqual({ logProbe, loggingCapabilityProbe: sharedCapabilityProbe });
+  expect(mergeConformanceInputs({ logProbe }, saved)).toEqual({ logProbe });
+
+  const localFor = () => saved;
+  const { result, rerender } = renderHook(
+    ({ shared }: { shared?: Record<string, ConformanceProbes> }) =>
+      useConformanceInputs(shared, localFor),
+    { initialProps: {} },
+  );
+  expect(result.current("alpha")).toBe(saved);
+  rerender({
+    shared: {
+      alpha: { logProbe, loggingCapabilityProbe: sharedCapabilityProbe },
+    },
+  });
+  expect(result.current("alpha")).toEqual({
+    logProbe,
+    loggingCapabilityProbe: sharedCapabilityProbe,
+  });
+  rerender({ shared: { alpha: { logProbe } } });
+  expect(result.current("alpha")).toEqual({ logProbe });
+  rerender({ shared: {} });
+  expect(result.current("alpha")).toBe(saved);
+});
+
+it("uses the saved S494 tool over a local draft, including clearing", () => {
+  const logProbe = { toolName: "hello-log" };
+  const local = { logProbe, streamNotificationsProbe: { toolName: "old" } };
+  const shared = { logProbe, streamNotificationsProbe: { toolName: "hello-log" } };
+  expect(mergeConformanceInputs(shared, local)).toEqual(shared);
+  expect(mergeConformanceInputs({ logProbe }, local)).toEqual({ logProbe });
+});
+
+it("uses the saved S128 tool over a local draft, including clearing", () => {
+  const toolCallProbe = { toolName: "weather" };
+  const local = {
+    toolCallProbe,
+    missingNameHeaderErrorCodeProbe: { toolName: "old" },
+  };
+  const shared = {
+    toolCallProbe,
+    missingNameHeaderErrorCodeProbe: { toolName: "hello" },
+  };
+  expect(mergeConformanceInputs(shared, local)).toEqual(shared);
+  expect(mergeConformanceInputs({ toolCallProbe }, local)).toEqual({
+    toolCallProbe,
+  });
+});
+
+it("uses the shared insufficient-scope tool over a local one", () => {
+  const shared = { insufficientScopeProbe: { toolName: "saved", scope: "a" } };
+  const local = { insufficientScopeProbe: { toolName: "local", scope: "b" } };
+  expect(mergeConformanceInputs(shared, local)).toEqual(shared);
+  expect(mergeConformanceInputs({}, local)).toEqual({});
+});
+
+it("with the new checks flag, uses the Tasks picks saved with the server over local ones, and local ones only while none are saved", () => {
+  const tasksProbe = { toolName: "job" };
+  const local: ConformanceProbes = {
+    tasksOverrides: { "tasks-inline-result": { toolName: "local" } },
+  };
+  const shared: ConformanceProbes = {
+    tasksProbe,
+    tasksOverrides: { "tasks-ttl-shape": { toolName: "saved" } },
+  };
+  expect(mergeConformanceInputs(shared, local, true)).toEqual(shared);
+  // Nothing saved yet: picks an older build kept in the browser carry over.
+  expect(mergeConformanceInputs({ tasksProbe }, local, true)).toEqual({
+    tasksProbe,
+    ...local,
+  });
+  expect(mergeConformanceInputs({ tasksProbe }, {}, true)).toEqual({
+    tasksProbe,
+  });
+  // Without the flag the picks on this browser win.
+  expect(mergeConformanceInputs(shared, local)).toEqual({
+    tasksProbe,
+    ...local,
+  });
 });

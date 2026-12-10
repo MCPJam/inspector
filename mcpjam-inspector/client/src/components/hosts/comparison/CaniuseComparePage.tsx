@@ -14,7 +14,7 @@ import {
   reconcileHostCompareSelection,
 } from "./host-compare-selection";
 import {
-  CANIUSE_TASKS,
+  CANIUSE_EXTENSIONS,
   publicCaniuseFieldsWithData,
   sortCaniusePresetHosts,
 } from "./caniuse-capability-catalog";
@@ -43,7 +43,10 @@ export function CaniuseComparePage() {
     [hosts, subjects],
   );
   const fields = useMemo(
-    () => [...publicCaniuseFieldsWithData(subjects), CANIUSE_TASKS.field],
+    () => [
+      ...publicCaniuseFieldsWithData(subjects),
+      ...CANIUSE_EXTENSIONS.map(({ field }) => field),
+    ],
     [subjects],
   );
   const { params, query, updateQuery, updateSelection } = useCompareParams();

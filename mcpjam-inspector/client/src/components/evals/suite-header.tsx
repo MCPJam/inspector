@@ -72,6 +72,7 @@ import type { SuiteOverviewView } from "@/lib/eval-route-types";
 
 interface SuiteHeaderProps {
   suite: EvalSuite;
+  suiteShare?: ReactNode;
   viewMode: "overview" | "run-detail" | "test-detail" | "test-edit";
   selectedRunDetails: EvalSuiteRun | null;
   isEditMode: boolean;
@@ -161,6 +162,7 @@ interface SuiteHeaderProps {
 export function SuiteHeader(props: SuiteHeaderProps) {
   const {
     suite,
+    suiteShare,
     viewMode,
     selectedRunDetails,
     isEditMode,
@@ -685,6 +687,7 @@ export function SuiteHeader(props: SuiteHeaderProps) {
           // renders nothing — and fetches nothing — when the flag is off.
           return (
             <span className="inline-flex items-center gap-1.5">
+              {suiteShare}
               {runAllControl}
               <SuiteRunCostEstimateHint
                 suiteId={suite._id}
@@ -786,7 +789,7 @@ export function SuiteHeader(props: SuiteHeaderProps) {
           sideOffset={6}
           className="px-2 py-1 text-[11px]"
         >
-          Suite settings — where it runs, validators, judges
+          Suite settings: run targets, validators, and judges
         </TooltipContent>
       </Tooltip>
     ) : null;
