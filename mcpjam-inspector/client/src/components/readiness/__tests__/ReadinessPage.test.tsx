@@ -30,7 +30,6 @@ function renderRoute(search = "?view=submissions") {
   return render(
     <MemoryRouter initialEntries={[`/readiness${search}`]}>
       <ReadinessRoute />
-      <CurrentLocation />
     </MemoryRouter>,
   );
 }
@@ -155,8 +154,8 @@ vi.mock("@/hooks/usePluginImportApi", () => {
     useProjectPlugins: (projectId?: string | null) => projectId ? packages : undefined,
     useProjectPlugin: (id?: string) => packages.find(({ pluginId }) => pluginId === id),
     usePluginVersion: (id?: string) =>
-      packages.flatMap(({ pluginId, versions }) =>
-        versions.map((version) => ({ ...version, pluginId })),
+      packages.flatMap(({ pluginId, servers, versions }) =>
+        versions.map((version) => ({ ...version, pluginId, servers })),
       ).find(({ pluginVersionId }) => pluginVersionId === id),
   };
 });
@@ -534,7 +533,12 @@ describe("ReadinessRoute", () => {
       revision: checked.revision + 1,
     });
     api.startDirectorySubmissionRun.mockRejectedValue(new Error("Package run unavailable."));
-    renderRoute("");
+    render(
+      <MemoryRouter initialEntries={["/readiness"]}>
+        <ReadinessRoute />
+        <CurrentLocation />
+      </MemoryRouter>,
+    );
     await userEvent.click(screen.getByRole("combobox", { name: "Directory" }));
     await userEvent.click(await screen.findByRole("option", { name: "ChatGPT" }));
     await openLastResults();
