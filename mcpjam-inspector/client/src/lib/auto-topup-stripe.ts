@@ -1,4 +1,16 @@
 import { loadStripeJs } from "./seat-payment-stripe";
+
+/** The server confirms the existing payment. Stripe.js runs the bank check. */
+export async function loadAutoTopupAuthentication(publishableKey: string) {
+  if (!/^pk_(test|live)_/.test(publishableKey))
+    throw new Error("The bank security check is unavailable.");
+  await loadStripeJs();
+  const stripe = window.Stripe?.(publishableKey);
+  if (!stripe?.handleNextAction)
+    throw new Error("Could not open the bank security check.");
+  return stripe.handleNextAction.bind(stripe);
+}
+
 export interface AutoTopupCardSession {
   confirm: (clientSecret: string, setupIntentId: string) => Promise<void>;
   destroy: () => void;

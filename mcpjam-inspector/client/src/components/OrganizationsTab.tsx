@@ -95,6 +95,7 @@ import { OrganizationAuditLog } from "./organization/OrganizationAuditLog";
 import { OrganizationSharingPolicyCard } from "./organization/OrganizationSharingPolicyCard";
 import { OrganizationSecuritySection } from "./organization/OrganizationSecuritySection";
 import { OrganizationBillingSection } from "./organization/OrganizationBillingSection";
+import { AutoTopupRecovery } from "./billing/AutoTopupRecovery";
 import { OrganizationCurrentPlanPanel } from "./organization/OrganizationCurrentPlanPanel";
 import { OrganizationMemberRow } from "./organization/OrganizationMemberRow";
 import { OrganizationModelsSection } from "./organization/OrganizationModelsSection";
@@ -1826,6 +1827,9 @@ function OrganizationPage({
           </ErrorBoundary>
         ) : activeSection === "billing" || activeSection === "plans" ? (
           <>
+            {activeSection === "billing" && canEdit && (
+              <AutoTopupRecovery organizationId={organization._id} />
+            )}
             {renderPendingSeatPaymentNotice(
               activeSection === "plans" ? "plans_page" : "billing_page",
             )}

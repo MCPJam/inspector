@@ -71,6 +71,12 @@ export const COVERED: Readonly<Record<string, string>> = {};
  * module → a one-line reason.
  */
 export const NOT_EXPOSED: Readonly<Record<string, string>> = {
+  "billing/autoTopupRecovery:get":
+    "Displays payment details for an owner or admin to review before a bank security check",
+  "billing/autoTopupPaymentsNode:beginAuthentication":
+    "Starts the bank security check in the signed-in billing browser",
+  "billing/autoTopupPaymentsNode:finishAuthentication":
+    "Reconciles the bank check initiated by the signed-in billing browser",
   "climbRounds:setDecision": "Only a member overrules a round.",
   "reviewFindings:decide": "Only a member decides which findings are real.",
   "reviewFindings:undo": "Only a member decides which findings are real.",
