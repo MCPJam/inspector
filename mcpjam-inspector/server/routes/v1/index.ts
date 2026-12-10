@@ -54,6 +54,7 @@ import toolErrors from "./tool-errors.js";
 import swarmRunLaunch from "./swarm-run-launch.js";
 import swarmRunJudge from "./swarm-run-judge.js";
 import reports from "./reports.js";
+import reportEvents from "./report-events.js";
 import swarmGenerateV1 from "./swarm-generate.js";
 import scenarios from "./scenarios.js";
 import studies from "./studies.js";
@@ -313,6 +314,7 @@ v1.route("/", swarmRunJudge);
 // Approving checkpoint 2 launches paid runs and is refused while this process
 // drains. Guest-DENIED: no GUEST_ALLOWED_V1_RULES entry matches these.
 v1.route("/", reports);
+v1.route("/", reportEvents);
 // Scenarios — publishing a project environment for user testing. WRITES, so
 // they live here rather than in the read-proxy catalog. Guest-DENIED by
 // default: no GUEST_ALLOWED_V1_RULES entry matches these, and the existing
