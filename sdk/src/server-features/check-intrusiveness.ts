@@ -270,6 +270,8 @@ export const OAUTH_CHECK_INTRUSIVENESS = {
   oauth_as_metadata_json_object: "read-only",
   // Reads the metadata response discovery already fetched.
   oauth_as_metadata_content_type: "read-only",
+  // Reads the metadata response discovery already fetched.
+  oauth_as_metadata_issuer_match: "read-only",
   // Reads the sign-in callback and the metadata the run already has.
   oauth_iss_advertised_when_sent: "read-only",
   // Sends a made-up Mcp-Session-Id.
