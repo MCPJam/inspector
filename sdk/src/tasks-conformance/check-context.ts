@@ -31,6 +31,11 @@ export interface TaskCheckContext {
   resultLeg?: InputRequiredResultLeg;
   /** Why polling stopped, when a task read failed after an earlier one worked. */
   pollError?: unknown;
+  /**
+   * The poll a check made itself because the group made none, so the checks
+   * after it reuse it (`followTask`).
+   */
+  checkPoll?: { error?: unknown };
   received: unknown[];
   sent: unknown[];
   rawCreation?: RawTaskResponse;

@@ -1,6 +1,7 @@
 import { needsSetupDetails } from "../conformance-input.js";
 import type { TaskCheckContext } from "./check-context.js";
 import { TERMINAL_STATUSES } from "./evidence.js";
+import { followTask } from "./observed-task-states.js";
 import {
   couldNotRun,
   errorMessage,
@@ -10,11 +11,7 @@ import {
   passed,
 } from "./metadata.js";
 import { canonical } from "./plan.js";
-import {
-  taskCheckUsesInput,
-  type MCPTasksCheckId,
-  type MCPTasksCheckResult,
-} from "./types.js";
+import type { MCPTasksCheckId, MCPTasksCheckResult } from "./types.js";
 
 /**
  * The input request key checks (tasks.md, Task Update Requests): "Each request
@@ -190,22 +187,11 @@ interface InputKeyObservation {
 async function observeInputKeys(
   context: TaskCheckContext
 ): Promise<InputKeyObservation> {
-  const { operations, manager, serverId, wire, createdTaskId, selected } =
-    context;
+  const { wire, createdTaskId } = context;
   if (wire !== "extension" || !createdTaskId) {
     return { findings: findInputKeyProblems([]) };
   }
-  let pollError = context.pollError;
-  if (![...selected].some(taskCheckUsesInput)) {
-    const polled = await operations.pollToTerminal(
-      manager,
-      serverId,
-      wire,
-      createdTaskId,
-      { stopOnInputRequired: true }
-    );
-    pollError = polled.error;
-  }
+  const pollError = await followTask(context, createdTaskId);
   return {
     findings: findInputKeyProblems(
       readInputKeyTimeline(context.sent, context.received, createdTaskId)
