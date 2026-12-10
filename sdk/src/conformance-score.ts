@@ -348,7 +348,8 @@ export function scoreFromAppsResult(
   return scoreFromWarningChecks(
     result.checks,
     result.protocolVersion,
-    undefined,
+    // Set only when a new check ran: new Apps checks are unscored.
+    result.profile,
     // The typed advice channel, read like the Tasks suite's. A "Deprecation
     // Notice" costs 0 points only because it is `informational`; without
     // that flag the tier mapping below would charge it as a SHOULD.

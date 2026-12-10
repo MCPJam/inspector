@@ -108,6 +108,9 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   // all removed by 2026-07-28 (which leaves notification POST headers
   // undefined), so these three have nothing to assert on a modern run.
   "notification-post-accepted": ["legacy"],
+  // Every revision says how a notification the server cannot accept is
+  // refused. On 2026-07-28 the check sends its own notification.
+  "notification-refusal-http-error": ["legacy", "modern"],
   "get-stream-or-405": ["legacy"],
   "session-id-visible-ascii": ["legacy"],
   // The response-Content-Type MUST is stated identically by every revision.
@@ -161,6 +164,9 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "modern-unsupported-version-error": ["modern"],
   "modern-missing-method-header-rejected": ["modern"],
   "modern-missing-version-header-rejected": ["modern"],
+  "modern-missing-client-capabilities-rejected": ["modern"],
+  "modern-missing-meta-rejected": ["modern"],
+  "modern-missing-protocol-version-rejected": ["modern"],
   "modern-header-names-case-insensitive": ["modern"],
   "modern-undeclared-capability-error": ["modern"],
   "modern-input-requests-known-kinds": ["modern"],
