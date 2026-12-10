@@ -26,8 +26,7 @@ async function setup() {
         }
         return Response.json(defaults);
       }
-      if (path.endsWith("/projects"))
-        return Response.json({ items: allowed ? [{ id: "p", name: "QA" }] : [] });
+      if (path.endsWith("/projects")) return Response.json({ items: allowed ? [{ id: "p", name: "QA" }] : [] });
       if (!allowed) return Response.json({ message: "No project access" }, { status: 403 });
       if (path.endsWith("/hosts")) return Response.json({ items: [{ id: "h", name: "Inspector" }] });
       if (path.endsWith("/reports"))
@@ -45,7 +44,7 @@ async function setup() {
         documentVersion: 2,
         step: "published",
         document: {
-          findings: [{ id: "f", title: "Lookup", severity: "Major", observed: "private evidence" }],
+          findings: [{ id: "f", title: "Lookup", severity: "Major", summary:"Short lookup finding", observed: "private evidence" }],
         },
       });
     },
@@ -92,28 +91,35 @@ describe("report settings and mentions", () => {
       judgeModel: "",
     });
     expect(
-      (await f.call("update_report_settings", { set: { client_h: false, sessionsPerGoal: 4 } }))
-        .structuredContent?.values
+      (await f.call("update_report_settings", { set: { client_h: false, sessionsPerGoal: 4 } })).structuredContent
+        ?.values
     ).toMatchObject({ client_h: false, sessionsPerGoal: 4 });
     expect(f.writes).toEqual([{ sessionsPerGoal: 4, hostIds: [] }]);
     expect((await f.call("update_report_settings", { set: { testAccount: true } })).isError).toBe(true);
-    expect((await f.call("update_report_settings", { set: { project: "Forbidden (other)" } })).isError).toBe(
-      true
-    );
+    expect((await f.call("update_report_settings", { set: { project: "Forbidden (other)" } })).isError).toBe(true);
     expect((await f.call("update_report_settings", { set: { client_outsider: true } })).isError).toBe(true);
     expect(f.writes).toHaveLength(1);
   });
   it("returns authorized versioned resource links and rechecks access on read", async () => {
     const f = await setup();
     const result = await f.call("search_report_mentions", { query: "CRM" });
-    const items = z
-      .array(z.object({ uri: z.string(), name: z.string() }))
-      .parse(result.structuredContent?.items);
+    const items = z.array(z.object({ uri: z.string(), name: z.string() })).parse(result.structuredContent?.items);
     expect(items).toEqual([{ uri: "mcpjam-report://projects/p/reports/r/versions/2", name: "CRM · QA · v2" }]);
     const evidence = await f.client.readResource({ uri: items[0].uri });
     expect(JSON.stringify(evidence)).toContain("Lookup");
     expect(JSON.stringify(evidence)).not.toContain("private evidence");
+    const citation = await f.call("get_report_evidence", {
+      projectId: "p",
+      reportId: "r",
+      version: 2,
+      findingId: "f",
+    });
+    const uri = "mcpjam-report://projects/p/reports/r/versions/2/findings/f";
+    expect(citation.content).toContainEqual(expect.objectContaining({ type: "resource_link", uri }));
+    const resolved = await f.client.readResource({ uri });
+    expect(JSON.stringify(resolved)).toContain("private evidence");
     f.revoke();
+    await expect(f.client.readResource({ uri })).rejects.toThrow();
     expect((await f.call("search_report_mentions", { query: "CRM" })).structuredContent?.items).toEqual([]);
     await expect(f.client.readResource({ uri: items[0].uri })).rejects.toThrow();
     expect(f.writes).toHaveLength(0);

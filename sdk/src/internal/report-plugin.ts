@@ -84,7 +84,10 @@ export function createReportsServer(options: ReportServerOptions) {
     inputSchema: reportRef.extend({ version: z.number().int().positive(), findingId: reportId }), annotations: readOnly },
     async ({ findingId, ...ref }) => {
       const evidence = findingEvidence(await readReport(await client(), ref), findingId);
-      return reportResult(evidence, JSON.stringify(evidence));
+      return { structuredContent: evidence, content: [
+        { type: "text" as const, text: JSON.stringify(evidence) },
+        { type: "resource_link" as const, uri: evidence.uri, name: evidence.title, mimeType: "application/json" },
+      ] };
     });
   server.registerTool("load_report", { title: "Load report workspace", description: "Load an authorized version for its report editor.",
     inputSchema: reportRef, _meta: appOnly, annotations: readOnly },

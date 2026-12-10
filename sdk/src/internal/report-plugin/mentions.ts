@@ -1,7 +1,15 @@
 import { ResourceTemplate, type McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { appOnly, readOnly } from "../report-plugin.js";
-import { readReport, reportRef, searchReports, summary } from "./read.js";
+import {
+  findingEvidence,
+  readReport,
+  reportId,
+  reportRef,
+  reportResourceUri,
+  searchReports,
+  summary,
+} from "./read.js";
 import type { ReportClientResolver } from "./research.js";
 
 const base = "mcpjam-report://projects/{projectId}/reports/{reportId}";
@@ -9,6 +17,7 @@ export function registerReportMentions(server: McpServer, resolve: ReportClientR
   for (const [label, pattern] of [
     ["Report progress", base],
     ["Report version", base + "/versions/{version}"],
+    ["Finding evidence", base + "/versions/{version}/findings/{findingId}"],
   ] as const) {
     server.registerResource(
       label,
@@ -20,6 +29,17 @@ export function registerReportMentions(server: McpServer, resolve: ReportClientR
           ...(variables.version !== undefined ? { version: Number(variables.version) } : {}),
         });
         const r = await readReport(await resolve(), ref);
+        if (variables.findingId !== undefined) {
+          return {
+            contents: [
+              {
+                uri: uri.href,
+                mimeType: "application/json",
+                text: JSON.stringify(findingEvidence(r, reportId.parse(variables.findingId))),
+              },
+            ],
+          };
+        }
         return {
           contents: [
             {
@@ -68,7 +88,7 @@ export function registerReportMentions(server: McpServer, resolve: ReportClientR
         pages.forEach((rows, j) =>
           rows.forEach((r) => {
             const v = r.latestVersion;
-            const uri = `mcpjam-report://projects/${encodeURIComponent(r.projectId)}/reports/${encodeURIComponent(r.reportId)}${v ? `/versions/${v}` : ""}`;
+            const uri = reportResourceUri(r.projectId, r.reportId, v);
             items.push({
               type: "resource_link",
               uri,
