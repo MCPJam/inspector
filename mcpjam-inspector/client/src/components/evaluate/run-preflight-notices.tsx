@@ -31,6 +31,9 @@ const JUDGE_INPUT_LABEL = {
 function judgeRequirementCopy(
   requirement: NonNullable<RunPreflightState["judgeRequirement"]>,
 ) {
+  if (requirement.skipsCaseGrading) {
+    return `“${requirement.caseTitle}” skips grading, but the suite still needs an organization judge model for ${JUDGE_INPUT_LABEL[requirement.input]}.`;
+  }
   return `“${requirement.caseTitle}” needs an organization judge model to grade ${JUDGE_INPUT_LABEL[requirement.input]}.`;
 }
 

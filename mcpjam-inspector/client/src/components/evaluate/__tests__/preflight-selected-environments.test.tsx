@@ -208,10 +208,14 @@ it.each<{
 });
 
 it.each([
-  ["", false],
-  ["Returns a greeting.", false],
-  ["Returns a greeting.", true],
-] as const)("gates the real Run Setup sheet for outcome %j and skip %s", async (expectedOutput, skip) => {
+  { expectedOutput: "", skip: false, isCaseRun: false, blocked: false },
+  { expectedOutput: "", skip: true, isCaseRun: false, blocked: false },
+  { expectedOutput: "Returns a greeting.", skip: false, isCaseRun: false, blocked: true },
+  { expectedOutput: "Returns a greeting.", skip: true, isCaseRun: false, blocked: true },
+  { expectedOutput: "Returns a greeting.", skip: true, isCaseRun: true, blocked: false },
+])("gates Run Setup for outcome $expectedOutput, Skip Judge $skip, case run $isCaseRun", async ({ expectedOutput, skip, isCaseRun, blocked }) => {
+  hasOrgModels.current = false;
+  orgConfig.current = { ...POLICY_ORG_CONFIG, providers: [] };
   const onStart = vi.fn();
   const runSuite = { ...suite, environmentIds: ["supported"], judgeConfig: undefined };
   const cases = [{
@@ -225,12 +229,14 @@ it.each([
       suite: runSuite,
       cases,
       environments,
+      isCaseRun,
     });
     return (
       <SuiteRunReviewContent
         suite={runSuite}
         cases={cases}
         environments={environments}
+        caseTitle={isCaseRun ? "Render" : undefined}
         hostNamesById={new Map([["codex", "Codex"]])}
         preflight={preflight}
         onStart={onStart}
@@ -239,20 +245,24 @@ it.each([
     );
   }
   render(<Review />);
-  const start = screen.getByRole("button", { name: "Start run" });
+  const start = screen.getByRole("button", {
+    name: isCaseRun ? "Run test case" : "Start run",
+  });
   const judgeNotice = /needs an organization judge model/i;
-  const requiresJudge = Boolean(expectedOutput) && !skip;
-  if (requiresJudge) {
+  if (blocked) {
     expect(start).toBeDisabled();
     const notice = screen.getByText(judgeNotice);
     expect(notice).toBeVisible();
     expect(notice).toHaveTextContent(/“Render”.*expected outcome/);
+    if (skip) expect(notice).toHaveTextContent(/skips grading.*suite still needs/);
   } else {
     expect(start).toBeEnabled();
     expect(screen.queryByText(judgeNotice)).toBeNull();
   }
-  await userEvent.setup().click(start);
-  expect(onStart).toHaveBeenCalledTimes(requiresJudge ? 0 : 1);
+  if (!isCaseRun) {
+    await userEvent.setup().click(start);
+    expect(onStart).toHaveBeenCalledTimes(blocked ? 0 : 1);
+  }
 });
 
 it.each([false, true])(
@@ -273,6 +283,7 @@ it.each([false, true])(
         suite: runSuite,
         cases,
         environments,
+        isCaseRun: true,
       });
       return (
         <SuiteRunReviewContent

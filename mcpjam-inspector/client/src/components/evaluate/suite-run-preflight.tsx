@@ -83,6 +83,7 @@ export type RunPreflightState = RunPreflight & {
   judgeRequirement?: {
     input: NonNullable<ReturnType<typeof caseJudgeInput>>;
     caseTitle: string;
+    skipsCaseGrading?: boolean;
   };
   /** Every model the launch runs is out of MCPJam credits: why it cannot start. */
   outOfCreditsReason?: string | null;
@@ -453,6 +454,7 @@ export function useSuiteRunPreflight({
   projectId,
   suite,
   cases,
+  isCaseRun = false,
   environments = [],
   planned,
   editableModels,
@@ -461,6 +463,7 @@ export function useSuiteRunPreflight({
   projectId: string;
   suite: EvalSuite;
   cases: readonly EvalCase[];
+  isCaseRun?: boolean;
   environments?: readonly PreflightEnvironment[];
   editableModels?: boolean;
   hostSelections?: Readonly<Record<string, PreflightSelection>>;
@@ -532,11 +535,15 @@ export function useSuiteRunPreflight({
   let judgeRequirement: RunPreflightState["judgeRequirement"];
   if (suiteJudge) {
     for (const testCase of cases) {
-      const input = caseJudgeInput(suite, testCase, caseStepsForRun(testCase));
+      const input = caseJudgeInput(suite, testCase, caseStepsForRun(testCase), {
+        suiteLaunch: !isCaseRun,
+      });
       if (!input) continue;
       judgeRequirement = {
         input,
         caseTitle: testCase.title?.trim() || "Untitled test case",
+        skipsCaseGrading:
+          testCase.judgeConfigOverride?.goalCompletion?.enabled === false,
       };
       break;
     }

@@ -22,13 +22,14 @@ export function caseJudgeInput(
     >
   >,
   steps: TestStep[],
+  { suiteLaunch = false }: { suiteLaunch?: boolean } = {},
 ) {
   const override = testCase.judgeConfigOverride;
   const goalEnabled =
     override?.goalCompletion?.enabled ??
     judgeConfig?.goalCompletion?.enabled ??
     GOAL_COMPLETION_DEFAULTS.enabled;
-  if (!goalEnabled) return undefined;
+  if (!goalEnabled && !suiteLaunch) return undefined;
   if (!isModelFree(steps)) return "prompt";
   const authoredSteps = normalizeSteps(steps);
   const query = testCase.query?.trim();
@@ -44,6 +45,8 @@ export function caseJudgeInput(
     return "toolCall";
   }
   if (judgeRubric?.criteria?.length) return "criteria";
+  // Suite launch checks the goal anchor even when the case skips grading.
+  if (!goalEnabled) return undefined;
   const custom = judgeConfig?.customJudges;
   const rubric = judgeConfig?.rubricChecks;
   if (custom?.enabled !== false && custom?.judges?.length) return "customJudges";
