@@ -29,6 +29,14 @@ const streamNotificationsProbe = { toolName: "stream-log" };
 const S494 = "modern-stream-notifications-relate-to-request";
 const missingNameHeaderErrorCodeProbe = { toolName: "hello" };
 const S128 = "modern-missing-name-header-error-code";
+const missingNameHeaderStatusProbe = { toolName: "hello" };
+const S129 = "modern-missing-name-header-status";
+const paramHeaderMismatchRejectedProbe = {
+  toolName: "hello-region",
+  arguments: { region: "eu" },
+};
+const S124 = "modern-param-header-mismatch-rejected";
+const OUTPUT_SCHEMA_CHECK = "modern-tool-output-schema-conformant";
 const tasksProbe = {
   toolName: "long-job",
   arguments: { seconds: 2 },
@@ -131,8 +139,68 @@ describe("probesForRun", () => {
     ).toEqual({ toolCallProbe });
   });
 
+  it("routes the missing Mcp-Name header check's tool separately", () => {
+    const toolCallProbe = { toolName: "weather" };
+    const probes = { toolCallProbe, missingNameHeaderStatusProbe };
+    // With its own tool, S129 alone does not call the shared one.
+    expect(probesForRun(probes, [S129], "2026-07-28")).toEqual({
+      missingNameHeaderStatusProbe,
+    });
+    expect(probesForRun({ toolCallProbe }, [S129], "2026-07-28")).toEqual({
+      toolCallProbe,
+    });
+    expect(
+      probesForRun(probes, [S129, OUTPUT_SCHEMA_CHECK], "2026-07-28"),
+    ).toEqual(probes);
+    expect(probesForRun(probes, [OUTPUT_SCHEMA_CHECK], "2026-07-28")).toEqual({
+      toolCallProbe,
+    });
+    expect(probesForRun(probes, [S129], "2025-11-25")).toEqual({});
+  });
+
+  it("routes the mismatched Mcp-Param header check's tool separately", () => {
+    const toolCallProbe = { toolName: "weather" };
+    const probes = { toolCallProbe, paramHeaderMismatchRejectedProbe };
+    // With its own tool, S124 alone does not call the shared one.
+    expect(probesForRun(probes, [S124], "2026-07-28")).toEqual({
+      paramHeaderMismatchRejectedProbe,
+    });
+    expect(probesForRun({ toolCallProbe }, [S124], "2026-07-28")).toEqual({
+      toolCallProbe,
+    });
+    expect(
+      probesForRun(probes, [S124, OUTPUT_SCHEMA_CHECK], "2026-07-28"),
+    ).toEqual(probes);
+    expect(probesForRun(probes, [OUTPUT_SCHEMA_CHECK], "2026-07-28")).toEqual({
+      toolCallProbe,
+    });
+    expect(probesForRun(probes, [S124], "2025-11-25")).toEqual({});
+  });
+
+  it("keeps the saved mismatched Mcp-Param header tool unless that check ran", () => {
+    const saved = { paramHeaderMismatchRejectedProbe };
+    const draft = {
+      paramHeaderMismatchRejectedProbe: { toolName: "other-region" },
+    };
+    expect(
+      probesAfterRun(saved, draft, { protocol: [S494] }, "2026-07-28"),
+    ).toEqual(saved);
+    expect(
+      probesAfterRun(saved, draft, { protocol: [S124] }, "2025-11-25"),
+    ).toEqual(saved);
+    expect(
+      probesAfterRun(saved, draft, { protocol: [S124] }, "2026-07-28"),
+    ).toEqual(draft);
+    // Cleared in the draft and run: the saved tool goes too.
+    expect(
+      probesAfterRun(saved, {}, { protocol: [S124] }, "2026-07-28"),
+    ).toEqual({});
+  });
+
   it("maps each check to the tool it calls", () => {
     expect(probeKeyFor(S128)).toBe("toolCallProbe");
+    expect(probeKeyFor(S129)).toBe("toolCallProbe");
+    expect(probeKeyFor(S124)).toBe("toolCallProbe");
     expect(probeKeyFor(S494)).toBe("logProbe");
     expect(probeKeyFor("logging-capability-declared")).toBe("logProbe");
     expect(probeKeyFor("modern-logs-require-log-level")).toBe("logProbe");
@@ -739,6 +807,83 @@ describe("the log level filtering advice's own tool", () => {
     const store = renderHook(() => useConformanceProbeStore());
     act(() => store.result.current.setProbes("log-override-test", after));
     expect(readStoredProbes("log-override-test")).toEqual({ logLevelOverride });
+  });
+});
+
+describe("missing Mcp-Name header check input (S129)", () => {
+  beforeEach(() => window.localStorage.clear());
+
+  it("is set by the shared tool when it has no tool of its own", () => {
+    expect(
+      probeInputStatus(S129, { toolCallProbe: { toolName: "weather" } }),
+    ).toBe("set");
+  });
+
+  it("is set by its own tool alone", () => {
+    expect(probeInputStatus(S129, { missingNameHeaderStatusProbe })).toBe(
+      "set",
+    );
+  });
+
+  it("is missing when neither tool is chosen", () => {
+    expect(probeInputStatus(S129, {})).toBe("missing");
+  });
+
+  it("is missing while its own choice has no tool yet", () => {
+    expect(
+      probeInputStatus(S129, {
+        toolCallProbe: { toolName: "weather" },
+        missingNameHeaderStatusProbe: { toolName: "" },
+      }),
+    ).toBe("missing");
+  });
+
+  it("keeps its tool out of browser storage", () => {
+    // The server's saved inputs in the backend are the only copy.
+    const { result } = renderHook(() => useConformanceProbeStore());
+    act(() =>
+      result.current.setProbes("alpha", { missingNameHeaderStatusProbe }),
+    );
+    expect(result.current.probesFor("alpha")).toEqual({
+      missingNameHeaderStatusProbe,
+    });
+    expect(
+      window.localStorage.getItem("mcpjam.conformance.probes.v1:alpha"),
+    ).toBeNull();
+  });
+});
+
+describe("mismatched Mcp-Param header check input (S124)", () => {
+  beforeEach(() => window.localStorage.clear());
+
+  it("is set by the shared tool when it has no tool of its own", () => {
+    expect(
+      probeInputStatus(S124, { toolCallProbe: { toolName: "weather" } }),
+    ).toBe("set");
+  });
+
+  it("is set by its own tool alone", () => {
+    expect(probeInputStatus(S124, { paramHeaderMismatchRejectedProbe })).toBe(
+      "set",
+    );
+  });
+
+  it("is missing when neither tool is chosen", () => {
+    expect(probeInputStatus(S124, {})).toBe("missing");
+  });
+
+  it("keeps its tool out of browser storage", () => {
+    // The server's saved inputs in the backend are the only copy.
+    const { result } = renderHook(() => useConformanceProbeStore());
+    act(() =>
+      result.current.setProbes("alpha", { paramHeaderMismatchRejectedProbe }),
+    );
+    expect(result.current.probesFor("alpha")).toEqual({
+      paramHeaderMismatchRejectedProbe,
+    });
+    expect(
+      window.localStorage.getItem("mcpjam.conformance.probes.v1:alpha"),
+    ).toBeNull();
   });
 });
 
