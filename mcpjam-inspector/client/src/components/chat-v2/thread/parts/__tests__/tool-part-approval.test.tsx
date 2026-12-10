@@ -158,6 +158,20 @@ describe("ToolPart approval expansion", () => {
     expect(!!container.querySelector('[data-slot="tool-approval"]')).toBe(kept);
   });
 
+  it("keeps a denied card when the denial settles as approval-responded", () => {
+    const { container } = render(<ToolPart
+      part={{
+        ...basePart,
+        type: "tool-test",
+        state: "approval-responded",
+        approval: { id: "approval", approved: false },
+      }}
+    />);
+
+    expect(container.querySelector('[data-slot="tool-approval"]')).not.toBeNull();
+    expect(screen.getByText("Denied")).toBeInTheDocument();
+  });
+
   it.each([
     { clientRefused: true, label: "Refused by client", absent: "Error" },
     { clientRefused: undefined, label: "Error", absent: "Refused by client" },

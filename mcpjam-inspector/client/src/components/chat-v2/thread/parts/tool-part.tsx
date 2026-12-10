@@ -260,8 +260,14 @@ export function ToolPart({
   const needsApproval = state === "approval-requested" && !!approvalId;
   const [approvalVisualState, setApprovalVisualState] =
     useState<ApprovalVisualState>("pending");
+  // A person's Deny can settle as `approval-responded`: the denial result
+  // arrives on the next response, not on this part.
+  const respondedDenied =
+    part.state === "approval-responded" && part.approval?.approved === false;
   const isDenied =
-    approvalVisualState === "denied" || state === "output-denied";
+    approvalVisualState === "denied" ||
+    state === "output-denied" ||
+    respondedDenied;
   const hideDiagnosticsUI = minimalMode;
   const hideAppControls = isDenied;
   const [userExpanded, setUserExpanded] = useState(false);
@@ -936,7 +942,8 @@ export function ToolPart({
     );
   };
 
-  const personDenied = state === "output-denied" && !approvalStopped;
+  const personDenied =
+    (state === "output-denied" && !approvalStopped) || respondedDenied;
   const approvalCard = needsApproval || personDenied ? (
     <ToolApprovalCard
       displayLabel={displayLabel}
