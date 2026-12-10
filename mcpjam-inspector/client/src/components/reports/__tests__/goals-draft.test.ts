@@ -4,6 +4,7 @@ import {
   coverageByFeature,
   goalsBlockers,
   goalsBody,
+  draftPersonaKey,
   initialGoalsDraft,
   personasInPlay,
   proposedPersonas,
@@ -23,6 +24,7 @@ import {
 
 const proposed = () =>
   proposedPersonas(at.goalsReview(), PROJECT_PERSONAS, PROJECT_GOALS);
+const JO = "draft:Jo\nTeam lead\nShares notebooks with the design team.";
 const withDraft = (patch: Partial<GoalsDraft>): GoalsDraft => ({
   ...initialGoalsDraft(),
   ...patch,
@@ -40,7 +42,7 @@ describe("proposedPersonas", () => {
       personas.map((persona) => [persona.key, persona.name, persona.personaId]),
     ).toEqual([
       ["per_riley", "Riley", "per_riley"],
-      ["draft:Jo", "Jo", undefined],
+      [JO, "Jo", undefined],
     ]);
     expect(personas[0].goals).toEqual([
       {
@@ -71,9 +73,47 @@ describe("proposedPersonas", () => {
 
   it("skips proposals that name a goal or persona the project no longer has", () => {
     expect(proposedPersonas(at.goalsReview(), [], [])).toEqual([
-      expect.objectContaining({ key: "draft:Jo" }),
+      expect.objectContaining({ key: JO }),
     ]);
     expect(proposedPersonas({ proposals: undefined })).toEqual([]);
+  });
+
+  it("groups drafts by the persona's name, role and notes, not the name alone", () => {
+    const draft = (draftId: string, role: string) => ({
+      draftId,
+      featureIds: ["feat_share_ui"],
+      persona: { name: "Sam", role },
+      goal: { goal: `Goal ${draftId}` },
+      noMcpTool: false,
+    });
+    const personas = proposedPersonas({
+      proposals: {
+        goals: [],
+        drafts: [
+          draft("d1", "Admin"),
+          draft("d2", "Viewer"),
+          draft("d3", "Admin"),
+        ],
+      },
+    });
+    expect(
+      personas.map((persona) => [
+        persona.key,
+        persona.role,
+        persona.goals.map((goal) => goal.key),
+      ]),
+    ).toEqual([
+      [
+        draftPersonaKey({ name: "Sam", role: "Admin" }),
+        "Admin",
+        ["draft:d1", "draft:d3"],
+      ],
+      [
+        draftPersonaKey({ name: "Sam", role: "Viewer" }),
+        "Viewer",
+        ["draft:d2"],
+      ],
+    ]);
   });
 });
 
@@ -111,7 +151,7 @@ describe("choosing personas", () => {
 
     const [, jo] = proposed();
     expect(removePersona(initialGoalsDraft(), jo).removedPersonas).toEqual([
-      "draft:Jo",
+      JO,
     ]);
   });
 });
@@ -179,7 +219,7 @@ describe("goalsBlockers", () => {
     expect(goalsBlockers(summaryOf(tooMany), tooMany)).toEqual([
       "Set sessions per goal from 1 to 5.",
     ]);
-    const none = { ...ready, removedPersonas: ["per_riley", "draft:Jo"] };
+    const none = { ...ready, removedPersonas: ["per_riley", JO] };
     expect(goalsBlockers(summaryOf(none), none)).toEqual([
       "Choose at least one goal.",
     ]);
