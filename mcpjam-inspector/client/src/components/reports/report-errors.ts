@@ -29,3 +29,22 @@ export function reportWriteFailure(
     retryable: !known || error.status === 0 || error.status >= 500,
   };
 }
+
+/** Reloading would discard the editor's private changes after a failed save. */
+export function reportPlanningSaveFailure(error: unknown): ReportWriteFailure {
+  const failure = reportWriteFailure(
+    "Couldn't save your planning edits. Review them and try again.",
+    error,
+  );
+  const conflict = error instanceof ReportRequestError && error.status === 409;
+  if (!conflict && !failure.retryable) return failure;
+  return {
+    ...failure,
+    error: {
+      ...failure.error,
+      oneLine: conflict
+        ? "Your edits are still here. Review the other reviewer’s saved changes before saving again."
+        : "Your edits are still on this page.",
+    },
+  };
+}
