@@ -20128,7 +20128,7 @@
                 },
                 "error": {
                   "type": "object",
-                  "description": "Present when `status` is `failed`. The code is preserved so a caller can tell a retryable conflict from a genuine internal error.",
+                  "description": "Present when `status` is `failed`. Carries `{ code, message }` (without top-level `details` or `recovery` — a group-level `403`/`429` billing refusal returns the top-level `Error` schema with `details` and `recovery`). The code is preserved so a caller can tell a retryable conflict from a genuine internal error.",
                   "properties": {
                     "code": {
                       "type": "string"
@@ -37524,7 +37524,7 @@
         }
       },
       "RateLimited": {
-        "description": "Rate limit or spend-budget refusal. Per-key rate limits (60 requests/minute sustained, bursts up to 10) and daily launch caps include `Retry-After` and should be retried after that delay with jitter. Organization spend-budget refusals (`details.reason: \"spend_budget_reached\"`) intentionally omit `Retry-After` and return a top-level `recovery` object (always `action: \"raise_budget\"`, with `actor: \"caller\"` for owners/admins or `\"owner_or_admin\"` for members) — follow `recovery` instead of retrying. (`/api/v1` does not emit top-level `isRetryable` or `refusalReason`; branch on `recovery.action`.)",
+        "description": "Rate limit, concurrency cap, or spend-budget refusal. Per-key rate limits (60 requests/minute sustained, bursts up to 10) and daily launch caps include `Retry-After` and should be retried after that delay with jitter. Organization concurrency caps (`details.reason: \"CONCURRENT_RUN_LIMIT\"`) omit `Retry-After` and `recovery` — wait for an in-flight run to finish before launching another. Organization spend-budget refusals (`details.reason: \"spend_budget_reached\"`) intentionally omit `Retry-After` and return a top-level `recovery` object (always `action: \"raise_budget\"`, with `actor: \"caller\"` for owners/admins or `\"owner_or_admin\"` for members) — follow `recovery` instead of retrying. (`/api/v1` does not emit top-level `isRetryable` or `refusalReason`; branch on `recovery.action`.)",
         "headers": {
           "Retry-After": {
             "description": "Seconds to wait before retrying. Present on per-key rate limits and daily caps; intentionally omitted on spend-budget `429` refusals that return `recovery`.",
