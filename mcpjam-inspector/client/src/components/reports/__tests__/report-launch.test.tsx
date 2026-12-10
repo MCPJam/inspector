@@ -100,9 +100,26 @@ describe("a failed launch", () => {
   });
 
   it("says the runs are starting while the launch goes", () => {
-    show(at.launching());
+    show({ ...at.launching(), stepStartedAt: after(840) });
     expect(screen.getByTestId("now-card")).toHaveTextContent(
       "Starting the swarm and the conformance run.",
     );
+  });
+
+  it("offers Try again once a launch with no error stops moving", async () => {
+    state.authFetch.mockImplementation(async () => answer(at.later("running")));
+    show({ ...at.launching(), stepStartedAt: after(600) });
+    const failed = within(screen.getByTestId("launch-failed"));
+    expect(
+      failed.getByText("The runs haven't started after 5 minutes"),
+    ).toBeInTheDocument();
+    expect(
+      failed.getByText("Starting them usually takes under a minute."),
+    ).toBeInTheDocument();
+    await userEvent.click(failed.getByRole("button", { name: "Try again" }));
+    expect(postedBody(state.authFetch.mock.calls)).toEqual({
+      step: "launching",
+      action: "retry",
+    });
   });
 });

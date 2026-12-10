@@ -210,7 +210,7 @@ describe("the launch", () => {
 
   it("says the runs are starting", () => {
     data["swarmRuns:getSwarmRun"] = null;
-    show(at.launching());
+    show({ ...at.launching(), stepStartedAt: after(840) });
     expect(screen.getByText("Starting the swarm run.")).toBeInTheDocument();
     expect(
       screen.getByText("Starting the conformance run."),
