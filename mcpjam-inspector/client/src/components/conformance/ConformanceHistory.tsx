@@ -9,7 +9,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "convex/react";
 import { Button } from "@mcpjam/design-system/button";
-import { HistoryAccessNotice } from "@/components/billing/HistoryAccessNotice";
+import {
+  HistoryAccessErrorBoundary,
+  HistoryAccessNotice,
+} from "@/components/billing/HistoryAccessNotice";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadingState } from "@/components/evals/LoadingState";
 import { FlaskConical, Loader2 } from "lucide-react";
@@ -387,20 +390,21 @@ export function ConformanceHistory({
   );
 }
 
-export function ConformanceRunDetailPage({
-  runId,
-  serverNames,
-  serverSettings,
-  serversLoading = false,
-}: {
+type ConformanceRunDetailProps = {
   runId: string;
   projectId?: string | null;
-  /** Saved server id → display name, for the breadcrumb and score card. */
   serverNames?: ReadonlyMap<string, string>;
-  /** The servers' default checks, for Settings. Omit to hide Settings. */
   serverSettings?: SavedRunServerSettings;
   serversLoading?: boolean;
-}) {
+};
+
+export const ConformanceRunDetailPage = (props: ConformanceRunDetailProps) => (
+  <HistoryAccessErrorBoundary key={props.runId}>
+    <ConformanceRunDetailContent {...props} />
+  </HistoryAccessErrorBoundary>
+);
+
+function ConformanceRunDetailContent({ runId, serverNames, serverSettings, serversLoading = false }: ConformanceRunDetailProps) {
   const back = useRunBack();
   const [settingsOpen, setSettingsOpen] = useState(false);
   // Each report carries a short-lived artifact link.

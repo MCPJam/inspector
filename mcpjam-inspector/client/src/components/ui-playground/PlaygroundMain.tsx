@@ -1,4 +1,10 @@
 import { usePublishEventAgent } from "@/components/playground/events/event-agent-bridge";
+import { getFreeHistoryAccessState } from "@/components/billing/HistoryAccessNotice";
+import { buildOrganizationPath, navigateApp } from "@/lib/app-navigation";
+import {
+  HISTORY_ACCESS_LIMITED_ERROR_CODE,
+  HISTORY_ACCESS_UPGRADE_COPY,
+} from "@/lib/billing-entitlements";
 import type { EventAtTurn } from "@/shared/event-at-turn";
 import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
 import { usePlaygroundEventAgentTools } from "@/components/playground/events/PlaygroundEventsProvider";
@@ -4473,7 +4479,22 @@ export function PlaygroundMain({
           (error.status === 403 || error.status === 404)
         ) {
           if (error.status === 403) {
-            toast.error("You no longer have access to that chat.");
+            if (error.code === HISTORY_ACCESS_LIMITED_ERROR_CODE) {
+              const { organizationId } = getFreeHistoryAccessState();
+              toast.error(HISTORY_ACCESS_UPGRADE_COPY, {
+                action: organizationId
+                  ? {
+                      label: "Upgrade",
+                      onClick: () =>
+                        navigateApp(
+                          buildOrganizationPath(organizationId, "plans"),
+                        ),
+                    }
+                  : undefined,
+              });
+            } else {
+              toast.error("You no longer have access to that chat.");
+            }
           }
           return "unavailable";
         }

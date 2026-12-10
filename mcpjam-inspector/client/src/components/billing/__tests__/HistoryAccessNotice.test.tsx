@@ -3,6 +3,7 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import { ConvexError } from "convex/values";
 import type { PremiumnessState } from "@/hooks/useOrganizationBilling";
 import {
+  HistoryAccessErrorBoundary,
   HistoryAccessNotice,
   isFreeHistoryAccessLimited,
   setFreeHistoryAccessState,
@@ -15,9 +16,11 @@ import {
 } from "@/lib/billing-entitlements";
 
 const mockNavigate = vi.fn();
+const mockNavigateApp = vi.fn();
 
 vi.mock("@/lib/app-navigation", () => ({
   useAppNavigate: () => mockNavigate,
+  navigateApp: (...args: unknown[]) => mockNavigateApp(...args),
   buildOrganizationPath: (orgId: string, section: string) =>
     `/organizations/${orgId}/${section}`,
 }));
@@ -101,5 +104,33 @@ describe("HistoryAccessNotice", () => {
     expect(getBillingErrorMessage(err, "Fallback")).toBe(
       "Last 7 days. Upgrade to access full history.",
     );
+  });
+
+  it("recovers from HISTORY_ACCESS_LIMITED errors with upgrade action", () => {
+    setFreeHistoryAccessState({ organizationId: "org_free", isLimited: true });
+    function ThrowLimited(): null {
+      throw new ConvexError({
+        code: HISTORY_ACCESS_LIMITED_ERROR_CODE,
+        message: HISTORY_ACCESS_UPGRADE_COPY,
+      });
+    }
+    const consoleErrorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    try {
+      render(
+        <HistoryAccessErrorBoundary>
+          <ThrowLimited />
+        </HistoryAccessErrorBoundary>,
+      );
+      expect(screen.getByTestId("history-access-blocked")).toBeInTheDocument();
+      expect(screen.getByText(HISTORY_ACCESS_UPGRADE_COPY)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Upgrade" }));
+      expect(mockNavigateApp).toHaveBeenCalledWith(
+        "/organizations/org_free/plans",
+      );
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
   });
 });

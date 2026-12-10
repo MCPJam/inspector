@@ -1,12 +1,17 @@
-import { useSyncExternalStore } from "react";
+import { Component, useSyncExternalStore, type ReactNode } from "react";
 import { Clock } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@mcpjam/design-system/cn";
 import type { PremiumnessState } from "@/hooks/useOrganizationBilling";
-import { buildOrganizationPath, useAppNavigate } from "@/lib/app-navigation";
+import {
+  buildOrganizationPath,
+  navigateApp,
+  useAppNavigate,
+} from "@/lib/app-navigation";
 import {
   HISTORY_ACCESS_UPGRADE_COPY,
   isBillingEnforcementActive,
+  isHistoryAccessLimitedError,
 } from "@/lib/billing-entitlements";
 
 export interface FreeHistoryAccessState {
@@ -28,6 +33,10 @@ export function isFreeHistoryAccessLimited(
     premiumness?.effectivePlan === "free" &&
     premiumness?.source !== "trial"
   );
+}
+
+export function getFreeHistoryAccessState(): FreeHistoryAccessState {
+  return freeHistoryAccessState;
 }
 
 export function setFreeHistoryAccessState(next: FreeHistoryAccessState): void {
@@ -135,4 +144,60 @@ export function HistoryAccessNotice({
       </Button>
     </div>
   );
+}
+
+interface HistoryAccessErrorBoundaryProps {
+  children: ReactNode;
+}
+
+interface HistoryAccessErrorBoundaryState {
+  limitedError: boolean;
+}
+
+export class HistoryAccessErrorBoundary extends Component<
+  HistoryAccessErrorBoundaryProps,
+  HistoryAccessErrorBoundaryState
+> {
+  state: HistoryAccessErrorBoundaryState = { limitedError: false };
+
+  static getDerivedStateFromError(
+    error: unknown,
+  ): HistoryAccessErrorBoundaryState {
+    if (isHistoryAccessLimitedError(error)) {
+      return { limitedError: true };
+    }
+    throw error;
+  }
+
+  render() {
+    if (this.state.limitedError) {
+      const { organizationId } = getFreeHistoryAccessState();
+      return (
+        <div
+          role="status"
+          data-testid="history-access-blocked"
+          className="flex flex-1 items-center justify-center p-6"
+        >
+          <div className="mx-auto max-w-md space-y-3 rounded-lg border border-border bg-muted/40 p-5 text-center">
+            <Clock className="mx-auto h-6 w-6 text-muted-foreground" />
+            <p className="text-sm text-foreground">
+              {HISTORY_ACCESS_UPGRADE_COPY}
+            </p>
+            {organizationId ? (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() =>
+                  navigateApp(buildOrganizationPath(organizationId, "plans"))
+                }
+              >
+                Upgrade
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
 }
