@@ -63,7 +63,7 @@ export function swarmLaunchRows(
           personaName: persona.name,
           avatarShape: persona.avatarShape,
           avatarPalette: persona.avatarPalette,
-          goal: journey.name?.trim() || journey.goal.slice(0, 40),
+          goal: journey.name?.trim() || journey.goal.trim(),
           status: "queued" as const,
         })),
     ),

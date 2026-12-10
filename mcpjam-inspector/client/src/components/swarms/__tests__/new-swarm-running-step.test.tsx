@@ -12,6 +12,7 @@ import { getFunctionName, type FunctionReference } from "convex/server";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { JourneyRun } from "@/lib/swarm-api";
+import { swarmLaunchRows } from "../swarm-launch-progress";
 
 const streamState = {
   sessions: {} as Record<string, unknown>,
@@ -331,6 +332,33 @@ describe("NewSwarmRunningStep — session stream pane", () => {
     fireEvent.click(within(goal).getByRole("button", { name: /Watch Jordan.*session 2/ }));
     await waitFor(() => expect(streamSubscriptions.get("run-2")).toBe(true));
     expect(streamSubscriptions.get("run-1")).toBe(false);
+  });
+
+  it("keeps unnamed goals with a common opening separate while launching", () => {
+    const opening = "Verify that the support tool can look up ";
+    const goals = [`${opening}open tickets`, `${opening}resolved tickets`];
+    const launchRows = swarmLaunchRows([{
+      key: "persona-1",
+      name: "Maya",
+      role: "Support",
+      avatarShape: 0,
+      avatarPalette: 0,
+      journeys: goals.map((goal) => ({ key: goal, goal })),
+    }], [], null);
+    render(
+      <NewSwarmRunningStep
+        projectId="proj-1"
+        runs={[]}
+        launchRows={launchRows}
+        fallbackColumns={[{ key: "environment:env-1", label: "Prod-like" }]}
+        onLeave={vi.fn()}
+        onOpenSession={vi.fn()}
+      />,
+    );
+
+    for (const goal of goals) {
+      expect(screen.getByRole("region", { name: goal, exact: true })).toBeVisible();
+    }
   });
 
   it("subscribes only to the selected run in a ten-run wave", async () => {

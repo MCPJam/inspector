@@ -1652,7 +1652,7 @@ function NewSwarmCreateFlowSession({
                   journeyId,
                   launchProgressKey: `${persona.key}:${journey.key}`,
                   label: `${persona.name} · ${goalLabel}`,
-                  goalLabel,
+                  goalLabel: journey.name?.trim() || journey.goal.trim(),
                   personaId: personaRefId,
                   personaName: persona.name,
                   personaRole: persona.role,

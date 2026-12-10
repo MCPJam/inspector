@@ -1192,7 +1192,7 @@ export function NewSwarmRunningStep({
     : runs.map((run) => ({ key: run.runId, run, planned: undefined }));
   // Each persona owns its own run. Group the displayed goal while keeping
   // conversation selection and live state tied to the original run.
-  const rowsByGoal = new Map<string, typeof matrixRows>();
+  const rowsByGoal = new Map<string, (typeof matrixRows)[number][]>();
   for (const row of matrixRows) {
     const goal = row.planned?.goal.trim() || (row.run && swarmRunGoalLabel(row.run));
     if (!goal) continue;
