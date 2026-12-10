@@ -99,6 +99,21 @@ describe("public caniuse MCP", () => {
     }
   });
 
+  it("serves the marketplace ownership proof only on caniuse.dev", async () => {
+    const path = "/.well-known/openai-apps-challenge";
+    const proof = await app.request(path, { headers: { Host: "caniuse.dev" } });
+    expect(proof.status).toBe(200);
+    expect(proof.headers.get("content-type")).toMatch(/^text\/plain/);
+    expect(await proof.text()).toBe("gpCsffamNH8v_tRt_aVatU9BEMG28U4rMu5wxQB1-xE");
+
+    for (const host of ["app.mcpjam.com", "www.caniuse.dev", "localhost"]) {
+      const response = await app.request(path, {
+        headers: { Host: host, "X-Forwarded-Host": "caniuse.dev" },
+      });
+      expect(response.status).toBe(404);
+    }
+  });
+
   it("only handles the exact endpoint on configured vanity hosts", async () => {
     for (const host of [
       "app.mcpjam.com",
