@@ -17,6 +17,8 @@ import {
   EVALUATION_REPORT_STEPS,
   type EvaluationReportCheckpoint,
   type EvaluationReportCoverageOutcome,
+  type EvaluationReportExclusionCategory,
+  type EvaluationReportSeverity,
   type EvaluationReportStep,
   type EvaluationReportSurface,
   type EvaluationReportWaitingFor,
@@ -393,7 +395,26 @@ export type ContinueReportBody =
     }
   | { step: "goals_review"; action: "approve"; goals: GoalsBody }
   | { step: "launching"; action: "retry" }
+  | {
+      step: "report_review";
+      action: "approve" | "redraft";
+      review?: ReviewBody;
+    }
   | { step: ReportStep; action: "cancel" };
+
+/**
+ * Checkpoint 3's answers, as `continue_report`'s `review` takes them. IDs are
+ * the draft document's `runs[].id` and `findings[].id`.
+ */
+export type ReviewBody = {
+  verdicts?: { runId: string; agrees: boolean; note?: string }[];
+  exclusions?: {
+    runId: string;
+    category: EvaluationReportExclusionCategory;
+    reason: string;
+  }[];
+  severities?: { findingId: string; severity: EvaluationReportSeverity }[];
+};
 
 /** A refused or failed write, with the server's own sentence when it sent one. */
 export class ReportRequestError extends Error {
