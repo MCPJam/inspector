@@ -21,6 +21,14 @@ test("the archive imports and runs in an empty directory with no install or ambi
     },
   }, { profile: "openai-compatible" });
   assert.equal(parsed.manifest.name, "mcpjam-reports");
+  const remote = unzipSync(await readFile(path.join(cli, "dist/mcpjam-reports-remote.zip")));
+  const hosted = await parsePluginBundle({
+    list: async () => Object.entries(remote).map(([path, bytes]) => ({ path, size: bytes.length })),
+    readBytes: async (path, limit) => { assert.ok(remote[path].length <= limit); return remote[path]; },
+  }, { profile: "openai-compatible" });
+  assert.equal(hosted.manifest.name, parsed.manifest.name);
+  assert.equal(JSON.parse(new TextDecoder().decode(remote["mcp.json"])).mcpServers.reports.url, "https://reports.mcpjam.com/mcp");
+  assert.ok(!remote["reports.mjs"]);
   const home = await mkdtemp(path.join(tmpdir(), "reports-package-"));
   const client = new Client({ name: "clean-install", version: "1" });
   try {
@@ -34,6 +42,8 @@ test("the archive imports and runs in an empty directory with no install or ambi
     assert.equal(result.isError, true);
     assert.match(JSON.stringify(result.content), /sign in|login/i);
     const resource = await client.readResource({ uri: "ui://mcpjam-reports/workspace.html" });
-    assert.match(String(resource.contents[0].text), /<script type="module">/);
+    const content = resource.contents[0];
+    assert.ok(content && "text" in content && typeof content.text === "string");
+    assert.match(content.text, /<script type="module">/);
   } finally { await client.close(); await rm(home, { recursive: true, force: true }); }
 });

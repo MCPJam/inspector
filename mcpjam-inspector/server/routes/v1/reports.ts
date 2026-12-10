@@ -31,9 +31,10 @@ import {
   EVALUATION_REPORT_STEPS,
   EVALUATION_REPORT_SURFACES,
 } from "@mcpjam/sdk/contract";
-import type {
-  PlatformReport,
-  PlatformReportSummary,
+import {
+  reportPlanningInputSchema,
+  type PlatformReport,
+  type PlatformReportSummary,
 } from "@mcpjam/sdk/platform";
 import {
   authorizeServer,
@@ -232,6 +233,9 @@ const reviewSchema = z.strictObject({
 const continueSchema = z.strictObject({
   step: z.enum(EVALUATION_REPORT_STEPS),
   action: z.enum(EVALUATION_REPORT_ACTIONS),
+  expectedPlanningRevision: z.number().int().nonnegative().optional(),
+  planning: reportPlanningInputSchema.optional(),
+  testAccount: z.boolean().optional(),
   version: z.number().int().positive().optional(),
   inventory: inventorySchema.optional(),
   goals: goalsSchema.optional(),
@@ -375,7 +379,27 @@ reports.post("/projects/:projectId/reports/:reportId/continue", async (c) => {
   const convex = createConvexClient(convexToken);
   // Read first: a report in another project is a 404, and nothing changes.
   const report = await readReportForProject(convex, projectId, reportId);
-  const { step, action } = answer;
+  const { step, action, expectedPlanningRevision, planning, testAccount } = answer;
+  const planningStep = step === "goals_review" || step === "inventory_review";
+  const planningApproval = planningStep && action === "approve" && expectedPlanningRevision !== undefined;
+  if (action === "save") {
+    const matches = planningStep && planning && (step === "inventory_review"
+      ? "inventory" in planning : "goals" in planning);
+    if (!matches || expectedPlanningRevision === undefined || goals || answer.inventory || testAccount !== undefined)
+      throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, "Send the planning edits and revision for the checkpoint you read.");
+  } else if (planning || (expectedPlanningRevision !== undefined && !planningApproval) ||
+      (testAccount !== undefined) !== (planningApproval && step === "goals_review")) {
+    throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, "Send a revision to approve the saved plan and answer the test-account question for saved goals.");
+  }
+  if (action === "approve" && planningStep && report.planning && expectedPlanningRevision === undefined) {
+    throw new WebRouteError(409, ErrorCode.CONFLICT, "This report has saved planning edits. Reopen them and approve the revision you reviewed.");
+  }
+  if (expectedPlanningRevision !== undefined && (report.step !== step || report.planningRevision !== expectedPlanningRevision)) {
+    throw new WebRouteError(409, ErrorCode.CONFLICT, "The report's planning revision changed. Reopen the checkpoint and review the new plan.");
+  }
+  if (planningApproval && (goals || answer.inventory)) {
+    throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, "Approve the saved revision with its revision number. Save any new edits first.");
+  }
   if (
     (step === "report_review" &&
       (action === "approve" || action === "redraft")) ||
@@ -416,6 +440,7 @@ reports.post("/projects/:projectId/reports/:reportId/continue", async (c) => {
   // A launch this process started while draining could be cut off half done.
   if (launching) assertAdmitting();
   let args: ContinueReportArgs = { reportId, ...answer };
+  if (action === "save" || planningApproval) args.projectId = projectId;
   if (goals) {
     const { hostIds, environmentIds, ...settings } = goals;
     // Hosts become clients only for an approval the report can take now;

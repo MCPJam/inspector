@@ -2,7 +2,7 @@
  * Checkpoint 1: the inventory editor in the centre and its approval on the
  * right. The edits stay on this page until the inventory is approved.
  */
-import { useReducer } from "react";
+import { PlanningControls, usePlanningDraft } from "./PlanningControls";
 import { CheckpointCard } from "./CheckpointCard";
 import { InventoryEditor } from "./InventoryEditor";
 import { ReportFrame, type ReportPageProps } from "./ReportFrame";
@@ -40,11 +40,8 @@ export function ApprovedInventory({ report }: { report: ReportView }) {
 
 export function InventoryCheckpoint(props: ReportPageProps) {
   const { report, projectId } = props;
-  const [draft, dispatch] = useReducer(
-    inventoryReducer,
-    report,
-    initialInventoryDraft,
-  );
+  const editor = usePlanningDraft(report, initialInventoryDraft);
+  const draft = editor.draft;
   const summary = summarizeInventory(draft);
   const needsSurfaces =
     summary.noSurface.length > 0 || draft.rows.some((row) => row.addedByHand);
@@ -52,7 +49,10 @@ export function InventoryCheckpoint(props: ReportPageProps) {
     <ReportFrame
       {...props}
       center={
-        <InventoryEditor report={report} draft={draft} dispatch={dispatch} />
+        <fieldset disabled={editor.saving || editor.comparing}>
+          <InventoryEditor report={editor.basis} draft={draft}
+            dispatch={(action) => editor.change(inventoryReducer(draft, action))} />
+        </fieldset>
       }
       activity={
         <CheckpointCard
@@ -82,16 +82,21 @@ export function InventoryCheckpoint(props: ReportPageProps) {
           ]}
           approveLabel="Approve inventory"
           approvingLabel="Approving"
-          blockedReason={inventoryBlocker(summary)}
+          blockedReason={editor.stale || editor.saving || (editor.dirty && report.planningRevision !== undefined)
+            ? "Save and review your changes before approving." : inventoryBlocker(summary)}
           failureTitle="Couldn't approve the inventory. Check the features and try again."
           onApprove={() =>
             continueReport(projectId, report.reportId, {
               step: "inventory_review",
               action: "approve",
-              inventory: { features: inventoryInput(draft) },
+              ...(editor.basis.planning ? { expectedPlanningRevision: editor.revision }
+                : { inventory: { features: inventoryInput(draft) } }),
             })
           }
         >
+          <PlanningControls {...editor}
+            blocked={summary.pending || summary.noSurface.length ? inventoryBlocker(summary) : undefined}
+            onSave={() => editor.save({ inventory: { features: inventoryInput(draft) } })} />
           <p>
             {countOf(summary.kept.length, "feature")}, {summary.onMcp} on the
             MCP server. Personas and goals are drafted from this list.

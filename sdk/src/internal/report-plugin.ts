@@ -17,6 +17,7 @@ export const appOnly = { ui: { visibility: ["app"] } };
 export interface ReportServerOptions {
   version: string;
   confirmationKey?: string;
+  jsonSchemaValidator?: NonNullable<ConstructorParameters<typeof McpServer>[1]>["jsonSchemaValidator"];
   resolveClient: (caller: string | undefined) => PlatformApiClient | Promise<PlatformApiClient>;
   viewHtml: () => string | Promise<string>;
 }
@@ -30,8 +31,10 @@ function ui(resourceUri: string, entrypoints?: { type: "global" | "thread" }[]) 
 
 export function createReportsServer(options: ReportServerOptions) {
   const consent = reportConsent(options.confirmationKey);
-  const server = new McpServer({ name: "MCPJam Reports", version: options.version },
-    consent.verifyState ? {requestState: {verify: consent.verifyState}} : {});
+  const server = new McpServer({ name: "MCPJam Reports", version: options.version }, {
+    jsonSchemaValidator: options.jsonSchemaValidator,
+    ...(consent.verifyState ? { requestState: {verify: consent.verifyState} } : {}),
+  });
   const client = () => options.resolveClient(server.server.getClientVersion()?.name);
   for (const [uri, title, preferred] of [
     [REPORT_STATUS, "Report progress", "inline"], [REPORT_WORKSPACE, "Report workspace", "fullscreen"],
