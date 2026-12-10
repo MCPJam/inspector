@@ -188,7 +188,7 @@ export function registerReportsCommands(cloud: Command): void {
         )
         .option(
           "--goals <json>",
-          'Approving goals_review: {"goalIds":[...],"environmentIds":[...],"sessionsPerGoal":2,"testAccount":true}',
+          'Approving goals_review: goalIds, either environmentIds or hostIds, sessionsPerGoal and testAccount',
         )
         .option(
           "--goals-file <path>",
