@@ -4,6 +4,9 @@ import { JourneyHostLogoMark } from "./journey-host-logo";
 import { PersonaPixelAvatar } from "./persona-pixel-avatar";
 import { sessionStatusPresentation } from "./swarm-verdict-presentation";
 
+export const conversationRailClass =
+  "flex min-w-0 max-w-56 flex-[1_1_11.5rem] items-start gap-2 rounded-lg border border-l-[3px] bg-card px-2.5 py-2.5 text-card-foreground";
+
 const railTone = {
   pending: "border-l-border",
   running: "border-l-primary",
@@ -60,7 +63,8 @@ export function SwarmConversationRail({
       title={slot.personaName}
       onClick={onSelect}
       className={cn(
-        "flex w-full min-w-0 items-center gap-2 rounded-lg border border-l-[3px] px-2.5 py-2 text-left",
+        conversationRailClass,
+        "text-left",
         onSelect && "hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring",
         railTone[execution],
         selected && "bg-muted ring-1 ring-primary",
@@ -73,8 +77,8 @@ export function SwarmConversationRail({
         size="sm"
         state={avatarState}
       />
-      <span className="min-w-0 flex-1 space-y-1">
-        <span className="block truncate text-xs font-medium">{slot.personaName}</span>
+      <span className="min-w-0 flex-1 space-y-1.5">
+        <span className="block truncate text-xs font-semibold">{slot.personaName}</span>
         <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
           <span className="inline-flex min-w-0 items-center gap-1 text-xs font-medium">
             <JourneyHostLogoMark label={hostLabel} />

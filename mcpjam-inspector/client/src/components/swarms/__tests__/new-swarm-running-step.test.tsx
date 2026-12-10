@@ -303,6 +303,36 @@ describe("NewSwarmRunningStep — session stream pane", () => {
     expect(ungradedChip).not.toHaveTextContent("Goal not met");
   });
 
+  it("shows a shared goal once and opens each persona's own run", async () => {
+    runQueryState.byRunId = {
+      "run-1": runFixture,
+      "run-2": { ...runFixture, _id: "run-2" },
+    };
+    render(
+      <NewSwarmRunningStep
+        projectId="proj-1"
+        runs={["Maya", "Jordan"].map((personaName, index) => ({
+          runId: `run-${index + 1}`,
+          journeyId: `journey-${index + 1}`,
+          personaId: `persona-${index + 1}`,
+          personaName,
+          personaRole: "Shopper",
+          label: `${personaName} · Refund a charge`,
+          goalLabel: "Refund a charge",
+        }))}
+        fallbackColumns={[{ key: "environment:env-1", label: "Prod-like" }]}
+        onLeave={vi.fn()}
+        onOpenSession={vi.fn()}
+      />,
+    );
+
+    const goal = screen.getByRole("region", { name: "Refund a charge" });
+    expect(within(goal).getAllByRole("button", { name: /Watch (Maya|Jordan)/ })).toHaveLength(4);
+    fireEvent.click(within(goal).getByRole("button", { name: /Watch Jordan.*session 2/ }));
+    await waitFor(() => expect(streamSubscriptions.get("run-2")).toBe(true));
+    expect(streamSubscriptions.get("run-1")).toBe(false);
+  });
+
   it("subscribes only to the selected run in a ten-run wave", async () => {
     render(
       <NewSwarmRunningStep

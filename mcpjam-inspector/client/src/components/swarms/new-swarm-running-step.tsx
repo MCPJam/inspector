@@ -1190,6 +1190,16 @@ export function NewSwarmRunningStep({
         planned,
       }))
     : runs.map((run) => ({ key: run.runId, run, planned: undefined }));
+  // Each persona owns its own run. Group the displayed goal while keeping
+  // conversation selection and live state tied to the original run.
+  const rowsByGoal = new Map<string, typeof matrixRows>();
+  for (const row of matrixRows) {
+    const goal = row.planned?.goal.trim() || (row.run && swarmRunGoalLabel(row.run));
+    if (!goal) continue;
+    const bucket = rowsByGoal.get(goal);
+    if (bucket) bucket.push(row);
+    else rowsByGoal.set(goal, [row]);
+  }
   const showIntro =
     chrome === "wizard" ||
     launchNoticeVisible ||
@@ -1545,34 +1555,51 @@ export function NewSwarmRunningStep({
             className="overflow-x-auto rounded-xl border border-border/50"
             data-testid="new-swarm-running-matrix"
           >
-            {matrixRows.map(({ key, run, planned }) => {
-              if (!run) {
-                return planned ? <SwarmPendingLaunchRow key={key} row={planned} /> : null;
-              }
-              const snap = snapshots[run.runId];
-
+            {Array.from(rowsByGoal, ([goal, rows]) => {
+              const progressRows = rows.flatMap(({ run }) => (
+                run && snapshots[run.runId] ? [snapshots[run.runId]] : []
+              ));
+              const showProgress = progressRows.length === rows.length;
               return (
                 <section
-                  key={key}
-                  aria-labelledby={`swarm-run-goal-${run.runId}`}
+                  key={goal}
+                  aria-label={goal}
                   className="border-b last:border-0"
                   data-testid="new-swarm-running-persona-row"
                 >
-                  <h3
-                    id={`swarm-run-goal-${run.runId}`}
-                    className="border-b bg-muted/35 px-3 py-2.5 text-sm font-semibold break-words"
-                  >
-                    {swarmRunGoalLabel(run)}
-                  </h3>
-                  <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-2 p-3">
-                    {columns.flatMap((column) =>
-                      snap
-                        ? collectSessionSlots({ columnKey: column.key, run, snap }).map((slot) => (
+                  <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b bg-muted/35 px-4 py-2.5">
+                    <h3 className="break-words text-sm font-semibold">{goal}</h3>
+                    {showProgress && (
+                      <span className="text-xs text-muted-foreground tabular-nums">
+                        {progressRows.reduce((done, snap) => done + snap.summaryDone, 0)}/
+                        {progressRows.reduce((total, snap) => total + snap.summaryTotal, 0)} finished
+                      </span>
+                    )}
+                  </header>
+                  <div className="flex flex-wrap gap-2 p-4">
+                    {rows.flatMap(({ key, run, planned }) => {
+                      if (!run) {
+                        return planned ? <SwarmPendingLaunchRow key={key} row={planned} /> : null;
+                      }
+                      const snap = snapshots[run.runId];
+                      return columns.flatMap((column) => {
+                        const hostLabel = (column.hostId && hostById.get(column.hostId)?.name) || column.label;
+                        if (!snap) {
+                          return (
+                            <SwarmConversationRail
+                              key={`${run.runId}:${column.key}`}
+                              column={column}
+                              hostLabel={hostLabel}
+                              slot={{ ...run, sessionIndex: 0, view: { outcome: "queued" } }}
+                            />
+                          );
+                        }
+                        return collectSessionSlots({ columnKey: column.key, run, snap }).map((slot) => (
                           <SwarmConversationRail
                             key={slot.chatSessionId}
                             slot={slot}
                             column={column}
-                            hostLabel={(column.hostId && hostById.get(column.hostId)?.name) || column.label}
+                            hostLabel={hostLabel}
                             selected={selection?.chatSessionId === slot.chatSessionId}
                             onSelect={() =>
                               setSelection({
@@ -1585,16 +1612,9 @@ export function NewSwarmRunningStep({
                               })
                             }
                           />
-                        ))
-                        : (
-                          <SwarmConversationRail
-                            key={column.key}
-                            column={column}
-                            hostLabel={(column.hostId && hostById.get(column.hostId)?.name) || column.label}
-                            slot={{ ...run, sessionIndex: 0, view: { outcome: "queued" } }}
-                          />
-                        ),
-                    )}
+                        ));
+                      });
+                    })}
                   </div>
                 </section>
               );

@@ -9,6 +9,7 @@ import { makeFunctionReference } from "convex/server";
 import type { LaunchTarget, ProposedPersona } from "./new-swarm-confirm-step";
 import type { SwarmLaunchedRun } from "./new-swarm-running-step";
 import { PersonaPixelAvatar } from "./persona-pixel-avatar";
+import { conversationRailClass } from "./swarm-conversation-rail";
 import {
   alsoFailedNotice,
   fundingStoppedNotice,
@@ -256,39 +257,27 @@ export function SwarmPendingLaunchRow({ row }: { row: SwarmLaunchRow }) {
     not_started: "Not started",
   };
   return (
-    <section
-      aria-label={row.goal}
+    <div
       data-testid="swarm-pending-launch-row"
-      className="border-b last:border-0"
+      data-outcome={row.status}
+      className={cn(
+        conversationRailClass,
+        row.status === "failed" && "border-l-destructive",
+        row.status === "starting" && "border-l-primary",
+      )}
     >
-      <h3 className="border-b bg-muted/35 px-3 py-2.5 text-sm font-semibold break-words">
-        {row.goal}
-      </h3>
-      <div className="p-3">
-        <div
-          data-outcome={row.status}
-          className={cn(
-            "flex items-center gap-2 rounded-lg border border-l-[3px] px-2.5 py-2",
-            row.status === "failed" && "border-l-destructive",
-            row.status === "starting" && "border-l-primary",
-          )}
-        >
-          <PersonaPixelAvatar
-            seed={row.personaId}
-            shapeIndex={row.avatarShape}
-            paletteIndex={row.avatarPalette}
-            size="sm"
-            state={row.status === "starting" ? "running" : "idle"}
-          />
-          <div className="min-w-0 text-xs">
-            <p className="truncate">{row.personaName}</p>
-            <p className="font-medium">{labels[row.status]}</p>
-            {row.error && (
-              <p className="mt-1 break-words text-muted-foreground">{row.error}</p>
-            )}
-          </div>
-        </div>
+      <PersonaPixelAvatar
+        seed={row.personaId}
+        shapeIndex={row.avatarShape}
+        paletteIndex={row.avatarPalette}
+        size="sm"
+        state={row.status === "starting" ? "running" : "idle"}
+      />
+      <div className="min-w-0 space-y-1.5 text-xs">
+        <p className="truncate font-semibold">{row.personaName}</p>
+        <p className="text-muted-foreground">{labels[row.status]}</p>
+        {row.error && <p className="break-words text-muted-foreground">{row.error}</p>}
       </div>
-    </section>
+    </div>
   );
 }
