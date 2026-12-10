@@ -21,9 +21,9 @@ import { isRequestTimeoutError } from "../../conformance-timeout.js";
 import { legacyInitialize } from "../legacy-handshake.js";
 import {
   answeredInFrontOfServer,
+  carriesJsonRpcError,
   DEFAULT_LEGACY_PROTOCOL_VERSION,
   inFrontOfServerMessage,
-  jsonRpcError,
   modernEnvelope,
   modernHeaders,
   modernRequestBody,
@@ -70,7 +70,7 @@ export function gradeNotificationAnswer(
   const { status } = response;
   // The same test Notification POST Accepted uses, so one answer is graded
   // by one of the two checks, never both.
-  const refusedInBody = jsonRpcError(response) !== undefined;
+  const refusedInBody = carriesJsonRpcError(response);
   const details = { status, notification };
 
   if (status === 401) {

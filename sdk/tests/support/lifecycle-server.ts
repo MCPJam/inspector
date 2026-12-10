@@ -31,6 +31,7 @@ export interface LifecycleServerOptions {
     | "ok-200"
     | "ok-200-json"
     | "error-200"
+    | "error-200-bare"
     | "http-400"
     | "http-503"
     | "unreachable";
@@ -154,6 +155,13 @@ export function createLifecycleServer(
       if (options.initialized === "unreachable") throw new Unreachable();
       if (options.initialized === "http-400") return { status: 400 };
       if (options.initialized === "http-503") return { status: 503 };
+      if (options.initialized === "error-200-bare") {
+        // An `error` object with no `jsonrpc: "2.0"`: not a JSON-RPC message.
+        return {
+          status: 200,
+          body: { error: { code: 502, message: "Bad gateway" } },
+        };
+      }
       if (options.initialized === "error-200") {
         // Refused in the body, but on HTTP 200 instead of an HTTP error.
         return {

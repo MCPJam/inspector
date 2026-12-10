@@ -22,6 +22,7 @@ import {
 } from "./helpers.js";
 import { legacyInitialize, type LegacyHandshake } from "../legacy-handshake.js";
 import {
+  carriesJsonRpcError,
   DEFAULT_LEGACY_PROTOCOL_VERSION,
   jsonRpcError,
   legacyHeaders,
@@ -699,7 +700,7 @@ export async function runTransportChecks(
       } else if (
         status >= 200 &&
         status < 300 &&
-        jsonRpcError(response) !== undefined
+        carriesJsonRpcError(response)
       ) {
         // A JSON-RPC error means the server did not accept the notification,
         // so the 202 rule is not the one it broke. Notification Refusal Uses

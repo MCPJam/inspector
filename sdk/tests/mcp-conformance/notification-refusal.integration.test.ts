@@ -21,6 +21,7 @@ type Mode =
   | "400-jsonrpc"
   | "200-error"
   | "200-error-sse"
+  | "200-error-bare"
   | "200-empty"
   | "204"
   | "500"
@@ -45,6 +46,9 @@ function notificationAnswer(mode: Mode): Response {
       return Response.json(REFUSAL, { status: 400 });
     case "200-error":
       return Response.json(REFUSAL, { status: 200 });
+    case "200-error-bare":
+      // An `error` object with no `jsonrpc: "2.0"`: not a JSON-RPC message.
+      return Response.json({ error: REFUSAL.error }, { status: 200 });
     case "200-error-sse":
       return new Response(`data: ${JSON.stringify(REFUSAL)}\n\n`, {
         headers: { "Content-Type": "text/event-stream" },
@@ -250,6 +254,19 @@ describe(ID, () => {
         });
       }
     );
+
+    it("leaves a 200 error body that is not JSON-RPC to Notification POST Accepted", async () => {
+      const { result } = await run("2025-11-25", "200-error-bare", {
+        checkIds: [ID, "notification-post-accepted"],
+      });
+      const byId = (id: string) =>
+        result.checks.find((check) => check.id === id);
+      expect(byId(ID)).toMatchObject({
+        status: "skipped",
+        skipReason: "not-applicable",
+      });
+      expect(byId("notification-post-accepted")?.status).toBe("failed");
+    });
 
     it("passes another HTTP error status the server sends (500)", async () => {
       const { check } = await run(MODERN, "500");

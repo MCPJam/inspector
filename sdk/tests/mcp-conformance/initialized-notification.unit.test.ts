@@ -309,6 +309,13 @@ describe("Notification POST Accepted grades the handshake's notification", () =>
     });
   });
 
+  it("fails a 200 whose error body is not JSON-RPC", async () => {
+    const check = await run({ initialized: "error-200-bare" });
+
+    expect(check.status).toBe("failed");
+    expect(check.error?.message).toContain("got HTTP 200");
+  });
+
   it("fails a 202 that carries a body", async () => {
     const check = await run({ initialized: "accepted-with-body" });
 
