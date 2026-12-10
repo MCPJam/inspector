@@ -159,6 +159,7 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
   "post /projects/{projectId}/climbs": "startClimb",
   "get /projects/{projectId}/climbs": "listClimbs",
   "get /projects/{projectId}/climbs/{climbId}": "getClimb",
+  "get /projects/{projectId}/climbs/{climbId}/changes": "getClimbChanges",
   "post /projects/{projectId}/climbs/{climbId}/stop": "stopClimb",
   "post /projects/{projectId}/climbs/{climbId}/rounds": "submitClimbRound",
   "get /projects/{projectId}/servers/{serverId}/revisions":
@@ -552,12 +553,15 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
   "get /projects/{projectId}/swarm-runs/{swarmRunId}": "getSwarmRun",
   "get /projects/{projectId}/swarm-runs/{swarmRunId}/sessions":
     "listSwarmRunSessions",
+  "get /projects/{projectId}/tool-errors": "getToolErrors",
   // Launching, planning, stopping and resuming a whole swarm run.
   "post /projects/{projectId}/swarm-runs": "launchSwarmRun",
   "post /projects/{projectId}/swarm-runs/plan": "planSwarmRun",
   "post /projects/{projectId}/swarm-runs/{swarmRunId}/stop": "stopSwarmRun",
   "post /projects/{projectId}/swarm-runs/{swarmRunId}/resume":
     "resumeSwarmRun",
+  "post /projects/{projectId}/swarm-runs/{swarmRunId}/judge":
+    "requestSwarmRunJudge",
   // The DEPRECATED `/waves` aliases, each on its own client method calling
   // its own old route.
   "get /projects/{projectId}/waves/{waveId}/insights": "getWaveInsights",

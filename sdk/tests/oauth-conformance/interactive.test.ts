@@ -69,6 +69,100 @@ describe("interactive authorization session", () => {
     }
   });
 
+  it("records repeated code parameters from the loopback callback", async () => {
+    const session = await createInteractiveAuthorizationSession();
+    const recordCallbackCodeCount = vi.fn();
+
+    try {
+      await session.authorize({
+        authorizationUrl: "https://auth.example.com/authorize",
+        expectedState: "expected-state",
+        timeoutMs: 2_000,
+        recordCallbackCodeCount,
+        openUrl: async () => {
+          await fetch(
+            `${session.redirectUrl}?code=test-code&state=expected-state&code=test-code`,
+          );
+        },
+      });
+      expect(recordCallbackCodeCount).toHaveBeenCalledExactlyOnceWith(2);
+    } finally {
+      await session.stop();
+    }
+  });
+
+  it("records repeated state parameters from the loopback callback", async () => {
+    const session = await createInteractiveAuthorizationSession();
+    const recordCallbackStateCount = vi.fn();
+
+    try {
+      await session.authorize({
+        authorizationUrl: "https://auth.example.com/authorize",
+        expectedState: "expected-state",
+        timeoutMs: 2_000,
+        recordCallbackStateCount,
+        openUrl: async () => {
+          await fetch(
+            `${session.redirectUrl}?code=test-code&state=expected-state&state=expected-state`,
+          );
+        },
+      });
+      expect(recordCallbackStateCount).toHaveBeenCalledExactlyOnceWith(2);
+    } finally {
+      await session.stop();
+    }
+  });
+
+  it("records repeated state parameters even when the first value differs", async () => {
+    const session = await createInteractiveAuthorizationSession();
+    const recordCallbackStateCount = vi.fn();
+
+    try {
+      const resultPromise = session.authorize({
+        authorizationUrl: "https://auth.example.com/authorize",
+        expectedState: "expected-state",
+        timeoutMs: 2_000,
+        recordCallbackStateCount,
+        openUrl: async () => {
+          await fetch(
+            `${session.redirectUrl}?code=test-code&state=other-state&state=expected-state`,
+          );
+        },
+      });
+      await expect(resultPromise).rejects.toThrow(
+        /Authorization state mismatch/,
+      );
+      expect(recordCallbackStateCount).toHaveBeenCalledExactlyOnceWith(2);
+    } finally {
+      await session.stop();
+    }
+  });
+
+  it("records repeated state parameters even when none match expectedState", async () => {
+    const session = await createInteractiveAuthorizationSession();
+    const recordCallbackStateCount = vi.fn();
+
+    try {
+      const resultPromise = session.authorize({
+        authorizationUrl: "https://auth.example.com/authorize",
+        expectedState: "expected-state",
+        timeoutMs: 2_000,
+        recordCallbackStateCount,
+        openUrl: async () => {
+          await fetch(
+            `${session.redirectUrl}?code=test-code&state=wrong-a&state=wrong-b`,
+          );
+        },
+      });
+      await expect(resultPromise).rejects.toThrow(
+        /Authorization state mismatch/,
+      );
+      expect(recordCallbackStateCount).toHaveBeenCalledExactlyOnceWith(2);
+    } finally {
+      await session.stop();
+    }
+  });
+
   it("surfaces OAuth error responses from the callback without waiting for timeout", async () => {
     const session = await createInteractiveAuthorizationSession();
 

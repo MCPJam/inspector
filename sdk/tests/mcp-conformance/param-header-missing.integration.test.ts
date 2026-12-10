@@ -47,6 +47,8 @@ async function run(options: {
   callResult?: number;
   /** The tool call never answers, so the check's timer ends it. */
   callHangs?: boolean;
+  /** The tool call answers with this response, built from the call's id. */
+  callAnswer?: (id: unknown) => Response;
   customHeaders?: Record<string, string>;
   /** Replace server/discover's capabilities with this value. */
   capabilities?: unknown;
@@ -99,6 +101,10 @@ async function run(options: {
             reject(new DOMException("The operation was aborted.", "AbortError"))
           );
         });
+      }
+      if (options.callAnswer && method === "tools/call") {
+        log.push("tools/call (scripted answer)");
+        return options.callAnswer(JSON.parse(String(init?.body)).id);
       }
       if (options.callResult && method === "tools/call") {
         log.push("tools/call (scripted result)");
@@ -347,6 +353,43 @@ describe("S126 a missing Mcp-Param header is rejected (2026-07-28)", () => {
     expect(check.error?.message).toContain(
       "answered it with HTTP 200 and no error"
     );
+  });
+
+  it("could not run when a -32020 SSE event is cut off before its blank line", async () => {
+    // A client never dispatches an event its blank line did not close, so the
+    // refusal was never delivered.
+    const { check } = await run({
+      toolCalls: EU,
+      callAnswer: (id) =>
+        new Response(
+          `event: message\ndata: ${JSON.stringify({
+            jsonrpc: "2.0",
+            id,
+            error: { code: -32020, message: "Missing header" },
+          })}\n`,
+          { status: 400, headers: { "Content-Type": "text/event-stream" } }
+        ),
+    });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain("could not be read in full");
+  });
+
+  it("could not run when the 200 answer breaks before any JSON-RPC reply", async () => {
+    // A body that breaks mid-read shows nothing about whether the tool ran.
+    const { check } = await run({
+      toolCalls: EU,
+      callAnswer: () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.error(new Error("connection reset"));
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        ),
+    });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain("could not be read in full");
   });
 
   it("could not run when something in front of the server answers the call", async () => {

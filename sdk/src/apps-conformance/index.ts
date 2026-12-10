@@ -13,6 +13,7 @@ export type {
   MCPAppsCheckResult,
   MCPAppsCheckStatus,
   MCPAppsConformanceConfig,
+  MCPAppsConformanceFixtures,
   MCPAppsConformanceResult,
   MCPAppsConformanceSuiteConfig,
   MCPAppsConformanceSuiteDefaults,
@@ -21,6 +22,7 @@ export type {
   MCPAppsReadinessId,
   MCPAppsReadinessWarning,
   MCPAppsResourceReadOutcome,
+  MCPAppsToolCallFixture,
 } from "./types.js";
 
 export {

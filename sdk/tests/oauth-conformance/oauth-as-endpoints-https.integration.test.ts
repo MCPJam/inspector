@@ -5,6 +5,7 @@ import {
 } from "../../../mcpjam-inspector/e2e/fixtures/fake-oauth-mcp-server.js";
 import { OAuthConformanceTest } from "../../src/oauth-conformance/index.js";
 import { toConformanceReport } from "../../src/conformance-reporting.js";
+import { isAlwaysUnscoredOAuthStep } from "../../src/conformance-score.js";
 import {
   MCP_PROTOCOL_VERSIONS,
   type McpProtocolVersion,
@@ -18,6 +19,18 @@ function auditPending(result: { steps: Array<{ step: string }> }): number {
   )
     ? 1
     : 0;
+}
+
+/** Always-unscored rows other than S573 that graded (pending when they do). */
+function otherAlwaysUnscoredPending(result: {
+  steps: Array<{ step: string; status: string }>;
+}): number {
+  return result.steps.filter(
+    ({ step, status }) =>
+      step !== "oauth_as_endpoints_https" &&
+      status !== "skipped" &&
+      isAlwaysUnscoredOAuthStep(step)
+  ).length;
 }
 
 const CHECK = "oauth_as_endpoints_https";
@@ -152,7 +165,9 @@ describe("S573: authorization server endpoints use HTTPS", () => {
           status: "failed",
           pending: true,
         });
-        expect(report.score?.pending).toBe(1 + auditPending(result));
+        expect(report.score?.pending).toBe(
+          1 + auditPending(result) + otherAlwaysUnscoredPending(result)
+        );
       } finally {
         await authorizationServer.close();
       }
@@ -232,7 +247,7 @@ describe("S573: authorization server endpoints use HTTPS", () => {
       skipReason: "could-not-run",
     });
     expect(toConformanceReport(result).score?.pending).toBe(
-      auditPending(result)
+      auditPending(result) + otherAlwaysUnscoredPending(result)
     );
   });
 

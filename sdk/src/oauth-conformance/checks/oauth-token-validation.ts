@@ -73,7 +73,7 @@ function probeRedirectUrl(
 
 // Streamable HTTP may keep the connection open after replying. Keep the
 // original text as evidence, but stop reading as soon as the probe is answered.
-async function readMcpProbeResponse(
+export async function readMcpProbeResponse(
   response: Response,
   requestId: unknown
 ): Promise<string> {

@@ -5,6 +5,7 @@
 import { ReviewClient } from "./review-client.js";
 import type {
   PlatformClimb,
+  PlatformClimbChanges,
   PlatformClimbRead,
   PlatformClimbRoundBody,
   PlatformClimbRoundSubmitted,
@@ -45,6 +46,23 @@ export abstract class ClimbClient extends ReviewClient {
       "GET",
       path,
       params.mockId ? { query: { mock: params.mockId } } : {},
+      options
+    );
+  }
+
+  /** What the climb kept, as changes to make in the server, or with `round` what that round changed. */
+  getClimbChanges(
+    params: { projectId: string; climbId: string; round?: number },
+    options?: Options
+  ): Promise<PlatformClimbChanges> {
+    const path = climbs(
+      params.projectId,
+      `/${encodeURIComponent(params.climbId)}/changes`
+    );
+    return this.request(
+      "GET",
+      path,
+      { query: { round: params.round } },
       options
     );
   }

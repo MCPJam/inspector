@@ -1,4 +1,8 @@
 import { refreshAuthorization } from "../oauth/browser-auth.js";
+import {
+  NEW_OAUTH_CHECK_IDS,
+  isNewCheckId,
+} from "../conformance-new-checks.js";
 import { captureConformanceRun } from "../telemetry.js";
 import {
   captureOpenAIProfile,
@@ -25,6 +29,7 @@ import {
   type HttpHistoryEntry,
   type OAuthFlowState,
   type OAuthHttpRequest,
+  type OAuthHttpResponse,
 } from "../oauth/state-machines/types.js";
 import { resolveResourceIndicatorValue } from "../oauth/resource-policy.js";
 import { performClientCredentialsGrant } from "./auth-strategies/client-credentials.js";
@@ -41,6 +46,22 @@ import {
 } from "./checks/oauth-negative.js";
 import { runInvalidTokenChecks } from "./checks/oauth-token-validation.js";
 import { runTokenFormatCheck } from "./checks/oauth-token-format.js";
+import { gradeAuthorizationServerMetadataIssuerMatch } from "./checks/oauth-as-metadata-issuer-match.js";
+import { gradeAuthorizationServerMetadataJsonObject } from "./checks/oauth-as-metadata-json-object.js";
+import { gradeAuthorizationServerMetadataStatus } from "./checks/oauth-as-metadata-status.js";
+import {
+  AUTHORIZATION_RESPONSE_SINGLE_CODE,
+  gradeAuthorizationResponseCode,
+} from "./checks/oauth-authorization-response-single-code.js";
+import {
+  TOKEN_RESPONSE_NO_STORE,
+  gradeTokenResponseNoStore,
+} from "./checks/oauth-token-response-no-store.js";
+import {
+  AUTHORIZATION_RESPONSE_SINGLE_STATE,
+  gradeAuthorizationResponseState,
+} from "./checks/oauth-authorization-response-single-state.js";
+import { gradeAuthorizationServerMetadataContentType } from "./checks/oauth-as-metadata-content-type.js";
 import {
   REFRESH_ROTATION_CONFIDENTIAL_CLIENT,
   REFRESH_ROTATION_NOT_REQUIRED_2025_03_26,
@@ -48,8 +69,16 @@ import {
   type RefreshedTokens,
 } from "./checks/oauth-refresh-rotation.js";
 import { runInsufficientScopeCheck } from "./checks/oauth-insufficient-scope.js";
+import {
+  runTokenAudienceCheck,
+  TOKEN_AUDIENCE_NOT_REQUIRED_2025_03_26,
+} from "./checks/oauth-token-audience.js";
 import { gradeRecordedMetadata } from "./recorded-metadata.js";
 import { gradeAuthorizationServerEndpoints } from "./checks/oauth-as-endpoints-https.js";
+import {
+  ISS_ADVERTISED_WHEN_SENT,
+  gradeIssAdvertisedWhenSent,
+} from "./checks/oauth-iss-advertised-when-sent.js";
 import { oauthReadiness } from "./readiness.js";
 import {
   buildUnauthenticatedMcpRequest,
@@ -381,9 +410,8 @@ function buildSkippedStepResult(
   return { ...result, skipReason };
 }
 
-// The single row an authorization-optional run reports: the probe IS
-// `request_without_token`, and it is the only thing actually observed — not a
-// manufactured list of every flow step that "would have" run.
+// The probe records that authorization is optional; S091 separately records
+// why there is no authorization response to check.
 function buildAuthNotRequiredStep(
   protocolVersion: string,
   detail: string,
@@ -525,6 +553,8 @@ export class OAuthConformanceTest {
   private readonly config: NormalizedOAuthConformanceConfig;
   private readonly deps: OAuthConformanceRunnerDependencies;
   private readonly suppressTelemetry: boolean;
+  /** Whether the checks behind the `conformance-new-checks` flag may run. */
+  private readonly newChecks: boolean;
 
   constructor(
     config: OAuthConformanceConfig,
@@ -534,6 +564,7 @@ export class OAuthConformanceTest {
     this.deps = deps;
     // The normalized config drops it, so read it from the caller's config.
     this.suppressTelemetry = config.__suppressTelemetry === true;
+    this.newChecks = config.__newChecks === true;
   }
 
   async run(): Promise<ConformanceResult> {
@@ -547,12 +578,18 @@ export class OAuthConformanceTest {
     let versionVerificationGap: string | undefined;
     let interactiveSession: InteractiveAuthorizationSession | undefined;
     let activeCollector: RunCollector | undefined;
+    let metadataAttempts: HttpHistoryEntry[] = [];
     let redirectUrl: string | undefined;
     /** Set when the pre-flight probe finds the server requires no auth. */
     let notApplicableReason: string | undefined;
+    let callbackCodeParameterCount: number | undefined;
+    let successfulTokenResponse: OAuthHttpResponse | undefined;
+    let callbackStateParameterCount: number | undefined;
     let endpointsHttps:
       ReturnType<typeof gradeAuthorizationServerEndpoints> | undefined;
     const metadataLandingUrls = new Map<string, string>();
+    /** The authorization response, once the callback is reached. */
+    let authorizationResponse: { iss?: string } | undefined;
     /** Set when the probe was challenged with a non-401 (a 403 + Bearer). */
     let nonCompliantChallengeStatus = false;
 
@@ -569,6 +606,10 @@ export class OAuthConformanceTest {
       execute: () => Promise<CheckVerdict | CheckVerdict[]>
     ) => {
       this.config.signal?.throwIfAborted();
+      // A check behind the flag does not run and leaves no row while it is off.
+      const hidden = (step: StepResult["step"]) =>
+        !this.newChecks && isNewCheckId(step, NEW_OAUTH_CHECK_IDS);
+      if (hidden(fallbackStep)) return;
       const beforeHistory = state.httpHistory?.length ?? 0;
       activeCollector = { attempts: [] };
 
@@ -576,6 +617,7 @@ export class OAuthConformanceTest {
         const verdicts = await execute();
         const attempts = resolveAttempts(activeCollector, beforeHistory, state);
         for (const outcome of Array.isArray(verdicts) ? verdicts : [verdicts]) {
+          if (hidden(outcome.step)) continue;
           const step = buildStepResult(
             outcome.step,
             outcome.status,
@@ -878,6 +920,7 @@ export class OAuthConformanceTest {
               error: undefined,
             });
 
+            successfulTokenResponse = tokenResult.tokenResponse;
             steps.push(
               buildStepResult("received_access_token", "passed", 0, [], [])
             );
@@ -937,11 +980,19 @@ export class OAuthConformanceTest {
           const stepStartedAt = Date.now();
 
           try {
+            const recordCallbackCodeCount = (count: number) => {
+              callbackCodeParameterCount = count;
+            };
+            const recordCallbackStateCount = (count: number) => {
+              callbackStateParameterCount = count;
+            };
             const authorizationResult =
               this.config.auth.mode === "interactive"
                 ? await interactiveSession!.authorize({
                     authorizationUrl: state.authorizationUrl,
                     expectedState: state.state,
+                    recordCallbackCodeCount,
+                    recordCallbackStateCount,
                     timeoutMs: this.config.stepTimeout,
                     openUrl: this.config.auth.openUrl,
                     signal: this.config.signal,
@@ -953,8 +1004,14 @@ export class OAuthConformanceTest {
                     authorizationUrl: state.authorizationUrl,
                     redirectUrl,
                     expectedState: state.state,
+                    recordCallbackCodeCount,
+                    recordCallbackStateCount,
                     request: trackedRequest,
                   });
+
+            authorizationResponse = authorizationResult.iss
+              ? { iss: authorizationResult.iss }
+              : {};
 
             // Auto can learn the required revision only after redemption. Check
             // the callback now so its issuer is verified before the code is sent.
@@ -1079,9 +1136,22 @@ export class OAuthConformanceTest {
         await machine.proceedToNextStep();
         this.config.signal?.throwIfAborted();
 
+        if (startStep === "token_request") {
+          const tokenState = getState();
+          if (
+            tokenState.currentStep === "received_access_token" &&
+            tokenState.accessToken
+          ) {
+            successfulTokenResponse = tokenState.lastResponse;
+          }
+        }
+
         const durationMs = Date.now() - stepStartedAt;
         const logs = (state.infoLogs ?? []).slice(beforeLogs);
         const attempts = resolveAttempts(activeCollector, beforeHistory, state);
+        if (startStep === "request_authorization_server_metadata") {
+          metadataAttempts = activeCollector.attempts;
+        }
         activeCollector = undefined;
 
         if (
@@ -1384,6 +1454,31 @@ export class OAuthConformanceTest {
           updateState({ refreshToken: refreshedTokens.refreshToken });
         }
 
+        // Refreshes for another server, then again for this one; the run
+        // keeps this server's tokens.
+        let audienceRefreshToken: string | undefined;
+        let restoredTokens: RefreshedTokens | undefined;
+        await recordOAuthCheck("oauth_token_audience_rejected", async () => {
+          const outcome = await runTokenAudienceCheck({
+            config: gradingConfig,
+            state,
+            trackedRequest,
+          });
+          audienceRefreshToken = outcome.rotatedRefreshToken;
+          restoredTokens = outcome.restoredTokens;
+          return outcome;
+        });
+        if (restoredTokens?.accessToken) {
+          updateState({
+            accessToken: restoredTokens.accessToken,
+            tokenType: restoredTokens.tokenType,
+            expiresIn: restoredTokens.expiresIn,
+          });
+        }
+        if (audienceRefreshToken) {
+          updateState({ refreshToken: audienceRefreshToken });
+        }
+
         // Last of the checks: it refreshes the token, and a server that
         // rotates refresh tokens spends the run's old one on that refresh.
         let rotatedRefreshToken: string | undefined;
@@ -1421,6 +1516,75 @@ export class OAuthConformanceTest {
           ...(grade.skipReason ? { skipReason: grade.skipReason } : {}),
         });
       }
+
+      // S091 and S092 read the same callback, so they share why it is missing.
+      const callbackNotApplicable = notApplicableReason
+        ? "The server did not require sign-in, so there was no authorization callback."
+        : this.config.auth.mode === "client_credentials"
+          ? "Client credentials do not use an authorization callback."
+          : undefined;
+      // Only a failure that stopped sign-in: a check that failed after the
+      // callback is not why the count is missing.
+      const earlierStepFailed =
+        steps.some((step) => step.status === "failed") &&
+        !steps.some(
+          (step) =>
+            step.step === "received_authorization_code" &&
+            step.status === "passed"
+        );
+      const callbackGrades = [
+        {
+          step: AUTHORIZATION_RESPONSE_SINGLE_CODE,
+          grade: gradeAuthorizationResponseCode({
+            notApplicableMessage: callbackNotApplicable,
+            codeParameterCount: callbackCodeParameterCount,
+            earlierStepFailed,
+          }),
+        },
+        {
+          step: AUTHORIZATION_RESPONSE_SINGLE_STATE,
+          grade: gradeAuthorizationResponseState({
+            notApplicableMessage: callbackNotApplicable,
+            stateParameterCount: callbackStateParameterCount,
+            earlierStepFailed,
+          }),
+        },
+      ] as const;
+      for (const { step, grade } of callbackGrades) {
+        steps.push({
+          ...buildStepResult(step, grade.status, 0, [], [], grade.error),
+          ...(grade.skipReason ? { skipReason: grade.skipReason } : {}),
+        });
+      }
+      const tokenGrade = gradeTokenResponseNoStore({
+        applicable: !notApplicableReason,
+        tokenResponse: successfulTokenResponse,
+      });
+      steps.push({
+        ...buildStepResult(
+          TOKEN_RESPONSE_NO_STORE,
+          tokenGrade.status,
+          0,
+          [],
+          [],
+          tokenGrade.error
+        ),
+        ...(tokenGrade.skipReason ? { skipReason: tokenGrade.skipReason } : {}),
+      });
+    }
+
+    if (this.config.oauthConformanceChecks) {
+      await recordOAuthCheck(ISS_ADVERTISED_WHEN_SENT, async () => ({
+        step: ISS_ADVERTISED_WHEN_SENT,
+        durationMs: 0,
+        ...gradeIssAdvertisedWhenSent({
+          protocolVersion: wireVersion,
+          noOAuth: notApplicableReason !== undefined,
+          clientCredentials: this.config.auth.mode === "client_credentials",
+          authorizationResponse,
+          metadata: state.authorizationServerMetadata,
+        }),
+      }));
     }
 
     if (
@@ -1468,6 +1632,26 @@ export class OAuthConformanceTest {
       );
     }
 
+    if (
+      this.config.oauthConformanceChecks &&
+      !notApplicableReason &&
+      !steps.some((step) => step.step === "oauth_token_audience_rejected")
+    ) {
+      steps.push(
+        wireVersion === "2025-03-26"
+          ? buildSkippedStepResult(
+              "oauth_token_audience_rejected",
+              "not-applicable",
+              TOKEN_AUDIENCE_NOT_REQUIRED_2025_03_26
+            )
+          : buildSkippedStepResult(
+              "oauth_token_audience_rejected",
+              "could-not-run",
+              "An earlier step failed, so this check did not run. Fix that step and run again."
+            )
+      );
+    }
+
     // The checks above run only when every step of the flow passed. When the
     // user asked for this one (a tool and a scope are set) and a step failed,
     // report that it could not run instead of leaving no row at all.
@@ -1485,6 +1669,39 @@ export class OAuthConformanceTest {
           "could-not-run",
           "An earlier step failed, so this check did not run. Fix that step and run again."
         )
+      );
+    }
+
+    if (this.config.oauthConformanceChecks) {
+      gradeAuthorizationServerMetadataStatus(
+        steps,
+        wireVersion,
+        state.authorizationServerUrl,
+        notApplicableReason !== undefined,
+        metadataAttempts
+      );
+      // Each grader puts its row right after discovery, so the last call is
+      // the first row.
+      gradeAuthorizationServerMetadataIssuerMatch(
+        steps,
+        wireVersion,
+        state.authorizationServerUrl,
+        notApplicableReason !== undefined,
+        metadataAttempts
+      );
+      gradeAuthorizationServerMetadataJsonObject(
+        steps,
+        wireVersion,
+        state.authorizationServerUrl,
+        notApplicableReason !== undefined,
+        metadataAttempts
+      );
+      gradeAuthorizationServerMetadataContentType(
+        steps,
+        wireVersion,
+        state.authorizationServerUrl,
+        notApplicableReason !== undefined,
+        metadataAttempts
       );
     }
 

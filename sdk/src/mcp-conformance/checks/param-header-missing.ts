@@ -31,6 +31,7 @@ import {
 import type { MCPCheckResult, RawHttpCheckContext } from "../types.js";
 import {
   answeredInFrontOfServer,
+  dispatched,
   inFrontOfServerMessage,
   jsonRpcError,
   jsonRpcResult,
@@ -183,7 +184,10 @@ export async function runParamHeaderMissingCheck(
     probe.header
   );
   const toolName = probe.fixture.toolName;
-  const error = jsonRpcError(result);
+  // Grade only the SSE events a client dispatches: an event cut off before
+  // its blank line was never delivered. `result` stays the evidence.
+  const delivered = dispatched(result);
+  const error = jsonRpcError(delivered);
   const details = {
     probedTool: toolName,
     omittedHeader: probe.header,
@@ -193,6 +197,23 @@ export async function runParamHeaderMissingCheck(
     jsonRpcCode: error?.code,
     jsonRpcMessage: error?.message,
   };
+  // A JSON-RPC result means the tool ran, whatever the HTTP status.
+  const executed = jsonRpcResult(delivered) !== undefined;
+  // A reply cut off before any delivered JSON-RPC answer shows neither a
+  // refusal nor a run tool, at any status: the answer may be in the part not
+  // read, or in an event that never ended.
+  const cutOff =
+    result.bodyError ??
+    (result.sse?.some((event) => !event.terminated)
+      ? "an SSE event ended before its blank line"
+      : undefined);
+  if (cutOff !== undefined && !error && !executed) {
+    return couldNotRunResult(
+      meta,
+      `The answer to tools/call ${toolName} could not be read in full (${cutOff}), so how the server answered is unknown.`,
+      details
+    );
+  }
   // A bare 400 is the status the rule names, so the server refused the call
   // itself and only left out the error object, which is its to answer for.
   if (answeredInFrontOfServer(result, 400)) {
@@ -202,8 +223,6 @@ export async function runParamHeaderMissingCheck(
       details
     );
   }
-  // A JSON-RPC result means the tool ran, whatever the HTTP status.
-  const executed = jsonRpcResult(result) !== undefined;
   if (
     result.status === 400 &&
     error?.code === HEADER_MISMATCH_CODE &&

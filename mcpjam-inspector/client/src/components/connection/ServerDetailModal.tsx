@@ -237,15 +237,6 @@ function ProjectServerDetailModal({
         // Browser translators rewrite text nodes in-place. React then cannot
         // safely remove this portaled dialog after its close animation.
         translate="no"
-        // The `sm:` prefix is load-bearing. DialogContent's base carries
-        // `sm:max-w-lg`, and tailwind-merge only collapses classes that
-        // share a variant — so an unprefixed `max-w-2xl` never conflicts
-        // with it, and the narrower `sm:` rule wins on every viewport
-        // >= 640px. Measured: the header was 462px (= 512 - padding -
-        // border) instead of the 622px this line asks for. Prefixing also
-        // spares the base `max-w-[calc(100%-2rem)]`, which tailwind-merge
-        // used to drop as a same-variant conflict — that's the guard that
-        // keeps the dialog off both screen edges below 640px.
         className="notranslate sm:max-w-2xl max-h-[85vh] flex flex-col outline-none focus:outline-none focus-visible:outline-none focus:ring-0 focus-visible:ring-0"
         onOpenAutoFocus={(event) => {
           if (!trigger) event.preventDefault();

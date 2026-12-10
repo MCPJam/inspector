@@ -212,8 +212,14 @@ export type * from "./climb-types.js";
 export type * from "./mock-types.js";
 export * from "./swarm-run-read-operations.js";
 export type * from "./swarm-run-read-types.js";
+export * from "./tool-errors-operations.js";
+export type * from "./tool-errors-types.js";
+export { mergeToolErrorPages } from "./tool-errors-types.js";
+export type { ToolErrorsRunInput } from "./tool-errors-client.js";
 export * from "./swarm-run-launch-operations.js";
 export type * from "./swarm-run-launch-types.js";
+export * from "./swarm-run-judge-operations.js";
+export type * from "./swarm-run-judge-types.js";
 
 export {
   computeRunTargets,
@@ -286,6 +292,7 @@ export type {
   PlatformEvalReplayVideoMeta,
   PlatformEvalInfraError,
   PlatformEvalIteration,
+  PlatformJudgeResults,
   PlatformMuseReadinessStartBody,
   PlatformOpenAIReadinessStartBody,
   PlatformReadinessKind,
@@ -413,6 +420,7 @@ export type {
   PlatformGoalJudge,
   PlatformGoalJudgeWrite,
   PlatformFrozenGoal,
+  PlatformFrozenGoalCriterion,
   PlatformGoalLineage,
   PlatformGoalLineageUpdate,
   PlatformGoalSource,
@@ -1246,3 +1254,4 @@ export { PLATFORM_EVAL_FINDINGS_VIEW_VERSION } from "./findings-view-types.js";
 
 export * from "./recorded-app-operations.js";
 export * from "./propose-eval-case-operation.js";
+export * from "./propose-eval-cases-operation.js";

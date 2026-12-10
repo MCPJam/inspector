@@ -1,5 +1,6 @@
 import { OAuthConformanceTest } from "../../src/oauth-conformance/index.js";
 import { deriveOAuthRunOutcome } from "../../src/oauth-conformance/runner.js";
+import type { OAuthConformanceConfig } from "../../src/oauth-conformance/types.js";
 import { toConformanceReport } from "../../src/conformance-reporting.js";
 import { DEFAULT_MCPJAM_CLIENT_ID_METADATA_URL } from "../../src/oauth/client-identity.js";
 import { MCP_OAUTH_CLIENT_CREDENTIALS_EXTENSION } from "../../src/oauth/state-machines/shared/initialize.js";
@@ -498,20 +499,20 @@ describe("OAuthConformanceTest", () => {
         return jsonResponse({ error: "unexpected" }, 404);
       }) as typeof fetch;
 
-      const test = new OAuthConformanceTest(
-        {
-          serverUrl,
-          protocolVersion: "2025-06-18",
-          registrationStrategy: "dcr",
-          auth: {
-            mode: "client_credentials",
-            clientId: "unused-client-id",
-            clientSecret: "unused-client-secret",
-          },
-          fetchFn,
+      const config = {
+        serverUrl,
+        protocolVersion: "2025-06-18",
+        registrationStrategy: "dcr",
+        auth: {
+          mode: "client_credentials",
+          clientId: "unused-client-id",
+          clientSecret: "unused-client-secret",
         },
-        negotiation === "legacy" ? {} : { resolveAuthenticatedVersion }
-      );
+        fetchFn,
+      } satisfies OAuthConformanceConfig;
+      const dependencies =
+        negotiation === "legacy" ? {} : { resolveAuthenticatedVersion };
+      const test = new OAuthConformanceTest(config, dependencies);
 
       const result = await test.run();
 
@@ -574,6 +575,23 @@ describe("OAuthConformanceTest", () => {
                 [MCP_OAUTH_CLIENT_CREDENTIALS_EXTENSION]: {},
               },
             },
+          },
+        });
+      }
+      if (negotiation === "legacy") {
+        const checked = await new OAuthConformanceTest(
+          { ...config, oauthConformanceChecks: true },
+          dependencies
+        ).run();
+        expect(
+          checked.steps.find(
+            (step) => step.step === "oauth_authorization_response_single_code"
+          )
+        ).toMatchObject({
+          status: "skipped",
+          skipReason: "not-applicable",
+          error: {
+            message: "Client credentials do not use an authorization callback.",
           },
         });
       }
@@ -972,8 +990,10 @@ describe("OAuthConformanceTest", () => {
       expect(invalidClient?.skipReason).toBe(
         checkStatus === "skipped" ? "could-not-run" : undefined
       );
-      // Sign-in, invalid client, invalid redirect, and the rotation refresh.
-      expect(tokenBodies).toHaveLength(4);
+      // Sign-in, invalid client, invalid redirect, the rotation refresh, the
+      // token audience check's refresh for another server, and its refresh
+      // back for this server.
+      expect(tokenBodies).toHaveLength(6);
       expect(statuses.oauth_refresh_token_rotation).toBe("passed");
       expect(statuses.oauth_dcr_http_redirect_uri).toBe("passed");
       expect(statuses.oauth_invalid_client).toBe(checkStatus);

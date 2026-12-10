@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MCP_CHECK_IDS } from "../../mcp-conformance/types.js";
-import { MCP_APPS_CHECK_IDS } from "../../apps-conformance/types.js";
-import {
-  MCP_TASKS_CHECK_IDS,
-  MCP_TASKS_TOOL_CHECK_IDS,
-} from "../../tasks-conformance/types.js";
+import { MCP_TASKS_TOOL_CHECK_IDS } from "../../tasks-conformance/types.js";
 import {
   EVENTS_CHECK_IDS,
   EVENTS_WEBHOOK_CHECK_IDS,
@@ -23,6 +18,18 @@ import {
   checkIntrusiveness,
   isBackgroundSafeCheck,
 } from "../check-intrusiveness.js";
+
+import {
+  NEW_MCP_TASKS_TOOL_CHECK_IDS,
+  visibleMcpAppsCheckIds,
+  visibleMcpCheckIds,
+  visibleMcpTasksCheckIds,
+} from "../../conformance-new-checks.js";
+
+// The records cover the checks behind the `conformance-new-checks` flag too.
+const MCP_CHECK_IDS = visibleMcpCheckIds(true);
+const MCP_APPS_CHECK_IDS = visibleMcpAppsCheckIds(true);
+const MCP_TASKS_CHECK_IDS = visibleMcpTasksCheckIds(true);
 
 const sorted = (values: Iterable<string>) => [...values].sort();
 
@@ -46,13 +53,18 @@ describe("check intrusiveness", () => {
   });
 
   it("marks every check that calls a tool or creates a task side-effecting", () => {
-    for (const id of MCP_TASKS_TOOL_CHECK_IDS) {
+    for (const id of [
+      ...MCP_TASKS_TOOL_CHECK_IDS,
+      ...NEW_MCP_TASKS_TOOL_CHECK_IDS,
+    ]) {
       expect(checkIntrusiveness(`tasks:${id}`)).toBe("side-effecting");
     }
     // The protocol checks the Inspector's PROBE_CHECKS name a tool for.
     for (const id of [
       "modern-logs-require-log-level",
       "modern-stream-notifications-relate-to-request",
+      "modern-missing-name-header-status",
+      "modern-missing-name-header-error-code",
       "modern-undeclared-capability-error",
       "modern-tool-output-schema-conformant",
     ]) {
@@ -92,9 +104,12 @@ describe("check intrusiveness", () => {
   });
 
   it("lets the background probes grade Apps and the read-only Events checks", () => {
-    for (const id of MCP_APPS_CHECK_IDS) {
+    // The Apps check that calls a tool the user picked stays out.
+    const callsTool = "ui-tool-result-content-present";
+    for (const id of MCP_APPS_CHECK_IDS.filter((id) => id !== callsTool)) {
       expect(isBackgroundSafeCheck(`apps:${id}`)).toBe(true);
     }
+    expect(checkIntrusiveness(`apps:${callsTool}`)).toBe("side-effecting");
     expect(isBackgroundSafeCheck("events:events-capability-declared")).toBe(
       true
     );

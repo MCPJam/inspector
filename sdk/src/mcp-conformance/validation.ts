@@ -1,6 +1,10 @@
 import { withAbortSignalFetch } from "../abort-signal.js";
 import { http1Fetch } from "../http1-fetch.js";
 import {
+  NEW_MCP_CHECK_IDS,
+  isVisibleCheckId,
+} from "../conformance-new-checks.js";
+import {
   MCP_CHECK_CATEGORIES,
   MCP_CHECK_IDS,
   MCP_LOG_LEVELS,
@@ -40,7 +44,8 @@ function normalizeCategories(
 }
 
 function normalizeCheckIds(
-  checkIds: MCPCheckId[] | undefined
+  checkIds: MCPCheckId[] | undefined,
+  newChecks: boolean
 ): MCPCheckId[] | undefined {
   if (!checkIds) {
     return undefined;
@@ -48,7 +53,10 @@ function normalizeCheckIds(
 
   const normalized = Array.from(new Set(checkIds));
   for (const checkId of normalized) {
-    if (!MCP_CHECK_IDS.includes(checkId)) {
+    // A check behind the flag is unknown while the flag is off.
+    if (
+      !isVisibleCheckId(checkId, MCP_CHECK_IDS, NEW_MCP_CHECK_IDS, newChecks)
+    ) {
       throw new Error(`Unknown MCP conformance check id: ${checkId}`);
     }
   }
@@ -202,6 +210,8 @@ function normalizeToolProbe(
     | "loggingCapabilityProbe"
     | "absentParamHeaderProbe"
     | "streamNotificationsProbe"
+    | "missingNameHeaderStatusProbe"
+    | "missingNameHeaderErrorCodeProbe"
     | "serverRequestsProbe"
     | "inputRequestKeysProbe"
     | "logLevelFilteringProbe"
@@ -395,7 +405,8 @@ export function normalizeMCPConformanceConfig(
     config.readinessIds
   );
   const advice = resolveRetiredReadinessIds(retiredChecks.readinessIds);
-  const checkIds = normalizeCheckIds(retiredChecks.checkIds);
+  const newChecks = config.__newChecks === true;
+  const checkIds = normalizeCheckIds(retiredChecks.checkIds, newChecks);
   const readinessIds = normalizeReadinessIds(advice.readinessIds);
   const { protocolVersion, era } = normalizeProtocolVersion(
     config.protocolVersion
@@ -408,6 +419,7 @@ export function normalizeMCPConformanceConfig(
     customHeaders: config.customHeaders,
     checkTimeout: config.checkTimeout ?? 30_000,
     categories,
+    newChecks,
     checkIds,
     ...(advice.retiredAdviceCheckIds.length > 0
       ? { retiredAdviceCheckIds: advice.retiredAdviceCheckIds }
@@ -437,6 +449,31 @@ export function normalizeMCPConformanceConfig(
     streamNotificationsProbe: normalizeToolProbe(
       config.streamNotificationsProbe,
       "streamNotificationsProbe"
+    ),
+    // This probe stands in for a `fixtures.toolCalls` entry, so its arguments
+    // get the same container check: an array sent as `params.arguments` is a
+    // request we malformed, not a server failure.
+    missingNameHeaderErrorCodeProbe: normalizeToolProbe(
+      config.missingNameHeaderErrorCodeProbe && {
+        ...config.missingNameHeaderErrorCodeProbe,
+        arguments: assertFixtureArgumentsContainer(
+          config.missingNameHeaderErrorCodeProbe.arguments,
+          "missingNameHeaderErrorCodeProbe"
+        ),
+      },
+      "missingNameHeaderErrorCodeProbe"
+    ),
+    // Like S128's probe, this one stands in for a `fixtures.toolCalls` entry,
+    // so its arguments get the same container check.
+    missingNameHeaderStatusProbe: normalizeToolProbe(
+      config.missingNameHeaderStatusProbe && {
+        ...config.missingNameHeaderStatusProbe,
+        arguments: assertFixtureArgumentsContainer(
+          config.missingNameHeaderStatusProbe.arguments,
+          "missingNameHeaderStatusProbe"
+        ),
+      },
+      "missingNameHeaderStatusProbe"
     ),
     serverRequestsProbe: normalizeToolProbe(
       config.serverRequestsProbe,

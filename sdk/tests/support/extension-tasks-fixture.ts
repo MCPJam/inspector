@@ -204,6 +204,12 @@ export interface ExtensionTasksMisbehavior {
   /** Serve a fabricated task for an unknown id instead of `-32602`. */
   answerUnknownTaskId?: boolean;
   /**
+   * Answer the FIRST `tasks/get` for each task with this JSON-RPC code, as a
+   * server does when it returns `CreateTaskResult` before the task is stored
+   * (`-32602` violates tasks.md:300). Later reads are answered normally.
+   */
+  firstGetErrorCode?: number;
+  /**
    * HTTP status of every `-32021` this fixture sends. 2026-07-28
    * basic/index.mdx:393 makes it `400 Bad Request` (the default); anything
    * else is the violation.
@@ -277,6 +283,21 @@ export interface ExtensionTasksFixtureOptions {
   /** Replaces the default tool set entirely when provided. */
   tools?: Record<string, ToolBehavior>;
   misbehave?: ExtensionTasksMisbehavior;
+  /**
+   * Answer a declared, task-filtered `subscriptions/listen` with an SSE
+   * stream: the acknowledgment, then `notifications`, then the closing
+   * result. Without it the fixture never opens a stream.
+   */
+  taskListenStream?: {
+    /** Notifications sent after the acknowledgment, each tagged with the subscription id. */
+    notifications?: { method: string; params?: Record<string, unknown> }[];
+    /** Leave the task ids out of the acknowledgment. */
+    acknowledgeWithoutTaskIds?: boolean;
+    /** Send nothing at all, and keep the stream open. */
+    silent?: boolean;
+    /** Keep the stream open after the notifications instead of closing it. */
+    keepOpen?: boolean;
+  };
   /** Task ids handed out, in order. Default `ext-task-1`, `ext-task-2`, … */
   taskIds?: string[];
 }
@@ -595,6 +616,7 @@ export async function serveExtensionTasksFixture(
 
   const received: ReceivedRequest[] = [];
   const store = new Map<string, TaskEntry>();
+  const refusedFirstGet = new Set<string>();
   const order: string[] = [];
   const reservedIds = [...(options.taskIds ?? [])];
   let idCounter = 0;
@@ -871,6 +893,16 @@ export async function serveExtensionTasksFixture(
         // `-32602` on an unknown id is a MUST for `tasks/get` (tasks.md:794),
         // so this one is not configurable.
         const entry = requireTask(params?.taskId);
+        if (
+          misbehavior.firstGetErrorCode !== undefined &&
+          !refusedFirstGet.has(entry.taskId)
+        ) {
+          refusedFirstGet.add(entry.taskId);
+          throw new JsonRpcFailure(
+            misbehavior.firstGetErrorCode,
+            `Unknown task: ${entry.taskId}`
+          );
+        }
         advanceIfDue(entry);
         entry.pollsOnPhase += 1;
         return {
@@ -986,6 +1018,45 @@ export async function serveExtensionTasksFixture(
         return;
       }
 
+      const listenTaskIds = isRecord(message.params?.notifications)
+        ? message.params.notifications.taskIds
+        : undefined;
+      if (
+        options.taskListenStream &&
+        message.method === "subscriptions/listen" &&
+        Array.isArray(listenTaskIds) &&
+        declaresTasksExtension(message.params)
+      ) {
+        const stream = options.taskListenStream;
+        const meta = { "io.modelcontextprotocol/subscriptionId": message.id };
+        const write = (body: Record<string, unknown>) =>
+          res.write(
+            `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", ...body })}\n\n`
+          );
+        res.writeHead(200, {
+          "content-type": "text/event-stream",
+          "mcp-protocol-version": supportedVersions[0],
+        });
+        res.flushHeaders();
+        if (stream.silent) return;
+        write({
+          method: "notifications/subscriptions/acknowledged",
+          params: {
+            notifications: stream.acknowledgeWithoutTaskIds
+              ? {}
+              : { taskIds: listenTaskIds },
+            _meta: meta,
+          },
+        });
+        for (const note of stream.notifications ?? []) {
+          write({ method: note.method, params: { ...note.params, _meta: meta } });
+        }
+        if (stream.keepOpen) return;
+        write({ id: message.id, result: { resultType: "complete", _meta: meta } });
+        res.end();
+        return;
+      }
+
       let payload: Record<string, unknown>;
       let status = 200;
       try {
@@ -1048,6 +1119,10 @@ export async function serveExtensionTasksFixture(
     },
     misbehave: (patch) => Object.assign(misbehavior, patch),
     close: () =>
-      new Promise<void>((resolve) => httpServer.close(() => resolve())),
+      new Promise<void>((resolve) => {
+        httpServer.close(() => resolve());
+        // A listen stream kept open would otherwise hold the server up.
+        if (options.taskListenStream) httpServer.closeAllConnections();
+      }),
   };
 }

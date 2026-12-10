@@ -1,5 +1,11 @@
 import { act, renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const { enabledFlags } = vi.hoisted(() => ({
+  enabledFlags: new Set<string>(),
+}));
+vi.mock("posthog-js/react", () => ({
+  useFeatureFlagEnabled: (key: string) => enabledFlags.has(key),
+}));
 import { MCP_TASKS_CHECK_IDS } from "@mcpjam/sdk/browser";
 import {
   LOG_LEVEL_ADVICE,
@@ -21,6 +27,11 @@ const inputRequiredProbe = { toolName: "ask" };
 const loggingCapabilityProbe = { toolName: "capability-log" };
 const streamNotificationsProbe = { toolName: "stream-log" };
 const S494 = "modern-stream-notifications-relate-to-request";
+const missingNameHeaderErrorCodeProbe = { toolName: "hello" };
+const S128 = "modern-missing-name-header-error-code";
+const missingNameHeaderStatusProbe = { toolName: "hello" };
+const S129 = "modern-missing-name-header-status";
+const OUTPUT_SCHEMA_CHECK = "modern-tool-output-schema-conformant";
 const tasksProbe = {
   toolName: "long-job",
   arguments: { seconds: 2 },
@@ -103,7 +114,48 @@ describe("probesForRun", () => {
     ).toEqual({ logProbe });
   });
 
+  it("routes the missing Mcp-Name error code check's tool separately", () => {
+    const toolCallProbe = { toolName: "weather" };
+    const probes = { toolCallProbe, missingNameHeaderErrorCodeProbe };
+    // With its own tool the check does not call the output check's tool.
+    expect(probesForRun(probes, [S128], "2026-07-28")).toEqual({
+      missingNameHeaderErrorCodeProbe,
+    });
+    expect(probesForRun({ toolCallProbe }, [S128], "2026-07-28")).toEqual({
+      toolCallProbe,
+    });
+    expect(probesForRun(probes, [S128], "2025-11-25")).toEqual({});
+    expect(
+      probesForRun(
+        probes,
+        ["modern-tool-output-schema-conformant"],
+        "2026-07-28",
+      ),
+    ).toEqual({ toolCallProbe });
+  });
+
+  it("routes the missing Mcp-Name header check's tool separately", () => {
+    const toolCallProbe = { toolName: "weather" };
+    const probes = { toolCallProbe, missingNameHeaderStatusProbe };
+    // With its own tool, S129 alone does not call the shared one.
+    expect(probesForRun(probes, [S129], "2026-07-28")).toEqual({
+      missingNameHeaderStatusProbe,
+    });
+    expect(probesForRun({ toolCallProbe }, [S129], "2026-07-28")).toEqual({
+      toolCallProbe,
+    });
+    expect(
+      probesForRun(probes, [S129, OUTPUT_SCHEMA_CHECK], "2026-07-28"),
+    ).toEqual(probes);
+    expect(probesForRun(probes, [OUTPUT_SCHEMA_CHECK], "2026-07-28")).toEqual({
+      toolCallProbe,
+    });
+    expect(probesForRun(probes, [S129], "2025-11-25")).toEqual({});
+  });
+
   it("maps each check to the tool it calls", () => {
+    expect(probeKeyFor(S128)).toBe("toolCallProbe");
+    expect(probeKeyFor(S129)).toBe("toolCallProbe");
     expect(probeKeyFor(S494)).toBe("logProbe");
     expect(probeKeyFor("logging-capability-declared")).toBe("logProbe");
     expect(probeKeyFor("modern-logs-require-log-level")).toBe("logProbe");
@@ -306,6 +358,25 @@ describe("probesAfterRun", () => {
       probesAfterRun(saved, draft, { protocol: [S494] }, "2026-07-28"),
     ).toEqual(draft);
   });
+
+  it("keeps the missing Mcp-Name error code override unless that check ran", () => {
+    const saved = { missingNameHeaderErrorCodeProbe };
+    const draft = { missingNameHeaderErrorCodeProbe: { toolName: "new-hello" } };
+    expect(
+      probesAfterRun(
+        saved,
+        draft,
+        { protocol: ["modern-logs-require-log-level"] },
+        "2026-07-28",
+      ),
+    ).toEqual(saved);
+    expect(
+      probesAfterRun(saved, draft, { protocol: [S128] }, "2025-11-25"),
+    ).toEqual(saved);
+    expect(
+      probesAfterRun(saved, draft, { protocol: [S128] }, "2026-07-28"),
+    ).toEqual(draft);
+  });
 });
 
 describe("useConformanceProbeStore", () => {
@@ -352,6 +423,19 @@ describe("useConformanceProbeStore", () => {
       window.localStorage.getItem("mcpjam.conformance.probes.v1:alpha"),
     ).toBeNull();
   });
+  it("keeps the missing Mcp-Name error code check's tool out of browser storage", () => {
+    // The server's saved inputs in the backend are the only copy.
+    const { result } = renderHook(() => useConformanceProbeStore());
+    act(() =>
+      result.current.setProbes("alpha", { missingNameHeaderErrorCodeProbe }),
+    );
+    expect(result.current.probesFor("alpha")).toEqual({
+      missingNameHeaderErrorCodeProbe,
+    });
+    expect(
+      window.localStorage.getItem("mcpjam.conformance.probes.v1:alpha"),
+    ).toBeNull();
+  });
   it("keeps the OAuth insufficient-scope tool and scope out of browser storage", () => {
     // The server's saved inputs in the backend are the only copy.
     const insufficientScopeProbe = {
@@ -371,6 +455,22 @@ describe("useConformanceProbeStore", () => {
     window.localStorage.setItem(
       "mcpjam.conformance.probes.v1:alpha",
       JSON.stringify({ insufficientScopeProbe }),
+    );
+    const next = renderHook(() => useConformanceProbeStore());
+    expect(next.result.current.probesFor("alpha")).toEqual({});
+  });
+  it("keeps the Apps UI tool out of browser storage", () => {
+    // The server's saved inputs in the backend are the only copy.
+    const uiToolResultProbe = { toolName: "show_chart" };
+    const { result, unmount } = renderHook(() => useConformanceProbeStore());
+    act(() => result.current.setProbes("alpha", { uiToolResultProbe }));
+    expect(result.current.probesFor("alpha")).toEqual({ uiToolResultProbe });
+    expect(window.localStorage.length).toBe(0);
+    expect(window.sessionStorage.length).toBe(0);
+    unmount();
+    window.localStorage.setItem(
+      "mcpjam.conformance.probes.v1:alpha",
+      JSON.stringify({ uiToolResultProbe }),
     );
     const next = renderHook(() => useConformanceProbeStore());
     expect(next.result.current.probesFor("alpha")).toEqual({});
@@ -480,6 +580,10 @@ describe("Tasks probe", () => {
 });
 
 describe("Tasks per-check settings", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    enabledFlags.clear();
+  });
   it("sends only selected overrides and uses the update override answers", () => {
     const probes = {
       tasksProbe,
@@ -521,7 +625,7 @@ describe("Tasks per-check settings", () => {
       ).inputResponses,
     ).toBeUndefined();
   });
-  it("keeps unselected overrides through storage and reads old defaults with their answers", () => {
+  it("without the new checks flag, keeps unselected overrides through storage and across a reload", () => {
     const probes = {
       tasksProbe,
       tasksOverrides: {
@@ -542,6 +646,55 @@ describe("Tasks per-check settings", () => {
       ),
     );
     expect(readStoredProbes("overrides-test").tasksOverrides).toEqual(
+      probes.tasksOverrides,
+    );
+    // A reload: a new store reads the picks back from the browser.
+    store.unmount();
+    const reloaded = renderHook(() => useConformanceProbeStore());
+    expect(
+      reloaded.result.current.probesFor("overrides-test").tasksOverrides,
+    ).toEqual(probes.tasksOverrides);
+  });
+  it("with the new checks flag, keeps unselected overrides for this session, never writes them to storage, and reads old defaults with their answers", () => {
+    enabledFlags.add("conformance-new-checks");
+    const probes = {
+      tasksProbe,
+      tasksOverrides: {
+        "tasks-inline-result": { toolName: "finish" },
+        "tasks-update-ack-shape": { toolName: "" },
+      },
+    };
+    const store = renderHook(() => useConformanceProbeStore());
+    act(() =>
+      store.result.current.setProbes(
+        "overrides-test",
+        probesAfterRun(
+          {},
+          probes,
+          { tasks: ["tasks-invalid-task-id-rejected"] },
+          "auto",
+        ),
+      ),
+    );
+    expect(
+      store.result.current.probesFor("overrides-test").tasksOverrides,
+    ).toEqual(probes.tasksOverrides);
+    expect(
+      window.localStorage.getItem(
+        "mcpjam.conformance.probes.v1:overrides-test",
+      ),
+    ).toBeNull();
+    // With a suite default, the entry holds the default and no overrides.
+    act(() => store.result.current.setProbes("default-test", probes));
+    expect(
+      window.localStorage.getItem("mcpjam.conformance.probes.v1:default-test"),
+    ).toBe(JSON.stringify({ tasksProbe }));
+    // An entry an older build wrote is still read, to move it to the server.
+    window.localStorage.setItem(
+      "mcpjam.conformance.probes.v1:legacy-test",
+      JSON.stringify({ tasksProbe, tasksOverrides: probes.tasksOverrides }),
+    );
+    expect(readStoredProbes("legacy-test").tasksOverrides).toEqual(
       probes.tasksOverrides,
     );
     window.localStorage.setItem(
@@ -612,6 +765,49 @@ describe("the log level filtering advice's own tool", () => {
   });
 });
 
+describe("missing Mcp-Name header check input (S129)", () => {
+  beforeEach(() => window.localStorage.clear());
+
+  it("is set by the shared tool when it has no tool of its own", () => {
+    expect(
+      probeInputStatus(S129, { toolCallProbe: { toolName: "weather" } }),
+    ).toBe("set");
+  });
+
+  it("is set by its own tool alone", () => {
+    expect(probeInputStatus(S129, { missingNameHeaderStatusProbe })).toBe(
+      "set",
+    );
+  });
+
+  it("is missing when neither tool is chosen", () => {
+    expect(probeInputStatus(S129, {})).toBe("missing");
+  });
+
+  it("is missing while its own choice has no tool yet", () => {
+    expect(
+      probeInputStatus(S129, {
+        toolCallProbe: { toolName: "weather" },
+        missingNameHeaderStatusProbe: { toolName: "" },
+      }),
+    ).toBe("missing");
+  });
+
+  it("keeps its tool out of browser storage", () => {
+    // The server's saved inputs in the backend are the only copy.
+    const { result } = renderHook(() => useConformanceProbeStore());
+    act(() =>
+      result.current.setProbes("alpha", { missingNameHeaderStatusProbe }),
+    );
+    expect(result.current.probesFor("alpha")).toEqual({
+      missingNameHeaderStatusProbe,
+    });
+    expect(
+      window.localStorage.getItem("mcpjam.conformance.probes.v1:alpha"),
+    ).toBeNull();
+  });
+});
+
 describe("stream notifications check input (S494)", () => {
   const STREAM_CHECK = "modern-stream-notifications-relate-to-request";
 
@@ -631,5 +827,27 @@ describe("stream notifications check input (S494)", () => {
 
   it("is missing when neither tool is chosen", () => {
     expect(probeInputStatus(STREAM_CHECK, {})).toBe("missing");
+  });
+});
+
+describe("missing Mcp-Name error code check input (S128)", () => {
+  const NAME_CHECK = "modern-missing-name-header-error-code";
+
+  it("is set by the output check's tool when it has no tool of its own", () => {
+    expect(
+      probeInputStatus(NAME_CHECK, { toolCallProbe: { toolName: "weather" } }),
+    ).toBe("set");
+  });
+
+  it("is set by its own tool alone", () => {
+    expect(
+      probeInputStatus(NAME_CHECK, {
+        missingNameHeaderErrorCodeProbe: { toolName: "hello" },
+      }),
+    ).toBe("set");
+  });
+
+  it("is missing when neither tool is chosen", () => {
+    expect(probeInputStatus(NAME_CHECK, {})).toBe("missing");
   });
 });

@@ -1,6 +1,11 @@
 import { resolveResourceIndicatorValue } from "../../oauth/resource-policy.js";
 import { getConformanceAuthCodeDynamicRegistrationMetadata } from "../../oauth/client-identity.js";
 import type { OAuthFlowState } from "../../oauth/state-machines/types.js";
+import {
+  buildInitializeRequestBody,
+  buildStatelessVerifyRequestBody,
+  resolveInitializeProtocolVersion,
+} from "../../oauth/state-machines/shared/initialize.js";
 import { resolveRequestedScopeValue } from "../../oauth/state-machines/shared/challenges.js";
 import type {
   NormalizedOAuthConformanceConfig,
@@ -78,6 +83,65 @@ function buildTokenRequestHeaders(
     ...(config.customHeaders ?? {}),
   };
 }
+
+/** The run's authenticated MCP request, sent with `token` as the bearer token. */
+export function buildInvalidTokenMcpRequest(
+  input: Pick<OAuthNegativeCheckInput, "config">,
+  token = "invalid-access-token",
+): {
+  method: string;
+  url: string;
+  headers: Record<string, string>;
+  body: Record<string, unknown>;
+} {
+  const headers: Record<string, string> = {
+    ...(input.config.customHeaders ?? {}),
+    Authorization: `Bearer ${token}`,
+    "Content-Type": "application/json",
+    Accept: "application/json, text/event-stream",
+  };
+
+  if (input.config.protocolVersion !== "2025-03-26") {
+    headers["MCP-Protocol-Version"] = input.config.protocolVersion;
+  }
+
+  // 2026-07-28 has no initialize handshake: the authenticated probe is a
+  // stateless `tools/list` carrying the protocol-version `_meta` envelope and
+  // the `Mcp-Method` header (mirrors the debug-oauth-2026-07-28 machine). An
+  // `initialize` body would be rejected by a spec-compliant modern server, so
+  // the invalid-token check would misread that rejection.
+  if (input.config.protocolVersion === "2026-07-28") {
+    headers["Mcp-Method"] = "tools/list";
+    return {
+      method: "POST",
+      url: input.config.serverUrl,
+      headers,
+      body: buildStatelessVerifyRequestBody({
+        protocolVersion: input.config.protocolVersion,
+        authMode: input.config.auth.mode,
+        clientName: "MCPJam SDK OAuth Conformance",
+        clientVersion: "1.0.0",
+        id: 999,
+      }),
+    };
+  }
+
+  return {
+    method: "POST",
+    url: input.config.serverUrl,
+    headers,
+    body: buildInitializeRequestBody({
+      protocolVersion: resolveInitializeProtocolVersion(
+        input.config.protocolVersion,
+      ),
+      authMode: input.config.auth.mode,
+      clientName: "MCPJam SDK OAuth Conformance",
+      clientVersion: "1.0.0",
+      id: 999,
+    }),
+  };
+}
+
 function buildJsonRequestHeaders(
   config: NormalizedOAuthConformanceConfig
 ): Record<string, string> {

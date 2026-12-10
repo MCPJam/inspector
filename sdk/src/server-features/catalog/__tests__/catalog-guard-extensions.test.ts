@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { MCP_APPS_CHECK_IDS } from "../../../apps-conformance/types.js";
 import { EVENTS_CHECK_IDS } from "../../../events-conformance/types.js";
 import { MCP_UI_EXTENSION_ID } from "../../../mcp-client-manager/capabilities.js";
-import { MCP_TASKS_CHECK_IDS } from "../../../tasks-conformance/types.js";
 import {
   fullCoverage,
   makeProbe,
@@ -28,6 +26,15 @@ import {
   type ProbeOverrides,
   type ProbeValues,
 } from "./extension-rule-helpers.js";
+
+import {
+  visibleMcpAppsCheckIds,
+  visibleMcpTasksCheckIds,
+} from "../../../conformance-new-checks.js";
+
+// The records cover the checks behind the `conformance-new-checks` flag too.
+const MCP_APPS_CHECK_IDS = visibleMcpAppsCheckIds(true);
+const MCP_TASKS_CHECK_IDS = visibleMcpTasksCheckIds(true);
 
 const uiTool = {
   name: "show_chart",

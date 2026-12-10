@@ -1479,6 +1479,33 @@ describe("createEvalSuiteOperation", () => {
     expect(body.tests[0].failOnToolError).toBe(false);
   });
 
+  it("sends a case's source session to the suite", async () => {
+    const { client, fetchMock } = makeClient({ servers: HTTP_SERVERS });
+    const source = { chatSessionId: "cs_goal_run_1", promptIndex: 0 };
+
+    const input = createEvalSuiteOperation.inputSchema.parse({
+      name: "From a run",
+      servers: ["echo"],
+      model: "anthropic/claude-haiku-4.5",
+      cases: [
+        {
+          title: "from a session",
+          steps: [{ id: "s1", kind: "prompt", prompt: "hi" }],
+          source,
+        },
+      ],
+    });
+    await createEvalSuiteOperation.execute(input, { client });
+
+    const createCall = fetchMock.mock.calls.find(
+      ([target, init]) =>
+        String(target).endsWith("/eval-suites") &&
+        (init as RequestInit | undefined)?.method === "POST"
+    );
+    const body = JSON.parse(String((createCall?.[1] as RequestInit).body));
+    expect(body.tests[0].source).toEqual(source);
+  });
+
   it("refuses a case that sets both `checks` and `predicates`", async () => {
     const { client, fetchMock } = makeClient({ servers: HTTP_SERVERS });
     const gate = { mode: "replace", list: [] };
@@ -2544,6 +2571,7 @@ describe("operation catalog consistency", () => {
     list_review_findings: { run: "r" },
     start_climb: { run: "r", server: "s" },
     get_climb: { climb: "c" },
+    get_climb_changes: { climb: "c" },
     list_climbs: {},
     submit_climb_round: {
       climb: "c",
@@ -2769,10 +2797,12 @@ describe("operation catalog consistency", () => {
     cancel_goal_run: { run: "r" },
     get_swarm_run: { swarmRun: "sr" },
     list_swarm_run_sessions: { swarmRun: "sr" },
+    get_tool_errors: { swarmRun: "sr" },
     plan_swarm_run: { swarmRun: "sr" },
     launch_swarm_run: { swarmRun: "sr" },
     stop_swarm_run: { swarmRun: "sr" },
     resume_swarm_run: { swarmRun: "sr" },
+    request_swarm_run_judge: { swarmRun: "sr" },
     publish_study: { environment: "e" },
     unpublish_study: { environment: "e" },
     get_capabilities: {},
@@ -2957,6 +2987,7 @@ describe("operation catalog consistency", () => {
     test_export_destination: { organization: "o", destination: "d" },
     summarize_recorded_app_actions: { sessionIds: ["cs_1"] },
     propose_eval_case: { session: "cs_1" },
+    propose_eval_cases: { goalRunId: "run" },
     render_server_widget: { server: "srv", toolName: "show_map" },
     delete_sandbox_image: { image: "i" },
     search_registry_directory: {},
@@ -3120,11 +3151,12 @@ describe("operation catalog consistency", () => {
       "launch_goal_run",
       // Cancelling settles a run's attempts — a state change, not a read.
       "cancel_goal_run",
-      // A whole swarm run: launching and resuming spend, stopping settles
-      // its goal runs. Planning one is a read.
+      // A whole swarm run: launching, resuming and grading again spend,
+      // stopping settles its goal runs. Planning one is a read.
       "launch_swarm_run",
       "resume_swarm_run",
       "stop_swarm_run",
+      "request_swarm_run_judge",
       // Scenarios: publishing exposes an environment to people outside the
       // project, unpublishing tears that down. Both are writes.
       "publish_study",

@@ -42,7 +42,13 @@ import {
   type MCPAppsPassedAdvice,
   type MCPAppsReadinessWarning,
   type MCPAppsResourceReadOutcome,
+  type MCPAppsToolCallFixture,
 } from "./types.js";
+import {
+  UI_TOOL_RESULT_CONTENT_CHECK,
+  gradeUiToolResultContent,
+  type UiToolCallOutcome,
+} from "./ui-tool-result-content.js";
 
 export type UIToolReference = {
   name: string;
@@ -157,6 +163,10 @@ export interface MCPAppsGradingInput {
    * selected check needs them.
    */
   readOutcomes: MCPAppsResourceReadOutcome[];
+  /** The tools the operator named as safe to call; none when absent. */
+  toolCallFixtures?: readonly MCPAppsToolCallFixture[];
+  /** What each call to a named UI tool returned. Empty when none was made. */
+  uiToolCalls?: readonly UiToolCallOutcome[];
   /** The checks to grade; every one when absent. */
   checkIds?: readonly MCPAppsCheckId[];
   /** What the connection sent, to explain a `tools/list` refused for login. */
@@ -711,6 +721,18 @@ export function gradeMCPApps(input: MCPAppsGradingInput): MCPAppsGrading {
         )
       );
     }
+  }
+
+  if (selectedCheckIds.has(UI_TOOL_RESULT_CONTENT_CHECK)) {
+    checks.push(
+      gradeUiToolResultContent({
+        uiToolNames: uiTools.map((tool) => tool.name),
+        toolsError,
+        credentials,
+        fixtures: input.toolCallFixtures ?? [],
+        outcomes: input.uiToolCalls ?? [],
+      }),
+    );
   }
 
   return {

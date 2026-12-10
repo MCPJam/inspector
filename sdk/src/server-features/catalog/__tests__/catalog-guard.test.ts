@@ -11,7 +11,6 @@ import {
   definitionsPointer,
   type WireSchemaDocument,
 } from "../../../mcp-conformance/schemas/index.js";
-import { MCP_CHECK_IDS } from "../../../mcp-conformance/types.js";
 import { CONFORMANCE_CHECK_METADATA } from "../../../oauth-conformance/types.js";
 import { CHECK_FEATURE_MAPS } from "../../check-map/index.js";
 import { OAUTH_CHECK_FEATURES } from "../../check-map/oauth.js";
@@ -25,6 +24,13 @@ import {
   isCoreRevision,
 } from "../revisions.js";
 import { SPEC_PINS } from "../spec-refs.js";
+
+import {
+  visibleMcpCheckIds,
+} from "../../../conformance-new-checks.js";
+
+// The records cover the checks behind the `conformance-new-checks` flag too.
+const MCP_CHECK_IDS = visibleMcpCheckIds(true);
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9.\-]{0,95}$/;
 const CATALOG = SERVER_FEATURE_CATALOG;

@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { scoreFromOAuthResult } from "../../src/conformance-score.js";
+import {
+  isAlwaysUnscoredOAuthStep,
+  scoreFromOAuthResult,
+} from "../../src/conformance-score.js";
 import { toConformanceReport } from "../../src/conformance-reporting.js";
 import { OAuthConformanceTest } from "../../src/oauth-conformance/runner.js";
 import type { OAuthConformanceConfig } from "../../src/oauth-conformance/types.js";
@@ -253,11 +256,13 @@ async function runFlow({
       if (body.get("redirect_uri")?.includes("invalid=1")) {
         return jsonResponse({ error: "invalid_redirect_uri" }, 400);
       }
-      return jsonResponse({
+      const response = jsonResponse({
         access_token: "access-token",
         token_type: "Bearer",
         expires_in: 3600,
       });
+      response.headers.set("Cache-Control", "no-store");
+      return response;
     }
 
     return jsonResponse({ error: "not_found" }, 404);
@@ -358,14 +363,14 @@ describe.each(protocolVersions)("audit-106 on %s", (protocolVersion) => {
           },
         });
         expect(result.outcome).toBe("failed");
-        // audit-106 is pending, plus S573 when it grades (it is always unscored).
-        const s573 = result.steps.filter(
+        // audit-106 is pending, plus each always-unscored check that graded.
+        const alwaysUnscored = result.steps.filter(
           ({ step, status }) =>
-            step === "oauth_as_endpoints_https" && status !== "skipped"
+            isAlwaysUnscoredOAuthStep(step) && status !== "skipped"
         ).length;
         expect(scoreFromOAuthResult(result)).toMatchObject({
           failed: 1,
-          pending: 1 + s573,
+          pending: 1 + alwaysUnscored,
         });
         expect(toConformanceReport(result).groups[0].cases).toContainEqual(
           expect.objectContaining({
@@ -379,6 +384,34 @@ describe.each(protocolVersions)("audit-106 on %s", (protocolVersion) => {
       }
     }
   );
+});
+
+it("does not blame a check that failed after sign-in when the callback count never arrived", async () => {
+  // The harness hands over a code with no count, as a relay that drops it does.
+  const { result } = await runFlow({
+    protocolVersion: "2025-11-25",
+    acceptAnyBearerToken: true,
+  });
+
+  expect(
+    result.steps.find((step) => step.step === "received_authorization_code")
+      ?.status
+  ).toBe("passed");
+  expect(
+    result.steps.find((step) => step.step === REJECTION_FORMAT)?.status
+  ).toBe("failed");
+  expect(
+    result.steps.find(
+      (step) => step.step === "oauth_authorization_response_single_code"
+    )
+  ).toMatchObject({
+    status: "skipped",
+    skipReason: "could-not-run",
+    error: {
+      message:
+        "The client could not see the callback URL to check for repeated code parameters.",
+    },
+  });
 });
 
 it("grades token refusals when anonymous initialize negotiates to protected tools/list", async () => {
@@ -665,6 +698,7 @@ describe.each(["headless", "client_credentials"] as const)(
           "oauth_invalid_client",
           "oauth_invalid_token",
           "oauth_token_format",
+          "oauth_token_response_no_store",
         ]) {
           expect(result.steps.find((step) => step.step === check)?.status).toBe(
             "passed"
