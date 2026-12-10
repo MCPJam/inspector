@@ -190,13 +190,17 @@ describe("verifyAuthKitToken", () => {
   it("maps only the known environment client ids and matches the worker hosts", () => {
     expect(resolveMcpResourceIndicator(PRODUCTION_CLIENT_ID)).toEqual([
       "https://mcp.mcpjam.com/mcp",
+      "https://reports.mcpjam.com/mcp",
     ]);
     expect(resolveMcpResourceIndicator(LEGACY_STAGING_CLIENT_ID)).toEqual([
       "https://mcp-staging.mcpjam.com/mcp",
+      "https://reports-staging.mcpjam.com/mcp",
     ]);
     expect(resolveMcpResourceIndicator(STAGING_CLIENT_ID)).toEqual([
       "http://localhost:8787/mcp",
       "https://mcp-staging.mcpjam.com/mcp",
+      "http://localhost:8789/mcp",
+      "https://reports-staging.mcpjam.com/mcp",
     ]);
     expect(resolveMcpResourceIndicator("client_unknown")).toBeUndefined();
 
@@ -209,7 +213,7 @@ describe("verifyAuthKitToken", () => {
     expect(wrangler).toContain("localhost:8787");
   });
 
-  it.each(["http://localhost:8787/mcp", "https://mcp-staging.mcpjam.com/mcp"])(
+  it.each(["http://localhost:8787/mcp", "https://mcp-staging.mcpjam.com/mcp", "http://localhost:8789/mcp", "https://reports-staging.mcpjam.com/mcp"])(
     "accepts %s only for staging OAuth with explicit opt-in",
     async (aud) => {
       const issuer = "https://deep-vanilla-68-test.authkit.app";
