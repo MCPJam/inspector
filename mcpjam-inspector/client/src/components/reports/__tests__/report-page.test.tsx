@@ -177,6 +177,31 @@ describe("steps without a checkpoint", () => {
     expect(screen.getByText("Loading the report.")).toBeVisible();
   });
 
+  it("starts a new draft from the reviewed version without starting new runs", async () => {
+    data["reports:listVersions"] = [
+      {
+        reportId: "rep_1",
+        version: 2,
+        status: "published",
+        publishedAt: AT,
+        createdAt: AT,
+        documentUrl: null,
+        pdfUrl: null,
+        sha256: null,
+      },
+    ];
+    state.authFetch.mockResolvedValue(answer(at.later("drafting")));
+    show(at.later("published", { latestVersion: 2 }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Re-draft report" }),
+    );
+    expect(postedBody(state.authFetch.mock.calls)).toEqual({
+      step: "published",
+      action: "redraft",
+      version: 2,
+    });
+  });
+
   it("says why a report stopped, without a cancel button", () => {
     show(
       view({

@@ -131,6 +131,10 @@ export function ReportFrame({
 }: ReportPageProps & { center: ReactNode; activity: ReactNode }) {
   const [readVersions, setReadVersions] = useState(false);
   const navigate = useAppNavigate();
+  const hasPublishedHistory =
+    report.step !== "published" &&
+    report.history.some((row) => row.step === "published");
+  const historical = readVersions && hasPublishedHistory;
   const detail = reportStatusDetail(report);
   const started = formatWhen(report.createdAt);
   const starter = people.nameOf(report.createdBy);
@@ -180,7 +184,7 @@ export function ReportFrame({
           <ContentsRail report={report} />
         </aside>
         <main className="min-w-0">
-          {report.step !== "published" && Boolean(report.latestVersion) && (
+          {hasPublishedHistory && (
             <Button
               variant="outline"
               size="sm"
@@ -193,9 +197,7 @@ export function ReportFrame({
                 : "Read earlier versions"}
             </Button>
           )}
-          {readVersions &&
-          report.step !== "published" &&
-          report.latestVersion ? (
+          {historical ? (
             <ReportReader
               reportId={report.reportId}
               projectId={projectId}
@@ -209,7 +211,7 @@ export function ReportFrame({
           className={cn(rail, "order-first space-y-5 lg:order-none")}
           data-testid="activity-rail"
         >
-          {activity}
+          {historical ? null : activity}
           <StepList report={report} people={people} />
         </aside>
       </div>
