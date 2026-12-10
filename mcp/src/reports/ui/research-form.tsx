@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { App } from "@modelcontextprotocol/ext-apps";
 import { Button } from "@mcpjam/design-system/button";
 import { Input } from "@mcpjam/design-system/input";
@@ -32,6 +32,8 @@ export function ResearchForm({
   const [website, setWebsite] = useState(initial?.website ?? "");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
+  const awaitingApproval = useRef(false);
   useEffect(() => {
     let active = true;
     callReport<{ servers: { id: string; name: string }[] }>(app, "list_report_targets", {
@@ -48,6 +50,12 @@ export function ResearchForm({
     };
   }, [app, projectId]);
   async function start() {
+    if (awaitingApproval.current || !form.current?.reportValidity()) return;
+    if (!name.trim()) {
+      setNotice("Enter the product name before starting research.");
+      return;
+    }
+    awaitingApproval.current = true;
     setBusy(true);
     setNotice("");
     try {
@@ -63,6 +71,7 @@ export function ResearchForm({
     } catch (e) {
       setNotice(e instanceof Error ? e.message : "Couldn't start coverage research. Try again.");
     } finally {
+      awaitingApproval.current = false;
       setBusy(false);
     }
   }
@@ -74,6 +83,17 @@ export function ResearchForm({
         approval.
       </p>
       <form
+        ref={form}
+        onKeyDown={(event) => {
+          if (
+            event.key !== "Enter" ||
+            event.nativeEvent.isComposing ||
+            !(event.target instanceof HTMLInputElement)
+          )
+            return;
+          event.preventDefault();
+          void start();
+        }}
         onSubmit={(e) => {
           e.preventDefault();
           void start();
@@ -100,7 +120,8 @@ export function ResearchForm({
         </label>
         {notice && <p role="status">{notice}</p>}
         <div className="report-buttons">
-          <Button disabled={busy} type="submit">
+          {/* Some hosts sandbox form submission. The explicit gesture uses the MCP bridge directly. */}
+          <Button disabled={busy} type="button" onClick={() => void start()}>
             Start research
           </Button>
           <Button disabled={busy} type="button" variant="outline" onClick={onClose}>
