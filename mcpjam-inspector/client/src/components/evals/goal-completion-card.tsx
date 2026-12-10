@@ -3,7 +3,7 @@ import { Loader2, RotateCw } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { Label } from "@mcpjam/design-system/label";
 import { cn } from "@/lib/utils";
-import { readCustomJudgeRetryRefusal } from "./custom-judge-retry-refusal";
+import { hasFailedCustomJudge } from "./custom-judge-retry-refusal";
 import type { ModelDefinition } from "@/shared/types";
 import type { EvalIteration, EvalJudgeConfig, EvalSuiteRun } from "./types";
 import {
@@ -80,6 +80,13 @@ export interface GoalCompletionCardProps {
   onAddProvider: (() => void) | null;
 }
 
+function hasUnfinishedCustomJudges(iterations: readonly EvalIteration[]) {
+  return iterations.some(
+    ({ status, metadata }) =>
+      status === "completed" && hasFailedCustomJudge(metadata),
+  );
+}
+
 export function SavedRunJudgeRecovery(
   props: Pick<
     GoalCompletionCardProps,
@@ -98,12 +105,10 @@ export function SavedRunJudgeRecovery(
   const live = useSelectedRun(props.run.suiteId, props.run._id);
   const run = live.run ?? props.run;
   const needsOrgModel = goalJudgeNeedsOrgModel(run);
-  const request = useGoalCompletion(recovering || needsOrgModel ? run : null);
-  if (
-    request.unavailable ||
-    live.isUnavailable ||
-    (!recovering && !needsOrgModel)
-  ) {
+  const showRecovery =
+    recovering || needsOrgModel || hasUnfinishedCustomJudges(props.iterations);
+  const request = useGoalCompletion(showRecovery ? run : null);
+  if (request.unavailable || live.isUnavailable || !showRecovery) {
     return null;
   }
   return (
@@ -143,9 +148,7 @@ export function GoalCompletionCard({
 }: GoalCompletionCardProps) {
   const judgeModelId = useId();
   const completedRun = run.status === "completed";
-  const hasUnfinishedCustomJudges = iterations.some((iteration) =>
-    readCustomJudgeRetryRefusal(iteration.metadata),
-  );
+  const hasUnfinishedJudges = hasUnfinishedCustomJudges(iterations);
 
   // Seed inputs from (in order): persisted run override → suite snapshot →
   // managed defaults. This way reopening a run with an override pre-populates
@@ -382,21 +385,21 @@ export function GoalCompletionCard({
             Open suite settings
           </Button>
         ) : !requiresNewRun &&
-          (hasUnfinishedCustomJudges || error || failedGeneration) ? (
+          (hasUnfinishedJudges || error || failedGeneration) ? (
           <Button
             type="button"
             variant="ghost"
             size="sm"
             className="h-7 gap-1 text-xs text-muted-foreground hover:text-foreground"
             onClick={() =>
-              hasUnfinishedCustomJudges
+              hasUnfinishedJudges
                 ? onRun({ scope: "failed" }, true)
                 : handleRun(true)
             }
             disabled={!completedRun || inFlight || judgeUnset}
           >
             <RotateCw className="h-3 w-3" />
-            {hasUnfinishedCustomJudges ? "Retry unfinished judges" : "Retry"}
+            {hasUnfinishedJudges ? "Retry unfinished judges" : "Retry"}
           </Button>
         ) : null}
       </header>

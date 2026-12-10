@@ -12,9 +12,10 @@ import { pickEffort } from "@/test/effort";
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 
 const selectedRun = vi.hoisted(() => vi.fn());
+const requestGoalCompletion = vi.hoisted(() => vi.fn());
 vi.mock("../use-selected-run", () => ({ useSelectedRun: selectedRun }));
 vi.mock("../use-goal-completion", () => ({
-  useGoalCompletion: () => ({ failedGeneration: true }),
+  useGoalCompletion: () => ({ failedGeneration: false, requestGoalCompletion }),
 }));
 
 // Whether the deployment stores saved selections. Most tests run against one
@@ -109,6 +110,7 @@ describe("GoalCompletionCard", () => {
             },
           }),
         ]}
+        onAddProvider={null}
         onRun={onRun}
       />,
     );
@@ -118,6 +120,43 @@ describe("GoalCompletionCard", () => {
     );
 
     expect(onRun).toHaveBeenCalledExactlyOnceWith({ scope: "failed" }, true);
+  });
+
+  it.each([
+    {
+      customJudgesRetryRefusal: {
+        code: "custom_judge_cap_reached",
+        judgeIds: ["custom"],
+      },
+    },
+    { customJudgesVerdict: { judges: [{ id: "custom", status: "error" }] } },
+  ])("offers a failed-only retry on a saved run with %j", async (metadata) => {
+    requestGoalCompletion.mockClear();
+    const run = makeRun({
+      goalCompletionStatus: "completed",
+      judgeConfigOverride: {
+        goalCompletion: { judgeModel: "openai/gpt-5.4-mini", threshold: 0.8 },
+      },
+    });
+    selectedRun.mockReturnValue({ run });
+    const user = userEvent.setup();
+    render(
+      <SavedRunJudgeRecovery
+        run={run}
+        iterations={[makeIteration({ metadata })]}
+        availableModels={[]}
+        onAddProvider={null}
+      />,
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: "Retry unfinished judges" }),
+    );
+
+    expect(requestGoalCompletion).toHaveBeenCalledExactlyOnceWith(
+      { scope: "failed" },
+      true,
+    );
   });
 
   it("associates each judge model label with its own picker", () => {

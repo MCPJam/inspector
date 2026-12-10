@@ -5,6 +5,29 @@ const refusalCodes = new Set([
   "score_lookup_failed",
 ]);
 
+function isCustomJudgeError(value: unknown): boolean {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    "status" in value &&
+    value.status === "error"
+  );
+}
+
+export function hasFailedCustomJudge(
+  metadata: Record<string, unknown> | undefined,
+) {
+  if (readCustomJudgeRetryRefusal(metadata)) return true;
+  const verdict = metadata?.customJudgesVerdict;
+  return (
+    verdict !== null &&
+    typeof verdict === "object" &&
+    "judges" in verdict &&
+    Array.isArray(verdict.judges) &&
+    verdict.judges.some(isCustomJudgeError)
+  );
+}
+
 export function readCustomJudgeRetryRefusal(metadata: unknown) {
   if (!metadata || typeof metadata !== "object") return undefined;
   if (!("customJudgesRetryRefusal" in metadata)) return undefined;
