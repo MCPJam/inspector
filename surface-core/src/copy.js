@@ -135,6 +135,7 @@ export const CHAIN_REASON_LABELS = Object.freeze({
 	missingToolCall: "an expected tool call was never made",
 	unexpectedToolCall: "a tool call was made that the case did not expect",
 	argumentMismatch: "the call arguments did not match what the case expects",
+	invalidArguments: "the call arguments broke the tool's input schema",
 	toolError: "the server reported a tool error",
 	protocolError: "the call never produced a result",
 	renderFailed: "the widget did not render",
