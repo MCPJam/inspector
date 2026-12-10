@@ -771,6 +771,14 @@ describe("OrganizationsTab billing", () => {
         scope.queryByRole("button", { name: "Contact us" }),
       ).not.toBeInTheDocument();
     }
+
+    const enterpriseContact = within(getPlanColumn("Enterprise")).getByRole(
+      "button",
+      { name: "Contact us" },
+    );
+    expect(enterpriseContact).toHaveClass("bg-primary");
+    fireEvent.click(enterpriseContact);
+    expect(navigateToSupportMock).toHaveBeenCalledOnce();
   });
 
   it("still offers the Free downgrade to a paid org instead of routing the cancellation to support", () => {

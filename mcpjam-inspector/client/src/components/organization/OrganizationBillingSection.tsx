@@ -183,7 +183,7 @@ function getPlanColumnCta(params: {
     return {
       label: "Contact us",
       disabled: false,
-      variant: "outline",
+      variant: isEnterprisePlan && isHigherTier ? "default" : "outline",
       onClick: navigateToSupport,
     };
   }
