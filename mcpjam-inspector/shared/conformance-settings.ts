@@ -46,7 +46,9 @@ import {
 import {
   INPUT_REQUEST_KEYS_CHECK,
   MISSING_NAME_HEADER_ERROR_CODE_CHECK,
+  MISSING_NAME_HEADER_STATUS_CHECK,
   OWN_INPUT_PROBES,
+  PARAM_HEADER_MISMATCH_REJECTED_CHECK,
   ownInputProbeFields,
   ownInputProbeKey,
   SERVER_REQUESTS_CHECK,
@@ -120,6 +122,10 @@ export interface ConformanceProbes {
   inputRequestKeysProbe?: ConformanceProbe;
   /** S128's own tool, used instead of `toolCallProbe`. */
   missingNameHeaderErrorCodeProbe?: ConformanceProbe;
+  /** S129's own tool, used instead of `toolCallProbe`. */
+  missingNameHeaderStatusProbe?: ConformanceProbe;
+  /** S124's own tool, used instead of `toolCallProbe`. */
+  paramHeaderMismatchRejectedProbe?: ConformanceProbe;
   /**
    * The prompt each prompt check renders, keyed by check id. Saved with the
    * server in Convex, never in browser storage.
@@ -289,6 +295,8 @@ const PROTOCOL_PROBE_CHECKS: Record<
   toolCallProbe: [
     "modern-tool-output-schema-conformant",
     MISSING_NAME_HEADER_ERROR_CODE_CHECK,
+    MISSING_NAME_HEADER_STATUS_CHECK,
+    PARAM_HEADER_MISMATCH_REJECTED_CHECK,
   ],
   absentParamHeaderProbe: ["modern-param-header-not-expected-when-absent"],
   progressProbe: [
@@ -353,6 +361,8 @@ export const STREAM_NOTIFICATIONS_CHECK: MCPCheckId =
 export {
   INPUT_REQUEST_KEYS_CHECK,
   MISSING_NAME_HEADER_ERROR_CODE_CHECK,
+  MISSING_NAME_HEADER_STATUS_CHECK,
+  PARAM_HEADER_MISMATCH_REJECTED_CHECK,
   SERVER_REQUESTS_CHECK,
 };
 
@@ -460,15 +470,19 @@ function probeRuns(
   pin: ProtocolVersionPin,
   checkIds?: readonly string[],
   readinessIds?: readonly string[],
-  /** Leave out S128 when it calls its own tool instead of the shared one. */
+  /** Leave out S128, S129 and S124 when they call their own tool, not the shared one. */
   probes?: ConformanceProbes,
 ): boolean {
   return PROTOCOL_PROBE_CHECKS[key].some(
     (id) =>
       runsWithPin(id, pin, checkIds, readinessIds) &&
       !(
-        id === MISSING_NAME_HEADER_ERROR_CODE_CHECK &&
-        probes?.missingNameHeaderErrorCodeProbe
+        (id === MISSING_NAME_HEADER_ERROR_CODE_CHECK &&
+          probes?.missingNameHeaderErrorCodeProbe) ||
+        (id === MISSING_NAME_HEADER_STATUS_CHECK &&
+          probes?.missingNameHeaderStatusProbe) ||
+        (id === PARAM_HEADER_MISMATCH_REJECTED_CHECK &&
+          probes?.paramHeaderMismatchRejectedProbe)
       ),
   );
 }

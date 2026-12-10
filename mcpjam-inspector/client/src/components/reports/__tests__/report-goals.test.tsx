@@ -312,7 +312,7 @@ describe("checkpoint 2", () => {
     await userEvent.click(screen.getByRole("button", { name: "Add host_cli" }));
     await userEvent.click(approve());
     expect(
-      await screen.findByText("Couldn't approve the personas and goals"),
+      await screen.findByText("Couldn't approve the personas and goals. Check your choices and try again."),
     ).toBeInTheDocument();
     expect(
       screen.getByText("The desktop client can't reach this server."),

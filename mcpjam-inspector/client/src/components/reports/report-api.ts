@@ -410,6 +410,7 @@ export type ContinueReportBody =
   | {
       step: "report_review";
       action: "approve" | "redraft";
+      version?: number;
       review?: ReviewBody;
     }
   | { step: ReportStep; action: "cancel" };
@@ -484,7 +485,7 @@ async function postReportRoute(
   if (!response.ok) {
     throw new ReportRequestError(
       payload?.message?.trim() ||
-        `MCPJam answered with an error (${response.status}). Try again.`,
+        "MCPJam could not save the report. Try again.",
       response.status,
       payload?.code,
     );

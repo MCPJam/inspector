@@ -83,7 +83,7 @@ export function InventoryCheckpoint(props: ReportPageProps) {
           approveLabel="Approve inventory"
           approvingLabel="Approving"
           blockedReason={inventoryBlocker(summary)}
-          failureTitle="Couldn't approve the inventory"
+          failureTitle="Couldn't approve the inventory. Check the features and try again."
           onApprove={() =>
             continueReport(projectId, report.reportId, {
               step: "inventory_review",

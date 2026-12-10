@@ -1,5 +1,6 @@
 import type { NormalizedError } from "@mcpjam/sdk/browser";
 import { authFetch } from "@/lib/session-token";
+import { reportServerOAuthRequired } from "@/lib/server-oauth-required";
 import { isServerRequestBudgetRefusal } from "@/shared/server-request-budget";
 import { stripHostedRpcLogs } from "./rpc-logs";
 import {
@@ -161,6 +162,7 @@ async function webPostAttempt<TRequest, TResponse>(
   options: { signal?: AbortSignal } | undefined,
   retriesLeft: number,
 ): Promise<TResponse> {
+  const startedAt = Date.now();
   const response = await authFetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -211,6 +213,7 @@ async function webPostAttempt<TRequest, TResponse>(
       await waitBeforeRetry(retryMs, options?.signal);
       return webPostAttempt(path, payload, options, retriesLeft - 1);
     }
+    reportServerOAuthRequired({ details, message, startedAt });
     const requestId = requestIdOfResponse(response);
     const error = new WebApiError(
       response.status,
