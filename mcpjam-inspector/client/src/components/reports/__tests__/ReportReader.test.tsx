@@ -3,16 +3,23 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { acmeNotesReport } from "@/shared/__fixtures__/evaluation-report";
-import { ReportReaderView } from "../ReportReader";
+import { ReportReader, ReportReaderView } from "../ReportReader";
 import { reportLinkPath } from "../report-links";
 import type { ReportVersion } from "../report-version-api";
 
 const artifacts = vi.hoisted(() => ({
   fetchArtifact: vi.fn<(url: string) => Promise<Response>>(),
+  versions:
+    vi.fn<
+      (
+        _name: string,
+        args: "skip" | { reportId: string; beforeVersion?: number },
+      ) => ReportVersion[] | undefined
+    >(),
 }));
 vi.mock("@/lib/artifact-urls", () => ({
   fetchArtifact: artifacts.fetchArtifact,
-  useArtifactQuery: () => undefined,
+  useArtifactQuery: artifacts.versions,
 }));
 vi.mock("@/lib/clipboard", () => ({ copyToClipboard: async () => true }));
 
@@ -78,6 +85,33 @@ beforeEach(() => {
 });
 
 describe("ReportReaderView", () => {
+  it("opens earlier pages and returns to the newest version", async () => {
+    const now = [version(102), version(3)];
+    const older = [version(2), version(1)];
+    artifacts.versions.mockImplementation((_name, args) =>
+      args === "skip" ? undefined : args.beforeVersion === 3 ? older : now,
+    );
+    await settle(() => {
+      render(<ReportReader reportId="history" projectId={PROJECT} />);
+    });
+    await settle(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Earlier versions" }));
+    });
+    expect(screen.getByRole("combobox", { name: "Version" })).toHaveTextContent(
+      "Version 2",
+    );
+    expect(artifacts.versions).toHaveBeenCalledWith("reports:listVersions", {
+      reportId: "history",
+      beforeVersion: 3,
+    });
+    await settle(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Read version 102" }));
+    });
+    expect(screen.getByRole("combobox", { name: "Version" })).toHaveTextContent(
+      "Version 102",
+    );
+  });
+
   it("says it is loading until the version arrives", async () => {
     artifacts.fetchArtifact.mockReturnValueOnce(new Promise(() => {}));
     await renderReader([version(1)]);
