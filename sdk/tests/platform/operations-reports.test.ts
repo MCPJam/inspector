@@ -7,6 +7,7 @@ import {
   listReportsOperation,
   type ContinueReportInput,
   type PlatformReport,
+  type PlatformReportDraft,
 } from "../../src/platform/index.js";
 
 const PROJECT = {
@@ -188,6 +189,106 @@ describe("report operations", () => {
       },
     ]);
     expect(result.report).toEqual(REPORT);
+  });
+
+  const DRAFT: PlatformReportDraft = {
+    draftId: "d1",
+    featureIds: ["search-notes"],
+    persona: { name: "Priya", role: "Support lead", notes: "" },
+    goal: { goal: "Find last week's notes about the launch." },
+    noMcpTool: false,
+  };
+  const draftsOf = (count: number) =>
+    Array.from({ length: count }, (_, at) => ({ ...DRAFT, draftId: `d${at}` }));
+  /** Approving goals_review with these existing goals and drafts. */
+  const approveGoals = (goalIds: string[], drafts?: unknown[]) => ({
+    report: "report-1",
+    step: "goals_review",
+    action: "approve",
+    goals: {
+      goalIds,
+      ...(drafts ? { drafts } : {}),
+      environmentIds: ["env-1"],
+      sessionsPerGoal: 1,
+      testAccount: true,
+    },
+  });
+
+  it("continue_report sends get_report's drafts back as returned, with no existing goals", async () => {
+    // Generated notes can be empty, or up to 2,000 characters.
+    const drafts: PlatformReportDraft[] = [
+      DRAFT,
+      {
+        ...DRAFT,
+        draftId: "d2",
+        persona: { ...DRAFT.persona, notes: "n".repeat(2_000) },
+        noMcpTool: true,
+      },
+    ];
+    const proposals = {
+      goals: [],
+      personas: [],
+      drafts,
+      uncoveredFeatureIds: [],
+      outcomeReason: null,
+      writtenAt: 3,
+    };
+    const { client, requests } = clientWith({
+      [`GET ${BASE}/reports/report-1`]: {
+        ...REPORT,
+        step: "goals_review",
+        checkpoint: 2,
+        proposals,
+      },
+      [`POST ${BASE}/reports/report-1/continue`]: REPORT,
+    });
+    const { report } = await getReportOperation.execute(
+      { report: "report-1" },
+      ctx(client)
+    );
+    expect(report.proposals).toEqual(proposals);
+
+    const input = continueReportOperation.inputSchema.parse(
+      approveGoals([], report.proposals?.drafts)
+    );
+    await continueReportOperation.execute(input, ctx(client));
+    expect(requests.at(-1)?.body).toEqual({
+      step: "goals_review",
+      action: "approve",
+      goals: { ...approveGoals([], drafts).goals, personaIds: [] },
+    });
+  });
+
+  it("continue_report takes 1 to 50 goals and drafts in all", () => {
+    const { inputSchema } = continueReportOperation;
+    const goalIds = (count: number) =>
+      Array.from({ length: count }, (_, at) => `goal-${at}`);
+    const accepted = [
+      approveGoals(goalIds(1)),
+      approveGoals([], draftsOf(1)),
+      approveGoals(goalIds(25), draftsOf(25)),
+      approveGoals(goalIds(50)),
+      approveGoals([], draftsOf(50)),
+      approveGoals([], [{ ...DRAFT, persona: { personaId: "persona-1" } }]),
+    ];
+    for (const input of accepted) {
+      expect(inputSchema.safeParse(input).error).toBeUndefined();
+    }
+    for (const input of [
+      approveGoals([]),
+      approveGoals([], []),
+      approveGoals(goalIds(30), draftsOf(21)),
+    ]) {
+      expect(
+        inputSchema.safeParse(input).error?.issues.map(({ message }) => message)
+      ).toEqual(["Choose 1 to 50 goals to run, drafts included."]);
+    }
+    const longNotes = { ...DRAFT.persona, notes: "n".repeat(2_001) };
+    expect(
+      inputSchema.safeParse(
+        approveGoals([], [{ ...DRAFT, persona: longNotes }])
+      ).success
+    ).toBe(false);
   });
 
   it("continue_report refuses what doesn't fit the step before any call", async () => {
