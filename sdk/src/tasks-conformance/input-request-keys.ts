@@ -97,6 +97,8 @@ export interface InputKeyFindings {
   deliveredKeys: string[];
   /** The last `tasks/get` answer showed a finished task. */
   ended: boolean;
+  /** The last `tasks/get` answer showed a task waiting for input (`input_required`). */
+  waiting: boolean;
   /** The first key that held two different requests. */
   swapped?: {
     key: string;
@@ -130,6 +132,7 @@ export function findInputKeyProblems(
     comparedKeys: [],
     deliveredKeys: [],
     ended: false,
+    waiting: false,
   };
   const same = (a: unknown, b: unknown) => canonical(a) === canonical(b);
   for (const event of events) {
@@ -141,6 +144,7 @@ export function findInputKeyProblems(
     }
     findings.reads += 1;
     findings.ended = TERMINAL_STATUSES.has(String(event.status));
+    findings.waiting = event.status === "input_required";
     for (const [key, request] of Object.entries(event.requests)) {
       shownIn.set(key, (shownIn.get(key) ?? 0) + 1);
       if (!first.has(key)) first.set(key, request);
@@ -230,7 +234,9 @@ function withoutInputRequests(
   if (!findings.ended) {
     return couldNotRun(
       id,
-      `task ${createdTaskId} neither finished nor asked for input within ${operations.config.pollTimeoutMs}ms, so there was no input request key to check`
+      findings.waiting
+        ? `task ${createdTaskId} is waiting for input (input_required), but no tasks/get answer showed an input request, so there was no input request key to check`
+        : `task ${createdTaskId} neither finished nor asked for input within ${operations.config.pollTimeoutMs}ms, so there was no input request key to check`
     );
   }
   return notApplicable(
