@@ -256,6 +256,26 @@ describe("S128 missing Mcp-Name header error code", () => {
     }
   );
 
+  it("could not run when a -32020 SSE event is cut off before its blank line", async () => {
+    // A client never dispatches an event its blank line did not close, so the
+    // refusal was never delivered.
+    const { fetchFn } = server(
+      (call) =>
+        new Response(
+          `event: message\ndata: ${JSON.stringify({
+            jsonrpc: "2.0",
+            id: call.id,
+            error: { code: -32020, message: "refused" },
+          })}\n`,
+          { status: 200, headers: { "Content-Type": "text/event-stream" } }
+        )
+    );
+    const check = await runCheck(fetchFn);
+    expect(check.status).toBe("skipped");
+    expect(check.skipReason).toBe("could-not-run");
+    expect(check.error?.message).toContain("could not be read in full");
+  });
+
   it("could not run when the call throws", async () => {
     const { fetchFn } = server(() => {
       throw new TypeError("connection reset");

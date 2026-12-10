@@ -22,6 +22,7 @@
 import type { MCPCheckResult } from "../types.js";
 import {
   answeredInFrontOfServer,
+  dispatched,
   inFrontOfServerMessage,
   jsonRpcError,
   jsonRpcResult,
@@ -127,7 +128,10 @@ export async function runMissingNameHeaderErrorCodeCheck(
     );
   }
 
-  const error = jsonRpcError(result);
+  // Grade only the SSE events a client dispatches: an event cut off before
+  // its blank line was never delivered. `result` stays the evidence.
+  const delivered = dispatched(result);
+  const error = jsonRpcError(delivered);
   const details = {
     probedTool: toolName,
     omittedHeader: MISSING_NAME_HEADER,
@@ -136,13 +140,19 @@ export async function runMissingNameHeaderErrorCodeCheck(
     jsonRpcMessage: error?.message,
   };
   // A JSON-RPC result means the server served the call, whatever else it sent.
-  const served = jsonRpcResult(result) !== undefined;
-  // A reply cut off before any JSON-RPC answer shows neither a refusal nor a
-  // served call, at any status: the error object may be in the part not read.
-  if (result.bodyError !== undefined && !error && !served) {
+  const served = jsonRpcResult(delivered) !== undefined;
+  // A reply cut off before any delivered JSON-RPC answer shows neither a
+  // refusal nor a served call, at any status: the error object may be in the
+  // part not read, or in an event that never ended.
+  const cutOff =
+    result.bodyError ??
+    (result.sse?.some((event) => !event.terminated)
+      ? "an SSE event ended before its blank line"
+      : undefined);
+  if (cutOff !== undefined && !error && !served) {
     return couldNotRunResult(
       meta,
-      `The answer to tools/call ${toolName} with no Mcp-Name header could not be read in full (${result.bodyError}), so how the server answered is unknown.`,
+      `The answer to tools/call ${toolName} with no Mcp-Name header could not be read in full (${cutOff}), so how the server answered is unknown.`,
       details
     );
   }
