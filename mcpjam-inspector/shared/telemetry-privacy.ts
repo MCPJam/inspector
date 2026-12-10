@@ -464,6 +464,7 @@ export const APP_ROUTE_WORDS: ReadonlySet<string> = new Set([
   "reconnect",
   "redeem",
   "registry",
+  "reports",
   "resources",
   "results",
   "runs",
