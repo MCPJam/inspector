@@ -230,10 +230,11 @@ describe("ReportSections", () => {
     }));
     renderDocument(report);
     const findings = screen.getAllByTestId("report-finding");
-    expect(findings[0]).toHaveTextContent("The session never called the tool.");
-    expect(findings[1]).toHaveTextContent(
+    const observations = screen.getAllByTestId("unified-finding-observed");
+    expect(observations.map((observation) => observation.textContent)).toEqual([
+      "The session never called the tool.",
       "This finding has no recorded observation.",
-    );
+    ]);
     for (const finding of findings) {
       expect(finding).toHaveTextContent("This finding has no suggested fix.");
     }
