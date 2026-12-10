@@ -3,7 +3,7 @@ import type { PlatformReportPlanningDraft } from "@mcpjam/sdk/platform";
 import { Button } from "@mcpjam/design-system/button";
 import { ErrorCard } from "@/components/ui/error-card";
 import { continueReport, type ReportView } from "./report-api";
-import { reportWriteFailure, type ReportWriteFailure } from "./report-errors";
+import { reportPlanningSaveFailure, type ReportWriteFailure } from "./report-errors";
 
 type Edit<T> = { base: ReportView; revision: number; draft: T };
 
@@ -59,9 +59,7 @@ export function usePlanningDraft<T>(
       setEdit(undefined);
       setComparing(false);
     } catch (error) {
-      setFailure(
-        reportWriteFailure("Couldn't save your planning edits", error),
-      );
+      setFailure(reportPlanningSaveFailure(error));
     } finally {
       setSaving(false);
     }
