@@ -141,7 +141,7 @@ function findingsBody(report: EvaluationReport): Html {
           `${stageLabel(finding.stage)} stage`,
           `${sessionIds.length} of ${plural(report.runs.length, "session")}`,
         ].join(", ")}</p>
-        ${Array.from(description, prose)}
+        ${prose([...description].join(" ").trim())}
         ${finding.observed.trim() ? markup`<h4>What the sessions showed</h4><p>${finding.observed}</p>` : null}
         ${finding.fix.trim() ? markup`<h4>Fix</h4><p>${finding.fix}</p>` : null}
         ${finding.verification.length > 0 ? markup`<h4>How to check the fix</h4><ul>${finding.verification.map((step) => markup`<li>${step}</li>`)}</ul>` : null}

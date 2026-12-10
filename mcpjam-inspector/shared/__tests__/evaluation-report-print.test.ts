@@ -74,7 +74,11 @@ describe("evaluationReportPrintHtml", () => {
   });
 
   it("names each finding's sessions as the rest of the report does", () => {
-    const words = text(evaluationReportPrintHtml(acmeNotesReport(), OPTIONS));
+    const html = evaluationReportPrintHtml(acmeNotesReport(), OPTIONS);
+    const words = text(html);
+    expect(html).toContain(
+      "<p>create_note fails without a folder. Notes aren&#39;t saved on the first try.</p>",
+    );
     expect(words).toContain(
       "3.1 Agents leave out the folder High, Tool call stage, 1 of 4 sessions",
     );
