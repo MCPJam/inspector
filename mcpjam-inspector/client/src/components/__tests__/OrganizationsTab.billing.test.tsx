@@ -807,6 +807,29 @@ describe("OrganizationsTab billing", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("sends Enterprise owners to Contact us from the Free plan column", () => {
+    mockUseOrganizationBilling.mockReturnValue(
+      createBillingHookState({
+        billingStatus: billingStatusFixture({
+          plan: "enterprise",
+          effectivePlan: "enterprise",
+          catalogPlanId: "enterprise",
+          priceModel: "contact",
+        }),
+        planCatalog: createV2PlanCatalog(),
+      }),
+    );
+
+    render(<OrganizationsTab organizationId="org-1" section="plans" />);
+
+    const freeColumn = within(getPlanColumn("Free"));
+    expect(
+      freeColumn.queryByRole("button", { name: "Downgrade" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(freeColumn.getByRole("button", { name: "Contact us" }));
+    expect(navigateToSupportMock).toHaveBeenCalledOnce();
+  });
+
   it("offers the cadence change rather than calling the other cadence current", () => {
     mockUseOrganizationBilling.mockReturnValue(
       createBillingHookState({
