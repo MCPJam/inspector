@@ -6,7 +6,10 @@ import {
   type FakeOAuthMcpServerOptions,
 } from "../../../mcpjam-inspector/e2e/fixtures/fake-oauth-mcp-server.js";
 import { toConformanceReport } from "../../src/conformance-reporting.js";
-import { scoreFromOAuthResult } from "../../src/conformance-score.js";
+import {
+  isAlwaysUnscoredOAuthStep,
+  scoreFromOAuthResult,
+} from "../../src/conformance-score.js";
 import {
   deriveOAuthRunOutcome,
   OAuthConformanceTest,
@@ -311,8 +314,15 @@ describe("oauth_as_metadata_issuer_match", () => {
     });
     const passingScore = scoreFromOAuthResult(passing.result);
     const failingScore = scoreFromOAuthResult(failing.result);
-    // Pending: audit-106, S573 (oauth_as_endpoints_https) and this row.
-    expect(failingScore.pending).toBe(3);
+    expect(isAlwaysUnscoredOAuthStep(ID)).toBe(true);
+    // Each always-unscored row that graded (this one among them), plus audit-106.
+    expect(failingScore.pending).toBe(
+      failing.result.steps.filter(
+        ({ step, status }) =>
+          (isAlwaysUnscoredOAuthStep(step) && status !== "skipped") ||
+          step === "oauth_token_validated_before_processing"
+      ).length
+    );
     expect(counts(failingScore)).toEqual(counts(passingScore));
     expect(failing.result.outcome).toBe(passing.result.outcome);
     expect(failing.result.passed).toBe(passing.result.passed);
@@ -545,19 +555,22 @@ describe("oauth_as_metadata_issuer_match", () => {
     });
   });
 
-  it("puts the row right after the discovery step", async () => {
+  it("puts the row with the metadata checks after the discovery step", async () => {
     const server = await startOAuth();
     const { result } = await run(server);
     const ids = result.steps.map(({ step }) => step);
-    expect(ids.indexOf(ID)).toBe(ids.indexOf(DISCOVERY) + 1);
+    // The other metadata checks (S098, S099, S100) put their rows here too.
+    const after = ids.indexOf(DISCOVERY) + 1;
+    expect(ids.slice(after, after + 4)).toContain(ID);
   });
 
-  it("puts the row right after the failed discovery step", async () => {
+  it("puts the row with the metadata checks after the failed discovery step", async () => {
     const server = await startOAuth({
       authorizationServerMetadata: { issuer: "https://other.example" },
     });
     const { result } = await run(server, "2026-07-28");
     const ids = result.steps.map(({ step }) => step);
-    expect(ids.indexOf(ID)).toBe(ids.indexOf(REQUEST_METADATA) + 1);
+    const after = ids.indexOf(REQUEST_METADATA) + 1;
+    expect(ids.slice(after, after + 4)).toContain(ID);
   });
 });

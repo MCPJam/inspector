@@ -5,24 +5,31 @@ import {
 } from "../../../mcpjam-inspector/e2e/fixtures/fake-oauth-mcp-server.js";
 import { OAuthConformanceTest } from "../../src/oauth-conformance/index.js";
 import { toConformanceReport } from "../../src/conformance-reporting.js";
+import { isAlwaysUnscoredOAuthStep } from "../../src/conformance-score.js";
 import {
   MCP_PROTOCOL_VERSIONS,
   type McpProtocolVersion,
 } from "../../src/mcp-client-manager/mcp-protocol-version.js";
 import { mintTestCertificate, trustingFetch } from "../support/events-tls.js";
 
-/**
- * Pending rows other than S573's: audit-106 (#8941) whenever it has a row, and
- * S103 (`oauth_as_metadata_issuer_match`) when it graded, since a skipped
- * always-unscored row is left out of the score.
- */
-function auditPending(result: {
-  steps: Array<{ step: string; status: string }>;
-}): number {
+/** audit-106 (#8941) is always unscored, so its row adds one pending. */
+function auditPending(result: { steps: Array<{ step: string }> }): number {
+  return result.steps.some(
+    ({ step }) => step === "oauth_token_validated_before_processing",
+  )
+    ? 1
+    : 0;
+}
+
+/** Always-unscored rows other than S573 that graded (pending when they do). */
+function otherAlwaysUnscoredPending(
+  result: { steps: Array<{ step: string; status: string }> },
+): number {
   return result.steps.filter(
     ({ step, status }) =>
-      step === "oauth_token_validated_before_processing" ||
-      (step === "oauth_as_metadata_issuer_match" && status !== "skipped"),
+      step !== "oauth_as_endpoints_https" &&
+      status !== "skipped" &&
+      isAlwaysUnscoredOAuthStep(step),
   ).length;
 }
 
@@ -159,7 +166,9 @@ describe("S573: authorization server endpoints use HTTPS", () => {
           status: "failed",
           pending: true,
         });
-        expect(report.score?.pending).toBe(1 + auditPending(result));
+        expect(report.score?.pending).toBe(
+          1 + auditPending(result) + otherAlwaysUnscoredPending(result),
+        );
       } finally {
         await authorizationServer.close();
       }
@@ -238,7 +247,9 @@ describe("S573: authorization server endpoints use HTTPS", () => {
       status: "skipped",
       skipReason: "could-not-run",
     });
-    expect(toConformanceReport(result).score?.pending).toBe(auditPending(result));
+    expect(toConformanceReport(result).score?.pending).toBe(
+      auditPending(result) + otherAlwaysUnscoredPending(result),
+    );
   });
 
   it("fails for an unused HTTP endpoint even when sign-in fails later", async () => {
