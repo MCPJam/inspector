@@ -9,7 +9,10 @@ import {
   STEP_LIMIT_REFUSAL_MESSAGE,
 } from "@/shared/turn-step-budget";
 import { describeAsSlug, describeError } from "@mcpjam/sdk/browser";
-import { creditRecoveryOfRefusal } from "@mcpjam/sdk/contract";
+import {
+  creditRecoveryOfRefusal,
+  type CreditRecovery,
+} from "@mcpjam/sdk/contract";
 import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
 import type { MCPJamLimitSurface } from "@/stores/mcpjam-limit-dialog-store";
 import { useNativeHarnessLimitDialogStore } from "@/stores/native-harness-limit-dialog-store";
@@ -77,6 +80,12 @@ type MCPJamLimitErrorInput = {
   swarmRunGroupId?: string;
   message?: string | null;
   details?: unknown;
+  /**
+   * The refusal's structured step when the caller already holds it apart from
+   * the message (a swarm attempt's terminal event or stored row), whose
+   * humanized sentence has dropped it.
+   */
+  recovery?: CreditRecovery;
   organizationId?: string;
   /** Sub-classification of a rate-limit error. `"concurrency"` is a transient
    * throttle whose UI lives inline (retry banner) — never opens the modal. */
@@ -357,6 +366,7 @@ export function notifyMCPJamLimitError(args: MCPJamLimitErrorInput): boolean {
   const period = findMCPJamLimitPeriod(args.message);
   const shortfall = findMCPJamCreditShortfall(args);
   const recovery =
+    args.recovery ??
     creditRecoveryOfRefusal(args.details) ??
     creditRecoveryOfRefusal(args.message);
   useMCPJamLimitDialogStore.getState().notifyLimitHit({

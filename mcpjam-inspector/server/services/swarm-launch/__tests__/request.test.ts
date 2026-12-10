@@ -11,6 +11,27 @@ import {
 const parse = (request: unknown) => swarmLaunchRequestSchema.safeParse(request);
 
 describe("the launch request", () => {
+  it("validates request rates and includes the effective policy in launch identity", () => {
+    for (const requestsPerMinute of [0, 1.5, 601, "120"]) {
+      expect(parse({ swarm: "s", mcpTraffic: { requestsPerMinute } }).success)
+        .toBe(false);
+    }
+    for (const requestsPerMinute of [1, 600]) {
+      const request = swarmLaunchRequestSchema.parse({ swarm: "s", mcpTraffic: { requestsPerMinute } });
+      expect(launchIdentityOf(request, { kind: "swarm", swarmId: "s" }).mcpTraffic)
+        .toEqual({ requestsPerMinute, backoff: true });
+    }
+    const backoffOnly = swarmLaunchRequestSchema.parse({ swarm: "s", mcpTraffic: { backoff: true } });
+    expect(launchIdentityOf(backoffOnly, { kind: "swarm", swarmId: "s" }).mcpTraffic)
+      .toEqual({ backoff: true });
+    // Nothing to pace, so no policy: no admission round-trip or transport limits.
+    for (const mcpTraffic of [{ backoff: false }, {}]) {
+      const request = swarmLaunchRequestSchema.parse({ swarm: "s", mcpTraffic });
+      expect(launchIdentityOf(request, { kind: "swarm", swarmId: "s" }))
+        .not.toHaveProperty("mcpTraffic");
+    }
+  });
+
   it("names what to launch in exactly one way", () => {
     expect(parse({ swarmRun: "sr_1" }).success).toBe(true);
     expect(parse({ swarm: "swarm-1" }).success).toBe(true);

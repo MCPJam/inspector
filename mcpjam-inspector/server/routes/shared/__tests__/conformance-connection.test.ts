@@ -3,9 +3,15 @@ import { MCPAuthError, MCPClientManager } from "@mcpjam/sdk";
 import { checkConformanceConnection } from "../conformance-connection.js";
 import { createManagedMcpClient } from "../../../../../sdk/src/mcp-client-manager/managed-mcp-client-factory.js";
 
-const { guardedFetch } = vi.hoisted(() => ({ guardedFetch: vi.fn() }));
+const { guardedFetch, fetchBindings } = vi.hoisted(() => ({
+  guardedFetch: vi.fn(),
+  fetchBindings: [] as unknown[],
+}));
 vi.mock("../conformance.js", () => ({
-  createConformanceFetch: () => guardedFetch,
+  createConformanceFetch: (_label: string, binding: unknown) => {
+    fetchBindings.push(binding);
+    return guardedFetch;
+  },
 }));
 vi.mock("../../../config.js", async (original) => ({
   ...(await original<typeof import("../../../config.js")>()),
@@ -14,6 +20,7 @@ vi.mock("../../../config.js", async (original) => ({
 
 afterEach(() => {
   vi.restoreAllMocks();
+  fetchBindings.length = 0;
 });
 
 describe("temporary conformance connection", () => {
@@ -21,6 +28,29 @@ describe("temporary conformance connection", () => {
     url: "https://bart.test/mcp",
     accessToken: "saved-token",
   };
+
+  it("holds revealed headers to the backend's origins, not the URL's", async () => {
+    vi.spyOn(MCPClientManager.prototype, "connectToServer").mockResolvedValue(
+      createManagedMcpClient({
+        clientOptions: { capabilities: {} },
+        clientInfo: { name: "connection-check-test", version: "1.0.0" },
+      }),
+    );
+    vi.spyOn(
+      MCPClientManager.prototype,
+      "getNegotiatedProtocolVersion",
+    ).mockReturnValue("2026-07-28");
+    const binding = { headerNames: ["X-API-Key"], boundOrigins: [] };
+
+    await checkConformanceConnection(
+      { ...config, credentialHeaderNames: ["X-API-Key"] },
+      "auto",
+      {},
+      binding,
+    );
+
+    expect(fetchBindings).toEqual([binding]);
+  });
 
   it("connects with the exact pin and saved login, then closes its own client", async () => {
     const connect = vi

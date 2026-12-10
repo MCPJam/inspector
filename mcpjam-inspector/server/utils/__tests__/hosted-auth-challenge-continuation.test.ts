@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseChallengeHeader } from "@mcpjam/sdk";
+import { jsonSchema } from "ai";
+import { prepareChatV2 } from "../chat-v2-orchestration.js";
+import { executeToolCallsFromMessages } from "@/shared/http-tool-calls";
 import {
   AUTH_CHALLENGE_NOTICE_DATA_PART_TYPE,
   authChallengeCancelledText,
@@ -206,7 +209,7 @@ describe("hosted sign-in continuations", () => {
     ).toBe(true);
     expect(saved.continuationId).not.toContain("call-1");
     const body = store.create.mock.calls[0][1];
-    expect(JSON.parse(body.resumeState)).toMatchObject({
+    expect(JSON.parse(body.resumeState).state).toMatchObject({
       reason: "authorization_required",
       serverName: "Orders",
       credentialBinding: { kind: "none" },
@@ -216,6 +219,15 @@ describe("hosted sign-in continuations", () => {
       chatSessionId: "chat-1",
       operationId: "call-1",
       maxRounds: 1,
+    });
+  });
+
+  it("stores replay state in the MRTR v1 envelope accepted by the claim route", async () => {
+    await createHostedAuthChallengeContinuation({ ...BASE, manager: manager() });
+    const { resumeState } = store.create.mock.calls.at(-1)![1];
+    expect(JSON.parse(resumeState)).toMatchObject({
+      v: 1,
+      state: { reason: "authorization_required", toolName: "get_my_orders" },
     });
   });
 
@@ -388,6 +400,187 @@ describe("hosted sign-in continuations", () => {
       );
       expect(resolution.kind).toBe("complete");
       expect(tools.get_my_orders.execute).toHaveBeenCalledTimes(1);
+    });
+
+    it("halts when sign-in resume names a different server", async () => {
+      const saved = await saveAndClaim({});
+      const orders = tool(() => ({ content: [] }), "new-personal");
+      const other = tool(() => ({ content: [] }), "other-personal");
+      other.get_my_orders._serverId = "server-2";
+
+      const resolution = await buildHostedScopeStepUpResume({
+        request: {
+          continuationId: saved.continuationId,
+          toolCallId: BASE.toolCallId,
+          serverId: "server-2",
+        },
+        bearer: BASE.bearer,
+        authPrincipal: BASE.authPrincipal,
+        projectId: BASE.projectId,
+        chatSessionId: BASE.chatSessionId,
+        manager: manager(),
+        messages: MESSAGES,
+        tools: orders,
+        replayTools: other,
+      }).resolve(() => undefined);
+
+      expect(resolution.kind).toBe("halted");
+      expect(orders.get_my_orders.execute).not.toHaveBeenCalled();
+      expect(other.get_my_orders.execute).not.toHaveBeenCalled();
+    });
+
+    it("halts before claiming when the requested server differs from the replay tool's server", async () => {
+      const saved = await saveAndClaim({});
+      const orders = tool(() => ({ content: [] }), "new-personal");
+      const other = tool(() => ({ content: [] }));
+      other.get_my_orders._serverId = "server-2";
+
+      const resolution = await buildHostedScopeStepUpResume({
+        request: {
+          continuationId: saved.continuationId,
+          toolCallId: BASE.toolCallId,
+          serverId: "server-2",
+        },
+        bearer: BASE.bearer,
+        authPrincipal: BASE.authPrincipal,
+        projectId: BASE.projectId,
+        chatSessionId: BASE.chatSessionId,
+        manager: manager(),
+        messages: MESSAGES,
+        tools: other,
+        replayTools: orders,
+      }).resolve(() => undefined);
+
+      expect(store.claim).not.toHaveBeenCalled();
+      expect(store.cancel).not.toHaveBeenCalled();
+      expect(resolution.kind).toBe("halted");
+      expect(orders.get_my_orders.execute).not.toHaveBeenCalled();
+      expect(other.get_my_orders.execute).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      {
+        name: "replays on the challenged server but routes a fresh same-name call to the usual winner",
+        missingListing: false,
+      },
+      {
+        name: "replays on the listed account when the challenged server's other account cannot list tools",
+        missingListing: true,
+      },
+    ])("$name", async ({ missingListing }) => {
+      const saved = await saveAndClaim({});
+      const state = store.create.mock.calls.at(-1)![1];
+      const orders = {
+        ...tool(() => ({ content: [{ type: "text", text: "2" }] }), "new-personal").get_my_orders,
+        inputSchema: jsonSchema({ type: "object" }),
+      };
+      const other = {
+        ...tool(() => ({ content: [] }), "other-personal").get_my_orders,
+        _serverId: "server-2",
+        inputSchema: jsonSchema({ type: "object" }),
+      };
+      const byServer = {
+        "server-1": { get_my_orders: orders },
+        "server-2": { get_my_orders: other },
+      };
+      const listingError = new Error("Account tool listing failed");
+      const liveManager = {
+        ...manager(),
+        getServerConfig: (id: string) => ({ url: id === "server-1" ? "https://orders.example/mcp" : "https://other.example/mcp" }),
+        listServers: () => Object.keys(byServer),
+        hasServer: (id: string) =>
+          Object.hasOwn(byServer, id) || id === "missing-account",
+        getToolsForAiSdkByServer: async (ids?: string[]) => {
+          if (ids?.includes("missing-account")) throw listingError;
+          return Object.fromEntries(
+            Object.entries(byServer).filter(([id]) => !ids || ids.includes(id)),
+          );
+        },
+        getToolsForAiSdk: async () => byServer["server-2"],
+        getAllToolsMetadata: () => ({}),
+        getAllToolAnnotations: () => ({}),
+        setPerRequestLogLevel: vi.fn(),
+        onLogMessage: vi.fn(),
+      };
+      const claim = store.claim.getMockImplementation()!;
+      store.claim.mockImplementation((bearer, request) =>
+        request.bindingFingerprint === state.bindingFingerprint
+          ? claim(bearer, request)
+          : Promise.resolve({ ok: false, status: 400, error: "mrtr_binding_mismatch" }),
+      );
+      const replay = {
+        resumeTool: { serverId: "server-1", name: "get_my_orders" },
+      };
+      const { allTools, replayTools, unavailableServers } = await prepareChatV2({
+        ...replay,
+        mcpClientManager: liveManager,
+        selectedServers: Object.keys(byServer),
+        ...(missingListing && {
+          connectionsByServerId: {
+            "server-1": [
+              {
+                key: "server-1",
+                connectionId: "new-personal",
+                serverId: "server-1",
+                label: "Orders",
+              },
+              {
+                key: "missing-account",
+                connectionId: "missing",
+                serverId: "server-1",
+                label: "Unavailable",
+              },
+            ],
+            "server-2": [
+              {
+                key: "server-2",
+                connectionId: "other-personal",
+                serverId: "server-2",
+                label: "Other",
+              },
+            ],
+          },
+          isolatedServers: ["server-1"],
+        }),
+        modelDefinition: { id: "gpt-5-nano", provider: "openai", name: "GPT-5 Nano" },
+      });
+      if (missingListing) {
+        expect(unavailableServers?.get("server-1")).toBe(listingError);
+      }
+      const request = { continuationId: saved.continuationId, toolCallId: "call-1", serverId: "server-1" };
+      const resolution = await buildHostedScopeStepUpResume({
+        request,
+        bearer: BASE.bearer,
+        authPrincipal: BASE.authPrincipal,
+        projectId: BASE.projectId,
+        chatSessionId: BASE.chatSessionId,
+        manager: liveManager,
+        messages: MESSAGES,
+        tools: allTools,
+        replayTools,
+      }).resolve(() => undefined);
+      expect(resolution.kind).toBe("complete");
+      expect(orders.execute).toHaveBeenCalledTimes(1);
+      expect(other.execute).not.toHaveBeenCalled();
+
+      await executeToolCallsFromMessages(
+        [
+          {
+            role: "assistant",
+            content: [
+              {
+                type: "tool-call",
+                toolCallId: "fresh-call",
+                toolName: "get_my_orders",
+                input: {},
+              },
+            ],
+          },
+        ],
+        { tools: allTools, parallelToolExecution: false },
+      );
+      expect(other.execute).toHaveBeenCalledTimes(1);
+      expect(orders.execute).toHaveBeenCalledTimes(1);
     });
 
     it("replays a first sign-in on a server's only login, attributed implicitly", async () => {

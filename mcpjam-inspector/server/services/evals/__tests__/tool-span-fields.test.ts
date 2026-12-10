@@ -9,6 +9,7 @@ import {
 } from "../eval-trace-capture";
 import { createRunSetupObserver } from "../run-setup-signals";
 import { setupSpanFields } from "../tool-span-fields";
+import { refusedCallResult } from "@/shared/tool-approval";
 import { wrapToolsWithScopeStepUp } from "../../../utils/insufficient-scope-step-up.js";
 import { MrtrSuspendedSignal } from "../../../utils/mrtr-hosted-collector.js";
 import type { AuthChallengeChatObserver } from "../../../utils/auth-challenge-chat.js";
@@ -38,8 +39,19 @@ const FIELD_KEYS = [
   "authChallenge",
 ];
 
+const SUMMARY_KEYS = [
+  "userWaitMs",
+  "mcpRequestCount",
+  "taskIdHash",
+  "taskStatus",
+];
+
 /** An MCP tool as the manager hands it out, answering with `run`. */
-function mcpTool(run: () => unknown, codes: number[] = []) {
+function mcpTool(
+  run: () => unknown,
+  codes: number[] = [],
+  summary?: McpCallFacts["summary"],
+) {
   return {
     inputSchema: {},
     _serverId: "orders",
@@ -51,9 +63,27 @@ function mcpTool(run: () => unknown, codes: number[] = []) {
         toolRequestSent: true,
         toolResultArrived: false,
       },
+      ...(summary ? { summary } : {}),
     }),
     execute: vi.fn(async () => run()),
   };
+}
+
+/** A call the manager metered: two requests, a 40 ms wait and a task. */
+function meteredTool(run: () => unknown) {
+  return mcpTool(
+    async () => {
+      // Longer than the wait, so the span can hold it.
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      return run();
+    },
+    [],
+    {
+      requestCount: 2,
+      userWaitMs: 40,
+      task: { id: "task-7", status: "working" },
+    },
+  );
 }
 
 type Engine = "eval" | "hosted";
@@ -146,22 +176,75 @@ describe.each(ENGINES)("tool span fields on the %s engine", (engine) => {
     ).toMatchObject({ errorType: "cancelled", errorSource: "client" });
   });
 
-  it("records a pause for the user's input as identity only (K14)", async () => {
-    const { tool } = await traced(
+  it("records a pause for the user's input as ok, identity only (K14)", async () => {
+    const { tool, error } = await traced(
       engine,
       mcpTool(() => {
         throw new MrtrSuspendedSignal("cont-1", 1);
       }),
     );
-    expect(tool).toMatchObject({ status: "error", ...TARGET });
+    expect(tool).toMatchObject({
+      status: "ok",
+      ...TARGET,
+      pause: { reason: "question", paused: true },
+    });
     expect(tool?.errorType).toBeUndefined();
     expect(tool?.errorSource).toBeUndefined();
+    expect(tool).not.toHaveProperty("mcpErrorCode");
+    expect(error).toBeUndefined();
   });
 
   it("gives a tool that is not an MCP call no fields", async () => {
     const native = { inputSchema: {}, execute: async () => ({ isError: true }) };
     const { tool } = await traced(engine, native, { name: "web_search" });
-    for (const key of FIELD_KEYS) expect(tool).not.toHaveProperty(key);
+    for (const key of [...FIELD_KEYS, ...SUMMARY_KEYS]) {
+      expect(tool).not.toHaveProperty(key);
+    }
+  });
+
+  it("puts the call's summary on the tool span, not on its error span", async () => {
+    const { tool, error } = await traced(
+      engine,
+      meteredTool(() => ({ isError: true, content: [] })),
+    );
+    expect(tool).toMatchObject({
+      status: "error",
+      mcpRequestCount: 2,
+      userWaitMs: 40,
+      taskStatus: "working",
+    });
+    expect(tool?.taskIdHash).toMatch(/^[0-9a-f]{16}$/);
+    expect(JSON.stringify(tool)).not.toContain("task-7");
+    for (const key of SUMMARY_KEYS) expect(error).not.toHaveProperty(key);
+  });
+
+  it("keeps the count and task but no wait after a hosted pause (K10)", async () => {
+    const { tool } = await traced(
+      engine,
+      meteredTool(() => {
+        throw new MrtrSuspendedSignal("cont-1", 1);
+      }),
+    );
+    expect(tool).toMatchObject({ mcpRequestCount: 2, taskStatus: "working" });
+    expect(tool).not.toHaveProperty("userWaitMs");
+  });
+
+  it("keeps the wait so far on a call stopped with its question open", async () => {
+    const stop = new AbortController();
+    stop.abort();
+    const { tool } = await traced(
+      engine,
+      meteredTool(() => {
+        throw new DOMException("Stopped", "AbortError");
+      }),
+      { abortSignal: stop.signal },
+    );
+    expect(tool).toMatchObject({
+      status: "error",
+      errorType: "cancelled",
+      mcpRequestCount: 2,
+      userWaitMs: 40,
+    });
   });
 
   it("still writes the span when a field source throws", async () => {
@@ -235,11 +318,19 @@ const metaResult = () => ({
 });
 
 describe.each(ENGINES)("chat sign-in on the %s engine", (engine) => {
-  it("prompt: a suspended 401 records the challenge", async () => {
+  it("prompt: a suspended 401 is a sign-in pause that keeps its challenge", async () => {
     const tool = signInTool(() => {
       throw http401();
     }, observer());
-    expect((await traced(engine, tool)).tool).toMatchObject(http401Cause);
+    const { tool: span, error } = await traced(engine, tool);
+    expect(span).toMatchObject({
+      status: "ok",
+      authChallenge: http401Cause.authChallenge,
+      pause: { reason: "sign_in", paused: true },
+    });
+    expect(span).not.toHaveProperty("errorType");
+    expect(span).not.toHaveProperty("errorSource");
+    expect(error).toBeUndefined();
   });
 
   it("notify on a 401: the replacement result keeps the challenge", async () => {
@@ -286,18 +377,31 @@ describe.each(ENGINES)("chat sign-in on the %s engine", (engine) => {
     expect((await traced(engine, tool)).tool).toMatchObject(http401Cause);
   });
 
-  it("a step-up pause records a 403", async () => {
+  it("a step-up pause records its 403 challenge, and no failure", async () => {
     const tool = signInTool(() => {
       throw Object.assign(new Error("insufficient scope"), {
         name: "InsufficientScopeError",
         requiredScope: "orders:write",
       });
     }, observer());
-    expect((await traced(engine, tool)).tool).toMatchObject({
-      errorType: "403",
-      errorSource: "transport",
+    const { tool: span, error } = await traced(engine, tool);
+    expect(span).toMatchObject({
+      status: "ok",
       authChallenge: { kind: "http_403_insufficient_scope", status: 403 },
+      pause: { reason: "scope_step_up", paused: true },
     });
+    expect(span).not.toHaveProperty("errorType");
+    expect(error).toBeUndefined();
+  });
+
+  it("a call that fails for real is still a failure with no pause", async () => {
+    const tool = signInTool(() => {
+      throw new Error("boom");
+    }, observer());
+    const { tool: span, error } = await traced(engine, tool);
+    expect(span).toMatchObject({ status: "error" });
+    expect(span).not.toHaveProperty("pause");
+    expect(error).toMatchObject({ category: "error", status: "error" });
   });
 });
 
@@ -316,6 +420,21 @@ describe("stored and hydrated spans", () => {
     };
     const hydrated = evalTraceSpanZ.parse(span);
     for (const key of FIELD_KEYS) expect(hydrated).not.toHaveProperty(key);
+  });
+
+  it("hydration keeps none of the call summary's four keys", () => {
+    const hydrated = evalTraceSpanZ.parse({
+      id: "tool-c1",
+      name: "confirm",
+      category: "tool",
+      startMs: 0,
+      endMs: 20_000,
+      userWaitMs: 18_250,
+      mcpRequestCount: 2,
+      taskIdHash: "9f86d081884c7d65",
+      taskStatus: "working",
+    });
+    for (const key of SUMMARY_KEYS) expect(hydrated).not.toHaveProperty(key);
   });
 });
 
@@ -348,5 +467,21 @@ describe("setup spans", () => {
     });
     expect(list).toMatchObject({ category: "discovery", ...TARGET });
     expect(list?.errorType).toBeUndefined();
+  });
+});
+
+describe.each(ENGINES)("a call refused for want of an approver on the %s engine", (engine) => {
+  it("marks the span so it is not read as the server's answer", async () => {
+    const { tool } = await traced(engine, mcpTool(async () => refusedCallResult(), []));
+    expect(tool).toMatchObject({ status: "error", clientDenial: "refused" });
+    expect(evalTraceSpanZ.parse(tool).clientDenial).toBe("refused");
+  });
+
+  it("leaves an ordinary failure unmarked", async () => {
+    const { tool } = await traced(
+      engine,
+      mcpTool(async () => ({ isError: true, content: [{ type: "text", text: "boom" }] }), []),
+    );
+    expect(tool?.clientDenial).toBeUndefined();
   });
 });

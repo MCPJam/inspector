@@ -45,8 +45,8 @@ import {
 } from "@/lib/swarm-api";
 
 type SessionsGroupBy = "session" | "run" | "goal";
-import { buildSwarmSessionPath } from "@/lib/app-navigation";
-import { getShareableAppOrigin } from "@/lib/scenario-session";
+import { buildSwarmPath } from "@/lib/app-navigation";
+import type { ProjectLinkTarget } from "@/components/sharing/project-link-share";
 
 export function SwarmsSessionsPanel({
   projectId,
@@ -55,6 +55,7 @@ export function SwarmsSessionsPanel({
   personaRefId,
   onPersonaRefIdChange,
   initialThreadId,
+  swarmRunId,
   runLabels,
   goalLabels,
   journeyRunIds,
@@ -68,6 +69,7 @@ export function SwarmsSessionsPanel({
   onPersonaRefIdChange: (personaRefId: string | null) => void;
   /** Deep-link session (`chatSessions` `_id`) to preselect. */
   initialThreadId?: string | null;
+  swarmRunId?: string;
   /** Run-id → "Persona · Goal" for runs this session launched. */
   runLabels?: ReadonlyMap<string, string>;
   /** Goal id (`journeyRefId`) → display name for "By goal" grouping. */
@@ -145,9 +147,7 @@ export function SwarmsSessionsPanel({
     [allRows, hostFilter]
   );
 
-  const [selectedThreadId, setSelectedThreadId] = useState<string | null>(
-    initialThreadId ?? null
-  );
+  const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
 
   // Reset selection when the persona filter changes; re-seed from the deep
   // link when it still applies.
@@ -175,21 +175,8 @@ export function SwarmsSessionsPanel({
   if (prevInitialThreadRef.current !== initialThreadId) {
     prevInitialThreadRef.current = initialThreadId;
     appliedInitialRef.current = false;
-    // A URL that no longer names a session is a REQUEST to stop showing one.
-    // Only the deep link ever seeded this, and the effect below early-returns
-    // on a null target — so the panel kept the previous session open while the
-    // page around it acted as though it had been dismissed. That is what made
-    // "Back to the live run" look inert: the URL changed, the button that
-    // offered it disappeared with the `?session=` it keyed on, and the session
-    // the viewer asked to leave stayed on screen. An in-panel click does not
-    // touch the URL, so it never reaches this branch.
-    if (!initialThreadId) {
-      setSelectedThreadId(null);
-    }
-    // main reset `initialPagesPulledRef` here; this branch retired that
-    // counter for the per-feed `autoPagesLoaded` budget below. Clearing
-    // `appliedInitialRef` just above already re-arms paging for the new deep
-    // link, because `pendingDeepLink` is derived from it.
+    // Re-resolve each URL target against this run's rows before opening it.
+    setSelectedThreadId(null);
   }
   useEffect(() => {
     if (appliedInitialRef.current || !initialThreadId) return;
@@ -251,20 +238,16 @@ export function SwarmsSessionsPanel({
     [rows, selectedThreadId]
   );
 
-  const linkPersonaRefId =
-    selectedRow?.personaRefId ?? personaRefId ?? undefined;
-  const sessionLink =
-    selectedRow &&
-    linkPersonaRefId &&
-    selectedRow.journeyRunId &&
-    selectedRow.hostId
-      ? `${getShareableAppOrigin()}${buildSwarmSessionPath({
-          personaRefId: linkPersonaRefId,
-          runId: selectedRow.journeyRunId,
-          hostId: selectedRow.hostId,
-          threadId: selectedRow.id,
-        })}`
-      : undefined;
+  function sessionTarget(row: JourneySessionRow): ProjectLinkTarget | null {
+    const runId = swarmRunId ?? row.journeyRunId;
+    if (!runId) return null;
+
+    return {
+      projectId: row.projectId,
+      resourceName: `${row.visitorDisplayName ?? row.personaLabel ?? "Swarm"} session`,
+      path: buildSwarmPath(runId, { tab: "sessions", session: row.id }),
+    };
+  }
 
   const emptyListCopy = hostFilter
     ? "No loaded sessions for this client"
@@ -436,7 +419,7 @@ export function SwarmsSessionsPanel({
               ) : selectedThreadId ? (
                 <ShareUsageThreadDetail
                   threadId={selectedThreadId}
-                  sessionLink={sessionLink}
+                  shareTarget={selectedRow ? sessionTarget(selectedRow) : null}
                   hideInternalScreenshotCalls
                   promote={
                     selectedRow?.projectId

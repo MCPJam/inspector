@@ -4,6 +4,7 @@ import {
   createStrictElicitationContentValidator,
   redactSensitiveValue,
   type ElicitationCallback,
+  type MCPClientManager,
   type MrtrInputCollector,
   type TaskInputHandlers,
 } from "@mcpjam/sdk";
@@ -14,7 +15,9 @@ import {
 } from "@mcpjam/sdk/contract";
 import { z } from "zod";
 import type { ToolSet } from "ai";
-import { SYNTHETIC_SESSION_APPROVAL_DENIAL } from "@/shared/tool-approval";
+import { isVisibleToModelOnly } from "@mcpjam/sdk/widget-runtime";
+import { personaDeniedCallResult, refusedCallResult } from "@/shared/tool-approval";
+import { findCurrentTool } from "../../utils/browser-harness/current-tool.js";
 
 type InputReply = ReturnType<typeof inputAnswerResult>;
 export type PersonaClientRequest =
@@ -63,12 +66,20 @@ export function withPersonaToolApprovals(
   const selected = new Set(selectedServerIds);
   return Object.fromEntries(
     Object.entries(tools).map(([name, tool]) => {
-      const { _serverId: serverId, _mcpToolName: toolName = name } = tool as {
-        _serverId?: string;
-        _mcpToolName?: string;
-      };
+      const serverId = "_serverId" in tool ? tool._serverId : undefined;
+      const metadataToolName =
+        "_mcpToolName" in tool ? tool._mcpToolName : undefined;
       const execute = tool.execute;
-      if (!serverId || !selected.has(serverId) || !execute) return [name, tool];
+      if (
+        typeof serverId !== "string" ||
+        !serverId ||
+        !selected.has(serverId) ||
+        !execute
+      ) {
+        return [name, tool];
+      }
+      const toolName =
+        typeof metadataToolName === "string" ? metadataToolName : name;
       const ask = requireToolApproval && tool.needsApproval === true;
       return [
         name,
@@ -88,12 +99,9 @@ export function withPersonaToolApprovals(
                 input,
               ))
             ) {
-              return {
-                isError: true,
-                content: [
-                  { type: "text", text: SYNTHETIC_SESSION_APPROVAL_DENIAL },
-                ],
-              };
+              return driver.deniedByPersona(options?.toolCallId)
+                ? personaDeniedCallResult()
+                : refusedCallResult();
             }
             options?.abortSignal?.throwIfAborted();
             return driver.withInvocation(
@@ -107,6 +115,81 @@ export function withPersonaToolApprovals(
   );
 }
 
+export function createPersonaWidgetToolCallPolicy(options: {
+  manager: Pick<MCPClientManager, "listTools">;
+  selectedServerIds: readonly string[];
+  driver?: PersonaClientDriver;
+  requireToolApproval: boolean;
+  turnSignal?: () => AbortSignal | undefined;
+}) {
+  const selected = new Set(options.selectedServerIds);
+
+  return async (
+    serverId: string,
+    toolName: string,
+    input: Record<string, unknown>,
+    dispatch: (
+      serverId: string,
+      toolName: string,
+      input: Record<string, unknown>,
+    ) => Promise<unknown>,
+    isCurrentView?: () => boolean,
+  ): Promise<unknown> => {
+    const signal = options.turnSignal?.();
+    if (!selected.has(serverId)) return unavailableWidgetTool();
+    signal?.throwIfAborted();
+    const tool = await findCurrentTool(options.manager, serverId, toolName, {
+      cacheMode: "bypass",
+      signal,
+    });
+    if (!tool || isVisibleToModelOnly(tool._meta)) return unavailableWidgetTool();
+
+    const invocationId = crypto.randomUUID();
+    if (
+      options.requireToolApproval &&
+      (!options.driver ||
+        !(await options.driver.approve(
+          toolName,
+          serverId,
+          invocationId,
+          signal,
+          input,
+        )))
+    ) {
+      return options.driver?.deniedByPersona(invocationId)
+        ? personaDeniedCallResult()
+        : widgetToolApprovalDenied();
+    }
+    signal?.throwIfAborted();
+    if (isCurrentView && !isCurrentView()) return inactiveWidgetAction();
+    const execute = () => dispatch(serverId, toolName, input);
+    return options.driver
+      ? options.driver.withInvocation(
+          { serverId, toolName, id: invocationId },
+          execute,
+        )
+      : execute();
+  };
+}
+
+export function widgetToolApprovalDenied() {
+  return refusedCallResult();
+}
+
+function unavailableWidgetTool() {
+  return {
+    isError: true,
+    content: [{ type: "text", text: "Couldn't run this App action because its tool isn't available on the selected servers." }],
+  };
+}
+
+function inactiveWidgetAction() {
+  return {
+    isError: true,
+    content: [{ type: "text", text: "Couldn't run this App action because its view is no longer active. Select the App again and retry." }],
+  };
+}
+
 export function createPersonaClientDriver(options: {
   choose: (
     request: PersonaClientRequest,
@@ -118,6 +201,7 @@ export function createPersonaClientDriver(options: {
   let order = 0;
   let dispatched = 0;
   const seenApprovals = new Set<string>();
+  const personaDenials = new Set<string>();
   const receipts: ClientActionReceipt[] = [];
   const invocationContext = new AsyncLocalStorage<Invocation>();
   const active = new Set<Invocation>();
@@ -361,9 +445,14 @@ export function createPersonaClientDriver(options: {
           const decision = approvalSchema.safeParse(value);
           if (!decision.success) return;
           const approved = decision.data.action === "approve";
+          if (!approved) personaDenials.add(invocationId);
           return { value: approved, outcome: approved ? "approved" : "denied" };
         },
       });
+    },
+    /** The persona was asked and said no, rather than never answering. */
+    deniedByPersona(invocationId: string | undefined): boolean {
+      return invocationId !== undefined && personaDenials.has(invocationId);
     },
     takeReceipts() {
       return receipts.splice(0).sort((left, right) => left.order - right.order);

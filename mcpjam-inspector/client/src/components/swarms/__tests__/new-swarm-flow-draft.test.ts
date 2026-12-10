@@ -340,11 +340,15 @@ describe("new swarm flow draft", () => {
     expect(readNewSwarmFlowDraft("proj-1")).toBeNull();
   });
 
-  it("clear removes the draft", () => {
-    saveNewSwarmFlowDraft("proj-1", draft());
-    clearNewSwarmFlowDraft();
+  it("clears the draft only for its project and signed-in user", () => {
+    saveNewSwarmFlowDraft("proj-1", draft(), "user-1");
+    clearNewSwarmFlowDraft("proj-1", undefined);
+    clearNewSwarmFlowDraft("proj-1", "user-2");
+    clearNewSwarmFlowDraft("proj-2", "user-1");
+    expect(readNewSwarmFlowDraft("proj-1", "user-1")).not.toBeNull();
 
-    expect(readNewSwarmFlowDraft("proj-1")).toBeNull();
+    clearNewSwarmFlowDraft("proj-1", "user-1");
+    expect(readNewSwarmFlowDraft("proj-1", "user-1")).toBeNull();
   });
 });
 

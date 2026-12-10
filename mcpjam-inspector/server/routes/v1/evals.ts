@@ -296,6 +296,7 @@ import {
 } from "@/shared/types";
 import { classifyModelIdProvider } from "@/shared/model-provider";
 import { GOAL_COMPLETION_DEFAULTS } from "@/shared/judge-defaults";
+import { iterationFinishedAt } from "@/shared/eval-iteration-times";
 import {
   judgeModelIdInputSchema,
   judgeModelIdSchema,
@@ -2301,7 +2302,16 @@ function toIterationDto(
   const isTerminal = isEvalIterationTerminalStatus(iteration.status);
   const durationMs =
     isTerminal && startedAt !== null && typeof iteration.updatedAt === "number"
-      ? Math.max(iteration.updatedAt - startedAt, 0)
+      ? Math.max(
+          iterationFinishedAt({
+            finishedAt:
+              typeof iteration.finishedAt === "number"
+                ? iteration.finishedAt
+                : undefined,
+            updatedAt: iteration.updatedAt,
+          }) - startedAt,
+          0,
+        )
       : null;
   return {
     id: String(iteration._id),
@@ -6808,11 +6818,20 @@ evals.get(
         pageDocs.some((doc) => doc.status === "skipped") &&
         !recoveryOf(pageDocs)
       ) {
-        const firstPage: { page: IterationDoc[] } = await readPage(
-          DECISION_SUMMARY_MAX_LIMIT,
-          null,
-        );
-        creditRecovery = recoveryOf(firstPage.page ?? []);
+        // The requested page is already loaded and scoped, so a failed lookup
+        // costs only the credit step; the trial keeps its default next action.
+        try {
+          const firstPage: { page: IterationDoc[] } = await readPage(
+            DECISION_SUMMARY_MAX_LIMIT,
+            null,
+          );
+          creditRecovery = recoveryOf(firstPage.page ?? []);
+        } catch (error) {
+          logger.warn("[v1.evals] credit recovery lookup failed", {
+            scope: "v1.evals",
+            detail: redactForLog(error),
+          });
+        }
       }
     } catch (error) {
       throw translateConvexReadError(error, {

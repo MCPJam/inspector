@@ -2,8 +2,8 @@ import { useMemo } from "react";
 import type { ConformanceProbes } from "./use-conformance-probes";
 
 /**
- * Protocol inputs are shared; Tasks settings and the log level filtering
- * advice's own tool on this browser take precedence.
+ * Protocol inputs are shared; local Tasks settings and the log level
+ * filtering advice's own tool take precedence.
  */
 export function mergeConformanceInputs(
   shared: ConformanceProbes,

@@ -42,12 +42,14 @@ describe("AgentStep", () => {
   it("groups agents in the picker", async () => {
     renderStep();
     await userEvent.click(screen.getByRole("button", { name: /^Agent:/ }));
-    await screen.findByText("Install a plugin");
+    await screen.findByText("Install a plugin or connector");
     const headers = screen
-      .getAllByText(/^(Install a plugin|Run a command|Add to your editor)$/)
+      .getAllByText(
+        /^(Install a plugin or connector|Run a command|Add to your editor)$/,
+      )
       .map((el) => el.textContent);
     expect(headers).toEqual([
-      "Install a plugin",
+      "Install a plugin or connector",
       "Run a command",
       "Add to your editor",
     ]);

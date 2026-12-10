@@ -127,9 +127,17 @@ def coerce(value: Any, models: tuple[type[BaseModel], ...]) -> Any:
     return cast(Any, value)
 
 
+def _given(params: Mapping[str, Any]) -> dict[str, Any]:
+    """A call's params without the arguments left as ``None`` (not passed)."""
+    return {key: value for key, value in params.items() if value is not None}
+
+
 async def encode(value: Any, driver: Driver, owner: object = None) -> Any:
     """Turns Remote objects into handle refs and functions into callback refs,
-    each kept until ``owner`` (a handle) is released, or with none, for good."""
+    each kept until ``owner`` (a handle) is released, or with none, for good.
+
+    ``None`` inside a value is null: models have already left out the fields
+    ``None`` stands for absence in (see ``_Model._keep_nulls``)."""
     # A sync-API wrapper stands for the async object it wraps.
     inner = getattr(value, "_mcpjam_async", None)
     if isinstance(inner, Remote):
@@ -140,7 +148,7 @@ async def encode(value: Any, driver: Driver, owner: object = None) -> Any:
         return await encode(value.model_dump(by_alias=True, exclude_none=True), driver, owner)
     if isinstance(value, Mapping):
         mapping = cast(Mapping[Any, Any], value)
-        return {str(key): await encode(item, driver, owner) for key, item in mapping.items() if item is not None}
+        return {str(key): await encode(item, driver, owner) for key, item in mapping.items()}
     if isinstance(value, (list, tuple)):
         items = cast(list[Any] | tuple[Any, ...], value)
         return [await encode(item, driver, owner) for item in items]
@@ -166,7 +174,7 @@ def _remotes(value: Any) -> Iterator[Remote]:
 async def call_function(name: str, params: dict[str, Any]) -> Any:
     """Calls a stateless engine function (``functions.<name>``) on the default driver."""
     driver = await default_driver()
-    return await driver.call(f"functions.{name}", await encode(params, driver), timeout=_timeout.get())
+    return await driver.call(f"functions.{name}", await encode(_given(params), driver), timeout=_timeout.get())
 
 
 class Remote:
@@ -216,7 +224,7 @@ class Remote:
                 driver = await self._driver_for_call()
                 placeholder = object()  # owns the callbacks until the handle is known
                 try:
-                    params = await encode(self._new_params(), driver, placeholder)
+                    params = await encode(_given(self._new_params()), driver, placeholder)
                     result = await driver.call(
                         f"{self._constructor_kind or self._kind}.new", params, timeout=_timeout.get()
                     )
@@ -246,7 +254,7 @@ class Remote:
         handle = await self._ensure()
         driver = await self._driver_for_call()
         # The engine may keep a method's callbacks (a manager's collector), so they live as long as the object.
-        encoded = await encode(params, driver, handle)
+        encoded = await encode(_given(params), driver, handle)
         timeout = _timeout.get()
         if timeout is ... and method.rpartition(".")[2] in self._untimed:
             timeout = None

@@ -18,7 +18,6 @@
     "@mcpjam/design-system",
     "@mcpjam/slack-app",
     "@mcpjam/surface-core",
-    "@mcpjam/discord-app",
-    "@mcpjam/python"
+    "@mcpjam/discord-app"
   ]
 }

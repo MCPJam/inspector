@@ -44,6 +44,20 @@ export interface RawSseEvent {
   terminated: boolean;
 }
 
+export function sseMessagePayloads(
+  event: RawSseEvent,
+  protocolVersion: string | undefined
+): readonly unknown[] {
+  if (!event.terminated || (event.event && event.event !== "message")) {
+    return [];
+  }
+  return protocolVersion === "2025-03-26" &&
+    Array.isArray(event.json) &&
+    event.json.length > 0
+    ? event.json
+    : [event.json];
+}
+
 export interface RawRequest {
   method: string;
   url: string;
@@ -108,8 +122,9 @@ function tryJson(text: string): unknown {
  */
 export function parseSseEvents(body: string): RawSseEvent[] {
   const events: RawSseEvent[] = [];
-  // Frames are delimited by a blank line. Normalize CRLF first.
-  const normalized = body.replace(/\r\n/g, "\n");
+  // Frames are delimited by a blank line. A line ends with CRLF, LF or a
+  // bare CR, per the SSE spec; normalize all three first.
+  const normalized = body.replace(/\r\n?/g, "\n");
   const endsWithDelimiter = /\n\n$/.test(normalized);
   const frames = normalized.split(/\n\n+/);
   for (const [index, frame] of frames.entries()) {
@@ -160,21 +175,22 @@ export function parseSseEvents(body: string): RawSseEvent[] {
  * Complete SSE frames sitting in `buffer`, plus the unconsumed remainder. For
  * a reader that consumes a stream as it arrives: a frame only counts once its
  * blank-line delimiter has arrived.
+ *
+ * A trailing CR ends its line now, so a CR-only stream held open after an
+ * event still yields it. When that CR is left in `rest` it stays a CR, so an
+ * LF in the next chunk joins it as one CRLF line break.
  */
 export function drainFrames(buffer: string): {
   frames: RawSseEvent[];
   rest: string;
 } {
-  const normalized = buffer.replace(/\r\n/g, "\n");
+  const normalized = buffer.replace(/\r\n?/g, "\n");
   const lastDelimiter = normalized.lastIndexOf("\n\n");
-  if (lastDelimiter === -1) {
-    return { frames: [], rest: normalized };
-  }
-  const complete = normalized.slice(0, lastDelimiter + 2);
-  return {
-    frames: parseSseEvents(complete),
-    rest: normalized.slice(lastDelimiter + 2),
-  };
+  const complete =
+    lastDelimiter === -1 ? "" : normalized.slice(0, lastDelimiter + 2);
+  let rest = normalized.slice(complete.length);
+  if (buffer.endsWith("\r") && rest) rest = `${rest.slice(0, -1)}\r`;
+  return { frames: complete ? parseSseEvents(complete) : [], rest };
 }
 
 /**
@@ -278,7 +294,8 @@ export function decodeResponseBody(
 
 async function captureSseBody(
   body: NonNullable<Response["body"]>,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  stopOnFrame?: (frame: RawSseEvent) => boolean
 ): Promise<Pick<RawResponse, "bodyText" | "bodyError" | "sse">> {
   const reader = body
     .pipeThrough(new TextDecoderStream(), { signal })
@@ -295,6 +312,10 @@ async function captureSseBody(
       const { frames, rest } = drainFrames(buffer + value);
       sse.push(...frames);
       buffer = rest;
+      if (stopOnFrame && frames.some(stopOnFrame)) {
+        await reader.cancel();
+        break;
+      }
     }
   } catch (error) {
     bodyError = error instanceof Error ? error.message : String(error);
@@ -313,10 +334,33 @@ interface CaptureOptions {
    */
   skipStreamBodies?: boolean;
   /**
-   * Read SSE incrementally, retaining complete events even if the read aborts.
-   * Only for raw probes that do not read the returned response body.
+   * Read the SSE body itself rather than a clone. Only for raw probes that do
+   * not read the returned response body. A predicate stops at a complete frame.
    */
-  consumeSseBody?: boolean;
+  consumeSseBody?: boolean | ((frame: RawSseEvent) => boolean);
+  /**
+   * With `skipStreamBodies`: report each complete SSE frame as the consumer
+   * reads it, so a stream the server holds open is still observed.
+   */
+  onStreamFrame?: (exchange: RawExchange, frame: RawSseEvent) => void;
+}
+
+/** Pass the bytes through untouched, reporting each complete frame. */
+function sseFrameTap(
+  onFrame: (frame: RawSseEvent) => void
+): TransformStream<Uint8Array, Uint8Array> {
+  const decoder = new TextDecoder();
+  let buffer = "";
+  return new TransformStream({
+    transform(chunk, controller) {
+      controller.enqueue(chunk);
+      const { frames, rest } = drainFrames(
+        buffer + decoder.decode(chunk, { stream: true })
+      );
+      buffer = rest;
+      for (const frame of frames) onFrame(frame);
+    },
+  });
 }
 
 async function captureResponse(
@@ -341,16 +385,25 @@ async function captureResponse(
     };
   }
 
-  if (options.consumeSseBody && isEventStream(contentType) && response.body) {
-    return {
-      status: response.status,
-      statusText: response.statusText,
-      headers: headersToObject(response.headers),
-      ...(await captureSseBody(response.body, signal)),
-    };
+  // Read an event-stream frame by frame, so the frames already read survive a
+  // read that aborts (a server holding the stream open awaiting a reply).
+  // A clone keeps the original body intact for the real consumer.
+  if (isEventStream(contentType) && response.body) {
+    const body = options.consumeSseBody ? response.body : response.clone().body;
+    const stopOnFrame =
+      typeof options.consumeSseBody === "function"
+        ? options.consumeSseBody
+        : undefined;
+    if (body) {
+      return {
+        status: response.status,
+        statusText: response.statusText,
+        headers: headersToObject(response.headers),
+        ...(await captureSseBody(body, signal, stopOnFrame)),
+      };
+    }
   }
 
-  // Read a clone so the original body stays intact for the real consumer.
   const clone = response.clone();
   // Keep the status line even when the body cannot be read to completion.
   let bodyText = "";
@@ -387,8 +440,30 @@ export function createCapturingFetch(
     const request = await captureRequest(input, init);
     const response = await underlying(input, init);
     const captured = await captureResponse(response, options, init?.signal ?? undefined);
-    exchanges.push({ request, response: captured });
-    return response;
+    const exchange: RawExchange = { request, response: captured };
+    exchanges.push(exchange);
+    const onFrame = options.onStreamFrame;
+    if (
+      !onFrame ||
+      !options.skipStreamBodies ||
+      !response.body ||
+      !isEventStream(response.headers.get("content-type") ?? "")
+    ) {
+      return response;
+    }
+    const sse: RawSseEvent[] = [];
+    captured.sse = sse;
+    const tapped = response.body.pipeThrough(
+      sseFrameTap((frame) => {
+        sse.push(frame);
+        onFrame(exchange, frame);
+      })
+    );
+    return new Response(tapped, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    });
   };
   return { fetch: wrapped, exchanges };
 }
