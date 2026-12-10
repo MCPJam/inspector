@@ -1,0 +1,50 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { Client } from "@modelcontextprotocol/client";
+import { InMemoryTransport } from "@modelcontextprotocol/server";
+import { PlatformApiClient } from "@mcpjam/sdk/platform";
+import { createReportsServer, REPORT_STATUS, REPORT_WORKSPACE } from "@mcpjam/sdk/internal/report-plugin";
+
+async function connect() {
+  const read = new PlatformApiClient({ baseUrl: "https://platform.test/api/v1", getAuth: () => "fixture",
+    fetch: async (input) => {
+      const u = new URL(String(input));
+      const report = { projectId: "p", reportId: "r", productName: "CRM", serverId: "s", step: "report_review",
+        latestVersion: 2, documentVersion: 1, updatedAt: 12, checkpoint: 3, waitingFor: null,
+        document: { findings: [{ id: "F1", title: "Lookup", severity: "major", summary: "short", observed: "x".repeat(1000),
+          fix: "private full report text" }] } };
+      const response = u.pathname.endsWith("/projects") ? { items: [{ id: "p", name: "Project" }] }
+        : u.pathname.endsWith("/reports") ? { items: [report] } : report;
+      return Response.json(response);
+    } });
+  const server = createReportsServer({ version: "test", resolveClient: () => read, viewHtml: () => "<html>fixture</html>" });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "report-test", version: "1" });
+  await server.connect(a); await client.connect(b);
+  return { client, close: async () => { await client.close(); await server.close(); } };
+}
+test("reports entrypoints and scoped reads have no general-purpose tools", async () => {
+  const session = await connect();
+  try {
+    const { tools } = await session.client.listTools();
+    assert.deepEqual(tools.map(t => t.name).sort(), ["get_report_evidence", "get_report_summary", "load_report", "open_report", "search_reports"]);
+    const full = tools.find(t => t.name === "load_report");
+    assert.deepEqual(full?._meta?.ui, { visibility: ["app"] });
+    const entry = await session.client.callTool({ name: "open_report", arguments: {} });
+    assert.deepEqual(entry.structuredContent?.projects, [{ id: "p", name: "Project" }]);
+    for (const uri of [REPORT_STATUS, REPORT_WORKSPACE]) {
+      const result = await session.client.readResource({ uri });
+      assert.equal(result.contents[0].mimeType, "text/html;profile=mcp-app");
+    }
+    const ref = { projectId: "p", reportId: "r", version: 1 };
+    const e = await session.client.callTool({ name: "get_report_evidence", arguments: { ...ref, findingId: "F1" } });
+    assert.equal(String(e.structuredContent?.observed).length, 800);
+    assert.doesNotMatch(JSON.stringify(e), /private full report text/);
+    const summary = await session.client.callTool({ name: "get_report_summary", arguments: ref });
+    assert.doesNotMatch(JSON.stringify(summary), /private full report text/);
+    for (const wrongRef of [{ ...ref, projectId: "other" }, { ...ref, version: 2 }]) {
+      const wrong = await session.client.callTool({ name: "load_report", arguments: wrongRef });
+      assert.equal(wrong.isError, true);
+    }
+  } finally { await session.close(); }
+});
