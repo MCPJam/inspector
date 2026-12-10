@@ -9,6 +9,7 @@ import {
 } from "@/components/evals/case-save-payload";
 import type { EvalCase } from "@/components/evals/types";
 import type { CreateEvalTestCaseInput } from "@/lib/evals/generate-and-persist-tests";
+import { isNegativeCase } from "../simple-case/simple-case-model";
 import type { CaseStepsDraft } from "./case-step-edits";
 import { seedCaseStepsDraft } from "./case-steps-seed";
 
@@ -54,7 +55,7 @@ export function generatedDraftToSteps(
  */
 export function generatedDraftPatch(draft: CaseStepsDraft) {
   const payload = buildCaseSavePayload(draft, {
-    isNegativeTest: draft.toolsChoice === "noTool",
+    isNegativeTest: isNegativeCase(draft.steps, draft.toolsChoice),
   });
   return {
     steps: payload.steps,

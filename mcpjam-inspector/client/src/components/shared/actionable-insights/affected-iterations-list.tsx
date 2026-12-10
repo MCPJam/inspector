@@ -29,14 +29,22 @@ export type AffectedIterationRow = {
   client: string | null;
   model: string | null;
   result: string;
+  /** Names the result where the eval outcome words don't fit, as for a report session. */
+  resultLabel?: string;
   canOpen: boolean;
   chain?: EvalRunDecisionChain;
 };
 
-/** The row for an iteration this page has not loaded. */
-export const unloadedRow = (iterationId: string): AffectedIterationRow => ({
+/** The row for an iteration or session this page has not loaded. */
+export const unloadedRow = (
+  iterationId: string,
+  unit: "iteration" | "session" = "iteration",
+): AffectedIterationRow => ({
   iterationId,
-  caseTitle: "Iteration not loaded on this page",
+  caseTitle:
+    unit === "session"
+      ? "Session not loaded on this page"
+      : "Iteration not loaded on this page",
   iterationNumber: null,
   client: null,
   model: null,
@@ -50,6 +58,7 @@ export function AffectedIterationsList({
   rows,
   total,
   ariaLabel,
+  unit = "iteration",
   onOpen,
   detail,
 }: {
@@ -57,6 +66,8 @@ export function AffectedIterationsList({
   /** The finding's own affected count, when more were counted than named. */
   total?: number;
   ariaLabel: string;
+  /** What each row is, for the empty line. */
+  unit?: "iteration" | "session";
   onOpen?: (iterationId: string) => void;
   detail?: (row: AffectedIterationRow) => React.ReactNode;
 }) {
@@ -64,7 +75,7 @@ export function AffectedIterationsList({
   if (rows.length === 0) {
     return (
       <p className="text-xs text-muted-foreground">
-        No iteration ids were recorded for this finding.
+        No {unit} ids were recorded for this finding.
       </p>
     );
   }
@@ -112,7 +123,7 @@ export function AffectedIterationsList({
                   outcomeTextTone(row.result),
                 )}
               >
-                {outcomeLabel(row.result)}
+                {row.resultLabel ?? outcomeLabel(row.result)}
               </span>
               {row.canOpen && onOpen ? (
                 <Button

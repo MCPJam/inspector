@@ -693,7 +693,7 @@ describe("useChatSession mid-session sign-in", () => {
     expect(mockState.sendMessage).toHaveBeenCalledTimes(1);
     expect(mockState.sendMessage).toHaveBeenCalledWith(undefined, {
       body: {
-        scopeStepUpResume: { continuationId: "cont-1", toolCallId: "call-1" },
+        scopeStepUpResume: { continuationId: "cont-1", toolCallId: "call-1", serverId: "orders" },
       },
     });
   });
@@ -1002,7 +1002,7 @@ describe("useChatSession mid-session sign-in", () => {
     await waitFor(() =>
       expect(mockState.sendMessage).toHaveBeenCalledWith(undefined, {
         body: {
-          scopeStepUpResume: { continuationId: "cont-1", toolCallId: "call-1" },
+          scopeStepUpResume: { continuationId: "cont-1", toolCallId: "call-1", serverId: "orders" },
         },
       }),
     );

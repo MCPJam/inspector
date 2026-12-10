@@ -64,6 +64,9 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   open_mock_run: { command: "cloud mocks run open" },
   reset_mock_run: { command: "cloud mocks run reset" },
   close_mock_run: { command: "cloud mocks run close" },
+  list_mock_sign_ins: { command: "cloud mocks sign-ins list" },
+  expire_mock_sign_in: { command: "cloud mocks sign-ins expire" },
+  end_mock_sign_in: { command: "cloud mocks sign-ins end" },
   get_mock_forwarding_policy: { command: "cloud mocks policy get" },
   set_mock_forwarding_policy: { command: "cloud mocks policy set" },
   get_review_queue: { command: "cloud review queue" },
@@ -75,9 +78,16 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   list_review_findings: { command: "cloud review findings" },
   start_climb: { command: "cloud climbs start" },
   get_climb: { command: "cloud climbs get" },
+  get_climb_changes: { command: "cloud climbs changes" },
   list_climbs: { command: "cloud climbs list" },
   submit_climb_round: { command: "cloud climbs round" },
   stop_climb: { command: "cloud climbs stop" },
+  // ── Evaluation reports (beta) ───────────────────────────────────────────
+  create_report: { command: "cloud reports create" },
+  get_report: { command: "cloud reports get" },
+  list_reports: { command: "cloud reports list" },
+  continue_report: { command: "cloud reports continue" },
+  export_report: { command: "cloud reports export" },
   // `default` runs the same operation as `rename`, with `isDefault` in place
   // of a name.
   list_server_accounts: { command: "cloud server-accounts list" },
@@ -165,6 +175,7 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   launch_swarm_run: { command: "cloud swarms run" },
   stop_swarm_run: { command: "cloud swarms stop" },
   resume_swarm_run: { command: "cloud swarms resume" },
+  request_swarm_run_judge: { command: "cloud swarms judge" },
 
   // ── Capabilities ────────────────────────────────────────────────────────
   // Nested under projects: the answer is project-scoped (role, org betas,
@@ -357,6 +368,7 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   get_chat_session_trace: { command: "cloud sessions trace" },
   request_session_export: { command: "cloud sessions export" },
   get_session_export: { command: "cloud sessions export-status" },
+  get_tool_errors: { command: "cloud sessions tool-errors" },
   list_export_destinations: { command: "cloud export-destinations list" },
   get_export_destination: { command: "cloud export-destinations get" },
   create_export_destination: { command: "cloud export-destinations create" },
@@ -365,6 +377,7 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   test_export_destination: { command: "cloud export-destinations test" },
   summarize_recorded_app_actions: { command: "cloud sessions summarize-app-actions" },
   propose_eval_case: { command: "cloud sessions propose-case" },
+  propose_eval_cases: { command: "cloud sessions propose-cases" },
 
   // ── Tunnels ─────────────────────────────────────────────────────────────
   create_tunnel: { command: "cloud tunnel" },

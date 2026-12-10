@@ -6,7 +6,7 @@ import { authkitMiddleware } from "@workos-inc/authkit-nextjs";
 export default authkitMiddleware({
   middlewareAuth: {
     enabled: true,
-    unauthenticatedPaths: ["/callback", "/health"]
+    unauthenticatedPaths: ["/callback", "/health", "/api/release/bot"]
   }
 });
 

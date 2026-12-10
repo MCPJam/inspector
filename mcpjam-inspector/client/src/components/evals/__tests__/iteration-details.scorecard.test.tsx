@@ -25,17 +25,21 @@ vi.mock("../trace-viewer", () => ({
   TraceViewer: ({
     trace,
     actualToolCalls,
-    argumentCheckPassed,
+    toolCallComparisonOptions,
   }: {
     trace?: { messages?: unknown[] };
     actualToolCalls?: unknown[];
-    argumentCheckPassed?: boolean | null;
+    toolCallComparisonOptions?: { argumentMatching?: string } | null;
   }) => (
     <div
       data-testid="mock-trace-viewer"
       data-trace-message-count={trace?.messages?.length ?? 0}
       data-actual-tool-call-count={actualToolCalls?.length ?? 0}
-      data-argument-check={argumentCheckPassed === true ? "passed" : argumentCheckPassed === false ? "failed" : "unavailable"}
+      data-argument-mode={
+        toolCallComparisonOptions === null
+          ? "turn-scoped"
+          : toolCallComparisonOptions?.argumentMatching ?? "default"
+      }
     />
   ),
 }));
@@ -125,53 +129,20 @@ describe("IterationDetails — the scorecard layout", () => {
     ]);
   });
 
-  it("does not report an argument match when there are no argument expectations", async () => {
-    const actualOnly = {
-      ...iteration,
-      actualToolCalls: [{ toolName: "search", arguments: { query: "extra" } }],
-    };
-
-    renderIterationDetails(actualOnly);
-
-    expect(await screen.findByTestId("mock-trace-viewer")).toHaveAttribute(
-      "data-argument-check",
-      "unavailable",
-    );
-  });
-
-  it("reports an argument match for an expected call with empty arguments", async () => {
-    const expectedWithoutArgs = {
-      ...iteration,
-      actualToolCalls: [{ toolName: "search", arguments: {} }],
-      testCaseSnapshot: {
-        ...iteration.testCaseSnapshot,
-        steps: [],
-        expectedToolCalls: [{ toolName: "search", arguments: {} }],
-      },
-    };
-
-    renderIterationDetails(expectedWithoutArgs);
-
-    expect(await screen.findByTestId("mock-trace-viewer")).toHaveAttribute(
-      "data-argument-check",
-      "passed",
-    );
-  });
-
   it.each([
     {
       label: "exact",
       matchOptions: { argumentMatching: "exact" as const },
-      expected: "failed",
+      expected: "exact",
     },
     {
       label: "partial",
       matchOptions: { argumentMatching: "partial" as const },
-      expected: "passed",
+      expected: "partial",
     },
-    { label: "legacy default", matchOptions: undefined, expected: "passed" },
+    { label: "legacy default", matchOptions: undefined, expected: "default" },
   ])(
-    "uses $label matching for empty expected arguments",
+    "passes the $label argument matching policy to Tool Calls",
     async ({ matchOptions, expected }) => {
       const iterationWithArgumentPolicy = {
         ...iteration,
@@ -187,13 +158,13 @@ describe("IterationDetails — the scorecard layout", () => {
       renderIterationDetails(iterationWithArgumentPolicy);
 
       expect(await screen.findByTestId("mock-trace-viewer")).toHaveAttribute(
-        "data-argument-check",
+        "data-argument-mode",
         expected,
       );
     },
   );
 
-  it("does not mark a later-turn call missing after an allowed earlier-turn extra", async () => {
+  it("does not compare all calls as one trajectory when expectations belong to different turns", async () => {
     const iterationWithAnEarlierTurnExtra = {
       ...iteration,
       actualToolCalls: [
@@ -236,8 +207,56 @@ describe("IterationDetails — the scorecard layout", () => {
     renderIterationDetails(iterationWithAnEarlierTurnExtra);
 
     expect(await screen.findByTestId("mock-trace-viewer")).toHaveAttribute(
-      "data-argument-check",
-      "passed",
+      "data-argument-mode",
+      "turn-scoped",
+    );
+  });
+
+  it("keeps a pinned setup call out of strict prompt comparison", async () => {
+    const iterationWithPinnedSetup: EvalIteration = {
+      ...iteration,
+      actualToolCalls: [
+        { toolName: "setup", arguments: {} },
+        { toolName: "echo", arguments: {} },
+      ],
+      testCaseSnapshot: {
+        title: "Pinned setup before a prompt",
+        query: "Call echo",
+        provider: "openai",
+        model: "gpt-4o-mini",
+        expectedToolCalls: [],
+        steps: [
+          {
+            id: "setup",
+            kind: "toolCall",
+            serverName: "fixture",
+            toolName: "setup",
+            arguments: {},
+          },
+          { id: "prompt", kind: "prompt", prompt: "Call echo" },
+          {
+            id: "assert",
+            kind: "assert",
+            assertion: {
+              type: "toolCalledWith",
+              toolName: "echo",
+              args: { args: {} },
+            },
+          },
+        ],
+        matchOptions: { toolCallOrder: "strict", maxExtraToolCalls: 0 },
+      },
+    };
+
+    renderIterationDetails(iterationWithPinnedSetup);
+
+    expect(await screen.findByTestId("mock-trace-viewer")).toHaveAttribute(
+      "data-argument-mode",
+      "turn-scoped",
+    );
+    expect(screen.getByTestId("mock-trace-viewer")).toHaveAttribute(
+      "data-actual-tool-call-count",
+      "2",
     );
   });
 

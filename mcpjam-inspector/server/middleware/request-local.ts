@@ -1,4 +1,5 @@
 import type { Context } from "hono";
+import type { ChatSendTelemetry } from "../utils/chat-send-telemetry.js";
 import type {
   AgentRegistrationCaller,
   AgentRegistrationClaims,
@@ -19,6 +20,7 @@ import type {
  * stays immediate.
  */
 export interface RequestLocalMap {
+  chatSendTelemetry: ChatSendTelemetry;
   /** Successful project authorization, usable only with this request's bearer. */
   authorizedProject: {
     projectId: string;
