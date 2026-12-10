@@ -695,6 +695,7 @@ describe("POST /projects/:projectId/reports/:reportId/continue", () => {
     );
     expect(mocks.startHostedConformanceRun).toHaveBeenCalledWith(
       expect.objectContaining({
+        defaultRunTimeoutSeconds: 300,
         convexToken: "convex-jwt",
         projectId: PROJECT,
         serverId: SERVER,

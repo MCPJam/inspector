@@ -33,10 +33,7 @@ const refused = () =>
   );
 
 /** Capture the approved report while the request is live. Its authority ends at the OAuth expiry. */
-export function reportRunLeaseForRequest(
-  c: Context,
-  projectId: string,
-): JourneyBearerFactory | undefined {
+function executionPeer(c: Context, projectId: string) {
   if (c.get("authMethod") !== "reports_oauth") return undefined;
   const grant = getRequestLocal(c, "reportsGrant");
   if (!grant?.reportId || grant.projectId !== projectId) throw refused();
@@ -73,10 +70,26 @@ export function reportRunLeaseForRequest(
     } catch {
       throw unavailable();
     }
-    const parsed = responseSchema.safeParse(data);
-    if (!parsed.success) throw unavailable();
-    return parsed.data;
+    return data;
   }
+  return { reportId, bearer, request: exchange };
+}
+
+function parseExecution<T>(schema: z.ZodType<T>, data: unknown): T {
+  const result = schema.safeParse(data);
+  if (!result.success) throw unavailable();
+  return result.data;
+}
+
+export function reportRunLeaseForRequest(
+  c: Context,
+  projectId: string,
+): JourneyBearerFactory | undefined {
+  const peer = executionPeer(c, projectId);
+  if (!peer) return undefined;
+  const { reportId, bearer, request } = peer;
+  const exchange = async (path: string, body: object, authorization?: string) =>
+    parseExecution(responseSchema, await request(path, body, authorization));
 
   return async ({ projectId: createdProject, runId }) => {
     if (createdProject !== projectId) throw refused();
@@ -122,5 +135,45 @@ export function reportRunLeaseForRequest(
       if (next.expiresAt <= Date.now()) throw refused();
       return next.token;
     };
+  };
+}
+
+const protocolToken = z.object({
+  projectId: z.string(),
+  reportId: z.string(),
+  conformanceRunId: z.string(),
+  token: z.string().min(1),
+  expiresAt: z.number().int().positive(),
+});
+// Protocol suite execution is capped at five minutes. The runner can persist results for one more minute.
+const MAX_PROTOCOL_CREDENTIAL_MS = 6 * 60_000;
+
+/** Bind the protocol worker to one already-created run. Its credential never goes to the host or App. */
+export function reportConformanceTokenForRequest(
+  c: Context,
+  projectId: string,
+) {
+  const peer = executionPeer(c, projectId);
+  if (!peer) return undefined;
+  return async (conformanceRunId: string) => {
+    const scope = { projectId, reportId: peer.reportId, conformanceRunId };
+    const result = parseExecution(
+      protocolToken,
+      await peer.request(
+        "/web/report-conformance-token",
+        scope,
+        await peer.bearer(),
+      ),
+    );
+    const now = Date.now();
+    if (
+      result.projectId !== projectId ||
+      result.reportId !== peer.reportId ||
+      result.conformanceRunId !== conformanceRunId ||
+      result.expiresAt <= now ||
+      result.expiresAt > now + MAX_PROTOCOL_CREDENTIAL_MS
+    )
+      throw refused();
+    return result.token;
   };
 }
