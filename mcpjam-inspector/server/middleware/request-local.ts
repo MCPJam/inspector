@@ -20,7 +20,7 @@ import type {
  * stays immediate.
  */
 export interface RequestLocalMap {
-  reportsGrant: { organizationId: string; bearer: () => Promise<string> };
+  reportsGrant: { organizationId: string; projectId?: string; reportId?: string; bearer: () => Promise<string> };
   chatSendTelemetry: ChatSendTelemetry;
   /** Successful project authorization, usable only with this request's bearer. */
   authorizedProject: {
