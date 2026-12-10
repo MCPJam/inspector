@@ -149,8 +149,8 @@ describe("report webhook routes", () => {
 
   it("refuses guests before reading deployment or report data", async () => {
     remote.guest.mockResolvedValue({ valid: true, guestId: "guest" });
-    expect((await request(statusPath, undefined, "guest")).status).toBe(403);
-    expect((await request(path, { name, delivery }, "guest")).status).toBe(403);
+    expect((await request(statusPath, undefined, "guest")).status).toBe(401);
+    expect((await request(path, { name, delivery }, "guest")).status).toBe(401);
     expect(remote.query).not.toHaveBeenCalled();
     expect(remote.action).not.toHaveBeenCalled();
   });
