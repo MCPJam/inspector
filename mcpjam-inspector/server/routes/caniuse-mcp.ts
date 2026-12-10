@@ -3,14 +3,60 @@ import type { Hono } from "hono";
 import { z } from "zod/v4";
 import type { HostCompatCatalog } from "@mcpjam/sdk/host-compat";
 import { CANIUSE_LANDING_HOSTS } from "../config.js";
-import { createCaniuseQueries } from "./generated/caniuse-matrix.mjs";
+import type { CaniuseMcpToolCallEvent } from "../utils/log-events/caniuse-mcp.js";
+import { getSystemLogger } from "../utils/request-logger.js";
+import { reportRouteFailure } from "../utils/route-error-report.js";
+import {
+  CaniuseInputError,
+  createCaniuseQueries,
+} from "./generated/caniuse-matrix.mjs";
 import { readPublicHostCatalog } from "./v1/host-catalog.js";
+
+const log = getSystemLogger("caniuse-mcp");
 
 type Queries = ReturnType<typeof createCaniuseQueries>;
 let cached: { catalog: HostCompatCatalog; queries: Queries } | undefined;
 
-async function lookup(run: (queries: Queries) => Record<string, unknown>) {
-  const { envelope } = await readPublicHostCatalog();
+type Run = (queries: Queries) => Record<string, unknown>;
+
+/** Runs one tool call and records how it ended. */
+async function lookup(tool: CaniuseMcpToolCallEvent["tool"], run: Run) {
+  const startedAt = Date.now();
+  let catalogSource: CaniuseMcpToolCallEvent["catalogSource"];
+  const record = (
+    outcome: CaniuseMcpToolCallEvent["outcome"],
+    options?: { error: unknown },
+  ) =>
+    log.event(
+      "caniuse_mcp.tool_call",
+      { tool, outcome, catalogSource, durationMs: Date.now() - startedAt },
+      options,
+    );
+  try {
+    const { envelope } = await readPublicHostCatalog();
+    catalogSource = envelope.source === "bundled" ? "bundled" : "live";
+    const result = answer(envelope, run);
+    record("ok");
+    return result;
+  } catch (error) {
+    if (error instanceof CaniuseInputError) {
+      record("invalid_input");
+      throw error;
+    }
+    record("error", { error });
+    reportRouteFailure("[caniuse-mcp] lookup failed", error, {
+      source: "caniuse-mcp",
+      hop: "mcpjam_internal",
+    });
+    throw new Error("The compatibility lookup failed. Try again.", {
+      cause: error,
+    });
+  }
+}
+
+type Envelope = Awaited<ReturnType<typeof readPublicHostCatalog>>["envelope"];
+
+function answer(envelope: Envelope, run: Run) {
   if (cached?.catalog !== envelope.catalog) {
     cached = {
       catalog: envelope.catalog,
@@ -46,6 +92,8 @@ const handler = createMcpHandler(
     const server = new McpServer(
       { name: "caniuse-dev", title: "Can I Use MCP?", version: "0.1.0" },
       {
+        // The tools never change while the server runs.
+        capabilities: { tools: { listChanged: false } },
         instructions:
           "Use the public caniuse.dev catalog to check features before designing a plugin. Compare exact client surfaces, preserve untested, partial and beta statuses, and cite the returned capability URL.",
       },
@@ -58,7 +106,7 @@ const handler = createMcpHandler(
         inputSchema: z.object({}).strict(),
         annotations,
       },
-      () => lookup((queries) => queries.listClients()),
+      () => lookup("list_clients", (queries) => queries.listClients()),
     );
     server.registerTool(
       "search_capabilities",
@@ -74,13 +122,16 @@ const handler = createMcpHandler(
           .strict(),
         annotations,
       },
-      (input) => lookup((queries) => queries.searchCapabilities(input)),
+      (input) =>
+        lookup("search_capabilities", (queries) =>
+          queries.searchCapabilities(input),
+        ),
     );
     server.registerTool(
       "get_support",
       {
         description:
-          "Compare a capability slug across all or selected client IDs. Returns support levels, caveats, probe evidence and available protocol-version or mode slices.",
+          "Compare a capability slug across all or selected client IDs. Returns support levels, caveats, probe evidence and available protocol-version or mode slices. profileProvenance says where a client's data comes from: probe (tested), vendor-doc (the vendor's docs) or assumed (not tested).",
         inputSchema: z
           .object({
             capability: slug,
@@ -90,11 +141,20 @@ const handler = createMcpHandler(
           .strict(),
         annotations,
       },
-      (input) => lookup((queries) => queries.getSupport(input)),
+      (input) =>
+        lookup("get_support", (queries) => queries.getSupport(input)),
     );
     return server;
   },
-  { legacy: "stateless", maxRequestBodySize: 64 * 1024 },
+  {
+    legacy: "stateless",
+    maxRequestBodySize: 64 * 1024,
+    // Nothing is ever published, so an open stream would only hold a socket.
+    maxSubscriptions: 0,
+    // Mostly malformed requests from anonymous callers: count, never page.
+    onerror: (error) =>
+      log.event("caniuse_mcp.request_rejected", {}, { error }),
+  },
 );
 
 export function mountCaniuseMcp(app: Hono) {

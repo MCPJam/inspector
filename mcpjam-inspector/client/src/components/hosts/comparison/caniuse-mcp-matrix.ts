@@ -18,8 +18,25 @@ import {
   type HostComparisonSubject,
   type HostConfigDtoWithCatalogFacts,
 } from "@/lib/host-config-field-schema";
+import { WEB_CLIENT_TEMPLATE_IDS } from "@/shared/web-clients";
 
 const site = "https://caniuse.dev";
+
+/**
+ * Catalog rows that aren't a client to build for: MCPJam itself, and the
+ * templates its web-client runs use. Those two name the same products as the
+ * probed `claude` and `chatgpt` rows but were never probed.
+ */
+const INTERNAL_CLIENT_IDS: ReadonlySet<string> = new Set([
+  "mcpjam",
+  ...Object.values(WEB_CLIENT_TEMPLATE_IDS),
+]);
+
+/** The caller named something the catalog doesn't have. */
+export class CaniuseInputError extends Error {
+  override name = "CaniuseInputError";
+}
+
 export function createCaniuseQueries(catalog: HostCompatCatalog) {
   const { subjects } = buildPresetCompareEntries(catalog);
   const capabilities = [
@@ -30,7 +47,7 @@ export function createCaniuseQueries(catalog: HostCompatCatalog) {
     ...CANIUSE_EXTENSIONS,
   ];
   const clients = Object.values(subjects).filter(
-    (subject) => subject.hostId !== "preset:mcpjam",
+    (subject) => !INTERNAL_CLIENT_IDS.has(clientId(subject)),
   );
   const matrix = { subjects: clients, capabilities };
   return {
@@ -100,13 +117,13 @@ function getSupport(
 ) {
   const entry = matrix.capabilities.find(({ slug }) => slug === capability);
   if (!entry)
-    throw new Error(
+    throw new CaniuseInputError(
       `Unknown public capability "${capability}". Use search_capabilities to find its slug.`,
     );
   const { field } = entry;
   const availableSlices = capabilitySlices(field, matrix.subjects);
   if (slice !== undefined && !availableSlices.includes(slice)) {
-    throw new Error(
+    throw new CaniuseInputError(
       `Invalid slice for ${capability}. Available slices: ${JSON.stringify(availableSlices)}.`,
     );
   }
@@ -118,7 +135,7 @@ function getSupport(
     ? [...new Set(clients)].map((id) => {
         const subject = byId.get(id);
         if (!subject)
-          throw new Error(
+          throw new CaniuseInputError(
             `Unknown client "${id}". Use list_clients for exact IDs.`,
           );
         return subject;
@@ -137,12 +154,16 @@ function getSupport(
     clients: rows.map(({ subject, status, evidence }) => {
       const value = field.read(subject.config);
       const isProbe = field.kind.kind === "extension-probe";
+      const { provenance } = subject.config as HostConfigDtoWithCatalogFacts;
       return {
         id: clientId(subject),
         name: subject.hostName,
-        status,
-        profileProvenance: (subject.config as HostConfigDtoWithCatalogFacts)
-          .provenance,
+        // An assumed profile was never measured, so what it lacks is unknown.
+        status:
+          provenance === "assumed" && status === "unsupported"
+            ? "untested"
+            : status,
+        profileProvenance: provenance,
         profileVerifiedAt: subject.verifiedAt
           ? new Date(subject.verifiedAt).toISOString()
           : null,

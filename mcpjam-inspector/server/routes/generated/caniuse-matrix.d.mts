@@ -1,5 +1,8 @@
 import type { HostCompatCatalog } from "@mcpjam/sdk/host-compat";
 
+/** The caller named something the catalog doesn't have. */
+export class CaniuseInputError extends Error {}
+
 export function createCaniuseQueries(catalog: HostCompatCatalog): {
   listClients(): Record<string, unknown>;
   searchCapabilities(input: {

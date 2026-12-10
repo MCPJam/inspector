@@ -1,22 +1,32 @@
 import { Hono } from "hono";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   Client,
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import { bundledHostCompatCatalog } from "@mcpjam/sdk/host-compat";
+import { expectTelemetryFields } from "../../../shared/__tests__/explain-telemetry.js";
+import { logger } from "../../utils/logger.js";
 import { mountCaniuseMcp } from "../caniuse-mcp.js";
+import { readPublicHostCatalog } from "../v1/host-catalog.js";
 
 vi.mock("../v1/host-catalog.js", () => ({
-  readPublicHostCatalog: async () => ({
+  readPublicHostCatalog: vi.fn(async () => ({
     envelope: {
       catalog: bundledHostCompatCatalog(),
       source: "bundled",
       version: 0,
       publishedAt: 0,
     },
-  }),
+  })),
 }));
+
+const events = vi.spyOn(logger, "systemEvent").mockImplementation(() => {});
+const errors = vi.spyOn(logger, "error").mockImplementation(() => {});
+beforeEach(() => {
+  events.mockClear();
+  errors.mockClear();
+});
 
 const app = new Hono();
 mountCaniuseMcp(app);
@@ -26,6 +36,19 @@ const send: typeof fetch = async (input, init) => {
   request.headers.set("Host", url.host);
   return app.fetch(request);
 };
+
+async function withClient(run: (client: Client) => Promise<void>) {
+  const client = new Client({ name: "test", version: "1" });
+  await client.connect(new StreamableHTTPClientTransport(url, { fetch: send }));
+  try {
+    await run(client);
+  } finally {
+    await client.close();
+  }
+}
+
+const logged = () =>
+  events.mock.calls.map(([event, , payload]) => ({ event, ...payload }));
 
 describe("public caniuse MCP", () => {
   it("compares public client profiles without authentication", async () => {
@@ -99,5 +122,123 @@ describe("public caniuse MCP", () => {
       (await app.request(new URL("/mcp/private", url), { headers })).status,
     ).toBe(404);
     expect((await app.request(url, { headers })).status).toBe(405);
+  });
+
+  it("never reports an unprobed client as lacking a capability", async () => {
+    await withClient(async (client) => {
+      const roster = await client.callTool({
+        name: "list_clients",
+        arguments: {},
+      });
+      const ids = (
+        roster.structuredContent as { clients: { id: string }[] }
+      ).clients.map(({ id }) => id);
+      expect(ids).toEqual(expect.arrayContaining(["chatgpt", "claude"]));
+      expect(ids).not.toContain("web-chatgpt");
+      expect(ids).not.toContain("web-claude");
+
+      const support = await client.callTool({
+        name: "get_support",
+        arguments: { capability: "ui-extension" },
+      });
+      const rows = (
+        support.structuredContent as {
+          clients: { id: string; status: string; profileProvenance: string }[];
+        }
+      ).clients;
+      const assumed = rows.filter(
+        (row) => row.profileProvenance === "assumed",
+      );
+      expect(assumed.map(({ id }) => id)).toContain("opencode");
+      expect(assumed.map(({ status }) => status)).not.toContain("unsupported");
+      // A probed client that lacks it still says so.
+      expect(rows).toContainEqual(
+        expect.objectContaining({ id: "codex-cli", status: "unsupported" }),
+      );
+    });
+  });
+
+  it("records how each call ended, and reports only our own failures", async () => {
+    await withClient(async (client) => {
+      await client.callTool({ name: "list_clients", arguments: {} });
+      await client.callTool({
+        name: "get_support",
+        arguments: { capability: "not-a-capability" },
+      });
+      expect(logged()).toEqual([
+        expect.objectContaining({
+          event: "caniuse_mcp.tool_call",
+          tool: "list_clients",
+          outcome: "ok",
+          catalogSource: "bundled",
+        }),
+        expect.objectContaining({
+          event: "caniuse_mcp.tool_call",
+          tool: "get_support",
+          outcome: "invalid_input",
+        }),
+      ]);
+      expect(errors).not.toHaveBeenCalled();
+
+      events.mockClear();
+      vi.mocked(readPublicHostCatalog).mockRejectedValueOnce(
+        new TypeError("internal detail"),
+      );
+      const failed = await client.callTool({
+        name: "list_clients",
+        arguments: {},
+      });
+      expect(failed.isError).toBe(true);
+      expect(JSON.stringify(failed)).not.toContain("internal detail");
+      expect(logged()).toEqual([
+        expect.objectContaining({ tool: "list_clients", outcome: "error" }),
+      ]);
+      expect(errors).toHaveBeenCalledOnce();
+    });
+    for (const outcome of ["ok", "invalid_input", "error"])
+      expectTelemetryFields(
+        {
+          log: "caniuse_mcp.tool_call",
+          payload: {
+            tool: "get_support",
+            outcome,
+            catalogSource: "live",
+            durationMs: 3,
+          },
+        },
+        ["tool", "outcome", "catalogSource", "durationMs"],
+      );
+  });
+
+  it("holds no stream open for tools that never change", async () => {
+    await withClient(async (client) => {
+      expect(client.getServerCapabilities()?.tools?.listChanged).toBe(false);
+    });
+    events.mockClear();
+    const response = await send(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        "MCP-Protocol-Version": "2026-07-28",
+        "MCP-Method": "subscriptions/listen",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "subscriptions/listen",
+        params: {
+          notifications: { toolsListChanged: true },
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientInfo": { name: "t", version: "1" },
+            "io.modelcontextprotocol/clientCapabilities": {},
+          },
+        },
+      }),
+    });
+    expect(await response.json()).toMatchObject({ error: { code: -32603 } });
+    expect(logged()).toEqual([{ event: "caniuse_mcp.request_rejected" }]);
+    expect(errors).not.toHaveBeenCalled();
   });
 });
