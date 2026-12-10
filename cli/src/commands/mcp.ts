@@ -22,7 +22,7 @@ export function registerMcpCommands(program: Command): void {
     .action(async (options: { evals?: boolean; reports?: boolean }, command) => {
       if (options.evals && options.reports) throw new Error("Choose either --reports or --evals.");
       const globalOptions = getGlobalOptions(command);
-      const handle = options.reports ? createCliReportsServer(packageJson.version) : createMcpJamMcpServer({
+      const handle = options.reports ? createCliReportsServer(packageJson.version, globalOptions.timeout) : createMcpJamMcpServer({
         version: packageJson.version,
         defaultTimeoutMs: globalOptions.timeout,
         onToolCalled: captureMcpToolEvent,

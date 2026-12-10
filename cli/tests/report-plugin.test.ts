@@ -6,7 +6,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { PlatformApiClient } from "@mcpjam/sdk/platform";
 import { createReportsServer, REPORT_STATUS, REPORT_WORKSPACE } from "@mcpjam/sdk/internal/report-plugin";
 
-async function connect() {
+async function connect(pageOfReports?: (url: URL) => object) {
   const read = new PlatformApiClient({ baseUrl: "https://platform.test/api/v1", getAuth: () => "fixture",
     fetch: async (input) => {
       const u = new URL(String(input));
@@ -15,7 +15,7 @@ async function connect() {
         document: { findings: [{ id: "F1", title: "Lookup", severity: "major", summary: "short", observed: "x".repeat(1000),
           fix: "private full report text" }] } };
       const response = u.pathname.endsWith("/projects") ? { items: [{ id: "p", name: "Project" }] }
-        : u.pathname.endsWith("/reports") ? { items: [report] } : report;
+        : u.pathname.endsWith("/reports") ? pageOfReports?.(u) ?? { items: [report] } : report;
       return Response.json(response);
     } });
   const server = createReportsServer({ version: "test", resolveClient: () => read, viewHtml: () => "<html>fixture</html>" });
@@ -49,5 +49,23 @@ test("reports entrypoints and scoped reads have no general-purpose tools", async
       const wrong = await session.client.callTool({ name: "load_report", arguments: wrongRef });
       assert.equal(wrong.isError, true);
     }
+  } finally { await session.close(); }
+});
+
+test("library search continues an empty page and keeps reports scoped", async () => {
+  const queries: URLSearchParams[] = [];
+  const old = {projectId:"p",reportId:"older",serverId:"s",productName:"Archived notes",step:"published",latestVersion:1,updatedAt:2};
+  const session = await connect(u => {
+    queries.push(u.searchParams);
+    return u.searchParams.get("cursor") === "page+2" ? {items:[old,{...old,projectId:"other"}]} : {items:[],nextCursor:"page+2"};
+  });
+  try {
+    const first = await session.client.callTool({name:"search_reports",arguments:{projectId:"p",query:"archive"}});
+    assert.deepEqual(first.structuredContent,{reports:[],nextCursor:"page+2"});
+    const second = await session.client.callTool({name:"search_reports",arguments:{projectId:"p",query:"archive",cursor:"page+2"}});
+    assert.deepEqual(second.structuredContent,{reports:[old],nextCursor:null});
+    assert.deepEqual(queries.map(q => [q.get("limit"),q.get("query"),q.get("cursor")]), [["20","archive",null],["20","archive","page+2"]]);
+    const opened = await session.client.callTool({name:"open_report",arguments:{projectId:"p"}});
+    assert.deepEqual(opened.structuredContent,{view:"library",projectId:"p",reports:[],nextCursor:"page+2"});
   } finally { await session.close(); }
 });
