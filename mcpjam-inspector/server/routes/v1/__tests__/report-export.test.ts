@@ -330,15 +330,17 @@ describe("POST /projects/:projectId/reports/:reportId/export", () => {
     expect(calls("reports:listVersions")).toHaveLength(2);
   });
 
-  it.each(["upload", "attach"])(
+  it.each(["upload", "attach", "lost attach reply"])(
     "reuses a simultaneous export that wins during %s",
     async (phase) => {
       const winner = row(2, { pdfUrl: "https://storage.example/winner.pdf" });
       const initial = mocks.backend.getMockImplementation()!;
-      if (phase === "attach") {
+      if (phase !== "upload") {
         mocks.backend.mockImplementation((name, args) => {
           if (name === "reports:attachPdf") {
             versions[1] = winner;
+            if (phase === "lost attach reply")
+              throw new TypeError("Connection closed");
             throw new ConvexError({
               code: "CONFLICT",
               message: "Version already has a PDF.",

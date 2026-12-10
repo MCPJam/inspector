@@ -2,7 +2,6 @@ import type { ConvexHttpClient } from "convex/browser";
 import { makeFunctionReference } from "convex/server";
 import { BlobUploadError, uploadBlob } from "@/shared/blob-upload";
 import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
-import { convexErrorData } from "../../routes/v1/convex-errors.js";
 import {
   listStoredReportVersions,
   type StoredReportVersion,
@@ -23,6 +22,7 @@ export async function storeVersionPdf(
   const siteUrl = process.env.CONVEX_HTTP_URL;
   if (!siteUrl) throw new Error("CONVEX_HTTP_URL is not set");
   const key = { reportId: version.reportId, version: version.version };
+  let attaching = false;
   try {
     const storageId = await uploadBlob({
       siteUrl,
@@ -32,14 +32,15 @@ export async function storeVersionPdf(
       contentType: "application/pdf",
       signal: AbortSignal.timeout(60_000),
     });
+    attaching = true;
     const stored = await convex.mutation(attachPdf, { ...key, storageId });
     return { stored, reused: false };
   } catch (error) {
-    // A simultaneous export can win before the byte upload or before attach.
+    // The attach may have committed before its reply was lost, or another export may have won.
     // Only the PDF already attached to this exact published version may win.
     if (
       (error instanceof BlobUploadError && error.status === 403) ||
-      convexErrorData(error)?.code === "CONFLICT"
+      attaching
     ) {
       const [winner] = await listStoredReportVersions(
         convex,
