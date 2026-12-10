@@ -49,7 +49,7 @@ export function ToolApprovalCard({
       data-slot="tool-approval"
       className="@container rounded-xl border border-border/60 bg-card text-card-foreground"
     >
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 py-1 pl-1 pr-1.5">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 py-1.5 pl-1 pr-1.5">
         <button
           type="button"
           disabled={!hasInput}
@@ -100,7 +100,8 @@ export function ToolApprovalCard({
         </button>
 
         {pending ? (
-          <div className="ml-auto flex shrink-0 items-center gap-1">
+          // Wrapped under the call, the buttons start where the summary text does.
+          <div className="flex shrink-0 items-center gap-1 @max-[24rem]:basis-full @max-[24rem]:pl-9.5 @min-[24rem]:ml-auto">
             <Button
               type="button"
               size="sm"
