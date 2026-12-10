@@ -42,6 +42,7 @@ import {
   LOG_LEVEL_ADVICE,
   LOGS_CHECK,
   INPUT_REQUEST_KEYS_CHECK,
+  MISSING_NAME_HEADER_ERROR_CODE_CHECK,
   PROBE_CHECKS,
   SERVER_REQUESTS_CHECK,
   STREAM_NOTIFICATIONS_CHECK,
@@ -88,6 +89,16 @@ const PROBE_COPY: Record<ConformanceProbeKey, ProbeCopy> = {
     unsetHint:
       "Without a tool, these checks could not run on a server that uses the Tasks extension.",
   },
+};
+
+/**
+ * S128's own field. It may call any tool, so it does not use the output
+ * check's words or its list of tools that declare an output schema.
+ */
+const MISSING_NAME_HEADER_COPY: ProbeCopy = {
+  label: "Tool to call without the Mcp-Name header",
+  hint: "Pick a tool that is safe to call. MCPJam calls it once without the Mcp-Name header, and your server must refuse the call.",
+  unsetHint: "Pick a tool to run this check.",
 };
 
 interface ToolOption {
@@ -646,7 +657,7 @@ export function CheckToolField({
  * What a check or advice row shows under it for its probe. The shared logging
  * field belongs to the first picked consumer without its own field; S005 and
  * S494 each have their own field. Likewise the shared input field skips S501
- * and S500, which have their own.
+ * and S500, and the output field skips S128, which have their own.
  * The log level filtering advice, when a logging check is picked too, shows
  * its own field filled with the shared tool, plus its log level.
  *
@@ -675,7 +686,8 @@ export function ProbeCheckExtra({
       | typeof LOGGING_CAPABILITY_CHECK
       | typeof STREAM_NOTIFICATIONS_CHECK
       | typeof SERVER_REQUESTS_CHECK
-      | typeof INPUT_REQUEST_KEYS_CHECK,
+      | typeof INPUT_REQUEST_KEYS_CHECK
+      | typeof MISSING_NAME_HEADER_ERROR_CODE_CHECK,
     valid: boolean,
   ) => void;
 }) {
@@ -693,6 +705,7 @@ export function ProbeCheckExtra({
           id !== STREAM_NOTIFICATIONS_CHECK)) &&
       (key !== "inputRequiredProbe" ||
         (id !== SERVER_REQUESTS_CHECK && id !== INPUT_REQUEST_KEYS_CHECK)) &&
+      id !== MISSING_NAME_HEADER_ERROR_CODE_CHECK &&
       (!showLevel || id !== LOG_LEVEL_ADVICE) &&
       checkTitle(id) !== undefined &&
       isPicked(id),
@@ -761,17 +774,24 @@ export function ProbeCheckExtra({
       />
     );
   }
-  // S501 and S500 each have their own tool next to the shared input tool.
+  // S501 and S500 each have their own tool next to the shared input tool,
+  // and S128 next to the output check's tool, with its own words since it
+  // may call any tool.
   const ownInput = OWN_INPUT_PROBES.find((own) => own.checkId === checkId);
   if (ownInput) {
     const ownKey = ownInput.key;
+    const nameHeader = checkId === MISSING_NAME_HEADER_ERROR_CODE_CHECK;
     return (
       <CheckToolField
-        probeKey={key}
+        {...(nameHeader ? { copy: MISSING_NAME_HEADER_COPY } : { probeKey: key })}
         tools={tools}
         inherited={probe}
         override={probes[ownKey]}
-        inheritLabel="Use the shared tool that asks for input"
+        inheritLabel={
+          nameHeader
+            ? "Use the output check's tool"
+            : "Use the shared tool that asks for input"
+        }
         checkTitle={checkTitle(checkId)}
         onOverrideChange={(next) => {
           const all = { ...probes };

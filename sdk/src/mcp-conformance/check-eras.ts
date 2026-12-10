@@ -157,6 +157,7 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "modern-param-header-mismatch": ["modern"],
   "modern-param-header-base64-decoded": ["modern"],
   "modern-param-header-missing-rejected": ["modern"],
+  "modern-missing-name-header-error-code": ["modern"],
   "modern-param-header-not-expected-when-absent": ["modern"],
   "progress-values-increase": ["legacy", "modern"],
   "progress-token-from-active-request": ["legacy", "modern"],

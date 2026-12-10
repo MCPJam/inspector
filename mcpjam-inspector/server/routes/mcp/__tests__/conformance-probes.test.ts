@@ -98,6 +98,7 @@ describe("POST /api/mcp/conformance/protocol probe tools", () => {
       },
       loggingCapabilityProbe: { toolName: "capability-logs" },
       streamNotificationsProbe: { toolName: "stream-logs" },
+      missingNameHeaderErrorCodeProbe: { toolName: "hello" },
       inputRequiredProbe: { toolName: "ask-user" },
       serverRequestsProbe: { toolName: "s501-ask" },
       inputRequestKeysProbe: { toolName: "s500-ask" },
@@ -115,6 +116,7 @@ describe("POST /api/mcp/conformance/protocol probe tools", () => {
         },
         loggingCapabilityProbe: { toolName: "capability-logs" },
         streamNotificationsProbe: { toolName: "stream-logs" },
+        missingNameHeaderErrorCodeProbe: { toolName: "hello" },
         inputRequiredProbe: { toolName: "ask-user" },
         serverRequestsProbe: { toolName: "s501-ask" },
         inputRequestKeysProbe: { toolName: "s500-ask" },
@@ -152,6 +154,7 @@ describe("POST /api/mcp/conformance/protocol probe tools", () => {
     expect(input.logProbe).toBeUndefined();
     expect(input.loggingCapabilityProbe).toBeUndefined();
     expect(input.streamNotificationsProbe).toBeUndefined();
+    expect(input.missingNameHeaderErrorCodeProbe).toBeUndefined();
     expect(input.logLevelFilteringProbe).toBeUndefined();
     expect(input.inputRequiredProbe).toBeUndefined();
     expect(input.toolCallProbe).toBeUndefined();
