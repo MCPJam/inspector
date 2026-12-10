@@ -392,6 +392,10 @@ export const OAUTH_CHECK_SOURCES = {
   oauth_as_metadata_content_type: everyEra(
     "https://www.rfc-editor.org/rfc/rfc8414#section-3.2"
   ),
+  oauth_as_metadata_issuer_match: {
+    legacy: "https://www.rfc-editor.org/rfc/rfc8414#section-3.3",
+    modern: `${MODERN_AUTHORIZATION}/authorization-server-discovery#authorization-server-metadata-discovery`,
+  },
   oauth_iss_advertised_when_sent: {
     modern: `${MODERN_AUTHORIZATION}#authorization-response-validation`,
   },
