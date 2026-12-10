@@ -86,6 +86,7 @@ import {
   SelectItem,
   SelectTrigger,
 } from "@mcpjam/design-system/select";
+import { HistoryAccessNotice } from "@/components/billing/HistoryAccessNotice";
 import { cn } from "@/lib/utils";
 import { formatDuration, formatRunId, formatTime } from "./helpers";
 import { CiMetadataDisplay } from "./ci-metadata-display";
@@ -1113,6 +1114,7 @@ export function ProjectRunsTable({
             )}
           </div>
         </div>
+        <HistoryAccessNotice className="mb-3" />
         {!historyMetricsEnabled && (
           <RunHistorySummary aria-label="Filtered run summary">
             <RunHistoryStat value={filtered.length} label="runs shown" />

@@ -476,6 +476,15 @@ export function getEvalIterationLimitFromError(
   };
 }
 
+export const HISTORY_ACCESS_LIMITED_ERROR_CODE = "HISTORY_ACCESS_LIMITED";
+export const HISTORY_ACCESS_UPGRADE_COPY =
+  "Last 7 days. Upgrade to access full history.";
+
+export function isHistoryAccessLimitedError(error: unknown): boolean {
+  const payload = extractBillingErrorPayload(error);
+  return payload?.code === HISTORY_ACCESS_LIMITED_ERROR_CODE;
+}
+
 export function getBillingErrorMessage(
   error: unknown,
   fallback: string,
@@ -487,6 +496,10 @@ export function getBillingErrorMessage(
     // lives on `err.data`; `err.message` is the redacted "Server Error"/Request
     // ID string, which reads as a crash rather than "fix this field".
     return convexErrMessage(error, fallback);
+  }
+
+  if (payload.code === HISTORY_ACCESS_LIMITED_ERROR_CODE) {
+    return HISTORY_ACCESS_UPGRADE_COPY;
   }
 
   if (payload.code === "COLLABORATIVE_EDITING_REQUIRED") {

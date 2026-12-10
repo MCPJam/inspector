@@ -39,6 +39,7 @@ import { useQuery, useMutation } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import { Plus, Sparkles } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
+import { HistoryAccessNotice } from "@/components/billing/HistoryAccessNotice";
 import { Sheet, SheetContent, SheetTitle } from "@mcpjam/design-system/sheet";
 import { Label } from "@mcpjam/design-system/label";
 import { Textarea } from "@mcpjam/design-system/textarea";
@@ -958,6 +959,10 @@ export function SwarmsTab({
         // anything in it.
         showCreate={personas !== undefined && personas.length > 0}
         onNewSwarm={() => navigate(swarmsCreatePath)}
+      />
+      <HistoryAccessNotice
+        organizationId={organizationId}
+        className="mx-6 mt-3 shrink-0"
       />
       <div className="flex min-h-0 flex-1">
         {viewMode === "overview" ? (

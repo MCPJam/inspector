@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "convex/react";
 import { Button } from "@mcpjam/design-system/button";
+import { HistoryAccessNotice } from "@/components/billing/HistoryAccessNotice";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadingState } from "@/components/evals/LoadingState";
 import { FlaskConical, Loader2 } from "lucide-react";
@@ -305,6 +306,7 @@ export function ConformanceHistory({
         onServerFilterChange={changeServerFilter}
         serverNames={serverNames}
       />
+      <HistoryAccessNotice />
 
       {/* Always in the DOM, out of the flow: the sorted header's spinner is
           what sighted users see, so the table never shifts for this. */}

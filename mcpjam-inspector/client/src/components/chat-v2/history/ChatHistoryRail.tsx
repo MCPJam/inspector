@@ -37,6 +37,7 @@ import {
   resolveProjectThreadOwnerAvatar,
 } from "./project-thread-owner-avatar";
 import { ConvertChatSessionDialog } from "./convert-chat-session-dialog";
+import { HistoryAccessNotice } from "@/components/billing/HistoryAccessNotice";
 
 /** Delays (ms) after a turn completes to re-fetch list while backend ingestion may still be running. */
 const HISTORY_REFETCH_RETRY_DELAYS_MS = [250, 800, 2000] as const;
@@ -410,6 +411,7 @@ export function ChatHistoryRail({
 
             {enabled && !loading && !error && (
               <>
+                <HistoryAccessNotice variant="compact" className="mb-2" />
                 <div className={isAuthenticated ? "mb-1" : undefined}>
                   <ThreadSection
                     headingId="chat-history-my-threads-heading"

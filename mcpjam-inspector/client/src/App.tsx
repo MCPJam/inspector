@@ -6,6 +6,7 @@ import { serverHasSignIn } from "./components/connection/server-auth";
 import { projectTransitionRecovery } from "./lib/auth/project-transition-recovery";
 import { useProjectTransitionRecovery } from "./hooks/use-project-transition-recovery";
 import { PricingFeatureSignInGate } from "./components/billing/PricingFeatureSignInGate";
+import { setActiveBillingOrganizationId } from "./components/billing/HistoryAccessNotice";
 import { useCurrentPathname } from "./lib/app-navigation";
 import { isCaniuseLandingHost } from "./lib/vanity-landing-hosts";
 import { SettingsDraftProvider } from "./components/settings/SettingsDraftProvider";
@@ -3914,6 +3915,7 @@ export default function App() {
   });
   usePostHogOrgContext(activeOrganizationId);
   useSentryOrgContext(activeOrganizationId);
+  setActiveBillingOrganizationId(activeOrganizationId ?? null);
   const oauthDebuggerServersRef = useRef(appState.servers);
   oauthDebuggerServersRef.current = appState.servers;
   const projectServersRef = useRef(projectServers);

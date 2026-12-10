@@ -121,9 +121,9 @@ export function buildV2ComparePlanSections(
         ),
         row("Skills", check),
         row("WebMCP", check),
-        row("Eval history", text("30 days"), text("Unlimited")),
+        row("Eval history", text("Last 7 days"), text("Unlimited")),
         row("Triage Insights", check),
-        row("Traces history", text("30 days"), text("Unlimited")),
+        row("Traces history", text("Last 7 days"), text("Unlimited")),
       ],
     },
     {
