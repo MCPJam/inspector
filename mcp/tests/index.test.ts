@@ -102,14 +102,14 @@ afterEach(() => {
   clearCallerFeaturesCache();
 });
 
-async function authkitToken(audience = `${ORIGIN}/mcp`): Promise<string> {
+async function authkitToken(audience: string | string[] = `${ORIGIN}/mcp`, subject = "user_123"): Promise<string> {
   // Audienced to this server's resource identifier — what AuthKit mints for a
   // third-party MCP client such as Claude Code.
   return new SignJWT({})
     .setProtectedHeader({ alg: "RS256", kid: "authkit" })
     .setIssuer(AUTHKIT_ISSUER)
     .setAudience(audience)
-    .setSubject("user_123")
+    .setSubject(subject)
     .setIssuedAt()
     .setExpirationTime("1h")
     .sign(authkitKey);
@@ -188,7 +188,7 @@ describe("dedicated Reports connection", () => {
     stubOutboundFetch();
     const metadata = await worker.fetch(new Request(origin + "/.well-known/oauth-protected-resource/mcp"), env);
     expect((await metadata.json()).resource).toBe(origin + "/mcp");
-    for (const bearer of [undefined, await guestToken(), await authkitToken(), await authkitToken(CLIENT_ID)]) {
+    for (const bearer of [undefined, await guestToken(), await authkitToken(), await authkitToken(CLIENT_ID), await authkitToken([origin + "/mcp", CLIENT_ID]), await authkitToken(origin + "/mcp","agent_reg_fixture")]) {
       const denied = await send("tools/list", {}, bearer);
       expect(denied.status).toBe(401);
       expect(denied.headers.get("www-authenticate")).toContain(origin + "/.well-known/oauth-protected-resource/mcp");
