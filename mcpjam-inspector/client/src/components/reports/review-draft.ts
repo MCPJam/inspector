@@ -6,6 +6,7 @@
  */
 import {
   EVALUATION_REPORT_BLOCKING_DISAGREEMENTS,
+  EVALUATION_REPORT_VERDICT_SAMPLE_SIZE,
   evaluationReportPublishBlockers,
   type EvaluationReport,
   type EvaluationReportFinding,
@@ -144,6 +145,27 @@ export function reviewBlockers(
     blockers.push(
       `With ${EVALUATION_REPORT_BLOCKING_DISAGREEMENTS} or more disagreements, this draft can't be published. Re-draft it instead.`,
     );
+  }
+  const excluded = new Set(
+    summary.flagged
+      .filter((row) => row.decision === "exclude")
+      .map((row) => row.runId),
+  );
+  if (excluded.size) {
+    const judged = document.runs.filter(
+      (run) =>
+        !excluded.has(run.id) &&
+        (run.status === "pass" || run.status === "fail"),
+    );
+    const remaining = summary.sample.filter((row) => !excluded.has(row.runId));
+    if (
+      remaining.length <
+      Math.min(EVALUATION_REPORT_VERDICT_SAMPLE_SIZE, judged.length)
+    ) {
+      blockers.push(
+        "Re-draft to review a replacement for the excluded verdict.",
+      );
+    }
   }
   const unanswered = count("sample_unanswered");
   if (unanswered > 0) {

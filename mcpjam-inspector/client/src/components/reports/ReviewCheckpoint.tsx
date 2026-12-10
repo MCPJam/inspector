@@ -216,14 +216,17 @@ function DraftReview(props: ReportPageProps & { version: ReportVersion }) {
             continueReport(projectId, report.reportId, {
               step: "report_review",
               action: "approve",
+              version: version.version,
               ...(review ? { review } : {}),
             })
           }
         >
-          {summary.blocked ? (
+          {summary.blocked ||
+          summary.flagged.some((row) => row.decision === "exclude") ? (
             <Redraft
               projectId={projectId}
               reportId={report.reportId}
+              version={version.version}
               summary={summary}
             />
           ) : (
@@ -273,10 +276,12 @@ function reviewTodos(summary: ReviewSummary): CheckpointTodo[] {
 function Redraft({
   projectId,
   reportId,
+  version,
   summary,
 }: {
   projectId: string;
   reportId: string;
+  version: number;
   summary: ReviewSummary;
 }) {
   const [redrafting, setRedrafting] = useState(false);
@@ -289,6 +294,7 @@ function Redraft({
       await continueReport(projectId, reportId, {
         step: "report_review",
         action: "redraft",
+        version,
         ...(review ? { review } : {}),
       });
     } catch (error) {
@@ -299,9 +305,11 @@ function Redraft({
   };
   return (
     <div className="space-y-2" data-testid="redraft">
-      <p className="font-medium text-foreground">
-        You disagree with {countOf(summary.disagreements, "sampled verdict")}
-      </p>
+      {summary.blocked ? (
+        <p className="font-medium text-foreground">
+          You disagree with {countOf(summary.disagreements, "sampled verdict")}
+        </p>
+      ) : null}
       <p>
         Re-drafting takes a new sample from the same sessions and keeps your
         exclusions and severities.

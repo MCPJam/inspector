@@ -123,6 +123,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   ports = {
     continueReport: vi.fn(async () => view()),
+    readReport: vi.fn(async () => view()),
     recordLaunch: vi.fn(async ({ outcome }: { outcome: LaunchOutcome }) =>
       view({ step: outcome.status === "launched" ? "running" : "launching" }),
     ),
@@ -270,8 +271,7 @@ describe("continueReport", () => {
       status: "failed",
       error: {
         code: "INTERNAL_ERROR",
-        message:
-          "Couldn't start the swarm run. Something went wrong on our side. Try again in a minute.",
+        message: "Couldn't start the swarm run. Try again in a minute.",
       },
     });
     expect(JSON.stringify(outcome)).not.toContain("fetch failed");
@@ -360,14 +360,27 @@ describe("continueReport", () => {
     expect(ports.launchSwarm).not.toHaveBeenCalled();
   });
 
-  it("passes on a failure to record the launch", async () => {
-    const refusal = new WebRouteError(
-      409,
-      ErrorCode.CONFLICT,
-      "Already launched.",
-    );
-    ports.recordLaunch.mockRejectedValue(refusal);
-    await expect(continueReport(APPROVE, ports)).rejects.toBe(refusal);
+  it("records a retryable failure when both runs started but their IDs could not be saved", async () => {
+    ports.recordLaunch.mockRejectedValueOnce(new Error("write failed"));
+    const result = await continueReport(APPROVE, ports);
+    expect(result.step).toBe("launching");
+    expect(ports.recordLaunch).toHaveBeenLastCalledWith({
+      reportId: "rep_1",
+      expectedAttempt: 0,
+      outcome: {
+        status: "failed",
+        error: expect.objectContaining({ code: "LAUNCH_RECORD_FAILED" }),
+      },
+    });
     expect(ports.launchSwarm).toHaveBeenCalledTimes(1);
+    expect(ports.startConformance).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves the completed write when the acknowledgement was lost", async () => {
+    ports.recordLaunch.mockRejectedValueOnce(new Error("response lost"));
+    ports.readReport.mockResolvedValue(view({ step: "running" }));
+    const result = await continueReport(APPROVE, ports);
+    expect(result.step).toBe("running");
+    expect(ports.recordLaunch).toHaveBeenCalledTimes(1);
   });
 });

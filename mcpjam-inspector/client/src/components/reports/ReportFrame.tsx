@@ -62,7 +62,7 @@ function CancelReport({
       });
       setOpen(false);
     } catch (error) {
-      setFailure(reportWriteFailure("Couldn't cancel the report", error));
+      setFailure(reportWriteFailure("Couldn't cancel the report. Try again.", error));
     } finally {
       setCancelling(false);
     }
