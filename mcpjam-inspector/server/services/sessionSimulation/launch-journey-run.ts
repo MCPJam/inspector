@@ -366,8 +366,9 @@ async function createAndStartJourneyRun(
   // background credential. Membership and rollout are rechecked per session.
   // The harnesses the wave's targets use, so the launch can declare which of
   // them this runner will execute locally.
+  const localHarness = deps.bindJourneyBearer ? { eligibleHarnessIds: [] } : deps.localHarness;
   let waveHarnesses: Array<string | undefined> = [];
-  if (input.waveId) {
+  if (input.waveId && localHarness?.eligibleHarnessIds.length !== 0) {
     const client = createConvexClient(deps.bearerToken);
     const journey = await client.query("journeys:getJourney" as never, {
       projectId: input.projectId, journeyRefId: input.journeyRefId,
@@ -391,7 +392,7 @@ async function createAndStartJourneyRun(
       bearer: deps.bearerToken,
       projectId: input.projectId,
       harnesses: waveHarnesses,
-      preResolved: deps.localHarness,
+      preResolved: localHarness,
     });
   const localEnabled = localHarnessIds.length > 0;
 
