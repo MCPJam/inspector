@@ -74,3 +74,19 @@ test("rules repeated across skills stay identical", () => {
     }
   }
 });
+
+test("Cloud spending guidance covers billable imports and experiment starts", () => {
+  const skill = readFileSync(path.join(skillsRoot, CLOUD), "utf8");
+  const spending =
+    skill.split("## Spending and irreversible actions")[1]?.split("\n## ")[0] ??
+    "";
+  assert.match(
+    spending,
+    /before any action that spends credits or consumes quota/,
+  );
+  assert.match(spending, /cloud eval cases import.*a retry can bill again/);
+  assert.match(
+    spending,
+    /cloud eval description-experiment start.*launches two paid arms; proposing does not start them/,
+  );
+});

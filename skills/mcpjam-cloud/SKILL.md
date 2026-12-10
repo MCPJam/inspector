@@ -120,11 +120,12 @@ Values are write-only: no command prints one. Pass a value with `--value-file`, 
 
 ## Spending and irreversible actions
 
-Confirm with the user before the first of these in a conversation, naming the project and what it multiplies out to:
+Get the user's confirmation before any action that spends credits or consumes quota, or that makes the shared-state changes below. Name the project, the scope, and what drives the cost (for example, cases × iterations or the number of experiment arms). Confirm again if the project, scope, or expected spend changes, or if retrying can bill again. The table gives examples, not an exhaustive list.
 
 | Spends credits or daily quota | Changes or removes shared state |
 |---|---|
 | `cloud eval run`, `eval rerun`, `eval judge`, `eval judge-backtest`, `eval cases run` | `cloud projects delete`, `eval delete`, `clients delete`, `images delete`, `secrets rm`, `trace-destinations rm` |
+| `cloud eval cases import` (a retry can bill again), `cloud eval description-experiment start` (launches two paid arms; proposing does not start them) | |
 | `cloud goals run` | `cloud studies rotate-link` (the old link stops working for everyone at once), `studies unpublish`, `studies guest-execution` |
 | `cloud sessions send` (every turn is a model call; `--tool-mode auto` can make the servers take real actions) | `cloud images use`, `images reset` (wipe the user's computer) |
 | `goals request-insights`, `studies request-insights`, `personas generate`, `goals generate` (daily quotas) | `cloud tunnel` on an existing server name (repoints it), `trace-destinations backfill` (a large window is a lot of vendor ingest) |
