@@ -788,6 +788,7 @@ export class TaskGroupRunner extends TaskOperations {
             inputSnapshots,
             repeatedInputKeys,
             createdTaskId,
+            creationResult,
             noTask,
             selected,
             checks,
