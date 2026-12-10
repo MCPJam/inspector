@@ -57,8 +57,10 @@ async function run(options: {
   callResult?: number;
   /** The tool call never answers, so the check's timer ends it. */
   callHangs?: boolean;
-  /** The tool call opens a stream that breaks before any reply. */
-  callStreamBreaks?: boolean;
+  /** The tool call opens a stream that breaks before any reply, with this status. */
+  callStreamBreaks?: number;
+  /** The tool call answers this status with this JSON body. */
+  callJson?: { status: number; body: unknown };
   customHeaders?: Record<string, string>;
   /** Replace server/discover's capabilities with this value. */
   capabilities?: unknown;
@@ -120,8 +122,14 @@ async function run(options: {
           },
         });
         return new Response(body, {
-          status: 200,
+          status: options.callStreamBreaks,
           headers: { "Content-Type": "text/event-stream" },
+        });
+      }
+      if (options.callJson) {
+        log.push("tools/call (scripted body)");
+        return Response.json(options.callJson.body, {
+          status: options.callJson.status,
         });
       }
       if (options.callResult) {
@@ -183,7 +191,7 @@ describe("S124 an Mcp-Param header is compared with the body (2026-07-28)", () =
     [200, -32020],
     [400, -32600],
     [422, -32602],
-    [403, -32001],
+    [500, -32603],
   ])(
     "P1: passes a refusal with HTTP %i and %i: the shape of the refusal is S123's rule",
     async (status, code) => {
@@ -223,9 +231,31 @@ describe("S124 an Mcp-Param header is compared with the body (2026-07-28)", () =
   it("fails a 200 with no JSON-RPC answer without claiming the tool ran", async () => {
     const { check } = await run({ callPage: 200, toolCalls: EU });
     expect(check.status).toBe("failed");
-    expect(check.error?.message).toContain("answered it with HTTP 200 and no error.");
+    expect(check.error?.message).toContain(
+      "answered it with HTTP 200 and no JSON-RPC reply to the call."
+    );
     expect(check.error?.message).not.toContain("the tool ran");
   });
+
+  it.each([
+    ["no JSON-RPC envelope", { error: { code: 123, message: "unavailable" } }],
+    [
+      "another request's id",
+      { jsonrpc: "2.0", id: 1, error: { code: -32020, message: "Header mismatch" } },
+    ],
+    [
+      "a notification",
+      { jsonrpc: "2.0", method: "notifications/message", params: { level: "info", data: "hi" } },
+    ],
+  ])(
+    "fails a 200 whose only error-like body has %s: it is not a reply to the call",
+    async (_label, body) => {
+      const { check, log } = await run({ callJson: { status: 200, body }, toolCalls: EU });
+      expect(check.status).toBe("failed");
+      expect(check.error?.message).toContain("no JSON-RPC reply to the call");
+      expect(calls(log)).toEqual(["tools/call (scripted body)"]);
+    }
+  );
 
   it("S1: is not applicable without a tool call, and sends none", async () => {
     const { check, log } = await run({});
@@ -379,11 +409,42 @@ describe("S124 an Mcp-Param header is compared with the body (2026-07-28)", () =
     expect(calls(log)).toEqual(["tools/call (no answer)"]);
   });
 
-  it("could not run when the answer stream breaks before any reply", async () => {
-    const { check, log } = await run({ callStreamBreaks: true, toolCalls: EU });
+  it.each([200, 400])(
+    "could not run when an HTTP %i answer stream breaks before any reply",
+    async (status) => {
+      const { check, log } = await run({ callStreamBreaks: status, toolCalls: EU });
+      expect(verdict(check)).toBe("could-not-run");
+      expect(check.error?.message).toContain("ended before a JSON-RPC reply");
+      expect(calls(log)).toEqual(["tools/call (broken stream)"]);
+    }
+  );
+
+  it.each([401, 403, 429])(
+    "could not run when the call is answered HTTP %i with a JSON-RPC error: the header was never judged",
+    async (status) => {
+      const { check, log } = await run({ callError: { status, code: -32001 }, toolCalls: EU });
+      expect(verdict(check)).toBe("could-not-run");
+      expect(check.details).toMatchObject({ httpStatus: status, jsonRpcCode: -32001 });
+      expect(calls(log)).toEqual(["tools/call (scripted error)"]);
+    }
+  );
+
+  it("reports the missing login when the call is answered 401 with a JSON-RPC error", async () => {
+    const { check } = await run({ callError: { status: 401, code: -32001 }, toolCalls: EU });
     expect(verdict(check)).toBe("could-not-run");
-    expect(check.error?.message).toContain("ended before a JSON-RPC reply");
-    expect(calls(log)).toEqual(["tools/call (broken stream)"]);
+    expect(check.details).toMatchObject({ httpStatus: 401, authorizationRequired: true });
+  });
+
+  it("could not run when a 502 carries only a JSON-RPC notification, not a reply", async () => {
+    const { check } = await run({
+      callJson: {
+        status: 502,
+        body: { jsonrpc: "2.0", method: "notifications/message", params: { level: "error", data: "down" } },
+      },
+      toolCalls: EU,
+    });
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain("HTTP 502");
   });
 
   it.each([401, 502])(

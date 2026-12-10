@@ -30,10 +30,9 @@ import {
 } from "../../mcp-client-manager/mcp-header-mirror.js";
 import type { MCPCheckResult } from "../types.js";
 import {
-  answeredInFrontOfServer,
   inFrontOfServerMessage,
-  jsonRpcError,
-  jsonRpcResult,
+  jsonRpcMessages,
+  type JsonRpcErrorShape,
   type RawHttpResult,
 } from "../raw-http.js";
 import {
@@ -48,6 +47,60 @@ type CheckMetadata = Parameters<typeof passedResult>[0];
 
 /** The value a string header carries instead of the body's. */
 const OTHER_STRING = "mcpjam-mismatch";
+
+/** The JSON-RPC id of the check's tools/call. */
+export const MISMATCH_PROBE_REQUEST_ID = 8124;
+
+/**
+ * HTTP statuses that ask for something first: a login (401), a scope or
+ * permission (403), or a wait (429). A call answered with one may have been
+ * turned down for that before the header was ever compared with the body,
+ * even when the answer is a JSON-RPC error.
+ */
+const ASKS_FIRST_STATUSES = new Set([401, 403, 429]);
+
+/** The server's JSON-RPC reply to the check's call: its error or its result. */
+interface CallReply {
+  error?: JsonRpcErrorShape;
+  result?: Record<string, unknown>;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+/**
+ * The JSON-RPC response to the check's call, if the answer carried one: a
+ * `jsonrpc: "2.0"` message with the call's id and a result or a well-formed
+ * error. A notification, a reply to another id, or an `error` field outside
+ * a JSON-RPC response is not the server answering this call.
+ */
+function replyToCall(result: RawHttpResult): CallReply | undefined {
+  for (const message of jsonRpcMessages(result)) {
+    const response = asRecord(message);
+    if (
+      response?.jsonrpc !== "2.0" ||
+      response.id !== MISMATCH_PROBE_REQUEST_ID
+    ) {
+      continue;
+    }
+    const payload = asRecord(response.result);
+    if (payload) return { result: payload };
+    const error = asRecord(response.error);
+    if (
+      error &&
+      typeof error.code === "number" &&
+      typeof error.message === "string"
+    ) {
+      return {
+        error: { code: error.code, message: error.message, data: error.data },
+      };
+    }
+  }
+  return undefined;
+}
 
 /** The call the check sends, and the header whose value it changes. */
 interface MismatchProbe {
@@ -178,7 +231,7 @@ export async function runParamHeaderMismatchRejectedCheck(
   if (badArgs) return badArgs;
 
   const result = await deps.send(probe.fixture, probe.paramHeaders);
-  const error = jsonRpcError(result);
+  const reply = replyToCall(result);
   const details = {
     probedTool: toolName,
     header: probe.header,
@@ -186,37 +239,52 @@ export async function runParamHeaderMismatchRejectedCheck(
     bodyArgument: `arguments.${probe.argument}`,
     expectedHeader: `${probe.header}: ${probe.expected}`,
     httpStatus: result.status,
-    jsonRpcCode: error?.code,
-    jsonRpcMessage: error?.message,
+    jsonRpcCode: reply?.error?.code,
+    jsonRpcMessage: reply?.error?.message,
   };
-  // A bare 400 is the status the spec names for this refusal, so the server
-  // refused the call itself. Any other bare non-2xx came from in front of it.
-  if (answeredInFrontOfServer(result, 400)) {
+  // A login, scope or rate-limit answer says nothing about the header, even
+  // with a JSON-RPC error. A 401 keeps its status, so the run reports the
+  // missing login.
+  if (ASKS_FIRST_STATUSES.has(result.status)) {
     return couldNotRunResult(
       meta,
-      inFrontOfServerMessage(`tools/call ${toolName}`, result),
+      `tools/call ${toolName} was answered with HTTP ${result.status}, which asks for a login, a permission or a wait first, so whether the server compares the header with the body is unknown.`,
       details
     );
   }
-  // A JSON-RPC result means the tool ran, whatever the HTTP status.
-  const executed = jsonRpcResult(result) !== undefined;
-  const accepted = !error && result.status >= 200 && result.status < 300;
-  if (!executed && !accepted) {
+  // A JSON-RPC error to the call means the server refused it. A result means
+  // the tool ran, whatever the HTTP status, and is graded below.
+  if (reply?.error) {
     return passedResult(meta, Date.now() - startedAt, details);
   }
-  // An answer stream that broke before any reply shows neither a refusal nor
-  // a result: the server may have been about to send either.
-  if (!executed && result.bodyError !== undefined) {
-    return couldNotRunResult(
-      meta,
-      `tools/call ${toolName} was answered with HTTP ${result.status}, but the answer ended before a JSON-RPC reply, so whether the server refused the call is unknown.`,
-      details
-    );
+  if (!reply) {
+    // An answer stream that broke before any reply shows neither a refusal
+    // nor a result: the server may have been about to send either.
+    if (result.bodyError !== undefined) {
+      return couldNotRunResult(
+        meta,
+        `tools/call ${toolName} was answered with HTTP ${result.status}, but the answer ended before a JSON-RPC reply, so whether the server refused the call is unknown.`,
+        details
+      );
+    }
+    // A bare 400 is the status the spec names for this refusal, so the server
+    // refused the call itself. Any other non-2xx with no reply to the call
+    // came from in front of it.
+    if (result.status === 400) {
+      return passedResult(meta, Date.now() - startedAt, details);
+    }
+    if (result.status < 200 || result.status >= 300) {
+      return couldNotRunResult(
+        meta,
+        inFrontOfServerMessage(`tools/call ${toolName}`, result),
+        details
+      );
+    }
   }
   const sent = `${probe.header}: ${probe.sent}, which does not match arguments.${probe.argument} in the body (a client sends ${probe.header}: ${probe.expected})`;
-  const answer = executed
+  const answer = reply?.result
     ? `answered it with HTTP ${result.status} and a result, so the tool ran`
-    : `answered it with HTTP ${result.status} and no error`;
+    : `answered it with HTTP ${result.status} and no JSON-RPC reply to the call`;
   return failedResult(
     meta,
     Date.now() - startedAt,

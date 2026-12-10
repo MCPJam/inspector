@@ -115,7 +115,10 @@ import {
   runParamHeaderMissingCheck,
   withoutCustomHeader,
 } from "./param-header-missing.js";
-import { runParamHeaderMismatchRejectedCheck } from "./param-header-mismatch-rejected.js";
+import {
+  MISMATCH_PROBE_REQUEST_ID,
+  runParamHeaderMismatchRejectedCheck,
+} from "./param-header-mismatch-rejected.js";
 import {
   INPUT_REQUEST_CAPABILITIES,
   couldNotRunOnTimeout,
@@ -3203,7 +3206,7 @@ async function runModernCheck(
           // same name.
           send: (fixture, paramHeaders) =>
             modernProbe(ctx, {
-              id: 8124,
+              id: MISMATCH_PROBE_REQUEST_ID,
               method: "tools/call",
               params: { name: fixture.toolName, arguments: fixture.arguments ?? {} },
               name: fixture.toolName,
