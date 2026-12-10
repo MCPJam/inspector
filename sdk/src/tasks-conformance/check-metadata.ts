@@ -10,6 +10,13 @@ export const CHECK_METADATA: Record<
     description:
       'A task-eligible tools/call returns either a normal tool result or a flat CreateTaskResult with resultType "task" and a server-generated taskId.',
   },
+  "tasks-created-task-readable": {
+    id: "tasks-created-task-readable",
+    category: "creation",
+    title: "Created Task Is Readable Right Away",
+    description:
+      "The server returns a new task only once tasks/get can read it. A tasks/get sent right after the task is created gets the task.",
+  },
   "tasks-undeclared-creation-refused": {
     id: "tasks-undeclared-creation-refused",
     category: "creation",
@@ -58,6 +65,13 @@ export const CHECK_METADATA: Record<
     title: "Status Payload Shape",
     description:
       "Each observed task status carries the payload its status requires: `result` on completed, `error` on failed, `inputRequests` on input_required.",
+  },
+  "tasks-get-status-valid": {
+    id: "tasks-get-status-valid",
+    category: "lifecycle",
+    title: "Task Read Includes A Valid Status",
+    description:
+      "Every tasks/get answer includes the task's status, and it is one of working, input_required, completed, failed or cancelled.",
   },
   "tasks-cancel-ack-shape": {
     id: "tasks-cancel-ack-shape",

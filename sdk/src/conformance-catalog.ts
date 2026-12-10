@@ -182,6 +182,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "An accepted notification-only POST returns HTTP 202 Accepted with no body. An HTTP error leaves acceptance unverified.",
   },
+  "notification-refusal-http-error": {
+    title: "Notification Refusal Uses HTTP Error",
+    description:
+      "A server that cannot accept a notification answers with an HTTP error status like 400, not with HTTP 200 and a JSON-RPC error.",
+  },
   "get-stream-or-405": {
     title: "GET Opens SSE Or Returns 405",
     description:
@@ -316,6 +321,16 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "A request with no MCP-Protocol-Version header is refused with HTTP 400 and the HeaderMismatch error (-32020), unless the server still serves clients older than 2025-06-18.",
   },
+  "modern-missing-client-capabilities-rejected": {
+    title: "Missing Client Capabilities Rejected",
+    description:
+      "A request with no client capabilities in its _meta is refused with the Invalid params error (-32602).",
+  },
+  "modern-missing-meta-rejected": {
+    title: "Missing _meta Rejected",
+    description:
+      "A request with no _meta is refused with the Invalid params error (-32602).",
+  },
   "modern-header-names-case-insensitive": {
     title: "Header Names Are Case-Insensitive",
     description:
@@ -425,6 +440,11 @@ export const APPS_CHECK_CATALOG = {
     description:
       "UI resource metadata uses valid csp, permissions, domain, and prefersBorder shapes.",
   },
+  "ui-tool-result-content-present": {
+    title: "UI Tool Result Has Content",
+    description:
+      "A tool that shows a UI still returns at least one content item in its result.",
+  },
 } as const satisfies Record<MCPAppsCheckId, ConformanceCheckInfo>;
 
 /** Tasks suite. Keys follow `MCP_TASKS_CHECK_IDS` order. */
@@ -433,6 +453,11 @@ export const TASKS_CHECK_CATALOG = {
     title: "Result Type Discipline",
     description:
       'A task-eligible tools/call returns either a normal tool result or a flat CreateTaskResult with resultType "task" and a server-generated taskId.',
+  },
+  "tasks-created-task-readable": {
+    title: "Created Task Is Readable Right Away",
+    description:
+      "The server returns a new task only once tasks/get can read it. A tasks/get sent right after the task is created gets the task.",
   },
   "tasks-undeclared-creation-refused": {
     title: "Undeclared Task Creation Refused",
@@ -468,6 +493,11 @@ export const TASKS_CHECK_CATALOG = {
     title: "Status Payload Shape",
     description:
       "Each observed task status carries the payload its status requires: `result` on completed, `error` on failed, `inputRequests` on input_required.",
+  },
+  "tasks-get-status-valid": {
+    title: "Task Read Includes A Valid Status",
+    description:
+      "Every tasks/get answer includes the task's status, and it is one of working, input_required, completed, failed or cancelled.",
   },
   "tasks-cancel-ack-shape": {
     title: "Cancel Acknowledged With An Empty Result",
