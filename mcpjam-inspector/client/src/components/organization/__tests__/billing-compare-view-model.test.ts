@@ -109,7 +109,7 @@ describe("buildComparePlanSectionsFromCatalog", () => {
       enterprise: { kind: "check" },
     });
     expect(rows.find(({ label }) => label === "Eval history")).toMatchObject({
-      free: { kind: "text", text: "Last 7 days" },
+      free: { kind: "text", text: "7 days" },
       pro: { kind: "text", text: "Unlimited" },
     });
     expect(
