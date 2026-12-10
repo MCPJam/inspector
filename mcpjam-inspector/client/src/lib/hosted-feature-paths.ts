@@ -13,4 +13,7 @@ export const HOSTED_FEATURE_AUTH_PATH_PATTERNS = [
   // server names.
   /^\/api\/v1\/chat-sessions\/[^/]+(\/trace)?$/,
   /^\/api\/v1\/projects\/[^/]+\/servers$/,
+  // The Reports tab exporting a published report version as a PDF
+  // (`components/reports/report-version-api.ts`).
+  /^\/api\/v1\/projects\/[^/]+\/reports\/[^/]+\/export$/,
 ];

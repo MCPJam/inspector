@@ -191,6 +191,7 @@ import {
 import {
   continueReportOperation,
   createReportOperation,
+  exportReportOperation,
   getReportOperation,
   listReportsOperation,
 } from "./report-operations.js";
@@ -19748,6 +19749,7 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   getReportOperation,
   listReportsOperation,
   continueReportOperation,
+  exportReportOperation,
   // Server accounts. Tokens are write-only, and the upload and the update are
   // excluded from the MCP catalog and the agent registry: the upload carries a
   // token in its INPUT, and the default decides which account runs with no

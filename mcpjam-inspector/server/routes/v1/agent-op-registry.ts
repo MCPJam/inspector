@@ -3259,6 +3259,8 @@ export const EXCLUDED_FROM_AGENT: Readonly<Record<string, string>> = {
     "No v1 route lists reports yet, so the read would 404 until the reports routes are mounted.",
   continue_report:
     "No v1 route answers a report's step yet. Approving goals_review launches paid runs, so its entry needs a proposal.",
+  export_report:
+    "Its route is mounted, but the agent can't find a report to export until list_reports and get_report have routes. It joins the registry with them.",
 };
 
 const DIRECT_ENTRIES = AGENT_OP_REGISTRY.filter(

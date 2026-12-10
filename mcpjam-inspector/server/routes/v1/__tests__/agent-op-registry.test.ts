@@ -2278,6 +2278,13 @@ describe("tier derives from operation.risk", () => {
       reason:
         "The same as create_report: no v1 route answers a report's step yet.",
     },
+    export_report: {
+      tier: "excluded",
+      reason:
+        "None derives direct, but the agent has no way to find a report " +
+        "until list_reports and get_report have routes; all five join the " +
+        "registry together.",
+    },
   };
 
   const placementOf = (name: string): Placement | "unregistered" => {

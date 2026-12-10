@@ -162,6 +162,12 @@ const UNDOCUMENTED_GROUPS: ReadonlyArray<UndocumentedGroup> = [
       "post /projects/{projectId}/climbs/{climbId}/rounds",
     ],
   },
+  // Evaluation reports answer to the `evaluation-reports` beta, which the
+  // backend checks on every call: document them when it ships.
+  {
+    features: ["evaluation-reports"],
+    routes: ["post /projects/{projectId}/reports/{reportId}/export"],
+  },
   // Deliberately internal: executing an action a human approved in Slack. The
   // route is reachable ONLY with the bot's `slk_` service credential (see
   // SLACK_ALLOWED_PATHS), its `actionId` is minted server-side per proposal,

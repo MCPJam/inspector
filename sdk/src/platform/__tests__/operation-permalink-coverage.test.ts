@@ -86,6 +86,7 @@ const ROUTE_DEBT_ALLOWLIST: Readonly<Record<string, string>> = {
   get_report: "reports/:reportId",
   list_reports: "reports/:reportId",
   continue_report: "reports/:reportId",
+  export_report: "reports/:reportId",
   // Export destinations have no page in the app yet.
   list_export_destinations:
     "organizations/:organizationId/export-destinations/:destinationId",

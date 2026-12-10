@@ -782,6 +782,8 @@ export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
   get_report: "No v1 route serves a report yet, so chat could only answer with a 404.",
   list_reports: "No v1 route lists reports yet, so chat could only answer with a 404.",
   continue_report: "No v1 route answers a report's step yet, and approving goals_review launches paid runs.",
+  export_report:
+    "The Reports tab exports a version's PDF; chat can't find a report to export until the other report tools join it.",
 };
 
 const OPERATIONS_BY_ID = new Map(
