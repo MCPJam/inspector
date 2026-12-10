@@ -19751,7 +19751,7 @@
           "idempotencyKey": {
             "type": "string",
             "maxLength": 256,
-            "description": "Write-idempotency key. A repeat call with the same key (same actor and suite) returns the EXISTING run instead of creating and billing a second one. The `Idempotency-Key` header carries the same value and WINS over this field: it is the transport-level channel unattended clients control, whereas a body key could be shaped by model output."
+            "description": "Write-idempotency key. A repeat call with the same key (same actor and suite) returns the EXISTING run instead of creating and billing a second one, except when the prior run failed before starting with `stopReason: \"platform_fee_required\"` (retrying with the same key after funding starts a fresh run). The `Idempotency-Key` header carries the same value and WINS over this field: it is the transport-level channel unattended clients control, whereas a body key could be shaped by model output."
           },
           "sourceHash": {
             "type": "string",
@@ -19915,7 +19915,7 @@
           "idempotencyKey": {
             "type": "string",
             "maxLength": 256,
-            "description": "Makes the whole launch replayable. The `runGroupId` is DERIVED from this key and each target's run key is derived from that, so a retry after a crash mid-launch returns the original run ids rather than double-launching the targets that already started. The `Idempotency-Key` header carries the same value and wins over this field."
+            "description": "Makes the whole launch replayable. The `runGroupId` is DERIVED from this key and each target's run key is derived from that, so a retry after a crash mid-launch returns the original run ids rather than double-launching the targets that already started. Targets whose prior run failed before starting with `stopReason: \"platform_fee_required\"` are not replayed and start a fresh run on retry. The `Idempotency-Key` header carries the same value and wins over this field."
           },
           "ephemeralEnvironment": {
             "type": "boolean",
@@ -20018,7 +20018,7 @@
                 },
                 "deduped": {
                   "type": "boolean",
-                  "description": "Present and true when this target REPLAYED an existing run instead of starting one. A replayed run is not executed again, so the target costs no further credits."
+                  "description": "Present and true when this target REPLAYED an existing run instead of starting one. A replayed run is not executed again, so the target costs no further credits. Absent on a fresh launch, including when replacing a prior run that failed before starting with `stopReason: \"platform_fee_required\"`."
                 },
                 "servers": {
                   "type": "array",
@@ -20123,7 +20123,7 @@
           },
           "deduped": {
             "type": "boolean",
-            "description": "Present and true when this request REPLAYED an existing run instead of starting one (an idempotency-key hit, or the short keyless dedupe window). A replayed run is not executed again, so no further credits are spent; read `status` for what that run actually is. Absent on a fresh launch."
+            "description": "Present and true when this request REPLAYED an existing run instead of starting one (an idempotency-key hit, or the short keyless dedupe window). A replayed run is not executed again, so no further credits are spent; read `status` for what that run actually is. Absent on a fresh launch, including when replacing a prior run that failed before starting with `stopReason: \"platform_fee_required\"` (which is skipped by both idempotency-key and keyless dedupe lookup)."
           },
           "runGroupId": {
             "type": "string",

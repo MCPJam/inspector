@@ -236,9 +236,14 @@ to be tuned during the preview.
 
 Other `429`s, the per-minute brakes and daily budgets described with the
 endpoints below, carry `Retry-After` whenever the refusal knows when it
-lifts, which is the ordinary case. Treat it as a hint that is usually there
-rather than a guarantee: a refusal that reaches you without one still needs
-your backoff, so **never** block waiting for a header that may not come.
+lifts and waiting is the right step (for example, per-minute rate limits or
+transient in-flight credit holds with `recovery.action: "wait"`). Credit and
+spend-budget `429` responses with a concrete recovery step (`buy_credits`,
+`upgrade_plan`, `raise_budget`, `ask_admin`, or `contact_support`)
+intentionally omit `Retry-After` and set `isRetryable: false`; read `recovery`
+(with any reset timestamp in `recovery.resetAt`) instead of backing off and
+retrying. For other `429` responses without `Retry-After`, apply your own
+backoff and **never** block waiting for a header that may not come.
 
 ## Endpoints
 

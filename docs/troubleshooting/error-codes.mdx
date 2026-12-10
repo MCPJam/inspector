@@ -787,8 +787,9 @@ a result never silently comes from a different provider than the one recorded.
 The shared free allowance is exhausted or temporarily paused. This limit applies across free usage, not just your account, so it can appear even when your own allowance is untouched.
 
 **Next steps**
-- Wait until the reset time shown in the error, if one is present.
-- Use purchased credits, or add your own API key under **Settings → LLM Providers** for chat.
+- Follow the recovery step in the error message and `recovery` object (for example, upgrading from Free to Pro or buying credits on a paid plan; Free organizations cannot buy credits directly).
+- If a reset time applies, check `recovery.resetAt`. Refusals with a concrete recovery step omit the reset time from error prose and omit `Retry-After`; only `wait` refusals include a retry timer.
+- Add your own API key under **Settings → LLM Providers** for chat.
 
 ### Account suspended
 

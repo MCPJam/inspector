@@ -82,7 +82,7 @@ Handled for you, but worth knowing about if you see one in a log:
 
 - Leases last 30 minutes and are renewed automatically.
 - Each lease has its own spend and call ceiling; the SDK mints a fresh one when it is used up.
-- Your organization's credit balance and spend budget are checked on every call. "Spending limit reached" means add credits; it is not retried.
+- Your organization's credit balance and spend budget are checked on every call. Credit and spend-budget refusals are not retried automatically; they name the required step in `error` and a structured `recovery` object (`buy_credits`, `upgrade_plan`, `raise_budget`, `ask_admin`, or `contact_support`) and omit `Retry-After`. Only `wait` refusals — such as transient in-flight holds (`holds_committed`, 15-second delay) — carry a retry delay.
 - A suite revokes its leases when it finishes. If you build runs by hand, call `releaseMcpjamModelLeases()` in an `afterAll`.
 
 ```typescript

@@ -2743,6 +2743,21 @@ A turn whose spans could not be read reports `spansUnavailable: true` rather tha
 | `--no-spans` | Per-turn summaries without span payloads |
 | `--project <id-or-name>` | Optional project scope |
 
+### `cloud sessions tool-errors`
+
+Group the failed tool calls of a swarm run or an eval run by client, server, tool, failure stage, and cause, with one example call per group. Open an example's session with `cloud sessions trace --session <sessionId>`.
+
+Reads every page (up to 200 sessions per page) and merges them by default; if a page omits groups past its 200-group cap, `countsExact` is `false` and the merged counts are lower bounds. Pass `--single-page` to print one page (whose counts cover only its sessions) and its `nextCursor`.
+
+| Flag | Description |
+|------|-------------|
+| `--swarm-run <swarmRunId>` | Read the sessions of this swarm run. Exactly one of `--swarm-run` or `--eval-run` is required. |
+| `--eval-run <evalRunId>` | Read the iterations of this eval run. Exactly one of `--swarm-run` or `--eval-run` is required. |
+| `--session-limit <n>` | Sessions to read per page (1–200, default 200) |
+| `--cursor <cursor>` | Start from this page's `nextCursor` |
+| `--single-page` | Print one page (whose counts cover only its sessions) and its `nextCursor` |
+| `--project <id-or-name>` | Project name or ID (defaults to the most recently updated project) |
+
 ### `cloud feedback`
 
 Tell the MCPJam team about MCPJam itself: a bug, a missing capability, something confusing, or a docs gap.

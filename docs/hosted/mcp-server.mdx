@@ -200,6 +200,8 @@ descriptions say so:
 | --- | --- |
 | `run_eval_suite`, `run_eval_case` | Model calls for every iteration of every case |
 | `request_eval_run_judge`, `backtest_eval_run_judge` | LLM-as-judge grading |
+| `launch_goal_run`, `launch_swarm_run`, `resume_swarm_run` | Model calls for every session in the goal or swarm run |
+| `request_swarm_run_judge` | LLM-as-judge grading for each queued swarm session |
 | `send_chat_message` | Each Playground message |
 
 These are included with MCPJam and are not charged to you, but they count
