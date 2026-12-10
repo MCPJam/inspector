@@ -61,6 +61,37 @@ export interface PlatformReportSelection {
   testAccount: boolean;
 }
 
+/** A drafted persona and goal, as checkpoint 2 proposes it. */
+export interface PlatformReportDraft {
+  /** Unique in the proposals. */
+  draftId: string;
+  /** The inventory features the goal covers. */
+  featureIds: string[];
+  /** A new persona. Drafts that share one carry the same fields. */
+  persona: { name: string; role: string; notes?: string };
+  goal: { name?: string; goal: string };
+  /** No listed MCP tool obviously does a cited feature. */
+  noMcpTool: boolean;
+}
+
+/**
+ * What checkpoint 2 proposes: the project's goals and personas that cover the
+ * inventory, and drafts for the features they don't.
+ */
+export interface PlatformReportProposals {
+  /** Project goals for the report's server that use at least one feature. */
+  goals: { goalId: string; featureIds: string[] }[];
+  /** Project personas, with the features their matched goals use. */
+  personas: { personaId: string; featureIds: string[] }[];
+  /** Send each one to keep back in `goals.drafts`, edited or not. */
+  drafts: PlatformReportDraft[];
+  /** Features no project goal or draft covers, in inventory order. */
+  uncoveredFeatureIds: string[];
+  /** Why matching or drafting didn't run; then `drafts` is empty. */
+  outcomeReason: string | null;
+  writtenAt: number;
+}
+
 /**
  * One checkpoint approval: who approved it, when, and what they submitted.
  * Checkpoint 3's answers are added when the review step ships.
@@ -80,7 +111,28 @@ export type PlatformReportApproval = {
         renamed: { from: string; to: string }[];
       };
     }
-  | { step: "goals_review"; selection: PlatformReportSelection }
+  | {
+      step: "goals_review";
+      selection: PlatformReportSelection;
+      /** The drafts saved, and the goal and persona each became. */
+      drafts?: {
+        draftId: string;
+        featureIds: string[];
+        goalId: string;
+        personaId: string;
+      }[];
+      /** Against the proposals; null when the report had none. */
+      changes?: {
+        goals: { added: string[]; removed: string[] };
+        /** By draft ID. */
+        drafts: {
+          kept: string[];
+          edited: string[];
+          dropped: string[];
+          added: string[];
+        };
+      } | null;
+    }
   | { step: "report_review" }
 );
 
@@ -130,6 +182,11 @@ export interface PlatformReport extends PlatformReportSummary {
     outcomeReason: string | null;
     writtenAt: number;
   } | null;
+  /**
+   * Checkpoint 2's proposals; null until the generation step finishes, and
+   * absent from a backend that doesn't propose yet.
+   */
+  proposals?: PlatformReportProposals | null;
   selection: PlatformReportSelection | null;
   launch: PlatformReportLaunch | null;
   endRevisionId: string | null;
@@ -162,13 +219,18 @@ export interface PlatformReportInventoryInput {
   }[];
 }
 
-/** A drafted persona and goal to save at checkpoint 2. */
+/**
+ * A drafted persona and goal to save at checkpoint 2: a proposed draft as
+ * returned, edited or not, or a new one.
+ */
 export interface PlatformReportDraftInput {
   draftId: string;
   featureIds: string[];
   persona:
     { personaId: string } | { name: string; role: string; notes?: string };
   goal: { name?: string; goal: string };
+  /** For a proposed draft, the proposal's value is the one saved. */
+  noMcpTool?: boolean;
 }
 
 /** Checkpoint 2's approval: the goals to run, the clients and settings. */

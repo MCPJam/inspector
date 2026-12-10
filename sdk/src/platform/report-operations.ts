@@ -124,14 +124,32 @@ const inventoryInput = z
     "Approving inventory_review: the whole inventory as approved, 1 to 100 features."
   );
 
+const MAX_GOALS = 50;
+
 const draftInput = z.object({
   draftId: text,
   featureIds: z.array(text),
-  persona: z.union([
-    z.object({ personaId: text }),
-    z.object({ name: text, role: text, notes: note.optional() }),
-  ]),
+  persona: z
+    .union([
+      z.object({ personaId: text }),
+      z.object({
+        name: text,
+        role: text,
+        // As the backend takes it, so a proposed draft goes back as returned:
+        // up to 2,000 characters, and empty reads as none.
+        notes: z.string().trim().max(2_000).optional(),
+      }),
+    ])
+    .describe(
+      "The drafted persona as returned, or { personaId } to give the goal an existing persona instead."
+    ),
   goal: z.object({ name: text.optional(), goal: text }),
+  noMcpTool: z
+    .boolean()
+    .optional()
+    .describe(
+      "Whether no listed MCP tool obviously does a cited feature. A proposed draft keeps the proposal's value."
+    ),
 });
 
 const goalsInput = z
@@ -143,14 +161,17 @@ const goalsInput = z
       .describe("Existing personas chosen (list_personas)."),
     goalIds: z
       .array(text)
-      .min(1)
-      .max(50)
-      .describe("Existing goals to run (list_goals)."),
+      .max(MAX_GOALS)
+      .describe(
+        "Existing goals to run (list_goals, or get_report's proposals.goals). May be empty when drafts are sent."
+      ),
     drafts: z
       .array(draftInput)
-      .max(50)
+      .max(MAX_GOALS)
       .optional()
-      .describe("Drafted personas and goals to save and run."),
+      .describe(
+        "Drafted personas and goals to save and run: send get_report's proposals.drafts back as returned, edited or not, leaving out the ones to drop."
+      ),
     environmentIds: z
       .array(text)
       .min(1)
@@ -173,8 +194,12 @@ const goalsInput = z
         "Whether the account connected to the server is a test account. Sessions create prefixed records in it either way."
       ),
   })
+  .refine(({ goalIds, drafts = [] }) => {
+    const goals = goalIds.length + drafts.length;
+    return goals >= 1 && goals <= MAX_GOALS;
+  }, `Choose 1 to ${MAX_GOALS} goals to run, drafts included.`)
   .describe(
-    "Approving goals_review: the goals, clients and launch settings. The test-account answer is required."
+    "Approving goals_review: the goals and drafts to run, 1 to 50 in all, the clients and launch settings. The test-account answer is required."
   );
 
 const reviewInput = z
@@ -298,7 +323,7 @@ export const getReportOperation: PlatformOperation<
 > = {
   name: "get_report",
   title: "Get an evaluation report",
-  description: `Read one evaluation report: its step and when that step started, what a checkpoint waits on (the inventory at inventory_review; the chosen goals, clients and settings after goals_review), the launch and its last error, each approval with who and when, the drafted versions, and one version's document: the latest, or \`version\`. \`document\` is null until a draft exists. ${BETA}`,
+  description: `Read one evaluation report: its step and when that step started, what a checkpoint waits on (the inventory at inventory_review; at goals_review, \`proposals\`: the project's goals that cover the inventory's features and drafted personas and goals for the rest, to send back with continue_report; the chosen goals, clients and settings after goals_review), the launch and its last error, each approval with who and when, the drafted versions, and one version's document: the latest, or \`version\`. \`document\` is null until a draft exists. ${BETA}`,
   readOnly: true,
   permalink: noLink,
   inputSchema: getInput,
@@ -342,7 +367,7 @@ export const continueReportOperation: PlatformOperation<
 > = {
   name: "continue_report",
   title: "Continue an evaluation report",
-  description: `Answer the step an evaluation report waits at, named as you last read it: a call for any other step is refused, so a repeated call changes nothing. \`approve\` a checkpoint with its edits: inventory_review takes \`inventory\`; goals_review takes \`goals\` (existing goals, clients, sessions per goal, judge model and the required test-account answer), saves the judge model and seeding on each chosen goal, and launches the swarm run and the conformance run before it returns; report_review takes \`review\` (the sampled verdicts' answers, exclusions and severities) and publishes. \`retry\` a failed launch at launching. \`redraft\` at report_review or published drafts the next version from the same sessions with a fresh sample; it can carry \`review\` exclusions and severities. \`cancel\` at any step but published stops the report and leaves the runs it started alone. Returns the report after the change. Spends: approving goals_review launches the runs. ${BETA}`,
+  description: `Answer the step an evaluation report waits at, named as you last read it: a call for any other step is refused, so a repeated call changes nothing. \`approve\` a checkpoint with its edits: inventory_review takes \`inventory\`; goals_review takes \`goals\` (existing goals and get_report's drafts, 1 to 50 in all; clients; sessions per goal; judge model; and the required test-account answer), saves the drafts to the project as goals, saves the judge model and seeding on each chosen goal, and launches the swarm run and the conformance run before it returns; report_review takes \`review\` (the sampled verdicts' answers, exclusions and severities) and publishes. \`retry\` a failed launch at launching. \`redraft\` at report_review or published drafts the next version from the same sessions with a fresh sample; it can carry \`review\` exclusions and severities. \`cancel\` at any step but published stops the report and leaves the runs it started alone. Returns the report after the change. Spends: approving goals_review launches the runs. ${BETA}`,
   readOnly: false,
   risk: "spend",
   permalink: noLink,

@@ -436,6 +436,14 @@ describe("POST /projects/:projectId/reports/:reportId/continue", () => {
     sessionsPerGoal: 1,
     testAccount: true,
   };
+  /** A proposed draft, as `reports:get` returns it in `proposals.drafts`. */
+  const draft = {
+    draftId: "d1",
+    featureIds: ["search-notes"],
+    persona: { name: "Priya", role: "Support lead", notes: "" },
+    goal: { goal: "Find last week's notes about the launch." },
+    noMcpTool: true,
+  };
 
   it("answers a checkpoint that launches nothing", async () => {
     queries["reports:get"] = () => report({ step: "inventory_review" });
@@ -499,6 +507,14 @@ describe("POST /projects/:projectId/reports/:reportId/continue", () => {
         hostIds: Array.from({ length: 11 }, (_, i) => cid(`hst${i}`)),
       },
     ],
+    [
+      "a draft flag that isn't true or false",
+      {
+        ...goals,
+        environmentIds: [cid("env1")],
+        drafts: [{ ...draft, noMcpTool: "yes" }],
+      },
+    ],
   ])("refuses goals with %s", async (_label, sent) => {
     const res = await request("POST", continuePath, {
       body: { step: "goals_review", action: "approve", goals: sent },
@@ -506,6 +522,36 @@ describe("POST /projects/:projectId/reports/:reportId/continue", () => {
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ code: "VALIDATION_ERROR" });
     expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+
+  it("passes drafts with no existing goals to the backend as sent, which counts them", async () => {
+    const sent = {
+      ...goals,
+      goalIds: [],
+      drafts: [
+        draft,
+        {
+          draftId: "d2",
+          featureIds: ["share-notes"],
+          persona: { personaId: cid("per1") },
+          goal: { name: "Share a note", goal: "Share the launch notes." },
+          noMcpTool: false,
+        },
+      ],
+      environmentIds: [cid("env1")],
+    };
+    const res = await request("POST", continuePath, {
+      body: { step: "goals_review", action: "approve", goals: sent },
+    });
+    expect(res.status).toBe(200);
+    expect(calls(mocks.mutation, "reports:continueReport")).toEqual([
+      {
+        reportId: REPORT,
+        step: "goals_review",
+        action: "approve",
+        goals: sent,
+      },
+    ]);
   });
 
   it("approves checkpoint 2 with clients made from hosts, then launches and records the runs", async () => {
