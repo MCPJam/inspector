@@ -13,6 +13,8 @@ import {
   LOGGING_CAPABILITY_CHECK,
   LOG_LEVEL_ADVICE,
   MISSING_NAME_HEADER_ERROR_CODE_CHECK,
+  MISSING_NAME_HEADER_STATUS_CHECK,
+  PARAM_HEADER_MISMATCH_REJECTED_CHECK,
   STREAM_NOTIFICATIONS_CHECK,
   probeInputStatus,
   promptSelectionInputStatus,
@@ -105,7 +107,11 @@ export function ConformanceChecksEditor({
               ? usedProbes.inputRequestKeysProbe
               : checkId === MISSING_NAME_HEADER_ERROR_CODE_CHECK
                 ? usedProbes.missingNameHeaderErrorCodeProbe
-                : undefined;
+                : checkId === MISSING_NAME_HEADER_STATUS_CHECK
+                  ? usedProbes.missingNameHeaderStatusProbe
+                  : checkId === PARAM_HEADER_MISMATCH_REJECTED_CHECK
+                    ? usedProbes.paramHeaderMismatchRejectedProbe
+                    : undefined;
   const protocolPicked = (id: string) => {
     const { protocol, protocolAdvice } = selection;
     if (id !== LOG_LEVEL_ADVICE)
@@ -177,8 +183,8 @@ export function ConformanceChecksEditor({
   const checkNotApplicable = (suite: string, checkId: string) => {
     if (suite !== "protocol" || !protocolProbes || probeTools.status !== "ready" || probeTools.truncated) return;
     const key = probeKeyFor(checkId);
-    // S128 shares the output check's key but may call any tool.
-    if (key === "toolCallProbe" && checkId !== MISSING_NAME_HEADER_ERROR_CODE_CHECK && !probes.toolCallProbe && !probeTools.tools.some((tool) => tool.hasOutputSchema))
+    // S128, S129 and S124 share the output check's key but may call any tool.
+    if (key === "toolCallProbe" && checkId !== MISSING_NAME_HEADER_ERROR_CODE_CHECK && checkId !== MISSING_NAME_HEADER_STATUS_CHECK && checkId !== PARAM_HEADER_MISMATCH_REJECTED_CHECK && !probes.toolCallProbe && !probeTools.tools.some((tool) => tool.hasOutputSchema))
       return "No tool on this server declares an output schema, so this check does not apply.";
     if (key === "absentParamHeaderProbe" && !probeTools.differentHeaderCatalog && !probes.absentParamHeaderProbe && !hasHeaderTool)
       return "No tool on this server has an optional argument that maps to a header.";
@@ -400,7 +406,11 @@ export function ConformanceChecksEditor({
                   ? probes.inputRequestKeysProbe
                   : checkId === MISSING_NAME_HEADER_ERROR_CODE_CHECK
                     ? probes.missingNameHeaderErrorCodeProbe
-                    : undefined;
+                    : checkId === MISSING_NAME_HEADER_STATUS_CHECK
+                      ? probes.missingNameHeaderStatusProbe
+                      : checkId === PARAM_HEADER_MISMATCH_REJECTED_CHECK
+                        ? probes.paramHeaderMismatchRejectedProbe
+                        : undefined;
         return Boolean(own && !own.toolName.trim());
       }}
       inputsSettling={inputsSettling}

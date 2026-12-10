@@ -260,6 +260,8 @@ export interface PlatformReportContinueBody {
   /** The step being answered, as last read; another step is refused. */
   step: EvaluationReportStep;
   action: EvaluationReportAction;
+  /** The reviewed version. A newer draft requires a fresh review. */
+  version?: number;
   inventory?: PlatformReportInventoryInput;
   goals?: PlatformReportGoalsInput;
   review?: PlatformReportReviewInput;

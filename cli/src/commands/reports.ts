@@ -205,6 +205,7 @@ export function registerReportsCommands(cloud: Command): void {
           "--goals-file <path>",
           "The goals, read from a file (- for stdin)",
         )
+        .option("--report-version <n>", "The version you reviewed before publishing or re-drafting")
         .option(
           "--review <json>",
           'Approving report_review, or with redraft: {"verdicts":[...],"exclusions":[...],"severities":[...]}',
@@ -222,6 +223,7 @@ export function registerReportsCommands(cloud: Command): void {
         action: string;
         inventory?: string;
         inventoryFile?: string;
+        reportVersion?: string;
         goals?: string;
         goalsFile?: string;
         review?: string;
@@ -233,6 +235,7 @@ export function registerReportsCommands(cloud: Command): void {
         report: options.report,
         step: options.step,
         action: options.action,
+        version: parseIntegerOption(options.reportVersion, "--report-version", { min: 1 }),
         inventory: editFlag(
           "--inventory",
           options.inventory,

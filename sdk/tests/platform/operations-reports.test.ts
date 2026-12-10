@@ -332,6 +332,7 @@ describe("report operations", () => {
     const refused: [Partial<ContinueReportInput>, RegExp][] = [
       [{ step: "goals_review", action: "retry" }, /launching/],
       [{ step: "running", action: "approve" }, /Only a checkpoint/],
+      [{ step: "launching", action: "retry", version: 2 }, /version/],
       [{ step: "coverage", action: "redraft" }, /re-drafted/],
       [{ step: "published", action: "cancel" }, /published report/],
       [{ step: "goals_review", action: "approve", inventory }, /`inventory`/],
@@ -364,7 +365,7 @@ describe("report operations", () => {
       ],
     };
     await continueReportOperation.execute(
-      { report: "report-1", step: "published", action: "redraft", review },
+      { report: "report-1", step: "published", action: "redraft", version: 2, review },
       ctx(client)
     );
     await continueReportOperation.execute(
@@ -372,7 +373,7 @@ describe("report operations", () => {
       ctx(client)
     );
     expect(requests.map((r) => r.body)).toEqual([
-      { step: "published", action: "redraft", review },
+      { step: "published", action: "redraft", version: 2, review },
       { step: "failed", action: "cancel" },
     ]);
   });

@@ -207,11 +207,17 @@ export const PROTOCOL_CHECK_SOURCES = {
     legacy: `${LEGACY_SPEC}/basic/utilities/progress#behavior-requirements`,
     modern: `${MODERN_SPEC}/basic/patterns/progress#behavior-requirements`,
   },
+  "modern-param-header-mismatch-rejected": {
+    modern: `${MODERN_STREAMABLE_HTTP}#server-behavior-for-custom-headers`,
+  },
   "modern-unsupported-version-error": {
     modern: `${MODERN_SPEC}/basic/versioning#protocol-version-negotiation`,
   },
   "modern-missing-method-header-rejected": {
     modern: `${MODERN_STREAMABLE_HTTP}#standard-request-headers`,
+  },
+  "modern-missing-name-header-status": {
+    modern: `${MODERN_STREAMABLE_HTTP}#server-validation`,
   },
   "modern-missing-version-header-rejected": {
     modern: `${MODERN_STREAMABLE_HTTP}#protocol-version-header`,

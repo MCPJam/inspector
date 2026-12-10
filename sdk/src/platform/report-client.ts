@@ -76,12 +76,12 @@ export abstract class ReportClient extends ToolErrorsClient {
     } & PlatformReportContinueBody,
     options?: RequestOptions
   ): Promise<PlatformReport> {
-    const { projectId, reportId, step, action, inventory, goals, review } =
+    const { projectId, reportId, step, action, version, inventory, goals, review } =
       params;
     return this.request(
       "POST",
       reportsPath(projectId, `/${encodeURIComponent(reportId)}/continue`),
-      { body: { step, action, inventory, goals, review } },
+      { body: { step, action, version, inventory, goals, review } },
       options
     );
   }
