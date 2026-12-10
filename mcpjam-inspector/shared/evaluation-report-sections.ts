@@ -535,6 +535,16 @@ export function sessionNames(report: EvaluationReport): Map<string, string> {
   return names;
 }
 
+/** The counted run a session link names, as a finding links its sessions. */
+export function sessionRun(
+  report: EvaluationReport,
+  sessionId: string,
+): EvaluationReportRun | undefined {
+  return report.runs.find((run) =>
+    run.links.some((link) => link.kind === "session" && link.id === sessionId),
+  );
+}
+
 export function recordsByTool(
   report: EvaluationReport,
 ): { tool: string; count: number }[] {
