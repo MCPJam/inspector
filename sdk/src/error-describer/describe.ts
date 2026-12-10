@@ -23,10 +23,17 @@ import {
   PRE_RENUMBER_DRAFT_ERROR_CODES,
 } from "../mcp-client-manager/mcp-error-codes.js";
 import {
+  CREDIT_REFUSAL_COPY,
   ERROR_CATALOG,
   type ErrorCatalogEntry,
   type ErrorOrigin,
 } from "./catalog.js";
+import {
+  formatCreditRecovery,
+  parseCreditRecovery,
+  refusalEnvelopes,
+  type CreditRecovery,
+} from "../contract/credit-recovery.js";
 import { extractNodeErrno } from "./node-errno.js";
 import { isTlsTrustFailure } from "../oauth-proxy-error.js";
 import { orgPolicyRefusal } from "./org-policy.js";
@@ -1051,6 +1058,75 @@ function retargetQuotaForSurface(
   return slug;
 }
 
+const CREDIT_SLUGS = new Set([
+  "provider/mcpjam_limit",
+  "provider/mcpjam_limit_daily",
+  "provider/mcpjam_limit_monthly",
+  "provider/mcpjam_limit_insufficient",
+  "provider/mcpjam_platform_budget",
+]);
+
+/**
+ * The `code` MCPJam's backend puts on a credit refusal, or the `reason` the
+ * Inspector's platform-fee refusal carries in `details`.
+ */
+const MCPJAM_CREDIT_REFUSAL_CODES: ReadonlySet<unknown> = new Set([
+  "user_rate_limit",
+  "spend_budget_reached",
+  "wallet_locked",
+  "platform_free_budget_exhausted",
+  "PLATFORM_FEE_REQUIRED",
+  "ORGANIZATION_SPEND_BUDGET_REACHED",
+]);
+
+/**
+ * The recovery on a refusal MCPJam itself sent. The credit slugs can also be
+ * picked from message wording alone, so a body that quotes MCPJam's copy is
+ * not enough: the envelope holding the recovery has to carry one of MCPJam's
+ * refusal codes, and an error the caller says came back from an LLM provider
+ * or the MCP server under test keeps the catalog's steps.
+ */
+function mcpjamCreditRecovery(
+  error: unknown,
+  context: DescribeContext | undefined,
+): { recovery: CreditRecovery; refusalCode: string } | undefined {
+  if (context?.surface !== undefined) return undefined;
+  for (const envelope of refusalEnvelopes(error)) {
+    const refusalCode = MCPJAM_CREDIT_REFUSAL_CODES.has(envelope.code)
+      ? envelope.code
+      : MCPJAM_CREDIT_REFUSAL_CODES.has(envelope.reason)
+        ? envelope.reason
+        : undefined;
+    if (typeof refusalCode !== "string") continue;
+    const recovery = parseCreditRecovery(envelope.recovery);
+    if (recovery) return { recovery, refusalCode };
+  }
+  return undefined;
+}
+
+/**
+ * A credit refusal from MCPJam that carries `recovery` gives the step it
+ * names, link included, as its only next step: the catalog's other
+ * suggestions (BYOK, waiting) gave agents a second choice, and they took it.
+ * A spend cap or a locked wallet also keeps its own reason in place of the
+ * credit entry's "out of credits" wording.
+ */
+function applyCreditRecovery(
+  entry: ErrorCatalogEntry,
+  refusal: { recovery: CreditRecovery; refusalCode: string } | undefined,
+): ErrorCatalogEntry {
+  if (!refusal) return entry;
+  const code = refusal.refusalCode.toLowerCase();
+  const reason = Object.hasOwn(CREDIT_REFUSAL_COPY, code)
+    ? CREDIT_REFUSAL_COPY[code]
+    : undefined;
+  return {
+    ...entry,
+    ...reason,
+    nextSteps: [formatCreditRecovery(refusal.recovery)],
+  };
+}
+
 export function describeError(
   error: unknown,
   context?: DescribeContext,
@@ -1060,25 +1136,34 @@ export function describeError(
     const rawMessage = redactString(getErrorMessage(error));
     const fromContext = contextSlug(error, context);
     const resolved = fromContext ? { slug: fromContext } : resolveSlug(error);
-    const slug = retargetQuotaForSurface(resolved.slug, context);
+    const surfaceSlug = retargetQuotaForSurface(resolved.slug, context);
+    const refusal = mcpjamCreditRecovery(error, context);
+    // The fee and spend-budget refusals arrive as a plain 403 or 429, which
+    // classify by status as an auth failure or a provider quota. Their
+    // refusal code already proves they are MCPJam's credit refusals.
+    const slug =
+      refusal && !CREDIT_SLUGS.has(surfaceSlug)
+        ? "provider/mcpjam_limit"
+        : surfaceSlug;
     const rawCode =
       resolved.rawCode ?? (fromContext ? httpStatusOf(error) : undefined);
-    const entry = applyOriginContext(
-      annotateWithChallenge(
-        maybePromoteRawMessage(
-          lookupCatalog(slug),
-          slug,
-          rawMessage,
-          rawCode,
-          slug === "server/http_error"
-            ? combinedTransportStatuses(error)?.fallback
-            : undefined,
-        ),
+    const annotated = annotateWithChallenge(
+      maybePromoteRawMessage(
+        lookupCatalog(slug),
         slug,
-        context?.challenge
-          ? context
-          : { ...context, challenge: challengeSummaryFromError(error) }
+        rawMessage,
+        rawCode,
+        slug === "server/http_error"
+          ? combinedTransportStatuses(error)?.fallback
+          : undefined,
       ),
+      slug,
+      context?.challenge
+        ? context
+        : { ...context, challenge: challengeSummaryFromError(error) }
+    );
+    const entry = applyOriginContext(
+      applyCreditRecovery(annotated, refusal),
       slug,
       context,
     );
