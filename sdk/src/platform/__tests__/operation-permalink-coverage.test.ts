@@ -81,6 +81,11 @@ const ROUTE_DEBT_ALLOWLIST: Readonly<Record<string, string>> = {
     "organizations/:organizationId/observability/:destinationId",
   list_trace_destination_backfills:
     "organizations/:organizationId/observability/:destinationId",
+  // Evaluation reports: the Reports tab that shows one isn't in the app yet.
+  create_report: "reports/:reportId",
+  get_report: "reports/:reportId",
+  list_reports: "reports/:reportId",
+  continue_report: "reports/:reportId",
   // Export destinations have no page in the app yet.
   list_export_destinations:
     "organizations/:organizationId/export-destinations/:destinationId",

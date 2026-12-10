@@ -3483,6 +3483,7 @@ platform:computeRunTargets	not-applicable undocumented
 platform:connectEvalCheckRepoOperation	app-internal
 platform:connectEvalGithubRepoOperation	app-internal
 platform:connectProjectServerOperation	app-internal
+platform:continueReportOperation	app-internal
 platform:createClientOperation	app-internal
 platform:createDirectorySubmissionOperation	app-internal
 platform:createEnvironmentOperation	not-applicable undocumented
@@ -3498,6 +3499,7 @@ platform:createMockServerOperation	app-internal
 platform:createPersonaOperation	app-internal
 platform:createProjectOperation	app-internal
 platform:createProjectServerOperation	app-internal
+platform:createReportOperation	app-internal
 platform:createReviewerAttemptOperation	app-internal
 platform:createReviewerHandoffOperation	app-internal
 platform:createSecretOperation	app-internal
@@ -3602,6 +3604,7 @@ platform:getPublishingPackOperation	app-internal
 platform:getReadinessReportOperation	app-internal
 platform:getReadinessRunOperation	app-internal
 platform:getRegistryDirectoryServerOperation	app-internal
+platform:getReportOperation	app-internal
 platform:getReviewQueueOperation	app-internal
 platform:getReviewerAttemptOperation	app-internal
 platform:getScenarioOperation	not-applicable undocumented
@@ -3684,6 +3687,7 @@ platform:listReadinessRunsOperation	app-internal
 platform:listRegistryConnectionsOperation	app-internal
 platform:listRegistryDirectorySourcesOperation	app-internal
 platform:listRegistryServersOperation	app-internal
+platform:listReportsOperation	app-internal
 platform:listReviewFindingsOperation	app-internal
 platform:listReviewerAttemptsOperation	app-internal
 platform:listScenariosOperation	not-applicable undocumented

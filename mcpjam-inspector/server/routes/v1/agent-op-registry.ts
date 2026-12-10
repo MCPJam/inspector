@@ -3249,6 +3249,16 @@ export const EXCLUDED_FROM_AGENT: Readonly<Record<string, string>> = {
   // bot relaying a channel's text to the MCPJam team needs its own disclosure.
   send_feedback:
     "v1 ships MCP/CLI/UI first; the Slack/Discord bot follows once volume is seen.",
+  // Evaluation reports (beta). No v1 route serves them yet; the change that
+  // mounts the routes registers each one here with a tier instead.
+  create_report:
+    "No v1 route starts a report yet, so the call would 404. Starting one spends on a web search, so its entry needs a proposal.",
+  get_report:
+    "No v1 route serves a report yet, so the read would 404 until the reports routes are mounted.",
+  list_reports:
+    "No v1 route lists reports yet, so the read would 404 until the reports routes are mounted.",
+  continue_report:
+    "No v1 route answers a report's step yet. Approving goals_review launches paid runs, so its entry needs a proposal.",
 };
 
 const DIRECT_ENTRIES = AGENT_OP_REGISTRY.filter(
