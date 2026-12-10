@@ -316,6 +316,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "Progress notifications for a tool call stop once the server answers it.",
   },
+  "modern-param-header-mismatch-rejected": {
+    title: "Mismatched Mcp-Param Header Refused",
+    description:
+      "The server refuses a tools/call whose Mcp-Param header does not match the same argument in the body.",
+  },
   "modern-unsupported-version-error": {
     title: "Unsupported Envelope Version",
     description:

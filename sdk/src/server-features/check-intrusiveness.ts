@@ -149,6 +149,8 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   // Calls the same tool with a progress token (audit-23a).
   "progress-token-from-active-request": "side-effecting",
   "progress-only-while-in-progress": "side-effecting",
+  // Calls the operator's tool call with one changed header (S124).
+  "modern-param-header-mismatch-rejected": "side-effecting",
   "modern-unsupported-version-error": "side-effecting",
   "modern-missing-method-header-rejected": "side-effecting",
   // Calls the tool the user names for it, or a tool fixture (S129).

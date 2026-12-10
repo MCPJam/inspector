@@ -197,6 +197,8 @@ conformance.post("/protocol", async (c) => {
       missingNameHeaderErrorCodeProbe:
         parsed.data.missingNameHeaderErrorCodeProbe,
       missingNameHeaderStatusProbe: parsed.data.missingNameHeaderStatusProbe,
+      paramHeaderMismatchRejectedProbe:
+        parsed.data.paramHeaderMismatchRejectedProbe,
       logLevelFilteringProbe: parsed.data.logLevelFilteringProbe,
       inputRequiredProbe: parsed.data.inputRequiredProbe,
       serverRequestsProbe: parsed.data.serverRequestsProbe,
