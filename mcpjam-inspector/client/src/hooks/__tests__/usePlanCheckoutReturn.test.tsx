@@ -1,0 +1,110 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { renderHook } from "@testing-library/react";
+
+const { toastSuccessMock, toastInfoMock, billing } = vi.hoisted(() => ({
+  toastSuccessMock: vi.fn(),
+  toastInfoMock: vi.fn(),
+  billing: {
+    status: undefined as { plan: string } | undefined,
+    byOrg: {} as Record<string, { plan: string }>,
+  },
+}));
+
+vi.mock("sonner", () => ({
+  toast: { success: toastSuccessMock, info: toastInfoMock, error: vi.fn() },
+}));
+
+vi.mock("@/hooks/useOrganizationBilling", () => ({
+  useOrganizationBillingStatus: (organizationId: string | null) =>
+    organizationId
+      ? (billing.byOrg[organizationId] ?? billing.status)
+      : undefined,
+}));
+
+import {
+  PLAN_CHECKOUT_PENDING_MESSAGE,
+  PLAN_CHECKOUT_SUCCESS_MESSAGE,
+  usePlanCheckoutReturn,
+} from "../usePlanCheckoutReturn";
+
+function visit(search: string) {
+  window.history.replaceState(null, "", `/organizations/org_1/plans${search}`);
+}
+
+afterEach(() => {
+  toastSuccessMock.mockReset();
+  toastInfoMock.mockReset();
+  billing.status = undefined;
+  billing.byOrg = {};
+  window.history.replaceState(null, "", "/");
+});
+
+describe("usePlanCheckoutReturn", () => {
+  it("waits for billing to show the new plan before telling the person to go back to their agent", () => {
+    visit("?plan_checkout=success&tab=plans");
+    billing.status = { plan: "free" };
+    const { rerender } = renderHook(() => usePlanCheckoutReturn("org_1"));
+    expect(toastInfoMock).toHaveBeenCalledWith(
+      PLAN_CHECKOUT_PENDING_MESSAGE,
+      expect.objectContaining({ id: expect.any(String) }),
+    );
+    expect(toastSuccessMock).not.toHaveBeenCalled();
+    // The marker is cleared, other params kept, so a reload says nothing.
+    expect(window.location.search).toBe("?tab=plans");
+
+    billing.status = { plan: "pro" };
+    rerender();
+    expect(toastSuccessMock).toHaveBeenCalledTimes(1);
+    expect(toastSuccessMock).toHaveBeenCalledWith(
+      PLAN_CHECKOUT_SUCCESS_MESSAGE,
+      { id: toastInfoMock.mock.calls[0]![1].id },
+    );
+  });
+
+  it("confirms only the organization whose checkout returned", () => {
+    visit("?plan_checkout=success");
+    billing.byOrg = { org_a: { plan: "free" }, org_b: { plan: "pro" } };
+    const { rerender } = renderHook(
+      ({ organizationId }) => usePlanCheckoutReturn(organizationId),
+      { initialProps: { organizationId: "org_a" } },
+    );
+
+    rerender({ organizationId: "org_b" });
+    expect(toastSuccessMock).not.toHaveBeenCalled();
+
+    billing.byOrg.org_a = { plan: "pro" };
+    rerender({ organizationId: "org_b" });
+    expect(toastSuccessMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a limit-wall upgrade to its own confirmation", () => {
+    visit("?plan_checkout=success&upgrade=return");
+    billing.status = { plan: "pro" };
+    renderHook(() => usePlanCheckoutReturn("org_1"));
+    expect(toastInfoMock).not.toHaveBeenCalled();
+    expect(toastSuccessMock).not.toHaveBeenCalled();
+    expect(window.location.search).toBe("?upgrade=return");
+  });
+
+  it("keeps the router's history entry and the hash when clearing the marker", () => {
+    const routerState = { usr: { from: "evals" }, key: "abc123", idx: 4 };
+    window.history.replaceState(
+      routerState,
+      "",
+      "/organizations/org_1/plans?plan_checkout=success&tab=plans#billing",
+    );
+    renderHook(() => usePlanCheckoutReturn("org_1"));
+    expect(window.history.state).toEqual(routerState);
+    expect(window.location.search).toBe("?tab=plans");
+    expect(window.location.hash).toBe("#billing");
+  });
+
+  it("says nothing on a return without the success marker", () => {
+    visit("?tab=plans");
+    billing.status = { plan: "pro" };
+    renderHook(() => usePlanCheckoutReturn("org_1"));
+    expect(toastInfoMock).not.toHaveBeenCalled();
+    expect(toastSuccessMock).not.toHaveBeenCalled();
+    expect(window.location.search).toBe("?tab=plans");
+  });
+});
