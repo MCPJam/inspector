@@ -4,9 +4,8 @@ import { SWARM_INSUFFICIENT_CREDITS_COPY } from "@/lib/credit-limit-copy";
 /**
  * Running step of the New swarm create flow.
  *
- * One row per launched goal, one column per client. Each cell is the persona
- * avatar, goal, and attempt status. The live stream supplies updates until
- * Convex records the terminal attempt.
+ * Goals group conversation rails showing client, execution, and goal grade.
+ * Live SSE lets the rails update before Convex session rows land.
  *
  * Click a session chip to watch its live stream in the right pane
  * (`SwarmLiveStreamPane` — same Trace / Chat / Raw surface as Personas).
@@ -19,10 +18,8 @@ import { SWARM_INSUFFICIENT_CREDITS_COPY } from "@/lib/credit-limit-copy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePaginatedQuery, useQuery } from "convex/react";
 import { Button } from "@mcpjam/design-system/button";
-import { Clock3 } from "lucide-react";
 import {
   isCanceledSwarmAttempt,
-  sessionStatusPresentation,
 } from "./swarm-verdict-presentation";
 import { toast } from "@/lib/toast";
 import { isCreditExhaustion } from "@/shared/credit-exhaustion";
@@ -30,9 +27,7 @@ import {
   StopSwarmRunButton,
   useStopSwarmRun,
 } from "@/components/swarms/swarm-stop-run";
-import { PersonaPixelAvatar } from "@/components/swarms/persona-pixel-avatar";
 import { SwarmRunningHero } from "@/components/swarms/swarm-running-hero";
-import { JourneyHostLogoMark } from "@/components/swarms/journey-host-logo";
 import {
   resolveSwarmCellOutcome,
   SwarmLiveStreamPane,
@@ -80,10 +75,11 @@ import {
 import type { ProjectEnvironmentView } from "@/hooks/useProjectEnvironments";
 import { cn } from "@/lib/utils";
 import {
-  SwarmPendingLaunchRows,
+  SwarmPendingLaunchRow,
   type SwarmLaunchRow,
 } from "./swarm-launch-progress";
 import { clientDisplayName } from "@/lib/client-display-name";
+import { SwarmConversationRail } from "./swarm-conversation-rail";
 
 export type SwarmLaunchedRun = {
   runId: string;
@@ -94,7 +90,7 @@ export type SwarmLaunchedRun = {
   avatarShape?: number;
   avatarPalette?: number;
   label: string;
-  /** Goal name shown on each cell. Falls back to `label`. */
+  /** Goal heading. Falls back to `label`. */
   goalLabel?: string;
 };
 
@@ -136,7 +132,6 @@ type RunningSelection = SwarmMatrixSelection & {
 
 type CellView = {
   outcome: SwarmMatrixCellOutcome | "queued";
-  headline: string;
   verdict?: JourneySessionRow["verdict"];
   errorCode?: string | null;
 };
@@ -154,7 +149,7 @@ type SessionSlot = {
   view: CellView;
 };
 
-/** Goal text for a cell. `label` is "Persona · Goal" at launch; prefer the
+/** Goal heading. `label` is "Persona · Goal" at launch; prefer the
  * dedicated field when present so a name that itself contains " · " stays intact. */
 export function swarmRunGoalLabel(
   run: Pick<SwarmLaunchedRun, "label" | "goalLabel">,
@@ -182,14 +177,6 @@ export function swarmRunningTitle(args: {
   if (args.succeeded > 0) return "Swarm finished";
   if (args.rateLimited > 0) return "Swarm could not run";
   return "Swarm failed";
-}
-
-function avatarState(
-  outcome: CellView["outcome"],
-): "idle" | "running" | "error" {
-  if (outcome === "running" || outcome === "queued") return "running";
-  if (outcome === "failed") return "error";
-  return "idle";
 }
 
 function columnsFromRun(
@@ -429,43 +416,14 @@ function executionFingerprint(execution: unknown): string {
   return execution === undefined ? "" : JSON.stringify(execution);
 }
 
-export function sessionChipTone(args: {
-  outcome: CellView["outcome"];
-  verdict?: JourneySessionRow["verdict"];
-}): string {
-  if (args.verdict?.lifecycle === "withdrawn") {
-    return "border-border/50 bg-muted/15";
-  }
-  switch (args.outcome) {
-    case "running":
-    case "queued":
-      return "border-primary/40 bg-primary/5";
-    case "rate_limited":
-      return "border-warning/40 bg-warning/10";
-    case "failed":
-      return "border-destructive/40 bg-destructive/10";
-    case "succeeded":
-      return "border-success/40 bg-success/10";
-    default:
-      return "border-border/50 bg-muted/15";
-  }
-}
-
-export function sessionGoalResultAttr(
-  verdict?: JourneySessionRow["verdict"],
-): string {
-  return verdict?.verdict ?? "unknown";
-}
-
 export function slotView(args: {
   liveStatus?: SwarmCellLiveStatus;
   session: JourneySessionRow | null;
   attempt?: SwarmAttemptOutcome | null;
   liveErrorCode?: string;
   runStatus: string;
-  goal: string;
 }): CellView {
-  const { liveStatus, session, attempt, liveErrorCode, runStatus, goal } = args;
+  const { liveStatus, session, attempt, liveErrorCode, runStatus } = args;
   const outcome = resolveSwarmCellOutcome({
     liveStatus,
     session,
@@ -475,7 +433,6 @@ export function slotView(args: {
   return {
     outcome:
       outcome === "pending" && runStatus === "running" ? "queued" : outcome,
-    headline: goal.trim() || "session",
     verdict: session?.verdict,
     errorCode: attempt?.errorCode ?? liveErrorCode,
   };
@@ -495,7 +452,6 @@ function collectSessionSlots(args: {
   const target = snap.targets.find((entry) => entry.key === columnKey);
   if (!target) return [];
 
-  const goal = swarmRunGoalLabel(run);
   const slots: SessionSlot[] = [];
 
   // Attempts are claimed with the SAME id the client mints below, so the
@@ -560,7 +516,6 @@ function collectSessionSlots(args: {
         attempt,
         liveErrorCode: fromEnvelope?.errorCode,
         runStatus: snap.status,
-        goal,
       }),
     });
   }
@@ -1247,7 +1202,7 @@ export function NewSwarmRunningStep({
 
   return (
     <div
-      className="flex h-full min-h-0 w-full"
+      className="flex h-full min-h-0 w-full flex-col lg:flex-row"
       data-testid="new-swarm-running-step"
     >
       {runs.map((run) => (
@@ -1590,166 +1545,57 @@ export function NewSwarmRunningStep({
             className="overflow-x-auto rounded-xl border border-border/50"
             data-testid="new-swarm-running-matrix"
           >
-            <table className="w-full min-w-[28rem] border-collapse text-left">
-              <thead>
-                <tr className="border-b border-border/40">
-                  {columns.map((column) => (
-                    <th
-                      key={column.key}
-                      className="min-w-[7.5rem] px-2 py-2.5 text-center text-xs font-medium text-muted-foreground"
-                    >
-                      <span className="inline-flex items-center justify-center gap-1.5">
-                        <JourneyHostLogoMark
-                          label={
-                            (column.hostId
-                              ? hostById.get(column.hostId)?.name
-                              : undefined) ?? column.label
-                          }
-                        />
-                        <span className="flex min-w-0 flex-col items-start leading-tight">
-                          <span className="truncate">{column.label}</span>
-                          {column.detail ? (
-                            <span
-                              className="truncate text-[11px] font-normal text-muted-foreground/80"
-                              data-testid="new-swarm-running-column-model"
-                            >
-                              {column.detail}
-                            </span>
-                          ) : null}
-                        </span>
-                      </span>
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {matrixRows.map(({ key, run, planned }) => {
-                  if (!run) return planned ? (
-                    <SwarmPendingLaunchRows key={key} rows={[planned]} columns={columns} />
-                  ) : null;
-                  const snap = snapshots[run.runId];
-                  const goal = swarmRunGoalLabel(run);
+            {matrixRows.map(({ key, run, planned }) => {
+              if (!run) {
+                return planned ? <SwarmPendingLaunchRow key={key} row={planned} /> : null;
+              }
+              const snap = snapshots[run.runId];
 
-                  return (
-                    <tr
-                      key={key}
-                      className="border-b border-border/30 last:border-0"
-                      data-testid="new-swarm-running-persona-row"
-                    >
-                      {columns.map((column) => {
-                        const slots = snap
-                          ? collectSessionSlots({
-                              columnKey: column.key,
-                              run,
-                              snap,
-                            })
-                          : [];
-
-                        return (
-                          <td
-                            key={column.key}
-                            className="min-w-[7.5rem] px-2 py-2 align-middle"
-                            data-testid="new-swarm-running-cell"
-                          >
-                            {slots.length === 0 ? (
-                              <div
-                                data-outcome="queued"
-                                aria-label={`Watch ${run.personaName} on ${column.label} session 1`}
-                                className={cn(
-                                  "flex items-center gap-1 rounded-lg border px-2.5 py-2",
-                                  sessionChipTone({ outcome: "queued" }),
-                                )}
-                              >
-                                <PersonaPixelAvatar
-                                  seed={run.personaId}
-                                  shapeIndex={run.avatarShape}
-                                  paletteIndex={run.avatarPalette}
-                                  size="sm"
-                                  state="running"
-                                />
-                                <p className="min-w-0 flex-1 text-xs font-semibold leading-tight text-foreground">
-                                  {goal}
-                                  <span className="flex items-center gap-1 font-normal text-muted-foreground">
-                                    <Clock3 className="size-3" aria-hidden />
-                                    Pending
-                                  </span>
-                                </p>
-                              </div>
-                            ) : (
-                              <div className="flex flex-col gap-1">
-                                {slots.map((slot) => {
-                                  const selected =
-                                    selection?.chatSessionId ===
-                                    slot.chatSessionId;
-                                  const { label: status, Icon } =
-                                    sessionStatusPresentation(
-                                      slot.view.outcome,
-                                      slot.view.verdict,
-                                      slot.view.errorCode,
-                                    );
-                                  return (
-                                    <button
-                                      key={slot.chatSessionId}
-                                      type="button"
-                                      data-testid="new-swarm-running-session"
-                                      data-outcome={slot.view.outcome}
-                                      data-goal-result={sessionGoalResultAttr(
-                                        slot.view.verdict,
-                                      )}
-                                      aria-pressed={selected}
-                                      aria-label={`Watch ${
-                                        run.personaName
-                                      } on ${column.label} session ${
-                                        slot.sessionIndex + 1
-                                      }. ${status}`}
-                                      onClick={() =>
-                                        setSelection({
-                                          runId: slot.runId,
-                                          personaId: run.personaId,
-                                          targetKey: slot.targetKey,
-                                          hostId: slot.hostId,
-                                          sessionIndex: slot.sessionIndex,
-                                          chatSessionId: slot.chatSessionId,
-                                        })
-                                      }
-                                      className={cn(
-                                        "flex items-center gap-1 rounded-lg border px-2.5 py-2 text-left transition-colors",
-                                        "hover:brightness-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                                        sessionChipTone({
-                                          outcome: slot.view.outcome,
-                                          verdict: slot.view.verdict,
-                                        }),
-                                        selected &&
-                                          "ring-2 ring-primary ring-offset-1 ring-offset-background",
-                                      )}
-                                    >
-                                      <PersonaPixelAvatar
-                                        seed={slot.personaId}
-                                        shapeIndex={slot.avatarShape}
-                                        paletteIndex={slot.avatarPalette}
-                                        size="sm"
-                                        state={avatarState(slot.view.outcome)}
-                                      />
-                                      <p className="min-w-0 flex-1 text-xs font-semibold leading-tight text-foreground">
-                                        {slot.view.headline}
-                                        <span className="mt-0.5 flex items-center gap-1 font-normal text-muted-foreground">
-                                          <Icon className="size-3 shrink-0" aria-hidden />
-                                          {status}
-                                        </span>
-                                      </p>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            )}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+              return (
+                <section
+                  key={key}
+                  aria-labelledby={`swarm-run-goal-${run.runId}`}
+                  className="border-b last:border-0"
+                  data-testid="new-swarm-running-persona-row"
+                >
+                  <h3
+                    id={`swarm-run-goal-${run.runId}`}
+                    className="border-b bg-muted/35 px-3 py-2.5 text-sm font-semibold break-words"
+                  >
+                    {swarmRunGoalLabel(run)}
+                  </h3>
+                  {snap ? (
+                    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-2 p-3">
+                      {columns.flatMap((column) =>
+                        collectSessionSlots({ columnKey: column.key, run, snap }).map((slot) => (
+                          <SwarmConversationRail
+                            key={slot.chatSessionId}
+                            slot={slot}
+                            column={column}
+                            hostLabel={(column.hostId && hostById.get(column.hostId)?.name) || column.label}
+                            selected={selection?.chatSessionId === slot.chatSessionId}
+                            onSelect={() =>
+                              setSelection({
+                                runId: slot.runId,
+                                personaId: slot.personaId,
+                                targetKey: slot.targetKey,
+                                hostId: slot.hostId,
+                                sessionIndex: slot.sessionIndex,
+                                chatSessionId: slot.chatSessionId,
+                              })
+                            }
+                          />
+                        )),
+                      )}
+                    </div>
+                  ) : (
+                    <p role="status" className="px-3 py-2.5 text-xs text-muted-foreground">
+                      Loading conversations…
+                    </p>
+                  )}
+                </section>
+              );
+            })}
           </div>
         )}
 
@@ -1760,7 +1606,7 @@ export function NewSwarmRunningStep({
       </div>
 
       <aside
-        className="flex w-[min(32rem,44%)] shrink-0 flex-col border-l border-border/50 bg-muted/10 p-3 sm:p-4"
+        className="flex min-h-0 max-h-[50%] shrink-0 flex-col overflow-hidden border-t border-border/50 bg-muted/10 p-3 sm:p-4 lg:max-h-none lg:w-[min(32rem,44%)] lg:border-t-0 lg:border-l"
         data-testid="new-swarm-running-stream"
       >
         <SwarmLiveStreamPane

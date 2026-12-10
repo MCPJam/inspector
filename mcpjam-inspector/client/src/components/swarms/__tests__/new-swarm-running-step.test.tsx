@@ -9,7 +9,7 @@
  * wave runs, and a finished wave announces itself and walks through it.
  */
 import { getFunctionName, type FunctionReference } from "convex/server";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { JourneyRun } from "@/lib/swarm-api";
 
@@ -295,8 +295,10 @@ describe("NewSwarmRunningStep — session stream pane", () => {
       },
     ];
     const [chip, ungradedChip] = await renderPaneAndSelectSession();
-    expect(chip).toHaveTextContent("Refund a charge");
-    expect(chip).toHaveTextContent("Finished · Goal not met");
+    expect(chip).toHaveTextContent("Finished");
+    expect(chip).toHaveTextContent("Goal not met");
+    expect(chip).not.toHaveClass("border-l-destructive");
+    expect(screen.getAllByText("Refund a charge")).toHaveLength(1);
     expect(chip).toHaveAccessibleName(/Watch .* session 1\. Finished · Goal not met/);
     expect(ungradedChip).not.toHaveTextContent("Goal not met");
   });
@@ -397,14 +399,14 @@ describe("NewSwarmRunningStep — session stream pane", () => {
     expect(screen.getByTestId("new-swarm-running-stream")).toBeInTheDocument();
     expect(screen.getByTestId("swarm-live-pane-empty")).toBeInTheDocument();
     expect(screen.getByTestId("swarm-running-hero")).toBeInTheDocument();
-    const derivedLabel = await screen.findByText("MCPJam #2");
-    expect(derivedLabel.closest("th")?.querySelector("img")).not.toBeNull();
+    const derivedLabels = await screen.findAllByText("MCPJam #2");
+    expect(derivedLabels).toHaveLength(2);
+    expect(derivedLabels[0].closest("button")?.querySelector("img")).not.toBeNull();
     expect(
       screen.getByTestId("swarm-running-hero").querySelectorAll("img"),
     ).toHaveLength(3);
     const chips = await screen.findAllByTestId("new-swarm-running-session");
     expect(chips).toHaveLength(2);
-    expect(chips[0]).toHaveTextContent("Refund a charge");
     expect(chips[0]).toHaveTextContent("Running");
   });
 
@@ -467,7 +469,7 @@ describe("NewSwarmRunningStep — session stream pane", () => {
     await screen.findAllByTestId("new-swarm-running-session");
     const matrix = screen.getByTestId("new-swarm-running-matrix");
     expect(matrix.parentElement?.firstElementChild).toBe(matrix);
-    expect(screen.getByRole("columnheader")).toHaveTextContent("MCPJam");
+    expect(within(matrix).getAllByText("MCPJam")).not.toHaveLength(0);
   });
 
   it("opens the live stream pane when a session chip is clicked", async () => {
