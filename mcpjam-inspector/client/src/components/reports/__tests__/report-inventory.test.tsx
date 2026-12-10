@@ -141,7 +141,7 @@ describe("checkpoint 1", () => {
     await userEvent.type(form.getByLabelText("Source link"), "not a link");
     await userEvent.click(form.getByRole("button", { name: "Add feature" }));
     expect(
-      form.getByText("Enter a web address, such as https://example.com/help."),
+      form.getByText("Enter a source link, such as https://example.com/help."),
     ).toBeInTheDocument();
 
     await userEvent.clear(form.getByLabelText("Source link"));
