@@ -943,9 +943,21 @@ describe("chatgpt.com's connector step", () => {
   it("types the prompt after the plugins' mentions, and checks the composer ends with it", async () => {
     const fixture = cannedDriver({ url: "https://chatgpt.com/", texts: { [composer]: "@\nMCPJam orders say hello" } });
     const typeAtEnd = vi.fn(async () => undefined);
-    const driver: PageDriver = { ...fixture, typeAtEnd, url: async () => "https://chatgpt.com/c/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" };
-    const userMessage = '[data-message-author-role="user"], [data-user-message-bubble="true"]';
-    const sent: PageDriver = { ...driver, readText: async (target) => (target === userMessage ? "MCPJam orders say hello" : fixture.readText(target)) };
+    let clicked = false;
+    const driver: PageDriver = {
+      ...fixture,
+      typeAtEnd,
+      click: vi.fn(async () => {
+        clicked = true;
+      }),
+      url: async () => "https://chatgpt.com/c/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+    };
+    // The new chat's first message once sent, as either markup reads it.
+    const userMessage = '[data-message-author-role="user"] >> nth=0';
+    const sent: PageDriver = {
+      ...driver,
+      readText: async (target) => (clicked && target === userMessage ? "MCPJam orders say hello" : fixture.readText(target)),
+    };
     await chatgptWebPageModule.send(sent, "say hello", { timeoutMs: 1_000 });
     expect(typeAtEnd).toHaveBeenCalledWith(composer, "say hello");
     expect(fixture.type).not.toHaveBeenCalled();
@@ -968,13 +980,14 @@ describe("chatgpt.com's connector step", () => {
       }),
       url: async () => (sent ? chat : "https://chatgpt.com/"),
       readText: async (target) =>
-        (sent && target === '[data-message-author-role="user"], [data-user-message-bubble="true"]') ||
+        (sent && target === '[data-message-author-role="user"] >> nth=0') ||
         target === composer
           ? "say hello"
           : fixture.readText(target),
     };
     await expect(chatgptWebPageModule.send(driver, "say hello", { timeoutMs: 1_000 })).resolves.toEqual({
       conversationUrl: chat,
+      repliesBefore: 0,
     });
     expect(fixture.type).toHaveBeenCalledWith(composer, "say hello");
     // The live composer's button is aria-label "Send".

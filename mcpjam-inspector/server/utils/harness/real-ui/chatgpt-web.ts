@@ -22,7 +22,7 @@ import {
   WEB_CLIENT_PAGE_MODULE_VERSIONS,
   WEB_CLIENT_SITES,
 } from "@/shared/web-clients";
-import type { PageDriver } from "./page-driver.js";
+import { PageDriverError, type PageDriver } from "./page-driver.js";
 import {
   ACCOUNT_ELEMENTS,
   RealUiError,
@@ -41,6 +41,7 @@ import {
 } from "./page-module.js";
 import type { A11yNode } from "./a11y-tree.js";
 import {
+  VendorStatusError,
   createdSince,
   list,
   readVendorJson,
@@ -53,7 +54,10 @@ import {
   exactRole, readChatGptAccount, waitForControl as waitVisible,
 } from "./chatgpt-controls.js";
 import { ensureChatGptPlugin } from "./chatgpt-plugins.js";
-import { chatgptMessages, chatgptReply, chatgptToolCalls, chatgptUserPrompt } from "./chatgpt-conversation.js";
+import {
+  chatgptLatestTurn, chatgptMessages, chatgptReply, chatgptToolCalls, chatgptUserPrompt,
+} from "./chatgpt-conversation.js";
+import { messageAt, shownMessages } from "./chatgpt-chat.js";
 
 const ORIGIN = "https://chatgpt.com";
 /** ChatGPT web stays off the hosted browser; a hosted turn is refused before it opens one, too. */
@@ -237,6 +241,47 @@ export const chatgptWebPageModule: RealUiPageModule = {
     }
   },
 
+  async openConversation(driver, conversationUrl, ctx) {
+    const url = new URL(conversationUrl);
+    const id = CHAT_PATH.exec(url.pathname)?.[1];
+    if (url.origin !== ORIGIN || !id) return false;
+    // Asked of this one chat only: the account's others are never listed. A
+    // browser that can't ask finds out by opening it.
+    if (driver.canEvaluate) {
+      const token = text((await session(driver)).accessToken);
+      if (!token) throw needsSignIn("signed_out", "new_chat", "The ChatGPT account is signed out.");
+      try {
+        await readVendorJson(driver, `${ORIGIN}/backend-api/conversation/${id}`, {
+          authorization: `Bearer ${token}`,
+        });
+      } catch (error) {
+        if (error instanceof VendorStatusError && (error.status === 404 || error.status === 403)) return false;
+        throw error;
+      }
+    }
+    await driver.navigate(`${ORIGIN}/c/${id}`);
+    // The site sends a chat it can't show to a new one, or shows no messages.
+    let open = false;
+    try {
+      await driver.waitFor(
+        async () => {
+          const blocked = await commonBlocker(driver, { ...CHATGPT_CHECKS, step: "new_chat" });
+          if (blocked) throw new RealUiError(blocked);
+          const shown = new URL(await driver.url());
+          if (shown.origin !== ORIGIN || CHAT_PATH.exec(shown.pathname)?.[1] !== id) return true;
+          open =
+            (await driver.readText(COMPOSER)) !== undefined &&
+            (await messageAt(driver, USER_MESSAGE, 0)) !== undefined;
+          return open;
+        },
+        { timeoutMs: ctx.timeoutMs, signal: ctx.signal, what: "the chat to reopen" },
+      );
+    } catch (error) {
+      if (!(error instanceof PageDriverError && error.code === "timeout")) throw error;
+    }
+    return open;
+  },
+
   async enableConnector(driver, name, ctx) {
     // Choosing a plugin in the composer's menu mentions it in the prompt,
     // which is what makes ChatGPT use it in this chat.
@@ -248,6 +293,10 @@ export const chatgptWebPageModule: RealUiPageModule = {
   },
 
   async send(driver, prompt, ctx) {
+    // A continued chat already shows earlier turns: the prompt is the next
+    // message, and the reply the next one after those.
+    const promptsBefore = await shownMessages(driver, USER_MESSAGE);
+    const repliesBefore = await shownMessages(driver, ASSISTANT);
     // After the plugins' mentions, which replacing the field would drop.
     if (driver.typeAtEnd) await driver.typeAtEnd(COMPOSER, prompt);
     else await driver.type(COMPOSER, prompt);
@@ -260,13 +309,13 @@ export const chatgptWebPageModule: RealUiPageModule = {
       async () => {
         const url = new URL(await driver.url());
         if (!CHAT_PATH.test(url.pathname)) return false;
-        if (!holdsPrompt(await driver.readText(USER_MESSAGE), prompt)) return false;
+        if (!holdsPrompt(await messageAt(driver, USER_MESSAGE, promptsBefore), prompt)) return false;
         conversationUrl = `${url.origin}${url.pathname}`;
         return true;
       },
       { timeoutMs: ctx.timeoutMs, signal: ctx.signal, what: "chatgpt.com to open the chat" },
     );
-    return { conversationUrl };
+    return { conversationUrl, repliesBefore };
   },
 
   async findSent(driver, prompt, _ctx, since) {
@@ -298,10 +347,12 @@ export const chatgptWebPageModule: RealUiPageModule = {
     });
   },
 
-  async replySignals(driver) {
+  async replySignals(driver, since) {
     const signals: string[] = [];
+    // In a continued chat an earlier turn's reply is already there, finished.
+    const reply = await messageAt(driver, ASSISTANT, since?.repliesBefore ?? 0);
     if ((await driver.readText(STOP)) === undefined) signals.push("no stop button");
-    if ((await driver.readText(ASSISTANT)) !== undefined) signals.push("an assistant message");
+    if (reply !== undefined) signals.push("an assistant message");
     if ((await driver.readText(COMPOSER)) !== undefined) signals.push("the composer is back");
     return { finished: signals.length === 3, signals };
   },
@@ -319,12 +370,14 @@ export const chatgptWebPageModule: RealUiPageModule = {
     );
     const messages = chatgptMessages(saved);
     const userPrompt = chatgptUserPrompt(messages);
+    // The chat's first prompt, and the reply and calls of its latest turn.
+    const turn = chatgptLatestTurn(messages);
     return {
       conversationId: id,
       url: `${ORIGIN}/c/${id}`,
       ...(userPrompt !== undefined ? { userPrompt } : {}),
-      replyText: chatgptReply(messages),
-      toolCalls: chatgptToolCalls(messages),
+      replyText: chatgptReply(turn),
+      toolCalls: chatgptToolCalls(turn),
     };
   },
 };
