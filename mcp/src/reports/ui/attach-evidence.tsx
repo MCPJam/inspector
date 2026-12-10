@@ -8,6 +8,7 @@ type Evidence = {
   reportId: string;
   version: number;
   findingId: string;
+  uri: string;
   title: string;
   summary: string;
   observed: string;
@@ -20,7 +21,7 @@ export function AttachEvidence({
   version,
   findingId,
 }: {
-  app: Pick<App,"getHostCapabilities"|"callServerTool"|"updateModelContext">;
+  app: Pick<App, "getHostCapabilities" | "callServerTool" | "updateModelContext">;
   projectId: string;
   reportId: string;
   version: number;
@@ -28,7 +29,8 @@ export function AttachEvidence({
 }) {
   const [busy, setBusy] = useState(false),
     [notice, setNotice] = useState("");
-  if (!app.getHostCapabilities()?.updateModelContext?.text) return null;
+  const supported = app.getHostCapabilities()?.updateModelContext;
+  if (!supported?.text && !supported?.resourceLink) return null;
   async function attach() {
     setBusy(true);
     setNotice("");
@@ -40,18 +42,28 @@ export function AttachEvidence({
         findingId,
       });
       await app.updateModelContext({
-        content: [
-          {
-            type: "text",
-            text: `Report ${item.reportId} in project ${item.projectId}, version ${item.version}, finding ${item.findingId}.\n${item.title}\n${item.summary}\n${item.observed}`,
-            _meta: {
-              "openai/title": `${item.title} · v${item.version}`,
-              "openai/group": { title: "MCPJam Reports" },
-            },
-          },
-        ],
+        content: supported?.resourceLink
+          ? [
+              {
+                type: "resource_link",
+                uri: item.uri,
+                name: `${item.title} · v${item.version}`,
+                mimeType: "application/json",
+                _meta: { "openai/group": { title: "MCPJam Reports" } },
+              },
+            ]
+          : [
+              {
+                type: "text",
+                text: `Report ${item.reportId} in project ${item.projectId}, version ${item.version}, finding ${item.findingId}.\n${item.uri}\n${item.title}\n${item.summary}\n${item.observed}`,
+                _meta: {
+                  "openai/title": `${item.title} · v${item.version}`,
+                  "openai/group": { title: "MCPJam Reports" },
+                },
+              },
+            ],
       });
-      setNotice("Finding attached. You can remove it from the chat composer.");
+      setNotice("Sent this finding to the chat composer. You can remove it there.");
     } catch (e) {
       setNotice(e instanceof Error ? e.message : "Could not attach this finding to the current chat.");
     } finally {
