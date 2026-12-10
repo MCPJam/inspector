@@ -93,7 +93,7 @@ export function registerLaunch(server: McpServer, resolve: ReportClientResolver,
         (await c.getMe()).id,
         "approve_and_run",
         values,
-        `Approve ${work.sessions} paid swarm sessions and a separate conformance run for ${r.productName}? ${risk} The credit price is unknown.`,
+        `Approve ${work.sessions} paid swarm session${work.sessions === 1 ? "" : "s"} and a separate conformance run for ${r.productName}? ${risk} The credit price is unknown.`,
         receipt,
         async () => {
           const result = await c.continueReport({ ...values, step: "goals_review", action: "approve" });

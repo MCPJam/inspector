@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import { Goals } from "./goals";
+import { countNoun } from "./goals-model";
 import { Inventory } from "./inventory";
 import { ResearchForm, type ResearchRequest } from "./research-form";
 import { createRoot } from "react-dom/client";
@@ -104,7 +105,7 @@ export function ReportsApp() {
     <h1>{row?.productName ?? "Evaluation reports"}</h1>
     {(error || connectionError) && <p role="alert">{error || connectionError?.message}</p>}
     {busy && <p role="status">Loading report…</p>}
-    {location.view === "status" && row && <><p>{row.step.replaceAll("_", " ")}</p>{location.workload&&<p>{location.workload.goals} goals across {location.workload.clients} clients. {location.workload.sessions} planned swarm sessions plus one conformance run.</p>}<button onClick={expand}>Open full report</button></>}
+    {location.view === "status" && row && <><p>{row.step.replaceAll("_", " ")}</p>{location.workload&&<p>{countNoun(location.workload.goals, "goal")} across {countNoun(location.workload.clients, "client")}. {countNoun(location.workload.sessions, "planned swarm session")} plus one conformance run.</p>}<button onClick={expand}>Open full report</button></>}
     {app && location.view === "start" && (location.start?.projectId || location.projectId) && <ResearchForm
       key={location.start?.idempotencyKey ?? location.projectId} app={app} projectId={location.start?.projectId ?? location.projectId ?? ""}
       initial={location.start} onStarted={r => setLocation({view:"workspace",report:r})}
