@@ -46,6 +46,7 @@ import {
 } from "./checks/oauth-negative.js";
 import { runInvalidTokenChecks } from "./checks/oauth-token-validation.js";
 import { runTokenFormatCheck } from "./checks/oauth-token-format.js";
+import { gradeAuthorizationServerMetadataJsonObject } from "./checks/oauth-as-metadata-json-object.js";
 import { gradeAuthorizationServerMetadataStatus } from "./checks/oauth-as-metadata-status.js";
 import {
   AUTHORIZATION_RESPONSE_SINGLE_CODE,
@@ -1611,6 +1612,15 @@ export class OAuthConformanceTest {
 
     if (this.config.oauthConformanceChecks) {
       gradeAuthorizationServerMetadataStatus(
+        steps,
+        wireVersion,
+        state.authorizationServerUrl,
+        notApplicableReason !== undefined,
+        metadataAttempts,
+      );
+      // Each grader puts its row right after discovery, so the last call is
+      // the first row.
+      gradeAuthorizationServerMetadataJsonObject(
         steps,
         wireVersion,
         state.authorizationServerUrl,

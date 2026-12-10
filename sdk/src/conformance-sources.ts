@@ -281,6 +281,9 @@ export const TASKS_CHECK_SOURCES = {
     legacy: `${LEGACY_TASKS_SPEC}#creating-tasks`,
     modern: `${TASKS_EXTENSION_SPEC}#polymorphic-results`,
   },
+  "tasks-created-task-readable": {
+    modern: `${TASKS_EXTENSION_SPEC}#task-creation`,
+  },
   "tasks-undeclared-creation-refused": {
     modern: `${TASKS_EXTENSION_SPEC}#task-creation`,
   },
@@ -374,6 +377,9 @@ export const OAUTH_CHECK_SOURCES = {
     legacy: `${LEGACY_AUTHORIZATION}#protected-resource-metadata-discovery-requirements`,
     modern: `${MODERN_AUTHORIZATION}/authorization-server-discovery#protected-resource-metadata-discovery-requirements`,
   },
+  oauth_as_metadata_json_object: everyEra(
+    "https://www.rfc-editor.org/rfc/rfc8414#section-3.2"
+  ),
   oauth_as_metadata_content_type: everyEra(
     "https://www.rfc-editor.org/rfc/rfc8414#section-3.2"
   ),

@@ -194,6 +194,7 @@ export const APPS_CHECK_INTRUSIVENESS = {
 /** Tasks suite. Every check that calls a tool or creates a task is side-effecting by type. */
 export const TASKS_CHECK_INTRUSIVENESS = {
   "tasks-result-type-discipline": "side-effecting",
+  "tasks-created-task-readable": "side-effecting",
   "tasks-undeclared-creation-refused": "side-effecting",
   "tasks-undeclared-capability-rejected": "side-effecting",
   "tasks-ttl-shape": "side-effecting",
@@ -264,6 +265,8 @@ export const OAUTH_CHECK_INTRUSIVENESS = {
   oauth_resource_metadata_challenge: "read-only",
   oauth_as_metadata_status: "read-only",
   oauth_as_endpoints_https: "read-only",
+  // Reads the metadata responses discovery already fetched.
+  oauth_as_metadata_json_object: "read-only",
   // Reads the metadata response discovery already fetched.
   oauth_as_metadata_content_type: "read-only",
   // Reads the sign-in callback and the metadata the run already has.
