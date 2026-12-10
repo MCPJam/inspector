@@ -236,7 +236,9 @@ const plannedClients = z.array(text).max(10);
 
 /** Accepted by the SDK and the v1 route. A draft never contains a consent answer. */
 export const reportPlanningInputSchema = z.union([
-  z.strictObject({ inventory: inventoryInput.strict() }),
+  z.strictObject({ inventory: z.strictObject({
+    features: z.array(inventoryInput.shape.features.element).max(100),
+  }) }),
   z.strictObject({
     goals: z.union([
       z.strictObject({ ...planningGoalFields, hostIds: plannedClients }),
