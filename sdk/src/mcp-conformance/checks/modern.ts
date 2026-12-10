@@ -123,6 +123,7 @@ import {
 } from "./param-header-missing.js";
 import { runParamHeaderNotExpectedWhenAbsentCheck } from "./param-header-not-expected-when-absent.js";
 import { runMissingClientCapabilitiesCheck } from "./missing-client-capabilities.js";
+import { runMissingProtocolVersionCheck } from "./missing-protocol-version.js";
 import { runMissingMetaCheck } from "./missing-meta.js";
 import {
   gradeProgressValues,
@@ -406,6 +407,13 @@ const MODERN_CHECK_METADATA = {
     title: "Missing _meta Rejected",
     description:
       "A request with no _meta is refused with the Invalid params error (-32602).",
+  },
+  "modern-missing-protocol-version-rejected": {
+    id: "modern-missing-protocol-version-rejected",
+    category: "protocol",
+    title: "Missing Protocol Version In _meta Rejected",
+    description:
+      "A request with no protocol version in its _meta is refused with the Invalid params error (-32602).",
   },
   "modern-header-names-case-insensitive": {
     id: "modern-header-names-case-insensitive",
@@ -3924,6 +3932,8 @@ async function runModernCheck(
       return await runMissingClientCapabilitiesCheck(MODERN_CHECK_METADATA[id], ctx);
     case "modern-missing-meta-rejected":
       return await runMissingMetaCheck(MODERN_CHECK_METADATA[id], ctx);
+    case "modern-missing-protocol-version-rejected":
+      return await runMissingProtocolVersionCheck(MODERN_CHECK_METADATA[id], ctx);
     case "modern-header-names-case-insensitive":
       return await runHeaderCaseInsensitivityCheck(ctx);
     case "modern-unsupported-version-error":
