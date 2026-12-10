@@ -62,7 +62,10 @@ function page(options: {
     typeAtEnd: vi.fn(async () => undefined),
     press: vi.fn(async () => undefined),
     async readText(selector) {
-      return options.texts(url)[selector];
+      // A selector list matches when any of its selectors does, as in a browser.
+      const texts = options.texts(url);
+      if (selector in texts || selector.includes(">>")) return texts[selector];
+      return selector.split(", ").map((one) => texts[one]).find((text) => text !== undefined);
     },
   };
   return { driver, fetched };
@@ -207,5 +210,35 @@ describe("a continued chatgpt.com chat", () => {
     const waiting = await chatgptWebPageModule.replySignals(driver, { repliesBefore: 1 });
     expect(waiting.finished).toBe(false);
     expect(waiting.signals).not.toContain("an assistant message");
+  });
+});
+
+describe("chatgpt.com's reply signals, on the live site's markup", () => {
+  const REPLIED = "[data-chatgpt-assistant-response]";
+  const signals = (texts: Record<string, string>) =>
+    chatgptWebPageModule.replySignals(page({ url: CHAT, texts: () => texts }).driver, { repliesBefore: 0 });
+
+  it("waits while the site shows its Stop button, though a reply has started", async () => {
+    const waiting = await signals({ [COMPOSER]: "", [`${REPLIED} >> nth=0`]: "The", 'button[aria-label="Stop"]': "" });
+    expect(waiting.finished).toBe(false);
+    expect(waiting.signals).not.toContain("no stop button");
+  });
+
+  it("waits while the turn is still marked in progress", async () => {
+    const waiting = await signals({
+      [COMPOSER]: "",
+      [`${REPLIED} >> nth=0`]: "The",
+      '[data-talvt-turn-state="in_progress"]': "",
+    });
+    expect(waiting.finished).toBe(false);
+    expect(waiting.signals).not.toContain("nothing streaming");
+  });
+
+  it("is finished once the reply is there and nothing streams", async () => {
+    const done = await signals({ [COMPOSER]: "", [`${REPLIED} >> nth=0`]: "1\n2\n3" });
+    expect(done).toEqual({
+      finished: true,
+      signals: ["no stop button", "nothing streaming", "an assistant message", "the composer is back"],
+    });
   });
 });

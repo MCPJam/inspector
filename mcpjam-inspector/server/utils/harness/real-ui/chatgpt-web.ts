@@ -9,11 +9,11 @@
  *
  * Observed on the live site, in a signed-in hosted browser: the composer and
  * plugin controls this module uses, and a turn that reached ChatGPT's
- * connector setup, which hasn't completed there yet. No live turn has called
- * a tool through a connector, so the approval prompt, the reply signals and
- * the saved chat below are unverified against the live site until a "live
- * vendor" run records them; a missing control ends the run as
- * `page_changed`, never as a server failure.
+ * connector setup. Since then a local turn has called a tool through MCPJam's
+ * plugin, and the reply signals below follow the live page: its "Stop"
+ * button, and the turn it marks in progress while a reply streams. The
+ * approval prompt is still unverified against the live site; a missing
+ * control ends the run as `page_changed`, never as a server failure.
  *
  * ChatGPT sends no tool use id with its MCP calls, so its calls are matched
  * to the wire by time only.
@@ -64,12 +64,16 @@ const ORIGIN = "https://chatgpt.com";
 export const CHATGPT_HOSTED_REFUSAL =
   "ChatGPT web is unavailable in hosted MCPJam. Run it from the local MCPJam app.";
 
-const STOP = 'button[aria-label="Stop generating"], button[aria-label="Stop streaming"], [data-testid="stop-button"]';
+/** The composer's stop control while a reply streams; the live site labels it "Stop". */
+const STOP =
+  'button[aria-label="Stop"], button[aria-label="Stop generating"], button[aria-label="Stop streaming"], [data-testid="stop-button"]';
+/** A turn the site is still writing, as the live site marks it. */
+const STREAMING = '[data-talvt-turn-state="in_progress"], [data-d-streaming-reveal]';
 /** Shown once the composer holds text; the empty composer shows Start Voice. */
 const SEND = '[data-testid="send-button"], button[aria-label="Send prompt"], button[aria-label="Send"]';
 // Either markup chatgpt.com uses for a message.
 const USER_MESSAGE = '[data-message-author-role="user"], [data-user-message-bubble="true"]';
-const ASSISTANT = '[data-message-author-role="assistant"], [data-chatgpt-assistant-response]';
+const ASSISTANT = '[data-chatgpt-assistant-response], [data-message-author-role="assistant"]';
 const CHAT_PATH = /^\/c\/([0-9a-f-]{36})$/;
 /**
  * The account's own chrome, hidden from evidence: the sidebar, which holds
@@ -352,9 +356,10 @@ export const chatgptWebPageModule: RealUiPageModule = {
     // In a continued chat an earlier turn's reply is already there, finished.
     const reply = await messageAt(driver, ASSISTANT, since?.repliesBefore ?? 0);
     if ((await driver.readText(STOP)) === undefined) signals.push("no stop button");
+    if ((await driver.readText(STREAMING)) === undefined) signals.push("nothing streaming");
     if (reply !== undefined) signals.push("an assistant message");
     if ((await driver.readText(COMPOSER)) !== undefined) signals.push("the composer is back");
-    return { finished: signals.length === 3, signals };
+    return { finished: signals.length === 4, signals };
   },
 
   async readConversation(driver, conversationUrl, ctx) {

@@ -745,8 +745,8 @@ describe("chatgpt.com", () => {
         // The hosted browser reads an element's text, as the Playwright one does.
         texts: {
           '[data-message-author-role="user"], [data-user-message-bubble="true"]': "say hello",
-          '[data-message-author-role="assistant"], [data-chatgpt-assistant-response]': "Calling echo",
-          '[data-message-author-role="assistant"], [data-chatgpt-assistant-response] >> nth=-1': 'It said "hello".',
+          '[data-chatgpt-assistant-response], [data-message-author-role="assistant"]': "Calling echo",
+          '[data-chatgpt-assistant-response], [data-message-author-role="assistant"] >> nth=-1': 'It said "hello".',
         },
       }),
       kind: "hosted",
@@ -777,11 +777,13 @@ describe("chatgpt.com", () => {
       kind: "hosted",
       canEvaluate: false,
       async readText(selector) {
-        if (selector === '[data-message-author-role="assistant"], [data-chatgpt-assistant-response] >> nth=-1') {
+        if (selector === '[data-chatgpt-assistant-response], [data-message-author-role="assistant"] >> nth=-1') {
           await base.navigate(`https://chatgpt.com/c/${other}`);
           return "the other chat's reply";
         }
-        return selector.startsWith("[data-message-author-role=") ? "shown" : undefined;
+        return selector.startsWith("[data-message-author-role=") || selector.startsWith("[data-chatgpt-assistant-response]")
+          ? "shown"
+          : undefined;
       },
     };
     const read = chatgptWebPageModule.readConversation(driver, `https://chatgpt.com/c/${id}`, { timeoutMs: 1_000 });
