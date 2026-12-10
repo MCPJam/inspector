@@ -27,6 +27,7 @@ export interface FakeMcpServer {
 export interface FakeOAuthMcpServerOptions {
   acceptAnyBearerToken?: boolean;
   protocolVersion?: string;
+  tokenResponseHeaders?: Record<string, string>;
   omitAuthorizationServerMetadata?: boolean;
   /**
    * Make `/token` fail with an OAuth error response. `echoInErrorDescription`
@@ -413,12 +414,17 @@ export async function startFakeOAuthMcpServer(
           }
         }
 
-        sendJson(response, 200, {
-          access_token: ACCESS_TOKEN,
-          refresh_token: REFRESH_TOKEN,
-          token_type: "Bearer",
-          expires_in: 3600,
-        });
+        sendJson(
+          response,
+          200,
+          {
+            access_token: ACCESS_TOKEN,
+            refresh_token: REFRESH_TOKEN,
+            token_type: "Bearer",
+            expires_in: 3600,
+          },
+          options.tokenResponseHeaders,
+        );
         return;
       }
 

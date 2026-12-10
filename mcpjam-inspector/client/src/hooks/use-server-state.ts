@@ -151,7 +151,10 @@ import { resolveServerConnectionSettings } from "@/lib/client-connection-resolve
 import { useDbUserReady } from "@/contexts/db-user-ready-context";
 import { standardEventProps } from "@/lib/PosthogUtils";
 import { track } from "@/lib/analytics";
-import { isProtocolVersionPinFailure } from "@/lib/protocol-version-pin";
+import {
+  isProtocolVersionPinFailure,
+  reconnectPastUnsupportedHostPin,
+} from "@/lib/protocol-version-pin";
 import { toastServerConnectionFailure } from "@/lib/server-error-toast";
 import { buildHostFocusTabPath } from "@/components/hosts/host-verify-deep-link";
 import { usePreviewedHostId } from "@/hooks/use-previewed-client-id";
@@ -693,6 +696,11 @@ interface UseServerStateParams {
    * applied when the call site also supplies the `serverId`.
    */
   activeHostConfig?: HostConfigDtoV2;
+  /**
+   * The selected client's id. Unlike `activeHostConfig.id`, which names one
+   * saved revision of the config, it stays the same when the client is edited.
+   */
+  activeHostId?: string;
   requestSignIn?: (returnPath?: string) => void | Promise<void>;
   logger: LoggerLike;
 }
@@ -754,6 +762,7 @@ interface ReconnectServerInternalOptions {
   select?: boolean;
   suppressErrors?: boolean;
   suppressSuccessToast?: boolean;
+  negotiateUnsupportedHostPin?: boolean;
 }
 
 type StatelessProtocolConnectAttempt =
@@ -818,8 +827,9 @@ function getConnectionTransport(serverConfig: MCPServerConfig): string {
  * Precedence: explicit per-server override → explicit pin on the config being
  * connected → explicit pin on the canonical stored `server.config` (recovers
  * the pin when a caller passes a rebuilt URL-only config) → a legacy record's
- * concrete OAuth profile → host default. A canonical Auto record never turns
- * its last resolved profile back into a wire pin.
+ * concrete OAuth profile → host default, unless the server turned that default
+ * down (`unsupportedHostProtocolPin`). A canonical Auto record never turns its
+ * last resolved profile back into a wire pin.
  */
 export function resolveEffectiveWireProtocolVersion(input: {
   serverConfig: MCPServerConfig | undefined;
@@ -856,7 +866,7 @@ export function resolveEffectiveWireProtocolVersion(input: {
     configPin ??
     canonicalConfigPin ??
     oauthProfilePin ??
-    hostPin
+    (hostPin === server?.unsupportedHostProtocolPin ? undefined : hostPin)
   );
 }
 
@@ -943,6 +953,7 @@ export function useServerState({
   activeProjectServersFlat,
   activeMcpProfile,
   activeHostConfig,
+  activeHostId,
   requestSignIn,
   logger,
 }: UseServerStateParams) {
@@ -1856,13 +1867,21 @@ export function useServerState({
     ],
   );
 
+  // Last wire version the re-validation effect saw per connected server.
+  // Declared here so the unpinned fallback can record what it negotiated.
+  const lastAppliedProtocolVersionRef = useRef<
+    Map<string, McpProtocolVersion | undefined>
+  >(new Map());
+
   const guardedReconnectServer = useCallback(
     async (
       serverName: string,
       serverConfig: MCPServerConfig,
       telemetry?: StatelessProtocolConnectTelemetry,
       queueSignal?: AbortSignal,
+      negotiateUnsupportedHostPin?: boolean,
       target?: { projectId: string; serverId: string },
+      isCurrent?: () => boolean,
     ) => {
       assertClientConfigSynced();
       const resolved = target ?? tryResolveProjectServer(serverName);
@@ -1891,6 +1910,54 @@ export function useServerState({
             queueSignal,
           },
         );
+        const storedServer = appStateServersRef.current[serverName];
+        const defaultsWithoutPin = (pin: McpProtocolVersion) =>
+          buildResolverConnectionDefaults(
+            configWithDefaults,
+            activeMcpProfile,
+            resolved.serverId,
+            serverName,
+            { ...storedServer, unsupportedHostProtocolPin: pin },
+          );
+        // A superseded op must neither retry unpinned nor record the refusal:
+        // the marker would outlive the pin edit that superseded it.
+        const negotiated =
+          negotiateUnsupportedHostPin && storedServer && (isCurrent?.() ?? true)
+            ? await reconnectPastUnsupportedHostPin(result, {
+                hostPin: activeMcpProfile?.mcpProtocolVersion,
+                pinnedVersion: effectiveProtocolVersion,
+                defaultsWithoutPin,
+                reconnect: (defaults) =>
+                  reconnectServer(resolved.serverId, configWithDefaults, {
+                    projectId: resolved.projectId,
+                    serverName,
+                    connectionDefaults: defaults,
+                    queueSignal,
+                  }),
+              })
+            : undefined;
+        if (negotiated) {
+          if (isCurrent?.() ?? true) {
+            const { pin } = negotiated;
+            // The marker changes the server entry, so the re-validation effect
+            // re-resolves without the refused pin. Record the version this
+            // connection negotiated, or the effect re-tests a recovered server.
+            lastAppliedProtocolVersionRef.current.set(
+              serverName,
+              defaultsWithoutPin(pin)?.mcpProtocolVersion,
+            );
+            dispatch({
+              type: "PROTOCOL_PIN_UNSUPPORTED",
+              name: serverName,
+              pin,
+            });
+            logger.warn("Server does not offer the client's protocol version", {
+              serverName,
+              error: result?.error,
+            });
+          }
+          return negotiated.result;
+        }
         if (
           result?.success &&
           effectiveProtocolVersion &&
@@ -1920,6 +1987,8 @@ export function useServerState({
       activeMcpProfile,
       withProjectConnectionDefaults,
       buildStatelessProtocolConnectMetadata,
+      dispatch,
+      logger,
     ],
   );
 
@@ -2921,15 +2990,31 @@ export function useServerState({
   // - Drop entries for servers no longer in "connected" status so a manual
   //   reconnect re-seeds against the live pin rather than against whatever
   //   was last seen.
-  const lastAppliedProtocolVersionRef = useRef<
-    Map<string, McpProtocolVersion | undefined>
-  >(new Map());
+  const lastRevalidatedHostIdRef = useRef<string | undefined>(undefined);
+  const lastRevalidatedHostPinRef = useRef<McpProtocolVersion | undefined>(
+    undefined,
+  );
   useEffect(() => {
     const rawHostPin = activeMcpProfile?.mcpProtocolVersion;
     const hostPin: McpProtocolVersion | undefined =
       typeof rawHostPin === "string" && isKnownProtocolVersion(rawHostPin)
         ? rawHostPin
         : undefined;
+    // Only a client switch, not a pin edit, may negotiate past the pin.
+    const clientSwitched = lastRevalidatedHostIdRef.current !== activeHostId;
+    lastRevalidatedHostIdRef.current = activeHostId;
+    // A pin edit is a new selection, so a pin the server turned down earlier
+    // no longer exempts it: picking that pin again must report the refusal.
+    const pinEdited =
+      !clientSwitched && lastRevalidatedHostPinRef.current !== hostPin;
+    lastRevalidatedHostPinRef.current = hostPin;
+    if (pinEdited) {
+      for (const [name, server] of Object.entries(appState.servers)) {
+        if (server.unsupportedHostProtocolPin) {
+          dispatch({ type: "PROTOCOL_PIN_UNSUPPORTED", name, pin: undefined });
+        }
+      }
+    }
 
     const observed = new Set<string>();
     for (const [name, server] of Object.entries(appState.servers)) {
@@ -2974,9 +3059,15 @@ export function useServerState({
       const token = nextOpToken(name);
       void (async () => {
         try {
-          const result = await guardedReconnectServer(name, serverConfig, {
-            attempt: "protocol_revalidation",
-          });
+          const result = await guardedReconnectServer(
+            name,
+            serverConfig,
+            { attempt: "protocol_revalidation" },
+            undefined,
+            clientSwitched,
+            undefined,
+            () => !isStaleOp(name, token),
+          );
           if (isStaleOp(name, token)) return;
           if (result?.success) {
             dispatch({
@@ -3037,6 +3128,7 @@ export function useServerState({
     appState.servers,
     activeMcpProfile?.mcpProtocolVersion,
     activeHostConfig,
+    activeHostId,
     dispatch,
     guardedReconnectServer,
     isStaleOp,
@@ -3304,6 +3396,7 @@ export function useServerState({
               const reconnected = await guardedReconnectServer(
                 settledServerName,
                 existing.config,
+                undefined,
                 undefined,
                 undefined,
                 localSessionTarget,
@@ -5693,7 +5786,7 @@ export function useServerState({
       const reconnectForAttempt = async (
         ...args: Parameters<typeof guardedReconnectServer>
       ) => {
-        const result = await guardedReconnectServer(args[0], args[1], args[2], options?.queueSignal);
+        const result = await guardedReconnectServer(args[0], args[1], args[2], options?.queueSignal, options?.negotiateUnsupportedHostPin);
         credentialFailure = credentialFailureMessage(result);
         return result;
       };
@@ -6703,6 +6796,7 @@ export function useServerState({
         allowInteractiveOAuthFlow: false,
         select: false,
         suppressErrors: true,
+        negotiateUnsupportedHostPin: true,
       });
       // "superseded" means a newer connect/reconnect op for this server took
       // over while this one was in flight (e.g. the user kept switching
