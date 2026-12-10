@@ -732,6 +732,13 @@ describe("SwarmsTab — top-level Journeys view", () => {
       expect(within(conversations()).getByText("hola")).toBeInTheDocument();
     });
 
+    fireEvent.change(within(panel).getByRole("searchbox", { name: "Search loaded runs" }), {
+      target: { value: "hello" },
+    });
+    const history = within(panel).getByRole("complementary", { name: "Run history" });
+    expect(within(history).getByRole("button", { name: /hello/i })).toBeVisible();
+    expect(within(conversations()).getByText("hola")).toBeVisible();
+
     // Client filtering is client-side: still the project-level query, no new
     // query name.
     expect(
