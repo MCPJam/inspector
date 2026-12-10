@@ -9,6 +9,7 @@ import {
   MCP_READINESS_IDS,
   MCP_TASKS_READINESS_IDS,
 } from "@mcpjam/sdk";
+import { appsRunFields } from "../shared/conformance-apps-tool-call";
 import { conformanceDeadlineFields } from "../shared/conformance-deadline.js";
 import { schemaByNewChecks } from "../shared/conformance-new-checks";
 import {
@@ -37,8 +38,7 @@ export const appsSchema = schemaByNewChecks((fields) =>
     .object({
       ...conformanceDeadlineFields,
       protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
-      /** Run only these checks, as picked before Run; absent ⇒ all of them. */
-      checkIds: fields.appsCheckIds,
+      ...appsRunFields(fields),
     })
     .passthrough(),
 ); // project/guest fields pass through to resolveHostedServerConfig

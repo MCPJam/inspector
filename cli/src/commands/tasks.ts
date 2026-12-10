@@ -82,6 +82,7 @@ const TASKS_CHECK_IDS_BY_CATEGORY: Record<
 > = {
   creation: [
     "tasks-result-type-discipline",
+    "tasks-created-task-readable",
     "tasks-undeclared-creation-refused",
   ],
   lifecycle: [
@@ -94,8 +95,13 @@ const TASKS_CHECK_IDS_BY_CATEGORY: Record<
     // suite's own drift test requires every id to be reachable through one.
     "tasks-invalid-task-id-rejected",
     "tasks-status-payload-shape",
+    "tasks-get-status-valid",
     "tasks-cancel-ack-shape",
     "tasks-update-ack-shape",
+    "tasks-input-requests-complete",
+    "tasks-input-request-key-not-reused",
+    "tasks-input-request-key-one-request",
+    "tasks-input-request-keys-unique",
     "tasks-ttl-integer-shape",
     "tasks-undeclared-capability-names-requirements",
     "tasks-partial-update-keeps-unanswered",

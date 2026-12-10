@@ -108,6 +108,9 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   // all removed by 2026-07-28 (which leaves notification POST headers
   // undefined), so these three have nothing to assert on a modern run.
   "notification-post-accepted": ["legacy"],
+  // Every revision says how a notification the server cannot accept is
+  // refused. On 2026-07-28 the check sends its own notification.
+  "notification-refusal-http-error": ["legacy", "modern"],
   "get-stream-or-405": ["legacy"],
   "session-id-visible-ascii": ["legacy"],
   // The response-Content-Type MUST is stated identically by every revision.
@@ -137,6 +140,9 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "protocol-invalid-method-error": ["legacy", "modern"],
   "error-response-echoes-request-id": ["legacy", "modern"],
   "late-cancellation-tolerated": ["legacy"],
+  // The 2025 rule: HTTP 400 for a bad version header. 2026-07-28 states it
+  // with its own error code (`modern-unsupported-version-error`).
+  "protocol-version-header-invalid-rejected": ["legacy"],
   "modern-client-handshake": ["modern"],
   "modern-server-discover": ["modern"],
   "modern-declared-list-answered": ["modern"],
@@ -154,6 +160,7 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "modern-param-header-mismatch": ["modern"],
   "modern-param-header-base64-decoded": ["modern"],
   "modern-param-header-missing-rejected": ["modern"],
+  "modern-missing-name-header-error-code": ["modern"],
   "modern-param-header-not-expected-when-absent": ["modern"],
   "progress-values-increase": ["legacy", "modern"],
   "progress-token-from-active-request": ["legacy", "modern"],
@@ -161,6 +168,10 @@ export const CHECK_ERAS: Record<MCPCheckId, MCPCheckEras> = {
   "modern-unsupported-version-error": ["modern"],
   "modern-missing-method-header-rejected": ["modern"],
   "modern-missing-version-header-rejected": ["modern"],
+  "modern-missing-envelope-status-400": ["modern"],
+  "modern-missing-client-capabilities-rejected": ["modern"],
+  "modern-missing-meta-rejected": ["modern"],
+  "modern-missing-protocol-version-rejected": ["modern"],
   "modern-header-names-case-insensitive": ["modern"],
   "modern-undeclared-capability-error": ["modern"],
   "modern-input-requests-known-kinds": ["modern"],
@@ -190,6 +201,8 @@ export const CHECK_FIRST_PROTOCOL_VERSION: Partial<
   Record<MCPCheckId, McpProtocolVersion>
 > = {
   "modern-tool-output-schema-conformant": "2025-06-18",
+  // 2025-03-26 has no MCP-Protocol-Version header.
+  "protocol-version-header-invalid-rejected": "2025-06-18",
   "meta-key-prefix-label-chars": "2025-06-18",
   "resource-custom-uri-scheme-rfc3986": "2025-06-18",
   "meta-key-prefix-format": "2025-06-18",

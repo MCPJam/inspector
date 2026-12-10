@@ -108,6 +108,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   "late-cancellation-tolerated": {
     legacy: `${LEGACY_SPEC}/basic/utilities/cancellation#timing-considerations`,
   },
+  "protocol-version-header-invalid-rejected": {
+    legacy: `${LEGACY_TRANSPORTS}#protocol-version-header`,
+  },
   "localhost-host-rebinding-rejected": {
     legacy: `${LEGACY_TRANSPORTS}#security-warning`,
     modern: `${MODERN_STREAMABLE_HTTP}#security-%26-endpoint`,
@@ -120,6 +123,10 @@ export const PROTOCOL_CHECK_SOURCES = {
   },
   "notification-post-accepted": {
     legacy: `${LEGACY_TRANSPORTS}#sending-messages-to-the-server`,
+  },
+  "notification-refusal-http-error": {
+    legacy: `${LEGACY_TRANSPORTS}#sending-messages-to-the-server`,
+    modern: `${MODERN_STREAMABLE_HTTP}#sending-messages`,
   },
   "get-stream-or-405": {
     legacy: `${LEGACY_TRANSPORTS}#listening-for-messages-from-the-server`,
@@ -181,6 +188,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-param-header-missing-rejected": {
     modern: `${MODERN_STREAMABLE_HTTP}#server-behavior-for-custom-headers`,
   },
+  "modern-missing-name-header-error-code": {
+    modern: `${MODERN_STREAMABLE_HTTP}#server-validation`,
+  },
   "modern-param-header-not-expected-when-absent": {
     modern: `${MODERN_STREAMABLE_HTTP}#server-behavior-for-custom-headers`,
   },
@@ -205,6 +215,18 @@ export const PROTOCOL_CHECK_SOURCES = {
   },
   "modern-missing-version-header-rejected": {
     modern: `${MODERN_STREAMABLE_HTTP}#protocol-version-header`,
+  },
+  "modern-missing-envelope-status-400": {
+    modern: `${MODERN_SPEC}/basic/index#_meta`,
+  },
+  "modern-missing-client-capabilities-rejected": {
+    modern: `${MODERN_SPEC}/basic/index#_meta`,
+  },
+  "modern-missing-meta-rejected": {
+    modern: `${MODERN_SPEC}/basic/index#_meta`,
+  },
+  "modern-missing-protocol-version-rejected": {
+    modern: `${MODERN_SPEC}/basic/index#_meta`,
   },
   "modern-header-names-case-insensitive": {
     modern: `${MODERN_STREAMABLE_HTTP}#case-sensitivity`,
@@ -258,6 +280,7 @@ export const APPS_CHECK_SOURCES = {
   "ui-resource-mime-type-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
   "ui-resource-contents-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
   "ui-resource-meta-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
+  "ui-tool-result-content-present": everyEra(`${APPS_SPEC}#server-behavior`),
 } as const satisfies Record<MCPAppsCheckId, ConformanceCheckSource>;
 
 /**
@@ -269,6 +292,9 @@ export const TASKS_CHECK_SOURCES = {
   "tasks-result-type-discipline": {
     legacy: `${LEGACY_TASKS_SPEC}#creating-tasks`,
     modern: `${TASKS_EXTENSION_SPEC}#polymorphic-results`,
+  },
+  "tasks-created-task-readable": {
+    modern: `${TASKS_EXTENSION_SPEC}#task-creation`,
   },
   "tasks-undeclared-creation-refused": {
     modern: `${TASKS_EXTENSION_SPEC}#task-creation`,
@@ -295,6 +321,9 @@ export const TASKS_CHECK_SOURCES = {
     legacy: `${LEGACY_TASKS_SPEC}#task-status`,
     modern: `${TASKS_EXTENSION_SPEC}#task-status`,
   },
+  "tasks-get-status-valid": {
+    modern: `${TASKS_EXTENSION_SPEC}#response`,
+  },
   "tasks-cancel-ack-shape": {
     legacy: `${LEGACY_TASKS_SPEC}#cancelling-tasks`,
     modern: `${TASKS_EXTENSION_SPEC}#task-cancellation`,
@@ -302,6 +331,12 @@ export const TASKS_CHECK_SOURCES = {
   "tasks-update-ack-shape": {
     modern: `${TASKS_EXTENSION_SPEC}#task-update-requests`,
   },
+  "tasks-input-requests-complete": {
+    modern: `${TASKS_EXTENSION_SPEC}#response`,
+  },
+  "tasks-input-request-key-not-reused": { modern: `${TASKS_EXTENSION_SPEC}#task-update-requests` },
+  "tasks-input-request-key-one-request": { modern: `${TASKS_EXTENSION_SPEC}#task-update-requests` },
+  "tasks-input-request-keys-unique": { modern: `${TASKS_EXTENSION_SPEC}#task-update-requests` },
   "tasks-ttl-integer-shape": {
     // The integer types are stated by the schema's `Task`.
     legacy: `${LEGACY_SPEC}/schema#task`,
@@ -365,6 +400,19 @@ export const OAUTH_CHECK_SOURCES = {
   oauth_resource_metadata_challenge: {
     legacy: `${LEGACY_AUTHORIZATION}#protected-resource-metadata-discovery-requirements`,
     modern: `${MODERN_AUTHORIZATION}/authorization-server-discovery#protected-resource-metadata-discovery-requirements`,
+  },
+  oauth_as_metadata_json_object: everyEra(
+    "https://www.rfc-editor.org/rfc/rfc8414#section-3.2"
+  ),
+  oauth_as_metadata_content_type: everyEra(
+    "https://www.rfc-editor.org/rfc/rfc8414#section-3.2"
+  ),
+  oauth_as_metadata_issuer_match: {
+    legacy: "https://www.rfc-editor.org/rfc/rfc8414#section-3.3",
+    modern: `${MODERN_AUTHORIZATION}/authorization-server-discovery#authorization-server-metadata-discovery`,
+  },
+  oauth_iss_advertised_when_sent: {
+    modern: `${MODERN_AUTHORIZATION}#authorization-response-validation`,
   },
   oauth_stale_session_rejection: {
     legacy: `${LEGACY_TRANSPORTS}#session-management`,

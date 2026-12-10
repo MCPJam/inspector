@@ -24,6 +24,12 @@ import type { OAuthStepInfo } from "../oauth/state-machines/shared/step-metadata
 import { NEW_OAUTH_CHECK_IDS } from "../conformance-new-check-ids.js";
 
 export const OAUTH_TOKEN_VALIDATION_CHECK_ID = "oauth_token_validated_before_processing";
+/** S100. Its metadata entry is `alwaysUnscored` until a profile scores it. */
+export const OAUTH_AS_METADATA_JSON_OBJECT_CHECK_ID = "oauth_as_metadata_json_object";
+/** S099. Its metadata entry is `alwaysUnscored` until a profile scores it. */
+export const OAUTH_AS_METADATA_CONTENT_TYPE_CHECK_ID = "oauth_as_metadata_content_type";
+/** S103. Its metadata entry is `alwaysUnscored` until a profile scores it. */
+export const OAUTH_AS_METADATA_ISSUER_MATCH_CHECK_ID = "oauth_as_metadata_issuer_match";
 
 export type OAuthConformanceCheckId =
   // Checks behind the `conformance-new-checks` flag.
@@ -48,6 +54,9 @@ export type OAuthConformanceCheckId =
   | "oauth_resource_metadata_challenge"
   | "oauth_as_metadata_status"
   | "oauth_as_endpoints_https"
+  | typeof OAUTH_AS_METADATA_JSON_OBJECT_CHECK_ID
+  | typeof OAUTH_AS_METADATA_CONTENT_TYPE_CHECK_ID
+  | typeof OAUTH_AS_METADATA_ISSUER_MATCH_CHECK_ID
   | "oauth_stale_session_rejection"
   | "oauth_insufficient_scope_403"
   | "oauth_refresh_token_rotation"
@@ -191,6 +200,42 @@ export const CONFORMANCE_CHECK_METADATA: Record<
       "Check that the authorization server metadata URL and every endpoint it advertises use HTTPS.",
     teachableMoments: [
       "Serve authorization server metadata and all advertised authorization server endpoints over HTTPS.",
+    ],
+  },
+  [OAUTH_AS_METADATA_JSON_OBJECT_CHECK_ID]: {
+    title: "Authorization Server Metadata JSON Object",
+    alwaysUnscored: true,
+    summary:
+      "Check that the authorization server returns its RFC 8414 metadata as a JSON object.",
+    teachableMoments: [
+      "RFC 8414 §3.2 requires a successful metadata response to be a JSON object. A JSON array, an empty body or text that is not JSON leaves clients without metadata.",
+    ],
+  },
+  [OAUTH_AS_METADATA_CONTENT_TYPE_CHECK_ID]: {
+    title: "Authorization Server Metadata Content Type",
+    alwaysUnscored: true,
+    summary:
+      "Check that the authorization server returns its RFC 8414 metadata with Content-Type: application/json.",
+    teachableMoments: [
+      "RFC 8414 §3.2 requires the metadata response to use the application/json content type. Parameters such as charset are allowed.",
+    ],
+  },
+  [OAUTH_AS_METADATA_ISSUER_MATCH_CHECK_ID]: {
+    title: "Authorization Server Metadata Issuer Match",
+    alwaysUnscored: true,
+    summary:
+      "Check that the issuer in the authorization server's RFC 8414 or OpenID Connect Discovery metadata is exactly the issuer the metadata URL was built from.",
+    teachableMoments: [
+      "RFC 8414 §3.3, and OpenID Connect Discovery §4.3 for /.well-known/openid-configuration, require the metadata issuer to be identical to the issuer identifier used to build the well-known URL, compared as exact strings. A trailing slash or a different host is a mismatch, and clients must not use that metadata.",
+    ],
+  },
+  oauth_iss_advertised_when_sent: {
+    title: "OAuth Check: Metadata Advertises iss in Authorization Responses",
+    alwaysUnscored: true,
+    summary:
+      "When the authorization response carries iss, the authorization server metadata sets authorization_response_iss_parameter_supported to true.",
+    teachableMoments: [
+      "An authorization server that sends iss in the authorization response must set authorization_response_iss_parameter_supported to true in its metadata (RFC 9207 §2.3).",
     ],
   },
   oauth_stale_session_rejection: {

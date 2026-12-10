@@ -211,6 +211,7 @@ function normalizeToolProbe(
     | "loggingCapabilityProbe"
     | "absentParamHeaderProbe"
     | "streamNotificationsProbe"
+    | "missingNameHeaderErrorCodeProbe"
     | "serverRequestsProbe"
     | "inputRequestKeysProbe"
     | "logLevelFilteringProbe"
@@ -448,6 +449,19 @@ export function normalizeMCPConformanceConfig(
     streamNotificationsProbe: normalizeToolProbe(
       config.streamNotificationsProbe,
       "streamNotificationsProbe",
+    ),
+    // This probe stands in for a `fixtures.toolCalls` entry, so its arguments
+    // get the same container check: an array sent as `params.arguments` is a
+    // request we malformed, not a server failure.
+    missingNameHeaderErrorCodeProbe: normalizeToolProbe(
+      config.missingNameHeaderErrorCodeProbe && {
+        ...config.missingNameHeaderErrorCodeProbe,
+        arguments: assertFixtureArgumentsContainer(
+          config.missingNameHeaderErrorCodeProbe.arguments,
+          "missingNameHeaderErrorCodeProbe",
+        ),
+      },
+      "missingNameHeaderErrorCodeProbe",
     ),
     serverRequestsProbe: normalizeToolProbe(
       config.serverRequestsProbe,

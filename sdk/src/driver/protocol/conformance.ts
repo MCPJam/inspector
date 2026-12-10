@@ -131,7 +131,8 @@ const mcpOptions = {
  * Not carried: `signal` and `fetchFn` can't cross a process boundary;
  * `__suppressTelemetry` is set by hosts that count the run themselves;
  * `loggingCapabilityProbe`, `streamNotificationsProbe`, `serverRequestsProbe`,
- * `inputRequestKeysProbe`, and `absentParamHeaderProbe` are Inspector inputs.
+ * `inputRequestKeysProbe`, `absentParamHeaderProbe`, and
+ * `missingNameHeaderErrorCodeProbe` are Inspector inputs.
  */
 type JsOnly =
   | "signal"
@@ -141,7 +142,8 @@ type JsOnly =
   | "streamNotificationsProbe"
   | "serverRequestsProbe"
   | "inputRequestKeysProbe"
-  | "absentParamHeaderProbe";
+  | "absentParamHeaderProbe"
+  | "missingNameHeaderErrorCodeProbe";
 
 export const mcpConformanceConfig = z
   .object({ serverUrl: z.string(), ...mcpOptions })
@@ -368,7 +370,8 @@ type _RunSuiteKeys = [
     KeysCovered<
       NonNullable<z.infer<typeof runConformanceConfig>["apps"]>,
       NonNullable<RunConformanceConfig["apps"]>,
-      SuiteOmitted
+      // Not carried while its only check is behind the new-checks flag.
+      SuiteOmitted | "fixtures"
     >
   >,
   Expect<
