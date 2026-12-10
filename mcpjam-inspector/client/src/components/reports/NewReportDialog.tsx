@@ -63,7 +63,7 @@ export function NewReportDialog({
       website: url
         ? undefined
         : website.trim()
-          ? "Enter a web address, such as https://example.com."
+          ? "Enter the product's website, such as https://example.com."
           : "Enter the product's website.",
     };
     setErrors(next);
