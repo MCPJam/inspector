@@ -45,6 +45,7 @@ import {
 } from "./conformance-new-checks";
 import {
   INPUT_REQUEST_KEYS_CHECK,
+  MISSING_NAME_HEADER_ERROR_CODE_CHECK,
   OWN_INPUT_PROBES,
   ownInputProbeFields,
   ownInputProbeKey,
@@ -117,6 +118,8 @@ export interface ConformanceProbes {
   serverRequestsProbe?: ConformanceProbe;
   /** S500's own input tool, used instead of `inputRequiredProbe`. */
   inputRequestKeysProbe?: ConformanceProbe;
+  /** S128's own tool, used instead of `toolCallProbe`. */
+  missingNameHeaderErrorCodeProbe?: ConformanceProbe;
   /**
    * The prompt each prompt check renders, keyed by check id. Saved with the
    * server in Convex, never in browser storage.
@@ -283,7 +286,10 @@ const PROTOCOL_PROBE_CHECKS: Record<
     "modern-server-requests-use-mrtr",
     "modern-input-request-keys-unique",
   ],
-  toolCallProbe: ["modern-tool-output-schema-conformant"],
+  toolCallProbe: [
+    "modern-tool-output-schema-conformant",
+    MISSING_NAME_HEADER_ERROR_CODE_CHECK,
+  ],
   absentParamHeaderProbe: ["modern-param-header-not-expected-when-absent"],
   progressProbe: [
     "progress-values-increase",
@@ -344,7 +350,11 @@ export const LOGGING_CAPABILITY_CHECK: MCPCheckId =
 /** S494: calls the log tool once, with its own tool like S005. */
 export const STREAM_NOTIFICATIONS_CHECK: MCPCheckId =
   "modern-stream-notifications-relate-to-request";
-export { INPUT_REQUEST_KEYS_CHECK, SERVER_REQUESTS_CHECK };
+export {
+  INPUT_REQUEST_KEYS_CHECK,
+  MISSING_NAME_HEADER_ERROR_CODE_CHECK,
+  SERVER_REQUESTS_CHECK,
+};
 
 function isAdvice(id: string): id is MCPReadinessId {
   return Object.hasOwn(READINESS_ERAS, id);
@@ -450,9 +460,16 @@ function probeRuns(
   pin: ProtocolVersionPin,
   checkIds?: readonly string[],
   readinessIds?: readonly string[],
+  /** Leave out S128 when it calls its own tool instead of the shared one. */
+  probes?: ConformanceProbes,
 ): boolean {
-  return PROTOCOL_PROBE_CHECKS[key].some((id) =>
-    runsWithPin(id, pin, checkIds, readinessIds),
+  return PROTOCOL_PROBE_CHECKS[key].some(
+    (id) =>
+      runsWithPin(id, pin, checkIds, readinessIds) &&
+      !(
+        id === MISSING_NAME_HEADER_ERROR_CODE_CHECK &&
+        probes?.missingNameHeaderErrorCodeProbe
+      ),
   );
 }
 
@@ -551,7 +568,7 @@ export function probesForRun(
       (key) =>
         isProtocolProbe(key) &&
         probes[key] &&
-        probeRuns(key, pin, checkIds, readinessIds),
+        probeRuns(key, pin, checkIds, readinessIds, probes),
     ).map((key) => [key, probes[key]]),
   ) as ConformanceProbes;
   const capabilityProbe = protocolProbesFor(probes, checkIds)
@@ -711,7 +728,7 @@ export function probesAfterRun(
     ...Object.fromEntries(
       PROBE_KEYS.flatMap((key) => {
         const ran = isProtocolProbe(key)
-          ? probeRuns(key, pin, picked?.protocol, picked?.protocolAdvice)
+          ? probeRuns(key, pin, picked?.protocol, picked?.protocolAdvice, draft)
           : tasksProbeRuns(picked?.tasks);
         const probe = ran ? draft[key] : saved[key];
         return probe ? [[key, probe]] : [];

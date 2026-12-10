@@ -108,6 +108,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   "late-cancellation-tolerated": {
     legacy: `${LEGACY_SPEC}/basic/utilities/cancellation#timing-considerations`,
   },
+  "protocol-version-header-invalid-rejected": {
+    legacy: `${LEGACY_TRANSPORTS}#protocol-version-header`,
+  },
   "localhost-host-rebinding-rejected": {
     legacy: `${LEGACY_TRANSPORTS}#security-warning`,
     modern: `${MODERN_STREAMABLE_HTTP}#security-%26-endpoint`,
@@ -184,6 +187,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   },
   "modern-param-header-missing-rejected": {
     modern: `${MODERN_STREAMABLE_HTTP}#server-behavior-for-custom-headers`,
+  },
+  "modern-missing-name-header-error-code": {
+    modern: `${MODERN_STREAMABLE_HTTP}#server-validation`,
   },
   "modern-param-header-not-expected-when-absent": {
     modern: `${MODERN_STREAMABLE_HTTP}#server-behavior-for-custom-headers`,

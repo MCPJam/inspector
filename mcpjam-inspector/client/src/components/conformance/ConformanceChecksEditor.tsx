@@ -12,6 +12,7 @@ import {
   INPUT_REQUEST_KEYS_CHECK,
   LOGGING_CAPABILITY_CHECK,
   LOG_LEVEL_ADVICE,
+  MISSING_NAME_HEADER_ERROR_CODE_CHECK,
   STREAM_NOTIFICATIONS_CHECK,
   probeInputStatus,
   promptSelectionInputStatus,
@@ -102,7 +103,9 @@ export function ConformanceChecksEditor({
             ? usedProbes.serverRequestsProbe
             : checkId === INPUT_REQUEST_KEYS_CHECK
               ? usedProbes.inputRequestKeysProbe
-              : undefined;
+              : checkId === MISSING_NAME_HEADER_ERROR_CODE_CHECK
+                ? usedProbes.missingNameHeaderErrorCodeProbe
+                : undefined;
   const protocolPicked = (id: string) => {
     const { protocol, protocolAdvice } = selection;
     if (id !== LOG_LEVEL_ADVICE)
@@ -174,7 +177,8 @@ export function ConformanceChecksEditor({
   const checkNotApplicable = (suite: string, checkId: string) => {
     if (suite !== "protocol" || !protocolProbes || probeTools.status !== "ready" || probeTools.truncated) return;
     const key = probeKeyFor(checkId);
-    if (key === "toolCallProbe" && !probes.toolCallProbe && !probeTools.tools.some((tool) => tool.hasOutputSchema))
+    // S128 shares the output check's key but may call any tool.
+    if (key === "toolCallProbe" && checkId !== MISSING_NAME_HEADER_ERROR_CODE_CHECK && !probes.toolCallProbe && !probeTools.tools.some((tool) => tool.hasOutputSchema))
       return "No tool on this server declares an output schema, so this check does not apply.";
     if (key === "absentParamHeaderProbe" && !probeTools.differentHeaderCatalog && !probes.absentParamHeaderProbe && !hasHeaderTool)
       return "No tool on this server has an optional argument that maps to a header.";
@@ -394,7 +398,9 @@ export function ConformanceChecksEditor({
                 ? probes.serverRequestsProbe
                 : checkId === INPUT_REQUEST_KEYS_CHECK
                   ? probes.inputRequestKeysProbe
-                  : undefined;
+                  : checkId === MISSING_NAME_HEADER_ERROR_CODE_CHECK
+                    ? probes.missingNameHeaderErrorCodeProbe
+                    : undefined;
         return Boolean(own && !own.toolName.trim());
       }}
       inputsSettling={inputsSettling}

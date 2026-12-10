@@ -52,6 +52,9 @@ export const PROTOCOL_CHECK_FEATURES = {
   "error-response-echoes-request-id": "excluded",
   // A late cancellation does not show the server stops work in progress.
   "late-cancellation-tolerated": "excluded",
+  "protocol-version-header-invalid-rejected": [
+    "transport-behavior.protocol-version-header",
+  ],
   "localhost-host-rebinding-rejected": ["transport-behavior.origin-validation"],
   "server-sse-polling-session": ["transport-behavior.session-id"],
   "server-sse-streams-functional": ["transport.streamable-http"],
@@ -90,6 +93,9 @@ export const PROTOCOL_CHECK_FEATURES = {
   "modern-param-header-mismatch": ["transport-behavior.x-mcp-header"],
   "modern-param-header-base64-decoded": ["transport-behavior.x-mcp-header"],
   "modern-param-header-missing-rejected": ["transport-behavior.x-mcp-header"],
+  "modern-missing-name-header-error-code": [
+    "transport-behavior.method-name-headers",
+  ],
   "modern-param-header-not-expected-when-absent": ["transport-behavior.x-mcp-header"],
   "progress-values-increase": ["request-control.progress"],
   "progress-token-from-active-request": ["request-control.progress"],

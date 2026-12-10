@@ -105,6 +105,7 @@ export const MCP_CHECK_IDS = [
   "modern-param-header-mismatch",
   "modern-param-header-base64-decoded",
   "modern-param-header-missing-rejected",
+  "modern-missing-name-header-error-code",
   "modern-param-header-not-expected-when-absent",
   "progress-values-increase",
   "progress-token-from-active-request",
@@ -292,6 +293,11 @@ export interface MCPConformanceConfig {
    */
   streamNotificationsProbe?: MCPLoggingCapabilityProbe;
   /**
+   * Tool call for S128 (`modern-missing-name-header-error-code`), sent once
+   * with no `Mcp-Name` header; absent ⇒ use the first `fixtures.toolCalls`.
+   */
+  missingNameHeaderErrorCodeProbe?: MCPLoggingCapabilityProbe;
+  /**
    * Tool for S501 (`modern-server-requests-use-mrtr`); absent ⇒ use
    * {@link MCPConformanceConfig.inputRequiredProbe}.
    */
@@ -403,6 +409,8 @@ export interface NormalizedMCPConformanceConfig {
   absentParamHeaderProbe?: MCPConformanceConfig["absentParamHeaderProbe"];
   /** See {@link MCPConformanceConfig.streamNotificationsProbe}. */
   streamNotificationsProbe?: MCPLoggingCapabilityProbe;
+  /** See {@link MCPConformanceConfig.missingNameHeaderErrorCodeProbe}. */
+  missingNameHeaderErrorCodeProbe?: MCPLoggingCapabilityProbe;
   /** See {@link MCPConformanceConfig.serverRequestsProbe}. */
   serverRequestsProbe?: {
     toolName: string;

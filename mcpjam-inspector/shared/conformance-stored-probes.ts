@@ -19,6 +19,7 @@ const STORED_PROBE_KEYS = [
   "streamNotificationsProbe",
   "serverRequestsProbe",
   "inputRequestKeysProbe",
+  "missingNameHeaderErrorCodeProbe",
   "insufficientScopeProbe",
   "uiToolResultProbe",
 ] as const;
@@ -64,9 +65,12 @@ export function encodeStoredProbes(
   for (const key of STORED_PROBE_KEYS) {
     const probe = inputs[key];
     if (!probe) continue;
-    // The backend refuses a blank tool: a scope typed alone stays unsaved.
+    // The backend refuses a blank tool: a scope typed alone stays unsaved,
+    // and so does the S128 check's own field left on "Not set".
     if (
-      (key === "insufficientScopeProbe" || key === "uiToolResultProbe") &&
+      (key === "insufficientScopeProbe" ||
+        key === "uiToolResultProbe" ||
+        key === "missingNameHeaderErrorCodeProbe") &&
       !probe.toolName.trim()
     )
       continue;

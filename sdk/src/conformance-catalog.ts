@@ -164,6 +164,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "Checks whether the server still answers requests after receiving a cancellation for a request it already answered.",
   },
+  "protocol-version-header-invalid-rejected": {
+    title: "Invalid Protocol Version Header Rejected",
+    description:
+      "A request with an invalid or unsupported MCP-Protocol-Version header is refused with HTTP 400 Bad Request.",
+  },
   "localhost-host-rebinding-rejected": {
     title: "Reject Invalid Origin",
     description:
@@ -285,6 +290,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Missing Mcp-Param Header Rejected",
     description:
       "A tools/call whose Mcp-Param header is missing while the body has the value is rejected with HTTP 400 and JSON-RPC -32020.",
+  },
+  "modern-missing-name-header-error-code": {
+    title: "Missing Mcp-Name Header Error Code",
+    description:
+      "The server answers JSON-RPC error -32020 when a tool call arrives without the Mcp-Name header.",
   },
   "modern-param-header-not-expected-when-absent": {
     title: "No Mcp-Param Header for Absent Arguments",

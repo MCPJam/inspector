@@ -101,6 +101,7 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   // Reads the answer to that same request: on legacy it opens the same session.
   "error-response-echoes-request-id": "side-effecting",
   "late-cancellation-tolerated": "side-effecting",
+  "protocol-version-header-invalid-rejected": "side-effecting",
   // Sends an untrusted Origin and may open a control session.
   "localhost-host-rebinding-rejected": "side-effecting",
   // The raw transport family opens its own sessions and concurrent streams
@@ -140,6 +141,8 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "modern-param-header-base64-decoded": "side-effecting",
   // Calls one of the operator's tool fixtures (S126).
   "modern-param-header-missing-rejected": "side-effecting",
+  // Calls the tool the operator picked for it (S128).
+  "modern-missing-name-header-error-code": "side-effecting",
   "modern-param-header-not-expected-when-absent": "side-effecting",
   // Calls the operator's progressProbe tool with a progress token (S304).
   "progress-values-increase": "side-effecting",

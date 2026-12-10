@@ -127,6 +127,10 @@ import { runMissingEnvelopeStatusCheck } from "./missing-envelope-status.js";
 import { runMissingProtocolVersionCheck } from "./missing-protocol-version.js";
 import { runMissingMetaCheck } from "./missing-meta.js";
 import {
+  MISSING_NAME_HEADER,
+  runMissingNameHeaderErrorCodeCheck,
+} from "./missing-name-header.js";
+import {
   gradeProgressValues,
   noProgressProbeResult,
   runLegacyProgressCheck,
@@ -352,6 +356,13 @@ const MODERN_CHECK_METADATA = {
     title: "Missing Mcp-Param Header Rejected",
     description:
       "A tools/call whose Mcp-Param header is missing while the body has the value is rejected with HTTP 400 and JSON-RPC -32020.",
+  },
+  "modern-missing-name-header-error-code": {
+    id: "modern-missing-name-header-error-code",
+    category: "protocol",
+    title: "Missing Mcp-Name Header Error Code",
+    description:
+      "The server answers JSON-RPC error -32020 when a tool call arrives without the Mcp-Name header.",
   },
   "modern-param-header-not-expected-when-absent": {
     id: "modern-param-header-not-expected-when-absent",
@@ -855,6 +866,20 @@ async function toolInputSchema(
     return walk.tools.find((entry) => entry.name === toolName)?.inputSchema;
   } catch {
     return undefined;
+  }
+}
+
+/** Whether the run read the whole tools listing. */
+async function toolsListingComplete(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState
+): Promise<boolean> {
+  try {
+    const walk = await walkToolsOnce(ctx, state);
+    return walk.termination === "complete" && !walk.malformedPage;
+  } catch {
+    // A listing that could not be read is not a complete one.
+    return false;
   }
 }
 
@@ -3633,6 +3658,7 @@ const capabilityGatedChecks = new Set<ModernCheckId>([
   "modern-no-requests-on-listen-stream",
   "modern-param-header-mismatch",
   "modern-param-header-missing-rejected",
+  "modern-missing-name-header-error-code",
   "modern-param-header-not-expected-when-absent",
 ]);
 
@@ -3871,15 +3897,7 @@ async function runModernCheck(
         runParamHeaderMissingCheck(meta, startedAt, {
         fixtures: ctx.config.fixtures.toolCalls,
         inputSchema: (name) => toolInputSchema(ctx, state, name),
-        listingComplete: async () => {
-          try {
-            const walk = await walkToolsOnce(ctx, state);
-            return walk.termination === "complete" && !walk.malformedPage;
-          } catch {
-            // A listing that could not be read is not a complete one.
-            return false;
-          }
-        },
+        listingComplete: () => toolsListingComplete(ctx, state),
         // An operator's custom header must not put back the one left out.
         send: (fixture, paramHeaders, omitted) =>
           modernProbe(withoutCustomHeader(ctx, omitted), {
@@ -3889,6 +3907,37 @@ async function runModernCheck(
             name: fixture.toolName,
             paramHeaders,
           }),
+        })
+      );
+    }
+    case "modern-missing-name-header-error-code": {
+      // The capability gate above already graded an unusable discovery.
+      const meta = MODERN_CHECK_METADATA[id];
+      const discover = await discoverOnce(ctx, state);
+      // A call the check's timer ended saw no answer, so it is no failure.
+      // The run's own abort still ends the run, and the call is not retried.
+      return await couldNotRunOnTimeout(meta, ctx.config, () =>
+        runMissingNameHeaderErrorCodeCheck(meta, startedAt, {
+          hasTools: advertisedCapabilities(discover).tools !== undefined,
+          toolCall:
+            ctx.config.missingNameHeaderErrorCodeProbe ??
+            ctx.config.fixtures.toolCalls[0],
+          inputSchema: (name) => toolInputSchema(ctx, state, name),
+          listingComplete: () => toolsListingComplete(ctx, state),
+          signal: ctx.config.signal,
+          // An operator's custom header must not put back the one left out.
+          send: (toolCall, paramHeaders) =>
+            modernProbe(withoutCustomHeader(ctx, MISSING_NAME_HEADER), {
+              id: 8128,
+              method: "tools/call",
+              params: {
+                name: toolCall.toolName,
+                arguments: toolCall.arguments ?? {},
+              },
+              name: toolCall.toolName,
+              paramHeaders,
+              omitHeaders: [MISSING_NAME_HEADER],
+            }),
         })
       );
     }
