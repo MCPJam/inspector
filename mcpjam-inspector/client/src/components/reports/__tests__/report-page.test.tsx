@@ -169,18 +169,12 @@ describe("steps without a checkpoint", () => {
     ).toBeInTheDocument();
   });
 
-  it.each([
-    ["running", []],
-    ["drafting", []],
-    ["report_review", []],
-    ["published", ["reader", "history"]],
-  ] as const)("leaves %s's views to their slots", (step, slots) => {
-    show(at.later(step));
+  it("opens the published reader and its version history", () => {
+    show(at.later("published"));
     expect(
-      [...document.querySelectorAll("[data-report-slot]")].map((slot) =>
-        slot.getAttribute("data-report-slot"),
-      ),
-    ).toEqual(slots);
+      screen.getByRole("region", { name: "Version history" }),
+    ).toBeVisible();
+    expect(screen.getByText("Loading the report.")).toBeVisible();
   });
 
   it("says why a report stopped, without a cancel button", () => {

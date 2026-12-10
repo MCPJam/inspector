@@ -402,6 +402,16 @@ export function MethodologySection({
       {report.review && report.review.checkpoints.length > 0 ? (
         <>
           <SubHeading>Reviews</SubHeading>
+          {report.review.verdictSample.some((row) => row.agrees !== null) && (
+            <Prose>
+              The reviewer agreed with{" "}
+              {
+                report.review.verdictSample.filter((row) => row.agrees === true)
+                  .length
+              }{" "}
+              of {report.review.verdictSample.length} sampled verdicts.
+            </Prose>
+          )}
           <FactList
             rows={report.review.checkpoints.map((row) => [
               CHECKPOINT_LABELS[row.checkpoint],

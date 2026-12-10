@@ -21,6 +21,7 @@ import { ErrorCard } from "@/components/ui/error-card";
 import type { RemoteServer } from "@/hooks/useProjects";
 import { useAppNavigate } from "@/lib/app-navigation";
 import { formatDate, cn } from "@/lib/utils";
+import { ReportReader } from "./ReportReader";
 import { ReportStatusBadge } from "./ReportStatusBadge";
 import {
   continueReport,
@@ -128,6 +129,7 @@ export function ReportFrame({
   center,
   activity,
 }: ReportPageProps & { center: ReactNode; activity: ReactNode }) {
+  const [readVersions, setReadVersions] = useState(false);
   const navigate = useAppNavigate();
   const detail = reportStatusDetail(report);
   const started = formatWhen(report.createdAt);
@@ -177,7 +179,32 @@ export function ReportFrame({
         <aside className={cn(rail, "hidden xl:block")}>
           <ContentsRail report={report} />
         </aside>
-        <main className="min-w-0">{center}</main>
+        <main className="min-w-0">
+          {report.step !== "published" && Boolean(report.latestVersion) && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="mb-4"
+              aria-expanded={readVersions}
+              onClick={() => setReadVersions((open) => !open)}
+            >
+              {readVersions
+                ? "Return to current report"
+                : "Read earlier versions"}
+            </Button>
+          )}
+          {readVersions &&
+          report.step !== "published" &&
+          report.latestVersion ? (
+            <ReportReader
+              reportId={report.reportId}
+              projectId={projectId}
+              publishedOnly
+            />
+          ) : (
+            center
+          )}
+        </main>
         <aside
           className={cn(rail, "order-first space-y-5 lg:order-none")}
           data-testid="activity-rail"
