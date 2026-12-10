@@ -3,6 +3,7 @@ import type { App } from "@modelcontextprotocol/ext-apps";
 import type { PlatformReportSummary } from "@mcpjam/sdk/platform";
 import { Button } from "@mcpjam/design-system/button";
 import { callReport } from "./bridge";
+import { LibrarySearch } from "./library-search";
 
 export type Row = Pick<PlatformReportSummary, "projectId" | "reportId" | "productName" | "step" | "latestVersion">;
 type Field = {
@@ -123,6 +124,10 @@ export function ReportLibrary({
   projects,
   projectId,
   reports,
+  query,
+  busy,
+  onSearch,
+  onMore,
   onProject,
   onOpen,
   onStart,
@@ -131,6 +136,10 @@ export function ReportLibrary({
   projects?: { id: string; name: string }[];
   projectId?: string;
   reports?: Row[];
+  query: string;
+  busy: boolean;
+  onSearch: (query: string) => void;
+  onMore?: () => void;
   onProject: (id: string) => void;
   onOpen: (r: Row) => void;
   onStart: () => void;
@@ -166,7 +175,8 @@ export function ReportLibrary({
           Report defaults
         </Button>
       </div>
-      {reports?.length === 0 && <p>No reports in this project yet.</p>}
+      {projectId && <LibrarySearch key={projectId} query={query} busy={busy} onSearch={onSearch} onMore={onMore}>
+      {reports?.length === 0 && <p>{query ? "No matching reports on this page." : "No reports in this project yet."}</p>}
       {groups.map(([title, steps]) => {
         const rows = reports?.filter((r) => steps.some((s) => s === r.step));
         return rows?.length ? (
@@ -184,6 +194,7 @@ export function ReportLibrary({
           </section>
         ) : null;
       })}
+      </LibrarySearch>}
     </section>
   );
 }
