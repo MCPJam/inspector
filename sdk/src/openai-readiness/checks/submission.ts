@@ -266,7 +266,7 @@ const REQUIRED_ACCOUNT_PERMISSION = "api.apps.write";
 
 export function runOpenAISubmissionChecks(
   evidence: OpenAISubmissionEvidence,
-  stamp: OpenAICheckStamp,
+  stamp: OpenAICheckStamp
 ): OpenAIReadinessFinding[] {
   const findings: OpenAIReadinessFinding[] = [];
   const { profile } = evidence;
@@ -282,8 +282,8 @@ export function runOpenAISubmissionChecks(
         `The submission profile did not validate: ${evidence.profileIssues.slice(0, 3).join("; ")}${
           evidence.profileIssues.length > 3 ? "…" : ""
         }`,
-        { issues: evidence.profileIssues },
-      ),
+        { issues: evidence.profileIssues }
+      )
     );
   } else if (profile) {
     findings.push(satisfied(PROFILE_VALID, stamp));
@@ -296,8 +296,8 @@ export function runOpenAISubmissionChecks(
           definition,
           stamp,
           "no submission profile was supplied, and none of this can be observed from the server or the package",
-          missingInput(OPENAI_READINESS_INPUTS.submissionProfile),
-        ),
+          missingInput(OPENAI_READINESS_INPUTS.submissionProfile)
+        )
       );
     }
     return findings;
@@ -312,7 +312,7 @@ export function runOpenAISubmissionChecks(
       shortDescription: profile.shortDescription.length,
       description: profile.description.length,
       categories: profile.categories,
-    }),
+    })
   );
   findings.push(
     // As above: the profile schema types both fields as `httpsUrl`, which
@@ -324,7 +324,7 @@ export function runOpenAISubmissionChecks(
     satisfied(LISTING_URLS, stamp, {
       privacyPolicyUrl: profile.privacyPolicyUrl,
       supportUrl: profile.supportUrl,
-    }),
+    })
   );
 
   // --------------------------------------------------------- review materials
@@ -339,8 +339,8 @@ export function runOpenAISubmissionChecks(
         `Supply at least ${OPENAI_SUBMISSION_TEST_CASES.successCount} successful and ` +
           `${OPENAI_SUBMISSION_TEST_CASES.failureCount} graceful-failure test cases; ` +
           `this profile has ${tests.successful} and ${tests.gracefulFailure}.`,
-        tests,
-      ),
+        tests
+      )
     );
   }
   findings.push(
@@ -348,8 +348,8 @@ export function runOpenAISubmissionChecks(
       TEST_CASE_QUALITY,
       stamp,
       "whether a case degrades gracefully is a judgement about the response, which this run cannot make from a declared prompt and expectation",
-      { declaredFailureCases: profile.testCases.gracefulFailure.length },
-    ),
+      { declaredFailureCases: profile.testCases.gracefulFailure.length }
+    )
   );
 
   const needsCredentials =
@@ -374,8 +374,8 @@ export function runOpenAISubmissionChecks(
           {
             delivery: profile.demoCredentials.delivery,
             recording: profile.demoRecordingProvided,
-          },
-        ),
+          }
+        )
   );
 
   // -------------------------------------------------------------- the account
@@ -393,7 +393,7 @@ export function runOpenAISubmissionChecks(
         })
       : violated(ACCOUNT, stamp, `${accountProblems.join("; ")}.`, {
           permissions: profile.accountPermissions,
-        }),
+        })
   );
 
   // ------------------------------------------------------------- availability
@@ -405,8 +405,8 @@ export function runOpenAISubmissionChecks(
       : violated(
           GEOGRAPHY,
           stamp,
-          "Declare the countries this listing will be available in.",
-        ),
+          "Declare the countries this listing will be available in."
+        )
   );
 
   // ------------------------------------------------------------ release notes
@@ -419,20 +419,20 @@ export function runOpenAISubmissionChecks(
       ? notApplicable(
           RELEASE_NOTES,
           stamp,
-          "this is a first submission, so there is no previous version for release notes to describe",
+          "this is a first submission, so there is no previous version for release notes to describe"
         )
       : profile.releaseNotes
         ? satisfied(RELEASE_NOTES, stamp)
         : violated(
             RELEASE_NOTES,
             stamp,
-            "An update to a published plugin must supply release notes.",
-          ),
+            "An update to a published plugin must supply release notes."
+          )
   );
 
   // ------------------------------------------------------------ attestations
   const missing = OPENAI_ATTESTATIONS.filter(
-    (attestation) => profile.attestations[attestation] !== true,
+    (attestation) => profile.attestations[attestation] !== true
   );
   findings.push(
     missing.length === 0
@@ -451,17 +451,17 @@ export function runOpenAISubmissionChecks(
             // an unfinished form. Different problems, so they are recorded
             // apart even though both fail the check.
             refused: missing.filter(
-              (attestation) => profile.attestations[attestation] === false,
+              (attestation) => profile.attestations[attestation] === false
             ),
-          },
-        ),
+          }
+        )
   );
   findings.push(
     notEvaluated(
       ATTESTATION_TRUTH,
       stamp,
-      "an attestation is a claim about the world; this run can see that it was affirmed and nothing more",
-    ),
+      "an attestation is a claim about the world; this run can see that it was affirmed and nothing more"
+    )
   );
 
   // ------------------------------------------------------- domain and scanning
@@ -471,8 +471,8 @@ export function runOpenAISubmissionChecks(
       : violated(
           DOMAIN_TOKEN,
           stamp,
-          "Record the domain-verification token the portal issued, so the well-known challenge can be checked.",
-        ),
+          "Record the domain-verification token the portal issued, so the well-known challenge can be checked."
+        )
   );
   // A TIMESTAMP THAT DOES NOT PARSE IS NOT A TIMESTAMP. `Date.parse` answers
   // `NaN` rather than throwing, and `NaN > runAt` is `false` — so an unreadable
@@ -497,7 +497,7 @@ export function runOpenAISubmissionChecks(
         ? notEvaluated(
             SCAN_CURRENCY,
             stamp,
-            `the recorded scan time is not a readable date, so this run cannot tell when the scan happened: ${JSON.stringify(profile.lastScanAt)}`,
+            `the recorded scan time is not a readable date, so this run cannot tell when the scan happened: ${JSON.stringify(profile.lastScanAt)}`
           )
         : scannedAt > runAt
           ? violated(
@@ -507,7 +507,7 @@ export function runOpenAISubmissionChecks(
               {
                 lastScanAt: profile.lastScanAt,
                 evaluatedAt: stamp.evaluatedAt,
-              },
+              }
             )
           : satisfied(SCAN_CURRENCY, stamp, {
               lastScanAt: profile.lastScanAt,
@@ -521,8 +521,8 @@ export function runOpenAISubmissionChecks(
           "the profile records no scan timestamp, so this run cannot tell whether the draft's scan predates the current server contract",
           missingInput(OPENAI_READINESS_INPUTS.submissionProfile, {
             field: "lastScanAt",
-          }),
-        ),
+          })
+        )
   );
 
   // -------------------------------------------------------------- disclosures
@@ -531,20 +531,20 @@ export function runOpenAISubmissionChecks(
       PRIVACY_DISCLOSURE,
       stamp,
       "whether the declared data types match what the privacy policy says needs a person to read both",
-      { declaredDataTypes: profile.privacyPolicyDataTypes },
-    ),
+      { declaredDataTypes: profile.privacyPolicyDataTypes }
+    )
   );
 
   const annotated = evidence.annotatedTools ?? [];
   const unjustified = annotated.filter(
-    (tool) => !profile.annotationJustifications[tool],
+    (tool) => !profile.annotationJustifications[tool]
   );
   findings.push(
     annotated.length === 0
       ? notApplicable(
           ANNOTATION_JUSTIFICATIONS,
           stamp,
-          "no tool was observed carrying a destructive or open-world annotation",
+          "no tool was observed carrying a destructive or open-world annotation"
         )
       : unjustified.length === 0
         ? satisfied(ANNOTATION_JUSTIFICATIONS, stamp, { annotated })
@@ -552,20 +552,20 @@ export function runOpenAISubmissionChecks(
             ANNOTATION_JUSTIFICATIONS,
             stamp,
             `Explain why these tools are destructive or open-world: ${unjustified.join(", ")}.`,
-            { annotated, unjustified },
-          ),
+            { annotated, unjustified }
+          )
   );
 
   const frameDomains = evidence.frameDomains ?? [];
   const unexplained = frameDomains.filter(
-    (domain) => !profile.frameDomainExplanations[domain],
+    (domain) => !profile.frameDomainExplanations[domain]
   );
   findings.push(
     frameDomains.length === 0
       ? notApplicable(
           FRAME_DOMAIN_EXPLANATIONS,
           stamp,
-          "this submission embeds no frame domains",
+          "this submission embeds no frame domains"
         )
       : unexplained.length === 0
         ? satisfied(FRAME_DOMAIN_EXPLANATIONS, stamp, { frameDomains })
@@ -573,8 +573,8 @@ export function runOpenAISubmissionChecks(
             FRAME_DOMAIN_EXPLANATIONS,
             stamp,
             `Explain why these frame domains are embedded: ${unexplained.join(", ")}.`,
-            { frameDomains, unexplained },
-          ),
+            { frameDomains, unexplained }
+          )
   );
 
   return findings;

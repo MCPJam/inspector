@@ -103,7 +103,7 @@ function dedupe(targets: RunTarget[]): RunTarget[] {
 }
 
 function asEnvironmentTargets(
-  environments: Array<{ id: string; name?: string }>,
+  environments: Array<{ id: string; name?: string }>
 ): RunTarget[] {
   return environments.map((environment) => ({
     kind: "environment" as const,
@@ -128,7 +128,7 @@ function planFor(targets: RunTarget[]): RunTargetPlan {
 }
 
 export function computeRunTargets(
-  input: ComputeRunTargetsInput,
+  input: ComputeRunTargetsInput
 ): RunTargetPlan {
   // An explicit server override is, by definition, not a fan-out: it replaces
   // the suite's selection for ONE run and is mutually exclusive with both
@@ -146,7 +146,7 @@ export function computeRunTargets(
   }
 
   const selectedEnvironments = dedupe(
-    asEnvironmentTargets(input.selectedEnvironments ?? []),
+    asEnvironmentTargets(input.selectedEnvironments ?? [])
   );
   const selectedHosts = dedupe(asHostTargets(input.selectedHosts ?? []));
   // Two NAMED axes describe two different launches, and picking one silently
@@ -166,7 +166,7 @@ export function computeRunTargets(
   if (selectedHosts.length > 0) return planFor(selectedHosts);
 
   const attachedEnvironments = dedupe(
-    asEnvironmentTargets(input.attachedEnvironments),
+    asEnvironmentTargets(input.attachedEnvironments)
   );
   const attachedHosts = dedupe(asHostTargets(input.attachedHosts));
 

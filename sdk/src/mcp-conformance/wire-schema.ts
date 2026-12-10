@@ -140,7 +140,9 @@ function createEngine(draft07: boolean): SchemaEngine {
   // depending on which one a given consumer loaded.
   const Draft07Ctor = ((AjvDraft07 as unknown as { default?: unknown })
     .default ?? AjvDraft07) as new (opts: object) => SchemaEngine;
-  return draft07 ? new Draft07Ctor(options) : (new Ajv2020(options) as unknown as SchemaEngine);
+  return draft07
+    ? new Draft07Ctor(options)
+    : (new Ajv2020(options) as unknown as SchemaEngine);
 }
 
 /** What a message was validated against, and whether it held. */
@@ -177,7 +179,7 @@ export interface WireSchemaValidationReport {
  * so it is read off the document rather than assumed.
  */
 function errorResponseDefinition(
-  document: WireSchemaDocument,
+  document: WireSchemaDocument
 ): string | undefined {
   const { definitions } = definitionsPointer(document);
   for (const name of ["JSONRPCErrorResponse", "JSONRPCError"]) {
@@ -227,7 +229,7 @@ function methodConstOf(definition: unknown): string | undefined {
  */
 function deriveResultDefinitions(
   document: WireSchemaDocument,
-  schemaId: string,
+  schemaId: string
 ): Map<string, ResultTarget> {
   const { key, definitions } = definitionsPointer(document);
   const map = new Map<string, ResultTarget>();
@@ -323,7 +325,7 @@ export class WireSchemaValidator {
       // A method the core already declares keeps the core's definition.
       for (const [method, target] of deriveResultDefinitions(
         extension,
-        schemaId,
+        schemaId
       )) {
         if (!this.resultDefinitions.has(method)) {
           this.resultDefinitions.set(method, target);
@@ -346,9 +348,7 @@ export class WireSchemaValidator {
     }
 
     this.extensionIds = extensionIds;
-    this.schemaDigest = bytesToHex(
-      sha256(utf8ToBytes(digestParts.join("|"))),
-    );
+    this.schemaDigest = bytesToHex(sha256(utf8ToBytes(digestParts.join("|"))));
   }
 
   /**
@@ -483,7 +483,7 @@ export class WireSchemaValidator {
     const validate = this.compileEnvelope();
     if (validate(observation.message)) return [];
     return (validate.errors ?? []).map(
-      (error) => `envelope: ${describeError(error)}`,
+      (error) => `envelope: ${describeError(error)}`
     );
   }
 
@@ -504,7 +504,7 @@ export class WireSchemaValidator {
   }
 
   validate(
-    observations: readonly ObservedWireMessage[],
+    observations: readonly ObservedWireMessage[]
   ): WireSchemaValidationReport {
     const violations: WireSchemaViolation[] = [];
     let correlated = 0;
@@ -546,7 +546,7 @@ export class WireSchemaValidator {
 
       const validate = this.compileRef(
         target.refs,
-        `${target.definition}:${target.refs.join("+")}`,
+        `${target.definition}:${target.refs.join("+")}`
       );
       const errors = validate(subject)
         ? []
@@ -580,7 +580,7 @@ export class WireSchemaValidator {
         this.extensionIds.map((id) => [
           id,
           EXTENSION_SCHEMA_REVISIONS[id] ?? "unknown",
-        ]),
+        ])
       ),
       schemaDigest: this.schemaDigest,
       validated: observations.length,

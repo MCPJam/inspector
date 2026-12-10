@@ -29,14 +29,24 @@ import {
 } from "../support/directory-handoff.js";
 
 const URL = CLAUDE_CONNECTOR_FLOW.submissionUrl;
-const WRITE = { project: "project-1", submission: "sub-1", expectedRevision: 4 };
+const WRITE = {
+  project: "project-1",
+  submission: "sub-1",
+  expectedRevision: 4,
+};
 
 /** A run that found an https blocker, a tool blocker, stale listing evidence, a blocked and an unsure check. */
 const FINDINGS = [
-  finding("claude.endpoint.https", { status: "violated", remediation: "Serve the endpoint over https." }),
+  finding("claude.endpoint.https", {
+    status: "violated",
+    remediation: "Serve the endpoint over https.",
+  }),
   finding("claude.tools.title-present", { status: "violated" }),
   finding("claude.submission.listing-fields", { lane: "submission-artifacts" }),
-  finding("claude.auth.access-token-audience", { status: "not-evaluated", notEvaluatedReason: "No reviewer sign-in." }),
+  finding("claude.auth.access-token-audience", {
+    status: "not-evaluated",
+    notEvaluatedReason: "No reviewer sign-in.",
+  }),
   finding("claude.experience.tool-overlap", {
     lane: "experience-insights",
     class: "heuristic",
@@ -49,7 +59,9 @@ const FINDINGS = [
 function gradedInput(overrides: Parameters<typeof handoffInput>[0] = {}) {
   return handoffInput({
     answers: completeAnswers(),
-    gradedAnswers: completeAnswers([answer("listing.oneLiner", "An older line")]),
+    gradedAnswers: completeAnswers([
+      answer("listing.oneLiner", "An older line"),
+    ]),
     findings: FINDINGS,
     ...overrides,
   });
@@ -62,8 +74,16 @@ const MORE_BLOCKERS = Array.from({ length: 11 }, (_, index) =>
 
 /** Every gated check passed on answers that have not changed since. */
 function passingInput(overrides: Parameters<typeof handoffInput>[0] = {}) {
-  const findings = [finding("claude.endpoint.https"), finding("claude.tools.title-present")];
-  return handoffInput({ answers: confirmedAnswers(), gradedAnswers: confirmedAnswers(), findings, ...overrides });
+  const findings = [
+    finding("claude.endpoint.https"),
+    finding("claude.tools.title-present"),
+  ];
+  return handoffInput({
+    answers: confirmedAnswers(),
+    gradedAnswers: confirmedAnswers(),
+    findings,
+    ...overrides,
+  });
 }
 
 describe("buildDirectoryHandoff", () => {
@@ -71,28 +91,46 @@ describe("buildDirectoryHandoff", () => {
     const handoff = buildDirectoryHandoff(handoffInput());
     expect(handoff.status).toBeNull();
     expect(handoff.currentStep).toBe("connection");
-    expect(handoff.missingRequired).toContainEqual({ key: "listing.name", step: "listing", label: "Name" });
+    expect(handoff.missingRequired).toContainEqual({
+      key: "listing.name",
+      step: "listing",
+      label: "Name",
+    });
     expect(handoff.unconfirmedDeclarations).toContainEqual(
-      expect.objectContaining({ key: "useCases.access", origin: "default", value: "read-only" })
+      expect.objectContaining({
+        key: "useCases.access",
+        origin: "default",
+        value: "read-only",
+      })
     );
     const [answers, declarations, run] = handoff.nextActions;
-    expect(answers).toMatchObject({ operation: "update_directory_submission", input: WRITE });
+    expect(answers).toMatchObject({
+      operation: "update_directory_submission",
+      input: WRITE,
+    });
     expect(answers!.fields).toContain("listing.name");
-    expect(declarations).toMatchObject({ operation: "update_directory_submission", input: WRITE });
+    expect(declarations).toMatchObject({
+      operation: "update_directory_submission",
+      input: WRITE,
+    });
     expect(declarations!.fields).toContain("useCases.access");
     expect(run).toEqual({
       operation: "start_directory_submission_run",
       why: "No run has graded this submission yet.",
       input: { project: "project-1", submission: "sub-1" },
     });
-    expect(handoff.unknowns.map((entry) => entry.about)).toEqual(["status", "snapshot"]);
+    expect(handoff.unknowns.map((entry) => entry.about)).toEqual([
+      "status",
+      "snapshot",
+    ]);
     expect(handoff.remainingPortalActions).toEqual([
       { action: "connect", step: "connection", label: "Connection", url: URL },
       {
         action: "attest",
         step: "testLaunch",
         field: "testLaunch.selfTested",
-        label: "I have run every tool via MCP Inspector or as a custom connector in Claude",
+        label:
+          "I have run every tool via MCP Inspector or as a custom connector in Claude",
         url: URL,
       },
       {
@@ -102,18 +140,36 @@ describe("buildDirectoryHandoff", () => {
         label: "Policy acknowledgements",
         url: URL,
       },
-      { action: "submit", step: "review", label: "Submit for review", url: URL },
+      {
+        action: "submit",
+        step: "review",
+        label: "Submit for review",
+        url: URL,
+      },
     ]);
-    expect(handoff.links).toEqual({ submissionUrl: URL, managementUrl: null, statusLink: null });
+    expect(handoff.links).toEqual({
+      submissionUrl: URL,
+      managementUrl: null,
+      statusLink: null,
+    });
   });
 
   it("reads the latest status someone recorded, and says when it was uncertain", () => {
     const handoff = buildDirectoryHandoff(
       handoffInput({
         events: [
-          event("status", { state: "in-review", uncertain: true, createdAt: 20, reportedOrObserved: "observed" }),
+          event("status", {
+            state: "in-review",
+            uncertain: true,
+            createdAt: 20,
+            reportedOrObserved: "observed",
+          }),
           event("credential", { state: "saved", createdAt: 30 }),
-          event("status", { state: "submitted", createdAt: 10, link: "https://claude.ai/directory/manage/1" }),
+          event("status", {
+            state: "submitted",
+            createdAt: 10,
+            link: "https://claude.ai/directory/manage/1",
+          }),
         ],
       })
     );
@@ -126,7 +182,8 @@ describe("buildDirectoryHandoff", () => {
     });
     expect(handoff.unknowns[0]).toEqual({
       about: "status",
-      detail: "The latest status, in-review, was recorded as uncertain. Check the portal before you try again.",
+      detail:
+        "The latest status, in-review, was recorded as uncertain. Check the portal before you try again.",
     });
     // Submitted: only publishing would be left, and Claude's form has no publish step.
     expect(handoff.remainingPortalActions).toEqual([]);
@@ -143,7 +200,9 @@ describe("buildDirectoryHandoff", () => {
     });
     expect(handoff.counts.findings).toBe(5);
     expect(handoff.counts.blockers).toBe(2);
-    expect(handoff.counts.steps.find((entry) => entry.step === "tools")).toMatchObject({
+    expect(
+      handoff.counts.steps.find((entry) => entry.step === "tools")
+    ).toMatchObject({
       title: "Tools",
       findings: 2,
       blockers: 1,
@@ -156,22 +215,34 @@ describe("buildDirectoryHandoff", () => {
         step: "connection",
         field: "connection.serverUrl",
       },
-      { checkId: "claude.tools.title-present", title: "Check claude.tools.title-present", step: "tools" },
+      {
+        checkId: "claude.tools.title-present",
+        title: "Check claude.tools.title-present",
+        step: "tools",
+      },
     ]);
     expect(handoff.verdict.verdict).toBe("not-ready");
     expect(handoff.currentStep).toBe("connection");
-    expect(handoff.nextActions.find((entry) => entry.operation === "start_directory_submission_run")?.why).toBe(
+    expect(
+      handoff.nextActions.find(
+        (entry) => entry.operation === "start_directory_submission_run"
+      )?.why
+    ).toBe(
       "1 finding read an answer that changed since the run. Run again to recheck them."
     );
     expect(handoff.unknowns).toContainEqual({
       about: "check",
       id: "claude.auth.access-token-audience",
-      detail: "It fails the run when violated, and has no current verdict: No reviewer sign-in.",
+      detail:
+        "It fails the run when violated, and has no current verdict: No reviewer sign-in.",
     });
   });
 
   it("follows the submission's gate: warn only drops a blocker, fail on adds one", () => {
-    const flagged = finding("claude.scan.cross-tool-direction-candidates", { status: "violated", class: "manual-review" });
+    const flagged = finding("claude.scan.cross-tool-direction-candidates", {
+      status: "violated",
+      class: "manual-review",
+    });
     const input = gradedInput({
       findings: [...FINDINGS, flagged],
       checkGate: { warnOnly: ["claude.endpoint.https"], failOn: [flagged.id] },
@@ -181,18 +252,30 @@ describe("buildDirectoryHandoff", () => {
       "claude.tools.title-present",
       "claude.scan.cross-tool-direction-candidates",
     ]);
-    expect(handoff.verdict.gate).toEqual({ failOn: [flagged.id], warnOnly: ["claude.endpoint.https"] });
+    expect(handoff.verdict.gate).toEqual({
+      failOn: [flagged.id],
+      warnOnly: ["claude.endpoint.https"],
+    });
   });
 
   it("names reviewer credentials by their secret, never a value, and tracks saved, tested and delivered", () => {
     const input = handoffInput({
       flow: CHATGPT_PLUGIN_FLOW,
       answers: [answer("reviewer.passwordSecret", "REVIEWER_PASSWORD")],
-      events: [event("credential", { state: "saved", createdAt: 1 }), event("credential", { state: "tested", createdAt: 2 })],
+      events: [
+        event("credential", { state: "saved", createdAt: 1 }),
+        event("credential", { state: "tested", createdAt: 2 }),
+      ],
     });
     const handoff = buildDirectoryHandoff(input);
     expect(handoff.credentials).toMatchObject({
-      secrets: [{ key: "reviewer.passwordSecret", label: "Password", secretName: "REVIEWER_PASSWORD" }],
+      secrets: [
+        {
+          key: "reviewer.passwordSecret",
+          label: "Password",
+          secretName: "REVIEWER_PASSWORD",
+        },
+      ],
       saved: { createdAt: 1, actor: "user-1" },
       tested: { createdAt: 2 },
       delivered: null,
@@ -205,27 +288,39 @@ describe("buildDirectoryHandoff", () => {
       secretName: "REVIEWER_PASSWORD",
       url: CHATGPT_PLUGIN_FLOW.submissionUrl,
     });
-    input.events = [...input.events, event("credential", { state: "delivered", createdAt: 3 })];
+    input.events = [
+      ...input.events,
+      event("credential", { state: "delivered", createdAt: 3 }),
+    ];
     const delivered = buildDirectoryHandoff(input);
-    expect(delivered.remainingPortalActions.map((entry) => entry.action)).not.toContain("enter-secret");
-    expect(delivered.remainingPortalActions.map((entry) => entry.action)).toEqual([
-      "upload",
-      "connect",
-      "attest",
-      "submit",
-      "publish",
-    ]);
+    expect(
+      delivered.remainingPortalActions.map((entry) => entry.action)
+    ).not.toContain("enter-secret");
+    expect(
+      delivered.remainingPortalActions.map((entry) => entry.action)
+    ).toEqual(["upload", "connect", "attest", "submit", "publish"]);
   });
 
   it("leaves only publishing once submitted, and nothing once published", () => {
     const at = (state: string) =>
-      buildDirectoryHandoff(handoffInput({ flow: CHATGPT_PLUGIN_FLOW, events: [event("status", { state })] }))
-        .remainingPortalActions;
+      buildDirectoryHandoff(
+        handoffInput({
+          flow: CHATGPT_PLUGIN_FLOW,
+          events: [event("status", { state })],
+        })
+      ).remainingPortalActions;
     expect(at("approved")).toEqual([
-      { action: "publish", step: "publish", label: "Publish plugin", url: CHATGPT_PLUGIN_FLOW.submissionUrl },
+      {
+        action: "publish",
+        step: "publish",
+        label: "Publish plugin",
+        url: CHATGPT_PLUGIN_FLOW.submissionUrl,
+      },
     ]);
     expect(at("published")).toEqual([]);
-    expect(at("changes-requested").map((entry) => entry.action)).toContain("submit");
+    expect(at("changes-requested").map((entry) => entry.action)).toContain(
+      "submit"
+    );
   });
 
   it("keeps a refresh open while the directory's copy differs from production, even once published", () => {
@@ -240,7 +335,9 @@ describe("buildDirectoryHandoff", () => {
         },
       })
     );
-    expect(handoff.snapshots.differs).toEqual([{ from: "production", to: "directory" }]);
+    expect(handoff.snapshots.differs).toEqual([
+      { from: "production", to: "directory" },
+    ]);
     expect(handoff.snapshots.latest.directory).toMatchObject({
       revisionNumber: 10,
       contractHash: "old",
@@ -259,35 +356,61 @@ describe("buildDirectoryHandoff", () => {
     expect(handoff.nextActions).toContainEqual({
       operation: "diff_server_revisions",
       why: "The production and directory catalogs differ. Read which tools changed between them.",
-      input: { project: "project-1", server: "server-1", revisionNumber: 10, fromRevisionNumber: 12 },
+      input: {
+        project: "project-1",
+        server: "server-1",
+        revisionNumber: 10,
+        fromRevisionNumber: 12,
+      },
     });
-    expect(handoff.unknowns.map((entry) => entry.about)).not.toContain("snapshot");
+    expect(handoff.unknowns.map((entry) => entry.about)).not.toContain(
+      "snapshot"
+    );
   });
 
   it("calls a directory snapshot with no revision unknown", () => {
-    const handoff = buildDirectoryHandoff(handoffInput({ snapshots: { directory: snapshot("directory", null) } }));
-    expect(handoff.snapshots.latest.directory).not.toHaveProperty("contractHash");
-    expect(handoff.unknowns).toContainEqual(expect.objectContaining({ about: "snapshot", id: "directory" }));
+    const handoff = buildDirectoryHandoff(
+      handoffInput({ snapshots: { directory: snapshot("directory", null) } })
+    );
+    expect(handoff.snapshots.latest.directory).not.toHaveProperty(
+      "contractHash"
+    );
+    expect(handoff.unknowns).toContainEqual(
+      expect.objectContaining({ about: "snapshot", id: "directory" })
+    );
   });
 
   it("points at the run in flight, or at its resume, instead of a new run", () => {
-    const running = buildDirectoryHandoff(handoffInput({ latestRun: { id: "run-2", status: "running", resumable: false } }));
+    const running = buildDirectoryHandoff(
+      handoffInput({
+        latestRun: { id: "run-2", status: "running", resumable: false },
+      })
+    );
     expect(running.nextActions.map((entry) => entry.operation)).toEqual([
       "get_readiness_run",
       "update_directory_submission",
       "update_directory_submission",
     ]);
-    const stopped = buildDirectoryHandoff(handoffInput({ latestRun: { id: "run-2", status: "pending", resumable: true } }));
+    const stopped = buildDirectoryHandoff(
+      handoffInput({
+        latestRun: { id: "run-2", status: "pending", resumable: true },
+      })
+    );
     expect(stopped.nextActions[0]).toEqual({
       operation: "resume_readiness_run",
       why: "The latest run stopped before it finished. Only the person who started it can resume it.",
       input: { project: "project-1", run: "run-2" },
     });
-    expect(stopped.run).toEqual({ resultsRunId: null, latest: { id: "run-2", status: "pending", resumable: true } });
+    expect(stopped.run).toEqual({
+      resultsRunId: null,
+      latest: { id: "run-2", status: "pending", resumable: true },
+    });
   });
 
   it("points at the first blocker's evidence, and at the failing checks past the first ten", () => {
-    const handoff = buildDirectoryHandoff(gradedInput({ findings: [...FINDINGS, ...MORE_BLOCKERS] }));
+    const handoff = buildDirectoryHandoff(
+      gradedInput({ findings: [...FINDINGS, ...MORE_BLOCKERS] })
+    );
     expect(handoff.blockers).toHaveLength(10);
     const scope = { project: "project-1", submission: "sub-1" };
     expect(handoff.nextActions).toContainEqual({
@@ -300,7 +423,9 @@ describe("buildDirectoryHandoff", () => {
       why: "13 checks fail the run, and this summary lists the first 10. Page through the violated findings for the rest.",
       input: { ...scope, status: "violated" },
     });
-    const ten = buildDirectoryHandoff(gradedInput()).nextActions.map((entry) => entry.operation);
+    const ten = buildDirectoryHandoff(gradedInput()).nextActions.map(
+      (entry) => entry.operation
+    );
     expect(ten).not.toContain("list_directory_submission_findings");
   });
 
@@ -311,22 +436,42 @@ describe("buildDirectoryHandoff", () => {
       {
         operation: "export_directory_submission",
         why: "Every gated check passes. Export the pack for the person who finishes in the portal; it lists the steps only they can take there.",
-        input: { project: "project-1", submission: "sub-1", format: "markdown" },
+        input: {
+          project: "project-1",
+          submission: "sub-1",
+          format: "markdown",
+        },
       },
     ]);
     // Nothing to hand over while a run may still change the verdict, or once nothing is left in the portal.
-    const running = passingInput({ latestRun: { id: "run-2", status: "running", resumable: false } });
-    expect(buildDirectoryHandoff(running).nextActions.map((entry) => entry.operation)).toEqual(["get_readiness_run"]);
-    const stopped = passingInput({ latestRun: { id: "run-2", status: "pending", resumable: true } });
-    expect(buildDirectoryHandoff(stopped).nextActions.map((entry) => entry.operation)).toEqual(["resume_readiness_run"]);
+    const running = passingInput({
+      latestRun: { id: "run-2", status: "running", resumable: false },
+    });
+    expect(
+      buildDirectoryHandoff(running).nextActions.map((entry) => entry.operation)
+    ).toEqual(["get_readiness_run"]);
+    const stopped = passingInput({
+      latestRun: { id: "run-2", status: "pending", resumable: true },
+    });
+    expect(
+      buildDirectoryHandoff(stopped).nextActions.map((entry) => entry.operation)
+    ).toEqual(["resume_readiness_run"]);
     // Nor while an answer is missing or a declaration unconfirmed, though no gated check reads it.
-    const unanswered = confirmedAnswers().filter((entry) => entry.key !== "listing.name");
+    const unanswered = confirmedAnswers().filter(
+      (entry) => entry.key !== "listing.name"
+    );
     for (const answers of [unanswered, completeAnswers()]) {
-      const handoff = buildDirectoryHandoff(passingInput({ answers, gradedAnswers: answers }));
+      const handoff = buildDirectoryHandoff(
+        passingInput({ answers, gradedAnswers: answers })
+      );
       expect(handoff.verdict.verdict).toBe("ready");
-      expect(handoff.nextActions.map((entry) => entry.operation)).toEqual(["update_directory_submission"]);
+      expect(handoff.nextActions.map((entry) => entry.operation)).toEqual([
+        "update_directory_submission",
+      ]);
     }
-    const published = passingInput({ events: [event("status", { state: "published" })] });
+    const published = passingInput({
+      events: [event("status", { state: "published" })],
+    });
     expect(buildDirectoryHandoff(published).nextActions).toEqual([]);
   });
 
@@ -336,19 +481,36 @@ describe("buildDirectoryHandoff", () => {
       gradedInput(),
       gradedInput({ findings: [...FINDINGS, ...MORE_BLOCKERS] }),
       passingInput(),
-      handoffInput({ latestRun: { id: "run-2", status: "running", resumable: false } }),
-      handoffInput({ latestRun: { id: "run-2", status: "pending", resumable: true } }),
       handoffInput({
-        snapshots: { production: snapshot("production", 12, "fixed"), directory: snapshot("directory", 10, "old") },
+        latestRun: { id: "run-2", status: "running", resumable: false },
+      }),
+      handoffInput({
+        latestRun: { id: "run-2", status: "pending", resumable: true },
+      }),
+      handoffInput({
+        snapshots: {
+          production: snapshot("production", 12, "fixed"),
+          directory: snapshot("directory", 10, "old"),
+        },
       }),
     ].flatMap((input) => buildDirectoryHandoff(input).nextActions);
-    const keys = new Set(CLAUDE_CONNECTOR_FLOW.steps.flatMap((step) => step.fields.map((field) => field.key)));
+    const keys = new Set(
+      CLAUDE_CONNECTOR_FLOW.steps.flatMap((step) =>
+        step.fields.map((field) => field.key)
+      )
+    );
     for (const action of actions) {
-      const operation = ALL_OPERATIONS.find((entry) => entry.name === action.operation);
+      const operation = ALL_OPERATIONS.find(
+        (entry) => entry.name === action.operation
+      );
       expect(operation, action.operation).toBeDefined();
       const parsed = operation!.inputSchema.safeParse(action.input);
-      expect(parsed.success, `${action.operation}: ${JSON.stringify(action.input)}`).toBe(true);
-      for (const key of action.fields ?? []) expect(keys.has(key), key).toBe(true);
+      expect(
+        parsed.success,
+        `${action.operation}: ${JSON.stringify(action.input)}`
+      ).toBe(true);
+      for (const key of action.fields ?? [])
+        expect(keys.has(key), key).toBe(true);
     }
     expect(new Set(actions.map((entry) => entry.operation))).toEqual(
       new Set([
@@ -367,14 +529,29 @@ describe("buildDirectoryHandoff", () => {
 
 describe("directoryFindingPlace", () => {
   it("places a finding by its placement, else its lane, else the last step", () => {
-    expect(directoryFindingPlace(CLAUDE_CONNECTOR_FLOW, { id: "claude.endpoint.https", lane: "directory-policy" })).toEqual({
+    expect(
+      directoryFindingPlace(CLAUDE_CONNECTOR_FLOW, {
+        id: "claude.endpoint.https",
+        lane: "directory-policy",
+      })
+    ).toEqual({
       step: "connection",
       field: "connection.serverUrl",
     });
-    expect(directoryFindingPlace(CLAUDE_CONNECTOR_FLOW, { id: "claude.new-check", lane: "submission-artifacts" })).toEqual({
+    expect(
+      directoryFindingPlace(CLAUDE_CONNECTOR_FLOW, {
+        id: "claude.new-check",
+        lane: "submission-artifacts",
+      })
+    ).toEqual({
       step: "listing",
     });
-    expect(directoryFindingPlace(CLAUDE_CONNECTOR_FLOW, { id: "claude.new-check", lane: "nowhere" })).toEqual({
+    expect(
+      directoryFindingPlace(CLAUDE_CONNECTOR_FLOW, {
+        id: "claude.new-check",
+        lane: "nowhere",
+      })
+    ).toEqual({
       step: "review",
     });
   });

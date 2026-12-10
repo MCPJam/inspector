@@ -296,9 +296,9 @@ describe("isAuthError", () => {
 describe("isUnauthorized401", () => {
   it("detects strict 401 errors", () => {
     expect(isUnauthorized401(new MCPAuthError("Unauthorized", 401))).toBe(true);
-    expect(isUnauthorized401(Object.assign(new Error("nope"), { code: 401 }))).toBe(
-      true
-    );
+    expect(
+      isUnauthorized401(Object.assign(new Error("nope"), { code: 401 }))
+    ).toBe(true);
     expect(
       isUnauthorized401(Object.assign(new Error("nope"), { statusCode: 401 }))
     ).toBe(true);
@@ -307,9 +307,9 @@ describe("isUnauthorized401", () => {
 
   it("does not treat 403 as refreshable", () => {
     expect(isUnauthorized401(new MCPAuthError("Forbidden", 403))).toBe(false);
-    expect(isUnauthorized401(Object.assign(new Error("nope"), { code: 403 }))).toBe(
-      false
-    );
+    expect(
+      isUnauthorized401(Object.assign(new Error("nope"), { code: 403 }))
+    ).toBe(false);
     expect(
       isUnauthorized401(
         Object.assign(new Error("Forbidden"), {
@@ -318,7 +318,9 @@ describe("isUnauthorized401", () => {
         })
       )
     ).toBe(false);
-    expect(isUnauthorized401(new Error("Server returned HTTP 403"))).toBe(false);
+    expect(isUnauthorized401(new Error("Server returned HTTP 403"))).toBe(
+      false
+    );
   });
 
   it("does not treat generic auth-looking messages as refreshable", () => {

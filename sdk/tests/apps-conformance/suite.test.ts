@@ -6,7 +6,7 @@ import {
 import { startConformanceMockServer } from "../mock-servers/conformance-mcp-server.js";
 
 function createAppsResult(
-  overrides: Partial<MCPAppsConformanceResult> = {},
+  overrides: Partial<MCPAppsConformanceResult> = {}
 ): MCPAppsConformanceResult {
   return {
     passed: true,
@@ -47,7 +47,7 @@ describe("MCPAppsConformanceSuite", () => {
             url: "https://example.com/mcp",
           },
           runs: [],
-        }),
+        })
     ).toThrow("at least one run");
   });
 
@@ -94,7 +94,9 @@ describe("MCPAppsConformanceSuite", () => {
   it("merges stdio targets with run overrides", async () => {
     const runSpy = jest
       .spyOn(MCPAppsConformanceTest.prototype, "run")
-      .mockImplementation(async function mockedRun(this: MCPAppsConformanceTest) {
+      .mockImplementation(async function mockedRun(
+        this: MCPAppsConformanceTest
+      ) {
         const config = (this as any).config;
         return createAppsResult({
           target: config.target,
@@ -166,7 +168,7 @@ describe("MCPAppsConformanceSuite", () => {
             tools: { total: 0, passed: 0, failed: 0, skipped: 0 },
             resources: { total: 1, passed: 0, failed: 1, skipped: 0 },
           },
-        }),
+        })
       );
 
     try {

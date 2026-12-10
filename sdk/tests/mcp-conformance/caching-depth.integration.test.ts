@@ -34,7 +34,10 @@ interface CacheFixtureOptions {
    * Serve `resources/templates/list` pages by the cursor the request sends
    * (`""` for none), so a page is only reached by following its cursor.
    */
-  templatePagesByCursor?: Record<string, { templates: string[]; nextCursor?: string }>;
+  templatePagesByCursor?: Record<
+    string,
+    { templates: string[]; nextCursor?: string }
+  >;
   /** Answer `resources/templates/list` with this JSON-RPC error code. */
   templatesErrorCode?: number;
   /** Answer a read of an unknown resource with one text content. */
@@ -87,8 +90,7 @@ async function serveCacheFixture(options: CacheFixtureOptions) {
       const id = requestId(parsed);
       const method = parsed.method ?? "";
       const params = parsed.params as
-        | { uri?: string; cursor?: string }
-        | undefined;
+        { uri?: string; cursor?: string } | undefined;
       const send = (payload: unknown, status = 200) =>
         res
           .writeHead(status, { "Content-Type": "application/json" })
@@ -118,7 +120,7 @@ async function serveCacheFixture(options: CacheFixtureOptions) {
           const capabilities = Object.fromEntries(
             ["tools", "prompts", "resources"]
               .filter((name) => !withheld.has(name))
-              .map((name) => [name, {}]),
+              .map((name) => [name, {}])
           );
           return ok({ supportedVersions: [MODERN], capabilities });
         }
@@ -176,7 +178,8 @@ async function serveCacheFixture(options: CacheFixtureOptions) {
             });
           }
           if (options.templatePagesByCursor) {
-            const cursor = typeof params?.cursor === "string" ? params.cursor : "";
+            const cursor =
+              typeof params?.cursor === "string" ? params.cursor : "";
             const page = options.templatePagesByCursor[cursor];
             if (!page) {
               return send({
@@ -237,7 +240,7 @@ async function serveCacheFixture(options: CacheFixtureOptions) {
                 message: `Resource not found: ${uri}`,
               },
             },
-            options.missingResourceStatus ?? 200,
+            options.missingResourceStatus ?? 200
           );
         }
         default:
@@ -247,7 +250,7 @@ async function serveCacheFixture(options: CacheFixtureOptions) {
               id,
               error: { code: -32601, message: `Method not found: ${method}` },
             },
-            404,
+            404
           );
       }
     })();
@@ -262,7 +265,7 @@ async function serveCacheFixture(options: CacheFixtureOptions) {
         // keep-alive sockets open, and without this the promise never settles.
         server.closeAllConnections();
         server.close(() => resolve());
-      }),
+      })
   );
   return `http://127.0.0.1:${port}/mcp`;
 }
@@ -311,7 +314,7 @@ describe("modern-cache-hint-coverage", () => {
     const check = byId(
       (await run({ withholdCapabilities: ["prompts", "resources"] }, [ID]))
         .checks,
-      ID,
+      ID
     );
     expect([check.status, check.error?.message]).toEqual(["passed", undefined]);
     expect(Object.keys(check.details?.cacheHints as object)).toEqual([
@@ -322,8 +325,8 @@ describe("modern-cache-hint-coverage", () => {
     expect(check.details?.unprobed).toEqual([]);
     expect(
       (check.details?.notApplicable as Array<{ method: string }>).map(
-        (entry) => entry.method,
-      ),
+        (entry) => entry.method
+      )
     ).toEqual([
       "prompts/list",
       "resources/list",
@@ -364,7 +367,7 @@ describe("modern-cache-hint-coverage", () => {
     const check = byId(
       (await run({ hints: { "resources/read": { ttlMs: null } } }, [ID]))
         .checks,
-      ID,
+      ID
     );
     expect(check.status).toBe("failed");
     expect(check.error?.message).toContain("resources/read");
@@ -378,7 +381,7 @@ describe("modern-cache-hint-coverage", () => {
     // check already knew not to grade.
     const check = byId(
       (await run({ nonCompleteFor: ["resources/read"] }, [ID])).checks,
-      ID,
+      ID
     );
     expect(check.status).toBe("passed");
     expect(check.details?.notCacheable).toEqual(["resources/read"]);
@@ -387,11 +390,13 @@ describe("modern-cache-hint-coverage", () => {
 
   it("catches a miss on resources/templates/list", async () => {
     const check = byId(
-      (await run(
-        { hints: { "resources/templates/list": { cacheScope: null } } },
-        [ID],
-      )).checks,
-      ID,
+      (
+        await run(
+          { hints: { "resources/templates/list": { cacheScope: null } } },
+          [ID]
+        )
+      ).checks,
+      ID
     );
     expect(check.status).toBe("failed");
     expect(check.error?.message).toContain("resources/templates/list");
@@ -409,7 +414,7 @@ describe("modern-cache-hint-values-valid", () => {
   it("fails a negative ttlMs", async () => {
     const check = byId(
       (await run({ hints: { "tools/list": { ttlMs: -1 } } }, [ID])).checks,
-      ID,
+      ID
     );
     expect(check.status).toBe("failed");
     expect(check.error?.message).toContain("negative");
@@ -418,7 +423,7 @@ describe("modern-cache-hint-values-valid", () => {
   it("fails a fractional ttlMs", async () => {
     const check = byId(
       (await run({ hints: { "tools/list": { ttlMs: 1.5 } } }, [ID])).checks,
-      ID,
+      ID
     );
     expect(check.status).toBe("failed");
     expect(check.error?.message).toContain("not an integer");
@@ -428,7 +433,7 @@ describe("modern-cache-hint-values-valid", () => {
     const check = byId(
       (await run({ hints: { "tools/list": { cacheScope: "shared" } } }, [ID]))
         .checks,
-      ID,
+      ID
     );
     expect(check.status).toBe("failed");
     expect(check.error?.message).toContain("public | private");
@@ -439,7 +444,7 @@ describe("modern-cache-hint-values-valid", () => {
     // allows it via `minimum: 0`, so a check must not fail it.
     const check = byId(
       (await run({ hints: { "tools/list": { ttlMs: 0 } } }, [ID])).checks,
-      ID,
+      ID
     );
     expect(check.status).toBe("passed");
   });
@@ -456,7 +461,7 @@ describe("modern-cache-scope-stable-across-pages", () => {
     // across template pages and pass.
     const check = byId(
       (await run({ templatePageScopes: ["public", "private"] }, [ID])).checks,
-      ID,
+      ID
     );
     expect(check.status).toBe("failed");
     expect(check.error?.message).toContain("resources/templates/list");
@@ -465,7 +470,7 @@ describe("modern-cache-scope-stable-across-pages", () => {
   it("passes when every page carries the same scope", async () => {
     const check = byId(
       (await run({ toolsPageScopes: ["private", "private"] }, [ID])).checks,
-      ID,
+      ID
     );
     expect([check.status, check.error?.message]).toEqual(["passed", undefined]);
   });
@@ -473,7 +478,7 @@ describe("modern-cache-scope-stable-across-pages", () => {
   it("fails when a later page changes scope", async () => {
     const check = byId(
       (await run({ toolsPageScopes: ["private", "public"] }, [ID])).checks,
-      ID,
+      ID
     );
     expect(check.status).toBe("failed");
     expect(check.error?.message).toContain("tools/list");
@@ -501,7 +506,7 @@ describe("modern-resource-read-no-empty-contents", () => {
   it("fails a server that answers an empty contents array", async () => {
     const check = byId(
       (await run({ emptyContentsForMissing: true }, [ID])).checks,
-      ID,
+      ID
     );
     expect(check.status).toBe("failed");
     expect(check.error?.message).toContain("empty contents array");
@@ -516,7 +521,7 @@ describe("modern-resource-read-no-empty-contents", () => {
       ID,
     ]);
     expect(
-      result.checks.map((check) => [check.id, check.status]).sort(),
+      result.checks.map((check) => [check.id, check.status]).sort()
     ).toEqual([
       ["modern-resource-not-found-invalid-params", "failed"],
       ["modern-resource-read-no-empty-contents", "failed"],
@@ -530,7 +535,7 @@ describe("modern-resource-not-found-invalid-params", () => {
   it.each([200, 400])("accepts -32602 on HTTP %i", async (status) => {
     const check = byId(
       (await run({ missingResourceStatus: status }, [ID])).checks,
-      ID,
+      ID
     );
     expect(check.status).toBe("passed");
     expect(check.details).toMatchObject({
@@ -539,21 +544,24 @@ describe("modern-resource-not-found-invalid-params", () => {
     });
   });
 
-  it.each([200, 400])("rejects a wrong error code on HTTP %i", async (status) => {
-    const check = byId(
-      (
-        await run(
-          { missingResourceStatus: status, missingResourceCode: -32002 },
-          [ID],
-        )
-      ).checks,
-      ID,
-    );
-    expect(check.status).toBe("failed");
-    expect(check.error?.message).toContain(
-      "expected in-band JSON-RPC code -32602",
-    );
-  });
+  it.each([200, 400])(
+    "rejects a wrong error code on HTTP %i",
+    async (status) => {
+      const check = byId(
+        (
+          await run(
+            { missingResourceStatus: status, missingResourceCode: -32002 },
+            [ID]
+          )
+        ).checks,
+        ID
+      );
+      expect(check.status).toBe("failed");
+      expect(check.error?.message).toContain(
+        "expected in-band JSON-RPC code -32602"
+      );
+    }
+  );
 });
 
 describe("a made-up resource URI a listed template can match", () => {
@@ -572,23 +580,21 @@ describe("a made-up resource URI a listed template can match", () => {
     // resource that exists: the answer proves nothing about a missing one.
     const result = await run(
       { template: "{+uri}", contentsForMissing: true },
-      CHECKS,
+      CHECKS
     );
     expect(verdicts(result.checks)).toEqual(
-      CHECKS.map((id) => [id, "skipped", "could-not-run"]),
+      CHECKS.map((id) => [id, "skipped", "could-not-run"])
     );
-    expect(
-      byId(result.checks, CHECKS[0]!).error?.message,
-    ).toContain("{+uri}");
+    expect(byId(result.checks, CHECKS[0]!).error?.message).toContain("{+uri}");
   });
 
   it("could not run either check on an empty result through a catch-all", async () => {
     const result = await run(
       { template: "{+uri}", emptyContentsForMissing: true },
-      CHECKS,
+      CHECKS
     );
     expect(verdicts(result.checks)).toEqual(
-      CHECKS.map((id) => [id, "skipped", "could-not-run"]),
+      CHECKS.map((id) => [id, "skipped", "could-not-run"])
     );
   });
 
@@ -596,7 +602,7 @@ describe("a made-up resource URI a listed template can match", () => {
     // The server itself called the URI missing, so the rule applies.
     const result = await run(
       { template: "{+uri}", missingResourceCode: -32002 },
-      CHECKS,
+      CHECKS
     );
     expect(verdicts(result.checks)).toEqual([
       ["modern-resource-not-found-invalid-params", "failed", undefined],
@@ -611,11 +617,11 @@ describe("a made-up resource URI a listed template can match", () => {
     const startedAt = Date.now();
     const result = await run(
       { template, emptyContentsForMissing: true },
-      CHECKS,
+      CHECKS
     );
     expect(Date.now() - startedAt).toBeLessThan(5_000);
     expect(verdicts(result.checks)).toEqual(
-      CHECKS.map((id) => [id, "failed", undefined]),
+      CHECKS.map((id) => [id, "failed", undefined])
     );
   });
 
@@ -623,13 +629,13 @@ describe("a made-up resource URI a listed template can match", () => {
     // A template on an unread page may serve the made-up URI.
     const result = await run(
       { templatesCursorLoop: true, emptyContentsForMissing: true },
-      CHECKS,
+      CHECKS
     );
     expect(verdicts(result.checks)).toEqual(
-      CHECKS.map((id) => [id, "skipped", "could-not-run"]),
+      CHECKS.map((id) => [id, "skipped", "could-not-run"])
     );
     expect(byId(result.checks, CHECKS[0]!).error?.message).toContain(
-      "could not be read to the end",
+      "could not be read to the end"
     );
   });
 
@@ -645,10 +651,10 @@ describe("a made-up resource URI a listed template can match", () => {
         ],
         emptyContentsForMissing: true,
       },
-      CHECKS,
+      CHECKS
     );
     expect(verdicts(result.checks)).toEqual(
-      CHECKS.map((id) => [id, "failed", undefined]),
+      CHECKS.map((id) => [id, "failed", undefined])
     );
   });
 
@@ -665,12 +671,12 @@ describe("a made-up resource URI a listed template can match", () => {
           templatePages: [{ templates: ["test://items/{id}"], nextCursor }],
           emptyContentsForMissing: true,
         },
-        CHECKS,
+        CHECKS
       );
       expect(verdicts(result.checks)).toEqual(
-        CHECKS.map((id) => [id, "skipped", "could-not-run"]),
+        CHECKS.map((id) => [id, "skipped", "could-not-run"])
       );
-    },
+    }
   );
 
   it("ends the listing on a null nextCursor", async () => {
@@ -679,10 +685,10 @@ describe("a made-up resource URI a listed template can match", () => {
         templatePages: [{ templates: ["test://items/{id}"], nextCursor: null }],
         emptyContentsForMissing: true,
       },
-      CHECKS,
+      CHECKS
     );
     expect(verdicts(result.checks)).toEqual(
-      CHECKS.map((id) => [id, "failed", undefined]),
+      CHECKS.map((id) => [id, "failed", undefined])
     );
   });
 
@@ -699,10 +705,10 @@ describe("a made-up resource URI a listed template can match", () => {
         },
         emptyContentsForMissing: true,
       },
-      [...CHECKS, "tools-list"],
+      [...CHECKS, "tools-list"]
     );
     expect(verdicts(result.checks)).toEqual(
-      CHECKS.map((id) => [id, "skipped", "could-not-run"]),
+      CHECKS.map((id) => [id, "skipped", "could-not-run"])
     );
     // Could not run because the catch-all on page two was found, not because
     // the listing was left unread.
@@ -716,30 +722,30 @@ describe("a made-up resource URI a listed template can match", () => {
   it("could not run when the first template page is an internal error", async () => {
     const result = await run(
       { templatesErrorCode: -32603, emptyContentsForMissing: true },
-      CHECKS,
+      CHECKS
     );
     expect(verdicts(result.checks)).toEqual(
-      CHECKS.map((id) => [id, "skipped", "could-not-run"]),
+      CHECKS.map((id) => [id, "skipped", "could-not-run"])
     );
   });
 
   it("grades the read when the server has no templates (-32601)", async () => {
     const result = await run(
       { templatesErrorCode: -32601, emptyContentsForMissing: true },
-      CHECKS,
+      CHECKS
     );
     expect(verdicts(result.checks)).toEqual(
-      CHECKS.map((id) => [id, "failed", undefined]),
+      CHECKS.map((id) => [id, "failed", undefined])
     );
   });
 
   it("still fails an empty result when the template cannot match the URI", async () => {
     const result = await run(
       { template: "test://items/{id}", emptyContentsForMissing: true },
-      CHECKS,
+      CHECKS
     );
     expect(verdicts(result.checks)).toEqual(
-      CHECKS.map((id) => [id, "failed", undefined]),
+      CHECKS.map((id) => [id, "failed", undefined])
     );
   });
 });

@@ -26,9 +26,7 @@ import {
   createInteractiveAuthorizationSession,
   type InteractiveAuthorizationSession,
 } from "./oauth-conformance/auth-strategies/interactive.js";
-import {
-  normalizeOAuthConformanceConfig,
-} from "./oauth-conformance/validation.js";
+import { normalizeOAuthConformanceConfig } from "./oauth-conformance/validation.js";
 import type {
   ClientCredentialsResult,
   NormalizedOAuthConformanceConfig,
@@ -42,15 +40,13 @@ import { resolveLoginStepUpScopes } from "./oauth/login-step-up.js";
 import { discoverStatelessLoginMetadata } from "./oauth/stateless-login-discovery.js";
 import { probeMcpServer } from "./server-probe.js";
 
-export interface OAuthLoginConfig
-  extends Omit<
-    OAuthConformanceConfig,
-    "protocolVersion" | "registrationStrategy"
-  > {
+export interface OAuthLoginConfig extends Omit<
+  OAuthConformanceConfig,
+  "protocolVersion" | "registrationStrategy"
+> {
   protocolVersion?: OAuthProtocolVersion;
   registrationStrategy?:
-    | NormalizedOAuthConformanceConfig["registrationStrategy"]
-    | undefined;
+    NormalizedOAuthConformanceConfig["registrationStrategy"] | undefined;
   protocolMode?: OAuthProtocolMode;
   registrationMode?: OAuthRegistrationMode;
 }
@@ -60,8 +56,7 @@ export interface OAuthLoginResult {
   serverUrl: string;
   protocolVersion: NormalizedOAuthConformanceConfig["protocolVersion"];
   registrationStrategy?:
-    | NormalizedOAuthConformanceConfig["registrationStrategy"]
-    | undefined;
+    NormalizedOAuthConformanceConfig["registrationStrategy"] | undefined;
   protocolMode: OAuthProtocolMode;
   registrationMode: OAuthRegistrationMode;
   authMode: NormalizedOAuthConformanceConfig["auth"]["mode"];
@@ -144,7 +139,7 @@ async function parseResponseBody(response: Response): Promise<unknown> {
 
 function serializeRequestBody(
   body: OAuthHttpRequest["body"],
-  headers: Record<string, string>,
+  headers: Record<string, string>
 ): BodyInit | undefined {
   if (body === undefined || body === null) {
     return undefined;
@@ -156,7 +151,7 @@ function serializeRequestBody(
 
   const contentType =
     Object.entries(headers).find(
-      ([key]) => key.toLowerCase() === "content-type",
+      ([key]) => key.toLowerCase() === "content-type"
     )?.[1] ?? "";
 
   if (contentType.includes("application/x-www-form-urlencoded")) {
@@ -164,7 +159,7 @@ function serializeRequestBody(
       Object.entries(body as Record<string, string>).map(([key, value]) => [
         key,
         String(value),
-      ]),
+      ])
     ).toString();
   }
 
@@ -172,19 +167,19 @@ function serializeRequestBody(
 }
 
 function normalizeLoginAuthConfig(
-  auth: OAuthLoginConfig["auth"],
-) : NonNullable<OAuthConformanceConfig["auth"]> {
+  auth: OAuthLoginConfig["auth"]
+): NonNullable<OAuthConformanceConfig["auth"]> {
   return auth ?? { mode: "interactive" };
 }
 
 function normalizeLoginClientConfig(
-  client: OAuthLoginConfig["client"],
+  client: OAuthLoginConfig["client"]
 ): NonNullable<OAuthConformanceConfig["client"]> {
   return client ?? {};
 }
 
 function resolveRequestedProtocolMode(
-  input: Pick<OAuthLoginConfig, "protocolMode" | "protocolVersion">,
+  input: Pick<OAuthLoginConfig, "protocolMode" | "protocolVersion">
 ): OAuthProtocolMode {
   if (input.protocolMode) {
     return input.protocolMode;
@@ -194,7 +189,7 @@ function resolveRequestedProtocolMode(
 }
 
 function resolveRequestedRegistrationMode(
-  input: Pick<OAuthLoginConfig, "registrationMode" | "registrationStrategy">,
+  input: Pick<OAuthLoginConfig, "registrationMode" | "registrationStrategy">
 ): OAuthRegistrationMode {
   if (input.registrationMode) {
     return input.registrationMode;
@@ -204,7 +199,7 @@ function resolveRequestedRegistrationMode(
 }
 
 function toAuthorizationPlanInput(
-  input: OAuthLoginConfig,
+  input: OAuthLoginConfig
 ): Parameters<typeof resolveAuthorizationPlan>[0] {
   const auth = normalizeLoginAuthConfig(input.auth);
   const client = normalizeLoginClientConfig(input.client);
@@ -227,7 +222,7 @@ function toAuthorizationPlanInput(
  * server. `runConformance` settles an OAuth suite's `"auto"` with it too.
  */
 export async function resolveOAuthLoginAuthorizationPlan(
-  input: OAuthLoginConfig,
+  input: OAuthLoginConfig
 ): Promise<ResolvedAuthorizationPlan> {
   const basePlan = resolveAuthorizationPlan(toAuthorizationPlanInput(input));
 
@@ -256,7 +251,7 @@ export async function resolveOAuthLoginAuthorizationPlan(
 
 function mergeDynamicRegistration(
   config: NormalizedOAuthConformanceConfig,
-  redirectUrl: string,
+  redirectUrl: string
 ): NormalizedOAuthConformanceConfig["client"]["dynamicRegistration"] {
   const defaults =
     config.auth.mode === "client_credentials"
@@ -275,9 +270,8 @@ function mergeDynamicRegistration(
     merged.redirect_uris = config.client.dynamicRegistration?.redirect_uris ?? [
       redirectUrl,
     ];
-    merged.response_types = config.client.dynamicRegistration?.response_types ?? [
-      "code",
-    ];
+    merged.response_types = config.client.dynamicRegistration
+      ?.response_types ?? ["code"];
   }
 
   return merged;
@@ -289,7 +283,7 @@ function buildResult(
   redirectUrl: string,
   state: OAuthFlowState,
   verification?: VerificationResult,
-  error?: string,
+  error?: string
 ): OAuthLoginResult {
   return {
     completed: state.currentStep === "complete" && !error,
@@ -320,7 +314,7 @@ function buildResult(
 function buildBlockedPlanResult(
   input: OAuthLoginConfig,
   authorizationPlan: ResolvedAuthorizationPlan,
-  state: OAuthFlowState,
+  state: OAuthFlowState
 ): OAuthLoginResult {
   const auth = normalizeLoginAuthConfig(input.auth);
 
@@ -337,8 +331,7 @@ function buildBlockedPlanResult(
     authorizationPlan,
     credentials: {},
     error: {
-      message:
-        authorizationPlan.blockers[0] ?? authorizationPlan.summary,
+      message: authorizationPlan.blockers[0] ?? authorizationPlan.summary,
     },
     state,
   };
@@ -346,7 +339,7 @@ function buildBlockedPlanResult(
 
 export async function runOAuthLogin(
   input: OAuthLoginConfig,
-  deps: OAuthLoginDependencies = {},
+  deps: OAuthLoginDependencies = {}
 ): Promise<OAuthLoginResult> {
   let state = cloneEmptyFlowState();
   let redirectUrl =
@@ -390,15 +383,13 @@ export async function runOAuthLogin(
       });
     }
 
-    redirectUrl =
-      interactiveSession?.redirectUrl ??
-      redirectUrl;
+    redirectUrl = interactiveSession?.redirectUrl ?? redirectUrl;
 
     const trackedRequest: TrackedRequestFn = async (request, options = {}) => {
       const controller = new AbortController();
       const timeoutHandle = setTimeout(
         () => controller.abort(),
-        config.stepTimeout,
+        config.stepTimeout
       );
 
       try {
@@ -679,7 +670,7 @@ export async function runOAuthLogin(
             redirectUrl,
             state,
             undefined,
-            "Missing token endpoint for client_credentials flow.",
+            "Missing token endpoint for client_credentials flow."
           );
         }
 
@@ -693,14 +684,13 @@ export async function runOAuthLogin(
             redirectUrl,
             state,
             undefined,
-            "Dynamic registration produced a public client and cannot be used for client_credentials.",
+            "Dynamic registration produced a public client and cannot be used for client_credentials."
           );
         }
 
         try {
           const tokenResult: ClientCredentialsResult = await (
-            deps.performClientCredentialsGrant ??
-            performClientCredentialsGrant
+            deps.performClientCredentialsGrant ?? performClientCredentialsGrant
           )({
             tokenEndpoint: state.authorizationServerMetadata.token_endpoint,
             clientId: state.clientId || config.auth.clientId,
@@ -737,7 +727,7 @@ export async function runOAuthLogin(
             redirectUrl,
             state,
             undefined,
-            error instanceof Error ? error.message : String(error),
+            error instanceof Error ? error.message : String(error)
           );
         }
       }
@@ -752,7 +742,7 @@ export async function runOAuthLogin(
           redirectUrl,
           state,
           undefined,
-          error instanceof Error ? error.message : String(error),
+          error instanceof Error ? error.message : String(error)
         );
       }
 
@@ -763,7 +753,7 @@ export async function runOAuthLogin(
           redirectUrl,
           state,
           undefined,
-          state.error || `Step ${startStep} did not advance.`,
+          state.error || `Step ${startStep} did not advance.`
         );
       }
     }
@@ -775,7 +765,7 @@ export async function runOAuthLogin(
         redirectUrl,
         state,
         undefined,
-        "OAuth login exceeded its step guard.",
+        "OAuth login exceeded its step guard."
       );
     }
 
@@ -788,7 +778,7 @@ export async function runOAuthLogin(
       authorizationPlan,
       redirectUrl,
       state,
-      verification,
+      verification
     );
   } finally {
     await interactiveSession?.stop().catch(() => undefined);

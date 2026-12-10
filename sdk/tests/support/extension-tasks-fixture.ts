@@ -94,11 +94,7 @@ export const SYNC_TOOL_NAME = "sync_tool";
 export const TASK_TOOL_NAME = "task_tool";
 
 export type TaskStatus =
-  | "working"
-  | "input_required"
-  | "completed"
-  | "failed"
-  | "cancelled";
+  "working" | "input_required" | "completed" | "failed" | "cancelled";
 
 /**
  * One observable state of a task's lifetime. The fixture serves phases in
@@ -783,9 +779,9 @@ export async function serveExtensionTasksFixture(
     if (misbehavior.answerUndeclaredTaskRequests) return;
     if (!declaresTasksExtension(params)) {
       throw missingCapabilityFailure(
-            misbehavior.missingCapabilityStatus,
-            misbehavior.missingCapabilityData
-          );
+        misbehavior.missingCapabilityStatus,
+        misbehavior.missingCapabilityData
+      );
     }
   }
 
@@ -875,7 +871,10 @@ export async function serveExtensionTasksFixture(
             }),
           };
         }
-        if (behavior.beforeTask && params?.requestState !== behavior.beforeTask.requestState) {
+        if (
+          behavior.beforeTask &&
+          params?.requestState !== behavior.beforeTask.requestState
+        ) {
           return { resultType: "input_required", ...behavior.beforeTask };
         }
         const entry = createTask(name as string, behavior);
@@ -918,14 +917,14 @@ export async function serveExtensionTasksFixture(
         if (options.rejectUpdateWithInvalidParams) {
           throw new JsonRpcFailure(
             INVALID_PARAMS,
-            "inputResponses rejected: `confirm` must be a boolean",
+            "inputResponses rejected: `confirm` must be a boolean"
           );
         }
         const phase = entry.phases[entry.phaseIndex];
         const outstanding = new Set(
           Object.keys(
             phase.status === "input_required"
-              ? phase.inputRequests ?? DEFAULT_INPUT_REQUESTS
+              ? (phase.inputRequests ?? DEFAULT_INPUT_REQUESTS)
               : {}
           )
         );
@@ -1050,10 +1049,16 @@ export async function serveExtensionTasksFixture(
           },
         });
         for (const note of stream.notifications ?? []) {
-          write({ method: note.method, params: { ...note.params, _meta: meta } });
+          write({
+            method: note.method,
+            params: { ...note.params, _meta: meta },
+          });
         }
         if (stream.keepOpen) return;
-        write({ id: message.id, result: { resultType: "complete", _meta: meta } });
+        write({
+          id: message.id,
+          result: { resultType: "complete", _meta: meta },
+        });
         res.end();
         return;
       }

@@ -62,7 +62,10 @@ export function readXaaEnterprisePolicy(
   const extensions = mcpProfile.extensions;
   if (extensions === undefined) return { kind: "off" };
   if (!isPlainObject(extensions)) {
-    return { kind: "invalid", reason: "mcpProfile.extensions is not an object" };
+    return {
+      kind: "invalid",
+      reason: "mcpProfile.extensions is not an object",
+    };
   }
   if (
     !Object.prototype.hasOwnProperty.call(

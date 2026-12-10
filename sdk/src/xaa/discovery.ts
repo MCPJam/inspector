@@ -33,7 +33,7 @@ export function canonicalizeMcpResource(serverUrl: string): string {
 function wellKnownCandidates(
   issuer: string,
   name: string,
-  preserveQuery = false,
+  preserveQuery = false
 ): string[] {
   let origin: string;
   let path: string;
@@ -69,7 +69,7 @@ export const XAA_AS_METADATA_NAMES = [
  * server URL). PRM names the authorization server(s) protecting the resource.
  */
 export function buildProtectedResourceMetadataCandidates(
-  resource: string,
+  resource: string
 ): string[] {
   return wellKnownCandidates(resource, "oauth-protected-resource", true);
 }
@@ -80,10 +80,10 @@ export function buildProtectedResourceMetadataCandidates(
  * append, and root forms.
  */
 export function buildAuthorizationServerMetadataCandidates(
-  issuer: string,
+  issuer: string
 ): string[] {
   return XAA_AS_METADATA_NAMES.flatMap((name) =>
-    wellKnownCandidates(issuer, name),
+    wellKnownCandidates(issuer, name)
   );
 }
 

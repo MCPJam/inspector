@@ -7,10 +7,7 @@ export {
   verifyContextCompactionRecord,
 } from "./record.js";
 export { stripContextCompactionMetadata } from "./metadata.js";
-export {
-  findCompactionCut,
-  findLatestUserMessageIndex,
-} from "./cut.js";
+export { findCompactionCut, findLatestUserMessageIndex } from "./cut.js";
 export {
   buildCompactedContextView,
   buildContextCompactionSummaryInput,
@@ -55,4 +52,7 @@ export type {
   ContextCompactionTrigger,
   ContextCompactionUsage,
 } from "./types.js";
-export { isContextCompactionRecord, isContextCompactionUsage } from "./types.js";
+export {
+  isContextCompactionRecord,
+  isContextCompactionUsage,
+} from "./types.js";

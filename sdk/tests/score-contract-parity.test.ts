@@ -113,7 +113,9 @@ const VALIDATORS = {
 function validate(row: FixtureRow) {
   const validator = VALIDATORS[row.__kind];
   if (!validator) {
-    throw new Error(`Unknown fixture __kind "${row.__kind}" on "${row.__label}"`);
+    throw new Error(
+      `Unknown fixture __kind "${row.__kind}" on "${row.__label}"`
+    );
   }
   return validator.safeParse(stripAnnotations(row));
 }
@@ -174,9 +176,7 @@ describe("score contract parity fixtures — Zod (@mcpjam/sdk side)", () => {
       it(`rejects: ${row.__label}`, () => {
         const parsed = validate(row);
         if (parsed.success) {
-          throw new Error(
-            `Expected reject, got accept for "${row.__label}"`
-          );
+          throw new Error(`Expected reject, got accept for "${row.__label}"`);
         }
         expect(parsed.success).toBe(false);
       });
@@ -226,9 +226,9 @@ describe("score contract pinned digests — cross-runtime hash parity", () => {
       const authored = stripAnnotations(
         row.definitions
       ) as unknown as ScoreDefinition[];
-      expect(
-        evaluationConfigHash(authored.map(resolveScoreDefinition))
-      ).toBe(row.evaluationConfigHash);
+      expect(evaluationConfigHash(authored.map(resolveScoreDefinition))).toBe(
+        row.evaluationConfigHash
+      );
     });
   }
 

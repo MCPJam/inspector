@@ -397,6 +397,9 @@ describe("buildHostSnapshotMetadata", () => {
   });
 
   it("records the effective default and engine version without a host snapshot", () => {
-    expect(buildHostSnapshotMetadata(null)).toEqual({runUnloadedToolCalls: true, engineVersion: expect.any(String)});
+    expect(buildHostSnapshotMetadata(null)).toEqual({
+      runUnloadedToolCalls: true,
+      engineVersion: expect.any(String),
+    });
   });
 });

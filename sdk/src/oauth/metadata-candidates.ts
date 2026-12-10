@@ -74,10 +74,7 @@ export const MCP_AUTHORIZATION_SERVER_METADATA_FORMS = {
   current: ["oauth-insert", "oidc-insert", "oidc-append"],
   /** 2025-03-26 and 2025-06-18: RFC 8414 only, path insertion then root. */
   legacy: ["oauth-insert", "oauth-root"],
-} as const satisfies Record<
-  string,
-  readonly AuthorizationServerMetadataForm[]
->;
+} as const satisfies Record<string, readonly AuthorizationServerMetadataForm[]>;
 
 export function mcpAuthorizationServerMetadataForms(
   protocolVersion: OAuthProtocolVersion
@@ -145,7 +142,7 @@ export function authorizationServerMetadataUrls(
  */
 export function resolveSameOriginPointer(
   pointer: string,
-  enteredUrl: string,
+  enteredUrl: string
 ): string | undefined {
   let resolved: URL;
   let base: URL;
@@ -167,8 +164,7 @@ export function resolveSameOriginPointer(
  * `answered` is false when no HTTP answer arrived at all.
  */
 export type MetadataCandidateResult<D> =
-  | { document: D }
-  | { error?: string; answered?: boolean };
+  { document: D } | { error?: string; answered?: boolean };
 
 export type MetadataLookup<C, D> =
   | { found: true; candidate: C; document: D }

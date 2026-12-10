@@ -26,14 +26,14 @@ import {
   applySubscriptionPatch,
   classifyStepFailure,
 } from "../src/events/coordinator.js";
-import type {
-  EventsRpcPort,
-  SubscriptionRecord,
-} from "../src/events/types.js";
+import type { EventsRpcPort, SubscriptionRecord } from "../src/events/types.js";
 import { computeBindingKey } from "../src/events/identity.js";
 import { DRAFT_PROFILE_ID } from "../src/events/profiles.js";
 import { decodeMcpHeaderValue } from "../src/mcp-client-manager/mcp-header-mirror.js";
-import { startEventsFixture, type EventsFixtureHandle } from "./support/events-fixture.js";
+import {
+  startEventsFixture,
+  type EventsFixtureHandle,
+} from "./support/events-fixture.js";
 import {
   startHttpsInbox,
   trustingFetch,
@@ -49,7 +49,9 @@ const opened: {
 } = { fixtures: [], inboxes: [], managers: [] };
 
 afterEach(async () => {
-  await Promise.all(opened.managers.map((m) => m.disconnectAllServers().catch(() => {})));
+  await Promise.all(
+    opened.managers.map((m) => m.disconnectAllServers().catch(() => {}))
+  );
   await Promise.all(opened.fixtures.map((f) => f.close()));
   await Promise.all(opened.inboxes.map((i) => i.close()));
   opened.fixtures = [];
@@ -79,48 +81,113 @@ it("validates Beta results and uses legacy error meanings only on the legacy con
   const draft = await fixture();
   const manager = new MCPClientManager();
   opened.managers.push(manager);
-  const request = { name: "comment.created", arguments: { document_id: "doc" } };
-  const unsubscribe = { ...request, delivery: { url: "https://example.invalid/hooks/1" } };
-  let responses: Record<string, { result: object } | { error: { code: number; message: string; data?: object } }> = {};
+  const request = {
+    name: "comment.created",
+    arguments: { document_id: "doc" },
+  };
+  const unsubscribe = {
+    ...request,
+    delivery: { url: "https://example.invalid/hooks/1" },
+  };
+  let responses: Record<
+    string,
+    | { result: object }
+    | { error: { code: number; message: string; data?: object } }
+  > = {};
   const baseFetch: typeof fetch = async (url, init) => {
     if (typeof init?.body === "string") {
       const body = JSON.parse(init.body);
       const response = responses[body.method];
-      if (response) return Response.json({ jsonrpc: "2.0", id: body.id, ...response });
+      if (response)
+        return Response.json({ jsonrpc: "2.0", id: body.id, ...response });
     }
     return fetch(url, init);
   };
 
-  await manager.connectToServer(SERVER_ID, { url: beta.url, mcpProtocolVersion: "2026-07-28", baseFetch });
-  expect(manager.getEventsSupport(SERVER_ID)).toMatchObject({ beta: true, declared: true });
-  expect((await manager.listServerEvents(SERVER_ID)).events.length).toBeGreaterThan(0);
+  await manager.connectToServer(SERVER_ID, {
+    url: beta.url,
+    mcpProtocolVersion: "2026-07-28",
+    baseFetch,
+  });
+  expect(manager.getEventsSupport(SERVER_ID)).toMatchObject({
+    beta: true,
+    declared: true,
+  });
+  expect(
+    (await manager.listServerEvents(SERVER_ID)).events.length
+  ).toBeGreaterThan(0);
 
   responses = { "events/list": { result: { events: [] } } };
-  await expect(manager.listServerEvents(SERVER_ID)).rejects.toBeInstanceOf(InvalidEventsPayloadError);
-  responses["events/list"] = { result: { resultType: "input_required", requestState: "pending" } };
-  await expect(manager.listServerEvents(SERVER_ID)).rejects.toBeInstanceOf(InvalidEventsPayloadError);
+  await expect(manager.listServerEvents(SERVER_ID)).rejects.toBeInstanceOf(
+    InvalidEventsPayloadError
+  );
+  responses["events/list"] = {
+    result: { resultType: "input_required", requestState: "pending" },
+  };
+  await expect(manager.listServerEvents(SERVER_ID)).rejects.toBeInstanceOf(
+    InvalidEventsPayloadError
+  );
 
   responses = {};
 
-  responses = { "events/unsubscribe": { error: { code: -32011, message: "Application error" } } };
-  await expect(manager.unsubscribeServerEvents(SERVER_ID, unsubscribe)).rejects.toMatchObject({ code: -32011 });
-  responses["events/unsubscribe"] = { error: { code: -32023, message: "NotFound" } };
-  await expect(manager.unsubscribeServerEvents(SERVER_ID, unsubscribe)).resolves.toBe("already-gone");
+  responses = {
+    "events/unsubscribe": {
+      error: { code: -32011, message: "Application error" },
+    },
+  };
+  await expect(
+    manager.unsubscribeServerEvents(SERVER_ID, unsubscribe)
+  ).rejects.toMatchObject({ code: -32011 });
+  responses["events/unsubscribe"] = {
+    error: { code: -32023, message: "NotFound" },
+  };
+  await expect(
+    manager.unsubscribeServerEvents(SERVER_ID, unsubscribe)
+  ).resolves.toBe("already-gone");
 
-  const subscribe = { ...request, cursor: null, delivery: { ...unsubscribe.delivery, secret: "fixture" } };
+  const subscribe = {
+    ...request,
+    cursor: null,
+    delivery: { ...unsubscribe.delivery, secret: "fixture" },
+  };
   const failures = [
     { code: -32024, kind: "Forbidden", authLost: true, retryable: false },
-    { code: -32025, kind: "ResourceExhausted", authLost: false, retryable: true },
+    {
+      code: -32025,
+      kind: "ResourceExhausted",
+      authLost: false,
+      retryable: true,
+    },
     { code: -32026, kind: "Unsupported", authLost: false, retryable: false },
-    { code: -32027, reason: "timeout", kind: "callback_timeout", authLost: false, retryable: true },
-    { code: -32027, reason: "http_4xx", kind: "callback_http_4xx", authLost: false, retryable: false },
+    {
+      code: -32027,
+      reason: "timeout",
+      kind: "callback_timeout",
+      authLost: false,
+      retryable: true,
+    },
+    {
+      code: -32027,
+      reason: "http_4xx",
+      kind: "callback_http_4xx",
+      authLost: false,
+      retryable: false,
+    },
   ];
   for (const { code, reason, ...expected } of failures) {
-    responses["events/subscribe"] = { error: { code, message: expected.kind, ...(reason ? { data: { reason } } : {}) } };
+    responses["events/subscribe"] = {
+      error: {
+        code,
+        message: expected.kind,
+        ...(reason ? { data: { reason } } : {}),
+      },
+    };
     const operation = manager.subscribeServerEvents(SERVER_ID, subscribe);
     await expect(operation).rejects.toMatchObject({ code });
     const error: unknown = await operation.catch((cause: unknown) => cause);
-    expect(classifyStepFailure("events/subscribe", error, 0)).toMatchObject(expected);
+    expect(classifyStepFailure("events/subscribe", error, 0)).toMatchObject(
+      expected
+    );
   }
 
   const stream = {
@@ -130,17 +197,31 @@ it("validates Beta results and uses legacy error meanings only on the legacy con
     onRequestStreamEnd: () => undefined,
   };
   responses["events/stream"] = { result: { resultType: "complete" } };
-  await expect(manager.openEventsStream(SERVER_ID, { ...request, cursor: null }, stream))
-    .rejects.toBeInstanceOf(InvalidEventsPayloadError);
+  await expect(
+    manager.openEventsStream(SERVER_ID, { ...request, cursor: null }, stream)
+  ).rejects.toBeInstanceOf(InvalidEventsPayloadError);
 
   await manager.disconnectServer(SERVER_ID);
-  await manager.connectToServer(SERVER_ID, { url: draft.url, mcpProtocolVersion: "2025-11-25", baseFetch });
-  expect(manager.getEventsSupport(SERVER_ID)).toMatchObject({ declared: true, source: "initialize" });
+  await manager.connectToServer(SERVER_ID, {
+    url: draft.url,
+    mcpProtocolVersion: "2025-11-25",
+    baseFetch,
+  });
+  expect(manager.getEventsSupport(SERVER_ID)).toMatchObject({
+    declared: true,
+    source: "initialize",
+  });
   expect(manager.getEventsSupport(SERVER_ID).beta).toBeUndefined();
   responses = { "events/list": { result: { events: [] } } };
-  await expect(manager.listServerEvents(SERVER_ID)).resolves.toEqual({ events: [] });
-  responses["events/unsubscribe"] = { error: { code: -32011, message: "NotFound" } };
-  await expect(manager.unsubscribeServerEvents(SERVER_ID, unsubscribe)).resolves.toBe("already-gone");
+  await expect(manager.listServerEvents(SERVER_ID)).resolves.toEqual({
+    events: [],
+  });
+  responses["events/unsubscribe"] = {
+    error: { code: -32011, message: "NotFound" },
+  };
+  await expect(
+    manager.unsubscribeServerEvents(SERVER_ID, unsubscribe)
+  ).resolves.toBe("already-gone");
 });
 
 it("encodes Beta routing headers and rediscovers before retrying on the HTTP path", async () => {
@@ -155,41 +236,79 @@ it("encodes Beta routing headers and rediscovers before retrying on the HTTP pat
       const params = new Headers(init.headers);
       if (body.method === "events/list") {
         expect(params.has("mcp-name")).toBe(false);
-        return Response.json({ jsonrpc: "2.0", id: body.id, result: {
-          resultType: "complete",
-          events: [{ name, delivery: ["poll"], inputSchema: { type: "object", properties: {
-            region: { type: "string", "x-mcp-header": headers.length === 0 ? "Old" : "Region" },
-            secret: { type: "string" },
-          } } }],
-        } });
+        return Response.json({
+          jsonrpc: "2.0",
+          id: body.id,
+          result: {
+            resultType: "complete",
+            events: [
+              {
+                name,
+                delivery: ["poll"],
+                inputSchema: {
+                  type: "object",
+                  properties: {
+                    region: {
+                      type: "string",
+                      "x-mcp-header": headers.length === 0 ? "Old" : "Region",
+                    },
+                    secret: { type: "string" },
+                  },
+                },
+              },
+            ],
+          },
+        });
       }
       if (body.method === "events/poll") {
         headers.push(params);
         if (headers.length === 1) {
-          return Response.json({ jsonrpc: "2.0", id: body.id, error: { code: -32020, message: "HeaderMismatch" } }, { status: 400 });
+          return Response.json(
+            {
+              jsonrpc: "2.0",
+              id: body.id,
+              error: { code: -32020, message: "HeaderMismatch" },
+            },
+            { status: 400 }
+          );
         }
-        return Response.json({ jsonrpc: "2.0", id: body.id, error: { code: -32024, message: "Forbidden" } });
+        return Response.json({
+          jsonrpc: "2.0",
+          id: body.id,
+          error: { code: -32024, message: "Forbidden" },
+        });
       }
     }
     return fetch(url, init);
   };
-  await manager.connectToServer(SERVER_ID, { url: beta.url, mcpProtocolVersion: "2026-07-28", baseFetch });
+  await manager.connectToServer(SERVER_ID, {
+    url: beta.url,
+    mcpProtocolVersion: "2026-07-28",
+    baseFetch,
+  });
   const outcome = manager.pollServerEvents(SERVER_ID, {
     name,
     arguments: { region: "北", secret: "unannotated" },
     cursor: null,
   });
   await expect(outcome).rejects.toMatchObject({ code: -32024 });
-  expect(classifyEventsRpcError("events/poll", await outcome.catch((error) => error))).toMatchObject({
+  expect(
+    classifyEventsRpcError("events/poll", await outcome.catch((error) => error))
+  ).toMatchObject({
     kind: "Forbidden",
     retryable: false,
   });
-  expect(headers.map((entry) => decodeMcpHeaderValue(entry.get("mcp-name") ?? ""))).toEqual(
-    [expect.objectContaining({ encoded: true, value: name }), expect.objectContaining({ encoded: true, value: name })],
-  );
+  expect(
+    headers.map((entry) => decodeMcpHeaderValue(entry.get("mcp-name") ?? ""))
+  ).toEqual([
+    expect.objectContaining({ encoded: true, value: name }),
+    expect.objectContaining({ encoded: true, value: name }),
+  ]);
   expect(headers[0]?.has("mcp-param-old")).toBe(true);
   expect(headers[1]?.has("mcp-param-old")).toBe(false);
-  expect(decodeMcpHeaderValue(headers[1]?.get("mcp-param-region") ?? "").value).toBe("北");
+  expect(
+    decodeMcpHeaderValue(headers[1]?.get("mcp-param-region") ?? "").value
+  ).toBe("北");
   expect(headers.every((entry) => !entry.has("mcp-param-secret"))).toBe(true);
 });
 
@@ -222,7 +341,9 @@ function rpcPort(manager: MCPClientManager): EventsRpcPort {
   };
 }
 
-function record(overrides: Partial<SubscriptionRecord> = {}): SubscriptionRecord {
+function record(
+  overrides: Partial<SubscriptionRecord> = {}
+): SubscriptionRecord {
   return {
     id: "esub_test",
     projectId: "proj_1",
@@ -253,7 +374,8 @@ describe("capability capture (C10)", () => {
       const { manager } = await connect(server.url, { protocolVersion });
       // The official client's parsed capabilities have no `events` …
       expect(
-        (manager.getServerCapabilities(SERVER_ID) as Record<string, unknown>)?.events
+        (manager.getServerCapabilities(SERVER_ID) as Record<string, unknown>)
+          ?.events
       ).toBeUndefined();
       // … but the raw handshake did carry it.
       const support = manager.getEventsSupport(SERVER_ID);
@@ -288,7 +410,11 @@ describe("events/list and events/poll", () => {
     ]);
 
     // `cursor: null` starts from now: no history replayed.
-    await server.emit("comment.created", { document_id: "doc_1", comment_id: "c0", text: "old" });
+    await server.emit("comment.created", {
+      document_id: "doc_1",
+      comment_id: "c0",
+      text: "old",
+    });
     const first = await manager.pollServerEvents(SERVER_ID, {
       name: "comment.created",
       arguments: { document_id: "doc_1" },
@@ -297,8 +423,16 @@ describe("events/list and events/poll", () => {
     expect(first.events).toEqual([]);
     expect(first.cursor).toBe("c1");
 
-    await server.emit("comment.created", { document_id: "doc_1", comment_id: "c1", text: "hi" });
-    await server.emit("comment.created", { document_id: "doc_2", comment_id: "c2", text: "other doc" });
+    await server.emit("comment.created", {
+      document_id: "doc_1",
+      comment_id: "c1",
+      text: "hi",
+    });
+    await server.emit("comment.created", {
+      document_id: "doc_2",
+      comment_id: "c2",
+      text: "other doc",
+    });
     const second = await manager.pollServerEvents(SERVER_ID, {
       name: "comment.created",
       arguments: { document_id: "doc_1" },
@@ -312,8 +446,11 @@ describe("events/list and events/poll", () => {
     const { manager } = await connect(server.url);
     // Simulate a server that did not declare: disconnect wipes the capture,
     // and a manager with no observed handshake must refuse rather than probe.
-    (manager as unknown as { eventsCapabilityCapture: { clear(id: string): void } })
-      .eventsCapabilityCapture.clear(SERVER_ID);
+    (
+      manager as unknown as {
+        eventsCapabilityCapture: { clear(id: string): void };
+      }
+    ).eventsCapabilityCapture.clear(SERVER_ID);
     const before = server.received.length;
     await expect(manager.listServerEvents(SERVER_ID)).rejects.toBeInstanceOf(
       MCPEventsWireError
@@ -346,13 +483,19 @@ describe("webhook lifecycle through the coordinator (C3/C4)", () => {
     expect(sub.serverSubscriptionId).toMatch(/^sub_/);
     expect(sub.callbackUrl).toMatch(/^https:\/\/127\.0\.0\.1:\d+\/i\//);
     // The verification challenge reached the (then still pending) slot.
-    expect(server.deliveries.filter((d) => d.kind === "verification")).toHaveLength(1);
+    expect(
+      server.deliveries.filter((d) => d.kind === "verification")
+    ).toHaveLength(1);
     expect(server.deliveries[0]!.status).toBe(200);
     expect(inbox.inbox.slotState(sub.slotId!)?.state).toBe("active");
     // Refresh is scheduled before the grant expires.
     expect(sub.nextActionAt).toBeLessThan(sub.refreshBefore!);
 
-    await server.emit("comment.created", { document_id: "doc_1", comment_id: "c1", text: "hi" });
+    await server.emit("comment.created", {
+      document_id: "doc_1",
+      comment_id: "c1",
+      text: "hi",
+    });
     const { entries } = inbox.inbox.read(0);
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({
@@ -369,7 +512,9 @@ describe("webhook lifecycle through the coordinator (C3/C4)", () => {
     sub = applySubscriptionPatch(sub, refreshed);
     expect(server.subscriptions()).toHaveLength(1);
     // Consent is cached per (principal, url): no second challenge.
-    expect(server.deliveries.filter((d) => d.kind === "verification")).toHaveLength(1);
+    expect(
+      server.deliveries.filter((d) => d.kind === "verification")
+    ).toHaveLength(1);
 
     sub = { ...sub, desiredState: "removed", generation: sub.generation + 1 };
     const unsubscribed = await coordinator.step(sub);
@@ -387,7 +532,9 @@ describe("webhook lifecycle through the coordinator (C3/C4)", () => {
   });
 
   it("accepts an event that arrives before the subscribe response", async () => {
-    const server = await fixture({ misbehavior: { eventBeforeResponse: true } });
+    const server = await fixture({
+      misbehavior: { eventBeforeResponse: true },
+    });
     const inbox = await httpsInbox();
     const { manager } = await connect(server.url);
     const coordinator = new EventsCoordinator({
@@ -403,7 +550,9 @@ describe("webhook lifecycle through the coordinator (C3/C4)", () => {
   });
 
   it("retries a lost subscribe response with the same key and converges", async () => {
-    const server = await fixture({ misbehavior: { dropSubscribeResponses: 1 } });
+    const server = await fixture({
+      misbehavior: { dropSubscribeResponses: 1 },
+    });
     const inbox = await httpsInbox();
     const { manager } = await connect(server.url);
     let now = 1_000_000;
@@ -437,7 +586,10 @@ describe("webhook lifecycle through the coordinator (C3/C4)", () => {
       rpc: async () => rpcPort(manager),
       inbox: async () => inbox.inbox,
     });
-    let sub = applySubscriptionPatch(record(), await coordinator.step(record()));
+    let sub = applySubscriptionPatch(
+      record(),
+      await coordinator.step(record())
+    );
     const original = sub.serverSubscriptionId;
     server.misbehave({ conflictingId: true });
     sub = applySubscriptionPatch(sub, await coordinator.step(sub));
@@ -454,9 +606,16 @@ describe("webhook lifecycle through the coordinator (C3/C4)", () => {
       rpc: async () => rpcPort(manager),
       inbox: async () => inbox.inbox,
     });
-    const sub = applySubscriptionPatch(record(), await coordinator.step(record()));
+    const sub = applySubscriptionPatch(
+      record(),
+      await coordinator.step(record())
+    );
     server.misbehave({ badSignature: true });
-    await server.emit("comment.created", { document_id: "doc_1", comment_id: "x", text: "forged" });
+    await server.emit("comment.created", {
+      document_id: "doc_1",
+      comment_id: "x",
+      text: "forged",
+    });
     expect(server.deliveries.at(-1)?.status).toBe(401);
     expect(inbox.inbox.read(0).entries).toHaveLength(0);
     expect(inbox.inbox.slotState(sub.slotId!)?.serverSubscriptionId).toBe(
@@ -477,7 +636,10 @@ describe("webhook lifecycle through the coordinator (C3/C4)", () => {
       rpc: async () => rpcPort(manager),
       inbox: async () => inbox.inbox,
     });
-    let sub = applySubscriptionPatch(record(), await coordinator.step(record()));
+    let sub = applySubscriptionPatch(
+      record(),
+      await coordinator.step(record())
+    );
     const before = await inbox.inbox.getSecret(sub.slotId!);
     sub = { ...sub, rotation: { phase: "requested", at: 0 } };
     // Refresh response lost mid-rotation: the old secret must stay valid.
@@ -486,7 +648,11 @@ describe("webhook lifecycle through the coordinator (C3/C4)", () => {
     expect(sub.rotation?.phase).toBe("rotated");
     expect(inbox.inbox.slotState(sub.slotId!)?.hasPreviousSecret).toBe(true);
     // The server holds the new secret and dual-signs; deliveries verify.
-    await server.emit("comment.created", { document_id: "doc_1", comment_id: "r1", text: "mid-rotation" });
+    await server.emit("comment.created", {
+      document_id: "doc_1",
+      comment_id: "r1",
+      text: "mid-rotation",
+    });
     expect(server.deliveries.at(-1)?.status).toBe(200);
     const outcome = await coordinator.step(sub);
     sub = applySubscriptionPatch(sub, outcome);
@@ -504,13 +670,25 @@ describe("webhook lifecycle through the coordinator (C3/C4)", () => {
       rpc: async () => rpcPort(manager),
       inbox: async () => inbox.inbox,
     });
-    const sub = applySubscriptionPatch(record(), await coordinator.step(record()));
-    await server.sendControl(sub.serverSubscriptionId!, { type: "gap", cursor: "c9" });
+    const sub = applySubscriptionPatch(
+      record(),
+      await coordinator.step(record())
+    );
+    await server.sendControl(sub.serverSubscriptionId!, {
+      type: "gap",
+      cursor: "c9",
+    });
     await server.sendControl(sub.serverSubscriptionId!, {
       type: "terminated",
-      error: { code: -32012, message: "Forbidden", data: { reason: "Access revoked" } },
+      error: {
+        code: -32012,
+        message: "Forbidden",
+        data: { reason: "Access revoked" },
+      },
     });
-    const kinds = inbox.inbox.read(0).entries.map((entry) => [entry.kind, entry.cursor]);
+    const kinds = inbox.inbox
+      .read(0)
+      .entries.map((entry) => [entry.kind, entry.cursor]);
     expect(kinds).toEqual([
       ["gap", "c9"],
       ["terminated", null],
@@ -527,7 +705,10 @@ describe("secret redaction at the capture boundary (C8)", () => {
       rpc: async () => rpcPort(manager),
       inbox: async () => inbox.inbox,
     });
-    let sub = applySubscriptionPatch(record(), await coordinator.step(record()));
+    let sub = applySubscriptionPatch(
+      record(),
+      await coordinator.step(record())
+    );
     sub = applySubscriptionPatch(sub, await coordinator.step(sub)); // refresh
     const { secret } = await inbox.inbox.getSecret(sub.slotId!);
 
@@ -543,14 +724,18 @@ describe("secret redaction at the capture boundary (C8)", () => {
     ).rejects.toThrow();
 
     // The server got the exact secret on every subscribe …
-    const subscribes = server.received.filter((r) => r.method === "events/subscribe");
+    const subscribes = server.received.filter(
+      (r) => r.method === "events/subscribe"
+    );
     expect(subscribes).toHaveLength(3);
     for (const request of subscribes) {
       expect((request.params as any).delivery.secret).toBe(secret);
     }
     // … and no captured frame, in either direction, contains it.
     const captured = JSON.stringify(frames);
-    expect(frames.some((f) => (f.message as any).method === "events/subscribe")).toBe(true);
+    expect(
+      frames.some((f) => (f.message as any).method === "events/subscribe")
+    ).toBe(true);
     expect(captured).not.toContain(secret);
     expect(captured).toContain("whsec_<redacted>");
   });

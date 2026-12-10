@@ -39,7 +39,7 @@ export function requestedRunProtocolVersion(
 /** Resolve Auto once before independent suites can negotiate different versions. */
 export async function resolveRunProtocolVersion(
   config: RunConformanceConfig,
-  verifyAccess = false,
+  verifyAccess = false
 ): Promise<McpProtocolVersion | undefined> {
   const server = config.server;
   if (!("url" in server) || server.url == null) return undefined;
@@ -53,7 +53,9 @@ export async function resolveRunProtocolVersion(
   const negotiation = withEphemeralClient(
     {
       ...server,
-      ...(pin ? { mcpProtocolVersion: pin, supportedProtocolVersions: [pin] } : {}),
+      ...(pin
+        ? { mcpProtocolVersion: pin, supportedProtocolVersions: [pin] }
+        : {}),
       baseFetch: withAbortSignalFetch(
         config.protocol?.fetchFn ?? serverConfigFetch(server) ?? http1Fetch,
         config.protocol?.signal

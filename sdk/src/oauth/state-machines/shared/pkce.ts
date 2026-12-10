@@ -1,7 +1,7 @@
 function toBase64Url(bytes: Uint8Array): string {
   if (typeof globalThis.btoa === "function") {
     const binary = Array.from(bytes, (byte) => String.fromCharCode(byte)).join(
-      "",
+      ""
     );
     return globalThis
       .btoa(binary)
@@ -28,7 +28,7 @@ export function generateRandomString(length: number): string {
   crypto.getRandomValues(randomValues);
   return Array.from(
     randomValues,
-    (byte) => charset[byte % charset.length],
+    (byte) => charset[byte % charset.length]
   ).join("");
 }
 

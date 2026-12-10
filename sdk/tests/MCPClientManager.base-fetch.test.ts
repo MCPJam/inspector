@@ -50,7 +50,7 @@ async function startStreamableServer(): Promise<string> {
           new Promise<void>((done) => {
             httpServer.closeAllConnections?.();
             httpServer.close(() => done());
-          }),
+          })
       );
       resolve(`http://127.0.0.1:${address.port}/mcp`);
     });
@@ -64,7 +64,9 @@ afterEach(async () => {
 describe("baseFetch on the server config", () => {
   it("carries every transport request, not just the handshake", async () => {
     const url = await startStreamableServer();
-    const spy = vi.fn<typeof fetch>((input, init) => fetch(input as never, init));
+    const spy = vi.fn<typeof fetch>((input, init) =>
+      fetch(input as never, init)
+    );
 
     const manager = new MCPClientManager();
     try {
@@ -106,13 +108,15 @@ describe("baseFetch on the server config", () => {
       await manager.disconnectAllServers();
     }
 
-    expect(seen.some((headers) => headers["x-canary"] === "present")).toBe(true);
+    expect(seen.some((headers) => headers["x-canary"] === "present")).toBe(
+      true
+    );
   });
 
   it("falls back to the manager default, and to the global fetch when neither is set", async () => {
     const url = await startStreamableServer();
     const managerDefault = vi.fn<typeof fetch>((input, init) =>
-      fetch(input as never, init),
+      fetch(input as never, init)
     );
 
     const withDefault = new MCPClientManager({}, { baseFetch: managerDefault });
@@ -131,7 +135,7 @@ describe("baseFetch on the server config", () => {
     const plain = new MCPClientManager();
     try {
       await expect(
-        plain.connectToServer("s", { url: plainUrl }),
+        plain.connectToServer("s", { url: plainUrl })
       ).resolves.not.toThrow();
     } finally {
       await plain.disconnectAllServers();
@@ -141,10 +145,10 @@ describe("baseFetch on the server config", () => {
   it("lets the per-server value win over the manager default", async () => {
     const url = await startStreamableServer();
     const managerDefault = vi.fn<typeof fetch>((input, init) =>
-      fetch(input as never, init),
+      fetch(input as never, init)
     );
     const perServer = vi.fn<typeof fetch>((input, init) =>
-      fetch(input as never, init),
+      fetch(input as never, init)
     );
 
     const manager = new MCPClientManager({}, { baseFetch: managerDefault });

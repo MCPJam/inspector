@@ -41,7 +41,8 @@ const isObj = (value: unknown): value is Obj =>
 function typeOf(value: unknown): string {
   if (value === null) return "null";
   if (Array.isArray(value)) return "array";
-  if (typeof value === "number") return Number.isInteger(value) ? "integer" : "number";
+  if (typeof value === "number")
+    return Number.isInteger(value) ? "integer" : "number";
   return typeof value;
 }
 
@@ -52,10 +53,16 @@ function typeRefuses(schema: unknown, value: unknown): boolean {
   const names = declared.filter((t): t is string => typeof t === "string");
   if (names.length === 0) return false;
   const actual = typeOf(value);
-  return !names.some((t) => t === actual || (t === "number" && actual === "integer"));
+  return !names.some(
+    (t) => t === actual || (t === "number" && actual === "integer")
+  );
 }
 
-function checkEntry(key: string, entry: MockTool, real: Tool): MockBindingIssue[] {
+function checkEntry(
+  key: string,
+  entry: MockTool,
+  real: Tool
+): MockBindingIssue[] {
   const issues: MockBindingIssue[] = [];
   const realTool = real.name;
   const schema = real.inputSchema as Obj;
@@ -66,23 +73,49 @@ function checkEntry(key: string, entry: MockTool, real: Tool): MockBindingIssue[
   for (const [param, edit] of Object.entries(entry.params ?? {})) {
     const path = `tools.${key}.params.${param}`;
     if (properties && !(param in properties)) {
-      add(path, "param_missing", `The real tool "${realTool}" no longer has the parameter "${param}".`);
+      add(
+        path,
+        "param_missing",
+        `The real tool "${realTool}" no longer has the parameter "${param}".`
+      );
       continue;
     }
     const hidden = edit.hidden === true || "fixed" in edit;
     if (hidden && !("fixed" in edit) && required.includes(param)) {
-      add(path, "param_required", `The real tool "${realTool}" now requires "${param}", and this entry hides it without a fixed value.`);
+      add(
+        path,
+        "param_required",
+        `The real tool "${realTool}" now requires "${param}", and this entry hides it without a fixed value.`
+      );
     }
     if ("fixed" in edit && typeRefuses(properties?.[param], edit.fixed)) {
-      add(`${path}.fixed`, "value_incompatible", `The fixed value of "${param}" is a ${typeOf(edit.fixed)}, which the real tool's "${param}" no longer takes.`);
+      add(
+        `${path}.fixed`,
+        "value_incompatible",
+        `The fixed value of "${param}" is a ${typeOf(edit.fixed)}, which the real tool's "${param}" no longer takes.`
+      );
     }
   }
-  for (const [param, value] of Object.entries(realAnswerOf(entry)?.arguments ?? {})) {
+  for (const [param, value] of Object.entries(
+    realAnswerOf(entry)?.arguments ?? {}
+  )) {
     const path = `tools.${key}.answer.arguments.${param}`;
-    if (properties && !(param in properties) && schema.additionalProperties === false) {
-      add(path, "param_missing", `The real tool "${realTool}" no longer takes the argument "${param}".`);
+    if (
+      properties &&
+      !(param in properties) &&
+      schema.additionalProperties === false
+    ) {
+      add(
+        path,
+        "param_missing",
+        `The real tool "${realTool}" no longer takes the argument "${param}".`
+      );
     } else if (typeRefuses(properties?.[param], value)) {
-      add(path, "value_incompatible", `The laid-over value of "${param}" is a ${typeOf(value)}, which the real tool's "${param}" no longer takes.`);
+      add(
+        path,
+        "value_incompatible",
+        `The laid-over value of "${param}" is a ${typeOf(value)}, which the real tool's "${param}" no longer takes.`
+      );
     }
   }
   return issues;

@@ -86,7 +86,9 @@ function observed<T>(value: T, date: string): ProfileFact<T> {
 
 export interface ObservedChatgptFacts {
   /** An unexpected `ttlMs` is reported as seen, for a person to judge. */
-  requestedTtlMs?: ProfileFact<number | null | "omitted" | UnexpectedProbeValue>;
+  requestedTtlMs?: ProfileFact<
+    number | null | "omitted" | UnexpectedProbeValue
+  >;
   secretBytes?: ProfileFact<number>;
   refreshLead?: ProfileFact<string>;
   unsubscribesOnEnd?: ProfileFact<boolean>;
@@ -102,7 +104,8 @@ export function summarizeProbeObservations(
   const facts: ObservedChatgptFacts = {};
   const date = (at: string) => at.slice(0, 10);
   const subscribes = observations.filter(
-    (o): o is Extract<ProbeObservation, { kind: "subscribe" }> => o.kind === "subscribe"
+    (o): o is Extract<ProbeObservation, { kind: "subscribe" }> =>
+      o.kind === "subscribe"
   );
   const first = subscribes.find((o) => !o.isRefresh);
   if (first) {
@@ -111,7 +114,9 @@ export function summarizeProbeObservations(
       facts.secretBytes = observed(first.secretBytes, date(first.at));
     }
   }
-  const refreshes = subscribes.filter((o) => o.isRefresh && o.leadMs !== undefined);
+  const refreshes = subscribes.filter(
+    (o) => o.isRefresh && o.leadMs !== undefined
+  );
   if (refreshes.length > 0) {
     const leads = refreshes.map((o) => o.leadMs!).sort((a, b) => a - b);
     const median = leads[Math.floor(leads.length / 2)]!;
@@ -121,7 +126,8 @@ export function summarizeProbeObservations(
     );
   }
   const unsubscribe = observations.find((o) => o.kind === "unsubscribe");
-  if (unsubscribe) facts.unsubscribesOnEnd = observed(true, date(unsubscribe.at));
+  if (unsubscribe)
+    facts.unsubscribesOnEnd = observed(true, date(unsubscribe.at));
   const versions = [
     ...new Set(
       observations
@@ -129,22 +135,32 @@ export function summarizeProbeObservations(
         .filter((v): v is string => typeof v === "string")
     ),
   ];
-  const withVersion = observations.find((o) => "protocolVersion" in o && o.protocolVersion);
+  const withVersion = observations.find(
+    (o) => "protocolVersion" in o && o.protocolVersion
+  );
   if (versions.length > 0 && withVersion) {
     facts.protocolVersions = observed(versions, date(withVersion.at));
   }
   const deliveries = observations.filter(
-    (o): o is Extract<ProbeObservation, { kind: "delivery" }> => o.kind === "delivery"
+    (o): o is Extract<ProbeObservation, { kind: "delivery" }> =>
+      o.kind === "delivery"
   );
   const verification = deliveries.find((o) => o.variant === "verification");
   if (verification) {
-    facts.verificationEcho = observed(verification.echoMatched === true, date(verification.at));
+    facts.verificationEcho = observed(
+      verification.echoMatched === true,
+      date(verification.at)
+    );
   }
   const responses = deliveries.filter((o) => o.variant !== "verification");
   if (responses.length > 0) {
     const byVariant: Record<string, number | "network_error"> = {};
-    for (const response of responses) byVariant[response.variant] = response.status;
-    facts.deliveryResponses = observed(byVariant, date(responses[responses.length - 1]!.at));
+    for (const response of responses)
+      byVariant[response.variant] = response.status;
+    facts.deliveryResponses = observed(
+      byVariant,
+      date(responses[responses.length - 1]!.at)
+    );
   }
   return facts;
 }

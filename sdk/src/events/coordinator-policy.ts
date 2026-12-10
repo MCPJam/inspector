@@ -178,12 +178,17 @@ export function computeRetryAt(args: {
 }
 
 /** Exponential backoff shared in spirit with tasks' pure backoff helpers. */
-export function computeBackoffMs(failures: number, maxBackoffMs: number): number {
+export function computeBackoffMs(
+  failures: number,
+  maxBackoffMs: number
+): number {
   const exponent = Math.min(Math.max(failures - 1, 0), 20);
   return Math.min(maxBackoffMs, BASE_BACKOFF_MS * 2 ** exponent);
 }
 
-export function parseRefreshBefore(value: string | null | undefined): number | null {
+export function parseRefreshBefore(
+  value: string | null | undefined
+): number | null {
   if (value === null || value === undefined) return null;
   const parsed = Date.parse(value);
   return Number.isNaN(parsed) ? null : parsed;
@@ -247,7 +252,8 @@ function classifyUnredacted(
   }
   const classified = classifyEventsRpcError(method, error);
   if (classified) {
-    const reason = (classified.data as { reason?: unknown } | undefined)?.reason;
+    const reason = (classified.data as { reason?: unknown } | undefined)
+      ?.reason;
     const kind =
       classified.kind === "CallbackEndpointError"
         ? callbackFailureKind(reason)
@@ -310,7 +316,10 @@ export function applySubscriptionPatch(
   record: SubscriptionRecord,
   outcome: Pick<StepOutcome, "patch" | "nextActionAt">
 ): SubscriptionRecord {
-  const next: SubscriptionRecord = { ...record, nextActionAt: outcome.nextActionAt };
+  const next: SubscriptionRecord = {
+    ...record,
+    nextActionAt: outcome.nextActionAt,
+  };
   for (const [key, value] of Object.entries(outcome.patch)) {
     if (value === undefined) {
       Reflect.deleteProperty(next, key);

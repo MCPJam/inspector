@@ -8,10 +8,7 @@ import type { RequiredMetadataEnforcement } from "./shared/required-metadata.js"
 
 export type MaybePromise<T> = T | Promise<T>;
 
-export type OAuthAuthMode =
-  | "interactive"
-  | "headless"
-  | "client_credentials";
+export type OAuthAuthMode = "interactive" | "headless" | "client_credentials";
 
 // OAuth flow steps based on MCP specification
 export type OAuthFlowStep =
@@ -187,12 +184,12 @@ export interface OAuthRequestResult extends OAuthHttpResponse {
 }
 
 export type OAuthRequestExecutor = (
-  request: OAuthHttpRequest,
+  request: OAuthHttpRequest
 ) => Promise<OAuthRequestResult>;
 
 export type OAuthAutoAdvanceScheduler = (
   fn: () => void,
-  delayMs: number,
+  delayMs: number
 ) => void;
 
 export interface OAuthDynamicRegistrationMetadata {
@@ -382,7 +379,4 @@ export type RegistrationStrategy2026_07_28 = "cimd" | "dcr" | "preregistered";
 
 // Protocol versions
 export type OAuthProtocolVersion =
-  | "2025-03-26"
-  | "2025-06-18"
-  | "2025-11-25"
-  | "2026-07-28";
+  "2025-03-26" | "2025-06-18" | "2025-11-25" | "2026-07-28";

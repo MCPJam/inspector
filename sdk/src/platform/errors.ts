@@ -45,9 +45,7 @@ export type PlatformV1ErrorCode = (typeof PLATFORM_V1_ERROR_CODES)[number];
  * caller a well-formed answer to a question it did not ask.
  */
 export type PlatformApiErrorCode =
-  | PlatformV1ErrorCode
-  | "NETWORK_ERROR"
-  | "UNSUPPORTED";
+  PlatformV1ErrorCode | "NETWORK_ERROR" | "UNSUPPORTED";
 
 export type PlatformApiErrorOptions = SdkErrorOptions & {
   /** HTTP status of the response; 0 for client-side (network/timeout) errors. */

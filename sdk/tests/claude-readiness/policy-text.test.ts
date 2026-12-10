@@ -19,7 +19,7 @@ const text = (html: string): string => extractText(html) as string;
 describe("extractText", () => {
   it("keeps visible text and drops the tags around it", () => {
     expect(text("<h1>Directory</h1><p>Submit your connector.</p>")).toBe(
-      "Directory Submit your connector.",
+      "Directory Submit your connector."
     );
   });
 
@@ -27,12 +27,14 @@ describe("extractText", () => {
     // `</script >` is valid HTML. A `"</script>"` search walks straight past
     // it and swallows the rest of the document as script body — so the hash
     // would then be over an empty string for every page.
-    expect(text("<p>keep</p><script>var x = 1;</script >tail")).toBe("keep tail");
+    expect(text("<p>keep</p><script>var x = 1;</script >tail")).toBe(
+      "keep tail"
+    );
   });
 
   it("drops a script body with attributes on the open tag", () => {
     expect(
-      text('<script type="module" defer>const a = 1;</script><p>keep</p>'),
+      text('<script type="module" defer>const a = 1;</script><p>keep</p>')
     ).toBe("keep");
   });
 
@@ -56,7 +58,7 @@ describe("extractText", () => {
     // A build id in a comment would otherwise make every rebuild look like a
     // policy change.
     expect(text("<p>keep</p><!-- build 4f21a --><p>also</p>")).toBe(
-      "keep also",
+      "keep also"
     );
   });
 
@@ -67,7 +69,7 @@ describe("extractText", () => {
 
   it("treats a bare < in prose as content", () => {
     expect(text("<p>use a < b for comparison</p>")).toBe(
-      "use a < b for comparison",
+      "use a < b for comparison"
     );
   });
 
@@ -76,19 +78,23 @@ describe("extractText", () => {
   });
 
   it("survives an unterminated tag without hanging or throwing", () => {
-    expect(text("<p>keep</p><div class=\"x")).toBe("keep");
+    expect(text('<p>keep</p><div class="x')).toBe("keep");
   });
 
   it("is stable across markup that changes but text that does not", () => {
     // This is the property the whole manifest rests on.
-    const a = text('<main><p class="prose-a">Connectors must use HTTPS.</p></main>');
-    const b = text('<main id="r2"><p class="prose-b" data-v="9">Connectors must use HTTPS.</p></main>');
+    const a = text(
+      '<main><p class="prose-a">Connectors must use HTTPS.</p></main>'
+    );
+    const b = text(
+      '<main id="r2"><p class="prose-b" data-v="9">Connectors must use HTTPS.</p></main>'
+    );
     expect(a).toBe(b);
   });
 
   it("changes when the text changes", () => {
     expect(text("<p>Connectors must use HTTPS.</p>")).not.toBe(
-      text("<p>Connectors may use HTTPS.</p>"),
+      text("<p>Connectors may use HTTPS.</p>")
     );
   });
 });

@@ -233,7 +233,11 @@ describe("an unexpectedToolCall selection failure is attributable too", () => {
       evidence: {
         spans: [toolSpan],
         prompts: [
-          { promptIndex: 0, unexpected: [{ toolName: "delete_all" }], passed: false },
+          {
+            promptIndex: 0,
+            unexpected: [{ toolName: "delete_all" }],
+            passed: false,
+          },
         ],
         metadataAttribution: {
           status: "scored",

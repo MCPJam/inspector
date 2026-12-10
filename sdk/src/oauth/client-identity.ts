@@ -95,9 +95,11 @@ export function getXaaDebugClientMetadata(options: {
 /** XAA Connect's persistent DCR client metadata. Keep this derived from the
  * debugger profile so both surfaces advertise the same ID-JAG draft and grant
  * pair while retaining distinct client identities at the authorization server. */
-export function getXaaConnectClientMetadata(options: {
-  scope?: string;
-} = {}): Partial<OAuthDynamicRegistrationMetadata> {
+export function getXaaConnectClientMetadata(
+  options: {
+    scope?: string;
+  } = {}
+): Partial<OAuthDynamicRegistrationMetadata> {
   return {
     ...getXaaDebugClientMetadata({
       tokenEndpointAuthMethod: "client_secret_post",
@@ -115,8 +117,7 @@ export function getXaaConnectClientMetadata(options: {
 // no server-side storage. This origin hosts that reflector (the inspector
 // server, deployed at app.mcpjam.com — same host as XAA_DEBUG_CLIENT_ID_METADATA_URL).
 export const XAA_CONFIDENTIAL_CIMD_ORIGIN = "https://app.mcpjam.com";
-export const XAA_CONFIDENTIAL_CIMD_PATH_PREFIX =
-  "/.well-known/oauth/xaa-cimd/";
+export const XAA_CONFIDENTIAL_CIMD_PATH_PREFIX = "/.well-known/oauth/xaa-cimd/";
 
 // Serialize ONLY canonical public members, and refuse a private JWK outright:
 // otherwise a `d` component would be embedded in the client_id URL (and thus in
@@ -126,7 +127,7 @@ function canonicalPublicJwkForUrl(jwk: JsonWebKey): JsonWebKey {
   if ((jwk as { d?: unknown }).d !== undefined) {
     throw new Error(
       "refusing to encode a private JWK into a client_id URL: pass only the " +
-        "public key (no `d` component)",
+        "public key (no `d` component)"
     );
   }
   const { kty, crv, x, y, kid, alg, use } = jwk as JsonWebKey & {
@@ -155,10 +156,10 @@ function encodeJwkForUrl(jwk: JsonWebKey): string {
 /** Build the confidential-CIMD document URL that publishes `publicJwk`. */
 export function buildConfidentialCimdUrl(
   publicJwk: JsonWebKey,
-  origin: string = XAA_CONFIDENTIAL_CIMD_ORIGIN,
+  origin: string = XAA_CONFIDENTIAL_CIMD_ORIGIN
 ): string {
   return `${origin.replace(/\/+$/, "")}${XAA_CONFIDENTIAL_CIMD_PATH_PREFIX}${encodeJwkForUrl(
-    publicJwk,
+    publicJwk
   )}`;
 }
 

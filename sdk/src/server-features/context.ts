@@ -17,7 +17,7 @@ const LEGACY_VERSIONS = new Set([
 
 /** Era of a protocol version, "unknown" when we have no rules for it. */
 export function protocolEra(
-  version: string | undefined,
+  version: string | undefined
 ): "legacy" | "modern" | "unknown" {
   if (!version) return "unknown";
   if (MODERN_VERSIONS.has(version)) return "modern";
@@ -38,7 +38,7 @@ function sortedUnique(values: readonly string[] | undefined) {
 
 /** Drops empty fields and sorts sets so equal contexts hash equally. */
 export function normalizeCaptureContext(
-  context: CaptureContext,
+  context: CaptureContext
 ): CaptureContext {
   const era = context.era ?? protocolEra(context.protocolVersion);
   const clientExtensions = sortedUnique(context.clientExtensions);
@@ -100,7 +100,11 @@ export function hashClientCapabilities(capabilities: unknown): string {
 export function clientExtensionIds(capabilities: unknown): string[] {
   if (!capabilities || typeof capabilities !== "object") return [];
   const extensions = (capabilities as Record<string, unknown>).extensions;
-  if (!extensions || typeof extensions !== "object" || Array.isArray(extensions))
+  if (
+    !extensions ||
+    typeof extensions !== "object" ||
+    Array.isArray(extensions)
+  )
     return [];
   return Object.keys(extensions).sort();
 }

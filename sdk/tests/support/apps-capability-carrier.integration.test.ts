@@ -47,7 +47,7 @@ async function serveFixtureOnPort(): Promise<ServedFixture> {
   const handler = createFixtureHandler();
   const httpServer = http.createServer(toNodeHandler(handler));
   await new Promise<void>((resolve) =>
-    httpServer.listen(0, "127.0.0.1", resolve),
+    httpServer.listen(0, "127.0.0.1", resolve)
   );
   const address = httpServer.address() as AddressInfo;
   return {
@@ -59,9 +59,11 @@ async function serveFixtureOnPort(): Promise<ServedFixture> {
 
 function byMethod(
   exchanges: RawExchange[],
-  method: string,
+  method: string
 ): RawExchange | undefined {
-  return exchanges.find((e) => getWireField(e.request.json, "method") === method);
+  return exchanges.find(
+    (e) => getWireField(e.request.json, "method") === method
+  );
 }
 
 /**
@@ -70,7 +72,7 @@ function byMethod(
  * throw.
  */
 async function withCapturingFetch<T>(
-  run: (cap: CapturingFetch) => Promise<T>,
+  run: (cap: CapturingFetch) => Promise<T>
 ): Promise<T> {
   const originalFetch = globalThis.fetch;
   const cap = createCapturingFetch(originalFetch.bind(globalThis));
@@ -143,7 +145,7 @@ describe("MCP Apps client-capability carrier — legacy vs 2026-07-28", () => {
         "params",
         "_meta",
         "io.modelcontextprotocol/protocolVersion",
-      ]),
+      ])
     ).toBe("2026-07-28");
 
     // EMPIRICAL: the 2026 codec's `outboundEnvelope()` places client

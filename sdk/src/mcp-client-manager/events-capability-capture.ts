@@ -67,7 +67,8 @@ export class EventsCapabilityCapture {
   }
 
   invalidateBetaCatalog(serverId: string): void {
-    if (this.betaCatalogs.has(serverId)) this.betaCatalogs.set(serverId, Symbol());
+    if (this.betaCatalogs.has(serverId))
+      this.betaCatalogs.set(serverId, Symbol());
   }
 
   private readonly captured = new Map<string, CapturedEventsCapability>();
@@ -121,12 +122,15 @@ export class EventsCapabilityCapture {
     const capabilities = result.capabilities;
     if (!isRecord(capabilities)) return;
     const extension = isRecord(capabilities.extensions)
-      ? capabilities.extensions["io.modelcontextprotocol/events"] : undefined;
+      ? capabilities.extensions["io.modelcontextprotocol/events"]
+      : undefined;
     const beta = request.method === "server/discover" && isRecord(extension);
     if (beta) this.betaCatalogs.set(request.serverId, Symbol());
     else this.betaCatalogs.delete(request.serverId);
     const declaration = beta ? extension : capabilities.events;
-    const events = isRecord(declaration) ? structuredClone(declaration) : undefined;
+    const events = isRecord(declaration)
+      ? structuredClone(declaration)
+      : undefined;
     // `server/discover` answers with `supportedVersions`; `initialize` with
     // `protocolVersion`. Keep whichever the handshake carried.
     const protocolVersion =
@@ -173,7 +177,7 @@ export interface EventsSupport {
 
 export function resolveEventsSupport(
   captured: CapturedEventsCapability | undefined,
-  profile?: EventsWireProfile,
+  profile?: EventsWireProfile
 ): EventsSupport {
   if (!captured) {
     return { handshakeObserved: false, declared: false, listChanged: false };

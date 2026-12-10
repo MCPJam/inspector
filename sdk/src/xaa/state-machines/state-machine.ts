@@ -327,7 +327,9 @@ function buildIdpPolicyDenial(body: any): IdpPolicyState {
     ? (rawError as IdpPolicyState["errorCode"])
     : undefined;
   const reasonCode =
-    body && typeof body === "object" && typeof body.error_description === "string"
+    body &&
+    typeof body === "object" &&
+    typeof body.error_description === "string"
       ? body.error_description.slice(0, 120)
       : undefined;
   return {
@@ -1079,7 +1081,7 @@ export function createXAAStateMachine(
         ? {
             dcrRegistrationReused: Boolean(
               cachedDcrCredentials &&
-                !isXaaDcrClientSecretExpired(cachedDcrCredentials)
+              !isXaaDcrClientSecretExpired(cachedDcrCredentials)
             ),
           }
         : {}),
@@ -1278,8 +1280,8 @@ export function createXAAStateMachine(
         outcome.status === "http_error"
           ? "The authorization server did not accept open Dynamic Client Registration (no initial access token was sent). A protected registration endpoint is a valid deployment choice — this does not prove the server lacks DCR."
           : outcome.status === "invalid_response"
-          ? "The registration response could not be parsed as a client registration."
-          : "The registration request did not reach the authorization server.";
+            ? "The registration response could not be parsed as a client registration."
+            : "The registration request did not reach the authorization server.";
       parkRegistration(
         `${outcome.error} ${framing} Switch to pre-registered credentials to continue.`
       );
@@ -1668,7 +1670,7 @@ export function createXAAStateMachine(
             {
               code: "public_client",
               message:
-                "Public-client CIMD (token_endpoint_auth_method \"none\"): interoperability is exercised, but the security posture is NOT recommended — ID-JAG draft-04 §9.1 recommends confidential clients. Anyone can present this URL as their client_id; findings show the RAS accepted the URL identity, not proof of client authentication. Use private_key_jwt (confidential CIMD) for a production posture.",
+                'Public-client CIMD (token_endpoint_auth_method "none"): interoperability is exercised, but the security posture is NOT recommended — ID-JAG draft-04 §9.1 recommends confidential clients. Anyone can present this URL as their client_id; findings show the RAS accepted the URL identity, not proof of client authentication. Use private_key_jwt (confidential CIMD) for a production posture.',
             },
           ],
       error: undefined,
@@ -1883,7 +1885,7 @@ export function createXAAStateMachine(
         !useSpecEndpoint
       ) {
         throw new Error(
-          "SAML identity assertions require the authorization server's RFC 8693 token endpoint for signed-assertion verification, but it is not available. Use an OIDC assertion or an authorization server that advertises the token endpoint.",
+          "SAML identity assertions require the authorization server's RFC 8693 token endpoint for signed-assertion verification, but it is not available. Use an OIDC assertion or an authorization server that advertises the token endpoint."
         );
       }
       if (useSpecEndpoint) {
@@ -2633,8 +2635,7 @@ export function createXAAStateMachine(
       }
       if (
         after.currentStep === before.currentStep &&
-        (after.httpHistory?.length ?? 0) ===
-          (before.httpHistory?.length ?? 0)
+        (after.httpHistory?.length ?? 0) === (before.httpHistory?.length ?? 0)
       ) {
         // No step change AND no new request — genuinely stuck, bail rather
         // than loop forever. A confirmed "Register another client" re-register

@@ -368,8 +368,7 @@ export const SKILLS_FEATURES: readonly FeatureDefinition[] = [
     name: "Host consent before using a skill",
     summary:
       "The host asks before loading a skill and ties approval to the digests it verified.",
-    howTo:
-      "Hosts should ask the user before they load a server's skill.",
+    howTo: "Hosts should ask the user before they load a server's skill.",
     owner: "host",
     spec: specAt("skills", "security-considerations"),
     assessment: { primary: "observed" },

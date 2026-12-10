@@ -88,7 +88,10 @@ export const EVAL_PASS_CRITERION_SCOPE_HINTS = Object.freeze({
 export const EVAL_PASS_CRITERION_SCOPE_UNITS = Object.freeze({
   perCase: { suffix: "", range: "0–1", noun: "fraction" },
   suiteWide: { suffix: "%", range: "0–100", noun: "percentage" },
-} satisfies Record<EvalPassCriterionScope, { suffix: string; range: string; noun: string }>);
+} satisfies Record<
+  EvalPassCriterionScope,
+  { suffix: string; range: string; noun: string }
+>);
 
 /**
  * What a suite-wide rate is measured OVER.
@@ -185,7 +188,10 @@ export const EVAL_GRADING_VALIDITY_FIELD_LABELS = Object.freeze({
   minCompletionRate: "Minimum completion rate",
   maxEvaluatorErrorRate: "Maximum evaluator error rate",
   minEligibleTrials: "Minimum gradeable iterations",
-} satisfies Record<"minCompletionRate" | "maxEvaluatorErrorRate" | "minEligibleTrials", string>);
+} satisfies Record<
+  "minCompletionRate" | "maxEvaluatorErrorRate" | "minEligibleTrials",
+  string
+>);
 
 export const EVAL_GRADING_VALIDITY_FIELD_HINTS = Object.freeze({
   minCompletionRate:
@@ -194,7 +200,10 @@ export const EVAL_GRADING_VALIDITY_FIELD_HINTS = Object.freeze({
     "Share of iterations the evaluator may fail on before the run says nothing about the server.",
   minEligibleTrials:
     "Leave empty to require every configured iteration attempted and at least one gradeable — the stricter rule. A number relaxes that to a count.",
-} satisfies Record<"minCompletionRate" | "maxEvaluatorErrorRate" | "minEligibleTrials", string>);
+} satisfies Record<
+  "minCompletionRate" | "maxEvaluatorErrorRate" | "minEligibleTrials",
+  string
+>);
 
 // ── where the policy was read from ───────────────────────────────────────────
 /**

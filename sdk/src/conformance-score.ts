@@ -48,12 +48,8 @@ import {
   type ConformanceProfileStamp,
 } from "./conformance-profile.js";
 import type { MCPConformanceResult } from "./mcp-conformance/types.js";
-import type {
-  MCPAppsConformanceResult,
-} from "./apps-conformance/types.js";
-import type {
-  MCPTasksConformanceResult,
-} from "./tasks-conformance/types.js";
+import type { MCPAppsConformanceResult } from "./apps-conformance/types.js";
+import type { MCPTasksConformanceResult } from "./tasks-conformance/types.js";
 import {
   CONFORMANCE_CHECK_METADATA,
   OAUTH_PENDING_CHECK_IDS,
@@ -114,7 +110,7 @@ function scoreFromCounts(
   advisories: ScoredAdvisory[],
   outcome: ConformanceRunOutcome,
   protocolVersion?: string,
-  applicable = counts.passed + counts.failed + counts.couldNotRun,
+  applicable = counts.passed + counts.failed + counts.couldNotRun
 ): ConformanceScore {
   // One decimal, rounded down: rounding to nearest would print 100 for
   // 1999/2000. Multiplying before dividing keeps 150/150 an exact 100.
@@ -152,7 +148,7 @@ export function computeConformanceScore(
    * check must not move the number and must not fail the run. Absent ⇒ every
    * check is scored, which is the pre-profile arithmetic exactly.
    */
-  profileStamp?: Pick<ConformanceProfileStamp, "pendingCheckIds">,
+  profileStamp?: Pick<ConformanceProfileStamp, "pendingCheckIds">
 ): ConformanceScore {
   const { scored, pending } = partitionByStamp(checks, profileStamp);
   const counts = {
@@ -171,8 +167,10 @@ export function computeConformanceScore(
     advisories,
     outcome,
     protocolVersion,
-    counts.passed + counts.failed + counts.couldNotRun -
-      scored.filter(isMissingInputCheck).length,
+    counts.passed +
+      counts.failed +
+      counts.couldNotRun -
+      scored.filter(isMissingInputCheck).length
   );
 }
 
@@ -186,7 +184,7 @@ export function computeConformanceScore(
  * the denominator by construction, not by filtering.
  */
 export function pooledConformanceScore(
-  parts: ConformanceScore[],
+  parts: ConformanceScore[]
 ): ConformanceScore {
   const counts = {
     passed: sum(parts, (part) => part.passed),
@@ -204,7 +202,7 @@ export function pooledConformanceScore(
     ...new Map(
       parts
         .flatMap((part) => part.advisories ?? [])
-        .map((advisory) => [advisory.id, advisory] as const),
+        .map((advisory) => [advisory.id, advisory] as const)
     ).values(),
   ];
 
@@ -234,7 +232,7 @@ export function pooledConformanceScore(
     advisories,
     outcome,
     protocolVersion,
-    sum(parts, (part) => part.applicable),
+    sum(parts, (part) => part.applicable)
   );
 }
 
@@ -285,7 +283,7 @@ export function describeConformanceScore(score: ConformanceScore): string {
  * `specStrength` already names the RFC 2119 tier.
  */
 export function scoreFromProtocolResult(
-  result: MCPConformanceResult,
+  result: MCPConformanceResult
 ): ConformanceScore {
   // `?? []`: a serialized result from an SDK that predates the readiness
   // channel scores fine — it just has no advice to list.
@@ -304,7 +302,7 @@ export function scoreFromProtocolResult(
     // Read off the RESULT, not the current build's manifest: a stored report
     // must score the same way it did when it was produced, even after this
     // build promotes some of its pending checks.
-    result.profile,
+    result.profile
   );
 }
 
@@ -338,12 +336,12 @@ function scoreFromWarningChecks(
         .map(({ id, tier }) => ({ id, tier })),
     ],
     protocolVersion,
-    profileStamp,
+    profileStamp
   );
 }
 
 export function scoreFromAppsResult(
-  result: MCPAppsConformanceResult,
+  result: MCPAppsConformanceResult
 ): ConformanceScore {
   return scoreFromWarningChecks(
     result.checks,
@@ -364,7 +362,7 @@ export function scoreFromAppsResult(
 }
 
 export function scoreFromTasksResult(
-  result: MCPTasksConformanceResult,
+  result: MCPTasksConformanceResult
 ): ConformanceScore {
   return scoreFromWarningChecks(
     result.checks,
@@ -455,7 +453,7 @@ export function scoreFromOAuthResult(
       },
       [],
       "passed",
-      result.protocolVersion,
+      result.protocolVersion
     );
   }
 
@@ -464,9 +462,13 @@ export function scoreFromOAuthResult(
       id: step.step,
       status: step.status,
       ...(step.skipReason ? { skipReason: step.skipReason } : {}),
-      ...(step.error?.message ? { error: { message: step.error.message } } : {}),
+      ...(step.error?.message
+        ? { error: { message: step.error.message } }
+        : {}),
     }))
-    .filter((check) => !isUnrunCheck(check) || !isAlwaysUnscoredOAuthStep(check.id));
+    .filter(
+      (check) => !isUnrunCheck(check) || !isAlwaysUnscoredOAuthStep(check.id)
+    );
   return computeConformanceScore(
     checks,
     // The typed advice channel, read like the protocol suite's readiness.

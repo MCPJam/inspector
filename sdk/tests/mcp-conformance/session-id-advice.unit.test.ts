@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { MCPConformanceTest, type MCPConformanceConfig } from "../../src/mcp-conformance/index.js";
+import {
+  MCPConformanceTest,
+  type MCPConformanceConfig,
+} from "../../src/mcp-conformance/index.js";
 
 const ADVICE = "readiness-no-session-id";
 const base = {

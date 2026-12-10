@@ -29,9 +29,7 @@ import {
 } from "./suite-file-run/report-iteration-evidence.js";
 
 export type StructuredCaseClassification =
-  | "breaking"
-  | "non_breaking"
-  | "informational";
+  "breaking" | "non_breaking" | "informational";
 
 export interface StructuredCaseResult {
   id: string;
@@ -125,13 +123,12 @@ export type StructuredRunVerdict =
   | "passed"
   | "failed"
   | "inconclusive"
-  | "notEstablished"
-  | /**
-     * A measured failure an authorized human overrode. Its own value rather
-     * than `passed`, because the two are not the same claim and only one of
-     * them is a clean run — see `gateOutcomeVerdict` in `gates.ts`.
-     */
-    "waived";
+  | "notEstablished" /**
+   * A measured failure an authorized human overrode. Its own value rather
+   * than `passed`, because the two are not the same claim and only one of
+   * them is a clean run — see `gateOutcomeVerdict` in `gates.ts`.
+   */
+  | "waived";
 
 export interface StructuredEvalRunInput {
   run: PlatformEvalRun;
@@ -203,7 +200,8 @@ export function buildEvalRunReport(
     // JUnit and HTML from turning evidence into a contradictory failure.
     const summaryAppliesToRun = options.decisionSummary?.runId === input.run.id;
     const canProjectLegacyIterations =
-      !summaryAppliesToRun || options.decisionSummary?.verdictSource === "legacy";
+      !summaryAppliesToRun ||
+      options.decisionSummary?.verdictSource === "legacy";
     if (canProjectLegacyIterations) {
       const byCase = new Map<string, PlatformEvalIteration[]>();
       for (const iteration of input.iterations) {
@@ -297,9 +295,9 @@ export function buildEvalRunReport(
     options.verdict !== undefined
       ? options.verdict === "passed" || options.verdict === "waived"
       : options.decisionSummary !== undefined
-      ? options.decisionSummary.verdict === "passed" &&
-        cases.every((entry) => entry.passed)
-      : computedPassed;
+        ? options.decisionSummary.verdict === "passed" &&
+          cases.every((entry) => entry.passed)
+        : computedPassed;
 
   return {
     schemaVersion: 1,
@@ -325,7 +323,8 @@ export function buildEvalRunReport(
           : {}),
         ...(input.run.verdictPolicyIntegrityError !== undefined
           ? {
-              verdictPolicyIntegrityError: input.run.verdictPolicyIntegrityError,
+              verdictPolicyIntegrityError:
+                input.run.verdictPolicyIntegrityError,
             }
           : {}),
       })),
@@ -597,10 +596,7 @@ type StructuredRunHtmlStatus = "pass" | "fail" | "neutral" | "waived";
 function reportHtmlStatus(
   report: StructuredRunReport
 ): StructuredRunHtmlStatus {
-  if (
-    report.verdict === "inconclusive" ||
-    report.verdict === "notEstablished"
-  )
+  if (report.verdict === "inconclusive" || report.verdict === "notEstablished")
     return "neutral";
   if (report.verdict === "passed") return "pass";
   if (report.verdict === "failed") return "fail";
@@ -770,21 +766,23 @@ function renderHtmlDecisionSummary(summary: EvalRunDecisionSummary): string {
     counts === undefined
       ? ""
       : counts.measurementUnit === "caseVariant"
-      ? `${counts.passed}/${counts.total} ${escapeHtml(
-          measurementUnitLabel("caseVariant", counts.total)
-        )} passed, ${counts.failed} failed${
-          counts.inconclusive > 0 ? `, ${counts.inconclusive} inconclusive` : ""
-        }`
-      : [
-          counts.total !== undefined && counts.passed !== undefined
-            ? `${counts.passed}/${counts.total} ${escapeHtml(
-                measurementUnitLabel("trial", counts.total)
-              )} passed`
-            : "",
-          counts.failed !== undefined ? `${counts.failed} failed` : "",
-        ]
-          .filter((part) => part.length > 0)
-          .join(", ");
+        ? `${counts.passed}/${counts.total} ${escapeHtml(
+            measurementUnitLabel("caseVariant", counts.total)
+          )} passed, ${counts.failed} failed${
+            counts.inconclusive > 0
+              ? `, ${counts.inconclusive} inconclusive`
+              : ""
+          }`
+        : [
+            counts.total !== undefined && counts.passed !== undefined
+              ? `${counts.passed}/${counts.total} ${escapeHtml(
+                  measurementUnitLabel("trial", counts.total)
+                )} passed`
+              : "",
+            counts.failed !== undefined ? `${counts.failed} failed` : "",
+          ]
+            .filter((part) => part.length > 0)
+            .join(", ");
 
   const why = [
     ...(summary.undecided
@@ -819,8 +817,8 @@ function renderHtmlDecisionSummary(summary: EvalRunDecisionSummary): string {
   <p>
     <span class="badge badge-${status}">${escapeHtml(verdict)}</span>
     <span class="note">${escapeHtml(source)}</span>${
-    countLine.length > 0 ? `\n    ${countLine}` : ""
-  }
+      countLine.length > 0 ? `\n    ${countLine}` : ""
+    }
   </p>
   ${why}
   ${diagnosticsLine}
@@ -854,8 +852,8 @@ function renderHtmlDecisionCase(item: EvalRunDecisionDiagnostic): string {
           }`
         : "First failed stage: none was established — the run never reached the server's stages"
       : chain.status === "unverified"
-      ? "First failed stage: not established — the recorded stage chain did not validate, so it is withheld"
-      : "First failed stage: not established — this run recorded no stage chain";
+        ? "First failed stage: not established — the recorded stage chain did not validate, so it is withheld"
+        : "First failed stage: not established — this run recorded no stage chain";
 
   const category =
     chain.status === "verified" && chain.failureCategory !== undefined
@@ -1052,10 +1050,7 @@ function createSyntheticCase(
   passed: boolean,
   verdict?: StructuredRunVerdict
 ): StructuredCaseResult {
-  if (
-    !passed &&
-    (verdict === "inconclusive" || verdict === "notEstablished")
-  ) {
+  if (!passed && (verdict === "inconclusive" || verdict === "notEstablished")) {
     return {
       id: `${kind}:not-measured`,
       title: verdict === "notEstablished" ? "not-established" : "inconclusive",

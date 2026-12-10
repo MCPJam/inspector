@@ -75,9 +75,10 @@ export function withEventsBetaRouting(
             ? knownDescriptors.get(params.name)
             : undefined;
         if (!descriptor) {
-          const catalog = cached?.version === version
-            ? cached.catalog
-            : await refreshCatalog();
+          const catalog =
+            cached?.version === version
+              ? cached.catalog
+              : await refreshCatalog();
           descriptor = catalog.events.find(
             (event) => event.name === params.name
           );

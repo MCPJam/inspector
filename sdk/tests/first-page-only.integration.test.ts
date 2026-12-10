@@ -256,10 +256,12 @@ describe("wrapTransportForFirstPageOnly (correlation)", () => {
       result: { contents: [], nextCursor: "not-a-list" },
     });
 
-    expect((seen[0] as { result: Record<string, unknown> }).result.nextCursor)
-      .toBeUndefined();
-    expect((seen[1] as { result: Record<string, unknown> }).result.nextCursor)
-      .toBe("not-a-list");
+    expect(
+      (seen[0] as { result: Record<string, unknown> }).result.nextCursor
+    ).toBeUndefined();
+    expect(
+      (seen[1] as { result: Record<string, unknown> }).result.nextCursor
+    ).toBe("not-a-list");
   });
 
   it("does not strip a list response fetched with an explicit cursor", async () => {
@@ -280,8 +282,9 @@ describe("wrapTransportForFirstPageOnly (correlation)", () => {
       result: { tools: [], nextCursor: "page-2" },
     });
 
-    expect((seen[0] as { result: Record<string, unknown> }).result.nextCursor)
-      .toBe("page-2");
+    expect(
+      (seen[0] as { result: Record<string, unknown> }).result.nextCursor
+    ).toBe("page-2");
   });
 
   it("forgets an id once answered, so a reused id is not re-stripped", async () => {
@@ -304,7 +307,8 @@ describe("wrapTransportForFirstPageOnly (correlation)", () => {
       result: { contents: [], nextCursor: "keep" },
     });
 
-    expect((seen[1] as { result: Record<string, unknown> }).result.nextCursor)
-      .toBe("keep");
+    expect(
+      (seen[1] as { result: Record<string, unknown> }).result.nextCursor
+    ).toBe("keep");
   });
 });

@@ -20,7 +20,7 @@ const SUITE_KEYS: readonly ConformanceSuiteKey[] = [
 ];
 
 export function isConformanceSuiteKey(
-  value: unknown,
+  value: unknown
 ): value is ConformanceSuiteKey {
   return (
     typeof value === "string" &&
@@ -29,7 +29,7 @@ export function isConformanceSuiteKey(
 }
 
 export function isConformanceCheckRef(
-  value: string,
+  value: string
 ): value is ConformanceCheckRef {
   const separator = value.indexOf(":");
   return (
@@ -41,11 +41,7 @@ export function isConformanceCheckRef(
 
 /** Digest statuses as the backend stores them. */
 export type ConformanceDigestStatus =
-  | "passed"
-  | "failed"
-  | "could_not_run"
-  | "not_applicable"
-  | "pending";
+  "passed" | "failed" | "could_not_run" | "not_applicable" | "pending";
 
 export interface ConformanceDigestSuite {
   suiteKind: string;

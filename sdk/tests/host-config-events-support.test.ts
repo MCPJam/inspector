@@ -80,9 +80,7 @@ describe("resolveHostEventDeliveryModes", () => {
       });
       expect(resolveHostEventDeliveryModes(saved(bad, "mcpjam"))).toEqual([]);
     }
-    expect(
-      resolveHostEventDeliveryModes({ mcpProfile: "on" })
-    ).toEqual([]);
+    expect(resolveHostEventDeliveryModes({ mcpProfile: "on" })).toEqual([]);
     expect(
       resolveHostEventDeliveryModes({
         mcpProfile: { extensions: new Map() },

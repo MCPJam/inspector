@@ -30,7 +30,12 @@ import {
   listTools,
   withEphemeralClient,
 } from "../operations.js";
-import { CORE_CHECKS, httpRpcErrorCode, rpcErrorCode, withRecordedMetadata } from "./checks/core.js";
+import {
+  CORE_CHECKS,
+  httpRpcErrorCode,
+  rpcErrorCode,
+  withRecordedMetadata,
+} from "./checks/core.js";
 import { RESOURCE_CHECKS } from "./checks/resources.js";
 import {
   MODERN_CHECK_METADATA,
@@ -39,7 +44,10 @@ import {
   runModernChecks,
   subscriptionCloseAdvice,
 } from "./checks/modern.js";
-import { PROTOCOL_CHECK_METADATA, runProtocolChecks } from "./checks/protocol.js";
+import {
+  PROTOCOL_CHECK_METADATA,
+  runProtocolChecks,
+} from "./checks/protocol.js";
 import { runSecurityChecks } from "./checks/security.js";
 import { runTransportChecks } from "./checks/transport.js";
 import { withRecordedUtf8 } from "./checks/messages-utf8.js";
@@ -85,7 +93,11 @@ import {
 } from "./readiness.js";
 import { WireObservationRecorder } from "./wire-observations.js";
 import type { RawHttpResult } from "./raw-http.js";
-import { probeSessionId, SESSION_ID_ADVICE, sessionIdOutcome } from "./session-id-advice.js";
+import {
+  probeSessionId,
+  SESSION_ID_ADVICE,
+  sessionIdOutcome,
+} from "./session-id-advice.js";
 import { createCapturingFetch } from "./raw-capture.js";
 import {
   NEW_MCP_CHECK_IDS,
@@ -112,7 +124,10 @@ const RAW_CHECK_CATEGORY_ENTRIES: ReadonlyArray<
   readonly [MCPCheckId, MCPCheckCategory]
 > = [
   ...Object.values(PROTOCOL_CHECK_METADATA).map(
-    (check): readonly [MCPCheckId, MCPCheckCategory] => [check.id, check.category],
+    (check): readonly [MCPCheckId, MCPCheckCategory] => [
+      check.id,
+      check.category,
+    ]
   ),
   ["localhost-host-rebinding-rejected", "security"],
   ["server-sse-polling-session", "transport"],
@@ -126,24 +141,20 @@ const RAW_CHECK_CATEGORY_ENTRIES: ReadonlyArray<
     (check): readonly [MCPCheckId, MCPCheckCategory] => [
       check.id,
       check.category,
-    ],
+    ]
   ),
 ];
 
-const CHECK_CATEGORY_BY_ID = new Map<MCPCheckId, MCPCheckCategory>(
-  [
-    ...CLIENT_CHECKS.map(
-      (check): readonly [MCPCheckId, MCPCheckCategory] => [
-        check.id,
-        check.category,
-      ],
-    ),
-    ...RAW_CHECK_CATEGORY_ENTRIES,
-  ],
-);
+const CHECK_CATEGORY_BY_ID = new Map<MCPCheckId, MCPCheckCategory>([
+  ...CLIENT_CHECKS.map((check): readonly [MCPCheckId, MCPCheckCategory] => [
+    check.id,
+    check.category,
+  ]),
+  ...RAW_CHECK_CATEGORY_ENTRIES,
+]);
 
 function buildCheckSelection(
-  config: NormalizedMCPConformanceConfig,
+  config: NormalizedMCPConformanceConfig
 ): Set<MCPCheckId> {
   // A retired advice id runs its check whatever was picked, as the advice did.
   const retiredAdvice = config.retiredAdviceCheckIds ?? [];
@@ -158,7 +169,7 @@ function buildCheckSelection(
         .filter(([, category]) => config.categories.includes(category))
         .map(([checkId]) => checkId),
       NEW_MCP_CHECK_IDS,
-      config.newChecks,
+      config.newChecks
     ),
     ...retiredAdvice,
   ]);
@@ -167,18 +178,23 @@ function buildCheckSelection(
 function summarizeChecks(checks: MCPCheckResult[]) {
   return Object.fromEntries(
     MCP_CHECK_CATEGORIES.map((category) => {
-      const categoryChecks = checks.filter((check) => check.category === category);
+      const categoryChecks = checks.filter(
+        (check) => check.category === category
+      );
       return [
         category,
         {
           total: categoryChecks.length,
-          passed: categoryChecks.filter((check) => check.status === "passed").length,
-          failed: categoryChecks.filter((check) => check.status === "failed").length,
-          skipped: categoryChecks.filter((check) => check.status === "skipped").length,
+          passed: categoryChecks.filter((check) => check.status === "passed")
+            .length,
+          failed: categoryChecks.filter((check) => check.status === "failed")
+            .length,
+          skipped: categoryChecks.filter((check) => check.status === "skipped")
+            .length,
           couldNotRun: categoryChecks.filter(isUnrunCheck).length,
         },
       ];
-    }),
+    })
   ) as MCPConformanceResult["categorySummary"];
 }
 
@@ -275,7 +291,9 @@ async function safeListResourceTemplates(
       undefined,
       { cacheMode: "bypass", signal }
     );
-    return (result.resourceTemplates ?? []).map((template) => template.uriTemplate);
+    return (result.resourceTemplates ?? []).map(
+      (template) => template.uriTemplate
+    );
   } catch (error) {
     // No revision requires `resources/templates/list`, so "method not found"
     // means the server has no templates, as in `walkResourceTemplates`. It is
@@ -292,7 +310,7 @@ async function safeListResourceTemplates(
 async function runClientChecks(
   config: NormalizedMCPConformanceConfig,
   selectedCheckIds: Set<MCPCheckId>,
-  recorder: WireObservationRecorder,
+  recorder: WireObservationRecorder
 ): Promise<{
   checks: MCPCheckResult[];
   config: NormalizedMCPConformanceConfig;
@@ -313,7 +331,7 @@ async function runClientChecks(
   connectFailedCheck?: { id: MCPCheckId; title: string };
 }> {
   const selectedClientChecks = CLIENT_CHECKS.filter((check) =>
-    selectedCheckIds.has(check.id),
+    selectedCheckIds.has(check.id)
   );
 
   // Explicit pins already carry their era into the raw runners. Auto mode
@@ -354,7 +372,10 @@ async function runClientChecks(
               offered: refusal.offered,
               extraDetails: {
                 status: refusal.status,
-                error: { code: refusal.error.code, message: refusal.error.message },
+                error: {
+                  code: refusal.error.code,
+                  message: refusal.error.message,
+                },
               },
             },
             {
@@ -362,7 +383,7 @@ async function runClientChecks(
               selectedCheckIds,
               selectedClientChecks,
               categoryOf: (id) => CHECK_CATEGORY_BY_ID.get(id) ?? "protocol",
-            },
+            }
           ),
           config,
           readiness: [],
@@ -416,7 +437,10 @@ async function runClientChecks(
         const listingErrors = new Map<SurfaceListing, unknown>();
         async function readListing<T>(
           listing: SurfaceListing,
-          read: (manager: MCPClientCheckContext["manager"], params: ListToolsParams) => Promise<T>
+          read: (
+            manager: MCPClientCheckContext["manager"],
+            params: ListToolsParams
+          ) => Promise<T>
         ) {
           try {
             return await read(manager, {
@@ -440,10 +464,14 @@ async function runClientChecks(
           readListing("tools", listTools),
           readListing("prompts", listPrompts),
           readListing("resources", listResources),
-          safeListResourceTemplates({ manager, serverId }, config.signal, (error) => {
-            listingErrors.set("resourceTemplates", error);
-            unlisted.push("resourceTemplates");
-          }),
+          safeListResourceTemplates(
+            { manager, serverId },
+            config.signal,
+            (error) => {
+              listingErrors.set("resourceTemplates", error);
+              unlisted.push("resourceTemplates");
+            }
+          ),
         ]);
 
         config.signal?.throwIfAborted();
@@ -462,8 +490,7 @@ async function runClientChecks(
           resourceUris: resources.map((resource) => resource.uri),
           resourceTemplateUris: availableResourceTemplates,
           serverCapabilities: initializationInfo?.serverCapabilities as
-            | Record<string, unknown>
-            | undefined,
+            Record<string, unknown> | undefined,
           unlisted,
         };
 
@@ -523,36 +550,54 @@ async function runClientChecks(
         signal: config.signal,
       }
     );
-
   } catch (error) {
     config.signal?.throwIfAborted();
     if (error instanceof DiscoveryResultError) {
       const version = error.protocolVersion;
       if (version && isKnownProtocolVersion(version)) {
-        config = { ...config, protocolVersion: version, era: eraForProtocolVersion(version) };
+        config = {
+          ...config,
+          protocolVersion: version,
+          era: eraForProtocolVersion(version),
+        };
       }
       negotiationProbes.settle(config.era);
-      const handshake = selectedClientChecks.find(check => check.id === "modern-client-handshake");
+      const handshake = selectedClientChecks.find(
+        (check) => check.id === "modern-client-handshake"
+      );
       // If no client check applies (by era or by first version), one must
       // still carry the discovery error or the report can say "passed"
       // without connecting.
       const discoveryBlocker = selectedClientChecks.some(
-        check => !eraGate(check, config.era, config.protocolVersion),
-      ) ? undefined : selectedClientChecks[0];
+        (check) => !eraGate(check, config.era, config.protocolVersion)
+      )
+        ? undefined
+        : selectedClientChecks[0];
       return {
         config,
         readiness: [],
-        checks: selectedClientChecks.map(check => {
+        checks: selectedClientChecks.map((check) => {
           if (check === handshake) {
-            return failedResult(check, Date.now() - connectStartedAt, error.message);
+            return failedResult(
+              check,
+              Date.now() - connectStartedAt,
+              error.message
+            );
           }
           if (check === discoveryBlocker) {
             return couldNotRunResult(check, error.message);
           }
-          return eraGate(check, config.era, config.protocolVersion) ??
-            (handshake ? blockedResult(check, handshake) : couldNotRunResult(check, error.message));
+          return (
+            eraGate(check, config.era, config.protocolVersion) ??
+            (handshake
+              ? blockedResult(check, handshake)
+              : couldNotRunResult(check, error.message))
+          );
         }),
-        connectFailedCheck: handshake && { id: handshake.id, title: handshake.title },
+        connectFailedCheck: handshake && {
+          id: handshake.id,
+          title: handshake.title,
+        },
       };
     }
     negotiationProbes.settle();
@@ -563,10 +608,7 @@ async function runClientChecks(
     // reached. Every selected check, client or raw, could not run, and the raw
     // probes do not run against a guessed era. A pinned run knows its era and
     // keeps era gating below.
-    if (
-      config.protocolVersion === undefined &&
-      isAuthorizationRefusal(error)
-    ) {
+    if (config.protocolVersion === undefined && isAuthorizationRefusal(error)) {
       return {
         checks: [...selectedCheckIds].map((id) =>
           couldNotRunResult(
@@ -576,8 +618,8 @@ async function runClientChecks(
               ...PROTOCOL_CHECK_CATALOG[id],
             },
             AUTHORIZATION_REQUIRED_MESSAGE,
-            loginRequiredDetails(error, protocolCredentials(config)),
-          ),
+            loginRequiredDetails(error, protocolCredentials(config))
+          )
         ),
         config,
         readiness: [],
@@ -593,7 +635,9 @@ async function runClientChecks(
       categoryOf: (id) => CHECK_CATEGORY_BY_ID.get(id) ?? "protocol",
     });
     const discovery =
-      refused && config.era === "modern" ? negotiationProbes.discovery : undefined;
+      refused && config.era === "modern"
+        ? negotiationProbes.discovery
+        : undefined;
     const discoveryFailure = pinnedDiscoveryFailure(discovery);
     if (refused && !discoveryFailure) {
       return { checks: refused, config, readiness: [], versionRefused: true };
@@ -617,7 +661,7 @@ async function runClientChecks(
     // pinned to the first ERA-APPLICABLE check (in legacy that is
     // `selectedClientChecks[0]`, byte-identical to the pre-era-awareness path).
     const firstApplicableCheck = selectedClientChecks.find(
-      (check) => !eraGate(check, config.era, config.protocolVersion),
+      (check) => !eraGate(check, config.era, config.protocolVersion)
     );
 
     // Refused for credentials on a PINNED run: the era is the pin, so era
@@ -631,14 +675,14 @@ async function runClientChecks(
         couldNotRunResult(
           check,
           AUTHORIZATION_REQUIRED_MESSAGE,
-          loginRequiredDetails(error, protocolCredentials(config)),
+          loginRequiredDetails(error, protocolCredentials(config))
         );
       return {
         checks: selectedClientChecks.map((check, index) =>
           !firstApplicableCheck && index === 0
             ? refused(check)
             : (eraGate(check, config.era, config.protocolVersion) ??
-              refused(check)),
+              refused(check))
         ),
         config,
         readiness: [],
@@ -663,10 +707,10 @@ async function runClientChecks(
                 connectDurationMs,
                 discoveryFailure ?? errorMessage(error),
                 undefined,
-                error,
+                error
               )
             : (eraGate(check, config.era, config.protocolVersion) ??
-              blockedResult(check, anchor)),
+              blockedResult(check, anchor))
         ),
         config,
         readiness: [],
@@ -692,8 +736,8 @@ async function runClientChecks(
             connectDurationMs,
             discoveryFailure ?? errorMessage(error),
             undefined,
-            error,
-          ),
+            error
+          )
         );
       } else {
         checks.push(blockedResult(check, firstApplicableCheck));
@@ -715,7 +759,7 @@ async function runClientChecks(
 
 /** What the protocol suite sends to authenticate. */
 function protocolCredentials(
-  config: NormalizedMCPConformanceConfig,
+  config: NormalizedMCPConformanceConfig
 ): ConformanceCredentialSource {
   return { accessToken: config.accessToken, headers: config.customHeaders };
 }
@@ -729,7 +773,7 @@ function protocolCredentials(
  */
 function reclassifyUnauthorizedProbe(
   check: MCPCheckResult,
-  credentials: ConformanceCredentialSource,
+  credentials: ConformanceCredentialSource
 ): MCPCheckResult {
   if (check.status === "passed" || !isUnauthorizedProbe(check.details)) {
     return check;
@@ -770,7 +814,7 @@ export class MCPConformanceTest {
     const clientRun = await runClientChecks(
       this.config,
       selectedCheckIds,
-      recorder,
+      recorder
     );
 
     this.config.signal?.throwIfAborted();
@@ -836,11 +880,14 @@ export class MCPConformanceTest {
     const wireSchema = await runWireSchemaCheck(
       rawContext,
       rawSelection,
-      recorder,
+      recorder
     );
 
     if (runSessionAdvice) {
-      const advice = sessionIdOutcome(sessionProbe, recorder.sessionIdObservedOn);
+      const advice = sessionIdOutcome(
+        sessionProbe,
+        recorder.sessionIdObservedOn
+      );
       if (advice) rawReadiness.push(advice);
     }
     const wireVersion =
@@ -863,7 +910,11 @@ export class MCPConformanceTest {
       // Checks 23, S041, S147 and S233 also grade what the other checks got.
       ...withRecordedServerRequestsOnStream(
         withRecordedInputRequiredMethods(
-          withRecordedResultTypes(modernChecks, recorder.observations, wireVersion),
+          withRecordedResultTypes(
+            modernChecks,
+            recorder.observations,
+            wireVersion
+          ),
           recorder.observations,
           wireVersion
         ),
@@ -873,7 +924,7 @@ export class MCPConformanceTest {
       ),
       ...wireSchema.results,
     ].map((check) =>
-      reclassifyUnauthorizedProbe(check, protocolCredentials(this.config)),
+      reclassifyUnauthorizedProbe(check, protocolCredentials(this.config))
     );
     // The tally reports EVERYTHING that ran, pending checks included: a report
     // that hid them would misstate what the run did. Only the VERDICT is

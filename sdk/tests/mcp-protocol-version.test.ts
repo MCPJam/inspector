@@ -28,14 +28,12 @@ describe("MCP_PROTOCOL_VERSIONS", () => {
 });
 
 describe("isKnownProtocolVersion (membership gate)", () => {
-  test.each([
-    "2025-03-26",
-    "2025-06-18",
-    "2025-11-25",
-    "2026-07-28",
-  ])("accepts %s", (v) => {
-    expect(isKnownProtocolVersion(v)).toBe(true);
-  });
+  test.each(["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"])(
+    "accepts %s",
+    (v) => {
+      expect(isKnownProtocolVersion(v)).toBe(true);
+    }
+  );
 
   test.each([
     "",

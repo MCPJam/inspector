@@ -178,7 +178,10 @@ describe("hostConnectionProfile", () => {
         undefined,
       ]) {
         const p = hostConnectionProfile({
-          mcpProfile: { profileVersion: 1, ...(toolListChanged ? { toolListChanged } : {}) },
+          mcpProfile: {
+            profileVersion: 1,
+            ...(toolListChanged ? { toolListChanged } : {}),
+          },
         });
         expect("suppressListenChannel" in p).toBe(false);
         expect("dropToolListChanged" in p).toBe(false);

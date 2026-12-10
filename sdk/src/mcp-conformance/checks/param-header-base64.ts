@@ -175,7 +175,8 @@ export async function runParamHeaderBase64Check(
     );
   }
   if (!probe) {
-    const text = leftOut.length > 0 ? leftOutMessage(leftOut) : NO_ENCODED_VALUE;
+    const text =
+      leftOut.length > 0 ? leftOutMessage(leftOut) : NO_ENCODED_VALUE;
     return notApplicableResult(meta, text, {
       toolCalls: deps.fixtures.map((fixture) => fixture.toolName),
     });
@@ -188,7 +189,8 @@ export async function runParamHeaderBase64Check(
     { ...deps, fixtures: [probe.fixture] }
   );
   const mismatchDetails = {
-    status: mismatch.status === "skipped" ? mismatch.skipReason : mismatch.status,
+    status:
+      mismatch.status === "skipped" ? mismatch.skipReason : mismatch.status,
     sent: mismatch.details?.sent,
     httpStatus: mismatch.details?.httpStatus,
     jsonRpcCode: mismatch.details?.jsonRpcCode,

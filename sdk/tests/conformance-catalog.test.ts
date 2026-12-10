@@ -11,9 +11,7 @@ import {
   MCP_READINESS_IDS,
   READINESS_ERAS,
 } from "../src/mcp-conformance/types.js";
-import {
-  MCP_APPS_READINESS_IDS,
-} from "../src/apps-conformance/types.js";
+import { MCP_APPS_READINESS_IDS } from "../src/apps-conformance/types.js";
 import { CORE_CHECKS } from "../src/mcp-conformance/checks/core.js";
 import { TOOL_CHECKS } from "../src/mcp-conformance/checks/tools.js";
 import { PROMPT_CHECKS } from "../src/mcp-conformance/checks/prompts.js";
@@ -71,7 +69,7 @@ function canonicalProtocolInfo(): Record<string, CanonicalInfo> {
     WIRE_CHECK_METADATA,
   ]) {
     for (const entry of Object.values(
-      source as Record<string, CanonicalInfo & { id: string }>,
+      source as Record<string, CanonicalInfo & { id: string }>
     )) {
       flat[entry.id] = { title: entry.title, description: entry.description };
     }
@@ -87,19 +85,19 @@ function toInfo(entry: CanonicalInfo): ConformanceCheckInfo {
 describe("conformance catalog", () => {
   it("covers every protocol check id, and only those", () => {
     expect(Object.keys(PROTOCOL_CHECK_CATALOG).sort()).toEqual(
-      [...MCP_CHECK_IDS].sort(),
+      [...MCP_CHECK_IDS].sort()
     );
   });
 
   it("covers every apps check id, and only those", () => {
     expect(Object.keys(APPS_CHECK_CATALOG).sort()).toEqual(
-      [...MCP_APPS_CHECK_IDS].sort(),
+      [...MCP_APPS_CHECK_IDS].sort()
     );
   });
 
   it("covers every tasks check id, and only those", () => {
     expect(Object.keys(TASKS_CHECK_CATALOG).sort()).toEqual(
-      [...MCP_TASKS_CHECK_IDS].sort(),
+      [...MCP_TASKS_CHECK_IDS].sort()
     );
   });
 

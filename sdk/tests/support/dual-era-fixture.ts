@@ -50,7 +50,7 @@ export interface BuildFixtureServerOptions {
  * it must register the same surface every time; keep it side-effect-free.
  */
 export function buildFixtureServer(
-  options: BuildFixtureServerOptions = {},
+  options: BuildFixtureServerOptions = {}
 ): McpServer {
   const server = new McpServer(FIXTURE_SERVER_INFO, {
     capabilities: {
@@ -69,7 +69,7 @@ export function buildFixtureServer(
     },
     async (args) => ({
       content: [{ type: "text" as const, text: String(args.message) }],
-    }),
+    })
   );
 
   server.registerResource(
@@ -84,7 +84,7 @@ export function buildFixtureServer(
           text: "hello from the fixture",
         },
       ],
-    }),
+    })
   );
 
   server.registerPrompt(
@@ -92,9 +92,12 @@ export function buildFixtureServer(
     { description: "A trivial welcome prompt." },
     async () => ({
       messages: [
-        { role: "user" as const, content: { type: "text" as const, text: "welcome" } },
+        {
+          role: "user" as const,
+          content: { type: "text" as const, text: "welcome" },
+        },
       ],
-    }),
+    })
   );
 
   if (options.apps) {
@@ -113,7 +116,7 @@ export function buildFixtureServer(
             text: FIXTURE_APP_WIDGET_HTML,
           },
         ],
-      }),
+      })
     );
 
     // Nested `_meta.ui.resourceUri` (preferred form, SEP-1865). The handler
@@ -134,7 +137,7 @@ export function buildFixtureServer(
             _meta: { ui: { resourceUri: FIXTURE_APP_WIDGET_OVERRIDE_URI } },
           },
         ],
-      }),
+      })
     );
 
     // Deprecated flat `_meta["ui/resourceUri"]` form — legacy servers still
@@ -148,7 +151,7 @@ export function buildFixtureServer(
       },
       async () => ({
         content: [{ type: "text" as const, text: "widget shown" }],
-      }),
+      })
     );
   }
 

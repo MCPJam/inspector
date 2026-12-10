@@ -13,7 +13,7 @@
  * Default: ["model", "app"] if not specified (per SEP-1865).
  */
 export function getToolVisibility(
-  toolMeta: Record<string, unknown> | undefined,
+  toolMeta: Record<string, unknown> | undefined
 ): Array<"model" | "app"> {
   const ui =
     toolMeta?.ui &&
@@ -31,9 +31,9 @@ export function getToolVisibility(
     new Set(
       visibility.filter(
         (scope): scope is "model" | "app" =>
-          scope === "model" || scope === "app",
-      ),
-    ),
+          scope === "model" || scope === "app"
+      )
+    )
   );
   return normalized.length > 0 ? normalized : ["model", "app"];
 }
@@ -43,7 +43,7 @@ export function getToolVisibility(
  * True when visibility is exactly ["model"].
  */
 export function isVisibleToModelOnly(
-  toolMeta: Record<string, unknown> | undefined,
+  toolMeta: Record<string, unknown> | undefined
 ): boolean {
   const visibility = getToolVisibility(toolMeta);
   return visibility.length === 1 && visibility[0] === "model";
@@ -54,7 +54,7 @@ export function isVisibleToModelOnly(
  * True when visibility is exactly ["app"].
  */
 export function isVisibleToAppOnly(
-  toolMeta: Record<string, unknown> | undefined,
+  toolMeta: Record<string, unknown> | undefined
 ): boolean {
   const visibility = getToolVisibility(toolMeta);
   return visibility.length === 1 && visibility[0] === "app";

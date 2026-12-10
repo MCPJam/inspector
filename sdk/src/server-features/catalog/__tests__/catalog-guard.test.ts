@@ -25,9 +25,7 @@ import {
 } from "../revisions.js";
 import { SPEC_PINS } from "../spec-refs.js";
 
-import {
-  visibleMcpCheckIds,
-} from "../../../conformance-new-checks.js";
+import { visibleMcpCheckIds } from "../../../conformance-new-checks.js";
 
 // The records cover the checks behind the `conformance-new-checks` flag too.
 const MCP_CHECK_IDS = visibleMcpCheckIds(true);
@@ -201,9 +199,7 @@ describe("check maps", () => {
  * lane owns (2025-11-25 core Tasks moved to the Tasks family).
  */
 type SchemaTarget =
-  | readonly string[]
-  | { excluded: string }
-  | { family: FeatureFamilyId };
+  readonly string[] | { excluded: string } | { family: FeatureFamilyId };
 
 const METHOD_TARGETS: Record<string, SchemaTarget> = {
   initialize: ["lifecycle.initialize"],

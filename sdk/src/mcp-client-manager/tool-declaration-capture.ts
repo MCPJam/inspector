@@ -120,7 +120,9 @@ export class ToolDeclarationCapture {
           : {}),
         ...(value._meta &&
         typeof value._meta === "object" &&
-        Array.isArray((value._meta as { securitySchemes?: unknown }).securitySchemes)
+        Array.isArray(
+          (value._meta as { securitySchemes?: unknown }).securitySchemes
+        )
           ? {
               _meta: {
                 securitySchemes: (value._meta as { securitySchemes: unknown })

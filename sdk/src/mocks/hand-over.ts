@@ -71,14 +71,26 @@ export interface HandOverRounds<R extends HandOverRoundRecord> {
  * listed apart, as its change is still in the best mock, and so is a round
  * kept off that line, whose change is not.
  */
-export function handOverRounds<R extends HandOverRoundRecord>(rounds: readonly R[], bestRunId: string): HandOverRounds<R> {
+export function handOverRounds<R extends HandOverRoundRecord>(
+  rounds: readonly R[],
+  bestRunId: string
+): HandOverRounds<R> {
   const byRun = new Map(rounds.map((r) => [r.runId, r]));
-  const best = rounds.find((r) => r.runId === bestRunId && r.status === "settled");
-  const base = [...rounds].reverse().find((r) => r.kind === "baseline" && r.status === "settled");
+  const best = rounds.find(
+    (r) => r.runId === bestRunId && r.status === "settled"
+  );
+  const base = [...rounds]
+    .reverse()
+    .find((r) => r.kind === "baseline" && r.status === "settled");
   const line: R[] = [];
   const seen = new Set<string>();
-  const start = best?.kind === "change" && best.verdict === "kept" ? best : undefined;
-  for (let r = start; r && r.kind === "change" && !seen.has(r.runId); r = byRun.get(r.againstRunId)) {
+  const start =
+    best?.kind === "change" && best.verdict === "kept" ? best : undefined;
+  for (
+    let r = start;
+    r && r.kind === "change" && !seen.has(r.runId);
+    r = byRun.get(r.againstRunId)
+  ) {
     seen.add(r.runId);
     line.unshift(r);
   }
@@ -87,24 +99,31 @@ export function handOverRounds<R extends HandOverRoundRecord>(rounds: readonly R
     ...(base ? { base } : {}),
     kept: line.filter((r) => r.verdict === "kept"),
     revertedInside: line.filter((r) => r.verdict !== "kept"),
-    keptElsewhere: rounds.filter((r) => r.kind === "change" && r.verdict === "kept" && !seen.has(r.runId)),
+    keptElsewhere: rounds.filter(
+      (r) => r.kind === "change" && r.verdict === "kept" && !seen.has(r.runId)
+    ),
   };
 }
 
 /** "a", "a and b", "a, b and c". */
 const listOf = (items: string[]) =>
-  items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+  items.length < 2
+    ? (items[0] ?? "")
+    : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 
 /** "anthropic/claude-sonnet-4.5 on Claude Code", as far as the baseline run recorded it. */
 function measuredWith(ranWith?: HandOverRanWith): string | undefined {
   const client = ranWith?.clientName?.trim();
-  const models = listOf([...new Set((ranWith?.models ?? []).map((m) => m.trim()).filter(Boolean))]);
+  const models = listOf([
+    ...new Set((ranWith?.models ?? []).map((m) => m.trim()).filter(Boolean)),
+  ]);
   if (client && models) return `${models} on ${client}`;
   return client || models || undefined;
 }
 
 function block(value: JsonValue): string {
-  const text = typeof value === "string" ? value : JSON.stringify(value, null, 2);
+  const text =
+    typeof value === "string" ? value : JSON.stringify(value, null, 2);
   const fence = text.includes("```") ? "~~~~" : "```";
   return `${fence}\n${text}\n${fence}`;
 }
@@ -118,10 +137,17 @@ const indent = (text: string) =>
 /** The steps, one numbered entry per change, each with its values. */
 function steps(changes: ServerChange[]): string[] {
   return changes.map((change, i) => {
-    const lines = [`${i + 1}. ${change.standIn ? "(stand-in) " : ""}${change.instruction}`];
-    if (change.now !== undefined) lines.push(indent(`Now:\n${block(change.now)}`));
+    const lines = [
+      `${i + 1}. ${change.standIn ? "(stand-in) " : ""}${change.instruction}`,
+    ];
+    if (change.now !== undefined)
+      lines.push(indent(`Now:\n${block(change.now)}`));
     if (change.to !== undefined) {
-      lines.push(indent(`${change.now !== undefined ? "Change to" : "As the mock had it"}:\n${block(change.to)}`));
+      lines.push(
+        indent(
+          `${change.now !== undefined ? "Change to" : "As the mock had it"}:\n${block(change.to)}`
+        )
+      );
     }
     return lines.join("\n");
   });
@@ -138,7 +164,9 @@ export function handOverPrompt(input: HandOverInput): string {
   if (changes.length === 0) return "";
   const ranWith = measuredWith(input.ranWith);
   const kept = keptRounds.map((r) => `round ${r.number} (${r.summary})`);
-  const byMember = keptRounds.filter((r) => r.byMember).map((r) => `round ${r.number}`);
+  const byMember = keptRounds
+    .filter((r) => r.byMember)
+    .map((r) => `round ${r.number}`);
   const intro = [
     `Change the MCP server "${serverName}" in its source code to match the changes below.`,
     "",
@@ -149,7 +177,9 @@ export function handOverPrompt(input: HandOverInput): string {
       `A member kept ${listOf(byMember)} by their own choice, not because the change beat the noise between runs.`
     );
   }
-  const reverted = (input.revertedInside ?? []).map((r) => `round ${r.number} (${r.summary})`);
+  const reverted = (input.revertedInside ?? []).map(
+    (r) => `round ${r.number} (${r.summary})`
+  );
   if (reverted.length > 0) {
     intro.push(
       `The list also carries ${listOf(reverted)}, which a member reverted after later rounds were built on it. Check with the server's owner before making that change.`
@@ -166,7 +196,9 @@ export function handOverPrompt(input: HandOverInput): string {
     );
   }
   if (input.realValuesUnread) {
-    notes.push("The real server's values were not readable with the mock, so each change gives only the value the mock had.");
+    notes.push(
+      "The real server's values were not readable with the mock, so each change gives only the value the mock had."
+    );
   }
   const rerun = input.suiteId
     ? ` Once the built server is the one the project points at, run \`mcpjam cloud eval run --suite ${input.suiteId}\`${input.bestRunId ? ` and compare it with the climb's best run, ${input.bestRunId}` : ""}.`
@@ -174,5 +206,11 @@ export function handOverPrompt(input: HandOverInput): string {
   notes.push(
     `A change kept on a mock held for one client and model, on the suite's own cases, in one run. It is an improvement once the gain holds on the built server.${rerun}`
   );
-  return [...intro, "", steps(changes).join("\n\n"), "", notes.join("\n\n")].join("\n");
+  return [
+    ...intro,
+    "",
+    steps(changes).join("\n\n"),
+    "",
+    notes.join("\n\n"),
+  ].join("\n");
 }

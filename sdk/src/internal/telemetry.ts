@@ -1,6 +1,20 @@
-import { sentryEnvelopeHeaders, sentryEventId, sentryProtocolMetadata, rebuildSentryClientReport, sentryDropCategory, type SentryBuildMetadata, type SentryDropCounter } from "./sentry-protocol.js";
+import {
+  sentryEnvelopeHeaders,
+  sentryEventId,
+  sentryProtocolMetadata,
+  rebuildSentryClientReport,
+  sentryDropCategory,
+  type SentryBuildMetadata,
+  type SentryDropCounter,
+} from "./sentry-protocol.js";
 import { rebuildSentryFacts } from "./sentry-facts.js";
-export { sentryEnvelopeHeaders, sentryEventId, sentryInjectedDebugId, rebuildSentryClientReport, sentryDropCategory } from "./sentry-protocol.js";
+export {
+  sentryEnvelopeHeaders,
+  sentryEventId,
+  sentryInjectedDebugId,
+  rebuildSentryClientReport,
+  sentryDropCategory,
+} from "./sentry-protocol.js";
 export type { SentryDropCounter } from "./sentry-protocol.js";
 
 /** Framework-free, reconstructive boundary for first-party telemetry clients. */
@@ -118,9 +132,11 @@ function frames(
     if (!catalog.files?.includes(ownedFile)) continue;
     const filename = catalog.frameOutputNames?.[ownedFile] ?? ownedFile;
     const lineno = bounded(frame.lineno, 1000000);
-    if (lineno === undefined || !Number.isInteger(lineno) || lineno < 1) continue;
+    if (lineno === undefined || !Number.isInteger(lineno) || lineno < 1)
+      continue;
     const column = bounded(frame.colno, 1000000);
-    const colno = column !== undefined && Number.isInteger(column) ? column : undefined;
+    const colno =
+      column !== undefined && Number.isInteger(column) ? column : undefined;
     kept.push({
       filename,
       in_app: true,
@@ -157,7 +173,8 @@ const SHAPED_TAGS: Record<string, (value: unknown) => string | undefined> = {
   xaa_as_status: (value) =>
     typeof value === "string" && /^[1-5]\d{2}$/.test(value) ? value : undefined,
   xaa_as_error: (value) =>
-    typeof value === "string" && /^[\x20-\x21\x23-\x5B\x5D-\x7E]{1,64}$/.test(value)
+    typeof value === "string" &&
+    /^[\x20-\x21\x23-\x5B\x5D-\x7E]{1,64}$/.test(value)
       ? value
       : undefined,
 };
@@ -180,7 +197,8 @@ function tags(input: unknown): Fields {
 export interface SentryBoundaryOptions extends TelemetryCatalog {
   actorId?: string;
   release?: string;
-  environment?: "dev" | "staging" | "prod" | "preview" | "production" | "local" | "test";
+  environment?:
+    "dev" | "staging" | "prod" | "preview" | "production" | "local" | "test";
 }
 
 function envelope(source: Fields, options: SentryBoundaryOptions): Fields {
@@ -219,15 +237,25 @@ export function rebuildSentryEvent<T extends object>(
         .map((value) => rebuildSentryBreadcrumb(telemetryRecord(value)))
         .filter(Boolean)
     : [];
-  const ownedFrames = chain.values.flatMap((value) => value.stacktrace?.frames ?? []);
+  const ownedFrames = chain.values.flatMap(
+    (value) => value.stacktrace?.frames ?? []
+  );
   const facts = rebuildSentryFacts(extra, options);
-  const code = typeof facts.code === "string" ? facts.code : typeof facts.slug === "string" ? facts.slug : undefined;
+  const code =
+    typeof facts.code === "string"
+      ? facts.code
+      : typeof facts.slug === "string"
+        ? facts.slug
+        : undefined;
   const capturedBy = typeof facts.event === "string" ? facts.event : undefined;
   const last = chain.values.at(-1);
   if (last && code) last.value = code;
   return {
     ...envelope(source, options),
-    ...sentryProtocolMetadata(ownedFrames.map((frame) => String(frame.filename)), options),
+    ...sentryProtocolMetadata(
+      ownedFrames.map((frame) => String(frame.filename)),
+      options
+    ),
     level: member(source.level, LEVELS) ?? "error",
     ...(chain.values.length
       ? {
@@ -253,10 +281,7 @@ export function rebuildSentryEvent<T extends object>(
     ],
     extra: {
       ...facts,
-      dropped_frames: Math.min(
-        1000000,
-        chain.dropped
-      ),
+      dropped_frames: Math.min(1000000, chain.dropped),
     },
     ...(breadcrumbs.length ? { breadcrumbs } : {}),
   } as T;
@@ -332,7 +357,8 @@ export function restrictSentryEnvelope(
       const report = rebuildSentryClientReport(telemetryRecord(item[1]));
       return report ? [[{ type }, report]] : [];
     }
-    if (type !== "event" && type !== "transaction" && type !== "span") return [];
+    if (type !== "event" && type !== "transaction" && type !== "span")
+      return [];
     if (type !== "span" && hasEvent) return [];
     if (
       typeof item[1] !== "object" ||
@@ -344,30 +370,46 @@ export function restrictSentryEnvelope(
     const value =
       type === "event"
         ? rebuildSentryEvent(item[1], options)
-        : type === "transaction" ? rebuildSentryTransaction(item[1], options) : rebuildSentrySpan(item[1], options);
+        : type === "transaction"
+          ? rebuildSentryTransaction(item[1], options)
+          : rebuildSentrySpan(item[1], options);
     return [[{ type }, value]];
   });
   envelope[1].splice(0, envelope[1].length, ...items);
-  const event = items.find((item) => ["event", "transaction"].includes(String(telemetryRecord(item[0]).type)));
+  const event = items.find((item) =>
+    ["event", "transaction"].includes(String(telemetryRecord(item[0]).type))
+  );
   envelope[0] = sentryEnvelopeHeaders(telemetryRecord(event?.[1]).event_id);
 }
 
 /** The only serializer before a vendor transport; all other families are denied. */
-export function withSentryBoundary<T extends {
-  send(envelope: never): PromiseLike<unknown>;
-  flush(timeout?: number): PromiseLike<boolean>;
-}>(transport: T, options: () => SentryBoundaryOptions, disabled: () => boolean, onDrop?: SentryDropCounter): T {
+export function withSentryBoundary<
+  T extends {
+    send(envelope: never): PromiseLike<unknown>;
+    flush(timeout?: number): PromiseLike<boolean>;
+  },
+>(
+  transport: T,
+  options: () => SentryBoundaryOptions,
+  disabled: () => boolean,
+  onDrop?: SentryDropCounter
+): T {
   return {
     ...transport,
     send: async (value: { 0: unknown; 1: unknown[] }) => {
       if (disabled()) return {};
-      const before = value[1].map((item) => Array.isArray(item) ? telemetryRecord(item[0]).type : undefined);
+      const before = value[1].map((item) =>
+        Array.isArray(item) ? telemetryRecord(item[0]).type : undefined
+      );
       restrictSentryEnvelope(value, options());
-      const kept = value[1].map((item) => Array.isArray(item) ? telemetryRecord(item[0]).type : undefined);
+      const kept = value[1].map((item) =>
+        Array.isArray(item) ? telemetryRecord(item[0]).type : undefined
+      );
       for (const type of before) {
         const index = kept.indexOf(type);
         if (index >= 0) kept.splice(index, 1);
-        else if (type !== "client_report") onDrop?.("before_send", sentryDropCategory(type), 1);
+        else if (type !== "client_report")
+          onDrop?.("before_send", sentryDropCategory(type), 1);
       }
       return value[1].length ? transport.send(value as never) : {};
     },
@@ -376,28 +418,48 @@ export function withSentryBoundary<T extends {
 }
 
 /** Full-policy events still expose only verified file/line frame locations. */
-export function rebuildSentryFrameLocations<T extends object>(input: T, catalog: TelemetryCatalog): T {
+export function rebuildSentryFrameLocations<T extends object>(
+  input: T,
+  catalog: TelemetryCatalog
+): T {
   const source = telemetryRecord(input);
-  const stack = (value: unknown) => ({ frames: frames(telemetryRecord(value).frames, catalog).frames });
+  const stack = (value: unknown) => ({
+    frames: frames(telemetryRecord(value).frames, catalog).frames,
+  });
   const chain = (value: unknown) => {
     const row = telemetryRecord(value);
-    return { ...row, values: (Array.isArray(row.values) ? row.values : []).map((entry) => {
-      const item = telemetryRecord(entry);
-      return { ...item, ...(item.stacktrace ? { stacktrace: stack(item.stacktrace) } : {}) };
-    }) };
+    return {
+      ...row,
+      values: (Array.isArray(row.values) ? row.values : []).map((entry) => {
+        const item = telemetryRecord(entry);
+        return {
+          ...item,
+          ...(item.stacktrace ? { stacktrace: stack(item.stacktrace) } : {}),
+        };
+      }),
+    };
   };
-  const result: Fields = { ...source,
+  const result: Fields = {
+    ...source,
     ...(source.stacktrace ? { stacktrace: stack(source.stacktrace) } : {}),
     ...(source.exception ? { exception: chain(source.exception) } : {}),
     ...(source.threads ? { threads: chain(source.threads) } : {}),
   };
   delete result.debug_meta;
-  const kept = [result.stacktrace, ...[result.exception, result.threads].flatMap((value) =>
-    (Array.isArray(telemetryRecord(value).values) ? telemetryRecord(value).values as unknown[] : [])
-      .map((entry) => telemetryRecord(entry).stacktrace))];
+  const kept = [
+    result.stacktrace,
+    ...[result.exception, result.threads].flatMap((value) =>
+      (Array.isArray(telemetryRecord(value).values)
+        ? (telemetryRecord(value).values as unknown[])
+        : []
+      ).map((entry) => telemetryRecord(entry).stacktrace)
+    ),
+  ];
   const files = kept.flatMap((value) => {
     const values = telemetryRecord(value).frames;
-    return (Array.isArray(values) ? values : []).map((frame) => String(telemetryRecord(frame).filename));
+    return (Array.isArray(values) ? values : []).map((frame) =>
+      String(telemetryRecord(frame).filename)
+    );
   });
   return { ...result, ...sentryProtocolMetadata(files, catalog) } as T;
 }

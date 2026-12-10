@@ -298,12 +298,19 @@ export async function serveLegacyTasksFixture(
       }
       case "tasks/result": {
         if (options.tasksResultAnswer) return options.tasksResultAnswer;
-        const result: Record<string, unknown> = currentPhase().result ?? DEFAULT_RESULT;
+        const result: Record<string, unknown> =
+          currentPhase().result ?? DEFAULT_RESULT;
         if (options.omitRelatedTaskMeta) return result;
-        const meta = typeof result._meta === "object" && result._meta !== null ? result._meta : {};
+        const meta =
+          typeof result._meta === "object" && result._meta !== null
+            ? result._meta
+            : {};
         return {
           ...result,
-          _meta: { ...meta, [RELATED_TASK_META_KEY]: { taskId: LEGACY_TASK_ID } },
+          _meta: {
+            ...meta,
+            [RELATED_TASK_META_KEY]: { taskId: LEGACY_TASK_ID },
+          },
         };
       }
       case "tasks/cancel":

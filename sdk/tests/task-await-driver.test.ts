@@ -250,7 +250,13 @@ describe("input rounds", () => {
             return {
               status: "input_required",
               inputRequests: {
-                k: { method: "elicitation/create", params: { message: "hi", requestedSchema: { type: "object", properties: {} } } },
+                k: {
+                  method: "elicitation/create",
+                  params: {
+                    message: "hi",
+                    requestedSchema: { type: "object", properties: {} },
+                  },
+                },
               } as never,
             };
           }
@@ -288,7 +294,13 @@ describe("input rounds", () => {
             return {
               status: "input_required",
               inputRequests: {
-                k: { method: "elicitation/create", params: { message: "hi", requestedSchema: { type: "object", properties: {} } } },
+                k: {
+                  method: "elicitation/create",
+                  params: {
+                    message: "hi",
+                    requestedSchema: { type: "object", properties: {} },
+                  },
+                },
               } as never,
             };
           }
@@ -319,7 +331,13 @@ describe("input rounds", () => {
             return {
               status: "input_required",
               inputRequests: {
-                k: { method: "elicitation/create", params: { message: "hi", requestedSchema: { type: "object", properties: {} } } },
+                k: {
+                  method: "elicitation/create",
+                  params: {
+                    message: "hi",
+                    requestedSchema: { type: "object", properties: {} },
+                  },
+                },
               } as never,
             };
           }
@@ -350,7 +368,13 @@ describe("input rounds", () => {
           status: "input_required",
           // A fresh key every round, so dedupe never converges.
           inputRequests: {
-            [`k${Math.random()}`]: { method: "elicitation/create", params: { message: "hi", requestedSchema: { type: "object", properties: {} } } },
+            [`k${Math.random()}`]: {
+              method: "elicitation/create",
+              params: {
+                message: "hi",
+                requestedSchema: { type: "object", properties: {} },
+              },
+            },
           } as never,
         }),
         updateTask: async () => {},
@@ -764,7 +788,10 @@ describe("poll discipline", () => {
       { status: "input_required" },
       { status: "failed" },
     ]);
-    const toolError = { isError: true, content: [{ type: "text", text: "no" }] };
+    const toolError = {
+      isError: true,
+      content: [{ type: "text", text: "no" }],
+    };
     const result = await driveTaskToTerminal({
       identity: legacy,
       getTask: reads.getTask,
@@ -1039,7 +1066,13 @@ describe("abort during input collection", () => {
         getTask: async () => ({
           status: "input_required",
           inputRequests: {
-            k: { method: "elicitation/create", params: { message: "hi", requestedSchema: { type: "object", properties: {} } } },
+            k: {
+              method: "elicitation/create",
+              params: {
+                message: "hi",
+                requestedSchema: { type: "object", properties: {} },
+              },
+            },
           } as never,
         }),
         updateTask: async () => {},
@@ -1069,7 +1102,13 @@ describe("abort during input collection", () => {
         getTask: async () => ({
           status: "input_required",
           inputRequests: {
-            k: { method: "elicitation/create", params: { message: "hi", requestedSchema: { type: "object", properties: {} } } },
+            k: {
+              method: "elicitation/create",
+              params: {
+                message: "hi",
+                requestedSchema: { type: "object", properties: {} },
+              },
+            },
           } as never,
         }),
         updateTask: async () => {},

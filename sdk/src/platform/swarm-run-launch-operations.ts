@@ -78,12 +78,25 @@ const planSwarmRunInput = z.object({
     .describe(
       "Environments every goal that sets none of its own runs against, at most 10, instead of its own targets."
     ),
-  mcpTraffic: z.strictObject({
-    requestsPerMinute: z.number().int().min(1).max(600).optional()
-      .describe("Request starts per minute to each MCP server, shared by the swarm."),
-    backoff: z.boolean().optional()
-      .describe("Pause requests when the server rate-limits them. Defaults to on when a rate is set."),
-  }).optional(),
+  mcpTraffic: z
+    .strictObject({
+      requestsPerMinute: z
+        .number()
+        .int()
+        .min(1)
+        .max(600)
+        .optional()
+        .describe(
+          "Request starts per minute to each MCP server, shared by the swarm."
+        ),
+      backoff: z
+        .boolean()
+        .optional()
+        .describe(
+          "Pause requests when the server rate-limits them. Defaults to on when a rate is set."
+        ),
+    })
+    .optional(),
   expectedSponsored: z
     .number()
     .int()

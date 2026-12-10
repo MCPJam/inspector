@@ -32,7 +32,10 @@ function* observedLabels(
   observations: readonly ObservedWireMessage[],
   protocolVersion?: string
 ) {
-  for (const { key, method } of recordedMetadata(observations, protocolVersion)) {
+  for (const { key, method } of recordedMetadata(
+    observations,
+    protocolVersion
+  )) {
     const slash = key.indexOf("/");
     if (slash <= 0) continue;
     for (const label of key.slice(0, slash).split(".")) {

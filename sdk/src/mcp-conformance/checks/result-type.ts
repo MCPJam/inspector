@@ -38,7 +38,9 @@ export const RESULT_TYPE_NONE_CARRIED =
 const CORE_RESULT_TYPES = ["complete", "input_required"] as const;
 
 /** Whether discovery advertised the tasks extension. */
-export function advertisesTasks(capabilities: Record<string, unknown>): boolean {
+export function advertisesTasks(
+  capabilities: Record<string, unknown>
+): boolean {
   return serverDeclaresTasksExtension(capabilities);
 }
 

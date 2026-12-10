@@ -131,7 +131,9 @@ describe("oauth_as_metadata_content_type", () => {
           message:
             'The authorization server returned its metadata with Content-Type "text/html". Use "application/json" instead.',
         },
-        http: { response: { status: 200, headers: { "content-type": "text/html" } } },
+        http: {
+          response: { status: 200, headers: { "content-type": "text/html" } },
+        },
       });
       expect(row?.skipReason).toBeUndefined();
       // Discovery still used the JSON body, so the sign-in completed.
@@ -201,13 +203,16 @@ describe("oauth_as_metadata_content_type", () => {
     "application/json; charset=utf-8",
     "Application/JSON",
     "application/json;charset=UTF-8",
-  ])("passes %s (parameters allowed, media type case-insensitive)", async (contentType) => {
-    const server = await startOAuth({
-      authorizationServerMetadataResponse: { contentType },
-    });
-    const { row } = await run(server);
-    expect(row?.status).toBe("passed");
-  });
+  ])(
+    "passes %s (parameters allowed, media type case-insensitive)",
+    async (contentType) => {
+      const server = await startOAuth({
+        authorizationServerMetadataResponse: { contentType },
+      });
+      const { row } = await run(server);
+      expect(row?.status).toBe("passed");
+    }
+  );
 
   it.each(["application/jwk-set+json", "text/plain", "application/jsonx"])(
     "fails another JSON-looking type: %s",
@@ -340,7 +345,10 @@ describe("oauth_as_metadata_content_type", () => {
           message:
             "The authorization server returned its metadata with HTTP 201, so its Content-Type was not checked. Return HTTP 200 and run again.",
         },
-        http: { request: { url: server.origin + OAUTH }, response: { status: 201 } },
+        http: {
+          request: { url: server.origin + OAUTH },
+          response: { status: 201 },
+        },
       });
       // Discovery still used the 201 document; the status is S098's finding.
       expect(

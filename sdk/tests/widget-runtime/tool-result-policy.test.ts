@@ -69,9 +69,9 @@ describe("applyToolResultPolicy", () => {
 
   it("survives results with no content array", () => {
     const bare = { structuredContent: { a: 1 } };
-    expect(
-      applyToolResultPolicy(bare, { content: { text: false } })
-    ).toBe(bare);
+    expect(applyToolResultPolicy(bare, { content: { text: false } })).toBe(
+      bare
+    );
     expect(
       "structuredContent" in
         applyToolResultPolicy(bare, { structuredContent: false })

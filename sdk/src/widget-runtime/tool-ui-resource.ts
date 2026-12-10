@@ -40,7 +40,7 @@ function isMalformedUriError(error: unknown): boolean {
  * a detection regression stays visible instead of reading as "no app UI".
  */
 export function resolveToolUiResourceUri(
-  toolMeta: Record<string, unknown> | undefined,
+  toolMeta: Record<string, unknown> | undefined
 ): string | null {
   try {
     return getToolUiResourceUri({ _meta: toolMeta }) ?? null;

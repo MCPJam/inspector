@@ -143,7 +143,7 @@ function advertisedAuthorizationServerDetails(
 function resourceDetailValue(
   flowState: OAuthFlowState,
   era: SequenceDiagramEraSpec,
-  fallback: string,
+  fallback: string
 ): string {
   if (flowState.resourceIndicatorSuppressed) {
     return "omitted (emulation)";
@@ -153,7 +153,7 @@ function resourceDetailValue(
 
 function protectedResourceMetadataActions(
   flowState: OAuthFlowState,
-  era: SequenceDiagramEraSpec,
+  era: SequenceDiagramEraSpec
 ): DiagramAction[] {
   return [
     {
@@ -175,9 +175,10 @@ function protectedResourceMetadataActions(
       description: "Server returns 401 with WWW-Authenticate header",
       from: "mcpServer",
       to: "client",
-      details: flowState.resourceMetadataUrl !== undefined
-        ? [{ label: "Note", value: "Extract resource_metadata URL" }]
-        : undefined,
+      details:
+        flowState.resourceMetadataUrl !== undefined
+          ? [{ label: "Note", value: "Extract resource_metadata URL" }]
+          : undefined,
     },
     {
       id: "request_resource_metadata",
@@ -185,14 +186,15 @@ function protectedResourceMetadataActions(
       description: "Client requests metadata from well-known URI",
       from: "client",
       to: "mcpServer",
-      details: flowState.resourceMetadataUrl !== undefined
-        ? [
-            {
-              label: "GET",
-              value: pathnameOrRawValue(flowState.resourceMetadataUrl),
-            },
-          ]
-        : undefined,
+      details:
+        flowState.resourceMetadataUrl !== undefined
+          ? [
+              {
+                label: "GET",
+                value: pathnameOrRawValue(flowState.resourceMetadataUrl),
+              },
+            ]
+          : undefined,
     },
     {
       id: "received_resource_metadata",
@@ -274,7 +276,7 @@ function cimdActions(flowState: OAuthFlowState): DiagramAction[] {
 function registrationActions(
   flowState: OAuthFlowState,
   era: SequenceDiagramEraSpec,
-  registrationStrategy: SequenceRegistrationStrategy,
+  registrationStrategy: SequenceRegistrationStrategy
 ): DiagramAction[] {
   if (registrationStrategy === "cimd") {
     return cimdActions(flowState);
@@ -335,7 +337,7 @@ function registrationActions(
 export function buildOAuthSequenceDiagramActions(
   flowState: OAuthFlowState,
   registrationStrategy: SequenceRegistrationStrategy,
-  era: SequenceDiagramEraSpec,
+  era: SequenceDiagramEraSpec
 ): DiagramAction[] {
   return [
     ...(era.includesProtectedResourceMetadata
@@ -365,13 +367,13 @@ export function buildOAuthSequenceDiagramActions(
             {
               label: "Token",
               value: pathnameOrRawValue(
-                flowState.authorizationServerMetadata.token_endpoint,
+                flowState.authorizationServerMetadata.token_endpoint
               ),
             },
             {
               label: "Auth",
               value: pathnameOrRawValue(
-                flowState.authorizationServerMetadata.authorization_endpoint,
+                flowState.authorizationServerMetadata.authorization_endpoint
               ),
             },
           ]
@@ -391,7 +393,10 @@ export function buildOAuthSequenceDiagramActions(
               value: truncate(flowState.codeChallenge, 15),
             },
             { label: "method", value: flowState.codeChallengeMethod || "S256" },
-            { label: "resource", value: resourceDetailValue(flowState, era, "—") },
+            {
+              label: "resource",
+              value: resourceDetailValue(flowState, era, "—"),
+            },
             { label: "Protocol", value: era.protocolVersion },
           ]
         : undefined,
@@ -411,9 +416,13 @@ export function buildOAuthSequenceDiagramActions(
               // all: on an absent challenge this yields the string
               // "undefined..." rather than "S256". Changing it would move the
               // goldens, and this function's job is to not move them.
-              value: flowState.codeChallenge?.substring(0, 12) + "..." || "S256",
+              value:
+                flowState.codeChallenge?.substring(0, 12) + "..." || "S256",
             },
-            { label: "resource", value: resourceDetailValue(flowState, era, "") },
+            {
+              label: "resource",
+              value: resourceDetailValue(flowState, era, ""),
+            },
             ...(era.authorizationRequestExtras?.(flowState) ?? []),
           ]
         : undefined,
@@ -431,7 +440,8 @@ export function buildOAuthSequenceDiagramActions(
     {
       id: "auth_redirect_to_browser",
       label: "Redirect to callback with authorization code",
-      description: "Authorization Server redirects browser back to callback URL",
+      description:
+        "Authorization Server redirects browser back to callback URL",
       from: "authServer",
       to: "browser",
       details: flowState.authorizationCode
@@ -457,7 +467,10 @@ export function buildOAuthSequenceDiagramActions(
       details: flowState.codeVerifier
         ? [
             { label: "grant_type", value: "authorization_code" },
-            { label: "resource", value: resourceDetailValue(flowState, era, "") },
+            {
+              label: "resource",
+              value: resourceDetailValue(flowState, era, ""),
+            },
           ]
         : undefined,
     },

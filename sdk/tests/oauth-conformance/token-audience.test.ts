@@ -219,9 +219,9 @@ describe("runTokenAudienceCheck", () => {
       expect(refresh?.oauth?.resource).toBe(FOREIGN_RESOURCE);
       expect(restore?.oauth?.resource).toBe(server.url);
       expect(outcome.restoredTokens?.accessToken).toEqual(expect.any(String));
-      expect(readTokenAudience(outcome.restoredTokens?.accessToken ?? "")).toEqual([
-        server.url,
-      ]);
+      expect(
+        readTokenAudience(outcome.restoredTokens?.accessToken ?? "")
+      ).toEqual([server.url]);
       // Then the made-up token, then the other server's token: both 401.
       expect(mcp.map((r) => r.status)).toEqual([401, 401]);
       expect(mcp.map((r) => r.rpcMethod)).toEqual(
@@ -314,24 +314,27 @@ describe("runTokenAudienceCheck", () => {
   it.each([
     { aud: [FOREIGN_RESOURCE, "https://another-resource.invalid/mcp"] },
     { aud: [] },
-  ])("not applicable without an exclusive foreign audience ($aud)", async (claims) => {
-    const request = vi.fn<TrackedRequestFn>(async () => ({
-      status: 200,
-      statusText: "",
-      headers: {},
-      body: {
-        access_token: `e30.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.`,
-      },
-      ok: true,
-    }));
-    const { outcome } = await check({}, "2025-11-25", request);
-    expect(outcome).toMatchObject({
-      status: "skipped",
-      skipReason: "not-applicable",
-    });
-    // The foreign refresh, then the refresh that restores this server's tokens.
-    expect(request).toHaveBeenCalledTimes(2);
-  });
+  ])(
+    "not applicable without an exclusive foreign audience ($aud)",
+    async (claims) => {
+      const request = vi.fn<TrackedRequestFn>(async () => ({
+        status: 200,
+        statusText: "",
+        headers: {},
+        body: {
+          access_token: `e30.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.`,
+        },
+        ok: true,
+      }));
+      const { outcome } = await check({}, "2025-11-25", request);
+      expect(outcome).toMatchObject({
+        status: "skipped",
+        skipReason: "not-applicable",
+      });
+      // The foreign refresh, then the refresh that restores this server's tokens.
+      expect(request).toHaveBeenCalledTimes(2);
+    }
+  );
 
   describe("restoring this server's tokens", () => {
     const jwt = (claims: object) =>
@@ -490,49 +493,55 @@ describe("runTokenAudienceCheck", () => {
   it.each([
     [401, undefined],
     [403, [TOKEN_AUDIENCE_403_WARNING]],
-  ] as const)("passes a %i refusal, warning when it is not 401", async (status, warnings) => {
-    let mcpRequests = 0;
-    const { outcome } = await check(
-      { audienceBoundTokens: "enforced" },
-      "2025-11-25",
-      async (request) => {
-        if (request.url.endsWith("/token") || ++mcpRequests === 1) {
-          return tracked(request);
+  ] as const)(
+    "passes a %i refusal, warning when it is not 401",
+    async (status, warnings) => {
+      let mcpRequests = 0;
+      const { outcome } = await check(
+        { audienceBoundTokens: "enforced" },
+        "2025-11-25",
+        async (request) => {
+          if (request.url.endsWith("/token") || ++mcpRequests === 1) {
+            return tracked(request);
+          }
+          return { status, statusText: "", headers: {}, body: {}, ok: false };
         }
-        return { status, statusText: "", headers: {}, body: {}, ok: false };
-      }
-    );
-    expect(outcome.status).toBe("passed");
-    expect(outcome.error).toBeUndefined();
-    expect(outcome.warnings).toEqual(warnings);
-  });
+      );
+      expect(outcome.status).toBe("passed");
+      expect(outcome.error).toBeUndefined();
+      expect(outcome.warnings).toEqual(warnings);
+    }
+  );
 
-  it.each([401, 403])("could not run when the probe gets %i for insufficient scope", async (status) => {
-    let mcpRequests = 0;
-    const { outcome } = await check(
-      { audienceBoundTokens: "enforced" },
-      "2025-11-25",
-      async (request) => {
-        if (request.url.endsWith("/token") || ++mcpRequests === 1) {
-          return tracked(request);
+  it.each([401, 403])(
+    "could not run when the probe gets %i for insufficient scope",
+    async (status) => {
+      let mcpRequests = 0;
+      const { outcome } = await check(
+        { audienceBoundTokens: "enforced" },
+        "2025-11-25",
+        async (request) => {
+          if (request.url.endsWith("/token") || ++mcpRequests === 1) {
+            return tracked(request);
+          }
+          return {
+            status,
+            statusText: "",
+            headers: {
+              "WWW-Authenticate": 'Bearer error="insufficient_scope"',
+            },
+            body: {},
+            ok: false,
+          };
         }
-        return {
-          status,
-          statusText: "",
-          headers: {
-            "WWW-Authenticate": 'Bearer error="insufficient_scope"',
-          },
-          body: {},
-          ok: false,
-        };
-      }
-    );
-    expect(outcome).toMatchObject({
-      status: "skipped",
-      skipReason: "could-not-run",
-    });
-    expect(mcpRequests).toBe(2);
-  });
+      );
+      expect(outcome).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+      });
+      expect(mcpRequests).toBe(2);
+    }
+  );
 
   it("could not run when the answer to the other server's token is a JSON-RPC error", async () => {
     let calls = 0;
@@ -590,24 +599,27 @@ describe("runTokenAudienceCheck", () => {
     [401, { error: "unauthorized" }],
     [400, "<html>Bad Request</html>"],
     [200, "<html>Not a token response</html>"],
-  ])("W1: could not run when the token request gets HTTP %i with %j", async (status, body) => {
-    const request = vi.fn<TrackedRequestFn>(async () => ({
-      status,
-      statusText: "",
-      headers: {},
-      body,
-      ok: status === 200,
-    }));
-    const { outcome } = await check({}, "2025-11-25", request);
-    expect(outcome).toMatchObject({
-      status: "skipped",
-      skipReason: "could-not-run",
-      error: {
-        message: `The authorization server did not return a usable token response (HTTP ${status}).`,
-      },
-    });
-    expect(request).toHaveBeenCalledTimes(1);
-  });
+  ])(
+    "W1: could not run when the token request gets HTTP %i with %j",
+    async (status, body) => {
+      const request = vi.fn<TrackedRequestFn>(async () => ({
+        status,
+        statusText: "",
+        headers: {},
+        body,
+        ok: status === 200,
+      }));
+      const { outcome } = await check({}, "2025-11-25", request);
+      expect(outcome).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+        error: {
+          message: `The authorization server did not return a usable token response (HTTP ${status}).`,
+        },
+      });
+      expect(request).toHaveBeenCalledTimes(1);
+    }
+  );
 
   it("W1: could not run when the token request gets no answer", async () => {
     const { outcome } = await check(
@@ -654,7 +666,9 @@ describe("hasJsonRpcResult", () => {
       id: 999,
       error: { code: -32600, message: "Invalid request" },
     };
-    expect(hasJsonRpcResult(`data: ${JSON.stringify(message)}\n\n`)).toBe(false);
+    expect(hasJsonRpcResult(`data: ${JSON.stringify(message)}\n\n`)).toBe(
+      false
+    );
   });
 });
 
@@ -679,7 +693,11 @@ describe("OAuthConformanceTest with the token audience check", () => {
   async function run(
     server: LazyAuthServer,
     protocolVersion: Version,
-    extra: { scopes?: string; fetchFn?: typeof fetch; stepTimeout?: number } = {}
+    extra: {
+      scopes?: string;
+      fetchFn?: typeof fetch;
+      stepTimeout?: number;
+    } = {}
   ) {
     const result = await new OAuthConformanceTest({
       serverUrl: server.url,
@@ -723,9 +741,9 @@ describe("OAuthConformanceTest with the token audience check", () => {
       expect(step).toMatchObject({ status: "passed" });
       expect(step?.httpAttempts).toHaveLength(4);
       // The run ends with an access token issued for this server.
-      expect(
-        readTokenAudience(result.credentials?.accessToken ?? "")
-      ).toEqual([server.url]);
+      expect(readTokenAudience(result.credentials?.accessToken ?? "")).toEqual([
+        server.url,
+      ]);
       // The run keeps a working refresh token, and never the foreign token.
       const kept = result.credentials?.refreshToken;
       const again = await fetchFn(`${server.origin}/token`, {
@@ -838,7 +856,9 @@ describe("OAuthConformanceTest with the token audience check", () => {
       // S572 is unscored: the row and its evidence stay, but a Fail neither
       // changes the run's verdict nor lowers the score. Compare with the same
       // run against a server that refuses the foreign token.
-      expect(isAlwaysUnscoredOAuthStep("oauth_token_audience_rejected")).toBe(true);
+      expect(isAlwaysUnscoredOAuthStep("oauth_token_audience_rejected")).toBe(
+        true
+      );
       const enforced = await startHttps({ audienceBoundTokens: "enforced" });
       const baseline = await run(enforced.server, version, {
         fetchFn: enforced.fetchFn,

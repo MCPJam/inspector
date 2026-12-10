@@ -34,7 +34,8 @@ export type ServerCardOptionalField =
   (typeof SERVER_CARD_OPTIONAL_FIELDS)[number];
 
 const NAME_PATTERN = /^[a-zA-Z0-9.-]+\/[a-zA-Z0-9._-]+$/;
-const REMOTE_URL_PATTERN = /^(https?:\/\/[^\s]+|\{[a-zA-Z_][a-zA-Z0-9_]*\}[^\s]*)$/;
+const REMOTE_URL_PATTERN =
+  /^(https?:\/\/[^\s]+|\{[a-zA-Z_][a-zA-Z0-9_]*\}[^\s]*)$/;
 const REMOTE_TYPES = new Set(["streamable-http", "sse"]);
 
 type JsonRecord = Record<string, unknown>;
@@ -44,7 +45,9 @@ function isRecord(value: unknown): value is JsonRecord {
 }
 
 function isText(value: unknown, min: number, max: number): value is string {
-  return typeof value === "string" && value.length >= min && value.length <= max;
+  return (
+    typeof value === "string" && value.length >= min && value.length <= max
+  );
 }
 
 /** `^1.2.3`, `~1.2.3`, `>=1.2.3`, `1.x` and `1.*` are ranges, not versions. */
@@ -54,7 +57,7 @@ function isVersionRange(version: string): boolean {
 
 function requiredFieldValid(
   card: JsonRecord,
-  field: ServerCardRequiredField,
+  field: ServerCardRequiredField
 ): boolean {
   const value = card[field];
   switch (field) {
@@ -71,7 +74,7 @@ function requiredFieldValid(
 
 function optionalFieldPresent(
   card: JsonRecord,
-  field: ServerCardOptionalField,
+  field: ServerCardOptionalField
 ): boolean {
   const value = card[field];
   switch (field) {
@@ -105,15 +108,17 @@ export function serverCardRemotes(card: unknown): ServerCardRemote[] {
   const remotes: ServerCardRemote[] = [];
   for (const entry of card.remotes) {
     if (!isRecord(entry)) continue;
-    if (typeof entry.type !== "string" || !REMOTE_TYPES.has(entry.type)) continue;
-    if (typeof entry.url !== "string" || !REMOTE_URL_PATTERN.test(entry.url)) continue;
+    if (typeof entry.type !== "string" || !REMOTE_TYPES.has(entry.type))
+      continue;
+    if (typeof entry.url !== "string" || !REMOTE_URL_PATTERN.test(entry.url))
+      continue;
     remotes.push({
       type: entry.type as ServerCardRemote["type"],
       url: entry.url,
       ...(Array.isArray(entry.supportedProtocolVersions)
         ? {
             supportedProtocolVersions: entry.supportedProtocolVersions.filter(
-              (version): version is string => typeof version === "string",
+              (version): version is string => typeof version === "string"
             ),
           }
         : {}),
@@ -148,13 +153,13 @@ export function validateServerCard(card: unknown): ServerCardValidation {
   return {
     isObject: true,
     requiredFieldsOk: SERVER_CARD_REQUIRED_FIELDS.every((field) =>
-      requiredFieldValid(card, field),
+      requiredFieldValid(card, field)
     ),
     missingFields: SERVER_CARD_REQUIRED_FIELDS.filter(
-      (field) => card[field] === undefined || card[field] === null,
+      (field) => card[field] === undefined || card[field] === null
     ),
     optionalFields: SERVER_CARD_OPTIONAL_FIELDS.filter((field) =>
-      optionalFieldPresent(card, field),
+      optionalFieldPresent(card, field)
     ),
     remotesListed: serverCardRemotes(card).length > 0,
     hasMeta: isRecord(card._meta),
@@ -182,12 +187,12 @@ export function serverCardEndpointKey(url: string): string | undefined {
 /** The remote that names `serverUrl`, if the card lists one. */
 export function remoteForEndpoint(
   card: unknown,
-  serverUrl: string,
+  serverUrl: string
 ): ServerCardRemote | undefined {
   const target = serverCardEndpointKey(serverUrl);
   if (!target) return undefined;
   return serverCardRemotes(card).find(
-    (remote) => serverCardEndpointKey(remote.url) === target,
+    (remote) => serverCardEndpointKey(remote.url) === target
   );
 }
 
@@ -211,7 +216,7 @@ export interface ServerCardRuntimeFacts {
  */
 export function serverCardMatchesRuntime(
   card: unknown,
-  runtime: ServerCardRuntimeFacts | undefined,
+  runtime: ServerCardRuntimeFacts | undefined
 ): boolean | null {
   if (!isRecord(card) || !runtime) return null;
   const verdicts: boolean[] = [];
@@ -233,7 +238,7 @@ export function serverCardMatchesRuntime(
   }
   if (remote?.supportedProtocolVersions?.length && runtime.protocolVersion) {
     verdicts.push(
-      remote.supportedProtocolVersions.includes(runtime.protocolVersion),
+      remote.supportedProtocolVersions.includes(runtime.protocolVersion)
     );
   }
   if (verdicts.length === 0) return null;
@@ -254,7 +259,7 @@ export interface AiCatalogCardEntry {
  */
 export function aiCatalogCardEntries(
   catalog: unknown,
-  catalogUrl: string,
+  catalogUrl: string
 ): AiCatalogCardEntry[] | undefined {
   if (!isRecord(catalog) || !Array.isArray(catalog.entries)) return undefined;
   const entries: AiCatalogCardEntry[] = [];
@@ -275,7 +280,9 @@ export function aiCatalogCardEntries(
 }
 
 /** Content-Type names the Server Card media type, parameters ignored. */
-export function isServerCardMediaType(contentType: string | null | undefined): boolean {
+export function isServerCardMediaType(
+  contentType: string | null | undefined
+): boolean {
   return (
     (contentType ?? "").split(";")[0]?.trim().toLowerCase() ===
     SERVER_CARD_MEDIA_TYPE

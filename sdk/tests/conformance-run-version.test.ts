@@ -109,7 +109,10 @@ function legacyOnly() {
 const selection = {
   protocol: { checkIds: ["modern-server-discover"] as const, readinessIds: [] },
   apps: { checkIds: ["ui-resources-readable"] as const },
-  tasks: { checkIds: ["tasks-invalid-task-id-rejected"] as const, readinessIds: [] },
+  tasks: {
+    checkIds: ["tasks-invalid-task-id-rejected"] as const,
+    readinessIds: [],
+  },
 };
 function options() {
   return {
@@ -316,36 +319,41 @@ describe("shared login for CLI runs", () => {
     return { url, baseFetch, calls };
   }
 
-  it.each([undefined, "2026-07-28"] as const)("runs OAuth first and shares its token with server pin %s", async (pin) => {
-    const { calls, ...server } = fixture("issued-suite-token");
-    const login = vi.fn();
-    const started: string[] = [];
-    const report = await runConformance({
-      server: { ...server, mcpProtocolVersion: pin },
-      login,
-      suites: ["protocol", "apps", "tasks", "oauth"],
-      oauth: {
-        serverUrl: url,
-        registrationStrategy: "dcr",
-        protocolVersion: "2025-11-25",
-      },
-      ...options(),
-      onProgress: (e) => {
-        if (e.status === "running") started.push(e.suiteKind);
-      },
-    });
-    expect(started[0]).toBe("oauth");
-    expect(oauth).toHaveBeenCalledWith(expect.objectContaining({ protocolVersion: pin ?? "2025-11-25" }));
-    expect(login).not.toHaveBeenCalled();
-    expect(report.protocolVersion).toBe("2026-07-28");
-    expect(report.reports.apps?.outcome).toBe("passed");
-    expect(
-      calls
-        .filter((c) => !!c.method)
-        .every((c) => c.authorization === "Bearer issued-suite-token")
-    ).toBe(true);
-    expect(JSON.stringify(report)).not.toContain("issued-suite-token");
-  });
+  it.each([undefined, "2026-07-28"] as const)(
+    "runs OAuth first and shares its token with server pin %s",
+    async (pin) => {
+      const { calls, ...server } = fixture("issued-suite-token");
+      const login = vi.fn();
+      const started: string[] = [];
+      const report = await runConformance({
+        server: { ...server, mcpProtocolVersion: pin },
+        login,
+        suites: ["protocol", "apps", "tasks", "oauth"],
+        oauth: {
+          serverUrl: url,
+          registrationStrategy: "dcr",
+          protocolVersion: "2025-11-25",
+        },
+        ...options(),
+        onProgress: (e) => {
+          if (e.status === "running") started.push(e.suiteKind);
+        },
+      });
+      expect(started[0]).toBe("oauth");
+      expect(oauth).toHaveBeenCalledWith(
+        expect.objectContaining({ protocolVersion: pin ?? "2025-11-25" })
+      );
+      expect(login).not.toHaveBeenCalled();
+      expect(report.protocolVersion).toBe("2026-07-28");
+      expect(report.reports.apps?.outcome).toBe("passed");
+      expect(
+        calls
+          .filter((c) => !!c.method)
+          .every((c) => c.authorization === "Bearer issued-suite-token")
+      ).toBe(true);
+      expect(JSON.stringify(report)).not.toContain("issued-suite-token");
+    }
+  );
 
   it.each([undefined, "2026-07-28"] as const)(
     "logs in once on a 401 with version %s",

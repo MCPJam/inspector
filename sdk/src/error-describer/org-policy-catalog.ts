@@ -43,12 +43,12 @@ type CatalogEntryBuilder = (
   likelyCauses: string[],
   nextSteps: string[],
   anchor: string,
-  severity?: ErrorCatalogEntry["severity"],
+  severity?: ErrorCatalogEntry["severity"]
 ) => ErrorCatalogEntry;
 
 /** The policy's catalog entries, built with `catalog.ts`'s `entry()`. */
 export function orgPolicyCatalogEntries(
-  entry: CatalogEntryBuilder,
+  entry: CatalogEntryBuilder
 ): Record<string, ErrorCatalogEntry> {
   return {
     "org/keys_required": entry(
@@ -63,7 +63,7 @@ export function orgPolicyCatalogEntries(
         "Organization admins can add a provider under Organization → AI providers.",
       ],
       "organization-provider-required",
-      "warning",
+      "warning"
     ),
     "org/model_unconfigured": entry(
       "org/model_unconfigured",
@@ -77,7 +77,7 @@ export function orgPolicyCatalogEntries(
         "Members: ask an organization admin to configure one.",
       ],
       "organization-model-not-configured",
-      "warning",
+      "warning"
     ),
     "org/runtime_unsupported": entry(
       "org/runtime_unsupported",
@@ -91,7 +91,7 @@ export function orgPolicyCatalogEntries(
         "Organization admins can turn off the organization-keys requirement to use MCPJam-provided models for this feature.",
       ],
       "organization-runtime-unsupported",
-      "warning",
+      "warning"
     ),
     "org/scope_unresolved": entry(
       "org/scope_unresolved",
@@ -104,18 +104,16 @@ export function orgPolicyCatalogEntries(
         "Open the request from the organization's project and try again.",
         "Contact support if this keeps happening.",
       ],
-      "organization-scope-unresolved",
+      "organization-scope-unresolved"
     ),
     "org/key_policy_unavailable": entry(
       "org/key_policy_unavailable",
       "Organization AI key policy unavailable",
       "MCPJam could not read the organization's AI settings, so it refused the request rather than guess.",
-      [
-        "A temporary failure reading the organization's AI-key policy.",
-      ],
+      ["A temporary failure reading the organization's AI-key policy."],
       ["Try again in a moment."],
       "organization-ai-key-policy-unavailable",
-      "warning",
+      "warning"
     ),
     "org/provider_auth_failed": entry(
       "org/provider_auth_failed",
@@ -128,7 +126,7 @@ export function orgPolicyCatalogEntries(
         "Organization admins can update the key under Organization → AI providers.",
         "Members: ask an organization admin to update it.",
       ],
-      "organization-provider-auth-failed",
+      "organization-provider-auth-failed"
     ),
     "org/credential_missing": entry(
       "org/credential_missing",
@@ -141,7 +139,7 @@ export function orgPolicyCatalogEntries(
         "Choose a model from an organization provider that is still connected.",
         "Organization admins can add or reconnect the provider under Organization → AI providers.",
       ],
-      "organization-provider-missing",
+      "organization-provider-missing"
     ),
     "org/model_not_allowed": entry(
       "org/model_not_allowed",
@@ -154,7 +152,7 @@ export function orgPolicyCatalogEntries(
         "Choose a model the organization provider allows.",
         "Organization admins can change the provider's models under Organization → AI providers.",
       ],
-      "organization-model-not-allowed",
+      "organization-model-not-allowed"
     ),
     "org/provider_unavailable": entry(
       "org/provider_unavailable",
@@ -169,7 +167,7 @@ export function orgPolicyCatalogEntries(
         "Check the provider's status page and the organization's limits on its dashboard.",
       ],
       "organization-provider-unavailable",
-      "warning",
+      "warning"
     ),
   };
 }

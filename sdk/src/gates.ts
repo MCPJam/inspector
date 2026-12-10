@@ -517,7 +517,9 @@ export function gateInputFromPlatformRun(
   const usable = iterations?.complete ? iterations.items : [];
   // The backend's gate leaves these out of every comparison; the score gates
   // here do the same. Tokens, cost and latency keep them: they were spent.
-  const graded = usable.filter((iteration) => iteration.status !== "left_recording");
+  const graded = usable.filter(
+    (iteration) => iteration.status !== "left_recording"
+  );
   // A pass-rate-only gate fetches no iterations, and that is the common CI
   // gate: without the verdict's own tally it would say nothing about them.
   const leftRecording = iterations?.complete

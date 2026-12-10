@@ -934,9 +934,8 @@ export const evalVerdictDecisionSchema =
         );
       }
     }
-    const distinctCases = new Set(
-      decision.cases.map((entry) => entry.caseId)
-    ).size;
+    const distinctCases = new Set(decision.cases.map((entry) => entry.caseId))
+      .size;
     if (distinctCases > MAX_SUITE_FILE_CASES) {
       fail(
         ["cases"],
@@ -1083,8 +1082,8 @@ export const evalVerdictDecisionSchema =
     const expectedVerdict: EvalRunVerdict = unmeasured
       ? "inconclusive"
       : failedCase
-      ? "failed"
-      : "passed";
+        ? "failed"
+        : "passed";
     if (decision.verdict !== expectedVerdict) {
       fail(
         ["verdict"],

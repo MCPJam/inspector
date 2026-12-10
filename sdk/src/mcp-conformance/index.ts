@@ -97,10 +97,7 @@ export {
 } from "./schemas/index.js";
 export type { WireSchemaDocument } from "./schemas/index.js";
 
-export {
-  canRunConformance,
-  isHttpServerConfig,
-} from "./transport-support.js";
+export { canRunConformance, isHttpServerConfig } from "./transport-support.js";
 export type {
   ConformanceSuiteId,
   ConformanceSupport,

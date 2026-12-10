@@ -97,7 +97,11 @@ export function validateDeferredToolInputs(
 }
 
 /** Keep parser-only tool names out of the error that is replayed to the model. */
-export async function redactUnavailableToolError({ error }: { error: unknown }) {
+export async function redactUnavailableToolError({
+  error,
+}: {
+  error: unknown;
+}) {
   if (NoSuchToolError.isInstance(error)) {
     error.message = "The tool is unavailable in this step.";
   }

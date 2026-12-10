@@ -10,7 +10,10 @@
  * answers; it refuses with a message that names the flag when it is off.
  */
 import { z } from "zod";
-import type { PlatformOperation, PlatformOperationContext } from "./operations.js";
+import type {
+  PlatformOperation,
+  PlatformOperationContext,
+} from "./operations.js";
 import {
   PROJECT_SELECTOR_DESCRIPTION,
   resolveProjectOrThrow,
@@ -30,7 +33,9 @@ import type {
 const text = z.string().trim().min(1);
 const positive = z.number().int().min(1);
 const project = text.optional().describe(PROJECT_SELECTOR_DESCRIPTION);
-const mock = text.describe("The mock server's name or ID, as saved in the project.");
+const mock = text.describe(
+  "The mock server's name or ID, as saved in the project."
+);
 const json = z.record(z.string(), z.unknown());
 
 const definition = json.describe(
@@ -41,7 +46,9 @@ const createInput = z.object({
   project,
   server: text
     .optional()
-    .describe("The saved server (name or ID) to sit in front of. Omit for a mock from nothing."),
+    .describe(
+      "The saved server (name or ID) to sit in front of. Omit for a mock from nothing."
+    ),
   name: text.describe("The mock's name, unique among the workspace's servers."),
   definition,
 });
@@ -50,19 +57,30 @@ const updateInput = z
   .object({
     project,
     mock,
-    definition: definition.optional().describe("The whole next definition. Give this or `patch`."),
+    definition: definition
+      .optional()
+      .describe("The whole next definition. Give this or `patch`."),
     patch: json
       .optional()
-      .describe("An RFC 7396 JSON merge patch over the head: null removes a key, objects merge."),
-    expectedVersion: positive.describe("The head version you read. Refused with the head if stale."),
+      .describe(
+        "An RFC 7396 JSON merge patch over the head: null removes a key, objects merge."
+      ),
+    expectedVersion: positive.describe(
+      "The head version you read. Refused with the head if stale."
+    ),
   })
-  .refine((input) => (input.definition === undefined) !== (input.patch === undefined), {
-    message: "Give exactly one of `definition` and `patch`.",
-  });
+  .refine(
+    (input) => (input.definition === undefined) !== (input.patch === undefined),
+    {
+      message: "Give exactly one of `definition` and `patch`.",
+    }
+  );
 
 const family = z
   .enum(["tools", "prompts", "resources", "resourceTemplates"])
-  .describe("The kind of entry: tools, prompts, resources (by URI) or resourceTemplates (by URI template).");
+  .describe(
+    "The kind of entry: tools, prompts, resources (by URI) or resourceTemplates (by URI template)."
+  );
 const pathInput = z
   .union([text, z.array(text).min(1)])
   .describe(
@@ -72,39 +90,89 @@ const pathInput = z
 const getInput = z.object({
   project,
   mock,
-  version: positive.optional().describe("The version to read. Defaults to the head. A cursor stays on the version its first page read."),
-  family: family.optional().describe("List this kind of entry (a page of names), or name one with `name`."),
+  version: positive
+    .optional()
+    .describe(
+      "The version to read. Defaults to the head. A cursor stays on the version its first page read."
+    ),
+  family: family
+    .optional()
+    .describe(
+      "List this kind of entry (a page of names), or name one with `name`."
+    ),
   name: text.optional().describe("Read exactly this entry (with `family`)."),
-  path: pathInput.optional().describe("Read one field or nested path. A long string comes in ordered chunks: join `value` across pages until page.end."),
-  search: text.optional().describe("List only names containing this text (with `family`)."),
-  limit: z.number().int().min(1).max(200).optional().describe("Most names per page; fewer come back when the page would not fit."),
-  cursor: text.optional().describe("`page.nextCursor` from the previous page of the same read, as the same caller."),
+  path: pathInput
+    .optional()
+    .describe(
+      "Read one field or nested path. A long string comes in ordered chunks: join `value` across pages until page.end."
+    ),
+  search: text
+    .optional()
+    .describe("List only names containing this text (with `family`)."),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe(
+      "Most names per page; fewer come back when the page would not fit."
+    ),
+  cursor: text
+    .optional()
+    .describe(
+      "`page.nextCursor` from the previous page of the same read, as the same caller."
+    ),
 });
 
 const patchInput = z.object({
   project,
   mock,
-  expectedVersion: positive.describe("The head version you read. Refused with the head if stale."),
-  family: family.optional().describe("With `name`: the entry's kind. Leave both out to patch a server-wide setting such as instructions, or one sign-in setting with path [\"auth\", \"faults\"]."),
-  name: text.optional().describe("The entry to change, exactly as a client sees it."),
+  expectedVersion: positive.describe(
+    "The head version you read. Refused with the head if stale."
+  ),
+  family: family
+    .optional()
+    .describe(
+      'With `name`: the entry\'s kind. Leave both out to patch a server-wide setting such as instructions, or one sign-in setting with path ["auth", "faults"].'
+    ),
+  name: text
+    .optional()
+    .describe("The entry to change, exactly as a client sees it."),
   path: z
     .array(text)
     .optional()
-    .describe('Keys inside the entry, e.g. ["description"] or ["params", "limit", "fixed"]. Empty with a name sets the whole entry.'),
+    .describe(
+      'Keys inside the entry, e.g. ["description"] or ["params", "limit", "fixed"]. Empty with a name sets the whole entry.'
+    ),
   value: z.unknown().optional().describe("The new value for the path."),
-  remove: z.boolean().optional().describe("Remove the path instead, so the real server's own value shows again."),
+  remove: z
+    .boolean()
+    .optional()
+    .describe(
+      "Remove the path instead, so the real server's own value shows again."
+    ),
 });
 
 const refreshInput = z.object({
   project,
   mock,
   expectedVersion: positive.describe("The head version you read."),
-  apply: z.boolean().optional().describe("Save the refreshed listing as the next version. Without it, only previews."),
+  apply: z
+    .boolean()
+    .optional()
+    .describe(
+      "Save the refreshed listing as the next version. Without it, only previews."
+    ),
 });
 
 const policyReadInput = z.object({
   project,
-  mock: mock.optional().describe("Read the policy in force for this mock. Omit for the project's workspace."),
+  mock: mock
+    .optional()
+    .describe(
+      "Read the policy in force for this mock. Omit for the project's workspace."
+    ),
 });
 
 const policySetInput = z.object({
@@ -132,7 +200,12 @@ export type RefreshMockServerResult = Scoped<PlatformMockRefresh>;
 export type MockForwardingPolicyResult = Scoped<PlatformMockForwardingPolicy>;
 
 const permalink = derivePermalinks(
-  (result: { id: string; name?: string; mockName?: string; project?: { id: string } }) => [
+  (result: {
+    id: string;
+    name?: string;
+    mockName?: string;
+    project?: { id: string };
+  }) => [
     {
       type: "project_server" as const,
       id: result.id,
@@ -142,16 +215,30 @@ const permalink = derivePermalinks(
   ]
 );
 
-type Context = Pick<PlatformOperationContext, "client" | "signal" | "onScopeResolved">;
+type Context = Pick<
+  PlatformOperationContext,
+  "client" | "signal" | "onScopeResolved"
+>;
 
 /** The project and the mock a selector names. */
-async function resolveMock(context: Context, input: { project?: string; mock: string }) {
+async function resolveMock(
+  context: Context,
+  input: { project?: string; mock: string }
+) {
   const { project } = await resolveProjectOrThrow(context, input.project);
-  const found = await resolveSavedServer(context.client, project, input.mock, context.signal);
+  const found = await resolveSavedServer(
+    context.client,
+    project,
+    input.mock,
+    context.signal
+  );
   return { project, mockId: found.id, info: toSelectedProjectInfo(project) };
 }
 
-export const createMockServerOperation: PlatformOperation<CreateMockServerInput, CreateMockServerResult> = {
+export const createMockServerOperation: PlatformOperation<
+  CreateMockServerInput,
+  CreateMockServerResult
+> = {
   name: "create_mock_server",
   title: "Create a mock server",
   description:
@@ -164,16 +251,26 @@ export const createMockServerOperation: PlatformOperation<CreateMockServerInput,
     const { client, signal } = context;
     const { project } = await resolveProjectOrThrow(context, input.project);
     const base =
-      input.server === undefined ? undefined : await resolveSavedServer(client, project, input.server, signal);
+      input.server === undefined
+        ? undefined
+        : await resolveSavedServer(client, project, input.server, signal);
     const saved = await client.createMockServer(
-      { projectId: project.id, name: input.name, serverId: base?.id, definition: input.definition },
+      {
+        projectId: project.id,
+        name: input.name,
+        serverId: base?.id,
+        definition: input.definition,
+      },
       { signal }
     );
     return { ...saved, project: toSelectedProjectInfo(project) };
   },
 };
 
-export const updateMockServerOperation: PlatformOperation<UpdateMockServerInput, UpdateMockServerResult> = {
+export const updateMockServerOperation: PlatformOperation<
+  UpdateMockServerInput,
+  UpdateMockServerResult
+> = {
   name: "update_mock_server",
   title: "Update a mock server",
   description:
@@ -186,14 +283,23 @@ export const updateMockServerOperation: PlatformOperation<UpdateMockServerInput,
     const { project, mockId, info } = await resolveMock(context, input);
     const { definition: whole, patch, expectedVersion } = input;
     const saved = await context.client.saveMockServerVersion(
-      { projectId: project.id, mockId, definition: whole, patch, expectedVersion },
+      {
+        projectId: project.id,
+        mockId,
+        definition: whole,
+        patch,
+        expectedVersion,
+      },
       { signal: context.signal }
     );
     return { ...saved, project: info };
   },
 };
 
-export const getMockServerOperation: PlatformOperation<GetMockServerInput, GetMockServerResult> = {
+export const getMockServerOperation: PlatformOperation<
+  GetMockServerInput,
+  GetMockServerResult
+> = {
   name: "get_mock_server",
   title: "Get a mock server",
   description:
@@ -212,7 +318,10 @@ export const getMockServerOperation: PlatformOperation<GetMockServerInput, GetMo
   },
 };
 
-export const patchMockServerOperation: PlatformOperation<PatchMockServerInput, PatchMockServerResult> = {
+export const patchMockServerOperation: PlatformOperation<
+  PatchMockServerInput,
+  PatchMockServerResult
+> = {
   name: "patch_mock_server",
   title: "Patch one path of a mock server",
   description:
@@ -232,7 +341,10 @@ export const patchMockServerOperation: PlatformOperation<PatchMockServerInput, P
   },
 };
 
-export const refreshMockServerOperation: PlatformOperation<RefreshMockServerInput, RefreshMockServerResult> = {
+export const refreshMockServerOperation: PlatformOperation<
+  RefreshMockServerInput,
+  RefreshMockServerResult
+> = {
   name: "refresh_mock_server",
   title: "Refresh a mock server from its real server",
   description:
@@ -244,7 +356,12 @@ export const refreshMockServerOperation: PlatformOperation<RefreshMockServerInpu
   async execute(input, context) {
     const { project, mockId, info } = await resolveMock(context, input);
     const refreshed = await context.client.refreshMockServer(
-      { projectId: project.id, mockId, expectedVersion: input.expectedVersion, apply: input.apply },
+      {
+        projectId: project.id,
+        mockId,
+        expectedVersion: input.expectedVersion,
+        apply: input.apply,
+      },
       { signal: context.signal }
     );
     return { ...refreshed, project: info };
@@ -260,12 +377,22 @@ export const getMockForwardingPolicyOperation: PlatformOperation<
   description:
     "Read whether mock servers may call their real servers: for one mock (the policy in force for it) or, without `mock`, for the project's workspace. `block` means a call a mock would forward is refused without reaching the real server, and saved answers still serve. scope says whether the workspace's own setting or the organization's applies.",
   readOnly: true,
-  permalink: noPermalink("no-addressable-resource", "The policy is a setting, not a page."),
+  permalink: noPermalink(
+    "no-addressable-resource",
+    "The policy is a setting, not a page."
+  ),
   inputSchema: policyReadInput,
   async execute(input, context) {
     const { project } = await resolveProjectOrThrow(context, input.project);
     const mockId = input.mock
-      ? (await resolveSavedServer(context.client, project, input.mock, context.signal)).id
+      ? (
+          await resolveSavedServer(
+            context.client,
+            project,
+            input.mock,
+            context.signal
+          )
+        ).id
       : undefined;
     const policy = await context.client.getMockForwardingPolicy(
       { projectId: project.id, mockId },

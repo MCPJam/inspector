@@ -18,10 +18,16 @@ export function forRevision<T>(result: T, revision: string): T {
   if (typeof result !== "object" || result === null || Array.isArray(result)) {
     return result;
   }
-  const next: Record<string, unknown> = { ...(result as Record<string, unknown>) };
+  const next: Record<string, unknown> = {
+    ...(result as Record<string, unknown>),
+  };
   for (const field of MODERN_ONLY_FIELDS) delete next[field];
   const meta = next._meta;
-  if (typeof meta === "object" && meta !== null && SERVER_INFO_META_KEY in meta) {
+  if (
+    typeof meta === "object" &&
+    meta !== null &&
+    SERVER_INFO_META_KEY in meta
+  ) {
     const rest: Record<string, unknown> = { ...meta };
     delete rest[SERVER_INFO_META_KEY];
     if (Object.keys(rest).length > 0) next._meta = rest;

@@ -14,16 +14,16 @@ import {
 } from "../types.js";
 
 export function fullCoverage(
-  overrides: Partial<Record<CoverageKey, CoverageState>> = {},
+  overrides: Partial<Record<CoverageKey, CoverageState>> = {}
 ): Record<CoverageKey, CoverageState> {
   const coverage = Object.fromEntries(
-    COVERAGE_KEYS.map((key) => [key, "complete" as CoverageState]),
+    COVERAGE_KEYS.map((key) => [key, "complete" as CoverageState])
   ) as Record<CoverageKey, CoverageState>;
   return { ...coverage, ...overrides };
 }
 
 export function makeSurface(
-  overrides: Partial<DeclaredSurface> = {},
+  overrides: Partial<DeclaredSurface> = {}
 ): DeclaredSurface {
   return {
     envelopeVersion: 3,
@@ -45,7 +45,7 @@ export function makeSurface(
 export function makeProbe<P extends ServerProbeId>(
   probeId: P,
   values: ProbeSummary<P>["values"],
-  overrides: Partial<Omit<ProbeSummary<P>, "probeId" | "values">> = {},
+  overrides: Partial<Omit<ProbeSummary<P>, "probeId" | "values">> = {}
 ): ProbeSummary<P> {
   return {
     probeId,

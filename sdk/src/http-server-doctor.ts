@@ -218,9 +218,7 @@ export async function collectConnectedHttpServerDoctorState(
     // that honestly instead of implying the server serves none.
     skillsResult: {
       skills: [],
-      check: skippedCheck(
-        "Skills over MCP is not inspected on this surface."
-      ),
+      check: skippedCheck("Skills over MCP is not inspected on this surface."),
     },
   });
 }

@@ -140,7 +140,7 @@ function hasPlaceholder(value: unknown): boolean {
  */
 export function checkSavedOutputs(
   definition: MockDefinition,
-  realTools?: Tool[],
+  realTools?: Tool[]
 ): MockIssue[] {
   const issues: MockIssue[] = [];
   const listed = realTools ? resolveMockTools(definition, realTools).tools : [];

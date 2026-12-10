@@ -418,7 +418,10 @@ function filterAllows(
     case "resources-list-changed":
       return Boolean(acknowledged.resourcesListChanged);
     case "events-list-changed":
-      return requested.eventsListChanged === true && acknowledged.eventsListChanged === true;
+      return (
+        requested.eventsListChanged === true &&
+        acknowledged.eventsListChanged === true
+      );
     case "resource-updated": {
       // A server may legitimately stamp an update for a URI whose exact form
       // differs only by template expansion; MCPJam does not guess — the URI
@@ -459,7 +462,7 @@ export function resolveRequestedFilter(
   desired: DesiredSubscriptionInterests,
   capabilities: ServerCapabilities | undefined,
   era?: "legacy" | "modern",
-  supportsEventsListChanged?: boolean,
+  supportsEventsListChanged?: boolean
 ): {
   requested: SubscriptionFilterShape;
   rejected: SubscriptionInterestRejection[];
@@ -476,7 +479,11 @@ export function resolveRequestedFilter(
     want: boolean | undefined,
     supported: boolean | undefined,
     interest: SubscriptionNotificationKind,
-    key: "toolsListChanged" | "promptsListChanged" | "resourcesListChanged" | "eventsListChanged"
+    key:
+      | "toolsListChanged"
+      | "promptsListChanged"
+      | "resourcesListChanged"
+      | "eventsListChanged"
   ) => {
     if (!want) return;
     if (supported) {
@@ -508,7 +515,7 @@ export function resolveRequestedFilter(
     desired.eventsListChanged,
     era === "modern" && supportsEventsListChanged,
     "events-list-changed",
-    "eventsListChanged",
+    "eventsListChanged"
   );
 
   const uris = [...new Set(desired.resourceUris ?? [])];
@@ -773,7 +780,11 @@ export class SubscriptionCoordinator {
     if (this.handlersRegistered) return;
     this.handlersRegistered = true;
     for (const method of Object.keys(METHOD_TO_KIND)) {
-      if (method === EventsListChangedNotificationMethod && !this.client.supportsEventsListChanged?.()) continue;
+      if (
+        method === EventsListChangedNotificationMethod &&
+        !this.client.supportsEventsListChanged?.()
+      )
+        continue;
       this.client.setNotificationHandler(method, (notification) =>
         this.handleNotification(notification)
       );
@@ -792,8 +803,8 @@ export class SubscriptionCoordinator {
     return typeof raw === "string"
       ? raw
       : typeof raw === "number"
-      ? String(raw)
-      : undefined;
+        ? String(raw)
+        : undefined;
   }
 
   /**
@@ -999,7 +1010,7 @@ export class SubscriptionCoordinator {
       this.desired,
       this.client.getServerCapabilities(),
       this.era,
-      this.client.supportsEventsListChanged?.(),
+      this.client.supportsEventsListChanged?.()
     );
     const wantedTaskIds = requested.taskIds ?? [];
     if (wantedTaskIds.length === 0) return { requested, rejected };
@@ -1022,13 +1033,11 @@ export class SubscriptionCoordinator {
       requested: withoutTasks,
       rejected: [
         ...rejected,
-        ...wantedTaskIds.map(
-          (taskId): SubscriptionInterestRejection => ({
-            interest: "tasks",
-            taskId,
-            reason: "tasks-declaration-unavailable",
-          })
-        ),
+        ...wantedTaskIds.map((taskId): SubscriptionInterestRejection => ({
+          interest: "tasks",
+          taskId,
+          reason: "tasks-declaration-unavailable",
+        })),
       ],
     };
   }
@@ -1089,13 +1098,11 @@ export class SubscriptionCoordinator {
     };
     const allRejected = [
       ...rejected,
-      ...failedUris.map(
-        (uri): SubscriptionInterestRejection => ({
-          interest: "resource-updated",
-          uri,
-          reason: "not-acknowledged-by-server",
-        })
-      ),
+      ...failedUris.map((uri): SubscriptionInterestRejection => ({
+        interest: "resource-updated",
+        uri,
+        reason: "not-acknowledged-by-server",
+      })),
     ];
 
     if (current && current.status === "active") {

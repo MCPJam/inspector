@@ -335,7 +335,7 @@ function checkRawEntryName(raw: string): OpenAIPortalIssue[] {
 async function readBytesSafely(
   source: PluginFileSource,
   path: string,
-  maxBytes: number,
+  maxBytes: number
 ): Promise<{ bytes?: Uint8Array; error?: string }> {
   try {
     return { bytes: await source.readBytes(path, maxBytes) };
@@ -348,7 +348,7 @@ const decoder = new TextDecoder("utf-8", { fatal: false });
 
 export async function readOpenAIPluginPackage(
   source: PluginFileSource,
-  options: ReadOpenAIPluginPackageOptions = {},
+  options: ReadOpenAIPluginPackageOptions = {}
 ): Promise<OpenAIPluginPackageEvidence> {
   const issues: OpenAIPortalIssue[] = [];
   const gaps: OpenAIPackageGap[] = [];
@@ -387,7 +387,7 @@ export async function readOpenAIPluginPackage(
       openaiPortalIssue("archive-too-large", {
         observed: archive.compressedBytes,
         expected: OPENAI_ARCHIVE_LIMITS.maxCompressedBytes,
-      }),
+      })
     );
   }
 
@@ -400,7 +400,7 @@ export async function readOpenAIPluginPackage(
   } else {
     for (const path of archive.encryptedEntryPaths) {
       issues.push(
-        openaiPortalIssue("archive-encrypted-entry", { subject: path }),
+        openaiPortalIssue("archive-encrypted-entry", { subject: path })
       );
     }
   }
@@ -410,7 +410,7 @@ export async function readOpenAIPluginPackage(
       openaiPortalIssue("archive-too-many-entries", {
         observed: listed.length,
         expected: OPENAI_ARCHIVE_LIMITS.maxEntries,
-      }),
+      })
     );
   }
 
@@ -423,7 +423,7 @@ export async function readOpenAIPluginPackage(
   for (const entry of listed) {
     if (entry.kind === "symlink" || entry.kind === "hardlink") {
       issues.push(
-        openaiPortalIssue("archive-symlink-entry", { subject: entry.path }),
+        openaiPortalIssue("archive-symlink-entry", { subject: entry.path })
       );
       continue;
     }
@@ -443,7 +443,7 @@ export async function readOpenAIPluginPackage(
     const path = normalized.path;
     if (archiveFiles.has(path)) {
       issues.push(
-        openaiPortalIssue("archive-duplicate-path", { subject: path }),
+        openaiPortalIssue("archive-duplicate-path", { subject: path })
       );
       continue;
     }
@@ -457,7 +457,7 @@ export async function readOpenAIPluginPackage(
         openaiPortalIssue("archive-duplicate-path", {
           subject: path,
           observed: clash,
-        }),
+        })
       );
       continue;
     }
@@ -471,7 +471,7 @@ export async function readOpenAIPluginPackage(
       openaiPortalIssue("archive-expands-too-large", {
         observed: totalUncompressedBytes,
         expected: OPENAI_ARCHIVE_LIMITS.maxUncompressedBytes,
-      }),
+      })
     );
   }
 
@@ -482,7 +482,7 @@ export async function readOpenAIPluginPackage(
   // in it, and its problems are worth reporting with the refusal.
   const root = findPluginRoot(
     new Set(archiveFiles.keys()),
-    "openai-compatible",
+    "openai-compatible"
   );
   for (const refusal of root.refusals) {
     issues.push(openaiPortalIssue(refusal.code, { subject: refusal.path }));
@@ -497,7 +497,7 @@ export async function readOpenAIPluginPackage(
     readBytesSafely(
       source,
       files.get(path)?.sourcePath ?? path,
-      OPENAI_ARCHIVE_LIMITS.maxUncompressedBytes,
+      OPENAI_ARCHIVE_LIMITS.maxUncompressedBytes
     );
 
   // ------------------------------------------------------------ the manifest
@@ -516,14 +516,14 @@ export async function readOpenAIPluginPackage(
           openaiPortalIssue(interfaceIssueCode(issue), {
             subject: `${OPENAI_AGENT_METADATA_PATH}:${issue.path}`,
             observed: issue.message,
-          }),
+          })
         );
       }
       if (agentMetadata.metadata?.interface.displayName === undefined) {
         issues.push(
           openaiPortalIssue("interface-display-name-missing", {
             subject: OPENAI_AGENT_METADATA_PATH,
-          }),
+          })
         );
       }
     }
@@ -565,7 +565,7 @@ export async function readOpenAIPluginPackage(
 
     if (!files.has(skillFilePath)) {
       issues.push(
-        openaiPortalIssue("skill-metadata-missing", { subject: directory }),
+        openaiPortalIssue("skill-metadata-missing", { subject: directory })
       );
       continue;
     }
@@ -576,7 +576,7 @@ export async function readOpenAIPluginPackage(
         openaiPortalIssue("skill-frontmatter-invalid", {
           subject: skillFilePath,
           observed: "the file could not be read",
-        }),
+        })
       );
       continue;
     }
@@ -598,7 +598,7 @@ export async function readOpenAIPluginPackage(
         openaiPortalIssue("skill-frontmatter-invalid", {
           subject: skillFilePath,
           observed: "no `---` frontmatter block",
-        }),
+        })
       );
     } else {
       // `parseYamlLite` is the FLAT subset, and that is correct here and only
@@ -618,7 +618,7 @@ export async function readOpenAIPluginPackage(
               parsed.tooDeep.length > 0
                 ? "the frontmatter nests deeper than SKILL.md allows"
                 : `unparsed frontmatter lines: ${parsed.unparsed.length}`,
-          }),
+          })
         );
       }
 
@@ -630,7 +630,7 @@ export async function readOpenAIPluginPackage(
 
       if (skill.name === undefined) {
         issues.push(
-          openaiPortalIssue("skill-name-missing", { subject: skillFilePath }),
+          openaiPortalIssue("skill-name-missing", { subject: skillFilePath })
         );
       } else {
         if (skill.name.length > OPENAI_FIELD_LIMITS.skillNameMaxLength) {
@@ -639,7 +639,7 @@ export async function readOpenAIPluginPackage(
               subject: skillFilePath,
               observed: skill.name.length,
               expected: OPENAI_FIELD_LIMITS.skillNameMaxLength,
-            }),
+            })
           );
         }
         const previous = skillNames.get(skill.name);
@@ -648,7 +648,7 @@ export async function readOpenAIPluginPackage(
             openaiPortalIssue("skill-name-collision", {
               subject: skill.name,
               observed: `${previous} and ${directory}`,
-            }),
+            })
           );
         } else {
           skillNames.set(skill.name, directory);
@@ -659,7 +659,7 @@ export async function readOpenAIPluginPackage(
         issues.push(
           openaiPortalIssue("skill-description-missing", {
             subject: skillFilePath,
-          }),
+          })
         );
       }
     }
@@ -669,7 +669,7 @@ export async function readOpenAIPluginPackage(
       const metadataBytes = await read(skillMetadataPath);
       if (metadataBytes.bytes) {
         skill.agentMetadata = parseOpenAIAgentMetadata(
-          decoder.decode(metadataBytes.bytes),
+          decoder.decode(metadataBytes.bytes)
         );
       }
     }
@@ -697,7 +697,7 @@ export async function readOpenAIPluginPackage(
           subject: path,
           observed: entry.size,
           expected: OPENAI_IMAGE_CONSTRAINTS.maxBytes,
-        }),
+        })
       );
     }
 
@@ -708,7 +708,7 @@ export async function readOpenAIPluginPackage(
         openaiPortalIssue("asset-undecodable", {
           subject: path,
           observed: asset.undecodableReason,
-        }),
+        })
       );
       assets.push(asset);
       continue;
@@ -729,7 +729,7 @@ export async function readOpenAIPluginPackage(
         openaiPortalIssue("asset-unsupported-type", {
           subject: path,
           observed: effectiveMimeType,
-        }),
+        })
       );
     }
 
@@ -760,7 +760,7 @@ export async function readOpenAIPluginPackage(
             : "asset-svg-no-dimensions"
           : "asset-undecodable";
       issues.push(
-        openaiPortalIssue(code, { subject: path, observed: decoded.reason }),
+        openaiPortalIssue(code, { subject: path, observed: decoded.reason })
       );
       assets.push(asset);
       continue;
@@ -777,7 +777,7 @@ export async function readOpenAIPluginPackage(
           subject: path,
           observed: shortest,
           expected: OPENAI_IMAGE_CONSTRAINTS.minEdgePx,
-        }),
+        })
       );
     }
     if (longest > OPENAI_IMAGE_CONSTRAINTS.maxEdgePx) {
@@ -786,7 +786,7 @@ export async function readOpenAIPluginPackage(
           subject: path,
           observed: longest,
           expected: OPENAI_IMAGE_CONSTRAINTS.maxEdgePx,
-        }),
+        })
       );
     }
     if (OPENAI_IMAGE_CONSTRAINTS.mustBeSquare && widthPx !== heightPx) {
@@ -794,7 +794,7 @@ export async function readOpenAIPluginPackage(
         openaiPortalIssue("asset-not-square", {
           subject: path,
           observed: `${widthPx}x${heightPx}`,
-        }),
+        })
       );
     }
 
@@ -821,7 +821,7 @@ export async function readOpenAIPluginPackage(
         openaiPortalIssue("asset-missing", {
           subject: field,
           observed: reference,
-        }),
+        })
       );
     }
   }

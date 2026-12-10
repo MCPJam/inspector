@@ -524,7 +524,9 @@ function canonicalizeBrowserAllowlist(
 ): string[] | undefined {
   if (value === undefined) return undefined;
   if (!Array.isArray(value)) {
-    throw new Error(`hostConfigV2: browserToolPolicy.${field} must be a string[]`);
+    throw new Error(
+      `hostConfigV2: browserToolPolicy.${field} must be a string[]`
+    );
   }
   const seen = new Set<string>();
   for (const entry of value) {
@@ -605,7 +607,7 @@ function canonicalizeBrowserToolPolicy(
   // reaches the same verdict at read time; this stops it being written.)
   if (mode === "allowlist" && !originAllowlist && !toolAllowlist) {
     throw new Error(
-      "hostConfigV2: browserToolPolicy mode \"allowlist\" needs a non-empty " +
+      'hostConfigV2: browserToolPolicy mode "allowlist" needs a non-empty ' +
         "originAllowlist or toolAllowlist"
     );
   }
@@ -1248,8 +1250,9 @@ function canonicalizeMcpProfile(
         }
       }
 
-      const sameOriginAppIframe = (sandboxIn as { sameOriginAppIframe?: unknown })
-        .sameOriginAppIframe;
+      const sameOriginAppIframe = (
+        sandboxIn as { sameOriginAppIframe?: unknown }
+      ).sameOriginAppIframe;
       if (sameOriginAppIframe !== undefined) {
         if (typeof sameOriginAppIframe !== "boolean") {
           throw new Error(
@@ -1679,7 +1682,8 @@ function canonicalizePluginExtensions(
     if (Object.keys(capabilities).length > 0) {
       return {
         ...(behavior ? { behavior } : {}),
-        capabilities: capabilities as HostConfigPluginExtensionsV1["capabilities"],
+        capabilities:
+          capabilities as HostConfigPluginExtensionsV1["capabilities"],
         enabled: value.enabled,
       };
     }
@@ -2728,8 +2732,13 @@ export function canonicalizeHostConfigV2(
       throw new Error("hostConfigV2: agentLoop requires a computer attachment");
     }
   }
-  if (input.requireNativeToolDiscovery !== undefined && typeof input.requireNativeToolDiscovery !== "boolean") {
-    throw new Error("hostConfigV2: requireNativeToolDiscovery must be a boolean");
+  if (
+    input.requireNativeToolDiscovery !== undefined &&
+    typeof input.requireNativeToolDiscovery !== "boolean"
+  ) {
+    throw new Error(
+      "hostConfigV2: requireNativeToolDiscovery must be a boolean"
+    );
   }
   const serverIds = sortUniqueServerIds(input.serverIds);
   const optionalServerIds = sortUniqueServerIds(input.optionalServerIds);
@@ -2755,7 +2764,9 @@ export function canonicalizeHostConfigV2(
     systemPrompt: input.systemPrompt,
     temperature: input.temperature,
     requireToolApproval: input.requireToolApproval,
-    ...(input.requireNativeToolDiscovery !== undefined ? { requireNativeToolDiscovery: input.requireNativeToolDiscovery } : {}),
+    ...(input.requireNativeToolDiscovery !== undefined
+      ? { requireNativeToolDiscovery: input.requireNativeToolDiscovery }
+      : {}),
     // Preserve undefined-vs-set: absent hashes byte-identically to a
     // pre-feature row; explicit `false` writes a key and hashes distinctly.
     progressiveToolDiscovery: input.progressiveToolDiscovery,
@@ -2837,6 +2848,8 @@ export function canonicalizeHostConfigV2(
               }
             : {},
         }),
-    ...(input.runUnloadedToolCalls === undefined ? {} : { runUnloadedToolCalls: input.runUnloadedToolCalls }),
+    ...(input.runUnloadedToolCalls === undefined
+      ? {}
+      : { runUnloadedToolCalls: input.runUnloadedToolCalls }),
   };
 }

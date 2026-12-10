@@ -113,15 +113,13 @@ describe("capability negotiation", () => {
     for (const entry of fixture.received) {
       const fromInitialize = (
         entry.params?.capabilities as
-          | { extensions?: Record<string, unknown> }
-          | undefined
+          { extensions?: Record<string, unknown> } | undefined
       )?.extensions;
       if (fromInitialize) return fromInitialize;
       const envelope = (
         entry.params?._meta as Record<string, unknown> | undefined
       )?.["io.modelcontextprotocol/clientCapabilities"] as
-        | { extensions?: Record<string, unknown> }
-        | undefined;
+        { extensions?: Record<string, unknown> } | undefined;
       if (envelope?.extensions) return envelope.extensions;
     }
     return undefined;

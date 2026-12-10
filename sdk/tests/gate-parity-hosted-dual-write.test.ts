@@ -95,11 +95,7 @@ const gatingJudgeDefinition: ResolvedScoreDefinition = resolveScoreDefinition({
   role: "gating",
 });
 
-const definitions = [
-  predicateDefinition,
-  toolMatchDefinition,
-  judgeDefinition,
-];
+const definitions = [predicateDefinition, toolMatchDefinition, judgeDefinition];
 
 const evaluationConfig: EvaluationConfigSnapshot = {
   hash: evaluationConfigHash(definitions),
@@ -173,9 +169,7 @@ function iteration(
   };
 }
 
-function run(
-  overrides: Partial<PlatformEvalRun> = {}
-): PlatformEvalRun {
+function run(overrides: Partial<PlatformEvalRun> = {}): PlatformEvalRun {
   return {
     id: "run-1",
     suiteId: "suite-1",
@@ -425,7 +419,10 @@ describe("gate parity across the dual_write flip", () => {
     );
     const report = reportFor(
       judgeFailed,
-      { scoreIntegrity: "valid", summary: { total: 4, passed: 0, failed: 4, passRate: 0 } },
+      {
+        scoreIntegrity: "valid",
+        summary: { total: 4, passed: 0, failed: 4, passRate: 0 },
+      },
       { minimumPassRate: 0.5, noGatingScoreErrors: true }
     );
     expect(statuses(report)).toMatchObject({
@@ -538,10 +535,7 @@ describe("gate parity across the enforce flip", () => {
       role: "advisory",
     });
     const config: EvaluationConfigSnapshot = {
-      hash: evaluationConfigHash([
-        toolMatchDefinition,
-        advisoryPredicate,
-      ]),
+      hash: evaluationConfigHash([toolMatchDefinition, advisoryPredicate]),
       definitions: [toolMatchDefinition, advisoryPredicate],
     };
     const scores = [

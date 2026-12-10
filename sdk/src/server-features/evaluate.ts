@@ -65,7 +65,7 @@ const SOURCE_STRENGTH: readonly EvidenceSource[] = [
  */
 function presentSource(
   channel: RuleEvidenceArgs["source"],
-  via: Extract<NonNullable<FeatureRuleOutcome>, { kind: "present" }>["via"],
+  via: Extract<NonNullable<FeatureRuleOutcome>, { kind: "present" }>["via"]
 ): EvidenceSource {
   if (via === "detected") return "detected";
   if (via === "advertised") return "declared";
@@ -74,13 +74,13 @@ function presentSource(
 
 function emptyCounts(): Record<FeatureUserState, number> {
   return Object.fromEntries(
-    FEATURE_USER_STATES.map((state) => [state, 0]),
+    FEATURE_USER_STATES.map((state) => [state, 0])
   ) as Record<FeatureUserState, number>;
 }
 
 function basisCoverage(
   surface: DeclaredSurface | undefined,
-  basis: readonly CoverageKey[],
+  basis: readonly CoverageKey[]
 ): CoverageState {
   if (!surface) return "not-captured";
   let worst: CoverageState = "complete";
@@ -95,7 +95,7 @@ function basisCoverage(
 /** Runs a rule; a rule that throws is a catalog bug, reported as unknown. */
 function runRule<T>(
   rule: ((input: T) => FeatureRuleOutcome) | undefined,
-  input: T | undefined,
+  input: T | undefined
 ): FeatureRuleOutcome {
   if (!rule || input === undefined) return null;
   try {
@@ -179,7 +179,7 @@ function evidenceFromRule(args: RuleEvidenceArgs): FeatureEvidence | null {
 function collectEvidence(
   feature: FeatureDefinition,
   input: ServerFeatureEvidenceInput,
-  contextHash: string | undefined,
+  contextHash: string | undefined
 ): FeatureEvidence[] {
   const evidence: FeatureEvidence[] = [];
   const push = (entry: FeatureEvidence | null) => {
@@ -196,7 +196,7 @@ function collectEvidence(
       capturedAt: input.declared?.capturedAt,
       contextHash,
       surface,
-    }),
+    })
   );
   push(
     evidenceFromRule({
@@ -205,7 +205,7 @@ function collectEvidence(
       source: "probed",
       capturedAt: newestProbeAt(input.probes),
       contextHash,
-    }),
+    })
   );
   push(
     evidenceFromRule({
@@ -214,7 +214,7 @@ function collectEvidence(
       source: "oauth-flow",
       capturedAt: input.oauthFlow?.completedAt,
       contextHash,
-    }),
+    })
   );
 
   // Read-only checks graded by background probes.
@@ -286,7 +286,10 @@ function collectEvidence(
 function newest(evidence: readonly FeatureEvidence[]): number | undefined {
   let at: number | undefined;
   for (const entry of evidence) {
-    if (entry.capturedAt !== undefined && (at === undefined || entry.capturedAt > at))
+    if (
+      entry.capturedAt !== undefined &&
+      (at === undefined || entry.capturedAt > at)
+    )
       at = entry.capturedAt;
   }
   return at;
@@ -295,7 +298,7 @@ function newest(evidence: readonly FeatureEvidence[]): number | undefined {
 function assess(
   feature: FeatureDefinition,
   input: ServerFeatureEvidenceInput,
-  contextHash: string | undefined,
+  contextHash: string | undefined
 ): FeatureAssessment {
   const version =
     input.context?.protocolVersion ?? input.declared?.surface.protocolVersion;
@@ -310,7 +313,7 @@ function assess(
   };
   const result = (
     state: FeatureUserState,
-    extra: Partial<FeatureAssessment> = {},
+    extra: Partial<FeatureAssessment> = {}
   ): FeatureAssessment => ({
     ...base,
     applicability,
@@ -336,7 +339,7 @@ function assess(
   }
   if (present.length > 0) {
     const sources = SOURCE_STRENGTH.filter((source) =>
-      present.some((e) => e.source === source),
+      present.some((e) => e.source === source)
     );
     return result("supported", { sources });
   }
@@ -364,7 +367,10 @@ function assess(
   if (absent && absent.coverage === "complete") {
     // An unknown revision gets no gaps at all, version-independent features
     // included: today's rules are never applied to a revision we have not read.
-    if (applicability === "unknown-version" || !isKnownFeatureVersion(version)) {
+    if (
+      applicability === "unknown-version" ||
+      !isKnownFeatureVersion(version)
+    ) {
       return result("not-checked", {
         reason: version
           ? `MCPJam has no rules for protocol version ${version} yet.`
@@ -434,8 +440,8 @@ function needsSetup(
   unknown: FeatureEvidence | undefined,
   result: (
     state: FeatureUserState,
-    extra?: Partial<FeatureAssessment>,
-  ) => FeatureAssessment,
+    extra?: Partial<FeatureAssessment>
+  ) => FeatureAssessment
 ): FeatureAssessment {
   const setup = feature.assessment.setup;
   if (!setup || !input.setupOffered?.includes(setup)) {
@@ -448,7 +454,8 @@ function needsSetup(
   }
   if (!input.configured?.includes(setup)) {
     return result("not-checked", {
-      reason: unknown?.detail ?? "Needs setup in MCPJam before it can be checked.",
+      reason:
+        unknown?.detail ?? "Needs setup in MCPJam before it can be checked.",
       nextAction: "set-up",
     });
   }
@@ -484,27 +491,27 @@ const PARENT_STATE_ORDER: readonly FeatureUserState[] = [
  */
 function rollUpParent(
   own: FeatureAssessment,
-  children: readonly FeatureAssessment[],
+  children: readonly FeatureAssessment[]
 ): FeatureAssessment {
   if (children.length === 0 || own.evidence.length > 0) return own;
   const state =
     PARENT_STATE_ORDER.find((candidate) =>
-      children.some((child) => child.state === candidate),
+      children.some((child) => child.state === candidate)
     ) ?? own.state;
   if (state === own.state) return own;
   const rolled = { ...own, state, reason: undefined, nextAction: undefined };
   if (state !== "supported") return rolled;
   const sources = SOURCE_STRENGTH.filter((source) =>
     children.some(
-      (child) => child.state === "supported" && child.sources.includes(source),
-    ),
+      (child) => child.state === "supported" && child.sources.includes(source)
+    )
   );
   return { ...rolled, sources };
 }
 
 export function evaluateServerFeatures(
   catalog: readonly FeatureDefinition[],
-  input: ServerFeatureEvidenceInput,
+  input: ServerFeatureEvidenceInput
 ): ServerFeatureEvaluation {
   const contextHash = input.context
     ? computeCaptureContextHash(input.context)
@@ -526,7 +533,7 @@ export function evaluateServerFeatures(
     if (!children) continue;
     assessments[feature.id] = rollUpParent(
       assessments[feature.id],
-      children.map((id) => assessments[id]),
+      children.map((id) => assessments[id])
     );
   }
 
@@ -550,13 +557,16 @@ export function evaluateServerFeatures(
     familyTally[state] += 1;
     familyCounts.set(feature.family, familyTally);
     cardLeaves.set(card, (cardLeaves.get(card) ?? 0) + 1);
-    familyLeaves.set(feature.family, (familyLeaves.get(feature.family) ?? 0) + 1);
+    familyLeaves.set(
+      feature.family,
+      (familyLeaves.get(feature.family) ?? 0) + 1
+    );
   }
 
   const group = <Id extends string>(
     id: Id,
     counts: FeatureStateCounts | undefined,
-    leafCount: number | undefined,
+    leafCount: number | undefined
   ): FeatureGroupSummary<Id> => ({
     id,
     counts: counts ?? emptyCounts(),
@@ -568,10 +578,10 @@ export function evaluateServerFeatures(
     contextHash,
     assessments,
     cards: FEATURE_CARD_IDS.map((id) =>
-      group(id, cardCounts.get(id), cardLeaves.get(id)),
+      group(id, cardCounts.get(id), cardLeaves.get(id))
     ),
     families: FEATURE_FAMILY_IDS.map((id) =>
-      group(id, familyCounts.get(id), familyLeaves.get(id)),
+      group(id, familyCounts.get(id), familyLeaves.get(id))
     ),
     totals,
   };

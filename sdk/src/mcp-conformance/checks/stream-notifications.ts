@@ -71,8 +71,7 @@ export const STREAM_NOTIFICATIONS_LOG_LEVEL = "debug";
 
 const NO_PROBE =
   "No logging tool was given, so no request was sent that the server streams notifications for. To run this check, pick a tool that sends logs when asked.";
-const NO_PROBE_HINT =
-  "Select a tool that sends logs in setup, then run again.";
+const NO_PROBE_HINT = "Select a tool that sends logs in setup, then run again.";
 
 export interface StreamNotificationsProbe {
   toolName: string;
@@ -317,11 +316,8 @@ export async function runStreamNotificationsCheck(
     // An answer from in front of the server says nothing about the arguments.
     if (unfinished.inFront) return unfinished.gap;
     return (
-      (await deps.badArgs(
-        probe.toolName,
-        probe.arguments,
-        response.status
-      )) ?? unfinished.gap
+      (await deps.badArgs(probe.toolName, probe.arguments, response.status)) ??
+      unfinished.gap
     );
   }
   if (seen.length === 0) {

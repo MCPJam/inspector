@@ -31,7 +31,10 @@ describe("collectStepScreenshots", () => {
       step({
         stepIndex: 2,
         stepId: "click",
-        evidence: { screenshotUrl: "https://cdn/2.png", locatorLabel: "Submit" },
+        evidence: {
+          screenshotUrl: "https://cdn/2.png",
+          locatorLabel: "Submit",
+        },
       }),
     ]);
     expect(found).toEqual([
@@ -64,8 +67,14 @@ describe("collectStepScreenshots", () => {
     // A video-backed run can repeat one frame url, and the same picture twice
     // reads as two things having happened.
     const found = collectStepScreenshots([
-      step({ stepIndex: 0, evidence: { screenshotUrl: "https://cdn/same.png" } }),
-      step({ stepIndex: 1, evidence: { screenshotUrl: "https://cdn/same.png" } }),
+      step({
+        stepIndex: 0,
+        evidence: { screenshotUrl: "https://cdn/same.png" },
+      }),
+      step({
+        stepIndex: 1,
+        evidence: { screenshotUrl: "https://cdn/same.png" },
+      }),
     ]);
     expect(found).toHaveLength(1);
   });

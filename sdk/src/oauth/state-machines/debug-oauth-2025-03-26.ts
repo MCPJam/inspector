@@ -44,10 +44,7 @@ import {
   mergeHeadersForAuthServer,
   normalizeHeaders,
 } from "./shared/headers.js";
-import {
-  generateRandomString,
-  generateCodeChallenge,
-} from "./shared/pkce.js";
+import { generateRandomString, generateCodeChallenge } from "./shared/pkce.js";
 import { AUTHORIZATION_SERVER_METADATA_MISSING_ISSUER } from "./shared/required-metadata.js";
 import {
   buildInitializeRequestBody,
@@ -77,8 +74,7 @@ export type { OAuthFlowStep, OAuthFlowState };
 export { EMPTY_OAUTH_FLOW_STATE };
 
 // Configuration for creating the state machine (2025-03-26 specific)
-export interface DebugOAuthStateMachineConfig
-  extends BaseOAuthStateMachineConfig {
+export interface DebugOAuthStateMachineConfig extends BaseOAuthStateMachineConfig {
   registrationStrategy?: RegistrationStrategy2025_03_26; // dcr | preregistered only
 }
 
@@ -89,7 +85,7 @@ export interface DebugOAuthStateMachineConfig
  */
 export function buildActions_2025_03_26(
   flowState: OAuthFlowState,
-  registrationStrategy: "dcr" | "preregistered",
+  registrationStrategy: "dcr" | "preregistered"
 ): DiagramAction[] {
   return buildOAuthSequenceDiagramActions(flowState, registrationStrategy, {
     protocolVersion: "2025-03-26",
@@ -130,7 +126,7 @@ function buildAuthServerMetadataUrls(serverUrl: string): string[] {
 
 // Factory function to create the 2025-03-26 state machine
 export const createDebugOAuthStateMachine = (
-  config: DebugOAuthStateMachineConfig,
+  config: DebugOAuthStateMachineConfig
 ): OAuthStateMachine => {
   const {
     state: initialState,
@@ -162,25 +158,23 @@ export const createDebugOAuthStateMachine = (
   // site and keeps its literal.)
   const mcpProtocolVersionHeader = resolveEmulatedMcpVersion(
     emulation,
-    "2025-03-26",
+    "2025-03-26"
   );
   const initializeProtocolVersion = resolveEmulatedMcpVersion(
     emulation,
-    resolveInitializeProtocolVersion("2025-03-26"),
+    resolveInitializeProtocolVersion("2025-03-26")
   );
   const sendResource = shouldSendResourceIndicator(emulation);
   const dynamicRegistrationDefaults = applyEmulationToDcrMetadata(
     dynamicRegistration ?? {},
-    emulation,
+    emulation
   );
 
   if (
     registrationStrategy === "dcr" &&
     !dynamicRegistrationDefaults.client_name
   ) {
-    throw new Error(
-      "Dynamic registration metadata must include client_name",
-    );
+    throw new Error("Dynamic registration metadata must include client_name");
   }
 
   // Note: Unlike the 2025-06-18 and 2025-11-25 machines, this spec version
@@ -224,9 +218,10 @@ export const createDebugOAuthStateMachine = (
       resolvePreregisteredClientAuth(clientSecret);
     const preregInfo: Record<string, any> = {
       "Client ID": clientId,
-      "Client Secret": clientSecret || hasClientSecret
-        ? "Configured"
-        : "Not provided (public client)",
+      "Client Secret":
+        clientSecret || hasClientSecret
+          ? "Configured"
+          : "Not provided (public client)",
       "Token Auth Method": tokenEndpointAuthMethod,
       Note: note,
     };
@@ -240,7 +235,7 @@ export const createDebugOAuthStateMachine = (
         "received_client_credentials",
         "preregistered-fallback",
         "Pre-registered Client",
-        preregInfo,
+        preregInfo
       ),
     };
   };
@@ -297,7 +292,7 @@ export const createDebugOAuthStateMachine = (
                     clientName: "MCP Inspector",
                     clientVersion: "1.0.0",
                     id: 1,
-                  }),
+                  })
                 ),
               });
 
@@ -338,7 +333,7 @@ export const createDebugOAuthStateMachine = (
                         {
                           message: "Server allows anonymous access",
                           note: "Proceeding with OAuth discovery for authenticated features",
-                        },
+                        }
                       )
                     : state.infoLogs;
 
@@ -347,7 +342,7 @@ export const createDebugOAuthStateMachine = (
                     state,
                     infoLogs,
                     "discovery_start",
-                    responseData,
+                    responseData
                   );
                 }
 
@@ -365,7 +360,7 @@ export const createDebugOAuthStateMachine = (
                 });
                 throw new UnexpectedProbeStatusError(
                   probe.message,
-                  response.status,
+                  response.status
                 );
               }
             } catch (error) {
@@ -375,7 +370,7 @@ export const createDebugOAuthStateMachine = (
                 throw error;
               }
               throw new Error(
-                `Failed to request MCP server: ${error instanceof Error ? error.message : String(error)}`,
+                `Failed to request MCP server: ${error instanceof Error ? error.message : String(error)}`
               );
             }
             break;
@@ -418,7 +413,7 @@ export const createDebugOAuthStateMachine = (
             }
 
             const urlsToTry = buildAuthServerMetadataUrls(
-              state.authorizationServerUrl,
+              state.authorizationServerUrl
             );
             let authServerMetadata = null;
             let finalResponseData: any = null;
@@ -429,7 +424,7 @@ export const createDebugOAuthStateMachine = (
                   customHeaders,
                   {
                     "MCP-Protocol-Version": "2025-03-26",
-                  },
+                  }
                 );
 
                 const updatedHistoryForRetry = [...(state.httpHistory || [])];
@@ -472,7 +467,7 @@ export const createDebugOAuthStateMachine = (
             // If discovery failed, use fallback endpoints
             if (!authServerMetadata) {
               const baseUrl = buildAuthorizationBaseUrl(
-                state.authorizationServerUrl,
+                state.authorizationServerUrl
               );
               authServerMetadata = {
                 issuer: baseUrl,
@@ -496,7 +491,7 @@ export const createDebugOAuthStateMachine = (
                   "Token Endpoint": authServerMetadata.token_endpoint,
                   "Registration Endpoint":
                     authServerMetadata.registration_endpoint,
-                },
+                }
               );
 
               updateState({
@@ -510,25 +505,23 @@ export const createDebugOAuthStateMachine = (
 
             // Validate required AS metadata fields
             if (!authServerMetadata.issuer) {
-              throw new Error(
-                AUTHORIZATION_SERVER_METADATA_MISSING_ISSUER,
-              );
+              throw new Error(AUTHORIZATION_SERVER_METADATA_MISSING_ISSUER);
             }
             if (!authServerMetadata.authorization_endpoint) {
               throw new Error(
-                "Authorization server metadata missing 'authorization_endpoint'",
+                "Authorization server metadata missing 'authorization_endpoint'"
               );
             }
             if (!authServerMetadata.token_endpoint) {
               throw new Error(
-                "Authorization server metadata missing 'token_endpoint'",
+                "Authorization server metadata missing 'token_endpoint'"
               );
             }
             if (
               !authServerMetadata.response_types_supported?.includes("code")
             ) {
               throw new Error(
-                "Authorization server does not support 'code' response type",
+                "Authorization server does not support 'code' response type"
               );
             }
 
@@ -558,7 +551,7 @@ export const createDebugOAuthStateMachine = (
               !supportedMethods.includes("S256")
             ) {
               console.warn(
-                "Authorization server may not support PKCE S256 (REQUIRED for 2025-03-26 spec)",
+                "Authorization server may not support PKCE S256 (REQUIRED for 2025-03-26 spec)"
               );
             }
 
@@ -597,9 +590,10 @@ export const createDebugOAuthStateMachine = (
                 resolvePreregisteredClientAuth(clientSecret);
               const preregInfo: Record<string, any> = {
                 "Client ID": clientId,
-                "Client Secret": clientSecret || hasClientSecret
-                  ? "Configured"
-                  : "Not provided (public client)",
+                "Client Secret":
+                  clientSecret || hasClientSecret
+                    ? "Configured"
+                    : "Not provided (public client)",
                 "Token Auth Method": tokenEndpointAuthMethod,
                 Note: "Using pre-registered client credentials (skipped DCR)",
               };
@@ -609,7 +603,7 @@ export const createDebugOAuthStateMachine = (
                 "received_client_credentials",
                 "dcr",
                 "Pre-registered Client",
-                preregInfo,
+                preregInfo
               );
 
               updateState({
@@ -630,14 +624,16 @@ export const createDebugOAuthStateMachine = (
                 supportedScopes: scopesSupported,
               });
 
-              const registrationRequest = buildDynamicClientRegistrationRequest({
-                registrationEndpoint:
-                  state.authorizationServerMetadata.registration_endpoint,
-                redirectUri,
-                dynamicRegistrationDefaults,
-                scope: requestedScopeValue,
-                customHeaders,
-              });
+              const registrationRequest = buildDynamicClientRegistrationRequest(
+                {
+                  registrationEndpoint:
+                    state.authorizationServerMetadata.registration_endpoint,
+                  redirectUri,
+                  dynamicRegistrationDefaults,
+                  scope: requestedScopeValue,
+                  customHeaders,
+                }
+              );
 
               updateState({
                 currentStep: "request_client_registration",
@@ -665,10 +661,9 @@ export const createDebugOAuthStateMachine = (
                 return;
               }
 
-              const fallbackClient =
-                await loadFallbackPreregisteredClient(
-                  "Authorization server did not advertise registration_endpoint; using pre-registered client credentials.",
-                );
+              const fallbackClient = await loadFallbackPreregisteredClient(
+                "Authorization server did not advertise registration_endpoint; using pre-registered client credentials."
+              );
 
               if (!fallbackClient) {
                 updateState({
@@ -682,8 +677,7 @@ export const createDebugOAuthStateMachine = (
                 currentStep: "received_client_credentials",
                 clientId: fallbackClient.clientId,
                 clientSecret: fallbackClient.clientSecret,
-                tokenEndpointAuthMethod:
-                  fallbackClient.tokenEndpointAuthMethod,
+                tokenEndpointAuthMethod: fallbackClient.tokenEndpointAuthMethod,
                 infoLogs: fallbackClient.infoLogs,
                 error: undefined,
                 isInitiatingAuth: false,
@@ -729,7 +723,7 @@ export const createDebugOAuthStateMachine = (
                 }
 
                 const fallbackClient = await loadFallbackPreregisteredClient(
-                  dcr.fallbackNote,
+                  dcr.fallbackNote
                 );
 
                 if (!fallbackClient) {
@@ -773,7 +767,7 @@ export const createDebugOAuthStateMachine = (
                 "received_client_credentials",
                 "dcr",
                 "Dynamic Client Registration",
-                dcr.infoLogData,
+                dcr.infoLogData
               );
 
               updateState({
@@ -781,7 +775,7 @@ export const createDebugOAuthStateMachine = (
                 clientId: dcr.credentials.clientId,
                 clientSecret: dcr.credentials.clientSecret,
                 tokenEndpointAuthMethod: normalizeRegisteredClientAuthMethod(
-                  dcr.clientInfo,
+                  dcr.clientInfo
                 ),
                 lastResponse: dcr.response,
                 httpHistory: dcr.httpHistory,
@@ -812,7 +806,7 @@ export const createDebugOAuthStateMachine = (
                         "(omitted — emulated client does not send RFC 8707 resource)",
                     }),
                 note: "PKCE is REQUIRED for all clients in 2025-03-26 spec",
-              },
+              }
             );
 
             updateState({
@@ -837,14 +831,14 @@ export const createDebugOAuthStateMachine = (
             }
 
             const authUrl = new URL(
-              state.authorizationServerMetadata.authorization_endpoint,
+              state.authorizationServerMetadata.authorization_endpoint
             );
             authUrl.searchParams.set("response_type", "code");
             authUrl.searchParams.set("client_id", state.clientId);
             authUrl.searchParams.set("redirect_uri", redirectUri);
             authUrl.searchParams.set(
               "code_challenge",
-              state.codeChallenge || "",
+              state.codeChallenge || ""
             );
             authUrl.searchParams.set("code_challenge_method", "S256");
             authUrl.searchParams.set("state", state.state || "");
@@ -868,7 +862,7 @@ export const createDebugOAuthStateMachine = (
               "Authorization URL",
               {
                 url: authUrl.toString(),
-              },
+              }
             );
 
             updateState({
@@ -915,7 +909,7 @@ export const createDebugOAuthStateMachine = (
               clientSecret: state.clientSecret,
               tokenEndpointAuthMethod: resolveEmulatedTokenAuthMethod(
                 emulation,
-                state.tokenEndpointAuthMethod,
+                state.tokenEndpointAuthMethod
               ),
             });
 
@@ -978,7 +972,7 @@ export const createDebugOAuthStateMachine = (
 
             if (!state.codeVerifier) {
               throw new Error(
-                "PKCE code_verifier is missing - REQUIRED by 2025-03-26 spec for token exchange",
+                "PKCE code_verifier is missing - REQUIRED by 2025-03-26 spec for token exchange"
               );
             }
 
@@ -988,7 +982,7 @@ export const createDebugOAuthStateMachine = (
                 clientSecret: state.clientSecret,
                 tokenEndpointAuthMethod: resolveEmulatedTokenAuthMethod(
                   emulation,
-                  state.tokenEndpointAuthMethod,
+                  state.tokenEndpointAuthMethod
                 ),
               });
 
@@ -1019,7 +1013,7 @@ export const createDebugOAuthStateMachine = (
                     ...clientAuth.headers,
                   },
                   body: tokenRequestBody.toString(),
-                },
+                }
               );
 
               const tokenResponseData = {
@@ -1055,7 +1049,7 @@ export const createDebugOAuthStateMachine = (
                 (log) =>
                   log.id !== "auth-code" &&
                   log.id !== "oauth-tokens" &&
-                  log.id !== "token",
+                  log.id !== "token"
               );
 
               let tokenInfoLogs = existingLogs;
@@ -1123,7 +1117,7 @@ export const createDebugOAuthStateMachine = (
                       : [formatted.aud];
 
                     const isValidAudience = audArray.some(
-                      (aud: string) => aud === expectedResource,
+                      (aud: string) => aud === expectedResource
                     );
 
                     audienceNote._validation = {
@@ -1260,7 +1254,7 @@ export const createDebugOAuthStateMachine = (
                 "Protocol Version": "2025-03-26",
                 Client: "MCP Inspector v1.0.0",
                 Endpoint: state.serverUrl,
-              },
+              }
             );
 
             updateState({
@@ -1303,7 +1297,7 @@ export const createDebugOAuthStateMachine = (
                     clientName: "MCP Inspector",
                     clientVersion: "1.0.0",
                     id: 2,
-                  }),
+                  })
                 ),
               });
 
@@ -1380,7 +1374,7 @@ export const createDebugOAuthStateMachine = (
                       const endpoint = sseBody.endpoint;
                       const fullEndpoint = new URL(
                         endpoint,
-                        state.serverUrl,
+                        state.serverUrl
                       ).toString();
 
                       const httpSseInfoLogs = addInfoLog(
@@ -1398,7 +1392,7 @@ export const createDebugOAuthStateMachine = (
                           "How It Works":
                             "Client connected via GET for SSE stream. Subsequent requests use POST to: " +
                             fullEndpoint,
-                        },
+                        }
                       );
 
                       updateState({
@@ -1473,7 +1467,7 @@ export const createDebugOAuthStateMachine = (
                   "authenticated_mcp_request",
                   "mcp-protocol",
                   "MCP Server Information",
-                  protocolInfo,
+                  protocolInfo
                 );
               } else if (isSSE) {
                 mcpInfoLogs = addInfoLog(
@@ -1489,7 +1483,7 @@ export const createDebugOAuthStateMachine = (
                     Events: response.body?.events
                       ? `${response.body.events.length} events parsed`
                       : "No events parsed",
-                  },
+                  }
                 );
               } else if (mcpResponse?.result?.protocolVersion) {
                 const protocolInfo: Record<string, any> = {
@@ -1515,7 +1509,7 @@ export const createDebugOAuthStateMachine = (
                   "authenticated_mcp_request",
                   "mcp-protocol",
                   "MCP Server Information",
-                  protocolInfo,
+                  protocolInfo
                 );
               }
 
@@ -1563,7 +1557,7 @@ export const createDebugOAuthStateMachine = (
                   request: currentState.lastRequest,
                   error: errorDetails,
                 },
-                { level: "error", error: errorDetails },
+                { level: "error", error: errorDetails }
               );
 
               updateState({
@@ -1598,12 +1592,12 @@ export const createDebugOAuthStateMachine = (
             response: currentState.lastResponse,
             error: errorDetails,
           },
-          { level: "error", error: errorDetails },
+          { level: "error", error: errorDetails }
         );
 
         const updatedHistory = markLatestHttpEntryAsError(
           currentState.httpHistory,
-          errorDetails,
+          errorDetails
         );
 
         const updates: Partial<OAuthFlowState> = {

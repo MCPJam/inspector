@@ -54,7 +54,10 @@ describe("S232 missing _meta fields get HTTP 400", () => {
     expect(check.error?.message).toBe(
       `MCPJam sent tools/list with no ${NAME} in _meta. The server refused it with -32602 but HTTP 200. ${RULE}`
     );
-    expect(check.details).toMatchObject({ httpStatus: 200, jsonRpcCode: -32602 });
+    expect(check.details).toMatchObject({
+      httpStatus: 200,
+      jsonRpcCode: -32602,
+    });
   });
 
   it("F2: fails when the server serves the request", async () => {

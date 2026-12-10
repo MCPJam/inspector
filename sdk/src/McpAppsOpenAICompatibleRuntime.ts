@@ -175,7 +175,7 @@ type PendingCall = {
   const dispatchSetGlobals = (globals: Record<string, unknown>): void => {
     try {
       window.dispatchEvent(
-        new CustomEvent("openai:set_globals", { detail: { globals } }),
+        new CustomEvent("openai:set_globals", { detail: { globals } })
       );
     } catch {
       // silent — CustomEvent should always succeed in a real DOM
@@ -193,7 +193,7 @@ type PendingCall = {
    */
   const sendRequest = (
     method: string,
-    params: Record<string, unknown>,
+    params: Record<string, unknown>
   ): { id: string } => {
     const id = `${REQUEST_ID_PREFIX}${++callId}`;
     window.parent.postMessage({ jsonrpc: "2.0", id, method, params }, "*");
@@ -205,11 +205,11 @@ type PendingCall = {
    */
   const sendNotification = (
     method: string,
-    params?: Record<string, unknown>,
+    params?: Record<string, unknown>
   ): void => {
     window.parent.postMessage(
       { jsonrpc: "2.0", method, params: params ?? {} },
-      "*",
+      "*"
     );
   };
 
@@ -247,7 +247,7 @@ type PendingCall = {
         const docEl = document.documentElement;
         contentHeight = Math.max(
           docEl ? docEl.scrollHeight : 0,
-          document.body ? document.body.scrollHeight : 0,
+          document.body ? document.body.scrollHeight : 0
         );
       }
       postHeight(Math.ceil(contentHeight));
@@ -322,7 +322,7 @@ type PendingCall = {
      */
     openaiAPI.callTool = function (
       name: string,
-      args: Record<string, unknown> = {},
+      args: Record<string, unknown> = {}
     ): Promise<unknown> {
       const { id } = sendRequest("tools/call", {
         name,
@@ -399,7 +399,7 @@ type PendingCall = {
      */
     const displayModeMode = capabilities.requestDisplayMode;
     openaiAPI.requestDisplayMode = function (
-      options: { mode?: string; maxHeight?: number | null } = {},
+      options: { mode?: string; maxHeight?: number | null } = {}
     ): { mode: string } {
       const requested = options.mode || "inline";
       // `fullscreen-only` is the Copilot intent: fullscreen is the
@@ -440,7 +440,7 @@ type PendingCall = {
       openaiAPI.widgetState = state;
       window.parent.postMessage(
         { type: "openai:setWidgetState", toolId, state },
-        "*",
+        "*"
       );
       dispatchSetGlobals({ widgetState: state });
     };
@@ -450,19 +450,17 @@ type PendingCall = {
     /**
      * Override the fullscreen "Open in <App>" target.
      */
-    openaiAPI.setOpenInAppUrl = function (options: {
-      href?: string;
-    }): void {
+    openaiAPI.setOpenInAppUrl = function (options: { href?: string }): void {
       const href = options?.href;
       const trimmedHref = typeof href === "string" ? href.trim() : "";
       if (!trimmedHref) {
         throw new Error(
-          'href is required for setOpenInAppUrl. Usage: setOpenInAppUrl({ href: "https://..." })',
+          'href is required for setOpenInAppUrl. Usage: setOpenInAppUrl({ href: "https://..." })'
         );
       }
       window.parent.postMessage(
         { type: "openai:setOpenInAppUrl", toolId, href: trimmedHref },
-        "*",
+        "*"
       );
     };
   }
@@ -506,9 +504,7 @@ type PendingCall = {
     /**
      * Upload a file (image) to the host. Returns a fileId for later retrieval.
      */
-    openaiAPI.uploadFile = function (
-      file: File,
-    ): Promise<{ fileId: string }> {
+    openaiAPI.uploadFile = function (file: File): Promise<{ fileId: string }> {
       const ALLOWED_TYPES = ["image/png", "image/jpeg", "image/webp"];
       const MAX_SIZE = 20 * 1024 * 1024; // 20 MB
 
@@ -518,15 +514,13 @@ type PendingCall = {
       if (!ALLOWED_TYPES.includes(file.type)) {
         return Promise.reject(
           new Error(
-            `Unsupported file type: ${file.type}. Allowed: ${ALLOWED_TYPES.join(", ")}`,
-          ),
+            `Unsupported file type: ${file.type}. Allowed: ${ALLOWED_TYPES.join(", ")}`
+          )
         );
       }
       if (file.size > MAX_SIZE) {
         return Promise.reject(
-          new Error(
-            `File too large. Maximum size: ${MAX_SIZE / 1024 / 1024}MB`,
-          ),
+          new Error(`File too large. Maximum size: ${MAX_SIZE / 1024 / 1024}MB`)
         );
       }
 
@@ -553,7 +547,7 @@ type PendingCall = {
               mimeType: file.type,
               fileName: file.name,
             },
-            "*",
+            "*"
           );
         };
         reader.onerror = () => {
@@ -600,7 +594,7 @@ type PendingCall = {
             toolId,
             fileId: options.fileId,
           },
-          "*",
+          "*"
         );
 
         setTimeout(() => {
@@ -620,7 +614,7 @@ type PendingCall = {
      * conflicts with AppBridge's JSON-RPC request handling.
      */
     openaiAPI.requestCheckout = (
-      session: Record<string, unknown>,
+      session: Record<string, unknown>
     ): Promise<unknown> => {
       const id = ++callId;
       sendNotification("openai/requestCheckout", { ...session, callId: id });
@@ -678,8 +672,8 @@ type PendingCall = {
             new Error(
               typeof data.error === "string"
                 ? data.error
-                : (data.error?.message ?? "Unknown error"),
-            ),
+                : (data.error?.message ?? "Unknown error")
+            )
           );
         } else {
           pending.resolve(data.result);
@@ -712,8 +706,9 @@ type PendingCall = {
           // toolOutput, which is the structured result the widget renders).
           // Surface it here when present so widgets can read timestamps,
           // source IDs, etc. without rummaging in toolOutput.
-          const meta =
-            (params as { _meta?: Record<string, unknown> } | undefined)?._meta;
+          const meta = (
+            params as { _meta?: Record<string, unknown> } | undefined
+          )?._meta;
           const detail: Record<string, unknown> = { toolOutput: params };
           if (meta && typeof meta === "object") {
             openaiAPI.toolResponseMetadata = meta;
@@ -747,8 +742,8 @@ type PendingCall = {
                 new Error(
                   typeof params.error === "string"
                     ? params.error
-                    : "Checkout failed",
-                ),
+                    : "Checkout failed"
+                )
               );
             } else {
               pending.resolve(params.result);

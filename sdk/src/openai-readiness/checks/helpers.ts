@@ -79,7 +79,7 @@ export const MISSING_INPUT_DETAIL_KEY = "missingInput";
 /** Build the `details` payload for a `not-evaluated` finding with a named gap. */
 export function missingInput(
   name: string,
-  extra?: Record<string, unknown>,
+  extra?: Record<string, unknown>
 ): Record<string, unknown> {
   return { ...extra, [MISSING_INPUT_DETAIL_KEY]: name };
 }

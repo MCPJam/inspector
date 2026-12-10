@@ -47,16 +47,20 @@ describe("conformance_run_triggered: one event per top-level run", () => {
         serverUrl: CLOSED,
         checkIds: ["server-initialize"],
         checkTimeout: 2_000,
-      }).run(),
+      }).run()
     );
-    await settle(new MCPAppsConformanceTest({ url: CLOSED, timeout: 2_000 }).run());
-    await settle(new MCPTasksConformanceTest({ url: CLOSED, timeout: 2_000 }).run());
+    await settle(
+      new MCPAppsConformanceTest({ url: CLOSED, timeout: 2_000 }).run()
+    );
+    await settle(
+      new MCPTasksConformanceTest({ url: CLOSED, timeout: 2_000 }).run()
+    );
     await settle(
       new OAuthConformanceTest({
         ...oauthFlow,
         serverUrl: CLOSED,
         fetchFn: notFound,
-      }).run(),
+      }).run()
     );
     expect(sources()).toEqual(["sdk", "sdk", "sdk", "sdk"]);
 
@@ -67,21 +71,21 @@ describe("conformance_run_triggered: one event per top-level run", () => {
         checkIds: ["server-initialize"],
         checkTimeout: 2_000,
         __suppressTelemetry: true,
-      }).run(),
+      }).run()
     );
     await settle(
       new MCPAppsConformanceTest({
         url: CLOSED,
         timeout: 2_000,
         __suppressTelemetry: true,
-      }).run(),
+      }).run()
     );
     await settle(
       new MCPTasksConformanceTest({
         url: CLOSED,
         timeout: 2_000,
         __suppressTelemetry: true,
-      }).run(),
+      }).run()
     );
     await settle(
       new OAuthConformanceTest({
@@ -89,7 +93,7 @@ describe("conformance_run_triggered: one event per top-level run", () => {
         serverUrl: CLOSED,
         fetchFn: notFound,
         __suppressTelemetry: true,
-      }).run(),
+      }).run()
     );
     expect(capture).not.toHaveBeenCalled();
   });
@@ -103,7 +107,7 @@ describe("conformance_run_triggered: one event per top-level run", () => {
           { label: "a", checkIds: ["server-initialize"], checkTimeout: 2_000 },
           { label: "b", checkIds: ["server-initialize"], checkTimeout: 2_000 },
         ],
-      }).run(),
+      }).run()
     );
     expect(protocolRuns).toHaveBeenCalledTimes(2);
     expect(sources()).toEqual(["sdk"]);
@@ -114,7 +118,7 @@ describe("conformance_run_triggered: one event per top-level run", () => {
       new MCPAppsConformanceSuite({
         target: { url: CLOSED, timeout: 2_000 },
         runs: [{ label: "a" }, { label: "b" }],
-      }).run(),
+      }).run()
     );
     expect(appsRuns).toHaveBeenCalledTimes(2);
     expect(sources()).toEqual(["sdk"]);
@@ -129,7 +133,7 @@ describe("conformance_run_triggered: one event per top-level run", () => {
           { ...oauthFlow, label: "a" },
           { ...oauthFlow, label: "b" },
         ],
-      }).run(),
+      }).run()
     );
     expect(oauthRuns).toHaveBeenCalledTimes(2);
     expect(sources()).toEqual(["sdk"]);
@@ -141,7 +145,7 @@ describe("conformance_run_triggered: one event per top-level run", () => {
         serverUrl: CLOSED,
         runs: [{ checkIds: ["server-initialize"], checkTimeout: 2_000 }],
         __suppressTelemetry: true,
-      }).run(),
+      }).run()
     );
     expect(capture).not.toHaveBeenCalled();
   });
@@ -154,7 +158,10 @@ describe("conformance_run_triggered: one event per top-level run", () => {
       suites: ["protocol", "apps"] as ("protocol" | "apps")[],
       // A pinned version runs the suites without a first connection.
       protocolVersion: "2025-06-18" as const,
-      protocol: { checkIds: ["server-initialize" as const], checkTimeout: 2_000 },
+      protocol: {
+        checkIds: ["server-initialize" as const],
+        checkTimeout: 2_000,
+      },
     };
     await runConformance(config);
     expect(protocolRuns).toHaveBeenCalledTimes(1);

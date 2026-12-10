@@ -95,8 +95,10 @@ export async function startEvalRun(
           );
         return receipt;
       },
-      (error) => error.status >= 500 ||
-        (error.status === 429 && (error.retryAfterMs ?? 0) < deadlineAt - Date.now()),
+      (error) =>
+        error.status >= 500 ||
+        (error.status === 429 &&
+          (error.retryAfterMs ?? 0) < deadlineAt - Date.now()),
       undefined,
       async () => {
         const headers = new Headers(credential.auth.headers);
@@ -118,12 +120,21 @@ export async function startEvalRun(
     if (isMcpjamDeploymentError(error)) throw error;
     if (error instanceof ReportingHttpError && error.status < 500) {
       const details = error.body.details;
-      const detailCode = details && typeof details === "object"
-        ? "reason" in details && typeof details.reason === "string" ? details.reason
-          : "code" in details && typeof details.code === "string" ? details.code : undefined
-        : undefined;
-      const code = detailCode ?? (typeof error.body.code === "string" ? error.body.code
-        : Object.entries(V1_ERROR_STATUS).find(([, status]) => status === error.status)?.[0] ?? "INTERNAL_ERROR");
+      const detailCode =
+        details && typeof details === "object"
+          ? "reason" in details && typeof details.reason === "string"
+            ? details.reason
+            : "code" in details && typeof details.code === "string"
+              ? details.code
+              : undefined
+          : undefined;
+      const code =
+        detailCode ??
+        (typeof error.body.code === "string"
+          ? error.body.code
+          : (Object.entries(V1_ERROR_STATUS).find(
+              ([, status]) => status === error.status
+            )?.[0] ?? "INTERNAL_ERROR"));
       throw new EvalRunStartError(
         refusalMessages[code] ??
           "MCPJam refused to start the eval. Check your credentials and try again.",

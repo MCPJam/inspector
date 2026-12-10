@@ -1911,7 +1911,13 @@ describe("HostRunner", () => {
         })
       ).toEqual({
         type: "content",
-        value: [{ type: "file", mediaType: "image/png", data: { type: "data", data: "aGVsbG8=" } }],
+        value: [
+          {
+            type: "file",
+            mediaType: "image/png",
+            data: { type: "data", data: "aGVsbG8=" },
+          },
+        ],
       });
     });
 
@@ -2076,7 +2082,9 @@ describe("HostRunner reasoning effort", () => {
     });
     await runner.run("hi");
     const args = (generateText as any).mock.calls.at(-1)[0];
-    expect(args.providerOptions).toEqual({ openai: { reasoningEffort: "high" } });
+    expect(args.providerOptions).toEqual({
+      openai: { reasoningEffort: "high" },
+    });
     expect(args).not.toHaveProperty("temperature");
     expect(runner.getReasoningEffort()).toBe("high");
   });

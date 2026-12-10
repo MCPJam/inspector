@@ -71,7 +71,10 @@ export function applyFieldEdit(
       return { ok: false, message: "Give `value` or `remove`, not both." };
     }
   } else if (edit.value === undefined) {
-    return { ok: false, message: "Give the new `value`, or `remove` to drop the path." };
+    return {
+      ok: false,
+      message: "Give the new `value`, or `remove` to drop the path.",
+    };
   }
   const root: Obj = structuredClone(definition) as Obj;
   const parents: Obj[] = [root];

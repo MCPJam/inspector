@@ -236,7 +236,7 @@ describe("OAuth state machine regressions", () => {
     expect(state.currentStep).toBe("request_client_registration");
     expect(state.clientId).toBeUndefined();
     expect(state.error).toBe(
-      "Dynamic Client Registration failed (400). Configure a pre-registered client or enable DCR on the authorization server.",
+      "Dynamic Client Registration failed (400). Configure a pre-registered client or enable DCR on the authorization server."
     );
     expect(state.isInitiatingAuth).toBe(false);
   });
@@ -310,11 +310,7 @@ describe("OAuth state machine regressions", () => {
     expect(state.isInitiatingAuth).toBe(false);
   });
 
-  it.each<OAuthProtocolVersion>([
-    "2025-03-26",
-    "2025-06-18",
-    "2025-11-25",
-  ])(
+  it.each<OAuthProtocolVersion>(["2025-03-26", "2025-06-18", "2025-11-25"])(
     "lets preregistered %s public clients proceed even when the AS omits 'none'",
     async (protocolVersion) => {
       // CLI flows that worked pre-PR (e.g. --client-id only against an AS that
@@ -357,52 +353,51 @@ describe("OAuth state machine regressions", () => {
       expect(state.clientSecret).toBeUndefined();
       expect(state.tokenEndpointAuthMethod).toBe("none");
       expect(state.error).toBeUndefined();
-    },
+    }
   );
 
-  it.each<OAuthProtocolVersion>([
-    "2025-03-26",
-    "2025-06-18",
-    "2025-11-25",
-  ])("allows preregistered %s public clients when none is supported", async (protocolVersion) => {
-    let state = {
-      ...EMPTY_OAUTH_FLOW_STATE,
-      currentStep: "received_authorization_server_metadata" as const,
-      authorizationServerMetadata: {
-        issuer: "https://auth.example.com",
-        authorization_endpoint: "https://auth.example.com/authorize",
-        token_endpoint: "https://auth.example.com/token",
-        response_types_supported: ["code"],
-        token_endpoint_auth_methods_supported: ["none"],
-      } as any,
-      infoLogs: [],
-      isInitiatingAuth: true,
-    };
+  it.each<OAuthProtocolVersion>(["2025-03-26", "2025-06-18", "2025-11-25"])(
+    "allows preregistered %s public clients when none is supported",
+    async (protocolVersion) => {
+      let state = {
+        ...EMPTY_OAUTH_FLOW_STATE,
+        currentStep: "received_authorization_server_metadata" as const,
+        authorizationServerMetadata: {
+          issuer: "https://auth.example.com",
+          authorization_endpoint: "https://auth.example.com/authorize",
+          token_endpoint: "https://auth.example.com/token",
+          response_types_supported: ["code"],
+          token_endpoint_auth_methods_supported: ["none"],
+        } as any,
+        infoLogs: [],
+        isInitiatingAuth: true,
+      };
 
-    const machine = createOAuthStateMachine({
-      protocolVersion,
-      registrationStrategy: "preregistered" as any,
-      state,
-      getState: () => state,
-      updateState: (updates) => {
-        state = { ...state, ...updates };
-      },
-      serverUrl: SERVER_URL,
-      serverName: "Test Server",
-      redirectUrl: REDIRECT_URI,
-      requestExecutor: jest.fn(),
-      loadPreregisteredCredentials: jest.fn().mockResolvedValue({
-        clientId: "configured-client-id",
-      }),
-    });
+      const machine = createOAuthStateMachine({
+        protocolVersion,
+        registrationStrategy: "preregistered" as any,
+        state,
+        getState: () => state,
+        updateState: (updates) => {
+          state = { ...state, ...updates };
+        },
+        serverUrl: SERVER_URL,
+        serverName: "Test Server",
+        redirectUrl: REDIRECT_URI,
+        requestExecutor: jest.fn(),
+        loadPreregisteredCredentials: jest.fn().mockResolvedValue({
+          clientId: "configured-client-id",
+        }),
+      });
 
-    await machine.proceedToNextStep();
+      await machine.proceedToNextStep();
 
-    expect(state.currentStep).toBe("received_client_credentials");
-    expect(state.clientId).toBe("configured-client-id");
-    expect(state.tokenEndpointAuthMethod).toBe("none");
-    expect(state.error).toBeUndefined();
-  });
+      expect(state.currentStep).toBe("received_client_credentials");
+      expect(state.clientId).toBe("configured-client-id");
+      expect(state.tokenEndpointAuthMethod).toBe("none");
+      expect(state.error).toBeUndefined();
+    }
+  );
 
   it.each<[boolean | undefined, boolean | string]>([
     [true, true],
@@ -474,7 +469,7 @@ describe("OAuth state machine regressions", () => {
         (log) => log.id === "cimd-support"
       );
       expect(cimdSupport?.data["CIMD Supported"]).toBe(expectedRow);
-    },
+    }
   );
 
   // Regression (Codex review, PR #3138): a strict-conformance 2xx registration
@@ -540,7 +535,7 @@ describe("OAuth state machine regressions", () => {
 
       expect(state.error).toBeTruthy();
       expect(state.isInitiatingAuth).toBe(false);
-    },
+    }
   );
 
   // Regression for #2119: the OAuth `resource` indicator must honour the
@@ -549,9 +544,7 @@ describe("OAuth state machine regressions", () => {
   // server URL. The authorization request and token request must also agree.
   const RESOURCE_URN = "urn:example:my-resource";
 
-  const seedAuthorizationStart = (
-    resourceMetadata?: { resource: string },
-  ) => ({
+  const seedAuthorizationStart = (resourceMetadata?: { resource: string }) => ({
     ...EMPTY_OAUTH_FLOW_STATE,
     currentStep: "received_client_credentials" as const,
     serverUrl: SERVER_URL,
@@ -602,7 +595,7 @@ describe("OAuth state machine regressions", () => {
 
       const authUrl = new URL(state.authorizationUrl);
       expect(authUrl.searchParams.get("resource")).toBe(RESOURCE_URN);
-    },
+    }
   );
 
   it.each<OAuthProtocolVersion>(["2025-06-18", "2025-11-25"])(
@@ -633,7 +626,7 @@ describe("OAuth state machine regressions", () => {
       await machine.proceedToNextStep(); // prepare token request body
 
       expect(state.lastRequest?.body?.resource).toBe(RESOURCE_URN);
-    },
+    }
   );
 
   it.each<OAuthProtocolVersion>(["2025-06-18", "2025-11-25"])(
@@ -664,7 +657,7 @@ describe("OAuth state machine regressions", () => {
       await machine.proceedToNextStep(); // prepare token request body
 
       expect(state.lastRequest?.body?.resource).toBe(SERVER_URL);
-    },
+    }
   );
 
   // The debugger honors a PRM resource that strict clients (Quick OAuth, the
@@ -693,7 +686,7 @@ describe("OAuth state machine regressions", () => {
   const runResourceMetadataStep = async (
     protocolVersion: OAuthProtocolVersion,
     resource: string | undefined,
-    enforcement?: "warn" | "reject" | "reject-rfc9728",
+    enforcement?: "warn" | "reject" | "reject-rfc9728"
   ) => {
     let state: any = seedResourceMetadataFetch();
 
@@ -723,15 +716,13 @@ describe("OAuth state machine regressions", () => {
       const state = await runResourceMetadataStep(protocolVersion, SERVER_URL);
 
       expect(
-        state.infoLogs?.find(
-          (log: any) => log.id === "authorization-servers",
-        ),
+        state.infoLogs?.find((log: any) => log.id === "authorization-servers")
       ).toBeUndefined();
       expect(state.httpHistory.at(-1)?.response?.body).toEqual({
         resource: SERVER_URL,
         authorization_servers: ["https://auth.example.com"],
       });
-    },
+    }
   );
 
   it.each<OAuthProtocolVersion>(["2025-06-18", "2025-11-25"])(
@@ -739,16 +730,16 @@ describe("OAuth state machine regressions", () => {
     async (protocolVersion) => {
       const state = await runResourceMetadataStep(
         protocolVersion,
-        RESOURCE_URN,
+        RESOURCE_URN
       );
 
       expect(state.resourceMetadata?.resource).toBe(RESOURCE_URN);
       const warning = state.infoLogs?.find(
-        (log: any) => log.id === "resource-identifier-mismatch",
+        (log: any) => log.id === "resource-identifier-mismatch"
       );
       expect(warning).toBeDefined();
       expect(warning.level).toBe("warning");
-    },
+    }
   );
 
   it.each<OAuthProtocolVersion>(["2025-06-18", "2025-11-25"])(
@@ -759,10 +750,10 @@ describe("OAuth state machine regressions", () => {
       expect(state.resourceMetadata?.resource).toBe(SERVER_URL);
       expect(
         state.infoLogs?.find(
-          (log: any) => log.id === "resource-identifier-mismatch",
-        ),
+          (log: any) => log.id === "resource-identifier-mismatch"
+        )
       ).toBeUndefined();
-    },
+    }
   );
 
   it.each<OAuthProtocolVersion>(["2025-06-18", "2025-11-25"])(
@@ -770,7 +761,7 @@ describe("OAuth state machine regressions", () => {
     async (protocolVersion) => {
       const state = await runResourceMetadataStep(
         protocolVersion,
-        RESOURCE_URN,
+        RESOURCE_URN
       );
 
       expect(state.resourceIndicator).toEqual({
@@ -782,7 +773,7 @@ describe("OAuth state machine regressions", () => {
         rfc9728Reason: expect.stringContaining("https URL"),
         reason: expect.stringContaining("https URL"),
       });
-    },
+    }
   );
 
   it.each<OAuthProtocolVersion>(["2025-06-18", "2025-11-25"])(
@@ -794,7 +785,7 @@ describe("OAuth state machine regressions", () => {
       const state = await runResourceMetadataStep(
         protocolVersion,
         "https://mcp.example.com/v2/other",
-        "reject",
+        "reject"
       );
 
       expect(state.currentStep).toBe("received_resource_metadata");
@@ -803,10 +794,10 @@ describe("OAuth state machine regressions", () => {
       expect(state.resourceIndicator?.rfc9728Compliant).toBe(false);
       expect(
         state.infoLogs?.find(
-          (log: any) => log.id === "resource-identifier-mismatch",
-        )?.level,
+          (log: any) => log.id === "resource-identifier-mismatch"
+        )?.level
       ).toBe("warning");
-    },
+    }
   );
 
   it.each<OAuthProtocolVersion>(["2025-06-18", "2025-11-25"])(
@@ -815,12 +806,12 @@ describe("OAuth state machine regressions", () => {
       const state = await runResourceMetadataStep(
         protocolVersion,
         "https://mcp.example.com/v2/other",
-        "reject-rfc9728",
+        "reject-rfc9728"
       );
 
       expect(state.error).toMatch(/RFC 9728 conformance/);
       expect(state.currentStep).not.toBe("received_resource_metadata");
-    },
+    }
   );
 
   it.each<OAuthProtocolVersion>(["2025-06-18", "2025-11-25"])(
@@ -854,7 +845,7 @@ describe("OAuth state machine regressions", () => {
 
       expect(state.error).toMatch(/https scheme/);
       expect(state.currentStep).not.toBe("received_resource_metadata");
-    },
+    }
   );
 
   it.each<OAuthProtocolVersion>(["2025-06-18", "2025-11-25"])(
@@ -863,7 +854,7 @@ describe("OAuth state machine regressions", () => {
       const state = await runResourceMetadataStep(
         protocolVersion,
         RESOURCE_URN,
-        "reject",
+        "reject"
       );
 
       // The machine surfaces step failures via state.error, which the
@@ -872,7 +863,7 @@ describe("OAuth state machine regressions", () => {
       expect(state.error).toMatch(/https URL/);
       expect(state.currentStep).not.toBe("received_resource_metadata");
       expect(state.resourceIndicator).toBeUndefined();
-    },
+    }
   );
 
   it.each<OAuthProtocolVersion>(["2025-06-18", "2025-11-25"])(
@@ -881,12 +872,12 @@ describe("OAuth state machine regressions", () => {
       const state = await runResourceMetadataStep(
         protocolVersion,
         undefined,
-        "reject",
+        "reject"
       );
 
       expect(state.error).toMatch(/missing its required "resource"/);
       expect(state.currentStep).not.toBe("received_resource_metadata");
-    },
+    }
   );
 
   it.each<OAuthProtocolVersion>(["2025-06-18", "2025-11-25"])(
@@ -903,10 +894,10 @@ describe("OAuth state machine regressions", () => {
       });
       expect(
         state.infoLogs?.find(
-          (log: any) => log.id === "resource-identifier-mismatch",
-        )?.level,
+          (log: any) => log.id === "resource-identifier-mismatch"
+        )?.level
       ).toBe("warning");
-    },
+    }
   );
 
   it.each<OAuthProtocolVersion>(["2025-06-18", "2025-11-25"])(
@@ -915,13 +906,13 @@ describe("OAuth state machine regressions", () => {
       const state = await runResourceMetadataStep(
         protocolVersion,
         SERVER_URL,
-        "reject",
+        "reject"
       );
 
       expect(state.currentStep).toBe("received_resource_metadata");
       expect(state.resourceIndicator?.status).toBe("valid");
       expect(state.resourceIndicator?.value).toBe(SERVER_URL);
       expect(state.resourceIndicator?.rfc9728Compliant).toBe(true);
-    },
+    }
   );
 });

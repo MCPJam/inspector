@@ -116,12 +116,17 @@ export class MemoryEventInbox implements InboxPort {
   private readonly allocations = new Map<string, string>();
   private readonly journal: JournalEntry[] = [];
   private readonly dedupe = new Map<string, number>();
-  private readonly batches = new Map<string, { accepted: number; duplicates: number }>();
+  private readonly batches = new Map<
+    string,
+    { accepted: number; duplicates: number }
+  >();
   private readonly listeners = new Set<(entry: JournalEntry) => void>();
   readonly rejections: Rejection[] = [];
   private seq = 0;
   private readonly clock: { now(): number };
-  private readonly options: Required<Omit<MemoryInboxOptions, "clock" | "inboxId" | "resolveCallbackBase">>;
+  private readonly options: Required<
+    Omit<MemoryInboxOptions, "clock" | "inboxId" | "resolveCallbackBase">
+  >;
 
   private readonly resolveCallbackBase: MemoryInboxOptions["resolveCallbackBase"];
 
@@ -139,7 +144,10 @@ export class MemoryEventInbox implements InboxPort {
   }
 
   callbackUrlFor(slotId: string): string {
-    return this.slots.get(slotId)?.callbackUrl ?? this.slotUrl(this.options.publicOrigin, slotId);
+    return (
+      this.slots.get(slotId)?.callbackUrl ??
+      this.slotUrl(this.options.publicOrigin, slotId)
+    );
   }
 
   private slotUrl(base: string, slotId: string): string {
@@ -158,7 +166,8 @@ export class MemoryEventInbox implements InboxPort {
   }): Promise<InboxSlotAllocation> {
     const { idempotencyKey, ...tenant } = args;
     const existing = this.allocations.get(idempotencyKey);
-    const replayed = existing === undefined ? undefined : this.slots.get(existing);
+    const replayed =
+      existing === undefined ? undefined : this.slots.get(existing);
     if (replayed) {
       if (
         replayed.logicalSubscriptionId !== tenant.logicalSubscriptionId ||
@@ -166,7 +175,9 @@ export class MemoryEventInbox implements InboxPort {
         replayed.environmentId !== tenant.environmentId ||
         replayed.bindingKey !== tenant.bindingKey
       ) {
-        throw new Error("Slot allocation key is already used by another subscription");
+        throw new Error(
+          "Slot allocation key is already used by another subscription"
+        );
       }
       return this.allocationOf(replayed);
     }
@@ -178,7 +189,7 @@ export class MemoryEventInbox implements InboxPort {
       secret: generateWebhookSecret(),
       callbackUrl: this.slotUrl(
         this.resolveCallbackBase?.(tenant) ?? this.options.publicOrigin,
-        slotId,
+        slotId
       ),
       observedSubscriptionIds: [],
       pendingExpiresAt: this.clock.now() + this.options.pendingTtlMs,
@@ -188,7 +199,9 @@ export class MemoryEventInbox implements InboxPort {
     return this.allocationOf(slot);
   }
 
-  async findAllocation(idempotencyKey: string): Promise<InboxSlotAllocation | null> {
+  async findAllocation(
+    idempotencyKey: string
+  ): Promise<InboxSlotAllocation | null> {
     const slotId = this.allocations.get(idempotencyKey);
     const slot = slotId === undefined ? undefined : this.slots.get(slotId);
     return slot ? this.allocationOf(slot) : null;
@@ -208,17 +221,25 @@ export class MemoryEventInbox implements InboxPort {
     const slot = this.requireSlot(slotId);
     return {
       secret: slot.secret,
-      ...(this.previousSecretLive(slot) ? { previousSecret: slot.previousSecret! } : {}),
+      ...(this.previousSecretLive(slot)
+        ? { previousSecret: slot.previousSecret! }
+        : {}),
       state: this.effectiveState(slot),
     };
   }
 
   async reconcile(slotId: string, serverSubscriptionId: string) {
     const slot = this.requireLiveSlot(slotId);
-    if (slot.serverSubscriptionId && slot.serverSubscriptionId !== serverSubscriptionId) {
+    if (
+      slot.serverSubscriptionId &&
+      slot.serverSubscriptionId !== serverSubscriptionId
+    ) {
       return {
         state: slot.state,
-        conflict: { existing: slot.serverSubscriptionId, proposed: serverSubscriptionId },
+        conflict: {
+          existing: slot.serverSubscriptionId,
+          proposed: serverSubscriptionId,
+        },
       };
     }
     slot.serverSubscriptionId = serverSubscriptionId;
@@ -270,7 +291,10 @@ export class MemoryEventInbox implements InboxPort {
   }) {
     const cached = this.batches.get(args.batchId);
     if (cached) return cached;
-    if (this.undispatchedCount() + args.entries.length > this.options.maxUndispatched) {
+    if (
+      this.undispatchedCount() + args.entries.length >
+      this.options.maxUndispatched
+    ) {
       throw new InboxBackpressureError(5_000);
     }
     const namespace = args.namespace ?? "live";
@@ -278,61 +302,66 @@ export class MemoryEventInbox implements InboxPort {
     let duplicates = 0;
     // Build every row first, then commit: an invalid entry rejects the whole
     // batch with nothing written, which is what "atomic" means here.
-    const rows: Array<Omit<JournalEntry, "seq">> = args.entries.map((raw, index) => {
-      const control = (raw as { type?: unknown }).type;
-      if (control === "gap" || control === "terminated") {
-        const entry = raw as
-          | { type: "gap"; cursor: string | null }
-          | { type: "terminated"; error: NonNullable<EventEnvelope["error"]> };
-        const key = this.namespaced(
-          computeControlKey({
-            projectId: args.projectId,
-            environmentId: args.environmentId,
-            bindingKey: args.bindingKey,
+    const rows: Array<Omit<JournalEntry, "seq">> = args.entries.map(
+      (raw, index) => {
+        const control = (raw as { type?: unknown }).type;
+        if (control === "gap" || control === "terminated") {
+          const entry = raw as
+            | { type: "gap"; cursor: string | null }
+            | {
+                type: "terminated";
+                error: NonNullable<EventEnvelope["error"]>;
+              };
+          const key = this.namespaced(
+            computeControlKey({
+              projectId: args.projectId,
+              environmentId: args.environmentId,
+              bindingKey: args.bindingKey,
+              logicalSubscriptionId: args.logicalSubscriptionId,
+              webhookId: `${args.batchId}:${index}`,
+            }),
+            namespace
+          );
+          return {
+            kind: entry.type,
+            origin: args.origin,
+            namespace,
             logicalSubscriptionId: args.logicalSubscriptionId,
-            webhookId: `${args.batchId}:${index}`,
-          }),
-          namespace
-        );
+            ...(args.slotId ? { slotId: args.slotId } : {}),
+            cursor: entry.type === "gap" ? normalizeCursor(entry.cursor) : null,
+            ...(entry.type === "terminated" ? { error: entry.error } : {}),
+            receivedAt: this.clock.now(),
+            deliveryKey: key,
+            dispatch: "pending",
+          };
+        }
+        const entry = raw as Extract<InboxAppendEntry, { eventId: string }>;
         return {
-          kind: entry.type,
+          kind: "event",
           origin: args.origin,
           namespace,
           logicalSubscriptionId: args.logicalSubscriptionId,
           ...(args.slotId ? { slotId: args.slotId } : {}),
-          cursor: entry.type === "gap" ? normalizeCursor(entry.cursor) : null,
-          ...(entry.type === "terminated" ? { error: entry.error } : {}),
+          eventId: entry.eventId,
+          name: entry.name,
+          timestamp: entry.timestamp,
+          data: entry.data as Record<string, unknown>,
+          cursor: normalizeCursor(entry.cursor),
           receivedAt: this.clock.now(),
-          deliveryKey: key,
+          deliveryKey: this.namespaced(
+            computeDeliveryKey({
+              projectId: args.projectId,
+              environmentId: args.environmentId,
+              bindingKey: args.bindingKey,
+              logicalSubscriptionId: args.logicalSubscriptionId,
+              eventId: entry.eventId,
+            }),
+            namespace
+          ),
           dispatch: "pending",
         };
       }
-      const entry = raw as Extract<InboxAppendEntry, { eventId: string }>;
-      return {
-        kind: "event",
-        origin: args.origin,
-        namespace,
-        logicalSubscriptionId: args.logicalSubscriptionId,
-        ...(args.slotId ? { slotId: args.slotId } : {}),
-        eventId: entry.eventId,
-        name: entry.name,
-        timestamp: entry.timestamp,
-        data: entry.data as Record<string, unknown>,
-        cursor: normalizeCursor(entry.cursor),
-        receivedAt: this.clock.now(),
-        deliveryKey: this.namespaced(
-          computeDeliveryKey({
-            projectId: args.projectId,
-            environmentId: args.environmentId,
-            bindingKey: args.bindingKey,
-            logicalSubscriptionId: args.logicalSubscriptionId,
-            eventId: entry.eventId,
-          }),
-          namespace
-        ),
-        dispatch: "pending",
-      };
-    });
+    );
     for (const row of rows) {
       if (this.dedupe.has(row.deliveryKey)) {
         duplicates += 1;
@@ -368,7 +397,11 @@ export class MemoryEventInbox implements InboxPort {
     } else {
       headerNames.push(...Object.keys(args.headers));
     }
-    const reject = (status: number, reason: string, slotId?: string): ReceiveResult => {
+    const reject = (
+      status: number,
+      reason: string,
+      slotId?: string
+    ): ReceiveResult => {
       this.rejections.push({
         reason,
         ...(slotId ? { slotId } : {}),
@@ -399,7 +432,9 @@ export class MemoryEventInbox implements InboxPort {
     if (!verified.ok) return reject(401, verified.reason, slot.slotId);
 
     const text =
-      typeof args.body === "string" ? args.body : new TextDecoder().decode(args.body);
+      typeof args.body === "string"
+        ? args.body
+        : new TextDecoder().decode(args.body);
     let parsed: unknown;
     try {
       parsed = JSON.parse(text);
@@ -411,16 +446,27 @@ export class MemoryEventInbox implements InboxPort {
       classified = classifyWebhookBody(parsed);
     } catch (error) {
       if (isInvalidEventsPayloadError(error)) {
-        return this.quarantine(slot, verified.webhookId, "malformed_event", now);
+        return this.quarantine(
+          slot,
+          verified.webhookId,
+          "malformed_event",
+          now
+        );
       }
       throw error;
     }
 
-    const headerSubscriptionId = headerValue(args.headers, "x-mcp-subscription-id");
+    const headerSubscriptionId = headerValue(
+      args.headers,
+      "x-mcp-subscription-id"
+    );
     if (classified.kind === "verification") {
       // Answered only when correctly signed (above).
       slot.verifiedAt = now;
-      return { status: 200, body: { challenge: classified.envelope.challenge } };
+      return {
+        status: 200,
+        body: { challenge: classified.envelope.challenge },
+      };
     }
     if (this.undispatchedCount() >= this.options.maxUndispatched) {
       return {
@@ -432,7 +478,8 @@ export class MemoryEventInbox implements InboxPort {
     if (slot.state === "pending" && headerSubscriptionId) {
       if (!slot.observedSubscriptionIds.includes(headerSubscriptionId)) {
         slot.observedSubscriptionIds.push(headerSubscriptionId);
-        if (slot.observedSubscriptionIds.length > 8) slot.observedSubscriptionIds.shift();
+        if (slot.observedSubscriptionIds.length > 8)
+          slot.observedSubscriptionIds.shift();
       }
     }
     const idConflict =
@@ -468,7 +515,10 @@ export class MemoryEventInbox implements InboxPort {
         deliveryKey: computeDeliveryKey({ ...tenant, eventId: event.eventId }),
         dispatch,
         ...(idConflict ? { idConflict: true } : {}),
-        ...(!this.options.independentWebhookIds && verified.webhookId !== event.eventId ? { webhookIdMismatch: true } : {}),
+        ...(!this.options.independentWebhookIds &&
+        verified.webhookId !== event.eventId
+          ? { webhookIdMismatch: true }
+          : {}),
       };
     } else if (classified.kind === "gap" || classified.kind === "terminated") {
       row = {
@@ -487,7 +537,10 @@ export class MemoryEventInbox implements InboxPort {
           : {}),
         webhookId: verified.webhookId,
         receivedAt: now,
-        deliveryKey: computeControlKey({ ...tenant, webhookId: verified.webhookId }),
+        deliveryKey: computeControlKey({
+          ...tenant,
+          webhookId: verified.webhookId,
+        }),
         dispatch,
       };
     } else {
@@ -503,9 +556,14 @@ export class MemoryEventInbox implements InboxPort {
   // --- Feed ----------------------------------------------------------------
 
   read(after = 0, limit = 200): { entries: JournalEntry[]; nextAfter: number } {
-    const entries = this.journal.filter((entry) => entry.seq > after).slice(0, limit);
+    const entries = this.journal
+      .filter((entry) => entry.seq > after)
+      .slice(0, limit);
     const last = entries[entries.length - 1];
-    return { entries: entries.map((entry) => ({ ...entry })), nextAfter: last?.seq ?? after };
+    return {
+      entries: entries.map((entry) => ({ ...entry })),
+      nextAfter: last?.seq ?? after,
+    };
   }
 
   /**
@@ -551,7 +609,9 @@ export class MemoryEventInbox implements InboxPort {
     if (!slot) return undefined;
     return {
       state: this.effectiveState(slot),
-      ...(slot.serverSubscriptionId ? { serverSubscriptionId: slot.serverSubscriptionId } : {}),
+      ...(slot.serverSubscriptionId
+        ? { serverSubscriptionId: slot.serverSubscriptionId }
+        : {}),
       logicalSubscriptionId: slot.logicalSubscriptionId,
       ...(slot.verifiedAt !== undefined ? { verifiedAt: slot.verifiedAt } : {}),
       observedSubscriptionIds: [...slot.observedSubscriptionIds],
@@ -614,7 +674,8 @@ export class MemoryEventInbox implements InboxPort {
 
   private undispatchedCount(): number {
     let count = 0;
-    for (const entry of this.journal) if (entry.dispatch === "pending") count += 1;
+    for (const entry of this.journal)
+      if (entry.dispatch === "pending") count += 1;
     return count;
   }
 

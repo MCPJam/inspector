@@ -75,8 +75,7 @@ export interface CreateModelOptions {
   baseUrls?: BaseUrls;
   /** Custom providers registry (name -> config) */
   customProviders?:
-    | Map<string, CustomProvider>
-    | Record<string, CustomProvider>;
+    Map<string, CustomProvider> | Record<string, CustomProvider>;
   /**
    * Which project pays for `mcpjam/…` models. Falls back to
    * `MCPJAM_PROJECT_ID` and then the `default` sentinel, which resolves

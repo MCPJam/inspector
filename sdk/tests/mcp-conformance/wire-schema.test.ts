@@ -8,7 +8,7 @@ import type { ObservedWireMessage } from "../../src/mcp-conformance/wire-observa
 function answer(
   method: string,
   result: unknown,
-  id: string | number | null = 1,
+  id: string | number | null = 1
 ): ObservedWireMessage {
   return {
     message: { jsonrpc: "2.0", id, result },
@@ -182,9 +182,9 @@ describe("extension awareness", () => {
       protocolVersion: "2026-07-28",
       extensionIds: [TASKS_EXTENSION_ID],
     });
-    expect(validator.validate([answer("tools/call", taskResult)]).violations).toEqual(
-      [],
-    );
+    expect(
+      validator.validate([answer("tools/call", taskResult)]).violations
+    ).toEqual([]);
     expect(validator.extensionIds).toEqual([TASKS_EXTENSION_ID]);
   });
 
@@ -220,7 +220,9 @@ describe("every vendored revision compiles and validates", () => {
     const validator = new WireSchemaValidator({ protocolVersion: version });
     // Every revision requires `tools` to be an array; the 2026 one requires
     // more, so the shared case is the one that must fail everywhere.
-    const report = validator.validate([answer("tools/list", { tools: "nope" })]);
+    const report = validator.validate([
+      answer("tools/list", { tools: "nope" }),
+    ]);
     expect(report.violations).toHaveLength(1);
     expect(report.protocolVersion).toBe(version);
     expect(report.schemaDigest).toMatch(/^[0-9a-f]{64}$/);
@@ -228,7 +230,8 @@ describe("every vendored revision compiles and validates", () => {
 
   it("gives each revision a distinct schema digest", () => {
     const digests = VERSIONS.map(
-      (version) => new WireSchemaValidator({ protocolVersion: version }).schemaDigest,
+      (version) =>
+        new WireSchemaValidator({ protocolVersion: version }).schemaDigest
     );
     expect(new Set(digests).size).toBe(VERSIONS.length);
   });
@@ -238,7 +241,7 @@ describe("every vendored revision compiles and validates", () => {
       new WireSchemaValidator({
         protocolVersion: "2026-07-28",
         extensionIds: [TASKS_EXTENSION_ID],
-      }).schemaDigest,
+      }).schemaDigest
     ).not.toBe(MODERN().schemaDigest);
   });
 
@@ -268,7 +271,7 @@ describe("every vendored revision compiles and validates", () => {
         } as ObservedWireMessage,
       ]);
       expect(report.violations).toEqual([]);
-    },
+    }
   );
 
   it.each(VERSIONS)(
@@ -290,7 +293,7 @@ describe("every vendored revision compiles and validates", () => {
         } as ObservedWireMessage,
       ]);
       expect(report.violations).not.toEqual([]);
-    },
+    }
   );
 });
 

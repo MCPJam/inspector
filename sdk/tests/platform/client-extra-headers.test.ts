@@ -82,9 +82,11 @@ describe("PlatformApiClient extraHeaders", () => {
 
   it("cannot mislabel a JSON body", async () => {
     const fetchMock = vi.fn().mockResolvedValue(ok());
-    await makeClient(fetchMock, { "Content-Type": "text/plain" }).createProject({
-      body: { name: "p" },
-    });
+    await makeClient(fetchMock, { "Content-Type": "text/plain" }).createProject(
+      {
+        body: { name: "p" },
+      }
+    );
 
     expect(headersOf(fetchMock)["content-type"]).toBe("application/json");
   });

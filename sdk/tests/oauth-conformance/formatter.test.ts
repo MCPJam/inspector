@@ -14,7 +14,9 @@ const httpsFailure: StepResult = {
   durationMs: 0,
   logs: [],
   httpAttempts: [],
-  error: { message: "These authorization server URLs must use HTTPS: jwks_uri." },
+  error: {
+    message: "These authorization server URLs must use HTTPS: jwks_uri.",
+  },
 };
 
 /**
@@ -30,7 +32,7 @@ function withOutcome(result: ConformanceResult): ConformanceResult {
 }
 
 function createPassingResult(
-  overrides: Partial<ConformanceResult> = {},
+  overrides: Partial<ConformanceResult> = {}
 ): ConformanceResult {
   return withOutcome({
     passed: true,
@@ -57,7 +59,7 @@ function createPassingResult(
 }
 
 function createHtmlFailureResult(
-  overrides: Partial<ConformanceResult> = {},
+  overrides: Partial<ConformanceResult> = {}
 ): ConformanceResult {
   return withOutcome({
     passed: false,
@@ -188,11 +190,11 @@ describe("OAuth conformance human formatter", () => {
       const [verdict, unscored] = output.split("\nUnscored failures\n");
 
       expect(verdict).toContain(
-        `Steps: 1 passed step, ${passed ? "0 failed steps" : "1 failed step"}, 0 skipped steps, 1 unscored failure`,
+        `Steps: 1 passed step, ${passed ? "0 failed steps" : "1 failed step"}, 0 skipped steps, 1 unscored failure`
       );
 
       expect(verdict).toContain(
-        `OAuth conformance: ${passed ? "PASSED" : "FAILED"}`,
+        `OAuth conformance: ${passed ? "PASSED" : "FAILED"}`
       );
       expect(verdict).not.toContain("oauth_authorization_response_single_code");
       if (passed) {
@@ -201,9 +203,9 @@ describe("OAuth conformance human formatter", () => {
         expect(verdict).toContain("\nFailure\nStep: verify_list_tools");
       }
       expect(unscored).toContain(
-        "OAuth Check: One Authorization Code: The authorization response included the code parameter more than once.",
+        "OAuth Check: One Authorization Code: The authorization response included the code parameter more than once."
       );
-    },
+    }
   );
 
   it("renders a compact summary for HTML failures without dumping the full body", () => {
@@ -215,15 +217,15 @@ describe("OAuth conformance human formatter", () => {
     expect(output).toContain("Step: received_authorization_code");
     expect(output).toContain("HTTP: 200 OK");
     expect(output).toContain(
-      "URL: https://auth.example.com/authorize?client_id=test-client",
+      "URL: https://auth.example.com/authorize?client_id=test-client"
     );
     expect(output).toContain("Content-Type: text/html; charset=utf-8");
     expect(output).toContain("Page title: Log in - Example");
     expect(output).toContain(
-      "Snippet: Welcome back Please sign in to continue to Example. Continue with Google",
+      "Snippet: Welcome back Please sign in to continue to Example. Continue with Google"
     );
     expect(output).toContain(
-      "Hint: Authorization endpoint returned an HTML login page instead of redirecting back to the callback URL.",
+      "Hint: Authorization endpoint returned an HTML login page instead of redirecting back to the callback URL."
     );
     expect(output).not.toContain("<html>");
     expect(output).not.toContain("window.__BOOT__");
@@ -261,10 +263,10 @@ describe("OAuth conformance human formatter", () => {
     const output = formatOAuthConformanceHuman(result);
 
     expect(output).toContain(
-      "listTools: FAIL — Server disconnected unexpectedly",
+      "listTools: FAIL — Server disconnected unexpectedly"
     );
     expect(output).toContain(
-      "callTool(execute_sql): FAIL — Tool returned error: invalid query",
+      "callTool(execute_sql): FAIL — Tool returned error: invalid query"
     );
   });
 
@@ -316,7 +318,7 @@ describe("OAuth conformance human formatter", () => {
 
     expect(output).toContain("Step: oauth_dcr_http_redirect_uri");
     expect(output).toContain(
-      "Evidence: Registered redirect_uri http://evil.example/callback was accepted and returned client_id evil-client.",
+      "Evidence: Registered redirect_uri http://evil.example/callback was accepted and returned client_id evil-client."
     );
   });
 
@@ -374,7 +376,7 @@ describe("OAuth conformance suite human formatter", () => {
     const singleOutput = formatOAuthConformanceHuman(flow);
     expect(singleOutput).toContain("OAuth conformance: PASSED");
     expect(singleOutput).toContain(
-      "Steps: 0 passed steps, 0 failed steps, 0 skipped steps, 1 unscored failure",
+      "Steps: 0 passed steps, 0 failed steps, 0 skipped steps, 1 unscored failure"
     );
     expect(singleOutput).not.toContain("\nFailure\n");
     expect(singleOutput).toContain("\nUnscored failures\n");
@@ -384,7 +386,7 @@ describe("OAuth conformance suite human formatter", () => {
     expect(suiteOutput).toContain("OAuth conformance suite: PASSED");
     expect(suiteOutput).toContain("PASS DCR");
     expect(suiteOutput).toContain(
-      `Unscored failures\n[DCR] ${httpsFailure.title}: ${httpsFailure.error!.message}`,
+      `Unscored failures\n[DCR] ${httpsFailure.title}: ${httpsFailure.error!.message}`
     );
   });
 
@@ -415,10 +417,12 @@ describe("OAuth conformance suite human formatter", () => {
     };
 
     expect(formatOAuthConformanceHuman(flow)).toContain(
-      "\nFailure\nStep: verify_list_tools",
+      "\nFailure\nStep: verify_list_tools"
     );
     const output = formatOAuthConformanceSuiteHuman(suite);
-    expect(output).toContain("\nFailure details\n\n[DCR]\nStep: verify_list_tools");
+    expect(output).toContain(
+      "\nFailure details\n\n[DCR]\nStep: verify_list_tools"
+    );
     expect(output).toContain("Error: MCP server closed connection");
     expect(output).toContain("\nUnscored failures\n");
     expect(output).not.toContain("Step: oauth_as_endpoints_https");
@@ -517,7 +521,7 @@ describe("OAuth conformance suite human formatter", () => {
     expect(output).toContain("OAuth conformance suite: PASSED");
     expect(output).toContain("PASS flow-duplicate");
     expect(output).toContain(
-      "Unscored failures\n[flow-duplicate] OAuth Check: One Authorization Code: The authorization response included the code parameter more than once.",
+      "Unscored failures\n[flow-duplicate] OAuth Check: One Authorization Code: The authorization response included the code parameter more than once."
     );
     expect(output).not.toContain("Failure details");
     expect(output).not.toContain("[flow-clean]");
@@ -551,8 +555,6 @@ describe("OAuth conformance suite human formatter", () => {
 
     expect(output).toContain("[flow-verify]");
     expect(output).toContain("Verification");
-    expect(output).toContain(
-      "listTools: FAIL — MCP server closed connection",
-    );
+    expect(output).toContain("listTools: FAIL — MCP server closed connection");
   });
 });

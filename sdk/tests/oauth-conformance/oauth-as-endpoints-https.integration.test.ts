@@ -15,24 +15,23 @@ import { mintTestCertificate, trustingFetch } from "../support/events-tls.js";
 /** audit-106 (#8941) is always unscored, so its row adds one pending. */
 function auditPending(result: { steps: Array<{ step: string }> }): number {
   return result.steps.some(
-    ({ step }) => step === "oauth_token_validated_before_processing",
+    ({ step }) => step === "oauth_token_validated_before_processing"
   )
     ? 1
     : 0;
 }
 
 /** Always-unscored rows other than S573 that graded (pending when they do). */
-function otherAlwaysUnscoredPending(
-  result: { steps: Array<{ step: string; status: string }> },
-): number {
+function otherAlwaysUnscoredPending(result: {
+  steps: Array<{ step: string; status: string }>;
+}): number {
   return result.steps.filter(
     ({ step, status }) =>
       step !== "oauth_as_endpoints_https" &&
       status !== "skipped" &&
-      isAlwaysUnscoredOAuthStep(step),
+      isAlwaysUnscoredOAuthStep(step)
   ).length;
 }
-
 
 const CHECK = "oauth_as_endpoints_https";
 const METADATA = "/.well-known/oauth-authorization-server";
@@ -167,7 +166,7 @@ describe("S573: authorization server endpoints use HTTPS", () => {
           pending: true,
         });
         expect(report.score?.pending).toBe(
-          1 + auditPending(result) + otherAlwaysUnscoredPending(result),
+          1 + auditPending(result) + otherAlwaysUnscoredPending(result)
         );
       } finally {
         await authorizationServer.close();
@@ -248,7 +247,7 @@ describe("S573: authorization server endpoints use HTTPS", () => {
       skipReason: "could-not-run",
     });
     expect(toConformanceReport(result).score?.pending).toBe(
-      auditPending(result) + otherAlwaysUnscoredPending(result),
+      auditPending(result) + otherAlwaysUnscoredPending(result)
     );
   });
 

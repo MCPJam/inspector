@@ -25,5 +25,10 @@ export async function runMissingMetaCheck(
   meta: CheckMetadata,
   ctx: RawHttpCheckContext
 ): Promise<MCPCheckResult> {
-  return await runMissingMetaCodeCheck(meta, ctx, "meta", MISSING_META_PROBE_IDS);
+  return await runMissingMetaCodeCheck(
+    meta,
+    ctx,
+    "meta",
+    MISSING_META_PROBE_IDS
+  );
 }

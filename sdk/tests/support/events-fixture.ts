@@ -41,9 +41,17 @@ import { createCatalogFixture } from "./events-catalog-fixture.js";
 
 export * from "./events-fixture-contract.js";
 import {
-  BETA_ERRORS, EVENTS_FIXTURE_INFO, FIXTURE_ERRORS, FIXTURE_EVENT_TYPES, betaEventTypes,
-  type EventsFixtureOptions, type EventsFixtureHandle, type EventsFixtureMisbehavior,
-  type DeliveryRecord, type FixtureSubscription, type StoredEvent,
+  BETA_ERRORS,
+  EVENTS_FIXTURE_INFO,
+  FIXTURE_ERRORS,
+  FIXTURE_EVENT_TYPES,
+  betaEventTypes,
+  type EventsFixtureOptions,
+  type EventsFixtureHandle,
+  type EventsFixtureMisbehavior,
+  type DeliveryRecord,
+  type FixtureSubscription,
+  type StoredEvent,
 } from "./events-fixture-contract.js";
 
 class JsonRpcFailure extends Error {
@@ -83,7 +91,12 @@ function isPrivateHost(hostname: string): boolean {
   );
 }
 
-function derivedId(principal: string, url: string, name: string, args: unknown) {
+function derivedId(
+  principal: string,
+  url: string,
+  name: string,
+  args: unknown
+) {
   return `sub_${createHash("sha256")
     .update(canonicalJson({ principal, url, name, arguments: args }))
     .digest("hex")
@@ -98,7 +111,9 @@ export async function startEventsFixture(
   const errors = options.beta ? BETA_ERRORS : FIXTURE_ERRORS;
   const now = options.now ?? (() => Date.now());
   const misbehavior: EventsFixtureMisbehavior = { ...options.misbehavior };
-  const catalog = createCatalogFixture(() => !misbehavior.omitCatalogAcknowledgement);
+  const catalog = createCatalogFixture(
+    () => !misbehavior.omitCatalogAcknowledgement
+  );
   const deliveryFetch = options.deliveryFetch ?? fetch;
   const received: EventsFixtureHandle["received"] = [];
   const deliveries: DeliveryRecord[] = [];
@@ -111,7 +126,10 @@ export async function startEventsFixture(
     {
       name: string;
       arguments: Record<string, unknown>;
-      notify: (notification: { method: string; params: Record<string, unknown> }) => Promise<void>;
+      notify: (notification: {
+        method: string;
+        params: Record<string, unknown>;
+      }) => Promise<void>;
       requestId: string | number;
     }
   >();
@@ -151,7 +169,10 @@ export async function startEventsFixture(
     args: unknown
   ): Record<string, unknown> => {
     if (typeof args !== "object" || args === null || Array.isArray(args)) {
-      throw new JsonRpcFailure(errors.InvalidParams, "arguments must be an object");
+      throw new JsonRpcFailure(
+        errors.InvalidParams,
+        "arguments must be an object"
+      );
     }
     const schema = type.inputSchema as {
       required?: readonly string[];
@@ -184,8 +205,13 @@ export async function startEventsFixture(
     kind: DeliveryRecord["kind"],
     webhookId: string,
     body: string
-  ): Promise<{ record: DeliveryRecord; response?: Response; networkReason?: "tls_error" | "timeout" }> => {
-    const timestampSeconds = Math.floor(now() / 1000) - (misbehavior.staleTimestamp ? 3600 : 0);
+  ): Promise<{
+    record: DeliveryRecord;
+    response?: Response;
+    networkReason?: "tls_error" | "timeout";
+  }> => {
+    const timestampSeconds =
+      Math.floor(now() / 1000) - (misbehavior.staleTimestamp ? 3600 : 0);
     const secrets = misbehavior.badSignature
       ? [`whsec_${randomBytes(32).toString("base64")}`]
       : subscription.secrets;
@@ -212,8 +238,14 @@ export async function startEventsFixture(
     } catch (error) {
       status = "network_error";
       const cause = error instanceof Error ? error.cause : undefined;
-      const code = typeof cause === "object" && cause !== null && "code" in cause ? cause.code : undefined;
-      if (typeof code === "string" && /CERT|TLS|SELF_SIGNED|VERIFY_LEAF/.test(code)) {
+      const code =
+        typeof cause === "object" && cause !== null && "code" in cause
+          ? cause.code
+          : undefined;
+      if (
+        typeof code === "string" &&
+        /CERT|TLS|SELF_SIGNED|VERIFY_LEAF/.test(code)
+      ) {
         networkReason = "tls_error";
       } else if (error instanceof Error && error.name === "TimeoutError") {
         networkReason = "timeout";
@@ -240,9 +272,13 @@ export async function startEventsFixture(
       JSON.stringify({ type: "verification", challenge })
     );
     if (record.status === "network_error") {
-      throw new JsonRpcFailure(errors.CallbackEndpointError, "CallbackEndpointError", {
-        reason: networkReason ?? "connection_refused",
-      });
+      throw new JsonRpcFailure(
+        errors.CallbackEndpointError,
+        "CallbackEndpointError",
+        {
+          reason: networkReason ?? "connection_refused",
+        }
+      );
     }
     let echoed: unknown;
     try {
@@ -251,13 +287,20 @@ export async function startEventsFixture(
       echoed = undefined;
     }
     if (record.status < 200 || record.status >= 300 || echoed !== challenge) {
-      throw new JsonRpcFailure(errors.CallbackEndpointError, "CallbackEndpointError", {
-        reason: "challenge_failed",
-      });
+      throw new JsonRpcFailure(
+        errors.CallbackEndpointError,
+        "CallbackEndpointError",
+        {
+          reason: "challenge_failed",
+        }
+      );
     }
   };
 
-  const deliverEvent = async (subscription: FixtureSubscription, event: StoredEvent) => {
+  const deliverEvent = async (
+    subscription: FixtureSubscription,
+    event: StoredEvent
+  ) => {
     const body = JSON.stringify({
       eventId: event.eventId,
       name: event.name,
@@ -265,7 +308,14 @@ export async function startEventsFixture(
       data: event.data,
       cursor: cursorFor(event.position),
     });
-    return post(subscription, "event", options.beta && !misbehavior.reuseEventIdAsWebhookId ? randomBytes(24).toString("hex") : event.eventId, body);
+    return post(
+      subscription,
+      "event",
+      options.beta && !misbehavior.reuseEventIdAsWebhookId
+        ? randomBytes(24).toString("hex")
+        : event.eventId,
+      body
+    );
   };
 
   const buildServer = (ctx: { requestInfo?: Request }) => {
@@ -273,38 +323,57 @@ export async function startEventsFixture(
       // `events` is not in the server SDK's capability type; it must still
       // reach the wire, which is the whole point of the capture seam.
       capabilities: options.beta
-        ? { tools: {}, extensions: { "io.modelcontextprotocol/events": { listChanged: true } } }
-        : { tools: {}, events: { listChanged: true } } as never,
+        ? {
+            tools: {},
+            extensions: {
+              "io.modelcontextprotocol/events": { listChanged: true },
+            },
+          }
+        : ({ tools: {}, events: { listChanged: true } } as never),
     });
     const principal = principalOf(ctx.requestInfo);
     const record = (method: string, params: unknown) => {
-      if (options.beta && method.startsWith("events/") && method !== "events/list") {
+      if (
+        options.beta &&
+        method.startsWith("events/") &&
+        method !== "events/list"
+      ) {
         const headers = ctx.requestInfo?.headers;
-        const body = z.object({ name: z.string(), arguments: z.record(z.string(), z.unknown()) }).parse(params);
-        if (headers?.get("mcp-name") !== body.name || (body.arguments.document_id !== undefined &&
-            headers.get("mcp-param-document") !== body.arguments.document_id)) {
+        const body = z
+          .object({
+            name: z.string(),
+            arguments: z.record(z.string(), z.unknown()),
+          })
+          .parse(params);
+        if (
+          headers?.get("mcp-name") !== body.name ||
+          (body.arguments.document_id !== undefined &&
+            headers.get("mcp-param-document") !== body.arguments.document_id)
+        ) {
           throw new JsonRpcFailure(-32020, "HeaderMismatch");
         }
       }
       received.push({ method, params, principal });
     };
-    const guard = <T>(fn: () => Promise<T> | T) => async () => {
-      try {
-        const result = await fn();
-        return options.beta ? { ...result, resultType: "complete" } : result;
-      } catch (error) {
-        if (error instanceof JsonRpcFailure) {
-          const failure = new Error(error.message) as Error & {
-            code: number;
-            data?: unknown;
-          };
-          failure.code = error.code;
-          if (error.data !== undefined) failure.data = error.data;
-          throw failure;
+    const guard =
+      <T>(fn: () => Promise<T> | T) =>
+      async () => {
+        try {
+          const result = await fn();
+          return options.beta ? { ...result, resultType: "complete" } : result;
+        } catch (error) {
+          if (error instanceof JsonRpcFailure) {
+            const failure = new Error(error.message) as Error & {
+              code: number;
+              data?: unknown;
+            };
+            failure.code = error.code;
+            if (error.data !== undefined) failure.data = error.data;
+            throw failure;
+          }
+          throw error;
         }
-        throw error;
-      }
-    };
+      };
 
     server.setRequestHandler("tools/list", async () => ({
       tools: [
@@ -339,266 +408,316 @@ export async function startEventsFixture(
       guard(() => {
         record("events/list", params);
         if (catalog.replacement) {
-          return { resultType: "complete", events: [{ name: catalog.replacement, delivery: ["poll"] }] };
-        }
-        return { resultType: "complete", events: options.beta ? betaEventTypes() : FIXTURE_EVENT_TYPES };
-      })()
-    );
-
-    server.setRequestHandler("events/poll", { params: looseParams }, (params: any) =>
-      guard(() => {
-        record("events/poll", params);
-        const type = eventType(params.name);
-        if (!(type.delivery as readonly string[]).includes("poll")) {
-          throw new JsonRpcFailure(errors.Unsupported, "Unsupported", {
-            feature: "deliveryMode",
-            value: "poll",
-          });
-        }
-        const args = validateArguments(type, params.arguments ?? {});
-        const from = parseCursor(params.cursor);
-        if (from === null) {
           return {
-            events: [],
-            cursor: cursorFor(position),
-            truncated: false,
-            hasMore: false,
-            nextPollMs: options.nextPollMs ?? 1000,
+            resultType: "complete",
+            events: [{ name: catalog.replacement, delivery: ["poll"] }],
           };
         }
-        const truncated = from < firstRetained - 1;
-        const start = truncated ? firstRetained - 1 : from;
-        const maxEvents =
-          typeof params.maxEvents === "number" ? params.maxEvents : 50;
-        const pending = log.filter(
-          (event) =>
-            event.position > start &&
-            event.name === type.name &&
-            matches(args, event.data)
-        );
-        const page = pending.slice(0, maxEvents);
-        const lastPosition =
-          page.length === pending.length
-            ? position
-            : page[page.length - 1]!.position;
         return {
-          events: page.map((event) => ({
-            eventId: event.eventId,
-            name: event.name,
-            timestamp: event.timestamp,
-            data: event.data,
-          })),
-          cursor: cursorFor(lastPosition),
-          truncated,
-          hasMore: page.length < pending.length,
-          nextPollMs: options.nextPollMs ?? 1000,
+          resultType: "complete",
+          events: options.beta ? betaEventTypes() : FIXTURE_EVENT_TYPES,
         };
       })()
     );
 
-    server.setRequestHandler("events/subscribe", { params: looseParams }, (params: any) =>
-      guard(async () => {
-        record("events/subscribe", params);
-        if (!principal) {
-          throw new JsonRpcFailure(errors.Forbidden, "Forbidden");
-        }
-        const type = eventType(params.name);
-        if (!(type.delivery as readonly string[]).includes("webhook")) {
-          throw new JsonRpcFailure(errors.Unsupported, "Unsupported", {
-            feature: "deliveryMode",
-            value: "webhook",
-          });
-        }
-        const args = validateArguments(type, params.arguments ?? {});
-        const delivery = params.delivery ?? {};
-        const secret = delivery.secret;
-        if (typeof secret !== "string" || !decodeWebhookSecret(secret)) {
-          throw new JsonRpcFailure(
-            errors.InvalidParams,
-            misbehavior.echoSecretInError
-              ? `delivery.secret ${String(secret)} is not a valid whsec_ value`
-              : "delivery.secret must be whsec_ + base64 of 24–64 bytes"
-          );
-        }
-        if (misbehavior.echoSecretInError) {
-          throw new JsonRpcFailure(
-            errors.InvalidParams,
-            `refusing delivery.secret ${secret}`
-          );
-        }
-        let url: URL;
-        try {
-          url = new URL(String(delivery.url));
-        } catch {
-          throw new JsonRpcFailure(errors.InvalidParams, "delivery.url is malformed");
-        }
-        if (url.protocol !== "https:" && !options.allowInsecureCallbacks) {
-          throw new JsonRpcFailure(
-            errors.InvalidParams,
-            "delivery.url must be https"
-          );
-        }
-        const allowedPrivate = options.allowPrivateHosts ?? ["127.0.0.1", "localhost"];
-        if (isPrivateHost(url.hostname) && !allowedPrivate.includes(url.hostname)) {
-          throw new JsonRpcFailure(
-            errors.InvalidParams,
-            "delivery.url resolves to a non-public address"
-          );
-        }
-        const key = derivedId(principal, url.toString(), type.name, args);
-        const existing = subscriptions.get(key);
-        const ttlRequested: number | null | undefined = params.ttlMs;
-        const refreshBefore =
-          ttlRequested === null && options.allowNoExpiry
-            ? null
-            : now() +
-              Math.min(
-                maxTtl,
-                Math.max(minTtl, typeof ttlRequested === "number" ? ttlRequested : maxTtl)
-              );
-        const subscription: FixtureSubscription = existing
-          ? {
-              ...existing,
-              // Rotation: dual-sign with the previous secret for a grace
-              // window (the draft's SHOULD).
-              secrets: existing.secrets[0] === secret ? [secret] : [secret, existing.secrets[0]!],
-              refreshBefore,
-              active: true,
-            }
-          : {
-              id: key,
-              principal,
-              url: url.toString(),
-              name: type.name,
-              arguments: args,
-              secrets: [secret],
-              refreshBefore,
-              verified: false,
-              active: true,
+    server.setRequestHandler(
+      "events/poll",
+      { params: looseParams },
+      (params: any) =>
+        guard(() => {
+          record("events/poll", params);
+          const type = eventType(params.name);
+          if (!(type.delivery as readonly string[]).includes("poll")) {
+            throw new JsonRpcFailure(errors.Unsupported, "Unsupported", {
+              feature: "deliveryMode",
+              value: "poll",
+            });
+          }
+          const args = validateArguments(type, params.arguments ?? {});
+          const from = parseCursor(params.cursor);
+          if (from === null) {
+            return {
+              events: [],
+              cursor: cursorFor(position),
+              truncated: false,
+              hasMore: false,
+              nextPollMs: options.nextPollMs ?? 1000,
             };
-        // A NEW subscription is kept only once consent succeeded: a refused
-        // challenge must leave nothing behind (the draft's "MUST NOT begin
-        // delivering" — and nothing to refresh later either).
-        if (!subscription.verified && !misbehavior.skipConsent) {
-          await verify(subscription);
-        }
-        subscription.verified = true;
-        subscriptions.set(key, subscription);
-        if (misbehavior.eventBeforeResponse) {
-          const event = await appendEvent(type.name, {
-            ...args,
-            comment_id: `early_${position + 1}`,
-            text: "arrived before the subscribe response",
-          });
-          await deliverEvent(subscription, event);
-        }
-        if ((misbehavior.dropSubscribeResponses ?? 0) > 0) {
-          misbehavior.dropSubscribeResponses! -= 1;
-          throw new Error("fixture: subscribe response dropped after commit");
-        }
-        const id = misbehavior.conflictingId
-          ? `sub_conflict_${randomBytes(4).toString("hex")}`
-          : misbehavior.wrongId
-            ? "sub_wrong"
-            : key;
-        return {
-          id,
-          refreshBefore:
-            refreshBefore === null ? null : new Date(refreshBefore).toISOString(),
-          cursor: cursorFor(position),
-          truncated: false,
-          ...(existing
+          }
+          const truncated = from < firstRetained - 1;
+          const start = truncated ? firstRetained - 1 : from;
+          const maxEvents =
+            typeof params.maxEvents === "number" ? params.maxEvents : 50;
+          const pending = log.filter(
+            (event) =>
+              event.position > start &&
+              event.name === type.name &&
+              matches(args, event.data)
+          );
+          const page = pending.slice(0, maxEvents);
+          const lastPosition =
+            page.length === pending.length
+              ? position
+              : page[page.length - 1]!.position;
+          return {
+            events: page.map((event) => ({
+              eventId: event.eventId,
+              name: event.name,
+              timestamp: event.timestamp,
+              data: event.data,
+            })),
+            cursor: cursorFor(lastPosition),
+            truncated,
+            hasMore: page.length < pending.length,
+            nextPollMs: options.nextPollMs ?? 1000,
+          };
+        })()
+    );
+
+    server.setRequestHandler(
+      "events/subscribe",
+      { params: looseParams },
+      (params: any) =>
+        guard(async () => {
+          record("events/subscribe", params);
+          if (!principal) {
+            throw new JsonRpcFailure(errors.Forbidden, "Forbidden");
+          }
+          const type = eventType(params.name);
+          if (!(type.delivery as readonly string[]).includes("webhook")) {
+            throw new JsonRpcFailure(errors.Unsupported, "Unsupported", {
+              feature: "deliveryMode",
+              value: "webhook",
+            });
+          }
+          const args = validateArguments(type, params.arguments ?? {});
+          const delivery = params.delivery ?? {};
+          const secret = delivery.secret;
+          if (typeof secret !== "string" || !decodeWebhookSecret(secret)) {
+            throw new JsonRpcFailure(
+              errors.InvalidParams,
+              misbehavior.echoSecretInError
+                ? `delivery.secret ${String(secret)} is not a valid whsec_ value`
+                : "delivery.secret must be whsec_ + base64 of 24–64 bytes"
+            );
+          }
+          if (misbehavior.echoSecretInError) {
+            throw new JsonRpcFailure(
+              errors.InvalidParams,
+              `refusing delivery.secret ${secret}`
+            );
+          }
+          let url: URL;
+          try {
+            url = new URL(String(delivery.url));
+          } catch {
+            throw new JsonRpcFailure(
+              errors.InvalidParams,
+              "delivery.url is malformed"
+            );
+          }
+          if (url.protocol !== "https:" && !options.allowInsecureCallbacks) {
+            throw new JsonRpcFailure(
+              errors.InvalidParams,
+              "delivery.url must be https"
+            );
+          }
+          const allowedPrivate = options.allowPrivateHosts ?? [
+            "127.0.0.1",
+            "localhost",
+          ];
+          if (
+            isPrivateHost(url.hostname) &&
+            !allowedPrivate.includes(url.hostname)
+          ) {
+            throw new JsonRpcFailure(
+              errors.InvalidParams,
+              "delivery.url resolves to a non-public address"
+            );
+          }
+          const key = derivedId(principal, url.toString(), type.name, args);
+          const existing = subscriptions.get(key);
+          const ttlRequested: number | null | undefined = params.ttlMs;
+          const refreshBefore =
+            ttlRequested === null && options.allowNoExpiry
+              ? null
+              : now() +
+                Math.min(
+                  maxTtl,
+                  Math.max(
+                    minTtl,
+                    typeof ttlRequested === "number" ? ttlRequested : maxTtl
+                  )
+                );
+          const subscription: FixtureSubscription = existing
             ? {
-                deliveryStatus: {
-                  active: true,
-                  lastDeliveryAt: null,
-                  lastError: null,
-                },
+                ...existing,
+                // Rotation: dual-sign with the previous secret for a grace
+                // window (the draft's SHOULD).
+                secrets:
+                  existing.secrets[0] === secret
+                    ? [secret]
+                    : [secret, existing.secrets[0]!],
+                refreshBefore,
+                active: true,
               }
-            : {}),
-        };
-      })()
+            : {
+                id: key,
+                principal,
+                url: url.toString(),
+                name: type.name,
+                arguments: args,
+                secrets: [secret],
+                refreshBefore,
+                verified: false,
+                active: true,
+              };
+          // A NEW subscription is kept only once consent succeeded: a refused
+          // challenge must leave nothing behind (the draft's "MUST NOT begin
+          // delivering" — and nothing to refresh later either).
+          if (!subscription.verified && !misbehavior.skipConsent) {
+            await verify(subscription);
+          }
+          subscription.verified = true;
+          subscriptions.set(key, subscription);
+          if (misbehavior.eventBeforeResponse) {
+            const event = await appendEvent(type.name, {
+              ...args,
+              comment_id: `early_${position + 1}`,
+              text: "arrived before the subscribe response",
+            });
+            await deliverEvent(subscription, event);
+          }
+          if ((misbehavior.dropSubscribeResponses ?? 0) > 0) {
+            misbehavior.dropSubscribeResponses! -= 1;
+            throw new Error("fixture: subscribe response dropped after commit");
+          }
+          const id = misbehavior.conflictingId
+            ? `sub_conflict_${randomBytes(4).toString("hex")}`
+            : misbehavior.wrongId
+              ? "sub_wrong"
+              : key;
+          return {
+            id,
+            refreshBefore:
+              refreshBefore === null
+                ? null
+                : new Date(refreshBefore).toISOString(),
+            cursor: cursorFor(position),
+            truncated: false,
+            ...(existing
+              ? {
+                  deliveryStatus: {
+                    active: true,
+                    lastDeliveryAt: null,
+                    lastError: null,
+                  },
+                }
+              : {}),
+          };
+        })()
     );
 
-    server.setRequestHandler("events/unsubscribe", { params: looseParams }, (params: any) =>
-      guard(() => {
-        record("events/unsubscribe", params);
-        if (!principal) {
-          throw new JsonRpcFailure(errors.Forbidden, "Forbidden");
-        }
-        const key = derivedId(
-          principal,
-          new URL(String(params.delivery?.url)).toString(),
-          String(params.name),
-          params.arguments ?? {}
-        );
-        if (misbehavior.unsubscribeNotFound || !subscriptions.has(key)) {
-          throw new JsonRpcFailure(errors.NotFound, "NotFound", {
-            kind: "subscription",
-          });
-        }
-        subscriptions.delete(key);
-        return {};
-      })()
+    server.setRequestHandler(
+      "events/unsubscribe",
+      { params: looseParams },
+      (params: any) =>
+        guard(() => {
+          record("events/unsubscribe", params);
+          if (!principal) {
+            throw new JsonRpcFailure(errors.Forbidden, "Forbidden");
+          }
+          const key = derivedId(
+            principal,
+            new URL(String(params.delivery?.url)).toString(),
+            String(params.name),
+            params.arguments ?? {}
+          );
+          if (misbehavior.unsubscribeNotFound || !subscriptions.has(key)) {
+            throw new JsonRpcFailure(errors.NotFound, "NotFound", {
+              kind: "subscription",
+            });
+          }
+          subscriptions.delete(key);
+          return {};
+        })()
     );
 
-    server.setRequestHandler("events/stream", { params: looseParams }, (params: any, ctx: any) =>
-      guard(async () => {
-        record("events/stream", params);
-        const type = eventType(params.name);
-        const args = validateArguments(type, params.arguments ?? {});
-        const requestId = ctx.mcpReq.id as string | number;
-        const meta = { "io.modelcontextprotocol/subscriptionId": requestId };
-        const notify = (notification: {
-          method: string;
-          params: Record<string, unknown>;
-        }) =>
-          ctx.mcpReq.notify({
-            method: notification.method,
-            params: { ...notification.params, _meta: meta },
+    server.setRequestHandler(
+      "events/stream",
+      { params: looseParams },
+      (params: any, ctx: any) =>
+        guard(async () => {
+          record("events/stream", params);
+          const type = eventType(params.name);
+          const args = validateArguments(type, params.arguments ?? {});
+          const requestId = ctx.mcpReq.id as string | number;
+          const meta = { "io.modelcontextprotocol/subscriptionId": requestId };
+          const notify = (notification: {
+            method: string;
+            params: Record<string, unknown>;
+          }) =>
+            ctx.mcpReq.notify({
+              method: notification.method,
+              params: { ...notification.params, _meta: meta },
+            });
+          const streamKey = `${principal}:${String(requestId)}`;
+          await notify({
+            method: "notifications/events/active",
+            params: {
+              cursor: cursorFor(position),
+              truncated: false,
+              ...(options.beta
+                ? { heartbeatMs: options.heartbeatMs ?? 30_000 }
+                : {}),
+            },
           });
-        const streamKey = `${principal}:${String(requestId)}`;
-        await notify({
-          method: "notifications/events/active",
-          params: { cursor: cursorFor(position), truncated: false, ...(options.beta ? { heartbeatMs: options.heartbeatMs ?? 30_000 } : {}) },
-        });
-        // Replay from a supplied cursor (reconnect-with-cursor).
-        const from = parseCursor(params.cursor);
-        if (from !== null) {
-          for (const event of log) {
-            if (event.position > from && event.name === type.name && matches(args, event.data)) {
-              await notify({
-                method: "notifications/events/event",
-                params: {
-                  eventId: event.eventId,
-                  name: event.name,
-                  timestamp: event.timestamp,
-                  data: event.data,
-                  cursor: cursorFor(event.position),
-                },
-              });
+          // Replay from a supplied cursor (reconnect-with-cursor).
+          const from = parseCursor(params.cursor);
+          if (from !== null) {
+            for (const event of log) {
+              if (
+                event.position > from &&
+                event.name === type.name &&
+                matches(args, event.data)
+              ) {
+                await notify({
+                  method: "notifications/events/event",
+                  params: {
+                    eventId: event.eventId,
+                    name: event.name,
+                    timestamp: event.timestamp,
+                    data: event.data,
+                    cursor: cursorFor(event.position),
+                  },
+                });
+              }
             }
           }
-        }
-        streams.set(streamKey, { name: type.name, arguments: args, notify, requestId });
-        const heartbeat = setInterval(() => {
-          void notify({
-            method: "notifications/events/heartbeat",
-            params: { cursor: cursorFor(position) },
-          }).catch(() => undefined);
-        }, options.heartbeatMs ?? 30_000);
-        try {
-          await new Promise<void>((resolve) => {
-            const signal = ctx.mcpReq.signal as AbortSignal;
-            if (signal.aborted) return resolve();
-            signal.addEventListener("abort", () => resolve(), { once: true });
+          streams.set(streamKey, {
+            name: type.name,
+            arguments: args,
+            notify,
+            requestId,
           });
-        } finally {
-          clearInterval(heartbeat);
-          streams.delete(streamKey);
-        }
-        return { _meta: options.beta ? meta : {} };
-      })()
+          const heartbeat = setInterval(() => {
+            void notify({
+              method: "notifications/events/heartbeat",
+              params: { cursor: cursorFor(position) },
+            }).catch(() => undefined);
+          }, options.heartbeatMs ?? 30_000);
+          try {
+            await new Promise<void>((resolve) => {
+              const signal = ctx.mcpReq.signal as AbortSignal;
+              if (signal.aborted) return resolve();
+              signal.addEventListener("abort", () => resolve(), { once: true });
+            });
+          } finally {
+            clearInterval(heartbeat);
+            streams.delete(streamKey);
+          }
+          return { _meta: options.beta ? meta : {} };
+        })()
     );
 
     return server;
@@ -628,17 +747,21 @@ export async function startEventsFixture(
   const handler = createMcpHandler((ctx) => buildServer(ctx as never));
   const nodeHandler = toNodeHandler({
     fetch(request, requestOptions) {
-      if (options.beta && request.headers.get("mcp-method") === "subscriptions/listen") {
-        return catalog.listen(request, (params) => received.push({
-          method: "subscriptions/listen", params, principal: principalOf(request),
-        }));
+      if (
+        options.beta &&
+        request.headers.get("mcp-method") === "subscriptions/listen"
+      ) {
+        return catalog.listen(request, (params) =>
+          received.push({
+            method: "subscriptions/listen",
+            params,
+            principal: principalOf(request),
+          })
+        );
       }
       return handler.fetch(request, requestOptions);
     },
-  }) as (
-    req: http.IncomingMessage,
-    res: http.ServerResponse
-  ) => void;
+  }) as (req: http.IncomingMessage, res: http.ServerResponse) => void;
   // Open responses, so a test can make the SERVER drop a push stream without
   // sending its final result (the "stream ended without a result" gate).
   const openResponses = new Set<http.ServerResponse>();
@@ -647,7 +770,9 @@ export async function startEventsFixture(
     res.on("close", () => openResponses.delete(res));
     nodeHandler(req, res);
   });
-  await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) =>
+    httpServer.listen(0, "127.0.0.1", resolve)
+  );
   const address = httpServer.address() as AddressInfo;
 
   return {
@@ -655,7 +780,8 @@ export async function startEventsFixture(
     received,
     replaceCatalog: catalog.change,
     openCatalogStreams: catalog.openStreams,
-    subscriptions: () => [...subscriptions.values()].map((entry) => ({ ...entry })),
+    subscriptions: () =>
+      [...subscriptions.values()].map((entry) => ({ ...entry })),
     deliveries,
     misbehave: (patch) => Object.assign(misbehavior, patch),
     emit: async (name, data, emitOptions) => {

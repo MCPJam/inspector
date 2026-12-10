@@ -107,7 +107,7 @@ describe("canonicalJson", () => {
   });
 
   it("escapes strings the way JSON does", () => {
-    expect(canonicalJson({ "a\"b": "c\nd" })).toBe('{"a\\"b":"c\\nd"}');
+    expect(canonicalJson({ 'a"b': "c\nd" })).toBe('{"a\\"b":"c\\nd"}');
   });
 
   it("serializes sparse-array holes as null, not as empty fields", () => {
@@ -148,7 +148,9 @@ describe("sha256Hex / canonicalDigest", () => {
   });
 
   it("digests equal-by-canonicalization values identically", () => {
-    expect(canonicalDigest({ a: 1, b: 2 })).toBe(canonicalDigest({ b: 2, a: 1 }));
+    expect(canonicalDigest({ a: 1, b: 2 })).toBe(
+      canonicalDigest({ b: 2, a: 1 })
+    );
   });
 });
 
@@ -362,9 +364,7 @@ describe("adapters", () => {
       needle: "refund",
     } as const;
     const generated = predicateScoreDefinition(predicate, { ordinal: 3 });
-    expect(generated.scorerId).toBe(
-      generatedPredicateScorerId(predicate, 3)
-    );
+    expect(generated.scorerId).toBe(generatedPredicateScorerId(predicate, 3));
     expect(generated.scorerId).toBe("predicate:responseContains#3");
     expect(generated.idSource).toBe("generated");
 

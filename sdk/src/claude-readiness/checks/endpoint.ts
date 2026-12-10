@@ -72,7 +72,7 @@ export interface ClaudeEndpointEvidence {
 
 export function runClaudeEndpointChecks(
   evidence: ClaudeEndpointEvidence,
-  stamp: ClaudeCheckStamp,
+  stamp: ClaudeCheckStamp
 ): ClaudeReadinessFinding[] {
   const findings: ClaudeReadinessFinding[] = [];
 
@@ -89,7 +89,7 @@ export function runClaudeEndpointChecks(
           HTTPS_REQUIRED,
           stamp,
           "The connector URL is not a valid absolute URL.",
-          { enteredUrl: evidence.enteredUrl },
+          { enteredUrl: evidence.enteredUrl }
         )
       : parsed.protocol === "https:"
         ? satisfied(HTTPS_REQUIRED, stamp)
@@ -97,8 +97,8 @@ export function runClaudeEndpointChecks(
             HTTPS_REQUIRED,
             stamp,
             "Serve the connector over HTTPS. Claude will not connect to a plaintext endpoint.",
-            { scheme: parsed.protocol },
-          ),
+            { scheme: parsed.protocol }
+          )
   );
 
   const chain = evidence.redirectChain;
@@ -138,8 +138,8 @@ export function runClaudeEndpointChecks(
               from: hop.url,
               to: hop.location,
             })),
-          },
-        ),
+          }
+        )
   );
 
   findings.push(
@@ -148,9 +148,9 @@ export function runClaudeEndpointChecks(
           REDIRECT_TERMINATES,
           stamp,
           "The connector URL redirected past the client's limit. Point the listing at the final URL.",
-          { hops: chain.length },
+          { hops: chain.length }
         )
-      : satisfied(REDIRECT_TERMINATES, stamp, { hops: chain.length }),
+      : satisfied(REDIRECT_TERMINATES, stamp, { hops: chain.length })
   );
 
   return findings;

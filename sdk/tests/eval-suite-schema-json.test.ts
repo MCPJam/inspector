@@ -165,8 +165,7 @@ describe("eval suite JSON Schema — generated, never hand-edited", () => {
       if (!node || typeof node !== "object") return;
       const record = node as Record<string, unknown>;
       const properties = record.properties as
-        | Record<string, unknown>
-        | undefined;
+        Record<string, unknown> | undefined;
       if (
         properties &&
         ["role", "text", "css", "testId", "nth"].every(

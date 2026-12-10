@@ -317,7 +317,9 @@ export async function discoverAuthorizationMetadata(
 
         return { error: `HTTP ${response.status} ${response.statusText}` };
       } catch (error) {
-        return { error: error instanceof Error ? error.message : String(error) };
+        return {
+          error: error instanceof Error ? error.message : String(error),
+        };
       }
     });
     const authorizationServerMetadata = lookup.found

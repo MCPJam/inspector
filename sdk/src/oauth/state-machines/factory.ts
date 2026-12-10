@@ -58,7 +58,7 @@ export class OAuthRedactedCredentialError extends Error {
         "Trace redaction was applied to data the OAuth flow consumes; a " +
         "redaction sentinel is a non-empty string, so it would be sent " +
         "upstream as a credential and rejected as invalid. Redaction belongs " +
-        "to the trace projection layer only.",
+        "to the trace projection layer only."
     );
     this.name = "OAuthRedactedCredentialError";
     this.field = field;
@@ -113,7 +113,7 @@ function describeRequestTarget(request: Pick<OAuthHttpRequest, "url">): string {
  */
 export function assertOAuthResultCredentialsUnredacted(
   result: OAuthRequestResult,
-  request: Pick<OAuthHttpRequest, "url">,
+  request: Pick<OAuthHttpRequest, "url">
 ): OAuthRequestResult {
   const body: unknown = result?.body;
   if (!body || typeof body !== "object" || Array.isArray(body)) {
@@ -127,7 +127,10 @@ export function assertOAuthResultCredentialsUnredacted(
       typeof value === "string" &&
       REDACTION_SENTINELS.some((pattern) => pattern.test(value))
     ) {
-      throw new OAuthRedactedCredentialError(field, describeRequestTarget(request));
+      throw new OAuthRedactedCredentialError(
+        field,
+        describeRequestTarget(request)
+      );
     }
   }
 
@@ -195,7 +198,7 @@ export interface OAuthStateMachineFactoryConfig extends BaseOAuthStateMachineCon
  * ```
  */
 export function createOAuthStateMachine(
-  config: OAuthStateMachineFactoryConfig,
+  config: OAuthStateMachineFactoryConfig
 ): OAuthStateMachine {
   const {
     protocolVersion,
@@ -239,7 +242,7 @@ export function createOAuthStateMachine(
       if (config.registrationStrategy === "cimd") {
         throw new Error(
           "CIMD registration is not supported in 2025-03-26 protocol. " +
-            "Use 'dcr' or 'preregistered' instead.",
+            "Use 'dcr' or 'preregistered' instead."
         );
       }
       return create2025_03_26(baseConfig as Config2025_03_26);
@@ -249,7 +252,7 @@ export function createOAuthStateMachine(
       if (config.registrationStrategy === "cimd") {
         throw new Error(
           "CIMD registration is not supported in 2025-06-18 protocol. " +
-            "Use 'dcr' or 'preregistered' instead.",
+            "Use 'dcr' or 'preregistered' instead."
         );
       }
       return create2025_06_18(baseConfig as Config2025_06_18);
@@ -273,7 +276,7 @@ export function createOAuthStateMachine(
  * Gets the default registration strategy for a given protocol version
  */
 export function getDefaultRegistrationStrategy(
-  protocolVersion: OAuthProtocolVersion,
+  protocolVersion: OAuthProtocolVersion
 ): string {
   switch (protocolVersion) {
     case "2025-03-26":
@@ -293,7 +296,7 @@ export function getDefaultRegistrationStrategy(
  * Gets the supported registration strategies for a given protocol version
  */
 export function getSupportedRegistrationStrategies(
-  protocolVersion: OAuthProtocolVersion,
+  protocolVersion: OAuthProtocolVersion
 ): ReadonlyArray<string> {
   switch (protocolVersion) {
     case "2025-03-26":

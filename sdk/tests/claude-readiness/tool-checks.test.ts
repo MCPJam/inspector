@@ -22,7 +22,10 @@ function tool(overrides: Partial<Tool> & { name: string }): Tool {
   } as Tool;
 }
 
-function statusOf(findings: ReturnType<typeof runClaudeToolChecks>, id: string) {
+function statusOf(
+  findings: ReturnType<typeof runClaudeToolChecks>,
+  id: string
+) {
   return findings.find((finding) => finding.id === id)?.status;
 }
 
@@ -35,7 +38,9 @@ const WELL_FORMED = tool({
 describe("a well-formed tool list", () => {
   it("satisfies every deterministic tool requirement", () => {
     const findings = runClaudeToolChecks([WELL_FORMED], STAMP);
-    expect(findings.every((finding) => finding.status === "satisfied")).toBe(true);
+    expect(findings.every((finding) => finding.status === "satisfied")).toBe(
+      true
+    );
   });
 });
 
@@ -53,7 +58,9 @@ describe("an absent tool list is not an empty one", () => {
     // something we never looked at, and a lane would read clean on a gap.
     const findings = runClaudeToolChecks(undefined, STAMP);
     expect(findings.every((f) => f.status === "not-evaluated")).toBe(true);
-    expect(findings[0].notEvaluatedReason).toMatch(/no tool listing was captured/);
+    expect(findings[0].notEvaluatedReason).toMatch(
+      /no tool listing was captured/
+    );
   });
 });
 
@@ -61,7 +68,7 @@ describe("name length", () => {
   it("fails a name past 64 characters and names it", () => {
     const findings = runClaudeToolChecks(
       [tool({ ...WELL_FORMED, name: "a".repeat(65) })],
-      STAMP,
+      STAMP
     );
     const finding = findings.find((f) => f.id === "claude.tools.name-length")!;
     expect(finding.status).toBe("violated");
@@ -73,10 +80,10 @@ describe("name length", () => {
       statusOf(
         runClaudeToolChecks(
           [tool({ ...WELL_FORMED, name: "a".repeat(64) })],
-          STAMP,
+          STAMP
         ),
-        "claude.tools.name-length",
-      ),
+        "claude.tools.name-length"
+      )
     ).toBe("satisfied");
   });
 });
@@ -94,8 +101,8 @@ describe("titles", () => {
       expect(
         statusOf(
           runClaudeToolChecks([candidate], STAMP),
-          "claude.tools.title-present",
-        ),
+          "claude.tools.title-present"
+        )
       ).toBe("satisfied");
     }
   });
@@ -106,7 +113,7 @@ describe("titles", () => {
     // check while every one of its tools is flagged on submission.
     const finding = runClaudeToolChecks(
       [tool({ name: "t", title: "T", annotations: { readOnlyHint: true } })],
-      STAMP,
+      STAMP
     ).find((f) => f.id === "claude.tools.title-present")!;
     expect(finding.status).toBe("violated");
     expect(finding.details).toEqual({ tools: ["t"] });
@@ -123,10 +130,10 @@ describe("titles", () => {
               annotations: { title: "   ", readOnlyHint: true },
             }),
           ],
-          STAMP,
+          STAMP
         ),
-        "claude.tools.title-present",
-      ),
+        "claude.tools.title-present"
+      )
     ).toBe("violated");
   });
 });
@@ -136,8 +143,8 @@ describe("behavior hints", () => {
     expect(
       statusOf(
         runClaudeToolChecks([tool({ name: "t", title: "T" })], STAMP),
-        "claude.tools.behavior-hints-present",
-      ),
+        "claude.tools.behavior-hints-present"
+      )
     ).toBe("violated");
   });
 
@@ -145,11 +152,17 @@ describe("behavior hints", () => {
     expect(
       statusOf(
         runClaudeToolChecks(
-          [tool({ name: "t", title: "T", annotations: { destructiveHint: true } })],
-          STAMP,
+          [
+            tool({
+              name: "t",
+              title: "T",
+              annotations: { destructiveHint: true },
+            }),
+          ],
+          STAMP
         ),
-        "claude.tools.behavior-hints-present",
-      ),
+        "claude.tools.behavior-hints-present"
+      )
     ).toBe("satisfied");
   });
 
@@ -162,15 +175,15 @@ describe("behavior hints", () => {
           annotations: { readOnlyHint: true, destructiveHint: true },
         }),
       ],
-      STAMP,
+      STAMP
     );
     // Presence is satisfied — the hints ARE there — and consistency is not.
     // Collapsing the two would let a contradiction pass as "annotated".
     expect(statusOf(findings, "claude.tools.behavior-hints-present")).toBe(
-      "satisfied",
+      "satisfied"
     );
     expect(statusOf(findings, "claude.tools.behavior-hints-consistent")).toBe(
-      "violated",
+      "violated"
     );
   });
 
@@ -185,10 +198,10 @@ describe("behavior hints", () => {
               annotations: { readOnlyHint: true, destructiveHint: false },
             }),
           ],
-          STAMP,
+          STAMP
         ),
-        "claude.tools.behavior-hints-consistent",
-      ),
+        "claude.tools.behavior-hints-consistent"
+      )
     ).toBe("satisfied");
   });
 });
@@ -209,10 +222,10 @@ describe("the catch-all rule fails only on demonstrable verbs", () => {
           },
         }),
       ],
-      STAMP,
+      STAMP
     );
     const finding = findings.find(
-      (f) => f.id === "claude.tools.no-catch-all-read-write",
+      (f) => f.id === "claude.tools.no-catch-all-read-write"
     )!;
     expect(finding.status).toBe("violated");
     expect(finding.details).toMatchObject({
@@ -237,10 +250,10 @@ describe("the catch-all rule fails only on demonstrable verbs", () => {
               },
             }),
           ],
-          STAMP,
+          STAMP
         ),
-        "claude.tools.no-catch-all-read-write",
-      ),
+        "claude.tools.no-catch-all-read-write"
+      )
     ).toBe("satisfied");
   });
 
@@ -257,14 +270,14 @@ describe("the catch-all rule fails only on demonstrable verbs", () => {
           },
         }),
       ],
-      STAMP,
+      STAMP
     );
     // The hard rule stays clean: nothing DEMONSTRATED that this does both.
     expect(statusOf(findings, "claude.tools.no-catch-all-read-write")).toBe(
-      "satisfied",
+      "satisfied"
     );
     const advisory = findings.find(
-      (f) => f.id === "claude.tools.free-string-operation-parameter",
+      (f) => f.id === "claude.tools.free-string-operation-parameter"
     )!;
     expect(advisory.status).toBe("violated");
     // …and the advisory can never fail a lane, because it is not dispositive.
@@ -292,10 +305,10 @@ describe("the catch-all rule fails only on demonstrable verbs", () => {
           },
         }),
       ],
-      STAMP,
+      STAMP
     );
     expect(statusOf(findings, "claude.tools.no-catch-all-read-write")).toBe(
-      "satisfied",
+      "satisfied"
     );
   });
 
@@ -314,10 +327,10 @@ describe("the catch-all rule fails only on demonstrable verbs", () => {
           },
         }),
       ],
-      STAMP,
+      STAMP
     );
     expect(statusOf(findings, "claude.tools.no-catch-all-read-write")).toBe(
-      "violated",
+      "violated"
     );
   });
 
@@ -340,10 +353,10 @@ describe("the catch-all rule fails only on demonstrable verbs", () => {
               },
             }),
           ],
-          STAMP,
+          STAMP
         ),
-        "claude.tools.no-catch-all-read-write",
-      ),
+        "claude.tools.no-catch-all-read-write"
+      )
     ).toBe("satisfied");
   });
 
@@ -359,10 +372,10 @@ describe("the catch-all rule fails only on demonstrable verbs", () => {
               inputSchema: { type: "object" },
             }),
           ],
-          STAMP,
+          STAMP
         ),
-        "claude.tools.no-catch-all-read-write",
-      ),
+        "claude.tools.no-catch-all-read-write"
+      )
     ).toBe("satisfied");
   });
 
@@ -383,10 +396,10 @@ describe("the catch-all rule fails only on demonstrable verbs", () => {
               },
             }),
           ],
-          STAMP,
+          STAMP
         ),
-        "claude.tools.free-string-operation-parameter",
-      ),
+        "claude.tools.free-string-operation-parameter"
+      )
     ).toBe("satisfied");
   });
 });

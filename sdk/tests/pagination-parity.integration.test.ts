@@ -46,10 +46,15 @@ describe("pagination parity — real wire evidence", () => {
     manager = undefined;
   });
 
-  async function connect(options?: Parameters<typeof serveMultiPageFixtureOnPort>[0]) {
+  async function connect(
+    options?: Parameters<typeof serveMultiPageFixtureOnPort>[0]
+  ) {
     served = await serveMultiPageFixtureOnPort(options);
     manager = new MCPClientManager();
-    await manager.connectToServer("fixture", { url: served.url, timeout: 10_000 });
+    await manager.connectToServer("fixture", {
+      url: served.url,
+      timeout: 10_000,
+    });
     return { served, manager };
   }
 
@@ -69,45 +74,78 @@ describe("pagination parity — real wire evidence", () => {
       Array.from({ length: FIXTURE_TOTAL_ITEMS }, (_, i) => `tool-${i}`).sort()
     );
 
-    const reqs = requestsFor("tools/list") as { params?: { cursor?: string } }[];
+    const reqs = requestsFor("tools/list") as {
+      params?: { cursor?: string };
+    }[];
     expect(reqs).toHaveLength(3);
-    expect(reqs.map((r) => r.params?.cursor)).toEqual([undefined, "page-1", "page-2"]);
+    expect(reqs.map((r) => r.params?.cursor)).toEqual([
+      undefined,
+      "page-1",
+      "page-2",
+    ]);
   });
 
   it("listPrompts(): all 12 prompts, one wire request per page with correct cursors", async () => {
     const { manager } = await connect();
     const result = await manager.listPrompts("fixture");
     expect(result.prompts.map((p) => p.name).sort()).toEqual(
-      Array.from({ length: FIXTURE_TOTAL_ITEMS }, (_, i) => `prompt-${i}`).sort()
+      Array.from(
+        { length: FIXTURE_TOTAL_ITEMS },
+        (_, i) => `prompt-${i}`
+      ).sort()
     );
 
-    const reqs = requestsFor("prompts/list") as { params?: { cursor?: string } }[];
+    const reqs = requestsFor("prompts/list") as {
+      params?: { cursor?: string };
+    }[];
     expect(reqs).toHaveLength(3);
-    expect(reqs.map((r) => r.params?.cursor)).toEqual([undefined, "page-1", "page-2"]);
+    expect(reqs.map((r) => r.params?.cursor)).toEqual([
+      undefined,
+      "page-1",
+      "page-2",
+    ]);
   });
 
   it("listResources(): all 12 resources, one wire request per page with correct cursors", async () => {
     const { manager } = await connect();
     const result = await manager.listResources("fixture");
     expect(result.resources.map((r) => r.uri).sort()).toEqual(
-      Array.from({ length: FIXTURE_TOTAL_ITEMS }, (_, i) => `test://resource/${i}`).sort()
+      Array.from(
+        { length: FIXTURE_TOTAL_ITEMS },
+        (_, i) => `test://resource/${i}`
+      ).sort()
     );
 
-    const reqs = requestsFor("resources/list") as { params?: { cursor?: string } }[];
+    const reqs = requestsFor("resources/list") as {
+      params?: { cursor?: string };
+    }[];
     expect(reqs).toHaveLength(3);
-    expect(reqs.map((r) => r.params?.cursor)).toEqual([undefined, "page-1", "page-2"]);
+    expect(reqs.map((r) => r.params?.cursor)).toEqual([
+      undefined,
+      "page-1",
+      "page-2",
+    ]);
   });
 
   it("listResourceTemplates(): all 12 templates, one wire request per page with correct cursors", async () => {
     const { manager } = await connect();
     const result = await manager.listResourceTemplates("fixture");
     expect(result.resourceTemplates.map((t) => t.name).sort()).toEqual(
-      Array.from({ length: FIXTURE_TOTAL_ITEMS }, (_, i) => `template-${i}`).sort()
+      Array.from(
+        { length: FIXTURE_TOTAL_ITEMS },
+        (_, i) => `template-${i}`
+      ).sort()
     );
 
-    const reqs = requestsFor("resources/templates/list") as { params?: { cursor?: string } }[];
+    const reqs = requestsFor("resources/templates/list") as {
+      params?: { cursor?: string };
+    }[];
     expect(reqs).toHaveLength(3);
-    expect(reqs.map((r) => r.params?.cursor)).toEqual([undefined, "page-1", "page-2"]);
+    expect(reqs.map((r) => r.params?.cursor)).toEqual([
+      undefined,
+      "page-1",
+      "page-2",
+    ]);
   });
 
   // ── (c): an explicit { cursor } call returns exactly ONE raw page ──────
@@ -115,12 +153,19 @@ describe("pagination parity — real wire evidence", () => {
   it("an explicit { cursor } call returns exactly one raw page with nextCursor intact", async () => {
     const { manager } = await connect();
     const page1 = await manager.listTools("fixture", { cursor: "page-1" });
-    expect(page1.tools.map((t) => t.name)).toEqual(["tool-4", "tool-5", "tool-6", "tool-7"]);
+    expect(page1.tools.map((t) => t.name)).toEqual([
+      "tool-4",
+      "tool-5",
+      "tool-6",
+      "tool-7",
+    ]);
     expect(page1.nextCursor).toBe("page-2");
 
     // Exactly one wire request, carrying the explicit cursor — the
     // single-page path does not silently walk further pages.
-    const reqs = requestsFor("tools/list") as { params?: { cursor?: string } }[];
+    const reqs = requestsFor("tools/list") as {
+      params?: { cursor?: string };
+    }[];
     expect(reqs).toHaveLength(1);
     expect(reqs[0]?.params?.cursor).toBe("page-1");
   });
@@ -157,26 +202,40 @@ describe("pagination parity — real wire evidence", () => {
     const { manager } = await connect();
     const { prompts } = await listAllPrompts(manager, { serverId: "fixture" });
     expect(prompts.map((p) => p.name).sort()).toEqual(
-      Array.from({ length: FIXTURE_TOTAL_ITEMS }, (_, i) => `prompt-${i}`).sort()
+      Array.from(
+        { length: FIXTURE_TOTAL_ITEMS },
+        (_, i) => `prompt-${i}`
+      ).sort()
     );
   });
 
   it("operations.listAllResources returns the complete set", async () => {
     const { manager } = await connect();
-    const { resources } = await listAllResources(manager, { serverId: "fixture" });
+    const { resources } = await listAllResources(manager, {
+      serverId: "fixture",
+    });
     expect(resources.map((r) => r.uri).sort()).toEqual(
-      Array.from({ length: FIXTURE_TOTAL_ITEMS }, (_, i) => `test://resource/${i}`).sort()
+      Array.from(
+        { length: FIXTURE_TOTAL_ITEMS },
+        (_, i) => `test://resource/${i}`
+      ).sort()
     );
   });
 
   it("operations.listAllResourceTemplates returns the complete set", async () => {
     const { manager } = await connect();
-    const { resourceTemplates, unsupported } = await listAllResourceTemplates(manager, {
-      serverId: "fixture",
-    });
+    const { resourceTemplates, unsupported } = await listAllResourceTemplates(
+      manager,
+      {
+        serverId: "fixture",
+      }
+    );
     expect(unsupported).toBeUndefined();
     expect(resourceTemplates.map((t) => t.name).sort()).toEqual(
-      Array.from({ length: FIXTURE_TOTAL_ITEMS }, (_, i) => `template-${i}`).sort()
+      Array.from(
+        { length: FIXTURE_TOTAL_ITEMS },
+        (_, i) => `template-${i}`
+      ).sort()
     );
   });
 
@@ -212,9 +271,15 @@ describe("pagination parity — real wire evidence", () => {
     expect(result.tools).toHaveLength(8);
     expect(result.nextCursor).toBeUndefined();
 
-    const reqs = requestsFor("tools/list") as { params?: { cursor?: string } }[];
+    const reqs = requestsFor("tools/list") as {
+      params?: { cursor?: string };
+    }[];
     expect(reqs).toHaveLength(3);
-    expect(reqs.map((r) => r.params?.cursor)).toEqual([undefined, "page-1", "page-1"]);
+    expect(reqs.map((r) => r.params?.cursor)).toEqual([
+      undefined,
+      "page-1",
+      "page-1",
+    ]);
   });
 
   it("operations.listAllTools(): the SAME repeated-cursor server also silently truncates (drainPaginatedList's guard never engages)", async () => {
@@ -229,9 +294,15 @@ describe("pagination parity — real wire evidence", () => {
     // `nextCursor` to walk, so its own repeated-cursor guard (and its
     // MAX_PAGINATION_PAGES cap) never engage — dead code for this call
     // shape, confirmed here rather than asserted from reading alone.
-    const reqs = requestsFor("tools/list") as { params?: { cursor?: string } }[];
+    const reqs = requestsFor("tools/list") as {
+      params?: { cursor?: string };
+    }[];
     expect(reqs).toHaveLength(3);
-    expect(reqs.map((r) => r.params?.cursor)).toEqual([undefined, "page-1", "page-1"]);
+    expect(reqs.map((r) => r.params?.cursor)).toEqual([
+      undefined,
+      "page-1",
+      "page-1",
+    ]);
   });
 
   // Symmetric confirmation on prompts/resources/resourceTemplates — same

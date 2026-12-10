@@ -161,7 +161,9 @@ describe("MCPClientManager behind a redirecting URL", () => {
     const { tool, resource, prompt } = await runProtectedCalls(manager);
 
     expect(tool).toMatchObject({ content: [{ type: "text", text: "drawn" }] });
-    expect(resource.contents[0]).toMatchObject({ uri: "ui://fixture/app.html" });
+    expect(resource.contents[0]).toMatchObject({
+      uri: "ui://fixture/app.html",
+    });
     expect(prompt.messages).toHaveLength(1);
     for (const method of PROTECTED_METHODS) {
       expect(

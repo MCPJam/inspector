@@ -9,7 +9,10 @@ import { TASKS_CHECK_FEATURES } from "./tasks.js";
 export type { CheckFeatureTarget } from "./types.js";
 
 export const CHECK_FEATURE_MAPS: Readonly<
-  Record<ConformanceSuiteKey, Readonly<Record<string, CheckFeatureTarget | undefined>>>
+  Record<
+    ConformanceSuiteKey,
+    Readonly<Record<string, CheckFeatureTarget | undefined>>
+  >
 > = {
   protocol: PROTOCOL_CHECK_FEATURES,
   apps: APPS_CHECK_FEATURES,
@@ -20,7 +23,7 @@ export const CHECK_FEATURE_MAPS: Readonly<
 
 export function checkRef(
   suite: ConformanceSuiteKey,
-  checkId: string,
+  checkId: string
 ): ConformanceCheckRef {
   return `${suite}:${checkId}`;
 }

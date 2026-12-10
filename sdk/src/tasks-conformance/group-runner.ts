@@ -299,10 +299,7 @@ export class TaskGroupRunner extends TaskOperations {
             rawCreation = readRawTaskResponse(rawResult);
             // A result labelled "complete" is the tool's standard result even
             // if it carries a taskId member (tasks.md, Polymorphic Results).
-            if (
-              wire === "extension" &&
-              isDeclaredNonTaskResult(rawResult)
-            ) {
+            if (wire === "extension" && isDeclaredNonTaskResult(rawResult)) {
               createdTaskId = undefined;
             }
             // The client refuses a malformed CreateTaskResult (a status
@@ -325,7 +322,13 @@ export class TaskGroupRunner extends TaskOperations {
             selected.has(CREATED_TASK_READABLE_ID) &&
             wire === "extension" &&
             createdTaskId
-              ? await readCreatedTask(manager, serverId, createdTaskId, sent, received)
+              ? await readCreatedTask(
+                  manager,
+                  serverId,
+                  createdTaskId,
+                  sent,
+                  received
+                )
               : undefined;
           this.config.signal?.throwIfAborted();
           if (selected.has("tasks-result-type-discipline")) {
@@ -459,7 +462,9 @@ export class TaskGroupRunner extends TaskOperations {
               }
               const stepDurationMs = Date.now() - stepStartedAt;
               let declaredProbe:
-                | Awaited<ReturnType<TaskOperations["toolMakesTaskWhenDeclared"]>>
+                | Awaited<
+                    ReturnType<TaskOperations["toolMakesTaskWhenDeclared"]>
+                  >
                 | undefined;
               if (creation.outcome === "created") {
                 checks.push(
@@ -574,7 +579,11 @@ export class TaskGroupRunner extends TaskOperations {
                     "tasks-undeclared-creation-refused",
                     stepDurationMs,
                     `the undeclared tools/call was rejected with -32021 on HTTP ${creation.httpStatus}; on HTTP it must come with 400 Bad Request`,
-                    { tool: probeTool.name, outcome: creation.outcome, httpStatus: creation.httpStatus }
+                    {
+                      tool: probeTool.name,
+                      outcome: creation.outcome,
+                      httpStatus: creation.httpStatus,
+                    }
                   )
                 );
               } else if (
@@ -645,7 +654,8 @@ export class TaskGroupRunner extends TaskOperations {
                       inputRequiredTask ??= task;
                       // 2025-11-25 answers over `tasks/result`, not `tasks/update`.
                       if (wire !== "extension") {
-                        if (wire !== "legacy" || refusesQuestions()) return false;
+                        if (wire !== "legacy" || refusesQuestions())
+                          return false;
                         const next = await resultLeg.run(
                           manager,
                           serverId,
@@ -671,8 +681,10 @@ export class TaskGroupRunner extends TaskOperations {
                       ) {
                         inputLeg ??= leg;
                         // The server can repeat acknowledged keys until the update takes effect.
-                        return leg.requested.length > 0 &&
-                          leg.requested.every(key => answered.has(key));
+                        return (
+                          leg.requested.length > 0 &&
+                          leg.requested.every((key) => answered.has(key))
+                        );
                       }
                       // T12 grades actual acknowledgments. A later rejection cannot erase one.
                       if (
@@ -691,12 +703,16 @@ export class TaskGroupRunner extends TaskOperations {
 
           const finalTask = polled.task;
           const pendingKeys =
-            polled.timedOut && finalTask?.status === "input_required" &&
-            finalTask !== inputSnapshots.at(-1) && isRecord(finalTask.inputRequests)
+            polled.timedOut &&
+            finalTask?.status === "input_required" &&
+            finalTask !== inputSnapshots.at(-1) &&
+            isRecord(finalTask.inputRequests)
               ? Object.keys(finalTask.inputRequests)
               : [];
-          const repeatedInputKeys = pendingKeys.length && pendingKeys.every(key => answered.has(key))
-            ? pendingKeys : undefined;
+          const repeatedInputKeys =
+            pendingKeys.length && pendingKeys.every((key) => answered.has(key))
+              ? pendingKeys
+              : undefined;
           // Distinguishes "there was never a task" from "polling the task
           // failed", so no dependent check skips under a message that hides a
           // broken read. Every branch here leaves the check UNEXERCISED, so the

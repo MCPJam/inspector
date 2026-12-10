@@ -38,7 +38,7 @@ async function serveFixtureOnPort(): Promise<ServedFixture> {
   const handler = createFixtureHandler({ apps: true });
   const httpServer = http.createServer(toNodeHandler(handler));
   await new Promise<void>((resolve) =>
-    httpServer.listen(0, "127.0.0.1", resolve),
+    httpServer.listen(0, "127.0.0.1", resolve)
   );
   const address = httpServer.address() as AddressInfo;
   return {
@@ -50,14 +50,16 @@ async function serveFixtureOnPort(): Promise<ServedFixture> {
 
 function byMethod(
   exchanges: RawExchange[],
-  method: string,
+  method: string
 ): RawExchange | undefined {
-  return exchanges.find((e) => getWireField(e.request.json, "method") === method);
+  return exchanges.find(
+    (e) => getWireField(e.request.json, "method") === method
+  );
 }
 
 /** Swap globalThis.fetch for a capturing fetch (still dials the real port). */
 async function withCapturingFetch<T>(
-  run: (cap: CapturingFetch) => Promise<T>,
+  run: (cap: CapturingFetch) => Promise<T>
 ): Promise<T> {
   const originalFetch = globalThis.fetch;
   const cap = createCapturingFetch(originalFetch.bind(globalThis));
@@ -108,10 +110,10 @@ describe.each(ERAS)("MCP Apps on the $label era", ({ mcpProtocolVersion }) => {
     expect(nested, "show-widget listed").toBeDefined();
     expect(flat, "show-widget-flat listed").toBeDefined();
     expect(
-      isMcpAppTool(nested?._meta as Record<string, unknown> | undefined),
+      isMcpAppTool(nested?._meta as Record<string, unknown> | undefined)
     ).toBe(true);
     expect(
-      isMcpAppTool(flat?._meta as Record<string, unknown> | undefined),
+      isMcpAppTool(flat?._meta as Record<string, unknown> | undefined)
     ).toBe(true);
   });
 
@@ -145,10 +147,12 @@ describe.each(ERAS)("MCP Apps on the $label era", ({ mcpProtocolVersion }) => {
     const result = (await manager.executeTool(
       "fixture",
       "show-widget",
-      {},
+      {}
     )) as CallToolResult;
     expect(result.isError).not.toBe(true);
-    expect(Array.isArray(result.content) ? result.content.length : 0).toBeGreaterThan(0);
+    expect(
+      Array.isArray(result.content) ? result.content.length : 0
+    ).toBeGreaterThan(0);
   });
 
   it("the call result's content-item _meta.ui.resourceUri takes precedence over the listing metadata", async () => {
@@ -161,19 +165,19 @@ describe.each(ERAS)("MCP Apps on the $label era", ({ mcpProtocolVersion }) => {
     const { tools } = await manager.listTools("fixture");
     const listed = tools.find((t) => t.name === "show-widget");
     const listedMeta = listed?._meta as
-      | { ui?: { resourceUri?: unknown } }
-      | undefined;
+      { ui?: { resourceUri?: unknown } } | undefined;
     // The tool-listing declaration points at the plain widget URI.
     expect(listedMeta?.ui?.resourceUri).toBe(FIXTURE_APP_WIDGET_URI);
 
     const result = (await manager.executeTool(
       "fixture",
       "show-widget",
-      {},
+      {}
     )) as CallToolResult;
     const first = Array.isArray(result.content) ? result.content[0] : undefined;
-    const contentMeta = (first as { _meta?: { ui?: { resourceUri?: unknown } } })
-      ?._meta;
+    const contentMeta = (
+      first as { _meta?: { ui?: { resourceUri?: unknown } } }
+    )?._meta;
     // The result's own content-item _meta carries a DIFFERENT resourceUri —
     // that is the one a host must render for this specific call, taking
     // precedence over the static tool-listing declaration.
@@ -200,7 +204,7 @@ describe.each(ERAS)("MCP Apps on the $label era", ({ mcpProtocolVersion }) => {
           "params",
           "_meta",
           "io.modelcontextprotocol/protocolVersion",
-        ]),
+        ])
       ).toBe("2026-07-28");
       const extension = getWireField(list!.request.json, [
         "params",

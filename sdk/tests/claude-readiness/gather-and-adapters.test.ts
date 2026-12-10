@@ -74,7 +74,7 @@ function wireFetch(rpc: Record<string, unknown[]>): typeof fetch {
 
 const findingById = (
   result: ReturnType<typeof gradeClaudeReadiness>,
-  id: string,
+  id: string
 ) => result.findings.find((finding) => finding.id === id)!;
 
 describe("gatherClaudeReadinessEvidence", () => {
@@ -114,7 +114,7 @@ describe("gatherClaudeReadinessEvidence", () => {
 
     const direct = gradeClaudeReadiness(evidence);
     const replayed = gradeClaudeReadiness(
-      JSON.parse(JSON.stringify(evidence)) as typeof evidence,
+      JSON.parse(JSON.stringify(evidence)) as typeof evidence
     );
     expect(replayed).toEqual(direct);
   });
@@ -128,7 +128,7 @@ describe("gatherClaudeReadinessEvidence", () => {
     expect(evidence.apps.appsSuiteRan).toBe(false);
     expect(
       findingById(gradeClaudeReadiness(evidence), "claude.tools.title-present")
-        .status,
+        .status
     ).toBe("not-evaluated");
   });
 
@@ -149,7 +149,7 @@ describe("gatherClaudeReadinessEvidence", () => {
     expect(evidence.toolListingComplete).toBe(false);
     const finding = findingById(
       gradeClaudeReadiness(evidence),
-      "claude.tools.title-present",
+      "claude.tools.title-present"
     );
     expect(finding.status).toBe("not-evaluated");
     expect(finding.details).toMatchObject({ missingInput: "toolListing" });
@@ -200,7 +200,7 @@ describe("gatherClaudeReadinessEvidence", () => {
     expect(evidence.apps.appsSuiteRan).toBe(false);
     const finding = findingById(
       gradeClaudeReadiness(evidence),
-      "claude.apps.resource-uri-modern",
+      "claude.apps.resource-uri-modern"
     );
     expect(finding.status).toBe("not-evaluated");
   });
@@ -258,7 +258,7 @@ describe("gatherClaudeReadinessEvidence", () => {
     const result = gradeClaudeReadiness(evidence);
     const finding = findingById(
       result,
-      "claude.experience.connector-purpose-unclear",
+      "claude.experience.connector-purpose-unclear"
     );
     expect(finding.lane).toBe("experience-insights");
     expect(finding.provenance).toBe("llm");
@@ -277,7 +277,7 @@ describe("gatherClaudeReadinessEvidence", () => {
         enteredUrl: TARGET,
         fetchFn: dial(),
         now: () => new Date("2026-08-20T00:00:00.000Z"),
-      }),
+      })
     );
     const blocked = gradeClaudeReadiness(
       await gatherClaudeReadinessEvidence({
@@ -289,7 +289,7 @@ describe("gatherClaudeReadinessEvidence", () => {
           detail: "out of credits",
         },
         now: () => new Date("2026-08-20T00:00:00.000Z"),
-      }),
+      })
     );
     expect(blocked.status).toBe(clean.status);
     expect(blocked.llmObservations?.reason).toBe("billing_limit_reached");
@@ -431,7 +431,7 @@ describe("attributable evidence adapters", () => {
     });
     const finding = findingById(
       gradeClaudeReadiness(evidence),
-      "claude.apps.resource-uri-modern",
+      "claude.apps.resource-uri-modern"
     );
     expect(finding.status).toBe("not-evaluated");
     expect(finding.details).toMatchObject({ missingInput: "appsResult" });

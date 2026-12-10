@@ -7,4 +7,6 @@
 import type { MockAuthFaultId } from "./faults.js";
 import type { MockAuthSection } from "./read-auth.js";
 
-export type MockAuth = Omit<MockAuthSection, "faults"> & { faults?: MockAuthFaultId[] };
+export type MockAuth = Omit<MockAuthSection, "faults"> & {
+  faults?: MockAuthFaultId[];
+};

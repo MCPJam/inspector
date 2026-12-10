@@ -35,7 +35,7 @@ export function deepJsonSafe(value: unknown): unknown {
 function jsonSafeValue(
   value: unknown,
   depth: number,
-  seen: WeakSet<object>,
+  seen: WeakSet<object>
 ): unknown {
   if (value === null) {
     return null;
@@ -73,9 +73,7 @@ function jsonSafeValue(
   seen.add(obj);
   try {
     if (Array.isArray(obj)) {
-      return obj.map(
-        (entry) => jsonSafeValue(entry, depth + 1, seen) ?? null,
-      );
+      return obj.map((entry) => jsonSafeValue(entry, depth + 1, seen) ?? null);
     }
     if (obj instanceof Map) {
       return [...obj.entries()].map(([key, entry]) => [
@@ -85,7 +83,7 @@ function jsonSafeValue(
     }
     if (obj instanceof Set) {
       return [...obj].map(
-        (entry) => jsonSafeValue(entry, depth + 1, seen) ?? null,
+        (entry) => jsonSafeValue(entry, depth + 1, seen) ?? null
       );
     }
 

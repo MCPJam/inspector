@@ -27,9 +27,7 @@ import { parseBearerChallenges } from "../oauth/state-machines/shared/challenges
 
 /** Where the challenge was found. */
 export type AuthChallengeSource =
-  | "http_401"
-  | "http_403_insufficient_scope"
-  | "tool_result_meta";
+  "http_401" | "http_403_insufficient_scope" | "tool_result_meta";
 
 /**
  * The server's effective authentication mode, stamped by the server that ran
@@ -37,11 +35,7 @@ export type AuthChallengeSource =
  * organization policy the browser never sees.
  */
 export type AuthChallengeEffectiveAuth =
-  | "discover"
-  | "oauth"
-  | "xaa"
-  | "bearer"
-  | "none";
+  "discover" | "oauth" | "xaa" | "bearer" | "none";
 
 /** What the server sent, recorded so trigger rules need no re-parse. */
 export interface AuthChallengeFacets {
@@ -199,8 +193,7 @@ export function parseToolResultAuthChallenge(
   if (!isRecord(meta)) return undefined;
   const value = meta[TOOL_RESULT_AUTH_CHALLENGE_META_KEY];
   const entries = (Array.isArray(value) ? value : [value]).filter(
-    (entry): entry is string =>
-      typeof entry === "string" && entry.trim() !== ""
+    (entry): entry is string => typeof entry === "string" && entry.trim() !== ""
   );
   if (entries.length === 0) return undefined;
   // Each entry is one challenge (or a list); joining them is exactly how they
@@ -279,11 +272,7 @@ export interface ToolSecurityScheme {
 }
 
 export type ToolSecuritySchemeSource =
-  | "tool"
-  | "tool-meta"
-  | "server-default"
-  | "unresolved"
-  | "none";
+  "tool" | "tool-meta" | "server-default" | "unresolved" | "none";
 
 export interface ToolSecuritySchemeResolution {
   schemes: ToolSecurityScheme[];
@@ -354,15 +343,11 @@ export type AuthChallengeAction = "prompt" | "notify" | "passthrough";
 
 /** What a 401 needs before the host treats it as a challenge. */
 export type UnauthorizedChallengeTrigger =
-  | "any"
-  | "bearer-header"
-  | "resource-metadata";
+  "any" | "bearer-header" | "resource-metadata";
 
 /** What a `_meta` challenge needs before the host treats it as one. */
 export type ToolResultAuthChallengeTrigger =
-  | "any"
-  | "oauth2-scheme"
-  | "oauth2-scheme+error-params";
+  "any" | "oauth2-scheme" | "oauth2-scheme+error-params";
 
 export const AUTH_CHALLENGE_ACTIONS = [
   "prompt",
@@ -457,16 +442,10 @@ export function decideAuthChallengeAction(
       return { action: "passthrough", reason: "not-honored" };
     }
     const trigger = resolved.unauthorizedChallengeTrigger;
-    if (
-      trigger !== "any" &&
-      signal.facets.challengeHeader !== "bearer"
-    ) {
+    if (trigger !== "any" && signal.facets.challengeHeader !== "bearer") {
       return { action: "passthrough", reason: "missing-bearer-header" };
     }
-    if (
-      trigger === "resource-metadata" &&
-      !signal.facets.hasResourceMetadata
-    ) {
+    if (trigger === "resource-metadata" && !signal.facets.hasResourceMetadata) {
       return { action: "passthrough", reason: "missing-resource-metadata" };
     }
     return { action: configured, reason: "honored" };

@@ -259,9 +259,11 @@ function shouldTryLegacyProbe(
   const error = isJSONRPCErrorResponse(response.body)
     ? response.body.error
     : undefined;
-  const versionRefused = error?.code === ProtocolErrorCode.UnsupportedProtocolVersion;
+  const versionRefused =
+    error?.code === ProtocolErrorCode.UnsupportedProtocolVersion;
   const data = error?.data;
-  const supported = discover?.supportedVersions ??
+  const supported =
+    discover?.supportedVersions ??
     (versionRefused && data && typeof data === "object" && "supported" in data
       ? data.supported
       : undefined);
@@ -269,7 +271,8 @@ function shouldTryLegacyProbe(
     return (
       !supported.includes(STATELESS_PROBE_VERSION) &&
       supported.some(
-        (version) => typeof version === "string" && !isStatelessProtocolVersion(version)
+        (version) =>
+          typeof version === "string" && !isStatelessProtocolVersion(version)
       )
     );
   }
@@ -563,4 +566,3 @@ export async function probeMcpServer(
   attempts.forEach(redactAttemptCredentials);
   return outcome.result;
 }
-

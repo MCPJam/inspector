@@ -91,7 +91,8 @@ const CSP_EXACT: OpenAICheckDefinition = {
 
 const OUTPUT_SCHEMA_CONSISTENT: OpenAICheckDefinition = {
   id: "openai.ui.output-schema",
-  title: "The tool returns structuredContent that conforms to its declared outputSchema",
+  title:
+    "The tool returns structuredContent that conforms to its declared outputSchema",
   lane: "directory-policy",
   class: "required",
   source: openaiPolicySource("reference", "§Tool results"),
@@ -104,7 +105,10 @@ const USEFUL_WITHOUT_UI: OpenAICheckDefinition = {
   title: "Tools remain useful where no UI is rendered",
   lane: "directory-policy",
   class: "required",
-  source: openaiPolicySource("build/mcp-server", "§Return useful results without UI"),
+  source: openaiPolicySource(
+    "build/mcp-server",
+    "§Return useful results without UI"
+  ),
   provenance: "browser",
   intrusiveness: "read-only",
 };
@@ -131,7 +135,7 @@ const ALL: OpenAICheckDefinition[] = [
 
 export function runOpenAIAppsUiChecks(
   evidence: OpenAIAppsUiEvidence | undefined,
-  stamp: OpenAICheckStamp,
+  stamp: OpenAICheckStamp
 ): OpenAIReadinessFinding[] {
   if (!evidence?.resources) {
     return ALL.map((definition) =>
@@ -139,41 +143,49 @@ export function runOpenAIAppsUiChecks(
         definition,
         stamp,
         "this run observed no UI resources",
-        missingInput(OPENAI_READINESS_INPUTS.serverUrl),
-      ),
+        missingInput(OPENAI_READINESS_INPUTS.serverUrl)
+      )
     );
   }
 
-  const byUri = new Map(evidence.resources.map((resource) => [resource.uri, resource]));
+  const byUri = new Map(
+    evidence.resources.map((resource) => [resource.uri, resource])
+  );
   const receipts = evidence.emulatorReceipts ?? [];
   for (const receipt of receipts) {
     const known = byUri.get(receipt.uri);
-    if (receipt.template) byUri.set(receipt.uri, {
-      ...known, ...receipt.template, uri: receipt.uri,
-      referencedByTools: evidence.referencedByTools?.[receipt.uri] ?? known?.referencedByTools ?? [receipt.tool],
-    });
+    if (receipt.template)
+      byUri.set(receipt.uri, {
+        ...known,
+        ...receipt.template,
+        uri: receipt.uri,
+        referencedByTools: evidence.referencedByTools?.[receipt.uri] ??
+          known?.referencedByTools ?? [receipt.tool],
+      });
   }
   const resources = [...byUri.values()];
   const unread = Object.entries(evidence.referencedByTools ?? {})
     .filter(([uri]) => !byUri.has(uri))
     .map(([uri, referencedByTools]) => ({ uri, referencedByTools }));
   if (!resources.length && unread.length) {
-    return ALL.map((definition) => notEvaluated(definition, stamp, "A tool references a template missing from resources/list. Rehearse that widget tool to read its template.", { resources: unread.map(({ uri }) => uri) }));
+    return ALL.map((definition) =>
+      notEvaluated(
+        definition,
+        stamp,
+        "A tool references a template missing from resources/list. Rehearse that widget tool to read its template.",
+        { resources: unread.map(({ uri }) => uri) }
+      )
+    );
   }
-
 
   if (resources.length === 0) {
     // A plugin with no UI is an ordinary shape, and most of these rules simply
     // do not apply to it. The screenshot rule INVERTS: screenshots without a
     // template are the exclusion the portal reports.
     const findings = ALL.filter(
-      (definition) => definition !== SCREENSHOTS_WITH_UI,
+      (definition) => definition !== SCREENSHOTS_WITH_UI
     ).map((definition) =>
-      notApplicable(
-        definition,
-        stamp,
-        "this submission renders no UI template",
-      ),
+      notApplicable(definition, stamp, "this submission renders no UI template")
     );
     findings.push(
       (evidence.screenshotCount ?? 0) > 0
@@ -187,13 +199,13 @@ export function runOpenAIAppsUiChecks(
                   observed: evidence.screenshotCount,
                 }),
               ],
-            },
+            }
           )
         : notApplicable(
             SCREENSHOTS_WITH_UI,
             stamp,
-            "this submission renders no UI template and supplies no screenshots",
-          ),
+            "this submission renders no UI template and supplies no screenshots"
+          )
     );
     return findings;
   }
@@ -203,13 +215,13 @@ export function runOpenAIAppsUiChecks(
   const wrongMime = resources.filter(
     (resource) =>
       (resource.mimeType ?? "").replace(/\s+/g, "").toLowerCase() !==
-      OPENAI_APP_HTML_MIME,
+      OPENAI_APP_HTML_MIME
   );
   findings.push(
     wrongMime.length === 0
       ? derivedFrom(
           satisfied(MIME_PROFILE, stamp, { resources: resources.length }),
-          "apps-conformance:apps-resource-mime",
+          "apps-conformance:apps-resource-mime"
         )
       : violated(
           MIME_PROFILE,
@@ -220,10 +232,10 @@ export function runOpenAIAppsUiChecks(
               openaiPortalIssue("mcp-ui-mime-invalid", {
                 subject: resource.uri,
                 observed: resource.mimeType,
-              }),
+              })
             ),
-          },
-        ),
+          }
+        )
   );
 
   const noDomain = resources.filter((resource) => !resource.domain);
@@ -238,10 +250,10 @@ export function runOpenAIAppsUiChecks(
             portalIssues: noDomain.map((resource) =>
               openaiPortalIssue("mcp-ui-domain-missing", {
                 subject: resource.uri,
-              }),
+              })
             ),
-          },
-        ),
+          }
+        )
   );
 
   // The half a check is likely to miss, and the half with a security
@@ -267,17 +279,29 @@ export function runOpenAIAppsUiChecks(
             .join("; ")}.`,
           {
             portalIssues: shared.map(([domain]) =>
-              openaiPortalIssue("mcp-ui-domain-duplicate", { subject: domain }),
+              openaiPortalIssue("mcp-ui-domain-duplicate", { subject: domain })
             ),
-          },
-        ),
+          }
+        )
   );
 
   const coverage = [...resources, ...unread];
   findings.push(
     gradeEmulatorUi(coverage, receipts, "network", CSP_EXACT, stamp),
-    gradeEmulatorUi(coverage, receipts, "outputSchema", OUTPUT_SCHEMA_CONSISTENT, stamp),
-    gradeEmulatorUi(coverage, receipts, "withoutWidget", USEFUL_WITHOUT_UI, stamp),
+    gradeEmulatorUi(
+      coverage,
+      receipts,
+      "outputSchema",
+      OUTPUT_SCHEMA_CONSISTENT,
+      stamp
+    ),
+    gradeEmulatorUi(
+      coverage,
+      receipts,
+      "withoutWidget",
+      USEFUL_WITHOUT_UI,
+      stamp
+    )
   );
 
   findings.push(
@@ -289,13 +313,21 @@ export function runOpenAIAppsUiChecks(
           SCREENSHOTS_WITH_UI,
           stamp,
           { screenshots: 0 },
-          "This submission renders a UI template and supplies no screenshots; a reviewer will have nothing to look at.",
-        ),
+          "This submission renders a UI template and supplies no screenshots; a reviewer will have nothing to look at."
+        )
   );
 
   return findings.map((finding) => {
-    const definition = [MIME_PROFILE, DOMAIN_PRESENT, DOMAIN_UNIQUE].find((item) => item.id === finding.id);
+    const definition = [MIME_PROFILE, DOMAIN_PRESENT, DOMAIN_UNIQUE].find(
+      (item) => item.id === finding.id
+    );
     return unread.length && definition && finding.status === "satisfied"
-      ? notEvaluated(definition, stamp, "Some referenced templates still need to be read in a rehearsal.", { resources: unread.map(({ uri }) => uri) }) : finding;
+      ? notEvaluated(
+          definition,
+          stamp,
+          "Some referenced templates still need to be read in a rehearsal.",
+          { resources: unread.map(({ uri }) => uri) }
+        )
+      : finding;
   });
 }

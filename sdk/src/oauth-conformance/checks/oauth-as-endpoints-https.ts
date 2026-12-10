@@ -83,7 +83,10 @@ function gradeMetadata(
   const nonHttps = nonHttpsEndpoints(metadata);
   if (isRecord(metadata.mtls_endpoint_aliases)) {
     nonHttps.push(
-      ...nonHttpsEndpoints(metadata.mtls_endpoint_aliases, "mtls_endpoint_aliases.")
+      ...nonHttpsEndpoints(
+        metadata.mtls_endpoint_aliases,
+        "mtls_endpoint_aliases."
+      )
     );
   }
   if (metadataUrls.some((url) => !isHttps(url))) {

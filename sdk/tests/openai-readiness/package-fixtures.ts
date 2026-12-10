@@ -31,12 +31,12 @@ export class InMemoryOpenAIPackageSource implements PluginFileSource {
 
   constructor(
     files: Record<string, string | Uint8Array>,
-    options?: { entries?: PluginFileEntry[] },
+    options?: { entries?: PluginFileEntry[] }
   ) {
     for (const [path, content] of Object.entries(files)) {
       this.files.set(
         path,
-        typeof content === "string" ? encode(content) : content,
+        typeof content === "string" ? encode(content) : content
       );
     }
     this.entryOverrides = options?.entries;
@@ -64,13 +64,13 @@ export function manifestJson(overrides: Record<string, unknown> = {}): string {
   return JSON.stringify(
     { name: "weather", version: "1.0.0", description: "Weather", ...overrides },
     null,
-    2,
+    2
   );
 }
 
 export function skillMarkdown(
   frontmatter: Record<string, string> = {},
-  body = "Steps to follow.",
+  body = "Steps to follow."
 ): string {
   const fields = {
     name: "forecast",
@@ -78,13 +78,13 @@ export function skillMarkdown(
     ...frontmatter,
   };
   const lines = Object.entries(fields).map(
-    ([key, value]) => `${key}: ${value}`,
+    ([key, value]) => `${key}: ${value}`
   );
   return `---\n${lines.join("\n")}\n---\n\n${body}\n`;
 }
 
 export function openaiYaml(
-  overrides: { interface?: Record<string, string> } = {},
+  overrides: { interface?: Record<string, string> } = {}
 ): string {
   const fields = {
     display_name: "Weather",
@@ -131,7 +131,7 @@ export function cleanSkillsPackage(): Record<string, string | Uint8Array> {
 
 /** Archive observations for a source that really was a ZIP. */
 export function archiveObservations(
-  overrides: Partial<OpenAIArchiveObservations> = {},
+  overrides: Partial<OpenAIArchiveObservations> = {}
 ): OpenAIArchiveObservations {
   return {
     compressedBytes: 4_096,

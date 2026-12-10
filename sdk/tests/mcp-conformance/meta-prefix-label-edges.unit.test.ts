@@ -380,8 +380,12 @@ describe("audit 5 in the protocol runner", () => {
           const correlated = scenario !== "uncorrelated";
           return Response.json(
             {
-              ...(gateway ? {} : { jsonrpc: "2.0", id: correlated ? id : "other" }),
-              result: { _meta: { [gateway || !correlated ? "1com/x" : scenario]: true } },
+              ...(gateway
+                ? {}
+                : { jsonrpc: "2.0", id: correlated ? id : "other" }),
+              result: {
+                _meta: { [gateway || !correlated ? "1com/x" : scenario]: true },
+              },
             },
             { status: 400 }
           );

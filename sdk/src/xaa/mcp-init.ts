@@ -7,10 +7,7 @@
 // state machine adopts it.
 
 /** Evidence for whether a capability/extension is advertised by the AS/server. */
-export type XaaCapabilityEvidence =
-  | "advertised"
-  | "not_advertised"
-  | "unknown";
+export type XaaCapabilityEvidence = "advertised" | "not_advertised" | "unknown";
 
 /** JSON-RPC id sent on the XAA debugger's `initialize`; the response must echo it. */
 export const MCP_INIT_ID = "mcpjam-xaa-cli";
@@ -37,7 +34,7 @@ export interface McpInitializeRequest {
  * MCP-Protocol-Version header, so it is sent alongside the params version.
  */
 export function buildMcpInitializeRequest(
-  accessToken: string,
+  accessToken: string
 ): McpInitializeRequest {
   return {
     headers: {
@@ -86,7 +83,9 @@ function jsonRpcErrorFrom(payload: unknown): string | undefined {
  * version, echoed id, object result). Handles SSE envelopes, top-level proxy
  * error strings, JSON-RPC errors, and non-MCP 2xx bodies.
  */
-export function evaluateMcpInitializeResponse(body: unknown): string | undefined {
+export function evaluateMcpInitializeResponse(
+  body: unknown
+): string | undefined {
   if (body && typeof body === "object") {
     const topError = (body as { error?: unknown }).error;
     if (typeof topError === "string" && topError.length > 0) return topError;
@@ -126,7 +125,7 @@ export function evaluateMcpInitializeResponse(body: unknown): string | undefined
  * authorization extension in its capabilities.
  */
 export function mcpInitializeExtensionEvidence(
-  body: unknown,
+  body: unknown
 ): XaaCapabilityEvidence {
   const payload = jsonRpcPayload(body);
   if (!payload || typeof payload !== "object") return "unknown";

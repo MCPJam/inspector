@@ -933,10 +933,10 @@ export function buildFrictionCallRecords(args: {
       typeof record.toolName === "string" && record.toolName.length > 0
         ? record.toolName
         : typeof record.tool === "string" && record.tool.length > 0
-        ? record.tool
-        : typeof record.name === "string" && record.name.length > 0
-        ? record.name
-        : "";
+          ? record.tool
+          : typeof record.name === "string" && record.name.length > 0
+            ? record.name
+            : "";
     const toolCallId =
       typeof record.toolCallId === "string" && record.toolCallId.length > 0
         ? record.toolCallId

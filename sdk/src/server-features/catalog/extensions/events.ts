@@ -183,8 +183,7 @@ export const EVENTS_FEATURES: readonly FeatureDefinition[] = [
     id: "events.poll",
     name: "events/poll",
     summary: "Clients fetch new occurrences with a cursor at their own pace.",
-    howTo:
-      "Offer poll delivery in events/list and answer events/poll.",
+    howTo: "Offer poll delivery in events/list and answer events/poll.",
     spec: specAt("events", "poll-based-delivery"),
     assessment: {
       primary: "checked",

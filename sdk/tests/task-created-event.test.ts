@@ -26,7 +26,10 @@ describe("fan-out", () => {
   it("delivers to every consumer, in registration order", async () => {
     const order: string[] = [];
     const sink = new TaskCreatedSink();
-    sink.register({ name: "tracker", handle: () => void order.push("tracker") });
+    sink.register({
+      name: "tracker",
+      handle: () => void order.push("tracker"),
+    });
     sink.register({ name: "stream", handle: () => void order.push("stream") });
     sink.register({
       name: "registry",
@@ -113,7 +116,7 @@ describe("failure handling", () => {
       },
     });
     await expect(sink.dispatch(event)).rejects.toThrow(
-      "localStorage unavailable",
+      "localStorage unavailable"
     );
   });
 
@@ -181,9 +184,8 @@ describe("failure handling", () => {
     const failure = await sink.dispatch(event).catch((error) => error);
     expect(failure).toBeInstanceOf(AggregateError);
     expect(failure.message).toContain("tracker, stream");
-    expect((failure as AggregateError).errors.map((e: Error) => e.message)).toEqual([
-      "tracker down",
-      "stream closed",
-    ]);
+    expect(
+      (failure as AggregateError).errors.map((e: Error) => e.message)
+    ).toEqual(["tracker down", "stream closed"]);
   });
 });

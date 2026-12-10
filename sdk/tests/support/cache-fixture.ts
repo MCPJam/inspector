@@ -45,7 +45,7 @@ function registerSurface(server: McpServer): void {
     },
     async (args) => ({
       content: [{ type: "text" as const, text: String(args.message) }],
-    }),
+    })
   );
   server.registerResource(
     "greeting",
@@ -59,7 +59,7 @@ function registerSurface(server: McpServer): void {
           text: "hello from the cache fixture",
         },
       ],
-    }),
+    })
   );
   server.registerPrompt(
     "welcome",
@@ -71,7 +71,7 @@ function registerSurface(server: McpServer): void {
           content: { type: "text" as const, text: "welcome" },
         },
       ],
-    }),
+    })
   );
 }
 
@@ -143,7 +143,7 @@ function recordMethods(bodyText: string, counts: Map<string, number>): void {
  * exactly the case where the count does NOT advance.
  */
 export async function serveCountingFixtureOnPort(
-  handler: McpHttpHandler,
+  handler: McpHttpHandler
 ): Promise<ServedCountingFixture> {
   const methodCounts = new Map<string, number>();
   const countingHandler = {
@@ -159,7 +159,7 @@ export async function serveCountingFixtureOnPort(
   };
   const httpServer = http.createServer(toNodeHandler(countingHandler));
   await new Promise<void>((resolve) =>
-    httpServer.listen(0, "127.0.0.1", resolve),
+    httpServer.listen(0, "127.0.0.1", resolve)
   );
   const address = httpServer.address() as AddressInfo;
   return {

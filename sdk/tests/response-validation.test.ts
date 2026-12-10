@@ -94,7 +94,7 @@ describe("validateToolCallEnvelope", () => {
 
     expect(result.passed).toBe(false);
     expect(result.errors).toContain(
-      'Tool call result failed MCP validation at "isError": Invalid input: expected boolean, received string',
+      'Tool call result failed MCP validation at "isError": Invalid input: expected boolean, received string'
     );
   });
 });
@@ -103,7 +103,7 @@ describe("evaluateToolCallOutcome", () => {
   it("fails on isError only when policy requests it", () => {
     const result = evaluateToolCallOutcome(
       { isError: true },
-      { failOnIsError: true },
+      { failOnIsError: true }
     );
 
     expect(result.passed).toBe(false);
@@ -113,12 +113,12 @@ describe("evaluateToolCallOutcome", () => {
   it("rejects malformed isError values even without failOnIsError", () => {
     const result = evaluateToolCallOutcome(
       { isError: "true" },
-      { failOnIsError: false },
+      { failOnIsError: false }
     );
 
     expect(result.passed).toBe(false);
     expect(result.errors).toContain(
-      'Tool call result failed MCP validation at "isError": Invalid input: expected boolean, received string',
+      'Tool call result failed MCP validation at "isError": Invalid input: expected boolean, received string'
     );
   });
 });
@@ -133,7 +133,7 @@ describe("validateToolCallResult", () => {
       {
         envelope: true,
         outcome: { failOnIsError: true },
-      },
+      }
     );
 
     expect(result.envelope?.passed).toBe(true);
@@ -178,7 +178,10 @@ describe("buildToolCallValidationReport", () => {
     const validation = validateToolCallResult(rawResult, { envelope: true });
 
     const report = buildToolCallValidationReport(validation, { rawResult });
-    const summary = report.metadata.redactedRawResult as Record<string, unknown>;
+    const summary = report.metadata.redactedRawResult as Record<
+      string,
+      unknown
+    >;
     const serializedSummary = JSON.stringify(summary);
 
     expect(report.schemaVersion).toBe(1);
@@ -208,9 +211,7 @@ describe("buildToolCallValidationReport", () => {
             uri: "file:///tmp/blob.bin",
             mimeType: "text/plain",
             textLength: resourceText.length,
-            textPreview: expect.stringContaining(
-              "refresh_token=[REDACTED]",
-            ),
+            textPreview: expect.stringContaining("refresh_token=[REDACTED]"),
           },
         },
         {
@@ -219,7 +220,7 @@ describe("buildToolCallValidationReport", () => {
           name: "File",
           descriptionLength: linkDescription.length,
           descriptionPreview: expect.stringContaining(
-            "client_secret=[REDACTED]",
+            "client_secret=[REDACTED]"
           ),
         },
       ],

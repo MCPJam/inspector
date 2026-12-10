@@ -102,7 +102,9 @@ export function directoryTestCaseDigest(
   return canonicalDigest({
     tool: testCase.tool,
     kind: testCase.kind,
-    ...(testCase.expectedVisibleValue ? { expectedVisibleValue: testCase.expectedVisibleValue } : {}),
+    ...(testCase.expectedVisibleValue
+      ? { expectedVisibleValue: testCase.expectedVisibleValue }
+      : {}),
     arguments: testCase.arguments,
     expectedError:
       testCase.kind === "negative" ? (testCase.expectedError ?? "any") : null,

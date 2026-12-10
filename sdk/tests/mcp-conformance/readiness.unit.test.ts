@@ -181,10 +181,11 @@ describe("client readiness advice", () => {
     await collectClientReadiness(modernContext(), surface());
 
     expect(mockedOperations.listTools).toHaveBeenCalledTimes(1);
-    expect(mockedOperations.listTools).toHaveBeenCalledWith(
-      expect.anything(),
-      { serverId: "server-1", signal: undefined, cacheMode: "bypass" }
-    );
+    expect(mockedOperations.listTools).toHaveBeenCalledWith(expect.anything(), {
+      serverId: "server-1",
+      signal: undefined,
+      cacheMode: "bypass",
+    });
   });
 
   // The spec asks for the same order only "when the underlying set of tools
@@ -204,7 +205,9 @@ describe("client readiness advice", () => {
       const warnings = await collectClientReadiness(modernContext(), surface());
 
       expect(
-        warnings.find((item) => item.id === "readiness-tool-order-deterministic")
+        warnings.find(
+          (item) => item.id === "readiness-tool-order-deterministic"
+        )
       ).toBeUndefined();
     });
   }
@@ -841,7 +844,11 @@ describe("picking advice with readinessIds", () => {
       seen.requests += 1;
       // A discover result with no server identity, so that advice warns.
       return new Response(
-        JSON.stringify({ jsonrpc: "2.0", id: 9402, result: { capabilities: {} } }),
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 9402,
+          result: { capabilities: {} },
+        }),
         { status: 200, headers: { "Content-Type": "application/json" } }
       );
     }) as unknown as typeof fetch;

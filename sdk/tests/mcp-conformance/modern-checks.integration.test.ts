@@ -127,9 +127,7 @@ describe("modern logging conformance", () => {
         checkTimeout: 10_000,
       }).run();
 
-      expect(
-        byId(result.checks, "logging-capability-declared")
-      ).toMatchObject({
+      expect(byId(result.checks, "logging-capability-declared")).toMatchObject({
         status: "skipped",
         skipReason: "could-not-run",
       });

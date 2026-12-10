@@ -43,10 +43,7 @@ export type { RegistrationStrategy };
 
 /** Token-endpoint client-auth methods the debugger can actually redeem. */
 export type XaaTokenEndpointAuthMethod =
-  | "client_secret_post"
-  | "client_secret_basic"
-  | "none"
-  | "private_key_jwt";
+  "client_secret_post" | "client_secret_basic" | "none" | "private_key_jwt";
 
 export type XaaRegistrationWarningCode =
   | "public_client"

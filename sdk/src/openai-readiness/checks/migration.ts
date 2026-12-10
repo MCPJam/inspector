@@ -46,7 +46,7 @@ const UNSUPPORTED_SURFACES: OpenAICheckDefinition = {
   class: "required",
   source: openaiPolicySource(
     "guides/submit-claude-plugin",
-    "§What does not carry over",
+    "§What does not carry over"
   ),
   provenance: "static",
   intrusiveness: "passive",
@@ -79,7 +79,7 @@ const HOST_SPECIFIC_LANGUAGE: OpenAICheckDefinition = {
   class: "heuristic",
   source: openaiPolicySource(
     "guides/optimize-metadata",
-    "§Writing for ChatGPT",
+    "§Writing for ChatGPT"
   ),
   provenance: "static",
   intrusiveness: "passive",
@@ -131,7 +131,7 @@ function containsUserConfigPlaceholder(text: string): boolean {
 function walkStrings(
   value: unknown,
   visit: (text: string, path: string) => void,
-  path = "",
+  path = ""
 ): void {
   if (typeof value === "string") {
     visit(value, path || "(root)");
@@ -139,7 +139,7 @@ function walkStrings(
   }
   if (Array.isArray(value)) {
     value.forEach((entry, index) =>
-      walkStrings(entry, visit, `${path}[${index}]`),
+      walkStrings(entry, visit, `${path}[${index}]`)
     );
     return;
   }
@@ -176,7 +176,7 @@ function stdioDeclarations(servers: unknown, at: string): string[] {
 
 export function runOpenAIMigrationChecks(
   evidence: OpenAIPluginPackageEvidence | undefined,
-  stamp: OpenAICheckStamp,
+  stamp: OpenAICheckStamp
 ): OpenAIReadinessFinding[] {
   if (!evidence) {
     return ALL.map((definition) =>
@@ -184,8 +184,8 @@ export function runOpenAIMigrationChecks(
         definition,
         stamp,
         "this run was given no package to inspect for migration leftovers",
-        missingInput(OPENAI_READINESS_INPUTS.pluginBundle),
-      ),
+        missingInput(OPENAI_READINESS_INPUTS.pluginBundle)
+      )
     );
   }
 
@@ -208,11 +208,11 @@ export function runOpenAIMigrationChecks(
                 surface.surface === "app-config"
                   ? "exclusion-app-config-in-public-package"
                   : "exclusion-unsupported-surface",
-                { subject: surface.path, observed: surface.surface },
-              ),
+                { subject: surface.path, observed: surface.surface }
+              )
             ),
-          },
-        ),
+          }
+        )
   );
 
   // ------------------------------------------------------------ placeholders
@@ -240,8 +240,8 @@ export function runOpenAIMigrationChecks(
           evidence.manifest
             ? "the package's manifest is not readable as JSON, so none of its strings were scanned"
             : "the package ships no manifest, so there were no declared strings to scan",
-          missingInput(OPENAI_READINESS_INPUTS.pluginBundle),
-        ),
+          missingInput(OPENAI_READINESS_INPUTS.pluginBundle)
+        )
       );
     }
     return findings;
@@ -265,7 +265,7 @@ export function runOpenAIMigrationChecks(
         if (/\.mcpb\b/i.test(text)) mcpb.push(path);
         if (OTHER_HOST_NAMES.test(text)) hostLanguage.push(path);
       },
-      base,
+      base
     );
   }
 
@@ -285,8 +285,8 @@ export function runOpenAIMigrationChecks(
           NO_USER_CONFIG_PLACEHOLDERS,
           stamp,
           `Resolve these \`\${user_config.*}\` placeholders before submitting; nothing fills them in on the directory side: ${placeholders.join(", ")}.`,
-          { paths: placeholders },
-        ),
+          { paths: placeholders }
+        )
   );
 
   findings.push(
@@ -296,8 +296,8 @@ export function runOpenAIMigrationChecks(
           NO_STDIO_TRANSPORT,
           stamp,
           "A public submission's MCP server must be reachable over HTTPS; a stdio command or a `.mcpb` reference is a process on somebody's machine.",
-          { stdio, mcpb },
-        ),
+          { stdio, mcpb }
+        )
   );
 
   // ---------------------------------------------------------------- language
@@ -311,8 +311,8 @@ export function runOpenAIMigrationChecks(
       { paths: hostLanguage },
       hostLanguage.length === 0
         ? "No metadata field names another host."
-        : `These fields name another host: ${hostLanguage.join(", ")}. Worth rereading for a ChatGPT audience — not a defect on its own.`,
-    ),
+        : `These fields name another host: ${hostLanguage.join(", ")}. Worth rereading for a ChatGPT audience — not a defect on its own.`
+    )
   );
 
   return findings;

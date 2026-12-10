@@ -246,7 +246,11 @@ describe("closing the session after an unsupported version", () => {
     const deleteHeaders: Headers[] = [];
     await runTransportChecks(
       context(
-        scriptedServer({ sent: [], answeredVersion: UNSUPPORTED, deleteHeaders })
+        scriptedServer({
+          sent: [],
+          answeredVersion: UNSUPPORTED,
+          deleteHeaders,
+        })
       ),
       new Set<MCPCheckId>(NEEDS_SESSION)
     );

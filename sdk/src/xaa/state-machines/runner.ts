@@ -26,7 +26,7 @@ export interface XaaStateMachineRunResult {
 export async function runXaaStateMachine(
   machine: XAAStateMachine,
   getState: () => XAAFlowState,
-  options: RunXaaStateMachineOptions = {},
+  options: RunXaaStateMachineOptions = {}
 ): Promise<XaaStateMachineRunResult> {
   const maxSteps = options.maxSteps ?? 40;
   for (let i = 0; i < maxSteps; i++) {

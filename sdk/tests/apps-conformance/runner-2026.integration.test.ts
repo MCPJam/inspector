@@ -22,7 +22,7 @@ async function serveFixtureOnPort(): Promise<ServedFixture> {
   const handler = createFixtureHandler({ apps: true });
   const httpServer = http.createServer(toNodeHandler(handler));
   await new Promise<void>((resolve) =>
-    httpServer.listen(0, "127.0.0.1", resolve),
+    httpServer.listen(0, "127.0.0.1", resolve)
   );
   const address = httpServer.address() as AddressInfo;
   return {
@@ -47,8 +47,8 @@ describe("MCPAppsConformanceTest against the apps fixture — 2026-07-28", () =>
       expect(result.checks.length).toBeGreaterThan(0);
       expect(
         result.checks.every(
-          (check) => check.status === "passed" || check.status === "skipped",
-        ),
+          (check) => check.status === "passed" || check.status === "skipped"
+        )
       ).toBe(true);
     } finally {
       await served.close();
@@ -72,7 +72,9 @@ describe("MCPAppsConformanceTest against the apps fixture — 2026-07-28", () =>
       const statuses = (checks: typeof legacyResult.checks) =>
         Object.fromEntries(checks.map((c) => [c.id, c.status]));
 
-      expect(statuses(modernResult.checks)).toEqual(statuses(legacyResult.checks));
+      expect(statuses(modernResult.checks)).toEqual(
+        statuses(legacyResult.checks)
+      );
       expect(modernResult.passed).toBe(legacyResult.passed);
     } finally {
       await legacyServed.close();

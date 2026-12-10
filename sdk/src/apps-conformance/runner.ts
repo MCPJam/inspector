@@ -42,35 +42,38 @@ import {
 export { APPS_CHECK_METADATA } from "./check-results.js";
 
 function buildCheckSelection(
-  config: NormalizedMCPAppsConformanceConfig,
+  config: NormalizedMCPAppsConformanceConfig
 ): Set<MCPAppsCheckId> {
-  return new Set(
-    config.checkIds ?? visibleMcpAppsCheckIds(config.newChecks),
-  );
+  return new Set(config.checkIds ?? visibleMcpAppsCheckIds(config.newChecks));
 }
 
 function summarizeChecks(checks: MCPAppsCheckResult[]) {
   return Object.fromEntries(
     MCP_APPS_CHECK_CATEGORIES.map((category) => {
-      const categoryChecks = checks.filter((check) => check.category === category);
+      const categoryChecks = checks.filter(
+        (check) => check.category === category
+      );
       return [
         category,
         {
           total: categoryChecks.length,
-          passed: categoryChecks.filter((check) => check.status === "passed").length,
-          failed: categoryChecks.filter((check) => check.status === "failed").length,
-          skipped: categoryChecks.filter((check) => check.status === "skipped").length,
+          passed: categoryChecks.filter((check) => check.status === "passed")
+            .length,
+          failed: categoryChecks.filter((check) => check.status === "failed")
+            .length,
+          skipped: categoryChecks.filter((check) => check.status === "skipped")
+            .length,
           couldNotRun: categoryChecks.filter(isUnrunCheck).length,
         },
       ];
-    }),
+    })
   ) as MCPAppsConformanceResult["categorySummary"];
 }
 
 function buildConnectionFailureResult(
   config: NormalizedMCPAppsConformanceConfig,
   error: unknown,
-  startedAt: number,
+  startedAt: number
 ): MCPAppsConformanceResult {
   const selectedCheckIds = buildCheckSelection(config);
   const failureCheckId = selectedCheckIds.values().next().value;
@@ -84,8 +87,8 @@ function buildConnectionFailureResult(
         loginSkip(
           checkId,
           credentialsFromServerConfig(config.serverConfig),
-          error,
-        ),
+          error
+        )
       );
     } else if (checkId === failureCheckId) {
       checks.push(
@@ -94,8 +97,8 @@ function buildConnectionFailureResult(
           Date.now() - startedAt,
           errorMessage(error),
           undefined,
-          error,
-        ),
+          error
+        )
       );
     } else {
       checks.push(
@@ -104,8 +107,8 @@ function buildConnectionFailureResult(
           : skippedResult(
               checkId,
               "could-not-run",
-              "Skipping check because the MCP server could not be connected",
-            ),
+              "Skipping check because the MCP server could not be connected"
+            )
       );
     }
   }
@@ -280,7 +283,7 @@ export class MCPAppsConformanceTest {
           timeout: this.config.timeout,
           signal,
           rpcLogger: transcript.log,
-        },
+        }
       );
     } catch (error) {
       signal?.throwIfAborted();

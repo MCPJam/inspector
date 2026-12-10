@@ -38,7 +38,7 @@ const profileV2 = (
   }) as HostConfigOAuthProfileV2 | undefined;
 
 // Evidence boilerplate for a verified value.
-const verified = <T,>(value: T): OAuthProfileEvidence<T> => ({
+const verified = <T>(value: T): OAuthProfileEvidence<T> => ({
   status: "verified",
   value,
   source: "https://example.test/capture#L1",
@@ -79,12 +79,8 @@ describe("canonicalizeOAuthProfile — V2 dispatch and frozen V1", () => {
 
   it("hashes V1-empty, V2-empty, and absent distinctly", async () => {
     const absent = await hash(base());
-    const v1Empty = await hash(
-      base({ oauthProfile: { profileVersion: 1 } })
-    );
-    const v2Empty = await hash(
-      base({ oauthProfile: { profileVersion: 2 } })
-    );
+    const v1Empty = await hash(base({ oauthProfile: { profileVersion: 1 } }));
+    const v2Empty = await hash(base({ oauthProfile: { profileVersion: 2 } }));
     expect(new Set([absent, v1Empty, v2Empty]).size).toBe(3);
   });
 
@@ -111,9 +107,9 @@ describe("canonicalizeOAuthProfile — V2 scopeRequest", () => {
       { mode: "challenge" as const },
       { mode: "all-supported" as const },
     ]) {
-      expect(profileV2({ scopeRequest: verified(value) })?.scopeRequest).toEqual(
-        verified(value)
-      );
+      expect(
+        profileV2({ scopeRequest: verified(value) })?.scopeRequest
+      ).toEqual(verified(value));
     }
   });
 
@@ -197,8 +193,7 @@ describe("canonicalizeOAuthProfile — V2 scopeRequest", () => {
     // This asserts the same invariant from the reachable direction: adding a
     // mode without a rule fails HERE, at test time, not at runtime.
     for (const mode of OAUTH_SCOPE_REQUEST_MODES) {
-      const value =
-        mode === "fixed" ? { mode, scopes: ["s:one"] } : { mode };
+      const value = mode === "fixed" ? { mode, scopes: ["s:one"] } : { mode };
       const out = profileV2({ scopeRequest: verified(value as never) });
       expect(
         (out?.scopeRequest as { value: { mode: string } }).value.mode
@@ -246,9 +241,7 @@ describe("canonicalizeOAuthProfile — V2 tokenEndpointAuthMethod", () => {
       profileV2({
         tokenEndpointAuthMethod: verified("private_key_jwt" as never),
       })
-    ).toThrow(
-      /must be one of none, client_secret_basic, client_secret_post/
-    );
+    ).toThrow(/must be one of none, client_secret_basic, client_secret_post/);
   });
 });
 
@@ -279,7 +272,9 @@ describe("canonicalizeOAuthProfile — V2 dcrIdentity ordering", () => {
     // A server may gate authorization policy on the exact `client_name`
     // string, so V2 must send the captured bytes. V1 (frozen) still trims.
     const captured = " Real Client ";
-    const v2out = profileV2({ dcrIdentity: verified({ clientName: captured }) });
+    const v2out = profileV2({
+      dcrIdentity: verified({ clientName: captured }),
+    });
     expect(
       (v2out?.dcrIdentity as { value: { clientName: string } }).value.clientName
     ).toBe(captured);

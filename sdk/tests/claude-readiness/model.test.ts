@@ -35,7 +35,7 @@ function finding(
   overrides: Partial<ClaudeReadinessFinding> & {
     class: ClaudeFindingClass;
     status: ClaudeFindingStatus;
-  },
+  }
 ): ClaudeReadinessFinding {
   return {
     id: overrides.id ?? "check-id",
@@ -52,7 +52,7 @@ function finding(
 
 function lane(
   name: ClaudeReadinessLane,
-  status: ClaudeLaneStatus,
+  status: ClaudeLaneStatus
 ): ClaudeReadinessLaneResult {
   return {
     lane: name,
@@ -69,21 +69,21 @@ describe("decideLaneStatus", () => {
     // dispositive class be picked up here and then asserted non-dispositive —
     // the suite would stay green while contradicting the model.
     const nonDispositive = CLAUDE_FINDING_CLASSES.filter(
-      (cls) => !isDispositiveClaudeFinding({ class: cls }),
+      (cls) => !isDispositiveClaudeFinding({ class: cls })
     );
     for (const cls of nonDispositive) {
       expect(
         decideLaneStatus([
           finding({ class: "required", status: "satisfied" }),
           finding({ class: cls, status: "violated" }),
-        ]),
+        ])
       ).toBe("ready");
     }
   });
 
   it("is not-ready on a violated requirement", () => {
     expect(
-      decideLaneStatus([finding({ class: "required", status: "violated" })]),
+      decideLaneStatus([finding({ class: "required", status: "violated" })])
     ).toBe("not-ready");
   });
 
@@ -91,7 +91,7 @@ describe("decideLaneStatus", () => {
     expect(
       decideLaneStatus([
         finding({ class: "runtime-blocker", status: "violated" }),
-      ]),
+      ])
     ).toBe("not-ready");
   });
 
@@ -100,7 +100,7 @@ describe("decideLaneStatus", () => {
       decideLaneStatus([
         finding({ class: "required", status: "satisfied" }),
         finding({ class: "required", status: "not-evaluated" }),
-      ]),
+      ])
     ).toBe("incomplete");
   });
 
@@ -110,14 +110,14 @@ describe("decideLaneStatus", () => {
       decideLaneStatus([
         finding({ class: "required", status: "violated" }),
         finding({ class: "required", status: "not-evaluated" }),
-      ]),
+      ])
     ).toBe("not-ready");
   });
 
   it("does not call a lane with nothing dispositive a pass", () => {
     expect(decideLaneStatus([])).toBe("incomplete");
     expect(
-      decideLaneStatus([finding({ class: "heuristic", status: "satisfied" })]),
+      decideLaneStatus([finding({ class: "heuristic", status: "satisfied" })])
     ).toBe("incomplete");
   });
 
@@ -126,7 +126,7 @@ describe("decideLaneStatus", () => {
       decideLaneStatus([
         finding({ class: "required", status: "satisfied" }),
         finding({ class: "required", status: "not-applicable" }),
-      ]),
+      ])
     ).toBe("ready");
   });
 });
@@ -140,7 +140,7 @@ describe("rollUpLaneStatus", () => {
         lane("optional-features", "not-ready"),
         lane("experience-insights", "not-ready"),
         lane("submission-artifacts", "incomplete"),
-      ]),
+      ])
     ).toBe("ready");
   });
 
@@ -149,13 +149,13 @@ describe("rollUpLaneStatus", () => {
       rollUpLaneStatus([
         lane("runtime-compatibility", "not-ready"),
         lane("directory-policy", "incomplete"),
-      ]),
+      ])
     ).toBe("not-ready");
   });
 
   it("is incomplete when no required lane ran at all", () => {
     expect(rollUpLaneStatus([lane("experience-insights", "ready")])).toBe(
-      "incomplete",
+      "incomplete"
     );
   });
 });
@@ -170,7 +170,7 @@ describe("coverage is reported separately from findings", () => {
         finding({ class: "required", status: "not-evaluated" }),
         finding({ class: "required", status: "not-applicable" }),
       ],
-      ["submissionProfile", "submissionProfile"],
+      ["submissionProfile", "submissionProfile"]
     );
 
     expect(coverage).toEqual({
@@ -237,7 +237,7 @@ describe("the manifest stays machine-editable", () => {
   // story silently stops working, and neither shows up as a type error.
   const source = readFileSync(
     new URL("../../src/claude-readiness/manifest.ts", import.meta.url),
-    "utf8",
+    "utf8"
   );
 
   it("exposes the base URL in the literal form the sync script reads", () => {
@@ -246,7 +246,7 @@ describe("the manifest stays machine-editable", () => {
 
   it("keeps the page list as a flat `as const` array of string literals", () => {
     const block = source.match(
-      /CLAUDE_POLICY_PAGES = \[([\s\S]*?)\] as const;/,
+      /CLAUDE_POLICY_PAGES = \[([\s\S]*?)\] as const;/
     );
     expect(block).not.toBeNull();
     expect([...block![1].matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual([
@@ -256,7 +256,7 @@ describe("the manifest stays machine-editable", () => {
 
   it("keeps the generated fence the script rewrites between", () => {
     const begin = source.indexOf(
-      "// BEGIN GENERATED — sync via `npm run claude-policy:sync`",
+      "// BEGIN GENERATED — sync via `npm run claude-policy:sync`"
     );
     const end = source.indexOf("// END GENERATED");
     expect(begin).toBeGreaterThan(-1);

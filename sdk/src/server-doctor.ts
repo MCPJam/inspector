@@ -441,8 +441,7 @@ async function collectSkills(
 
     const conformance: string[] = [];
     const capabilities = manager.getServerCapabilities(serverId) as
-      | { resources?: unknown }
-      | undefined;
+      { resources?: unknown } | undefined;
     if (!isRecord(capabilities?.resources)) {
       conformance.push(
         "the extension is declared without the `resources` capability it depends on"
@@ -465,7 +464,8 @@ async function collectSkills(
     // entry, since the spec requires it on both.
     const lacksSize = (skill: {
       resources: ReadonlyArray<{ size?: number }>;
-    }): boolean => skill.resources.some((resource) => resource.size === undefined);
+    }): boolean =>
+      skill.resources.some((resource) => resource.size === undefined);
     let sizeMissing = listing.skills.some(lacksSize);
 
     const failures: string[] = [];
@@ -506,7 +506,9 @@ async function collectSkills(
       conformance.push("listed skills omitted required `size` on their files");
     }
 
-    const unloadable = listing.skills.filter((skill) => skill.unloadable).length;
+    const unloadable = listing.skills.filter(
+      (skill) => skill.unloadable
+    ).length;
     const loadable = listing.skills.length - unloadable;
     const parts = [describeCount(listing.skills.length, "skill")];
     if (sample.length > 0) {

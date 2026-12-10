@@ -62,7 +62,7 @@ export class LogLevelMetaClient implements ManagedMcpClient {
 
   constructor(
     readonly inner: ManagedMcpClient,
-    private readonly getLevel: LogLevelProvider,
+    private readonly getLevel: LogLevelProvider
   ) {
     if (inner.discover) {
       this.discover = inner.discover.bind(inner);
@@ -96,8 +96,9 @@ export class LogLevelMetaClient implements ManagedMcpClient {
     if (level === undefined) {
       return params;
     }
-    const callerMeta = (params as { _meta?: Record<string, unknown> } | undefined)
-      ?._meta;
+    const callerMeta = (
+      params as { _meta?: Record<string, unknown> } | undefined
+    )?._meta;
     return {
       ...(params ?? {}),
       _meta: { [LOG_LEVEL_META_KEY]: level, ...(callerMeta ?? {}) },
@@ -107,7 +108,7 @@ export class LogLevelMetaClient implements ManagedMcpClient {
   // ---- Lifecycle (pass-through) ----
   connect(
     transport: Parameters<ManagedMcpClient["connect"]>[0],
-    options?: ManagedMcpClientConnectOptions,
+    options?: ManagedMcpClientConnectOptions
   ): Promise<void> {
     return this.inner.connect(transport, options);
   }
@@ -147,13 +148,13 @@ export class LogLevelMetaClient implements ManagedMcpClient {
   // ---- Request-bearing methods (inject `_meta` when modern + level set) ----
   listTools(
     params?: Parameters<ManagedMcpClient["listTools"]>[0],
-    options?: CacheableRequestOptions,
+    options?: CacheableRequestOptions
   ) {
     return this.inner.listTools(this.inject(params), options);
   }
   callTool(
     params: Parameters<ManagedMcpClient["callTool"]>[0],
-    options?: RequestOptions,
+    options?: RequestOptions
   ) {
     return this.inner.callTool(this.inject(params), options);
   }
@@ -163,14 +164,14 @@ export class LogLevelMetaClient implements ManagedMcpClient {
       return this.inner.request<T>(req, options);
     }
     const params = this.inject(
-      req.params as Record<string, unknown> | undefined,
+      req.params as Record<string, unknown> | undefined
     );
     return this.inner.request<T>({ ...req, params } as Request, options);
   }
   requestWithSchema<TSchema extends StandardSchemaV1>(
     req: Request,
     resultSchema: TSchema,
-    options?: RequestOptions,
+    options?: RequestOptions
   ): Promise<StandardSchemaV1.InferOutput<TSchema>> {
     // Same modern per-request logging opt-in as `request`: inject the level
     // into `params._meta` when a level is set and the era is modern; otherwise
@@ -181,60 +182,60 @@ export class LogLevelMetaClient implements ManagedMcpClient {
       return this.inner.requestWithSchema(req, resultSchema, options);
     }
     const params = this.inject(
-      req.params as Record<string, unknown> | undefined,
+      req.params as Record<string, unknown> | undefined
     );
     return this.inner.requestWithSchema(
       { ...req, params } as Request,
       resultSchema,
-      options,
+      options
     );
   }
   listResources(
     params?: Parameters<ManagedMcpClient["listResources"]>[0],
-    options?: CacheableRequestOptions,
+    options?: CacheableRequestOptions
   ) {
     return this.inner.listResources(this.inject(params), options);
   }
   readResource(
     params: Parameters<ManagedMcpClient["readResource"]>[0],
-    options?: CacheableRequestOptions,
+    options?: CacheableRequestOptions
   ) {
     return this.inner.readResource(this.inject(params), options);
   }
   listResourceTemplates(
     params?: Parameters<ManagedMcpClient["listResourceTemplates"]>[0],
-    options?: CacheableRequestOptions,
+    options?: CacheableRequestOptions
   ) {
     return this.inner.listResourceTemplates(this.inject(params), options);
   }
   listPrompts(
     params?: Parameters<ManagedMcpClient["listPrompts"]>[0],
-    options?: CacheableRequestOptions,
+    options?: CacheableRequestOptions
   ) {
     return this.inner.listPrompts(this.inject(params), options);
   }
   getPrompt(
     params: Parameters<ManagedMcpClient["getPrompt"]>[0],
-    options?: RequestOptions,
+    options?: RequestOptions
   ) {
     return this.inner.getPrompt(this.inject(params), options);
   }
   subscribeResource(
     params: Parameters<ManagedMcpClient["subscribeResource"]>[0],
-    options?: RequestOptions,
+    options?: RequestOptions
   ) {
     return this.inner.subscribeResource(this.inject(params), options);
   }
   unsubscribeResource(
     params: Parameters<ManagedMcpClient["unsubscribeResource"]>[0],
-    options?: RequestOptions,
+    options?: RequestOptions
   ) {
     return this.inner.unsubscribeResource(this.inject(params), options);
   }
 
   listen(
     filter: Parameters<NonNullable<ManagedMcpClient["listen"]>>[0],
-    options?: RequestOptions,
+    options?: RequestOptions
   ) {
     // Long-lived stream, not a request leg: the modern per-request logging
     // `_meta` has no meaning here (log records ride their originating
@@ -242,7 +243,7 @@ export class LogLevelMetaClient implements ManagedMcpClient {
     const inner = this.inner.listen?.bind(this.inner);
     if (!inner) {
       throw new Error(
-        "The wrapped client does not implement subscriptions/listen.",
+        "The wrapped client does not implement subscriptions/listen."
       );
     }
     return inner(filter, options);
@@ -250,7 +251,7 @@ export class LogLevelMetaClient implements ManagedMcpClient {
 
   complete(
     params: Parameters<ManagedMcpClient["complete"]>[0],
-    options?: RequestOptions,
+    options?: RequestOptions
   ) {
     return this.inner.complete(this.inject(params), options);
   }
@@ -259,7 +260,10 @@ export class LogLevelMetaClient implements ManagedMcpClient {
   ping(options?: RequestOptions) {
     return this.inner.ping(options);
   }
-  setLoggingLevel(level: LoggingLevel, options?: RequestOptions): Promise<void> {
+  setLoggingLevel(
+    level: LoggingLevel,
+    options?: RequestOptions
+  ): Promise<void> {
     // Legacy delivery channel — always forwarded verbatim, never gated.
     return this.inner.setLoggingLevel(level, options);
   }
@@ -267,14 +271,14 @@ export class LogLevelMetaClient implements ManagedMcpClient {
   // ---- Handler registration (pass-through) ----
   setNotificationHandler(
     method: ManagedMcpClientNotificationMethod,
-    handler: ManagedMcpClientNotificationHandler,
+    handler: ManagedMcpClientNotificationHandler
   ): void {
     this.inner.setNotificationHandler(method, handler);
   }
   setRequestHandler(
     method: ManagedMcpClientRequestMethod,
     handler: ManagedMcpClientRequestHandler,
-    schemas?: Parameters<ManagedMcpClient["setRequestHandler"]>[2],
+    schemas?: Parameters<ManagedMcpClient["setRequestHandler"]>[2]
   ): void {
     this.inner.setRequestHandler(method, handler, schemas);
   }

@@ -119,14 +119,14 @@ export const scoreResultSchema = z
         ctx.addIssue({
           code: "custom",
           path: ["value"],
-          message: "`value` is required when status is \"scored\"",
+          message: '`value` is required when status is "scored"',
         });
       }
       if (row.passed === undefined) {
         ctx.addIssue({
           code: "custom",
           path: ["passed"],
-          message: "`passed` is required when status is \"scored\"",
+          message: '`passed` is required when status is "scored"',
         });
       }
       // The load-bearing check: `passed` is derived, never asserted.
@@ -164,7 +164,7 @@ export const scoreResultSchema = z
         ctx.addIssue({
           code: "custom",
           path: ["error"],
-          message: "`error` is required when status is \"error\"",
+          message: '`error` is required when status is "error"',
         });
       }
     } else if (row.error !== undefined) {

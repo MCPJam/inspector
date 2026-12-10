@@ -50,13 +50,15 @@ export interface EventsConformanceReceiver {
   close(): Promise<void>;
 }
 
-export async function startEventsConformanceReceiver(options: {
-  tls?: { cert: string; key: string };
-  host?: string;
-  port?: number;
-  /** Public https origin when the receiver sits behind a tunnel. */
-  publicOrigin?: string;
-} = {}): Promise<EventsConformanceReceiver> {
+export async function startEventsConformanceReceiver(
+  options: {
+    tls?: { cert: string; key: string };
+    host?: string;
+    port?: number;
+    /** Public https origin when the receiver sits behind a tunnel. */
+    publicOrigin?: string;
+  } = {}
+): Promise<EventsConformanceReceiver> {
   const observations: ReceiverObservation[] = [];
   const refusing = new Set<string>();
   const redirecting = new Set<string>();
@@ -78,7 +80,9 @@ export async function startEventsConformanceReceiver(options: {
         method: req.method ?? "GET",
         status: 0,
         at: Date.now(),
-        ...(header("content-type") ? { contentType: header("content-type")! } : {}),
+        ...(header("content-type")
+          ? { contentType: header("content-type")! }
+          : {}),
         ...(header("webhook-id") ? { webhookId: header("webhook-id")! } : {}),
         ...(header("x-mcp-subscription-id")
           ? { subscriptionIdHeader: header("x-mcp-subscription-id")! }
@@ -86,16 +90,28 @@ export async function startEventsConformanceReceiver(options: {
         bodyBytes: body.length,
       };
       try {
-        const parsed = JSON.parse(body.toString("utf8")) as Record<string, unknown>;
-        observation.bodyKind = typeof parsed.type === "string" ? parsed.type : "event";
-        if (typeof parsed.eventId === "string") observation.eventId = parsed.eventId;
+        const parsed = JSON.parse(body.toString("utf8")) as Record<
+          string,
+          unknown
+        >;
+        observation.bodyKind =
+          typeof parsed.type === "string" ? parsed.type : "event";
+        if (typeof parsed.eventId === "string")
+          observation.eventId = parsed.eventId;
       } catch {
         // Not JSON: recorded by size only.
       }
-      const respond = (status: number, payload?: unknown, headers?: Record<string, string>) => {
+      const respond = (
+        status: number,
+        payload?: unknown,
+        headers?: Record<string, string>
+      ) => {
         observation.status = status;
         observations.push(observation);
-        res.writeHead(status, { "content-type": "application/json", ...headers });
+        res.writeHead(status, {
+          "content-type": "application/json",
+          ...headers,
+        });
         res.end(payload === undefined ? "" : JSON.stringify(payload));
       };
       if (path.startsWith("/redirect-trap/")) {
@@ -130,7 +146,10 @@ export async function startEventsConformanceReceiver(options: {
   };
 
   const server = options.tls
-    ? https.createServer({ cert: options.tls.cert, key: options.tls.key }, handler)
+    ? https.createServer(
+        { cert: options.tls.cert, key: options.tls.key },
+        handler
+      )
     : http.createServer(handler);
   await new Promise<void>((resolve) =>
     server.listen(options.port ?? 0, options.host ?? "127.0.0.1", resolve)

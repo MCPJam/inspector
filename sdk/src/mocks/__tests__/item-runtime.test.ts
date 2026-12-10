@@ -472,14 +472,18 @@ describe("a backed passthrough the host refuses", () => {
       real
     );
     const prompts = await h.rpc(handler, "legacy", "prompts/list");
-    expect(prompts.result?.prompts.map((p: { name: string }) => p.name)).toEqual(
-      ["greet", "extra"]
-    );
+    expect(
+      prompts.result?.prompts.map((p: { name: string }) => p.name)
+    ).toEqual(["greet", "extra"]);
     const resources = await h.rpc(handler, "legacy", "resources/list");
     expect(
       resources.result?.resources.map((r: { uri: string }) => r.uri)
     ).toEqual(["mem://pinned", "mem://zz"]);
-    const templates = await h.rpc(handler, "legacy", "resources/templates/list");
+    const templates = await h.rpc(
+      handler,
+      "legacy",
+      "resources/templates/list"
+    );
     expect(
       templates.result?.resourceTemplates.map(
         (t: { uriTemplate: string }) => t.uriTemplate

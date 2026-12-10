@@ -39,7 +39,7 @@ export type { LogLevelProvider, ConnectionTraceContextProvider };
  */
 function withLogLevelMeta(
   adapter: ManagedMcpClient,
-  logLevelProvider?: LogLevelProvider,
+  logLevelProvider?: LogLevelProvider
 ): ManagedMcpClient {
   return logLevelProvider
     ? new LogLevelMetaClient(adapter, logLevelProvider)
@@ -54,7 +54,7 @@ function withLogLevelMeta(
  */
 function withTraceContextMeta(
   client: ManagedMcpClient,
-  traceContextProvider?: ConnectionTraceContextProvider,
+  traceContextProvider?: ConnectionTraceContextProvider
 ): ManagedMcpClient {
   return traceContextProvider
     ? new TraceContextMetaClient(client, traceContextProvider)
@@ -77,7 +77,7 @@ function withTraceContextMeta(
 function manage(
   client: Client,
   logLevelProvider?: LogLevelProvider,
-  traceContextProvider?: ConnectionTraceContextProvider,
+  traceContextProvider?: ConnectionTraceContextProvider
 ): ManagedMcpClient {
   const adapter = new OfficialSdkClientAdapter(client);
   const logLevelWrapped = withLogLevelMeta(adapter, logLevelProvider);
@@ -152,7 +152,7 @@ export function createManagedMcpClient(
 export function wrapLegacyClient(
   client: Client,
   logLevelProvider?: LogLevelProvider,
-  traceContextProvider?: ConnectionTraceContextProvider,
+  traceContextProvider?: ConnectionTraceContextProvider
 ): ManagedMcpClient {
   return manage(client, logLevelProvider, traceContextProvider);
 }

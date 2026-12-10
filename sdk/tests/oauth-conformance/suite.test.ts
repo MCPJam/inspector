@@ -3,7 +3,7 @@ import { OAuthConformanceSuite } from "../../src/oauth-conformance/suite.js";
 function jsonResponse(
   body: unknown,
   status = 200,
-  headers: Record<string, string> = {},
+  headers: Record<string, string> = {}
 ): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -29,7 +29,7 @@ function createMcpInitializeResponse(protocolVersion: string): Response {
  */
 function buildMockFetch(
   serverUrl: string,
-  authServerUrl: string,
+  authServerUrl: string
 ): typeof fetch {
   const origin = new URL(serverUrl).origin;
   const pathname = new URL(serverUrl).pathname;
@@ -110,7 +110,7 @@ describe("OAuthConformanceSuite", () => {
               registrationStrategy: "dcr",
             },
           ],
-        }),
+        })
     ).toThrow("requires serverUrl");
   });
 
@@ -120,7 +120,7 @@ describe("OAuthConformanceSuite", () => {
         new OAuthConformanceSuite({
           serverUrl: "https://mcp.example.com/mcp",
           flows: [],
-        }),
+        })
     ).toThrow("at least one flow");
   });
 
@@ -205,7 +205,7 @@ describe("OAuthConformanceSuite", () => {
   it("auto-generates labels when not provided", async () => {
     const serverUrl = "https://mcp.example.com/mcp";
     const fetchFn: typeof fetch = jest.fn(async () =>
-      jsonResponse({ error: "not found" }, 500),
+      jsonResponse({ error: "not found" }, 500)
     ) as typeof fetch;
 
     const suite = new OAuthConformanceSuite({
@@ -227,10 +227,10 @@ describe("OAuthConformanceSuite", () => {
   it("merges defaults with per-flow overrides", async () => {
     const serverUrl = "https://mcp.example.com/mcp";
     const defaultFetch: typeof fetch = jest.fn(async () =>
-      jsonResponse({ error: "default" }, 500),
+      jsonResponse({ error: "default" }, 500)
     ) as typeof fetch;
     const overrideFetch: typeof fetch = jest.fn(async () =>
-      jsonResponse({ error: "override" }, 500),
+      jsonResponse({ error: "override" }, 500)
     ) as typeof fetch;
 
     const suite = new OAuthConformanceSuite({

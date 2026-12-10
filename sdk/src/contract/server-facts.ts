@@ -220,7 +220,8 @@ export const serverFactsServerSchema = z
       // tools declare readOnlyHint" is not a small inaccuracy — it tells a
       // reader the coverage number in front of them means nothing.
       .refine(
-        (a) => a.withReadOnlyHint <= a.total && a.withDestructiveHint <= a.total,
+        (a) =>
+          a.withReadOnlyHint <= a.total && a.withDestructiveHint <= a.total,
         { message: "annotation counts cannot exceed the tool total" }
       ),
     outputSchema: z
@@ -232,7 +233,9 @@ export const serverFactsServerSchema = z
       .refine((o) => o.present <= o.total, {
         message: "outputSchema.present cannot exceed the tool total",
       }),
-    prechecks: z.array(serverFactsPrecheckSchema).max(MAX_SERVER_FACTS_PRECHECKS),
+    prechecks: z
+      .array(serverFactsPrecheckSchema)
+      .max(MAX_SERVER_FACTS_PRECHECKS),
     relatedAssessments: z
       .array(serverFactsRelatedAssessmentSchema)
       .max(MAX_SERVER_FACTS_RELATED),
@@ -254,9 +257,7 @@ export const evalRunServerFactsSchema = z
     tokenEstimate: z
       .object({
         method: z.literal(SERVER_FACTS_TOKEN_METHOD),
-        referenceWindowTokens: z.literal(
-          SERVER_FACTS_REFERENCE_WINDOW_TOKENS
-        ),
+        referenceWindowTokens: z.literal(SERVER_FACTS_REFERENCE_WINDOW_TOKENS),
         // The literal, not any string: the caveat is what stops a reader
         // taking an estimate for a measurement, so a producer that rewrote it
         // would still validate while removing the one thing the field is for.
@@ -276,11 +277,13 @@ export const evalRunServerFactsSchema = z
   // `unavailable` document with no reason gives a reader nothing to act on;
   // a `ready` one carrying a reason invites the card to render an excuse for
   // measurements that were, in fact, taken.
-  .refine((doc) => (doc.state === "unavailable") === (doc.reason !== undefined), {
-    message:
-      "`reason` is required exactly when `state` is \"unavailable\"",
-    path: ["reason"],
-  });
+  .refine(
+    (doc) => (doc.state === "unavailable") === (doc.reason !== undefined),
+    {
+      message: '`reason` is required exactly when `state` is "unavailable"',
+      path: ["reason"],
+    }
+  );
 
 export type EvalRunServerFactsV1 = z.infer<typeof evalRunServerFactsSchema>;
 export type ServerFactsSetupPhase = z.infer<typeof serverFactsSetupPhaseSchema>;
@@ -289,7 +292,6 @@ export type ServerFactsServer = z.infer<typeof serverFactsServerSchema>;
 export type ServerFactsRelatedAssessment = z.infer<
   typeof serverFactsRelatedAssessmentSchema
 >;
-
 
 /**
  * Estimated tokens as a share of the reference window.

@@ -253,9 +253,14 @@ const continueInput = z.object({
     .describe(
       "approve a checkpoint, retry a failed launch (launching), redraft (report_review or published) or cancel."
     ),
-  version: z.number().int().min(1).optional().describe(
-    "The report version you reviewed. A newer version requires a fresh review."
-  ),
+  version: z
+    .number()
+    .int()
+    .min(1)
+    .optional()
+    .describe(
+      "The report version you reviewed. A newer version requires a fresh review."
+    ),
   inventory: inventoryInput.optional(),
   goals: goalsInput.optional(),
   review: reviewInput.optional(),
@@ -430,7 +435,9 @@ function checkContinue(input: ContinueReportInput): void {
   }
   const expected = editFor(input);
   if (input.version !== undefined && expected?.edit !== "review") {
-    throw operationInputError("Send a version only when publishing or re-drafting a report.");
+    throw operationInputError(
+      "Send a version only when publishing or re-drafting a report."
+    );
   }
   for (const edit of ["inventory", "goals", "review"] as const) {
     if (input[edit] !== undefined && edit !== expected?.edit) {

@@ -252,9 +252,9 @@ describe("emulation wire knobs — resource indicator", () => {
       });
 
       expect(state.authorizationUrl).toBeDefined();
-      expect(new URL(state.authorizationUrl!).searchParams.get("resource")).toBe(
-        null
-      );
+      expect(
+        new URL(state.authorizationUrl!).searchParams.get("resource")
+      ).toBe(null);
       const token = tokenRequestOf(requests, authServerBaseFor(version));
       expect(token).toBeDefined();
       expect(String(token!.body)).not.toContain("resource=");
@@ -358,9 +358,9 @@ describe("emulation wire knobs — scope policy", () => {
       const { requests, state } = await runFullLadder(version, {
         scopeRequest: { mode: "fixed", scopes: ["z:second", "a:first"] },
       });
-      expect(
-        new URL(state.authorizationUrl!).searchParams.get("scope")
-      ).toBe("z:second a:first");
+      expect(new URL(state.authorizationUrl!).searchParams.get("scope")).toBe(
+        "z:second a:first"
+      );
       const register = registerRequestOf(requests, asBase);
       expect((register!.body as Record<string, unknown>).scope).toBe(
         "z:second a:first"
@@ -376,9 +376,9 @@ describe("emulation wire knobs — scope policy", () => {
       });
       // The mock 401 challenge carries no scope parameter → nothing to echo,
       // and NO fallback to the advertised scopes (that is the knob's point).
-      expect(
-        new URL(state.authorizationUrl!).searchParams.get("scope")
-      ).toBe(null);
+      expect(new URL(state.authorizationUrl!).searchParams.get("scope")).toBe(
+        null
+      );
     }
   );
 
@@ -388,9 +388,9 @@ describe("emulation wire knobs — scope policy", () => {
       const { state } = await runFullLadder(version, {
         scopeRequest: { mode: "all-supported" },
       });
-      expect(
-        new URL(state.authorizationUrl!).searchParams.get("scope")
-      ).toBe("as:advertised");
+      expect(new URL(state.authorizationUrl!).searchParams.get("scope")).toBe(
+        "as:advertised"
+      );
     }
   );
 });

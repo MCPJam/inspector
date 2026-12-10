@@ -24,7 +24,9 @@ afterEach(async () => {
   for (const close of closers.splice(0)) await close().catch(() => {});
 });
 
-async function runApps(errors: RawMethodErrors): Promise<MCPAppsConformanceResult> {
+async function runApps(
+  errors: RawMethodErrors
+): Promise<MCPAppsConformanceResult> {
   const fixture = await serveRawAppsFixture({ tools: [rawUiTool()] }, errors);
   closers.push(() => fixture.close());
   return new MCPAppsConformanceTest({

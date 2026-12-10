@@ -45,7 +45,9 @@ export async function resolveEvalRunCredential(
   }
   const key =
     options.apiKey ??
-    (options.mcpjamAuth ? undefined : process.env.MCPJAM_API_KEY?.trim() || undefined);
+    (options.mcpjamAuth
+      ? undefined
+      : process.env.MCPJAM_API_KEY?.trim() || undefined);
   let auth: McpjamAuthContext;
   // Set only when the saved login is the credential in use.
   let savedLoginPath: string | undefined;
@@ -71,8 +73,13 @@ export async function resolveEvalRunCredential(
         try {
           return await getOAuthAccessToken({ authFilePath });
         } catch (error) {
-          if (error instanceof Error && error.message.includes("Could not reach")) {
-            throw new TypeError("Could not refresh the MCPJam login", { cause: error });
+          if (
+            error instanceof Error &&
+            error.message.includes("Could not reach")
+          ) {
+            throw new TypeError("Could not refresh the MCPJam login", {
+              cause: error,
+            });
           }
           throw new EvalRunStartError(
             "Your MCPJam login could not be refreshed. Run `mcpjam cloud login` again.",

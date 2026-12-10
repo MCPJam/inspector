@@ -36,7 +36,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 function readStringField(
   container: Record<string, unknown> | undefined,
-  key: string,
+  key: string
 ): string | undefined {
   const value = container?.[key];
   return typeof value === "string" ? value : undefined;
@@ -53,7 +53,7 @@ function readServerNames(document: unknown): string[] {
 
 export async function readPluginManifest(
   located: PluginManifestLocation,
-  { files, read, issues, gaps }: PluginManifestReadContext,
+  { files, read, issues, gaps }: PluginManifestReadContext
 ): Promise<OpenAIPackageManifest> {
   const manifestPath = located.path;
   let manifest: OpenAIPackageManifest;
@@ -72,7 +72,7 @@ export async function readPluginManifest(
       openaiPortalIssue("manifest-invalid-json", {
         subject: manifestPath,
         observed: error,
-      }),
+      })
     );
     manifest = { location, mcpServerNames: [] };
   } else {
@@ -90,7 +90,7 @@ export async function readPluginManifest(
           openaiPortalIssue("manifest-invalid-json", {
             subject: manifestPath,
             observed: "the document is not a JSON object",
-          }),
+          })
         );
       }
     } catch (parseError) {
@@ -101,7 +101,7 @@ export async function readPluginManifest(
             parseError instanceof Error
               ? parseError.message
               : String(parseError),
-        }),
+        })
       );
     }
 
@@ -120,12 +120,12 @@ export async function readPluginManifest(
         openaiPortalIssue("plugin_manifest_missing", {
           subject: manifestPath,
           observed: schema,
-        }),
+        })
       );
     }
     for (const code of parsed ? portalPluginNameRefusals(parsed.name) : []) {
       issues.push(
-        openaiPortalIssue(code, { subject: manifestPath, observed: name }),
+        openaiPortalIssue(code, { subject: manifestPath, observed: name })
       );
     }
 
@@ -136,7 +136,7 @@ export async function readPluginManifest(
         openaiPortalIssue("manifest-version-invalid", {
           subject: manifestPath,
           observed: version,
-        }),
+        })
       );
     }
 

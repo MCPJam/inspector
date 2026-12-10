@@ -198,7 +198,9 @@ describe("a server that does not speak the pinned version", () => {
     ];
     // What a 2026-only server answers a 2025 initialize.
     const { served, status, message, details } = await run(
-      { refuseVersion: { status: 400, code: -32022, supported: ["2026-07-28"] } },
+      {
+        refuseVersion: { status: 400, code: -32022, supported: ["2026-07-28"] },
+      },
       { checkIds: ids }
     );
 

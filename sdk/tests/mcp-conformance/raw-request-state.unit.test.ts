@@ -14,10 +14,12 @@ type ProbeRequest = {
   params: Record<string, unknown>;
 };
 
-async function runProbe(toolReply: (round: number) => {
-  body: Record<string, unknown>;
-  status?: number;
-}) {
+async function runProbe(
+  toolReply: (round: number) => {
+    body: Record<string, unknown>;
+    status?: number;
+  }
+) {
   const calls: ProbeRequest[] = [];
   const config = normalizeMCPConformanceConfig({
     serverUrl: "https://mrtr.example.test/mcp",
@@ -59,7 +61,9 @@ describe(CHECK, () => {
     const { calls, check } = await runProbe((round) => replies[round]);
 
     expect(new Set(calls.map(({ id }) => id)).size).toBe(3);
-    const meta = expect.objectContaining({ [CLIENT_CAPABILITIES_META_KEY]: {} });
+    const meta = expect.objectContaining({
+      [CLIENT_CAPABILITIES_META_KEY]: {},
+    });
     expect(calls.map(({ params }) => params)).toEqual([
       { ...tool, _meta: meta },
       { ...tool, _meta: meta, requestState: opaqueState },

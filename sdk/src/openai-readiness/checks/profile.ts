@@ -78,12 +78,12 @@ export function runOpenAIProfileChecks(
           }
         )
       : marked.length === 1
-      ? satisfied(declared, stamp)
-      : notApplicable(
-          declared,
-          stamp,
-          "No profile tool is designated; multi-account connections do not require one."
-        ),
+        ? satisfied(declared, stamp)
+        : notApplicable(
+            declared,
+            stamp,
+            "No profile tool is designated; multi-account connections do not require one."
+          ),
   ];
   if (marked.length !== 1)
     return [

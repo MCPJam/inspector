@@ -89,7 +89,7 @@ type LazyAuthVerdict =
  * the detail says why so the submitter is not left guessing.
  */
 function judgeLazyAuthProbe(
-  probe: DirectoryLazyAuthProbeEvidence,
+  probe: DirectoryLazyAuthProbeEvidence
 ): LazyAuthVerdict {
   if (!probe.attempted) {
     return {
@@ -201,7 +201,7 @@ export interface ClaudeOptionalFeatureOutput {
 
 export function runClaudeOptionalFeatureChecks(
   evidence: ClaudeOptionalFeatureEvidence,
-  stamp: ClaudeCheckStamp,
+  stamp: ClaudeCheckStamp
 ): ClaudeOptionalFeatureOutput {
   const findings: ClaudeReadinessFinding[] = [];
   const badges: ClaudeCapabilityBadge[] = [];
@@ -234,8 +234,8 @@ export function runClaudeOptionalFeatureChecks(
           protocolVersion: probe!.protocolVersion,
           eraNote: probe!.eraNote,
         },
-        verdict.detail,
-      ),
+        verdict.detail
+      )
     );
   } else if (verdict) {
     // The probe ran and could not decide. A claim still counts as a claim,
@@ -252,7 +252,7 @@ export function runClaudeOptionalFeatureChecks(
     findings.push(
       notEvaluated(LAZY_AUTH, stamp, verdict.detail, {
         probe: summarizeProbe(probe!),
-      }),
+      })
     );
   } else if (servedWithoutCredentials && publishesChallenge) {
     // Consistent with lazy auth and not proof of it: a server that serves
@@ -270,8 +270,8 @@ export function runClaudeOptionalFeatureChecks(
       notEvaluated(
         LAZY_AUTH,
         stamp,
-        "lazy authentication is consistent with what this run saw, but establishing it means driving a protected call, which this run did not do",
-      ),
+        "lazy authentication is consistent with what this run saw, but establishing it means driving a protected call, which this run did not do"
+      )
     );
   } else if (claimed) {
     badges.push({
@@ -285,8 +285,8 @@ export function runClaudeOptionalFeatureChecks(
       notEvaluated(
         LAZY_AUTH,
         stamp,
-        "the submitter claims lazy authentication; verifying it requires driving a protected call",
-      ),
+        "the submitter claims lazy authentication; verifying it requires driving a protected call"
+      )
     );
   } else {
     // NOT `unsupported`. Never looking is not the same as looking and finding
@@ -303,8 +303,8 @@ export function runClaudeOptionalFeatureChecks(
       notEvaluated(
         LAZY_AUTH,
         stamp,
-        "lazy authentication was neither claimed nor detected, so no depth evaluation was attempted",
-      ),
+        "lazy authentication was neither claimed nor detected, so no depth evaluation was attempted"
+      )
     );
   }
 
@@ -325,8 +325,8 @@ export function runClaudeOptionalFeatureChecks(
       stamp,
       emaClaimed
         ? "enterprise-managed auth is claimed; verifying it requires an enterprise tenant and managed credentials"
-        : "enterprise-managed auth leaves no trace on an unauthenticated probe and was not claimed",
-    ),
+        : "enterprise-managed auth leaves no trace on an unauthenticated probe and was not claimed"
+    )
   );
 
   return { findings, badges };
@@ -334,7 +334,7 @@ export function runClaudeOptionalFeatureChecks(
 
 /** The probe, reduced to what a reader of the finding needs. */
 function summarizeProbe(
-  probe: DirectoryLazyAuthProbeEvidence,
+  probe: DirectoryLazyAuthProbeEvidence
 ): Record<string, unknown> {
   const call = (entry: DirectoryLazyAuthProbeEvidence["publicCall"]) =>
     entry

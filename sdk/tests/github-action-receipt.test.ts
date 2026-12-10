@@ -17,9 +17,9 @@ describe("GitHub Action eval receipts", () => {
     if (original === undefined) delete process.env[MCPJAM_ACTION_RECEIPT_DIR];
     else process.env[MCPJAM_ACTION_RECEIPT_DIR] = original;
     await Promise.all(
-      directories.splice(0).map((directory) =>
-        rm(directory, { recursive: true, force: true })
-      )
+      directories
+        .splice(0)
+        .map((directory) => rm(directory, { recursive: true, force: true }))
     );
   });
 
@@ -43,7 +43,9 @@ describe("GitHub Action eval receipts", () => {
 
     const files = await readdir(directory);
     expect(files).toHaveLength(1);
-    expect(JSON.parse(await readFile(join(directory, files[0]!), "utf8"))).toEqual({
+    expect(
+      JSON.parse(await readFile(join(directory, files[0]!), "utf8"))
+    ).toEqual({
       schemaVersion: 1,
       baseUrl: "https://app.mcpjam.com",
       projectId: "project-1",

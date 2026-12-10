@@ -103,7 +103,7 @@ export async function dialToolCall(
   id = 900,
   args: Record<string, unknown> = {},
   capture: readonly string[] = [],
-  observeResult?: (result: Record<string, unknown>) => void,
+  observeResult?: (result: Record<string, unknown>) => void
 ): Promise<DirectoryToolCallEvidence> {
   const call = await callJsonRpc(
     options,

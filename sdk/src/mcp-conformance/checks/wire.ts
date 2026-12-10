@@ -70,7 +70,7 @@ export interface WireSchemaCheckOutcome {
 export async function runWireSchemaCheck(
   ctx: RawHttpCheckContext,
   selectedCheckIds: Set<MCPCheckId>,
-  recorder: WireObservationRecorder,
+  recorder: WireObservationRecorder
 ): Promise<WireSchemaCheckOutcome> {
   const meta = WIRE_CHECK_METADATA["wire-schema-valid"];
   if (!selectedCheckIds.has(WIRE_SCHEMA_CHECK_ID)) {
@@ -81,7 +81,7 @@ export async function runWireSchemaCheck(
       results: [
         notApplicableResult(
           meta,
-          eraSkipMessage(ctx.config.era, ctx.config.protocolVersion),
+          eraSkipMessage(ctx.config.era, ctx.config.protocolVersion)
         ),
       ],
     };
@@ -99,7 +99,7 @@ export async function runWireSchemaCheck(
           ? blockedResult(meta, ctx.connectFailedCheck)
           : couldNotRunResult(
               meta,
-              "The run established no protocol version (no client connection and no pin), so there is no revision whose schema to validate against",
+              "The run established no protocol version (no client connection and no pin), so there is no revision whose schema to validate against"
             ),
       ],
     };
@@ -132,7 +132,7 @@ export async function runWireSchemaCheck(
       results: [
         couldNotRunResult(
           meta,
-          "No JSON-RPC message was observed on the wire, so there was nothing to validate",
+          "No JSON-RPC message was observed on the wire, so there was nothing to validate"
         ),
       ],
     };
@@ -178,7 +178,7 @@ export async function runWireSchemaCheck(
             `${unmatched.length} result(s) could not be matched to the request they answer (their id matched no request sent), so they were checked only against the generic JSON-RPC message, not their method's result: ${shownUnmatched
               .map(({ origin, id }) => `${origin} (id ${JSON.stringify(id)})`)
               .join(", ")}${more > 0 ? ` (+${more} more)` : ""}`,
-            details,
+            details
           ),
         ],
         report,
@@ -195,7 +195,7 @@ export async function runWireSchemaCheck(
   const message = `${report.violations.length} observed message(s) do not match the ${protocolVersion} schema: ${shown
     .map(
       (violation) =>
-        `${violation.origin} [${violation.definition}] ${violation.errors.join("; ")}`,
+        `${violation.origin} [${violation.definition}] ${violation.errors.join("; ")}`
     )
     .join(" | ")}${overflow > 0 ? ` (+${overflow} more)` : ""}`;
 
@@ -218,7 +218,7 @@ export async function runWireSchemaCheck(
  * neither are errors, which have no method-specific definition to miss.
  */
 export function unmatchedResults(
-  observations: readonly ObservedWireMessage[],
+  observations: readonly ObservedWireMessage[]
 ): Array<{ origin: string; id: unknown }> {
   return observations
     .filter(
@@ -226,7 +226,7 @@ export function unmatchedResults(
         entry.unmatchedId === true &&
         entry.message !== null &&
         typeof entry.message === "object" &&
-        "result" in entry.message,
+        "result" in entry.message
     )
     .map((entry) => ({ origin: entry.origin, id: entry.id }));
 }

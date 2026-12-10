@@ -5,7 +5,11 @@ const BASE = "/api/v1/projects/project-1/directory-submissions/sub-1";
 
 /** A client that records each request and answers `{}`. */
 function recordingClient() {
-  const requests: Array<{ key: string; query: Record<string, string>; body: unknown }> = [];
+  const requests: Array<{
+    key: string;
+    query: Record<string, string>;
+    body: unknown;
+  }> = [];
   const fetchMock = vi.fn(async (input: unknown, init?: RequestInit) => {
     const url = new URL(String(input));
     requests.push({
@@ -38,9 +42,18 @@ describe("reviewer attempt client methods", () => {
     });
     await client.listDirectoryReviewerAttempts({ ...SCOPE, limit: 5 });
     await client.getDirectoryReviewerAttempt({ ...SCOPE, attemptId: "att-1" });
-    await client.resumeDirectoryReviewerAttempt({ ...SCOPE, attemptId: "att-1" });
-    await client.cancelDirectoryReviewerAttempt({ ...SCOPE, attemptId: "att-1" });
-    await client.startDirectorySubmissionRun({ ...SCOPE, reviewerAttemptId: "att-1" });
+    await client.resumeDirectoryReviewerAttempt({
+      ...SCOPE,
+      attemptId: "att-1",
+    });
+    await client.cancelDirectoryReviewerAttempt({
+      ...SCOPE,
+      attemptId: "att-1",
+    });
+    await client.startDirectorySubmissionRun({
+      ...SCOPE,
+      reviewerAttemptId: "att-1",
+    });
 
     expect(requests.map((request) => request.key)).toEqual([
       `POST ${BASE}/reviewer-attempts`,
@@ -68,7 +81,7 @@ describe("reviewer attempt client methods", () => {
       attemptId: "a?1",
     });
     expect(requests[0]!.key).toBe(
-      "GET /api/v1/projects/p%2F1/directory-submissions/s%201/reviewer-attempts/a%3F1",
+      "GET /api/v1/projects/p%2F1/directory-submissions/s%201/reviewer-attempts/a%3F1"
     );
   });
 });

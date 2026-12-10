@@ -21,11 +21,17 @@ import {
 } from "../support/directory-handoff.js";
 
 /** The value behind the project secret REVIEWER_PASSWORD, and a token: neither may leave. */
-const SECRETS = ["sample-reviewer-password-7f3c", "eyJhbGciOiJIUzI1NiJ9.c2FtcGxlLXRva2Vu.c2lnbmF0dXJl"];
+const SECRETS = [
+  "sample-reviewer-password-7f3c",
+  "eyJhbGciOiJIUzI1NiJ9.c2FtcGxlLXRva2Vu.c2lnbmF0dXJl",
+];
 const [PASSWORD, TOKEN] = SECRETS as [string, string];
 
 /** `value` with fields the builders were never told about. */
-function withExtra<T extends object>(value: T, extra: Record<string, unknown>): T {
+function withExtra<T extends object>(
+  value: T,
+  extra: Record<string, unknown>
+): T {
   return Object.assign({}, value, extra);
 }
 
@@ -34,7 +40,10 @@ function strings(value: unknown): string[] {
   if (typeof value === "string") return [value];
   if (Array.isArray(value)) return value.flatMap(strings);
   if (value && typeof value === "object") {
-    return Object.entries(value).flatMap(([key, entry]) => [key, ...strings(entry)]);
+    return Object.entries(value).flatMap(([key, entry]) => [
+      key,
+      ...strings(entry),
+    ]);
   }
   return [];
 }
@@ -45,10 +54,22 @@ function seededInput(): DirectoryHandoffInput {
     flow: CHATGPT_PLUGIN_FLOW,
     answers: [
       withExtra(
-        { key: "reviewer.passwordSecret", value: "REVIEWER_PASSWORD", origin: "set" as const, setBy: "user-1", setVia: "api" as const },
+        {
+          key: "reviewer.passwordSecret",
+          value: "REVIEWER_PASSWORD",
+          origin: "set" as const,
+          setBy: "user-1",
+          setVia: "api" as const,
+        },
         { secretValue: PASSWORD }
       ),
-      { key: "reviewer.username", value: "review@example.com", origin: "set", setByLabel: "claude-code 2.1", setVia: "agent" },
+      {
+        key: "reviewer.username",
+        value: "review@example.com",
+        origin: "set",
+        setByLabel: "claude-code 2.1",
+        setVia: "agent",
+      },
     ],
     findings: [
       finding("openai.package.manifest", {
@@ -62,23 +83,41 @@ function seededInput(): DirectoryHandoffInput {
       event("status", {
         state: "submitted",
         reference: "REF-1042",
-        evidence: withExtra({ kind: "text" as const, value: "Server submitted for review" }, { token: TOKEN }),
+        evidence: withExtra(
+          { kind: "text" as const, value: "Server submitted for review" },
+          { token: TOKEN }
+        ),
       }),
       event("directory-finding", {
         createdAt: 2_000,
         finding: withExtra(
-          { directory: "openai" as const, text: "Reviewers could not sign in.\nUse a demo account.", via: "email" as const },
+          {
+            directory: "openai" as const,
+            text: "Reviewers could not sign in.\nUse a demo account.",
+            via: "email" as const,
+          },
           { raw: PASSWORD }
         ),
       }),
     ],
-    snapshots: { production: withExtra(snapshot("production", 3), { token: TOKEN }) },
-    latestRun: withExtra({ id: "run-1", status: "completed", resumable: false }, { lease: TOKEN }),
+    snapshots: {
+      production: withExtra(snapshot("production", 3), { token: TOKEN }),
+    },
+    latestRun: withExtra(
+      { id: "run-1", status: "completed", resumable: false },
+      { lease: TOKEN }
+    ),
   });
   return {
     ...input,
     submission: withExtra(
-      { ...input.submission, directoryRefs: withExtra({ managementUrl: "https://platform.openai.com/plugins/1" }, { password: PASSWORD }) },
+      {
+        ...input.submission,
+        directoryRefs: withExtra(
+          { managementUrl: "https://platform.openai.com/plugins/1" },
+          { password: PASSWORD }
+        ),
+      },
       { reviewerPassword: PASSWORD }
     ),
   };
@@ -86,19 +125,31 @@ function seededInput(): DirectoryHandoffInput {
 
 describe("buildDirectoryExport", () => {
   it("lists every answer in form order with its origin and who set it, and a secret by its name", () => {
-    const pack = buildDirectoryExport(handoffInput({ answers: completeAnswers() }));
+    const pack = buildDirectoryExport(
+      handoffInput({ answers: completeAnswers() })
+    );
     const keys = pack.answers.map((entry) => entry.key);
     expect(keys[0]).toBe("connection.serverUrl");
-    expect(keys).toEqual(handoffInput().flow.steps.flatMap((step) => step.fields.map((field) => field.key)));
-    expect(pack.answers.find((entry) => entry.key === "company.contactEmail")).toMatchObject({
+    expect(keys).toEqual(
+      handoffInput().flow.steps.flatMap((step) =>
+        step.fields.map((field) => field.key)
+      )
+    );
+    expect(
+      pack.answers.find((entry) => entry.key === "company.contactEmail")
+    ).toMatchObject({
       origin: "account",
       value: "review@example.com",
     });
-    expect(pack.answers.find((entry) => entry.key === "useCases.access")).toMatchObject({
+    expect(
+      pack.answers.find((entry) => entry.key === "useCases.access")
+    ).toMatchObject({
       origin: "default",
       value: "read-only",
     });
-    expect(pack.answers.find((entry) => entry.key === "listing.iconUrl")).toEqual({
+    expect(
+      pack.answers.find((entry) => entry.key === "listing.iconUrl")
+    ).toEqual({
       step: "listing",
       key: "listing.iconUrl",
       label: "Icon",
@@ -107,7 +158,9 @@ describe("buildDirectoryExport", () => {
     });
 
     const seeded = buildDirectoryExport(seededInput());
-    expect(seeded.answers.find((entry) => entry.key === "reviewer.passwordSecret")).toEqual({
+    expect(
+      seeded.answers.find((entry) => entry.key === "reviewer.passwordSecret")
+    ).toEqual({
       step: "reviewer",
       key: "reviewer.passwordSecret",
       label: "Password",
@@ -118,11 +171,21 @@ describe("buildDirectoryExport", () => {
       setVia: "api",
     });
     expect(seeded.directoryFindings).toEqual([
-      expect.objectContaining({ text: "Reviewers could not sign in.\nUse a demo account.", via: "email", directory: "openai" }),
+      expect.objectContaining({
+        text: "Reviewers could not sign in.\nUse a demo account.",
+        via: "email",
+        directory: "openai",
+      }),
     ]);
-    expect(seeded.statusHistory).toEqual([expect.objectContaining({ state: "submitted", reference: "REF-1042" })]);
+    expect(seeded.statusHistory).toEqual([
+      expect.objectContaining({ state: "submitted", reference: "REF-1042" }),
+    ]);
     expect(seeded.findings).toEqual([
-      expect.objectContaining({ checkId: "openai.package.manifest", step: "upload", status: "violated" }),
+      expect.objectContaining({
+        checkId: "openai.package.manifest",
+        step: "upload",
+        status: "violated",
+      }),
     ]);
   });
 
@@ -142,8 +205,12 @@ describe("buildDirectoryExport", () => {
     const pack = buildDirectoryExport(seededInput());
     const markdown = renderDirectoryExportMarkdown(pack);
     // From the JSON alone: what a reader of the JSON file holds renders the same.
-    expect(renderDirectoryExportMarkdown(JSON.parse(JSON.stringify(pack)))).toBe(markdown);
-    expect(renderDirectoryExportMarkdown(buildDirectoryExport(seededInput()))).toBe(markdown);
+    expect(
+      renderDirectoryExportMarkdown(JSON.parse(JSON.stringify(pack)))
+    ).toBe(markdown);
+    expect(
+      renderDirectoryExportMarkdown(buildDirectoryExport(seededInput()))
+    ).toBe(markdown);
     for (const line of [
       "## Remaining portal actions",
       "- Publish plugin (Publish your approved plugin)",
@@ -157,6 +224,7 @@ describe("buildDirectoryExport", () => {
       expect(markdown).toContain(line);
     }
     for (const entry of pack.unknowns) expect(markdown).toContain(entry.detail);
-    for (const entry of pack.findings) expect(markdown).toContain(`\`${entry.checkId}\``);
+    for (const entry of pack.findings)
+      expect(markdown).toContain(`\`${entry.checkId}\``);
   });
 });

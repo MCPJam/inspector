@@ -82,9 +82,10 @@ export function resolveEmulatedScopeValue(
  * lets a replayed registration coexist with a code MCPJam can actually
  * receive (see emulation/redirects.ts).
  */
-export function applyEmulationToDcrMetadata<
-  T extends Record<string, unknown>,
->(defaults: T, emulation: OAuthEmulationConfig | undefined): T {
+export function applyEmulationToDcrMetadata<T extends Record<string, unknown>>(
+  defaults: T,
+  emulation: OAuthEmulationConfig | undefined
+): T {
   if (!emulation) return defaults;
   const out: Record<string, unknown> = { ...defaults };
   if (emulation.dcrClientName !== undefined) {

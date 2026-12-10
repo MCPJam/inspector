@@ -95,7 +95,7 @@ export interface AdaptAppsResultToClaudeOptions {
  * at.
  */
 export function adaptAppsResultToClaudeEvidence(
-  options: AdaptAppsResultToClaudeOptions,
+  options: AdaptAppsResultToClaudeOptions
 ): EvidenceReuse<ClaudeAppsEvidence> {
   const source: AttributableEvidenceSource = {
     kind: CLAUDE_APPS_EVIDENCE_KIND,
@@ -117,7 +117,7 @@ export function adaptAppsResultToClaudeEvidence(
   const tools: ClaudeAppToolEvidence[] = (options.tools ?? [])
     .map((tool) => claudeAppToolEvidenceFrom(tool))
     .filter(
-      (evidence): evidence is ClaudeAppToolEvidence => evidence !== undefined,
+      (evidence): evidence is ClaudeAppToolEvidence => evidence !== undefined
     );
 
   const resources: ClaudeAppResourceEvidence[] = (

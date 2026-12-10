@@ -24,7 +24,7 @@ import type {
 const UNRESOLVED = { schemes: [], source: "unresolved" as const };
 
 function call(
-  overrides: Partial<DirectoryLazyAuthToolCall> = {},
+  overrides: Partial<DirectoryLazyAuthToolCall> = {}
 ): DirectoryLazyAuthToolCall {
   return {
     toolName: "get_weather",
@@ -39,7 +39,7 @@ function call(
 /** Probe evidence as the probe records it: the refusal parsed by the shared parser. */
 function probe(
   protectedCall: DirectoryLazyAuthToolCall | undefined,
-  overrides: Partial<DirectoryLazyAuthProbeEvidence> = {},
+  overrides: Partial<DirectoryLazyAuthProbeEvidence> = {}
 ): DirectoryLazyAuthProbeEvidence {
   return {
     attempted: true,
@@ -58,7 +58,7 @@ const BEARER_401 = call({
   status: 401,
   challenge: parseChallengeHeader(
     'Bearer resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource/mcp"',
-    "http_401",
+    "http_401"
   ),
 });
 
@@ -85,7 +85,7 @@ const SERVED_AND_PUBLISHES: ClaudeAuthEvidence = {
 
 function badge(
   output: ReturnType<typeof runClaudeOptionalFeatureChecks>,
-  id: string,
+  id: string
 ) {
   return output.badges.find((entry) => entry.id === id)!;
 }
@@ -115,7 +115,7 @@ describe("badges never decide a lane", () => {
       const output = runClaudeOptionalFeatureChecks({ auth: evidence }, STAMP);
       expect(decideLaneStatus(output.findings)).toBe("incomplete");
       expect(
-        output.findings.every((f) => f.class === "experimental-feature"),
+        output.findings.every((f) => f.class === "experimental-feature")
       ).toBe(true);
     }
   });
@@ -126,15 +126,15 @@ describe("lazy authentication", () => {
     expect(
       badge(
         runClaudeOptionalFeatureChecks({ auth: CHALLENGED }, STAMP),
-        "claude.features.lazy-authentication",
-      ),
+        "claude.features.lazy-authentication"
+      )
     ).toMatchObject({ state: "not-evaluated" });
   });
 
   it("is claimed, not supported, on a consistent-but-undriven observation", () => {
     const entry = badge(
       runClaudeOptionalFeatureChecks({ auth: SERVED_AND_PUBLISHES }, STAMP),
-      "claude.features.lazy-authentication",
+      "claude.features.lazy-authentication"
     );
     expect(entry.state).toBe("claimed");
     expect(entry.detail).toMatch(/not driven/);
@@ -144,9 +144,9 @@ describe("lazy authentication", () => {
     const entry = badge(
       runClaudeOptionalFeatureChecks(
         { auth: SERVED_AND_PUBLISHES, lazyAuthProbe: probe(BEARER_401) },
-        STAMP,
+        STAMP
       ),
-      "claude.features.lazy-authentication",
+      "claude.features.lazy-authentication"
     );
     expect(entry).toMatchObject({ state: "supported", provenance: "wire" });
   });
@@ -161,10 +161,10 @@ describe("lazy authentication", () => {
             auth: SERVED_AND_PUBLISHES,
             lazyAuthProbe: probe(call({ toolName: "get_my_orders" })),
           },
-          STAMP,
+          STAMP
         ),
-        "claude.features.lazy-authentication",
-      ).state,
+        "claude.features.lazy-authentication"
+      ).state
     ).toBe("not-evaluated");
   });
 
@@ -179,16 +179,16 @@ describe("lazy authentication", () => {
               outcome: "unauthorized",
               status: 401,
               challenge: parseChallengeHeader(undefined, "http_401"),
-            }),
+            })
           ),
         },
-        STAMP,
+        STAMP
       ),
-      "claude.features.lazy-authentication",
+      "claude.features.lazy-authentication"
     );
     expect(entry.state).toBe("unsupported");
     expect(entry.detail).toMatch(
-      /Claude starts sign-in only on HTTP 401 with WWW-Authenticate/,
+      /Claude starts sign-in only on HTTP 401 with WWW-Authenticate/
     );
     // The server answered 401, not a 200 isError result, so that clause
     // would describe a mistake it did not make.
@@ -213,15 +213,17 @@ describe("lazy authentication", () => {
                   ],
                 },
               }),
-            }),
+            })
           ),
         },
-        STAMP,
+        STAMP
       ),
-      "claude.features.lazy-authentication",
+      "claude.features.lazy-authentication"
     );
     expect(entry.state).toBe("unsupported");
-    expect(entry.detail).toMatch(/a 200 isError result is an ordinary tool failure to Claude/);
+    expect(entry.detail).toMatch(
+      /a 200 isError result is an ordinary tool failure to Claude/
+    );
   });
 
   it("is unsupported when the server challenges before any call succeeds", () => {
@@ -235,10 +237,10 @@ describe("lazy authentication", () => {
               publicCall: undefined,
             }),
           },
-          STAMP,
+          STAMP
         ),
-        "claude.features.lazy-authentication",
-      ).state,
+        "claude.features.lazy-authentication"
+      ).state
     ).toBe("unsupported");
   });
 
@@ -252,7 +254,7 @@ describe("lazy authentication", () => {
           publicCallSkipped: "no public tool",
         }),
       },
-      STAMP,
+      STAMP
     );
     const entry = badge(output, "claude.features.lazy-authentication");
     expect(entry.state).toBe("claimed");
@@ -262,13 +264,14 @@ describe("lazy authentication", () => {
   it("unlocks depth on a submitter claim without treating the claim as evidence", () => {
     const output = runClaudeOptionalFeatureChecks(
       { auth: CHALLENGED, claimedFeatures: { lazyAuthentication: true } },
-      STAMP,
+      STAMP
     );
     const entry = badge(output, "claude.features.lazy-authentication");
     expect(entry).toMatchObject({ state: "claimed", provenance: "declared" });
     expect(
-      output.findings.find((f) => f.id === "claude.features.lazy-authentication")
-        ?.notEvaluatedReason,
+      output.findings.find(
+        (f) => f.id === "claude.features.lazy-authentication"
+      )?.notEvaluatedReason
     ).toMatch(/driving a protected call/);
   });
 });
@@ -277,7 +280,7 @@ describe("enterprise-managed auth", () => {
   it("is not-evaluated when unclaimed, because a probe cannot see it", () => {
     const entry = badge(
       runClaudeOptionalFeatureChecks({ auth: CHALLENGED }, STAMP),
-      "claude.features.enterprise-managed-auth",
+      "claude.features.enterprise-managed-auth"
     );
     expect(entry.state).toBe("not-evaluated");
     expect(entry.detail).toMatch(/cannot be detected/);
@@ -287,9 +290,9 @@ describe("enterprise-managed auth", () => {
     const entry = badge(
       runClaudeOptionalFeatureChecks(
         { auth: CHALLENGED, claimedFeatures: { enterpriseManagedAuth: true } },
-        STAMP,
+        STAMP
       ),
-      "claude.features.enterprise-managed-auth",
+      "claude.features.enterprise-managed-auth"
     );
     expect(entry.state).toBe("claimed");
     expect(entry.detail).toMatch(/enterprise tenant/);

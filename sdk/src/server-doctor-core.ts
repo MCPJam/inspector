@@ -1,4 +1,7 @@
-import { getExistingAuthorization, normalizeHeaders } from "./mcp-client-manager/transport-utils.js";
+import {
+  getExistingAuthorization,
+  normalizeHeaders,
+} from "./mcp-client-manager/transport-utils.js";
 import type { RetryPolicy } from "./retry.js";
 import type {
   ProbeMcpServerConfig,
@@ -307,7 +310,9 @@ export function buildDoctorProbeConfig(
 
   return {
     url: config.url,
-    ...(options.protocolVersion && { protocolVersion: options.protocolVersion }),
+    ...(options.protocolVersion && {
+      protocolVersion: options.protocolVersion,
+    }),
     headers: normalizeHeaders(config.requestInit?.headers),
     ...(accessToken ? { accessToken } : {}),
     ...(clientCapabilities ? { clientCapabilities } : {}),
@@ -378,8 +383,8 @@ export function hasConnectionCredentials(
 ): boolean {
   return Boolean(
     resolveProbeAccessToken(config) ||
-      config.refreshToken ||
-      (options.includeAuthProvider === false ? undefined : config.authProvider)
+    config.refreshToken ||
+    (options.includeAuthProvider === false ? undefined : config.authProvider)
   );
 }
 

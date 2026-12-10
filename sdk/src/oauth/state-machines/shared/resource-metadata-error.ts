@@ -67,7 +67,7 @@ export function isResourceMetadataNotImplemented(error: string): boolean {
     error === RESOURCE_METADATA_NOT_IMPLEMENTED ||
     error ===
       describeResourceMetadataRequestFailure(
-        new Error(RESOURCE_METADATA_NOT_IMPLEMENTED),
+        new Error(RESOURCE_METADATA_NOT_IMPLEMENTED)
       )
   );
 }

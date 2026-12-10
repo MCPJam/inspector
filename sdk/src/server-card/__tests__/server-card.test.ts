@@ -64,7 +64,10 @@ describe("validateServerCard", () => {
 
   it("names missing required fields and rejects invalid ones", () => {
     const { $schema: _schema, ...withoutSchema } = VALID_CARD;
-    const missing = validateServerCard({ ...withoutSchema, version: undefined });
+    const missing = validateServerCard({
+      ...withoutSchema,
+      version: undefined,
+    });
     expect(missing.requiredFieldsOk).toBe(false);
     expect(missing.missingFields).toEqual(["$schema", "version"]);
     for (const invalid of [
@@ -91,16 +94,19 @@ describe("validateServerCard", () => {
       serverCardMatchesRuntime(VALID_CARD, {
         ...runtime,
         serverInfo: { version: "2.0.0" },
-      }),
+      })
     ).toBe(false);
     expect(
-      serverCardMatchesRuntime(VALID_CARD, { ...runtime, transport: "sse" }),
+      serverCardMatchesRuntime(VALID_CARD, { ...runtime, transport: "sse" })
     ).toBe(false);
     expect(serverCardMatchesRuntime(VALID_CARD, undefined)).toBeNull();
     expect(
-      serverCardMatchesRuntime({ ...VALID_CARD, version: 3, remotes: [] }, {
-        serverInfo: { version: "1" },
-      }),
+      serverCardMatchesRuntime(
+        { ...VALID_CARD, version: 3, remotes: [] },
+        {
+          serverInfo: { version: "1" },
+        }
+      )
     ).toBeNull();
   });
 });
@@ -120,7 +126,7 @@ describe("probeServerCard", () => {
                 },
               ],
             },
-            { "access-control-allow-origin": "*" },
+            { "access-control-allow-origin": "*" }
           )
         : url === "https://example.com/mcp/server-card"
           ? json(VALID_CARD, {
@@ -128,11 +134,14 @@ describe("probeServerCard", () => {
               "access-control-allow-origin": "*",
               "cache-control": "public, max-age=3600",
             })
-          : undefined,
+          : undefined
     );
     const summary = await probeServerCard({
       serverUrl: "https://example.com/mcp",
-      runtime: { serverInfo: { version: "1.2.0" }, transport: "streamable-http" },
+      runtime: {
+        serverInfo: { version: "1.2.0" },
+        transport: "streamable-http",
+      },
       fetchFn,
       now: () => 42,
     });
@@ -168,7 +177,7 @@ describe("probeServerCard", () => {
     const { fetchFn, calls } = recordingFetch((url) =>
       url === "http://example.com/mcp/server-card"
         ? json({ ...VALID_CARD, _meta: undefined })
-        : undefined,
+        : undefined
     );
     const summary = await probeServerCard({
       serverUrl: "http://user:pass@example.com/mcp/?api_key=secret-value#frag",
@@ -206,7 +215,7 @@ describe("probeServerCard", () => {
               { type: SERVER_CARD_MEDIA_TYPE, url: "https://10.0.0.5/card" },
             ],
           })
-        : undefined,
+        : undefined
     );
     const summary = await probeServerCard({
       serverUrl: "https://example.com/mcp",
@@ -231,7 +240,9 @@ describe("probeServerCard", () => {
       const response = json(VALID_CARD, {
         "content-type": SERVER_CARD_MEDIA_TYPE,
       });
-      Object.defineProperty(response, "url", { value: "https://10.0.0.7/card" });
+      Object.defineProperty(response, "url", {
+        value: "https://10.0.0.7/card",
+      });
       return response;
     };
 
@@ -270,8 +281,10 @@ describe("probeServerCard", () => {
   it("reads an inline card from the catalog when it names this endpoint", async () => {
     const { fetchFn } = recordingFetch((url) =>
       url === "https://example.com/.well-known/ai-catalog.json"
-        ? json({ entries: [{ type: SERVER_CARD_MEDIA_TYPE, data: VALID_CARD }] })
-        : undefined,
+        ? json({
+            entries: [{ type: SERVER_CARD_MEDIA_TYPE, data: VALID_CARD }],
+          })
+        : undefined
     );
     const summary = await probeServerCard({
       serverUrl: "https://example.com/mcp",
@@ -290,12 +303,18 @@ describe("probeServerCard", () => {
       url === "https://example.com/.well-known/ai-catalog.json"
         ? json({
             entries: [
-              { type: SERVER_CARD_MEDIA_TYPE, url: "http://127.0.0.1:8080/card" },
-              { type: SERVER_CARD_MEDIA_TYPE, url: "https://cards.example.net/w" },
+              {
+                type: SERVER_CARD_MEDIA_TYPE,
+                url: "http://127.0.0.1:8080/card",
+              },
+              {
+                type: SERVER_CARD_MEDIA_TYPE,
+                url: "https://cards.example.net/w",
+              },
               { type: SERVER_CARD_MEDIA_TYPE, url: "http://example.com/card" },
             ],
           })
-        : undefined,
+        : undefined
     );
     const summary = await probeServerCard({
       serverUrl: "https://example.com/mcp",
@@ -317,7 +336,7 @@ describe("probeServerCard", () => {
       const settled = recordingFetch((url) =>
         url.endsWith("/ai-catalog.json")
           ? new Response("gone", { status: catalogStatus })
-          : new Response("not here", { status: cardStatus }),
+          : new Response("not here", { status: cardStatus })
       );
       const none = await probeServerCard({
         serverUrl: "https://example.com/mcp",
@@ -334,7 +353,7 @@ describe("probeServerCard", () => {
       const { fetchFn } = recordingFetch((url) =>
         url.endsWith("/ai-catalog.json")
           ? new Response("busy", { status })
-          : new Response("not found", { status: 404 }),
+          : new Response("not found", { status: 404 })
       );
       const summary = await probeServerCard({
         serverUrl: "https://example.com/mcp",
@@ -350,7 +369,10 @@ describe("probeServerCard", () => {
       serverUrl: "https://example.com/mcp",
       fetchFn: failing.fetchFn,
     });
-    expect(summary).toMatchObject({ status: "failed", coverage: "not-captured" });
+    expect(summary).toMatchObject({
+      status: "failed",
+      coverage: "not-captured",
+    });
     expect(summary.values.serverCardFound).toBeUndefined();
   });
 
@@ -365,10 +387,10 @@ describe("probeServerCard", () => {
             controller.enqueue(chunk);
           },
         }),
-        { status: 200, headers: { "content-type": "application/json" } },
+        { status: 200, headers: { "content-type": "application/json" } }
       );
     const { fetchFn } = recordingFetch((url) =>
-      url.endsWith("/ai-catalog.json") ? endless() : undefined,
+      url.endsWith("/ai-catalog.json") ? endless() : undefined
     );
     const summary = await probeServerCard({
       serverUrl: "https://example.com/mcp",
@@ -392,7 +414,7 @@ describe("probeServerCard", () => {
             cancelled.push(name);
           },
         }),
-        init,
+        init
       );
       if (landedAt) Object.defineProperty(response, "url", { value: landedAt });
       return response;
@@ -406,7 +428,7 @@ describe("probeServerCard", () => {
               "content-length": String(MAX_SERVER_CARD_DOCUMENT_BYTES + 1),
             },
           })
-        : tracked("hosted card 404", { status: 404 }),
+        : tracked("hosted card 404", { status: 404 })
     );
     await probeServerCard({
       serverUrl: "https://example.com/mcp",
@@ -418,7 +440,7 @@ describe("probeServerCard", () => {
     const refused = recordingFetch((url) =>
       url.endsWith("/ai-catalog.json")
         ? tracked("catalog 503", { status: 503 })
-        : tracked("private landing", { status: 200 }, "https://10.0.0.7/card"),
+        : tracked("private landing", { status: 200 }, "https://10.0.0.7/card")
     );
     await probeServerCard({
       serverUrl: "https://example.com/mcp",
@@ -453,8 +475,14 @@ describe("probeServerCard", () => {
       if (url.endsWith("/ai-catalog.json")) {
         return json({
           entries: [
-            { type: SERVER_CARD_MEDIA_TYPE, url: "https://example.com/cards/a" },
-            { type: SERVER_CARD_MEDIA_TYPE, url: "https://example.com/cards/b" },
+            {
+              type: SERVER_CARD_MEDIA_TYPE,
+              url: "https://example.com/cards/a",
+            },
+            {
+              type: SERVER_CARD_MEDIA_TYPE,
+              url: "https://example.com/cards/b",
+            },
           ],
         });
       }
@@ -496,7 +524,7 @@ describe("probeServerCard", () => {
       expect(allowed).toContain(key);
     }
     expect(
-      (await probeServerCard({ serverUrl: "stdio://server", fetchFn })).status,
+      (await probeServerCard({ serverUrl: "stdio://server", fetchFn })).status
     ).toBe("failed");
   });
 });

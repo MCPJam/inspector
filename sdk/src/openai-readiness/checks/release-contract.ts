@@ -144,16 +144,16 @@ function canonical(value: unknown): string {
 }
 
 function toolsByName(
-  snapshot: OpenAIMetadataSnapshot,
+  snapshot: OpenAIMetadataSnapshot
 ): Map<string, OpenAIToolSnapshot> {
   return new Map(snapshot.tools.map((tool) => [tool.name, tool]));
 }
 
 function resourcesByUri(
-  snapshot: OpenAIMetadataSnapshot,
+  snapshot: OpenAIMetadataSnapshot
 ): Map<string, OpenAIUiResourceSnapshot> {
   return new Map(
-    snapshot.uiResources.map((resource) => [resource.uri, resource]),
+    snapshot.uiResources.map((resource) => [resource.uri, resource])
   );
 }
 
@@ -165,7 +165,7 @@ function resourcesByUri(
  */
 export function compareOpenAISnapshots(
   published: OpenAIMetadataSnapshot,
-  draft: OpenAIMetadataSnapshot,
+  draft: OpenAIMetadataSnapshot
 ): OpenAIReleaseDelta[] {
   const deltas: OpenAIReleaseDelta[] = [];
 
@@ -300,7 +300,7 @@ export function compareOpenAISnapshots(
   const unchanged = [...draftResources.keys()].filter(
     (uri) =>
       publishedResources.has(uri) &&
-      !deltas.some((delta) => delta.subject.startsWith(`ui.${uri}.`)),
+      !deltas.some((delta) => delta.subject.startsWith(`ui.${uri}.`))
   );
   for (const uri of unchanged) {
     deltas.push({
@@ -315,7 +315,7 @@ export function compareOpenAISnapshots(
 
 export function runOpenAIReleaseContractChecks(
   input: OpenAIReleaseContractInput,
-  stamp: OpenAICheckStamp,
+  stamp: OpenAICheckStamp
 ): OpenAIReadinessFinding[] {
   // A first submission has no contract to break. `not-applicable`, not
   // `incomplete`: nothing was left unverified.
@@ -324,8 +324,8 @@ export function runOpenAIReleaseContractChecks(
       notApplicable(
         definition,
         stamp,
-        "no version of this plugin is published, so there is no contract for this one to break",
-      ),
+        "no version of this plugin is published, so there is no contract for this one to break"
+      )
     );
   }
 
@@ -339,8 +339,8 @@ export function runOpenAIReleaseContractChecks(
         definition,
         stamp,
         `a published version exists and this run has no ${missing.join(" and no ")} to compare`,
-        missingInput(missing[0], { alsoMissing: missing.slice(1) }),
-      ),
+        missingInput(missing[0], { alsoMissing: missing.slice(1) })
+      )
     );
   }
 
@@ -348,7 +348,7 @@ export function runOpenAIReleaseContractChecks(
   const findings: OpenAIReadinessFinding[] = [];
 
   const originMoved = deltas.filter(
-    (delta) => delta.impact === "new-plugin-required",
+    (delta) => delta.impact === "new-plugin-required"
   );
   findings.push(
     originMoved.length === 0
@@ -359,8 +359,8 @@ export function runOpenAIReleaseContractChecks(
           // The one outcome a submitter must not discover late: filing this as
           // an update loses the review and starts over.
           `${originMoved[0].detail}. Submit this as a new plugin rather than as a version of the published one.`,
-          { deltas: originMoved },
-        ),
+          { deltas: originMoved }
+        )
   );
 
   const rescan = deltas.filter((delta) => delta.impact === "rescan-required");
@@ -373,12 +373,12 @@ export function runOpenAIReleaseContractChecks(
           `${rescan.length} contract change(s) require a fresh Scan Tools and a new review: ${rescan
             .map((delta) => delta.subject)
             .join(", ")}.`,
-          { deltas: rescan },
-        ),
+          { deltas: rescan }
+        )
   );
 
   const unknown = deltas.filter(
-    (delta) => delta.impact === "unknown-compatibility",
+    (delta) => delta.impact === "unknown-compatibility"
   );
   findings.push(
     unknown.length === 0
@@ -392,8 +392,8 @@ export function runOpenAIReleaseContractChecks(
           `${unknown.length} schema(s) changed; whether each change is backward-compatible is a judgement this run cannot make: ${unknown
             .map((delta) => delta.subject)
             .join(", ")}`,
-          { deltas: unknown },
-        ),
+          { deltas: unknown }
+        )
   );
 
   const live = deltas.filter((delta) => delta.impact === "live-compatible");
@@ -404,8 +404,8 @@ export function runOpenAIReleaseContractChecks(
       { deltas: live },
       live.length === 0
         ? "No UI resource survived unchanged, so nothing here ships without a review."
-        : `${live.length} UI resource(s) may change their served content without a review; the host may serve a cached copy for up to ${OPENAI_RELEASE_RULES.uiContentCacheSeconds / 60} minutes.`,
-    ),
+        : `${live.length} UI resource(s) may change their served content without a review; the host may serve a cached copy for up to ${OPENAI_RELEASE_RULES.uiContentCacheSeconds / 60} minutes.`
+    )
   );
 
   return findings;

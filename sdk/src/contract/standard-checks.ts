@@ -196,7 +196,7 @@ export const STANDARD_CHECK_NAME_BY_KIND: Readonly<
   (
     Object.entries(STANDARD_CHECK_ASSERTION_KINDS) as [
       StandardAssertionCheckId,
-      StandardCheckPredicateKind
+      StandardCheckPredicateKind,
     ][]
   ).map(([id, kind]) => [kind, presets[id].name])
 ) as Record<StandardCheckPredicateKind, string>;
@@ -207,7 +207,7 @@ export const suppressedSuiteStandardCheckIdsSchema = z
     z.enum(
       Object.keys(STANDARD_CHECK_ASSERTION_KINDS) as [
         StandardAssertionCheckId,
-        ...StandardAssertionCheckId[]
+        ...StandardAssertionCheckId[],
       ]
     )
   )

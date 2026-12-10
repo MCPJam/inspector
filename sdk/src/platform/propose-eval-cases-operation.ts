@@ -14,10 +14,20 @@ import {
 } from "../contract/run-cases.js";
 import type { PlatformApiClient } from "./client.js";
 import { isPlatformApiError, PlatformApiError } from "./errors.js";
-import { resolveProjectOrThrow, toSelectedProjectInfo } from "./operation-support.js";
-import type { PlatformOperation, PlatformOperationContext } from "./operations.js";
+import {
+  resolveProjectOrThrow,
+  toSelectedProjectInfo,
+} from "./operation-support.js";
+import type {
+  PlatformOperation,
+  PlatformOperationContext,
+} from "./operations.js";
 import { derivePermalinks } from "./permalinks.js";
-import { compileSessionRead, readSessionForCase, type SessionCaseRead } from "./propose-eval-case-operation.js";
+import {
+  compileSessionRead,
+  readSessionForCase,
+  type SessionCaseRead,
+} from "./propose-eval-case-operation.js";
 import {
   deadlineClient,
   fillPage,
@@ -29,8 +39,14 @@ import {
   writeCursor,
 } from "./propose-eval-cases-page.js";
 import { operationInputError } from "./resource-selectors.js";
-export type { ProposedRunCase, ProposedRunSkip } from "../contract/run-cases.js";
-export { PROPOSE_EVAL_CASES_SIZE_BUDGET, type ProposeEvalCasesResult } from "./propose-eval-cases-page.js";
+export type {
+  ProposedRunCase,
+  ProposedRunSkip,
+} from "../contract/run-cases.js";
+export {
+  PROPOSE_EVAL_CASES_SIZE_BUDGET,
+  type ProposeEvalCasesResult,
+} from "./propose-eval-cases-page.js";
 import type { PlatformGoalRun, PlatformGoalRunSession } from "./types.js";
 
 const MAX_SESSION_IDS = 20;
@@ -39,20 +55,34 @@ const DEFAULT_GOALS_PER_PAGE = 3;
 const MAX_GOALS_PER_PAGE = 10;
 
 const proposeEvalCasesInput = z.object({
-  project: z.string().trim().min(1).optional().describe("Project name or ID. Defaults to the only or default project."),
+  project: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe("Project name or ID. Defaults to the only or default project."),
   swarmRunId: z
     .string()
     .trim()
     .min(1)
     .optional()
-    .describe("A settled swarm run: propose a case for each of its goals, oldest goal run first."),
-  goalRunId: z.string().trim().min(1).optional().describe("A finished goal run: propose its goal's case."),
+    .describe(
+      "A settled swarm run: propose a case for each of its goals, oldest goal run first."
+    ),
+  goalRunId: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe("A finished goal run: propose its goal's case."),
   sessionIds: z
     .array(z.string().trim().min(1))
     .min(1)
     .max(MAX_SESSION_IDS)
     .optional()
-    .describe(`Up to ${MAX_SESSION_IDS} chat or goal-run session IDs: propose a case for each.`),
+    .describe(
+      `Up to ${MAX_SESSION_IDS} chat or goal-run session IDs: propose a case for each.`
+    ),
   includeRouteAssertions: z
     .boolean()
     .optional()
@@ -68,7 +98,12 @@ const proposeEvalCasesInput = z.object({
     .describe(
       `Goals per page for a swarm run, 1-${MAX_GOALS_PER_PAGE}. Defaults to ${DEFAULT_GOALS_PER_PAGE}. A goal run is one goal; a session list is paged by time and size.`
     ),
-  cursor: z.string().trim().min(1).optional().describe("The nextCursor of the previous page."),
+  cursor: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe("The nextCursor of the previous page."),
 });
 export type ProposeEvalCasesInput = z.infer<typeof proposeEvalCasesInput>;
 
@@ -83,7 +118,10 @@ interface GoalRunContext {
  * Proposes eval cases from a finished goal run, or from listed sessions.
  * Read-only: save each case with create_eval_cases or create_eval_suite.
  */
-export const proposeEvalCasesOperation: PlatformOperation<ProposeEvalCasesInput, ProposeEvalCasesResult> = {
+export const proposeEvalCasesOperation: PlatformOperation<
+  ProposeEvalCasesInput,
+  ProposeEvalCasesResult
+> = {
   name: "propose_eval_cases",
   title: "Propose eval cases from a swarm run, goal run or sessions",
   description:
@@ -104,12 +142,19 @@ export const proposeEvalCasesOperation: PlatformOperation<ProposeEvalCasesInput,
   inputSchema: proposeEvalCasesInput,
   async execute(input, context) {
     // The CLI passes input without parsing the schema.
-    const named = [input.swarmRunId, input.goalRunId, input.sessionIds].filter((value) => value !== undefined);
+    const named = [input.swarmRunId, input.goalRunId, input.sessionIds].filter(
+      (value) => value !== undefined
+    );
     if (named.length !== 1) {
-      throw operationInputError("Name exactly one of swarmRunId, goalRunId or sessionIds.");
+      throw operationInputError(
+        "Name exactly one of swarmRunId, goalRunId or sessionIds."
+      );
     }
     const budget = new AbortController();
-    const timer = setTimeout(() => budget.abort(), PROPOSE_EVAL_CASES_TIME_BUDGET_MS);
+    const timer = setTimeout(
+      () => budget.abort(),
+      PROPOSE_EVAL_CASES_TIME_BUDGET_MS
+    );
     try {
       return await proposeCases(input, context, budget.signal);
     } finally {
@@ -126,7 +171,9 @@ async function proposeCases(
   budget: AbortSignal
 ): Promise<ProposeEvalCasesResult> {
   const deadline = Date.now() + PROPOSE_EVAL_CASES_TIME_BUDGET_MS;
-  const signal = context.signal ? AbortSignal.any([context.signal, budget]) : budget;
+  const signal = context.signal
+    ? AbortSignal.any([context.signal, budget])
+    : budget;
   const { project } = await resolveProjectOrThrow(context, input.project);
   const projectId = project.id;
   const client = deadlineClient(context.client, deadline, context.signal);
@@ -134,9 +181,14 @@ async function proposeCases(
   const namesOf = memo((id) =>
     client
       .listProjectServers({ projectId: id }, { signal })
-      .then((page): ReadonlyMap<string, string> => new Map(page.items.map((server) => [server.id, server.name])))
+      .then(
+        (page): ReadonlyMap<string, string> =>
+          new Map(page.items.map((server) => [server.id, server.name]))
+      )
   );
-  const goalRun = memo((runId) => readGoalRun(client, projectId, runId, signal));
+  const goalRun = memo((runId) =>
+    readGoalRun(client, projectId, runId, signal)
+  );
   const includeRouteAssertions = input.includeRouteAssertions ?? false;
 
   /** One candidate session: a case, or why not. A read that fails for a reason other than time is a skip. */
@@ -157,33 +209,46 @@ async function proposeCases(
         },
       };
     }
-    const runContext = known?.context ?? (read.goalRunId ? await goalRun(read.goalRunId) : undefined);
+    const runContext =
+      known?.context ??
+      (read.goalRunId ? await goalRun(read.goalRunId) : undefined);
     const row =
       known?.row ??
-      runContext?.sessions.find((session) => [session.id, session.chatSessionId].includes(read.sessionId));
+      runContext?.sessions.find((session) =>
+        [session.id, session.chatSessionId].includes(read.sessionId)
+      );
     const notes: RunCaseNote[] = [];
     if (read.trace.turnCount === 0)
       notes.push({
         code: "no_trace",
-        message: "This session has no trace, so its tool calls can't be checked.",
+        message:
+          "This session has no trace, so its tool calls can't be checked.",
       });
     if (read.cutMessages > 0)
       notes.push({
         code: "message_cut",
-        message: "A prompt or tool call's arguments were cut when read, so a replay wouldn't match the session.",
+        message:
+          "A prompt or tool call's arguments were cut when read, so a replay wouldn't match the session.",
       });
     if (runContext && row?.outcome !== "succeeded")
       notes.push({
         code: "attempt_not_finished",
-        message: "This session's run attempt didn't finish, so it can't be replayed.",
+        message:
+          "This session's run attempt didn't finish, so it can't be replayed.",
       });
     const verdict = row?.verdict?.verdict;
-    if (runContext && notes.length === 0 && verdict !== "passed" && verdict !== "failed") {
+    if (
+      runContext &&
+      notes.length === 0 &&
+      verdict !== "passed" &&
+      verdict !== "failed"
+    ) {
       return {
         skip: {
           sessionId,
           reason: "verdict_not_decided",
-          message: "This session has no pass or fail yet. Grade it, then propose its case again.",
+          message:
+            "This session has no pass or fail yet. Grade it, then propose its case again.",
         },
       };
     }
@@ -201,10 +266,16 @@ async function proposeCases(
       includeRouteAssertions: includeRouteAssertions || !goal,
       ...(goal && { goal }),
     });
-    const target = runContext?.run.targets.find((entry) => entry.hostId === row?.hostId);
+    const target = runContext?.run.targets.find(
+      (entry) => entry.hostId === row?.hostId
+    );
     return {
       case: {
-        type: !runContext ? "session" : verdict === "passed" ? "passing" : "failing",
+        type: !runContext
+          ? "session"
+          : verdict === "passed"
+            ? "passing"
+            : "failing",
         ...(runContext && { goal: runContext.goal }),
         evidence: {
           sessionId: read.sessionId,
@@ -243,7 +314,9 @@ async function proposeCases(
       );
     }
     const about = { goalId: run.goalId, goalRunId: run.id };
-    const finished = runContext.sessions.filter((session) => session.outcome === "succeeded");
+    const finished = runContext.sessions.filter(
+      (session) => session.outcome === "succeeded"
+    );
     if (finished.length === 0) {
       return {
         skip: {
@@ -254,8 +327,11 @@ async function proposeCases(
         },
       };
     }
-    const passes = orderPasses(finished.filter((session) => session.verdict?.verdict === "passed"));
-    if (passes.length > 0) return firstReplayable(passes, runContext, "no_replayable_pass");
+    const passes = orderPasses(
+      finished.filter((session) => session.verdict?.verdict === "passed")
+    );
+    if (passes.length > 0)
+      return firstReplayable(passes, runContext, "no_replayable_pass");
     if (!failedOnEveryClient(run, finished)) {
       return {
         skip: {
@@ -266,7 +342,11 @@ async function proposeCases(
         },
       };
     }
-    return firstReplayable(orderPasses(finished), runContext, "no_usable_failure");
+    return firstReplayable(
+      orderPasses(finished),
+      runContext,
+      "no_usable_failure"
+    );
   }
 
   /** The first of a goal's sessions that replays, after at most five tries. */
@@ -296,8 +376,13 @@ async function proposeCases(
   }
 
   /** A swarm run's goals, oldest goal run first, once nothing in it can change. */
-  async function swarmGoals(swarmRunId: string): Promise<Array<() => Promise<ProposedOutcome>>> {
-    const swarm = await client.getSwarmRun({ projectId, swarmRunId }, { signal });
+  async function swarmGoals(
+    swarmRunId: string
+  ): Promise<Array<() => Promise<ProposedOutcome>>> {
+    const swarm = await client.getSwarmRun(
+      { projectId, swarmRunId },
+      { signal }
+    );
     if (!swarm.settled) {
       throw new PlatformApiError(
         "This swarm run is still going. Propose its cases once it finishes and every session is graded.",
@@ -306,7 +391,9 @@ async function proposeCases(
       );
     }
     return [...swarm.runs]
-      .sort((a, b) => a.createdAt - b.createdAt || a.runId.localeCompare(b.runId))
+      .sort(
+        (a, b) => a.createdAt - b.createdAt || a.runId.localeCompare(b.runId)
+      )
       .map((run) => () => proposeGoal(run.runId));
   }
 
@@ -319,13 +406,23 @@ async function proposeCases(
     } catch (error) {
       if (!(error instanceof PageEnd)) throw error;
       // Throttled before any goal: the next call starts where this one would have.
-      return { project: selected, nextCursor: input.cursor ?? writeCursor(0), skipped: [], cases: [] };
+      return {
+        project: selected,
+        nextCursor: input.cursor ?? writeCursor(0),
+        skipped: [],
+        cases: [],
+      };
     }
   } else {
-    units = goalRunId ? [() => proposeGoal(goalRunId)] : (input.sessionIds ?? []).map((id) => () => propose(id));
+    units = goalRunId
+      ? [() => proposeGoal(goalRunId)]
+      : (input.sessionIds ?? []).map((id) => () => propose(id));
   }
   const limit = swarmRunId
-    ? Math.min(MAX_GOALS_PER_PAGE, Math.max(1, input.limit ?? DEFAULT_GOALS_PER_PAGE))
+    ? Math.min(
+        MAX_GOALS_PER_PAGE,
+        Math.max(1, input.limit ?? DEFAULT_GOALS_PER_PAGE)
+      )
     : undefined;
   return fillPage(selected, units, { cursor: input.cursor, limit });
 }
@@ -350,7 +447,10 @@ async function readGoalRun(
   const sessions: PlatformGoalRunSession[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < MAX_RUN_SESSION_PAGES; page++) {
-    const rows = await client.listGoalRunSessions({ projectId, runId, ...(cursor && { cursor }) }, { signal });
+    const rows = await client.listGoalRunSessions(
+      { projectId, runId, ...(cursor && { cursor }) },
+      { signal }
+    );
     sessions.push(...rows.items);
     cursor = rows.nextCursor ?? undefined;
     if (!cursor) break;
@@ -362,7 +462,10 @@ async function readGoalRun(
       goalId: run.goalId,
       goalRunId: run.id,
       name: live?.name ?? null,
-      changedSinceRun: !live || live.goal !== frozen.goal || live.judgeNote !== frozen.judgeNote,
+      changedSinceRun:
+        !live ||
+        live.goal !== frozen.goal ||
+        live.judgeNote !== frozen.judgeNote,
     },
     sessions,
   };
@@ -370,6 +473,9 @@ async function readGoalRun(
 
 function countToolCalls(read: SessionCaseRead): number {
   return read.messages
-    .flatMap((message) => (Array.isArray(message.content) ? message.content : []))
-    .filter((part) => (part as { type?: unknown } | null)?.type === "tool-call").length;
+    .flatMap((message) =>
+      Array.isArray(message.content) ? message.content : []
+    )
+    .filter((part) => (part as { type?: unknown } | null)?.type === "tool-call")
+    .length;
 }

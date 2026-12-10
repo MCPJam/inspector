@@ -12,7 +12,7 @@ function openStream(frames: unknown[]): Response {
         controller.enqueue(new TextEncoder().encode(events));
       },
     }),
-    { headers: { "content-type": "text/event-stream" } },
+    { headers: { "content-type": "text/event-stream" } }
   );
 }
 
@@ -23,7 +23,7 @@ const RESPONSE = { jsonrpc: "2.0", id: 7, result: {} };
 describe("readSseJsonRpc", () => {
   it("returns the first message when no request id is given", async () => {
     await expect(
-      readSseJsonRpc(openStream([NOTIFICATION, RESPONSE])),
+      readSseJsonRpc(openStream([NOTIFICATION, RESPONSE]))
     ).resolves.toEqual(NOTIFICATION);
   });
 
@@ -32,15 +32,15 @@ describe("readSseJsonRpc", () => {
       readSseJsonRpc(
         openStream([NOTIFICATION, SERVER_REQUEST, RESPONSE]),
         undefined,
-        7,
-      ),
+        7
+      )
     ).resolves.toEqual(RESPONSE);
   });
 
   it("returns nothing from a closed stream that never answered the request", async () => {
     const closed = new Response(
       `data: ${JSON.stringify(NOTIFICATION)}\n\ndata: ${JSON.stringify(SERVER_REQUEST)}`,
-      { headers: { "content-type": "text/event-stream" } },
+      { headers: { "content-type": "text/event-stream" } }
     );
     await expect(readSseJsonRpc(closed, undefined, 7)).resolves.toBeUndefined();
   });

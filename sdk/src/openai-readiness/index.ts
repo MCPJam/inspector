@@ -303,4 +303,8 @@ export {
 } from "./evidence-adapters.js";
 export type { AdaptAppsResultToOpenAIOptions } from "./evidence-adapters.js";
 
-export type { EmulatorCheckState, EmulatorWidgetReceipt, WidgetDomainObservation } from "./checks/emulator-ui.js";
+export type {
+  EmulatorCheckState,
+  EmulatorWidgetReceipt,
+  WidgetDomainObservation,
+} from "./checks/emulator-ui.js";

@@ -34,7 +34,10 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-async function hmacSha256(key: Uint8Array, data: Uint8Array): Promise<Uint8Array> {
+async function hmacSha256(
+  key: Uint8Array,
+  data: Uint8Array
+): Promise<Uint8Array> {
   const cryptoKey = await crypto.subtle.importKey(
     "raw",
     key as BufferSource,
@@ -127,13 +130,15 @@ export async function buildWebhookHeaders(args: {
 }
 
 export type WebhookVerifyFailure =
-  | "missing_headers"
-  | "bad_timestamp"
-  | "stale_timestamp"
-  | "bad_signature";
+  "missing_headers" | "bad_timestamp" | "stale_timestamp" | "bad_signature";
 
 export type WebhookVerifyResult =
-  | { ok: true; webhookId: string; timestampSeconds: number; secretIndex: number }
+  | {
+      ok: true;
+      webhookId: string;
+      timestampSeconds: number;
+      secretIndex: number;
+    }
   | { ok: false; reason: WebhookVerifyFailure };
 
 /** Constant-time comparison of two ASCII strings. */
@@ -186,7 +191,8 @@ export async function verifyWebhookDelivery(args: {
     return { ok: false, reason: "bad_timestamp" };
   }
   const timestampSeconds = Number(timestampRaw);
-  const tolerance = args.toleranceSeconds ?? DEFAULT_TIMESTAMP_TOLERANCE_SECONDS;
+  const tolerance =
+    args.toleranceSeconds ?? DEFAULT_TIMESTAMP_TOLERANCE_SECONDS;
   if (Math.abs(args.nowSeconds - timestampSeconds) > tolerance) {
     return { ok: false, reason: "stale_timestamp" };
   }
@@ -204,7 +210,9 @@ export async function verifyWebhookDelivery(args: {
       timestampSeconds,
       body,
     });
-    if (candidates.some((candidate) => timingSafeEqualString(candidate, expected))) {
+    if (
+      candidates.some((candidate) => timingSafeEqualString(candidate, expected))
+    ) {
       return { ok: true, webhookId, timestampSeconds, secretIndex: index };
     }
   }

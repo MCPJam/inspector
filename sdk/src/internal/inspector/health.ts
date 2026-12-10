@@ -10,7 +10,7 @@ interface InspectorHealthStatus {
 
 export async function getInspectorHealth(
   baseUrl: string,
-  timeoutMs = HEALTH_FETCH_TIMEOUT_MS,
+  timeoutMs = HEALTH_FETCH_TIMEOUT_MS
 ): Promise<InspectorHealthStatus> {
   try {
     const response = await fetch(`${baseUrl}/health`, {

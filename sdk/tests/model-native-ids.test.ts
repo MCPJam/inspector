@@ -88,7 +88,6 @@ describe("ANTHROPIC_NATIVE_MODEL_IDS", () => {
   });
 });
 
-
 describe("nativeModelIdFor", () => {
   it.each([
     ["openai", "openai/gpt-5-mini", "gpt-5-mini"],

@@ -30,7 +30,7 @@ import {
 
 function makeFinding(
   overrides: Partial<ClaudeReadinessFinding> &
-    Pick<ClaudeReadinessFinding, "id" | "class" | "status" | "lane">,
+    Pick<ClaudeReadinessFinding, "id" | "class" | "status" | "lane">
 ): ClaudeReadinessFinding {
   return {
     title: overrides.title ?? overrides.id,
@@ -45,7 +45,7 @@ function makeFinding(
 
 function makeResult(
   findings: ClaudeReadinessFinding[],
-  status: ClaudeReadinessResult["status"] = "not-ready",
+  status: ClaudeReadinessResult["status"] = "not-ready"
 ): ClaudeReadinessResult {
   const lanes: ClaudeReadinessResult["lanes"] = [
     {
@@ -54,7 +54,7 @@ function makeResult(
       summary: "Claude can connect and authenticate.",
       coverage: summarizeLaneCoverage(
         "runtime-compatibility",
-        findings.filter((f) => f.lane === "runtime-compatibility"),
+        findings.filter((f) => f.lane === "runtime-compatibility")
       ),
     },
     {
@@ -63,7 +63,7 @@ function makeResult(
       summary: "One submission requirement is unmet.",
       coverage: summarizeLaneCoverage(
         "directory-policy",
-        findings.filter((f) => f.lane === "directory-policy"),
+        findings.filter((f) => f.lane === "directory-policy")
       ),
     },
     {
@@ -73,7 +73,7 @@ function makeResult(
       coverage: summarizeLaneCoverage(
         "experience-insights",
         findings.filter((f) => f.lane === "experience-insights"),
-        ["llmInsights"],
+        ["llmInsights"]
       ),
     },
   ];
@@ -136,7 +136,7 @@ describe("toConformanceReport for readiness", () => {
     // readiness adapter rather than about `pooledConformanceScore([])`, which
     // returns null by definition and would pass either way.
     const contributed = [report.score].filter(
-      (score): score is NonNullable<typeof score> => score !== undefined,
+      (score): score is NonNullable<typeof score> => score !== undefined
     );
     expect(contributed).toEqual([]);
     expect(pooledConformanceScore(contributed).score).toBeNull();
@@ -154,7 +154,7 @@ describe("toConformanceReport for readiness", () => {
   it("makes only dispositive findings testcases", () => {
     const report = toConformanceReport(makeResult(FINDINGS));
     const caseIds = report.groups.flatMap((group) =>
-      group.cases.map((entry) => entry.id),
+      group.cases.map((entry) => entry.id)
     );
 
     expect(caseIds).toEqual([
@@ -181,7 +181,7 @@ describe("toConformanceReport for readiness", () => {
   it("keeps a lane that could not be evaluated out of the passed column", () => {
     const report = toConformanceReport(makeResult(FINDINGS));
     const insights = report.groups.find(
-      (group) => group.id === "experience-insights",
+      (group) => group.id === "experience-insights"
     );
     expect(insights?.passed).toBe(false);
   });
@@ -202,15 +202,15 @@ describe("toConformanceReport for readiness", () => {
           class: "required",
           status: "not-applicable",
         }),
-      ]),
+      ])
     );
     const cases = report.groups.flatMap((group) => group.cases);
 
     expect(cases.find((c) => c.id === "screenshots-present")?.skipReason).toBe(
-      "could-not-run",
+      "could-not-run"
     );
     expect(cases.find((c) => c.id === "app-mime-profile")?.skipReason).toBe(
-      "not-applicable",
+      "not-applicable"
     );
   });
 });
@@ -218,11 +218,11 @@ describe("toConformanceReport for readiness", () => {
 describe("JUnit rendering", () => {
   it("renders advisories as properties, not as failures", () => {
     const xml = renderConformanceReportJUnitXml(
-      toConformanceReport(makeResult(FINDINGS)),
+      toConformanceReport(makeResult(FINDINGS))
     );
 
     expect(xml).toContain(
-      '<property name="mcpjam.advisory.financial-transfer-tool"',
+      '<property name="mcpjam.advisory.financial-transfer-tool"'
     );
     // Exactly one failure: the violated REQUIREMENT. The violated heuristic
     // beside it must not have produced a second one.
@@ -232,7 +232,7 @@ describe("JUnit rendering", () => {
 
   it("puts each advisory under the testsuite that raised it", () => {
     const xml = renderConformanceReportJUnitXml(
-      toConformanceReport(makeResult(FINDINGS)),
+      toConformanceReport(makeResult(FINDINGS))
     );
     // Pinned BEFORE slicing. A renamed or reordered suite makes `indexOf`
     // return -1, and `slice(-1, n)` yields a near-empty string that satisfies
@@ -245,7 +245,7 @@ describe("JUnit rendering", () => {
     expect(policyAt).toBeLessThan(insightsAt);
 
     expect(xml.slice(insightsAt)).toContain(
-      "mcpjam.advisory.financial-transfer-tool",
+      "mcpjam.advisory.financial-transfer-tool"
     );
     // The policy lane raised no advisories, so it gets no properties block.
     expect(xml.slice(policyAt, insightsAt)).not.toContain("<properties>");
@@ -262,10 +262,12 @@ describe("JUnit rendering", () => {
             status: "violated",
             remediation: 'Use <b>"safe"</b> & escape it',
           }),
-        ]),
-      ),
+        ])
+      )
     );
 
-    expect(xml).toContain("&lt;b&gt;&quot;safe&quot;&lt;/b&gt; &amp; escape it");
+    expect(xml).toContain(
+      "&lt;b&gt;&quot;safe&quot;&lt;/b&gt; &amp; escape it"
+    );
   });
 });

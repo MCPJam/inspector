@@ -29,7 +29,7 @@ class FakeStore implements ResponseCacheStore {
   }
   set(
     key: CacheKey,
-    entry: { value: string; expiresAt?: number; scope?: CacheEntry["scope"] },
+    entry: { value: string; expiresAt?: number; scope?: CacheEntry["scope"] }
   ): MaybePromise<number> {
     const stamp = ++this.stamp;
     this.map.set(keyOf(key), {
@@ -73,7 +73,11 @@ describe("ObservableResponseCache · serve-gated provenance", () => {
 
     await cache.set(
       { method: "tools/list", params: "" },
-      { value: JSON.stringify({ tools: [] }), expiresAt: FUTURE, scope: "public" },
+      {
+        value: JSON.stringify({ tools: [] }),
+        expiresAt: FUTURE,
+        scope: "public",
+      }
     );
     clock = 150;
     await cache.get({ method: "tools/list", params: "" });
@@ -137,7 +141,7 @@ describe("ObservableResponseCache · bounded side table", () => {
       clock = i + 1;
       await cache.set(
         { method: "resources/read", params: `u${i}` },
-        { value: JSON.stringify({ i }), expiresAt: FUTURE, scope: "private" },
+        { value: JSON.stringify({ i }), expiresAt: FUTURE, scope: "private" }
       );
     }
 

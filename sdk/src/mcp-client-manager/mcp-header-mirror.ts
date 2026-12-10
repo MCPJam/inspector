@@ -14,7 +14,10 @@
  * agreement) on a modern protocol version.
  */
 
-import { isKnownProtocolVersion, isStatelessProtocolVersion } from "./mcp-protocol-version.js";
+import {
+  isKnownProtocolVersion,
+  isStatelessProtocolVersion,
+} from "./mcp-protocol-version.js";
 
 /** Sentinel wrapper for header values that cannot ride as plain ASCII. */
 export const MCP_HEADER_SENTINEL_PREFIX = "=?base64?";
@@ -28,12 +31,7 @@ export const MCP_PARAM_HEADER_PREFIX = "mcp-param-";
  * header (`content-type`, `authorization`, …).
  */
 export type McpHeaderFamily =
-  | "protocol-version"
-  | "method"
-  | "name"
-  | "param"
-  | "session"
-  | "resumption";
+  "protocol-version" | "method" | "name" | "param" | "session" | "resumption";
 
 /**
  * Classifies a header name. RFC 9110 field names are case-insensitive and the
@@ -55,7 +53,12 @@ export function classifyMcpHeader(name: string): McpHeaderFamily | undefined {
 function base64ToUtf8(encoded: string): string {
   const scope = globalThis as {
     atob?: (data: string) => string;
-    Buffer?: { from: (data: string, enc: string) => { toString: (enc: string) => string } };
+    Buffer?: {
+      from: (
+        data: string,
+        enc: string
+      ) => { toString: (enc: string) => string };
+    };
   };
   if (typeof scope.atob === "function") {
     const binary = scope.atob(encoded);
@@ -94,7 +97,8 @@ export function decodeMcpHeaderValue(raw: string): DecodedMcpHeaderValue {
   if (
     !raw.startsWith(MCP_HEADER_SENTINEL_PREFIX) ||
     !raw.endsWith(MCP_HEADER_SENTINEL_SUFFIX) ||
-    raw.length < MCP_HEADER_SENTINEL_PREFIX.length + MCP_HEADER_SENTINEL_SUFFIX.length
+    raw.length <
+      MCP_HEADER_SENTINEL_PREFIX.length + MCP_HEADER_SENTINEL_SUFFIX.length
   ) {
     return { raw, encoded: false, value: raw };
   }
@@ -161,10 +165,16 @@ export const EVENTS_BETA_ROUTED_METHODS = new Set([
 ]);
 
 /** Whether `Mcp-Name` is required for the negotiated contract. */
-export function isNameRequiredMethod(method: string | undefined, eventsBeta = false): boolean {
+export function isNameRequiredMethod(
+  method: string | undefined,
+  eventsBeta = false
+): boolean {
   if (method === undefined) return false;
-  return NAME_REQUIRED_METHODS.has(method) || TASK_ROUTED_METHODS.has(method) ||
-    (eventsBeta && EVENTS_BETA_ROUTED_METHODS.has(method));
+  return (
+    NAME_REQUIRED_METHODS.has(method) ||
+    TASK_ROUTED_METHODS.has(method) ||
+    (eventsBeta && EVENTS_BETA_ROUTED_METHODS.has(method))
+  );
 }
 
 export type McpHeaderIssue =
@@ -348,9 +358,12 @@ export function evaluateMcpHeaders(
     lookup.set(name.toLowerCase(), { name, value });
   }
 
-  const version = lookup.get("mcp-protocol-version")?.value ?? body?.protocolVersion;
+  const version =
+    lookup.get("mcp-protocol-version")?.value ?? body?.protocolVersion;
   const isModern =
-    !!version && isKnownProtocolVersion(version) && isStatelessProtocolVersion(version);
+    !!version &&
+    isKnownProtocolVersion(version) &&
+    isStatelessProtocolVersion(version);
   const crossCheck = isModern && !!body;
 
   const out: McpHeaderAssessment[] = [];
@@ -405,7 +418,11 @@ export function evaluateMcpHeaders(
       } else if (!spec.required && body?.method !== undefined) {
         // Absent AND not required. Said out loud, because a blank row reads
         // identically to the `missing` case above.
-        out.push({ name: spec.header, family: spec.family, status: "not-required" });
+        out.push({
+          name: spec.header,
+          family: spec.family,
+          status: "not-required",
+        });
       }
       continue;
     }
@@ -415,7 +432,8 @@ export function evaluateMcpHeaders(
       name: found.name,
       family: spec.family,
       raw: found.value,
-      decoded: decoded.encoded && !decoded.decodeError ? decoded.value : undefined,
+      decoded:
+        decoded.encoded && !decoded.decodeError ? decoded.value : undefined,
     };
 
     if (decoded.decodeError) {
@@ -446,8 +464,7 @@ export function evaluateMcpHeaders(
   // The caller SUPPLYING a declaration list is what makes "leftover" mean
   // "undeclared" — an empty list is a real answer ("this tool declares
   // nothing"), so it must not read the same as no list at all.
-  const hasDeclarations =
-    crossCheck && paramCheck?.declarations !== undefined;
+  const hasDeclarations = crossCheck && paramCheck?.declarations !== undefined;
   for (const spec of declaredParams) {
     claimed.add(spec.header);
     const found = lookup.get(spec.header);
@@ -486,7 +503,8 @@ export function evaluateMcpHeaders(
       name: found.name,
       family: "param" as const,
       raw: found.value,
-      decoded: decoded.encoded && !decoded.decodeError ? decoded.value : undefined,
+      decoded:
+        decoded.encoded && !decoded.decodeError ? decoded.value : undefined,
     };
 
     if (decoded.decodeError) {
@@ -524,7 +542,8 @@ export function evaluateMcpHeaders(
     // invalid characters servers MUST reject. `Mcp-Session-Id`/`Last-Event-ID`
     // have no encoded form at all, and a legacy value merely RESEMBLING the
     // sentinel is just a value — claiming -32020 for either would be invented.
-    const undecodable = crossCheck && family === "param" && !!decoded.decodeError;
+    const undecodable =
+      crossCheck && family === "param" && !!decoded.decodeError;
     // A param header left over once every declaration has been matched is one
     // the tool never declared — but only a caller who SUPPLIED declarations
     // knows that. Without them "leftover" just means "we have no schema".
@@ -533,7 +552,8 @@ export function evaluateMcpHeaders(
       name: found.name,
       family,
       raw: found.value,
-      decoded: decoded.encoded && !decoded.decodeError ? decoded.value : undefined,
+      decoded:
+        decoded.encoded && !decoded.decodeError ? decoded.value : undefined,
       status: undecodable
         ? "undecodable"
         : undeclared
@@ -860,7 +880,12 @@ export function stripXMcpHeaderAnnotations(inputSchema: unknown): unknown {
       }
       const isNamedMap =
         key === "properties" || OBJECT_VALUED_SUBSCHEMA_KEYWORDS.has(key);
-      if (isNamedMap && value !== null && typeof value === "object" && !Array.isArray(value)) {
+      if (
+        isNamedMap &&
+        value !== null &&
+        typeof value === "object" &&
+        !Array.isArray(value)
+      ) {
         let mapChanged = false;
         const nextMap: Record<string, unknown> = {};
         for (const [name, child] of Object.entries(

@@ -66,7 +66,7 @@ describe("createCapturingFetch — response capture", () => {
         "result",
         "_meta",
         "io.modelcontextprotocol/serverInfo",
-      ]),
+      ])
     ).toBe(true);
     // bodyText is the exact wire bytes.
     expect(response.bodyText).toBe(JSON.stringify(wire));
@@ -108,7 +108,7 @@ describe("createCapturingFetch — response capture", () => {
       error: { code: -32020, message: "Mcp-Method header does not match body" },
     };
     const cap = createCapturingFetch(
-      respondWith(() => jsonResponse(errBody, { status: 400 })),
+      respondWith(() => jsonResponse(errBody, { status: 400 }))
     );
     await cap.fetch("http://test.local/mcp", { method: "POST" });
     const { response } = cap.exchanges[0];
@@ -120,7 +120,7 @@ describe("createCapturingFetch — response capture", () => {
 describe("createCapturingFetch — request capture", () => {
   it("records method, url, standard headers, and the _meta envelope in the body", async () => {
     const cap = createCapturingFetch(
-      respondWith(() => jsonResponse({ jsonrpc: "2.0", id: 1, result: {} })),
+      respondWith(() => jsonResponse({ jsonrpc: "2.0", id: 1, result: {} }))
     );
     const body = JSON.stringify({
       jsonrpc: "2.0",
@@ -154,13 +154,13 @@ describe("createCapturingFetch — request capture", () => {
         "params",
         "_meta",
         "io.modelcontextprotocol/protocolVersion",
-      ]),
+      ])
     ).toBe("2026-07-28");
   });
 
   it("captures a body carried on a Request object (no init.body)", async () => {
     const cap = createCapturingFetch(
-      respondWith(() => jsonResponse({ ok: true })),
+      respondWith(() => jsonResponse({ ok: true }))
     );
     const req = new Request("http://test.local/mcp", {
       method: "POST",
@@ -174,7 +174,9 @@ describe("createCapturingFetch — request capture", () => {
 
 describe("parseSseEvents", () => {
   it("joins multiple data lines and strips one leading space", () => {
-    const [evt] = parseSseEvents("event: note\ndata: line one\ndata: line two\n\n");
+    const [evt] = parseSseEvents(
+      "event: note\ndata: line one\ndata: line two\n\n"
+    );
     expect(evt.event).toBe("note");
     expect(evt.data).toBe("line one\nline two");
   });
@@ -205,12 +207,20 @@ describe("getWireField / hasWireField", () => {
     expect(hasWireField(obj, "empty.whatever")).toBe(false);
   });
   it("addresses keys that contain dots via the array form", () => {
-    const meta = { _meta: { "io.modelcontextprotocol/serverInfo": { name: "x" } } };
+    const meta = {
+      _meta: { "io.modelcontextprotocol/serverInfo": { name: "x" } },
+    };
     // Dot-path cannot reach it (the key itself has dots)...
-    expect(getWireField(meta, "_meta.io.modelcontextprotocol/serverInfo")).toBeUndefined();
+    expect(
+      getWireField(meta, "_meta.io.modelcontextprotocol/serverInfo")
+    ).toBeUndefined();
     // ...but the array form can.
     expect(
-      getWireField(meta, ["_meta", "io.modelcontextprotocol/serverInfo", "name"]),
+      getWireField(meta, [
+        "_meta",
+        "io.modelcontextprotocol/serverInfo",
+        "name",
+      ])
     ).toBe("x");
   });
 });

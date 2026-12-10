@@ -100,19 +100,19 @@ const GOOSE_STATIC_STYLE_VARIABLES: Record<string, string> = {
 export const GOOSE_HOST_STYLE_VARIABLES: Record<string, string> = {
   ...Object.fromEntries(
     Object.entries(GOOSE_LIGHT_DARK_STYLE_VARIABLES).map(
-      ([key, [light, dark]]) => [key, `light-dark(${light}, ${dark})`],
-    ),
+      ([key, [light, dark]]) => [key, `light-dark(${light}, ${dark})`]
+    )
   ),
   ...GOOSE_STATIC_STYLE_VARIABLES,
 };
 
 export function getGooseStyleVariables(
-  theme: "light" | "dark",
+  theme: "light" | "dark"
 ): Record<string, string> {
   const idx = theme === "light" ? 0 : 1;
   const resolved: Record<string, string> = {};
   for (const [key, [light, dark]] of Object.entries(
-    GOOSE_LIGHT_DARK_STYLE_VARIABLES,
+    GOOSE_LIGHT_DARK_STYLE_VARIABLES
   )) {
     resolved[key] = idx === 0 ? light : dark;
   }

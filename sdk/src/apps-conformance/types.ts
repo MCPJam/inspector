@@ -37,8 +37,7 @@ export const MCP_APPS_SELECTABLE_CHECK_IDS = [
  * `conformance-new-checks` flag ({@link NEW_MCP_APPS_CHECK_IDS}).
  */
 export type MCPAppsCheckId =
-  | (typeof MCP_APPS_CHECK_IDS)[number]
-  | (typeof NEW_MCP_APPS_CHECK_IDS)[number];
+  (typeof MCP_APPS_CHECK_IDS)[number] | (typeof NEW_MCP_APPS_CHECK_IDS)[number];
 
 /**
  * The Apps suite's advice channel, typed with its spec strength like the

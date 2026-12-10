@@ -54,7 +54,9 @@ describe("oauth conformance unit checks", () => {
   it("turns invalid-redirect transport errors into failed checks", async () => {
     const result = await runInvalidRedirectCheck({
       ...(baseNegativeInput as any),
-      trackedRequest: jest.fn().mockRejectedValue(new Error("connection reset")),
+      trackedRequest: jest
+        .fn()
+        .mockRejectedValue(new Error("connection reset")),
     });
 
     expect(result).toMatchObject({
@@ -139,61 +141,82 @@ describe("oauth conformance unit checks", () => {
     ['Basic realm="login", bEaReR error="invalid_token"', "passed"],
     [undefined, "failed"],
     ['Basic realm="Bearer"', "failed"],
-  ] as const)("grades a 401 with challenge %s as %s", async (challenge, expected) => {
-    const [, result] = await runInvalidTokenChecks(
-      normalizeOAuthConformanceConfig(baseNegativeInput.config),
-      jest.fn().mockResolvedValue({
-        ok: false,
-        status: 401,
-        statusText: "Unauthorized",
-        headers: challenge ? { "WWW-Authenticate": challenge } : {},
-        body: {
-          error: "invalid_token",
-        },
-      }),
-    );
+  ] as const)(
+    "grades a 401 with challenge %s as %s",
+    async (challenge, expected) => {
+      const [, result] = await runInvalidTokenChecks(
+        normalizeOAuthConformanceConfig(baseNegativeInput.config),
+        jest.fn().mockResolvedValue({
+          ok: false,
+          status: 401,
+          statusText: "Unauthorized",
+          headers: challenge ? { "WWW-Authenticate": challenge } : {},
+          body: {
+            error: "invalid_token",
+          },
+        })
+      );
 
-    expect(result).toMatchObject({
-      step: "oauth_invalid_token",
-      status: expected,
-    });
-    if (expected === "failed") {
-      expect(result.error?.message).toContain("WWW-Authenticate: Bearer");
+      expect(result).toMatchObject({
+        step: "oauth_invalid_token",
+        status: expected,
+      });
+      if (expected === "failed") {
+        expect(result.error?.message).toContain("WWW-Authenticate: Bearer");
+      }
     }
-  });
+  );
 
   it("grades an invalid token when the no-token recheck times out", async () => {
-    const trackedRequest = jest.fn()
+    const trackedRequest = jest
+      .fn()
       .mockRejectedValueOnce(new Error("Step timed out"))
-      .mockResolvedValueOnce({ status: 401, headers: { "www-authenticate": "Bearer" } });
+      .mockResolvedValueOnce({
+        status: 401,
+        headers: { "www-authenticate": "Bearer" },
+      });
     const verdicts = await runInvalidTokenChecks(
       normalizeOAuthConformanceConfig(baseNegativeInput.config),
       trackedRequest,
-      true,
+      true
     );
 
-    expect(trackedRequest.mock.calls[0][0].headers.Authorization).toBeUndefined();
-    expect(trackedRequest.mock.calls[1][0].headers.Authorization).toBe("Bearer invalid-access-token");
+    expect(
+      trackedRequest.mock.calls[0][0].headers.Authorization
+    ).toBeUndefined();
+    expect(trackedRequest.mock.calls[1][0].headers.Authorization).toBe(
+      "Bearer invalid-access-token"
+    );
     expect(verdicts.map(({ status }) => status)).toEqual(["passed", "passed"]);
   });
 
   it.each([
     [{ status: 401, headers: { "www-authenticate": "Bearer" } }, "passed"],
     [{ status: 200, body: { jsonrpc: "2.0", id: 999, result: {} } }, "failed"],
-  ] as const)("skips validation for a public request but still grades the refusal format (%o)", async (probe, expected) => {
-    const trackedRequest = jest.fn()
-      .mockResolvedValueOnce({ status: 200, body: { jsonrpc: "2.0", id: 1001, result: {} } })
-      .mockResolvedValueOnce(probe);
-    const [validation, rejection] = await runInvalidTokenChecks(
-      normalizeOAuthConformanceConfig(baseNegativeInput.config),
-      trackedRequest,
-      true,
-    );
+  ] as const)(
+    "skips validation for a public request but still grades the refusal format (%o)",
+    async (probe, expected) => {
+      const trackedRequest = jest
+        .fn()
+        .mockResolvedValueOnce({
+          status: 200,
+          body: { jsonrpc: "2.0", id: 1001, result: {} },
+        })
+        .mockResolvedValueOnce(probe);
+      const [validation, rejection] = await runInvalidTokenChecks(
+        normalizeOAuthConformanceConfig(baseNegativeInput.config),
+        trackedRequest,
+        true
+      );
 
-    expect(trackedRequest).toHaveBeenCalledTimes(2);
-    expect(validation).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
-    expect(rejection.status).toBe(expected);
-  });
+      expect(trackedRequest).toHaveBeenCalledTimes(2);
+      expect(validation).toMatchObject({
+        status: "skipped",
+        skipReason: "not-applicable",
+      });
+      expect(rejection.status).toBe(expected);
+    }
+  );
 
   it("does not probe with an invalid token when canceled during the no-token recheck", async () => {
     const controller = new AbortController();
@@ -203,11 +226,16 @@ describe("oauth conformance unit checks", () => {
       throw canceled;
     });
 
-    await expect(runInvalidTokenChecks(
-      normalizeOAuthConformanceConfig({ ...baseNegativeInput.config, signal: controller.signal }),
-      trackedRequest,
-      true,
-    )).rejects.toBe(canceled);
+    await expect(
+      runInvalidTokenChecks(
+        normalizeOAuthConformanceConfig({
+          ...baseNegativeInput.config,
+          signal: controller.signal,
+        }),
+        trackedRequest,
+        true
+      )
+    ).rejects.toBe(canceled);
     expect(trackedRequest).toHaveBeenCalledTimes(1);
   });
 
@@ -225,7 +253,7 @@ describe("oauth conformance unit checks", () => {
         ...baseNegativeInput.config,
         protocolVersion: "2026-07-28",
       }),
-      trackedRequest,
+      trackedRequest
     );
 
     const request = trackedRequest.mock.calls[0][0];
@@ -244,12 +272,15 @@ describe("oauth conformance unit checks", () => {
       jest.fn().mockResolvedValue({
         status: 403,
         headers: { "WWW-Authenticate": 'Bearer error="invalid_token"' },
-      }),
+      })
     );
     expect(validation.status).toBe("passed");
     expect(rejection).toMatchObject({
       status: "failed",
-      error: { message: "The server refused the invalid access token with HTTP 403; expected HTTP 401." },
+      error: {
+        message:
+          "The server refused the invalid access token with HTTP 403; expected HTTP 401.",
+      },
     });
   });
 
@@ -259,12 +290,15 @@ describe("oauth conformance unit checks", () => {
       jest.fn().mockResolvedValue({
         status: 400,
         body: { error: "invalid_token" },
-      }),
+      })
     );
     expect(validation.status).toBe("passed");
     expect(rejection).toMatchObject({
       status: "failed",
-      error: { message: "The server refused the invalid access token with HTTP 400; expected HTTP 401." },
+      error: {
+        message:
+          "The server refused the invalid access token with HTTP 400; expected HTTP 401.",
+      },
     });
   });
 
@@ -273,39 +307,55 @@ describe("oauth conformance unit checks", () => {
       normalizeOAuthConformanceConfig(baseNegativeInput.config),
       jest.fn().mockResolvedValue({
         status: 400,
-        headers: { "WWW-Authenticate": 'Basic realm="login", Bearer error="invalid_token"' },
-      }),
+        headers: {
+          "WWW-Authenticate":
+            'Basic realm="login", Bearer error="invalid_token"',
+        },
+      })
     );
     expect(validation.status).toBe("passed");
     expect(rejection).toMatchObject({
       status: "failed",
-      error: { message: "The server refused the invalid access token with HTTP 400; expected HTTP 401." },
+      error: {
+        message:
+          "The server refused the invalid access token with HTTP 400; expected HTTP 401.",
+      },
     });
   });
 
-  it.each([307, 308])("grades the protected endpoint after a same-origin HTTP %i redirect", async (status) => {
-    const trackedRequest = jest.fn()
-      .mockResolvedValueOnce({ status, headers: { Location: "/protected" } })
-      .mockResolvedValueOnce({ status: 401, headers: { "WWW-Authenticate": "Bearer" } });
-    const [validation, rejection] = await runInvalidTokenChecks(
-      normalizeOAuthConformanceConfig(baseNegativeInput.config),
-      trackedRequest,
-    );
+  it.each([307, 308])(
+    "grades the protected endpoint after a same-origin HTTP %i redirect",
+    async (status) => {
+      const trackedRequest = jest
+        .fn()
+        .mockResolvedValueOnce({ status, headers: { Location: "/protected" } })
+        .mockResolvedValueOnce({
+          status: 401,
+          headers: { "WWW-Authenticate": "Bearer" },
+        });
+      const [validation, rejection] = await runInvalidTokenChecks(
+        normalizeOAuthConformanceConfig(baseNegativeInput.config),
+        trackedRequest
+      );
 
-    expect(validation.status).toBe("passed");
-    expect(rejection.status).toBe("passed");
-    expect(trackedRequest).toHaveBeenCalledTimes(2);
-    const originalRequest = trackedRequest.mock.calls[0][0];
-    expect(originalRequest).toMatchObject({
-      method: "POST",
-      headers: { Authorization: "Bearer invalid-access-token", "MCP-Protocol-Version": "2025-11-25" },
-      body: { method: "initialize", id: 999 },
-    });
-    expect(trackedRequest.mock.calls[1][0]).toEqual({
-      ...originalRequest,
-      url: "https://mcp.example.com/protected",
-    });
-  });
+      expect(validation.status).toBe("passed");
+      expect(rejection.status).toBe("passed");
+      expect(trackedRequest).toHaveBeenCalledTimes(2);
+      const originalRequest = trackedRequest.mock.calls[0][0];
+      expect(originalRequest).toMatchObject({
+        method: "POST",
+        headers: {
+          Authorization: "Bearer invalid-access-token",
+          "MCP-Protocol-Version": "2025-11-25",
+        },
+        body: { method: "initialize", id: 999 },
+      });
+      expect(trackedRequest.mock.calls[1][0]).toEqual({
+        ...originalRequest,
+        url: "https://mcp.example.com/protected",
+      });
+    }
+  );
 
   it("does not resend the probe when a redirect response already contains its result", async () => {
     const trackedRequest = jest.fn().mockResolvedValue({
@@ -315,11 +365,14 @@ describe("oauth conformance unit checks", () => {
     });
     const [validation, rejection] = await runInvalidTokenChecks(
       normalizeOAuthConformanceConfig(baseNegativeInput.config),
-      trackedRequest,
+      trackedRequest
     );
 
     expect(validation.status).toBe("failed");
-    expect(rejection).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
+    expect(rejection).toMatchObject({
+      status: "skipped",
+      skipReason: "not-applicable",
+    });
     expect(trackedRequest).toHaveBeenCalledTimes(1);
   });
 
@@ -330,25 +383,37 @@ describe("oauth conformance unit checks", () => {
     });
     const [validation, rejection] = await runInvalidTokenChecks(
       normalizeOAuthConformanceConfig(baseNegativeInput.config),
-      trackedRequest,
+      trackedRequest
     );
 
-    expect(validation).toMatchObject({ status: "skipped", skipReason: "could-not-run" });
-    expect(rejection).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
+    expect(validation).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+    });
+    expect(rejection).toMatchObject({
+      status: "skipped",
+      skipReason: "not-applicable",
+    });
     expect(trackedRequest).toHaveBeenCalledTimes(1);
   });
 
   it("reports a probe timeout as could-not-run, not as a violation", async () => {
     const [validation, rejection] = await runInvalidTokenChecks(
       normalizeOAuthConformanceConfig(baseNegativeInput.config),
-      jest.fn().mockRejectedValue(new Error("Step timed out after 500ms")),
+      jest.fn().mockRejectedValue(new Error("Step timed out after 500ms"))
     );
     expect(validation).toMatchObject({
       status: "skipped",
       skipReason: "could-not-run",
-      error: { message: "The server's response could not be read: Step timed out after 500ms" },
+      error: {
+        message:
+          "The server's response could not be read: Step timed out after 500ms",
+      },
     });
-    expect(rejection).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
+    expect(rejection).toMatchObject({
+      status: "skipped",
+      skipReason: "not-applicable",
+    });
   });
 
   it("passes when the authorization endpoint rejects a mismatched redirect_uri", async () => {
@@ -426,7 +491,8 @@ describe("oauth conformance unit checks", () => {
         status: 302,
         statusText: "Found",
         headers: {
-          location: "http://127.0.0.1:3333/callback?invalid=1&error=invalid_request",
+          location:
+            "http://127.0.0.1:3333/callback?invalid=1&error=invalid_request",
         },
         body: undefined,
       }),
@@ -454,7 +520,7 @@ describe("oauth conformance unit checks", () => {
           id: 999,
           result: {},
         },
-      }),
+      })
     );
 
     expect(result).toMatchObject({
@@ -467,21 +533,32 @@ describe("oauth conformance unit checks", () => {
     expect(rejection).toMatchObject({
       step: "oauth_invalid_token",
       status: "failed",
-      error: { message: "The server answered the invalid access token with HTTP 200; expected HTTP 401." },
+      error: {
+        message:
+          "The server answered the invalid access token with HTTP 200; expected HTTP 401.",
+      },
     });
   });
 
-  it.each([403, 500])("fails the rejection format for a bare HTTP %i that is not a clear token refusal", async (status) => {
-    const [validation, rejection] = await runInvalidTokenChecks(
-      normalizeOAuthConformanceConfig(baseNegativeInput.config),
-      jest.fn().mockResolvedValue({ status }),
-    );
-    expect(validation).toMatchObject({ status: "skipped", skipReason: "could-not-run" });
-    expect(rejection).toMatchObject({
-      status: "failed",
-      error: { message: `The server answered the invalid access token with HTTP ${status}; expected HTTP 401.` },
-    });
-  });
+  it.each([403, 500])(
+    "fails the rejection format for a bare HTTP %i that is not a clear token refusal",
+    async (status) => {
+      const [validation, rejection] = await runInvalidTokenChecks(
+        normalizeOAuthConformanceConfig(baseNegativeInput.config),
+        jest.fn().mockResolvedValue({ status })
+      );
+      expect(validation).toMatchObject({
+        status: "skipped",
+        skipReason: "could-not-run",
+      });
+      expect(rejection).toMatchObject({
+        status: "failed",
+        error: {
+          message: `The server answered the invalid access token with HTTP ${status}; expected HTTP 401.`,
+        },
+      });
+    }
+  );
 
   it("fails when dynamic client registration accepts a non-loopback http redirect URI", async () => {
     const result = await runDcrHttpRedirectUriCheck({
@@ -672,7 +749,7 @@ describe("oauth server obligation checks", () => {
     it("strips Authorization variants supplied via customHeaders", async () => {
       const trackedRequest = jest.fn().mockImplementation(async (request) => {
         const authKeys = Object.keys(request.headers).filter(
-          (key: string) => key.toLowerCase() === "authorization",
+          (key: string) => key.toLowerCase() === "authorization"
         );
         expect(authKeys).toEqual([]);
         expect(request.headers["X-Gateway"]).toBe("bypass");
@@ -800,7 +877,11 @@ describe("oauth server obligation checks", () => {
       expect(result).toMatchObject({
         step: "oauth_unauthenticated_challenge",
         status: "failed",
-        error: { message: expect.stringContaining("without a WWW-Authenticate Bearer challenge") },
+        error: {
+          message: expect.stringContaining(
+            "without a WWW-Authenticate Bearer challenge"
+          ),
+        },
       });
     });
 
@@ -845,7 +926,7 @@ describe("oauth server obligation checks", () => {
         status: "skipped",
         error: {
           message: expect.stringContaining(
-            "accepted an unauthenticated initialize",
+            "accepted an unauthenticated initialize"
           ),
         },
       });
@@ -891,7 +972,9 @@ describe("oauth server obligation checks", () => {
       expect(result).toMatchObject({
         step: "oauth_unauthenticated_challenge",
         status: "failed",
-        error: { message: expect.stringContaining("expected HTTP 401, received 403") },
+        error: {
+          message: expect.stringContaining("expected HTTP 401, received 403"),
+        },
       });
     });
 
@@ -1068,10 +1151,10 @@ describe("oauth server obligation checks", () => {
       });
       // 2025-11-25 lists the path-scoped URI before the root.
       const wellKnownRequests = requested.filter((url) =>
-        url.includes("/.well-known/"),
+        url.includes("/.well-known/")
       );
       expect(wellKnownRequests[0]).toBe(
-        "https://mcp.example.com/.well-known/oauth-protected-resource/api/mcp",
+        "https://mcp.example.com/.well-known/oauth-protected-resource/api/mcp"
       );
     });
 
@@ -1129,7 +1212,9 @@ describe("oauth server obligation checks", () => {
       expect(result).toMatchObject({
         step: "oauth_resource_metadata_challenge",
         status: "failed",
-        error: { message: expect.stringContaining("must be an absolute http(s) URL") },
+        error: {
+          message: expect.stringContaining("must be an absolute http(s) URL"),
+        },
       });
     });
 
@@ -1217,10 +1302,13 @@ describe("oauth server obligation checks", () => {
     });
 
     it("holds a well-known 200 to RFC 9728: JSON media type and a resource that identifies the server under test", async () => {
-      const requested: Array<{ url: string; headers: Record<string, string> }> = [];
+      const requested: Array<{ url: string; headers: Record<string, string> }> =
+        [];
       const trackedRequest = jest.fn().mockImplementation(async (request) => {
         requested.push({ url: request.url, headers: request.headers });
-        if (request.url.endsWith("/.well-known/oauth-protected-resource/api/mcp")) {
+        if (
+          request.url.endsWith("/.well-known/oauth-protected-resource/api/mcp")
+        ) {
           // JSON-looking body under the wrong media type (§3.2).
           return {
             ok: true,
@@ -1272,14 +1360,16 @@ describe("oauth server obligation checks", () => {
       expect(JSON.stringify(details)).toContain("different resource");
 
       // The probe carries the run's routing headers but never credentials.
-      const wellKnown = requested.filter((r) => r.url.includes("/.well-known/"));
+      const wellKnown = requested.filter((r) =>
+        r.url.includes("/.well-known/")
+      );
       expect(wellKnown.length).toBeGreaterThan(0);
       for (const request of wellKnown) {
         expect(request.headers["x-gateway-key"]).toBe("route-me");
         expect(
           Object.keys(request.headers).some(
-            (key) => key.toLowerCase() === "authorization",
-          ),
+            (key) => key.toLowerCase() === "authorization"
+          )
         ).toBe(false);
       }
     });
@@ -1318,7 +1408,7 @@ describe("oauth server obligation checks", () => {
       expect(result.status).toBe("passed");
       // RFC 9728 §3: the well-known segment precedes path AND query.
       expect(requested).toContain(
-        "https://mcp.example.com/.well-known/oauth-protected-resource/api/mcp?tenant=a",
+        "https://mcp.example.com/.well-known/oauth-protected-resource/api/mcp?tenant=a"
       );
     });
 
@@ -1482,7 +1572,11 @@ describe("oauth server obligation checks", () => {
       expect(result).toMatchObject({
         step: "oauth_stale_session_rejection",
         status: "skipped",
-        error: { message: expect.stringContaining("does not appear to enforce session state") },
+        error: {
+          message: expect.stringContaining(
+            "does not appear to enforce session state"
+          ),
+        },
       });
     });
 

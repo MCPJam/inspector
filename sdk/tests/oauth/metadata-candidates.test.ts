@@ -7,12 +7,16 @@ import {
   protectedResourceMetadataUrls,
 } from "../../src/oauth/metadata-candidates.js";
 
-const urls = (issuer: string, forms: Parameters<typeof authorizationServerMetadataUrls>[1]) =>
-  authorizationServerMetadataUrls(issuer, forms).map(({ url }) => url);
+const urls = (
+  issuer: string,
+  forms: Parameters<typeof authorizationServerMetadataUrls>[1]
+) => authorizationServerMetadataUrls(issuer, forms).map(({ url }) => url);
 
 describe("protectedResourceMetadataUrls", () => {
   it("puts the path-suffixed form first and drops one trailing slash and the query", () => {
-    expect(protectedResourceMetadataUrls("https://host.example/mcp/?a=1")).toEqual([
+    expect(
+      protectedResourceMetadataUrls("https://host.example/mcp/?a=1")
+    ).toEqual([
       "https://host.example/.well-known/oauth-protected-resource/mcp",
       "https://host.example/.well-known/oauth-protected-resource",
     ]);
@@ -51,19 +55,28 @@ describe("authorizationServerMetadataUrls", () => {
 
   it("collapses a root issuer to one URL per document type", () => {
     expect(
-      urls("https://auth.example", MCP_AUTHORIZATION_SERVER_METADATA_FORMS.current)
+      urls(
+        "https://auth.example",
+        MCP_AUTHORIZATION_SERVER_METADATA_FORMS.current
+      )
     ).toEqual([
       "https://auth.example/.well-known/oauth-authorization-server",
       "https://auth.example/.well-known/openid-configuration",
     ]);
     expect(
-      urls("https://auth.example/", mcpAuthorizationServerMetadataForms("2025-06-18"))
+      urls(
+        "https://auth.example/",
+        mcpAuthorizationServerMetadataForms("2025-06-18")
+      )
     ).toEqual(["https://auth.example/.well-known/oauth-authorization-server"]);
   });
 
   it("keeps the RFC 8414 root fallback for 2025-03-26 and 2025-06-18", () => {
     expect(
-      urls("https://auth.example/tenant", mcpAuthorizationServerMetadataForms("2025-03-26"))
+      urls(
+        "https://auth.example/tenant",
+        mcpAuthorizationServerMetadataForms("2025-03-26")
+      )
     ).toEqual([
       "https://auth.example/.well-known/oauth-authorization-server/tenant",
       "https://auth.example/.well-known/oauth-authorization-server",
@@ -87,7 +100,9 @@ describe("authorizationServerMetadataUrls", () => {
   });
 
   it("stays on the issuer's host when the path starts with two slashes", () => {
-    expect(urls("https://auth.example//evil.example/x", ["oidc-append"])).toEqual([
+    expect(
+      urls("https://auth.example//evil.example/x", ["oidc-append"])
+    ).toEqual([
       "https://auth.example//evil.example/x/.well-known/openid-configuration",
     ]);
   });
@@ -104,14 +119,22 @@ describe("findMetadataDocument", () => {
       seen.push(url);
       return url === "b" ? { document: { url } } : { error: `${url} failed` };
     });
-    expect(found).toEqual({ found: true, candidate: "b", document: { url: "b" } });
+    expect(found).toEqual({
+      found: true,
+      candidate: "b",
+      document: { url: "b" },
+    });
     expect(seen).toEqual(["a", "b"]);
 
     const missed = await findMetadataDocument(["a", "b"], async (url) => ({
       error: `${url} failed`,
       answered: false,
     }));
-    expect(missed).toEqual({ found: false, lastError: "b failed", answered: false });
+    expect(missed).toEqual({
+      found: false,
+      lastError: "b failed",
+      answered: false,
+    });
   });
 
   it("lets a candidate end the walk by throwing", async () => {

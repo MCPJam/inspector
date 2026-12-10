@@ -323,10 +323,10 @@ describe("evidence is attached to the claim it supports", () => {
         ...(opts.failSelection
           ? { state: "failed", reason: "missingToolCall" }
           : opts.unmeasureSelection
-          ? { state: "notMeasured", reason: "noEvidenceCaptured" }
-          : opts.selectionNotApplicable
-          ? { state: "notApplicable", reason: "notAuthored" }
-          : { state: "passed", reason: "observed" }),
+            ? { state: "notMeasured", reason: "noEvidenceCaptured" }
+            : opts.selectionNotApplicable
+              ? { state: "notApplicable", reason: "notAuthored" }
+              : { state: "passed", reason: "observed" }),
       },
       { stage: "call", state: "passed", reason: "observed" },
       { stage: "response", state: "passed", reason: "observed" },

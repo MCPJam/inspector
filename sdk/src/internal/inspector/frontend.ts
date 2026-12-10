@@ -17,11 +17,11 @@ const WELL_KNOWN_FRONTEND_PORTS = [5173, 5174, 5175, 8080];
 export async function resolveInspectorBrowserBaseUrl(
   baseUrl: string,
   frontendUrl?: string,
-  options: { skipDiscovery?: boolean } = {},
+  options: { skipDiscovery?: boolean } = {}
 ): Promise<string> {
   const fastResolution = await resolveInspectorBrowserBaseUrlFast(
     baseUrl,
-    frontendUrl,
+    frontendUrl
   );
   if (fastResolution.browserBaseUrl) {
     return fastResolution.browserBaseUrl;
@@ -34,11 +34,11 @@ export async function resolveInspectorBrowserBaseUrl(
 
   const discoveredCandidates = await discoverLocalInspectorFrontendCandidates(
     baseUrl,
-    fastResolution.normalizedFrontendUrl,
+    fastResolution.normalizedFrontendUrl
   );
 
   const usableDiscoveredCandidate = discoveredCandidates.find(
-    isUsableInspectorFrontendCandidate,
+    isUsableInspectorFrontendCandidate
   );
   if (usableDiscoveredCandidate) {
     return usableDiscoveredCandidate.url;
@@ -58,11 +58,11 @@ interface InspectorBrowserBaseUrlFastResolution {
 
 async function resolveInspectorBrowserBaseUrlFast(
   baseUrl: string,
-  frontendUrl?: string,
+  frontendUrl?: string
 ): Promise<InspectorBrowserBaseUrlFastResolution> {
   const normalizedFrontendUrl = canonicalizeInspectorFrontendUrl(
     baseUrl,
-    normalizeInspectorFrontendUrl(frontendUrl),
+    normalizeInspectorFrontendUrl(frontendUrl)
   );
   const targets: Array<{
     source: InspectorFrontendCandidate["source"];
@@ -76,16 +76,11 @@ async function resolveInspectorBrowserBaseUrlFast(
     targets.push({ source: "base", url: baseUrl });
   }
 
-  const candidates = await inspectInspectorFrontendCandidates(
-    baseUrl,
-    targets,
-  );
+  const candidates = await inspectInspectorFrontendCandidates(baseUrl, targets);
   const usableCandidate = candidates.find(isUsableInspectorFrontendCandidate);
 
   return {
-    ...(usableCandidate
-      ? { browserBaseUrl: usableCandidate.url }
-      : {}),
+    ...(usableCandidate ? { browserBaseUrl: usableCandidate.url } : {}),
     candidates,
     ...(normalizedFrontendUrl ? { normalizedFrontendUrl } : {}),
   };
@@ -96,12 +91,12 @@ async function inspectInspectorFrontendCandidates(
   targets: ReadonlyArray<{
     source: InspectorFrontendCandidate["source"];
     url: string;
-  }>,
+  }>
 ): Promise<InspectorFrontendCandidate[]> {
   const settled = await Promise.allSettled(
     targets.map((target) =>
-      inspectInspectorFrontendCandidate(apiBaseUrl, target.url, target.source),
-    ),
+      inspectInspectorFrontendCandidate(apiBaseUrl, target.url, target.source)
+    )
   );
 
   return settled.map((result, index) => {
@@ -119,13 +114,13 @@ async function inspectInspectorFrontendCandidates(
 }
 
 function assertFastFrontendMismatch(
-  candidates: InspectorFrontendCandidate[],
+  candidates: InspectorFrontendCandidate[]
 ): void {
   const advertisedCandidate = candidates.find(
-    (candidate) => candidate.source === "advertised",
+    (candidate) => candidate.source === "advertised"
   );
   const rejectedLiveCandidate = candidates.find(
-    (candidate) => candidate.isFrontend && candidate.originStatus === "rejected",
+    (candidate) => candidate.isFrontend && candidate.originStatus === "rejected"
   );
 
   if (!rejectedLiveCandidate) {
@@ -139,16 +134,16 @@ function assertFastFrontendMismatch(
 }
 
 function assertFullFrontendMismatch(
-  candidates: InspectorFrontendCandidate[],
+  candidates: InspectorFrontendCandidate[]
 ): void {
   const advertisedCandidate = candidates.find(
-    (candidate) => candidate.source === "advertised",
+    (candidate) => candidate.source === "advertised"
   );
   const rejectedLiveCandidate = candidates.find(
     (candidate) =>
       candidate !== advertisedCandidate &&
       candidate.isFrontend &&
-      candidate.originStatus === "rejected",
+      candidate.originStatus === "rejected"
   );
 
   if (
@@ -178,7 +173,7 @@ export async function resolveInspectorBrowserBaseUrlForHealth(
     hasActiveClient: boolean;
     openBrowser: boolean;
     skipDiscovery?: boolean;
-  },
+  }
 ): Promise<string> {
   const skipDiscovery =
     options.skipDiscovery || (options.hasActiveClient && !options.openBrowser);
@@ -191,7 +186,7 @@ export async function resolveInspectorBrowserBaseUrlForHealth(
       return (
         canonicalizeInspectorFrontendUrl(
           baseUrl,
-          normalizeInspectorFrontendUrl(frontendUrl),
+          normalizeInspectorFrontendUrl(frontendUrl)
         ) ?? baseUrl
       );
     }
@@ -240,7 +235,7 @@ function hasInspectorFrontendMarker(body: string): boolean {
 async function inspectInspectorFrontendCandidate(
   apiBaseUrl: string,
   frontendBaseUrl: string,
-  source: InspectorFrontendCandidate["source"],
+  source: InspectorFrontendCandidate["source"]
 ): Promise<InspectorFrontendCandidate> {
   const [isFrontend, originStatus] = await Promise.all([
     isInspectorFrontendUrl(frontendBaseUrl),
@@ -256,14 +251,14 @@ async function inspectInspectorFrontendCandidate(
 }
 
 function isUsableInspectorFrontendCandidate(
-  candidate: InspectorFrontendCandidate,
+  candidate: InspectorFrontendCandidate
 ): boolean {
   return candidate.isFrontend && candidate.originStatus !== "rejected";
 }
 
 async function getInspectorApiOriginStatus(
   apiBaseUrl: string,
-  frontendBaseUrl: string,
+  frontendBaseUrl: string
 ): Promise<InspectorOriginStatus> {
   try {
     const origin = new URL(frontendBaseUrl).origin;
@@ -279,7 +274,7 @@ async function getInspectorApiOriginStatus(
 
 function frontendMismatchError(
   advertisedCandidate: InspectorFrontendCandidate | undefined,
-  rejectedLiveCandidate: InspectorFrontendCandidate | undefined,
+  rejectedLiveCandidate: InspectorFrontendCandidate | undefined
 ) {
   const details = {
     ...(advertisedCandidate
@@ -300,14 +295,14 @@ function frontendMismatchError(
   if (advertisedCandidate && rejectedLiveCandidate) {
     return operationalError(
       `Inspector backend advertises ${advertisedCandidate.url}, but no Inspector frontend responded there. A frontend was found at ${rejectedLiveCandidate.url}, but the Inspector backend rejects that origin. Start Inspector's frontend on the advertised URL or restart Inspector with matching frontend/backend ports.`,
-      details,
+      details
     );
   }
 
   if (advertisedCandidate) {
     return operationalError(
       `Inspector backend advertises ${advertisedCandidate.url}, but no Inspector frontend responded there. Start Inspector's frontend on the advertised URL or restart Inspector with matching frontend/backend ports.`,
-      details,
+      details
     );
   }
 
@@ -315,13 +310,13 @@ function frontendMismatchError(
     `Inspector frontend ${
       rejectedLiveCandidate?.url ?? "URL"
     } is reachable, but the Inspector backend rejects that origin. Restart Inspector with matching frontend/backend ports.`,
-    details,
+    details
   );
 }
 
 async function discoverLocalInspectorFrontendCandidates(
   baseUrl: string,
-  frontendUrl?: string,
+  frontendUrl?: string
 ): Promise<InspectorFrontendCandidate[]> {
   const hosts = getLocalInspectorCandidateHosts(baseUrl, frontendUrl);
   if (hosts.length === 0) {
@@ -346,14 +341,14 @@ async function discoverLocalInspectorFrontendCandidates(
     targets.map((candidate) => ({
       source: "discovered" as const,
       url: candidate,
-    })),
+    }))
   );
   return inspectedCandidates.filter((candidate) => candidate.isFrontend);
 }
 
 function getLocalInspectorCandidateHosts(
   baseUrl: string,
-  frontendUrl?: string,
+  frontendUrl?: string
 ): string[] {
   const hosts = new Set<string>();
   for (const value of [frontendUrl, baseUrl]) {

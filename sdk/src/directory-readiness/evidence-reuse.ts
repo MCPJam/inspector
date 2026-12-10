@@ -152,7 +152,7 @@ export function sameReadinessTarget(left: string, right: string): boolean {
  * A run with no checks establishes nothing, whatever its outcome says.
  */
 export function conformanceRunIsComplete(
-  checks: readonly OutcomeCheckLike[],
+  checks: readonly OutcomeCheckLike[]
 ): boolean {
   return checks.length > 0 && !checks.some(isUnrunCheck);
 }
@@ -166,7 +166,7 @@ export function conformanceRunIsComplete(
  */
 export function checkEvidenceReuse(
   source: AttributableEvidenceSource,
-  expectation: EvidenceReuseExpectation,
+  expectation: EvidenceReuseExpectation
 ):
   | { ok: true; sourceRef: string }
   | { ok: false; refusal: EvidenceReuseRefusal; detail: string } {

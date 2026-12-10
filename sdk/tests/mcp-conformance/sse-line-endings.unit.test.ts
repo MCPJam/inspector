@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { drainFrames, parseSseEvents } from "../../src/mcp-conformance/raw-capture.js";
+import {
+  drainFrames,
+  parseSseEvents,
+} from "../../src/mcp-conformance/raw-capture.js";
 
 const data = (frames: { data: string }[]) => frames.map((frame) => frame.data);
 

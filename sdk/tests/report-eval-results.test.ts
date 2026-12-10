@@ -622,17 +622,15 @@ describe("reportEvalResults", () => {
   });
 
   it("keeps widget evidence inline so retries have identical content before server storage", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValue(
-        okResponse({
-          suiteId: "suite_1",
-          runId: "run_1",
-          status: "completed",
-          result: "passed",
-          summary: successSummary,
-        })
-      );
+    const fetchMock = vi.fn().mockResolvedValue(
+      okResponse({
+        suiteId: "suite_1",
+        runId: "run_1",
+        status: "completed",
+        result: "passed",
+        summary: successSummary,
+      })
+    );
     global.fetch = fetchMock as any;
     await reportEvalResults({
       apiKey: "sk_test_key",

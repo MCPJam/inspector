@@ -56,7 +56,7 @@ function finding(overrides: Partial<ToyFinding> = {}): ToyFinding {
 
 function lane(
   name: ToyLane,
-  status: DirectoryReadinessLaneResult<ToyLane>["status"],
+  status: DirectoryReadinessLaneResult<ToyLane>["status"]
 ): DirectoryReadinessLaneResult<ToyLane> {
   return {
     lane: name,
@@ -81,13 +81,13 @@ describe("finding constructors", () => {
     // Every constructor, so a new one cannot be added without a version.
     expect(check.satisfied(definition, stamp).engineVersion).toBe("toy-7");
     expect(check.violated(definition, stamp, "fix it").engineVersion).toBe(
-      "toy-7",
+      "toy-7"
     );
     expect(check.notEvaluated(definition, stamp, "no").engineVersion).toBe(
-      "toy-7",
+      "toy-7"
     );
     expect(check.notApplicable(definition, stamp, "n/a").engineVersion).toBe(
-      "toy-7",
+      "toy-7"
     );
     expect(check.informational(definition, stamp).engineVersion).toBe("toy-7");
   });
@@ -105,7 +105,7 @@ describe("finding constructors", () => {
     expect(check.satisfied(base, stamp).intrusiveness).toBe("read-only");
     expect(
       check.satisfied({ ...base, intrusiveness: "passive" }, stamp)
-        .intrusiveness,
+        .intrusiveness
     ).toBe("passive");
   });
 
@@ -123,18 +123,18 @@ describe("finding constructors", () => {
     // from a bug — the constructor makes the reason non-optional.
     expect(
       check.notEvaluated(definition, stamp, "no profile supplied")
-        .notEvaluatedReason,
+        .notEvaluatedReason
     ).toBe("no profile supplied");
     expect(
       check.notApplicable(definition, stamp, "no archive in this mode")
-        .notEvaluatedReason,
+        .notEvaluatedReason
     ).toBe("no archive in this mode");
   });
 
   it("accumulate derivedFrom rather than replacing it", () => {
     const composed = derivedFrom(
       derivedFrom(finding(), "oauth-conformance:prm"),
-      "apps-conformance:ui-mime",
+      "apps-conformance:ui-mime"
     );
     expect(composed.derivedFrom).toEqual([
       "oauth-conformance:prm",
@@ -146,14 +146,14 @@ describe("finding constructors", () => {
 describe("decideLaneStatus", () => {
   it("lets only required and runtime-blocker findings fail a lane", () => {
     const nonDispositive = DIRECTORY_FINDING_CLASSES.filter(
-      (cls) => !isDispositiveDirectoryFinding({ class: cls }),
+      (cls) => !isDispositiveDirectoryFinding({ class: cls })
     );
     for (const cls of nonDispositive) {
       expect(
         decideLaneStatus([
           finding({ class: "required", status: "satisfied" }),
           finding({ class: cls, status: "violated" }),
-        ]),
+        ])
       ).toBe("ready");
     }
   });
@@ -163,14 +163,14 @@ describe("decideLaneStatus", () => {
       decideLaneStatus([
         finding({ class: "required", status: "violated" }),
         finding({ class: "required", status: "not-evaluated" }),
-      ]),
+      ])
     ).toBe("not-ready");
   });
 
   it("does not call a lane with nothing dispositive a pass", () => {
     expect(decideLaneStatus([])).toBe("incomplete");
     expect(
-      decideLaneStatus([finding({ class: "heuristic", status: "violated" })]),
+      decideLaneStatus([finding({ class: "heuristic", status: "violated" })])
     ).toBe("incomplete");
   });
 });
@@ -194,8 +194,8 @@ describe("rollUpLaneStatus takes its required set as an argument", () => {
     expect(
       rollUpLaneStatus(
         [lane("wire", "ready"), lane("vibes", "not-ready")],
-        ["wire"],
-      ),
+        ["wire"]
+      )
     ).toBe("ready");
   });
 
@@ -203,7 +203,7 @@ describe("rollUpLaneStatus takes its required set as an argument", () => {
     // A verdict that silently drops a lane it was told to grade is the same
     // failure as reporting an unevaluated lane as a pass.
     expect(
-      rollUpLaneStatus([lane("wire", "ready")], ["wire", "paperwork"]),
+      rollUpLaneStatus([lane("wire", "ready")], ["wire", "paperwork"])
     ).toBe("incomplete");
   });
 
@@ -224,8 +224,8 @@ describe("summarizeLaneCoverage", () => {
           finding({ status: "not-applicable" }),
           finding({ status: "informational" }),
         ],
-        ["submissionProfile", "submissionProfile", "pluginBundle"],
-      ),
+        ["submissionProfile", "submissionProfile", "pluginBundle"]
+      )
     ).toEqual({
       lane: "paperwork",
       evaluated: 2,
@@ -247,7 +247,7 @@ describe("enforceCapabilityGate", () => {
           requiresCapabilities: ["browser"],
         }),
       ],
-      ["dns"],
+      ["dns"]
     );
     expect(gated.status).toBe("not-evaluated");
     expect(gated.notEvaluatedReason).toContain("browser");
@@ -265,11 +265,11 @@ describe("enforceCapabilityGate", () => {
           requiresCapabilities: ["dns"],
         }),
       ],
-      ["dns", "browser"],
+      ["dns", "browser"]
     );
     expect(ungated.status).toBe("not-evaluated");
     expect(ungated.notEvaluatedReason).toBe(
-      "the server returned no tool listing",
+      "the server returned no tool listing"
     );
   });
 
@@ -279,7 +279,7 @@ describe("enforceCapabilityGate", () => {
       requiresCapabilities: ["dns"],
     });
     expect(enforceCapabilityGate([original], ["dns", "browser"])[0]).toBe(
-      original,
+      original
     );
   });
 
@@ -316,7 +316,7 @@ describe("enforceCapabilityGate", () => {
           requiresCapabilities: ["dns", "browser"],
         }),
       ],
-      [],
+      []
     );
     expect(gated.notEvaluatedReason).toContain("dns, browser");
   });

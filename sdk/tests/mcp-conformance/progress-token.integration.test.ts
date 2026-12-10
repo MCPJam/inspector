@@ -226,7 +226,9 @@ function progressServer(options: ServerOptions, sent: Sent[]): typeof fetch {
         if (options.hang) {
           // The progress arrives, then the tool works past the deadline.
           const body = frames
-            .map((frame) => `event: message\ndata: ${JSON.stringify(frame)}\n\n`)
+            .map(
+              (frame) => `event: message\ndata: ${JSON.stringify(frame)}\n\n`
+            )
             .join("");
           return new Response(
             new ReadableStream<Uint8Array>({
@@ -573,7 +575,9 @@ describe("audit-23a when the call outlasts the deadline", () => {
     });
 
     expect(verdict(check)).toBe("could-not-run");
-    expect(check.error?.message).toContain("asked to be called back after 1000 ms");
+    expect(check.error?.message).toContain(
+      "asked to be called back after 1000 ms"
+    );
     expect(check.details).toMatchObject({ progressTokens: [TOKEN] });
     expect(sentOf(sent, "GET")).toHaveLength(0);
   });

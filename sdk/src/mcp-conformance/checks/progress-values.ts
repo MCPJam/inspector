@@ -102,10 +102,7 @@ export function noProgressProbeResult(meta: CheckMetadata): MCPCheckResult {
  * server sent them. A value that is not a number is left out:
  * `wire-schema-valid` grades the notification's shape.
  */
-export function progressValues(
-  result: RawHttpResult,
-  token: string
-): number[] {
+export function progressValues(result: RawHttpResult, token: string): number[] {
   const values: number[] = [];
   for (const notification of jsonRpcNotifications(
     dispatched(unbatched(result))

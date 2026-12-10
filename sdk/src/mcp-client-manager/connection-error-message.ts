@@ -32,7 +32,7 @@ export function connectionErrorMessage(
   serverId: string,
   url: URL,
   errors: unknown[],
-  fallback: string,
+  fallback: string
 ): string {
   // Show the endpoint without exposing credentials, query values or fragments.
   const endpoint = `${url.origin}${url.pathname}`;
@@ -45,7 +45,7 @@ export function connectionErrorMessage(
     statuses.length === 0 &&
     errors.some(
       (error) =>
-        extractNodeErrno(unwrapEraNegotiationCause(error)) === "ECONNREFUSED",
+        extractNodeErrno(unwrapEraNegotiationCause(error)) === "ECONNREFUSED"
     )
   ) {
     return `Couldn't reach MCP server "${serverId}" at ${endpoint}: connection refused (ECONNREFUSED). Check that it's running and that the host and port are correct.`;

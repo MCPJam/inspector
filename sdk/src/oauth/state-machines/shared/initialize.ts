@@ -12,7 +12,7 @@ export const MCP_CLIENT_CAPABILITIES_META_KEY =
 export const MCP_CLIENT_INFO_META_KEY = "io.modelcontextprotocol/clientInfo";
 
 export function resolveInitializeProtocolVersion(
-  protocolVersion: OAuthProtocolVersion,
+  protocolVersion: OAuthProtocolVersion
 ): string {
   switch (protocolVersion) {
     case "2025-11-25":
@@ -32,7 +32,7 @@ export function resolveInitializeProtocolVersion(
 }
 
 export function buildInitializeCapabilities(
-  authMode?: OAuthAuthMode,
+  authMode?: OAuthAuthMode
 ): Record<string, unknown> {
   if (authMode !== "client_credentials") {
     return {};
@@ -90,7 +90,7 @@ export function buildStatelessVerifyRequestBody(input: {
       _meta: {
         [MCP_PROTOCOL_VERSION_META_KEY]: input.protocolVersion,
         [MCP_CLIENT_CAPABILITIES_META_KEY]: buildInitializeCapabilities(
-          input.authMode,
+          input.authMode
         ),
         [MCP_CLIENT_INFO_META_KEY]: {
           name: input.clientName,

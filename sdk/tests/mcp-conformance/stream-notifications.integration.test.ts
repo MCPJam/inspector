@@ -97,22 +97,36 @@ function scriptedServer(script: Script, seen: Seen[]): typeof fetch {
     const ok = (result: Message) => ({
       jsonrpc: "2.0",
       id: body.id,
-      result: { resultType: "complete", ttlMs: 0, cacheScope: "public", ...result },
+      result: {
+        resultType: "complete",
+        ttlMs: 0,
+        cacheScope: "public",
+        ...result,
+      },
     });
     switch (body.method) {
       case "server/discover":
         return Response.json(
-          ok({ supportedVersions: ["2026-07-28"], capabilities: { tools: {}, logging: {} } })
+          ok({
+            supportedVersions: ["2026-07-28"],
+            capabilities: { tools: {}, logging: {} },
+          })
         );
       case "tools/list":
         return Response.json(
-          ok({ tools: [{ name: TOOL, inputSchema: { type: "object", properties: {} } }] })
+          ok({
+            tools: [
+              { name: TOOL, inputSchema: { type: "object", properties: {} } },
+            ],
+          })
         );
       case "tools/call": {
         if (script.callHangs) {
           return await new Promise<Response>((_resolve, reject) => {
             init?.signal?.addEventListener("abort", () =>
-              reject(new DOMException("The operation was aborted.", "AbortError"))
+              reject(
+                new DOMException("The operation was aborted.", "AbortError")
+              )
             );
           });
         }
@@ -128,11 +142,18 @@ function scriptedServer(script: Script, seen: Seen[]): typeof fetch {
         }
         const result = ok({ content: [{ type: "text", text: "done" }] });
         if (script.jsonResult) return Response.json(result, { status });
-        return sse([...(script.before ?? []), result, ...(script.after ?? [])], status);
+        return sse(
+          [...(script.before ?? []), result, ...(script.after ?? [])],
+          status
+        );
       }
       default:
         return Response.json(
-          { jsonrpc: "2.0", id: body.id, error: { code: -32601, message: "Method not found" } },
+          {
+            jsonrpc: "2.0",
+            id: body.id,
+            error: { code: -32601, message: "Method not found" },
+          },
           { status: 404 }
         );
     }
@@ -165,20 +186,34 @@ async function run(
   }).run();
   const check = result.checks.find((entry) => entry.id === ID);
   if (!check) throw new Error(`check ${ID} not found`);
-  return { check, seen, calls: seen.filter((entry) => entry.method === "tools/call") };
+  return {
+    check,
+    seen,
+    calls: seen.filter((entry) => entry.method === "tools/call"),
+  };
 }
 
 describe("S494 stream notifications belong to the request (2026-07-28)", () => {
   describe("rubric rows", () => {
     it("P1: passes when the stream holds only notifications for the request", async () => {
       const { check, calls } = await run({
-        before: [log("debug"), progress(STREAM_NOTIFICATIONS_PROGRESS_TOKEN), log("error")],
+        before: [
+          log("debug"),
+          progress(STREAM_NOTIFICATIONS_PROGRESS_TOKEN),
+          log("error"),
+        ],
       });
-      expect([check.status, check.error?.message]).toEqual(["passed", undefined]);
+      expect([check.status, check.error?.message]).toEqual([
+        "passed",
+        undefined,
+      ]);
       expect(check.details).toMatchObject({
         probedTool: TOOL,
         notificationCount: 3,
-        notificationMethods: ["notifications/message", "notifications/progress"],
+        notificationMethods: [
+          "notifications/message",
+          "notifications/progress",
+        ],
       });
       expect(calls).toHaveLength(1);
     });
@@ -231,7 +266,10 @@ describe("S494 stream notifications belong to the request (2026-07-28)", () => {
     it.each(["2025-11-25", "2025-06-18", "2025-03-26"])(
       "is not applicable on %s, and calls no tool",
       async (protocolVersion) => {
-        const { check, calls } = await run({ before: [listChanged] }, { protocolVersion });
+        const { check, calls } = await run(
+          { before: [listChanged] },
+          { protocolVersion }
+        );
         expect(verdict(check)).toBe("not-applicable");
         expect(calls).toEqual([]);
       }
@@ -266,14 +304,20 @@ describe("S494 stream notifications belong to the request (2026-07-28)", () => {
     it("calls its own tool instead of the shared logging tool", async () => {
       const { check, calls } = await run(
         { before: [log()] },
-        { logProbe: { toolName: "other-tool" }, streamNotificationsProbe: { toolName: TOOL } }
+        {
+          logProbe: { toolName: "other-tool" },
+          streamNotificationsProbe: { toolName: TOOL },
+        }
       );
       expect(check.status).toBe("passed");
       expect(calls.map((call) => call.body.params?.name)).toEqual([TOOL]);
     });
 
     it("needs a tool to call: a setup gap, and no call is sent", async () => {
-      const { check, calls } = await run({ before: [log()] }, { logProbe: null });
+      const { check, calls } = await run(
+        { before: [log()] },
+        { logProbe: null }
+      );
       expect(verdict(check)).toBe("could-not-run");
       expect(check.details?.missingInput).toBe("logProbe");
       expect(calls).toEqual([]);
@@ -346,7 +390,9 @@ describe("S494 stream notifications belong to the request (2026-07-28)", () => {
       }).run();
       const check = result.checks.find((entry) => entry.id === ID)!;
       expect(check.status).toBe("passed");
-      expect(seen.filter((entry) => entry.method === "tools/call")).toHaveLength(1);
+      expect(
+        seen.filter((entry) => entry.method === "tools/call")
+      ).toHaveLength(1);
     });
 
     it("passes, sending once, when -32020 answers another request id", async () => {
@@ -362,7 +408,10 @@ describe("S494 stream notifications belong to the request (2026-07-28)", () => {
   describe("HTTP status and the layer in front of the server", () => {
     it("passes a finished result at a non-2xx status: the request ran", async () => {
       const { check } = await run({ before: [log()], callStatus: 400 });
-      expect([check.status, check.error?.message]).toEqual(["passed", undefined]);
+      expect([check.status, check.error?.message]).toEqual([
+        "passed",
+        undefined,
+      ]);
     });
 
     it("fails an unrelated notification on a non-2xx stream too", async () => {
@@ -382,7 +431,10 @@ describe("S494 stream notifications belong to the request (2026-07-28)", () => {
     });
 
     it("could not run when the call gets no answer before the timer ends", async () => {
-      const { check, calls } = await run({ callHangs: true }, { checkTimeout: 200 });
+      const { check, calls } = await run(
+        { callHangs: true },
+        { checkTimeout: 200 }
+      );
       expect(verdict(check)).toBe("could-not-run");
       expect(check.status).not.toBe("failed");
       // A call that got no answer is not sent again.
@@ -426,14 +478,20 @@ describe("S494 stream notifications belong to the request (2026-07-28)", () => {
       });
       expect(verdict(check)).toBe("could-not-run");
       expect(calls).toEqual(["tools/call Mcp-Param-Region=eu"]);
-      expect(check.details).toMatchObject({ httpStatus: 400, jsonRpcCode: -32020 });
+      expect(check.details).toMatchObject({
+        httpStatus: 400,
+        jsonRpcCode: -32020,
+      });
     });
 
     it("sends the call once even when the listing never marked the header", async () => {
       // A stale schema gives no header; the server refuses; no relist, no retry.
       const { check, calls } = await runRegion({ listingsWithoutTheMark: 99 });
       expect(verdict(check)).toBe("could-not-run");
-      expect(check.details).toMatchObject({ httpStatus: 400, jsonRpcCode: -32020 });
+      expect(check.details).toMatchObject({
+        httpStatus: 400,
+        jsonRpcCode: -32020,
+      });
       expect(calls).toEqual(["tools/call Mcp-Param-Region=(none)"]);
     });
   });

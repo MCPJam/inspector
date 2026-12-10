@@ -22,9 +22,7 @@ import { runProtocolChecks } from "../../src/mcp-conformance/checks/protocol.js"
 import { runSecurityChecks } from "../../src/mcp-conformance/checks/security.js";
 import { runTransportChecks } from "../../src/mcp-conformance/checks/transport.js";
 
-import {
-  visibleMcpCheckIds,
-} from "../../src/conformance-new-checks.js";
+import { visibleMcpCheckIds } from "../../src/conformance-new-checks.js";
 
 // The records cover the checks behind the `conformance-new-checks` flag too.
 const MCP_CHECK_IDS = visibleMcpCheckIds(true);
@@ -436,14 +434,11 @@ describe("raw legacy-only checks are era-skipped on a modern run", () => {
 
   it("legacy-only transport MUSTs era-skip on a modern run while the both-era content-type check probes", async () => {
     const requests: string[] = [];
-    const fetchFn = (async (
-      _input: RequestInfo | URL,
-      init?: RequestInit,
-    ) => {
+    const fetchFn = (async (_input: RequestInfo | URL, init?: RequestInit) => {
       requests.push(String(init?.method ?? "POST"));
       return new Response(
         JSON.stringify({ jsonrpc: "2.0", id: 1300, result: { tools: [] } }),
-        { status: 200, headers: { "content-type": "application/json" } },
+        { status: 200, headers: { "content-type": "application/json" } }
       );
     }) as unknown as typeof fetch;
 
@@ -456,7 +451,7 @@ describe("raw legacy-only checks are era-skipped on a modern run", () => {
     ]);
     const results = await runTransportChecks(
       { config, serverUrl: SERVER_URL, fetchFn: config.fetchFn },
-      selected,
+      selected
     );
 
     const byId = new Map(results.map((result) => [result.id, result]));
@@ -468,7 +463,7 @@ describe("raw legacy-only checks are era-skipped on a modern run", () => {
       expect(byId.get(id)?.status).toBe("skipped");
       expect(byId.get(id)?.skipReason).toBe("not-applicable");
       expect(byId.get(id)?.error?.message).toMatch(
-        /Not applicable to the modern era/,
+        /Not applicable to the modern era/
       );
     }
     expect(byId.get("post-response-content-type")?.status).toBe("passed");

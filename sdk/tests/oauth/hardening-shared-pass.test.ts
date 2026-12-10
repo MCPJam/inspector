@@ -25,7 +25,7 @@ const DCR_STRATEGY = "dcr" as const;
 function makeMachine(
   protocolVersion: OAuthProtocolVersion,
   seed: Partial<OAuthFlowState>,
-  extra: Record<string, unknown> = {},
+  extra: Record<string, unknown> = {}
 ) {
   let state: OAuthFlowState = {
     ...EMPTY_OAUTH_FLOW_STATE,
@@ -199,7 +199,7 @@ describe("resetFlow clears all prior flow state", () => {
       expect(s.lastRequest).toBeUndefined();
       expect(s.lastResponse).toBeUndefined();
       expect(s.error).toBeUndefined();
-    },
+    }
   );
 });
 
@@ -263,12 +263,12 @@ describe("DCR success without client_id is rejected", () => {
       const s = getState();
 
       expect(s.error).toBe(
-        "Dynamic Client Registration response is missing a client_id.",
+        "Dynamic Client Registration response is missing a client_id."
       );
       expect(s.clientId).toBeUndefined();
       expect(s.currentStep).not.toBe("received_client_credentials");
       expect(s.isInitiatingAuth).toBe(false);
-    },
+    }
   );
 });
 
@@ -277,7 +277,8 @@ describe("DCR success without client_id is rejected", () => {
 // displayed) document validated — not re-fetched at validation time.
 // -----------------------------------------------------------------------------
 describe("CIMD document is fetched once and the shown document is validated", () => {
-  const CIMD_URL = "https://client.example.com/.well-known/client-metadata.json";
+  const CIMD_URL =
+    "https://client.example.com/.well-known/client-metadata.json";
 
   it.each(["2025-11-25", "2026-07-28"] as OAuthProtocolVersion[])(
     "validates the single fetched document, never a second fetch (%s)",
@@ -343,7 +344,7 @@ describe("CIMD document is fetched once and the shown document is validated", ()
       // marks request start (before the fetch) and it carries a round-trip
       // duration, rather than being stamped after the fetch with no duration.
       const cimdEntry = (state.httpHistory ?? []).find(
-        (e) => e.step === "cimd_fetch_request",
+        (e) => e.step === "cimd_fetch_request"
       );
       expect(cimdEntry).toBeDefined();
       expect(typeof cimdEntry?.timestamp).toBe("number");
@@ -357,7 +358,7 @@ describe("CIMD document is fetched once and the shown document is validated", ()
       expect(state.error).toBeUndefined();
       expect(state.currentStep).toBe("received_client_credentials");
       expect(state.clientId).toBe(CIMD_URL);
-    },
+    }
   );
 });
 
@@ -407,11 +408,11 @@ describe("pre-401 probe carries the MCP-Protocol-Version header", () => {
       expect(requestExecutor).toHaveBeenCalledTimes(1);
       const probe = requestExecutor.mock.calls[0][0];
       const headerEntry = Object.entries(probe.headers ?? {}).find(
-        ([k]) => k.toLowerCase() === "mcp-protocol-version",
+        ([k]) => k.toLowerCase() === "mcp-protocol-version"
       );
       expect(headerEntry).toBeDefined();
       expect(headerEntry?.[1]).toBe(expectedHeaderValue);
-    },
+    }
   );
 });
 
@@ -452,7 +453,7 @@ describe("authenticated replay carries MCP-Protocol-Version where the spec defin
       expect(requestExecutor).toHaveBeenCalledTimes(1);
       const replay = requestExecutor.mock.calls[0][0];
       const headerEntry = Object.entries(replay.headers ?? {}).find(
-        ([k]) => k.toLowerCase() === "mcp-protocol-version",
+        ([k]) => k.toLowerCase() === "mcp-protocol-version"
       );
       if (expectedHeaderValue === undefined) {
         expect(headerEntry).toBeUndefined();
@@ -461,6 +462,6 @@ describe("authenticated replay carries MCP-Protocol-Version where the spec defin
       }
       // The replay must actually be authenticated.
       expect(replay.headers?.Authorization).toBe("Bearer test-access-token");
-    },
+    }
   );
 });

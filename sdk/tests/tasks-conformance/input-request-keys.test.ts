@@ -64,7 +64,11 @@ const DONE: TaskPhase = {
   status: "completed",
   result: { content: [{ type: "text", text: "done" }], isError: false },
 };
-const WORKING: TaskPhase = { status: "working", ttlMs: 60_000, pollIntervalMs: 5 };
+const WORKING: TaskPhase = {
+  status: "working",
+  ttlMs: 60_000,
+  pollIntervalMs: 5,
+};
 /** Waits for an answer to `name`, showing `requests` on every read. */
 const waits = (requests: Record<string, unknown> = FIRST): TaskPhase => ({
   status: "input_required",
@@ -87,7 +91,12 @@ const swapsRequest = (): TaskPhase[] => [
 const reusesKey = (again: Record<string, unknown>): TaskPhase[] => [
   waits(),
   WORKING,
-  { status: "input_required", pollIntervalMs: 5, polls: 1_000, extra: { inputRequests: again } },
+  {
+    status: "input_required",
+    pollIntervalMs: 5,
+    polls: 1_000,
+    extra: { inputRequests: again },
+  },
   DONE,
 ];
 const neverAsks = (): TaskPhase[] => [WORKING, DONE];
@@ -161,7 +170,11 @@ async function failingReads(target: string, failFrom: number): Promise<string> {
     }
     const headers = new Headers();
     for (const [name, value] of Object.entries(req.headers)) {
-      if (typeof value === "string" && name !== "host" && name !== "content-length") {
+      if (
+        typeof value === "string" &&
+        name !== "host" &&
+        name !== "content-length"
+      ) {
         headers.set(name, value);
       }
     }
@@ -172,11 +185,17 @@ async function failingReads(target: string, failFrom: number): Promise<string> {
     });
     const passed: Record<string, string> = {};
     answer.headers.forEach((value, name) => {
-      if (name !== "content-length" && name !== "content-encoding" && name !== "transfer-encoding") {
+      if (
+        name !== "content-length" &&
+        name !== "content-encoding" &&
+        name !== "transfer-encoding"
+      ) {
         passed[name] = value;
       }
     });
-    res.writeHead(answer.status, passed).end(Buffer.from(await answer.arrayBuffer()));
+    res
+      .writeHead(answer.status, passed)
+      .end(Buffer.from(await answer.arrayBuffer()));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   closers.push(() => new Promise((resolve) => server.close(() => resolve())));
@@ -187,7 +206,10 @@ const grade = (entry: MCPTasksCheckResult | undefined) =>
   entry?.status === "skipped" ? entry.skipReason : entry?.status;
 
 describe("the record the input key checks read", () => {
-  const read = (requests: Record<string, unknown> = {}, status = "input_required"): InputKeyEvent => ({
+  const read = (
+    requests: Record<string, unknown> = {},
+    status = "input_required"
+  ): InputKeyEvent => ({
     kind: "read",
     status,
     requests,
@@ -199,14 +221,35 @@ describe("the record the input key checks read", () => {
       { id: 1, method: "tools/call", params: { name: "t" } },
       { id: 2, method: "tasks/get", params: { taskId: "a" } },
       { id: 3, method: "tasks/get", params: { taskId: "other" } },
-      { id: 4, method: "tasks/update", params: { taskId: "a", inputResponses: ANSWER } },
-      { id: 5, method: "tasks/update", params: { taskId: "a", inputResponses: ANSWER } },
+      {
+        id: 4,
+        method: "tasks/update",
+        params: { taskId: "a", inputResponses: ANSWER },
+      },
+      {
+        id: 5,
+        method: "tasks/update",
+        params: { taskId: "a", inputResponses: ANSWER },
+      },
       { id: 6, method: "tasks/get", params: { taskId: "a" } },
     ];
     const received = [
-      { id: 1, result: { resultType: "task", taskId: "a", status: "input_required" } },
-      { id: 2, result: { taskId: "a", status: "input_required", inputRequests: FIRST } },
-      { id: 3, result: { taskId: "other", status: "input_required", inputRequests: OTHER } },
+      {
+        id: 1,
+        result: { resultType: "task", taskId: "a", status: "input_required" },
+      },
+      {
+        id: 2,
+        result: { taskId: "a", status: "input_required", inputRequests: FIRST },
+      },
+      {
+        id: 3,
+        result: {
+          taskId: "other",
+          status: "input_required",
+          inputRequests: OTHER,
+        },
+      },
       { id: 4, result: { resultType: "complete" } },
       { id: 5, error: { code: -32602, message: "no" } },
       { id: 6, result: { taskId: "a", status: "completed" } },
@@ -240,8 +283,12 @@ describe("the record the input key checks read", () => {
   });
 
   it("reads the same request with its members in another order as the same request", () => {
-    const reordered = { name: Object.fromEntries(Object.entries(FIRST.name as object).reverse()) };
-    expect(findInputKeyProblems([read(FIRST), read(reordered)]).swapped).toBeUndefined();
+    const reordered = {
+      name: Object.fromEntries(Object.entries(FIRST.name as object).reverse()),
+    };
+    expect(
+      findInputKeyProblems([read(FIRST), read(reordered)]).swapped
+    ).toBeUndefined();
   });
 
   it("finds a key that holds another request before any answer", () => {
@@ -251,7 +298,12 @@ describe("the record the input key checks read", () => {
   });
 
   it("finds a key that comes back with the same request after it was gone", () => {
-    const findings = findInputKeyProblems([read(FIRST), answered, read({}, "working"), read(FIRST)]);
+    const findings = findInputKeyProblems([
+      read(FIRST),
+      answered,
+      read({}, "working"),
+      read(FIRST),
+    ]);
     expect(findings.reused).toMatchObject({ key: "name", how: "came-back" });
     expect(findings.swapped).toBeUndefined();
   });
@@ -263,7 +315,11 @@ describe("the record the input key checks read", () => {
   });
 
   it("does not call the same request shown again after a read without it a second request", () => {
-    const findings = findInputKeyProblems([read(FIRST), read({}, "working"), read(FIRST)]);
+    const findings = findInputKeyProblems([
+      read(FIRST),
+      read({}, "working"),
+      read(FIRST),
+    ]);
     expect(findings.swapped).toBeUndefined();
     // No answer was delivered for it, so it is not a reused key either.
     expect(findings.reused).toBeUndefined();
@@ -272,17 +328,31 @@ describe("the record the input key checks read", () => {
 
 describe("tasks-input-request-key-one-request", () => {
   it("P1: passes when key `name` holds the same request on every read", async () => {
-    const entry = (await run(defaultTaskPhases(), [ONE_REQUEST])).get(ONE_REQUEST);
-    expect([grade(entry), entry?.error?.message]).toEqual(["passed", undefined]);
-    expect(entry?.details).toMatchObject({ keys: ["name"], toolName: TASK_TOOL_NAME });
+    const entry = (await run(defaultTaskPhases(), [ONE_REQUEST])).get(
+      ONE_REQUEST
+    );
+    expect([grade(entry), entry?.error?.message]).toEqual([
+      "passed",
+      undefined,
+    ]);
+    expect(entry?.details).toMatchObject({
+      keys: ["name"],
+      toolName: TASK_TOOL_NAME,
+    });
   });
 
   it("F1: fails when a later read shows another request under key `name`", async () => {
     const entry = (await run(swapsRequest(), [ONE_REQUEST])).get(ONE_REQUEST);
     expect(grade(entry)).toBe("failed");
-    expect(entry?.error?.message).toContain('key "name" held two different requests');
+    expect(entry?.error?.message).toContain(
+      'key "name" held two different requests'
+    );
     expect(entry?.error?.message).toContain("before any answer was sent");
-    expect(entry?.details).toMatchObject({ key: "name", firstRequest: FIRST.name, laterRequest: OTHER.name });
+    expect(entry?.details).toMatchObject({
+      key: "name",
+      firstRequest: FIRST.name,
+      laterRequest: OTHER.name,
+    });
   });
 
   it("also passes in a group that answers the request, and fails a new request under the answered key", async () => {
@@ -298,16 +368,23 @@ describe("tasks-input-request-key-one-request", () => {
   });
 
   it("could not run when only one read showed the request", async () => {
-    const phases: TaskPhase[] = [{ status: "input_required", inputRequests: FIRST, pollIntervalMs: 5 }, DONE];
+    const phases: TaskPhase[] = [
+      { status: "input_required", inputRequests: FIRST, pollIntervalMs: 5 },
+      DONE,
+    ];
     const entry = (await run(phases, [ONE_REQUEST])).get(ONE_REQUEST);
     expect(grade(entry)).toBe("could-not-run");
     expect(entry?.error?.message).toContain("only one tasks/get answer");
   });
 
   it("could not run, naming the polling error, when the second read fails", async () => {
-    const entry = (await run([waits(), DONE], [ONE_REQUEST], { failReadsFrom: 2 })).get(ONE_REQUEST);
+    const entry = (
+      await run([waits(), DONE], [ONE_REQUEST], { failReadsFrom: 2 })
+    ).get(ONE_REQUEST);
     expect(grade(entry)).toBe("could-not-run");
-    expect(entry?.error?.message).toContain("failed after one tasks/get answer");
+    expect(entry?.error?.message).toContain(
+      "failed after one tasks/get answer"
+    );
     expect(entry?.error?.message).toContain("task store offline");
   });
 
@@ -315,10 +392,21 @@ describe("tasks-input-request-key-one-request", () => {
     const CANCEL: MCPTasksCheckId = "tasks-cancel-ack-shape";
     // Waits for input until it is cancelled, then no longer asks for anything.
     const phases: TaskPhase[] = [
-      { status: "input_required", inputRequests: FIRST, awaitCancel: true, polls: 0, pollIntervalMs: 5 },
-      { status: "cancelled", statusMessage: "Cancelled at the client's request." },
+      {
+        status: "input_required",
+        inputRequests: FIRST,
+        awaitCancel: true,
+        polls: 0,
+        pollIntervalMs: 5,
+      },
+      {
+        status: "cancelled",
+        statusMessage: "Cancelled at the client's request.",
+      },
     ];
-    const fixture = await serveExtensionTasksFixture({ tools: { [TASK_TOOL_NAME]: taskTool(phases) } });
+    const fixture = await serveExtensionTasksFixture({
+      tools: { [TASK_TOOL_NAME]: taskTool(phases) },
+    });
     closers.push(fixture.close);
     // A full run plans the cancel check its own task. The group runner is what
     // orders the two on one task, so this drives it directly.
@@ -335,116 +423,158 @@ describe("tasks-input-request-key-one-request", () => {
     }).run();
     const checks = new Map(result.checks.map((entry) => [entry.id, entry]));
     expect(fixture.tasks()).toHaveLength(1);
-    expect([grade(checks.get(ONE_REQUEST)), checks.get(ONE_REQUEST)?.error?.message]).toEqual(["passed", undefined]);
+    expect([
+      grade(checks.get(ONE_REQUEST)),
+      checks.get(ONE_REQUEST)?.error?.message,
+    ]).toEqual(["passed", undefined]);
     expect(checks.get(ONE_REQUEST)?.details).toMatchObject({ keys: ["name"] });
     expect(grade(checks.get(CANCEL))).toBe("passed");
   });
 });
 
-describe.each(INPUT_KEY_CHECKS)("%s: the rows every input key check shares", (id) => {
-  it("S1: is not applicable when the task never asks for input", async () => {
-    const entry = (await run(neverAsks(), [id])).get(id);
-    expect(grade(entry)).toBe("not-applicable");
-    expect(entry?.error?.message).toContain("never asked for input");
-  });
+describe.each(INPUT_KEY_CHECKS)(
+  "%s: the rows every input key check shares",
+  (id) => {
+    it("S1: is not applicable when the task never asks for input", async () => {
+      const entry = (await run(neverAsks(), [id])).get(id);
+      expect(grade(entry)).toBe("not-applicable");
+      expect(entry?.error?.message).toContain("never asked for input");
+    });
 
-  it("could not run when the task neither finishes nor asks for input before the poll deadline", async () => {
-    const entry = (await run([{ ...WORKING, polls: 1_000_000 }, DONE], [id], { pollTimeoutMs: 300 })).get(id);
-    expect(grade(entry)).toBe("could-not-run");
-    expect(entry?.error?.message).toContain("neither finished nor asked for input within 300ms");
-  });
+    it("could not run when the task neither finishes nor asks for input before the poll deadline", async () => {
+      const entry = (
+        await run([{ ...WORKING, polls: 1_000_000 }, DONE], [id], {
+          pollTimeoutMs: 300,
+        })
+      ).get(id);
+      expect(grade(entry)).toBe("could-not-run");
+      expect(entry?.error?.message).toContain(
+        "neither finished nor asked for input within 300ms"
+      );
+    });
 
-  it("could not run, naming the polling error, when tasks/get fails before the task asks for input", async () => {
-    const entry = (await run(neverAsks(), [id], { failReadsFrom: 1 })).get(id);
-    expect(grade(entry)).toBe("could-not-run");
-    expect(entry?.error?.message).toContain("failed before it asked for input");
-    expect(entry?.error?.message).toContain("task store offline");
-  });
+    it("could not run, naming the polling error, when tasks/get fails before the task asks for input", async () => {
+      const entry = (await run(neverAsks(), [id], { failReadsFrom: 1 })).get(
+        id
+      );
+      expect(grade(entry)).toBe("could-not-run");
+      expect(entry?.error?.message).toContain(
+        "failed before it asked for input"
+      );
+      expect(entry?.error?.message).toContain("task store offline");
+    });
 
-  it("W1: could not run behind a login wall", async () => {
-    const result = await new MCPTasksConformanceTest({
-      url: await loginWall(),
-      mcpProtocolVersion: EXTENSION_PROTOCOL_VERSION,
-      timeout: 5_000,
-      toolName: TASK_TOOL_NAME,
-      checkIds: [id],
-      __newChecks: true,
-    } as never).run();
-    expect(result.checks.map((entry) => [entry.id, grade(entry)])).toEqual([[id, "could-not-run"]]);
-    expect(result.checks[0]?.details).toMatchObject({ missingInput: "login" });
-  });
-
-  it("is not applicable behind a login wall when the run is pinned to a 2025 version", async () => {
-    for (const version of ["2025-03-26", "2025-06-18", "2025-11-25"]) {
+    it("W1: could not run behind a login wall", async () => {
       const result = await new MCPTasksConformanceTest({
         url: await loginWall(),
-        mcpProtocolVersion: version,
+        mcpProtocolVersion: EXTENSION_PROTOCOL_VERSION,
         timeout: 5_000,
         toolName: TASK_TOOL_NAME,
-        checkIds: [id, "tasks-ttl-shape"],
+        checkIds: [id],
         __newChecks: true,
       } as never).run();
-      const grades = Object.fromEntries(result.checks.map((entry) => [entry.id, grade(entry)]));
-      // The older checks keep the suite's login verdict.
-      expect(grades, version).toEqual({ [id]: "not-applicable", "tasks-ttl-shape": "could-not-run" });
-      expect(result.checks.find((entry) => entry.id === id)?.error?.message, version).toBe(
-        "check applies to the extension wire only"
-      );
-    }
-  });
+      expect(result.checks.map((entry) => [entry.id, grade(entry)])).toEqual([
+        [id, "could-not-run"],
+      ]);
+      expect(result.checks[0]?.details).toMatchObject({
+        missingInput: "login",
+      });
+    });
 
-  it("could not run when the tool makes no task", async () => {
-    const entry = (await run(neverAsks(), [id], { toolName: SYNC_TOOL_NAME })).get(id);
-    expect(grade(entry)).toBe("could-not-run");
-    expect(entry?.details).toMatchObject({ missingInput: "tasksProbe" });
-  });
+    it("is not applicable behind a login wall when the run is pinned to a 2025 version", async () => {
+      for (const version of ["2025-03-26", "2025-06-18", "2025-11-25"]) {
+        const result = await new MCPTasksConformanceTest({
+          url: await loginWall(),
+          mcpProtocolVersion: version,
+          timeout: 5_000,
+          toolName: TASK_TOOL_NAME,
+          checkIds: [id, "tasks-ttl-shape"],
+          __newChecks: true,
+        } as never).run();
+        const grades = Object.fromEntries(
+          result.checks.map((entry) => [entry.id, grade(entry)])
+        );
+        // The older checks keep the suite's login verdict.
+        expect(grades, version).toEqual({
+          [id]: "not-applicable",
+          "tasks-ttl-shape": "could-not-run",
+        });
+        expect(
+          result.checks.find((entry) => entry.id === id)?.error?.message,
+          version
+        ).toBe("check applies to the extension wire only");
+      }
+    });
 
-  it("is not applicable off the extension wire, and reads nothing there", async () => {
-    for (const wire of ["legacy", "none"] as const) {
-      const checks: MCPTasksCheckResult[] = [];
-      await runInputRequestKeyChecks({
-        wire,
-        createdTaskId: wire === "legacy" ? "task-1" : undefined,
-        selected: new Set([id]),
-        checks,
-        sent: [],
-        received: [],
-      } as unknown as TaskCheckContext);
-      expect(checks.map(grade), wire).toEqual(["not-applicable"]);
-    }
-  });
+    it("could not run when the tool makes no task", async () => {
+      const entry = (
+        await run(neverAsks(), [id], { toolName: SYNC_TOOL_NAME })
+      ).get(id);
+      expect(grade(entry)).toBe("could-not-run");
+      expect(entry?.details).toMatchObject({ missingInput: "tasksProbe" });
+    });
 
-  it("is left out of a default run and refused by id unless the flag is on", async () => {
-    const fixture = await serveExtensionTasksFixture({});
-    closers.push(fixture.close);
-    const config = { url: fixture.url, mcpProtocolVersion: EXTENSION_PROTOCOL_VERSION, timeout: 10_000, pollTimeoutMs: 1_500 };
-    const byDefault = await new MCPTasksConformanceTest({
-      ...config,
-      toolName: SYNC_TOOL_NAME,
-    } as never).run();
-    expect(byDefault.checks.length).toBeGreaterThan(0);
-    expect(byDefault.checks.map((entry) => entry.id)).not.toContain(id);
-    expect(
-      () => new MCPTasksConformanceTest({ ...config, checkIds: [id] } as never)
-    ).toThrow(`Unknown MCP Tasks conformance check id: ${id}`);
-  });
-});
+    it("is not applicable off the extension wire, and reads nothing there", async () => {
+      for (const wire of ["legacy", "none"] as const) {
+        const checks: MCPTasksCheckResult[] = [];
+        await runInputRequestKeyChecks({
+          wire,
+          createdTaskId: wire === "legacy" ? "task-1" : undefined,
+          selected: new Set([id]),
+          checks,
+          sent: [],
+          received: [],
+        } as unknown as TaskCheckContext);
+        expect(checks.map(grade), wire).toEqual(["not-applicable"]);
+      }
+    });
+
+    it("is left out of a default run and refused by id unless the flag is on", async () => {
+      const fixture = await serveExtensionTasksFixture({});
+      closers.push(fixture.close);
+      const config = {
+        url: fixture.url,
+        mcpProtocolVersion: EXTENSION_PROTOCOL_VERSION,
+        timeout: 10_000,
+        pollTimeoutMs: 1_500,
+      };
+      const byDefault = await new MCPTasksConformanceTest({
+        ...config,
+        toolName: SYNC_TOOL_NAME,
+      } as never).run();
+      expect(byDefault.checks.length).toBeGreaterThan(0);
+      expect(byDefault.checks.map((entry) => entry.id)).not.toContain(id);
+      expect(
+        () =>
+          new MCPTasksConformanceTest({ ...config, checkIds: [id] } as never)
+      ).toThrow(`Unknown MCP Tasks conformance check id: ${id}`);
+    });
+  }
+);
 
 describe("tasks-input-request-key-not-reused", () => {
   const answers = { inputResponses: ANSWER };
-  const result = async (phases: TaskPhase[], overrides: Record<string, unknown> = answers, options?: ExtensionTasksFixtureOptions) =>
-    (await run(phases, [NOT_REUSED], overrides, options)).get(NOT_REUSED);
+  const result = async (
+    phases: TaskPhase[],
+    overrides: Record<string, unknown> = answers,
+    options?: ExtensionTasksFixtureOptions
+  ) => (await run(phases, [NOT_REUSED], overrides, options)).get(NOT_REUSED);
 
   it("P1: passes when the answered key never comes back and the task completes", async () => {
     const entry = await result(defaultTaskPhases());
-    expect([grade(entry), entry?.error?.message]).toEqual(["passed", undefined]);
+    expect([grade(entry), entry?.error?.message]).toEqual([
+      "passed",
+      undefined,
+    ]);
     expect(entry?.details).toMatchObject({ answered: ["name"] });
   });
 
   it("F1: fails when the task asks a new question under the answered key", async () => {
     const entry = await result(reusesKey(OTHER));
     expect(grade(entry)).toBe("failed");
-    expect(entry?.error?.message).toContain('key "name" came back in inputRequests after its answer was delivered');
+    expect(entry?.error?.message).toContain(
+      'key "name" came back in inputRequests after its answer was delivered'
+    );
     expect(entry?.details).toMatchObject({ key: "name", request: OTHER.name });
   });
 
@@ -458,16 +588,26 @@ describe("tasks-input-request-key-not-reused", () => {
     const [waiting, , again, done] = reusesKey(OTHER);
     const entry = await result([waiting!, again!, done!]);
     expect(grade(entry)).toBe("failed");
-    expect(entry?.error?.message).toContain('key "name" held a new request after its answer was delivered');
+    expect(entry?.error?.message).toContain(
+      'key "name" held a new request after its answer was delivered'
+    );
   });
 
   it("W2: could not run when the server refuses the answer", async () => {
-    const refused = await result(defaultTaskPhases(), answers, { rejectUpdateWithInvalidParams: true });
+    const refused = await result(defaultTaskPhases(), answers, {
+      rejectUpdateWithInvalidParams: true,
+    });
     expect(grade(refused)).toBe("could-not-run");
-    expect(refused?.error?.message).toContain("tasks/update was rejected (-32602");
+    expect(refused?.error?.message).toContain(
+      "tasks/update was rejected (-32602"
+    );
     expect(refused?.error?.message).toContain("no answer was delivered");
     // An answer that cannot fit the request is the setup to fix.
-    const unfit = await result(defaultTaskPhases(), { inputResponses: { name: { action: "accept", content: { name: 7 } } } }, { rejectUpdateWithInvalidParams: true });
+    const unfit = await result(
+      defaultTaskPhases(),
+      { inputResponses: { name: { action: "accept", content: { name: 7 } } } },
+      { rejectUpdateWithInvalidParams: true }
+    );
     expect(grade(unfit)).toBe("could-not-run");
     expect(unfit?.details).toMatchObject({ missingInput: "tasksProbe" });
   });
@@ -476,42 +616,65 @@ describe("tasks-input-request-key-not-reused", () => {
     const none = await result(defaultTaskPhases(), {});
     expect(grade(none)).toBe("could-not-run");
     expect(none?.error?.message).toContain("this check has no input answers");
-    expect(none?.details).toMatchObject({ missingInput: "tasksProbe", requested: ["name"] });
-    const unmatched = await result(defaultTaskPhases(), { inputResponses: { city: ANSWER.name } });
+    expect(none?.details).toMatchObject({
+      missingInput: "tasksProbe",
+      requested: ["name"],
+    });
+    const unmatched = await result(defaultTaskPhases(), {
+      inputResponses: { city: ANSWER.name },
+    });
     expect(grade(unmatched)).toBe("could-not-run");
     expect(unmatched?.error?.message).toContain("did not match any key");
   });
 
   it("could not run, naming the polling error and not the setup, when the second read fails", async () => {
-    const entry = await result([waits(), DONE], { ...answers, failReadsFrom: 2 });
+    const entry = await result([waits(), DONE], {
+      ...answers,
+      failReadsFrom: 2,
+    });
     expect(grade(entry)).toBe("could-not-run");
-    expect(entry?.error?.message).toContain("polling task ext-task-1 failed before an answer");
+    expect(entry?.error?.message).toContain(
+      "polling task ext-task-1 failed before an answer"
+    );
     expect(entry?.error?.message).toContain("task store offline");
     expect(entry?.error?.message).not.toContain("Add answers in setup");
     expect(entry?.details).not.toHaveProperty("missingInput");
   });
 
   it("could not run, without blaming the setup, when the task stops asking before an answer is sent", async () => {
-    const asksOnce: TaskPhase = { status: "input_required", inputRequests: FIRST, pollIntervalMs: 5 };
+    const asksOnce: TaskPhase = {
+      status: "input_required",
+      inputRequests: FIRST,
+      pollIntervalMs: 5,
+    };
     const finished = await result([asksOnce, DONE]);
     expect(grade(finished)).toBe("could-not-run");
     expect(finished?.error?.message).toContain("finished before an answer");
-    const stuck = await result([asksOnce, { ...WORKING, polls: 1_000_000 }, DONE], { ...answers, pollTimeoutMs: 300 });
+    const stuck = await result(
+      [asksOnce, { ...WORKING, polls: 1_000_000 }, DONE],
+      { ...answers, pollTimeoutMs: 300 }
+    );
     expect(grade(stuck)).toBe("could-not-run");
-    expect(stuck?.error?.message).toContain("did not stay waiting for input within 300ms");
+    expect(stuck?.error?.message).toContain(
+      "did not stay waiting for input within 300ms"
+    );
     expect(stuck?.details).not.toHaveProperty("missingInput");
   });
 
   it("could not run when the task does not finish after the answer", async () => {
     const entry = await result([waits(), WORKING]);
     expect(grade(entry)).toBe("could-not-run");
-    expect(entry?.error?.message).toContain("did not finish within 1500ms after the answer was delivered");
+    expect(entry?.error?.message).toContain(
+      "did not finish within 1500ms after the answer was delivered"
+    );
   });
 
   it("takes its own tool and answers as a check override", async () => {
     const picked = await run(reusesKey(OTHER), [NOT_REUSED], {
       toolName: SYNC_TOOL_NAME,
-      checkOverrides: { [NOT_REUSED]: { toolName: TASK_TOOL_NAME, inputResponses: ANSWER } },
+      checkOverrides: {
+        [NOT_REUSED]: { toolName: TASK_TOOL_NAME, inputResponses: ANSWER },
+      },
     });
     expect(grade(picked.get(NOT_REUSED))).toBe("failed");
   });
@@ -519,19 +682,27 @@ describe("tasks-input-request-key-not-reused", () => {
 
 describe("tasks-input-request-keys-unique", () => {
   const answers = { inputResponses: ANSWER };
-  const result = async (phases: TaskPhase[], overrides: Record<string, unknown> = answers, options?: ExtensionTasksFixtureOptions) =>
-    (await run(phases, [UNIQUE], overrides, options)).get(UNIQUE);
+  const result = async (
+    phases: TaskPhase[],
+    overrides: Record<string, unknown> = answers,
+    options?: ExtensionTasksFixtureOptions
+  ) => (await run(phases, [UNIQUE], overrides, options)).get(UNIQUE);
 
   it("P1: passes when the task asks once, the key never comes back and the task completes", async () => {
     const entry = await result(defaultTaskPhases());
-    expect([grade(entry), entry?.error?.message]).toEqual(["passed", undefined]);
+    expect([grade(entry), entry?.error?.message]).toEqual([
+      "passed",
+      undefined,
+    ]);
     expect(entry?.details).toMatchObject({ answered: ["name"] });
   });
 
   it("F1: fails when the task asks a new question under the answered key", async () => {
     const entry = await result(reusesKey(OTHER));
     expect(grade(entry)).toBe("failed");
-    expect(entry?.error?.message).toContain('key "name" came back in inputRequests after its answer was delivered');
+    expect(entry?.error?.message).toContain(
+      'key "name" came back in inputRequests after its answer was delivered'
+    );
     expect(entry?.details).toMatchObject({ reused: { key: "name" } });
   });
 
@@ -539,9 +710,13 @@ describe("tasks-input-request-keys-unique", () => {
     for (const overrides of [{}, answers]) {
       const entry = await result(swapsRequest(), overrides);
       expect(grade(entry)).toBe("failed");
-      expect(entry?.error?.message).toContain('key "name" held two different requests');
+      expect(entry?.error?.message).toContain(
+        'key "name" held two different requests'
+      );
       expect(entry?.error?.message).toContain("before any answer was sent");
-      expect(entry?.details).toMatchObject({ swapped: { key: "name", laterRequest: OTHER.name } });
+      expect(entry?.details).toMatchObject({
+        swapped: { key: "name", laterRequest: OTHER.name },
+      });
     }
   });
 
@@ -549,30 +724,67 @@ describe("tasks-input-request-keys-unique", () => {
     const [waiting, , again, done] = reusesKey(OTHER);
     const entry = await result([waiting!, again!, done!]);
     expect(grade(entry)).toBe("failed");
-    expect(entry?.error?.message).toContain("held a new request after its answer was delivered");
+    expect(entry?.error?.message).toContain(
+      "held a new request after its answer was delivered"
+    );
     expect(entry?.error?.message).not.toContain("Also,");
   });
 
   it("names both problems when one answered key comes back and another holds a new request", async () => {
-    const COLOR = { method: "elicitation/create", params: { mode: "form", message: "Which color?", requestedSchema: { type: "object", properties: { color: { type: "string" } } } } };
-    const SHADE = { ...COLOR, params: { ...COLOR.params, message: "Which shade?" } };
-    const both = { inputResponses: { ...ANSWER, color: { action: "accept", content: { color: "red" } } } };
+    const COLOR = {
+      method: "elicitation/create",
+      params: {
+        mode: "form",
+        message: "Which color?",
+        requestedSchema: {
+          type: "object",
+          properties: { color: { type: "string" } },
+        },
+      },
+    };
+    const SHADE = {
+      ...COLOR,
+      params: { ...COLOR.params, message: "Which shade?" },
+    };
+    const both = {
+      inputResponses: {
+        ...ANSWER,
+        color: { action: "accept", content: { color: "red" } },
+      },
+    };
     const phases: TaskPhase[] = [
-      { status: "input_required", inputRequests: { ...FIRST, color: COLOR }, awaitInputKeys: ["name", "color"], pollIntervalMs: 5 },
+      {
+        status: "input_required",
+        inputRequests: { ...FIRST, color: COLOR },
+        awaitInputKeys: ["name", "color"],
+        pollIntervalMs: 5,
+      },
       WORKING,
       // `name` is back with the same request; `color` holds another one.
-      { status: "input_required", pollIntervalMs: 5, polls: 1_000, extra: { inputRequests: { ...FIRST, color: SHADE } } },
+      {
+        status: "input_required",
+        pollIntervalMs: 5,
+        polls: 1_000,
+        extra: { inputRequests: { ...FIRST, color: SHADE } },
+      },
       DONE,
     ];
     const entry = await result(phases, both);
     expect(grade(entry)).toBe("failed");
-    expect(entry?.error?.message).toContain('key "color" held two different requests');
+    expect(entry?.error?.message).toContain(
+      'key "color" held two different requests'
+    );
     expect(entry?.error?.message).toContain('Also, key "name" came back');
-    expect(entry?.details).toMatchObject({ swapped: { key: "color" }, reused: { key: "name" } });
+    expect(entry?.details).toMatchObject({
+      swapped: { key: "color" },
+      reused: { key: "name" },
+    });
   });
 
   it("W2: could not run when the server refuses the answer", async () => {
-    const entry = await result(defaultTaskPhases(), answers, { rejectUpdateWithInvalidParams: true });
+    const entry = await result(defaultTaskPhases(), answers, {
+      rejectUpdateWithInvalidParams: true,
+    });
     expect(grade(entry)).toBe("could-not-run");
     expect(entry?.error?.message).toContain("no answer was delivered");
   });
@@ -586,9 +798,26 @@ describe("tasks-input-request-keys-unique", () => {
   it("gives the same grades as the two checks it joins, from one task", async () => {
     const ids = [UNIQUE, NOT_REUSED, ONE_REQUEST];
     const grades = async (phases: TaskPhase[]) =>
-      Object.fromEntries([...(await run(phases, ids, answers))].map(([id, entry]) => [id, grade(entry)]));
-    expect(await grades(defaultTaskPhases())).toEqual({ [UNIQUE]: "passed", [NOT_REUSED]: "passed", [ONE_REQUEST]: "passed" });
-    expect(await grades(reusesKey(FIRST))).toEqual({ [UNIQUE]: "failed", [NOT_REUSED]: "failed", [ONE_REQUEST]: "passed" });
-    expect(await grades(swapsRequest())).toEqual({ [UNIQUE]: "failed", [NOT_REUSED]: "passed", [ONE_REQUEST]: "failed" });
+      Object.fromEntries(
+        [...(await run(phases, ids, answers))].map(([id, entry]) => [
+          id,
+          grade(entry),
+        ])
+      );
+    expect(await grades(defaultTaskPhases())).toEqual({
+      [UNIQUE]: "passed",
+      [NOT_REUSED]: "passed",
+      [ONE_REQUEST]: "passed",
+    });
+    expect(await grades(reusesKey(FIRST))).toEqual({
+      [UNIQUE]: "failed",
+      [NOT_REUSED]: "failed",
+      [ONE_REQUEST]: "passed",
+    });
+    expect(await grades(swapsRequest())).toEqual({
+      [UNIQUE]: "failed",
+      [NOT_REUSED]: "passed",
+      [ONE_REQUEST]: "failed",
+    });
   });
 });

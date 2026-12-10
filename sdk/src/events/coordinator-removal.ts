@@ -38,7 +38,11 @@ export async function stepPause(
   record: SubscriptionRecord
 ): Promise<StepOutcome> {
   if (record.observedState === "paused") return ctx.idle();
-  if (record.mode === "webhook" && record.callbackUrl && record.serverSubscriptionId) {
+  if (
+    record.mode === "webhook" &&
+    record.callbackUrl &&
+    record.serverSubscriptionId
+  ) {
     try {
       const rpc = await ctx.options.rpc(record);
       await rpc.unsubscribe({
@@ -94,7 +98,10 @@ export async function stepRemoval(
   record: SubscriptionRecord
 ): Promise<StepOutcome> {
   const now = ctx.now();
-  if (record.observedState === "removed" && record.settledRemovalAt !== undefined) {
+  if (
+    record.observedState === "removed" &&
+    record.settledRemovalAt !== undefined
+  ) {
     return ctx.idle();
   }
   const settled: StepOutcome = {

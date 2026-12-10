@@ -1066,8 +1066,8 @@ function stepResultsForIteration(args: {
   const shared = match?.outOfOrder.length
     ? "called out of order"
     : match?.extra.length
-    ? `unexpected tool call: ${toolNames(match.extra)}`
-    : "tool calls did not match";
+      ? `unexpected tool call: ${toolNames(match.extra)}`
+      : "tool calls did not match";
 
   expectedToolCalls.forEach((_expected, expectedIndex) => {
     const stepId = `step-expect-${expectedIndex}`;

@@ -52,7 +52,10 @@ export function validateClientIdMetadataUrl(
     parsedUrl.protocol === "http:" &&
     isLoopbackHost(parsedUrl.hostname);
 
-  if (!loopbackHttp && (parsedUrl.protocol !== "https:" || !parsedUrl.hostname)) {
+  if (
+    !loopbackHttp &&
+    (parsedUrl.protocol !== "https:" || !parsedUrl.hostname)
+  ) {
     throw new Error("Client ID metadata URL must be an absolute HTTPS URL");
   }
 

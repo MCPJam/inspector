@@ -166,7 +166,10 @@ async function run(
           if (mode === "sse-batch") return batchedPingReply(body.id);
           if (mode === "sse-batch-custom")
             return batchedPingReply(body.id, "custom");
-          if (mode === "sse-batch-resumed" || mode === "sse-batch-custom-resumed") {
+          if (
+            mode === "sse-batch-resumed" ||
+            mode === "sse-batch-custom-resumed"
+          ) {
             return new Response(`id: ping-${body.id}\nretry: 0\n\n`, {
               headers: { "Content-Type": "text/event-stream" },
             });
@@ -179,7 +182,9 @@ async function run(
             return new Response(
               new ReadableStream({
                 start(controller) {
-                  controller.enqueue(frame({ ...reply({}), id: body.id + 100 }));
+                  controller.enqueue(
+                    frame({ ...reply({}), id: body.id + 100 })
+                  );
                   controller.enqueue(frame(reply({})));
                 },
                 cancel() {
@@ -194,9 +199,11 @@ async function run(
             mode === "sse-truncated-baseline" ||
             mode === "sse-truncated-follow-up"
           ) {
-            const truncated = mode === (
-              cancelled ? "sse-truncated-follow-up" : "sse-truncated-baseline"
-            );
+            const truncated =
+              mode ===
+              (cancelled
+                ? "sse-truncated-follow-up"
+                : "sse-truncated-baseline");
             return new Response(
               `data: ${JSON.stringify(reply({}))}${truncated ? "\n" : "\n\n"}`,
               { headers: { "Content-Type": "text/event-stream" } }
@@ -320,7 +327,10 @@ describe(ID, () => {
     expect(check.status).toBe("passed");
     expect(
       streams.map(({ signal, released }) => [signal.aborted, released])
-    ).toEqual([[false, true], [false, true]]);
+    ).toEqual([
+      [false, true],
+      [false, true],
+    ]);
   });
 
   it.each([
@@ -359,7 +369,8 @@ describe(ID, () => {
       status: "skipped",
       skipReason: "could-not-run",
       error: {
-        message: "The server rejected the cancellation notification (HTTP 200).",
+        message:
+          "The server rejected the cancellation notification (HTTP 200).",
       },
     });
     expect(sent.filter(({ body }) => body?.method === "ping")).toHaveLength(1);

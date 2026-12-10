@@ -83,7 +83,7 @@ function readinessResultWithSecrets() {
 describe("redacting a directory-readiness result", () => {
   it("removes every credential-shaped value", () => {
     const redacted = redactConformanceReportForSharing(
-      readinessResultWithSecrets(),
+      readinessResultWithSecrets()
     );
     const serialized = JSON.stringify(redacted);
 
@@ -101,7 +101,7 @@ describe("redacting a directory-readiness result", () => {
     // document turns a graded report into an unreadable one, and a reader who
     // cannot see WHY a lane failed has nothing to fix.
     const redacted = redactConformanceReportForSharing(
-      readinessResultWithSecrets(),
+      readinessResultWithSecrets()
     ) as ReturnType<typeof readinessResultWithSecrets>;
 
     expect(redacted.status).toBe("not-ready");
@@ -140,7 +140,7 @@ describe("redacting a directory-readiness result", () => {
     // surface from redacting again on the way out, and a pass that is not
     // idempotent would corrupt the second time.
     const once = redactConformanceReportForSharing(
-      readinessResultWithSecrets(),
+      readinessResultWithSecrets()
     );
     const twice = redactConformanceReportForSharing(once);
     expect(twice).toEqual(once);

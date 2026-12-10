@@ -23,7 +23,10 @@ const DRAFT_2020_12 = new Set([
   "http://json-schema.org/draft/2020-12/schema",
 ]);
 
-type MetaValidator = { validateSchema(schema: object): boolean | Promise<unknown>; errors?: ErrorObject[] | null };
+type MetaValidator = {
+  validateSchema(schema: object): boolean | Promise<unknown>;
+  errors?: ErrorObject[] | null;
+};
 
 let draft2020: MetaValidator | undefined;
 let draft07: MetaValidator | undefined;
@@ -50,7 +53,9 @@ function dotted(pointer: string): string {
 
 /** What to change, from the first (most specific) error Ajv reported at a path. */
 function advice(field: string, errors: ErrorObject[]): string {
-  const allowed = errors.find((error) => Array.isArray(error.params?.allowedValues));
+  const allowed = errors.find((error) =>
+    Array.isArray(error.params?.allowedValues)
+  );
   if (allowed) {
     return `"${field}" must be one of ${(allowed.params.allowedValues as unknown[]).join(", ")}. Change it to one of those.`;
   }
@@ -58,8 +63,14 @@ function advice(field: string, errors: ErrorObject[]): string {
   return `"${field}" ${first.message ?? "is not valid"}. Change it to a valid JSON Schema value.`;
 }
 
-function check(where: string, label: string, schema: unknown, issues: MockIssue[]): void {
-  if (typeof schema !== "object" || schema === null || Array.isArray(schema)) return;
+function check(
+  where: string,
+  label: string,
+  schema: unknown,
+  issues: MockIssue[]
+): void {
+  if (typeof schema !== "object" || schema === null || Array.isArray(schema))
+    return;
   const { $schema: declared, ...body } = schema as Record<string, unknown>;
   // Ajv throws on a `$schema` that is not a string, which would abort the save.
   if (declared !== undefined && typeof declared !== "string") {
@@ -77,7 +88,10 @@ function check(where: string, label: string, schema: unknown, issues: MockIssue[
   if (!meta || meta.validateSchema(body) === true) return;
   const byPath = new Map<string, ErrorObject[]>();
   for (const error of meta.errors ?? []) {
-    byPath.set(error.instancePath, [...(byPath.get(error.instancePath) ?? []), error]);
+    byPath.set(error.instancePath, [
+      ...(byPath.get(error.instancePath) ?? []),
+      error,
+    ]);
   }
   for (const [pointer, errors] of byPath) {
     const path = dotted(pointer);
@@ -94,8 +108,18 @@ function check(where: string, label: string, schema: unknown, issues: MockIssue[
 export function findInvalidSchemas(definition: MockDefinition): MockIssue[] {
   const issues: MockIssue[] = [];
   for (const [key, entry] of Object.entries(definition.tools ?? {})) {
-    check(`tools.${key}.inputSchema`, `input schema of tool "${key}"`, entry.inputSchema, issues);
-    check(`tools.${key}.outputSchema`, `output schema of tool "${key}"`, entry.outputSchema, issues);
+    check(
+      `tools.${key}.inputSchema`,
+      `input schema of tool "${key}"`,
+      entry.inputSchema,
+      issues
+    );
+    check(
+      `tools.${key}.outputSchema`,
+      `output schema of tool "${key}"`,
+      entry.outputSchema,
+      issues
+    );
   }
   return issues;
 }

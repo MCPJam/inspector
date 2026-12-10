@@ -63,8 +63,7 @@ export type PlatformDirectorySubmissionSummary = Omit<
 
 export type PlatformDirectorySubmissionCounts = PlacedStep["counts"];
 
-export interface PlatformDirectorySubmissionView
-  extends PlatformDirectorySubmission {
+export interface PlatformDirectorySubmissionView extends PlatformDirectorySubmission {
   /** Stored answers plus the flow's defaults (origin `default`), derived on read. */
   answers: DirectoryAnswer[];
   fieldIssues: DirectoryFieldIssue[];
@@ -139,8 +138,20 @@ export interface PlatformDirectorySubmissionConflict {
 export function directorySubmissionsPath(
   projectId: string,
   submissionId?: string,
-  sub?: "runs" | "results" | "handoff" | "findings" | "export" | "events" | "snapshots"
-    | "test-plan" | "test-plan/draft" | "tool-tests" | "evals" | "evals/import" | "evals/export"
+  sub?:
+    | "runs"
+    | "results"
+    | "handoff"
+    | "findings"
+    | "export"
+    | "events"
+    | "snapshots"
+    | "test-plan"
+    | "test-plan/draft"
+    | "tool-tests"
+    | "evals"
+    | "evals/import"
+    | "evals/export"
 ): string {
   const base = `/projects/${encodeURIComponent(projectId)}/directory-submissions`;
   if (submissionId === undefined) return base;

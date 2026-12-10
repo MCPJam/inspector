@@ -39,7 +39,7 @@ export function isAuthorizationRefusal(error: unknown): boolean {
 
 /** `details` carrying the authorization marker, plus the refusal's status when known. */
 export function authorizationRequiredDetails(
-  error?: unknown,
+  error?: unknown
 ): Record<string, unknown> {
   const statusCode = isMCPAuthError(error) ? error.statusCode : undefined;
   return {
@@ -65,7 +65,7 @@ export function isAuthorizationRequiredCheck(check: {
  * Host never showed us its Host rule.
  */
 export function isUnauthorizedProbe(
-  details: Record<string, unknown> | undefined,
+  details: Record<string, unknown> | undefined
 ): boolean {
   return (
     details?.status === 401 ||

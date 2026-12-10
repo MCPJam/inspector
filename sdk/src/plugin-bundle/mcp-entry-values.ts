@@ -90,8 +90,7 @@ export function urlCarriesSecret(url: URL): boolean {
 }
 
 type ValueCheck<T> =
-  | ({ ok: true } & T)
-  | { ok: false; code: PluginIssueCode; message: string };
+  ({ ok: true } & T) | { ok: false; code: PluginIssueCode; message: string };
 
 /**
  * A remote server URL: absolute, HTTPS unless loopback, with exactly two

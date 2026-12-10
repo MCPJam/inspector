@@ -509,9 +509,9 @@ describe("structured output of tools with an output schema", () => {
       },
     } as MockDefinition;
     expect(checkSavedOutputs(definition)).toEqual([]);
-    expect(checkSavedOutputs(definition, realTools).map((i) => i.path)).toEqual([
-      "tools.count.answer.cases.0.result",
-    ]);
+    expect(checkSavedOutputs(definition, realTools).map((i) => i.path)).toEqual(
+      ["tools.count.answer.cases.0.result"]
+    );
   });
 
   it("leaves a result with placeholders to the call, which fills them first", () => {

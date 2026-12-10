@@ -187,15 +187,14 @@ async function serveParkedTask(options: {
       ended === "completed"
         ? { jsonrpc: "2.0", id: held.id, result: finalResult }
         : { jsonrpc: "2.0", id: held.id, error: TASK_FAILED },
-      true,
+      true
     );
   };
   const onAnswer = (answer: ClientAnswer) => {
     answers.push(answer);
     const question = questions[asked - 1];
     const content = answer.result?.content as
-      | Record<string, unknown>
-      | undefined;
+      Record<string, unknown> | undefined;
     const fits =
       answer.result?.action === "accept" &&
       question.values.includes(String(content?.[question.property]));
@@ -204,7 +203,7 @@ async function serveParkedTask(options: {
     status = "working";
     const timer = setTimeout(
       () => endTask("completed"),
-      options.finishAfterMs ?? 0,
+      options.finishAfterMs ?? 0
     );
     timers.add(timer);
   };
@@ -252,8 +251,7 @@ async function serveParkedTask(options: {
       switch (message.method) {
         case "initialize":
           clientCapabilities = message.params?.capabilities as
-            | Record<string, unknown>
-            | undefined;
+            Record<string, unknown> | undefined;
           reply({
             result: {
               protocolVersion: "2025-11-25",
@@ -296,7 +294,9 @@ async function serveParkedTask(options: {
             options.failGet === "always" ||
             (options.failGet === "after-result" && resultAnswered)
           ) {
-            reply({ error: { code: -32603, message: "The task store is down" } });
+            reply({
+              error: { code: -32603, message: "The task store is down" },
+            });
             return;
           }
           pollCount++;
@@ -336,7 +336,8 @@ async function serveParkedTask(options: {
               "mcp-protocol-version": "2025-11-25",
             });
             res.flushHeaders();
-            if (options.onResult === "ask" && status === "input_required") ask();
+            if (options.onResult === "ask" && status === "input_required")
+              ask();
           }
           return;
         default:
@@ -376,7 +377,7 @@ const CHECKS: MCPTasksCheckId[] = ["tasks-ttl-shape", "tasks-inline-result"];
 
 async function run(
   fixture: Fixture,
-  overrides: Record<string, unknown> = {},
+  overrides: Record<string, unknown> = {}
 ): Promise<MCPTasksConformanceResult> {
   opened.push(fixture);
   return await new MCPTasksConformanceTest({
@@ -392,7 +393,7 @@ async function run(
 
 function check(
   result: MCPTasksConformanceResult,
-  id: MCPTasksCheckId,
+  id: MCPTasksCheckId
 ): MCPTasksCheckResult {
   const found = result.checks.find((entry) => entry.id === id);
   if (!found) throw new Error(`no result for ${id}`);
@@ -410,7 +411,7 @@ const COULD_NOT_RUN = ["skipped", "could-not-run"];
 /** The task traffic only, in order. */
 function taskWire(fixture: Fixture): string[] {
   return fixture.methods.filter(
-    (method) => method === "tools/call" || method.startsWith("tasks/"),
+    (method) => method === "tools/call" || method.startsWith("tasks/")
   );
 }
 
@@ -503,7 +504,7 @@ describe("2025-11-25, no answers configured: a task parked on input_required", (
     expect(resultCalls(fixture)).toBe(1);
     expect(verdict(result, "tasks-inline-result")).toEqual(COULD_NOT_RUN);
     expect(
-      check(result, "tasks-inline-result").details?.resultWhileInputRequired,
+      check(result, "tasks-inline-result").details?.resultWhileInputRequired
     ).toMatchObject({ outcome: "error", code: -32602 });
   });
 
@@ -514,7 +515,7 @@ describe("2025-11-25, no answers configured: a task parked on input_required", (
     const result = await run(fixture, { pollTimeoutMs: 1_000 });
 
     expect(
-      check(result, "tasks-inline-result").details?.resultWhileInputRequired,
+      check(result, "tasks-inline-result").details?.resultWhileInputRequired
     ).toMatchObject({ outcome: "error", code: -32001 });
   });
 
@@ -543,7 +544,10 @@ describe("2025-11-25: one time limit for the polls, the call and the reads after
   it("takes the wait on a held call out of the poll budget", async () => {
     // Parked after three reads 400 ms apart, so about 800 ms in. The call may
     // then wait for what is left of the 2 s, not for a fresh 2 s.
-    const fixture = await serveParkedTask({ onResult: "hold", pollInterval: 400 });
+    const fixture = await serveParkedTask({
+      onResult: "hold",
+      pollInterval: 400,
+    });
     await run(fixture, { pollTimeoutMs: 2_000 });
 
     expect(Date.now() - fixture.taskStartedAt()).toBeLessThan(2_500);
@@ -611,7 +615,9 @@ describe("2025-11-25, answers configured: the client answers over tasks/result",
     ]);
     expect(inline.details?.resultWhileInputRequired).toMatchObject({
       outcome: "returned",
-      answered: [{ message: "Window or aisle?", key: "seat", action: "accept" }],
+      answered: [
+        { message: "Window or aisle?", key: "seat", action: "accept" },
+      ],
     });
     // The call that received the question also brought the final result, so
     // tasks-inline-result grades that one instead of asking again.
@@ -672,7 +678,10 @@ describe("2025-11-25, answers configured: the client answers over tasks/result",
 
     const inline = check(result, "tasks-inline-result");
     expect(inline.status).toBe("passed");
-    expect(inline.details).toMatchObject({ status: "failed", errorCode: -32603 });
+    expect(inline.details).toMatchObject({
+      status: "failed",
+      errorCode: -32603,
+    });
     expect(inline.details).not.toHaveProperty("missingInput");
     // The held call already brought that final error: it is not asked again,
     // so a second request cannot lose it.
@@ -858,7 +867,10 @@ describe("2025-11-25, answers configured: the client answers over tasks/result",
 
 describe("tasks that are not parked on the 2025-11-25 wire", () => {
   it("sends no early tasks/result for a task that finishes on its own", async () => {
-    const fixture = await serveParkedTask({ onResult: "hold", neverParks: true });
+    const fixture = await serveParkedTask({
+      onResult: "hold",
+      neverParks: true,
+    });
     const result = await run(fixture);
 
     // The only tasks/result is the one tasks-inline-result has always made
@@ -891,7 +903,10 @@ describe("tasks that are not parked on the 2025-11-25 wire", () => {
     ]);
     const inline = check(result, "tasks-inline-result");
     expect(inline.status).toBe("passed");
-    expect(inline.details).toMatchObject({ status: "failed", errorCode: -32603 });
+    expect(inline.details).toMatchObject({
+      status: "failed",
+      errorCode: -32603,
+    });
   });
 
   it("does not pass a failed task when tasks/result is not implemented", async () => {
@@ -927,10 +942,10 @@ describe("tasks that are not parked on the 2025-11-25 wire", () => {
     // The task parks on input_required here too (no answers are configured),
     // and this wire answers with tasks/update, never tasks/result.
     expect(
-      fixture.received.some((request) => request.method === "tasks/get"),
+      fixture.received.some((request) => request.method === "tasks/get")
     ).toBe(true);
     expect(
-      fixture.received.filter((request) => request.method === "tasks/result"),
+      fixture.received.filter((request) => request.method === "tasks/result")
     ).toEqual([]);
   });
 });

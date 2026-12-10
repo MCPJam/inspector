@@ -77,8 +77,7 @@ function makeClient(
       return Response.json(SUMMARY);
     }
     if (
-      url.pathname ===
-      "/api/v1/projects/project-1/eval-runs/run-1/iterations"
+      url.pathname === "/api/v1/projects/project-1/eval-runs/run-1/iterations"
     ) {
       return Response.json({ items: [] });
     }

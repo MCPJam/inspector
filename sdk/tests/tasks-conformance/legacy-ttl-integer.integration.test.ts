@@ -32,7 +32,10 @@ async function run(
   options: LegacyTasksFixtureOptions = {},
   toolName: string | undefined = LEGACY_TASK_TOOL_NAME
 ): Promise<MCPTasksCheckResult> {
-  const fixture = await serveLegacyTasksFixture({ pollInterval: 5, ...options });
+  const fixture = await serveLegacyTasksFixture({
+    pollInterval: 5,
+    ...options,
+  });
   closers.push(() => fixture.close());
   const result = await new MCPTasksConformanceTest({
     url: fixture.url,

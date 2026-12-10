@@ -55,7 +55,7 @@ const CONTENT_TYPE_TO_POLICY_KEY: Record<
  */
 export function applyToolResultPolicy<T extends Partial<CallToolResult>>(
   result: T,
-  policy: ToolResultPolicy | null | undefined,
+  policy: ToolResultPolicy | null | undefined
 ): T {
   if (!policy || !result || typeof result !== "object") return result;
 
@@ -76,7 +76,8 @@ export function applyToolResultPolicy<T extends Partial<CallToolResult>>(
       : null;
 
   const dropsBlocks =
-    filteredBlocks !== null && blocks !== null &&
+    filteredBlocks !== null &&
+    blocks !== null &&
     filteredBlocks.length !== blocks.length;
 
   if (!dropStructured && !dropsBlocks) return result;

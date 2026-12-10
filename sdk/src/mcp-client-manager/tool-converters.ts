@@ -49,7 +49,7 @@ export function ensureJsonSchemaObject(schema: unknown): JSONSchema7 {
     const record = schema as Record<string, unknown>;
     const base: JSONSchema7 = record.jsonSchema
       ? ensureJsonSchemaObject(record.jsonSchema)
-      : { ...record } as JSONSchema7;
+      : ({ ...record } as JSONSchema7);
 
     // Many MCP tools omit the top-level type; Anthropic requires an object schema
     if (!("type" in base) || base.type === undefined) {
@@ -202,9 +202,15 @@ function scrubMetaFromContentBlock(block: unknown): unknown {
 function scrubMetaFromToolOutput(value: unknown): unknown {
   if (!isRecord(value)) return value;
 
-  if (value.type === "json" && "value" in value && !Array.isArray(value.content)) {
+  if (
+    value.type === "json" &&
+    "value" in value &&
+    !Array.isArray(value.content)
+  ) {
     const visibleValue = scrubMetaFromToolOutput(value.value);
-    return visibleValue === value.value ? value : { ...value, value: visibleValue };
+    return visibleValue === value.value
+      ? value
+      : { ...value, value: visibleValue };
   }
 
   if (
@@ -303,7 +309,10 @@ function mcpToolResultToModelOutput(
 export function projectMcpToolResultForModel(
   result: CallToolResult,
   toolMeta: Parameters<typeof isMcpAppTool>[0],
-  options: McpModelVisibleToolResultPolicy & { readResource?: McpLinkedResourceReader; abortSignal?: AbortSignal } = {}
+  options: McpModelVisibleToolResultPolicy & {
+    readResource?: McpLinkedResourceReader;
+    abortSignal?: AbortSignal;
+  } = {}
 ) {
   const visible = scrubMetaFromToolResult(result);
   const rule = structuredContentRuleOf(options.modelVisibleMcpToolResults);
@@ -361,8 +370,7 @@ export async function convertMCPToolsToVercelTools(
       ? toolDescriptionOverrides![name]
       : toolDescription.description;
     const toolMeta = toolDescription._meta as
-      | Record<string, unknown>
-      | undefined;
+      Record<string, unknown> | undefined;
 
     // SEP-1865: hosts that negotiate `io.modelcontextprotocol/ui` MUST NOT
     // include tools whose visibility omits `"model"` in the agent's tool list.

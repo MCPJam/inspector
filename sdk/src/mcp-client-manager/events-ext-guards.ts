@@ -138,7 +138,10 @@ function parseOrThrow<T>(
 }
 
 export function assertBetaEventsResult(method: string, value: unknown): void {
-  const schema = method === "events/stream" ? betaEventsStreamResultSchema : betaEventsResultSchema;
+  const schema =
+    method === "events/stream"
+      ? betaEventsStreamResultSchema
+      : betaEventsResultSchema;
   parseOrThrow(schema, value, `${method} result`, method);
 }
 
@@ -177,7 +180,9 @@ export function assertEventsSubscribeResult(
   if (!("refreshBefore" in (value as Record<string, unknown>))) {
     throw new InvalidEventsPayloadError(
       "events/subscribe result",
-      ["refreshBefore: required (null means no expiry; absence is not a grant)"],
+      [
+        "refreshBefore: required (null means no expiry; absence is not a grant)",
+      ],
       { method: "events/subscribe" }
     );
   }
@@ -290,8 +295,12 @@ const LEGACY_ERROR_KINDS = new Map<number, EventsErrorKind>([
 const errorProfiles = new WeakMap<object, EventsWireProfile>();
 
 /** Keep the underlying SDK error intact for authentication and transport callers. */
-export function rememberEventsErrorProfile(error: unknown, profile: EventsWireProfile): void {
-  if (typeof error === "object" && error !== null) errorProfiles.set(error, profile);
+export function rememberEventsErrorProfile(
+  error: unknown,
+  profile: EventsWireProfile
+): void {
+  if (typeof error === "object" && error !== null)
+    errorProfiles.set(error, profile);
 }
 
 export type ClassifiedEventsError = {
@@ -319,8 +328,7 @@ function readJsonRpcError(
     };
   }
   const nested = (error as { error?: unknown } | undefined)?.error as
-    | { code?: unknown; message?: unknown; data?: unknown }
-    | undefined;
+    { code?: unknown; message?: unknown; data?: unknown } | undefined;
   if (typeof nested?.code === "number") {
     return {
       code: nested.code,
@@ -348,17 +356,19 @@ const TRANSIENT_CALLBACK_REASONS = new Set([
 export function classifyEventsRpcError(
   method: string,
   error: unknown,
-  profile?: EventsWireProfile,
+  profile?: EventsWireProfile
 ): ClassifiedEventsError | undefined {
   if (!method.startsWith("events/")) return undefined;
   const rpc = readJsonRpcError(error);
   if (!rpc) return undefined;
-  const recorded = typeof error === "object" && error !== null
-    ? errorProfiles.get(error)
-    : undefined;
-  const kinds = (profile ?? recorded ?? "legacy") === "beta"
-    ? BETA_ERROR_KINDS
-    : LEGACY_ERROR_KINDS;
+  const recorded =
+    typeof error === "object" && error !== null
+      ? errorProfiles.get(error)
+      : undefined;
+  const kinds =
+    (profile ?? recorded ?? "legacy") === "beta"
+      ? BETA_ERROR_KINDS
+      : LEGACY_ERROR_KINDS;
   const kind = kinds.get(rpc.code);
   if (!kind) return undefined;
   const reason =

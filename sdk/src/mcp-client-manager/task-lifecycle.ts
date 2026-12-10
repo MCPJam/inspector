@@ -190,8 +190,10 @@ export interface TaskLifecycleRecord {
 }
 
 /** Snapshot form of a record — safe to serialize and hand to a UI. */
-export interface TaskLifecycleSnapshot
-  extends Omit<TaskLifecycleRecord, "respondedInputKeys"> {
+export interface TaskLifecycleSnapshot extends Omit<
+  TaskLifecycleRecord,
+  "respondedInputKeys"
+> {
   respondedInputKeys: string[];
   terminal: boolean;
 }

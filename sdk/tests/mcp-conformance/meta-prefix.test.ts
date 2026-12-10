@@ -157,9 +157,9 @@ describe("audit 6 metadata prefix labels", () => {
     expect(checks.find((c) => c.id === "meta-key-prefix-format")?.status).toBe(
       "passed"
     );
-    expect(checks.find((c) => c.id === "meta-key-prefix-label-edges")?.status).toBe(
-      "passed"
-    );
+    expect(
+      checks.find((c) => c.id === "meta-key-prefix-label-edges")?.status
+    ).toBe("passed");
     expect(checks.find((c) => c.id === ID)?.skipReason).toBe("could-not-run");
   });
 
@@ -306,8 +306,11 @@ describe("audit 6 metadata prefix labels", () => {
   it("checks notification metadata and embedded resource metadata", () => {
     const _meta = { "bad_label/x": true };
     expect(
-      grade({ jsonrpc: "2.0", method: "notifications/message", params: { _meta } })
-        .status
+      grade({
+        jsonrpc: "2.0",
+        method: "notifications/message",
+        params: { _meta },
+      }).status
     ).toBe("failed");
     expect(
       grade({
@@ -319,9 +322,9 @@ describe("audit 6 metadata prefix labels", () => {
   });
 
   it("does not grade metadata in a non-JSON-RPC gateway body", () => {
-    expect(
-      grade({ result: { _meta: { "bad_label/x": true } } })
-    ).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
+    expect(grade({ result: { _meta: { "bad_label/x": true } } })).toMatchObject(
+      { status: "skipped", skipReason: "not-applicable" }
+    );
   });
 
   it("leaves label edges, empty labels, key names and arbitrary payloads to their own rules", () => {

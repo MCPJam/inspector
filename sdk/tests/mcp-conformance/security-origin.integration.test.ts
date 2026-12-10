@@ -31,7 +31,9 @@ async function serveStatus(
     let text = "";
     for await (const chunk of req) text += String(chunk);
     bodies.push({
-      rpcMethod: text ? (JSON.parse(text) as { method?: string }).method : undefined,
+      rpcMethod: text
+        ? (JSON.parse(text) as { method?: string }).method
+        : undefined,
       mcpMethod: req.headers["mcp-method"] as string | undefined,
       version: req.headers["mcp-protocol-version"] as string | undefined,
     });
@@ -119,27 +121,30 @@ describe("Origin rejection status by protocol version", () => {
     ["2025-06-18", 200, "failed"],
     ["2025-06-18", 400, "passed"],
     ["2025-06-18", 403, "passed"],
-  ] as const)("%s with HTTP %i is %s", async (protocolVersion, status, verdict) => {
-    const server = await serveStatus(status);
-    try {
-      const config = normalizeMCPConformanceConfig({
-        serverUrl: server.url,
-        protocolVersion,
-        checkTimeout: 3_000,
-      });
-      const results = await runSecurityChecks(
-        { config, serverUrl: server.url, fetchFn: config.fetchFn },
-        SELECTED
-      );
-      expect(results).toHaveLength(1);
-      expect(results[0]).toMatchObject({
-        status: verdict,
-        details: { statusCode: status },
-      });
-    } finally {
-      await server.stop();
+  ] as const)(
+    "%s with HTTP %i is %s",
+    async (protocolVersion, status, verdict) => {
+      const server = await serveStatus(status);
+      try {
+        const config = normalizeMCPConformanceConfig({
+          serverUrl: server.url,
+          protocolVersion,
+          checkTimeout: 3_000,
+        });
+        const results = await runSecurityChecks(
+          { config, serverUrl: server.url, fetchFn: config.fetchFn },
+          SELECTED
+        );
+        expect(results).toHaveLength(1);
+        expect(results[0]).toMatchObject({
+          status: verdict,
+          details: { statusCode: status },
+        });
+      } finally {
+        await server.stop();
+      }
     }
-  });
+  );
 
   it("fails an accepted untrusted request without sending a follow-up", async () => {
     const server = await serveStatus(200);
@@ -382,7 +387,9 @@ describe("Origin probe whose answer has headers but no end", () => {
       );
     });
     server.on("connection", (socket) => sockets.add(socket));
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve)
+    );
     const address = server.address();
     if (address === null || typeof address === "string") {
       throw new Error("Server did not bind to a port");
@@ -491,9 +498,10 @@ describe("Origin rejection on a remote server", () => {
       });
       // The probe, then the control. On 2025-11-25 the handshake the control
       // opened is closed after it.
-      expect(
-        server.requests.slice(0, 2).map(({ origin }) => origin)
-      ).toEqual(["http://evil.example.com", ""]);
+      expect(server.requests.slice(0, 2).map(({ origin }) => origin)).toEqual([
+        "http://evil.example.com",
+        "",
+      ]);
     }
   );
 
@@ -522,9 +530,14 @@ describe("Origin rejection on a remote server", () => {
       });
       expect(result.error?.message).toMatch(/which origins it allows/);
       if (protocolVersion === "2025-11-25") {
-        expect(server.requests.map(({ method }) => method)).toEqual(["POST", "DELETE"]);
+        expect(server.requests.map(({ method }) => method)).toEqual([
+          "POST",
+          "DELETE",
+        ]);
         expect(server.closedSessions).toEqual(["origin-test-session"]);
-        expect(result.details?.handshake).toMatchObject({ sessionCloseStatus: 405 });
+        expect(result.details?.handshake).toMatchObject({
+          sessionCloseStatus: 405,
+        });
       } else {
         expect(server.requests).toHaveLength(1);
       }

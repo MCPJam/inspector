@@ -53,7 +53,7 @@ function wireFetch(rpc: Record<string, unknown[]>): typeof fetch {
           id: body.id,
           error: { code: -32601, message: "unknown method" },
         }),
-        { status: 200, headers: { "content-type": "application/json" } },
+        { status: 200, headers: { "content-type": "application/json" } }
       );
     }
     const index = Math.min(cursors[method] ?? 0, queue.length - 1);
@@ -81,7 +81,7 @@ const WELL_ANNOTATED = {
 
 const findingById = (
   evidence: ReturnType<typeof gradeOpenAIReadiness>,
-  id: string,
+  id: string
 ) => evidence.findings.find((finding) => finding.id === id)!;
 
 describe("the gatherer dials tools/list", () => {
@@ -100,7 +100,7 @@ describe("the gatherer dials tools/list", () => {
 
     const result = gradeOpenAIReadiness(evidence);
     expect(findingById(result, "openai.tools.annotations").status).toBe(
-      "satisfied",
+      "satisfied"
     );
   });
 
@@ -138,7 +138,7 @@ describe("the gatherer dials tools/list", () => {
     expect(evidence.toolListingComplete).toBeUndefined();
     expect(
       findingById(gradeOpenAIReadiness(evidence), "openai.tools.annotations")
-        .status,
+        .status
     ).toBe("satisfied");
   });
 
@@ -168,7 +168,7 @@ describe("the gatherer dials tools/list", () => {
     // fails the domain-verification check, and `not-ready` correctly dominates
     // `incomplete` — a real violation is not softened by an unrelated gap.
     const lane = result.lanes.find(
-      (entry) => entry.lane === "directory-policy",
+      (entry) => entry.lane === "directory-policy"
     )!;
     expect(lane.coverage.missingInputs).toContain("toolListing");
     expect(lane.coverage.notEvaluated).toBeGreaterThan(0);
@@ -197,7 +197,7 @@ describe("the gatherer dials tools/list", () => {
     expect(evidence.toolListingError).toBeDefined();
     const finding = findingById(
       gradeOpenAIReadiness(evidence),
-      "openai.tools.annotations",
+      "openai.tools.annotations"
     );
     expect(finding.status).toBe("not-evaluated");
     expect(finding.notEvaluatedReason).toContain("ECONNRESET");
@@ -225,7 +225,7 @@ describe("model observations in a graded result", () => {
   const envelope = parsedEnvelope.envelope;
 
   async function gradedWithObservations(
-    llmObservations: OpenAIReadinessEvidence["llmObservations"],
+    llmObservations: OpenAIReadinessEvidence["llmObservations"]
   ) {
     const evidence = await gatherOpenAIReadinessEvidence({
       target: TARGET,
@@ -270,7 +270,7 @@ describe("model observations in a graded result", () => {
       expect(lane.status).toBe(before.status);
     }
     expect(withAi.stages.map((stage) => stage.status)).toEqual(
-      without.stages.map((stage) => stage.status),
+      without.stages.map((stage) => stage.status)
     );
   });
 
@@ -317,16 +317,16 @@ describe("model observations in a graded result", () => {
     });
     const report = toConformanceReport(result);
     const advisoryIds = (report.advisories ?? []).map(
-      (advisory) => advisory.id ?? advisory.title,
+      (advisory) => advisory.id ?? advisory.title
     );
     const caseIds = report.groups.flatMap((group) =>
-      group.cases.map((entry) => entry.id ?? entry.name),
+      group.cases.map((entry) => entry.id ?? entry.name)
     );
     expect(
-      advisoryIds.some((id) => String(id).includes("experience.tool-overlap")),
+      advisoryIds.some((id) => String(id).includes("experience.tool-overlap"))
     ).toBe(true);
     expect(
-      caseIds.some((id) => String(id).includes("experience.tool-overlap")),
+      caseIds.some((id) => String(id).includes("experience.tool-overlap"))
     ).toBe(false);
   });
 });

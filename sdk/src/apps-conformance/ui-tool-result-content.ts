@@ -49,17 +49,19 @@ function rawToolResult(
   transcript: RpcTranscript,
   toolName: string,
   sentFrom: number,
-  receivedFrom: number,
+  receivedFrom: number
 ): unknown {
   const requestIds = new Set(
-    transcript.sent.slice(sentFrom).flatMap((message) =>
-      isPlainObject(message) &&
-      message.method === "tools/call" &&
-      isPlainObject(message.params) &&
-      message.params.name === toolName
-        ? [String(message.id)]
-        : [],
-    ),
+    transcript.sent
+      .slice(sentFrom)
+      .flatMap((message) =>
+        isPlainObject(message) &&
+        message.method === "tools/call" &&
+        isPlainObject(message.params) &&
+        message.params.name === toolName
+          ? [String(message.id)]
+          : []
+      )
   );
   const results = transcript.received
     .slice(receivedFrom)
@@ -68,7 +70,7 @@ function rawToolResult(
       requestIds.has(String(message.id)) &&
       "result" in message
         ? [message.result]
-        : [],
+        : []
     );
   return results.at(-1);
 }
@@ -83,7 +85,7 @@ export async function callUiToolFixtures(
   fixtures: readonly MCPAppsToolCallFixture[],
   uiToolNames: ReadonlySet<string>,
   transcript: RpcTranscript,
-  signal?: AbortSignal,
+  signal?: AbortSignal
 ): Promise<UiToolCallOutcome[]> {
   const outcomes: UiToolCallOutcome[] = [];
   for (const fixture of fixtures) {
@@ -98,7 +100,7 @@ export async function callUiToolFixtures(
         serverId,
         fixture.toolName,
         fixture.arguments ?? {},
-        { signal },
+        { signal }
       );
       outcomes.push({ toolName: fixture.toolName, result: raw() ?? parsed });
     } catch (error) {
@@ -108,7 +110,7 @@ export async function callUiToolFixtures(
       outcomes.push(
         result === undefined
           ? { toolName: fixture.toolName, error }
-          : { toolName: fixture.toolName, result },
+          : { toolName: fixture.toolName, result }
       );
     }
   }
@@ -131,7 +133,7 @@ const quoted = (names: readonly string[]) =>
 
 /** Grade the calls already made. No I/O. */
 export function gradeUiToolResultContent(
-  input: UiToolResultContentInput,
+  input: UiToolResultContentInput
 ): MCPAppsCheckResult {
   const id = UI_TOOL_RESULT_CONTENT_CHECK;
   const startedAt = Date.now();
@@ -143,14 +145,14 @@ export function gradeUiToolResultContent(
       : skippedResult(
           id,
           "could-not-run",
-          `tools/list failed: ${errorMessage(toolsError)}`,
+          `tools/list failed: ${errorMessage(toolsError)}`
         );
   }
   if (uiToolNames.length === 0) {
     return skippedResult(
       id,
       "not-applicable",
-      "Skipping check because no tool links a UI resource",
+      "Skipping check because no tool links a UI resource"
     );
   }
   if (fixtures.length === 0) {
@@ -158,7 +160,7 @@ export function gradeUiToolResultContent(
       id,
       "not-applicable",
       "No tool call was given, so no UI tool was called. To run this check, pick a UI tool that is safe to call.",
-      { uiTools: uiToolNames },
+      { uiTools: uiToolNames }
     );
   }
 
@@ -170,7 +172,7 @@ export function gradeUiToolResultContent(
       id,
       "could-not-run",
       `${quoted(notUiTools)} ${notUiTools.length === 1 ? "is not a UI tool" : "are not UI tools"} on this server, so no UI tool's result was seen. Pick a tool that links a UI resource: ${quoted(uiToolNames)}.`,
-      { toolCalls: named, uiTools: uiToolNames },
+      { toolCalls: named, uiTools: uiToolNames }
     );
   }
 
@@ -199,22 +201,20 @@ export function gradeUiToolResultContent(
       result.resultType !== "complete"
     ) {
       unrun.push(
-        `"${toolName}" answered ${result.resultType} instead of a finished result`,
+        `"${toolName}" answered ${result.resultType} instead of a finished result`
       );
       continue;
     }
     if (result.isError === true) {
       unrun.push(
-        `"${toolName}" returned an error result (isError: true), so its normal result was not seen. Give arguments the tool accepts.`,
+        `"${toolName}" returned an error result (isError: true), so its normal result was not seen. Give arguments the tool accepts.`
       );
       continue;
     }
     if (!("content" in result)) {
       violations.push(`Tool ${toolName} returned a result with no content`);
     } else if (!Array.isArray(result.content)) {
-      violations.push(
-        `Tool ${toolName} returned content that is not an array`,
-      );
+      violations.push(`Tool ${toolName} returned content that is not an array`);
     } else if (result.content.length === 0) {
       violations.push(`Tool ${toolName} returned an empty content array`);
     } else {
@@ -234,7 +234,7 @@ export function gradeUiToolResultContent(
       violations.length === 1
         ? `${violations[0]}. A UI tool must still return at least one content item.`
         : `${violations.length} UI tool results have no content. A UI tool must still return at least one content item.`,
-      { violations, ...details },
+      { violations, ...details }
     );
   }
   if (loginRefusal) {
@@ -247,7 +247,7 @@ export function gradeUiToolResultContent(
       unrun.length > 0
         ? unrun.join("; ")
         : "No UI tool call was made, so no UI tool's result was seen",
-      details,
+      details
     );
   }
   return passedResult(id, durationMs, details);

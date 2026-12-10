@@ -44,7 +44,7 @@ export const NEW_CONFORMANCE_CHECK_IDS: Record<
  */
 export function isNewCheckId(
   id: string,
-  newIds: readonly string[] = Object.values(NEW_CONFORMANCE_CHECK_IDS).flat(),
+  newIds: readonly string[] = Object.values(NEW_CONFORMANCE_CHECK_IDS).flat()
 ): boolean {
   return newIds.includes(id);
 }
@@ -53,7 +53,7 @@ export function isNewCheckId(
 export function visibleCheckIds<Main extends string, New extends string>(
   mainIds: readonly Main[],
   newIds: readonly New[],
-  newChecks: boolean | undefined,
+  newChecks: boolean | undefined
 ): (Main | New)[] {
   return newChecks === true ? [...mainIds, ...newIds] : [...mainIds];
 }
@@ -63,7 +63,7 @@ export function isVisibleCheckId(
   id: string,
   mainIds: readonly string[],
   newIds: readonly string[],
-  newChecks: boolean | undefined,
+  newChecks: boolean | undefined
 ): boolean {
   return mainIds.includes(id) || (newChecks === true && newIds.includes(id));
 }
@@ -72,7 +72,7 @@ export function isVisibleCheckId(
 export function withoutHiddenCheckIds<Id extends string>(
   ids: Iterable<Id>,
   newIds: readonly string[],
-  newChecks: boolean | undefined,
+  newChecks: boolean | undefined
 ): Id[] {
   const all = [...ids];
   return newChecks === true ? all : all.filter((id) => !newIds.includes(id));
@@ -88,7 +88,7 @@ export function visibleMcpTasksCheckIds(newChecks: boolean | undefined) {
   return visibleCheckIds(
     MCP_TASKS_CHECK_IDS,
     NEW_MCP_TASKS_CHECK_IDS,
-    newChecks,
+    newChecks
   );
 }
 

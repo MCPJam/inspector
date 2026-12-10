@@ -137,10 +137,7 @@ describe("evalTestFromPlatformCase", () => {
       try {
         evalTestFromPlatformCase(
           evalCase({
-            steps: [
-              { id: "s1", kind: "prompt", prompt: "go" },
-              step as never,
-            ],
+            steps: [{ id: "s1", kind: "prompt", prompt: "go" }, step as never],
           })
         );
       } catch (error) {
@@ -178,7 +175,9 @@ describe("evalTestFromPlatformCase", () => {
     expect(() =>
       evalTestFromPlatformCase(
         evalCase({
-          steps: [{ id: "s1", kind: "assert", assertion: { type: "noToolErrors" } }],
+          steps: [
+            { id: "s1", kind: "assert", assertion: { type: "noToolErrors" } },
+          ],
         })
       )
     ).toThrow(/no prompt steps/);
@@ -455,7 +454,11 @@ describe("scenarioContentHash", () => {
             prompt: "Ask for a refund",
             cosmeticServerField: "new in v9",
           },
-          { id: "ALSO_RENAMED", kind: "assert", assertion: { type: "noToolErrors" } },
+          {
+            id: "ALSO_RENAMED",
+            kind: "assert",
+            assertion: { type: "noToolErrors" },
+          },
         ] as never,
       })
     ).toBe(hash);
@@ -619,7 +622,11 @@ describe("the lock", () => {
 
     expect(verifyCorpusLock(locked, fresh)).toEqual([
       { kind: "caseAdded", scenarioKey: "external:added", title: "New" },
-      { kind: "contentChanged", scenarioKey: "external:edited", title: "Edited" },
+      {
+        kind: "contentChanged",
+        scenarioKey: "external:edited",
+        title: "Edited",
+      },
       // Sorted by scenarioKey: "regraded" precedes "removed".
       {
         kind: "evaluationConfigChanged",
@@ -712,9 +719,9 @@ describe("guards the reviewers found", () => {
     // inherited check and be graded with matcher defaults — so its
     // evaluationConfigHash would differ and `--frozen` would report drift on a
     // case nobody touched.
-    expect(offline.cases[0].test.getConfig().predicates?.map((p) => p.type)).toEqual(
-      ["noToolErrors"]
-    );
+    expect(
+      offline.cases[0].test.getConfig().predicates?.map((p) => p.type)
+    ).toEqual(["noToolErrors"]);
     expect(offline.cases[0].test.getConfig().matchOptions).toEqual({
       toolCallOrder: "strict",
     });
@@ -748,7 +755,10 @@ describe("toolCalledWith conversion preserves what it cannot express", () => {
     expect(config.predicates ?? []).toEqual([]);
   });
 
-  const UNEXPRESSIBLE: Array<{ label: string; assertion: Record<string, unknown> }> = [
+  const UNEXPRESSIBLE: Array<{
+    label: string;
+    assertion: Record<string, unknown>;
+  }> = [
     {
       label: "minCount > 1",
       assertion: {
@@ -803,7 +813,9 @@ describe("toolCalledWith conversion preserves what it cannot express", () => {
       args: { args: {}, argumentMatching: "partial" },
       minCount: 1,
     });
-    expect(config.expectedToolCalls).toEqual([{ toolName: "t", arguments: {} }]);
+    expect(config.expectedToolCalls).toEqual([
+      { toolName: "t", arguments: {} },
+    ]);
     // Converted, so it must NOT also linger as a predicate — that would grade
     // the same assertion twice.
     expect(config.predicates ?? []).toEqual([]);
@@ -811,7 +823,10 @@ describe("toolCalledWith conversion preserves what it cannot express", () => {
 });
 
 describe("a negative case cannot assert a tool call, however it is expressed", () => {
-  const CONTRADICTIONS: Array<{ label: string; assertion: Record<string, unknown> }> = [
+  const CONTRADICTIONS: Array<{
+    label: string;
+    assertion: Record<string, unknown>;
+  }> = [
     {
       label: "a plain assertion (would convert to an expectation)",
       assertion: {

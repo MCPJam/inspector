@@ -7,7 +7,10 @@ import {
   type SessionCaseMessage,
 } from "../contract/session-case.js";
 import { resolveProjectOrThrow } from "./operation-support.js";
-import type { PlatformOperation, PlatformOperationContext } from "./operations.js";
+import type {
+  PlatformOperation,
+  PlatformOperationContext,
+} from "./operations.js";
 import { derivePermalinks } from "./permalinks.js";
 import type { PlatformChatMessage, PlatformChatSessionTrace } from "./types.js";
 
@@ -17,15 +20,32 @@ const TITLE_CHARS = 80;
 const MAX_TRACE_TURNS = 20;
 
 const proposeEvalCaseInput = z.object({
-  session: z.string().trim().min(1).describe("The chat or goal-run session ID to turn into a case."),
-  project: z.string().trim().min(1).optional().describe("Project name or ID. Defaults to the session's project."),
+  session: z
+    .string()
+    .trim()
+    .min(1)
+    .describe("The chat or goal-run session ID to turn into a case."),
+  project: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe("Project name or ID. Defaults to the session's project."),
   promptIndex: z
     .number()
     .int()
     .nonnegative()
     .optional()
-    .describe("Compile only the turn this prompt opened (0-based over the session's user messages). Omit for the whole session."),
-  title: z.string().trim().min(1).max(200).optional().describe("The case title. Defaults to the first prompt."),
+    .describe(
+      "Compile only the turn this prompt opened (0-based over the session's user messages). Omit for the whole session."
+    ),
+  title: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe("The case title. Defaults to the first prompt."),
 });
 export type ProposeEvalCaseInput = z.infer<typeof proposeEvalCaseInput>;
 
@@ -56,14 +76,25 @@ export interface SessionCaseRead {
  * the script and what happened as checks. Read-only; save the case with
  * `create_eval_case` (or `update_eval_case`), passing the proposal's fields.
  */
-export const proposeEvalCaseOperation: PlatformOperation<ProposeEvalCaseInput, ProposedEvalCase> = {
+export const proposeEvalCaseOperation: PlatformOperation<
+  ProposeEvalCaseInput,
+  ProposedEvalCase
+> = {
   name: "propose_eval_case",
   title: "Propose an eval case from a session",
   description:
     "Turn a Playground chat or goal-run session into a proposed eval case: its prompts, the replies and approvals the person gave (each approval rule capped at the calls to its tool the recording let run), app clicks and typing, the tool calls each prompt made, and proposed checks the recording satisfies. Returns { case, proposals, notes }. Read-only: save with create_eval_case.",
   readOnly: true,
   permalink: derivePermalinks((result) =>
-    result.projectId ? [{ type: "chat_session", id: result.sessionId, projectId: result.projectId }] : []
+    result.projectId
+      ? [
+          {
+            type: "chat_session",
+            id: result.sessionId,
+            projectId: result.projectId,
+          },
+        ]
+      : []
   ),
   inputSchema: proposeEvalCaseInput,
   async execute(input, context) {
@@ -72,7 +103,11 @@ export const proposeEvalCaseOperation: PlatformOperation<ProposeEvalCaseInput, P
       : undefined;
     const read = await readSessionForCase(context, input.session, projectId);
     const { issues: _issues, ...compiled } = compileSessionRead(read, input);
-    return { sessionId: read.sessionId, projectId: read.projectId, ...compiled };
+    return {
+      sessionId: read.sessionId,
+      projectId: read.projectId,
+      ...compiled,
+    };
   },
 };
 
@@ -84,13 +119,16 @@ export async function readSessionForCase(
   context: PlatformOperationContext,
   sessionId: string,
   projectId: string | undefined,
-  serverNames: (projectId: string) => Promise<ReadonlyMap<string, string>> = (id) =>
-    readServerNames(context, id)
+  serverNames: (projectId: string) => Promise<ReadonlyMap<string, string>> = (
+    id
+  ) => readServerNames(context, id)
 ): Promise<SessionCaseRead> {
   const transcript = await readMessages(context, sessionId, projectId);
   const trace = await readTrace(context, sessionId, projectId);
   const sessionProjectId = trace.projectId ?? projectId ?? null;
-  const names = sessionProjectId ? await serverNames(sessionProjectId) : new Map<string, string>();
+  const names = sessionProjectId
+    ? await serverNames(sessionProjectId)
+    : new Map<string, string>();
   return {
     ...transcript,
     sessionId: trace.sessionId,
@@ -118,11 +156,18 @@ export function compileSessionRead(
     // reach, and the servers its named calls used don't prove a call that
     // names none went to one of them.
     toolCallServers: read.toolCallServers,
-    ...(options.promptIndex !== undefined && { promptIndex: options.promptIndex }),
+    ...(options.promptIndex !== undefined && {
+      promptIndex: options.promptIndex,
+    }),
   });
   if (!options.title) {
-    const firstPrompt = compiled.case.steps.find((step) => step.kind === "prompt");
-    const title = firstPrompt?.kind === "prompt" ? titleFrom(firstPrompt.prompt) : undefined;
+    const firstPrompt = compiled.case.steps.find(
+      (step) => step.kind === "prompt"
+    );
+    const title =
+      firstPrompt?.kind === "prompt"
+        ? titleFrom(firstPrompt.prompt)
+        : undefined;
     if (title) compiled.case.title = title;
   }
   const note = (code: SessionCaseIssueCode, message: string) => {
@@ -133,11 +178,17 @@ export function compileSessionRead(
   // spans come from the latest turns only, so a call none of the others
   // names may be in a turn that wasn't read.
   if (trace.turnCount > trace.turns.length && read.unnamedCalls > 0) {
-    note("spans_partial", `Servers were read from the last ${trace.turns.length} of ${trace.turnCount} turns. Name the server of any earlier call before running the case frozen.`);
+    note(
+      "spans_partial",
+      `Servers were read from the last ${trace.turns.length} of ${trace.turnCount} turns. Name the server of any earlier call before running the case frozen.`
+    );
   }
   if (read.unread) {
     const of = read.total === null ? "" : ` of ${read.total}`;
-    note("transcript_unread", `Only the first ${messages.length}${of} messages were read, so later prompts are left out of this case.`);
+    note(
+      "transcript_unread",
+      `Only the first ${messages.length}${of} messages were read, so later prompts are left out of this case.`
+    );
   }
   return compiled;
 }
@@ -146,7 +197,12 @@ async function readMessages(
   context: PlatformOperationContext,
   sessionId: string,
   projectId: string | undefined
-): Promise<Pick<SessionCaseRead, "goalRunId" | "messages" | "unread" | "total" | "cutMessages">> {
+): Promise<
+  Pick<
+    SessionCaseRead,
+    "goalRunId" | "messages" | "unread" | "total" | "cutMessages"
+  >
+> {
   const messages: SessionCaseMessage[] = [];
   let afterMessageIndex: number | undefined;
   let total: number | null = null;
@@ -154,10 +210,16 @@ async function readMessages(
   let cutMessages = 0;
   for (let page = 0; page < MAX_MESSAGE_PAGES; page++) {
     const detail = await context.client.getChatSession(
-      { sessionId, projectId, ...(afterMessageIndex !== undefined && { afterMessageIndex }) },
+      {
+        sessionId,
+        projectId,
+        ...(afterMessageIndex !== undefined && { afterMessageIndex }),
+      },
       { signal: context.signal }
     );
-    messages.push(...detail.messages.map(({ role, content }) => ({ role, content })));
+    messages.push(
+      ...detail.messages.map(({ role, content }) => ({ role, content }))
+    );
     cutMessages += detail.messages.filter(cutForReplay).length;
     total = detail.messageCount;
     goalRunId = detail.goalRunId ?? goalRunId;
@@ -183,7 +245,10 @@ function cutForReplay(message: PlatformChatMessage): boolean {
   const parts = Array.isArray(message.content) ? message.content : [];
   return message.truncatedFields.some(({ path }) => {
     const index = /^(?:content)?\[(\d+)\]/.exec(path)?.[1];
-    const part = index === undefined ? undefined : (parts[Number(index)] as { type?: unknown } | undefined);
+    const part =
+      index === undefined
+        ? undefined
+        : (parts[Number(index)] as { type?: unknown } | undefined);
     return index === undefined || part?.type === "tool-call";
   });
 }
@@ -195,13 +260,25 @@ function readTrace(
   projectId: string | undefined
 ): Promise<PlatformChatSessionTrace> {
   return context.client.getChatSessionTrace(
-    { sessionId, projectId, limit: MAX_TRACE_TURNS, includeSpans: true, includeAppRecording: true },
+    {
+      sessionId,
+      projectId,
+      limit: MAX_TRACE_TURNS,
+      includeSpans: true,
+      includeAppRecording: true,
+    },
     { signal: context.signal }
   );
 }
 
-async function readServerNames(context: PlatformOperationContext, projectId: string) {
-  const page = await context.client.listProjectServers({ projectId }, { signal: context.signal });
+async function readServerNames(
+  context: PlatformOperationContext,
+  projectId: string
+) {
+  const page = await context.client.listProjectServers(
+    { projectId },
+    { signal: context.signal }
+  );
   return new Map(page.items.map((server) => [server.id, server.name]));
 }
 
@@ -268,10 +345,14 @@ function callServers(
   };
 }
 
-function interactionsFrom(trace: PlatformChatSessionTrace): SessionCaseInteraction[] {
+function interactionsFrom(
+  trace: PlatformChatSessionTrace
+): SessionCaseInteraction[] {
   const recording = trace.appRecording;
   if (!recording) return [];
-  const appTool = new Map(recording.apps.map((app) => [app.toolCallId, app.toolName]));
+  const appTool = new Map(
+    recording.apps.map((app) => [app.toolCallId, app.toolName])
+  );
   return recording.actions.map((action) => ({
     ...action,
     toolName: appTool.get(action.toolCallId),

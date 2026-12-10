@@ -23,13 +23,17 @@ import type { OAuthStepInfo } from "../oauth/state-machines/shared/step-metadata
 
 import { NEW_OAUTH_CHECK_IDS } from "../conformance-new-check-ids.js";
 
-export const OAUTH_TOKEN_VALIDATION_CHECK_ID = "oauth_token_validated_before_processing";
+export const OAUTH_TOKEN_VALIDATION_CHECK_ID =
+  "oauth_token_validated_before_processing";
 /** S100. Its metadata entry is `alwaysUnscored` until a profile scores it. */
-export const OAUTH_AS_METADATA_JSON_OBJECT_CHECK_ID = "oauth_as_metadata_json_object";
+export const OAUTH_AS_METADATA_JSON_OBJECT_CHECK_ID =
+  "oauth_as_metadata_json_object";
 /** S099. Its metadata entry is `alwaysUnscored` until a profile scores it. */
-export const OAUTH_AS_METADATA_CONTENT_TYPE_CHECK_ID = "oauth_as_metadata_content_type";
+export const OAUTH_AS_METADATA_CONTENT_TYPE_CHECK_ID =
+  "oauth_as_metadata_content_type";
 /** S103. Its metadata entry is `alwaysUnscored` until a profile scores it. */
-export const OAUTH_AS_METADATA_ISSUER_MATCH_CHECK_ID = "oauth_as_metadata_issuer_match";
+export const OAUTH_AS_METADATA_ISSUER_MATCH_CHECK_ID =
+  "oauth_as_metadata_issuer_match";
 
 export type OAuthConformanceCheckId =
   // Checks behind the `conformance-new-checks` flag.
@@ -153,7 +157,8 @@ export const CONFORMANCE_CHECK_METADATA: Record<
   oauth_authorization_response_single_code: {
     title: "OAuth Check: One Authorization Code",
     alwaysUnscored: true,
-    summary: "Check that the OAuth callback does not repeat the code parameter.",
+    summary:
+      "Check that the OAuth callback does not repeat the code parameter.",
     teachableMoments: [],
   },
   oauth_authorization_response_single_state: {
@@ -166,7 +171,8 @@ export const CONFORMANCE_CHECK_METADATA: Record<
   oauth_token_response_no_store: {
     title: "OAuth Check: Token Response Cache-Control",
     alwaysUnscored: true,
-    summary: "Check that a successful OAuth token response includes the Cache-Control: no-store directive.",
+    summary:
+      "Check that a successful OAuth token response includes the Cache-Control: no-store directive.",
     teachableMoments: [
       "OAuth 2.1 §3.2.3 requires no-store so HTTP caches do not store responses that contain tokens.",
     ],
@@ -190,7 +196,8 @@ export const CONFORMANCE_CHECK_METADATA: Record<
   oauth_as_metadata_status: {
     title: "Authorization Server Metadata Status",
     alwaysUnscored: true,
-    summary: "Check that the authorization server returns HTTP 200 with its discovery metadata.",
+    summary:
+      "Check that the authorization server returns HTTP 200 with its discovery metadata.",
     teachableMoments: [],
   },
   oauth_as_endpoints_https: {
@@ -277,9 +284,9 @@ export const CONFORMANCE_CHECK_METADATA: Record<
 
 export const OAUTH_PENDING_CHECK_IDS: ReadonlySet<OAuthConformanceCheckId> =
   new Set(
-    (Object.keys(CONFORMANCE_CHECK_METADATA) as OAuthConformanceCheckId[]).filter(
-      (id) => CONFORMANCE_CHECK_METADATA[id].alwaysUnscored,
-    ),
+    (
+      Object.keys(CONFORMANCE_CHECK_METADATA) as OAuthConformanceCheckId[]
+    ).filter((id) => CONFORMANCE_CHECK_METADATA[id].alwaysUnscored)
   );
 
 /**
@@ -423,10 +430,7 @@ export type OAuthSkipReason = ConformanceSkipReason;
  * expresses.
  */
 export type OAuthRunOutcome =
-  | "passed"
-  | "failed"
-  | "incomplete"
-  | "not-applicable";
+  "passed" | "failed" | "incomplete" | "not-applicable";
 
 export interface StepResult {
   intrusiveness?: "active" | "passive";
@@ -515,7 +519,7 @@ export interface TrackedRequestOptions {
 
 export type TrackedRequestFn = (
   request: OAuthHttpRequest,
-  options?: TrackedRequestOptions,
+  options?: TrackedRequestOptions
 ) => Promise<OAuthRequestResult>;
 
 export interface AuthorizationCodeResult {

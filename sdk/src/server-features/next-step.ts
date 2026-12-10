@@ -31,7 +31,7 @@ export function isProbeGradedCheck(ref: ConformanceCheckRef): boolean {
 /** Whether this surface can run a check that maps to the feature. */
 export function hasRunnableCheck(
   featureId: string,
-  checksOffered: readonly ConformanceSuiteKey[] | undefined,
+  checksOffered: readonly ConformanceSuiteKey[] | undefined
 ): boolean {
   return checksForFeature(featureId).some((ref) => {
     if (!checksOffered) return true;
@@ -60,14 +60,15 @@ type StepSource = Exclude<
 function stepFor(
   source: StepSource,
   feature: FeatureDefinition,
-  input: ServerFeatureEvidenceInput,
+  input: ServerFeatureEvidenceInput
 ): NextStep | null {
   const rules = feature.assessment;
   switch (source) {
     case "declared":
       return rules.declared && !input.declared
         ? {
-            reason: "Nothing was captured for this yet. Reconnect to capture it.",
+            reason:
+              "Nothing was captured for this yet. Reconnect to capture it.",
             nextAction: "reconnect",
           }
         : null;
@@ -87,7 +88,8 @@ function stepFor(
     case "checked":
       return hasRunnableCheck(feature.id, input.checksOffered)
         ? {
-            reason: "Only a conformance run can show this. Run checks to test it.",
+            reason:
+              "Only a conformance run can show this. Run checks to test it.",
             nextAction: "run-checks",
           }
         : null;
@@ -102,7 +104,10 @@ function stepFor(
       // MCPJam records the summary when an interactive OAuth sign-in to this
       // server completes; reconnecting with saved tokens does not.
       return rules.oauthFlow && !input.oauthFlow
-        ? { reason: "Recorded the next time you sign in to this server with OAuth." }
+        ? {
+            reason:
+              "Recorded the next time you sign in to this server with OAuth.",
+          }
         : null;
   }
 }
@@ -110,12 +115,12 @@ function stepFor(
 /** False only when the connection's era is known and is not the one traffic can show. */
 function observableHere(
   feature: FeatureDefinition,
-  input: ServerFeatureEvidenceInput,
+  input: ServerFeatureEvidenceInput
 ): boolean {
   const only = feature.assessment.observableEra;
   if (!only) return true;
   const era = protocolEra(
-    input.context?.protocolVersion ?? input.declared?.surface.protocolVersion,
+    input.context?.protocolVersion ?? input.declared?.surface.protocolVersion
   );
   return era === "unknown" || era === only;
 }
@@ -134,7 +139,7 @@ const FALLBACK_ORDER: readonly StepSource[] = [
  */
 export function nextStepFor(
   feature: FeatureDefinition,
-  input: ServerFeatureEvidenceInput,
+  input: ServerFeatureEvidenceInput
 ): NextStep {
   const primary = feature.assessment.primary;
   const order: readonly StepSource[] =
@@ -145,6 +150,7 @@ export function nextStepFor(
     .map((source) => stepFor(source, feature, input))
     .filter((step): step is NextStep => step !== null);
   return (
-    steps.find((step) => step.nextAction) ?? steps[0] ?? { reason: CANNOT_CHECK_YET }
+    steps.find((step) => step.nextAction) ??
+    steps[0] ?? { reason: CANNOT_CHECK_YET }
   );
 }

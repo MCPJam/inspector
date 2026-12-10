@@ -72,7 +72,7 @@ function ipv6ToHextets(input: string): number[] | null {
   const dotted = s.match(/^(.*:)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (dotted) {
     const o = [dotted[2], dotted[3], dotted[4], dotted[5]].map((x) =>
-      parseInt(x, 10),
+      parseInt(x, 10)
     );
     if (o.some((n) => n < 0 || n > 255)) return null;
     s = `${dotted[1]}${((o[0] << 8) | o[1]).toString(16)}:${(
@@ -210,9 +210,7 @@ function isNeverDialableIpv4(ip: string): boolean {
 }
 
 function isNeverDialableEmbeddedIpv4(h6: number, h7: number): boolean {
-  return isNeverDialableIpv4(
-    `${h6 >> 8}.${h6 & 0xff}.${h7 >> 8}.${h7 & 0xff}`,
-  );
+  return isNeverDialableIpv4(`${h6 >> 8}.${h6 & 0xff}.${h7 >> 8}.${h7 & 0xff}`);
 }
 
 function isNeverDialableIpv6(input: string): boolean {
@@ -314,7 +312,7 @@ export class OAuthOutboundUrlBlockedError extends Error {
   constructor(
     url: string,
     reason: "invalid-url" | "invalid-scheme" | "private-host",
-    message: string,
+    message: string
   ) {
     super(message);
     this.name = "OAuthOutboundUrlBlockedError";
@@ -341,7 +339,7 @@ export class OAuthOutboundUrlBlockedError extends Error {
  */
 export function assertOutboundOAuthUrlAllowed(
   rawUrl: string,
-  options: { allowLoopback?: boolean; allowPrivateNetwork?: boolean } = {},
+  options: { allowLoopback?: boolean; allowPrivateNetwork?: boolean } = {}
 ): URL {
   let url: URL;
   try {
@@ -350,7 +348,7 @@ export function assertOutboundOAuthUrlAllowed(
     throw new OAuthOutboundUrlBlockedError(
       rawUrl,
       "invalid-url",
-      "Outbound OAuth fetch URL is not a valid absolute URL",
+      "Outbound OAuth fetch URL is not a valid absolute URL"
     );
   }
 
@@ -358,7 +356,7 @@ export function assertOutboundOAuthUrlAllowed(
     throw new OAuthOutboundUrlBlockedError(
       rawUrl,
       "invalid-scheme",
-      `Outbound OAuth fetch must be http(s); got "${url.protocol}"`,
+      `Outbound OAuth fetch must be http(s); got "${url.protocol}"`
     );
   }
 
@@ -370,7 +368,7 @@ export function assertOutboundOAuthUrlAllowed(
     throw new OAuthOutboundUrlBlockedError(
       rawUrl,
       "private-host",
-      `Refusing outbound OAuth fetch to link-local or cloud-metadata host "${host}"`,
+      `Refusing outbound OAuth fetch to link-local or cloud-metadata host "${host}"`
     );
   }
 
@@ -385,7 +383,7 @@ export function assertOutboundOAuthUrlAllowed(
     throw new OAuthOutboundUrlBlockedError(
       rawUrl,
       "private-host",
-      `Refusing outbound OAuth fetch to loopback host "${host}" (no loopback opt-in)`,
+      `Refusing outbound OAuth fetch to loopback host "${host}" (no loopback opt-in)`
     );
   }
 
@@ -393,7 +391,7 @@ export function assertOutboundOAuthUrlAllowed(
     throw new OAuthOutboundUrlBlockedError(
       rawUrl,
       "private-host",
-      `Refusing outbound OAuth fetch to private/reserved host "${host}"`,
+      `Refusing outbound OAuth fetch to private/reserved host "${host}"`
     );
   }
 
