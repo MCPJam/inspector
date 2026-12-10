@@ -20,3 +20,7 @@ article { border-inline-start: 3px solid var(--primary); padding-inline-start: 1
 .report-section button:disabled { opacity: .6; cursor: default; }
 .report-buttons { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
 .report-muted { font-size: .85rem; color: var(--muted-foreground); }
+.report-section .report-check { display:flex; gap:.55rem; align-items:baseline; }
+.report-check input[type=checkbox] { width:auto; accent-color:var(--primary); }
+.report-section details { padding-block:.4rem; }
+.report-section summary { cursor:pointer; font-weight:600; }

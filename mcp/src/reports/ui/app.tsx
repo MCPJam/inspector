@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@mcpjam/design-system/button";
+import { Goals } from "./goals";
 import { Inventory } from "./inventory";
 import { ResearchForm, type ResearchRequest } from "./research-form";
 import { createRoot } from "react-dom/client";
@@ -10,7 +11,7 @@ import "@mcpjam/design-system/tokens.css";
 import "./style.css";
 
 type Row = Pick<PlatformReport, "projectId" | "reportId" | "productName" | "step" | "latestVersion">;
-type Location = { view?: "status" | "workspace" | "library" | "start"; start?: ResearchRequest; report?: Row; version?: number | null;
+type Location = { view?: "status" | "workspace" | "library" | "start"; start?: ResearchRequest; report?: Row; version?: number | null; workload?: {goals:number;clients:number;sessions:number}; planningRevision?:number;
   projects?: { id: string; name: string }[]; projectId?: string; reports?: Row[] };
 const info = { name: "MCPJam Reports", version: "1.0.0" };
 const capabilities = { experimental: {}, availableDisplayModes: ["inline", "fullscreen"] as ("inline" | "fullscreen")[] };
@@ -82,7 +83,7 @@ export function ReportsApp() {
     <h1>{row?.productName ?? "Evaluation reports"}</h1>
     {(error || connectionError) && <p role="alert">{error || connectionError?.message}</p>}
     {busy && <p role="status">Loading report…</p>}
-    {location.view === "status" && row && <><p>{row.step.replaceAll("_", " ")}</p><button onClick={expand}>Open full report</button></>}
+    {location.view === "status" && row && <><p>{row.step.replaceAll("_", " ")}</p>{location.workload&&<p>{location.workload.goals} goals across {location.workload.clients} clients. {location.workload.sessions} planned swarm sessions plus one conformance run.</p>}<button onClick={expand}>Open full report</button></>}
     {app && location.view === "start" && (location.start?.projectId || location.projectId) && <ResearchForm
       key={location.start?.idempotencyKey ?? location.projectId} app={app} projectId={location.start?.projectId ?? location.projectId ?? ""}
       initial={location.start} onStarted={r => setLocation({view:"workspace",report:r})}
@@ -96,6 +97,7 @@ export function ReportsApp() {
     {location.view === "workspace" && <button onClick={() => setRefresh(n => n + 1)}>Refresh report</button>}
     {report && <><p>{report.step.replaceAll("_", " ")}{report.documentVersion && ` · Version ${report.documentVersion}`}</p>
       {app && report.step === "inventory_review" && <Inventory key={report.reportId} app={app} report={report} onRefresh={()=>setRefresh(n=>n+1)}/>}
+      {app && report.step === "goals_review" && <Goals key={report.reportId} app={app} report={report} onRefresh={()=>setRefresh(n=>n+1)}/>}
       {report.step === "coverage" && <p>Research is underway. The sourced features will appear here for review.</p>}
       {report.step === "generation" && <p>The inventory was approved. Personas and goals are being prepared for review.</p>}
       {report.document && <section aria-label="Findings"><h2>Findings</h2>
