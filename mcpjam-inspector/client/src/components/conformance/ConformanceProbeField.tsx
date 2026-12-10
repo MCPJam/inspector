@@ -43,6 +43,8 @@ import {
   LOGS_CHECK,
   INPUT_REQUEST_KEYS_CHECK,
   MISSING_NAME_HEADER_ERROR_CODE_CHECK,
+  MISSING_NAME_HEADER_STATUS_CHECK,
+  PARAM_HEADER_MISMATCH_REJECTED_CHECK,
   PROBE_CHECKS,
   SERVER_REQUESTS_CHECK,
   STREAM_NOTIFICATIONS_CHECK,
@@ -92,12 +94,22 @@ const PROBE_COPY: Record<ConformanceProbeKey, ProbeCopy> = {
 };
 
 /**
- * S128's own field. It may call any tool, so it does not use the output
+ * S128's and S129's own fields. Each may call any tool, so it does not use the output
  * check's words or its list of tools that declare an output schema.
  */
 const MISSING_NAME_HEADER_COPY: ProbeCopy = {
   label: "Tool to call without the Mcp-Name header",
   hint: "Pick a tool that is safe to call. MCPJam calls it once without the Mcp-Name header, and your server must refuse the call.",
+  unsetHint: "Pick a tool to run this check.",
+};
+
+/**
+ * S124's own field. It needs a tool with an x-mcp-header argument, so it has
+ * its own words too.
+ */
+const PARAM_HEADER_MISMATCH_COPY: ProbeCopy = {
+  label: "Tool with a header argument",
+  hint: "Called once. Pick a tool with an x-mcp-header argument and give that argument a value.",
   unsetHint: "Pick a tool to run this check.",
 };
 
@@ -687,7 +699,9 @@ export function ProbeCheckExtra({
       | typeof STREAM_NOTIFICATIONS_CHECK
       | typeof SERVER_REQUESTS_CHECK
       | typeof INPUT_REQUEST_KEYS_CHECK
-      | typeof MISSING_NAME_HEADER_ERROR_CODE_CHECK,
+      | typeof MISSING_NAME_HEADER_ERROR_CODE_CHECK
+      | typeof MISSING_NAME_HEADER_STATUS_CHECK
+      | typeof PARAM_HEADER_MISMATCH_REJECTED_CHECK,
     valid: boolean,
   ) => void;
 }) {
@@ -706,6 +720,8 @@ export function ProbeCheckExtra({
       (key !== "inputRequiredProbe" ||
         (id !== SERVER_REQUESTS_CHECK && id !== INPUT_REQUEST_KEYS_CHECK)) &&
       id !== MISSING_NAME_HEADER_ERROR_CODE_CHECK &&
+      id !== MISSING_NAME_HEADER_STATUS_CHECK &&
+      id !== PARAM_HEADER_MISMATCH_REJECTED_CHECK &&
       (!showLevel || id !== LOG_LEVEL_ADVICE) &&
       checkTitle(id) !== undefined &&
       isPicked(id),
@@ -775,15 +791,23 @@ export function ProbeCheckExtra({
     );
   }
   // S501 and S500 each have their own tool next to the shared input tool,
-  // and S128 next to the output check's tool, with its own words since it
-  // may call any tool.
+  // and S128, S129 and S124 next to the output check's tool, with their own
+  // words since they may call any tool.
   const ownInput = OWN_INPUT_PROBES.find((own) => own.checkId === checkId);
   if (ownInput) {
     const ownKey = ownInput.key;
-    const nameHeader = checkId === MISSING_NAME_HEADER_ERROR_CODE_CHECK;
+    const paramHeader = checkId === PARAM_HEADER_MISMATCH_REJECTED_CHECK;
+    const nameHeader =
+      paramHeader ||
+      checkId === MISSING_NAME_HEADER_ERROR_CODE_CHECK ||
+      checkId === MISSING_NAME_HEADER_STATUS_CHECK;
     return (
       <CheckToolField
-        {...(nameHeader ? { copy: MISSING_NAME_HEADER_COPY } : { probeKey: key })}
+        {...(paramHeader
+          ? { copy: PARAM_HEADER_MISMATCH_COPY }
+          : nameHeader
+            ? { copy: MISSING_NAME_HEADER_COPY }
+            : { probeKey: key })}
         tools={tools}
         inherited={probe}
         override={probes[ownKey]}

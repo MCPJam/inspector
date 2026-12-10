@@ -33,7 +33,6 @@ import {
   sectionState,
 } from "./report-status";
 import {
-  DRAFT_CUTOFF_HOURS,
   draftCutoff,
   waitLines,
   type WaitState,
@@ -66,13 +65,13 @@ function WaitingList({
   const drafting = report.step === "drafting";
   const cutoff = draftCutoff(report);
   let intro =
-    "The draft is written once the swarm run ends and its grading, findings and analysis finish, so it never describes a partial run.";
+    "Drafting starts when the swarm, grading, findings and analysis finish.";
   if (drafting) {
     intro = lines.some((line) => line.state === "missing")
       ? "The cut-off came first, so the draft is written with what exists and says what's missing."
       : "Everything the draft needs has finished.";
   } else if (cutoff) {
-    intro += ` If anything is still going at ${formatWhen(cutoff)}, ${DRAFT_CUTOFF_HOURS} hours after the runs started, the draft is written with what exists.`;
+    intro += ` After ${formatWhen(cutoff)}, the draft uses the results available.`;
   }
   return (
     <section
@@ -145,7 +144,7 @@ function SwarmProgress({
     return (
       <p className="text-sm text-muted-foreground">
         {report.launch?.error
-          ? "The swarm run didn't start."
+          ? "The swarm run is unavailable. Check the launch details and retry."
           : "Starting the swarm run."}
       </p>
     );
@@ -229,7 +228,7 @@ function conformanceText(
       return "Couldn't find the conformance run. Open the Conformance page to check that it still exists.";
     }
     return report.launch?.error
-      ? "The conformance run didn't start."
+      ? "The report is waiting for its conformance run. Check the launch details and retry."
       : "Starting the conformance run.";
   }
   switch (run.status) {

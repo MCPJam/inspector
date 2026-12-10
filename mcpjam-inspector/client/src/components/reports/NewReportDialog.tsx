@@ -102,9 +102,7 @@ export function NewReportDialog({
           <DialogHeader>
             <DialogTitle>New report</DialogTitle>
             <DialogDescription>
-              MCPJam reads the product's website, drafts personas and goals,
-              then runs a swarm and a conformance run. You review the work at
-              three checkpoints.
+              Choose a server and enter its product website to start the coverage search.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
