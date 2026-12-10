@@ -3,14 +3,17 @@
 // URI string was inserted to create the URL used to retrieve the metadata.
 // If these values are not identical, the data contained in the response
 // MUST NOT be used."
+// OpenID Connect Discovery §4.3 states the same rule for documents at
+// /.well-known/openid-configuration.
 // MCP binds authorization servers to RFC 8414 from 2025-06-18
 // (basic/authorization: "Authorization servers MUST provide OAuth 2.0
 // Authorization Server Metadata"). From 2025-11-25 OpenID Connect Discovery
-// is an alternative, and a document found only there is not graded here.
-// 2026-07-28 restates the rule for clients (authorization-server-discovery:
-// "the `issuer` value in the document MUST be identical to the issuer
-// identifier used to construct the well-known URL"), and its state machine
-// already refuses such metadata, so discovery fails there too.
+// is an alternative, so a document found there is graded under its §4.3.
+// 2026-07-28 restates the rule for clients and names both sections
+// (authorization-server-discovery: "the `issuer` value in the document MUST
+// be identical to the issuer identifier used to construct the well-known
+// URL"), and its state machine already refuses such metadata, so discovery
+// fails there too.
 //
 // Grades the document discovery already used, on the responses it recorded:
 // no extra request. "The issuer used for discovery" is the authorization
@@ -46,27 +49,30 @@ const AUTH_NOT_REQUIRED =
   "The server does not require authorization, so there is no authorization server metadata to check.";
 const NO_METADATA =
   "Every authorization server metadata URL returned HTTP 404, so there is no metadata response to check.";
-const OIDC_ONLY =
-  "The authorization server metadata came from OpenID Connect Discovery, not RFC 8414, so this rule does not apply.";
 const COULD_NOT_RUN =
   "Could not read an authorization server metadata document to compare its issuer. Check the discovery responses and try again.";
 
-/** Why `issuer` does not match `expected`; undefined when it is identical. */
+/**
+ * Why `issuer` does not match `expected`; undefined when it is identical.
+ * `rule` is the section the document answers to: RFC 8414 §3.3, or OpenID
+ * Connect Discovery §4.3 for a document at /.well-known/openid-configuration.
+ */
 export function describeIssuerMismatch(
   url: string,
   issuer: unknown,
-  expected: string
+  expected: string,
+  rule: string
 ): string | undefined {
   if (issuer === expected) return undefined;
   const want = JSON.stringify(expected);
   if (typeof issuer !== "string") {
-    return `The authorization server metadata at ${url} has no "issuer" string, so it cannot match the issuer ${want} that discovery built that URL from. RFC 8414 §3.3 requires them to be identical. Set "issuer" to ${want}.`;
+    return `The authorization server metadata at ${url} has no "issuer" string, so it cannot match the issuer ${want} that discovery built that URL from. ${rule} requires them to be identical. Set "issuer" to ${want}.`;
   }
   const slashOnly =
     issuer.replace(/\/$/, "") === expected.replace(/\/$/, "")
       ? " The only difference is a trailing slash."
       : "";
-  return `The authorization server metadata at ${url} has "issuer": ${JSON.stringify(issuer)}, but discovery built that URL from the issuer ${want}. RFC 8414 §3.3 requires them to be identical, compared as exact strings, so clients must not use this metadata.${slashOnly} Set "issuer" to ${want}.`;
+  return `The authorization server metadata at ${url} has "issuer": ${JSON.stringify(issuer)}, but discovery built that URL from the issuer ${want}. ${rule} requires them to be identical, compared as exact strings, so clients must not use this metadata.${slashOnly} Set "issuer" to ${want}.`;
 }
 
 export function gradeAuthorizationServerMetadataIssuerMatch(
@@ -138,13 +144,14 @@ export function gradeAuthorizationServerMetadataIssuerMatch(
   result.httpAttempts = httpAttempts;
   result.http = document ?? httpAttempts.at(-1);
 
-  if (document && issuer && kindByUrl.get(document.request.url) === "oidc") {
-    result.error = { message: OIDC_ONLY };
-  } else if (document && issuer) {
+  if (document && issuer) {
     const mismatch = describeIssuerMismatch(
       document.request.url,
       documentIssuer,
-      issuer
+      issuer,
+      kindByUrl.get(document.request.url) === "oidc"
+        ? "OpenID Connect Discovery §4.3"
+        : "RFC 8414 §3.3"
     );
     delete result.skipReason;
     if (mismatch) {

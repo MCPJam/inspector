@@ -107,8 +107,13 @@ function stepStatus(
   return result.steps.find(({ step }) => step === id)?.status;
 }
 
-function failMessage(url: string, got: string, expected: string) {
-  return `The authorization server metadata at ${url} has "issuer": ${JSON.stringify(got)}, but discovery built that URL from the issuer ${JSON.stringify(expected)}. RFC 8414 §3.3 requires them to be identical, compared as exact strings, so clients must not use this metadata. Set "issuer" to ${JSON.stringify(expected)}.`;
+function failMessage(
+  url: string,
+  got: string,
+  expected: string,
+  rule = "RFC 8414 §3.3"
+) {
+  return `The authorization server metadata at ${url} has "issuer": ${JSON.stringify(got)}, but discovery built that URL from the issuer ${JSON.stringify(expected)}. ${rule} requires them to be identical, compared as exact strings, so clients must not use this metadata. Set "issuer" to ${JSON.stringify(expected)}.`;
 }
 
 describe("oauth_as_metadata_issuer_match", () => {
@@ -347,22 +352,89 @@ describe("oauth_as_metadata_issuer_match", () => {
   });
 
   describe.each(OIDC_VERSIONS)("S2 on %s", (version) => {
-    it("skips when metadata is served only through OpenID Connect Discovery", async () => {
+    it("passes an OpenID Connect Discovery document whose issuer is the URL discovery started from", async () => {
       const server = await startOAuth({
         authorizationServerMetadataPath: "openid-only",
       });
       const { row, result } = await run(server, version);
       expect(row).toMatchObject({
-        status: "skipped",
-        skipReason: "not-applicable",
-        error: {
-          message:
-            "The authorization server metadata came from OpenID Connect Discovery, not RFC 8414, so this rule does not apply.",
+        status: "passed",
+        http: {
+          request: { url: server.origin + OIDC },
+          response: { status: 200, body: { issuer: server.origin } },
         },
-        http: { request: { url: server.origin + OIDC } },
       });
+      expect(row?.error).toBeUndefined();
+      expect(row?.skipReason).toBeUndefined();
       expect(stepStatus(result, DISCOVERY)).toBe("passed");
       expectDiscovery(server, [OAUTH, OIDC]);
+    });
+
+    it("fails an OpenID Connect Discovery document with a different issuer, citing OpenID Connect Discovery §4.3", async () => {
+      const server = await startOAuth({
+        authorizationServerMetadataPath: "openid-only",
+        authorizationServerMetadata: { issuer: "https://other.example" },
+      });
+      const { row, result } = await run(server, version);
+      const message = failMessage(
+        server.origin + OIDC,
+        "https://other.example",
+        server.origin,
+        "OpenID Connect Discovery §4.3"
+      );
+      expect(row).toMatchObject({
+        status: "failed",
+        error: {
+          message:
+            version === "2026-07-28" ? message + DISCOVERY_STOPPED : message,
+        },
+        http: {
+          request: { url: server.origin + OIDC },
+          response: { status: 200, body: { issuer: "https://other.example" } },
+        },
+      });
+      expect(row?.skipReason).toBeUndefined();
+      expectDiscovery(server, [OAUTH, OIDC]);
+      if (version === "2026-07-28") {
+        // Its state machine refuses an OpenID Connect document the same way.
+        const discovery = result.steps.find(
+          ({ step }) => step === REQUEST_METADATA
+        );
+        expect(discovery?.status).toBe("failed");
+        expect(discovery?.error?.message).toContain(
+          `(expected "${server.origin}", got "https://other.example")`
+        );
+        expect(stepStatus(result, DISCOVERY)).toBeUndefined();
+      } else {
+        // 2025-11-25's machine does not compare the issuer, so the flow goes on.
+        expect(stepStatus(result, DISCOVERY)).toBe("passed");
+        expect(stepStatus(result, "complete")).toBe("passed");
+      }
+    });
+  });
+
+  it("fails an OpenID Connect Discovery document with no issuer, citing OpenID Connect Discovery §4.3", async () => {
+    let server!: FakeMcpServer;
+    server = await startOAuth();
+    const { row } = await run(
+      server,
+      "2025-11-25",
+      answerMetadataWith(
+        () => server,
+        (url) =>
+          url === server.origin + OAUTH
+            ? Response.json({ error: "not_found" }, { status: 404 })
+            : url === server.origin + OIDC
+              ? metadataWithIssuer(server, undefined)
+              : undefined
+      )
+    );
+    expect(row).toMatchObject({
+      status: "failed",
+      error: {
+        message: `The authorization server metadata at ${server.origin + OIDC} has no "issuer" string, so it cannot match the issuer ${JSON.stringify(server.origin)} that discovery built that URL from. OpenID Connect Discovery §4.3 requires them to be identical. Set "issuer" to ${JSON.stringify(server.origin)}.`,
+      },
+      http: { request: { url: server.origin + OIDC } },
     });
   });
 

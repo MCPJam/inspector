@@ -164,9 +164,9 @@ export const CONFORMANCE_CHECK_METADATA: Record<
     title: "Authorization Server Metadata Issuer Match",
     alwaysUnscored: true,
     summary:
-      "Check that the issuer in the authorization server's RFC 8414 metadata is exactly the issuer the metadata URL was built from.",
+      "Check that the issuer in the authorization server's RFC 8414 or OpenID Connect Discovery metadata is exactly the issuer the metadata URL was built from.",
     teachableMoments: [
-      "RFC 8414 §3.3 requires the metadata issuer to be identical to the issuer identifier used to build the well-known URL, compared as exact strings. A trailing slash or a different host is a mismatch, and clients must not use that metadata.",
+      "RFC 8414 §3.3, and OpenID Connect Discovery §4.3 for /.well-known/openid-configuration, require the metadata issuer to be identical to the issuer identifier used to build the well-known URL, compared as exact strings. A trailing slash or a different host is a mismatch, and clients must not use that metadata.",
     ],
   },
   oauth_stale_session_rejection: {
