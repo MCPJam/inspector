@@ -143,6 +143,22 @@ describe("ToolPart approval expansion", () => {
   });
 
   it.each([
+    [undefined, true],
+    ["Stopped by user.", false],
+  ])("keeps the approval card after a denial with reason %s: %s", (reason, kept) => {
+    const { container } = render(<ToolPart
+      part={{
+        ...basePart,
+        type: "tool-test",
+        state: "output-denied",
+        approval: { id: "approval", approved: false, reason },
+      }}
+    />);
+
+    expect(!!container.querySelector('[data-slot="tool-approval"]')).toBe(kept);
+  });
+
+  it.each([
     { clientRefused: true, label: "Refused by client", absent: "Error" },
     { clientRefused: undefined, label: "Error", absent: "Refused by client" },
   ])("renders $label above the recorded reason", async ({ clientRefused, label, absent }) => {
