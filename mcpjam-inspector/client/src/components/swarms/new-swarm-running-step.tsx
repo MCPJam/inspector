@@ -1606,7 +1606,7 @@ export function NewSwarmRunningStep({
       </div>
 
       <aside
-        className="flex min-h-0 max-h-[50%] shrink-0 flex-col overflow-hidden border-t border-border/50 bg-muted/10 p-3 sm:p-4 lg:max-h-none lg:w-[min(32rem,44%)] lg:border-t-0 lg:border-l"
+        className="flex min-h-0 max-h-[50%] shrink-0 flex-col overflow-y-auto border-t border-border/50 bg-muted/10 p-3 sm:p-4 lg:max-h-none lg:w-[min(32rem,44%)] lg:overflow-hidden lg:border-t-0 lg:border-l"
         data-testid="new-swarm-running-stream"
       >
         <SwarmLiveStreamPane
