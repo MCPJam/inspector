@@ -22,10 +22,21 @@ describe("generic app sign-in return path", () => {
     expect(consumeAppSignInReturnPath(NOW)).toBe("/redeem?campaign=talk-123");
     expect(readAppSignInReturnPath(NOW)).toBeNull();
   });
-  it("restores an access request page with the email's decision", () => {
+  it("restores an access request page with the email's decision and via", () => {
     writeAppSignInReturnPath("/access-requests/req_1?decision=decline", NOW);
     expect(consumeAppSignInReturnPath(NOW)).toBe(
       "/access-requests/req_1?decision=decline",
+    );
+    writeAppSignInReturnPath(
+      "/access-requests/req_1?decision=approve&via=email&extra=1",
+      NOW,
+    );
+    expect(consumeAppSignInReturnPath(NOW)).toBe(
+      "/access-requests/req_1?decision=approve&via=email",
+    );
+    writeAppSignInReturnPath("/access-requests/req_1?via=bell", NOW);
+    expect(consumeAppSignInReturnPath(NOW)).toBe(
+      "/access-requests/req_1?via=bell",
     );
   });
   it("keeps only a valid decision on an access request page", () => {

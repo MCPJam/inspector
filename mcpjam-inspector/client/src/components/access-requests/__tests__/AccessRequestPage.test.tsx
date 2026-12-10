@@ -1,10 +1,15 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { ConvexError } from "convex/values";
 import type { AccessRequest } from "../access-request-api";
+import { sha256HexClient } from "../pending-access-request";
 
-vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
+const trackMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/analytics", () => ({
+  track: trackMock,
+  getAnalyticsAnonymousId: vi.fn(() => null),
+}));
 
 const authState = vi.hoisted(() => ({
   user: { id: "user_owner" } as { id: string } | null,
@@ -221,5 +226,49 @@ describe("AccessRequestPage", () => {
     renderPage();
     expect(screen.getByText("Request already declined")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  });
+
+  it("emits project_access_request_viewed with via=email, bell, or direct", async () => {
+    const requestIdHash = await sha256HexClient(REQUEST.requestId);
+    const projectIdHash = await sha256HexClient(REQUEST.project.id);
+
+    trackMock.mockReset();
+    renderPage("?decision=approve&via=email");
+    await waitFor(() => {
+      expect(trackMock).toHaveBeenCalledWith(
+        "project_access_request_viewed",
+        expect.objectContaining({
+          via: "email",
+          request_id_hash: requestIdHash,
+          project_id_hash: projectIdHash,
+        }),
+      );
+    });
+
+    trackMock.mockReset();
+    renderPage("?via=bell");
+    await waitFor(() => {
+      expect(trackMock).toHaveBeenCalledWith(
+        "project_access_request_viewed",
+        expect.objectContaining({
+          via: "bell",
+          request_id_hash: requestIdHash,
+          project_id_hash: projectIdHash,
+        }),
+      );
+    });
+
+    trackMock.mockReset();
+    renderPage();
+    await waitFor(() => {
+      expect(trackMock).toHaveBeenCalledWith(
+        "project_access_request_viewed",
+        expect.objectContaining({
+          via: "direct",
+          request_id_hash: requestIdHash,
+          project_id_hash: projectIdHash,
+        }),
+      );
+    });
   });
 });
