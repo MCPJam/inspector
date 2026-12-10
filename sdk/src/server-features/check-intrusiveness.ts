@@ -216,6 +216,7 @@ export const TASKS_CHECK_INTRUSIVENESS = {
   "tasks-input-requests-complete": "side-effecting",
   "tasks-input-request-key-not-reused": "side-effecting",
   "tasks-input-request-key-one-request": "side-effecting",
+  "tasks-input-request-keys-unique": "side-effecting",
   "tasks-ttl-integer-shape": "side-effecting",
   "tasks-undeclared-capability-names-requirements": "side-effecting",
 } as const satisfies TasksIntrusiveness;

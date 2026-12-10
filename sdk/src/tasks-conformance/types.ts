@@ -82,6 +82,7 @@ export function taskCheckUsesInput(id: string): boolean {
     "tasks-ttl-integer-shape",
     "tasks-update-ack-shape",
     "tasks-input-request-key-not-reused",
+    "tasks-input-request-keys-unique",
   ].includes(id);
 }
 export interface MCPTasksToolSetup {

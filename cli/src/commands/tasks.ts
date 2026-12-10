@@ -101,6 +101,7 @@ const TASKS_CHECK_IDS_BY_CATEGORY: Record<
     "tasks-input-requests-complete",
     "tasks-input-request-key-not-reused",
     "tasks-input-request-key-one-request",
+    "tasks-input-request-keys-unique",
     "tasks-ttl-integer-shape",
     "tasks-undeclared-capability-names-requirements",
   ],
