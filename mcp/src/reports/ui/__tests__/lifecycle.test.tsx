@@ -39,7 +39,7 @@ describe("Reports workspace lifecycle", () => {
   it("keeps a newer error visible when the previous document read completes", async () => {
     const pending = deferred<ReturnType<typeof read>>();
     host.callServerTool.mockReturnValue(pending.promise);
-    render(<ReportsApp/>); await emit("workspace", "earlier");
+    render(React.createElement(ReportsApp)); await emit("workspace", "earlier");
     await act(() => host.ontoolresult({ isError:true, content:[{type:"text",text:"Access changed."}] }));
     await act(async () => { pending.resolve(read("earlier",1)); await pending.promise; });
     expect(screen.getByRole("alert").textContent).toContain("Access changed.");
