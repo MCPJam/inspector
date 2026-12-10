@@ -2306,7 +2306,7 @@ export function SessionsRoute() {
   if (unifiedSessionsEnabled === false && !permalinkSessionId) {
     return <ScopedNavigate to={routePaths.servers} replace />;
   }
-  if (unifiedSessionsEnabled === undefined) {
+  if (unifiedSessionsEnabled === undefined && !permalinkSessionId) {
     return null;
   }
 
