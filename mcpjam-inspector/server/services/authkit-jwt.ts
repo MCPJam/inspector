@@ -37,6 +37,9 @@ const STAGING_AUTHKIT_DOMAIN = "deep-vanilla-68-test.authkit.app";
 const PRODUCTION_MCP_RESOURCE = "https://mcp.mcpjam.com/mcp";
 const STAGING_MCP_RESOURCE = "https://mcp-staging.mcpjam.com/mcp";
 const DEVELOPMENT_MCP_RESOURCE = "http://localhost:8787/mcp";
+const PRODUCTION_REPORTS_RESOURCE = "https://reports.mcpjam.com/mcp";
+const STAGING_REPORTS_RESOURCE = "https://reports-staging.mcpjam.com/mcp";
+const DEVELOPMENT_REPORTS_RESOURCE = "http://localhost:8789/mcp";
 
 /** Raised when the server is missing the config needed to verify (→ 500). */
 export class AuthKitConfigError extends Error {
@@ -86,12 +89,12 @@ export function resolveMcpResourceIndicator(
 ): readonly string[] | undefined {
   switch (clientId) {
     case PRODUCTION_WORKOS_CLIENT_ID:
-      return [PRODUCTION_MCP_RESOURCE];
+      return [PRODUCTION_MCP_RESOURCE, PRODUCTION_REPORTS_RESOURCE];
     case LEGACY_STAGING_WORKOS_CLIENT_ID:
-      return [STAGING_MCP_RESOURCE];
+      return [STAGING_MCP_RESOURCE, STAGING_REPORTS_RESOURCE];
     case STAGING_WORKOS_CLIENT_ID:
       // Deep-vanilla is shared by staging and the local development worker.
-      return [DEVELOPMENT_MCP_RESOURCE, STAGING_MCP_RESOURCE];
+      return [DEVELOPMENT_MCP_RESOURCE, STAGING_MCP_RESOURCE, DEVELOPMENT_REPORTS_RESOURCE, STAGING_REPORTS_RESOURCE];
     default:
       return undefined;
   }

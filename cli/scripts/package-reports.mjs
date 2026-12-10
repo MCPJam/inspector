@@ -19,4 +19,6 @@ if (bytes.length > 25 * 1024 ** 2 || Object.values(files).reduce((n, file) => n 
 const destination = join(root, "cli/dist");
 await mkdir(destination, { recursive: true });
 await writeFile(join(destination, "mcpjam-reports-local.zip"), bytes);
-process.stdout.write(`Built local Reports plugin (${bytes.length} bytes).\n`);
+const remote = zipSync({ "plugin.json": files["plugin.json"], "mcp.json": await readFile(join(source, "mcp.remote.json")) }, { mtime: new Date(1980, 0, 2) });
+await writeFile(join(destination, "mcpjam-reports-remote.zip"), remote);
+process.stdout.write(`Built hosted and local Reports plugins (${bytes.length} bytes).\n`);
