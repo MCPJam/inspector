@@ -269,7 +269,7 @@ export function reportStepRows(
           approvalMeta(report, "goals_review", people, now) ?? waiting(state);
         break;
       case 4:
-        if (launchFailed) meta = "Couldn't start the runs";
+        if (launchFailed) meta = "Check the launch details, then try starting the runs again.";
         break;
       case 6:
         meta =

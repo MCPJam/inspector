@@ -306,7 +306,7 @@ describe("NewReportDialog", () => {
     await user.type(dialog.getByLabelText("Product website"), "not a site");
     await user.click(dialog.getByRole("button", { name: "Start report" }));
     expect(
-      dialog.getByText("Enter a web address, such as https://example.com."),
+      dialog.getByText("Enter the product's website, such as https://example.com."),
     ).toBeInTheDocument();
     expect(state.authFetch).not.toHaveBeenCalled();
   });
