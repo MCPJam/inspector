@@ -144,6 +144,18 @@ describe("Task Read Includes A Valid Status", () => {
     expect(check.error?.message).toContain("plain result");
   });
 
+  it("warns, and does not skip, when the tool call itself fails", async () => {
+    // A CreateTaskResult with no `resultType` cannot be decoded, so the call
+    // throws. A call that threw is not a plain result.
+    const url = await serve(quickPhases(), {
+      misbehave: { omitCreateResultType: true },
+    });
+    const check = await run(url);
+    expect(grade(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain("failed");
+    expect(check.error?.message).not.toContain("plain result");
+  });
+
   it("reads a task that waits for input without answering it", async () => {
     const phases: TaskPhase[] = [
       { status: "input_required", awaitInputKeys: ["name"], pollIntervalMs: 5 },

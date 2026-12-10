@@ -127,6 +127,18 @@ describe("Created Task Is Readable Right Away", () => {
     expect(check.error?.message).toContain("plain result");
   });
 
+  it("warns, and does not skip, when the tool call itself fails", async () => {
+    // A CreateTaskResult with no `resultType` cannot be decoded, so the call
+    // throws. A call that threw is not a plain result.
+    const url = await serve(quickPhases(), {
+      misbehave: { omitCreateResultType: true },
+    });
+    const check = await run(url);
+    expect(grade(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain("failed");
+    expect(check.error?.message).not.toContain("plain result");
+  });
+
   it("warns when that tasks/get is refused with another error code", async () => {
     const url = await serve(quickPhases(), {
       misbehave: { firstGetErrorCode: -32603 },
@@ -155,6 +167,37 @@ describe("Created Task Is Readable Right Away", () => {
       [ID]: "failed",
       "tasks-status-payload-shape": "passed",
     });
+  });
+
+  it("still fails when the run has its own RPC logger, as CLI --rpc does", async () => {
+    const url = await serve(quickPhases(), {
+      misbehave: { firstGetErrorCode: -32602 },
+    });
+    const frames: unknown[] = [];
+    const check = await run(url, {
+      rpcLogger: (event: { message: unknown }) => {
+        frames.push(event.message);
+      },
+    });
+    expect(grade(check)).toBe("failed");
+    // The run's own logger still gets each frame, once.
+    const reads = frames.filter(
+      (message) =>
+        typeof message === "object" &&
+        message !== null &&
+        (message as { method?: unknown }).method === "tasks/get"
+    );
+    expect(reads).toHaveLength(1);
+  });
+
+  it("passes with the run's own RPC logger, and so does tasks-status-payload-shape", async () => {
+    const result = await runSuite(await serve(), {
+      checkIds: ["tasks-status-payload-shape", ID],
+      rpcLogger: () => {},
+    });
+    expect(
+      Object.fromEntries(result.checks.map((entry) => [entry.id, grade(entry)]))
+    ).toEqual({ [ID]: "passed", "tasks-status-payload-shape": "passed" });
   });
 
   it("skips on the 2025-11-25 tasks wire", async () => {
