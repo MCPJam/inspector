@@ -43,7 +43,10 @@ import {
   RunReviewServerConfiguration,
   type ServerConfigurationTarget,
 } from "./run-review-server-configuration";
-import { ORG_PROVIDER_SETUP_REQUIRED } from "./suite-run-preflight-org-keys";
+import {
+  ORG_JUDGE_PROVIDER_SETUP_REQUIRED,
+  ORG_PROVIDER_SETUP_REQUIRED,
+} from "./suite-run-preflight-org-keys";
 import { isCiOwnedSuite } from "@/lib/evals/is-ci-owned-suite";
 import { UncertainWritesCheck } from "./uncertain-writes-notice";
 import type { CaseRunLaunchOptions, EvalCase, EvalSuite } from "../evals/types";
@@ -300,6 +303,11 @@ export function SuiteRunReviewContent({
           suite,
           selectedIds,
         );
+  const orgProviderSetupRequired = scopedPreflight?.orgConfigProblems?.some(
+    (problem) =>
+      problem === ORG_PROVIDER_SETUP_REQUIRED ||
+      problem === ORG_JUDGE_PROVIDER_SETUP_REQUIRED,
+  );
   const sharedServers = scopedPreflight?.sharedServers;
   const sharedServerName = scopedPreflight?.sharedServerName;
   const unavailableRunAccounts = runAccounts.filter((account) =>
@@ -490,8 +498,12 @@ export function SuiteRunReviewContent({
           ) : null}
         </SheetHeader>
         <div className="flex-1 space-y-5 overflow-y-auto p-6">
-          {scopedPreflight?.orgConfigProblems?.includes(ORG_PROVIDER_SETUP_REQUIRED) && (
-            <OrgProviderSetupNotice preflight={scopedPreflight} disabled={starting} />
+          {scopedPreflight && orgProviderSetupRequired && (
+            <OrgProviderSetupNotice
+              preflight={scopedPreflight}
+              disabled={starting}
+              configLocked={configLocked}
+            />
           )}
           {matrix ? (
             matrix.render(starting)
@@ -686,7 +698,7 @@ export function SuiteRunReviewContent({
           )}
           {!starting && !disabledReason && !scopedPreflight?.orgModelsLoading &&
             matrix?.needsModelChoice &&
-            !scopedPreflight?.orgConfigProblems?.includes(ORG_PROVIDER_SETUP_REQUIRED) && (
+            !orgProviderSetupRequired && (
               <p role="status" className="text-sm text-foreground">
                 Choose an organization model for the flagged clients.
               </p>

@@ -7,7 +7,10 @@ import { getProviderDisplayName } from "@/lib/provider-registry";
 import { CI_OWNED_REASON_COPY } from "@/lib/evals/is-ci-owned-suite";
 import { AccountPreflightNotices } from "./suite-run-account-preflight";
 import { PreflightNotice } from "./preflight-notice";
-import { ORG_PROVIDER_SETUP_REQUIRED } from "./suite-run-preflight-org-keys";
+import {
+  ORG_JUDGE_PROVIDER_SETUP_REQUIRED,
+  ORG_PROVIDER_SETUP_REQUIRED,
+} from "./suite-run-preflight-org-keys";
 import type { RunPreflightState } from "./suite-run-preflight";
 
 const JUDGE_INPUT_LABEL = {
@@ -25,14 +28,27 @@ const JUDGE_INPUT_LABEL = {
   string
 >;
 
+function judgeRequirementCopy(
+  requirement: NonNullable<RunPreflightState["judgeRequirement"]>,
+) {
+  return `“${requirement.caseTitle}” needs an organization judge model to grade ${JUDGE_INPUT_LABEL[requirement.input]}.`;
+}
+
 export function OrgProviderSetupNotice({
   preflight,
   disabled,
+  configLocked,
 }: {
   preflight: RunPreflightState;
   disabled: boolean;
+  configLocked: boolean;
 }) {
   const manageModels = preflight.manageModels;
+  const requirement = preflight.orgConfigProblems?.includes(
+    ORG_JUDGE_PROVIDER_SETUP_REQUIRED,
+  )
+    ? preflight.judgeRequirement
+    : undefined;
   return (
     <PreflightNotice
       tone="error"
@@ -53,6 +69,16 @@ export function OrgProviderSetupNotice({
         <p className="font-semibold">{ORG_PROVIDER_SETUP_REQUIRED}</p>
       ) : (
         <p>This suite needs an organization AI provider. Ask an organization admin to add one.</p>
+      )}
+      {requirement && (
+        <>
+          <p>{judgeRequirementCopy(requirement)}</p>
+          <p>
+            {configLocked
+              ? CI_OWNED_REASON_COPY
+              : "After a provider is added, choose a judge model in suite settings."}
+          </p>
+        </>
       )}
     </PreflightNotice>
   );
@@ -137,7 +163,7 @@ export function RunPreflightNotices({
               >
                 <p>
                   {requirement
-                    ? `“${requirement.caseTitle}” needs an organization judge model to grade ${JUDGE_INPUT_LABEL[requirement.input]}.`
+                    ? judgeRequirementCopy(requirement)
                     : message === CHOOSE_ORG_JUDGE_MODEL && !action && !configLocked
                     ? "Choose an organization judge model in suite settings."
                     : message}

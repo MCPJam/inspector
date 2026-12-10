@@ -29,10 +29,14 @@ const POLICY_ORG_CONFIG = vi.hoisted(() => ({
   ],
 }));
 const orgConfig = vi.hoisted(() => ({ current: POLICY_ORG_CONFIG }));
+const hasOrgModels = vi.hoisted(() => ({ current: true }));
+const manageModels = vi.hoisted(() => vi.fn());
 const resolutions = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
 afterEach(() => {
   cursorKey.readiness = "missing";
   orgConfig.current = POLICY_ORG_CONFIG;
+  hasOrgModels.current = true;
+  manageModels.mockClear();
   resolutions.current = {};
 });
 vi.mock("convex/react", () => ({
@@ -65,21 +69,23 @@ vi.mock("@/hooks/useClients", () => ({
 }));
 vi.mock("@/hooks/use-available-models", () => ({
   useAvailableModels: () => ({
-    availableModels: [
-      {
-        id: "openai/gpt-5",
-        name: "GPT-5",
-        provider: "openai",
-        hosted: false,
-        orgProvider: { id: "openai", providerKey: "openai" },
-        judgeEligible: true,
-      },
-    ],
+    availableModels: hasOrgModels.current
+      ? [
+          {
+            id: "openai/gpt-5",
+            name: "GPT-5",
+            provider: "openai",
+            hosted: false,
+            orgProvider: { id: "openai", providerKey: "openai" },
+            judgeEligible: true,
+          },
+        ]
+      : [],
     modelSelectionsSupported: true,
   }),
 }));
 vi.mock("@/hooks/use-org-models-handoff", () => ({
-  useOrgModelsHandoff: () => undefined,
+  useOrgModelsHandoff: () => manageModels,
 }));
 vi.mock("@/hooks/use-hosted-org-model-config", async (importOriginal) => ({
   ...(await importOriginal<
@@ -248,6 +254,56 @@ it.each([
   await userEvent.setup().click(start);
   expect(onStart).toHaveBeenCalledTimes(requiresJudge ? 0 : 1);
 });
+
+it.each([false, true])(
+  "names the grading input when only the judge needs a provider (CI-managed: %s)",
+  async (configLocked) => {
+    hasOrgModels.current = false;
+    orgConfig.current = { ...POLICY_ORG_CONFIG, providers: [] };
+    const runSuite = {
+      ...suite,
+      environmentIds: ["supported"],
+      judgeConfig: undefined,
+    };
+    const onStart = vi.fn();
+    const cases = [{ ...renderCase, expectedOutput: "Returns a greeting." }];
+    function Review() {
+      const preflight = useSuiteRunPreflight({
+        projectId: "project",
+        suite: runSuite,
+        cases,
+        environments,
+      });
+      return (
+        <SuiteRunReviewContent
+          suite={runSuite}
+          cases={cases}
+          environments={environments}
+          caseTitle="Render"
+          configLocked={configLocked}
+          hostNamesById={new Map([["codex", "Codex"]])}
+          preflight={preflight}
+          onStart={onStart}
+          onClose={vi.fn()}
+        />
+      );
+    }
+    render(<Review />);
+    expect(screen.getByRole("button", { name: "Run test case" })).toBeDisabled();
+    expect(
+      screen.getByText(/“Render” needs an organization judge model.*expected outcome/),
+    ).toBeVisible();
+    const recovery = configLocked
+      ? /Managed by CI/
+      : /choose a judge model in suite settings/i;
+    expect(screen.getByText(recovery)).toBeVisible();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Manage AI providers" }),
+    );
+    expect(manageModels).toHaveBeenCalledOnce();
+    expect(onStart).not.toHaveBeenCalled();
+  },
+);
 
 it("blocks Cursor only when its environment is selected", () => {
   const { result } = renderHook(() =>

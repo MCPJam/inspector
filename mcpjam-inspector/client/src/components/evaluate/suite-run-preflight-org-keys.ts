@@ -138,9 +138,15 @@ export type PreflightJudge =
  */
 export { CHOOSE_ORG_JUDGE_MODEL };
 export const ORG_PROVIDER_SETUP_REQUIRED = "Set up an AI provider to run this suite";
+export const ORG_JUDGE_PROVIDER_SETUP_REQUIRED = Symbol(
+  "judge requires an organization provider",
+);
 /** Blocks launch with recovery shown directly in the run model picker. */
 export const ORG_MODEL_PICKER_BLOCKED = Symbol("organization model picker blocked");
-export type OrgConfigProblem = string | typeof ORG_MODEL_PICKER_BLOCKED;
+export type OrgConfigProblem =
+  | string
+  | typeof ORG_MODEL_PICKER_BLOCKED
+  | typeof ORG_JUDGE_PROVIDER_SETUP_REQUIRED;
 
 /**
  * Whether a connection matching `predicate` is usable under the policy:
@@ -456,7 +462,7 @@ export function orgKeyProblemsOf(
   if (judgeProblem) {
     if (judgePickerCanReplace) problems.add(CHOOSE_ORG_JUDGE_MODEL);
     else if (noOrgModels && judgeProblem === CHOOSE_ORG_JUDGE_MODEL) {
-      problems.add(ORG_PROVIDER_SETUP_REQUIRED);
+      problems.add(ORG_JUDGE_PROVIDER_SETUP_REQUIRED);
     } else problems.add(judgeProblem);
   }
   return [...problems];
