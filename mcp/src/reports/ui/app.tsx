@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { useApp, useDocumentTheme } from "@modelcontextprotocol/ext-apps/react";
 import type { PlatformReport } from "@mcpjam/sdk/platform";
@@ -48,7 +48,8 @@ export function ReportsApp() {
       .finally(() => { if (current()) setBusy(false); });
     return () => { alive = false; };
   }, [app, location.view, row, location.version, refresh]);
-  useEffect(() => { setWebError(""); return report ? publishFindingTools(report, pick, e => setWebError(e.message)) : undefined; }, [report, pick]);
+  // Remove the prior document’s browser tools before its replacement becomes visible.
+  useLayoutEffect(() => { setWebError(""); return report ? publishFindingTools(report, pick, e => setWebError(e.message)) : undefined; }, [report, pick]);
   async function openProject(projectId: string, query = "", cursor?: string) {
     if (!app) return;
     const id = ++generation.current;
