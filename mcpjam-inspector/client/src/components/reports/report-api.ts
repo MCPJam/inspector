@@ -33,7 +33,7 @@ import {
   type RemoteServer,
 } from "@/hooks/useProjects";
 import { useTaskOwnerId } from "@/hooks/use-task-owner-id";
-import { useArtifactQuery } from "@/lib/artifact-urls";
+import { useArtifactQuery, registerArtifactUrls } from "@/lib/artifact-urls";
 import { authFetch } from "@/lib/session-token";
 import { SWARM_QUERIES } from "@/lib/swarm-api";
 import type { SwarmRunView } from "@/lib/swarm-run-view";
@@ -105,7 +105,8 @@ export type ReportSource = {
 };
 
 export type DraftPersona =
-  { personaId: string } | { name: string; role: string; notes?: string };
+  | { personaId: string }
+  | { name: string; role: string; notes?: string };
 
 /** A persona and goal the generation step drafted for features no goal covers. */
 export type ReportDraft = {
@@ -413,6 +414,7 @@ export type ContinueReportBody =
       version?: number;
       review?: ReviewBody;
     }
+  | { step: "published"; action: "redraft"; version: number }
   | { step: ReportStep; action: "cancel" };
 
 /**
@@ -447,7 +449,7 @@ function routePath(route: string, params: Record<string, string>): string {
   );
 }
 
-type RoutePayload = Partial<ReportView> & { code?: string; message?: string };
+type RoutePayload = Partial<ReportView> & { code?: string; message?: string; url?: unknown };
 
 /** The answer's JSON, or `null` when the body isn't JSON, such as a proxy's error page. */
 async function readPayload(response: Response): Promise<RoutePayload | null> {
@@ -462,10 +464,7 @@ async function readPayload(response: Response): Promise<RoutePayload | null> {
   }
 }
 
-async function postReportRoute(
-  path: string,
-  body: unknown,
-): Promise<ReportView> {
+async function postReportRequest(path: string, body: unknown) {
   let response: Response;
   try {
     response = await authFetch(path, {
@@ -490,10 +489,15 @@ async function postReportRoute(
       payload?.code,
     );
   }
+  return { payload, status: response.status };
+}
+
+async function postReportRoute(path: string, body: unknown): Promise<ReportView> {
+  const { payload, status } = await postReportRequest(path, body);
   if (!payload || typeof payload.reportId !== "string") {
     throw new ReportRequestError(
       "Couldn't read MCPJam's answer. Reload the page to see where the report is.",
-      response.status,
+      status,
     );
   }
   return payload as ReportView;
@@ -517,4 +521,20 @@ export function continueReport(
     routePath(REPORT_CONTINUE_ROUTE, { projectId, reportId }),
     body,
   );
+}
+
+/** Export the selected frozen version and register the signed download link. */
+export async function exportReportPdf(
+  projectId: string,
+  version: { reportId: string; version: number },
+): Promise<string> {
+  const path = routePath("/api/v1/projects/:projectId/reports/:reportId/export", {
+    projectId, reportId: version.reportId,
+  });
+  const { payload } = await postReportRequest(path, { version: version.version });
+  if (typeof payload?.url !== "string") {
+    throw new ReportRequestError("The PDF download link is missing. Export this version again.", 502);
+  }
+  registerArtifactUrls(payload.url);
+  return payload.url;
 }

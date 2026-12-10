@@ -21,6 +21,7 @@ import { ErrorCard } from "@/components/ui/error-card";
 import type { RemoteServer } from "@/hooks/useProjects";
 import { useAppNavigate } from "@/lib/app-navigation";
 import { formatDate, cn } from "@/lib/utils";
+import { ReportReader } from "./ReportReader";
 import { ReportStatusBadge } from "./ReportStatusBadge";
 import {
   continueReport,
@@ -128,7 +129,12 @@ export function ReportFrame({
   center,
   activity,
 }: ReportPageProps & { center: ReactNode; activity: ReactNode }) {
+  const [readVersions, setReadVersions] = useState(false);
   const navigate = useAppNavigate();
+  const hasPublishedHistory =
+    report.step !== "published" &&
+    report.history.some((row) => row.step === "published");
+  const historical = readVersions && hasPublishedHistory;
   const detail = reportStatusDetail(report);
   const started = formatWhen(report.createdAt);
   const starter = people.nameOf(report.createdBy);
@@ -177,12 +183,35 @@ export function ReportFrame({
         <aside className={cn(rail, "hidden xl:block")}>
           <ContentsRail report={report} />
         </aside>
-        <main className="min-w-0">{center}</main>
+        <main className="min-w-0">
+          {hasPublishedHistory && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="mb-4"
+              aria-expanded={readVersions}
+              onClick={() => setReadVersions((open) => !open)}
+            >
+              {readVersions
+                ? "Return to current report"
+                : "Read earlier versions"}
+            </Button>
+          )}
+          {historical ? (
+            <ReportReader
+              reportId={report.reportId}
+              projectId={projectId}
+              publishedOnly
+            />
+          ) : (
+            center
+          )}
+        </main>
         <aside
           className={cn(rail, "order-first space-y-5 lg:order-none")}
           data-testid="activity-rail"
         >
-          {activity}
+          {historical ? null : activity}
           <StepList report={report} people={people} />
         </aside>
       </div>
