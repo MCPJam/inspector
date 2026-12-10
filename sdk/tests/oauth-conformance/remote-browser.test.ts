@@ -188,3 +188,55 @@ describe("createRemoteBrowserAuthorizationController state count (S092)", () => 
     expect(recordCallbackStateCount).toHaveBeenCalledExactlyOnceWith(2);
   });
 });
+
+describe("createRemoteBrowserAuthorizationController callback iss (S306)", () => {
+  it("records the iss even when the state value is wrong", async () => {
+    const controller = createRemoteBrowserAuthorizationController({
+      redirectUrl: "https://inspector.example/oauth/callback",
+    });
+    const session = await controller.createSession();
+    const recordCallbackIss = vi.fn();
+
+    const authorizePromise = session.authorize({
+      authorizationUrl: "https://auth.example/authorize",
+      expectedState: "abc",
+      timeoutMs: 5_000,
+      recordCallbackIss,
+    });
+    controller.deliverCode({
+      code: "c",
+      state: "other",
+      iss: "https://auth.example",
+    });
+
+    await expect(authorizePromise).rejects.toThrow(/state mismatch/i);
+    expect(recordCallbackIss).toHaveBeenCalledExactlyOnceWith(
+      "https://auth.example",
+    );
+  });
+
+  it.each([
+    { callback: "with iss", iss: "https://auth.example" },
+    { callback: "without iss", iss: undefined },
+  ])("records the iss of a good callback $callback", async ({ iss }) => {
+    const controller = createRemoteBrowserAuthorizationController({
+      redirectUrl: "https://inspector.example/oauth/callback",
+    });
+    const session = await controller.createSession();
+    const recordCallbackIss = vi.fn();
+
+    const authorizePromise = session.authorize({
+      authorizationUrl: "https://auth.example/authorize",
+      expectedState: "abc",
+      timeoutMs: 5_000,
+      recordCallbackIss,
+    });
+    controller.deliverCode({ code: "c", state: "abc", ...(iss ? { iss } : {}) });
+
+    await expect(authorizePromise).resolves.toEqual({
+      code: "c",
+      ...(iss ? { iss } : {}),
+    });
+    expect(recordCallbackIss).toHaveBeenCalledExactlyOnceWith(iss);
+  });
+});

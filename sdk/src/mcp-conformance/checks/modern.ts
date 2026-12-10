@@ -140,6 +140,10 @@ import { gradeProgressToken } from "./progress-token.js";
 import { gradeProgressOrdering } from "./progress-only-while-in-progress.js";
 import { runMissingNameHeaderStatusCheck } from "./missing-name-header-status.js";
 import {
+  MISMATCH_PROBE_REQUEST_ID,
+  runParamHeaderMismatchRejectedCheck,
+} from "./param-header-mismatch-rejected.js";
+import {
   INPUT_REQUEST_CAPABILITIES,
   couldNotRunOnTimeout,
   runInputRequestKindsCheck,
@@ -392,6 +396,13 @@ const MODERN_CHECK_METADATA = {
     title: "Progress Only While In Progress",
     description:
       "Progress notifications for a tool call stop once the server answers it.",
+  },
+  "modern-param-header-mismatch-rejected": {
+    id: "modern-param-header-mismatch-rejected",
+    category: "protocol",
+    title: "Mismatched Mcp-Param Header Refused",
+    description:
+      "The server refuses a tools/call whose Mcp-Param header does not match the same argument in the body.",
   },
   "modern-missing-method-header-rejected": {
     id: "modern-missing-method-header-rejected",
@@ -3755,6 +3766,7 @@ const capabilityGatedChecks = new Set<ModernCheckId>([
   "modern-missing-name-header-status",
   "modern-missing-name-header-error-code",
   "modern-param-header-not-expected-when-absent",
+  "modern-param-header-mismatch-rejected",
 ]);
 
 /**
@@ -4113,6 +4125,37 @@ async function runModernCheck(
           );
         }
       });
+    }
+    case "modern-param-header-mismatch-rejected": {
+      // The capability gate above already graded an unusable discovery.
+      const meta = MODERN_CHECK_METADATA[id];
+      const discover = await discoverOnce(ctx, state);
+      if (advertisedCapabilities(discover).tools === undefined) {
+        return notApplicableResult(meta, "Server does not advertise the tools capability");
+      }
+      const own = ctx.config.paramHeaderMismatchRejectedProbe;
+      // A call the check's timer ended saw no refusal and no result, so it is
+      // no failure. The side-effecting call is sent once and never retried.
+      return await couldNotRunOnTimeout(meta, ctx.config, () =>
+        runParamHeaderMismatchRejectedCheck(meta, startedAt, {
+          fixtures: own ? [own] : ctx.config.fixtures.toolCalls,
+          inputSchema: (name) => toolInputSchema(ctx, state, name),
+          listingComplete: () => toolsListingComplete(ctx, state),
+          badArgs: (tool, args) =>
+            badArgsResult(ctx, state, meta, tool, args, "toolCallProbe"),
+          // Probe headers are set after the operator's custom headers, so the
+          // changed value is the one sent even when a custom header has the
+          // same name.
+          send: (fixture, paramHeaders) =>
+            modernProbe(ctx, {
+              id: MISMATCH_PROBE_REQUEST_ID,
+              method: "tools/call",
+              params: { name: fixture.toolName, arguments: fixture.arguments ?? {} },
+              name: fixture.toolName,
+              paramHeaders,
+            }),
+        })
+      );
     }
     case "modern-missing-method-header-rejected":
       return await runMissingMethodHeaderCheck(ctx);

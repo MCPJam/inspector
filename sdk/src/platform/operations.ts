@@ -189,6 +189,12 @@ import {
   stopClimbOperation,
 } from "./climb-operations.js";
 import {
+  continueReportOperation,
+  createReportOperation,
+  getReportOperation,
+  listReportsOperation,
+} from "./report-operations.js";
+import {
   deleteServerAccountOperation,
   getServerAccountOperation,
   listServerAccountsOperation,
@@ -19766,6 +19772,11 @@ export const ALL_OPERATIONS: readonly AnyPlatformOperation[] = [
   listClimbsOperation,
   submitClimbRoundOperation,
   stopClimbOperation,
+  // Evaluation reports: a report's steps, its checkpoints and its versions.
+  createReportOperation,
+  getReportOperation,
+  listReportsOperation,
+  continueReportOperation,
   // Server accounts. Tokens are write-only, and the upload and the update are
   // excluded from the MCP catalog and the agent registry: the upload carries a
   // token in its INPUT, and the default decides which account runs with no

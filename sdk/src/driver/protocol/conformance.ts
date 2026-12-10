@@ -135,8 +135,8 @@ const mcpOptions = {
  * `__suppressTelemetry` is set by hosts that count the run themselves;
  * `loggingCapabilityProbe`, `streamNotificationsProbe`, `serverRequestsProbe`,
  * `inputRequestKeysProbe`, `absentParamHeaderProbe`,
- * `missingNameHeaderErrorCodeProbe`, and `missingNameHeaderStatusProbe` are
- * Inspector inputs.
+ * `missingNameHeaderErrorCodeProbe`, `missingNameHeaderStatusProbe`, and
+ * `paramHeaderMismatchRejectedProbe` are Inspector inputs.
  */
 type JsOnly =
   | "signal"
@@ -149,7 +149,8 @@ type JsOnly =
   | "inputRequestKeysProbe"
   | "absentParamHeaderProbe"
   | "missingNameHeaderErrorCodeProbe"
-  | "missingNameHeaderStatusProbe";
+  | "missingNameHeaderStatusProbe"
+  | "paramHeaderMismatchRejectedProbe";
 
 export const mcpConformanceConfig = z
   .object({ serverUrl: z.string(), ...mcpOptions })

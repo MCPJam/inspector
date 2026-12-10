@@ -694,6 +694,25 @@ export function jsonRpcError(
 }
 
 /**
+ * Whether the response carries a JSON-RPC error response: a message with
+ * `jsonrpc: "2.0"` and an error object with a numeric `code` and a string
+ * `message`. Unlike `jsonRpcError`, a JSON body with an `error` field and no
+ * `jsonrpc: "2.0"` does not count, so a check that reads the answer as the
+ * server's own refusal only does so when the server spoke JSON-RPC.
+ */
+export function carriesJsonRpcError(result: DecodedBody): boolean {
+  return jsonRpcMessages(result).some((message) => {
+    const record = asRecord(message);
+    const error = asRecord(record?.error);
+    return (
+      record?.jsonrpc === "2.0" &&
+      typeof error?.code === "number" &&
+      typeof error?.message === "string"
+    );
+  });
+}
+
+/**
  * A non-2xx with no recognizable JSON-RPC reply, at a status the rule under test does not
  * name: a login wall, a gateway or a rate limiter in front of the server
  * answered, so the MCP layer was never observed. When the status IS the one

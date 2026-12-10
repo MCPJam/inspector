@@ -11,6 +11,8 @@ export interface InteractiveAuthorizationSession {
     signal?: AbortSignal;
     recordCallbackCodeCount?: (count: number) => void;
     recordCallbackStateCount?: (count: number) => void;
+    /** Called with the callback's `iss` before any check can fail sign-in. */
+    recordCallbackIss?: (iss: string | undefined) => void;
     openUrl?: (url: string) => Promise<void>;
   }): Promise<AuthorizationCodeResult>;
   stop(): Promise<void>;
@@ -319,6 +321,7 @@ export async function createInteractiveAuthorizationSession(options?: {
   let activeExpectedState: string | undefined;
   let recordActiveCallbackCodeCount: ((count: number) => void) | undefined;
   let recordActiveCallbackStateCount: ((count: number) => void) | undefined;
+  let recordActiveCallbackIss: ((iss: string | undefined) => void) | undefined;
 
   const clearPending = (): void => {
     pendingResolve = undefined;
@@ -326,6 +329,7 @@ export async function createInteractiveAuthorizationSession(options?: {
     activeExpectedState = undefined;
     recordActiveCallbackCodeCount = undefined;
     recordActiveCallbackStateCount = undefined;
+    recordActiveCallbackIss = undefined;
   };
 
   const failPending = (error: unknown): void => {
@@ -355,6 +359,10 @@ export async function createInteractiveAuthorizationSession(options?: {
       // what it looks for, and the mismatch below still fails the sign-in.
       recordActiveCallbackStateCount?.(
         requestUrl.searchParams.getAll("state").length
+      );
+      // Before the checks below: S306 grades iss even if they fail sign-in.
+      recordActiveCallbackIss?.(
+        requestUrl.searchParams.get("iss") ?? undefined,
       );
     }
     if (
@@ -471,6 +479,7 @@ export async function createInteractiveAuthorizationSession(options?: {
       signal,
       recordCallbackCodeCount,
       recordCallbackStateCount,
+      recordCallbackIss,
       openUrl = openUrlInBrowser,
     }) {
       if (pendingResolve || pendingReject) {
@@ -480,6 +489,7 @@ export async function createInteractiveAuthorizationSession(options?: {
       activeExpectedState = expectedState;
       recordActiveCallbackCodeCount = recordCallbackCodeCount;
       recordActiveCallbackStateCount = recordCallbackStateCount;
+      recordActiveCallbackIss = recordCallbackIss;
 
       const codePromise = new Promise<AuthorizationCodeResult>(
         (resolve, reject) => {

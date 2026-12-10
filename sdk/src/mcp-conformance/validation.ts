@@ -214,6 +214,7 @@ function normalizeToolProbe(
     | "missingNameHeaderErrorCodeProbe"
     | "serverRequestsProbe"
     | "inputRequestKeysProbe"
+    | "paramHeaderMismatchRejectedProbe"
     | "logLevelFilteringProbe"
 ): NormalizedMCPConformanceConfig["inputRequiredProbe"] {
   if (!probe) {
@@ -482,6 +483,18 @@ export function normalizeMCPConformanceConfig(
     inputRequestKeysProbe: normalizeToolProbe(
       config.inputRequestKeysProbe,
       "inputRequestKeysProbe"
+    ),
+    // Like S128's probe, this one stands in for a `fixtures.toolCalls` entry,
+    // so its arguments get the same container check.
+    paramHeaderMismatchRejectedProbe: normalizeToolProbe(
+      config.paramHeaderMismatchRejectedProbe && {
+        ...config.paramHeaderMismatchRejectedProbe,
+        arguments: assertFixtureArgumentsContainer(
+          config.paramHeaderMismatchRejectedProbe.arguments,
+          "paramHeaderMismatchRejectedProbe",
+        ),
+      },
+      "paramHeaderMismatchRejectedProbe",
     ),
     ...(config.logLevelFilteringProbe
       ? {
