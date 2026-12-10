@@ -7,6 +7,23 @@ import { rebaseTraceSpans } from "@/shared/live-chat-trace";
 import { fetchArtifact } from "@/lib/artifact-urls";
 
 /**
+ * The timeline omits pending approvals and non-approval resumed spans.
+ * An approved call still shows its execution row. Raw and export keep all spans.
+ */
+export function isHiddenTimelineSpan(span: unknown): boolean {
+  if (typeof span !== "object" || span === null || !("pause" in span)) {
+    return false;
+  }
+  const { pause } = span;
+  if (typeof pause !== "object" || pause === null || !("reason" in pause)) {
+    return false;
+  }
+  return pause.reason === "approval"
+    ? "paused" in pause && pause.paused === true
+    : "resumed" in pause && pause.resumed === true;
+}
+
+/**
  * Validate a blob's spans, dropping the rows that fail rather than the blob.
  *
  * These blobs are remote JSON the client does not control, and a bad number in

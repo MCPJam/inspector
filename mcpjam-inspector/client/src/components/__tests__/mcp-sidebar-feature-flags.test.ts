@@ -555,3 +555,47 @@ describe("Events rollout navigation", () => {
     },
   );
 });
+
+describe("Climb nav item", () => {
+  const titlesUnder = (flags: Record<string, boolean>) =>
+    filterByFeatureFlags(navigationSections, flags)
+      .find((section) => section.id === "measure")
+      ?.items.map((item) => item.title);
+
+  it("sits right after Sessions under Measure, only with climbs-enabled", () => {
+    const on = titlesUnder({
+      "unified-sessions-enabled": true,
+      "climbs-enabled": true,
+    });
+    expect(on?.[on.indexOf("Sessions") + 1]).toBe("Climb");
+    expect(titlesUnder({ "climbs-enabled": false })).not.toContain("Climb");
+  });
+});
+
+describe("Reports nav item", () => {
+  const measureItems = (flags: Record<string, boolean>) =>
+    filterByFeatureFlags(navigationSections, flags).find(
+      (section) => section.id === "measure",
+    )?.items ?? [];
+
+  it("sits between Sessions and Climb under Measure, only with evaluation-reports", () => {
+    const on = measureItems({
+      "unified-sessions-enabled": true,
+      "evaluation-reports": true,
+      "climbs-enabled": true,
+    }).map((item) => item.title);
+    expect(
+      on.slice(on.indexOf("Sessions"), on.indexOf("Sessions") + 3),
+    ).toEqual(["Sessions", "Reports", "Climb"]);
+    expect(
+      measureItems({ "evaluation-reports": false }).map((item) => item.title),
+    ).not.toContain("Reports");
+  });
+
+  it("links to /reports with a Beta badge", () => {
+    const reports = measureItems({ "evaluation-reports": true }).find(
+      (item) => item.title === "Reports",
+    );
+    expect(reports).toMatchObject({ url: "/reports", badge: "Beta" });
+  });
+});

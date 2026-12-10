@@ -413,3 +413,28 @@ describe("the Set up run account checks, kept to what the run connects", () => {
     expect(unlisted.result.current.accountProblems).toHaveLength(1);
   });
 });
+
+describe("run server names", () => {
+  it("names a server no saved one matches, as an SDK run reported it", () => {
+    const sdkSuite = {
+      ...suite,
+      environment: { servers: ["everything"] },
+    } as EvalSuite;
+    const { result } = renderHook(() =>
+      useSuiteAccountPreflight({ suite: sdkSuite, projectServers }),
+    );
+    expect(result.current.serverNames).toEqual(["everything"]);
+  });
+
+  it("names saved and unsaved servers together", () => {
+    state.view = { servers: [], scheduleOwners: [] } satisfies SuiteAccountsView;
+    const mixed = {
+      ...suite,
+      environment: { servers: ["Asana", "everything"] },
+    } as EvalSuite;
+    const { result } = renderHook(() =>
+      useSuiteAccountPreflight({ suite: mixed, projectServers }),
+    );
+    expect(result.current.serverNames).toEqual(["Asana", "everything"]);
+  });
+});

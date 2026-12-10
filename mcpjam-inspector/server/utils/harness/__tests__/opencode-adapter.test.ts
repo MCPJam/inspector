@@ -154,6 +154,8 @@ describe("the OpenCode adapter", () => {
     expect(bridge.content).toContain(
       "The saved OpenCode session is unavailable for this Eval follow-up.",
     );
+    expect(bridge.content).toContain("total: value.input + cacheRead + value.cache.write");
+    expect(bridge.content).toContain("noCache: value.input");
     expect(
       recipe.files.some(
         (file) =>

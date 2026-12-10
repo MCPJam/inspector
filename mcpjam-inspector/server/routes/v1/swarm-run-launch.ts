@@ -82,6 +82,7 @@ const NOT_FOUND =
 export const REACHED_THROUGH_LAUNCH_MODULE = [
   "swarmRuns:planSwarmLaunch",
   "runGroupLaunches:getByKey",
+  "journeyRuns:estimateJourneyRunCredits",
 ] as const;
 
 /** The launch request without a key: a plan writes nothing to replay. */
@@ -109,7 +110,7 @@ swarmRunLaunch.on(
  * What a launch needs from the request, resolved before the reply while the
  * request is live: the launch goes on creating runs after it.
  */
-async function launchDeps(
+export async function launchDeps(
   c: Context,
   projectId: string,
 ): Promise<SwarmLaunchDeps> {

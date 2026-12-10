@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import type { ElicitResult } from "@modelcontextprotocol/client";
-import type { MCPClientManager } from "@mcpjam/sdk";
+import type { ElicitationCallback, MCPClientManager } from "@mcpjam/sdk";
+import type { LocalPlaygroundElicitationEvent } from "../../../shared/local-playground-elicitation.js";
 import { reportRouteFailure, readRequestJson } from "../../utils/route-error-report.js";
 
 const elicitation = new Hono();
@@ -11,7 +13,7 @@ const elicitationSubscribers = new Set<{
   close: () => void;
 }>();
 
-function broadcastElicitation(event: unknown) {
+export function broadcastElicitation(event: unknown) {
   for (const sub of Array.from(elicitationSubscribers)) {
     try {
       sub.send(event);
@@ -26,6 +28,48 @@ function broadcastElicitation(event: unknown) {
 
 // Track which manager instances have had their callback registered
 const registeredManagers = new WeakSet<MCPClientManager>();
+export type LocalElicitationOwner = {
+  chatSessionId: string;
+  turnId: string;
+  compareId?: string;
+};
+
+export function resolveManagedElicitationOwner(
+  rawBody: Record<string, unknown>,
+  hostedChatSessionId: unknown,
+): LocalElicitationOwner {
+  const messages = Array.isArray(rawBody.messages) ? rawBody.messages : [];
+  const lastUserMessage = [...messages].reverse().find(
+    (message) =>
+      typeof message === "object" &&
+      message !== null &&
+      (message as { role?: unknown }).role === "user",
+  ) as { id?: unknown } | undefined;
+  const fallbackId = rawBody.harnessStartupRequestId ?? randomUUID();
+  const compareId = (rawBody.multiModel as { compareId?: unknown } | undefined)
+    ?.compareId;
+
+  return {
+    chatSessionId: String(
+      rawBody.chatSessionId ?? hostedChatSessionId ?? fallbackId,
+    ),
+    turnId:
+      typeof lastUserMessage?.id === "string"
+        ? lastUserMessage.id
+        : String(fallbackId),
+    ...(typeof compareId === "string" ? { compareId } : {}),
+  };
+}
+
+type PendingElicitationResponder = {
+  owner: LocalElicitationOwner;
+  respond: (response: ElicitResult) => boolean;
+  emitEvent?: (event: LocalPlaygroundElicitationEvent) => void;
+};
+const pendingElicitationResponders = new Map<
+  string,
+  PendingElicitationResponder
+>();
 
 /**
  * Initialize the global elicitation callback on the MCPClientManager.
@@ -115,6 +159,202 @@ export function narrowElicitationToLocalSupport(
     return rest;
   }
   return { ...capabilities, elicitation: narrowed };
+}
+
+type InProcessElicitationLifecycle = {
+  pending: Map<string, () => void>;
+  isDisposed: () => boolean;
+};
+
+function createLocalElicitationCallback(
+  lifecycle: InProcessElicitationLifecycle,
+  owner: LocalElicitationOwner,
+  emitEvent?: (event: LocalPlaygroundElicitationEvent) => void,
+  origin?: "mrtr",
+): ElicitationCallback {
+  const pendingRequestIds = new Set<string>();
+  return ({ requestId, serverId, message, schema, relatedTaskId, mode }, requestSignal) => {
+    // BACKSTOP for the one case the connect-time narrowing cannot cover.
+    //
+    // `narrowElicitationToLocalSupport` keeps `elicitation.url` for any
+    // connection that *can* land modern, which includes the unpinned
+    // auto-negotiating one — and auto lands legacy against a legacy server.
+    // Capabilities are declared before the era is knowable, so such a
+    // connection advertises url and then gets fulfilled by THIS form-only
+    // bridge. The SDK's own mode gate (`assertElicitationModeDeclared`)
+    // checks the request against what was advertised, so it passes url
+    // through here: we said url was fine.
+    //
+    // Refusing is the honest answer. Resolving `{action:"decline"}` would
+    // fabricate a user decision that no user made; an error tells the server
+    // its request could not be handled, which is what a client that cannot
+    // render the consent surface owes it.
+    if (mode === "url") {
+      return Promise.reject(
+        new Error(
+          "URL-mode elicitation is not supported on this connection: it " +
+            "negotiated a pre-2026 protocol revision, whose inbound " +
+            "elicitation bridge is form-only. URL mode is available on " +
+            "2026-07-28 connections, where it is served over MRTR.",
+        ),
+      );
+    }
+    if (lifecycle.isDisposed()) {
+      return Promise.reject(new Error("The managed turn has ended"));
+    }
+    if (requestSignal?.aborted) {
+      return Promise.reject(requestSignal.reason ?? new Error("The elicitation request was cancelled"));
+    }
+    const scopedRequestId = serverId === undefined
+      ? undefined
+      : JSON.stringify([serverId, requestId]);
+    if (scopedRequestId && pendingRequestIds.has(scopedRequestId)) {
+      return Promise.reject(
+        new Error("An elicitation with this requestId is already pending"),
+      );
+    }
+
+    if (scopedRequestId) pendingRequestIds.add(scopedRequestId);
+    const responseId = `local:${randomUUID()}`;
+    let responder: ((response: ElicitResult) => boolean) | undefined;
+    let responderEntry: PendingElicitationResponder | undefined;
+    let abortListener: (() => void) | undefined;
+    const pending = new Promise<ElicitResult>((resolve, reject) => {
+      let settled = false;
+      const cancel = (reason: unknown) => {
+        if (settled) return;
+        settled = true;
+        if (pendingElicitationResponders.get(responseId) === responderEntry) {
+          pendingElicitationResponders.delete(responseId);
+        }
+        if (emitEvent) emitEvent({ kind: "aborted", requestId: responseId, owner });
+        else broadcastElicitation({ type: "elicitation_aborted", requestId: responseId, owner });
+        reject(reason);
+      };
+      responder = (response) => {
+        if (settled) return false;
+        settled = true;
+        resolve(response);
+        return true;
+      };
+      responderEntry = { owner, respond: responder, ...(emitEvent ? { emitEvent } : {}) };
+      pendingElicitationResponders.set(responseId, responderEntry);
+      lifecycle.pending.set(responseId, () => cancel(new Error("The managed turn ended before elicitation completed")));
+      if (requestSignal) {
+        abortListener = () => cancel(requestSignal.reason ?? new Error("The elicitation request was cancelled"));
+        requestSignal.addEventListener("abort", abortListener, { once: true });
+        if (requestSignal.aborted) abortListener();
+      }
+      if (!settled) {
+        const timestamp = new Date().toISOString();
+        if (emitEvent) {
+          emitEvent({
+            kind: "request",
+            requestId: responseId,
+            serverId,
+            message,
+            schema,
+            timestamp,
+            owner,
+            ...(origin ? { origin } : {}),
+          });
+        } else {
+          broadcastElicitation({
+            type: "elicitation_request",
+            requestId: responseId,
+            serverId,
+            message,
+            schema,
+            timestamp,
+            relatedTaskId,
+            owner,
+          });
+        }
+      }
+    });
+    return pending.finally(() => {
+      if (abortListener) requestSignal?.removeEventListener("abort", abortListener);
+      if (responderEntry && pendingElicitationResponders.get(responseId) === responderEntry) {
+        pendingElicitationResponders.delete(responseId);
+      }
+      lifecycle.pending.delete(responseId);
+      if (scopedRequestId) pendingRequestIds.delete(scopedRequestId);
+    });
+  };
+}
+
+function createInProcessElicitationSession(
+  owner: LocalElicitationOwner,
+  signal?: AbortSignal,
+  emitEvent?: (event: LocalPlaygroundElicitationEvent) => void,
+) {
+  const pending = new Map<string, () => void>();
+  let disposed = false;
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    signal?.removeEventListener("abort", dispose);
+    for (const cancel of pending.values()) cancel();
+    pending.clear();
+  };
+  signal?.addEventListener("abort", dispose, { once: true });
+  if (signal?.aborted) dispose();
+
+  const lifecycle = { pending, isDisposed: () => disposed };
+  return {
+    callback: createLocalElicitationCallback(lifecycle, owner, emitEvent),
+    requestMrtrForm: emitEvent
+      ? createLocalElicitationCallback(lifecycle, owner, emitEvent, "mrtr")
+      : undefined,
+    dispose,
+  };
+}
+
+export function resolveManagedElicitation({
+  hosted,
+  clientCapabilities,
+  hostedCallback,
+  abortSignal,
+  owner,
+  emitEvent,
+}: {
+  hosted: boolean;
+  clientCapabilities?: Record<string, unknown>;
+  hostedCallback?: ElicitationCallback;
+  abortSignal?: AbortSignal;
+  owner: LocalElicitationOwner;
+  emitEvent?: (event: LocalPlaygroundElicitationEvent) => void;
+}) {
+  if (hosted) {
+    return {
+      clientCapabilities,
+      modernClientCapabilities: undefined,
+      callback: hostedCallback,
+      requestMrtrForm: undefined,
+      dispose: undefined,
+    };
+  }
+  const session = createInProcessElicitationSession(owner, abortSignal, emitEvent);
+  const elicitation = clientCapabilities?.elicitation;
+  const declaresUrlMode =
+    typeof elicitation === "object" &&
+    elicitation !== null &&
+    !Array.isArray(elicitation) &&
+    "url" in elicitation;
+  return {
+    clientCapabilities: narrowElicitationToLocalSupport(clientCapabilities),
+    ...(declaresUrlMode
+      ? {
+          modernClientCapabilities: narrowElicitationToLocalSupport(
+            clientCapabilities,
+            { urlCapable: true },
+          ),
+        }
+      : {}),
+    callback: session.callback,
+    requestMrtrForm: session.requestMrtrForm,
+    dispose: session.dispose,
+  };
 }
 
 export function initElicitationCallback(manager: MCPClientManager): void {
@@ -256,10 +496,11 @@ elicitation.get("/stream", async (c) => {
 elicitation.post("/respond", async (c) => {
   try {
     const body = await readRequestJson(c);
-    const { requestId, action, content } = body as {
+    const { requestId, action, content, owner } = body as {
       requestId: string;
       action: "accept" | "decline" | "cancel";
       content?: Record<string, unknown>;
+      owner?: LocalElicitationOwner;
     };
     if (!requestId || !action) {
       return c.json({ error: "Missing requestId or action" }, 400);
@@ -270,13 +511,36 @@ elicitation.post("/respond", async (c) => {
         ? { action: "accept", content: content ?? {} }
         : { action };
 
-    const ok = c.mcpClientManager.respondToElicitation(requestId, response);
+    const pendingResponder = pendingElicitationResponders.get(requestId);
+    const ownerMatches = (expected: LocalElicitationOwner) =>
+      owner?.chatSessionId === expected.chatSessionId &&
+      owner.turnId === expected.turnId &&
+      owner.compareId === expected.compareId;
+    const ok = pendingResponder
+      ? ownerMatches(pendingResponder.owner) &&
+        pendingResponder.respond(response)
+      : requestId.startsWith("local:")
+        ? false
+        : c.mcpClientManager.respondToElicitation(requestId, response);
     if (!ok) {
       return c.json({ error: "Unknown or expired requestId" }, 404);
     }
+    pendingElicitationResponders.delete(requestId);
 
     // Optional: notify completion
-    broadcastElicitation({ type: "elicitation_complete", requestId });
+    if (pendingResponder?.emitEvent) {
+      pendingResponder.emitEvent({
+        kind: "completed",
+        requestId,
+        owner: pendingResponder.owner,
+      });
+    } else {
+      broadcastElicitation({
+        type: "elicitation_complete",
+        requestId,
+        ...(pendingResponder ? { owner: pendingResponder.owner } : {}),
+      });
+    }
 
     return c.json({ ok: true });
   } catch (e: any) {

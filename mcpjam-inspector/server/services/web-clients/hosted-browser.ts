@@ -40,8 +40,12 @@ import {
   createHostedPageDriver,
   type BrowserCommandTransport,
 } from "../../utils/harness/real-ui/hosted-driver.js";
-import { urlOnSites } from "../../utils/harness/real-ui/page-driver.js";
-import type { PageDriver } from "../../utils/harness/real-ui/page-driver.js";
+import {
+  PageDriverError,
+  urlOnSites,
+  type PageDriver,
+  type PageScreenshot,
+} from "../../utils/harness/real-ui/page-driver.js";
 
 /**
  * The only sites a web account's hosted browser may open: the vendor's own,
@@ -171,6 +175,43 @@ export function sessionBrowserTransport(args: {
       });
       return unknownResult({ commandId, reason: "transport" });
     }
+  };
+}
+
+/**
+ * The page's picture, from the daemon's own observation: the command API
+ * hands back only an artifact's id. A page off the vendor's sites, or one a
+ * person holds, gives no picture.
+ */
+export function sessionBrowserScreenshot(args: {
+  handle: { client: Pick<SessionClient, "sendCommand">; bootId: string };
+  sessionId: string;
+  sites: readonly string[];
+}): () => Promise<PageScreenshot> {
+  return async () => {
+    const response = await args.handle.client.sendCommand(
+      {
+        commandId: randomUUID(),
+        responsiveViewport: true,
+        source: "agent",
+        sessionId: args.sessionId,
+        actor: { kind: "agent", id: "web-client-runtime" },
+        action: { kind: "observe", mode: "screenshot" },
+      },
+      args.handle.bootId,
+    );
+    if (response.status === "lease_blocked") {
+      throw new PageDriverError("person_has_browser", "A person has the browser, so nothing was captured.");
+    }
+    const output = response.status === "ok" && response.result.ok ? response.result.output : undefined;
+    const { url, screenshot } = (output ?? {}) as { url?: unknown; screenshot?: unknown };
+    if (typeof url !== "string" || !urlOnSites(url, args.sites)) {
+      throw new PageDriverError("site_blocked", "The page isn't on the vendor's sites, so nothing was captured.");
+    }
+    if (typeof screenshot !== "string" || !screenshot) {
+      throw new PageDriverError("failed", "The browser returned no picture of the page.");
+    }
+    return { mediaType: "image/jpeg", data: new Uint8Array(Buffer.from(screenshot, "base64")) };
   };
 }
 
@@ -318,7 +359,10 @@ export async function openWebClientHostedBrowser(args: {
   return {
     browserSessionId: browser.browserSessionId,
     chatSessionId,
-    driver: createHostedPageDriver(transport, { sites: WEB_CLIENT_SITES[args.vendor] }),
+    driver: createHostedPageDriver(transport, {
+      sites: WEB_CLIENT_SITES[args.vendor],
+      screenshot: sessionBrowserScreenshot({ handle, sessionId: browser.browserSessionId, sites: WEB_CLIENT_SITES[args.vendor] }),
+    }),
     exportProfile: () =>
       exportWebAccountProfile({ client: handle.client, policy, vendor: args.vendor }),
     close,

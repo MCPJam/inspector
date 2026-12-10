@@ -35,7 +35,6 @@ import { hasServiceCredential, isServiceCredentialUnavailableError, WORKOS_API_K
 import {
   evictExchangedApiKey,
   exchangeApiKey,
-  isTokenExchangeEnabled,
   type ApiKeyExchange,
 } from "../services/token-exchange.js";
 
@@ -145,10 +144,7 @@ const EVAL_ADMISSION_PATH =
 function usesBackendEvalAdmission(c: Context): boolean {
   return (
     c.req.method === "POST" &&
-    EVAL_ADMISSION_PATH.test(c.req.path) &&
-    !/^(1|true|on)$/i.test(
-      process.env.MCPJAM_EVAL_INGEST_RESTORE_GATEWAY_LIMIT?.trim() ?? "",
-    )
+    EVAL_ADMISSION_PATH.test(c.req.path)
   );
 }
 
@@ -251,10 +247,8 @@ export async function bearerAuthMiddleware(
   if (token.startsWith("sk_")) {
     const flooded = guardWorkosValidation(c, token);
     if (flooded) return flooded;
-    if (isTokenExchangeEnabled()) {
-      const handled = await authenticateApiKeyByExchange(c, next, token);
-      if (handled !== FALL_BACK_TO_LOCAL_VALIDATION) return handled;
-    }
+    const handled = await authenticateApiKeyByExchange(c, next, token);
+    if (handled !== FALL_BACK_TO_LOCAL_VALIDATION) return handled;
     // Request-local memoization: a single `/api/v1/...` call hits this
     // middleware AND `authorizeBatch`, both of which would otherwise
     // pay the ~200ms WorkOS validate cost. Cached per request only —
@@ -523,8 +517,7 @@ const EXPIRED_KEY_BODY = {
 const FALL_BACK_TO_LOCAL_VALIDATION = Symbol("fall back to local validation");
 
 /**
- * An `sk_` key through the backend's token exchange (`MCPJAM_TOKEN_EXCHANGE`,
- * `services/token-exchange.ts`). The backend validates the key and answers
+ * An `sk_` key through the backend's token exchange. The backend validates the key and answers
  * with a token for the key's user in the key's organization, which routes
  * then send instead of acting-as (`getConvexBearerForRequest`, the caller
  * context). Same identity variables, rate limit and refusals as local
@@ -615,7 +608,7 @@ async function authenticateAgentRegistration(
   next: Next,
   claims: AgentRegistrationClaims,
 ): Promise<Response | void> {
-  if (!isTokenExchangeEnabled() || !usesBackendEvalAdmission(c)) {
+  if (!usesBackendEvalAdmission(c)) {
     const limited = refuseOverRateLimit(
       c,
       `agent:${claims.registrationId}`,

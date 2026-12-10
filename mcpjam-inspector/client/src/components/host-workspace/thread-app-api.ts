@@ -86,13 +86,20 @@ export class ThreadAppError extends Error {
   readonly description?: string;
   /** For ambiguous deep links: the plugins the link could mean. */
   readonly candidates?: readonly string[];
+  /** The host answered with this code, so it recorded the outcome. */
+  readonly fromHost?: true;
   constructor(
     readonly code: string,
-    details: { description?: string; candidates?: readonly string[] } = {},
+    details: {
+      description?: string;
+      candidates?: readonly string[];
+      fromHost?: boolean;
+    } = {},
   ) {
     super(code);
     this.description = details.description ?? describePluginError(code);
     if (details.candidates?.length) this.candidates = details.candidates;
+    if (details.fromHost) this.fromHost = true;
   }
 }
 
@@ -158,6 +165,7 @@ function accepted(response: Response, value: Record<string, unknown>) {
                 .slice(0, 16),
             }
           : {}),
+        fromHost: typeof value.code === "string",
       },
     );
 }
