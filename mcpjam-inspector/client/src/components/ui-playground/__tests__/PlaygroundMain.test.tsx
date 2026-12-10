@@ -4306,6 +4306,7 @@ describe("PlaygroundMain", () => {
 
         const shell = screen.getByTestId("playground-compare-shell");
         expect(shell).toHaveAttribute("data-thread-theme", appTheme);
+        expect(shell).toHaveAttribute("data-theme-preset", "soft-pop");
         expect(shell).toHaveClass("bg-background", "text-foreground");
         expect(shell.classList.contains("dark")).toBe(appTheme === "dark");
         expect(shell.style.colorScheme).toBe(appTheme);
@@ -5527,7 +5528,7 @@ describe("PlaygroundMain", () => {
       expect(within(pending).getByTestId("trace-viewer")).toBeInTheDocument();
       expect(
         screen.getByTestId("playground-trace-diagnostics")
-      ).toBeInTheDocument();
+      ).toHaveAttribute("data-theme-preset", "soft-pop");
       expect(screen.getByTestId("thread")).toBeInTheDocument();
     });
 
@@ -7383,7 +7384,7 @@ describe("PlaygroundMain", () => {
 
     it("asks the owner to check a stopped write from another chat before sending here", async () => {
       mockUseChatSession.messages = [{ id: "m1", role: "assistant", parts: [{ type: "text", text: "Saved response" }] }];
-      const warning = "A stopped action in another chat has an unknown result. Check it on the server before you retry it here.";
+      const warning = "An action in another chat or pane has an unknown result. Check it on the server before you retry it here.";
       mockUseChatSession.stoppedTurnSendBlock = warning;
       mockUseChatSession.submitBlocked = true;
       mockUseChatSession.confirmOtherChatsChecked = vi.fn().mockResolvedValue(undefined);
