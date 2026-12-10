@@ -1,0 +1,88 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { useApp, useDocumentTheme } from "@modelcontextprotocol/ext-apps/react";
+import type { PlatformReport } from "@mcpjam/sdk/platform";
+import { callReport, publishFindingTools } from "./bridge.js";
+import "@mcpjam/design-system/tokens.css";
+import "./style.css";
+
+type Row = Pick<PlatformReport, "projectId" | "reportId" | "productName" | "step" | "latestVersion">;
+type Location = { view?: "status" | "workspace" | "library"; report?: Row; version?: number | null;
+  projects?: { id: string; name: string }[]; projectId?: string; reports?: Row[] };
+const info = { name: "MCPJam Reports", version: "1.0.0" };
+const capabilities = { availableDisplayModes: ["inline", "fullscreen"] as ("inline" | "fullscreen")[] };
+export function ReportsApp() {
+  const [location, setLocation] = useState<Location>({});
+  const [report, setReport] = useState<PlatformReport | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [webError, setWebError] = useState("");
+  const [findingId, setFindingId] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  const generation = useRef(0);
+  const { app, error: connectionError } = useApp({ appInfo: info, capabilities, onAppCreated(created) {
+    created.ontoolresult = async result => {
+      generation.current++; setReport(null); setError(""); setBusy(false);
+      if (result.isError) {
+        const first = result.content?.find(block => block.type === "text");
+        setError(first?.type === "text" ? first.text : "Refresh the report to try again.");
+      } else setLocation((result.structuredContent ?? {}) as Location);
+    };
+  } });
+  const theme = useDocumentTheme();
+  useEffect(() => { document.documentElement.classList.toggle("dark", theme === "dark"); }, [theme]);
+  const pick = useCallback((id: string) => setFindingId(id), []);
+  const row = location.report;
+  useEffect(() => {
+    if (!app || location.view !== "workspace" || !row) return;
+    let alive = true;
+    setBusy(true); setError(""); setReport(null); setFindingId("");
+    void callReport<{ report: PlatformReport }>(app, "load_report", {
+      projectId: row.projectId, reportId: row.reportId, ...(location.version ? { version: location.version } : {}),
+    }).then(data => { if (alive) setReport(data.report); })
+      .catch((e: Error) => { if (alive) setError(e.message); })
+      .finally(() => { if (alive) setBusy(false); });
+    return () => { alive = false; };
+  }, [app, location.view, row, location.version, refresh]);
+  useEffect(() => { setWebError(""); return report ? publishFindingTools(report, pick, e => setWebError(e.message)) : undefined; }, [report, pick]);
+  async function openProject(projectId: string) {
+    if (!app) return;
+    const id = ++generation.current;
+    setError(""); setBusy(true);
+    try {
+      const result = await callReport<{ reports: Row[] }>(app, "search_reports", { projectId });
+      if (id === generation.current) setLocation({ view: "library", projectId, reports: result.reports });
+    } catch (e) { if (id === generation.current) setError(e instanceof Error ? e.message : "Try opening the project again."); }
+    finally { if (id === generation.current) setBusy(false); }
+  }
+  async function expand() {
+    if (!app || !row) return;
+    try {
+      if (app.getHostContext()?.availableDisplayModes?.includes("fullscreen")) await app.requestDisplayMode({ mode: "fullscreen" });
+      setLocation({ ...location, view: "workspace" });
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not open the report."); }
+  }
+  const current = report?.document?.findings.find(f => f.id === findingId);
+  return <main aria-busy={busy}>
+    <div className="eyebrow">MCPJam Reports</div>
+    <h1>{row?.productName ?? "Evaluation reports"}</h1>
+    {(error || connectionError) && <p role="alert">{error || connectionError?.message}</p>}
+    {busy && <p role="status">Loading report…</p>}
+    {location.view === "status" && row && <><p>{row.step.replaceAll("_", " ")}</p><button onClick={expand}>Open full report</button></>}
+    {location.projects?.map(p => <button key={p.id} onClick={() => openProject(p.id)}>{p.name}</button>)}
+    {location.projects?.length === 0 && <p>You don’t have access to a project yet.</p>}
+    {location.reports?.map(r => <button key={r.reportId} onClick={() => setLocation({ view: "workspace", report: r })}>
+      {r.productName} <small>{r.step.replaceAll("_", " ")}</small></button>)}
+    {location.reports?.length === 0 && <p>No reports in this project yet.</p>}
+    {location.view === "workspace" && <button onClick={() => setRefresh(n => n + 1)}>Refresh report</button>}
+    {report && <><p>{report.step.replaceAll("_", " ")}{report.documentVersion && ` · Version ${report.documentVersion}`}</p>
+      {report.document && <section aria-label="Findings"><h2>Findings</h2>
+        {report.document.findings.map(f => <button aria-pressed={findingId === f.id} key={f.id} onClick={() => pick(f.id)}>{f.title}</button>)}
+        {current && <article><h3>{current.title}</h3><p>{current.summary}</p><h4>Observed</h4><p>{current.observed}</p></article>}
+        {!report.document.findings.length && <p>No findings in this version.</p>}
+      </section>}</>}
+    {webError && <small role="status">{webError} You can still select findings here.</small>}
+  </main>;
+}
+const root = document.getElementById("root");
+if (root) createRoot(root).render(<ReportsApp />);

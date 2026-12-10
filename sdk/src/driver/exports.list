@@ -3203,6 +3203,12 @@ internal/plugin-host:disabledPluginFeatures	app-internal
 internal/plugin-host:pluginContextForTurn	app-internal
 internal/plugin-host:pluginInstanceKey	app-internal
 internal/plugin-host:reducePluginSession	app-internal
+internal/report-plugin:REPORT_STATUS	app-internal
+internal/report-plugin:REPORT_WORKSPACE	app-internal
+internal/report-plugin:appOnly	app-internal
+internal/report-plugin:createReportsServer	app-internal
+internal/report-plugin:readOnly	app-internal
+internal/report-plugin:reportResult	app-internal
 internal/telemetry:MCP_CLIENT_FAMILIES	app-internal
 internal/telemetry:mcpClientFamily	app-internal
 internal/telemetry:rebuildSentryBreadcrumb	app-internal
