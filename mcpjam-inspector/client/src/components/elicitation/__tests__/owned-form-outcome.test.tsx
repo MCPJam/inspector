@@ -249,12 +249,14 @@ describe("owned form response outcome", () => {
     });
 
     it("does not send an Accept whose lookup failed, and counts the failure", async () => {
-      state.lookup = Promise.reject(new Error("503"));
+      let fail!: (error: unknown) => void;
+      state.lookup = new Promise((_, reject) => (fail = reject));
       render(<OwnedPluginFormHost projectId="project" workspaceId="workspace" />);
       fireEvent.change(await screen.findByLabelText(/note/i), {
         target: { value: "hello" },
       });
       fireEvent.click(screen.getByRole("button", { name: "Accept", exact: true }));
+      fail(new Error("503"));
       await waitFor(() =>
         expect(outcomes()).toEqual([
           expect.objectContaining({ outcome: "failure", error_code: "other" }),
