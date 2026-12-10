@@ -75,6 +75,8 @@ export async function runMissingNameHeaderStatusCheck(
     inputSchema: (toolName: string) => Promise<unknown>;
     /** Whether the run read the whole tools listing. */
     listingComplete: () => Promise<boolean>;
+    /** The HTTP status of the listing page that had no tools, if one did. */
+    listingStatus: () => Promise<number | undefined>;
     /**
      * Sends the probe's `tools/call` once with these `Mcp-Param-*` headers and
      * no `Mcp-Name`.
@@ -118,10 +120,16 @@ export async function runMissingNameHeaderStatusCheck(
   // headers, so nothing is sent. A complete listing without the tool means
   // there are no headers to mirror.
   if (known === undefined && !(await deps.listingComplete())) {
+    // A listing behind a login keeps its 401, so the run asks for a login.
+    const listingStatus = await deps.listingStatus();
     return couldNotRunResult(
       meta,
       `The tools listing could not be read to the end, so the Mcp-Param headers a client sends with tools/call ${toolName} are unknown. No tools/call was sent.`,
-      { probedTool: toolName, omittedHeader: MISSING_NAME_HEADER }
+      {
+        probedTool: toolName,
+        omittedHeader: MISSING_NAME_HEADER,
+        ...(listingStatus === 401 && { httpStatus: listingStatus }),
+      }
     );
   }
   const request = `tools/call ${toolName} with no ${MISSING_NAME_HEADER} header`;

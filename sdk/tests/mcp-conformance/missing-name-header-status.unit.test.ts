@@ -277,6 +277,16 @@ describe("S129 a missing Mcp-Name header answers 400 (2026-07-28)", () => {
     expect(check.details?.httpStatus).toBe(401);
   });
 
+  it("W1: could not run, and keeps the 401, when only the tools listing answers 401", async () => {
+    const { fetchFn, calls } = server({
+      list: () => json({ error: "unauthorized" }, 401),
+    });
+    const check = await run(fetchFn);
+    expect(verdict(check)).toBe("could-not-run");
+    expect(check.details?.httpStatus).toBe(401);
+    expect(calls()).toHaveLength(0);
+  });
+
   it("could not run when something in front of the server answers the call", async () => {
     const { fetchFn } = server({
       call: () =>

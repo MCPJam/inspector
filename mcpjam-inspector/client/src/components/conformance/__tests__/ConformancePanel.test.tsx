@@ -3241,6 +3241,12 @@ describe("ConformanceTab", () => {
       fireEvent.click(
         screen.getByRole("checkbox", { name: "Run Tool Output Schema Honored" }),
       );
+      // S128 also calls the output check's tool, so it is left out too.
+      fireEvent.click(
+        screen.getByRole("checkbox", {
+          name: "Run Missing Mcp-Name Header Error Code",
+        }),
+      );
 
       fireEvent.click(screen.getByRole("button", { name: RUN_LABEL }));
       await waitFor(() => expect(mockRunProtocol).toHaveBeenCalled());
@@ -3251,6 +3257,9 @@ describe("ConformanceTab", () => {
       expect(sent.checkIds).toContain("modern-missing-name-header-status");
       expect(sent.checkIds).not.toContain(
         "modern-tool-output-schema-conformant",
+      );
+      expect(sent.checkIds).not.toContain(
+        "modern-missing-name-header-error-code",
       );
     });
 
@@ -4215,7 +4224,9 @@ describe("ConformanceTab", () => {
       expect(advice).toHaveAttribute("data-state", "checked");
       expect(advice).toBeEnabled();
       expect(
-        screen.getByText(inputBadge("11 optional checks need input")),
+        within(suiteHeader("protocol")).getByText(
+          inputBadge("11 optional checks need input"),
+        ),
       ).toHaveClass("animate-needs-input-shake");
     });
   });

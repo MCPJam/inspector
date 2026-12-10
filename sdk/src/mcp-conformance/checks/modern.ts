@@ -3123,6 +3123,8 @@ async function runMissingNameHeaderStatus(
         ctx.config.fixtures.toolCalls[0],
       inputSchema: (toolName) => toolInputSchema(ctx, state, toolName),
       listingComplete: () => toolsListingComplete(ctx, state),
+      listingStatus: () =>
+        walkToolsOnce(ctx, state).then((w) => w.failedPageStatus, () => undefined),
       send: (probe, paramHeaders) =>
         modernProbe(bare, {
           id: 8129,
