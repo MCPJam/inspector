@@ -116,8 +116,11 @@ vi.mock("@/hooks/useComputersEnabled", () => ({
 vi.mock("@/hooks/useProjectEnvironmentsEnabled", () => ({
   useProjectEnvironmentsEnabled: () => true,
 }));
+const featureFlagEnabled = vi.hoisted(() =>
+  vi.fn<() => boolean | undefined>(() => true),
+);
 vi.mock("posthog-js/react", () => ({
-  useFeatureFlagEnabled: () => true,
+  useFeatureFlagEnabled: () => featureFlagEnabled(),
 }));
 vi.mock("@/hooks/useProjectEnvironments", () => ({
   useProjectEnvironments: () => [],
@@ -152,6 +155,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   capability.canUpgrade = false;
   capability.permissions = {};
+  featureFlagEnabled.mockReturnValue(true);
 });
 
 describe("suite settings page", () => {
@@ -233,6 +237,9 @@ describe("suite settings page", () => {
 });
 
 describe("suite settings page tabs", () => {
+  beforeEach(() => {
+    featureFlagEnabled.mockReturnValue(undefined);
+  });
 
   const sectionHidden = (container: HTMLElement, key: string) =>
     Boolean(
