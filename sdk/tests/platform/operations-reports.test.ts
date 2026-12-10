@@ -252,6 +252,26 @@ describe("report operations", () => {
     expect(result.report).toEqual(REPORT);
   });
 
+  it("saves a partial plan without consent and approves only the selected revision", async () => {
+    const { client, requests } = clientWith({ [`POST ${BASE}/reports/report-1/continue`]: REPORT });
+    const scope = { personaIds: [], goalIds: [], hostIds: [], sessionsPerGoal: 2 };
+    const save = { report: "report-1", step: "goals_review", action: "save",
+      expectedPlanningRevision: 0, planning: { goals: scope } } as const;
+    await continueReportOperation.execute(continueReportOperation.inputSchema.parse(save), ctx(client));
+    expect(requests[0]?.body).toEqual({
+      step: save.step, action: "save", expectedPlanningRevision: 0, planning: { goals: scope },
+    });
+    expect(continueReportOperation.inputSchema.safeParse({
+      ...save, planning: { goals: { ...scope, testAccount: true } },
+    }).success).toBe(false);
+    await expect(continueReportOperation.execute({ ...save, expectedPlanningRevision: undefined }, ctx(client)))
+      .rejects.toThrow(/revision/);
+    const approve = { report: save.report, step: save.step, action: "approve", expectedPlanningRevision: 1 } as const;
+    await expect(continueReportOperation.execute(approve, ctx(client))).rejects.toThrow(/testAccount/);
+    await continueReportOperation.execute({ ...approve, testAccount: false }, ctx(client));
+    expect(requests[1]?.body).toEqual({ step: approve.step, action: "approve", expectedPlanningRevision: 1, testAccount: false });
+  });
+
   it("continue_report accepts project hosts or environments, exactly one", async () => {
     const answer = {
       report: "report-1",
