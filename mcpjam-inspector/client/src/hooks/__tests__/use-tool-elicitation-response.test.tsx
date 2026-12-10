@@ -4,12 +4,18 @@ import type { ActiveElicitation } from "@/components/tools/active-elicitation";
 import type { useLogger } from "@/hooks/use-logger";
 import { useToolElicitationResponse } from "../use-tool-elicitation-response";
 
-const { respondToElicitation } = vi.hoisted(() => ({
+const { respondToElicitation, trackToolCallCompleted } = vi.hoisted(() => ({
   respondToElicitation: vi.fn(),
+  trackToolCallCompleted: vi.fn(),
 }));
 
 vi.mock("@/lib/apis/mcp-tools-api", () => ({
   respondToElicitationApi: (...args: unknown[]) => respondToElicitation(...args),
+}));
+
+vi.mock("@/lib/tool-call-telemetry", () => ({
+  trackToolCallCompleted: (...args: unknown[]) =>
+    trackToolCallCompleted(...args),
 }));
 
 const elicitation: ActiveElicitation = {
@@ -54,6 +60,26 @@ function renderResponseHook() {
 describe("useToolElicitationResponse", () => {
   beforeEach(() => {
     respondToElicitation.mockReset();
+    trackToolCallCompleted.mockReset();
+  });
+
+  it("reports one failed call when the request has expired", async () => {
+    respondToElicitation.mockResolvedValueOnce({
+      error: "request expired",
+      status: 410,
+    });
+    const { result, handler, setExpired } = renderResponseHook();
+
+    await act(async () => {
+      await result.current.respond("accept", { date: "2027-01-15" });
+    });
+
+    expect(setExpired).toHaveBeenCalledWith(true);
+    expect(handler).not.toHaveBeenCalled();
+    expect(trackToolCallCompleted).toHaveBeenCalledExactlyOnceWith({
+      source: "tools_tab",
+      isError: true,
+    });
   });
 
   it("clears recovery after a terminal failure is delivered over HTTP", async () => {

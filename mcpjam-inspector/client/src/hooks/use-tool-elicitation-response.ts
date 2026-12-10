@@ -8,6 +8,7 @@ import {
 import type { ToolExecutionResponse } from "@/lib/apis/mcp-tools-api";
 import { respondToElicitationApi } from "@/lib/apis/mcp-tools-api";
 import type { useLogger } from "@/hooks/use-logger";
+import { trackToolCallCompleted } from "@/lib/tool-call-telemetry";
 
 export type ElicitationResponseHandler = (
   response: ToolExecutionResponse,
@@ -101,6 +102,9 @@ export function useToolElicitationResponse({
           elicitation.executionGeneration === executionGenerationRef.current
         );
       };
+      // Once the handler runs, the call is reported; a later throw in it is
+      // not a second call.
+      let responded = false;
       try {
         const content = normalizeContent(parameters);
         const response = await respondToElicitationApi(
@@ -118,9 +122,12 @@ export function useToolElicitationResponse({
           "error" in response &&
           (response.status === 404 || response.status === 410)
         ) {
+          responded = true;
+          trackToolCallCompleted({ source: "tools_tab", isError: true });
           setExpired(true);
           return;
         }
+        responded = true;
         handlerRef.current?.(response, elicitation);
         if (
           ("status" in response && response.status === "completed") ||
@@ -139,6 +146,9 @@ export function useToolElicitationResponse({
           action,
           error: message,
         });
+        if (!responded) {
+          trackToolCallCompleted({ source: "tools_tab", isError: true });
+        }
         if (isCurrentElicitation() && !hasRecoveredTerminalResult()) {
           setError(message);
         }

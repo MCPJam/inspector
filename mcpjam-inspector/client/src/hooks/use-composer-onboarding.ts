@@ -62,6 +62,10 @@ export function useComposerOnboarding({
 
   const skipNextComposerClearFromSessionResetRef = useRef(false);
 
+  // Whether the composer holds text the user typed while no typewriter prompt
+  // was showing. A prompt that arrives later must not type over it.
+  const userTextBeforePromptRef = useRef(false);
+
   // Tracks the last value the non-typewriter seeding below pushed into the
   // composer, so it can keep following a changing `initialInput` (e.g. the eval
   // editor's left-pane prompt typed live) WITHOUT clobbering text the user
@@ -105,6 +109,11 @@ export function useComposerOnboarding({
   useEffect(() => {
     if (!initialInputTypewriter || showPostConnectGuide) return;
     if (typewriterSupersededByUser) return;
+    if (userTextBeforePromptRef.current) {
+      userTextBeforePromptRef.current = false;
+      setTypewriterSupersededByUser(true);
+      return;
+    }
     setInput(typewriterText);
   }, [
     typewriterText,
@@ -146,6 +155,8 @@ export function useComposerOnboarding({
     (nextInput: string) => {
       if (initialInputTypewriter && !showPostConnectGuide) {
         setTypewriterSupersededByUser(true);
+      } else {
+        userTextBeforePromptRef.current = nextInput !== "";
       }
       setInput(nextInput);
       if (
