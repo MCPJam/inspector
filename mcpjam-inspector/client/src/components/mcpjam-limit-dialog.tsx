@@ -81,9 +81,9 @@ function GuestCreditWall() {
   const impressionTrackedRef = useRef(false);
   const refusalShownRef = useRef<number | null>(null);
   useEffect(() => {
-    if (committedVariant === null) return;
     // Apart from the dialog impression: each refusal that opens or reaches the
-    // wall counts, and the shared helper merges those within 10 s.
+    // wall counts even while flags load (control renders immediately), and the
+    // shared helper merges those within 10 s.
     if (backendCode && refusalShownRef.current !== refusalSerial) {
       refusalShownRef.current = refusalSerial;
       trackBillingErrorShown({
@@ -95,7 +95,7 @@ function GuestCreditWall() {
         role: "guest",
       });
     }
-    if (impressionTrackedRef.current) return;
+    if (committedVariant === null || impressionTrackedRef.current) return;
     impressionTrackedRef.current = true;
     const isTreatment = committedVariant === "treatment";
     track("plan_limit_dialog_shown", {

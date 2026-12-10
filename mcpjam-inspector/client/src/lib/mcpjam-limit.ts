@@ -371,11 +371,17 @@ export function notifyMCPJamLimitError(args: MCPJamLimitErrorInput): boolean {
   return true;
 }
 
+const RUNNER_ERROR_CODE_SUFFIX = /\(([A-Za-z0-9_]+)(?:,\s*HTTP\s+\d+)?\)\s*$/;
+
 /** The billing code the refusal names, or `other` when only its wording does. */
 const refusalBackendCode = (args: MCPJamLimitErrorInput): string => {
   const codes = new Set<string>(args.code ? [args.code] : []);
   collectCodes(args.details, codes);
   collectCodes(args.message, codes);
+  if (typeof args.message === "string") {
+    const suffixCode = RUNNER_ERROR_CODE_SUFFIX.exec(args.message)?.[1];
+    if (suffixCode) codes.add(suffixCode);
+  }
   return (
     BILLING_BACKEND_CODES.find((code) => codes.has(code)) ?? "other"
   );

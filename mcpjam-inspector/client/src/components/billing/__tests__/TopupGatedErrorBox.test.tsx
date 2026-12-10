@@ -178,7 +178,6 @@ describe("TopupGatedErrorBox", () => {
     ).toBeGreaterThanOrEqual(1);
     errorSpy.mockRestore();
   });
-});
 
   it.each([
     ["free", true, true, "Compare plans"],
@@ -214,3 +213,4 @@ describe("TopupGatedErrorBox", () => {
     render(<TopupGatedErrorBox {...RATE_LIMIT_PROPS} canTopUp canManageCredits organizationId="org-1" />);
     expect(screen.queryByRole("button", { name: /Compare plans|Buy credits|Request/ })).not.toBeInTheDocument();
   });
+});

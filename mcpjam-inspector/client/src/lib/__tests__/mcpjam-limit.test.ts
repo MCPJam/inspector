@@ -2268,4 +2268,26 @@ describe("the refusal that opened the credits dialog", () => {
       backendCode: "other",
     });
   });
+
+  it("reads recognized backend codes from the swarm runner's terminal suffix", () => {
+    notifyMCPJamLimitError({
+      message: "Daily MCPJam credit limit reached. (user_rate_limit, HTTP 429)",
+      surface: "swarm",
+    });
+    expect(useMCPJamLimitDialogStore.getState()).toMatchObject({
+      isOpen: true,
+      backendCode: "user_rate_limit",
+    });
+
+    useMCPJamLimitDialogStore.getState().dismiss();
+    useMCPJamLimitDialogStore.setState({ outOfCreditsDismissed: false, notifiedKeys: new Set() });
+    notifyMCPJamLimitError({
+      message: "Daily MCPJam credit limit reached. (unknown_code, HTTP 429)",
+      surface: "swarm",
+    });
+    expect(useMCPJamLimitDialogStore.getState()).toMatchObject({
+      isOpen: true,
+      backendCode: "other",
+    });
+  });
 });

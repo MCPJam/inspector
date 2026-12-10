@@ -1175,6 +1175,18 @@ describe("billing_error events", () => {
     expect(billingEvents().map(([name]) => name)).toEqual(["billing_error_shown", "billing_error_shown"]);
     expect(trackMock.mock.calls.filter(([name]) => name === "plan_limit_dialog_shown")).toHaveLength(1);
   });
+
+  it("reports a guest refusal even if dismissed before experiment flags load", async () => {
+    flagsLoadedMock.value = false;
+    useMCPJamLimitDialogStore.setState({ isOpen: true, intent: "guest", backendCode: "user_rate_limit" });
+    render(<MCPJamLimitDialog />);
+    await userEvent.setup().click(screen.getByRole("button", { name: /close/i }));
+    expect(billingEvents()).toEqual([
+      ["billing_error_shown", expect.objectContaining({ error_code: "credits_exhausted", backend_code: "user_rate_limit", plan: "guest", role: "guest" })],
+      ["billing_error_action", expect.objectContaining({ error_code: "credits_exhausted", action: "dismissed" })],
+    ]);
+    expect(trackMock.mock.calls.filter(([name]) => name === "plan_limit_dialog_shown")).toHaveLength(0);
+  });
 });
 
 describe("frontier sign-in modal", () => {
