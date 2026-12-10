@@ -7509,7 +7509,7 @@ export const listEvalRunIterationsOperation: PlatformOperation<
   name: "list_eval_run_iterations",
   title: "List MCPJam eval run iterations",
   description:
-    "List per-iteration results for an eval run: pass/fail, expected vs actual tool calls, token usage, and latency. Paginated — pass nextCursor back as cursor for the next page.",
+    "List per-iteration results for an eval run: pass/fail, expected vs actual tool calls, token usage, latency, and where each iteration stands with the goal judge (`judges.goalCompletion`). Paginated — pass nextCursor back as cursor for the next page.",
   readOnly: true,
   permalink: noPermalink(
     "no-addressable-resource",

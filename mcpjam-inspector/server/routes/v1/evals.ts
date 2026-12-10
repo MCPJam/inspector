@@ -50,6 +50,7 @@ import {
 } from "./eval-score-projection.js";
 import { toStageProjection } from "./eval-stage-projection.js";
 import { toInfraErrorProjection } from "./eval-infra-error-projection.js";
+import { toGoalJudgeResultProjection } from "./goal-judge-result-projection.js";
 import {
   toFrictionSignalsProjection,
   toSuspectedConditionProjection,
@@ -2194,6 +2195,9 @@ function toIterationDto(
     // record existed (and on a malformed one) — "not recorded", never a guess.
     ...toExecutionProjection(iteration.execution),
     ...toCodeGradingProjection(iteration.metadata),
+    // Where this iteration stands with the goal judge, as the platform
+    // decides it. The run's `judges.goalCompletion` is the grading job's.
+    ...toGoalJudgeResultProjection(iteration.judges),
   };
 }
 

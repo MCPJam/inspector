@@ -1226,6 +1226,7 @@ export * from "./goal-completion.js";
 export * from "./judge-settings.js";
 export * from "./code-evaluators.js";
 export * from "./swarm-session-verdict.js";
+export * from "./goal-judge-result.js";
 export {
   ITERATION_ERROR_SCORER_ID,
   TOOL_EXECUTION_SCORER_ID,

@@ -81,6 +81,7 @@ import { requirePersonaInProject } from "./personas.js";
 import { requireSwarmInProject } from "./swarms.js";
 import { requireProjectIdArg } from "./convex-id-param.js";
 import { routeParam } from "./route-param.js";
+import { toGoalJudgeResultProjection } from "./goal-judge-result-projection.js";
 import {
   goalJudgeWriteSchema,
   judgeConfigForWrite,
@@ -296,6 +297,7 @@ export type JourneySessionRow = {
   status?: string;
   readiness?: unknown;
   goalScore?: unknown;
+  judges?: unknown;
   startedAt?: number;
   lastActivityAt?: number;
   modelId?: string;
@@ -449,6 +451,9 @@ export function toGoalSessionDto(
     outcome: outcome ?? null,
     readiness: row.readiness ?? null,
     goalScore: row.goalScore ?? null,
+    // The session's grade as the platform decides it; `goalScore` above is
+    // the judge's stored record. OMITTED when the platform sends none.
+    ...toGoalJudgeResultProjection(row.judges),
     messageCount: row.messageCount ?? 0,
     /**
      * Tool results the session stored, from every server and from the
