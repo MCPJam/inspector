@@ -729,7 +729,7 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
     expect(screen.getByRole("button", { name: /Run judge/i })).toBeDisabled();
   });
 
-  it("explains the refusal and retries with the chosen organization judge", async () => {
+  it.each([false, true])("replaces a refused organization judge (unfinished custom work: %s)", async (unfinished) => {
     const user = userEvent.setup();
     const onRun = vi.fn();
     const orgJudge: ModelDefinition = {
@@ -746,6 +746,13 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
         onRun={onRun}
         requireOrgKeys
         failedGeneration
+        iterations={[
+          makeIteration({
+            metadata: unfinished
+              ? { customJudgesVerdict: { judges: [{ status: "error" }] } }
+              : undefined,
+          }),
+        ]}
         run={makeRun({
           goalCompletionStatus: "failed",
           goalCompletionErrorCode: "org_keys_required",
@@ -774,14 +781,24 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
       />,
     );
     expect(screen.getByText(/Choose one above to grade this run/)).toBeVisible();
-    const retry = screen.getByRole("button", { name: "Retry" });
+    const retry = screen.getByRole("button", {
+      name: unfinished ? "Retry unfinished judges" : "Retry",
+    });
     expect(retry).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Judge model" }));
     await user.click(screen.getByRole("option", { name: /Claude Sonnet 4.5/ }));
-    await user.click(retry);
+    if (unfinished) {
+      expect(retry).toBeDisabled();
+      await user.click(retry);
+      expect(onRun).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: "Regrade all" }));
+    } else {
+      await user.click(retry);
+    }
     expect(onRun).toHaveBeenCalledOnce();
     expect(onRun).toHaveBeenCalledWith(
       {
+        ...(unfinished ? { scope: "all" } : {}),
         runOverride: {
           judgeModel: "anthropic/claude-sonnet-4.5",
           judgeSelection: expect.objectContaining({
