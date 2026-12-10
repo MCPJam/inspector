@@ -6,7 +6,7 @@
  *     `reports:create`. 201 with the report at `coverage`. The
  *     `Idempotency-Key` header wins over a key in the body.
  *   GET  /projects/:projectId/reports
- *     `reports:list`, newest first: `{ items }`.
+ *     `reports:listPage`, newest first, with an optional continuation.
  *   GET  /projects/:projectId/reports/:reportId
  *     The report and its frozen document: `?version=N` or the latest version.
  *   POST /projects/:projectId/reports/:reportId/continue
@@ -104,6 +104,17 @@ const listReports = makeFunctionReference<
   { projectId: string; serverId?: string; limit?: number },
   PlatformReportSummary[]
 >("reports:list");
+const listReportPage = makeFunctionReference<
+  "query",
+  {
+    projectId: string;
+    serverId?: string;
+    limit?: number;
+    cursor?: string;
+    query?: string;
+  },
+  { items: PlatformReportSummary[]; nextCursor: string | null }
+>("reports:listPage");
 const continueReportMutation = makeFunctionReference<
   "mutation",
   ContinueReportArgs,
@@ -318,21 +329,68 @@ reports.get("/projects/:projectId/reports", async (c) => {
       `limit must be an integer between 1 and ${LIST_MAX_LIMIT}.`,
     );
   }
+  const query = c.req.query("query")?.trim();
+  const cursor = c.req.query("cursor");
+  if (
+    (query?.length ?? 0) > 120 ||
+    (cursor !== undefined && (!cursor.length || cursor.length > 8192))
+  ) {
+    throw new WebRouteError(
+      400,
+      ErrorCode.VALIDATION_ERROR,
+      "Start the report search again using up to 120 characters.",
+    );
+  }
   const convex = createConvexClient(await getConvexBearerForRequest(c));
-  let rows: PlatformReportSummary[];
+  const scope = {
+    projectId,
+    ...(serverId !== undefined ? { serverId } : {}),
+    ...(limit !== undefined ? { limit } : {}),
+  };
   try {
-    rows = await convex.query(listReports, {
-      projectId,
-      ...(serverId !== undefined ? { serverId } : {}),
-      ...(limit !== undefined ? { limit } : {}),
-    });
+    let page;
+    try {
+      page = await convex.query(listReportPage, {
+        ...scope,
+        ...(query ? { query } : {}),
+        ...(cursor !== undefined ? { cursor } : {}),
+      });
+    } catch (error) {
+      // Only an undeployed function permits a legacy read. An access refusal
+      // or an interrupted paged query must reach the caller unchanged.
+      if (
+        !/Could not find public function[^\n]*reports:listPage/i.test(
+          String(error),
+        )
+      )
+        throw error;
+      if (cursor !== undefined) {
+        throw new WebRouteError(
+          400,
+          ErrorCode.VALIDATION_ERROR,
+          "This report page is unavailable. Start the search again.",
+        );
+      }
+      const rows = await convex.query(listReports, scope);
+      const text = query?.toLowerCase();
+      page = {
+        items: rows.filter(
+          (row) =>
+            !text ||
+            row.productName.toLowerCase().includes(text) ||
+            row.reportId === query,
+        ),
+        nextCursor: null,
+      };
+    }
+    return v1PageJson(c, page.items, page.nextCursor ?? undefined);
   } catch (error) {
+    if (error instanceof WebRouteError) throw error;
     throw (
       redactedReadRefusalError(error, "Project not found") ??
       translateReportWrite(error)
     );
   }
-  return v1PageJson(c, rows);
 });
 
 // GET /v1/projects/:projectId/reports/:reportId
