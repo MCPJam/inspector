@@ -32,6 +32,10 @@ import {
   schemaByNewChecks,
 } from "../shared/conformance-new-checks";
 import {
+  appsRunFields,
+  appsRunSelection,
+} from "../shared/conformance-apps-tool-call";
+import {
   conformanceInputResponsesSchema,
   conformanceProbeFields,
   oauthInsufficientScopeProbeSchema,
@@ -225,8 +229,7 @@ const appsSchema = schemaByNewChecks((fields) =>
     ...conformanceDeadlineFields,
     protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
     serverId: z.string().min(1),
-    /** Run only these checks, as picked before Run; absent ⇒ all of them. */
-    checkIds: fields.appsCheckIds,
+    ...appsRunFields(fields),
   }),
 );
 
@@ -264,7 +267,7 @@ conformance.post("/apps", async (c) => {
       remainingRunTimeoutMs: parsed.data.remainingRunTimeoutMs,
       ...serverConfig,
       protocolVersion: parsed.data.protocolVersion,
-      ...(parsed.data.checkIds ? { checkIds: parsed.data.checkIds } : {}),
+      ...appsRunSelection(parsed.data),
       newChecks,
     });
     return c.json({ success: true, result });
@@ -450,6 +453,8 @@ conformance.post("/oauth/start", async (c) => {
 const oauthAuthorizeSchema = z.object({
   sessionId: z.string().min(1),
   code: z.string().min(1),
+  codeParameterCount: z.number().int().nonnegative().optional(),
+  stateParameterCount: z.number().int().nonnegative().optional(),
   state: z.string().optional(),
   iss: z.string().optional(),
 });

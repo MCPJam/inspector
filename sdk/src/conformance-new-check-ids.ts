@@ -11,12 +11,20 @@
  */
 
 /** Protocol suite. */
-export const NEW_MCP_CHECK_IDS = [] as const satisfies readonly string[];
+export const NEW_MCP_CHECK_IDS = [
+  "modern-missing-client-capabilities-rejected",
+  "modern-missing-meta-rejected",
+  "modern-missing-protocol-version-rejected",
+  "notification-refusal-http-error",
+] as const satisfies readonly string[];
 
 /** Tasks suite. */
 export const NEW_MCP_TASKS_CHECK_IDS = [
+  "tasks-created-task-readable",
+  "tasks-get-status-valid",
   "tasks-input-request-key-not-reused",
   "tasks-input-request-key-one-request",
+  "tasks-input-requests-complete",
 ] as const satisfies readonly string[];
 
 /**
@@ -24,12 +32,19 @@ export const NEW_MCP_TASKS_CHECK_IDS = [
  * Each id here must also be in {@link NEW_MCP_TASKS_CHECK_IDS}.
  */
 export const NEW_MCP_TASKS_TOOL_CHECK_IDS = [
+  "tasks-created-task-readable",
+  "tasks-get-status-valid",
   "tasks-input-request-key-not-reused",
   "tasks-input-request-key-one-request",
+  "tasks-input-requests-complete",
 ] as const satisfies readonly (typeof NEW_MCP_TASKS_CHECK_IDS)[number][];
 
 /** Apps suite. */
-export const NEW_MCP_APPS_CHECK_IDS = [] as const satisfies readonly string[];
+export const NEW_MCP_APPS_CHECK_IDS = [
+  "ui-tool-result-content-present",
+] as const satisfies readonly string[];
 
 /** OAuth suite. Each id must also be a key of `CONFORMANCE_CHECK_METADATA`. */
-export const NEW_OAUTH_CHECK_IDS = [] as const satisfies readonly string[];
+export const NEW_OAUTH_CHECK_IDS = [
+  "oauth_iss_advertised_when_sent",
+] as const satisfies readonly string[];

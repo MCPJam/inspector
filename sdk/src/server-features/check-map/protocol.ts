@@ -56,6 +56,8 @@ export const PROTOCOL_CHECK_FEATURES = {
   "server-sse-polling-session": ["transport-behavior.session-id"],
   "server-sse-streams-functional": ["transport.streamable-http"],
   "notification-post-accepted": ["transport.streamable-http"],
+  // A pass shows how the server refuses, not that a feature works.
+  "notification-refusal-http-error": "excluded",
   // A 405 passes too, so a pass shows a compliant endpoint, not a GET stream.
   "get-stream-or-405": ["transport.streamable-http"],
   "session-id-visible-ascii": ["transport-behavior.session-id"],
@@ -99,6 +101,10 @@ export const PROTOCOL_CHECK_FEATURES = {
   "modern-missing-version-header-rejected": [
     "transport-behavior.protocol-version-header",
   ],
+  // Every request carries the required _meta fields, so no one row owns them.
+  "modern-missing-client-capabilities-rejected": "excluded",
+  "modern-missing-meta-rejected": "excluded",
+  "modern-missing-protocol-version-rejected": "excluded",
   "modern-header-names-case-insensitive": [
     "transport-behavior.method-name-headers",
   ],
