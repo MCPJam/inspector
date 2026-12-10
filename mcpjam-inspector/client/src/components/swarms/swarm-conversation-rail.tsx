@@ -35,8 +35,8 @@ export function SwarmConversationRail({
       errorCode?: string | null;
     };
   };
-  selected: boolean;
-  onSelect: () => void;
+  selected?: boolean;
+  onSelect?: () => void;
 }) {
   const { outcome, verdict, errorCode } = slot.view;
   const status = sessionStatusPresentation(outcome, verdict, errorCode);
@@ -47,19 +47,21 @@ export function SwarmConversationRail({
       : execution === "failed"
         ? "error"
         : "idle";
+  const Rail = onSelect ? "button" : "div";
 
   return (
-    <button
-      type="button"
+    <Rail
+      type={onSelect ? "button" : undefined}
       data-testid="new-swarm-running-session"
       data-outcome={outcome}
       data-goal-result={verdict?.verdict ?? "unknown"}
-      aria-pressed={selected}
-      aria-label={`Watch ${slot.personaName} on ${column.label} session ${slot.sessionIndex + 1}. ${status.label}`}
+      aria-pressed={onSelect ? selected : undefined}
+      aria-label={onSelect ? `Watch ${slot.personaName} on ${column.label} session ${slot.sessionIndex + 1}. ${status.label}` : undefined}
       title={slot.personaName}
       onClick={onSelect}
       className={cn(
-        "flex w-full min-w-0 items-center gap-2 rounded-lg border border-l-[3px] px-2.5 py-2 text-left hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring",
+        "flex w-full min-w-0 items-center gap-2 rounded-lg border border-l-[3px] px-2.5 py-2 text-left",
+        onSelect && "hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring",
         railTone[execution],
         selected && "bg-muted ring-1 ring-primary",
       )}
@@ -107,6 +109,6 @@ export function SwarmConversationRail({
           )}
         </span>
       </span>
-    </button>
+    </Rail>
   );
 }

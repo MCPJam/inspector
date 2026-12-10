@@ -1564,10 +1564,10 @@ export function NewSwarmRunningStep({
                   >
                     {swarmRunGoalLabel(run)}
                   </h3>
-                  {snap ? (
-                    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-2 p-3">
-                      {columns.flatMap((column) =>
-                        collectSessionSlots({ columnKey: column.key, run, snap }).map((slot) => (
+                  <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-2 p-3">
+                    {columns.flatMap((column) =>
+                      snap
+                        ? collectSessionSlots({ columnKey: column.key, run, snap }).map((slot) => (
                           <SwarmConversationRail
                             key={slot.chatSessionId}
                             slot={slot}
@@ -1585,14 +1585,17 @@ export function NewSwarmRunningStep({
                               })
                             }
                           />
-                        )),
-                      )}
-                    </div>
-                  ) : (
-                    <p role="status" className="px-3 py-2.5 text-xs text-muted-foreground">
-                      Loading conversations…
-                    </p>
-                  )}
+                        ))
+                        : (
+                          <SwarmConversationRail
+                            key={column.key}
+                            column={column}
+                            hostLabel={(column.hostId && hostById.get(column.hostId)?.name) || column.label}
+                            slot={{ ...run, sessionIndex: 0, view: { outcome: "queued" } }}
+                          />
+                        ),
+                    )}
+                  </div>
                 </section>
               );
             })}
