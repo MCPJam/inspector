@@ -80,6 +80,28 @@ describe("reviewBlockers", () => {
     );
   });
 
+  it("requires a fresh sample when an excluded verdict can be replaced", () => {
+    const document = acmeNotesDraft();
+    if (!document.review) throw new Error("Missing fixture review");
+    for (let i = 0; i < 9; i++) {
+      const id = `extra-${i}`;
+      document.runs.push({ ...document.runs[0], id });
+      if (i < 8)
+        document.review.verdictSample.push({
+          runId: id,
+          agrees: null,
+          note: null,
+        });
+    }
+    const summary = summarizeReview(document, {
+      ...NO_ANSWERS,
+      flags: { "run-2": "exclude" },
+    });
+    expect(reviewBlockers(document, summary)).toContain(
+      "Re-draft to review a replacement for the excluded verdict.",
+    );
+  });
+
   it("has nothing to say once every item is answered", () => {
     expect(
       review({
