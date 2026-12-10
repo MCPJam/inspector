@@ -374,6 +374,9 @@ export const OAUTH_CHECK_SOURCES = {
     legacy: `${LEGACY_AUTHORIZATION}#protected-resource-metadata-discovery-requirements`,
     modern: `${MODERN_AUTHORIZATION}/authorization-server-discovery#protected-resource-metadata-discovery-requirements`,
   },
+  oauth_as_metadata_json_object: everyEra(
+    "https://www.rfc-editor.org/rfc/rfc8414#section-3.2"
+  ),
   oauth_as_metadata_content_type: everyEra(
     "https://www.rfc-editor.org/rfc/rfc8414#section-3.2"
   ),

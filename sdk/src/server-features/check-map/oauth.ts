@@ -37,6 +37,9 @@ export const OAUTH_CHECK_FEATURES = {
   oauth_resource_metadata_challenge: ["auth.resource-metadata-challenge"],
   oauth_as_metadata_status: ["auth.as-metadata"],
   oauth_as_endpoints_https: "excluded",
+  // The shape of the metadata body is RFC 8414 itself; whether the metadata
+  // exists at all is not what this grades.
+  oauth_as_metadata_json_object: "excluded",
   // The media type of the metadata response is RFC 8414 itself; whether the
   // metadata exists at all is not what this grades.
   oauth_as_metadata_content_type: "excluded",

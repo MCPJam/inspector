@@ -53,7 +53,9 @@ export interface FakeOAuthMcpServerOptions {
    * HTTP status of both well-known paths, and `oidcStatus` overrides it for
    * `/.well-known/openid-configuration`; a status of 300 or more sends an
    * error body instead of the document. `contentType` replaces the
-   * `Content-Type` header while the body stays the same JSON.
+   * `Content-Type` header while the body stays the same JSON. `rawBody` is sent
+   * verbatim as the body instead of the JSON document (`"[]"`, or text that
+   * is not JSON).
    *
    * Omitted by default: the document goes out as HTTP 200 `application/json`.
    */
@@ -61,6 +63,7 @@ export interface FakeOAuthMcpServerOptions {
     status?: number;
     oidcStatus?: number;
     contentType?: string;
+    rawBody?: string;
   };
   /**
    * `"openid-only"` serves the authorization-server metadata only at
@@ -335,6 +338,14 @@ export async function startFakeOAuthMcpServer(
           return;
         }
         const contentType = metadataResponse?.contentType;
+        if (metadataResponse?.rawBody !== undefined) {
+          response.writeHead(status, {
+            "Content-Type": contentType ?? "application/json",
+            "Access-Control-Allow-Origin": "*",
+          });
+          response.end(metadataResponse.rawBody);
+          return;
+        }
         sendJson(
           response,
           status,

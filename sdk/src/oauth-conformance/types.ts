@@ -24,6 +24,8 @@ import type { OAuthStepInfo } from "../oauth/state-machines/shared/step-metadata
 import { NEW_OAUTH_CHECK_IDS } from "../conformance-new-check-ids.js";
 
 export const OAUTH_TOKEN_VALIDATION_CHECK_ID = "oauth_token_validated_before_processing";
+/** S100. Its metadata entry is `alwaysUnscored` until a profile scores it. */
+export const OAUTH_AS_METADATA_JSON_OBJECT_CHECK_ID = "oauth_as_metadata_json_object";
 /** S099. Its metadata entry is `alwaysUnscored` until a profile scores it. */
 export const OAUTH_AS_METADATA_CONTENT_TYPE_CHECK_ID = "oauth_as_metadata_content_type";
 
@@ -50,6 +52,7 @@ export type OAuthConformanceCheckId =
   | "oauth_resource_metadata_challenge"
   | "oauth_as_metadata_status"
   | "oauth_as_endpoints_https"
+  | typeof OAUTH_AS_METADATA_JSON_OBJECT_CHECK_ID
   | typeof OAUTH_AS_METADATA_CONTENT_TYPE_CHECK_ID
   | "oauth_stale_session_rejection"
   | "oauth_insufficient_scope_403"
@@ -194,6 +197,15 @@ export const CONFORMANCE_CHECK_METADATA: Record<
       "Check that the authorization server metadata URL and every endpoint it advertises use HTTPS.",
     teachableMoments: [
       "Serve authorization server metadata and all advertised authorization server endpoints over HTTPS.",
+    ],
+  },
+  [OAUTH_AS_METADATA_JSON_OBJECT_CHECK_ID]: {
+    title: "Authorization Server Metadata JSON Object",
+    alwaysUnscored: true,
+    summary:
+      "Check that the authorization server returns its RFC 8414 metadata as a JSON object.",
+    teachableMoments: [
+      "RFC 8414 §3.2 requires a successful metadata response to be a JSON object. A JSON array, an empty body or text that is not JSON leaves clients without metadata.",
     ],
   },
   [OAUTH_AS_METADATA_CONTENT_TYPE_CHECK_ID]: {
