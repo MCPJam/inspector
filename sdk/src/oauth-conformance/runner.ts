@@ -46,6 +46,8 @@ import {
 } from "./checks/oauth-negative.js";
 import { runInvalidTokenChecks } from "./checks/oauth-token-validation.js";
 import { runTokenFormatCheck } from "./checks/oauth-token-format.js";
+import { gradeAuthorizationServerMetadataIssuerMatch } from "./checks/oauth-as-metadata-issuer-match.js";
+import { gradeAuthorizationServerMetadataJsonObject } from "./checks/oauth-as-metadata-json-object.js";
 import { gradeAuthorizationServerMetadataStatus } from "./checks/oauth-as-metadata-status.js";
 import {
   AUTHORIZATION_RESPONSE_SINGLE_CODE,
@@ -59,6 +61,7 @@ import {
   AUTHORIZATION_RESPONSE_SINGLE_STATE,
   gradeAuthorizationResponseState,
 } from "./checks/oauth-authorization-response-single-state.js";
+import { gradeAuthorizationServerMetadataContentType } from "./checks/oauth-as-metadata-content-type.js";
 import {
   REFRESH_ROTATION_CONFIDENTIAL_CLIENT,
   REFRESH_ROTATION_NOT_REQUIRED_2025_03_26,
@@ -72,6 +75,10 @@ import {
 } from "./checks/oauth-token-audience.js";
 import { gradeRecordedMetadata } from "./recorded-metadata.js";
 import { gradeAuthorizationServerEndpoints } from "./checks/oauth-as-endpoints-https.js";
+import {
+  ISS_ADVERTISED_WHEN_SENT,
+  gradeIssAdvertisedWhenSent,
+} from "./checks/oauth-iss-advertised-when-sent.js";
 import { oauthReadiness } from "./readiness.js";
 import {
   buildUnauthenticatedMcpRequest,
@@ -578,6 +585,8 @@ export class OAuthConformanceTest {
     let callbackStateParameterCount: number | undefined;
     let endpointsHttps: ReturnType<typeof gradeAuthorizationServerEndpoints> | undefined;
     const metadataLandingUrls = new Map<string, string>();
+    /** The authorization response, once the callback is reached. */
+    let authorizationResponse: { iss?: string } | undefined;
     /** Set when the probe was challenged with a non-401 (a 403 + Bearer). */
     let nonCompliantChallengeStatus = false;
 
@@ -973,6 +982,10 @@ export class OAuthConformanceTest {
                     recordCallbackStateCount,
                     request: trackedRequest,
                   });
+
+            authorizationResponse = authorizationResult.iss
+              ? { iss: authorizationResult.iss }
+              : {};
 
             // Auto can learn the required revision only after redemption. Check
             // the callback now so its issuer is verified before the code is sent.
@@ -1501,6 +1514,20 @@ export class OAuthConformanceTest {
       });
     }
 
+    if (this.config.oauthConformanceChecks) {
+      await recordOAuthCheck(ISS_ADVERTISED_WHEN_SENT, async () => ({
+        step: ISS_ADVERTISED_WHEN_SENT,
+        durationMs: 0,
+        ...gradeIssAdvertisedWhenSent({
+          protocolVersion: wireVersion,
+          noOAuth: notApplicableReason !== undefined,
+          clientCredentials: this.config.auth.mode === "client_credentials",
+          authorizationResponse,
+          metadata: state.authorizationServerMetadata,
+        }),
+      }));
+    }
+
     if (
       this.config.oauthConformanceChecks &&
       !steps.some((step) => step.step === OAUTH_TOKEN_VALIDATION_CHECK_ID)
@@ -1586,6 +1613,29 @@ export class OAuthConformanceTest {
 
     if (this.config.oauthConformanceChecks) {
       gradeAuthorizationServerMetadataStatus(
+        steps,
+        wireVersion,
+        state.authorizationServerUrl,
+        notApplicableReason !== undefined,
+        metadataAttempts,
+      );
+      // Each grader puts its row right after discovery, so the last call is
+      // the first row.
+      gradeAuthorizationServerMetadataIssuerMatch(
+        steps,
+        wireVersion,
+        state.authorizationServerUrl,
+        notApplicableReason !== undefined,
+        metadataAttempts,
+      );
+      gradeAuthorizationServerMetadataJsonObject(
+        steps,
+        wireVersion,
+        state.authorizationServerUrl,
+        notApplicableReason !== undefined,
+        metadataAttempts,
+      );
+      gradeAuthorizationServerMetadataContentType(
         steps,
         wireVersion,
         state.authorizationServerUrl,

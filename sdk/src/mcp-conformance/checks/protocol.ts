@@ -38,6 +38,10 @@ import {
   runLateCancellationCheck,
 } from "./late-cancellation-tolerated.js";
 import {
+  NOTIFICATION_REFUSAL_METADATA,
+  runNotificationRefusalCheck,
+} from "./notification-refusal.js";
+import {
   INVALID_VERSION_HEADER_METADATA,
   runInvalidVersionHeaderCheck,
 } from "./protocol-version-header-invalid.js";
@@ -95,6 +99,7 @@ const INVALID_METHOD_CHECK_METADATA = {
 export const PROTOCOL_CHECK_METADATA = {
   ...INVALID_METHOD_CHECK_METADATA,
   [LATE_CANCELLATION_METADATA.id]: LATE_CANCELLATION_METADATA,
+  [NOTIFICATION_REFUSAL_METADATA.id]: NOTIFICATION_REFUSAL_METADATA,
   [INVALID_VERSION_HEADER_METADATA.id]: INVALID_VERSION_HEADER_METADATA,
 };
 
@@ -174,6 +179,9 @@ export async function runProtocolChecks(
   const results: MCPCheckResult[] = [];
   if (selectedCheckIds.has(LATE_CANCELLATION_METADATA.id)) {
     results.push(await runLateCancellationCheck(ctx));
+  }
+  if (selectedCheckIds.has(NOTIFICATION_REFUSAL_METADATA.id)) {
+    results.push(await runNotificationRefusalCheck(ctx));
   }
   if (selectedCheckIds.has(INVALID_VERSION_HEADER_METADATA.id)) {
     results.push(await runInvalidVersionHeaderCheck(ctx));

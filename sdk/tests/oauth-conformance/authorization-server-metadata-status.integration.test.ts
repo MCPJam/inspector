@@ -119,11 +119,20 @@ describe("oauth_as_metadata_status", () => {
     const report = toConformanceReport(failing.result);
     const baselineReport = toConformanceReport(baseline.result);
     expect(report.outcome).toBe(baselineReport.outcome);
+    // Pending counts can differ: S099 (content type) skips on a 201, so it is
+    // pending only in the baseline. Count each run's own pending rows.
+    const pendingRows = (result: typeof failing.result) =>
+      result.steps.filter(
+        ({ step, status }) =>
+          (isAlwaysUnscoredOAuthStep(step) && status !== "skipped") ||
+          step === "oauth_token_validated_before_processing"
+      ).length;
     expect(report.score).toMatchObject({
       passed: baselineReport.score?.passed,
       failed: baselineReport.score?.failed,
-      pending: baselineReport.score?.pending,
+      pending: pendingRows(failing.result),
     });
+    expect(baselineReport.score?.pending).toBe(pendingRows(baseline.result));
     for (const entry of [report, baselineReport]) {
       expect(
         entry.groups

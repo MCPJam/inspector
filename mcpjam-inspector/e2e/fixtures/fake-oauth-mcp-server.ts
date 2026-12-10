@@ -48,10 +48,31 @@ export interface FakeOAuthMcpServerOptions {
    * `code_challenge_methods_supported` at all is expressed.
    */
   authorizationServerMetadata?: Record<string, unknown>;
+  /**
+   * How the authorization-server metadata response is sent. `status` sets the
+   * HTTP status of both well-known paths, and `oidcStatus` overrides it for
+   * `/.well-known/openid-configuration`; a status of 300 or more sends an
+   * error body instead of the document. `contentType` replaces the
+   * `Content-Type` header while the body stays the same JSON. `rawBody` is sent
+   * verbatim as the body instead of the JSON document (`"[]"`, or text that
+   * is not JSON).
+   *
+   * Omitted by default: the document goes out as HTTP 200 `application/json`.
+   */
   authorizationServerMetadataResponse?: {
     status?: number;
     oidcStatus?: number;
+    contentType?: string;
+    rawBody?: string;
   };
+  /**
+   * `"openid-only"` serves the authorization-server metadata only at
+   * `/.well-known/openid-configuration` (OpenID Connect Discovery), and
+   * answers 404 at `/.well-known/oauth-authorization-server` (RFC 8414).
+   *
+   * Omitted by default: both well-known paths serve the document.
+   */
+  authorizationServerMetadataPath?: "openid-only";
   /** Same merge semantics, for the protected-resource metadata document. */
   protectedResourceMetadata?: Record<string, unknown>;
   /**
@@ -78,6 +99,13 @@ export interface FakeOAuthMcpServerOptions {
    * Omitted by default, matching servers that don't send it.
    */
   authorizationResponseIss?: boolean;
+  /**
+   * `"no-redirect"`: `/authorize` answers 200 with a sign-in page and never
+   * redirects to the callback, so sign-in cannot finish.
+   *
+   * Omitted by default: `/authorize` redirects to the callback.
+   */
+  authorizeFailure?: "no-redirect";
   https?: Pick<ServerOptions, "cert" | "key">;
   /**
    * Name this scope in the `/mcp` 401 challenge (`Bearer scope="…"`).
@@ -292,7 +320,8 @@ export async function startFakeOAuthMcpServer(
       }
 
       if (
-        url.pathname === "/.well-known/oauth-authorization-server" ||
+        (url.pathname === "/.well-known/oauth-authorization-server" &&
+          options.authorizationServerMetadataPath !== "openid-only") ||
         url.pathname === "/.well-known/openid-configuration"
       ) {
         if (options.omitAuthorizationServerMetadata) {
@@ -306,6 +335,15 @@ export async function startFakeOAuthMcpServer(
             : undefined) ?? metadataResponse?.status ?? 200;
         if (status >= 300) {
           sendJson(response, status, { error: "metadata_unavailable" });
+          return;
+        }
+        const contentType = metadataResponse?.contentType;
+        if (metadataResponse?.rawBody !== undefined) {
+          response.writeHead(status, {
+            "Content-Type": contentType ?? "application/json",
+            "Access-Control-Allow-Origin": "*",
+          });
+          response.end(metadataResponse.rawBody);
           return;
         }
         sendJson(
@@ -324,7 +362,8 @@ export async function startFakeOAuthMcpServer(
               scopes_supported: ["openid", "profile", "email"],
             },
             options.authorizationServerMetadata
-          )
+          ),
+          contentType ? { "Content-Type": contentType } : {}
         );
         return;
       }
@@ -350,6 +389,12 @@ export async function startFakeOAuthMcpServer(
         const state = url.searchParams.get("state");
         if (!redirectUri) {
           sendJson(response, 400, { error: "missing_redirect_uri" });
+          return;
+        }
+
+        if (options.authorizeFailure === "no-redirect") {
+          response.writeHead(200, { "Content-Type": "text/html" });
+          response.end("<html>Sign in</html>");
           return;
         }
 
