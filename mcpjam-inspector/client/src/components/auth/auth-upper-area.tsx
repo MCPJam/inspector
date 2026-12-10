@@ -3,6 +3,7 @@ import { permalinkSignInOptions } from "@/lib/permalink-signin-return";
 import { useConvexAuth } from "convex/react";
 import { Button } from "@mcpjam/design-system/button";
 import { GitHubStarButton } from "@/components/ui/github-star-button";
+import { cn } from "@/lib/utils";
 import {
   ActiveServerSelector,
   ActiveServerSelectorProps,
@@ -27,29 +28,51 @@ export function AuthUpperArea({
   const { isLoading } = useConvexAuth();
 
   return (
-    <div className="ml-auto flex h-full flex-1 items-center gap-2 no-drag min-w-0">
+    <div
+      className={cn(
+        "ml-auto flex h-full flex-1 items-center gap-2 no-drag min-w-0",
+        "@max-[650px]/header:contents",
+      )}
+    >
       {clientBootstrapProps ? (
         <ProjectClientBootstrap {...clientBootstrapProps} />
       ) : null}
       {activeServerSelectorProps ? (
-        <div className="flex-1 min-w-0 h-full pr-2">
+        <div
+          className={cn(
+            "flex-1 min-w-0 h-full pr-2 no-drag",
+            "@max-[650px]/header:col-span-full @max-[650px]/header:row-start-2",
+            "@max-[650px]/header:h-12 @max-[650px]/header:w-full @max-[650px]/header:pr-0",
+          )}
+        >
           <ActiveServerSelector
             {...activeServerSelectorProps}
             className="h-full"
           />
         </div>
       ) : (
-        <div className="flex-1 min-w-0 h-full pr-2" />
+        <div className="flex-1 min-w-0 h-full pr-2 @max-[650px]/header:hidden" />
       )}
-      <div className="ml-auto flex items-center gap-2 shrink-0">
-        {user && <OnboardAgentButton />}
+      <div
+        className={cn(
+          "ml-auto flex items-center gap-2 shrink-0",
+          "@max-[650px]/header:col-start-2 @max-[650px]/header:row-start-1",
+          "@max-[650px]/header:ml-0 @max-[650px]/header:min-w-0 @max-[650px]/header:w-full",
+          "@max-[650px]/header:shrink @max-[650px]/header:flex-wrap",
+          "@max-[650px]/header:justify-end @max-[650px]/header:no-drag",
+        )}
+      >
+        <OnboardAgentButton />
         <AgentSidePanelTrigger />
-        <GitHubStarButton location="header" prompt />
+        <div className="flex @max-[860px]/header:hidden">
+          <GitHubStarButton location="header" prompt />
+        </div>
         {!user && !isLoading && (
           <>
             <Button
               variant="chrome"
               size="sm"
+              className="px-3"
               onClick={() => {
                 track("login_button_clicked", { location: "header" });
                 // Remember where they were, so WorkOS returns them to this
@@ -63,6 +86,7 @@ export function AuthUpperArea({
             </Button>
             <Button
               size="sm"
+              className="px-3"
               onClick={() => {
                 track("sign_up_button_clicked", { location: "header" });
                 // Same return as sign-in: a first-time visitor arriving on a

@@ -52,6 +52,7 @@ export const options: Options = {
     // and instance session reducer. Published as `./internal/plugin-host`.
     "src/internal/plugin-host.ts",
     "src/internal/telemetry.ts",
+    "src/context-compaction/index.ts",
     "src/internal/deployment.ts",
     "src/internal/network-proxy.ts",
     // How platform operations appear as MCP tools, shared by the hosted MCP

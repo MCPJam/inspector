@@ -37,6 +37,7 @@ import {
   type OAuthConformanceConfig,
   type MCPOAuthReadinessId,
   type OAuthConformanceProfile,
+  type OAuthInsufficientScopeProbe,
   type OpenAISubmissionMode,
 } from "@mcpjam/sdk";
 import type { ConformanceProbes } from "./conformance-probes.js";
@@ -358,6 +359,8 @@ export interface StartOAuthConformanceInput extends ConformanceDeadlineInput {
   oauthProfile?: OAuthConformanceProfile;
   /** Report only this advice; absent ⇒ all of it, empty ⇒ none. */
   readinessIds?: MCPOAuthReadinessId[];
+  /** The tool and scope for `oauth_insufficient_scope_403`. */
+  insufficientScopeProbe?: OAuthInsufficientScopeProbe;
   /**
    * Hosted only: the caller starting the run (`principalKey`). Only that
    * caller can then deliver its code or read its result. Local runs omit it.
@@ -419,6 +422,9 @@ export async function startOAuthConformance(
     // The runner only reaches them once the happy path passes end to end.
     oauthConformanceChecks: true,
     ...(input.readinessIds ? { readinessIds: input.readinessIds } : {}),
+    ...(input.insufficientScopeProbe
+      ? { insufficientScopeProbe: input.insufficientScopeProbe }
+      : {}),
     // The OAuth suite dials URLs it DISCOVERS — authorization, token,
     // registration and metadata endpoints all come out of the target's own
     // documents — so the profile URL it was handed is the one address here that

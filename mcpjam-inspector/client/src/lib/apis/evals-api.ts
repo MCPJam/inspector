@@ -134,7 +134,7 @@ type RunEvalsRequest = EvalRequestWithServers & {
   mode?: "frozen";
 };
 
-type RunTestCaseRequest = EvalRequestWithServers & {
+export type RunTestCaseRequest = EvalRequestWithServers & {
   testCaseId: string;
   runAccounts?: import("@/lib/evals/eval-accounts").SharedEvalAccountSelection[];
   /**
@@ -150,6 +150,12 @@ type RunTestCaseRequest = EvalRequestWithServers & {
   provider?: string;
   compareRunId?: string;
   skipLastMessageRunUpdate?: boolean;
+  retryTarget?: {
+    hostId: string;
+    modelId: string;
+    venue: "hosted" | "local";
+    revision?: number;
+  };
   modelApiKeys?: Record<string, string>;
   convexAuthToken?: string | null;
   testCaseOverrides?: {

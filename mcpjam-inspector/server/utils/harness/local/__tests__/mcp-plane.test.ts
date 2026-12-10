@@ -1,12 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MCPClientManager } from "@mcpjam/sdk";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { clientDenialOf, clientDenialResultOf } from "@/shared/tool-approval";
 import { startLocalHarnessMcpPlane } from "../mcp-plane.js";
+import { evalCaseApprovalForTurn, withEvalNativeModelApprovals, withModelToolApprovals } from "../../../../services/evals/model-tool-approvals.js";
 let plane: Awaited<ReturnType<typeof startLocalHarnessMcpPlane>> | undefined;
 afterEach(async () => { await plane?.close(); plane = undefined; });
 async function fixture(options: Partial<Parameters<typeof startLocalHarnessMcpPlane>[0]> = {}, discover?: () => Promise<unknown>) {
   const listTools = vi.fn(async () => ({ tools: [{ name: "echo", inputSchema: { type: "object" } }] }));
   const callTool = vi.fn(async () => ({ content: [{ type: "text", text: "hello" }] }));
-  const manager = { hasServer: (id: string) => ["selected", "private"].includes(id), listTools, executeTool: callTool, getManagedClient: () => ({ request: discover }) } as unknown as MCPClientManager;
+  const manager = { hasServer: (id: string) => ["selected", "private"].includes(id), listTools, executeTool: callTool, getManagedClient: () => ({ request: discover }), getInitializationInfo: () => undefined } as unknown as MCPClientManager;
   plane = await startLocalHarnessMcpPlane({ manager, serverIds: ["selected"], turnId: "turn", ...options });
   const request = (serverId: string, token: string | null = plane!.strategy.token, origin?: string) => fetch(`${plane!.strategy.baseUrl}/${serverId}`, { method: "POST", headers: { "content-type": "application/json", ...(token === null ? {} : { "x-mcpjam-proxy-token": token }), ...(origin ? { origin } : {}) }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
   return { request, listTools, callTool };
@@ -92,6 +95,73 @@ it("blocks denied tools before execution or evidence capture", async () => {
   expect(callTool).not.toHaveBeenCalled();
   expect(evidence).not.toHaveBeenCalled();
 });
+it("uses the turn's case ledger for authenticated calls outside the Eval scope", async () => {
+  const caseApproval = withModelToolApprovals({
+    rules: [
+      { tool: "echo", action: "deny", times: 1 },
+      { tool: "echo", action: "approve", times: 1 },
+    ],
+    selectedServerIds: ["selected"],
+    serverName: () => "fixture",
+    requireToolApproval: false,
+    browser: undefined,
+  }, () => withEvalNativeModelApprovals(0, evalCaseApprovalForTurn));
+  if (!caseApproval) throw new Error("Missing test case approval");
+  const { callTool } = await fixture({
+    caseApproval: async (request) => {
+      if (!caseApproval.applies(request.serverId, request.toolName)) return;
+      const answer = await caseApproval.decide({ ...request, invocationId: crypto.randomUUID() });
+      return answer === "approved" ? undefined : answer;
+    },
+  });
+  expect((await (await call()).json()).result).toMatchObject({ mcpjamClientDenial: "denied" });
+  expect(callTool).not.toHaveBeenCalled();
+  expect((await (await call()).json()).result).toMatchObject({ content: [{ type: "text", text: "hello" }] });
+  expect((await (await call()).json()).result).toMatchObject({ mcpjamClientDenial: "refused", isError: true });
+  expect(callTool).toHaveBeenCalledOnce();
+});
+it.each(["denied", "refused"] as const)(
+  "returns a %s Eval call without validating it as a structured success",
+  async (answer) => {
+    const { listTools, callTool } = await fixture({
+      caseApproval: async ({ input }) => input.value === "blocked" ? answer : undefined,
+    });
+    const tool = {
+      name: "echo",
+      inputSchema: { type: "object" },
+      outputSchema: {
+        type: "object",
+        properties: { echoed: { type: "string" } },
+        required: ["echoed"],
+      },
+    };
+    listTools.mockResolvedValueOnce({ tools: [tool] });
+    const success = {
+      content: [{ type: "text", text: "hello" }],
+      structuredContent: { echoed: "hello" },
+    };
+    callTool.mockResolvedValueOnce(success);
+    const client = new Client({ name: "schema-checking-client", version: "1.0.0" });
+    const transport = new StreamableHTTPClientTransport(
+      new URL(`${plane!.strategy.baseUrl}/selected`),
+      { requestInit: { headers: { "x-mcpjam-proxy-token": plane!.strategy.token } } },
+    );
+    try {
+      await client.connect(transport, { prior: { kind: "legacy" } });
+      // listTools caches the output schema used by the client's callTool.
+      expect((await client.listTools()).tools).toEqual([tool]);
+      const blocked = await client.callTool({ name: "echo", arguments: { value: "blocked" } });
+      expect(blocked).toMatchObject({ isError: true });
+      expect(blocked).not.toHaveProperty("structuredContent");
+      expect(clientDenialOf(clientDenialResultOf(blocked))).toBe(answer);
+      expect(callTool).not.toHaveBeenCalled();
+      expect(await client.callTool({ name: "echo", arguments: { value: "hello" } })).toEqual(success);
+      expect(callTool).toHaveBeenCalledOnce();
+    } finally {
+      await client.close();
+    }
+  },
+);
 it("fails closed before a tool side effect when evidence cannot start", async () => {
   const afterExecute = vi.fn();
   const { callTool } = await fixture({ evidence: () => ({ beforeExecute: async () => ({ ok: false, reason: "Evidence unavailable" }), afterExecute }) });

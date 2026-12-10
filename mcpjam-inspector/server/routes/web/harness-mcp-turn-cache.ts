@@ -23,11 +23,16 @@ const MAX_ENTRIES = 200;
 
 type Entry = {
   manager: Promise<MCPClientManager>;
+  dispose: (() => void | Promise<void>) | undefined;
   users: number;
   idle: ReturnType<typeof setTimeout> | undefined;
   /** No longer handed out: disconnected once no request holds it. */
   discarded: boolean;
 };
+
+export type CreatedTurnManager =
+  | MCPClientManager
+  | { manager: MCPClientManager; dispose?: () => void | Promise<void> };
 
 /** What a request can do about the turn's connection. */
 export type TurnConnection = {
@@ -38,6 +43,15 @@ export type TurnConnection = {
 const managers = new Map<string, Entry>();
 
 function disconnect(entry: Entry): void {
+  const dispose = entry.dispose;
+  entry.dispose = undefined;
+  if (dispose) {
+    void Promise.resolve(dispose()).catch((error: unknown) => {
+      logger.debug("[harness-mcp] turn connection: dispose failed", {
+        error: error instanceof Error ? error.name : "unknown",
+      });
+    });
+  }
   void entry.manager
     .then((manager) => manager.disconnectAllServers())
     .catch((error: unknown) => {
@@ -72,12 +86,25 @@ export function discardTurnManager(key: string): void {
  */
 export async function withTurnManager<T>(
   key: string,
-  create: () => Promise<MCPClientManager>,
+  create: () => Promise<CreatedTurnManager>,
   fn: (manager: MCPClientManager, connection: TurnConnection) => Promise<T>,
 ): Promise<T> {
   let entry = managers.get(key);
   if (!entry) {
-    entry = { manager: create(), users: 0, idle: undefined, discarded: false };
+    const createdEntry: Entry = {
+      manager: create().then((result) => {
+        if ("manager" in result) {
+          createdEntry.dispose = result.dispose;
+          return result.manager;
+        }
+        return result;
+      }),
+      dispose: undefined,
+      users: 0,
+      idle: undefined,
+      discarded: false,
+    };
+    entry = createdEntry;
     managers.set(key, entry);
     if (managers.size > MAX_ENTRIES) {
       const [oldestKey, oldest] = managers.entries().next().value as [string, Entry];

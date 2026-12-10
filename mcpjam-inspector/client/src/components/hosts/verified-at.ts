@@ -1,7 +1,7 @@
 /**
  * One definition of "when did we last check this client profile" — shared by
- * the Host Compare matrix (caniuse) and the client editor header, so the two
- * surfaces can never disagree on the date, the format, or when it goes stale.
+ * the Host Compare matrix (caniuse) and the client editor header for external
+ * clients.
  */
 
 const VERIFIED_DATE_FORMATTER = new Intl.DateTimeFormat("en-CA", {

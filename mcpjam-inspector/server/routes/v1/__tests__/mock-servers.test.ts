@@ -381,6 +381,44 @@ describe("a record result is checked against the output schema when a version is
   });
 });
 
+/** A real tool whose output schema the mock keeps, as DeepWiki's tools do. */
+const LOOKUP = {
+  name: "lookup",
+  inputSchema: { type: "object", properties: { id: { type: "string" } } },
+  outputSchema: { type: "object", properties: { status: { type: "string" } }, required: ["status"] },
+};
+const savedAnswer = (result: object) => ({
+  tools: { lookup: { answer: { from: "saved", cases: [{ when: { id: "1" }, result }] } } },
+});
+
+describe("a saved result is checked against the real tool's output schema it keeps", () => {
+  it("refuses a create whose saved result has no structuredContent, before the backend is called", async () => {
+    real.tools = [LOOKUP];
+    const response = await request("POST", MOCKS, {
+      body: { name: "m", serverId: BASE, definition: savedAnswer({ content: [{ type: "text", text: "open" }] }) },
+    });
+    expect(response.status).toBe(400);
+    const body = await json(response);
+    expect(body.details.issues[0]).toMatchObject({ code: "invalid_value", path: "tools.lookup.answer.cases.0.result" });
+    expect(body.message).toContain('output schema of "lookup"');
+    expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+
+  it("refuses a version save against the version's saved listing, and accepts a result that fits", async () => {
+    queries["mockServers:getMock"] = () =>
+      stored({}, { discovery: { visibility: "project", listingJson: JSON.stringify({ tools: [LOOKUP] }) } });
+    const save = (structuredContent: object) =>
+      request("POST", `${MOCKS}/${MOCK}/versions`, {
+        body: { definition: savedAnswer({ content: [], structuredContent }), expectedVersion: 2 },
+      });
+    const wrong = await save({ status: 1 });
+    expect(wrong.status).toBe(400);
+    expect((await json(wrong)).details.issues[0].path).toBe("tools.lookup.answer.cases.0.result");
+    expect(mocks.mutation).not.toHaveBeenCalled();
+    expect((await save({ status: "open" })).status).toBe(201);
+  });
+});
+
 describe("POST /mock-servers/:mockId/versions", () => {
   const path = `${MOCKS}/${MOCK}/versions`;
 

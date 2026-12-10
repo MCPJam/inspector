@@ -70,6 +70,8 @@ describe("resolveMrtrChatResume", () => {
       result,
     );
     if (res.kind === "complete") {
+      // The span reads the tool's own result (KES-1101).
+      expect(res.result).toBe(result);
       const content = (res.toolResultMessage as any).content[0];
       expect(content.type).toBe("tool-result");
       expect(content.toolCallId).toBe("call-9");
@@ -340,6 +342,45 @@ describe("resolveMrtrChatResume — Mcp-Param-* on a resume leg", () => {
 
     expect(manager.mrtrToolParamHeaders).toHaveBeenCalled();
     expect(requestWithSchema.mock.calls[0]?.[2]?.headers).toBeUndefined();
+  });
+
+  it("names the pause the user's answer ends, on that leg only (KES-1101)", async () => {
+    const { manager } = managerWithClient({});
+    const onPause = vi.fn();
+    const traceparent =
+      "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01";
+    const sent = {
+      ...toolCallState,
+      originalParams: { ...toolCallState.originalParams, _meta: { traceparent } },
+    };
+    const resume = async (deps: any): Promise<ResumeMrtrOutcome> => {
+      await deps.driveLeg(sent, submission.responses, { suspendedAt: 1_000 });
+      // A later automatic leg in the same request is not the user's answer.
+      const leg = await deps.driveLeg(sent, submission.responses);
+      return { outcome: "completed", result: leg.result } as ResumeMrtrOutcome;
+    };
+
+    await resolveMrtrChatResume({ ...baseDeps(resume, manager), onPause });
+
+    expect(onPause).toHaveBeenCalledTimes(1);
+    expect(onPause).toHaveBeenCalledWith({
+      reason: "question",
+      pausedAt: 1_000,
+      traceparent,
+    });
+  });
+
+  it("names the pause without a time or traceparent it does not have", async () => {
+    const { manager } = managerWithClient({});
+    const onPause = vi.fn();
+    const resume = async (deps: any): Promise<ResumeMrtrOutcome> => {
+      const leg = await deps.driveLeg(toolCallState, submission.responses, {});
+      return { outcome: "completed", result: leg.result } as ResumeMrtrOutcome;
+    };
+
+    await resolveMrtrChatResume({ ...baseDeps(resume, manager), onPause });
+
+    expect(onPause).toHaveBeenCalledWith({ reason: "question" });
   });
 
   it("does not resolve param headers for a non-tools/call verb", async () => {

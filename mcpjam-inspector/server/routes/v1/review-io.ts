@@ -1,0 +1,96 @@
+/**
+ * The backend functions behind session review: the one place the Inspector
+ * names them. Each is called with the caller's own bearer.
+ */
+import type { Context } from "hono";
+import { makeFunctionReference } from "convex/server";
+import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
+import { createConvexClient } from "./convex-client.js";
+
+const fn = {
+  queue: makeFunctionReference<"query">("reviewQueue:getForRun"),
+  addNote: makeFunctionReference<"mutation">("sessionNotes:add"),
+  updateNote: makeFunctionReference<"mutation">("sessionNotes:update"),
+  removeNote: makeFunctionReference<"mutation">("sessionNotes:remove"),
+  notesForSession: makeFunctionReference<"query">(
+    "sessionNotes:listForSession",
+  ),
+  notesForRun: makeFunctionReference<"query">("sessionNotes:listForRun"),
+  propose: makeFunctionReference<"mutation">("reviewFindings:propose"),
+  findingsForRun: makeFunctionReference<"query">("reviewFindings:listForRun"),
+  acceptedForProject: makeFunctionReference<"query">(
+    "reviewFindings:listAcceptedForProject",
+  ),
+};
+
+type Row = Record<string, unknown>;
+
+const client = async (c: Context) =>
+  createConvexClient(await getConvexBearerForRequest(c));
+
+export const readQueue = async (c: Context, runId: string, projectId: string) =>
+  (await client(c)).query(fn.queue, { runId, projectId });
+
+export const readNotes = async (
+  c: Context,
+  scope: { sessionId: string } | { runId: string },
+  projectId: string,
+): Promise<Row[]> =>
+  "sessionId" in scope
+    ? (await client(c)).query(fn.notesForSession, {
+        sessionId: scope.sessionId,
+      })
+    : (await client(c)).query(fn.notesForRun, {
+        runKind: "eval",
+        runId: scope.runId,
+        projectId,
+      });
+
+export const writeNote = async (
+  c: Context,
+  args: {
+    sessionId: string;
+    kind?: string;
+    anchor: unknown;
+    body: string;
+    viaClient: string;
+    projectId: string;
+  },
+) => (await client(c)).mutation(fn.addNote, args);
+
+export const editNote = async (
+  c: Context,
+  args: { noteId: string; body: string; viaClient: string; projectId: string },
+) => (await client(c)).mutation(fn.updateNote, args);
+
+export const deleteNote = async (
+  c: Context,
+  args: { noteId: string; viaClient: string; projectId: string },
+) => (await client(c)).mutation(fn.removeNote, args);
+
+export const writeFindings = async (
+  c: Context,
+  args: {
+    runId: string;
+    findings: unknown[];
+    viaClient: string;
+    projectId: string;
+  },
+) => (await client(c)).mutation(fn.propose, { runKind: "eval", ...args });
+
+export const readRunFindings = async (
+  c: Context,
+  runId: string,
+  projectId: string,
+): Promise<{ suggestions: unknown[]; findings: Row[] }> =>
+  (await client(c)).query(fn.findingsForRun, {
+    runKind: "eval",
+    runId,
+    projectId,
+  });
+
+export const readAcceptedFindings = async (
+  c: Context,
+  projectId: string,
+): Promise<Row[]> =>
+  (await client(c)).query(fn.acceptedForProject, { projectId });

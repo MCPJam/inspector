@@ -32,9 +32,9 @@ it("recovers only the encrypted completed bytes across replicas and key rotation
     "HISTORY_PROVENANCE_SECRET",
     "a different sufficiently long replica key",
   );
-  expect(readCompletedTurnTicket(value, owner)).toBe(
-    '{"messages":"private completed reply"}',
-  );
+  expect(readCompletedTurnTicket(value, owner)).toMatchObject({
+    body: '{"messages":"private completed reply"}',
+  });
 });
 it.each(["subject", "projectId", "chatSessionId", "turnId"] as const)(
   "refuses a different %s",

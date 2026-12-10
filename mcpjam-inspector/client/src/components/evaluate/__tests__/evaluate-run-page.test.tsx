@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   EvaluateRunPage,
@@ -115,6 +115,30 @@ describe("EvaluateRunPage", () => {
     expect(within(header).queryByText("Passed")).toBeNull();
     expect(screen.queryByTestId("run-header-decision-pill")).toBeNull();
     expect(screen.queryByTestId("run-header-pairing")).toBeNull();
+  });
+
+  it("opens report sharing from Run actions when the run has a report action", async () => {
+    const onShareReport = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <EvaluateRunPage
+        run={makeRun({ _id: "run" })}
+        hostNamesById={hostNamesById}
+        otherRuns={[]}
+        defaultCompareRunId={null}
+        onCompareWithRun={vi.fn()}
+        onShareReport={onShareReport}
+      >
+        <div />
+      </EvaluateRunPage>,
+    );
+
+    const trigger = screen.getByRole("button", { name: "Run actions" });
+    await user.click(trigger);
+    await user.click(screen.getByRole("menuitem", { name: "Share report" }));
+    await waitFor(() =>
+      expect(onShareReport).toHaveBeenCalledExactlyOnceWith(trigger),
+    );
   });
 
   it.each([
@@ -668,5 +692,43 @@ describe("EvaluateRunPage cancel", () => {
     );
 
     expect(screen.queryByTestId("evaluate-run-page-cancel")).toBeNull();
+  });
+});
+
+describe("a run cancelled during a write", () => {
+  it("names the uncertain write and carries it into Run again", async () => {
+    const user = userEvent.setup();
+    const cancelled = makeRun({ _id: "run", status: "cancelled", result: "cancelled" });
+    const iteration = (suiteRunId: string, toolName: string) =>
+      ({ _id: `it-${suiteRunId}`, suiteRunId, status: "cancelled", result: "cancelled",
+        actualToolCalls: [{ toolName, arguments: {} }],
+        metadata: { stopReason: "user_cancelled", uncertainWrites: [{ toolName }] },
+      }) as unknown as EvalIteration;
+    render(
+      <EvaluateRunPage
+        run={cancelled}
+        iterations={[iteration("run", "create_item"), iteration("other", "delete_item")]}
+        hostNamesById={hostNamesById}
+        otherRuns={[]}
+        defaultCompareRunId={null}
+        onCompareWithRun={vi.fn()}
+        launchReview={{
+          suite: { _id: "suite-1", name: "Suite", environment: { servers: [] } } as EvalSuite,
+          cases: [],
+          hostNamesById,
+          onStart: vi.fn(),
+        }}
+      >
+        <div />
+      </EvaluateRunPage>,
+    );
+    expect(screen.getByTestId("evaluate-run-uncertain-writes")).toHaveTextContent(
+      "Cancelled while create_item was running. Its result is unknown",
+    );
+    expect(screen.queryByText(/delete_item/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Run again" }));
+    expect(
+      within(screen.getByRole("dialog")).getByText("Running again can repeat create_item."),
+    ).toBeVisible();
   });
 });

@@ -13,6 +13,7 @@ import {
   classifyAppsBridgeMessage,
   type BridgeDirection,
 } from "@mcpjam/sdk/browser";
+import { createFlushTimer } from "@/lib/flush-timer";
 
 export interface BridgeLogEvent {
   widgetId: string;
@@ -114,7 +115,7 @@ export function createAppsBridgeObserver(options: AppsBridgeObserverOptions) {
     string,
     { target: BridgeObservationTarget; tallies: Map<string, Tally> }
   >();
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timer = createFlushTimer(() => void flush(), intervalMs);
 
   function requestMethodFor(event: BridgeLogEvent): string | undefined {
     const frame = frameOf(event.message);
@@ -162,8 +163,7 @@ export function createAppsBridgeObserver(options: AppsBridgeObserverOptions) {
   async function flush(
     delivery: BridgeDelivery = { keepalive: false },
   ): Promise<void> {
-    if (timer) clearTimeout(timer);
-    timer = undefined;
+    timer.cancel();
     const drained = buffers;
     buffers = new Map();
     const batches: BridgeObservationBatch[] = [];
@@ -214,7 +214,7 @@ export function createAppsBridgeObserver(options: AppsBridgeObserverOptions) {
         });
       }
     }
-    timer ??= setTimeout(() => void flush(), intervalMs);
+    timer.arm();
   }
 
   return { observe, flush };

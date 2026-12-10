@@ -140,6 +140,7 @@ export type NewSwarmFlowDraft = {
   pushIntensity: SwarmPushIntensity;
   /** Iterations per goal, keyed by proposed persona key. */
   iterationsByPersona: Record<string, number>;
+  mcpTraffic?: { rate: string; backoff: boolean };
   reusedIds: string[];
   proposed: ProposedPersona[];
   launchedRuns: SwarmLaunchedRun[];
@@ -368,6 +369,11 @@ function parseDraft(value: unknown): NewSwarmFlowDraft | null {
   // Tolerated like `name`: a draft written before the iterations control
   // existed still resumes, with every persona at the default count.
   const iterationsByPersona = parseIterations(value.iterationsByPersona);
+  const mcpTraffic = isRecord(value.mcpTraffic) &&
+    typeof value.mcpTraffic.rate === "string" &&
+    typeof value.mcpTraffic.backoff === "boolean"
+    ? { rate: value.mcpTraffic.rate, backoff: value.mcpTraffic.backoff }
+    : undefined;
   if (!isComposerState(value.targetState)) return null;
   if (
     value.resolvedEnvironmentIds !== null &&
@@ -410,6 +416,7 @@ function parseDraft(value: unknown): NewSwarmFlowDraft | null {
     createdEnvOverlay: value.createdEnvOverlay,
     pushIntensity: intensity as SwarmPushIntensity,
     iterationsByPersona,
+    ...(mcpTraffic ? { mcpTraffic } : {}),
     reusedIds: value.reusedIds,
     proposed: value.proposed,
     launchedRuns: value.launchedRuns,
@@ -585,7 +592,11 @@ export function restoreLastSwarmTarget(
 }
 
 /** Drop the draft. Called when the user LEAVES the flow, never on a remount. */
-export function clearNewSwarmFlowDraft(): void {
+export function clearNewSwarmFlowDraft(
+  projectId: string,
+  userId: string | undefined,
+): void {
+  if (!userId || !readNewSwarmFlowDraft(projectId, userId)) return;
   try {
     sessionStorage.removeItem(STORAGE_KEY);
   } catch {

@@ -23,6 +23,10 @@ import { getToolServerId } from "./tool-server";
 import type { TraceDisplayMode } from "./trace-display";
 import { detectUIType, getUIResourceUri, UIType } from "./widget-detection";
 import {
+  traceToolOriginMetadata,
+  traceToolOriginServerId,
+} from "./trace-tool-origin";
+import {
   readToolResultMeta,
   readToolResultServerId,
 } from "./tool-result-utils";
@@ -582,6 +586,7 @@ function shouldAttemptWidgetReplay(params: {
   toolServerMap: ToolServerMap;
   connectedServerIds: Set<string>;
   widgetSnapshotMap: Map<string, TraceWidgetSnapshot>;
+  originServerId?: string;
 }) {
   const snapshot = params.widgetSnapshotMap.get(params.toolCallId);
   const streamedToolMetadata = readToolResultMeta(params.rawToolOutput);
@@ -596,7 +601,8 @@ function shouldAttemptWidgetReplay(params: {
   const effectiveServerId =
     snapshot?.serverId ??
     getToolServerId(params.toolName, params.toolServerMap) ??
-    readToolResultServerId(params.rawToolOutput);
+    readToolResultServerId(params.rawToolOutput) ??
+    params.originServerId;
   const effectiveResourceUri =
     snapshot?.resourceUri ??
     getUIResourceUri(effectiveUiType, effectiveToolMetadata);
@@ -720,6 +726,10 @@ function buildToolParts(params: {
   const effectiveToolMeta =
     snapshot?.toolMetadata ?? liveToolMetadata ?? streamedToolMeta;
   const widgetUiType = detectUIType(effectiveToolMeta, rawToolOutput);
+  const originServerId = traceToolOriginServerId(
+    params.toolCall,
+    params.matchedResult,
+  );
   const canReplayWidget =
     !isError &&
     !!params.matchedResult &&
@@ -731,6 +741,7 @@ function buildToolParts(params: {
       toolServerMap: params.toolServerMap,
       connectedServerIds: params.connectedServerIds,
       widgetSnapshotMap: params.widgetSnapshotMap,
+      originServerId,
     });
 
   let adaptedOutput = rawToolOutput;
@@ -802,6 +813,7 @@ function buildToolParts(params: {
     toolPart.traceDisplayText = traceDisplayAttachment.text;
     toolPart.traceDisplayMode = traceDisplayAttachment.mode;
   }
+  Object.assign(toolPart, traceToolOriginMetadata(originServerId));
   parts.push(toolPart);
 
   if (isError) {

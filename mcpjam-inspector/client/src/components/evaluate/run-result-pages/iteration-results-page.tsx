@@ -24,6 +24,7 @@ export function IterationResultsPage({
   onEditCase,
   onEditScripts,
   pager,
+  share,
   tab,
   onTabChange,
 }: {
@@ -37,6 +38,7 @@ export function IterationResultsPage({
   onEditCase?: () => void;
   onEditScripts?: () => void;
   pager?: ReactNode;
+  share?: ReactNode;
   tab?: IterationTab;
   onTabChange?: (tab: IterationTab) => void;
 }) {
@@ -61,6 +63,7 @@ export function IterationResultsPage({
         actions={
           <>
             {pager}
+            {share}
             {onEditCase ? (
               <Button onClick={onEditCase}>Edit test case</Button>
             ) : null}

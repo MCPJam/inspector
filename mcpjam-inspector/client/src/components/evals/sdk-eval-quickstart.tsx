@@ -171,14 +171,19 @@ export type SdkEvalQuickstartStepId = "install" | "configure" | "run";
  * means the `.env` block below already contains a working key by the time
  * the reader copies it.
  */
-function CreateApiKeyStep({
+export function CreateApiKeyStep({
   onKeyCreated,
   hasKey,
   projectId,
+  signInReturnPath = routePaths.evaluate,
+  showKeyStatus = true,
 }: {
   onKeyCreated: (value: string) => void;
   hasKey: boolean;
   projectId?: string | null;
+  signInReturnPath?: string;
+  /** Off where the new key itself is shown, so the step doesn't repeat it. */
+  showKeyStatus?: boolean;
 }) {
   const { isAuthenticated } = useConvexAuth();
   // Guests hold a Convex identity too, so signed-in-ness is the WorkOS user:
@@ -234,9 +239,9 @@ function CreateApiKeyStep({
     hasKey || keys.some((key) => !isApiKeyExpired(key.expires_at));
 
   const handleSignIn = useCallback(() => {
-    writeApiKeysSignInReturnPath(routePaths.evaluate);
+    writeApiKeysSignInReturnPath(signInReturnPath);
     signIn();
-  }, [signIn]);
+  }, [signIn, signInReturnPath]);
 
   const handleCreate = useCallback(
     async ({
@@ -304,7 +309,7 @@ function CreateApiKeyStep({
               Resolving this project's organization…
             </span>
           ) : null}
-          {keyReady ? (
+          {keyReady && showKeyStatus ? (
             <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-success">
               <Check className="size-3.5" aria-hidden />
               API key available

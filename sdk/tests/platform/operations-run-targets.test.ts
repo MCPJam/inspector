@@ -1373,6 +1373,49 @@ describe("run_eval_suite target selection", () => {
     expect(bodiesTo(fetchMock, "/eval-runs")).toHaveLength(0);
   });
 
+  it("replays a refused server override on a suite with a client attached", async () => {
+    const recovery = {
+      version: 1,
+      reason: "allowance_exhausted",
+      action: "buy_credits",
+      actor: "caller",
+      url: "https://app.mcpjam.com/billing",
+    };
+    const detail = suiteDetail({
+      hosts: [{ id: "host-claude", name: "Claude" }],
+    });
+    const refused = makeClient({ detail, singleRefusal: recovery });
+    const error = await runEvalSuiteOperation
+      .execute(
+        { suite: "Smoke", servers: ["Search"] },
+        { client: refused.client },
+      )
+      .catch((caught: unknown) => caught);
+    const resume = (error as PlatformApiError).details?.resume as {
+      arguments: Record<string, unknown>;
+    };
+    expect(resume.arguments).toEqual({
+      project: "project-1",
+      suite: "suite-1",
+      servers: ["server-1"],
+      idempotencyKey: expect.any(String),
+    });
+
+    const retried = makeClient({ detail });
+    const result = await runEvalSuiteOperation.execute(
+      runEvalSuiteOperation.inputSchema.parse(resume.arguments),
+      { client: retried.client },
+    );
+    expect(result.outcome).toBe("started");
+    expect(bodiesTo(retried.fetchMock, "/eval-runs")).toEqual([
+      expect.objectContaining({
+        suiteId: "suite-1",
+        serverIds: ["server-1"],
+        idempotencyKey: resume.arguments.idempotencyKey,
+      }),
+    ]);
+  });
+
   it("keeps a refused resume's replay free of requireNoAttachments", async () => {
     const recovery = {
       version: 1,

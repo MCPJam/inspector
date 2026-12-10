@@ -106,10 +106,11 @@ export function resumesOnSourceTarget(input: {
  * environment or case, a changed sole attachment, or a target attached after
  * the refusal, which `allAttached` would also launch and charge for. A launch
  * resolves to one axis, so the targets are all environments or all hosts. With
- * no target it ran the suite's saved selection, or its server override, and
- * the replay names exactly that and requires the suite to still have nothing
- * attached: the backend runs a sole attachment in place of the saved
- * selection, so a replay after one is attached would start on it. A resume
+ * no target it ran its server override, which the replay names and which never
+ * consulted the attachments, or the suite's saved selection, which the replay
+ * runs only while the suite still has nothing attached: the backend runs a
+ * sole attachment in place of the saved selection, so a replay after one is
+ * attached would start on it. A resume
  * keeps naming no target, because the backend runs it on the source run's
  * own. A compose launch keeps its recipe: its targets are environments it
  * created, which the replay builds again.
@@ -158,7 +159,7 @@ export function pinnedReplayInput<
     return {
       ...pinned,
       ...(resolved.serverIds ? { servers: resolved.serverIds } : {}),
-      ...(input.resumeFromRunId === undefined
+      ...(input.resumeFromRunId === undefined && !resolved.serverIds
         ? { requireNoAttachments: true }
         : {}),
     };

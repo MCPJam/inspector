@@ -80,29 +80,28 @@ it("dismisses only the focused owner and waits for every input before reopening"
     </>,
   );
   const guest = unchangedGuest.current;
-  screen.getByRole("button", { name: "Close left" }).focus();
+  const button = (name: string) =>
+    screen.getByText<HTMLButtonElement>(name, { selector: "button" });
+  button("Close left").focus();
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   expect(exits.mock.calls).toEqual([["left"]]);
-  expect(screen.getByRole("button", { name: "Close right" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Open left" }));
+  expect(button("Close right").closest("[hidden]")).toBeNull();
+  fireEvent.click(button("Open left"));
   expect(unchangedGuest.current).toBe(guest);
   expect(guest?.value).toBe("guest draft");
-  fireEvent.click(screen.getByRole("button", { name: "Wait left" }));
-  expect(
-    screen.getByRole("button", { name: "Open left" }).hasAttribute("disabled"),
-  ).toBe(true);
-  expect(screen.getByRole("button", { name: "Close right" })).toBeTruthy();
+  fireEvent.click(button("Wait left"));
+  const reopen = button("Open left");
+  expect(reopen.disabled).toBe(true);
+  expect(button("Close right").closest("[hidden]")).toBeNull();
   const second = starters.get("left")!();
   act(() => second.update(true));
   act(() => tickets.get("left")?.finish());
-  expect(
-    screen.getByRole("button", { name: "Open left" }).hasAttribute("disabled"),
-  ).toBe(true);
+  expect(reopen.disabled).toBe(true);
   act(() => second.finish());
   // A finished ticket cannot re-arm the wait or disable reopening.
   act(() => second.update(true));
-  expect(screen.getByRole("button", { name: "Open left" }).hasAttribute("disabled")).toBe(false);
-  fireEvent.click(screen.getByRole("button", { name: "Open left" }));
+  expect(reopen.disabled).toBe(false);
+  fireEvent.click(reopen);
   expect(opens.mock.calls).toEqual([["left"], ["left"]]);
   expect(unchangedGuest.current).toBe(guest);
 });

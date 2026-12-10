@@ -11,6 +11,12 @@ import {
   withDeniedGatedHostTools,
   withNativeRequestDecisions,
 } from "../auto-approve-harness.js";
+import {
+  SYNTHETIC_SESSION_APPROVAL_DENIAL,
+  clientDenialOf,
+  personaDeniedCallResult,
+  refusedCallResult,
+} from "@/shared/tool-approval";
 
 const request = {
   type: "tool-approval-request",
@@ -189,11 +195,50 @@ describe("a turn nobody can answer", () => {
     expect(f.submitToolApproval).toHaveBeenCalledExactlyOnceWith({
       approvalId: "approval",
       approved: false,
-      reason: "approval-denied (synthetic session)",
+      reason: SYNTHETIC_SESSION_APPROVAL_DENIAL,
     });
     // Nothing reaches the turn to pause on.
     expect(emit.mock.calls.flat().map((part) => part.type)).toEqual(["tool-call"]);
     expect(onAnswer).toHaveBeenCalledExactlyOnceWith("approval");
+  });
+
+  it("reports the runtime's result for a refused call as MCPJam's refusal", async () => {
+    const f = fixture();
+    const emit = vi.fn();
+    const session = await withAnsweredNativeRequests(f.harness, DENY_UNANSWERED).doStart({} as never);
+    const control = await session.doPromptTurn({ emit } as never);
+    f.send({ type: "tool-call", toolCallId: "call", toolName: "write", input: "{}" } as HarnessV1StreamPart);
+    f.send(request);
+    await vi.waitFor(() => expect(f.submitToolApproval).toHaveBeenCalled());
+    // Runtimes word a denied call as the user's rejection.
+    f.send({
+      type: "tool-result",
+      toolCallId: "call",
+      toolName: "write",
+      result: "The user rejected this tool call. User feedback: denied",
+      isError: true,
+    } as HarnessV1StreamPart);
+    f.send({ type: "tool-result", toolCallId: "other", toolName: "read", result: "ok" } as HarnessV1StreamPart);
+    f.finish();
+    await control.done;
+    const results = emit.mock.calls.flat().filter((part) => part.type === "tool-result");
+    expect(results[0]).toMatchObject({ toolCallId: "call", isError: true, result: refusedCallResult() });
+    expect(clientDenialOf(results[0].result)).toBe("refused");
+    expect(results[1]).toMatchObject({ toolCallId: "other", result: "ok" });
+  });
+
+  it("leaves a refusal made for another reason as the runtime reported it", async () => {
+    const f = fixture();
+    const emit = vi.fn();
+    const session = await withNativeRequestDecisions(f.harness, () => ({ kind: "deny", reason: "not now" })).doStart({} as never);
+    const control = await session.doPromptTurn({ emit } as never);
+    f.send(request);
+    await vi.waitFor(() => expect(f.submitToolApproval).toHaveBeenCalled());
+    const result = { type: "tool-result", toolCallId: "call", toolName: "write", result: "denied", isError: true } as HarnessV1StreamPart;
+    f.send(result);
+    f.finish();
+    await control.done;
+    expect(emit).toHaveBeenCalledWith(result);
   });
 
   it("refuses a host tool that asks where it runs, and leaves the rest alone", async () => {
@@ -203,9 +248,7 @@ describe("a turn nobody can answer", () => {
     const tools = withDeniedGatedHostTools({ asks, decides, reads });
     for (const name of ["asks", "decides"] as const) {
       expect(tools[name].needsApproval).toBe(false);
-      await expect(tools[name].execute()).resolves.toEqual({
-        error: "approval-denied (synthetic session)",
-      });
+      await expect(tools[name].execute()).resolves.toEqual(refusedCallResult());
     }
     expect(asks.execute).not.toHaveBeenCalled();
     expect(decides.execute).not.toHaveBeenCalled();
@@ -218,11 +261,23 @@ describe("a turn nobody can answer", () => {
     const tools = withDeniedGatedHostTools({ write: { needsApproval: true, execute } }, authorize);
     const input = { count: 1 };
     const options = { toolCallId: "call", messages: [] };
-    await expect(tools.write.execute(input, options)).resolves.toEqual({
-      error: "approval-denied (synthetic session)",
-    });
+    await expect(tools.write.execute(input, options)).resolves.toEqual(
+      refusedCallResult(),
+    );
     expect(execute).not.toHaveBeenCalled();
     await expect(tools.write.execute(input, options)).resolves.toBe("wrote");
     expect(execute).toHaveBeenCalledExactlyOnceWith(input, options);
+  });
+
+  it("reports a persona's denial as a denial, not a missing approver", async () => {
+    const execute = vi.fn(async () => "wrote");
+    const tools = withDeniedGatedHostTools(
+      { write: { needsApproval: true, execute } },
+      async () => "denied" as const,
+    );
+    await expect(
+      tools.write.execute({}, { toolCallId: "call", messages: [] }),
+    ).resolves.toEqual(personaDeniedCallResult());
+    expect(execute).not.toHaveBeenCalled();
   });
 });

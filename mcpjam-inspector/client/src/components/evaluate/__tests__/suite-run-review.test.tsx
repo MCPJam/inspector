@@ -217,6 +217,20 @@ describe("suite run review", () => {
     );
     expect(close).toHaveBeenCalledOnce();
   });
+  it("waits for a check of an uncertain write before running again", async () => {
+    const user = userEvent.setup();
+    const start = vi.fn();
+    render(
+      <SuiteRunReview suite={suite} cases={cases} environments={environments}
+        hostNamesById={names} onStart={start} onClose={vi.fn()} uncertainWrites={["create_item"]} />,
+    );
+    expect(screen.getByText("Running again can repeat create_item.")).toBeVisible();
+    const startRun = screen.getByRole("button", { name: "Start run" });
+    expect(startRun).toBeDisabled();
+    await user.click(screen.getByRole("checkbox", { name: "I checked my server. Run it again." }));
+    await user.click(startRun);
+    expect(start).toHaveBeenCalledOnce();
+  });
   it("reopens with the iteration count of the last started run", async () => {
     const user = userEvent.setup();
     const props = {
@@ -392,5 +406,26 @@ describe("suite run review", () => {
     );
     expect(onClose).toHaveBeenCalledOnce();
     expect(onEditSettings).toHaveBeenCalledOnce();
+  });
+
+  it("keeps Suite settings on the row naming the servers", () => {
+    render(
+      <SuiteRunReview
+        suite={{ ...suite, projectId: undefined }}
+        cases={cases}
+        environments={environments}
+        hostNamesById={names}
+        preflight={{ disconnected: [], removed: [], refused: [], disabledProviders: [],
+          serverNames: ["everything"], serverName: (ref) => ref }}
+        onStart={vi.fn()}
+        onClose={vi.fn()}
+        onEditSettings={vi.fn()}
+      />,
+    );
+    const servers = screen.getByTestId("run-review-servers");
+    expect(servers).toHaveTextContent("everything");
+    expect(servers.parentElement).toContainElement(
+      screen.getByRole("button", { name: "Suite settings" }),
+    );
   });
 });
