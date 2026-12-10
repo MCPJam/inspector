@@ -244,7 +244,7 @@ async function buildFixturePack(
  *  rather than assumed. */
 async function archiveEntryTypes(archive: string): Promise<string[]> {
   const types: string[] = [];
-  await listTar({ file: archive, onReadEntry: (entry) => types.push(entry.type) });
+  await listTar({ file: archive, onEntry: (entry) => types.push(entry.type) });
   return types;
 }
 

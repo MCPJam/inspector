@@ -394,6 +394,32 @@ describe("useMcpjamAgentSession — WebMCP UI tools", () => {
     }
   });
 
+  it("loads a chat another tab started once its transcript is saved and this tab comes back", async () => {
+    render();
+    await waitFor(() => expect(getChatHistoryDetail).toHaveBeenCalledTimes(1));
+    expect(mockState.setMessages).not.toHaveBeenCalled();
+
+    vi.mocked(getChatHistoryDetail).mockResolvedValue({
+      session: { messagesBlobUrl: "https://blob.example/transcript" },
+    } as any);
+    const hydrated = [{ id: "m1", role: "user", parts: [] }];
+    vi.mocked(transcriptToUIMessages).mockReturnValue(hydrated as any);
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue({ ok: true, json: async () => [{}] } as any);
+    try {
+      act(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      await waitFor(() =>
+        expect(mockState.setMessages).toHaveBeenCalledWith(hydrated),
+      );
+      expect(getChatHistoryDetail).toHaveBeenCalledTimes(2);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
   it("prepends hydrated history when the user sent before hydration finished", async () => {
     // The race: resumed session, user types + sends while the transcript
     // fetch is in flight. Everything live is new by construction (the hook

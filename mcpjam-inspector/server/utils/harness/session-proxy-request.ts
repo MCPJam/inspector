@@ -35,7 +35,7 @@ export async function authorizeSessionRequest(
   if (turn instanceof Response) return turn;
   if (
     turn.policyDigest !==
-    sessionPolicyDigest(serverId, sealed.policy, sealed.profile, sealed.swarmMcpTraffic)
+    sessionPolicyDigest(serverId, sealed.policy, sealed.profile, sealed.swarmMcpTraffic, sealed.caseToolScope, sealed.refuseUnattendedTools, sealed.toolCallTimeoutMs)
   )
     return unauthorized();
   const hasEvidenceScope = !!turn.runId && !!turn.iterationId;

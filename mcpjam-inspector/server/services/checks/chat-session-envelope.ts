@@ -34,5 +34,6 @@ export function extractToolCallsFromEnvelopeMessages(
     toolName: toolCall.toolName,
     ...(toolCall.toolCallId ? { toolCallId: toolCall.toolCallId } : {}),
     arguments: (toolCall.arguments ?? {}) as Record<string, unknown>,
+    ...(toolCall.inexactArguments ? { inexactArguments: true } : {}),
   }));
 }

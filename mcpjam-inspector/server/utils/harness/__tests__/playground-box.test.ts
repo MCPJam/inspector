@@ -190,10 +190,12 @@ describe("describePlaygroundBoxRefusal", () => {
     const refused = describePlaygroundBoxRefusal("cursor", "credential", {
       status: 409,
       error: "The environment is archived.",
+      code: "environment_unavailable",
     });
     expect(refused.status).toBe(409);
+    expect(refused.code).toBe("environment_unavailable");
     expect(refused.message).toMatch(
-      /couldn't be started: The environment is archived\./,
+      /couldn't be started: the environment this conversation runs in is unavailable\./,
     );
     expect(
       describePlaygroundBoxRefusal("cursor", "credential", {
@@ -207,15 +209,16 @@ describe("describePlaygroundBoxRefusal", () => {
     const capacity = describePlaygroundBoxRefusal("cursor", "compare", {
       status: 503,
       error: "at capacity",
+      code: "at_capacity",
     });
     expect(capacity.status).toBe(503);
-    expect(capacity.message).toMatch(/Retry in a moment/);
+    expect(capacity.message).toMatch(/try again in a moment/);
     const other = describePlaygroundBoxRefusal("cursor", "compare", {
       status: 500,
       error: "boom",
     });
     expect(other.status).toBe(502);
-    expect(other.message).not.toMatch(/Retry/);
+    expect(other.message).toBe("Couldn't start a sandbox. Please try again.");
     expect(
       describePlaygroundBoxRefusal("cursor", "compare", undefined).status,
     ).toBe(502);

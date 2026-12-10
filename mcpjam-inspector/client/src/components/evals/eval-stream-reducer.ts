@@ -210,6 +210,13 @@ export function reduceEvalStreamEvent(
     }
 
     case "tool_result": {
+      const result = event.result;
+      const error = event.isError &&
+        result && typeof result === "object" &&
+        "type" in result && result.type === "error-text" &&
+        "value" in result && typeof result.value === "string"
+        ? result.value
+        : undefined;
       const draftMessages = [...state.draftMessages];
       draftMessages.push({
         role: "tool",
@@ -219,6 +226,7 @@ export function reduceEvalStreamEvent(
             toolCallId: event.toolCallId,
             result: event.result,
             isError: event.isError,
+            ...(error && { error }),
           },
         ],
       });

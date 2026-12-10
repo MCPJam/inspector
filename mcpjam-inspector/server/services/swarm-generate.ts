@@ -9,6 +9,12 @@
  */
 import { SwarmAgentError, upstreamRetryAfter } from "./swarm-agent.js";
 import { logger } from "../utils/logger.js";
+import {
+  draftGroundingFields,
+  parseGenerationEvidence,
+  type SwarmDraftSource,
+  type SwarmGenerationEvidence,
+} from "./swarm-generate-grounding.js";
 
 // LLM-backed generation calls; generous timeout to cover slower completions.
 // A batch persona request is one slate call plus one journey call per persona
@@ -20,17 +26,22 @@ const GENERATE_TIMEOUT_MS = 180_000;
 export interface SwarmGeneratedJourney {
   name?: string;
   goal: string;
+  /** Docs pages the goal came from, when the request searched the docs. */
+  sources?: SwarmDraftSource[];
+  possibleGap?: true;
 }
 
 export interface SwarmGeneratedPersona {
   name: string;
   role: string;
   notes?: string;
+  sources?: SwarmDraftSource[];
 }
 
 export interface GenerateSwarmPersonaResult {
   persona: SwarmGeneratedPersona;
   journeys: SwarmGeneratedJourney[];
+  grounding?: SwarmGenerationEvidence;
 }
 
 /** Free-text audience description + dedup hints, both optional and both
@@ -39,14 +50,27 @@ export interface SwarmGenerationGrounding {
   inspectorRequestId?: string;
   description?: string;
   existingPersonas?: { name: string; role: string }[];
+  /** Ask the backend to search the product's docs. Only the v1 routes set it. */
+  searchDocs?: boolean;
 }
 
 export interface GenerateSwarmPersonaBatchResult {
   personas: GenerateSwarmPersonaResult[];
+  grounding?: SwarmGenerationEvidence;
 }
 
 export interface GenerateSwarmJourneysResult {
   journeys: SwarmGeneratedJourney[];
+  grounding?: SwarmGenerationEvidence;
+}
+
+function searchDocsField(args: SwarmGenerationGrounding) {
+  return args.searchDocs !== undefined ? { searchDocs: args.searchDocs } : {};
+}
+
+function evidenceField(raw: unknown) {
+  const grounding = parseGenerationEvidence(raw);
+  return grounding ? { grounding } : {};
 }
 
 async function postGenerate<T>(
@@ -134,7 +158,8 @@ function isGeneratedJourneyList(
 /**
  * Copy one journey for the client. Extra fields the backend may still emit
  * (including per-tool `suggestedChecks`) are stripped — this create flow
- * does not carry deterministic tool checks.
+ * does not carry deterministic tool checks. Sources and the gap flag are
+ * kept, validated, when the request searched the docs.
  */
 function sanitizeGeneratedJourney(
   journey: SwarmGeneratedJourney
@@ -142,6 +167,20 @@ function sanitizeGeneratedJourney(
   return {
     goal: journey.goal,
     ...(journey.name !== undefined ? { name: journey.name } : {}),
+    ...draftGroundingFields(journey),
+  };
+}
+
+/** Copy one persona, keeping only its validated sources beyond the basics. */
+function sanitizeGeneratedPersona(
+  persona: SwarmGeneratedPersona
+): SwarmGeneratedPersona {
+  const { sources } = draftGroundingFields(persona);
+  return {
+    name: persona.name,
+    role: persona.role,
+    ...(persona.notes !== undefined ? { notes: persona.notes } : {}),
+    ...(sources ? { sources } : {}),
   };
 }
 
@@ -161,6 +200,7 @@ export async function generateSwarmPersona(
     ok?: boolean;
     persona?: SwarmGeneratedPersona;
     journeys?: SwarmGeneratedJourney[];
+    grounding?: unknown;
   }>(
     `${convexHttpUrl}/swarms/generate-persona`,
     bearer,
@@ -175,6 +215,7 @@ export async function generateSwarmPersona(
       ...(args.existingPersonas?.length
         ? { existingPersonas: args.existingPersonas }
         : {}),
+      ...searchDocsField(args),
     },
     args.signal,
     args.inspectorRequestId
@@ -195,10 +236,11 @@ export async function generateSwarmPersona(
   // rows than were asked for — so clamp rather than trust. Truncating (not
   // rejecting) mirrors the backend's own slate contract.
   return {
-    persona: data.persona,
+    persona: sanitizeGeneratedPersona(data.persona),
     journeys: data.journeys
       .slice(0, args.journeyCount)
       .map(sanitizeGeneratedJourney),
+    ...evidenceField(data.grounding),
   };
 }
 
@@ -236,6 +278,7 @@ export async function generateSwarmPersonaBatch(
     // confusing 502 if the two repos ever ship out of order.
     persona?: SwarmGeneratedPersona;
     journeys?: SwarmGeneratedJourney[];
+    grounding?: unknown;
   }>(
     `${convexHttpUrl}/swarms/generate-persona`,
     bearer,
@@ -251,6 +294,7 @@ export async function generateSwarmPersonaBatch(
       ...(args.existingPersonas?.length
         ? { existingPersonas: args.existingPersonas }
         : {}),
+      ...searchDocsField(args),
     },
     args.signal,
     args.inspectorRequestId
@@ -287,11 +331,12 @@ export async function generateSwarmPersonaBatch(
     personas: (rawEntries as GenerateSwarmPersonaResult[])
       .slice(0, args.personaCount)
       .map((entry) => ({
-        persona: entry.persona,
+        persona: sanitizeGeneratedPersona(entry.persona),
         journeys: entry.journeys
           .slice(0, args.journeyCount)
           .map(sanitizeGeneratedJourney),
       })),
+    ...evidenceField(data.grounding),
   };
 }
 
@@ -312,6 +357,7 @@ export async function generateSwarmJourneys(
   const data = await postGenerate<{
     ok?: boolean;
     journeys?: SwarmGeneratedJourney[];
+    grounding?: unknown;
   }>(
     `${convexHttpUrl}/swarms/generate-journeys`,
     bearer,
@@ -325,6 +371,7 @@ export async function generateSwarmJourneys(
       journeyCount: args.journeyCount,
       persona: args.persona,
       ...(args.description ? { description: args.description } : {}),
+      ...searchDocsField(args),
     },
     args.signal,
     args.inspectorRequestId
@@ -341,5 +388,6 @@ export async function generateSwarmJourneys(
     journeys: data.journeys
       .slice(0, args.journeyCount)
       .map(sanitizeGeneratedJourney),
+    ...evidenceField(data.grounding),
   };
 }
