@@ -1442,6 +1442,7 @@ export interface MCPJamHandlerOptions
   onHarnessMcpReady?: (scopeIds?: Record<string, string>) => void;
   onHarnessElicitation?: HarnessElicitationHandler;
   harnessOwnedInput?: boolean;
+  playgroundProxyForms?: boolean;
   harnessOwnedTasks?: boolean;
   onStreamWriterReady?: (writer: {
     write: (chunk: UIMessageChunk) => void;

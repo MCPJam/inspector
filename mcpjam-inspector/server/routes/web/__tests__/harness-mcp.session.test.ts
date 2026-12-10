@@ -34,6 +34,9 @@ vi.mock("../auth", () => ({
     fn: (m: typeof mockManager) => Promise<unknown>,
   ): Promise<unknown> => fn((await mp).manager),
 }));
+vi.mock("../../../utils/v1-convex-token.js", () => ({
+  getConvexBearerForDelegation: async () => "delegated-convex-bearer",
+}));
 
 import { harnessMcp } from "../harness-mcp.js";
 import { createAuthorizedManager } from "../auth";
@@ -173,6 +176,28 @@ describe("session envelopes on the signed MCP proxy", () => {
       serverId: "srv-a",
       boxGrant: GRANT,
     });
+  });
+
+  it("authenticates the form marker against the policy of each live turn", async () => {
+    const formProfile = { ...profile, clientCapabilities: { elicitation: { form: {} } } };
+    const token = sealHarnessSessionEnvelope({
+      handle: sessionHandle("srv-a"),
+      serverId: "srv-a",
+      policy: policy(),
+      profile: formProfile,
+      chatSessionId: "chat-1",
+      playgroundForms: true,
+    });
+    const digest = (playgroundForms?: true) => sessionPolicyDigest(
+      "srv-a", policy(), formProfile, undefined, undefined, undefined, undefined, playgroundForms,
+    );
+    liveTurn = { turnId: "cold-turn", policyDigest: digest(true) };
+    expect((await call(token)).status).toBe(200);
+    liveTurn = { turnId: "warm-turn", policyDigest: digest(true) };
+    expect((await call(token)).status).toBe(200);
+    liveTurn = { turnId: "other-turn", policyDigest: digest() };
+    expect((await call(token)).status).toBe(401);
+    expect(mockManager.executeTool).toHaveBeenCalledTimes(2);
   });
 
   it("reaches nothing from outside the box, without the grant its egress injects", async () => {

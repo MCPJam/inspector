@@ -12,6 +12,7 @@ import { chatTurnIsolatedServerIds } from "../../utils/plugin-server-isolation.j
 import {
   HOSTED_ELICITATION_VERSION,
   HOSTED_HARNESS_INPUT_VERSION,
+  HOSTED_PLAYGROUND_FORM_CONSUMER_VERSION,
 } from "../../../shared/hosted-elicitation.js";
 import { hasServiceCredential } from "../service-credential.js";
 import { PluginInvocationError } from "../plugin-host/invocation.js";
@@ -302,17 +303,30 @@ export async function prepareManagedConnections(args: {
   const harnessAdapter = resolvedExecution.harness
     ? getHarnessAdapter(resolvedExecution.harness)
     : undefined;
-  const harnessInput =
-    elicitationBridge &&
-    harnessAdapter &&
-    // MCPJam runs a host-executed harness's tools on this turn's manager, so a
-    // form one of them asks for can only be answered here (OpenCode).
-    (qualifiedForwardingRuntime(harnessAdapter)?.ownedInput === true ||
-      harnessAdapter.mcpDelivery === "mcpjam") &&
+  const nativeOwnedInput = harnessAdapter && qualifiedForwardingRuntime(harnessAdapter)?.ownedInput === true;
+  const hostedInputTurn =
+    !!elicitationBridge &&
     rawBody.hostedHarnessInputVersion === HOSTED_HARNESS_INPUT_VERSION &&
     (turnRail === "hosted" || turnRail === "org") &&
     typeof inputHostId === "string" &&
-    hostedForwardingSurface({ hostId: inputHostId, scenarioId, localExecution: !!rawBody.harnessExecutionTarget })
+    hostedForwardingSurface({ hostId: inputHostId, scenarioId, localExecution: !!rawBody.harnessExecutionTarget });
+  const playgroundForms =
+    hostedInputTurn &&
+    turnMode === "interactive" &&
+    args.setup.surface === undefined &&
+    !c.get("guestId") &&
+    !!convexBearer &&
+    !!hostedBody.projectId &&
+    !!hostedBody.chatSessionId &&
+    !resolvedExecution.agentLoop &&
+    harnessInputModes.includes("form") &&
+    rawBody.hostedPlaygroundFormConsumerVersion === HOSTED_PLAYGROUND_FORM_CONSUMER_VERSION;
+  const harnessInput =
+    elicitationBridge &&
+    harnessAdapter &&
+    hostedInputTurn &&
+    (nativeOwnedInput ||
+      (playgroundForms && resolvedExecution.harness === "opencode" && harnessAdapter.mcpDelivery === "mcpjam"))
       ? createHarnessInputHost({
           allowedServerIds: new Set(effectiveServerIds),
           modes: harnessInputModes,
@@ -748,7 +762,8 @@ export async function prepareManagedConnections(args: {
 
   return {
     tasksSeam,
-    harnessOwnedInput: !!harnessInput,
+    harnessOwnedInput: !!harnessInput && nativeOwnedInput === true,
+    playgroundProxyForms: playgroundForms && resolvedExecution.harness === "claude-code",
     scopeStepUpResumeRequest,
     scopeStepUpCancelRequest,
     scopeStepUpEnabled,

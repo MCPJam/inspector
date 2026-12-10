@@ -233,21 +233,27 @@ export function harnessConnectionProfile(
 export function harnessProxyConnectionProfile(
   manager: MCPClientManager,
   serverId: string,
+  playgroundForms: boolean | undefined,
 ): HarnessConnectionProfile {
   const profile = harnessConnectionProfile(manager, serverId);
   const config = manager.getServerConfig(serverId);
   if (
+    !playgroundForms ||
     !config ||
     !("managedMrtrCollectorUnavailable" in config) ||
     config.managedMrtrCollectorUnavailable !== true
   )
     return profile;
-  const elicitation = config.clientCapabilities?.elicitation;
+  const elicitation = (config.modernClientCapabilities ?? config.clientCapabilities)?.elicitation;
+  if (!harnessElicitationModes({ elicitation }).includes("form")) return profile;
   return {
     ...profile,
     supportsMrtr: undefined,
-    ...(elicitation === undefined
-      ? {}
-      : { clientCapabilities: { ...profile.clientCapabilities, elicitation } }),
+    clientCapabilities: { ...profile.clientCapabilities, elicitation },
   };
+}
+
+export function supportsProxyPlaygroundForms(profile?: HarnessConnectionProfile): boolean {
+  return !!profile && profile.supportsMrtr !== false &&
+    harnessElicitationModes(profile.clientCapabilities).includes("form");
 }
