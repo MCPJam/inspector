@@ -11,7 +11,7 @@ export interface ServerActions {
    */
   ensureServersReady: (
     serverNames: string[],
-    options?: { automatic?: boolean },
+    options?: { automatic?: boolean; allowInteractiveOAuthFlow?: boolean },
   ) => Promise<EnsureServersReadyResult>;
   /**
    * Sign in to a mock again at its hosted address, with every scope,

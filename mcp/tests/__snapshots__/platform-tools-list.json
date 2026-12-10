@@ -988,6 +988,16 @@
     "spendNotice": false
   },
   {
+    "name": "propose_eval_cases",
+    "annotations": {
+      "title": "Propose eval cases from a swarm run, goal run or sessions",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "spendNotice": false
+  },
+  {
     "name": "get_capabilities",
     "annotations": {
       "title": "Get what you may do in an MCPJam project",
@@ -1222,6 +1232,16 @@
     "name": "list_swarm_run_sessions",
     "annotations": {
       "title": "List the sessions of an MCPJam swarm run",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "spendNotice": false
+  },
+  {
+    "name": "get_tool_errors",
+    "annotations": {
+      "title": "Get the tool errors of an MCPJam run",
       "readOnlyHint": true,
       "destructiveHint": false,
       "openWorldHint": false

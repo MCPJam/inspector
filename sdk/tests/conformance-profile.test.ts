@@ -9,12 +9,50 @@ import {
   CONFORMANCE_CHECKER_VERSION,
   type ConformanceProfile,
 } from "../src/conformance-profile.js";
-import { computeConformanceScore } from "../src/conformance-score.js";
+import { computeConformanceScore, scoreFromOAuthResult } from "../src/conformance-score.js";
+import { toConformanceReport } from "../src/conformance-reporting.js";
+import { deriveOAuthRunOutcome } from "../src/oauth-conformance/runner.js";
+import type { ConformanceResult } from "../src/oauth-conformance/types.js";
 import { MCP_CHECK_IDS } from "../src/mcp-conformance/types.js";
 import { MCP_TASKS_CHECK_IDS } from "../src/tasks-conformance/types.js";
 import type { OutcomeCheckLike } from "../src/conformance-outcome.js";
 
 const PROFILE = conformanceProfile("mcp-protocol");
+
+it.each([
+  { status: "failed", pending: true },
+  { status: "passed", pending: true },
+  { status: "skipped", pending: undefined },
+] as const)("keeps S091 ($status) out of the OAuth score and verdict", ({ status, pending }) => {
+  const evidence = { title: "", summary: "", durationMs: 0, logs: [], httpAttempts: [] };
+  const steps: ConformanceResult["steps"] = [
+    { ...evidence, step: "request_without_token", status: "passed" },
+    {
+      ...evidence,
+      step: "oauth_authorization_response_single_code",
+      status,
+      ...(status === "skipped" ? { skipReason: "could-not-run" as const } : {}),
+    },
+  ];
+  const verdict = deriveOAuthRunOutcome({ steps, flowComplete: true });
+  const result: ConformanceResult = {
+    ...evidence,
+    ...verdict,
+    passed: verdict.outcome === "passed",
+    serverUrl: "https://mcp.example.com",
+    protocolVersion: "2025-11-25",
+    registrationStrategy: "preregistered",
+    steps,
+  };
+  // Always unscored: a graded row is pending, a skipped one is left out.
+  const counts = { failed: 0, couldNotRun: 0, pending: pending ? 1 : 0 };
+  expect(verdict.outcome).toBe("passed");
+  expect(scoreFromOAuthResult(result)).toMatchObject({ ...counts, outcome: "passed" });
+  const report = toConformanceReport(result);
+  expect(report.outcome).toBe("passed");
+  expect(report.score).toMatchObject(counts);
+  expect(report.groups[0]?.cases[1]?.pending).toBe(pending);
+});
 
 function passed(id: string): OutcomeCheckLike {
   return { id, status: "passed" };
