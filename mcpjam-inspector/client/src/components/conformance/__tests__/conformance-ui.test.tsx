@@ -1,6 +1,12 @@
 import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { OverallScoreCard, type ScoreSummary } from "../conformance-ui";
+import type { OutcomeCheckLike } from "@mcpjam/sdk/browser";
+import {
+  OverallScoreCard,
+  onlyUnscoredChecks,
+  unscoredStops,
+  type ScoreSummary,
+} from "../conformance-ui";
 
 function passedScore(score: number): ScoreSummary {
   return {
@@ -233,12 +239,132 @@ describe("OverallScoreCard", () => {
       />,
     );
     expect(
-      screen.getByText(
-        "Finished. None of the checks in this run counts toward the score, so there is no score.",
-      ),
+      screen.getByText("Finished. No check in this run is scored."),
     ).toBeInTheDocument();
     expect(screen.getByText(/2 checks unscored/)).toBeInTheDocument();
     expect(screen.queryByText(/No check finished/)).toBeNull();
+  });
+
+  describe("a run of only unscored checks", () => {
+    const unscoredOnly: ScoreSummary = {
+      score: null,
+      outcome: "incomplete",
+      applicable: 0,
+      passed: 0,
+      failed: 0,
+      couldNotRun: 0,
+      pending: 3,
+    };
+    const finished = "Finished. No check in this run is scored.";
+    const stopped = {
+      status: "skipped",
+      skipReason: "could-not-run",
+    } as const;
+    const suite = (checks: OutcomeCheckLike[]) => ({
+      checks,
+      profile: { pendingCheckIds: ["a", "b", "c"] },
+    });
+
+    it("is finished when each check passed or failed", () => {
+      const stops = unscoredStops(
+        suite([
+          { id: "a", status: "passed" },
+          { id: "b", status: "failed" },
+          { id: "c", status: "skipped" },
+        ]),
+      );
+      expect(stops.couldNotRun).toBe(0);
+      expect(onlyUnscoredChecks(unscoredOnly, stops.couldNotRun)).toBe(true);
+      render(
+        <OverallScoreCard
+          score={unscoredOnly}
+          serverName="srv"
+          version="Auto"
+          unscoredStopped={stops}
+        />,
+      );
+      expect(screen.getByText(finished)).toBeInTheDocument();
+    });
+
+    it("names the sign-in when a 401 stopped a check", () => {
+      const stops = unscoredStops(
+        suite([
+          { id: "a", status: "passed" },
+          {
+            id: "b",
+            ...stopped,
+            details: { authorizationRequired: true, statusCode: 401 },
+          },
+          { id: "c", ...stopped },
+          // Scored, so the score's own `couldNotRun` already counts it.
+          { id: "scored", ...stopped },
+        ]),
+      );
+      expect(stops).toEqual({
+        couldNotRun: 2,
+        blockedBySignIn: 1,
+        timedOut: 0,
+      });
+      expect(onlyUnscoredChecks(unscoredOnly, stops.couldNotRun)).toBe(false);
+      render(
+        <OverallScoreCard
+          score={unscoredOnly}
+          serverName="srv"
+          version="Auto"
+          unscoredStopped={stops}
+        />,
+      );
+      expect(
+        screen.getByText(
+          "Incomplete. 1 check could not run because sign-in failed. 1 more could not run. Reconnect the server and run again.",
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(finished)).toBeNull();
+    });
+
+    it("is incomplete when a timeout stopped a check", () => {
+      const stops = unscoredStops(
+        suite([
+          { id: "a", status: "passed" },
+          {
+            id: "b",
+            ...stopped,
+            details: { timedOut: true, timeoutMs: 30000 },
+          },
+        ]),
+      );
+      expect(stops).toEqual({
+        couldNotRun: 1,
+        blockedBySignIn: 0,
+        timedOut: 1,
+      });
+      render(
+        <OverallScoreCard
+          score={unscoredOnly}
+          serverName="srv"
+          version="Auto"
+          unscoredStopped={stops}
+        />,
+      );
+      expect(
+        screen.getByText(
+          "Incomplete. 1 check could not run because the server did not answer in time.",
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(finished)).toBeNull();
+    });
+
+    it("leaves a scored run's verdict to the score", () => {
+      render(
+        <OverallScoreCard
+          score={{ ...passedScore(100), pending: 1 }}
+          serverName="srv"
+          version="Auto"
+          unscoredStopped={{ couldNotRun: 1, blockedBySignIn: 1, timedOut: 0 }}
+        />,
+      );
+      expect(screen.getByText("Conformant.")).toBeInTheDocument();
+    });
   });
 
   // Staging QA (Asana): a server that needs sign-in, run without a session.

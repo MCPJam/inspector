@@ -82,6 +82,7 @@ const NOT_FOUND =
 export const REACHED_THROUGH_LAUNCH_MODULE = [
   "swarmRuns:planSwarmLaunch",
   "runGroupLaunches:getByKey",
+  "journeyRuns:estimateJourneyRunCredits",
 ] as const;
 
 /** The launch request without a key: a plan writes nothing to replay. */

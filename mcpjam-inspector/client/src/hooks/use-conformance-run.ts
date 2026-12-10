@@ -29,6 +29,7 @@ import {
   submitOAuthConformanceCode,
 } from "@/lib/apis/mcp-conformance-api";
 import { deriveOAuthProfileFromServer } from "@/components/oauth/utils";
+import { appsRunOptions } from "@/shared/conformance-apps-probe";
 import {
   protocolRunOptions,
   tasksRunOptions,
@@ -372,15 +373,13 @@ export function useConformanceRun({
   const handleOAuthCallback = useCallback(
     async (
       sessionId: string,
-      code: string,
+      callback: Omit<Parameters<typeof submitOAuthConformanceCode>[0], "sessionId">,
       runToken: number,
       serverName: string,
-      state?: string,
-      iss?: string,
     ) => {
       if (!isOAuthRunActive(runToken, serverName)) return;
       try {
-        await submitOAuthConformanceCode({ sessionId, code, state, ...(iss ? { iss } : {}) }, ...(runBudget().signal ? [{ signal: runBudget().signal }] : []));
+        await submitOAuthConformanceCode({ sessionId, ...callback }, ...(runBudget().signal ? [{ signal: runBudget().signal }] : []));
         if (!isOAuthRunActive(runToken, serverName)) return;
         setOAuth((prev) => ({
           ...prev,
@@ -436,13 +435,12 @@ export function useConformanceRun({
             return;
           }
           if (!message.code) return;
+          const { code, state, iss, codeParameterCount, stateParameterCount } = message;
           void handleOAuthCallback(
             sessionId,
-            message.code,
+            { code, state: state ?? undefined, iss, codeParameterCount, stateParameterCount },
             runToken,
             serverName,
-            message.state ?? undefined,
-            message.iss ?? undefined,
           );
         },
       });
@@ -672,8 +670,7 @@ export function useConformanceRun({
     if (isSelected(picked?.apps)) {
       promises.push(
         runApps(runToken, currentServer.name, {
-          checkIds: picked?.apps,
-          protocolVersion: pin === "auto" ? undefined : pin,
+          ...appsRunOptions(probes.uiToolResultProbe, picked?.apps, pin),
         }),
       );
     } else {

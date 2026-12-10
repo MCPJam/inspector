@@ -108,6 +108,7 @@ export const PROTOCOL_CHECK_INTRUSIVENESS = {
   "server-sse-polling-session": "side-effecting",
   "server-sse-streams-functional": "side-effecting",
   "notification-post-accepted": "side-effecting",
+  "notification-refusal-http-error": "side-effecting",
   "get-stream-or-405": "side-effecting",
   "session-id-visible-ascii": "side-effecting",
   "post-response-content-type": "side-effecting",
@@ -190,11 +191,14 @@ export const APPS_CHECK_INTRUSIVENESS = {
   "ui-resource-mime-type-valid": "passive",
   "ui-resource-contents-valid": "passive",
   "ui-resource-meta-valid": "passive",
+  // Calls the tool the user picked.
+  "ui-tool-result-content-present": "side-effecting",
 } as const satisfies Record<MCPAppsCheckId, DirectoryIntrusiveness>;
 
 /** Tasks suite. Every check that calls a tool or creates a task is side-effecting by type. */
 export const TASKS_CHECK_INTRUSIVENESS = {
   "tasks-result-type-discipline": "side-effecting",
+  "tasks-created-task-readable": "side-effecting",
   "tasks-undeclared-creation-refused": "side-effecting",
   "tasks-undeclared-capability-rejected": "side-effecting",
   "tasks-ttl-shape": "side-effecting",
@@ -203,6 +207,7 @@ export const TASKS_CHECK_INTRUSIVENESS = {
   // Sends tasks/update and tasks/cancel for an unknown id as well.
   "tasks-invalid-task-id-rejected": "side-effecting",
   "tasks-status-payload-shape": "side-effecting",
+  "tasks-get-status-valid": "side-effecting",
   "tasks-cancel-ack-shape": "side-effecting",
   "tasks-update-ack-shape": "side-effecting",
   "tasks-ttl-integer-shape": "side-effecting",
@@ -258,15 +263,27 @@ export const OAUTH_CHECK_INTRUSIVENESS = {
   oauth_token_validated_before_processing: "side-effecting",
   oauth_invalid_redirect: "side-effecting",
   oauth_token_format: "side-effecting",
+  oauth_token_response_no_store: "side-effecting",
+  oauth_authorization_response_single_code: "side-effecting",
+  oauth_authorization_response_single_state: "side-effecting",
   oauth_unauthenticated_challenge: "read-only",
   oauth_resource_metadata_challenge: "read-only",
+  oauth_as_metadata_status: "read-only",
   oauth_as_endpoints_https: "read-only",
+  // Reads the metadata responses discovery already fetched.
+  oauth_as_metadata_json_object: "read-only",
+  // Reads the metadata response discovery already fetched.
+  oauth_as_metadata_content_type: "read-only",
+  // Reads the sign-in callback and the metadata the run already has.
+  oauth_iss_advertised_when_sent: "read-only",
   // Sends a made-up Mcp-Session-Id.
   oauth_stale_session_rejection: "side-effecting",
   // Refreshes the token and calls a tool the user picked.
   oauth_insufficient_scope_403: "side-effecting",
   // Spends the run's refresh token on a refresh.
   oauth_refresh_token_rotation: "side-effecting",
+  // Spends the run's refresh token on a refresh for another server.
+  oauth_token_audience_rejected: "side-effecting",
 } as const satisfies Record<OAuthConformanceCheckId, DirectoryIntrusiveness>;
 
 export const CHECK_INTRUSIVENESS: Readonly<
