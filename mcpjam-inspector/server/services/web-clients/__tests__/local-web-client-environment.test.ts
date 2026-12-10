@@ -395,12 +395,33 @@ describe("the local Inspector's startup", () => {
     await expect(webClientEnvironmentFor(turn)).rejects.toThrow("Sign in to use ChatGPT web.");
   });
 
-  it("stops a turn the vendor's app could not reach", async () => {
+  it("dials the relay with the turn's bearer when no address is configured", async () => {
+    const ensureOrigin = vi.fn(async () => "https://abc.tunnels.mcpjam.com");
     const factory = createLocalWebClientEnvironmentFactory({
-      env: { MCPJAM_INSPECTOR_PUBLIC_URL: "http://localhost:6274" },
+      env: { MCPJAM_WEB_CLIENTS_PROFILE_DIR: "/home/someone/p" },
       gate: async () => "user_1",
+      relay: { ensureOrigin, origin: () => undefined, state: () => "connecting" },
     });
-    await expect(factory(turn)).rejects.toThrow(/no public HTTPS address/);
+    const environment = await factory({ ...turn, bearer: "Bearer t" });
+    expect(ensureOrigin).toHaveBeenCalledWith("Bearer t");
+    expect(environment.publicBaseUrl).toBe("https://abc.tunnels.mcpjam.com");
+  });
+
+  it("stops a turn the relay can't connect, without asking for a manual tunnel", async () => {
+    const factory = createLocalWebClientEnvironmentFactory({
+      env: {},
+      gate: async () => "user_1",
+      relay: {
+        ensureOrigin: async () => {
+          throw new Error("Tunnel backend request timed out after 15000ms");
+        },
+        origin: () => undefined,
+        state: () => "unreachable",
+      },
+    });
+    const failure = factory(turn);
+    await expect(failure).rejects.toThrow(/couldn't connect this Inspector to its relay/);
+    await expect(failure).rejects.not.toThrow(/tunnel to this Inspector|MCPJAM_INSPECTOR_PUBLIC_URL/);
   });
 
   it("asks the gate with the turn's bearer before anything else, and stops when it refuses", async () => {

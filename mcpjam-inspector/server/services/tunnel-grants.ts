@@ -4,6 +4,7 @@
  * (`routes/v1/tunnels.ts`). Pure HTTP helpers — no tunnel-manager state.
  */
 import { logger } from "../utils/logger";
+import type { TunnelScope } from "./tunnel-manager";
 
 // Grant minted by the Convex backend: a stable slug, the bearer URL with a
 // fresh ?k= secret, and a connect token the relay edge verifies at the
@@ -108,11 +109,11 @@ export function validateGrant(
 export async function fetchRelayGrant(
   serverId: string,
   authHeader?: string,
-  scope: "adapter-http" | "harness-web" = "adapter-http"
+  scope: TunnelScope = "adapter-http"
 ): Promise<RelayGrant> {
   const convexUrl = requireConvexHttpUrl();
 
-  const scopeParam = scope === "harness-web" ? "&scope=harness-web" : "";
+  const scopeParam = scope === "adapter-http" ? "" : `&scope=${scope}`;
   const response = await convexFetch(
     `${convexUrl}/tunnels/token?serverId=${encodeURIComponent(
       serverId
