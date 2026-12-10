@@ -1,7 +1,7 @@
 /**
  * Checkpoint 2: personas, goals, launch settings and the test-account answer
- * in the centre, and the approval that saves the goals and starts the runs on
- * the right. The edits stay on this page until they are approved.
+ * in the centre. A saved scope is shared across reviewers. Approving it
+ * with a fresh test-account answer starts the runs.
  */
 import { useMemo, useState } from "react";
 import { PlanningControls, usePlanningDraft } from "./PlanningControls";
@@ -26,9 +26,19 @@ import { countOf } from "./report-format";
 export function GoalsCheckpoint(props: ReportPageProps) {
   const { report, projectId } = props;
   const editor = usePlanningDraft(report, initialGoalsDraft);
-  const [answer, setAnswer] = useState<{ revision: number; value?: TestAccountAnswer }>();
-  const testAccount = !editor.stale && answer?.revision === editor.revision ? answer.value : undefined;
-  const draft = { ...editor.draft, testAccount };
+  const [answer, setAnswer] = useState<{
+    revision: number;
+    value?: TestAccountAnswer;
+  }>();
+  const testAccount =
+    !editor.stale && answer?.revision === editor.revision
+      ? answer.value
+      : undefined;
+  const scopeDraft = editor.draft;
+  const draft = useMemo(
+    () => ({ ...scopeDraft, testAccount }),
+    [scopeDraft, testAccount],
+  );
   const { personas: projectPersonas, goals: projectGoals } =
     useProjectPersonasAndGoals(projectId, true);
   const proposed = useMemo(
@@ -49,16 +59,22 @@ export function GoalsCheckpoint(props: ReportPageProps) {
     <ReportFrame
       {...props}
       center={
-        <fieldset disabled={editor.saving || editor.comparing}><GoalsReview
-          report={editor.basis}
-          projectId={projectId}
-          draft={draft}
-          summary={summary}
-          proposed={proposed}
-          projectPersonas={projectPersonas}
-          onDraft={(next) => editor.change({ ...next, testAccount: undefined })}
-          onTestAccount={(value) => setAnswer({ revision: editor.revision, value })}
-        /></fieldset>
+        <fieldset disabled={editor.saving || editor.comparing}>
+          <GoalsReview
+            report={editor.basis}
+            projectId={projectId}
+            draft={draft}
+            summary={summary}
+            proposed={proposed}
+            projectPersonas={projectPersonas}
+            onDraft={(next) =>
+              editor.change({ ...next, testAccount: undefined })
+            }
+            onTestAccount={(value) =>
+              setAnswer({ revision: editor.revision, value })
+            }
+          />
+        </fieldset>
       }
       activity={
         <CheckpointCard
@@ -86,8 +102,13 @@ export function GoalsCheckpoint(props: ReportPageProps) {
           ]}
           approveLabel="Approve and start runs"
           approvingLabel="Starting runs"
-          blockedReason={editor.saving || editor.stale || (editor.dirty && report.planningRevision !== undefined)
-            ? "Save and review your changes before approving." : blockers[0]}
+          blockedReason={
+            editor.saving ||
+            editor.stale ||
+            (editor.dirty && report.planningRevision !== undefined)
+              ? "Save and review your changes before approving."
+              : blockers[0]
+          }
           failureTitle="Couldn't approve the personas and goals. Check your choices and try again."
           onApprove={async () => {
             const testAccount = draft.testAccount;
@@ -95,16 +116,32 @@ export function GoalsCheckpoint(props: ReportPageProps) {
             await continueReport(projectId, report.reportId, {
               step: "goals_review",
               action: "approve",
-              ...(editor.basis.planning ? { expectedPlanningRevision: editor.revision, testAccount: testAccount === "yes" }
+              ...(editor.basis.planning
+                ? {
+                    expectedPlanningRevision: editor.revision,
+                    testAccount: testAccount === "yes",
+                  }
                 : { goals: goalsBody(summary, { ...draft, testAccount }) }),
             });
           }}
         >
-          <PlanningControls {...editor}
-            blocked={!projectGoals || !projectPersonas ? "Loading project personas and goals." :
-              sessionsPerGoalCount(draft) === undefined ? "Enter the number of sessions per goal." :
-              summary.flagged.some(({ goal }) => !draft.goalDecisions[goal.key]) ? "Keep or drop each flagged goal before saving." : undefined}
-            onSave={() => editor.save({ goals: planningGoalsBody(summary, draft) })} />
+          <PlanningControls
+            {...editor}
+            blocked={
+              !projectGoals || !projectPersonas
+                ? "Loading project personas and goals."
+                : sessionsPerGoalCount(draft) === undefined
+                  ? "Enter the number of sessions per goal."
+                  : summary.flagged.some(
+                        ({ goal }) => !draft.goalDecisions[goal.key],
+                      )
+                    ? "Keep or drop each flagged goal before saving."
+                    : undefined
+            }
+            onSave={() =>
+              editor.save({ goals: planningGoalsBody(summary, draft) })
+            }
+          />
           <p>
             Approving{" "}
             {newGoals > 0
