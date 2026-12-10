@@ -299,16 +299,6 @@ export function NowCard({
       return (
         <Busy>Writing the draft. Checkpoint 3 opens when it's ready.</Busy>
       );
-    case "report_review":
-      // Slot: I4 puts checkpoint 3's card here.
-      return (
-        <ReportSlot
-          slot="checkpoint-3"
-          title="Checkpoint 3 of 3: review the draft"
-        >
-          The draft can't be reviewed on this page yet.
-        </ReportSlot>
-      );
     case "published":
       // Slot: I5 puts the history rail (versions and exports) here.
       return (
