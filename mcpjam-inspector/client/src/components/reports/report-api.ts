@@ -410,6 +410,7 @@ export type ContinueReportBody =
   | {
       step: "report_review";
       action: "approve" | "redraft";
+      version?: number;
       review?: ReviewBody;
     }
   | { step: ReportStep; action: "cancel" };
