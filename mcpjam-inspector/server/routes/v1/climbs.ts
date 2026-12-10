@@ -23,7 +23,7 @@ import {
   submitRound,
 } from "./climb-io.js";
 import { readClimbChanges } from "./climb-changes.js";
-import { logger } from "../../utils/logger.js";
+import { reportRouteFailure } from "../../utils/route-error-report.js";
 
 const climbs = new Hono();
 
@@ -104,9 +104,10 @@ async function startedRunContext(c: Context, climbId: string) {
     const { runContext } = (await readClimb(c, climbId)).climb;
     return runContext ? { runContext } : {};
   } catch (error) {
-    logger.warn("[v1/climbs] couldn't read a started climb's run context", {
-      climbId,
-      error: error instanceof Error ? error.message : String(error),
+    reportRouteFailure("[v1.climbs] couldn't read a started climb's run context", error, {
+      source: "v1.climbs.startedRunContext",
+      hop: "mcpjam_internal",
+      context: { climbId },
     });
     return {};
   }

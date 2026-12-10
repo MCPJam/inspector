@@ -129,7 +129,7 @@ const REASONS: Record<string, string> = {
   run_not_completed:
     "The run did not complete, so its results cannot be compared.",
   lost_iterations:
-    "This round cannot be judged. Too many iterations were cancelled, skipped, or lost to a provider outage, a rate limit or running out of credits.",
+    "Couldn't judge this round because too many iterations didn't finish. Check your provider and credits, then run the round again.",
   not_comparable:
     "The run did not have the same cases and iterations as the run it was compared with.",
   run_did_not_finish: "The run did not finish in time.",

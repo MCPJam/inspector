@@ -92,7 +92,9 @@ export function ClimbDecisionDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+    // While a save is pending it can still close the dialog, so nothing else
+    // may: a later opening would be closed by this one's save.
+    <Dialog open={open} onOpenChange={(next) => !next && !saving && onClose()}>
       <DialogContent>
         <form className="flex flex-col gap-4" onSubmit={confirm} noValidate>
           <DialogHeader>
@@ -125,7 +127,7 @@ export function ClimbDecisionDialog({
             <FieldError id={errorId}>{error}</FieldError>
           </div>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
+            <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
               Cancel
             </Button>
             <Button type="submit" disabled={!ready || saving}>

@@ -110,6 +110,9 @@ function listed(listing: ServerListing | undefined, family: Family, key: string)
   return items.find((item): item is Obj => isObj(item) && item[KEY_OF[family]] === key);
 }
 
+/** Whether the listing has the family at all: a large one is saved with its tools only. */
+const hasFamily = (listing: ServerListing | undefined, family: Family) => Array.isArray(listing?.[family]);
+
 /** The real tool behind a tool entry: the one it renames, else its own name. */
 function realToolOf(name: string, entry: MockTool | undefined): string {
   return entry ? realToolNameFor(name, entry) : name;
@@ -162,17 +165,18 @@ export function roundChanges(
 ): RoundFieldChange[] {
   return diffMockDefinitions(before, after).flatMap((change) =>
     change.details.map((detail): RoundFieldChange => {
-      const entry = toolEntry(after, change.name) ?? toolEntry(before, change.name);
-      const real = () => realValue(listing, change, detail.path, entry);
+      // Each side falls back to the real tool its own entry answers from.
+      const beforeEntry = toolEntry(before, change.name) ?? toolEntry(after, change.name);
+      const afterEntry = toolEntry(after, change.name) ?? toolEntry(before, change.name);
       // A JSON null is a value the mock stated, so only a missing one is the server's.
-      const was = detail.before !== undefined ? detail.before : real();
-      const now = detail.after !== undefined ? detail.after : real();
+      const was = detail.before !== undefined ? detail.before : realValue(listing, change, detail.path, beforeEntry);
+      const now = detail.after !== undefined ? detail.after : realValue(listing, change, detail.path, afterEntry);
       return {
         target: change.target,
         ...(change.name === undefined ? {} : { name: change.name }),
         path: mockPathOf(change, detail.path),
         kind: detail.kind,
-        summary: roundSummary(change, detail, listing !== undefined && was === undefined),
+        summary: roundSummary(change, detail, hasFamily(listing, "tools") && was === undefined),
         ...(was === undefined ? {} : { before: was, beforeFrom: detail.before === undefined ? "server" : "mock" }),
         ...(now === undefined ? {} : { after: now, afterFrom: detail.after === undefined ? "server" : "mock" }),
       };
@@ -268,7 +272,7 @@ function toolChanges(
     return [{ ...base, instruction: `Stop listing the tool "${name}".` }];
   }
   const real = realToolOf(name, entry);
-  const isNew = listing !== undefined && listed(listing, "tools", real) === undefined;
+  const isNew = hasFamily(listing, "tools") && listed(listing, "tools", real) === undefined;
   if (isNew) {
     // The entry was parsed from the definition's JSON, so it is JSON.
     const tool: Obj = { ...entry };
@@ -297,7 +301,7 @@ function toolChanges(
   for (const detail of change.details) {
     if (detail.kind === "removed") continue;
     const now = realValue(listing, change, detail.path, entry);
-    const instruction = toolInstruction(name, detail, listing !== undefined && now === undefined);
+    const instruction = toolInstruction(name, detail, hasFamily(listing, "tools") && now === undefined);
     if (!instruction) continue;
     const standIn = saved && (detail.path === "answer.cases" || detail.path.startsWith("state"));
     out.push({
@@ -320,7 +324,7 @@ function itemChanges(change: MockChange, best: MockDefinition, listing: ServerLi
   const base = { target, name, path: `${family}.${name}` };
   if (!entry) return [];
   if (entry.hidden) return [{ ...base, instruction: `Stop listing the ${NOUN[target]} "${name}".` }];
-  if (listing !== undefined && listed(listing, family, name) === undefined) {
+  if (hasFamily(listing, family) && listed(listing, family, name) === undefined) {
     return [{ ...base, instruction: `Add the ${NOUN[target]} "${name}".`, to: entry as JsonValue }];
   }
   return change.details

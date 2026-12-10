@@ -22,6 +22,7 @@ import type { SelectedProjectInfo } from "./show-servers.js";
 import type { PlatformClimb, PlatformClimbChanges, PlatformClimbRead, PlatformClimbRunContext } from "./climb-types.js";
 import {
   assertClimbRoundSignIn,
+  climbRefusal,
   withClimbSignInLink,
 } from "./climb-round-sign-in.js";
 
@@ -394,8 +395,10 @@ export function createSubmitClimbRoundOperation(
         (round) => round.kind === "change" && (round.verdict === "kept" || round.verdict === "reverted")
       ).length;
       if (kind === "change" && decided >= DECIDED_CHANGE_ROUND_LIMIT) {
-        throw operationInputError(
-          `This climb has kept or reverted ${decided} change rounds, the most one climb takes: every extra round is another chance for noise to be kept. Stop it and hand over what it kept. To go on, build those changes into the server, rerun the suite, and start a new climb from that run.`
+        throw climbRefusal(
+          "CLIMB_ROUND_LIMIT",
+          `This climb has kept or reverted ${decided} change rounds, the most one climb takes: every extra round is another chance for noise to be kept. Stop it and hand over what it kept. To go on, build those changes into the server, rerun the suite, and start a new climb from that run.`,
+          {}
         );
       }
 

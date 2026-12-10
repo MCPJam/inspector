@@ -38,8 +38,9 @@ const ROUND_TIMEOUT_MS = 120_000;
  */
 const ROUND_TIMEOUT_ADVICE =
   "The round may have started its run without registering the round, and that run spends credits until it ends. " +
-  "Read the climb with `mcpjam cloud climbs get --climb <id>`. If no round has the newest run of its suite " +
-  "(`mcpjam cloud eval runs --suite <suite id>`), cancel that run with `mcpjam cloud eval cancel --run <id>`, then submit the round again.";
+  "With the same --project, read the climb with `mcpjam cloud climbs get --climb <id>` and list its suite's runs with " +
+  "`mcpjam cloud eval runs --suite <suite id>`. A run that started when you submitted and that no round has is the round's: " +
+  "cancel it with `mcpjam cloud eval cancel --run <id>`, then submit the round again. If you can't tell which run it is, ask before you cancel one.";
 
 /** `kind` or `finding:<findingId>`, one per --target. A finding needs its ID. */
 export function parseClimbTarget(value: string) {

@@ -95,6 +95,15 @@ describe("roundChanges", () => {
     ]);
   });
 
+  it("reads each side's real value from the tool that side answered as", () => {
+    const before: MockDefinition = { tools: { alias: { answer: { tool: "search_docs" } } } };
+    const after: MockDefinition = {
+      tools: { alias: { answer: { tool: "get_page" }, description: "Reads one page." } },
+    };
+    const change = roundChanges(before, after, listing).find((c) => c.path === "tools.alias.description");
+    expect(change).toMatchObject({ before: "Searches docs.", beforeFrom: "server", after: "Reads one page." });
+  });
+
   it("leaves the value before out when the listing is not readable", () => {
     const after: MockDefinition = { instructions: "Use search_docs first." };
     const [change] = roundChanges({}, after);
@@ -178,6 +187,15 @@ describe("serverChanges", () => {
     expect(instructions(undefined)).toEqual([
       'Change the description of the tool "list_pages".',
       'Change the description of the parameter "limit" of the tool "search_docs".',
+    ]);
+  });
+
+  it("asks to change, not add, an item whose family the saved listing left out", () => {
+    // A large listing is saved with its tools only.
+    const toolsOnly: ServerListing = { tools: listing.tools };
+    const best: MockDefinition = { prompts: { summarize: { description: "Summarize one page in three lines." } } };
+    expect(serverChanges({}, best, toolsOnly).map((c) => [c.instruction, c.now])).toEqual([
+      ['Change the description of the prompt "summarize".', undefined],
     ]);
   });
 

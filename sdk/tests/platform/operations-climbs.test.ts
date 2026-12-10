@@ -441,7 +441,9 @@ describe("submit_climb_round", () => {
       ...baseRoutes({}, [SETTLED_BASELINE, ...changes([...nineDecided, "kept"])]),
       [`GET ${BASE}/eval-runs/run-0`]: noEnvBaseline,
     });
-    expect(await fail(run(operation, input, full.client))).toContain("kept or reverted 10 change rounds, the most one climb takes");
+    const refused = (await run(operation, input, full.client).catch((e: unknown) => e)) as { message: string; details?: { code?: string } };
+    expect(refused.message).toContain("kept or reverted 10 change rounds, the most one climb takes");
+    expect(refused.details?.code).toBe("CLIMB_ROUND_LIMIT");
     expect(launched).toEqual([]);
     // A round left not decided is a retry, not one of the ten.
     const retried = clientWith({

@@ -36,6 +36,7 @@ export function ClimbStart({
   const project = shellWord(projectId);
   const prompt = `Run climb ${climbId} in project ${projectId} with the climb-an-mcp-server skill: make a new mock of ${serverName ?? "its server"} for this climb, run the baseline round, then one change a round.`;
   const makeMock = `mcpjam cloud mocks create --project ${project} --name ${mock} --server ${shellWord(serverId)} --definition '{}'`;
+  const checkForwarding = `mcpjam cloud mocks policy get --project ${project} --mock ${mock}`;
   const runBaseline = `mcpjam cloud climbs round --project ${project} --climb ${shellWord(climbId)} --mock ${mock} --summary 'No change, to measure noise' --baseline`;
 
   return (
@@ -65,12 +66,20 @@ export function ClimbStart({
       />
       <p className="text-sm text-muted-foreground">
         Or start it from your terminal with the MCPJam CLI. The first command
-        makes this climb's mock. The second runs the suite once on it, which
-        uses credits like any eval run.
+        makes this climb's mock. The second checks that its forwarding is
+        allow: under block the mock can't call the real server, so the baseline
+        would measure the block, and only a workspace admin can change it. The
+        third runs the suite once on the mock, which uses credits like any eval
+        run.
       </p>
       <CopyableCodeBlock
         code={makeMock}
         copyLabel="Copy the command that makes the mock"
+        preClassName="whitespace-pre-wrap break-words"
+      />
+      <CopyableCodeBlock
+        code={checkForwarding}
+        copyLabel="Copy the command that checks the mock's forwarding"
         preClassName="whitespace-pre-wrap break-words"
       />
       <CopyableCodeBlock

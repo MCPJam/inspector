@@ -759,7 +759,7 @@ describe("Starting a climb", () => {
     data["climbs:get"] = { ...detail, rounds: [] };
   });
 
-  it("gives a prompt for a coding agent and the first two CLI commands, with the climb filled in", async () => {
+  it("gives a prompt for a coding agent and the CLI commands for the first round, with the climb filled in", async () => {
     render(<ClimbPage climbId="c1" projectId="p1" />);
     const start = within(screen.getByRole("region", { name: "Start the climb" }));
     const prompt =
@@ -769,6 +769,10 @@ describe("Starting a climb", () => {
       start.getByText(
         "mcpjam cloud mocks create --project p1 --name 'Acme server (climb c1)' --server srv1 --definition '{}'",
       ),
+    ).toBeTruthy();
+    // The forwarding check comes before the baseline, which would measure a block.
+    expect(
+      start.getByText("mcpjam cloud mocks policy get --project p1 --mock 'Acme server (climb c1)'"),
     ).toBeTruthy();
     expect(
       start.getByText(
@@ -895,6 +899,21 @@ describe("Keeping or reverting a round", () => {
       }),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("can't be dismissed while its save is pending", async () => {
+    let finish = () => {};
+    mutations["climbRounds:setDecision"] = vi.fn(
+      () => new Promise<void>((resolve) => (finish = resolve)),
+    );
+    const dialog = await open("Revert");
+    fireEvent.click(dialog.getByRole("button", { name: "Revert" }));
+    await waitFor(() => expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled());
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    finish();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    delete mutations["climbRounds:setDecision"];
   });
 
   it("keeps a reason past the limit whole, and says how much to cut", async () => {

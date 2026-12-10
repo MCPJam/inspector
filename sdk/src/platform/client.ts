@@ -795,10 +795,12 @@ export class PlatformApiClient extends ToolErrorsClient {
     // client instance, which throws "Illegal invocation" in Workers/browsers.
     this.fetchFn = options.fetch ?? fetch.bind(globalThis);
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    this.rateLimitRetries = Math.max(
-      0,
-      options.rateLimitRetries ?? DEFAULT_RATE_LIMIT_RETRIES
-    );
+    const retries = options.rateLimitRetries ?? DEFAULT_RATE_LIMIT_RETRIES;
+    // Not a finite number, the retry loop would never run out.
+    if (!Number.isFinite(retries)) {
+      throw new RangeError("rateLimitRetries must be a finite number; 0 turns retries off.");
+    }
+    this.rateLimitRetries = Math.max(0, Math.floor(retries));
     this.userAgent = isBrowserPage()
       ? options.userAgent
       : options.userAgent
@@ -6771,15 +6773,22 @@ export class PlatformApiClient extends ToolErrorsClient {
       headers["idempotency-key"] = options.idempotencyKey;
     }
 
+    // Serialized once, so a retry sends the same bytes under the same key,
+    // and one deadline covers every try and every wait between them.
+    const sent = {
+      body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+      onStatus: init.onStatus,
+    };
+    const timeout = { ms: timeoutMs, at: Date.now() + timeoutMs };
     for (let retriesLeft = this.rateLimitRetries; ; retriesLeft -= 1) {
       try {
-        return await this.send<T>(method, url, path, headers, init, timeoutMs, options);
+        return await this.send<T>(method, url, path, headers, sent, timeout, options);
       } catch (error) {
         const waitMs =
           error instanceof PlatformApiError
             ? rateLimitRetryDelayMs(error, retriesLeft)
             : undefined;
-        if (waitMs === undefined) throw error;
+        if (waitMs === undefined || Date.now() + waitMs >= timeout.at) throw error;
         await waitUnlessAborted(waitMs, options?.signal);
       }
     }
@@ -6791,10 +6800,11 @@ export class PlatformApiClient extends ToolErrorsClient {
     url: URL,
     path: string,
     headers: Record<string, string>,
-    init: { body?: unknown; onStatus?: (status: number) => void },
-    timeoutMs: number,
+    init: { body?: string; onStatus?: (status: number) => void },
+    timeout: { ms: number; at: number },
     options?: RequestOptions
   ): Promise<T> {
+    const timeoutMs = timeout.ms;
     const controller = new AbortController();
     const externalSignal = options?.signal;
     const onExternalAbort = () => controller.abort(externalSignal?.reason);
@@ -6812,7 +6822,7 @@ export class PlatformApiClient extends ToolErrorsClient {
         controller.abort(
           new Error(`Request timed out after ${timeoutMs}ms`)
         ),
-      timeoutMs
+      Math.max(0, timeout.at - Date.now())
     );
 
     // BOTH THE FETCH AND THE BODY READ ARE INSIDE THIS `try`, and that is the
@@ -6830,7 +6840,7 @@ export class PlatformApiClient extends ToolErrorsClient {
         response = await this.fetchFn(url, {
           method,
           headers,
-          body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+          body: init.body,
           signal: controller.signal,
         });
       } catch (error) {

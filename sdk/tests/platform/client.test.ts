@@ -846,6 +846,43 @@ describe("PlatformApiClient", () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
+    it("sends the bytes it first sent, though the caller changed the body while it waited", async () => {
+      const body = { name: "Alpha" };
+      const fetchMock = vi
+        .fn()
+        .mockImplementationOnce(async () => {
+          body.name = "Beta";
+          return limited();
+        })
+        .mockResolvedValueOnce(jsonResponse({ id: "prj_1", name: "Alpha" }));
+
+      await makeClient(fetchMock).createProject({ body }, { idempotencyKey: "key_1" });
+
+      expect(requestOf(fetchMock, 1).init.body).toBe(JSON.stringify({ name: "Alpha" }));
+    });
+
+    it("throws the refusal at once when the wait would pass the request's timeout", async () => {
+      const fetchMock = vi.fn(async () =>
+        jsonResponse(
+          { code: "RATE_LIMITED", message: "Slow down" },
+          { status: 429, headers: { "retry-after": "2" } }
+        )
+      );
+
+      const error = await makeClient(fetchMock, { timeoutMs: 1000 })
+        .getMe()
+        .catch((caught: unknown) => caught);
+
+      expect((error as PlatformApiError).code).toBe("RATE_LIMITED");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("refuses a retry count that isn't a finite number", () => {
+      for (const rateLimitRetries of [Number.NaN, Number.POSITIVE_INFINITY]) {
+        expect(() => makeClient(vi.fn(), { rateLimitRetries })).toThrow(RangeError);
+      }
+    });
+
     it("stops waiting when the caller aborts", async () => {
       const fetchMock = vi.fn(async () =>
         jsonResponse(
