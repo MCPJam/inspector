@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePaginatedQuery } from "convex/react";
+import {
+  makeFunctionReference,
+  type PaginationOptions,
+  type PaginationResult,
+} from "convex/server";
 import { ArrowLeft, MessageSquare } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { ScrollArea } from "@mcpjam/design-system/scroll-area";
@@ -39,6 +44,18 @@ import { cn } from "@/lib/utils";
 
 type SessionsGroupBy = "session" | "run" | "goal";
 
+const sessionsByPersona = makeFunctionReference<
+  "query",
+  { personaRefId: string; includeConversation: boolean; paginationOpts: PaginationOptions },
+  PaginationResult<JourneySessionRow>
+>(SWARM_QUERIES.listSessionsByPersona);
+
+const sessionsByProject = makeFunctionReference<
+  "query",
+  { projectId: string; paginationOpts: PaginationOptions },
+  PaginationResult<JourneySessionRow>
+>(SWARM_QUERIES.listSessionsByProject);
+
 export function SwarmsSessionsPanel({
   projectId,
   personas,
@@ -73,22 +90,15 @@ export function SwarmsSessionsPanel({
   journeyRunIds?: ReadonlyArray<string> | ReadonlySet<string>;
 }) {
   const filtered = Boolean(personaRefId);
-  const queryName = filtered
-    ? SWARM_QUERIES.listSessionsByPersona
-    : SWARM_QUERIES.listSessionsByProject;
-  const queryArgs = filtered
-    ? ({ personaRefId } as any)
-    : ({ projectId } as any);
-
   const {
-    results: sessions,
+    results: loadedRows,
     status,
     loadMore,
-  } = usePaginatedQuery(queryName as any, queryArgs, {
-    initialNumItems: Math.max(DEFAULT_PAGE_SIZE, 25),
-  });
-
-  const loadedRows = sessions as JourneySessionRow[];
+  } = usePaginatedQuery(
+    personaRefId ? sessionsByPersona : sessionsByProject,
+    personaRefId ? { personaRefId, includeConversation: true } : { projectId },
+    { initialNumItems: Math.max(DEFAULT_PAGE_SIZE, 25) },
+  );
 
   const runIdSet = useMemo(() => {
     if (!journeyRunIds) return null;
@@ -139,6 +149,7 @@ export function SwarmsSessionsPanel({
 
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [selectedRunId, setSelectedRunId] = useState<string | null>();
+  const appliedInitialRef = useRef(false);
 
   // Reset selection when the persona filter changes; re-seed from the deep
   // link when it still applies.
@@ -146,10 +157,11 @@ export function SwarmsSessionsPanel({
   useEffect(() => {
     if (prevPersonaRef.current === personaRefId) return;
     prevPersonaRef.current = personaRefId;
+    appliedInitialRef.current = false;
     setHostFilter(null);
     setSelectedRunId(undefined);
-    setSelectedThreadId(initialThreadId ?? null);
-  }, [personaRefId, initialThreadId]);
+    setSelectedThreadId(null);
+  }, [personaRefId]);
 
   // Drop a selection the host filter just hid — the detail pane must not show
   // a session missing from the visible list.
@@ -162,7 +174,6 @@ export function SwarmsSessionsPanel({
 
   // Apply deep-link once the matching row appears. Later pages keep arriving
   // on their own, so a target past the first page still applies when it lands.
-  const appliedInitialRef = useRef(false);
   const prevInitialThreadRef = useRef(initialThreadId);
   if (prevInitialThreadRef.current !== initialThreadId) {
     prevInitialThreadRef.current = initialThreadId;
@@ -172,13 +183,17 @@ export function SwarmsSessionsPanel({
   }
   useEffect(() => {
     if (appliedInitialRef.current || !initialThreadId) return;
-    const linkedRow = rows.find((row) => row.id === initialThreadId);
+    const linkedRow = rows.find(
+      (row) =>
+        row.id === initialThreadId &&
+        (!personaRefId || row.personaRefId === personaRefId),
+    );
     if (linkedRow) {
       appliedInitialRef.current = true;
       setSelectedRunId(linkedRow.journeyRunId ?? null);
       setSelectedThreadId(initialThreadId);
     }
-  }, [initialThreadId, rows]);
+  }, [initialThreadId, personaRefId, rows]);
 
   // Walk the feed as each page lands, but do NOT drain an unbounded project
   // history just because someone opened the Sessions tab. Automatic paging is

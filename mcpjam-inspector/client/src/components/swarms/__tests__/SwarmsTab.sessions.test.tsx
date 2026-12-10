@@ -31,7 +31,7 @@ vi.mock("@/hooks/use-available-models", () => ({
  * row's `id` is what the viewer opens.
  *
  * The top-level Journeys tab defaults to `journeyRuns:listSessionsByProject`
- * (`{ projectId }`) and narrows to `listSessionsByPersona` (`{ personaRefId }`)
+ * (`{ projectId }`) and narrows to `listSessionsByPersona`
  * when a persona filter is applied via the top bar — same `id`-keyed DTO.
  */
 
@@ -176,16 +176,19 @@ vi.mock("convex/react", () => ({
         return { journeyRefId: "journey-1", runCount: 2, hosts: [] };
       case "journeyRuns:getSwarmSessionMetrics":
         return swarmSessionMetrics(
-          (args as { journeyRunIds?: readonly string[] })?.journeyRunIds?.length
-            ? 14
-            : 653
+          (args as { journeyRunIds?: readonly string[] }).journeyRunIds?.includes("run-other")
+            ? 31
+            : (args as { journeyRunIds?: readonly string[] }).journeyRunIds?.length
+              ? 14
+              : 653
         );
       default:
         return undefined;
     }
   },
   useMutation: () => vi.fn(),
-  usePaginatedQuery: (name: string, args: unknown) => {
+  usePaginatedQuery: (reference: string | FunctionReference<"query">, args: unknown) => {
+    const name = typeof reference === "string" ? reference : getFunctionName(reference);
     paginatedCalls.push({ name, args });
     if (name === "journeyRuns:listJourneyRuns") {
       return {
@@ -246,8 +249,15 @@ vi.mock("convex/react", () => ({
       };
     }
     if (name === "journeyRuns:listSessionsByPersona") {
+      const { personaRefId, includeConversation } = args as {
+        personaRefId: string;
+        includeConversation?: boolean;
+      };
       return {
-        results: [session],
+        results: [
+          { ...session, conversation: includeConversation ? { goal: "Order support" } : undefined },
+          ...additionalProjectSessions.filter((row) => row.personaRefId === personaRefId),
+        ],
         status: personaSessionsStatus,
         loadMore: personaSessionsLoadMore,
         isLoading: false,
@@ -740,8 +750,14 @@ describe("SwarmsTab — top-level Journeys view", () => {
         (c) => c.name === "journeyRuns:listSessionsByPersona"
       );
       expect(call).toBeTruthy();
-      expect(call!.args).toEqual({ personaRefId: "persona-1" });
+      expect(call!.args).toEqual({ personaRefId: "persona-1", includeConversation: true });
     });
+
+    const history = screen.getByRole("complementary", { name: "Run history" });
+    fireEvent.change(within(history).getByRole("textbox", { name: "Search loaded runs" }), {
+      target: { value: "Order support" },
+    });
+    expect(within(history).getByRole("button", { name: /Order support/ })).toBeVisible();
 
     await selectPersonaFilter("All personas");
 
@@ -753,5 +769,29 @@ describe("SwarmsTab — top-level Journeys view", () => {
       );
       expect(projectCalls.length).toBeGreaterThan(0);
     });
+  });
+
+  it("keeps a linked transcript and its metrics on the same run after a persona change", async () => {
+    additionalProjectSessions = [{
+      ...session,
+      id: "thread-newer",
+      journeyRunId: "run-other",
+      lastActivityAt: 10,
+      conversation: { goal: "Newer run" },
+    }];
+    const { rerender } = render(
+      <SwarmsSessionsPanel projectId="proj-1" personas={[persona]} personaRefId={null}
+        initialThreadId={session.id} onPersonaRefIdChange={() => {}} />,
+    );
+    expect(await screen.findByTestId("viewer")).toHaveAttribute("data-thread-id", session.id);
+
+    rerender(
+      <SwarmsSessionsPanel projectId="proj-1" personas={[persona]} personaRefId={persona._id}
+        initialThreadId={session.id} onPersonaRefIdChange={() => {}} />,
+    );
+    const history = screen.getByRole("complementary", { name: "Run history" });
+    expect(within(history).getByRole("button", { name: /Newer run/ })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("viewer")).toHaveAttribute("data-thread-id", session.id);
+    expect(screen.getByText(/14 sessions in scope/i)).toBeInTheDocument();
   });
 });
