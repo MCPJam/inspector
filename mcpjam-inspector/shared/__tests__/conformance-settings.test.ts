@@ -358,6 +358,24 @@ describe("stored probes", () => {
     ).toEqual({ promptOverrides: {} });
   });
 
+  it("sends and reads each Tasks check's own tool only with the new checks flag", () => {
+    const probes: ConformanceProbes = {
+      tasksOverrides: {
+        "tasks-inline-result": { toolName: "finish", arguments: { a: 1 } },
+      },
+    };
+    const saved = {
+      "tasks-inline-result": { toolName: "finish", arguments: '{"a":1}' },
+    };
+    // Off, as on a backend that does not know the field: the key is absent.
+    expect(encodeStoredProbes(probes)).toEqual({ promptOverrides: {} });
+    expect(encodeStoredProbes(probes)).not.toHaveProperty("tasksOverrides");
+    expect(decodeStoredProbes({ tasksOverrides: saved })).toEqual({});
+    expect(encodeStoredProbes(probes, true).tasksOverrides).toEqual(saved);
+    expect(encodeStoredProbes({}, true).tasksOverrides).toEqual({});
+    expect(decodeStoredProbes({ tasksOverrides: saved }, true)).toEqual(probes);
+  });
+
   it("keeps the OAuth choice from a run only when the OAuth suite ran", () => {
     const saved = { insufficientScopeProbe: { toolName: "saved_tool" } };
     const draft = { insufficientScopeProbe: { toolName: "new_tool" } };

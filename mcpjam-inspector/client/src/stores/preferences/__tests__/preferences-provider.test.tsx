@@ -1,10 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { getInitialThemePreset } from "@/lib/theme-utils";
+import type { ThemePreset } from "@/types/preferences/theme";
 import {
   PreferencesStoreProvider,
   usePreferencesStore,
   usePreferencesStoreWithDefaults,
 } from "../preferences-provider";
+import { THEME_PRESET_KEY } from "../preferences-store";
 
 function StrictThemeReader() {
   const themeMode = usePreferencesStore((s) => s.themeMode);
@@ -14,6 +17,13 @@ function StrictThemeReader() {
 function TolerantThemeReader() {
   const themeMode = usePreferencesStoreWithDefaults((s) => s.themeMode);
   return <span data-testid="theme">{themeMode}</span>;
+}
+
+function ThemePresetControl({ preset }: { preset: ThemePreset }) {
+  const setThemePreset = usePreferencesStore((state) => state.setThemePreset);
+  return (
+    <button onClick={() => setThemePreset(preset)}>Apply preset</button>
+  );
 }
 
 describe("usePreferencesStore", () => {
@@ -31,6 +41,29 @@ describe("usePreferencesStore", () => {
     );
     expect(screen.getByTestId("theme").textContent).toBe("dark");
   });
+
+  it.each(["graphite", "high-contrast", "warm-ash", "midnight", "moss"] as const)(
+    "applies and persists %s independently of the mode",
+    (preset) => {
+      const root = document.documentElement;
+      render(
+        <PreferencesStoreProvider themeMode="dark" themePreset="default">
+          <StrictThemeReader />
+          <ThemePresetControl preset={preset} />
+        </PreferencesStoreProvider>,
+      );
+
+      try {
+        fireEvent.click(screen.getByRole("button", { name: "Apply preset" }));
+        expect(root).toHaveAttribute("data-theme-preset", preset);
+        expect(getInitialThemePreset()).toBe(preset);
+        expect(screen.getByTestId("theme").textContent).toBe("dark");
+      } finally {
+        root.removeAttribute("data-theme-preset");
+        localStorage.removeItem(THEME_PRESET_KEY);
+      }
+    },
+  );
 });
 
 describe("usePreferencesStoreWithDefaults", () => {
