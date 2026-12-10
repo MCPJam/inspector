@@ -362,6 +362,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             push: true,
             webhook: true,
           },
+          "com.mcpjam/trace-context": {
+            toolCalls: true,
+          },
         },
         initialize: {
           clientInfo: {
@@ -3574,6 +3577,11 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       },
       mcpProfile: {
         profileVersion: 1,
+        extensions: {
+          "com.mcpjam/trace-context": {
+            toolCalls: true,
+          },
+        },
         initialize: {
           supportedProtocolVersions: ["2025-03-26"],
           clientInfo: {
@@ -5836,6 +5844,11 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       },
       mcpProfile: {
         profileVersion: 1,
+        extensions: {
+          "com.mcpjam/trace-context": {
+            toolCalls: true,
+          },
+        },
         paginationTraversal: "full",
         toolListChanged: {
           listens: true,

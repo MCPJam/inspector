@@ -6,6 +6,32 @@ export const CARD_HEIGHT = 630;
 export const CARD_INSET = 48;
 export const CARD_RIGHT = CARD_WIDTH - CARD_INSET;
 
+const STATUS_COLORS = {
+  supported: "--success",
+  partial: "--warning",
+  unsupported: "--destructive",
+  unknown: "--muted-foreground",
+};
+
+export function shareTextLines(
+  value: string, measure: (line: string) => number, width: number, { identifier = false } = {},
+) {
+  let widestLine = measure(value);
+  if (widestLine <= width) return [value];
+  const parts = value.split(identifier ? /(?<=[-_.])(?=[\w])/u : " ");
+  const separator = identifier ? "" : " ";
+  let lines = [value];
+  for (let index = 1; index < parts.length; index++) {
+    const candidate = [parts.slice(0, index).join(separator), parts.slice(index).join(separator)];
+    const widestCandidate = Math.max(...candidate.map(measure));
+    if (widestCandidate < widestLine) {
+      lines = candidate;
+      widestLine = widestCandidate;
+    }
+  }
+  return lines;
+}
+
 export function fitText(value: string, width: number, measure: (shown: string) => number, keepOffset = 0) {
   if (measure(value) <= width) return value;
   let shown = value;
@@ -57,24 +83,53 @@ export async function prepareShareCanvas(
   const bySource = new Map(images);
   const styles = getComputedStyle(canvas);
   const color = (token: string) => styles.getPropertyValue(token).trim();
+  const paint = (value: string) => value.startsWith("--") ? color(value) : value;
   function rect(x: number, y: number, width: number, height: number, radius: number, token: string, stroke?: string) {
     ctx.beginPath();
     ctx.roundRect(x, y, width, height, radius);
-    ctx.fillStyle = color(token);
+    ctx.fillStyle = paint(token);
     ctx.fill();
     if (stroke) {
-      ctx.strokeStyle = color(stroke);
+      ctx.strokeStyle = paint(stroke);
       ctx.stroke();
     }
   }
   function text(value: string, x: number, y: number, size: number, weight = 600, token = "--foreground") {
     ctx.font = `${weight} ${size}px "Caniuse Instrument Sans", sans-serif`;
-    ctx.fillStyle = color(token);
+    ctx.fillStyle = paint(token);
     ctx.fillText(value, x, y);
   }
   function fit(value: string, x: number, y: number, width: number, size: number, weight = 600, token = "--foreground", keepOffset = 0) {
     ctx.font = `${weight} ${size}px "Caniuse Instrument Sans", sans-serif`;
     text(fitText(value, width, (shown) => ctx.measureText(shown).width, keepOffset), x, y, size, weight, token);
+  }
+  function fitSize(value: string, width: number, size: number, weight: number) {
+    ctx.font = `${weight} ${size}px "Caniuse Instrument Sans", sans-serif`;
+    return Math.min(size, Math.floor(size * width / ctx.measureText(value).width));
+  }
+  function statusPill(
+    label: string, x: number, y: number, maxWidth: number, height: number,
+    size: number, status: keyof typeof STATUS_COLORS,
+    { weight = 500, padding = Math.round(size * 0.55), minSize = 0 } = {},
+  ) {
+    const tint = color(STATUS_COLORS[status]);
+    const mix = (role: string, base: string) => `color-mix(in oklab, ${tint} ${color(`--caniuse-status-${role}-tint`)}, ${color(base)})`;
+    const available = maxWidth - padding * 2;
+    const textSize = Math.max(minSize, fitSize(label, available, size, weight));
+    ctx.font = `${weight} ${textSize}px "Caniuse Instrument Sans", sans-serif`;
+    const labelWidth = ctx.measureText(label).width;
+    const pillWidth = Math.min(labelWidth, available) + padding * 2;
+    rect(x, y, pillWidth, height, Math.round(textSize * 5 / 11), mix("fill", "--card"), mix("border", "--card"));
+    const baseline = Math.round(y + height / 2 + textSize / 3);
+    if (labelWidth <= available) {
+      text(label, x + padding, baseline, textSize, weight, mix("text", "--foreground"));
+    } else {
+      ctx.save();
+      ctx.translate(x + padding, baseline);
+      ctx.scale(available / labelWidth, 1);
+      text(label, 0, 0, textSize, weight, mix("text", "--foreground"));
+      ctx.restore();
+    }
   }
   function image(src: string, x: number, y: number, width: number, height: number) {
     const asset = bySource.get(src);
@@ -103,6 +158,6 @@ export async function prepareShareCanvas(
   divider(549);
   image("/mcp_jam_dark.png", CARD_RIGHT - 147, 564, 147, 32);
 
-  return { ctx, text, fit, rect, divider, clientImage: (client: HostComparisonSubject, x: number, y: number, size: number) =>
+  return { ctx, text, fit, fitSize, rect, statusPill, divider, clientImage: (client: HostComparisonSubject, x: number, y: number, size: number) =>
     image(clientLogo(client), x, y, size, size) };
 }

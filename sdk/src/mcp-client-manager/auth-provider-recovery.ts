@@ -38,6 +38,30 @@ export async function recoverAuthProviderSession<T>(input: {
   return { recovered: true, result: await input.retry() };
 }
 
+const declinedRefreshes = new WeakSet<object>();
+
+/**
+ * A refresh handler declines by rethrowing the error it was given, as the
+ * hosted handler does for a sign-in with no refresh token. Marks that
+ * rejection where the shared refresh starts, so every call waiting on it can
+ * tell a decline from a failed refresh, then rethrows it.
+ */
+export function declineIfGiven(given: unknown): (rejection: unknown) => never {
+  return (rejection) => {
+    if (rejection === given && typeof rejection === "object" && rejection)
+      declinedRefreshes.add(rejection);
+    throw rejection;
+  };
+}
+
+export function isDeclinedRefresh(rejection: unknown): boolean {
+  return (
+    typeof rejection === "object" &&
+    rejection !== null &&
+    declinedRefreshes.has(rejection)
+  );
+}
+
 /** Preserve the original challenge when token refresh replaces its error. */
 export async function runOperationWithAuthRecovery<T>(input: {
   run: () => Promise<T>;

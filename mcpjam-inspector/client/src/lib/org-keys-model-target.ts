@@ -20,7 +20,7 @@ import {
   orgKeysDisallowedRow,
   savedModelRow,
 } from "@/components/chat-v2/shared/available-models";
-import { isRuntimeAccountModel } from "@/shared/model-provider";
+import { isVendorAccountModel } from "@/shared/model-provider";
 import {
   applyHarnessModelLocks,
   type HarnessModelTarget,
@@ -68,7 +68,7 @@ export function orgKeysSavableRows(
 ): ModelDefinition[] {
   if (!requireOrgKeys) return models;
   return models.filter(
-    (row) => row.disabled === true || isRuntimeAccountModel(String(row.id)) || orgSelectionTarget(row, purpose),
+    (row) => row.disabled === true || isVendorAccountModel(String(row.id)) || orgSelectionTarget(row, purpose),
   );
 }
 
@@ -105,7 +105,7 @@ export function orgSavableModels(
   if (!requireOrgKeys) return models;
   return models.filter(
     (model) =>
-      isRuntimeAccountModel(String(model.id)) ||
+      isVendorAccountModel(String(model.id)) ||
       isOrgKeysDisallowedRow(model) ||
       modelSelectionFromDefinition(model, undefined, "evalTarget")?.source ===
         "org",
@@ -144,12 +144,12 @@ export function resolveEvalModelChoice(
     ? findModelForStoredChoice({ modelId, selection }, models, undefined, {
         exactSelection: requireOrgKeys,
       })
-    : requireOrgKeys && saved && !isRuntimeAccountModel(modelId)
+    : requireOrgKeys && saved && !isVendorAccountModel(modelId)
       ? undefined
       : models.find((model) => String(model.id) === modelId);
   return (
     row ??
-    (requireOrgKeys && saved && !isRuntimeAccountModel(modelId)
+    (requireOrgKeys && saved && !isVendorAccountModel(modelId)
       ? orgKeysDisallowedRow(savedModelRow(modelId, models))
       : { id: modelId, name: compactModelLabel(modelId), provider: "unknown" })
   );

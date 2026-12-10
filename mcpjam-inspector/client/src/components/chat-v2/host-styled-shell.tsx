@@ -19,6 +19,7 @@ export function HostStyledShell({
   hostSnapshot,
   activeHost,
   themeMode,
+  webClientApps,
   className,
   children,
 }: {
@@ -27,6 +28,8 @@ export function HostStyledShell({
   /** null seeds capabilities from the host style, matching Playground. */
   activeHost: HostConfigDtoV2 | null;
   themeMode?: HostThemeMode | null;
+  /** Render a web client's MCP Apps (the Playground only). */
+  webClientApps?: boolean;
   className?: string;
   children: ReactNode;
 }) {
@@ -39,6 +42,7 @@ export function HostStyledShell({
       <ActiveHostCapsResolverScope
         activeHost={activeHost}
         hostStyle={hostStyle}
+        webClientApps={webClientApps}
       >
         <ScenarioHostStyleProvider value={hostStyle}>
           <ScenarioHostCapabilitiesOverrideProvider

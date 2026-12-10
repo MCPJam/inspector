@@ -110,6 +110,31 @@ test("buildOAuthConformanceConfig adds callTool when --verify-call-tool is set",
   assert.deepEqual(config.verification?.callTool, { name: "execute_sql" });
 });
 
+test("buildOAuthConformanceConfig maps the insufficient-scope flags to the probe", () => {
+  const config = buildOAuthConformanceConfig({
+    url: "https://example.com/mcp",
+    protocolVersion: "2025-11-25",
+    registration: "dcr",
+    insufficientScopeTool: "cancel_order",
+    insufficientScopeDrop: "orders:write",
+  });
+
+  assert.deepEqual(config.insufficientScopeProbe, {
+    toolName: "cancel_order",
+    scope: "orders:write",
+  });
+});
+
+test("buildOAuthConformanceConfig omits the insufficient-scope probe without its flags", () => {
+  const config = buildOAuthConformanceConfig({
+    url: "https://example.com/mcp",
+    protocolVersion: "2025-11-25",
+    registration: "dcr",
+  });
+
+  assert.equal(config.insufficientScopeProbe, undefined);
+});
+
 test("buildOAuthConformanceConfig omits verification when flags not set", () => {
   const config = buildOAuthConformanceConfig({
     url: "https://example.com/mcp",

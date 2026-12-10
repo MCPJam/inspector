@@ -1,7 +1,6 @@
 import { useConvex } from "convex/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { SWARM_QUERIES } from "@/lib/swarm-api";
 
 /**
  * Fetch hooks for the pre-run credit estimate.
@@ -59,17 +58,14 @@ export interface RunCostEstimateState {
   open: boolean;
 }
 
-/** Convex query names the estimate hooks call (string-keyed, like SWARM_QUERIES). */
+/** Convex query names the estimate hooks call (string-keyed). */
 export const RUN_COST_ESTIMATE_QUERIES = {
   suite: "testSuites:estimateSuiteRunCredits",
   quickCase: "testSuites:estimateQuickCaseRunCredits",
-  // Single spelling for the swarm surface, shared with the rest of the Swarms
-  // string-keyed query registry.
-  journey: SWARM_QUERIES.estimateJourneyRunCredits,
 } as const;
 
 /**
- * One fetch-on-open state machine, shared by all three surfaces.
+ * One fetch-on-open state machine, shared by both surfaces.
  *
  * `enabled` folds in the PostHog flag AND any surface-specific reason to stay
  * silent (an env suite's quick-run control, a model-free case, a missing id).
@@ -247,38 +243,6 @@ export function useQuickCaseRunCostEstimate({
     argsKey: `${suiteId ?? ""}|${caseId ?? ""}|${modelsKey}|${
       runs ?? ""
     }|${draftKey}`,
-  });
-}
-
-export function useJourneyRunCostEstimate({
-  enabled,
-  journeyId,
-  configKey,
-}: {
-  enabled: boolean;
-  journeyId: string | null | undefined;
-  /**
-   * Signature of the journey's cost-relevant config (targets, sessions, turns,
-   * judge autoRun). The query itself only takes `journeyId` and resolves
-   * everything else server-side, so without this the estimate would keep showing
-   * a pre-edit number for as long as the tooltip stayed open. Folding the
-   * signature into the request key makes a config edit re-fetch in place.
-   *
-   * This covers journey-level edits only. A change to a HOST's model is resolved
-   * server-side and isn't visible on the journey DTO, so that still needs a
-   * reopen.
-   */
-  configKey?: string;
-}): RunCostEstimateState {
-  const args = useMemo(
-    () => (journeyId ? { journeyId, kind: "swarm" } : null),
-    [journeyId],
-  );
-  return useFetchOnOpenEstimate({
-    enabled: enabled && Boolean(journeyId),
-    queryName: RUN_COST_ESTIMATE_QUERIES.journey,
-    args,
-    argsKey: `${journeyId ?? ""}|${configKey ?? ""}`,
   });
 }
 

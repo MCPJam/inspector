@@ -98,6 +98,8 @@ export interface LocalRuntime<
    *  spawn, besides the bridge's own channel. Anything else it offers is
    *  dropped, so an adapter change cannot quietly add one. */
   bridgeEnv: readonly string[];
+  /** Additional allowlisted bridge settings for attended turns. */
+  attendedBridgeEnv?: Readonly<Record<string, string>>;
   /** How the child authenticates, and so what a turn obtains before anything
    *  spawns. */
   credential: LocalRuntimeCredential;

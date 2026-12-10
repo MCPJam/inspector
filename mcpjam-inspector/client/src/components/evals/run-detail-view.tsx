@@ -200,6 +200,7 @@ interface RunDetailViewProps {
    * the row when sharing is available.
    */
   onShare?: () => void;
+  projectShare?: React.ReactNode;
   /**
    * Stops the run. Passed by every surface that can reach a run while it is
    * still going; without it the folded layout has no stop control at all,
@@ -488,6 +489,7 @@ export function RunDetailView({
   hideAccuracyHero = false,
   onExportTraces,
   onShare,
+  projectShare,
   onCancelRun,
   cancellingRunId = null,
   decisionSummarySlot,
@@ -1266,6 +1268,7 @@ export function RunDetailView({
       {onExportTraces ||
       pluginSubmissionVersions.length > 0 ||
       onShare ||
+      projectShare ||
       canCancelRun ? (
         // Always-on run-level actions — placed here (not the accuracy hero) so
         // they survive the folded run-detail layout that hides the hero.
@@ -1289,6 +1292,7 @@ export function RunDetailView({
               Cancel run
             </Button>
           ) : null}
+          {projectShare}
           {onShare ? (
             <Button
               variant="outline"
@@ -1298,7 +1302,7 @@ export function RunDetailView({
               data-testid="run-detail-share"
             >
               <Share2 className="h-3.5 w-3.5" />
-              Share
+              Share report
             </Button>
           ) : null}
           {pluginSubmissionVersions.length > 0 ? (

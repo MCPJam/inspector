@@ -4,14 +4,10 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { runBridge, type BridgeTurn } from "@ai-sdk/harness/bridge";
-import {
-  CopilotClient,
-  RuntimeConnection,
-  convertMcpCallToolResult,
-} from "@github/copilot-sdk";
+import type { LanguageModelV4FinishReason } from "@ai-sdk/provider";
+import { CopilotClient, RuntimeConnection } from "@github/copilot-sdk";
 import { buildHostToolCatalog } from "../../codex-appserver/bridge/host-tool-catalog.js";
 import { callHostTool } from "../../codex-appserver/bridge/host-tool-call.js";
-import { toMcpToolResult } from "../../codex-appserver/bridge/host-tool-result.js";
 import {
   createNativeMcpCalls,
   nativeMcpSessionConfig,
@@ -19,6 +15,9 @@ import {
   stampNativeMcpCall,
 } from "./native-mcp.js";
 import { sessionSkillsAndTools } from "./session-skills.js";
+import { createCopilotStepUsage } from "./step-usage.js";
+import { APP_HANDOFF_YIELD_TIMEOUT_MS, createNativeAppHandoff } from "../../shared/app-handoff.js";
+import { toCopilotHostToolResult } from "./tool-result.js";
 
 const { values } = parseArgs({
   options: {
@@ -128,6 +127,7 @@ type Start = {
   /** Forwarded servers: stamp the forwarder's correlation id on each call. */
   correlateNativeMcp?: boolean;
   permissionMode?: string;
+  caseApprovalTools?: Record<string, readonly string[]>;
 };
 let threadId: string | undefined;
 await runBridge<Start>({
@@ -140,14 +140,31 @@ await runBridge<Start>({
       start.tools ?? [],
     );
     const nativeServers = parseNativeMcpServers(start.nativeMcpServers);
+    const handoff = createNativeAppHandoff(turn.abortSignal, () => yieldToApp());
     const { mcpServers, mcpToolPatterns } =
       nativeMcpSessionConfig(nativeServers);
+    const hostToolNames = new Set(descriptors.map(({ name }) => name));
+    const askAll = start.permissionMode !== "allow-all";
+    const ask = askAll || start.caseApprovalTools;
+    const stepUsage = createCopilotStepUsage();
     const nativeMcp = createNativeMcpCalls({
       servers: nativeServers,
-      emit: (part) => turn.emit(part),
-      ...(start.permissionMode === "allow-all"
-        ? {}
-        : { ask: (approvalId: string) => askHost(turn, approvalId) }),
+      emit: (part) => {
+        if (part.type === "finish-step") {
+          // The host finalizes this segment before Copilot can finish its tool.
+          const { usage } = stepUsage.takeStep({
+            unified: "tool-calls",
+            raw: "awaiting-approval",
+          });
+          turn.emit({ ...part, usage });
+          stepUsage.checkpoint();
+        } else {
+          turn.emit(part);
+        }
+      },
+      hostToolNames,
+      ...(ask ? { ask: (approvalId: string) => askHost(turn, approvalId) } : {}),
+      ...(!askAll && start.caseApprovalTools ? { approvalTools: start.caseApprovalTools } : {}),
     });
     const tools = descriptors.map(({ name, description, inputSchema }) => ({
       name,
@@ -157,13 +174,18 @@ await runBridge<Start>({
       // The host's needsApproval gate owns dispatch. MCP calls ask through
       // `nativeMcp.permission`; every other CLI request is denied.
       skipPermission: true,
-      handler: async (input: unknown) => {
+      handler: async (input: unknown, invocation: { toolCallId: string }) => {
         turn.abortSignal.throwIfAborted();
-        const result = await callHostTool(
-          { turn, aliasToCanonical },
-          { toolName: name, input },
+        const result = await handoff.runTool(
+          aliasToCanonical.get(name) ?? name,
+          invocation.toolCallId,
+          (unwrap) => callHostTool(
+            { turn, aliasToCanonical },
+            { toolName: name, input },
+            unwrap,
+          ),
         );
-        return convertMcpCallToolResult(toMcpToolResult(result));
+        return toCopilotHostToolResult(result);
       },
     }));
     const config = {
@@ -178,8 +200,18 @@ await runBridge<Start>({
         mcpToolPatterns,
       ),
       ...(mcpServers ? { mcpServers } : {}),
-      ...(mcpServers && start.correlateNativeMcp
-        ? { hooks: { onPreMcpToolCall: stampNativeMcpCall } }
+      ...(mcpServers &&
+      (ask || start.correlateNativeMcp)
+        ? {
+            hooks: {
+              ...(ask
+                ? { onPreToolUse: nativeMcp.preToolUse }
+                : {}),
+              ...(start.correlateNativeMcp
+                ? { onPreMcpToolCall: stampNativeMcpCall }
+                : {}),
+            },
+          }
         : {}),
       ...(start.instructions
         ? {
@@ -198,7 +230,7 @@ await runBridge<Start>({
       },
       onPermissionRequest: (
         request: Parameters<typeof nativeMcp.permission>[0],
-      ) => nativeMcp.permission(request),
+      ) => nativeMcp.permission(request, () => handoff.pending),
     };
     const resume = threadId ?? start.resumeThreadId;
     const session = resume
@@ -209,10 +241,15 @@ await runBridge<Start>({
     turn.emit({ type: "stream-start", modelId: start.model });
     const openText = new Set<string>();
     const streamedText = new Set<string>();
-    let inputTokens: number | undefined;
-    let outputTokens: number | undefined;
+    let stepOpen = true;
     const closeText = (id: string) => {
       if (openText.delete(id)) turn.emit({ type: "text-end", id });
+    };
+    const finishStep = (fallback: LanguageModelV4FinishReason) => {
+      for (const id of openText) closeText(id);
+      if (!stepOpen) return;
+      turn.emit({ type: "finish-step", ...stepUsage.takeStep(fallback) });
+      stepOpen = false;
     };
     // A retained turn can wait for a human longer than the SDK sendAndWait timeout.
     let finishTurn!: () => void;
@@ -221,10 +258,31 @@ await runBridge<Start>({
       finishTurn = resolve;
       failTurn = reject;
     });
-    let reply: { messageId: string; content: string } | undefined;
+    let yieldedToApp = false;
+    let yieldTimeout: ReturnType<typeof setTimeout> | undefined;
+    const yieldToApp = () => {
+      // The SDK's abort keeps this session valid for the next user message.
+      yieldedToApp = true;
+      turn.bridgeLog({
+        level: "info",
+        subsystem: "apps",
+        message: "Ending the active Copilot prompt for a queued App message.",
+      });
+      yieldTimeout = setTimeout(
+        () => failTurn(new Error("Copilot did not finish the App handoff interrupt")),
+        APP_HANDOFF_YIELD_TIMEOUT_MS,
+      );
+      void session.abort().then(finishTurn, failTurn);
+    };
     const unlisten = session.on((event) => {
       if (turn.abortSignal.aborted) return;
-      if (nativeMcp.translate(event)) return;
+      const translated = nativeMcp.translate(event);
+      if (event.type === "tool.execution_start") {
+        handoff.nativeToolStarted(event.data.toolCallId);
+      } else if (event.type === "tool.execution_complete") {
+        handoff.nativeToolCompleted(event.data.toolCallId);
+      }
+      if (translated) return;
       if (event.type === "assistant.message_delta" && event.data.deltaContent) {
         const id = event.data.messageId;
         if (!openText.has(id)) {
@@ -234,49 +292,49 @@ await runBridge<Start>({
         }
         turn.emit({ type: "text-delta", id, delta: event.data.deltaContent });
       } else if (event.type === "assistant.message") {
-        reply = event.data;
-        closeText(event.data.messageId);
-      } else if (event.type === "session.idle") {
+        const { messageId: id, content } = event.data;
+        closeText(id);
+        if (content && !streamedText.has(id)) {
+          turn.emit({ type: "text-start", id });
+          turn.emit({ type: "text-delta", id, delta: content });
+          turn.emit({ type: "text-end", id });
+        }
+      } else if (event.type === "assistant.turn_start") {
+        stepOpen = true;
+      } else if (event.type === "assistant.turn_end") {
+        // Usage arrives before the assistant message and tool executions.
+        finishStep({ unified: "stop", raw: undefined });
+      } else if (event.type === "session.idle" && !yieldedToApp) {
+        handoff.close();
         finishTurn();
       } else if (event.type === "session.error") {
         failTurn(new Error(event.data.message));
       } else if (event.type === "assistant.usage") {
-        const data = event.data;
-        if (data.inputTokens !== undefined)
-          inputTokens = (inputTokens ?? 0) + data.inputTokens;
-        if (data.outputTokens !== undefined)
-          outputTokens = (outputTokens ?? 0) + data.outputTokens;
+        stepOpen = true;
+        stepUsage.record(event.data);
       }
     });
     const abort = () => {
-      void session.abort().then(finishTurn, failTurn);
+      if (!yieldedToApp) void session.abort().then(finishTurn, failTurn);
     };
     turn.abortSignal.addEventListener("abort", abort, { once: true });
     try {
       turn.abortSignal.throwIfAborted();
       await Promise.all([completed, session.send(start.prompt)]);
-      if (
-        reply?.content &&
-        !turn.abortSignal.aborted &&
-        !streamedText.has(reply.messageId)
-      ) {
-        const id = reply.messageId;
-        turn.emit({ type: "text-start", id });
-        turn.emit({ type: "text-delta", id, delta: reply.content });
-        turn.emit({ type: "text-end", id });
-      }
-      const finishReason = {
+      if (yieldedToApp) nativeMcp.finishInterrupted();
+      const finishReason: LanguageModelV4FinishReason = {
         unified: turn.abortSignal.aborted ? "other" : "stop",
-        raw: turn.abortSignal.aborted ? "aborted" : "idle",
+        raw: turn.abortSignal.aborted
+          ? "aborted"
+          : yieldedToApp
+            ? "app-handoff"
+            : "idle",
       };
-      for (const id of openText) closeText(id);
-      const usage = {
-        inputTokens: { total: inputTokens },
-        outputTokens: { total: outputTokens },
-      };
-      turn.emit({ type: "finish-step", finishReason, usage });
-      turn.emit({ type: "finish", finishReason, totalUsage: usage });
+      finishStep(finishReason);
+      turn.emit({ type: "finish", finishReason, totalUsage: stepUsage.total() });
     } finally {
+      clearTimeout(yieldTimeout);
+      handoff.close();
       unlisten();
       turn.abortSignal.removeEventListener("abort", abort);
       await session.disconnect();

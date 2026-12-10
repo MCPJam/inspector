@@ -560,13 +560,14 @@ cases:
           type: responseContains
           needle: selection
       # The glossary names the stage `userValue` and titles it "User value";
-      # an answer may use either. Not "user-value": the prompt says
-      # "user-value chain", and echoing it names no stage.
+      # an answer may use either, or write it "UserValue" (Sonnet 5.5 does).
+      # Not "user-value": the prompt says "user-value chain", and echoing it
+      # names no stage.
       - id: a4
         kind: assert
         assertion:
           type: responseMatches
-          pattern: "userValue|User [Vv]alue"
+          pattern: "[Uu]ser ?[Vv]alue"
 
   # ----------------------------------------------------------- negatives
   # The first is `isNegativeTest`, which tells the runner that NOT acting at
@@ -724,6 +725,8 @@ cases:
             list_eval_github_repos, list_eval_run_iterations,
             list_eval_suite_revisions, list_eval_suite_runs,
             list_eval_suite_stage_analytics, list_eval_suites,
+            get_review_queue, list_session_notes, list_review_findings,
+            get_climb, list_climbs,
             propose_eval_case,
             list_export_destinations, list_goal_run_sessions, list_goal_runs, list_goals, list_hosts,
             list_journey_run_sessions, list_journey_runs, list_journeys,

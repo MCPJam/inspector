@@ -82,6 +82,7 @@ import { isMCPAuthError } from "@mcpjam/sdk";
 import { RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/app-bridge";
 import { HOSTED_MODE, WEB_STREAM_TIMEOUT_MS } from "../../config.js";
 import { INSPECTOR_MCP_RETRY_POLICY } from "../../utils/mcp-retry-policy.js";
+import { hostedAgentRuntimeOptions } from "../../utils/hosted-agent-runtime.js";
 import { streamWebChatTurn } from "../../utils/web-chat-turn.js";
 import {
   checkAgentLoopGuard,
@@ -558,28 +559,17 @@ mcpjamAgent.post("/", async (c) => {
           // entirely.
           captureToolSnapshot: false,
         },
-        runtime: {
+        runtime: hostedAgentRuntimeOptions({
           authHeader,
           clientIp: getSpendClientIp(c),
           abortSignal: c.req.raw.signal as AbortSignal | undefined,
           rpcCollector,
-          // The step ceiling is a product property of Ask MCPJam, not a
-          // billing decision — the same reasoning that pins the model for
-          // guests too. Gating it on the claim would hand a guest on the
-          // customer rail a LONGER agent loop (30, the chat default) than a
-          // signed-in user gets on MCPJam's, and would make the same agent
-          // behave differently here than on the v1 Slack/Discord route, which
-          // sends it unconditionally.
+          isGuest,
           maxSteps: AGENT_MAX_STEPS,
-          // The claim itself IS a billing decision. Sent on every per-step
-          // Convex request, which authorizes it on the signed-in user's own
-          // login. Absent for guests, whose steps stay on the customer rail
-          // exactly as before.
           ...(billingFeature ? { billingFeature } : {}),
-          // Every failure of this turn reaches Sentry, guests' included.
           failureCapture: MCPJAM_AGENT_FAILURE_CAPTURE,
           c,
-        },
+        }),
       });
     } catch (error) {
       await manager.disconnectAllServers();

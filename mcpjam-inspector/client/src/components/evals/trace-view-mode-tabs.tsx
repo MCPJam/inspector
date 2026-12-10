@@ -94,11 +94,11 @@ export function TraceViewModeTabs({
   const tabClass = (active: boolean) =>
     cn(
       "inline-flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs transition-colors",
+      !fullWidth && "shrink-0",
       resultTabs && "min-h-12 gap-3 rounded-lg px-4 py-2 text-base",
       resultTabs &&
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
       fullWidth && "min-h-8 flex-1 basis-0 justify-center",
-      resultTabs && "shrink-0",
       resultTabs
         ? active
           ? "border border-border bg-muted/50 font-medium text-foreground"
@@ -265,7 +265,7 @@ export function TraceViewModeTabs({
           ? "w-full min-w-0 gap-0.5"
           : resultTabs
             ? "w-full min-w-0"
-            : "shrink-0 gap-0.5",
+            : "min-w-0 max-w-full flex-wrap gap-0.5",
         className
       )}
     >

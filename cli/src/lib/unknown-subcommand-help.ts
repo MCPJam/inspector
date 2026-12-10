@@ -1,8 +1,13 @@
 import type { Command } from "commander";
 
-/** Commander's own unknown-command error: the message, the "Did you mean"
- * suggestion and the `commander.unknownCommand` code. Not in its typings. */
-type CommandWithUnknownCommand = Command & { unknownCommand(): never };
+/** Commander internals, not in its typings: `unknownCommand` raises its own
+ * error (message, "Did you mean" suggestion, `commander.unknownCommand` code),
+ * and `_getHelpCommand` returns the implicit `help` subcommand, or null when
+ * the command has none. */
+type CommandInternals = Command & {
+  unknownCommand(): never;
+  _getHelpCommand(): Command | null;
+};
 
 /**
  * Make `<group> <typo> --help` fail the way `<group> <typo>` does.
@@ -21,14 +26,16 @@ type CommandWithUnknownCommand = Command & { unknownCommand(): never };
  * only when it does not start with `-`.
  */
 export function installUnknownSubcommandHelpGuard(program: Command): void {
-  program.on("beforeAllHelp", ({ command }: { command: Command }) => {
+  program.on("beforeAllHelp", ({ command }: { command: CommandInternals }) => {
     const [first] = command.args;
     if (
       first === undefined ||
       first.startsWith("-") ||
       // `mcpjam help <name>` reaches here with the implicit help command as
-      // the operand; it is not in `commands`.
-      first === "help" ||
+      // the operand; it is not in `commands`. Commander adds that command
+      // only to groups without an action of their own, so `servers help`
+      // is unknown there.
+      command._getHelpCommand()?.name() === first ||
       command.commands.length === 0 ||
       command.registeredArguments.length > 0 ||
       command.commands.some(
@@ -37,6 +44,6 @@ export function installUnknownSubcommandHelpGuard(program: Command): void {
     ) {
       return;
     }
-    (command as CommandWithUnknownCommand).unknownCommand();
+    command.unknownCommand();
   });
 }
