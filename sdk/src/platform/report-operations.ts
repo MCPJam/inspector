@@ -1,10 +1,11 @@
 /**
  * The evaluation report operations: start a report on a saved server, read
- * it, list a project's reports and answer the step it waits at. A report
- * finds the product's features (checkpoint 1), proposes personas and goals
- * (checkpoint 2), runs one swarm run with a conformance run, drafts the report
- * when the runs settle and publishes it after a review (checkpoint 3). Every
- * one is behind the `evaluation-reports` beta, which the backend answers.
+ * it, list a project's reports, answer the step it waits at and export a
+ * published version as a PDF. A report finds the product's features
+ * (checkpoint 1), proposes personas and goals (checkpoint 2), runs one swarm
+ * run with a conformance run, drafts the report when the runs settle and
+ * publishes it after a review (checkpoint 3). Every one is behind the
+ * `evaluation-reports` beta, which the backend answers.
  */
 import { z } from "zod";
 import {
@@ -30,7 +31,12 @@ import {
 import { derivePermalinks, type PlatformResourceRef } from "./permalinks.js";
 import { operationInputError } from "./resource-selectors.js";
 import type { SelectedProjectInfo } from "./show-servers.js";
-import type { PlatformReport, PlatformReportSummary } from "./report-types.js";
+import type {
+  PlatformReport,
+  PlatformReportClients,
+  PlatformReportPdf,
+  PlatformReportSummary,
+} from "./report-types.js";
 
 const text = z.string().trim().min(1);
 const note = z.string().trim().min(1).max(1_000);
@@ -152,6 +158,19 @@ const draftInput = z.object({
     ),
 });
 
+const reportClients = z.array(text).min(1).max(10);
+const chooseReportClients =
+  "Choose clients with either environmentIds or hostIds, exactly one of the two.";
+
+function hasOneClientSelection(clients: {
+  environmentIds?: string[];
+  hostIds?: string[];
+}): clients is PlatformReportClients {
+  return (
+    (clients.environmentIds !== undefined) !== (clients.hostIds !== undefined)
+  );
+}
+
 const goalsInput = z
   .object({
     personaIds: z
@@ -172,12 +191,15 @@ const goalsInput = z
       .describe(
         "Drafted personas and goals to save and run: send get_report's proposals.drafts back as returned, edited or not, leaving out the ones to drop."
       ),
-    environmentIds: z
-      .array(text)
-      .min(1)
-      .max(10)
+    environmentIds: reportClients
+      .optional()
       .describe(
-        "The clients: 1 to 10 environments, each including the report's server."
+        "Choose 1 to 10 environments that include the report's server. Omit hostIds."
+      ),
+    hostIds: reportClients
+      .optional()
+      .describe(
+        "Choose 1 to 10 project hosts. Each evaluates only the report's server. Omit environmentIds."
       ),
     sessionsPerGoal: z
       .number()
@@ -194,6 +216,7 @@ const goalsInput = z
         "Whether the account connected to the server is a test account. Sessions create prefixed records in it either way."
       ),
   })
+  .refine(hasOneClientSelection, chooseReportClients)
   .refine(({ goalIds, drafts = [] }) => {
     const goals = goalIds.length + drafts.length;
     return goals >= 1 && goals <= MAX_GOALS;
@@ -261,6 +284,19 @@ const continueInput = z.object({
   review: reviewInput.optional(),
 });
 
+const exportInput = z.object({
+  project,
+  report,
+  version: z
+    .number()
+    .int()
+    .min(1)
+    .optional()
+    .describe(
+      "A published version's number. Defaults to the newest published version."
+    ),
+});
+
 export type CreateReportInput = z.infer<typeof createInput>;
 export type GetReportInput = z.infer<typeof getInput>;
 export type ListReportsInput = z.infer<typeof listInput>;
@@ -273,6 +309,8 @@ export type CreateReportResult = Scoped<{
 export type GetReportResult = Scoped<{ report: PlatformReport }>;
 export type ListReportsResult = Scoped<{ reports: PlatformReportSummary[] }>;
 export type ContinueReportResult = Scoped<{ report: PlatformReport }>;
+export type ExportReportInput = z.infer<typeof exportInput>;
+export type ExportReportResult = Scoped<{ pdf: PlatformReportPdf }>;
 
 /** A report's page in the app's Reports tab. */
 const reportLink = (report: PlatformReportSummary): PlatformResourceRef => ({
@@ -381,6 +419,8 @@ export const continueReportOperation: PlatformOperation<
     checkContinue(input);
     const { project } = await resolveProjectOrThrow(context, input.project);
     const { step, action, version, inventory, goals, review } = input;
+    if (goals && !hasOneClientSelection(goals))
+      throw operationInputError(chooseReportClients);
     const updated = await context.client.continueReport(
       {
         projectId: project.id,
@@ -395,6 +435,31 @@ export const continueReportOperation: PlatformOperation<
       { signal: context.signal }
     );
     return { project: toSelectedProjectInfo(project), report: updated };
+  },
+};
+
+export const exportReportOperation: PlatformOperation<
+  ExportReportInput,
+  ExportReportResult
+> = {
+  name: "export_report",
+  title: "Export an evaluation report as a PDF",
+  description: `Export a published version of an evaluation report as a PDF: the newest published version, or \`version\`. The first export prints the version and stores the file on it; later exports return the same file. Returns a signed link to the PDF and a name to save it as. A draft can't be exported: publish it at report_review first. Printing needs Chromium where the Inspector runs. ${BETA}`,
+  readOnly: false,
+  // It stores a file once and charges nothing: a published version never
+  // changes, so every later export returns the same file.
+  risk: "none",
+  permalink: derivePermalinks((result) => [{
+    type: "evaluation_report", id: result.pdf.reportId, projectId: result.project.id,
+  }]),
+  inputSchema: exportInput,
+  async execute(input, context) {
+    const { project } = await resolveProjectOrThrow(context, input.project);
+    const pdf = await context.client.exportReport(
+      { projectId: project.id, reportId: input.report, version: input.version },
+      { signal: context.signal }
+    );
+    return { project: toSelectedProjectInfo(project), pdf };
   },
 };
 

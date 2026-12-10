@@ -10,6 +10,8 @@ import {
   type PlatformReport,
   type PlatformReportContinueBody,
   type PlatformReportCreateBody,
+  type PlatformReportExportBody,
+  type PlatformReportPdf,
   type PlatformReportSummary,
 } from "./report-types.js";
 
@@ -80,6 +82,24 @@ export abstract class ReportClient extends ToolErrorsClient {
       "POST",
       reportsPath(projectId, `/${encodeURIComponent(reportId)}/continue`),
       { body: { step, action, version, inventory, goals, review } },
+      options
+    );
+  }
+
+  /**
+   * A published version as a PDF: `version`, else the newest published one.
+   * The first export prints it and stores the file on the version; later
+   * exports return that file.
+   */
+  exportReport(
+    params: { projectId: string; reportId: string } & PlatformReportExportBody,
+    options?: RequestOptions
+  ): Promise<PlatformReportPdf> {
+    const { projectId, reportId, version } = params;
+    return this.request(
+      "POST",
+      reportsPath(projectId, `/${encodeURIComponent(reportId)}/export`),
+      { body: { version } },
       options
     );
   }

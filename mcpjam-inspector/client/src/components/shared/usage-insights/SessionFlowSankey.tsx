@@ -12,6 +12,7 @@ import {
   TooltipTrigger,
 } from "@mcpjam/design-system/tooltip";
 import {
+  type InsightsSankey,
   type SankeyStage,
   type UsageBreakdown,
 } from "@/hooks/useUsageInsights";
@@ -36,6 +37,7 @@ import {
   AnalyzeNowForMembers,
 } from "@/components/shared/usage-insights/analysis-status-panel";
 import { cn } from "@/lib/utils";
+import { SESSION_FLOW_STAGE_COLORS } from "@/shared/session-flow-print";
 
 export interface SessionFlowSankeyProps {
   questionHeaders?: Partial<Record<SankeyStage, ReactNode>>;
@@ -91,20 +93,13 @@ export interface SessionFlowSankeyProps {
 }
 
 /**
- * Per-axis colour. The four columns are independent clusterings, and giving
- * each its own hue is what lets a ribbon read as "this theme flows into that
- * one" rather than as one undifferentiated mass.
- *
- * Question columns used to share `var(--foreground)`, so every Jev yes/no bar
- * — and the ribbon between two of them — painted as one black slab. They sit
- * in the same diagram-local palette as the four axes (not status tokens).
+ * Per-axis colour, shared with the PDF's print of this diagram. Question
+ * columns used to share `var(--foreground)`, so every Jev yes/no bar — and the
+ * ribbon between two of them — painted as one black slab. They sit in the
+ * same diagram-local palette as the four axes (not status tokens).
  */
-const STAGE_COLOR: Record<SankeyStage, { node: string; head: string }> = {
-  goal: { node: "#7fb3a0", head: "#2f8b76" },
-  behavior: { node: "#8fb0d4", head: "#3d6fa6" },
-  outcome: { node: "#e08356", head: "#c2552c" },
-  sentiment: { node: "#bda2d8", head: "#7a5da3" },
-};
+const STAGE_COLOR: Record<SankeyStage, { node: string; head: string }> =
+  SESSION_FLOW_STAGE_COLORS;
 
 /**
  * One hue per question column, for the same reason the four axes have one
@@ -255,6 +250,130 @@ function RebuildButton({
 }
 
 /**
+ * Column titles: the catalog's, then the analysis's own labels, then any the
+ * caller renames.
+ */
+export function sessionFlowTitles(
+  sankeyStages: InsightsSankey["stages"],
+  stageTitles?: Partial<Record<SankeyStage, string>>,
+): Record<SankeyStage, string> {
+  return {
+    ...STAGE_TITLES,
+    ...Object.fromEntries(
+      (sankeyStages ?? []).map((stage) => [stage.id, stage.label]),
+    ),
+    ...stageTitles,
+  };
+}
+
+/**
+ * The diagram from a sankey already in hand. {@link SessionFlowSankey} adds
+ * the live parts around it: loading and analysis states, column order and
+ * selection. A saved report renders it alone, as a picture.
+ */
+export function SessionFlowView({
+  sankey,
+  stages,
+  stageTitles,
+  analysisInFlight = false,
+  selection = null,
+  onSelectNode,
+  onSelectLink,
+  toolbar,
+  headerContent,
+  headerTrailing,
+  onReorderStages,
+  reorderDisabled,
+  fillHeight = false,
+  scrollLayout = false,
+}: {
+  sankey: InsightsSankey;
+  /** Visible columns in order. Defaults to the sankey's own. */
+  stages?: readonly SankeyStage[];
+  /** Defaults to {@link sessionFlowTitles}. */
+  stageTitles?: Record<SankeyStage, string>;
+  /** Reads an unanswered question as still being analyzed. */
+  analysisInFlight?: boolean;
+  selection?: InsightsSelection | null;
+  /** Omit both to draw a picture with nothing to click. */
+  onSelectNode?: (selection: InsightsSelection) => void;
+  onSelectLink?: (selection: InsightsSelection) => void;
+  toolbar?: ReactNode;
+  headerContent?: Partial<Record<SankeyStage, ReactNode>>;
+  headerTrailing?: ReactNode;
+  onReorderStages?: (stages: SankeyStage[]) => void;
+  reorderDisabled?: boolean;
+  fillHeight?: boolean;
+  scrollLayout?: boolean | "content";
+}) {
+  // Canonical (catalog) order — colors stay pinned to a question's id, not
+  // whichever slot it was dragged into.
+  const rawStages = sankey.stages?.map((stage) => stage.id) ?? STAGE_ORDER;
+  const titles = stageTitles ?? sessionFlowTitles(sankey.stages);
+  const selectedKeys = new Set([
+    ...(selection?.themes ?? []).map(
+      (theme) => `${theme.dimension}:${theme.clusterId}`,
+    ),
+    ...(selection?.questions ?? []).map(
+      (q) => `question:${q.questionId}:${q.value ? "yes" : "no"}`,
+    ),
+  ]);
+
+  return (
+    <FlowSankeyDiagram
+      sankey={sankey}
+      stages={stages ?? rawStages}
+      stageTitles={titles}
+      stageColors={colorsForStages(rawStages)}
+      toolbar={toolbar}
+      headerContent={headerContent}
+      headerTrailing={headerTrailing}
+      headerHeight={38}
+      onReorderStages={onReorderStages}
+      reorderDisabled={reorderDisabled}
+      unitNoun="sessions"
+      discordantHighlight
+      selectedKeys={selectedKeys}
+      labelForNode={(node) => stageValueLabel(node, analysisInFlight)}
+      onSelectNode={
+        onSelectNode &&
+        ((node) => {
+          const next = selectionForNode(node);
+          if (next?.questions)
+            next.questions = next.questions.map((q) => ({
+              ...q,
+              label: `${titles[node.stage]}: ${q.value ? "Yes" : "No"}`,
+            }));
+          if (next) onSelectNode(next);
+        })
+      }
+      onSelectLink={
+        onSelectLink &&
+        ((source, target) => {
+          const next = selectionForLink(source, target);
+          if (next?.questions)
+            next.questions = next.questions.map((q) => ({
+              ...q,
+              label: `${titles[`question:${q.questionId}`]}: ${
+                q.value ? "Yes" : "No"
+              }`,
+            }));
+          if (next) onSelectLink(next);
+        })
+      }
+      isSelectable={(node) => selectionForNode(node) !== null}
+      isLinkSelectable={(source, target) =>
+        selectionForLink(source, target) !== null
+      }
+      ariaLabel="Session flow from goal through behavior and outcome to sentiment"
+      fillHeight={fillHeight}
+      fillRemainingViewport={scrollLayout === true}
+      contentLayout={scrollLayout === "content"}
+    />
+  );
+}
+
+/**
  * Session flow: one emergent theme per axis, four axes, ribbons for the
  * sessions shared between adjacent ones.
  *
@@ -289,7 +408,6 @@ export function SessionFlowSankey({
     rawStages,
     stageOrderKey,
   );
-  const colors = colorsForStages(rawStages);
 
   /**
    * Hoisted above the early returns: the empty-flow branch below needs it too.
@@ -306,14 +424,8 @@ export function SessionFlowSankey({
   // "journeys" on the swarm panel, "goals" on the scenario one.
   const goalNoun = (stageTitles?.goal ?? STAGE_TITLES.goal).toLowerCase();
 
-  const titles = useMemo<Record<SankeyStage, string>>(
-    () => ({
-      ...STAGE_TITLES,
-      ...Object.fromEntries(
-        (sankey?.stages ?? []).map((stage) => [stage.id, stage.label]),
-      ),
-      ...stageTitles,
-    }),
+  const titles = useMemo(
+    () => sessionFlowTitles(sankey?.stages, stageTitles),
     [stageTitles, sankey?.stages],
   );
 
@@ -433,15 +545,6 @@ export function SessionFlowSankey({
   const note = themesNote(breakdown.analysis);
   const notRunLine = notRunNote(breakdown.analysis);
 
-  const selectedKeys = new Set([
-    ...(selection?.themes ?? []).map(
-      (theme) => `${theme.dimension}:${theme.clusterId}`,
-    ),
-    ...(selection?.questions ?? []).map(
-      (q) => `question:${q.questionId}:${q.value ? "yes" : "no"}`,
-    ),
-  ]);
-
   return (
     <div
       className={cn(
@@ -515,11 +618,14 @@ export function SessionFlowSankey({
         </div>
       ) : null}
 
-      <FlowSankeyDiagram
+      <SessionFlowView
         sankey={sankey}
         stages={stages}
         stageTitles={titles}
-        stageColors={colors}
+        analysisInFlight={analysisInFlight}
+        selection={selection}
+        onSelectNode={onSelectNode}
+        onSelectLink={onSelectLink}
         toolbar={!hideTitle || note || notRunLine || headerActions ? (
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 pb-2">
             <div className="flex items-center gap-2">
@@ -569,41 +675,10 @@ export function SessionFlowSankey({
         ) : undefined}
         headerContent={headerContent}
         headerTrailing={headerTrailing}
-        headerHeight={38}
         onReorderStages={onReorder}
         reorderDisabled={questionEditing}
-        unitNoun="sessions"
-        discordantHighlight
-        selectedKeys={selectedKeys}
-        labelForNode={(node) => stageValueLabel(node, analysisInFlight)}
-        onSelectNode={(node) => {
-          const next = selectionForNode(node);
-          if (next?.questions)
-            next.questions = next.questions.map((q) => ({
-              ...q,
-              label: `${titles[node.stage]}: ${q.value ? "Yes" : "No"}`,
-            }));
-          if (next) onSelectNode(next);
-        }}
-        onSelectLink={(source, target) => {
-          const next = selectionForLink(source, target);
-          if (next?.questions)
-            next.questions = next.questions.map((q) => ({
-              ...q,
-              label: `${titles[`question:${q.questionId}`]}: ${
-                q.value ? "Yes" : "No"
-              }`,
-            }));
-          if (next) onSelectLink(next);
-        }}
-        isSelectable={(node) => selectionForNode(node) !== null}
-        isLinkSelectable={(source, target) =>
-          selectionForLink(source, target) !== null
-        }
-        ariaLabel="Session flow from goal through behavior and outcome to sentiment"
         fillHeight={fillHeight}
-        fillRemainingViewport={scrollLayout === true}
-        contentLayout={scrollLayout === "content"}
+        scrollLayout={scrollLayout}
       />
     </div>
   );
