@@ -246,6 +246,8 @@ describe("mismatchedParamHeaderValue", () => {
     ["5", "integer", "6"],
     ["-1", "integer", "0"],
     [String(Number.MAX_SAFE_INTEGER), "integer", String(Number.MAX_SAFE_INTEGER - 1)],
+    // Past the safe range, 1 more rounds back to the same number.
+    ["100000000000000000000", "integer", "0"],
     ["eu", "string", "mcpjam-mismatch"],
     ["mcpjam-mismatch", "string", "mcpjam-mismatch-2"],
     // "São Paulo", encoded: a plain value never equals it once decoded.

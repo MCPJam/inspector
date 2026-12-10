@@ -130,8 +130,11 @@ const NO_MIRRORED_VALUE =
 export function mismatchedParamHeaderValue(value: string, type: string): string {
   if (type === "boolean") return value === "true" ? "false" : "true";
   if (type === "integer") {
-    const next = Number(value) + 1;
-    return String(Number.isSafeInteger(next) ? next : Number(value) - 1);
+    const number = Number(value);
+    if (Number.isSafeInteger(number + 1)) return String(number + 1);
+    if (Number.isSafeInteger(number - 1)) return String(number - 1);
+    // Past the safe range, adding or taking 1 rounds back to the same number.
+    return "0";
   }
   return decodeMcpHeaderValue(value).value === OTHER_STRING
     ? `${OTHER_STRING}-2`
