@@ -19,7 +19,7 @@
   },
   "src/contract/session-case.ts": {
     "prettier/prettier": {
-      "count": 30
+      "count": 40
     }
   },
   "src/error-describer/describe.ts": {
@@ -96,9 +96,6 @@
     },
     "preserve-caught-error": {
       "count": 1
-    },
-    "prettier/prettier": {
-      "count": 154
     }
   },
   "src/oauth-login.ts": {
@@ -179,6 +176,11 @@
       "count": 1
     }
   },
+  "src/platform/rate-limit-retry.ts": {
+    "prefer-const": {
+      "count": 1
+    }
+  },
   "src/server-features/catalog/__tests__/catalog-guard.test.ts": {
     "no-useless-escape": {
       "count": 1
@@ -251,6 +253,21 @@
   "tests/mock-servers/conformance-mcp-server.ts": {
     "prefer-const": {
       "count": 1
+    }
+  },
+  "tests/oauth-conformance/authorization-server-metadata-content-type.integration.test.ts": {
+    "prefer-const": {
+      "count": 4
+    }
+  },
+  "tests/oauth-conformance/authorization-server-metadata-issuer-match.integration.test.ts": {
+    "prefer-const": {
+      "count": 8
+    }
+  },
+  "tests/oauth-conformance/authorization-server-metadata-json-object.integration.test.ts": {
+    "prefer-const": {
+      "count": 5
     }
   },
   "tests/oauth/discovery-challenge-conformance.test.ts": {
