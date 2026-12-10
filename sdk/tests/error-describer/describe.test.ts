@@ -844,7 +844,7 @@ describe("describeAsSlug — explicit catalog pinning", () => {
   // token. Without an entry the card fell back to a generic "Connection error".
   it.each([
     ["auth/sign_in_timed_out", "Sign-in timed out"],
-    ["auth/sign_in_cancelled", "Authorization cancelled"],
+    ["auth/sign_in_cancelled", "Sign-in cancelled"],
   ])("describes %s as a sign-in the user can retry", (slug, title) => {
     const out = describeAsSlug(slug);
     expect(out.slug).toBe(slug);

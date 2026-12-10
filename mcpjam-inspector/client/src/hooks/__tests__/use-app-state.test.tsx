@@ -914,7 +914,7 @@ describe("useAppState active organization recovery", () => {
     expect(localStorage.getItem("mcp-oauth-return-hash")).toBeNull();
   });
 
-  it("titles the card Authorization cancelled when Back returns from the sign-in page", async () => {
+  it("titles the card Sign-in cancelled when Back returns from the sign-in page", async () => {
     let capturedDispatch: ((action: any) => void) | undefined;
     useServerStateMock.mockImplementation((args: any) => {
       capturedDispatch = args.dispatch;
@@ -956,7 +956,7 @@ describe("useAppState active organization recovery", () => {
       connectionStatus: "failed",
       lastNormalizedError: {
         slug: "auth/sign_in_cancelled",
-        title: "Authorization cancelled",
+        title: "Sign-in cancelled",
       },
     });
   });
