@@ -37,6 +37,7 @@ import {
   AnalyzeNowForMembers,
 } from "@/components/shared/usage-insights/analysis-status-panel";
 import { cn } from "@/lib/utils";
+import { SESSION_FLOW_STAGE_COLORS } from "@/shared/session-flow-print";
 
 export interface SessionFlowSankeyProps {
   questionHeaders?: Partial<Record<SankeyStage, ReactNode>>;
@@ -92,20 +93,13 @@ export interface SessionFlowSankeyProps {
 }
 
 /**
- * Per-axis colour. The four columns are independent clusterings, and giving
- * each its own hue is what lets a ribbon read as "this theme flows into that
- * one" rather than as one undifferentiated mass.
- *
- * Question columns used to share `var(--foreground)`, so every Jev yes/no bar
- * — and the ribbon between two of them — painted as one black slab. They sit
- * in the same diagram-local palette as the four axes (not status tokens).
+ * Per-axis colour, shared with the PDF's print of this diagram. Question
+ * columns used to share `var(--foreground)`, so every Jev yes/no bar — and the
+ * ribbon between two of them — painted as one black slab. They sit in the
+ * same diagram-local palette as the four axes (not status tokens).
  */
-const STAGE_COLOR: Record<SankeyStage, { node: string; head: string }> = {
-  goal: { node: "#7fb3a0", head: "#2f8b76" },
-  behavior: { node: "#8fb0d4", head: "#3d6fa6" },
-  outcome: { node: "#e08356", head: "#c2552c" },
-  sentiment: { node: "#bda2d8", head: "#7a5da3" },
-};
+const STAGE_COLOR: Record<SankeyStage, { node: string; head: string }> =
+  SESSION_FLOW_STAGE_COLORS;
 
 /**
  * One hue per question column, for the same reason the four axes have one

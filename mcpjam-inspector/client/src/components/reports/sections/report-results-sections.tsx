@@ -22,6 +22,7 @@ import {
   resultsProse,
   sessionFlow,
   sessionNames,
+  sessionRun,
   toolErrorsByCause,
   toolErrorsProse,
   type NumberedFinding,
@@ -210,11 +211,7 @@ function sessionRows(
   const goals = new Map(report.cases.map((goal) => [goal.id, goal.title]));
   const rows: Record<string, AffectedIterationRow> = {};
   for (const sessionId of sessionIds) {
-    const run = report.runs.find((candidate) =>
-      candidate.links.some(
-        (link) => link.kind === "session" && link.id === sessionId,
-      ),
-    );
+    const run = sessionRun(report, sessionId);
     if (!run) continue;
     const [result, resultLabel] = RUN_RESULT[run.status];
     rows[sessionId] = {
