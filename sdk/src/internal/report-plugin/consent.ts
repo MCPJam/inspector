@@ -13,13 +13,18 @@ const envelope = z.object({
   "io.modelcontextprotocol/clientCapabilities": z.unknown().optional(),
 });
 const capsSchema = z.object({
-  elicitation: z.object({ form: z.object({}).optional() }),
+  elicitation: z.object({ form: z.object({}).optional(), url: z.object({}).optional() }).optional(),
   extensions: z.record(z.string(), z.unknown()).optional(),
+  experimental: z.record(z.string(), z.unknown()).optional(),
 });
 const extForm = z.object({ form: z.object({}) });
 const accepted = z.object({
   action: z.literal("accept"),
   content: z.object({ approve: z.literal(true) }),
+});
+const legacyAnswer = z.object({
+  action: z.enum(["accept", "decline", "cancel"]),
+  content: z.record(z.string(), z.unknown()).optional(),
 });
 const form = {
   type: "object" as const,
@@ -38,14 +43,17 @@ function profile(server: McpServer, ctx: ServerContext) {
   const caps = capsSchema.safeParse(
     meta["io.modelcontextprotocol/clientCapabilities"] ?? server.server.getClientCapabilities()
   );
-  return {
-    version:
-      meta["io.modelcontextprotocol/protocolVersion"] ??
-      server.server.getNegotiatedProtocolVersion(),
-    form: caps.success && caps.data.elicitation.form !== undefined,
-    extended:
-      caps.success && extForm.safeParse(caps.data.extensions?.["openai/elicitation"]).success,
-  };
+  const version =
+    meta["io.modelcontextprotocol/protocolVersion"] ?? server.server.getNegotiatedProtocolVersion();
+  const modern = version !== undefined && version >= "2026-07-28";
+  const capabilities = caps.success ? caps.data : undefined;
+  const extended = extForm.safeParse(
+    capabilities?.extensions?.["openai/elicitation"] ?? capabilities?.experimental?.["openai/elicitation"]
+  ).success;
+  const core =
+    capabilities?.elicitation?.form !== undefined ||
+    (!modern && capabilities?.elicitation !== undefined && capabilities.elicitation.url === undefined);
+  return { modern, extended, form: modern ? core : extended || core };
 }
 
 /** A conforming host keeps App-visible tools and widget-only results out of model context. */
@@ -62,9 +70,7 @@ export function reportConsent(key?: Uint8Array | string) {
     ): Promise<CallToolResult> {
       const text = "Review the displayed scope before approving.";
       if (!codec)
-        return stopped(
-          "This installation cannot verify approvals. Reconnect after approval is configured."
-        );
+        return stopped("This installation cannot verify approvals. Reconnect after approval is configured.");
       if (profile(server, ctx).form)
         return {
           content: [{ type: "text", text }],
@@ -88,13 +94,10 @@ export function reportConsent(key?: Uint8Array | string) {
       commit: () => Promise<CallToolResult>
     ): Promise<CallToolResult | InputRequiredResult> {
       if (!codec)
-        return stopped(
-          "This installation cannot verify approvals. Reconnect after approval is configured."
-        );
+        return stopped("This installation cannot verify approvals. Reconnect after approval is configured.");
       if (receipt) {
         if (
-          (await codec.verify(receipt, ctx)) !==
-          (await hashCanonicalJson(["app", actor, action, values]))
+          (await codec.verify(receipt, ctx)) !== (await hashCanonicalJson(["app", actor, action, values]))
         ) {
           throw new Error("This approval has expired or changed. Review the action again.");
         }
@@ -103,16 +106,15 @@ export function reportConsent(key?: Uint8Array | string) {
       const binding = await hashCanonicalJson(["form", actor, action, values]);
       const state = ctx.mcpReq.requestState();
       if (ctx.mcpReq.inputResponses !== undefined || state !== undefined) {
-        if (state !== binding)
+        if (state !== binding || !profile(server, ctx).form)
           throw new Error("The approval no longer matches this action. Review it again.");
         return accepted.safeParse(ctx.mcpReq.inputResponses?.approval).success
           ? commit()
           : stopped("The action was not approved.");
       }
       const host = profile(server, ctx);
-      if (!host.form)
-        return stopped("Open the report and approve the displayed action in the App.");
-      if (host.version && host.version >= "2026-07-28") {
+      if (!host.form) return stopped("Open the report and approve the displayed action in the App.");
+      if (host.modern) {
         return {
           resultType: "input_required",
           requestState: await codec.mint(binding),
@@ -135,14 +137,11 @@ export function reportConsent(key?: Uint8Array | string) {
           },
         };
       }
-      const answer = await ctx.mcpReq.elicitInput({
-        mode: "form",
-        message,
-        requestedSchema: form,
-      });
-      return accepted.safeParse(answer).success
-        ? commit()
-        : stopped("The action was not approved.");
+      const params = { mode: "form" as const, message, requestedSchema: form };
+      const answer = host.extended
+        ? await ctx.mcpReq.send({ method: "openai/elicitation/create", params }, legacyAnswer)
+        : await ctx.mcpReq.elicitInput(params);
+      return accepted.safeParse(answer).success ? commit() : stopped("The action was not approved.");
     },
   };
 }

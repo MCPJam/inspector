@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { PlatformReportPlanningDraft } from "@mcpjam/sdk/platform";
 import { Button } from "@mcpjam/design-system/button";
 import { ErrorCard } from "@/components/ui/error-card";
@@ -29,7 +29,10 @@ export function usePlanningDraft<T>(
     latest.planningRevision !== undefined,
   );
   const basis = !comparing && edit ? edit.base : latest;
-  const draft = !comparing && edit ? edit.draft : initial(basis);
+  const draft = useMemo(
+    () => (!comparing && edit ? edit.draft : initial(basis)),
+    [comparing, edit, initial, basis],
+  );
 
   function change(next: T) {
     setEdit({ base: basis, revision, draft: next });
