@@ -135,6 +135,10 @@ const PAIRS: Readonly<Record<string, string>> = {
   EvalSuiteRevision: "PlatformEvalSuiteRevision",
   EvalSuiteFromFileSynced: "PlatformFileOwnedEvalSuiteSynced",
   EvalIteration: "PlatformEvalIteration",
+  // `GoalJudgeResult` and its variants are unpaired: the SDK twin is the
+  // zod-inferred union in `sdk/src/contract/goal-judge-result.ts`, which this
+  // parser does not read, as with `SuiteGatePolicyV1`.
+  JudgeResults: "PlatformJudgeResults",
   EvalCase: "PlatformEvalCase",
   // The vocabulary-2 twins: what a client constructed with `evalVocabulary: 2`
   // reads back. Paired so the canonical spellings the route projects and the

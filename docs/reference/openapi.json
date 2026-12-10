@@ -20536,7 +20536,7 @@
           "status": {
             "type": ["string", "null"],
             "enum": ["pending", "completed", "failed", null],
-            "description": "`null` means this judge was NEVER requested for the run: a different answer from \"requested and graded nothing\". Poll rather than re-requesting while `pending`."
+            "description": "The grading job's status for the run as a whole, not any one iteration's: an iteration's own answer is its `judges.goalCompletion`. `null` means this judge was NEVER requested for the run: a different answer from \"requested and graded nothing\". Poll rather than re-requesting while `pending`."
           },
           "errorCode": {
             "type": ["string", "null"],
@@ -21722,6 +21722,203 @@
           },
           "execution": {
             "$ref": "#/components/schemas/ExecutionRecord"
+          },
+          "judges": {
+            "$ref": "#/components/schemas/JudgeResults",
+            "description": "Where this iteration stands with each judge. ABSENT from servers that predate the field."
+          }
+        }
+      },
+      "JudgeResults": {
+        "type": "object",
+        "description": "Where one eval iteration or goal run session stands with each judge, keyed by judge. The run's `judges` describes each grading job as a whole instead.",
+        "required": ["goalCompletion"],
+        "properties": {
+          "goalCompletion": {
+            "$ref": "#/components/schemas/GoalJudgeResult"
+          }
+        }
+      },
+      "GoalJudgeResult": {
+        "description": "Where an eval iteration or goal run session stands with the goal judge, as the platform decides it. Read `status` first: it says which other fields exist.\n- `scored`: graded; `verdict` holds the score.\n- `error`: grading failed; `errorCode` says why.\n- `running`: the judge is grading it now.\n- `queued`: the judge will grade it automatically; grading hasn't started.\n- `not_requested`: no one asked for grading, and nothing will start it automatically.\n- `skipped`: the case opted out of the goal judge.\n- `not_applicable`: the goal judge doesn't grade it; `reason` says why.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/GoalJudgeScored"
+          },
+          {
+            "$ref": "#/components/schemas/GoalJudgeError"
+          },
+          {
+            "$ref": "#/components/schemas/GoalJudgeRunning"
+          },
+          {
+            "$ref": "#/components/schemas/GoalJudgeQueued"
+          },
+          {
+            "$ref": "#/components/schemas/GoalJudgeNotRequested"
+          },
+          {
+            "$ref": "#/components/schemas/GoalJudgeSkipped"
+          },
+          {
+            "$ref": "#/components/schemas/GoalJudgeNotApplicable"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "status",
+          "mapping": {
+            "scored": "#/components/schemas/GoalJudgeScored",
+            "error": "#/components/schemas/GoalJudgeError",
+            "running": "#/components/schemas/GoalJudgeRunning",
+            "queued": "#/components/schemas/GoalJudgeQueued",
+            "not_requested": "#/components/schemas/GoalJudgeNotRequested",
+            "skipped": "#/components/schemas/GoalJudgeSkipped",
+            "not_applicable": "#/components/schemas/GoalJudgeNotApplicable"
+          }
+        }
+      },
+      "GoalJudgeScored": {
+        "type": "object",
+        "description": "Graded: `verdict` holds the score.",
+        "required": ["status", "verdict"],
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "scored"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/GoalJudgeVerdict"
+          },
+          "stageDelivery": {
+            "type": ["string", "null"],
+            "enum": ["pending", "applied", "abandoned", null],
+            "description": "Eval iterations only: whether this answer has reached the iteration's `userValue` stage.\n- `pending`: on its way.\n- `applied`: the stage reflects it.\n- `abandoned`: it won't arrive, because grading was cancelled or gave up; the stage keeps its earlier result.\n\n`null` or ABSENT when no delivery was recorded, and on goal run sessions."
+          }
+        }
+      },
+      "GoalJudgeError": {
+        "type": "object",
+        "description": "Grading failed.",
+        "required": ["status", "errorCode"],
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "error"
+          },
+          "errorCode": {
+            "type": "string",
+            "description": "Why grading failed. An open set that grows: treat a code you don't know as a failure."
+          },
+          "stageDelivery": {
+            "type": ["string", "null"],
+            "enum": ["pending", "applied", "abandoned", null],
+            "description": "Eval iterations only: whether this answer has reached the iteration's `userValue` stage.\n- `pending`: on its way.\n- `applied`: the stage reflects it.\n- `abandoned`: it won't arrive, because grading was cancelled or gave up; the stage keeps its earlier result.\n\n`null` or ABSENT when no delivery was recorded, and on goal run sessions."
+          }
+        }
+      },
+      "GoalJudgeRunning": {
+        "type": "object",
+        "description": "The judge is grading it now.",
+        "required": ["status", "reason"],
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "running"
+          },
+          "reason": {
+            "type": ["string", "null"],
+            "enum": ["regrade", null],
+            "description": "`regrade` when the grading replaces an earlier verdict, else `null`."
+          }
+        }
+      },
+      "GoalJudgeQueued": {
+        "type": "object",
+        "description": "The judge will grade it automatically; grading hasn't started.",
+        "required": ["status"],
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "queued"
+          }
+        }
+      },
+      "GoalJudgeNotRequested": {
+        "type": "object",
+        "description": "No one asked for grading, and nothing will start it automatically.",
+        "required": ["status"],
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "not_requested"
+          }
+        }
+      },
+      "GoalJudgeSkipped": {
+        "type": "object",
+        "description": "The case opted out of the goal judge.",
+        "required": ["status", "reason"],
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "skipped"
+          },
+          "reason": {
+            "type": "string",
+            "const": "case_opted_out"
+          }
+        }
+      },
+      "GoalJudgeNotApplicable": {
+        "type": "object",
+        "description": "The goal judge doesn't grade it.",
+        "required": ["status", "reason"],
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "not_applicable"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "quick_run",
+              "judge_off",
+              "not_completed",
+              "no_anchor",
+              "run_not_completed",
+              "session_type_not_graded"
+            ],
+            "description": "Why the goal judge doesn't grade it:\n- `quick_run`: the iteration is from a quick run; the goal judge grades suite runs.\n- `judge_off`: the goal judge is off for this run.\n- `not_completed`: the iteration or session didn't complete.\n- `no_anchor`: there is nothing to grade against: the case has no goal to check, or the session ended without a message.\n- `run_not_completed`: grading was never requested, and the run failed, was cancelled or timed out.\n- `session_type_not_graded`: a Playground or User Testing session, which the goal judge doesn't grade."
+          }
+        }
+      },
+      "GoalJudgeVerdict": {
+        "type": "object",
+        "description": "The goal judge's verdict.",
+        "required": ["score", "passed", "threshold", "model", "explanation", "gradedAt"],
+        "properties": {
+          "score": {
+            "type": "number"
+          },
+          "passed": {
+            "type": "boolean",
+            "description": "Whether `score` met `threshold`."
+          },
+          "threshold": {
+            "type": ["number", "null"],
+            "description": "The score `passed` was decided against. `null` only on an older session record that saved none."
+          },
+          "model": {
+            "type": ["string", "null"],
+            "description": "The model that graded it, when recorded."
+          },
+          "explanation": {
+            "type": ["string", "null"],
+            "description": "The judge's own sentence about the verdict."
+          },
+          "gradedAt": {
+            "type": ["number", "null"],
+            "description": "Epoch milliseconds. `null` on a record that saved no time."
           }
         }
       },
@@ -27702,7 +27899,11 @@
                 "type": "null"
               }
             ],
-            "description": "The session's goal-completion grade. `null` until one is recorded."
+            "description": "The goal judge's stored record for this session, `null` until one is recorded. Read the session's grade from `judges.goalCompletion`; this record still carries `retry` and `limitationExplained`."
+          },
+          "judges": {
+            "$ref": "#/components/schemas/JudgeResults",
+            "description": "The session's grade from each judge. ABSENT from servers that predate the field."
           },
           "messageCount": {
             "type": "integer"
@@ -29771,7 +29972,7 @@
       },
       "SessionGoalScore": {
         "type": "object",
-        "description": "A session's goal-completion grade. Keys other than those listed are undocumented and may change.",
+        "description": "The goal judge's stored record for a session. Read the session's grade from the session's `judges.goalCompletion`. Keys other than those listed are undocumented and may change.",
         "additionalProperties": true,
         "properties": {
           "retry": {

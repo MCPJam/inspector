@@ -39,6 +39,7 @@ export type PlatformSwarmJourneyFindingsJob = SwarmJourneyFindingsJob;
 export type { SwarmJourneyFindingsJob };
 
 import type {
+  GoalJudgeResult,
   SwarmSessionVerdict,
   JourneyRunVerdictSummary,
   SwarmReport,
@@ -3859,6 +3860,20 @@ export interface PlatformEvalIteration {
    * `readExecutionRecord` and print it with `formatExecutionProvenanceLine`.
    */
   execution?: ExecutionRecord;
+  /**
+   * Where this iteration stands with each judge, as the platform decides it.
+   * ABSENT on servers that predate the field.
+   */
+  judges?: PlatformJudgeResults;
+}
+
+/**
+ * One eval iteration's or goal run session's standing with each judge. The
+ * run-level `PlatformEvalRunJudges` is the grading job's, not an iteration's.
+ */
+export interface PlatformJudgeResults {
+  /** The goal judge's result: read `status` first; it says which fields exist. */
+  goalCompletion: GoalJudgeResult;
 }
 
 /**
@@ -4425,6 +4440,8 @@ export interface PlatformGoalRunSession {
   outcome?: string | null;
   readiness: unknown;
   goalScore: PlatformSessionGoalScore | null;
+  /** The session's grade from each judge. Absent on servers that predate it. */
+  judges?: PlatformJudgeResults;
   messageCount: number;
   /**
    * Tool results the session stored, from every server and from the client's
@@ -4639,6 +4656,8 @@ export interface PlatformJourneyRunSession {
   outcome?: string | null;
   readiness: unknown;
   goalScore: PlatformSessionGoalScore | null;
+  /** The session's grade from each judge. Absent on servers that predate it. */
+  judges?: PlatformJudgeResults;
   messageCount: number;
   /**
    * Tool results the session stored, from every server and from the client's

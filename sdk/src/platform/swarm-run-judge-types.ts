@@ -53,7 +53,10 @@ export interface PlatformSwarmJudgeRetry {
     | "spend_refused";
 }
 
-/** A session's goal-completion grade. Keys other than these are undocumented. */
+/**
+ * The goal judge's stored record for a session. Read the session's grade from
+ * `judges.goalCompletion`. Keys other than these are undocumented.
+ */
 export interface PlatformSessionGoalScore {
   retry?: PlatformSwarmJudgeRetry;
   /**

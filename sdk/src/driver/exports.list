@@ -2107,8 +2107,10 @@ contract:FRICTION_SIGNALS_VERSION	app-internal
 contract:FRICTION_SIGNAL_KINDS	not-applicable undocumented
 contract:FRICTION_SIGNAL_LABELS	app-internal
 contract:GOAL_JUDGE_MIN_BYTES_PER_TEXT_TOKEN	not-applicable undocumented
+contract:GOAL_JUDGE_NOT_APPLICABLE_REASONS	not-applicable undocumented
 contract:GOAL_JUDGE_OBJECTIVE_CAP	not-applicable undocumented
 contract:GOAL_JUDGE_PARTIAL_FLOOR	not-applicable undocumented
+contract:GOAL_JUDGE_STAGE_DELIVERIES	not-applicable undocumented
 contract:GOAL_JUDGE_SYSTEM_PROMPT	not-applicable undocumented
 contract:GOAL_JUDGE_TEMPLATE_VERSION	not-applicable undocumented
 contract:GOAL_JUDGE_THRESHOLD	not-applicable undocumented
@@ -2501,6 +2503,8 @@ contract:fromLegacyTestOutcome	not-applicable undocumented
 contract:fromToolMatchResult	app-internal
 contract:generatedPredicateScorerId	not-applicable undocumented
 contract:goalJudgeArtifactTokenUpperBound	not-applicable undocumented
+contract:goalJudgeResultSchema	not-applicable undocumented
+contract:goalJudgeVerdictSchema	not-applicable undocumented
 contract:gradingFilePathProblem	app-internal
 contract:hasComparativeSuiteGateConditions	not-applicable undocumented
 contract:hasGoalJudgeRubric	not-applicable undocumented
