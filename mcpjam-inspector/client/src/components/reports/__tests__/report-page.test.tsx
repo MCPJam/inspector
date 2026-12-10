@@ -233,7 +233,7 @@ describe("cancelling", () => {
       dialog.getByRole("button", { name: "Cancel report" }),
     );
     expect(
-      await dialog.findByText("Couldn't cancel the report"),
+      await dialog.findByText("Couldn't cancel the report. Try again."),
     ).toBeInTheDocument();
     expect(dialog.getByText("The report moved on.")).toBeInTheDocument();
     expect(postedBody(state.authFetch.mock.calls)).toEqual({

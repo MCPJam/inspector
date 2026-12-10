@@ -21,7 +21,7 @@ export function reportWriteFailure(
       title,
       oneLine: known
         ? error.message
-        : "Try again. If it keeps failing, reload the page.",
+        : "Reload the report to see its latest changes, then try again.",
       likelyCauses: [],
       nextSteps: [],
     },

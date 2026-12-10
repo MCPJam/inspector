@@ -211,6 +211,18 @@ export const evaluationReportRunSchema = z
         `Run status ${run.status} contradicts judge status ${run.judge.status}`
       );
     }
+    // The judge passes a run only at or above its threshold. A run at or above
+    // it can still fail: the swarm judge fails a run that broke its tool-call
+    // count, whatever the score.
+    const { score, threshold } = run.judge;
+    if (
+      run.status === "pass" &&
+      score !== null &&
+      threshold !== null &&
+      score < threshold
+    ) {
+      issue(ctx, ["status"], "A passing run scores below its threshold");
+    }
   });
 
 export const evaluationReportFindingSchema = z

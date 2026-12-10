@@ -31,7 +31,7 @@ import {
 import { formatWhen, reportStatus, reportStatusDetail } from "./report-status";
 
 const DESCRIPTION =
-  "A report reads your product's website, runs a swarm and a conformance run on one server, and writes up what clients could and couldn't do.";
+  "See how clients use your server. Create a report to start an evaluation.";
 
 /** One report as its row shows it, with names resolved. */
 type ListRow = {

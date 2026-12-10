@@ -8,8 +8,7 @@
  *   GET  /projects/:projectId/reports
  *     `reports:list`, newest first: `{ items }`.
  *   GET  /projects/:projectId/reports/:reportId
- *     `reports:get`. Until versions are served, `versions` is empty and
- *     `document` null, and any `?version` is a 404.
+ *     The report and its frozen document: `?version=N` or the latest version.
  *   POST /projects/:projectId/reports/:reportId/continue
  *     `reports:continueReport`. Approving checkpoint 2 and a retry also launch
  *     the runs and record them (`report-launch.ts`), and answer 200 with the
@@ -77,12 +76,15 @@ import {
   type ReportLaunchPorts,
   type ReportView,
 } from "./report-launch.js";
+import {
+  REPORT_NOT_FOUND,
+  readReportForProject,
+  withReportDocument,
+} from "./report-versions.js";
 import { launchDeps } from "./swarm-run-launch.js";
 
 const SCOPE = "v1.reports";
-const NOT_FOUND =
-  "This report was not found in this project. Check the report ID and try again.";
-const REPORT_ID = { scope: SCOPE, notFoundMessage: NOT_FOUND };
+const REPORT_ID = { scope: SCOPE, notFoundMessage: REPORT_NOT_FOUND };
 const LIST_MAX_LIMIT = 100;
 const CLIENTS_COUNT = "Choose 1 to 10 clients to run in.";
 
@@ -97,11 +99,6 @@ const createReport = makeFunctionReference<
   },
   ReportView
 >("reports:create");
-const getReport = makeFunctionReference<
-  "query",
-  { reportId: string },
-  ReportView | null
->("reports:get");
 const listReports = makeFunctionReference<
   "query",
   { projectId: string; serverId?: string; limit?: number },
@@ -112,9 +109,20 @@ const continueReportMutation = makeFunctionReference<
   ContinueReportArgs,
   ReportView
 >("reports:continueReport");
+const reviewVersion = makeFunctionReference<
+  "action",
+  {
+    reportId: string;
+    step: "report_review" | "published";
+    action: "approve" | "redraft";
+    version?: number;
+    review?: NonNullable<ContinueReportArgs["review"]>;
+  },
+  ReportView
+>("reports/drafting:reviewVersion");
 const recordLaunch = makeFunctionReference<
   "mutation",
-  { reportId: string; outcome: LaunchOutcome },
+  { reportId: string; expectedAttempt: number; outcome: LaunchOutcome },
   ReportView
 >("reports:recordLaunch");
 const listServers = makeFunctionReference<
@@ -224,6 +232,7 @@ const reviewSchema = z.strictObject({
 const continueSchema = z.strictObject({
   step: z.enum(EVALUATION_REPORT_STEPS),
   action: z.enum(EVALUATION_REPORT_ACTIONS),
+  version: z.number().int().positive().optional(),
   inventory: inventorySchema.optional(),
   goals: goalsSchema.optional(),
   review: reviewSchema.optional(),
@@ -233,32 +242,18 @@ const continueSchema = z.strictObject({
  * The report the SDK reads. The backend's view has no versions until drafting
  * writes them, so they default to none; a view that carries them wins.
  */
-function toPlatformReport(view: ReportView): PlatformReport {
-  return { versions: [], documentVersion: null, document: null, ...view };
+async function toPlatformReport(
+  convex: ConvexHttpClient,
+  view: ReportView,
+  signal: AbortSignal,
+): Promise<PlatformReport> {
+  if (view.latestVersion)
+    return withReportDocument(convex, view, undefined, signal);
+  return { ...view, versions: [], documentVersion: null, document: null };
 }
 
 function translateReportWrite(error: unknown): WebRouteError {
   return translateConvexWriteError(error, { resource: "Report" });
-}
-
-/** The report, or the 404 a report in another project gets too. */
-async function readReport(
-  convex: ConvexHttpClient,
-  projectId: string,
-  reportId: string,
-): Promise<ReportView> {
-  let view: ReportView | null;
-  try {
-    view = await convex.query(getReport, { reportId });
-  } catch (error) {
-    throw (
-      redactedReadRefusalError(error, NOT_FOUND) ?? translateReportWrite(error)
-    );
-  }
-  if (!view || view.projectId !== projectId) {
-    throw new WebRouteError(404, ErrorCode.NOT_FOUND, NOT_FOUND);
-  }
-  return view;
 }
 
 const reports = new Hono();
@@ -293,7 +288,11 @@ reports.post("/projects/:projectId/reports", async (c) => {
         ),
     );
   }
-  return v1Resource(c, toPlatformReport(view), 201);
+  return v1Resource(
+    c,
+    await toPlatformReport(convex, view, c.req.raw.signal),
+    201,
+  );
 });
 
 // GET /v1/projects/:projectId/reports
@@ -341,7 +340,10 @@ reports.get("/projects/:projectId/reports/:reportId", async (c) => {
   const projectId = requireProjectIdArg(c.req.param("projectId"), SCOPE);
   const reportId = requireConvexIdParam(c, "reportId", REPORT_ID);
   const version = c.req.query("version");
-  if (version !== undefined && !/^[1-9][0-9]*$/.test(version)) {
+  if (
+    version !== undefined &&
+    (!/^[1-9][0-9]*$/.test(version) || !Number.isSafeInteger(Number(version)))
+  ) {
     throw new WebRouteError(
       400,
       ErrorCode.VALIDATION_ERROR,
@@ -349,30 +351,67 @@ reports.get("/projects/:projectId/reports/:reportId", async (c) => {
     );
   }
   const convex = createConvexClient(await getConvexBearerForRequest(c));
-  const view = await readReport(convex, projectId, reportId);
-  // No version is served yet, so every version asked for is missing.
-  if (version !== undefined) {
-    throw new WebRouteError(
-      404,
-      ErrorCode.NOT_FOUND,
-      `This report has no version ${version}. Read it without a version to see the versions it has.`,
-    );
-  }
-  return v1Resource(c, toPlatformReport(view));
+  const view = await readReportForProject(convex, projectId, reportId);
+  return v1Resource(
+    c,
+    await withReportDocument(
+      convex,
+      view,
+      version === undefined ? undefined : Number(version),
+      c.req.raw.signal,
+    ),
+  );
 });
 
 // POST /v1/projects/:projectId/reports/:reportId/continue
 reports.post("/projects/:projectId/reports/:reportId/continue", async (c) => {
   const projectId = requireProjectIdArg(c.req.param("projectId"), SCOPE);
   const reportId = requireConvexIdParam(c, "reportId", REPORT_ID);
-  const { goals, review, ...answer } = parseWithSchema(
+  const { goals, review, version, ...answer } = parseWithSchema(
     continueSchema,
     await readJsonObjectBody(c),
   );
   const convexToken = await getConvexBearerForRequest(c);
   const convex = createConvexClient(convexToken);
   // Read first: a report in another project is a 404, and nothing changes.
-  const report = await readReport(convex, projectId, reportId);
+  const report = await readReportForProject(convex, projectId, reportId);
+  const { step, action } = answer;
+  if (
+    (step === "report_review" &&
+      (action === "approve" || action === "redraft")) ||
+    (step === "published" && action === "redraft")
+  ) {
+    if (goals || answer.inventory) {
+      throw new WebRouteError(
+        400,
+        ErrorCode.VALIDATION_ERROR,
+        "Answer the report review with verdicts, exclusions and severities. Leave out goals and inventory.",
+      );
+    }
+    let updated: ReportView;
+    try {
+      updated = await convex.action(reviewVersion, {
+        reportId,
+        step,
+        action,
+        ...(version === undefined ? {} : { version }),
+        ...(review === undefined ? {} : { review }),
+      });
+    } catch (error) {
+      throw translateReportWrite(error);
+    }
+    return v1Resource(
+      c,
+      await withReportDocument(convex, updated, undefined, c.req.raw.signal),
+    );
+  }
+  if (version !== undefined || review !== undefined) {
+    throw new WebRouteError(
+      400,
+      ErrorCode.VALIDATION_ERROR,
+      "Send the version and review only when publishing or re-drafting a report.",
+    );
+  }
   const launching = launchesRuns(answer);
   // A launch this process started while draining could be cut off half done.
   if (launching) assertAdmitting();
@@ -397,8 +436,6 @@ reports.post("/projects/:projectId/reports/:reportId/continue", async (c) => {
       },
     };
   }
-  // Forwarded only when sent: the backend takes it once checkpoint 3 ships.
-  if (review) args = { ...args, review };
   const work = continueReport(
     args,
     launchPorts({ c, convex, convexToken, projectId }),
@@ -406,7 +443,7 @@ reports.post("/projects/:projectId/reports/:reportId/continue", async (c) => {
   const view = await (launching
     ? serverDrain.track("run_group_launch", work)
     : work);
-  return v1Resource(c, toPlatformReport(view));
+  return v1Resource(c, await toPlatformReport(convex, view, c.req.raw.signal));
 });
 
 async function clientsForHosts(
@@ -449,6 +486,7 @@ function launchPorts(caller: Caller): ReportLaunchPorts {
   return {
     continueReport: (args) =>
       writeReport(() => convex.mutation(continueReportMutation, args)),
+    readReport: (reportId) => readReportForProject(convex, projectId, reportId),
     recordLaunch: (args) =>
       writeReport(() => convex.mutation(recordLaunch, args)),
     captureRevision: (serverId) => captureRevision(caller, serverId),

@@ -234,7 +234,7 @@ function LaunchFailed({
           ) : undefined
         }
       >
-        <p className="font-medium text-foreground">Couldn't start the runs</p>
+        <p className="font-medium text-foreground">Check the launch details before trying again.</p>
         <p className="text-muted-foreground">{error}</p>
         <p className="text-muted-foreground">
           {canRetry
@@ -306,7 +306,7 @@ export function NowCard({
           slot="checkpoint-3"
           title="Checkpoint 3 of 3: review the draft"
         >
-          The draft can't be reviewed on this page yet.
+          Review the draft with the continue_report tool.
         </ReportSlot>
       );
     case "published":

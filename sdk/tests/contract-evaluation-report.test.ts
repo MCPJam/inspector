@@ -570,7 +570,9 @@ describe("evaluation report contract", () => {
     });
     it.each([
       ["pass", judge(), true],
+      ["pass", judge({ score: 0.5 }), false],
       ["fail", judge({ score: 0.2 }), true],
+      ["fail", judge(), true],
       ["pass", notGraded, false],
       ["fail", judgeError, false],
       ["not_graded", notGraded, true],
@@ -590,7 +592,9 @@ describe("evaluation report contract", () => {
           status,
           judgeResult
         );
-        present(r.review).verdictSample = [];
+        present(r.review).verdictSample = r.runs
+          .filter((x) => x.status === "pass" || x.status === "fail")
+          .map((x) => ({ runId: x.id, agrees: true, note: null }));
       });
       if (ok) expect(result).toEqual([]);
       else expect(result).toContainEqual(at("runs.0.status"));
@@ -851,6 +855,19 @@ describe("evaluation report contract", () => {
             }));
           })
         ).toContainEqual(at("review.checkpoints"));
+      }
+    });
+
+    it("samples every judged session, up to ten", () => {
+      for (const sample of [
+        [],
+        [{ runId: "run-1", agrees: true, note: null }],
+      ]) {
+        expect(
+          issuesAfter((r) => {
+            present(r.review).verdictSample = sample;
+          })
+        ).toContainEqual(at("review.verdictSample"));
       }
     });
 

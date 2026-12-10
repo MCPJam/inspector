@@ -187,7 +187,7 @@ describe("checkpoint 1", () => {
       }),
     );
     const notice = screen.getByTestId("search-by-hand");
-    expect(notice).toHaveTextContent("Couldn't search acme-notes.example");
+    expect(notice).toHaveTextContent("Add the features from acme-notes.example by hand");
     expect(notice).toHaveTextContent("The site refused the search.");
     expect(
       screen.getByText(
@@ -214,7 +214,7 @@ describe("checkpoint 1", () => {
     );
     await userEvent.click(approve());
     expect(
-      await screen.findByText("Couldn't approve the inventory"),
+      await screen.findByText("Couldn't approve the inventory. Check the features and try again."),
     ).toBeInTheDocument();
     expect(
       screen.getByText("Checkpoint 1 was already approved."),
@@ -243,7 +243,7 @@ describe("checkpoint 1", () => {
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(state.authFetch).toHaveBeenCalledTimes(2));
     await waitFor(() =>
-      expect(screen.queryByText("Couldn't approve the inventory")).toBeNull(),
+      expect(screen.queryByText("Couldn't approve the inventory. Check the features and try again.")).toBeNull(),
     );
   });
 });
