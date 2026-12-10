@@ -42,6 +42,8 @@ test("the archive imports and runs in an empty directory with no install or ambi
     assert.equal(result.isError, true);
     assert.match(JSON.stringify(result.content), /sign in|login/i);
     const resource = await client.readResource({ uri: "ui://mcpjam-reports/workspace.html" });
-    assert.match(String(resource.contents[0].text), /<script type="module">/);
+    const content = resource.contents[0];
+    assert.ok(content && "text" in content && typeof content.text === "string");
+    assert.match(content.text, /<script type="module">/);
   } finally { await client.close(); await rm(home, { recursive: true, force: true }); }
 });
