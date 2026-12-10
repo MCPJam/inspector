@@ -16,6 +16,12 @@ import {
   type PlatformReportSummary,
 } from "./report-types.js";
 
+import type {
+  PlatformReportEventSubscribe,
+  PlatformReportEventSubscription,
+  PlatformReportEventUnsubscribe,
+} from "./report-event-types.js";
+
 type RequestOptions = { signal?: AbortSignal };
 
 export abstract class ReportClient extends ToolErrorsClient {
@@ -113,6 +119,47 @@ export abstract class ReportClient extends ToolErrorsClient {
       "POST",
       reportsPath(projectId, `/${encodeURIComponent(reportId)}/export`),
       { body: { version } },
+      options
+    );
+  }
+
+  /** Whether this signed-in caller can use the deployment's webhook publisher. */
+  getReportEventStatus(
+    options?: RequestOptions
+  ): Promise<{ webhook: boolean }> {
+    return this.request("GET", "/report-event-status", {}, options);
+  }
+
+  /** Repeating this call refreshes the same principal, event, scope and callback. */
+  subscribeReportEvents(
+    params: PlatformReportEventSubscribe,
+    options?: RequestOptions
+  ): Promise<PlatformReportEventSubscription> {
+    const { projectId, reportId, ...body } = params;
+    return this.request(
+      "POST",
+      reportsPath(
+        projectId,
+        `/${encodeURIComponent(reportId)}/event-subscriptions`
+      ),
+      { body },
+      options
+    );
+  }
+
+  /** The callback tuple identifies the subscription without its signing secret. */
+  unsubscribeReportEvents(
+    params: PlatformReportEventUnsubscribe,
+    options?: RequestOptions
+  ): Promise<{ resultType: "complete" }> {
+    const { projectId, reportId, ...body } = params;
+    return this.request(
+      "POST",
+      reportsPath(
+        projectId,
+        `/${encodeURIComponent(reportId)}/event-subscriptions/unsubscribe`
+      ),
+      { body },
       options
     );
   }
