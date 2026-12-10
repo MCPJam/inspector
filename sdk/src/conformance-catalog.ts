@@ -164,6 +164,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "Checks whether the server still answers requests after receiving a cancellation for a request it already answered.",
   },
+  "protocol-version-header-invalid-rejected": {
+    title: "Invalid Protocol Version Header Rejected",
+    description:
+      "A request with an invalid or unsupported MCP-Protocol-Version header is refused with HTTP 400 Bad Request.",
+  },
   "localhost-host-rebinding-rejected": {
     title: "Reject Invalid Origin",
     description:

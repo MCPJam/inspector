@@ -52,6 +52,9 @@ export const PROTOCOL_CHECK_FEATURES = {
   "error-response-echoes-request-id": "excluded",
   // A late cancellation does not show the server stops work in progress.
   "late-cancellation-tolerated": "excluded",
+  "protocol-version-header-invalid-rejected": [
+    "transport-behavior.protocol-version-header",
+  ],
   "localhost-host-rebinding-rejected": ["transport-behavior.origin-validation"],
   "server-sse-polling-session": ["transport-behavior.session-id"],
   "server-sse-streams-functional": ["transport.streamable-http"],
