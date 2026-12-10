@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { z } from "zod";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { PlatformApiClient } from "@mcpjam/sdk/platform";
@@ -31,14 +32,14 @@ test("reports entrypoints and scoped reads have no general-purpose tools", async
     const full = tools.find(t => t.name === "load_report");
     assert.deepEqual(full?._meta?.ui, { visibility: ["app"] });
     const entry = await session.client.callTool({ name: "open_report", arguments: {} });
-    assert.deepEqual(entry.structuredContent?.projects, [{ id: "p", name: "Project" }]);
+    assert.deepEqual(z.object({ projects: z.array(z.object({ id: z.string(), name: z.string() })) }).parse(entry.structuredContent).projects, [{ id: "p", name: "Project" }]);
     for (const uri of [REPORT_STATUS, REPORT_WORKSPACE]) {
       const result = await session.client.readResource({ uri });
       assert.equal(result.contents[0].mimeType, "text/html;profile=mcp-app");
     }
     const ref = { projectId: "p", reportId: "r", version: 1 };
     const e = await session.client.callTool({ name: "get_report_evidence", arguments: { ...ref, findingId: "F1" } });
-    assert.equal(String(e.structuredContent?.observed).length, 800);
+    assert.equal(z.object({ observed: z.string() }).parse(e.structuredContent).observed.length, 800);
     assert.doesNotMatch(JSON.stringify(e), /private full report text/);
     const summary = await session.client.callTool({ name: "get_report_summary", arguments: ref });
     assert.doesNotMatch(JSON.stringify(summary), /private full report text/);
