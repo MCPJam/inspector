@@ -337,20 +337,22 @@ describe("a refresh still running when the call stopped", () => {
         finishRefresh = resolve;
       });
       const { server, onUnauthorized } = await connectExpired({
-        onUnauthorized: (mint) => vi.fn<UnauthorizedRefreshHandler>(async () => {
-          // Measure time spent refreshing, independent of how long the 401 took.
-          setTimeout(() => stop.abort(), 100);
-          await pendingRefresh;
-          return { accessToken: mint() };
-        }),
+        onUnauthorized: (mint) =>
+          vi.fn<UnauthorizedRefreshHandler>(async () => {
+            // Measure time spent refreshing, independent of how long the 401 took.
+            setTimeout(() => stop.abort(), 100);
+            await pendingRefresh;
+            return { accessToken: mint() };
+          }),
       });
       const tools = await manager!.getToolsForAiSdk(
         "fx",
         runsOn ? { toolCallCancellation: { legacy: false, modern: false } } : {}
       );
-      const out = await call("get_my_orders", { signal: stop.signal, tools }).finally(
-        finishRefresh
-      );
+      const out = await call("get_my_orders", {
+        signal: stop.signal,
+        tools,
+      }).finally(finishRefresh);
       expect(out.error).toBeDefined();
       expect(out.summary.authRefresh).toEqual({
         count: 1,
