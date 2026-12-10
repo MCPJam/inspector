@@ -18,6 +18,7 @@ import {
 } from "../../utils/server-check-scope.js";
 import {
   connectionKey,
+  markAuthRefreshDeclined,
   type McpToolConnection,
   type ConnectionsByServerId,
 } from "@mcpjam/sdk";
@@ -2764,7 +2765,7 @@ export async function createAuthorizedManager(
             // consented sign-in for this call.
             const challenge = extractAuthChallenge(error);
             if (challenge?.source === "http_401") {
-              throw new WebRouteError(
+              const failure = new WebRouteError(
                 403,
                 ErrorCode.UPSTREAM_AUTH_FAILED,
                 `Server "${displayServerName}" asked for sign-in to complete this request.`,
@@ -2775,8 +2776,9 @@ export async function createAuthorizedManager(
                   serverName: serverNamesById?.[serverId] ?? null,
                 },
               );
+              throw markAuthRefreshDeclined(failure);
             }
-            throw new WebRouteError(
+            const failure = new WebRouteError(
               401,
               ErrorCode.UNAUTHORIZED,
               `Server "${displayServerName}" requires authorization.`,
@@ -2787,6 +2789,7 @@ export async function createAuthorizedManager(
                 serverUrl: auth.serverConfig.url,
               },
             ).withSetupFailureSource("authorization_required");
+            throw markAuthRefreshDeclined(failure);
           };
         }
 

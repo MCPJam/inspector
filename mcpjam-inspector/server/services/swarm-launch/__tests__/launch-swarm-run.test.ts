@@ -471,8 +471,52 @@ describe("planSwarmRun", () => {
         dryRun: true,
         plan,
         funding: { supported: true, sponsored: 1, credits: 5 },
+        // The fakes price no judge line for any goal.
+        judgeSpendEstimate: {
+          credits: 0,
+          lowerBoundCredits: 0,
+          sessions: 0,
+          unpricedGoals: 0,
+        },
       },
     });
-    expect(fakes.calls.map((c) => c.fn)).toEqual(["plan", "preview"]);
+    expect(fakes.calls.map((c) => c.fn)).toEqual([
+      "plan",
+      "preview",
+      ...GOALS.map(() => "estimate"),
+    ]);
+  });
+
+  it("prices each planned goal's judge with the request bearer and sums it", async () => {
+    const fakes = createSwarmFakes({ plan: planOf(GOALS) });
+    vi.mocked(fakes.ports.estimateGoal).mockImplementation(
+      async (_bearer, args) => ({
+        lines: [
+          { units: 4, credits: 20 },
+          { kind: "judge", units: 2, credits: args.journeyId === "g2" ? 3 : 1 },
+        ],
+      }),
+    );
+
+    const result = await planSwarmRun(input(), fakes.deps, fakes.ports);
+
+    expect(result).toMatchObject({
+      status: 200,
+      body: {
+        judgeSpendEstimate: {
+          credits: 5,
+          lowerBoundCredits: 5,
+          sessions: 6,
+          unpricedGoals: 0,
+        },
+      },
+    });
+    for (const goalId of GOALS) {
+      expect(fakes.ports.estimateGoal).toHaveBeenCalledWith(
+        fakes.deps.bearerToken,
+        expect.objectContaining({ journeyId: goalId, kind: "swarm" }),
+        expect.any(AbortSignal),
+      );
+    }
   });
 });

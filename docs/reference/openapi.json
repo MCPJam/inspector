@@ -9388,6 +9388,92 @@
         }
       }
     },
+    "/projects/{projectId}/tool-errors": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/projectId"
+        }
+      ],
+      "get": {
+        "operationId": "getToolErrors",
+        "tags": [
+          "Chat sessions"
+        ],
+        "summary": "Get a run's tool errors",
+        "description": "The failed tool calls of one swarm run or eval run, grouped by client, server, tool, where the call stopped and its cause. Each group has one example call, the argument paths it broke with the schema the tool advertised for each (left out, with `advertisedTruncated`, when longer than 500 characters), and how often the agent recovered.\n\nName exactly one of `swarmRunId` or `evalRunId`; both or neither answers 400. An unknown run, or an eval run of another project, answers 404.\n\nOne response reads up to `sessionLimit` sessions or 20 seconds, and its groups and counts cover only those sessions. `nextCursor` is present while sessions remain. A session is on one page only, so groups with the same client (`id`, `model` and `harness`), server, tool, `stoppedAt` and `cause` add across pages. Groups past a page's 200 are counted only in `groupsOmitted`, so when a run spans several pages and one of them omitted groups, the added counts are lower bounds. A cursor this run did not issue answers 400 with `details.code: \"INVALID_CURSOR\"`.",
+        "parameters": [
+          {
+            "name": "swarmRunId",
+            "in": "query",
+            "required": false,
+            "description": "The swarm run: the `swarmRunId` on its goal runs.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "evalRunId",
+            "in": "query",
+            "required": false,
+            "description": "The eval run.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sessionLimit",
+            "in": "query",
+            "required": false,
+            "description": "Sessions to read for this page, 1-200. Defaults to 200.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 200
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque pagination cursor from a previous response's `nextCursor`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of grouped tool errors.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolErrors"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
     "/projects/{projectId}/swarm-runs": {
       "parameters": [
         {
@@ -9587,6 +9673,67 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SwarmRunLaunched"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/swarm-runs/{swarmRunId}/judge": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/projectId"
+        },
+        {
+          "$ref": "#/components/parameters/swarmRunId"
+        }
+      ],
+      "post": {
+        "operationId": "requestSwarmRunJudge",
+        "tags": [
+          "Swarm runs"
+        ],
+        "summary": "Grade a swarm run's sessions again",
+        "description": "**SPENDS.** Queues a goal-completion grade for each session of the swarm run without a verdict (no grade, or a failed one), or only for the named `sessionIds`, optionally on another judge. Grades are billed as the swarm run's own grades are, to the organization of the account that launched it.\n\n`202`: queued, not done. Read the grades from each session's `goalScore` on `GET /projects/{projectId}/swarm-runs/{swarmRunId}/sessions`. A run-wide request leaves sessions with a verdict as they are. A named request lists the sessions it left under `skipped`: one with a completed grade, or one still being graded. A session whose grade is still queued or running is not graded twice; a session whose grade failed is queued again, and billed again, on the next request.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwarmRunJudgeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The grades are queued.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwarmRunJudgeRequested"
                 }
               }
             }
@@ -15589,7 +15736,11 @@
             "$ref": "#/components/schemas/EvalCaseImportClaim"
           },
           "source": {
-            "$ref": "#/components/schemas/EvalCaseSource"
+            "description": "Where the case came from: a Markdown authoring source, or the session it was compiled from (`propose_eval_case`). A session source is checked as the app's own save is: the session must be one you may save as a case. The case records it on its first revision.",
+            "oneOf": [
+              { "$ref": "#/components/schemas/EvalCaseSource" },
+              { "$ref": "#/components/schemas/EvalCaseSessionSource" }
+            ]
           },
           "suppressedSuiteStandardCheckIds": {
             "$ref": "#/components/schemas/SuppressedSuiteStandardCheckIds",
@@ -16497,6 +16648,29 @@
           }
         }
       },
+      "EvalCaseSessionSource": {
+        "type": "object",
+        "description": "The session a case was compiled from, sent on create only. The platform checks that you may save the session as a case, as the app's own save does, and records it on the case's first revision. A User Testing session needs `contentTransferAcknowledged: true` where the platform enforces that acknowledgement.",
+        "required": ["chatSessionId"],
+        "additionalProperties": false,
+        "properties": {
+          "chatSessionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "The session's id, or the chat's own `chatSessionId`."
+          },
+          "promptIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The prompt the case was compiled from, counting from 0."
+          },
+          "contentTransferAcknowledged": {
+            "type": "boolean",
+            "description": "The author's acknowledgement that a User Testing session's content may be copied into the case."
+          }
+        }
+      },
       "EvalCaseSource": {
         "type": "object",
         "description": "Where an AI-assisted Markdown case was authored from. Provenance only: the file, its hash, and the line range the extractor read, so a reader can trace a case back to its source document. It is not an import claim (see `EvalCaseImportClaim`) and carries no approval semantics.",
@@ -16924,7 +17098,11 @@
             "$ref": "#/components/schemas/EvalCaseImportClaim"
           },
           "source": {
-            "$ref": "#/components/schemas/EvalCaseSource"
+            "description": "Where the case came from: a Markdown authoring source, or the session it was compiled from (`propose_eval_case`). A session source is checked as the app's own save is: the session must be one you may save as a case. The case records it on its first revision.",
+            "oneOf": [
+              { "$ref": "#/components/schemas/EvalCaseSource" },
+              { "$ref": "#/components/schemas/EvalCaseSessionSource" }
+            ]
           },
           "suppressedSuiteStandardCheckIds": {
             "$ref": "#/components/schemas/SuppressedSuiteStandardCheckIds",
@@ -18519,6 +18697,13 @@
                   "type": "object",
                   "description": "Optional `system`, `temperature`, `toolChoice` overrides. `reasoningEffort` is NOT accepted (`400`): nothing ever applied it. Save an effort as `models[].selection.settings.reasoningEffort` instead.",
                   "additionalProperties": true
+                },
+                "source": {
+                  "description": "The session the case was compiled from, or a Markdown authoring source, as on a single case create. `POST /eval-runs` inline tests take none.",
+                  "oneOf": [
+                    { "$ref": "#/components/schemas/EvalCaseSource" },
+                    { "$ref": "#/components/schemas/EvalCaseSessionSource" }
+                  ]
                 },
                 "intent": {
                   "type": "string",
@@ -20351,7 +20536,7 @@
           "status": {
             "type": ["string", "null"],
             "enum": ["pending", "completed", "failed", null],
-            "description": "`null` means this judge was NEVER requested for the run: a different answer from \"requested and graded nothing\". Poll rather than re-requesting while `pending`."
+            "description": "The grading job's status for the run as a whole, not any one iteration's: an iteration's own answer is its `judges.goalCompletion`. `null` means this judge was NEVER requested for the run: a different answer from \"requested and graded nothing\". Poll rather than re-requesting while `pending`."
           },
           "errorCode": {
             "type": ["string", "null"],
@@ -21537,6 +21722,203 @@
           },
           "execution": {
             "$ref": "#/components/schemas/ExecutionRecord"
+          },
+          "judges": {
+            "$ref": "#/components/schemas/JudgeResults",
+            "description": "Where this iteration stands with each judge. ABSENT from servers that predate the field."
+          }
+        }
+      },
+      "JudgeResults": {
+        "type": "object",
+        "description": "Where one eval iteration or goal run session stands with each judge, keyed by judge. The run's `judges` describes each grading job as a whole instead.",
+        "required": ["goalCompletion"],
+        "properties": {
+          "goalCompletion": {
+            "$ref": "#/components/schemas/GoalJudgeResult"
+          }
+        }
+      },
+      "GoalJudgeResult": {
+        "description": "Where an eval iteration or goal run session stands with the goal judge, as the platform decides it. Read `status` first: it says which other fields exist.\n- `scored`: graded; `verdict` holds the score.\n- `error`: grading failed; `errorCode` says why.\n- `running`: the judge is grading it now.\n- `queued`: the judge will grade it automatically; grading hasn't started.\n- `not_requested`: no one asked for grading, and nothing will start it automatically.\n- `skipped`: the case opted out of the goal judge.\n- `not_applicable`: the goal judge doesn't grade it; `reason` says why.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/GoalJudgeScored"
+          },
+          {
+            "$ref": "#/components/schemas/GoalJudgeError"
+          },
+          {
+            "$ref": "#/components/schemas/GoalJudgeRunning"
+          },
+          {
+            "$ref": "#/components/schemas/GoalJudgeQueued"
+          },
+          {
+            "$ref": "#/components/schemas/GoalJudgeNotRequested"
+          },
+          {
+            "$ref": "#/components/schemas/GoalJudgeSkipped"
+          },
+          {
+            "$ref": "#/components/schemas/GoalJudgeNotApplicable"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "status",
+          "mapping": {
+            "scored": "#/components/schemas/GoalJudgeScored",
+            "error": "#/components/schemas/GoalJudgeError",
+            "running": "#/components/schemas/GoalJudgeRunning",
+            "queued": "#/components/schemas/GoalJudgeQueued",
+            "not_requested": "#/components/schemas/GoalJudgeNotRequested",
+            "skipped": "#/components/schemas/GoalJudgeSkipped",
+            "not_applicable": "#/components/schemas/GoalJudgeNotApplicable"
+          }
+        }
+      },
+      "GoalJudgeScored": {
+        "type": "object",
+        "description": "Graded: `verdict` holds the score.",
+        "required": ["status", "verdict"],
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "scored"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/GoalJudgeVerdict"
+          },
+          "stageDelivery": {
+            "type": ["string", "null"],
+            "enum": ["pending", "applied", "abandoned", null],
+            "description": "Eval iterations only: whether this answer has reached the iteration's `userValue` stage.\n- `pending`: on its way.\n- `applied`: the stage reflects it.\n- `abandoned`: it won't arrive, because grading was cancelled or gave up; the stage keeps its earlier result.\n\n`null` or ABSENT when no delivery was recorded, and on goal run sessions."
+          }
+        }
+      },
+      "GoalJudgeError": {
+        "type": "object",
+        "description": "Grading failed.",
+        "required": ["status", "errorCode"],
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "error"
+          },
+          "errorCode": {
+            "type": "string",
+            "description": "Why grading failed. An open set that grows: treat a code you don't know as a failure."
+          },
+          "stageDelivery": {
+            "type": ["string", "null"],
+            "enum": ["pending", "applied", "abandoned", null],
+            "description": "Eval iterations only: whether this answer has reached the iteration's `userValue` stage.\n- `pending`: on its way.\n- `applied`: the stage reflects it.\n- `abandoned`: it won't arrive, because grading was cancelled or gave up; the stage keeps its earlier result.\n\n`null` or ABSENT when no delivery was recorded, and on goal run sessions."
+          }
+        }
+      },
+      "GoalJudgeRunning": {
+        "type": "object",
+        "description": "The judge is grading it now.",
+        "required": ["status", "reason"],
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "running"
+          },
+          "reason": {
+            "type": ["string", "null"],
+            "enum": ["regrade", null],
+            "description": "`regrade` when the grading replaces an earlier verdict, else `null`."
+          }
+        }
+      },
+      "GoalJudgeQueued": {
+        "type": "object",
+        "description": "The judge will grade it automatically; grading hasn't started.",
+        "required": ["status"],
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "queued"
+          }
+        }
+      },
+      "GoalJudgeNotRequested": {
+        "type": "object",
+        "description": "No one asked for grading, and nothing will start it automatically.",
+        "required": ["status"],
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "not_requested"
+          }
+        }
+      },
+      "GoalJudgeSkipped": {
+        "type": "object",
+        "description": "The case opted out of the goal judge.",
+        "required": ["status", "reason"],
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "skipped"
+          },
+          "reason": {
+            "type": "string",
+            "const": "case_opted_out"
+          }
+        }
+      },
+      "GoalJudgeNotApplicable": {
+        "type": "object",
+        "description": "The goal judge doesn't grade it.",
+        "required": ["status", "reason"],
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "not_applicable"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "quick_run",
+              "judge_off",
+              "not_completed",
+              "no_anchor",
+              "run_not_completed",
+              "session_type_not_graded"
+            ],
+            "description": "Why the goal judge doesn't grade it:\n- `quick_run`: the iteration is from a quick run; the goal judge grades suite runs.\n- `judge_off`: the goal judge is off for this run.\n- `not_completed`: the iteration or session didn't complete.\n- `no_anchor`: there is nothing to grade against: the case has no goal to check, or the session ended without a message.\n- `run_not_completed`: grading was never requested, and the run failed, was cancelled or timed out.\n- `session_type_not_graded`: a Playground or User Testing session, which the goal judge doesn't grade."
+          }
+        }
+      },
+      "GoalJudgeVerdict": {
+        "type": "object",
+        "description": "The goal judge's verdict.",
+        "required": ["score", "passed", "threshold", "model", "explanation", "gradedAt"],
+        "properties": {
+          "score": {
+            "type": "number"
+          },
+          "passed": {
+            "type": "boolean",
+            "description": "Whether `score` met `threshold`."
+          },
+          "threshold": {
+            "type": ["number", "null"],
+            "description": "The score `passed` was decided against. `null` only on an older session record that saved none."
+          },
+          "model": {
+            "type": ["string", "null"],
+            "description": "The model that graded it, when recorded."
+          },
+          "explanation": {
+            "type": ["string", "null"],
+            "description": "The judge's own sentence about the verdict."
+          },
+          "gradedAt": {
+            "type": ["number", "null"],
+            "description": "Epoch milliseconds. `null` on a record that saved no time."
           }
         }
       },
@@ -22035,6 +22417,7 @@
               "missingToolCall",
               "unexpectedToolCall",
               "argumentMismatch",
+              "invalidArguments",
               "toolError",
               "protocolError",
               "renderFailed",
@@ -22047,7 +22430,7 @@
               "judgePending",
               "judgeNotRequested"
             ],
-            "description": "Why this stage landed where it did. A CLOSED vocabulary: render what arrives, never widen it. Each entry completes \"…because <reason>\". `noSpanChannel`: this run captures no evidence channel for that stage. `noEvidenceCaptured`: nothing eligible for that stage was captured. `matchVerdictUnavailable`: extra tool calls were captured but the run did not report whether its match options tolerate them. `traceAbsent`: the iteration recorded no trace. `executorEmitsNoSpans`: the executor emitted no spans. `blockedByPolicy`: a policy blocked the run before it could be measured. `evaluatorError`: the evaluator itself failed, so the run says nothing about the server. `providerError`: the model provider failed the call, so this stage was never measured. `setupAborted`: the environment was never prepared, so the test never began. `connectFailed`: the configured server was reached and initialize failed there. `toolsListFailed`: initialize succeeded and listing tools failed. `egressUnverified`: the connection failed with no evidence that our own network egress works. `lifecycleStopped`: the run was stopped mid-flight. `notAuthored`: the case asserts nothing this stage could decide. `earlierStageFailed`: an earlier stage failed. `missingToolCall`: an expected tool call was never made. `unexpectedToolCall`: a tool call was made that the case did not expect. `argumentMismatch`: the call arguments did not match what the case expects. `toolError`: the server reported a tool error. `protocolError`: the call never produced a result. `renderFailed`: the widget did not render. `predicateFailed`: an assertion on the result did not hold. `observed`: the evidence was inspected and the stage held. `impliedByLaterEvidence`: a later stage's success implies it. `judgeObserved`: the LLM judge scored at or above the threshold. `judgePartial`: the LLM judge scored inside the partial band — at or above the floor, below the threshold. `judgeFailed`: the LLM judge scored below the partial floor. `judgePending`: an LLM judge verdict is owed and has not arrived. `judgeNotRequested`: no LLM judge verdict was ever owed."
+            "description": "Why this stage landed where it did. A CLOSED vocabulary: render what arrives, never widen it. Each entry completes \"…because <reason>\". `noSpanChannel`: this run captures no evidence channel for that stage. `noEvidenceCaptured`: nothing eligible for that stage was captured. `matchVerdictUnavailable`: extra tool calls were captured but the run did not report whether its match options tolerate them. `traceAbsent`: the iteration recorded no trace. `executorEmitsNoSpans`: the executor emitted no spans. `blockedByPolicy`: a policy blocked the run before it could be measured. `evaluatorError`: the evaluator itself failed, so the run says nothing about the server. `providerError`: the model provider failed the call, so this stage was never measured. `setupAborted`: the environment was never prepared, so the test never began. `connectFailed`: the configured server was reached and initialize failed there. `toolsListFailed`: initialize succeeded and listing tools failed. `egressUnverified`: the connection failed with no evidence that our own network egress works. `lifecycleStopped`: the run was stopped mid-flight. `notAuthored`: the case asserts nothing this stage could decide. `earlierStageFailed`: an earlier stage failed. `missingToolCall`: an expected tool call was never made. `unexpectedToolCall`: a tool call was made that the case did not expect. `argumentMismatch`: the call arguments did not match what the case expects. `invalidArguments`: the call arguments broke the tool's input schema. `toolError`: the server reported a tool error. `protocolError`: the call never produced a result. `renderFailed`: the widget did not render. `predicateFailed`: an assertion on the result did not hold. `observed`: the evidence was inspected and the stage held. `impliedByLaterEvidence`: a later stage's success implies it. `judgeObserved`: the LLM judge scored at or above the threshold. `judgePartial`: the LLM judge scored inside the partial band — at or above the floor, below the threshold. `judgeFailed`: the LLM judge scored below the partial floor. `judgePending`: an LLM judge verdict is owed and has not arrived. `judgeNotRequested`: no LLM judge verdict was ever owed."
           },
           "evidence": {
             "type": "object",
@@ -26298,6 +26681,37 @@
           "possibleGap": {
             "type": "boolean",
             "description": "The product's docs describe this and no tool obviously covers it. States a possibility, never that the server cannot do it."
+          },
+          "rubric": {
+            "type": "array",
+            "description": "The goal's rubric, when it had one. Only the app can set a rubric.",
+            "items": {
+              "$ref": "#/components/schemas/FrozenGoalCriterion"
+            }
+          }
+        }
+      },
+      "FrozenGoalCriterion": {
+        "type": "object",
+        "description": "One rubric criterion as the run froze it.",
+        "required": ["id", "predicate"],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "predicate": {
+            "type": "object",
+            "description": "The check the criterion runs, such as `{\"type\": \"toolNeverCalled\", \"toolName\": \"delete_record\"}`.",
+            "required": ["type"],
+            "properties": {
+              "type": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": true
           }
         }
       },
@@ -27477,10 +27891,27 @@
             "description": "Opaque readiness block."
           },
           "goalScore": {
-            "description": "Opaque goal-completion block."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionGoalScore"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The goal judge's stored record for this session, `null` until one is recorded. Read the session's grade from `judges.goalCompletion`; this record still carries `retry` and `limitationExplained`."
+          },
+          "judges": {
+            "$ref": "#/components/schemas/JudgeResults",
+            "description": "The session's grade from each judge. ABSENT from servers that predate the field."
           },
           "messageCount": {
             "type": "integer"
+          },
+          "toolCallCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Tool results the session stored, from every server and from the client's own tools. Absent on sessions that predate the counter, and from servers that predate the field, even for a recent session."
           },
           "preview": {
             "type": "string",
@@ -28731,6 +29162,288 @@
           }
         }
       },
+      "ToolErrors": {
+        "type": "object",
+        "description": "One page of a run's failed tool calls, grouped. The groups and counts cover only the sessions this page read.",
+        "required": [
+          "run",
+          "groups",
+          "groupsOmitted",
+          "coverage"
+        ],
+        "properties": {
+          "run": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "swarm",
+                  "eval"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "description": "The swarm run id or eval run id."
+              }
+            }
+          },
+          "groups": {
+            "type": "array",
+            "maxItems": 200,
+            "description": "Most calls first, at most 200.",
+            "items": {
+              "$ref": "#/components/schemas/ToolErrorGroup"
+            }
+          },
+          "groupsOmitted": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Groups past the 200 returned."
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/ToolErrorCoverage"
+          },
+          "nextCursor": {
+            "type": "string",
+            "description": "Present while sessions remain. Pass it as `cursor` to read the next page."
+          }
+        }
+      },
+      "ToolErrorGroup": {
+        "type": "object",
+        "description": "The failed calls of one client to one tool that stopped at the same place for the same cause.",
+        "required": [
+          "client",
+          "server",
+          "tool",
+          "stoppedAt",
+          "cause",
+          "basis",
+          "calls",
+          "sessions",
+          "recovered",
+          "arguments",
+          "example"
+        ],
+        "properties": {
+          "client": {
+            "$ref": "#/components/schemas/ToolErrorClient"
+          },
+          "server": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The server id, or null when no server could be named."
+          },
+          "tool": {
+            "type": "string"
+          },
+          "stoppedAt": {
+            "type": "string",
+            "enum": [
+              "client",
+              "transport",
+              "server",
+              "tool",
+              "unknown"
+            ],
+            "description": "Who produced the failure: MCPJam's client or the agent's own (`client`), the `transport`, the server with a JSON-RPC error (`server`), the tool with a result marked `isError` (`tool`), or `unknown`."
+          },
+          "cause": {
+            "type": "string",
+            "enum": [
+              "agent_arguments",
+              "rate_limit",
+              "validation",
+              "auth",
+              "state",
+              "runtime",
+              "unknown"
+            ],
+            "description": "`agent_arguments`: the arguments break the advertised schema. `validation`: input rejected, not proven against the schema. A rate limit, an auth failure, a 5xx status, a timeout, a cancel, a lost connection or a broken output schema decides the cause before the argument check."
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "recorded_check",
+              "stored_schema",
+              "error_code",
+              "error_text",
+              "none"
+            ],
+            "description": "How the cause was decided."
+          },
+          "calls": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "sessions": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "recovered": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Calls after which the same session called the same tool successfully."
+          },
+          "arguments": {
+            "type": "array",
+            "maxItems": 16,
+            "description": "The argument paths that broke the tool's schema, even when another cause won.",
+            "items": {
+              "$ref": "#/components/schemas/ToolErrorArgument"
+            }
+          },
+          "example": {
+            "$ref": "#/components/schemas/ToolErrorExample"
+          }
+        }
+      },
+      "ToolErrorClient": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "model",
+          "harness"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "harness": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The harness id when the client runs one, such as `codex`."
+          }
+        }
+      },
+      "ToolErrorArgument": {
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "advertised": {
+            "description": "The tool's schema for this path, without its description."
+          },
+          "advertisedTruncated": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "Set when that schema was over 500 characters of JSON and left out."
+          }
+        }
+      },
+      "ToolErrorExample": {
+        "type": "object",
+        "required": [
+          "sessionId",
+          "toolCallId",
+          "turn",
+          "arguments",
+          "error",
+          "reachedServer"
+        ],
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "description": "The session that holds the call. Read it with the chat-session trace route."
+          },
+          "iterationId": {
+            "type": "string",
+            "description": "The eval iteration, on an eval run."
+          },
+          "toolCallId": {
+            "type": "string"
+          },
+          "turn": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The turn of the session, from 0, when known."
+          },
+          "arguments": {
+            "type": "string",
+            "description": "The call's arguments as JSON: credentials, URLs and key-like runs removed, cut at 1,600 characters."
+          },
+          "error": {
+            "type": "string",
+            "description": "The error the call returned, redacted the same way."
+          },
+          "reachedServer": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "False for a call MCPJam's client refused; null when not known."
+          }
+        }
+      },
+      "ToolErrorCoverage": {
+        "type": "object",
+        "required": [
+          "sessionsTotal",
+          "sessionsRead",
+          "sessionsUnreadable",
+          "failedCalls",
+          "unknownToolCalls",
+          "complete"
+        ],
+        "properties": {
+          "sessionsTotal": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Sessions the run planned, when known."
+          },
+          "sessionsRead": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Sessions this page read, the unreadable ones included."
+          },
+          "sessionsUnreadable": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "failedCalls": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unknownToolCalls": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Calls to a tool no server has. They join no group."
+          },
+          "complete": {
+            "type": "boolean",
+            "description": "True when no sessions remain after this page."
+          }
+        }
+      },
       "SwarmRunGoalInput": {
         "type": "object",
         "description": "One goal of an explicit launch list.",
@@ -29080,6 +29793,40 @@
           },
           "funding": {
             "$ref": "#/components/schemas/SwarmRunFunding"
+          },
+          "judgeSpendEstimate": {
+            "$ref": "#/components/schemas/JudgeSpendEstimate"
+          }
+        }
+      },
+      "JudgeSpendEstimate": {
+        "type": "object",
+        "description": "What the goal-completion judge would spend grading the launch's sessions, in credits. Goals with their judge off add nothing.",
+        "required": [
+          "credits",
+          "lowerBoundCredits",
+          "sessions",
+          "unpricedGoals"
+        ],
+        "properties": {
+          "credits": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "`null` when a goal could not be priced: read `lowerBoundCredits` instead."
+          },
+          "lowerBoundCredits": {
+            "type": "number",
+            "description": "The sum over the goals that could be priced."
+          },
+          "sessions": {
+            "type": "integer",
+            "description": "Sessions the judge would grade; goals with their judge off add none. Counts only goals whose estimate answered, so it is a lower bound when `unpricedGoals` is above 0."
+          },
+          "unpricedGoals": {
+            "type": "integer",
+            "description": "Goals whose judge spend could not be priced."
           }
         }
       },
@@ -29113,6 +29860,127 @@
           },
           "error": {
             "$ref": "#/components/schemas/SwarmRunLaunchError"
+          }
+        }
+      },
+      "SwarmRunJudgeRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Optional. A bodyless POST grades every session without a verdict on each goal run's own judge.",
+        "properties": {
+          "sessionIds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 200,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "description": "Grade only these sessions of the swarm run. Omit to grade every session without a verdict."
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "description": "Judge model for these grades only. Omit for each goal run's own judge.",
+            "example": "anthropic/claude-sonnet-4.5"
+          },
+          "modelSelection": {
+            "$ref": "#/components/schemas/ModelSelection",
+            "description": "The judge's full selection. Must name `model` when both are sent."
+          }
+        }
+      },
+      "SwarmRunJudgeRequested": {
+        "type": "object",
+        "required": [
+          "swarmRunId",
+          "projectId",
+          "status"
+        ],
+        "properties": {
+          "swarmRunId": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending"
+            ]
+          },
+          "skipped": {
+            "type": "array",
+            "description": "Only for named sessions: the ones left as they were.",
+            "items": {
+              "$ref": "#/components/schemas/SwarmRunJudgeSkip"
+            }
+          }
+        }
+      },
+      "SwarmRunJudgeSkip": {
+        "type": "object",
+        "required": [
+          "sessionId",
+          "reason"
+        ],
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "has_verdict",
+              "grading"
+            ],
+            "description": "`has_verdict`: the session has a completed grade. `grading`: one is running."
+          }
+        }
+      },
+      "SwarmJudgeRetry": {
+        "type": "object",
+        "description": "The one retry a grade got after its default judge failed with `judge_context_limit`, `judge_model_limits_unknown` or `judge_output_invalid`. `model` names the retry's model; `skipped` says why no retry call was made.",
+        "required": [
+          "fromModel",
+          "fromErrorCode"
+        ],
+        "properties": {
+          "fromModel": {
+            "type": "string"
+          },
+          "fromErrorCode": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "skipped": {
+            "type": "string",
+            "enum": [
+              "judge_picked",
+              "organization_keys",
+              "sponsored",
+              "no_eligible_model",
+              "spend_refused"
+            ]
+          }
+        }
+      },
+      "SessionGoalScore": {
+        "type": "object",
+        "description": "The goal judge's stored record for a session. Read the session's grade from the session's `judges.goalCompletion`. Keys other than those listed are undocumented and may change.",
+        "additionalProperties": true,
+        "properties": {
+          "retry": {
+            "$ref": "#/components/schemas/SwarmJudgeRetry"
+          },
+          "limitationExplained": {
+            "type": "boolean",
+            "description": "On a completed grade: whether the session said correctly that the server cannot do what was asked. Beside the verdict, never part of it. Absent on grades made before the mark."
           }
         }
       },
@@ -31554,6 +32422,20 @@
               "string",
               "null"
             ]
+          },
+          "goalRunId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The goal run that produced this session, for a goal-run session, in a swarm run or not. `null` for any other session."
+          },
+          "goalId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The goal of that run, for a goal-run session. `null` for any other session, and also when the run can't be read, for example for a member outside the run's project. Check `goalRunId` to tell whether the session came from a goal run."
           },
           "modelId": {
             "type": [

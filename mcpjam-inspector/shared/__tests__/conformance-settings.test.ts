@@ -247,6 +247,21 @@ describe("stored probes", () => {
     expect(decodeStoredProbes(stored)).toEqual(probes);
   });
 
+  it("round-trips the missing Mcp-Name error code check's own probe", () => {
+    const probes: ConformanceProbes = {
+      missingNameHeaderErrorCodeProbe: {
+        toolName: "hello",
+        arguments: { name: "Ada" },
+      },
+    };
+    const stored = encodeStoredProbes(probes);
+    expect(stored.missingNameHeaderErrorCodeProbe).toEqual({
+      toolName: "hello",
+      arguments: '{"name":"Ada"}',
+    });
+    expect(decodeStoredProbes(stored)).toEqual(probes);
+  });
+
   it("stores prompt picks with JSON text arguments, keeping any argument name", () => {
     const args = Object.fromEntries([
       ["__proto__", "x"],
@@ -354,6 +369,33 @@ describe("stored probes", () => {
     expect(
       encodeStoredProbes({
         insufficientScopeProbe: { toolName: " ", scope: "orders:write" },
+      }),
+    ).toEqual({ promptOverrides: {} });
+  });
+
+  it("sends and reads each Tasks check's own tool only with the new checks flag", () => {
+    const probes: ConformanceProbes = {
+      tasksOverrides: {
+        "tasks-inline-result": { toolName: "finish", arguments: { a: 1 } },
+      },
+    };
+    const saved = {
+      "tasks-inline-result": { toolName: "finish", arguments: '{"a":1}' },
+    };
+    // Off, as on a backend that does not know the field: the key is absent.
+    expect(encodeStoredProbes(probes)).toEqual({ promptOverrides: {} });
+    expect(encodeStoredProbes(probes)).not.toHaveProperty("tasksOverrides");
+    expect(decodeStoredProbes({ tasksOverrides: saved })).toEqual({});
+    expect(encodeStoredProbes(probes, true).tasksOverrides).toEqual(saved);
+    expect(encodeStoredProbes({}, true).tasksOverrides).toEqual({});
+    expect(decodeStoredProbes({ tasksOverrides: saved }, true)).toEqual(probes);
+  });
+
+  it("does not save the missing Mcp-Name check's own field left on Not set", () => {
+    // The backend refuses a blank tool, which would fail the whole save.
+    expect(
+      encodeStoredProbes({
+        missingNameHeaderErrorCodeProbe: { toolName: "" },
       }),
     ).toEqual({ promptOverrides: {} });
   });
@@ -772,5 +814,100 @@ describe("S500's own input tool", () => {
     expect(probeInputStatus(id, { inputRequiredProbe })).toBe("set");
     // S501's own tool is not S500's.
     expect(probeInputStatus(id, { serverRequestsProbe })).toBe("missing");
+  });
+});
+
+describe("the missing Mcp-Name error code check's own tool", () => {
+  const S128 = "modern-missing-name-header-error-code";
+  const OUTPUT = "modern-tool-output-schema-conformant";
+  const toolCallProbe = { toolName: "weather" };
+  const missingNameHeaderErrorCodeProbe = { toolName: "hello" };
+
+  it("routes its tool separately from the output check's tool", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: { protocol: [S128, OUTPUT] },
+        probes: { toolCallProbe, missingNameHeaderErrorCodeProbe },
+      },
+      "2026-07-28",
+    );
+    expect(protocol).toMatchObject({
+      fixtures: { toolCalls: [toolCallProbe] },
+      missingNameHeaderErrorCodeProbe,
+    });
+  });
+
+  it("sends the output check's tool when it has none of its own", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: { protocol: [S128], protocolAdvice: [] },
+        probes: { toolCallProbe },
+      },
+      "2026-07-28",
+    );
+    expect(protocol).toEqual({
+      checkIds: [S128],
+      readinessIds: [],
+      fixtures: { toolCalls: [toolCallProbe] },
+    });
+  });
+
+  it("does not send the output check's tool when it has its own", () => {
+    // That tool reaches every check that reads the SDK's tool fixtures, so
+    // it is sent only for a check that calls it.
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: { protocol: [S128], protocolAdvice: [] },
+        probes: { toolCallProbe, missingNameHeaderErrorCodeProbe },
+      },
+      "2026-07-28",
+    );
+    expect(protocol).toEqual({
+      checkIds: [S128],
+      readinessIds: [],
+      missingNameHeaderErrorCodeProbe,
+    });
+  });
+
+  it("keeps the saved output tool when only this check ran, with its own tool", () => {
+    // The output tool was not sent, so the run must not change its saved pick.
+    expect(
+      probesAfterRun(
+        { toolCallProbe },
+        { missingNameHeaderErrorCodeProbe },
+        { protocol: [S128] },
+        "2026-07-28",
+      ),
+    ).toEqual({ toolCallProbe, missingNameHeaderErrorCodeProbe });
+  });
+
+  it("saves the output tool in use when this check ran with it", () => {
+    const draft = { toolCallProbe: { toolName: "echo" } };
+    expect(
+      probesAfterRun({ toolCallProbe }, draft, { protocol: [S128] }, "2026-07-28"),
+    ).toEqual(draft);
+  });
+
+  it("does not send its tool when it is not picked", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: { protocol: [OUTPUT] },
+        probes: { toolCallProbe, missingNameHeaderErrorCodeProbe },
+      },
+      "2026-07-28",
+    );
+    expect(protocol).not.toHaveProperty("missingNameHeaderErrorCodeProbe");
+    expect(protocol).toMatchObject({ fixtures: { toolCalls: [toolCallProbe] } });
+  });
+
+  it("does not send its tool on a 2025 run, where it does not apply", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: { protocol: [S128] },
+        probes: { missingNameHeaderErrorCodeProbe },
+      },
+      "2025-11-25",
+    );
+    expect(protocol).not.toHaveProperty("missingNameHeaderErrorCodeProbe");
   });
 });

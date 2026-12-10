@@ -83,9 +83,50 @@ it("uses the saved S494 tool over a local draft, including clearing", () => {
   expect(mergeConformanceInputs({ logProbe }, local)).toEqual({ logProbe });
 });
 
+it("uses the saved S128 tool over a local draft, including clearing", () => {
+  const toolCallProbe = { toolName: "weather" };
+  const local = {
+    toolCallProbe,
+    missingNameHeaderErrorCodeProbe: { toolName: "old" },
+  };
+  const shared = {
+    toolCallProbe,
+    missingNameHeaderErrorCodeProbe: { toolName: "hello" },
+  };
+  expect(mergeConformanceInputs(shared, local)).toEqual(shared);
+  expect(mergeConformanceInputs({ toolCallProbe }, local)).toEqual({
+    toolCallProbe,
+  });
+});
+
 it("uses the shared insufficient-scope tool over a local one", () => {
   const shared = { insufficientScopeProbe: { toolName: "saved", scope: "a" } };
   const local = { insufficientScopeProbe: { toolName: "local", scope: "b" } };
   expect(mergeConformanceInputs(shared, local)).toEqual(shared);
   expect(mergeConformanceInputs({}, local)).toEqual({});
+});
+
+it("with the new checks flag, uses the Tasks picks saved with the server over local ones, and local ones only while none are saved", () => {
+  const tasksProbe = { toolName: "job" };
+  const local: ConformanceProbes = {
+    tasksOverrides: { "tasks-inline-result": { toolName: "local" } },
+  };
+  const shared: ConformanceProbes = {
+    tasksProbe,
+    tasksOverrides: { "tasks-ttl-shape": { toolName: "saved" } },
+  };
+  expect(mergeConformanceInputs(shared, local, true)).toEqual(shared);
+  // Nothing saved yet: picks an older build kept in the browser carry over.
+  expect(mergeConformanceInputs({ tasksProbe }, local, true)).toEqual({
+    tasksProbe,
+    ...local,
+  });
+  expect(mergeConformanceInputs({ tasksProbe }, {}, true)).toEqual({
+    tasksProbe,
+  });
+  // Without the flag the picks on this browser win.
+  expect(mergeConformanceInputs(shared, local)).toEqual({
+    tasksProbe,
+    ...local,
+  });
 });
