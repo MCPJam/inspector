@@ -24,6 +24,7 @@ import {
   resultsByGoal,
   resultsProse,
   revisionFacts,
+  revisionProse,
   sessionFlow,
   sessionNames,
   sourceReadLabel,
@@ -204,7 +205,22 @@ describe("evaluation report sections", () => {
       ["Not captured at the end", "Test Client B"],
     ]);
     expect(testDataProse(report)).toBe(
-      "The sessions ran against a test account. Sessions created 1 record. Each record's name starts with mcpjam-run-1, so they can be found and deleted.",
+      "The sessions ran against a test account. The run created 1 record. Record prefix: mcpjam-run-1.",
+    );
+  });
+
+  it("counts a setup record shared by a client's sessions once", () => {
+    const report = acmeNotesReport();
+    const first = report.seeding.sessions[0]!;
+    report.seeding.sessions.push({ ...first, runId: "run-2" });
+    expect(testDataProse(report)).toContain("The run created 1 record.");
+  });
+
+  it("requires both revisions before comparing them", () => {
+    const report = acmeNotesReport();
+    const revisions = filled(report.revisions);
+    expect(revisionProse({ ...revisions, end: null })).toMatch(
+      /Too few revisions/,
     );
   });
 

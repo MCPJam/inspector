@@ -20,25 +20,16 @@ import {
   type EvaluationReportWaitingFor,
 } from "@mcpjam/sdk/contract";
 
-export const REPORT_SECTIONS = [
-  { n: 1, title: "Key findings" },
-  { n: 2, title: "Results by client" },
-  { n: 3, title: "Findings" },
-  { n: 4, title: "Tool errors by cause" },
-  { n: 5, title: "Session analysis" },
-  { n: 6, title: "Coverage" },
-  { n: 7, title: "Personas and goals" },
-  { n: 8, title: "Protocol conformance" },
-  { n: 9, title: "Server revision" },
-  { n: 10, title: "Test data and exclusions" },
-  { n: 11, title: "Methodology" },
-] as const;
-
-export type ReportSectionNumber = (typeof REPORT_SECTIONS)[number]["n"];
+import type { ReportSectionNumber } from "./evaluation-report-outline";
+export {
+  REPORT_SECTIONS,
+  type ReportSectionNumber,
+} from "./evaluation-report-outline";
 
 /** A written cross-reference: to a section, or to one numbered finding. */
 export type ReportRef =
-  { section: ReportSectionNumber } | { finding: string; section: 3 };
+  | { section: ReportSectionNumber }
+  | { finding: string; section: 3 };
 
 export function refText(ref: ReportRef): string {
   return "finding" in ref
@@ -327,7 +318,7 @@ export function sessionFlow(report: EvaluationReport): ReportFlow {
     const path = stages.map((stage) => {
       const label =
         stage === "goal"
-          ? (titles.get(run.caseId) ?? run.caseId)
+          ? (titles.get(run.caseId) ?? "Unknown goal")
           : (run.analysis[stage] ?? EVALUATION_REPORT_UNCLASSIFIED_LABEL);
       const id = `${stage}:${label}`;
       const node = nodes.get(id) ?? {
@@ -392,7 +383,9 @@ export function featureTestedBy(
   if (feature.surface !== "mcp") return "Not on the MCP server";
   if (!feature.tested) return "Not tested";
   const titles = new Map(report.cases.map((goal) => [goal.id, goal.title]));
-  return feature.caseIds.map((id) => titles.get(id) ?? id).join(", ");
+  return feature.caseIds
+    .map((id) => titles.get(id) ?? "Unknown goal")
+    .join(", ");
 }
 
 /** When a page was read, or why it wasn't. */
@@ -495,7 +488,7 @@ export function revisionFacts(
     .map(
       (row) =>
         report.clients.find((client) => client.id === row.clientId)?.name ??
-        row.clientId,
+        "Unknown client",
     );
   const rows: [string, string][] = [
     ["At launch", describe(revisions.launch)],
@@ -508,9 +501,11 @@ export function revisionFacts(
 }
 
 export function revisionProse(revisions: Revisions): string {
-  return revisions.changed
-    ? "MCPJam captured the server when the runs started and again as sessions ran. The server changed during the run, so later sessions may have read a different revision."
-    : "MCPJam captured the server when the runs started and again as sessions ran. It didn't change during the run.";
+  if (revisions.changed)
+    return "The server changed during the run. Sessions may have used different revisions.";
+  if (!revisions.launch || !revisions.end)
+    return "Too few revisions were captured to compare the start and end of the run.";
+  return "The recorded revisions match the revision at launch.";
 }
 
 // ── 10. Test data and exclusions ────────────────────────────────────────────
@@ -538,22 +533,22 @@ export function sessionNames(report: EvaluationReport): Map<string, string> {
 export function recordsByTool(
   report: EvaluationReport,
 ): { tool: string; count: number }[] {
-  const counts = new Map<string, number>();
+  const records = new Map<string, Set<string>>();
   for (const session of report.seeding.sessions) {
     for (const record of session.records) {
-      counts.set(record.tool, (counts.get(record.tool) ?? 0) + 1);
+      const ids = records.get(record.tool) ?? new Set<string>();
+      ids.add(record.id);
+      records.set(record.tool, ids);
     }
   }
-  return [...counts]
-    .map(([tool, count]) => ({ tool, count }))
+  return [...records]
+    .map(([tool, ids]) => ({ tool, count: ids.size }))
     .sort((a, b) => b.count - a.count);
 }
 
 export function testDataProse(report: EvaluationReport): string {
-  const records = report.seeding.sessions.reduce(
-    (n, session) => n + session.records.length,
-    0,
-  );
+  // Multiple sessions on a client can share the same setup records.
+  const records = recordsByTool(report).reduce((n, row) => n + row.count, 0);
   const prefixes = [
     ...new Set(
       report.seeding.sessions.flatMap((session) =>
@@ -567,9 +562,9 @@ export function testDataProse(report: EvaluationReport): string {
       : "The reviewer said the connected account isn't a test account.",
     records === 0
       ? "No session created a record."
-      : `Sessions created ${plural(records, "record")}.`,
-    prefixes.length === 1
-      ? `Each record's name starts with ${prefixes[0]}, so they can be found and deleted.`
+      : `The run created ${plural(records, "record")}.`,
+    records > 0 && prefixes.length === 1
+      ? `Record prefix: ${prefixes[0]}.`
       : "",
   ]
     .filter(Boolean)
@@ -742,12 +737,15 @@ export function keyFindings(
   }
   const suites = conformanceSuites(report);
   const failed = suites.reduce((n, suite) => n + suite.failed, 0);
+  const assessed = suites.reduce((n, suite) => n + suite.applicable, 0);
   if (suites.length > 0) {
     items.push({
       text:
-        failed === 0
-          ? "Every applicable protocol conformance check passed."
-          : `${plural(failed, "protocol conformance check")} failed.`,
+        assessed === 0
+          ? "No protocol conformance check recorded a pass or fail."
+          : failed === 0
+            ? "Every assessed protocol conformance check passed."
+            : `${plural(failed, "protocol conformance check")} failed.`,
       ref: { section: 8 },
     });
   }
