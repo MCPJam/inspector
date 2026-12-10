@@ -251,6 +251,7 @@ export async function handleReportsBearer(
   };
   setRequestLocal(c, "reportsGrant", {
     organizationId: grant.organizationId,
+    ...route,
     bearer,
   });
   await next();

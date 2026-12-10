@@ -353,6 +353,31 @@ describe("launchJourneyRun", () => {
     expect(startRunMock).not.toHaveBeenCalled();
   });
 
+  it("binds the detached runner to the accepted run and never provisions a replay", async () => {
+    const execution = vi.fn(async () => "single-run-token");
+    const bindJourneyBearer = vi.fn(async () => execution);
+    const deps = { ...DEPS, bindJourneyBearer };
+    createRunMock.mockResolvedValueOnce(created()).mockResolvedValueOnce(created({ deduped: true }));
+    await launchJourneyRun(deps, INPUT);
+    await settle();
+    expect(bindJourneyBearer).toHaveBeenCalledWith({ projectId: "proj_1", runId: "run_1" });
+    expect(createRunMock.mock.calls[0]![1]).toBe("create-jwt");
+    expect(await startRunMock.mock.calls[0]![0].getBearer()).toBe("single-run-token");
+    await launchJourneyRun(deps, INPUT);
+    expect(bindJourneyBearer).toHaveBeenCalledTimes(1);
+    expect(startRunMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("ends an accepted run when permission for its runner cannot be established", async () => {
+    createRunMock.mockResolvedValue(created());
+    const bindJourneyBearer = vi.fn(async () => { throw new Error("Run grant unavailable"); });
+    await expect(launchJourneyRun({ ...DEPS, bindJourneyBearer }, INPUT)).rejects.toThrow("Run grant unavailable");
+    expect(finalizeMock).toHaveBeenCalledWith("https://convex.test", "run-jwt", expect.objectContaining({
+      projectId: "proj_1", runId: "run_1", terminalStatus: "failed", errorCode: "report_run_lease_unavailable",
+    }));
+    expect(startRunMock).not.toHaveBeenCalled();
+  });
+
   it("forwards a backend 4xx as a caller-facing error, not a 500", async () => {
     createRunMock.mockRejectedValue(
       new SwarmAgentError(400, "This journey has no hosts", "bad request")
