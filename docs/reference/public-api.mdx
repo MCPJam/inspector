@@ -236,14 +236,27 @@ to be tuned during the preview.
 
 Other `429`s, the per-minute brakes and daily budgets described with the
 endpoints below, carry `Retry-After` whenever the refusal knows when it
-lifts and waiting is the right step (for example, per-minute rate limits or
-transient in-flight credit holds with `recovery.action: "wait"`). Credit and
-spend-budget `429` responses with a concrete recovery step (`buy_credits`,
-`upgrade_plan`, `raise_budget`, `ask_admin`, or `contact_support`)
-intentionally omit `Retry-After` and set `isRetryable: false`; read `recovery`
-(with any reset timestamp in `recovery.resetAt`) instead of backing off and
-retrying. For other `429` responses without `Retry-After`, apply your own
-backoff and **never** block waiting for a header that may not come.
+lifts and waiting is the right step (for example, per-minute rate limits,
+transient in-flight credit holds with `refusalReason: "holds_committed"` and a
+15-second `Retry-After`, or callers without plan/org facts such as guests on
+`allowance_exhausted` where `recovery.action` is `"wait"` and `isRetryable` is
+`true`).
+
+Credit and spend-budget `429` responses with a concrete recovery step
+(`buy_credits`, `upgrade_plan`, `raise_budget`, `ask_admin`, or
+`contact_support`) intentionally omit `Retry-After` and set
+`isRetryable: false`; read the top-level `recovery` object
+(`{ version: 1, reason, action, actor, url?, plan?, resetAt? }`, where
+`resetAt` is Unix epoch milliseconds when present) instead of backing off and
+retrying. Note the envelope difference: hosted model/stream refusals put prose
+in top-level `error` alongside `isRetryable`, `retryAfter`, `refusalReason?`,
+and `recovery`, whereas `/api/v1` spend/fee refusals keep `{ code, message, details }`
+with top-level `recovery` when applicable. See
+[Out of MCPJam credits](/troubleshooting/error-codes#out-of-mcpjam-credits) for
+the full plan, role, and reason mapping (including `actor: "owner_or_admin"`
+forwarding and locked wallets). For other `429` responses without `Retry-After`,
+apply your own backoff and **never** block waiting for a header that may not
+come.
 
 ## Endpoints
 
@@ -267,6 +280,7 @@ and an interactive playground) under **Endpoints** in the sidebar.
 | `POST /projects/{projectId}/clients/{client}/servers` | Replace the client's server attachments (a replacement; omitted servers are detached) |
 | `POST /projects/{projectId}/clients/{client}/duplicate` | Copy a client's current config into a new client |
 | `GET /chat-sessions` | Chat sessions (`?projectId=&status=&limit=&before=`) |
+| `GET /projects/{projectId}/tool-errors` | Grouped failed tool calls for a swarm run or eval run (`?swarmRunId=` or `?evalRunId=`) |
 
 **Project environments**: the named execution bundles (one host, optionally a
 standalone server group) that eval suites and goals run against. Reads need

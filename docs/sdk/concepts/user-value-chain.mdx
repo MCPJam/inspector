@@ -26,16 +26,16 @@ Four of the six. Every [predicate](/sdk/reference/eval-reporting#predicate-gate)
 | Connection | none |
 | Discovery | `toolDescriptionsPresent`, `toolAnnotationsPresent`, `toolNamesUnique`, `noDeprecatedToolExposed`, `toolInputSchemasWellFormed`, `toolOutputSchemasPresent` |
 | Selection | 9 |
-| Tool call | 2 |
-| Response | 7 |
-| User value | 9 |
+| Tool call | 3 |
+| Response | 9 |
+| User value | 10 |
 
 **Connection, Discovery, Tool call, and Response each carry a built-in runner check.** The runner measures these four stages on every iteration whether or not you author anything there. Each check appears on the scorecard with a **Built-in** badge; it reports what the stage analysis decided, in the same Expected / Actual form as your evaluators, but it never gates a trial and is never a score row.
 
 - **Connection**: passes when the session initializes; fails when the configured server was reached but initialize failed.
 - **Discovery**: passes when tools/list succeeds; fails when listing tools failed. Discovery also supports optional catalog assertions (six kinds) that inspect the raw per-server catalog before deduplication.
-- **Tool call**: passes when the call returned a result; fails when the call never produced one (protocol error) or when a failed call sent arguments that broke the tool's input schema (`invalidArguments`). Present on the scorecard when the case gives the runner a call to measure or when a failed call breaks an input schema.
-- **Response**: passes when the result came back without a tool error; fails when the server reported a tool error whose arguments did not break the tool's input schema. Present only when the case implies a measurable response.
+- **Tool call**: passes when the call returned a result; fails with `protocolError` when the call never produced one (JSON-RPC or transport error) or with `invalidArguments` when a failed call sent arguments that broke the tool's top-level `inputSchema`. Present on the scorecard when the case gives the runner a call to measure (such as `expectedToolCalls`, an authored Tool call predicate, or an open chat expectation) or when a failed call breaks an input schema (`invalidArguments`). A `protocolError` without an authored or open call expectation does not turn Tool call on by itself. To fix `invalidArguments`, compare the recorded argument paths against the tool's `inputSchema`: if the schema is right, make the parameter descriptions state the limit or type it enforces; if the handler can accept the value, relax the schema.
+- **Response**: passes when the result came back without a tool error; fails with `toolError` when the server reported a tool error whose arguments did not break the tool's input schema. Present only when the case implies a measurable response (or observes a server-reported tool error).
 
 When a stage fails for an evaluator's reason (a required assertion, a rejected argument, a widget that did not render) the runner check for that stage stays undecided rather than also showing failed. The failure already has its evaluator's row; two red rows for one failure would read as two failures.
 
@@ -68,7 +68,7 @@ Coverage is the question the six links exist to answer, and it is easy to write 
 
 A case with `toolCalledWith`, `noToolErrors` and `responseContains` measures Selection, Response and User value. It says nothing about Tool call, whether the arguments the model sent were valid against the tool's own schema (the built-in runner check inspects top-level input schemas only on failed calls, not passing ones), and has no authored Discovery assertions. Connection, Discovery, Tool call, and Response each show their built-in runner check, but a runner check is not an authored assertion: it reports what the stage analysis decided and never closes the gap a predicate would fill.
 
-To cover Tool call, add `argumentsMatchToolSchema` for arguments that are valid against the tool's schema, or `toolInputMatches` for input that carries what the request asked for; every pattern matching within one call, with `min` and `max` counting matching calls. On its own, a `toolInputMatches` whose tool was never called also files at Tool call; pair it with `toolCalledWith` so that case fails at Selection first. Its output-side twin, `toolResultMatches`, files at Response: every pattern within one result, with `min` and `max` counting matching results. To inspect catalog metadata, configure Discovery assertions and read their evaluator rows alongside the runner check.
+To cover Tool call, add `argumentsMatchToolSchema` for full JSON Schema validation (including nested properties) on both passing and failing calls, or `toolInputMatches` for input that carries what the request asked for; every pattern matching within one call, with `min` and `max` counting matching calls. On its own, a `toolInputMatches` whose tool was never called also files at Tool call; pair it with `toolCalledWith` so that case fails at Selection first. Its output-side twin, `toolResultMatches`, files at Response: every pattern within one result, with `min` and `max` counting matching results. To inspect catalog metadata, configure Discovery assertions and read their evaluator rows alongside the runner check.
 
 Two habits keep coverage honest:
 

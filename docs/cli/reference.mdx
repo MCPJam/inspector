@@ -2745,16 +2745,29 @@ A turn whose spans could not be read reports `spansUnavailable: true` rather tha
 
 ### `cloud sessions tool-errors`
 
-Group the failed tool calls of a swarm run or an eval run by client, server, tool, failure stage, and cause, with one example call per group. Open an example's session with `cloud sessions trace --session <sessionId>`.
+Group the failed tool calls of a swarm run or an eval run by client, server, tool, failure stage, and cause, with one example call per group. Open an example's session with `mcpjam cloud sessions trace --session <sessionId>` (using `example.sessionId` from any group; this works for both swarm sessions and eval-run iterations). Backed by [Get a run's tool errors](/api-reference/chat-sessions/get-a-runs-tool-errors).
 
-Reads every page (up to 200 sessions per page) and merges them by default; if a page omits groups past its 200-group cap, `countsExact` is `false` and the merged counts are lower bounds. Pass `--single-page` to print one page (whose counts cover only its sessions) and its `nextCursor`.
+Reads every page (up to 200 sessions or eval iterations per page) and merges them by default; pass `--cursor` without `--single-page` to start from that cursor and merge all remaining pages through the end. When merging multiple pages, if any page omits groups past its 200-group cap (`groupsOmitted > 0`), `countsExact` is `false` and the merged counts are lower bounds. Pass `--single-page` to print one page (whose counts cover only that page's sessions, so `countsExact` is `true` for that page) and its `nextCursor`.
+
+Output JSON includes `{ project, pages, run, groups, groupsOmitted, countsExact, coverage, nextCursor? }`, where each item in `groups` carries `example.sessionId`.
+
+```bash
+# Merge all pages for a swarm run
+mcpjam cloud sessions tool-errors --swarm-run <swarmRunId> --project <id-or-name>
+
+# Read a single page of 50 eval iterations from a cursor
+mcpjam cloud sessions tool-errors --eval-run <evalRunId> --session-limit 50 --cursor <cursor> --single-page --project <id-or-name>
+
+# Inspect an example session from the output
+mcpjam cloud sessions trace --session <exampleSessionId> --project <id-or-name>
+```
 
 | Flag | Description |
 |------|-------------|
-| `--swarm-run <swarmRunId>` | Read the sessions of this swarm run. Exactly one of `--swarm-run` or `--eval-run` is required. |
-| `--eval-run <evalRunId>` | Read the iterations of this eval run. Exactly one of `--swarm-run` or `--eval-run` is required. |
-| `--session-limit <n>` | Sessions to read per page (1–200, default 200) |
-| `--cursor <cursor>` | Start from this page's `nextCursor` |
+| `--swarm-run <swarmRunId>` | Read the sessions of this swarm run. Mutually exclusive with `--eval-run`; exactly one is required. |
+| `--eval-run <evalRunId>` | Read the iterations of this eval run. Mutually exclusive with `--swarm-run`; exactly one is required. |
+| `--session-limit <n>` | Sessions (or eval iterations for `--eval-run`) to read per page (1–200, default 200) |
+| `--cursor <cursor>` | Start from this page's `nextCursor` (merges all remaining pages unless `--single-page` is also passed) |
 | `--single-page` | Print one page (whose counts cover only its sessions) and its `nextCursor` |
 | `--project <id-or-name>` | Project name or ID (defaults to the most recently updated project) |
 

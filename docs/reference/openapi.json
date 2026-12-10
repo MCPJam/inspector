@@ -2428,7 +2428,8 @@
                   "idempotencyKey": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 256
+                    "maxLength": 256,
+                    "description": "Write-idempotency key. A repeat call with the same key (same actor and suite) returns the existing run instead of creating a second one, except when the prior run failed before starting with internal stop reason `platform_fee_required` (retrying after funding starts a fresh run). The `Idempotency-Key` header carries the same value and wins over this field. Without an explicit key, identical launches within the 30-second keyless dedupe window also return the existing run (skipping `platform_fee_required` runs)."
                   }
                 }
               }
@@ -2460,7 +2461,8 @@
                       "type": "string"
                     },
                     "deduped": {
-                      "type": "boolean"
+                      "type": "boolean",
+                      "description": "Present and true when this request replayed an existing run instead of starting a new one (via an explicit `idempotencyKey` / `Idempotency-Key` header hit or the 30-second keyless dedupe window). Omitted on a fresh launch, including when replacing a prior run that failed before starting with internal stop reason `platform_fee_required`."
                     },
                     "rerunOfRunId": {
                       "type": "string"
@@ -3916,7 +3918,7 @@
         "operationId": "createEvalRunGroup",
         "tags": ["Eval runs"],
         "summary": "Launch one run per target as a group (async)",
-        "description": "Launches ONE run per target (attached project environments, or attached named hosts) under a single **server-minted** `runGroupId`, then detaches execution and responds `202` with a per-target receipt.\n\nThis is the only endpoint with grouped-launch semantics. `POST /eval-runs` also accepts a `runGroupId`, but purely as a display label: it groups sibling rows in the UI and gives N separate launches no group treatment. Here the server bounds the fan-out (max 10 targets), validates EVERY target before launching any of them (an unattached target, a heterogeneous target list, or a target whose host selects an unavailable harness returns `400` with zero runs started), and holds exactly ONE organization concurrency slot for the whole group: released only when the last sibling finishes.\n\nTargets fan out along ONE axis: all `environmentId` or all `namedHostId`, never a mix. Duplicates are deduplicated by id, preserving order.\n\nA per-target failure does NOT abort its siblings, so read `outcome` rather than treating the `202` as \"everything started\": `started` means every target launched, `partial` means some did, `failed` means none did.\n\nSend `Idempotency-Key` (or `idempotencyKey`) to make the launch replayable: the group id is DERIVED from the key, and each target carries a run key derived from that, so a retry after a crash mid-launch returns the original run ids instead of double-launching the targets that already started.\n\n`x-mcpjam-launcher` and `x-mcpjam-ci` are read once and applied to EVERY sibling: one fan-out is one launch by one process, so the targets badge identically.",
+        "description": "Launches ONE run per target (attached project environments, or attached named hosts) under a single **server-minted** `runGroupId`, then detaches execution and responds `202` with a per-target receipt.\n\nThis is the only endpoint with grouped-launch semantics. `POST /eval-runs` also accepts a `runGroupId`, but purely as a display label: it groups sibling rows in the UI and gives N separate launches no group treatment. Here the server bounds the fan-out (max 10 targets), validates EVERY target before launching any of them (an unattached target, a heterogeneous target list, or a target whose host selects an unavailable harness returns `400` with zero runs started), and holds exactly ONE organization concurrency slot for the whole group: released only when the last sibling finishes.\n\nTargets fan out along ONE axis: all `environmentId` or all `namedHostId`, never a mix. Duplicates are deduplicated by id, preserving order.\n\nA per-target failure does NOT abort its siblings, so read `outcome` rather than treating the `202` as \"everything started\": `started` means every target launched, `partial` means some did, `failed` means none did.\n\nSend `Idempotency-Key` (or `idempotencyKey`) to make the launch replayable: the group id is DERIVED from the key, and each target carries a run key derived from that, so a retry after a crash mid-launch returns the original run ids instead of double-launching the targets that already started — except targets whose prior run failed before starting with internal stop reason `platform_fee_required`, which are skipped by both explicit-key and 30-second keyless dedupe lookup so retrying after funding starts a fresh run (`deduped` omitted).\n\n`x-mcpjam-launcher` and `x-mcpjam-ci` are read once and applied to EVERY sibling: one fan-out is one launch by one process, so the targets badge identically.",
         "parameters": [
           {
             "$ref": "#/components/parameters/evalVocabularyHeader"
@@ -19751,7 +19753,7 @@
           "idempotencyKey": {
             "type": "string",
             "maxLength": 256,
-            "description": "Write-idempotency key. A repeat call with the same key (same actor and suite) returns the EXISTING run instead of creating and billing a second one, except when the prior run failed before starting with `stopReason: \"platform_fee_required\"` (retrying with the same key after funding starts a fresh run). The `Idempotency-Key` header carries the same value and WINS over this field: it is the transport-level channel unattended clients control, whereas a body key could be shaped by model output."
+            "description": "Write-idempotency key. A repeat call with the same key (same actor and suite) returns the EXISTING run instead of creating and billing a second one, except when the prior run failed before starting with internal stop reason `platform_fee_required` (an unpaid platform fee; `stopReason` is internal and not a field on `EvalRun`, so retrying with the same key after funding starts a fresh run). The `Idempotency-Key` header carries the same value and WINS over this field: it is the transport-level channel unattended clients control, whereas a body key could be shaped by model output."
           },
           "sourceHash": {
             "type": "string",
@@ -19915,7 +19917,7 @@
           "idempotencyKey": {
             "type": "string",
             "maxLength": 256,
-            "description": "Makes the whole launch replayable. The `runGroupId` is DERIVED from this key and each target's run key is derived from that, so a retry after a crash mid-launch returns the original run ids rather than double-launching the targets that already started. Targets whose prior run failed before starting with `stopReason: \"platform_fee_required\"` are not replayed and start a fresh run on retry. The `Idempotency-Key` header carries the same value and wins over this field."
+            "description": "Makes the whole launch replayable. The `runGroupId` is DERIVED from this key and each target's run key is derived from that, so a retry after a crash mid-launch returns the original run ids rather than double-launching the targets that already started. Targets whose prior run failed before starting with internal stop reason `platform_fee_required` (not exposed as a field on `EvalRun`) are not replayed and start a fresh run on retry. Without an explicit key, each target uses the same 30-second keyless dedupe window (also skipping `platform_fee_required` runs). The `Idempotency-Key` header carries the same value and wins over this field."
           },
           "ephemeralEnvironment": {
             "type": "boolean",
@@ -20018,7 +20020,7 @@
                 },
                 "deduped": {
                   "type": "boolean",
-                  "description": "Present and true when this target REPLAYED an existing run instead of starting one. A replayed run is not executed again, so the target costs no further credits. Absent on a fresh launch, including when replacing a prior run that failed before starting with `stopReason: \"platform_fee_required\"`."
+                  "description": "Present and true when this target REPLAYED an existing run instead of starting one (via an explicit `idempotencyKey` / `Idempotency-Key` header hit or the 30-second keyless dedupe window). A replayed run is not executed again, so the target costs no further credits. Absent on a fresh launch, including when replacing a prior run that failed before starting with internal stop reason `platform_fee_required`."
                 },
                 "servers": {
                   "type": "array",
@@ -20123,7 +20125,7 @@
           },
           "deduped": {
             "type": "boolean",
-            "description": "Present and true when this request REPLAYED an existing run instead of starting one (an idempotency-key hit, or the short keyless dedupe window). A replayed run is not executed again, so no further credits are spent; read `status` for what that run actually is. Absent on a fresh launch, including when replacing a prior run that failed before starting with `stopReason: \"platform_fee_required\"` (which is skipped by both idempotency-key and keyless dedupe lookup)."
+            "description": "Present and true when this request REPLAYED an existing run instead of starting one (an idempotency-key hit, or the 30-second keyless dedupe window matching the same actor, suite, and resolved run configuration). A replayed run is not executed again, so no further credits are spent; read `status` for what that run actually is. Absent on a fresh launch, including when replacing a prior run that failed before starting with internal stop reason `platform_fee_required` (which is skipped by both idempotency-key and 30-second keyless dedupe lookup)."
           },
           "runGroupId": {
             "type": "string",
@@ -37445,7 +37447,7 @@
         }
       },
       "RateLimited": {
-        "description": "Per-key rate limit exceeded (60 requests/minute sustained, bursts up to 10). Honor `Retry-After` and back off with jitter.",
+        "description": "Rate limit or spend/credit refusal. Per-key rate limits (60 requests/minute sustained, bursts up to 10) and `wait` refusals (such as transient in-flight credit holds with `refusalReason: \"holds_committed\"` and a 15-second delay) include `Retry-After` and should be retried after that delay with jitter. Credit and spend-budget `429` refusals with a concrete recovery step (`buy_credits`, `upgrade_plan`, `raise_budget`, `ask_admin`, or `contact_support`) intentionally omit `Retry-After`, set `isRetryable: false`, and return a top-level `recovery` object (`{ version: 1, reason, action, actor, url?, plan?, resetAt? }`, with `resetAt` in Unix epoch milliseconds) — follow `recovery` instead of retrying.",
         "headers": {
           "Retry-After": {
             "description": "Seconds to wait before retrying.",

@@ -728,10 +728,7 @@ and general codes, the account's own allowance is spent.
 `provider/mcpjam_limit_insufficient` means the balance is not empty but is below
 what the request could cost. Which allowance depends on the plan: free accounts
 share a daily bucket per organization, paid plans spend a monthly allowance that
-renews with the billing period.
-
-`provider/mcpjam_limit_insufficient` means the balance is not empty but is below
-what the request could cost. MCPJam reserves a request's worst-case cost before
+renews with the billing period. MCPJam reserves a request's worst-case cost before
 it runs, so a cheaper model or a shorter conversation can fit where this one did
 not.
 
@@ -742,6 +739,22 @@ not.
 - **Paid plan (member)**: The dialog shows a **Request credits** link to email an organization owner.
 - Add your own API key under **Settings → LLM Providers** for chat (BYOK does not cover Swarm, Evals, or other MCPJam-billed features).
 - If your organization uses its own keys for all AI features, model tokens are billed by its providers instead; see [Organization AI key policy](#organization-ai-key-policy).
+
+**Programmatic `recovery` contract (`429` spend refusals)**
+
+Hosted model and stream spend refusals return HTTP `429` with top-level `{ ok: false, code, error, details, isRetryable, retryAfter, refusalReason?, recovery }`. Public API (`/api/v1`) spend/fee refusals return the canonical `{ code, message, details }` envelope (`429 RATE_LIMITED` for spend budget, `403 FORBIDDEN` for `platform_fee_required`) with top-level `recovery` when applicable.
+
+`recovery` has shape `{ version: 1, reason, action, actor, url?, plan?, resetAt? }`, where `actor` is `"caller" | "owner_or_admin" | "support"` (`"owner_or_admin"` means a non-billing member should forward `recovery.url` to an owner or admin) and `resetAt` is a Unix epoch timestamp in milliseconds (`number`) when present.
+
+| Situation | `refusalReason` / `recovery.reason` | `recovery.action` | `recovery.actor` | `isRetryable` | `Retry-After` & reset time |
+|---|---|---|---|---|---|
+| Free plan (owner/admin/member) | `allowance_exhausted` / `insufficient_for_request` | `upgrade_plan` | `caller` (billing manager) or `owner_or_admin` (member) | `false` | `Retry-After` omitted; reset time omitted from error prose, available in `recovery.resetAt` |
+| Paid plan out of credits | `allowance_exhausted` / `insufficient_for_request` | `buy_credits` | `caller` (owner/admin) or `owner_or_admin` (member) | `false` | `Retry-After` omitted; reset time omitted from error prose, available in `recovery.resetAt` |
+| Organization spend budget reached | `budget_reached` | `raise_budget` | `caller` (owner/admin) or `owner_or_admin` (member) | `false` | `Retry-After` omitted; no reset time |
+| Invoiced / custom plan (no self-serve top-up or upgrade) | `allowance_exhausted` / `insufficient_for_request` | `contact_support` (billing manager) or `ask_admin` (member) | `support` or `owner_or_admin` | `false` | `Retry-After` omitted; any reset time in `recovery.resetAt` |
+| Locked wallet (disputed payment) | `wallet_locked` | `contact_support` | `support` | `false` | `Retry-After` omitted; no reset time |
+| Transient in-flight credit holds | `holds_committed` | `wait` | `caller` | `true` | `Retry-After: 15` (15-second delay); `recovery.resetAt` set (`now + 15s`) |
+| Guest / caller without plan or org facts | `allowance_exhausted` (or shared free allowance pause) | `wait` | `caller` | `true` | `Retry-After` sent; retry window in error prose and `recovery.resetAt` when known |
 
 **Swarm and Eval runs**
 
@@ -758,14 +771,13 @@ When credits run out during a Swarm or Eval run, blocked work stops and you rece
 
 ### Credits temporarily held
 
-A swarm session can stop with **Credits temporarily held**. The balance is not
-empty: other requests from your organization were in flight and held the
-remaining credits until they finish. No credit prompt opens for it and nothing
-needs buying.
+Any credit-checked call (including swarm sessions, evals, and hosted model calls) can stop with **Credits temporarily held** (`refusalReason: "holds_committed"`). The balance is not empty: other requests from your organization were in flight and held the remaining credits until they finish. No credit prompt opens for it and nothing needs buying.
+
+Programmatically, this returns HTTP `429` with `recovery.action: "wait"`, `isRetryable: true`, `Retry-After: 15` (15-second delay), and `recovery.resetAt` set 15 seconds ahead (see the [Programmatic `recovery` contract](#out-of-mcpjam-credits) above).
 
 **Next steps**
-- Run the session again once your other sessions have finished.
-- Start fewer sessions at once if it keeps happening.
+- Wait 15 seconds (or honor `Retry-After`) and run the request or session again once your other requests finish.
+- Start fewer concurrent requests or sessions if it keeps happening.
 
 ### Provider failed fallback not permitted
 
@@ -787,9 +799,9 @@ a result never silently comes from a different provider than the one recorded.
 The shared free allowance is exhausted or temporarily paused. This limit applies across free usage, not just your account, so it can appear even when your own allowance is untouched.
 
 **Next steps**
-- Follow the recovery step in the error message and `recovery` object (for example, upgrading from Free to Pro or buying credits on a paid plan; Free organizations cannot buy credits directly).
-- If `recovery.action` is `wait`, wait until the reset time (`Retry-After` / `recovery.resetAt`).
-- If a reset time applies on a refusal with a concrete recovery step, check `recovery.resetAt` — those refusals omit the reset time from error prose and omit `Retry-After`.
+- Follow the recovery step in the error message and `recovery` object (for example, upgrading from Free to Pro; Free organizations cannot buy credits directly). See the [Programmatic `recovery` contract](#out-of-mcpjam-credits) for the full `recovery` schema and plan/role mapping.
+- If `recovery.action` is `wait` (for example, guests or callers without plan/org facts), wait until the reset time (`Retry-After` / `recovery.resetAt`; `isRetryable` is `true` and error prose includes the retry window).
+- If a reset time applies on a refusal with a concrete recovery step, check `recovery.resetAt` (Unix epoch milliseconds) — those refusals set `isRetryable: false` and omit the reset time from error prose and omit `Retry-After`.
 - Add your own API key under **Settings → LLM Providers** for chat.
 
 ### Account suspended
