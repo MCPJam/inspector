@@ -301,6 +301,10 @@ export interface ExtensionTasksFixtureOptions {
     silent?: boolean;
     /** Keep the stream open after the notifications instead of closing it. */
     keepOpen?: boolean;
+    /** Wait this long after the acknowledgment before sending the notifications. */
+    notificationsAfterMs?: number;
+    /** Answer the first declared listen with a 401, as an expired token would. */
+    unauthorizedFirst?: boolean;
   };
   /** Task ids handed out, in order. Default `ext-task-1`, `ext-task-2`, … */
   taskIds?: string[];
@@ -621,6 +625,7 @@ export async function serveExtensionTasksFixture(
   const received: ReceivedRequest[] = [];
   const store = new Map<string, TaskEntry>();
   const refusedFirstGet = new Set<string>();
+  let declaredListens = 0;
   const order: string[] = [];
   const reservedIds = [...(options.taskIds ?? [])];
   let idCounter = 0;
@@ -1029,6 +1034,15 @@ export async function serveExtensionTasksFixture(
         declaresTasksExtension(message.params)
       ) {
         const stream = options.taskListenStream;
+        declaredListens += 1;
+        if (stream.unauthorizedFirst && declaredListens === 1) {
+          res
+            .writeHead(401, {
+              "www-authenticate": 'Bearer error="invalid_token"',
+            })
+            .end();
+          return;
+        }
         const meta = { "io.modelcontextprotocol/subscriptionId": message.id };
         const write = (body: Record<string, unknown>) =>
           res.write(
@@ -1049,12 +1063,25 @@ export async function serveExtensionTasksFixture(
             _meta: meta,
           },
         });
-        for (const note of stream.notifications ?? []) {
-          write({ method: note.method, params: { ...note.params, _meta: meta } });
-        }
-        if (stream.keepOpen) return;
-        write({ id: message.id, result: { resultType: "complete", _meta: meta } });
-        res.end();
+        const rest = () => {
+          // The client may have closed the stream while the notifications waited.
+          if (res.destroyed) return;
+          for (const note of stream.notifications ?? []) {
+            write({
+              method: note.method,
+              params: { ...note.params, _meta: meta },
+            });
+          }
+          if (stream.keepOpen) return;
+          write({
+            id: message.id,
+            result: { resultType: "complete", _meta: meta },
+          });
+          res.end();
+        };
+        if (stream.notificationsAfterMs)
+          setTimeout(rest, stream.notificationsAfterMs);
+        else rest();
         return;
       }
 
