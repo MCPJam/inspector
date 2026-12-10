@@ -55,7 +55,7 @@ function SearchOutcomeNotice({ report }: { report: ReportView }) {
       <Alert layout="detailed" tone="warning" data-testid="search-by-hand">
         <TriangleAlert data-slot="alert-icon" aria-hidden />
         <AlertTitle className="text-sm">
-          Couldn't search {linkLabel(report.website)}
+          Add the features from {linkLabel(report.website)} by hand
         </AlertTitle>
         <AlertDescription className="text-sm text-foreground">
           {inventory.outcomeReason ? `${inventory.outcomeReason} ` : null}
@@ -284,7 +284,7 @@ export function InventoryEditor({
                     : "Removed from the inventory"
                 }
               >
-                Only pages the search didn't read describe it:{" "}
+                Check this feature against the unread pages{" "}
                 {row.sources.map((source) => linkLabel(source.url)).join(", ")}.
               </DecisionItem>
             ))}
