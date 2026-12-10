@@ -3,7 +3,8 @@ import { namesTasksExtension, errorCode } from "./metadata.js";
 import { isTasksToolCheck, taskCheckUsesInput } from "./types.js";
 import { canDeclareTasksExtension } from "../mcp-client-manager/task-input-driver.js";
 
-import type { RpcLogEvent } from "../mcp-client-manager/index.js";
+import type { RpcLogEvent, RpcLogger } from "../mcp-client-manager/index.js";
+import { createDefaultRpcLogger } from "../mcp-client-manager/transport-utils.js";
 
 import { MCP_TASKS_EXTENSION_ID } from "../mcp-client-manager/tasks-dispatch.js";
 
@@ -98,10 +99,17 @@ export class TaskGroupRunner extends TaskOperations {
     // {@link readRawTaskResponse}. Captured once, used by both creation checks.
     const received: unknown[] = [];
 
+    // The host's own logger, found the way `MCPClientManager` finds it, so a
+    // caller that only set `logJsonRpc` still gets its console log.
+    const hostRpcLogger: RpcLogger | undefined =
+      this.config.serverConfig.rpcLogger ??
+      (this.config.serverConfig.logJsonRpc
+        ? createDefaultRpcLogger()
+        : undefined);
     const captureRpc = (event: RpcLogEvent) => {
       if (event.direction === "send") sent.push(event.message);
       else received.push(event.message);
-      this.config.serverConfig.rpcLogger?.(event);
+      hostRpcLogger?.(event);
     };
 
     // Hoisted above the `try` so the connection-failure path can stamp it too.
@@ -124,10 +132,14 @@ export class TaskGroupRunner extends TaskOperations {
       inputAnswers,
       legacyAnswersUsed && answersNeedPin(this.config)
     );
-    const serverConfig = serverConfigForAnswers(
-      this.config.serverConfig,
-      inputAnswers
-    );
+    // `captureRpc` must be the connection's logger. The client uses a logger
+    // on the config instead of its default one (CLI `--rpc` sets one), and
+    // then the checks would see no frame. `captureRpc` passes each frame on
+    // to the host's logger, so the host still gets every one.
+    const serverConfig = {
+      ...serverConfigForAnswers(this.config.serverConfig, inputAnswers),
+      rpcLogger: captureRpc,
+    };
     try {
       return await withTasksClient(
         serverConfig,

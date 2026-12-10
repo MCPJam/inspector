@@ -34,10 +34,13 @@ export async function observeTaskStates(
   }
   if (!createdTaskId) {
     // The server may answer the call directly. No task was made, so there is
-    // no task state to read.
+    // no task state to read. A call that threw is not such an answer: `noTask`
+    // reports the failure, or the login it needs.
     return {
       verdict:
-        isRecord(creationResult) && creationResult.isError !== true
+        isRecord(creationResult) &&
+        !(creationResult instanceof Error) &&
+        creationResult.isError !== true
           ? notApplicable(
               id,
               "the tool answered with a plain result and made no task, so there was no task to check"

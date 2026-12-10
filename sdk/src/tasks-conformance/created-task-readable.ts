@@ -114,11 +114,13 @@ export function createdTaskReadableResult(input: {
   }
   if (!createdTaskId || !read) {
     // The server may answer the call directly. No task was returned, so there
-    // is no task to read.
+    // is no task to read. A call that threw is not such an answer: `noTask`
+    // reports the failure, or the login it needs.
     if (
       toolName &&
       !createdTaskId &&
       isRecord(creationResult) &&
+      !(creationResult instanceof Error) &&
       creationResult.isError !== true
     ) {
       return notApplicable(
