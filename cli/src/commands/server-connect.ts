@@ -218,30 +218,49 @@ export function registerServerConnectCommands(servers: Command): void {
         }
         await showHandoffIfNeeded(created.status);
 
-        const settled = await pollConnection(
-          platformOptions,
-          globalOptions.timeout,
-          created.connectionRequestId,
-          created.expiresAt,
-          showHandoffIfNeeded,
-        );
+        // Whenever the CLI stops watching a request that is still running, the
+        // user needs the id to follow it and, if no status has shown the link
+        // yet, the link that may be the only way to finish it.
+        const writeStillRunning = async (headline: string) => {
+          if (!handoffShown && created.handoffUrl) {
+            await writeTentativeHandoff(created.handoffUrl);
+          }
+          process.stderr.write(
+            headline +
+              (handoffShown ? "Open the link above to finish it, or:\n" : "") +
+              `  mcpjam cloud projects servers connect-status --request ${created.connectionRequestId}\n` +
+              `  mcpjam cloud projects servers connect-cancel --request ${created.connectionRequestId}\n`,
+          );
+        };
+
+        let settled: Awaited<ReturnType<typeof pollConnection>>;
+        try {
+          settled = await pollConnection(
+            platformOptions,
+            globalOptions.timeout,
+            created.connectionRequestId,
+            created.expiresAt,
+            showHandoffIfNeeded,
+          );
+        } catch (error) {
+          // A failed status check says nothing about the request itself, which
+          // keeps running in the cloud. The error still decides the exit code.
+          await writeStillRunning(
+            `Could not check request ${created.connectionRequestId}; it continues in the cloud.\n`,
+          );
+          throw error;
+        }
         // An interrupt during the first request leaves no fresher status than the
         // one the create call returned, so report that rather than nothing.
         const latest = settled.result ?? created;
         writeResult(withoutSpentHandoff(latest), globalOptions.format);
         if (settled.gaveUp) {
           // Giving up while still `discovering` never reached a status that
-          // shows the link, and poll results do not carry it.
-          if (!handoffShown && created.handoffUrl) {
-            await writeTentativeHandoff(created.handoffUrl);
-          }
-          // A script must be able to tell "it finished" from "I stopped
-          // watching". Returning the last poll silently made those identical.
-          process.stderr.write(
-            `Stopped waiting; the request is still ${latest.status} and continues in the cloud.\n` +
-              (handoffShown ? "Open the link above to finish it, or:\n" : "") +
-              `  mcpjam cloud projects servers connect-status --request ${created.connectionRequestId}\n` +
-              `  mcpjam cloud projects servers connect-cancel --request ${created.connectionRequestId}\n`,
+          // shows the link, and poll results do not carry it. A script must be
+          // able to tell "it finished" from "I stopped watching"; returning the
+          // last poll silently made those identical.
+          await writeStillRunning(
+            `Stopped waiting; the request is still ${latest.status} and continues in the cloud.\n`,
           );
           setProcessExitCode(1);
           return;
