@@ -228,6 +228,17 @@ describe("S124 an Mcp-Param header is compared with the body (2026-07-28)", () =
     );
   });
 
+  it.each([403, 429])(
+    "fails a tool result at HTTP %i: the tool ran, whatever the status",
+    async (status) => {
+      const { check } = await run({ callResult: status, toolCalls: EU });
+      expect(check.status).toBe("failed");
+      expect(check.error?.message).toContain(
+        `answered it with HTTP ${status} and a result, so the tool ran`
+      );
+    }
+  );
+
   it("fails a 200 with no JSON-RPC answer without claiming the tool ran", async () => {
     const { check } = await run({ callPage: 200, toolCalls: EU });
     expect(check.status).toBe("failed");

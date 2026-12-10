@@ -244,8 +244,8 @@ export async function runParamHeaderMismatchRejectedCheck(
   };
   // A login, scope or rate-limit answer says nothing about the header, even
   // with a JSON-RPC error. A 401 keeps its status, so the run reports the
-  // missing login.
-  if (ASKS_FIRST_STATUSES.has(result.status)) {
+  // missing login. A result still shows the tool ran, so it is graded below.
+  if (!reply?.result && ASKS_FIRST_STATUSES.has(result.status)) {
     return couldNotRunResult(
       meta,
       `tools/call ${toolName} was answered with HTTP ${result.status}, which asks for a login, a permission or a wait first, so whether the server compares the header with the body is unknown.`,
