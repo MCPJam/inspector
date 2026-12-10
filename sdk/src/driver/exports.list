@@ -2028,6 +2028,35 @@ contract:DESCRIPTION_EXPERIMENT_SCHEMA_ID	not-applicable undocumented
 contract:DESCRIPTION_EXPERIMENT_SCHEMA_VERSION	not-applicable undocumented
 contract:DESCRIPTION_EXPERIMENT_VERDICTS	not-applicable undocumented
 contract:EMIT_CANONICAL_ROLE	not-applicable undocumented
+contract:EVALUATION_REPORT_ACTIONS	app-internal
+contract:EVALUATION_REPORT_BLOCKING_DISAGREEMENTS	app-internal
+contract:EVALUATION_REPORT_CHECKPOINTS	app-internal
+contract:EVALUATION_REPORT_CHECK_STATUSES	app-internal
+contract:EVALUATION_REPORT_CLIENT_ICONS	app-internal
+contract:EVALUATION_REPORT_CONTRACT_VERSION	app-internal
+contract:EVALUATION_REPORT_COVERAGE_OUTCOMES	app-internal
+contract:EVALUATION_REPORT_EXCLUSION_CATEGORIES	app-internal
+contract:EVALUATION_REPORT_FEATURE_ORIGINS	app-internal
+contract:EVALUATION_REPORT_INSTRUMENTS	app-internal
+contract:EVALUATION_REPORT_JUDGE_STATUSES	app-internal
+contract:EVALUATION_REPORT_LINK_KINDS	app-internal
+contract:EVALUATION_REPORT_RUN_STATUSES	app-internal
+contract:EVALUATION_REPORT_SEEDED_RECORD_ORIGINS	app-internal
+contract:EVALUATION_REPORT_SEVERITIES	app-internal
+contract:EVALUATION_REPORT_SOURCE_ORIGINS	app-internal
+contract:EVALUATION_REPORT_SOURCE_STATUSES	app-internal
+contract:EVALUATION_REPORT_STAGES	app-internal
+contract:EVALUATION_REPORT_STEPS	app-internal
+contract:EVALUATION_REPORT_SURFACES	app-internal
+contract:EVALUATION_REPORT_TEMPLATE_SCHEMA_VERSION	app-internal
+contract:EVALUATION_REPORT_TEST_ACCOUNT_ANSWERS	app-internal
+contract:EVALUATION_REPORT_TOOL_ERROR_BASES	app-internal
+contract:EVALUATION_REPORT_TOOL_ERROR_CAUSES	app-internal
+contract:EVALUATION_REPORT_TOOL_ERROR_STOPPED_AT	app-internal
+contract:EVALUATION_REPORT_UNCLASSIFIED_LABEL	app-internal
+contract:EVALUATION_REPORT_VERDICT_SAMPLE_SIZE	app-internal
+contract:EVALUATION_REPORT_WAITING_FOR	app-internal
+contract:EVALUATION_REPORT_WRITE_PREPARATIONS	app-internal
 contract:EVALUATOR_KINDS	app-internal
 contract:EVALUATOR_PRESENTATION_GROUP	app-internal
 contract:EVALUATOR_RESULT_SCHEMA_VERSION	not-applicable undocumented
@@ -2477,6 +2506,16 @@ contract:evalVerdictPolicyVersionSchema	not-applicable undocumented
 contract:evaluateSuiteGateEvidence	not-applicable undocumented
 contract:evaluationConfigHash	not-applicable undocumented
 contract:evaluationConfigSnapshotSchema	app-internal
+contract:evaluationReportActionAllowed	app-internal
+contract:evaluationReportFeatureTested	app-internal
+contract:evaluationReportJudgeSchema	app-internal
+contract:evaluationReportLinkSchema	app-internal
+contract:evaluationReportNoteSchema	app-internal
+contract:evaluationReportPublishBlockers	app-internal
+contract:evaluationReportRevisionChanged	app-internal
+contract:evaluationReportRunSchema	app-internal
+contract:evaluationReportRunStatus	app-internal
+contract:evaluationReportSchema	app-internal
 contract:evaluatorDefinitionHash	not-applicable undocumented
 contract:evaluatorKindOf	not-applicable undocumented
 contract:evaluatorKindSchema	not-applicable undocumented
@@ -2534,6 +2573,7 @@ contract:isEvalTrialExclusionReason	not-applicable undocumented
 contract:isEvalValidityDecisionReason	not-applicable undocumented
 contract:isEvalVerdictDecisionReason	not-applicable undocumented
 contract:isEvalVerdictPolicyV2	app-internal
+contract:isEvaluationReportCheckpoint	app-internal
 contract:isFrictionNotMeasuredReason	not-applicable undocumented
 contract:isFrictionSignalKind	not-applicable undocumented
 contract:isInteractStep	app-internal
