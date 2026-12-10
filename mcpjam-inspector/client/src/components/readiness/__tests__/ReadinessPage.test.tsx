@@ -4,7 +4,7 @@
  * flow with MCPJam's results under the answers they read.
  */
 import { act, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -22,10 +22,15 @@ import type { SubmissionView } from "@/lib/apis/directory-submissions-api";
 import { ReadinessPage, ReadinessRoute } from "../ReadinessPage";
 import { recordedEvent } from "./readiness-fixtures";
 
+function CurrentLocation() {
+  return <output hidden data-testid="current-location">{useLocation().pathname}</output>;
+}
+
 function renderRoute(search = "?view=submissions") {
   return render(
     <MemoryRouter initialEntries={[`/readiness${search}`]}>
       <ReadinessRoute />
+      <CurrentLocation />
     </MemoryRouter>,
   );
 }
@@ -150,7 +155,9 @@ vi.mock("@/hooks/usePluginImportApi", () => {
     useProjectPlugins: (projectId?: string | null) => projectId ? packages : undefined,
     useProjectPlugin: (id?: string) => packages.find(({ pluginId }) => pluginId === id),
     usePluginVersion: (id?: string) =>
-      packages.find(({ versions }) => versions.some(({ pluginVersionId }) => pluginVersionId === id)),
+      packages.flatMap(({ pluginId, versions }) =>
+        versions.map((version) => ({ ...version, pluginId })),
+      ).find(({ pluginVersionId }) => pluginVersionId === id),
   };
 });
 vi.mock("@/hooks/usePluginsEnabled", () => ({
@@ -502,7 +509,7 @@ describe("ReadinessRoute", () => {
     expect(screen.getByRole("heading", { name: "Fields to fill" })).toBeVisible();
   });
 
-  it("keeps the displayed ChatGPT comparison when the next package is selected", async () => {
+  it("keeps the results and package link when a run for another package fails to start", async () => {
     const blocker = finding("openai.tools.descriptions", "violated");
     const checked = {
       ...pluginSubmission(),
@@ -522,6 +529,11 @@ describe("ReadinessRoute", () => {
     ]);
     const baseline = Promise.withResolvers<{ findings: PlacedFinding["finding"][] }>();
     history.getHostedReadinessReport.mockReturnValue(baseline.promise);
+    api.updateDirectorySubmission.mockResolvedValue({
+      ...checked, pluginId: "plugin_two", pluginVersionId: "version_b",
+      revision: checked.revision + 1,
+    });
+    api.startDirectorySubmissionRun.mockRejectedValue(new Error("Package run unavailable."));
     renderRoute("");
     await userEvent.click(screen.getByRole("combobox", { name: "Directory" }));
     await userEvent.click(await screen.findByRole("option", { name: "ChatGPT" }));
@@ -541,7 +553,16 @@ describe("ReadinessRoute", () => {
     await userEvent.click(
       await screen.findByRole("option", { name: "Other QA plugin" }),
     );
+    await userEvent.click(screen.getByRole("combobox", { name: "Package version" }));
+    await userEvent.click(await screen.findByRole("option", { name: "2.0.0" }));
+    await userEvent.click(screen.getByRole("button", { name: "Run checks" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Package run unavailable.");
     await openLastResults();
+    const header = screen.getByRole("heading", { name: "ChatGPT check results" }).parentElement;
+    expect(header).toHaveTextContent("QA plugin · 1.2.0");
+    expect(header).not.toHaveTextContent("Other QA plugin");
+    await userEvent.click(screen.getByRole("button", { name: /Metadata & Skills/ }));
+    expect(screen.getByRole("button", { name: "View saved package" })).toBeVisible();
     await userEvent.click(
       screen.getByRole("button", { name: "Progress & status" }),
     );
@@ -549,6 +570,10 @@ describe("ReadinessRoute", () => {
     expect(history.getHostedReadinessReport).toHaveBeenCalledExactlyOnceWith(
       "original_a", expect.any(AbortSignal), "proj_1",
     );
+    await userEvent.click(screen.getByRole("button", { name: "Back to results" }));
+    await userEvent.click(screen.getByRole("button", { name: /Metadata & Skills/ }));
+    await userEvent.click(screen.getByRole("button", { name: "View saved package" }));
+    expect(screen.getByTestId("current-location")).toHaveTextContent("/servers/plugins/plugin_one");
   });
 
   it.each([false, undefined])(

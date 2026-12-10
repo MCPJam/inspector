@@ -43,12 +43,14 @@ export function ReadinessCheckResults({
   runId,
   steps,
   session,
+  savedPluginId,
 }: {
   flow: DirectoryFlow;
   scope?: SubmissionScope;
   runId: string;
   steps?: PlacedStep[];
   session: DirectorySubmissionSession;
+  savedPluginId?: string;
 }) {
   const navigate = useAppNavigate();
   const [selectedStep, setSelectedStep] = useState<number>();
@@ -82,7 +84,6 @@ export function ReadinessCheckResults({
   const packageFields = listingFields.filter(
     (field) => field.managedBy === "package",
   );
-  const savedPluginId = session.view?.pluginId;
   const editableFields = listingFields.filter(
     (field) => field.managedBy !== "package",
   );

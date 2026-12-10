@@ -216,6 +216,8 @@ export function DirectoryChecks({
   }
 
   const hasResults = Boolean(resultsRunId);
+  const packageName = hasResults ? history?.gradedPackage?.name : plugin?.displayName;
+  const packageVersion = hasResults ? history?.gradedPackage?.version : readyVersion?.declaredVersion;
   const changeSetup = async () => {
     if (!(await session.saveNow())) return;
     setShowProgress(false);
@@ -342,10 +344,8 @@ export function DirectoryChecks({
               </h1>
               <p className="text-sm text-muted-foreground">
                 {server.server.name}
-                {isChatgpt && plugin?.displayName && ` · ${plugin.displayName}`}
-                {isChatgpt &&
-                  readyVersion?.declaredVersion &&
-                  ` · ${readyVersion.declaredVersion}`}
+                {packageName && ` · ${packageName}`}
+                {packageVersion && ` · ${packageVersion}`}
               </p>
             </div>
             {(!running || hasResults) && runAction}
@@ -451,6 +451,7 @@ export function DirectoryChecks({
                   runId={resultsRunId}
                   steps={steps}
                   session={session}
+                  savedPluginId={history?.gradedPackage?.id}
                 />
                 {statusStrip}
               </div>
