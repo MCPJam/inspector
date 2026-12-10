@@ -24,6 +24,7 @@ export const TASKS_CHECK_FEATURES = {
   "tasks-cancel-ack-shape": ["tasks.ext.cancel"],
   "tasks-update-ack-shape": ["tasks.ext.update"],
   "tasks-input-requests-complete": ["tasks.ext.polling"],
+  "tasks-input-request-key-one-request": ["tasks.ext.update"],
   "tasks-ttl-integer-shape": ["tasks.core.get", "tasks.ext.polling"],
   "tasks-undeclared-capability-names-requirements": [
     "tasks.ext.missing-capability-error",

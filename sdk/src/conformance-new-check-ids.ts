@@ -23,6 +23,7 @@ export const NEW_MCP_CHECK_IDS = [
 export const NEW_MCP_TASKS_CHECK_IDS = [
   "tasks-created-task-readable",
   "tasks-get-status-valid",
+  "tasks-input-request-key-one-request",
   "tasks-input-requests-complete",
 ] as const satisfies readonly string[];
 
@@ -33,6 +34,7 @@ export const NEW_MCP_TASKS_CHECK_IDS = [
 export const NEW_MCP_TASKS_TOOL_CHECK_IDS = [
   "tasks-created-task-readable",
   "tasks-get-status-valid",
+  "tasks-input-request-key-one-request",
   "tasks-input-requests-complete",
 ] as const satisfies readonly (typeof NEW_MCP_TASKS_CHECK_IDS)[number][];
 

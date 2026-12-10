@@ -94,6 +94,13 @@ export const CHECK_METADATA: Record<
     description:
       "A task that is waiting for input lists the requests it is waiting on. An input_required task with no inputRequests, or an empty one, fails.",
   },
+  "tasks-input-request-key-one-request": {
+    id: "tasks-input-request-key-one-request",
+    category: "lifecycle",
+    title: "Input Request Key Keeps One Request",
+    description:
+      "While a task waits for input, each key in inputRequests holds the same request on every tasks/get. The server does not use one key for two different requests.",
+  },
   "tasks-ttl-integer-shape": {
     id: "tasks-ttl-integer-shape",
     category: "lifecycle",

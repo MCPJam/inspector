@@ -78,6 +78,7 @@ import {
   createdTaskReadableResult,
   readCreatedTask,
 } from "./created-task-readable.js";
+import { runInputRequestKeyChecks } from "./input-request-keys.js";
 export class TaskGroupRunner extends TaskOperations {
   async run(): Promise<MCPTasksConformanceResult> {
     const startedAt = Date.now();
@@ -807,6 +808,10 @@ export class TaskGroupRunner extends TaskOperations {
           };
           this.config.signal?.throwIfAborted();
           await runReadChecks(context);
+          this.config.signal?.throwIfAborted();
+          // Before the mutation checks: `tasks-cancel-ack-shape` cancels the
+          // task, and a cancelled task no longer shows its input requests.
+          await runInputRequestKeyChecks(context);
           this.config.signal?.throwIfAborted();
           await runMutationChecks(context);
           this.config.signal?.throwIfAborted();
