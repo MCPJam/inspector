@@ -234,6 +234,15 @@ export const HOST_STYLE_CAPABILITIES = {
     mcpAppsCapabilities: MCP_APPS_CHATGPT_SURFACE,
     hostCapabilitiesReplacement: OPENAI_APP_HOST_CAPABILITIES_REPLACEMENT,
   },
+  // The ChatGPT phone apps run it too, in the phone's webview.
+  "chatgpt-ios": {
+    mcpAppsCapabilities: MCP_APPS_CHATGPT_SURFACE,
+    hostCapabilitiesReplacement: OPENAI_APP_HOST_CAPABILITIES_REPLACEMENT,
+  },
+  "chatgpt-android": {
+    mcpAppsCapabilities: MCP_APPS_CHATGPT_SURFACE,
+    hostCapabilitiesReplacement: OPENAI_APP_HOST_CAPABILITIES_REPLACEMENT,
+  },
   "chatgpt-work": {
     mcpAppsCapabilities: MCP_APPS_CHATGPT_SURFACE,
     hostCapabilitiesReplacement: OPENAI_APP_HOST_CAPABILITIES_REPLACEMENT,

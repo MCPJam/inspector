@@ -17,7 +17,7 @@
  * via `Host.toJSON()`).
  *
  * Style presets:
- *   - "chatgpt" and its desktop and work variants | "copilot" | "mcpjam" → true
+ *   - "chatgpt" and its desktop, mobile and work variants | "copilot" | "mcpjam" → true
  *   - "claude" | "claude-desktop" | the Claude Code app styles | "cursor" |
  *     "codex" | "codex-cli" | "goose" → false
  *   - anything else → undefined (falls through; ultimate default is false)
@@ -62,6 +62,8 @@ export const OPENAI_COMPAT_PRESET_BY_STYLE: Readonly<Record<string, boolean>> =
   Object.freeze({
     chatgpt: true,
     "chatgpt-desktop": true,
+    "chatgpt-ios": true,
+    "chatgpt-android": true,
     "chatgpt-work": true,
     "chatgpt-work-desktop": true,
     copilot: true,
