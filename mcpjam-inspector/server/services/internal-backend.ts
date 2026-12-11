@@ -42,9 +42,29 @@ export async function isEntityNotFound(
   response: Response,
   expectedError: string
 ): Promise<boolean> {
-  const body = (await response.json().catch(() => null)) as {
+  const body = await readRouteRefusal(response);
+  return body?.ok === false && body?.error === expectedError;
+}
+
+/**
+ * Whether the backend route itself refused with this machine-readable `code`
+ * (body `{ ok: false, code }`), as opposed to a proxy in front of it.
+ */
+export async function hasRouteErrorCode(
+  response: Response,
+  expectedCode: string
+): Promise<boolean> {
+  const body = await readRouteRefusal(response);
+  return body?.ok === false && body?.code === expectedCode;
+}
+
+/** `null` for a body that is not JSON, such as a proxy's or Convex's 404. */
+async function readRouteRefusal(
+  response: Response
+): Promise<{ ok?: unknown; error?: unknown; code?: unknown } | null> {
+  return (await response.json().catch(() => null)) as {
     ok?: unknown;
     error?: unknown;
+    code?: unknown;
   } | null;
-  return body?.ok === false && body?.error === expectedError;
 }
