@@ -1515,7 +1515,11 @@ describe("SwarmsTab — New swarm create flow", () => {
         "partial",
       ),
     );
-    await within(screen.getByRole("region", { name: "Wire up the subscription webhook" })).findByText("Couldn't start this goal. Review the launch details before trying again.");
+    const failedGoal = within(
+      screen.getByRole("region", { name: "Wire up the subscription webhook" }),
+    );
+    expect(await failedGoal.findByText("Couldn't start")).toBeInTheDocument();
+    expect(failedGoal.getByText("Client connection failed")).toBeInTheDocument();
     expect(
       screen.getByTestId("new-swarm-running-launch-notice"),
     ).toHaveTextContent(
