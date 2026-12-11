@@ -9,5 +9,5 @@ selectable on your own or your organization's OpenAI key, with the
 
 Token counting maps it to GPT-5, the closest id ai-tokenizer knows, and the SDK
 resolves `openai/gpt-6.3-astra` to the native `gpt-6.3-astra`. The hosted
-catalog does not serve it yet, so there is no hosted `openai/gpt-6.3-astra` row
-and no Codex harness qualification for it.
+`openai/gpt-6.3-astra` row comes from the live catalog, which lists it already.
+Codex does not offer the model until it has a harness qualification run.
