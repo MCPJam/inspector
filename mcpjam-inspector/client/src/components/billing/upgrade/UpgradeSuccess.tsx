@@ -14,6 +14,7 @@ export type UpgradeReceipt = {
 
 export function UpgradeSuccess(props: {
   planName: string;
+  organizationName?: string;
   items: UpgradeBenefit[];
   receipt?: UpgradeReceipt;
   onContinue: () => void;
@@ -34,6 +35,7 @@ export function UpgradeSuccess(props: {
         <h2 className="text-2xl font-semibold tracking-tight">
           Welcome to {props.planName}
         </h2>
+        <p className="text-sm font-medium">{props.organizationName}</p>
         <p className="text-sm text-foreground/80">
           Your plan is active, and everything below is ready to use now.
         </p>
