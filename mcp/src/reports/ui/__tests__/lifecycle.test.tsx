@@ -55,6 +55,21 @@ describe("Reports workspace lifecycle", () => {
     expect(screen.getByRole("heading",{name:"later"})).toBeDefined();
     expect(host.callServerTool.mock.calls.filter(([p])=>p.name==="load_report")).toHaveLength(0);
   });
+  it("revokes the old document's tools before committing the replacement heading", async () => {
+    let signal: AbortSignal | undefined;
+    const observed: boolean[] = [];
+    Object.defineProperty(window.document, "modelContext", { configurable: true, value: {
+      registerTool: (_tool: unknown, options: { signal: AbortSignal }) => { signal = options.signal; },
+    } });
+    host.callServerTool.mockResolvedValue(read("one", 1));
+    render(<React.Profiler id="report" onRender={() => {
+      if (window.document.querySelector("h1")?.textContent === "two" && signal) observed.push(signal.aborted);
+    }}><ReportsApp /></React.Profiler>);
+    await emit("workspace", "one");
+    await waitFor(() => expect(signal?.aborted).toBe(false));
+    await emit("status", "two");
+    expect(observed[0]).toBe(true);
+  });
   it("releases view tools when another version opens and on unmount", async () => {
     const lifetimes: AbortSignal[] = [];
     Object.defineProperty(window.document, "modelContext", { configurable:true, value:{
