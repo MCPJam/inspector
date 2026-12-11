@@ -12,9 +12,11 @@
  * before is listed. The same paragraph counts a "superseded" request as no
  * longer outstanding, so that frame does not prove a request was left out.
  *
- * The check has its own run group and so its own task: the group's poll
- * answers the requests the configured `inputResponses` cover, then reads the
- * task until it is seen waiting again. This file only grades what that left.
+ * With answers configured the check has its own run group and so its own
+ * task: the group's poll answers the requests the configured `inputResponses`
+ * cover, then reads the task until it is seen waiting again with no answered
+ * key still listed. With no answers it can only skip, so it shares the
+ * observed task. This file only grades what that left.
  */
 import { needsSetupDetails } from "../conformance-input.js";
 import type { TaskCheckContext } from "./check-context.js";
@@ -48,10 +50,14 @@ export function partialUpdateKeepsUnanswered(
     return notApplicable(ID, "tasks/update is an extension-wire method");
   if (!createdTaskId) return context.noTask(ID);
   if (!inputRequiredTask)
-    return notApplicable(
-      ID,
-      `task ${createdTaskId} never reported input_required, so there was no input request to answer`
-    );
+    // A read that failed or never worked is not a task that never asked:
+    // `noTask` says the poll failed.
+    return !finalTask || context.pollError !== undefined
+      ? context.noTask(ID)
+      : notApplicable(
+          ID,
+          `task ${createdTaskId} never reported input_required, so there was no input request to answer`
+        );
   const requested = isRecord(inputRequiredTask.inputRequests)
     ? Object.keys(inputRequiredTask.inputRequests)
     : [];
@@ -73,7 +79,14 @@ export function partialUpdateKeepsUnanswered(
       requested,
       ...needsSetupDetails("tasksProbe", NO_MATCHING_ANSWER_MESSAGE),
     });
-  const answered = inputLeg.answered ?? [];
+  // Every key this run delivered: a later update with a bad ack replaces
+  // `inputLeg`, and a key answered before it is still answered.
+  const answered = [
+    ...new Set([
+      ...(context.answeredInputKeys ?? []),
+      ...(inputLeg.answered ?? []),
+    ]),
+  ];
   const unanswered = requested.filter((key) => !answered.includes(key));
   if (unanswered.length === 0)
     return couldNotRun(ID, ANSWER_ONE_ONLY_MESSAGE, {
@@ -82,15 +95,30 @@ export function partialUpdateKeepsUnanswered(
       ...needsSetupDetails("tasksProbe", ANSWER_ONE_ONLY_MESSAGE),
     });
   const details = { requested, answered, unanswered };
-  if (inputLeg.outcome === "update-rejected")
+  if (inputLeg.outcome === "update-rejected") {
+    // A JSON-RPC error from the server has a number code. A timeout or a
+    // failed HTTP call gets a text code from the client, so no number means
+    // the server never answered.
+    if (inputLeg.code === undefined)
+      return couldNotRun(
+        ID,
+        `The partial tasks/update got no answer from the server (${
+          inputLeg.message ?? "no message"
+        }), so it is unknown whether the server took it.`,
+        details
+      );
     // Accepting a partial set is a MAY, so a refusal breaks nothing here.
+    // Unlike other checks, `answersProblem` does not make this setup to fix:
+    // it names every request left unanswered, and a partial answer always
+    // leaves one.
     return notApplicable(
       ID,
-      `The server refused the partial tasks/update (${inputLeg.code ?? "no code"}: ${
+      `The server refused the partial tasks/update (${inputLeg.code}: ${
         inputLeg.message ?? "no message"
       }), which it may do, so there was nothing to check. If the answer itself is wrong, fix it in setup.`,
       details
     );
+  }
   if (context.pollError !== undefined)
     return couldNotRun(
       ID,
@@ -117,6 +145,18 @@ export function partialUpdateKeepsUnanswered(
   const listed = isRecord(finalTask.inputRequests)
     ? Object.keys(finalTask.inputRequests)
     : [];
+  // The poll waits while an answered key is still listed, so one left here
+  // means the answer never showed before the deadline (the ack is eventually
+  // consistent), and this read is not one taken after it.
+  const stale = answered.filter((key) => listed.includes(key));
+  if (stale.length > 0)
+    return couldNotRun(
+      ID,
+      `The server kept requesting ${quote(
+        stale
+      )}, which this run already answered, until the polling deadline. The partial answer never showed in the task, so there was no read to check the unanswered requests in.`,
+      { ...details, listed, stale }
+    );
   const missing = unanswered.filter((key) => !listed.includes(key));
   const added = listed.filter((key) => !requested.includes(key));
   if (missing.length > 0 && added.length > 0)
