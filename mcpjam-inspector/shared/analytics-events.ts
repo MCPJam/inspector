@@ -187,9 +187,7 @@ export const ANALYTICS_EVENTS = {
   // `organization` group.
   billing_plans_viewed: { source: "client" },
   billing_flow_started: { source: "client" },
-  // The `/upgrade` checkout page. Each carries plan, interval, org_state
-  // (free/paid) and the entry point in `source`, with the same categorical
-  // rule as the billing funnel above.
+  // The `/upgrade` page: plan, interval, org_state and `source`, categorical.
   upgrade_page_viewed: { source: "client" },
   upgrade_interval_changed: { source: "client" },
   upgrade_payment_submitted: { source: "client" },

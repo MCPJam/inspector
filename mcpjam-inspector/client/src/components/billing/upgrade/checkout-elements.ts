@@ -51,7 +51,10 @@ type CheckoutStripe = {
   }) => CheckoutElementsSession;
 };
 
-const START_FAILED = "Couldn't start checkout. Reload the page and try again.";
+export const START_FAILED =
+  "Couldn't start checkout. Reload the page and try again.";
+export const PAYMENT_FAILED =
+  "Your payment didn't go through. Check your card details and try again.";
 
 function isCheckoutFactory(
   value: unknown,
@@ -87,10 +90,6 @@ export async function confirmCheckoutElements(
 ): Promise<void> {
   // Cards confirm in place; redirect-based methods come back through done=1.
   const result = await actions.confirm({ redirect: "if_required" });
-  if (result.type === "error") {
-    throw new Error(
-      result.error.message ||
-        "Your payment didn't go through. Check your card details and try again.",
-    );
-  }
+  if (result.type === "error")
+    throw new Error(result.error.message || PAYMENT_FAILED);
 }

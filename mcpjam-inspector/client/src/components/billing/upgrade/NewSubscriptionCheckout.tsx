@@ -9,6 +9,8 @@ import type { BillingInterval } from "@/hooks/useOrganizationBilling";
 import {
   confirmCheckoutElements,
   initCheckoutElements,
+  PAYMENT_FAILED,
+  START_FAILED,
   type CheckoutActions,
   type CheckoutSessionState,
 } from "./checkout-elements";
@@ -46,7 +48,6 @@ export type StripeTotals = {
 
 const REDIRECT_RETRY =
   "Your payment didn't go through. Try again, or choose another payment method.";
-const START_FAILED = "Couldn't start checkout. Reload the page and try again.";
 const REDIRECT_UNREADABLE =
   "We couldn't check your payment with Stripe. If your bank approved it, your plan switches in a few minutes; otherwise, try again.";
 
@@ -69,7 +70,6 @@ export function NewSubscriptionCheckout(props: {
   interval: BillingInterval;
   source: string;
   dueToday: string;
-  /** The org's plan before paying, recorded in the return ticket. */
   currentPlan: string;
   track: ReturnType<typeof useUpgradeTracker>;
   onTotals: (totals: StripeTotals | null) => void;
@@ -79,7 +79,6 @@ export function NewSubscriptionCheckout(props: {
   resumed?: boolean;
   resumeSession?: StoredCheckoutSession;
   onResumed?: (outcome: "complete" | "retry") => void;
-  /** True while a payment is in flight, so the page can lock the interval. */
   onBusyChange: (busy: boolean) => void;
   /** The server saw this org pay in the last hour (a refresh or another tab). */
   onAlreadyPaid: () => void;
@@ -175,11 +174,10 @@ export function NewSubscriptionCheckout(props: {
               return;
             }
             setError(retryMessage);
-            if (started) {
+            if (started)
               latest.current.track("upgrade_payment_failed", {
                 reason: "redirect_incomplete",
               });
-            }
             if (status === "expired") started = null;
           }
           const { checkout: elements, actions } =
@@ -238,11 +236,7 @@ export function NewSubscriptionCheckout(props: {
     } catch (cause) {
       clearUpgradeReturnTicket(props.userId);
       track("upgrade_payment_failed", { reason: "confirm_error" });
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : "Your payment didn't go through. Check your card details and try again.",
-      );
+      setError(cause instanceof Error ? cause.message : PAYMENT_FAILED);
       setSubmitting(false);
     }
   };
@@ -283,11 +277,7 @@ export function NewSubscriptionCheckout(props: {
         onClick={() => void submit()}
         data-testid="upgrade-submit"
       >
-        {submitting ? (
-          <ProcessingLabel />
-        ) : (
-          <span>Subscribe, {props.dueToday}</span>
-        )}
+        {submitting ? <ProcessingLabel /> : `Subscribe, ${props.dueToday}`}
       </Button>
       {paid ? <ProcessingNote /> : null}
       <p className="text-xs text-foreground/80">

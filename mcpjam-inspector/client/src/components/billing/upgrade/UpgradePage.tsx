@@ -260,7 +260,7 @@ export function UpgradePage() {
         />
       </UpgradeSuccess>
     );
-  } else if (ticket && !paidHere && redirectOutcome === "complete") {
+  } else if (!paidHere && redirectOutcome === "complete") {
     payment = <ProcessingPayment action={backToApp} />;
   } else if (billingStatus.staffPlan) {
     payment = (
@@ -331,15 +331,7 @@ export function UpgradePage() {
           setPaidHere(true);
           setTicket(paid);
         }}
-        onAlreadyPaid={() => {
-          setRedirectOutcome("complete");
-          setTicket({
-            userId,
-            organizationId,
-            tier,
-            fromPlan: billingStatus.plan,
-          });
-        }}
+        onAlreadyPaid={() => setRedirectOutcome("complete")}
       />
     );
   }
