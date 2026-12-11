@@ -8,6 +8,7 @@ import {
   scoreRunDraftReducer,
 } from "./score-run-draft";
 import { useScoreRunnerController } from "./use-score-runner-controller";
+import { consumeScoreOAuthFailure } from "./score-run-resume";
 
 const INVALID_URL_MESSAGE = "Enter a valid http(s) MCP server URL.";
 const INVALID_EMAIL_MESSAGE = "Enter a valid email address.";
@@ -39,9 +40,20 @@ export function ScoreRunnerPage({
     if (restored.kind === "discard") return;
 
     dispatch({ type: "replace", draft: restored.draft });
+    const oauthFailure = consumeScoreOAuthFailure(resumeRecord);
+    if (oauthFailure) {
+      reportInputError(oauthFailure);
+      return;
+    }
     if (restored.kind === "collect-email") requestDeliveryEmail();
     if (restored.kind === "run") beginRun(restored.intent);
-  }, [beginRun, consumeResumeRecord, requestDeliveryEmail, resumeRecord]);
+  }, [
+    beginRun,
+    consumeResumeRecord,
+    reportInputError,
+    requestDeliveryEmail,
+    resumeRecord,
+  ]);
 
   const submitServerUrl = (event: FormEvent) => {
     event.preventDefault();

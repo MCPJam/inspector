@@ -10,6 +10,7 @@ import { getScopeStepUpHostBridge } from "@/lib/scope-step-up";
 import { requestOnboardingAfterSignIn } from "@/lib/plugin-onboarding-intent";
 import { markFirstRunServerChoiceStarted } from "@/lib/onboarding-state";
 import { FIRST_RUN_OAUTH_CANCELLED_EVENT } from "@/lib/first-run-oauth-return";
+import { captureOAuthCallbackFromUrl } from "@/lib/oauth-callback-inbox";
 import { getDefaultClientCapabilities } from "@mcpjam/sdk/browser";
 
 const {
@@ -149,6 +150,8 @@ function renderHostedServerState(
   dispatch = vi.fn(),
   options?: {
     siblingServerFirst?: boolean;
+    initialProjectId?: string;
+    projectServersLoading?: { current: boolean };
     localAccountRows?: "unique" | "missing" | "ambiguous";
     projectClientConfig?: {
       version: 1;
@@ -212,6 +215,7 @@ function renderHostedServerState(
       oauthProjectIds: new Set(["ws_1"]),
       isAuthLoading: false,
       isLoadingProjects: false,
+      isLoadingProjectServers: options?.projectServersLoading?.current ?? false,
       useLocalFallback: false,
       effectiveProjects: {
         ws_1: {
@@ -271,7 +275,7 @@ function renderHostedServerState(
         error: vi.fn(),
         debug: vi.fn(),
       },
-    }), { initialProps: "ws_1" },
+    }), { initialProps: options?.initialProjectId ?? "ws_1" },
   );
 }
 
@@ -776,6 +780,87 @@ describe("useServerState hosted OAuth callback guards", () => {
       expect(mockHandleOAuthCallback).not.toHaveBeenCalled();
     });
     expect(toastSuccess).not.toHaveBeenCalled();
+  });
+
+  it("reports callback refusal on the pinned server without a legacy pending name", async () => {
+    writeHostedOAuthPendingMarker({
+      surface: "project",
+      initiatingUserId: "user_1",
+      projectId: "ws_1",
+      serverId: "srv_asana",
+      serverName: "asana",
+      serverUrl: "https://mcp.asana.com/sse",
+      accessScope: "project_member",
+      returnPath: "#servers",
+      connectionIntent: { kind: "add" },
+    });
+    const error =
+      "Sign-in could not finish. Reconnect from the server card to try again.";
+    mockHandleOAuthCallback.mockResolvedValue({ success: false, error });
+    const dispatch = vi.fn();
+    const { result } = renderHostedServerState(dispatch);
+    await waitFor(() =>
+      expect(window.location.pathname).toBe("/servers"),
+    );
+    act(() => result.current.applyProjectOAuthFailure());
+    await waitFor(() =>
+      expect(dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "CONNECT_FAILURE", name: "asana", error }),
+      ),
+    );
+  });
+
+  it("applies a failed local backend exchange after the return project loads", async () => {
+    config.hostedMode = false;
+    captureOAuthCallbackFromUrl();
+    writeHostedOAuthPendingMarker({
+      surface: "project",
+      initiatingUserId: "user_1",
+      projectId: "ws_1",
+      serverId: "srv_asana",
+      serverName: "asana",
+      serverUrl: "https://mcp.asana.com/sse",
+      sessionId: "saved-secret-session",
+      accessScope: "project_member",
+      returnPath: "/servers",
+    });
+    mockHandleOAuthCallback.mockResolvedValue({
+      success: false,
+      error: "Internal Server Error",
+    });
+    const dispatch = vi.fn();
+    const projectServersLoading = { current: true };
+    const { result, rerender } = renderHostedServerState(dispatch, {
+      siblingServerFirst: true,
+      initialProjectId: "ws_2",
+      projectServersLoading,
+    });
+
+    await waitFor(() =>
+      expect(window.location.pathname).toBe("/servers"),
+    );
+    act(() => result.current.applyProjectOAuthFailure());
+    expect(dispatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "CONNECT_FAILURE" }),
+    );
+
+    rerender("ws_1");
+    act(() => result.current.applyProjectOAuthFailure());
+    expect(dispatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "CONNECT_FAILURE" }),
+    );
+
+    projectServersLoading.current = false;
+    rerender("ws_1");
+    act(() => result.current.applyProjectOAuthFailure());
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "CONNECT_FAILURE",
+        name: "asana",
+        error: "Sign-in could not finish. Reconnect from the server card to try again.",
+        server: expect.objectContaining({ name: "asana" }),
+      }),
+    );
   });
 
   it("completes hosted project OAuth callbacks through the backend path", async () => {

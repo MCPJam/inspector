@@ -1,3 +1,9 @@
+import { matchesHostedOAuthServerIdentity } from "@/lib/hosted-oauth-callback";
+import {
+  clearHostedOAuthResumeMarker,
+  readHostedOAuthResumeMarker,
+} from "@/lib/hosted-oauth-resume";
+
 /**
  * The score page's own resume record.
  *
@@ -75,4 +81,20 @@ export function clearScoreRunResume(): void {
   } catch {
     // Ignore storage failures.
   }
+}
+
+export function consumeScoreOAuthFailure(
+  resume: ScoreRunResumeRecord,
+): string | null {
+  const marker = readHostedOAuthResumeMarker("score");
+  if (
+    !marker?.errorMessage ||
+    marker.completedAt < resume.startedAt ||
+    !matchesHostedOAuthServerIdentity(marker, resume)
+  ) {
+    return null;
+  }
+
+  clearHostedOAuthResumeMarker();
+  return marker.errorMessage;
 }

@@ -29,6 +29,7 @@ import {
 import { deriveScoreServerName } from "./score-server-name";
 import {
   clearScoreRunResume,
+  consumeScoreOAuthFailure,
   readScoreRunResume,
   writeScoreRunResume,
 } from "./score-run-resume";
@@ -491,6 +492,11 @@ export function BenchRunnerPage({
     resumedRef.current = true;
     clearScoreRunResume();
     setUrlInput(resume.serverUrl);
+    const oauthFailure = consumeScoreOAuthFailure(resume);
+    if (oauthFailure) {
+      setError(oauthFailure);
+      return;
+    }
     void runPreflight(resume.serverUrl);
   }, [appReady.status, routeRunId, runPreflight]);
 
@@ -575,7 +581,10 @@ export function BenchRunnerPage({
       ) : null}
 
       {error ? (
-        <div className="rounded-md border border-red-500/30 bg-red-500/5 px-3 py-2 text-xs text-red-400">
+        <div
+          role="alert"
+          className="rounded-md border border-red-500/30 bg-red-500/5 px-3 py-2 text-xs text-red-400"
+        >
           {error}
         </div>
       ) : null}

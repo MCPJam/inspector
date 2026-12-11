@@ -1,12 +1,58 @@
 import { createOAuthStateMachine } from "../../src/oauth/state-machines/factory.js";
 import { EMPTY_OAUTH_FLOW_STATE } from "../../src/oauth/state-machines/types.js";
-import type { OAuthProtocolVersion } from "../../src/oauth/state-machines/types.js";
+import type { OAuthFlowState, OAuthProtocolVersion } from "../../src/oauth/state-machines/types.js";
 
 const REDIRECT_URI = "http://127.0.0.1:3333/callback";
 const SERVER_URL = "https://mcp.example.com/mcp";
 const REGISTRATION_ENDPOINT = "https://auth.example.com/register";
 
 describe("OAuth state machine regressions", () => {
+  it.each<OAuthProtocolVersion>([
+    "2025-03-26",
+    "2025-06-18",
+    "2025-11-25",
+    "2026-07-28",
+  ])("keeps successful metadata in HTTP history when local credential loading fails (%s)", async (protocolVersion) => {
+    const metadata = { token_endpoint: "https://auth.example.com/token" };
+    const history: NonNullable<OAuthFlowState["httpHistory"]> = [
+      {
+        step: "request_authorization_server_metadata",
+        timestamp: 1,
+        request: { method: "GET", url: "https://auth.example.com/.well-known/oauth-authorization-server", headers: {} },
+        response: { status: 200, statusText: "OK", headers: {}, body: metadata },
+      },
+    ];
+    let state: OAuthFlowState = {
+      ...EMPTY_OAUTH_FLOW_STATE,
+      currentStep: "received_authorization_server_metadata",
+      authorizationServerMetadata: metadata,
+      httpHistory: history,
+    };
+    const requestExecutor = jest.fn();
+    const machine = createOAuthStateMachine({
+      protocolVersion,
+      registrationStrategy: "preregistered",
+      state,
+      getState: () => state,
+      updateState: (updates) => {
+        state = { ...state, ...updates };
+      },
+      serverUrl: SERVER_URL,
+      serverName: "Test Server",
+      redirectUrl: REDIRECT_URI,
+      requestExecutor,
+      loadPreregisteredCredentials: async () => {
+        throw new Error("Enter test client credentials to continue.");
+      },
+    });
+
+    await machine.proceedToNextStep();
+
+    expect(state.error).toBe("Enter test client credentials to continue.");
+    expect(state.httpHistory).toEqual(history);
+    expect(requestExecutor).not.toHaveBeenCalled();
+  });
+
   it("clears stale challengedScopes when optional auth is detected in 2025-06-18", async () => {
     let state = {
       ...EMPTY_OAUTH_FLOW_STATE,

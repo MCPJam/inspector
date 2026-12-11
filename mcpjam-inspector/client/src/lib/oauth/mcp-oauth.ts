@@ -1652,7 +1652,6 @@ interface HostedOAuthSessionProgressResponse {
   status?: "pending" | "running" | "succeeded" | "failed";
   updatedAt?: number;
   completedAt?: number;
-  lastError?: string;
   error?: string;
   oauthTrace?: OAuthTrace;
 }
@@ -3290,10 +3289,13 @@ export async function completeHostedOAuthCallback(
                 (
                   resolveTerminalProgressFailure as TerminalProgressFailureResolver
                 )({
-                  message:
-                    progress.lastError ||
-                    progress.error ||
-                    "OAuth callback failed",
+                  message: {
+                    scenario:
+                      "Sign-in could not finish. Select Authorize again to retry.",
+                    project:
+                      "Sign-in could not finish. Reconnect from the server card to try again.",
+                    score: "Sign-in could not finish. Start the scan again.",
+                  }[context.surface],
                   oauthTrace: progress.oauthTrace,
                 });
               }

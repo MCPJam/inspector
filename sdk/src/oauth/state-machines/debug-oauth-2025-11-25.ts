@@ -2100,7 +2100,8 @@ export const createDebugOAuthStateMachine = (
         );
         const updatedHistory = markLatestHttpEntryAsError(
           currentState.httpHistory,
-          errorDetails
+          errorDetails,
+          currentState.currentStep
         );
 
         const updates: Partial<OAuthFlowState> = {
