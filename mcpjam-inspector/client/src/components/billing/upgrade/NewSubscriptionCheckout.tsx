@@ -274,7 +274,7 @@ export function NewSubscriptionCheckout(props: {
         onClick={() => void submit()}
         data-testid="upgrade-submit"
       >
-        {submitting ? <ProcessingLabel /> : `Subscribe, ${props.dueToday}`}
+        {submitting ? <ProcessingLabel /> : <>Subscribe, {props.dueToday}</>}
       </Button>
       {paid ? <ProcessingNote /> : null}
       <p className="text-xs text-foreground/80">
