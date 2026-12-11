@@ -424,6 +424,7 @@ export function ScenarioUsagePanel({
               </SessionListChrome>
               <HistoryAccessNotice
                 variant="compact"
+                surface="user_testing"
                 context={sortedThreads?.length === 0 ? "empty" : "list"}
                 className="mx-3 my-3"
               />

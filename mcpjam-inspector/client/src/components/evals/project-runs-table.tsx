@@ -873,14 +873,14 @@ export function ProjectRunsTable({
     if (emptyState) {
       return (
         <div className="flex flex-1 flex-col">
-          <HistoryAccessNotice context="empty" className="mb-3" />
+          <HistoryAccessNotice surface="evals" context="empty" className="mb-3" />
           {emptyState}
         </div>
       );
     }
     return (
       <div className="flex flex-1 flex-col">
-        <HistoryAccessNotice context="empty" className="mx-6 mt-5" />
+        <HistoryAccessNotice surface="evals" context="empty" className="mx-6 mt-5" />
         <div className="flex flex-1 items-center justify-center">
           <div className="mx-auto max-w-md p-6 text-center">
             <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-muted">
@@ -1122,7 +1122,7 @@ export function ProjectRunsTable({
             )}
           </div>
         </div>
-        <HistoryAccessNotice className="mb-3" />
+        <HistoryAccessNotice surface="evals" className="mb-3" />
         {!historyMetricsEnabled && (
           <RunHistorySummary aria-label="Filtered run summary">
             <RunHistoryStat value={filtered.length} label="runs shown" />

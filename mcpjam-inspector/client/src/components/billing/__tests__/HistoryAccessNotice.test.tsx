@@ -19,6 +19,11 @@ import {
 
 const mockNavigate = vi.fn();
 const mockNavigateApp = vi.fn();
+const mockTrack = vi.fn();
+
+vi.mock("@/lib/analytics", () => ({
+  track: (...args: unknown[]) => mockTrack(...args),
+}));
 
 vi.mock("@/lib/app-navigation", () => ({
   useAppNavigate: () => mockNavigate,
@@ -64,10 +69,10 @@ describe("HistoryAccessNotice", () => {
     expect(isFreeHistoryAccessLimited(undefined)).toBe(false);
   });
 
-  it("renders exact 7-day notice and navigates to plans on Free", () => {
+  it("renders exact 7-day notice, tracks impression once, and tracks upgrade click", () => {
     setFreeHistoryAccessState({ organizationId: "org_free", isLimited: true });
 
-    render(<HistoryAccessNotice />);
+    const { rerender } = render(<HistoryAccessNotice surface="swarms" />);
 
     expect(screen.getByTestId("history-access-notice")).toBeInTheDocument();
     expect(screen.getByText(HISTORY_ACCESS_UPGRADE_COPY)).toBeInTheDocument();
@@ -84,7 +89,27 @@ describe("HistoryAccessNotice", () => {
     expect(HISTORY_ACCESS_EMPTY_COPY).not.toContain("—");
     expect(HISTORY_ACCESS_EXPIRED_LINK_COPY).not.toContain("—");
 
+    rerender(<HistoryAccessNotice surface="swarms" />);
+    expect(mockTrack).toHaveBeenCalledTimes(1);
+    expect(mockTrack).toHaveBeenCalledWith("plan_limit_history_notice_shown", {
+      location: "swarms",
+      organization_id: "org_free",
+      surface: "swarms",
+      variant: "banner",
+      context: "list",
+    });
+
     fireEvent.click(screen.getByRole("button", { name: "Upgrade" }));
+    expect(mockTrack).toHaveBeenCalledWith(
+      "plan_limit_history_upgrade_clicked",
+      {
+        location: "swarms",
+        organization_id: "org_free",
+        surface: "swarms",
+        variant: "banner",
+        context: "list",
+      },
+    );
     expect(mockNavigate).toHaveBeenCalledWith("/organizations/org_free/plans");
   });
 
@@ -136,7 +161,7 @@ describe("HistoryAccessNotice", () => {
       .mockImplementation(() => {});
     try {
       render(
-        <HistoryAccessErrorBoundary>
+        <HistoryAccessErrorBoundary surface="conformance">
           <ThrowLimited />
         </HistoryAccessErrorBoundary>,
       );
@@ -144,7 +169,25 @@ describe("HistoryAccessNotice", () => {
       expect(
         screen.getByText(HISTORY_ACCESS_EXPIRED_LINK_COPY),
       ).toBeInTheDocument();
+      expect(mockTrack).toHaveBeenCalledWith(
+        "plan_limit_history_expired_link_shown",
+        {
+          location: "conformance",
+          organization_id: "org_free",
+          surface: "conformance",
+        },
+      );
       fireEvent.click(screen.getByRole("button", { name: "Upgrade" }));
+      expect(mockTrack).toHaveBeenCalledWith(
+        "plan_limit_history_upgrade_clicked",
+        {
+          location: "conformance",
+          organization_id: "org_free",
+          surface: "conformance",
+          variant: "expired_link",
+          context: "expired_link",
+        },
+      );
       expect(mockNavigateApp).toHaveBeenCalledWith(
         "/organizations/org_free/plans",
       );

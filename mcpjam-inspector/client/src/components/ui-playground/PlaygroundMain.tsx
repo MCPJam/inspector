@@ -4481,14 +4481,27 @@ export function PlaygroundMain({
           if (error.status === 403) {
             if (error.code === HISTORY_ACCESS_LIMITED_ERROR_CODE) {
               const { organizationId } = getFreeHistoryAccessState();
+              track("plan_limit_history_expired_link_shown", {
+                location: "playground",
+                organization_id: organizationId,
+                surface: "playground",
+              });
               toast.error(HISTORY_ACCESS_EXPIRED_LINK_COPY, {
                 action: organizationId
                   ? {
                       label: "Upgrade",
-                      onClick: () =>
+                      onClick: () => {
+                        track("plan_limit_history_upgrade_clicked", {
+                          location: "playground",
+                          organization_id: organizationId,
+                          surface: "playground",
+                          variant: "expired_link",
+                          context: "expired_link",
+                        });
                         navigateApp(
                           buildOrganizationPath(organizationId, "plans"),
-                        ),
+                        );
+                      },
                     }
                   : undefined,
               });

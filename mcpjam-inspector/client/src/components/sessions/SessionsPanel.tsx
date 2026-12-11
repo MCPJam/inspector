@@ -345,7 +345,11 @@ export function SessionsPanel({ projectId }: { projectId: string }) {
           <ResizablePanel defaultSize={32} minSize={22}>
             <ScrollArea className="h-full">
               <div className="space-y-1 p-2">
-                <HistoryAccessNotice variant="compact" className="mb-3 mt-1" />
+                <HistoryAccessNotice
+                  variant="compact"
+                  surface="sessions"
+                  className="mb-3 mt-1"
+                />
                 {rows.map((row) => (
                   <SessionFeedRow
                     key={row.id}

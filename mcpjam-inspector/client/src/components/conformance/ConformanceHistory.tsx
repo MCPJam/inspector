@@ -255,7 +255,7 @@ export function ConformanceHistory({
     if (rows.length === 0) {
       return isFreeHistoryLimited ? (
         <section className="flex flex-1 flex-col" aria-label="Run history">
-          <HistoryAccessNotice context="empty" />
+          <HistoryAccessNotice surface="conformance" context="empty" />
         </section>
       ) : (
         <ConformanceHistoryEmpty
@@ -315,7 +315,7 @@ export function ConformanceHistory({
         onServerFilterChange={changeServerFilter}
         serverNames={serverNames}
       />
-      <HistoryAccessNotice />
+      <HistoryAccessNotice surface="conformance" />
 
       {/* Always in the DOM, out of the flow: the sorted header's spinner is
           what sighted users see, so the table never shifts for this. */}
@@ -399,7 +399,7 @@ type ConformanceRunDetailProps = {
 };
 
 export const ConformanceRunDetailPage = (props: ConformanceRunDetailProps) => (
-  <HistoryAccessErrorBoundary key={props.runId}>
+  <HistoryAccessErrorBoundary key={props.runId} surface="conformance">
     <ConformanceRunDetailContent {...props} />
   </HistoryAccessErrorBoundary>
 );

@@ -1,9 +1,15 @@
-import { Component, useSyncExternalStore, type ReactNode } from "react";
+import {
+  Component,
+  useRef,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { Clock } from "lucide-react";
 import { Alert } from "@mcpjam/design-system/alert";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@mcpjam/design-system/cn";
 import type { PremiumnessState } from "@/hooks/useOrganizationBilling";
+import { track } from "@/lib/analytics";
 import {
   buildOrganizationPath,
   navigateApp,
@@ -75,8 +81,18 @@ export function useFreeHistoryAccess(organizationId?: string | null) {
   };
 }
 
+export type HistoryAccessSurface =
+  | "playground"
+  | "evals"
+  | "swarms"
+  | "user_testing"
+  | "conformance"
+  | "sessions"
+  | "unknown";
+
 interface HistoryAccessNoticeProps {
   organizationId?: string | null;
+  surface?: HistoryAccessSurface;
   variant?: "compact" | "banner";
   context?: "list" | "empty";
   className?: string;
@@ -84,6 +100,7 @@ interface HistoryAccessNoticeProps {
 
 export function HistoryAccessNotice({
   organizationId,
+  surface = "unknown",
   variant = "banner",
   context = "list",
   className,
@@ -91,8 +108,25 @@ export function HistoryAccessNotice({
   const { isLimited, organizationId: resolvedOrgId } =
     useFreeHistoryAccess(organizationId);
   const navigate = useAppNavigate();
+  const lastTrackedKeyRef = useRef<string | null>(null);
 
-  if (!isLimited || !resolvedOrgId) return null;
+  if (!isLimited || !resolvedOrgId) {
+    lastTrackedKeyRef.current = null;
+    return null;
+  }
+
+  const impressionKey = `${resolvedOrgId}:${surface}:${variant}:${context}`;
+  const handleNoticeMount = (node: HTMLDivElement | null) => {
+    if (!node || lastTrackedKeyRef.current === impressionKey) return;
+    lastTrackedKeyRef.current = impressionKey;
+    track("plan_limit_history_notice_shown", {
+      location: surface,
+      organization_id: resolvedOrgId,
+      surface,
+      variant,
+      context,
+    });
+  };
 
   const copy =
     context === "empty"
@@ -100,6 +134,13 @@ export function HistoryAccessNotice({
       : HISTORY_ACCESS_UPGRADE_COPY;
 
   const handleUpgrade = () => {
+    track("plan_limit_history_upgrade_clicked", {
+      location: surface,
+      organization_id: resolvedOrgId,
+      surface,
+      variant,
+      context,
+    });
     navigate(buildOrganizationPath(resolvedOrgId, "plans"));
   };
 
@@ -114,7 +155,7 @@ export function HistoryAccessNotice({
           className,
         )}
       >
-        <div className="flex items-start gap-2 min-w-0">
+        <div ref={handleNoticeMount} className="flex items-start gap-2 min-w-0">
           <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
           <span className="leading-relaxed text-pretty">{copy}</span>
         </div>
@@ -143,7 +184,7 @@ export function HistoryAccessNotice({
         className,
       )}
     >
-      <div className="flex items-center gap-2 min-w-0">
+      <div ref={handleNoticeMount} className="flex items-center gap-2 min-w-0">
         <Clock className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
         <span className="text-pretty">{copy}</span>
       </div>
@@ -162,6 +203,7 @@ export function HistoryAccessNotice({
 
 interface HistoryAccessErrorBoundaryProps {
   children: ReactNode;
+  surface?: HistoryAccessSurface;
 }
 
 interface HistoryAccessErrorBoundaryState {
@@ -173,6 +215,7 @@ export class HistoryAccessErrorBoundary extends Component<
   HistoryAccessErrorBoundaryState
 > {
   state: HistoryAccessErrorBoundaryState = { limitedError: false };
+  private trackedExpiredLink = false;
 
   static getDerivedStateFromError(
     error: unknown,
@@ -183,9 +226,22 @@ export class HistoryAccessErrorBoundary extends Component<
     throw error;
   }
 
+  componentDidCatch(error: unknown) {
+    if (!isHistoryAccessLimitedError(error) || this.trackedExpiredLink) return;
+    this.trackedExpiredLink = true;
+    const { organizationId } = getFreeHistoryAccessState();
+    const surface = this.props.surface ?? "unknown";
+    track("plan_limit_history_expired_link_shown", {
+      location: surface,
+      organization_id: organizationId,
+      surface,
+    });
+  }
+
   render() {
     if (this.state.limitedError) {
       const { organizationId } = getFreeHistoryAccessState();
+      const surface = this.props.surface ?? "unknown";
       return (
         <div
           role="status"
@@ -201,9 +257,16 @@ export class HistoryAccessErrorBoundary extends Component<
               <Button
                 type="button"
                 size="sm"
-                onClick={() =>
-                  navigateApp(buildOrganizationPath(organizationId, "plans"))
-                }
+                onClick={() => {
+                  track("plan_limit_history_upgrade_clicked", {
+                    location: surface,
+                    organization_id: organizationId,
+                    surface,
+                    variant: "expired_link",
+                    context: "expired_link",
+                  });
+                  navigateApp(buildOrganizationPath(organizationId, "plans"));
+                }}
               >
                 Upgrade
               </Button>

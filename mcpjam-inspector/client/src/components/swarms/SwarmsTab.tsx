@@ -962,6 +962,7 @@ export function SwarmsTab({
       />
       <HistoryAccessNotice
         organizationId={organizationId}
+        surface="swarms"
         className="mx-6 mt-3 shrink-0"
       />
       <div className="flex min-h-0 flex-1">
