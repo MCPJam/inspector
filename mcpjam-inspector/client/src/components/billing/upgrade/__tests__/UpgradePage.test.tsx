@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { consumeAppSignInReturnPath } from "@/lib/app-signin-return-path";
 import { MemoryRouter, useLocation } from "react-router";
 import { UpgradePage } from "../UpgradePage";
 import { saveUpgradeReturnTicket } from "../upgrade-storage";
@@ -10,8 +11,9 @@ vi.mock("@/lib/analytics", () => ({
   track: (...args: unknown[]) => mockTrack(...args),
 }));
 
+const mockSignIn = vi.fn();
 vi.mock("@workos-inc/authkit-react", () => ({
-  useAuth: () => ({ user: { id: "user-1" } }),
+  useAuth: () => ({ user: { id: "user-1" }, signIn: mockSignIn }),
 }));
 
 let routeContext: Record<string, unknown>;
@@ -259,9 +261,10 @@ describe("UpgradePage", () => {
     const receipt = screen.getByTestId("upgrade-receipt");
     expect(receipt).toHaveTextContent("Paid today$288.00");
     expect(receipt).toHaveTextContent("Renews at $288.00 per year.");
+    // Reported by the state the org started in, not the plan it now has.
     expect(mockTrack).toHaveBeenCalledWith(
       "upgrade_completed",
-      expect.anything(),
+      expect.objectContaining({ org_state: "free" }),
     );
 
     // Showing success spends the stored ticket; later renders keep the view.
@@ -408,6 +411,18 @@ describe("UpgradePage", () => {
     billing = { billingStatus: undefined, planCatalog: undefined };
     renderPage("?plan=pro&org=org-1");
     expect(screen.getByText("Sign in to upgrade")).toBeInTheDocument();
+  });
+  it("signs in and comes back to the same upgrade link", async () => {
+    routeContext = { activeOrganizationId: null, isAuthenticated: false };
+    billing = { billingStatus: undefined, planCatalog: undefined };
+    window.history.replaceState(null, "", "/upgrade?plan=team&org=org-1&source=plans");
+    renderPage("?plan=team&org=org-1&source=plans");
+    await userEvent.setup().click(screen.getByRole("button", { name: "Sign in" }));
+    expect(mockSignIn).toHaveBeenCalled();
+    expect(consumeAppSignInReturnPath()).toBe(
+      "/upgrade?plan=team&source=plans&org=org-1",
+    );
+    window.history.replaceState(null, "", "/");
   });
   it("sends a paid org to Stripe's confirm page and returns to /upgrade", async () => {
     billing.billingStatus = freeStatus({

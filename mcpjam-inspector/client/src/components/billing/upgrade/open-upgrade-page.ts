@@ -1,14 +1,24 @@
 import { openBillingUrlInNewTab } from "@/lib/billing-portal-tab";
-import { DEFAULT_HOSTED_APP_URL } from "@/lib/hosted-only";
+import { MCPJAM_HOSTED_APP_ORIGIN } from "@/lib/oauth/constants";
+import { toast } from "@/lib/toast";
+
+const HOSTED_ORIGIN =
+  (import.meta.env.VITE_MCPJAM_HOSTED_ORIGIN as string | undefined)?.replace(
+    /\/+$/,
+    "",
+  ) || MCPJAM_HOSTED_APP_ORIGIN;
 
 /**
  * Full-page navigation: /upgrade renders without the app chrome, and the
  * upgrade return ticket in sessionStorage survives the reload. The desktop
- * app pays in the system browser on app.mcpjam.com, as it did before.
+ * app pays in the system browser on the hosted app, as it did before.
  */
 export function openUpgradePage(href: string): void {
   if (window.isElectron) {
-    void openBillingUrlInNewTab(`${DEFAULT_HOSTED_APP_URL}${href}`, null);
+    void openBillingUrlInNewTab(`${HOSTED_ORIGIN}${href}`, null);
+    toast.info(
+      "Finish checkout in your browser. Your new plan unlocks here automatically.",
+    );
     return;
   }
   window.location.assign(href);

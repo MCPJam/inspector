@@ -3,6 +3,7 @@ import { useConvexAuth, useQuery } from "convex/react";
 import { useDbUserReady } from "@/contexts/db-user-ready-context";
 import { Button } from "@mcpjam/design-system/button";
 import { buildUpgradeHref } from "@/components/billing/upgrade/upgrade-params";
+import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page";
 import type { OrganizationBillingStatus } from "@/hooks/useOrganizationBilling";
 
 import { ErrorBoundary } from "@/components/ui/error-boundary";
@@ -106,21 +107,21 @@ function SharedSettingsAccess({
               {billing?.canManageBilling === true ? (
                 <>
                   <Button
-                    asChild
                     variant="contrast"
                     className="h-auto min-h-9 max-w-full whitespace-normal text-center"
+                    onClick={() =>
+                      openUpgradePage(
+                        buildUpgradeHref({
+                          tier: "team",
+                          interval: "annual",
+                          source: "shared_settings",
+                          organizationId,
+                          returnTo: `${window.location.pathname}${window.location.search}`,
+                        }),
+                      )
+                    }
                   >
-                    <a
-                      href={buildUpgradeHref({
-                        tier: "team",
-                        interval: "annual",
-                        source: "shared_settings",
-                        organizationId,
-                        returnTo: `${window.location.pathname}${window.location.search}`,
-                      })}
-                    >
-                      Upgrade to Team
-                    </a>
+                    Upgrade to Team
                   </Button>
                   <p className="text-xs text-foreground">
                     Next: see what Team includes and pay

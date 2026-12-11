@@ -50,6 +50,10 @@ beforeEach(() => {
   state.organizationId = "org";
 });
 vi.mock("@/lib/error-reporting", () => ({ reportBoundaryError: vi.fn() }));
+const { openUpgradePage } = vi.hoisted(() => ({ openUpgradePage: vi.fn() }));
+vi.mock("@/components/billing/upgrade/open-upgrade-page", () => ({
+  openUpgradePage,
+}));
 describe("shared settings access", () => {
   it("shows a safe retry prompt on query errors", () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -143,10 +147,8 @@ describe("shared settings access", () => {
         "Project edit permissions still apply. Also included in Enterprise.",
       ),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole("link", { name: "Upgrade to Team" }),
-    ).toHaveAttribute(
-      "href",
+    screen.getByRole("button", { name: "Upgrade to Team" }).click();
+    expect(openUpgradePage).toHaveBeenCalledWith(
       expect.stringMatching(
         /^\/upgrade\?plan=team&interval=annual&source=shared_settings&org=org&return=/,
       ),
@@ -269,10 +271,8 @@ describe("shared settings access", () => {
         <button>Save</button>
       </SharedSettingsGate>,
     );
-    expect(
-      screen.getByRole("link", { name: "Upgrade to Team" }),
-    ).toHaveAttribute(
-      "href",
+    screen.getByRole("button", { name: "Upgrade to Team" }).click();
+    expect(openUpgradePage).toHaveBeenCalledWith(
       expect.stringContaining("&org=org%2Fwith+spaces&"),
     );
   });

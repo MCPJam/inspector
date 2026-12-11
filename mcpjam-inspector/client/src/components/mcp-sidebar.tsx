@@ -61,6 +61,8 @@ import { SidebarContextSwitcher } from "@/components/sidebar/sidebar-context-swi
 import { SidebarTrialCountdown } from "@/components/sidebar/sidebar-trial-countdown";
 import { SidebarCredits } from "@/components/sidebar/sidebar-credits";
 import { SidebarUpgradePrompt } from "@/components/sidebar/sidebar-upgrade-prompt";
+import { buildUpgradeHref } from "@/components/billing/upgrade/upgrade-params";
+import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page";
 import { InviteTeamMembersDialog } from "@/components/organization/InviteTeamMembersDialog";
 import { useUpdateNotification } from "@/hooks/useUpdateNotification";
 import { Button } from "@mcpjam/design-system/button";
@@ -594,7 +596,15 @@ export function MCPSidebar({
     trialBilling?.trialStatus === "active" && !!trialBilling.trialEndsAt;
   const handleTrialUpgradeClick = () => {
     if (!activeProject?.organizationId) return;
-    appNavigate(`/organizations/${activeProject.organizationId}/billing`);
+    openUpgradePage(
+      buildUpgradeHref({
+        tier: trialBilling?.trialPlan === "team" ? "team" : "pro",
+        interval: "annual",
+        source: "sidebar_trial_countdown",
+        organizationId: activeProject.organizationId,
+        returnTo: `${window.location.pathname}${window.location.search}`,
+      }),
+    );
   };
 
   const handleNavClick = (url: string) => {

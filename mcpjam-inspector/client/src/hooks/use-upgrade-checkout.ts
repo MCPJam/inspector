@@ -392,13 +392,7 @@ export function useUpgradeCheckout({
         returnTo: `${back.pathname}${back.search}${back.hash}`,
       }),
     );
-    if (window.isElectron) {
-      toast.info(
-        "Finish checkout in your browser. Your new plan unlocks here automatically.",
-      );
-      return { redirected: true, shouldDismiss: true };
-    }
-    return { redirected: true, shouldDismiss: false };
+    return { redirected: true, shouldDismiss: window.isElectron === true };
   }, [
     annualSupported,
     canManageBilling,

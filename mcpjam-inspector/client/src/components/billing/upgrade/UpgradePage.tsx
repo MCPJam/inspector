@@ -4,6 +4,7 @@ import { useAuth } from "@workos-inc/authkit-react";
 import { Button } from "@mcpjam/design-system/button";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
 import { useAppRouteContext } from "@/lib/app-route-context";
+import { captureAppSignInReturnPath } from "@/lib/app-signin-return-path";
 import {
   useOrganizationBilling,
   type BillingInterval,
@@ -82,7 +83,7 @@ export function UpgradePage() {
   );
   const isMember =
     !organizationId || isLoadingOrganizations || organization !== undefined;
-  const { user } = useAuth();
+  const { user, signIn } = useAuth();
   const userId = user?.id ?? null;
   // A return marker only counts when this tab started the payment for this
   // org/plan. A card paid in place keeps its form up, busy, until it switches.
@@ -136,11 +137,21 @@ export function UpgradePage() {
       : billingStatus.source === "trial"
         ? "trial"
         : "free";
+  // Analytics compare orgs by where they started, so keep the first state.
+  const [startState, setStartState] = useState<{
+    organizationId: string | null;
+    orgState: typeof orgState;
+  } | null>(null);
+  if (billingStatus && startState?.organizationId !== organizationId)
+    setStartState({ organizationId, orgState });
   const track = useUpgradeTracker({
     organizationId,
     tier,
     interval,
-    orgState,
+    orgState:
+      startState && startState.organizationId === organizationId
+        ? startState.orgState
+        : orgState,
     source,
   });
   const onTarget =
@@ -248,8 +259,17 @@ export function UpgradePage() {
     payment = (
       <Notice
         title="Sign in to upgrade"
-        body="Sign in to MCPJam, then open this upgrade link again."
-        action={<Button onClick={() => navigate("/")}>Go to MCPJam</Button>}
+        body="Sign in to MCPJam to continue. You'll come back to this page."
+        action={
+          <Button
+            onClick={() => {
+              captureAppSignInReturnPath();
+              void signIn();
+            }}
+          >
+            Sign in
+          </Button>
+        }
       />
     );
   } else if (!isMember) {

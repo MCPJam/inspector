@@ -301,9 +301,6 @@ describe("useUpgradeCheckout", () => {
     });
 
     expect(outcome!).toEqual({ redirected: true, shouldDismiss: true });
-    expect(toastInfo).toHaveBeenCalledWith(
-      "Finish checkout in your browser. Your new plan unlocks here automatically.",
-    );
     expect(openUpgradePage).toHaveBeenCalledWith(
       expect.stringMatching(
         /^\/upgrade\?plan=team&interval=annual&source=credits/,
