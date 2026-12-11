@@ -19,6 +19,8 @@ async function harness() {
     fetch: async (input, init) => {
       const path = new URL(String(input)).pathname;
       if (path.endsWith("/me")) return Response.json({ id: actor });
+      if(path.endsWith("/personas"))return Response.json({items:[{projectId:"p",id:"p1",name:"Marketing",role:"Marketer"}]});
+      if(path.endsWith("/goals"))return Response.json({items:[{projectId:"p",id:"g1",name:"Search",goal:"Find records",personaId:"p1"}]});
       if (path.endsWith("/servers"))
         return Response.json({
           items: [
@@ -48,10 +50,16 @@ async function harness() {
         documentVersion: null,
         document: null,
         planningRevision: revision,
-        planning: {
-          step: "inventory_review",
-          inventory: { features: [{ name: "Export" }] },
-        },
+        planning:
+          step === "goals_review"
+            ? {
+                step: "goals_review",
+                goals: { personaIds: ["p1"], goalIds: ["g1"], hostIds: ["client"], sessionsPerGoal: 2 },
+              }
+            : {
+                step: "inventory_review",
+                inventory: { features: [{ name: "Export" }] },
+              },
       });
     },
   });
@@ -69,13 +77,15 @@ async function harness() {
     await client.close();
     await server.close();
   });
-  const call = (name: string, args: Record<string, unknown>) =>
-    client.callTool({ name, arguments: args });
+  const call = (name: string, args: Record<string, unknown>) => client.callTool({ name, arguments: args });
   return {
     call,
     writes,
     actor: (id: string) => {
       actor = id;
+    },
+    atGoals: () => {
+      step = "goals_review";
     },
     revision: (v: number) => {
       revision = v;
@@ -117,9 +127,7 @@ describe("report planning and human decisions", () => {
     expect((await h.call("approve_inventory", { ...ref, receipt })).isError).toBe(true);
     expect(h.writes).toHaveLength(0);
     h.revision(2);
-    expect(
-      (await h.call("approve_inventory", { ...ref, receipt })).structuredContent?.committed
-    ).toBe(true);
+    expect((await h.call("approve_inventory", { ...ref, receipt })).structuredContent?.committed).toBe(true);
     expect(h.writes[0]).toEqual({
       step: "inventory_review",
       action: "approve",
@@ -128,13 +136,38 @@ describe("report planning and human decisions", () => {
     expect((await h.call("approve_inventory", { ...ref, receipt })).isError).toBe(true);
     expect(h.writes).toHaveLength(1);
   });
+  it("requires an exact human approval for paid launch and forwards no caller scope", async () => {
+    const h = await harness();
+    h.atGoals();
+    const values = { ...ref, testAccount: false };
+    const grant = await h.call("prepare_report_action", { action: "approve_and_run", values });
+    const receipt = grant._meta?.["mcpjam/reportConfirmation"];
+    expect((await h.call("approve_and_run", { ...values, testAccount: true, receipt })).isError).toBe(true);
+    expect(h.writes).toHaveLength(0);
+    expect((await h.call("approve_and_run", { ...values, receipt })).structuredContent?.committed).toBe(true);
+    expect(h.writes[0]).toEqual({
+      step: "goals_review",
+      action: "approve",
+      expectedPlanningRevision: 2,
+      testAccount: false,
+    });
+  });
+  it("lets chat replace a specific persona while preserving clients and session settings",async()=>{
+    const h=await harness();h.atGoals();
+    const page=await h.call("get_report_plan",{projectId:"p",reportId:"r"});
+    expect(page.structuredContent?.items).toContainEqual(expect.objectContaining({kind:"persona",id:"p1",name:"Marketing"}));
+    const draft={draftId:"admin",featureIds:[],persona:{name:"Salesforce administrator",role:"Administrator"},goal:{goal:"Review export permissions"}};
+    const input={...ref,step:"goals_review",edits:{removePersonaIds:["p1"],upsertDrafts:[draft]}};
+    expect((await h.call("update_draft",input)).isError).not.toBe(true);
+    expect(h.writes[0]).toEqual({step:"goals_review",action:"save",expectedPlanningRevision:2,planning:{goals:{personaIds:[],goalIds:[],drafts:[draft],hostIds:["client"],sessionsPerGoal:2}}});
+    expect((await h.call("update_draft",input)).isError).toBe(true);
+    expect(h.writes).toHaveLength(1);
+  });
   it("saves inventory without approval and rejects consent fields", async () => {
     const h = await harness();
     const planning = {
       inventory: {
-        features: [
-          { name: "Export", surface: "api", sources: [{ url: "https://example.test/features" }] },
-        ],
+        features: [{ name: "Export", surface: "api", sources: [{ url: "https://example.test/features" }] }],
       },
     };
     expect(

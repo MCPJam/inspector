@@ -1,6 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { reportPlanningInputSchema } from "../../platform/report-operations.js";
 import type { PlatformApiClient } from "../../platform/client.js";
 import { appOnly, readOnly, REPORT_WORKSPACE, reportResult } from "../report-plugin.js";
 import { projectRef, reportId, readReport, summary } from "./read.js";
@@ -21,7 +20,6 @@ export const checkpoint = projectRef.extend({
   expectedPlanningRevision: z.number().int().nonnegative(),
 });
 export const approvalReceipt = z.string().max(2048).optional();
-export const inventoryPlan = reportPlanningInputSchema.options[0];
 export const mutation = {
   readOnlyHint: false,
   destructiveHint: false,

@@ -1,6 +1,7 @@
 import type { PlatformApiClient } from "../platform/client.js";
 import { reportConsent } from "./report-plugin/consent.js";
 import { registerResearch } from "./report-plugin/research.js";
+import { registerLaunch, reportWorkload } from "./report-plugin/launch.js";
 import { registerPlanSave } from "./report-plugin/planning.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -69,6 +70,8 @@ export function createReportsServer(options: ReportServerOptions) {
     inputSchema: reportRef, annotations: readOnly, _meta: ui(REPORT_STATUS) }, async ref => {
       const r = await readReport(await client(), ref);
       const data = { view: "status", report: summary(r), checkpoint: r.checkpoint, version: r.documentVersion,
+        planningRevision:r.planningRevision ?? 0,
+        ...(r.planning?.step === "goals_review" ? {workload:reportWorkload(r.planning.goals)} : {}),
         findings: r.document?.findings.length ?? 0, waitingFor: r.waitingFor };
       return reportResult(data, JSON.stringify(data));
     });
@@ -83,5 +86,6 @@ export function createReportsServer(options: ReportServerOptions) {
     async ref => reportResult({ report: await readReport(await client(), ref) }, "Report loaded."));
   registerResearch(server, client, consent);
   registerPlanSave(server, client);
+  registerLaunch(server, client, consent);
   return server;
 }
