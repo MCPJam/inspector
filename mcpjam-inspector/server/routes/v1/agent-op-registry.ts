@@ -248,6 +248,11 @@ import {
   setEvalSuiteScheduleOperation,
   updateEvalCaseOperation,
   updateEvalSuiteOperation,
+  createReportOperation,
+  getReportOperation,
+  listReportsOperation,
+  continueReportOperation,
+  exportReportOperation,
   type PlatformOperation,
 } from "@mcpjam/sdk/platform";
 import type {
@@ -267,6 +272,13 @@ import {
   describeSwarmRunStop,
   swarmRunTarget,
 } from "./swarm-run-proposals.js";
+import {
+  describeReportContinue,
+  describeReportCreate,
+  reportContinueSeverity,
+  reportServerTarget,
+  reportTarget,
+} from "./report-proposals.js";
 import { MCPJAM_HOSTED_ORIGIN } from "../../config.js";
 import { logger } from "../../utils/logger.js";
 
@@ -2722,6 +2734,37 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
       "- `request_swarm_run_insights` consumes no credits, but it counts against a daily insight QUOTA shared with study, user-testing and eval run insights — a request here takes one from there. Read the run scorecards first; they cost no quota and usually explain the failure without a model pass.",
       "- Included operations (generation and insights) can be refused with `RATE_LIMITED`. `canTopUp` is false on those refusals: tell the user when it lifts (`retryAfterSeconds`, or 00:00 UTC for a daily budget), and do not retry sooner, suggest topping up credits, or switch identities to get around it.",
     ],
+  },
+
+  // ── EVALUATION REPORTS (beta) ─────────────────────────────────────────
+  //
+  // Starting a report spends on its web search; approving checkpoint 2, or
+  // retrying its launch, launches paid runs. The reads are direct.
+  {
+    operation: createReportOperation,
+    tier: "gated",
+    proposal: {
+      describe: describeReportCreate,
+      buttonLabel: "Start it",
+      kind: "start",
+      confirmSeverity: "spend",
+      target: reportServerTarget,
+    },
+  },
+  { operation: getReportOperation, tier: "direct" },
+  { operation: listReportsOperation, tier: "direct" },
+  { operation: exportReportOperation, tier: "direct" },
+  {
+    operation: continueReportOperation,
+    tier: "gated",
+    proposal: {
+      describe: describeReportContinue,
+      buttonLabel: "Confirm",
+      // Every answer but cancel starts the report's next step.
+      kind: "start",
+      confirmSeverity: reportContinueSeverity,
+      target: reportTarget,
+    },
   },
 
   // ── USER TESTING ──────────────────────────────────────────────────────

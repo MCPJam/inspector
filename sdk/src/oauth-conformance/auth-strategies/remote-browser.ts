@@ -117,6 +117,7 @@ export function createRemoteBrowserAuthorizationController(
   let activeExpectedState: string | undefined;
   let recordActiveCallbackCodeCount: ((count: number) => void) | undefined;
   let recordActiveCallbackStateCount: ((count: number) => void) | undefined;
+  let recordActiveCallbackIss: ((iss: string | undefined) => void) | undefined;
   let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
 
   const clearPending = (): void => {
@@ -125,6 +126,7 @@ export function createRemoteBrowserAuthorizationController(
     activeExpectedState = undefined;
     recordActiveCallbackCodeCount = undefined;
     recordActiveCallbackStateCount = undefined;
+    recordActiveCallbackIss = undefined;
     if (timeoutHandle) {
       clearTimeout(timeoutHandle);
       timeoutHandle = undefined;
@@ -134,6 +136,8 @@ export function createRemoteBrowserAuthorizationController(
   return {
     awaitAuthorizationUrl,
     deliverCode({ code, state, iss, codeParameterCount, stateParameterCount }) {
+      // Before the state check: S306 grades iss even if it fails sign-in.
+      recordActiveCallbackIss?.(iss);
       // Counted before the state comparison: a repeated state is what S092
       // looks for, and a mismatch still fails the sign-in below.
       if (stateParameterCount !== undefined) {
@@ -169,6 +173,7 @@ export function createRemoteBrowserAuthorizationController(
           timeoutMs,
           recordCallbackCodeCount,
           recordCallbackStateCount,
+          recordCallbackIss,
         }) {
           if (pendingResolve || pendingReject) {
             throw new Error(
@@ -178,6 +183,7 @@ export function createRemoteBrowserAuthorizationController(
           activeExpectedState = expectedState;
           recordActiveCallbackCodeCount = recordCallbackCodeCount;
           recordActiveCallbackStateCount = recordCallbackStateCount;
+          recordActiveCallbackIss = recordCallbackIss;
 
           const codePromise = new Promise<AuthorizationCodeResult>(
             (resolve, reject) => {

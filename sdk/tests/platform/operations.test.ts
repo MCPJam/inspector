@@ -2564,6 +2564,15 @@ describe("operation catalog consistency", () => {
     list_climbs: {},
     submit_climb_round: { climb: "c", mock: "m", aim: "pass_rate", summary: "s" },
     stop_climb: { climb: "c" },
+    create_report: {
+      server: "s",
+      productName: "Acme Notes",
+      website: "https://acme-notes.example",
+    },
+    get_report: { report: "r" },
+    list_reports: {},
+    continue_report: { report: "r", step: "coverage", action: "cancel" },
+    export_report: { report: "r" },
     list_server_accounts: { server: "s" },
     get_server_account: { server: "s", account: "test-automation-1" },
     upload_server_account_tokens: {
@@ -3191,6 +3200,11 @@ describe("operation catalog consistency", () => {
       "start_climb",
       "submit_climb_round",
       "stop_climb",
+      // A report's start runs a search, and continuing one launches runs.
+      // Exporting stores the PDF on the version the first time.
+      "create_report",
+      "continue_report",
+      "export_report",
       "archive_goal",
       "create_swarm",
       "update_swarm",

@@ -152,6 +152,17 @@ describe("a swarm launch", () => {
     }
   });
 
+  it("keeps a Reports evaluation in the cloud without probing the user's machine", async () => {
+    const fakes = createSwarmFakes();
+    const bindJourneyBearer = vi.fn(async () => fakes.deps.getRunBearer);
+    await launchSwarmRun(input({ iterations: 1 }), { ...fakes.deps, bindJourneyBearer }, fakes.ports);
+    await fakes.settle();
+    expect(fakes.ports.resolveLocalHarness).not.toHaveBeenCalled();
+    expect(vi.mocked(fakes.ports.launchGoal).mock.calls[0]?.[0]).toMatchObject({
+      localHarness: { eligibleHarnessIds: [] }, bindJourneyBearer,
+    });
+  });
+
   it("stops on a 401 mid-launch as AUTH_EXPIRED", async () => {
     const { fakes } = await launch({ outcomes: { g2: [refusals.expired()] } });
     expect(fakes.lastFinish()).toMatchObject({

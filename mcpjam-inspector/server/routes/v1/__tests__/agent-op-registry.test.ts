@@ -168,6 +168,7 @@ describe("agent op registry", () => {
     expect([...WRITE_OPERATION_NAMES].sort()).toEqual(
       [
         "backtest_eval_run",
+        "export_report",
         "generate_publishing_pack",
         "update_publishing_pack",
         "save_publishing_pack_revision",
@@ -351,6 +352,45 @@ describe("agent op registry", () => {
       "Grade the 2 named sessions of swarm run sr_1 that have no verdict, using m",
     );
     expect(judge.kind).toBe("generate");
+  });
+
+  it("names the report or server a report proposal acts on, and what the click does", () => {
+    const create = proposalMetaFor("create_report");
+    expect(
+      create.description({ server: "notes-mcp", productName: "Acme Notes" }),
+    ).toBe("Start an evaluation report of Acme Notes on server notes-mcp");
+    expect(create.severityFor({})).toBe("spend");
+    expect(create.targetFor({ server: "notes-mcp" })).toEqual({
+      type: "server",
+      selector: "notes-mcp",
+    });
+
+    const answer = proposalMetaFor("continue_report");
+    const at = (step: string, action: string) =>
+      answer.description({ report: "rep_1", step, action });
+    expect(at("inventory_review", "approve")).toBe(
+      "Approve the feature inventory of report rep_1",
+    );
+    expect(at("goals_review", "approve")).toBe(
+      "Approve the goals of report rep_1 and launch its swarm and conformance runs",
+    );
+    expect(at("report_review", "approve")).toBe(
+      "Approve and publish report rep_1",
+    );
+    expect(at("launching", "retry")).toBe(
+      "Launch the runs of report rep_1 again",
+    );
+    expect(at("report_review", "redraft")).toBe(
+      "Draft the next version of report rep_1",
+    );
+    expect(at("coverage", "cancel")).toBe("Cancel report rep_1");
+    // Cancelling spends nothing, so the approval must not warn that it does.
+    expect(answer.severityFor({ action: "cancel" })).toBe("none");
+    expect(answer.severityFor({ action: "approve" })).toBe("spend");
+    expect(answer.targetFor({ report: "rep_1" })).toEqual({
+      type: "report",
+      selector: "rep_1",
+    });
   });
 
   it("reads only the selector the operation's schema actually declares", () => {

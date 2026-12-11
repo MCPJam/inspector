@@ -6,6 +6,10 @@ import { serverHasSignIn } from "./components/connection/server-auth";
 import { projectTransitionRecovery } from "./lib/auth/project-transition-recovery";
 import { useProjectTransitionRecovery } from "./hooks/use-project-transition-recovery";
 import { PricingFeatureSignInGate } from "./components/billing/PricingFeatureSignInGate";
+import {
+  isFreeHistoryAccessLimited,
+  setFreeHistoryAccessState,
+} from "./components/billing/HistoryAccessNotice";
 import { useCurrentPathname } from "./lib/app-navigation";
 import { isCaniuseLandingHost } from "./lib/vanity-landing-hosts";
 import { SettingsDraftProvider } from "./components/settings/SettingsDraftProvider";
@@ -77,6 +81,7 @@ import {
 import { ProjectEnvironmentsRoute } from "./components/project-environments/ProjectEnvironmentsRoute";
 import { SessionsPanel } from "./components/sessions/SessionsPanel";
 import { ClimbsRoute } from "./components/climbs/ClimbsRoute";
+import { ReportsRoute } from "./components/reports/ReportsRoute";
 import { SettingsTab } from "./components/SettingsTab";
 import { ApiKeysRoute } from "./components/settings/ApiKeysRoute";
 import { GithubChecksRoute } from "./components/settings/GithubChecksRoute";
@@ -769,6 +774,8 @@ function NoRouterRouteBody({ activeTab }: { activeTab: string }) {
       return <SessionsRoute />;
     case "climbs":
       return <ClimbsRoute />;
+    case "reports":
+      return <ReportsRoute />;
     case "playground":
       return <PlaygroundRoute />;
     case "support":
@@ -2303,7 +2310,7 @@ export function SessionsRoute() {
   if (unifiedSessionsEnabled === false && !permalinkSessionId) {
     return <ScopedNavigate to={routePaths.servers} replace />;
   }
-  if (unifiedSessionsEnabled === undefined) {
+  if (unifiedSessionsEnabled === undefined && !permalinkSessionId) {
     return null;
   }
 
@@ -4982,6 +4989,10 @@ export default function App() {
     isOpeningPortal: isOpeningShellBillingPortal,
   } = useOrganizationBilling(isAuthenticated ? billingOrganizationId : null, {
     projectId: billingProjectId,
+  });
+  setFreeHistoryAccessState({
+    organizationId: billingOrganizationId ?? null,
+    isLimited: isFreeHistoryAccessLimited(organizationPremiumness),
   });
   // Resolve every visible context using this actor's access. Unverified
   // contexts stay strict and id-only; the most restrictive answer wins.

@@ -262,6 +262,21 @@ describe("stored probes", () => {
     expect(decodeStoredProbes(stored)).toEqual(probes);
   });
 
+  it("round-trips the mismatched Mcp-Param header check's own probe", () => {
+    const probes: ConformanceProbes = {
+      paramHeaderMismatchRejectedProbe: {
+        toolName: "hello-region",
+        arguments: { region: "eu" },
+      },
+    };
+    const stored = encodeStoredProbes(probes);
+    expect(stored.paramHeaderMismatchRejectedProbe).toEqual({
+      toolName: "hello-region",
+      arguments: '{"region":"eu"}',
+    });
+    expect(decodeStoredProbes(stored)).toEqual(probes);
+  });
+
   it("round-trips the missing Mcp-Name header check's own probe", () => {
     const probes: ConformanceProbes = {
       missingNameHeaderStatusProbe: { toolName: "hello", arguments: { n: 2 } },
@@ -408,6 +423,15 @@ describe("stored probes", () => {
     expect(
       encodeStoredProbes({
         missingNameHeaderErrorCodeProbe: { toolName: "" },
+      }),
+    ).toEqual({ promptOverrides: {} });
+  });
+
+  it("does not save the mismatched Mcp-Param header check's own field left on Not set", () => {
+    // The backend refuses a blank tool, which would fail the whole save.
+    expect(
+      encodeStoredProbes({
+        paramHeaderMismatchRejectedProbe: { toolName: " " },
       }),
     ).toEqual({ promptOverrides: {} });
   });
@@ -1004,5 +1028,64 @@ describe("the missing Mcp-Name header check's own tool (S129)", () => {
     expect(
       probesAfterRun(saved, draft, { protocol: [S129] }, "2026-07-28"),
     ).toEqual(draft);
+  });
+});
+
+describe("the mismatched Mcp-Param header check's own tool (S124)", () => {
+  const S124 = "modern-param-header-mismatch-rejected";
+  const OUTPUT = "modern-tool-output-schema-conformant";
+  const toolCallProbe = { toolName: "weather" };
+  const paramHeaderMismatchRejectedProbe = {
+    toolName: "hello-region",
+    arguments: { region: "eu" },
+  };
+  const probes = { toolCallProbe, paramHeaderMismatchRejectedProbe };
+
+  it("sends its own tool, and not the shared one, when it runs alone", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      { selection: { protocol: [S124], protocolAdvice: [] }, probes },
+      "2026-07-28",
+    );
+    expect(protocol).toEqual({
+      checkIds: [S124],
+      readinessIds: [],
+      paramHeaderMismatchRejectedProbe,
+    });
+  });
+
+  it("sends the shared tool when it has none of its own", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: { protocol: [S124], protocolAdvice: [] },
+        probes: { toolCallProbe },
+      },
+      "2026-07-28",
+    );
+    expect(protocol).toEqual({
+      checkIds: [S124],
+      readinessIds: [],
+      fixtures: { toolCalls: [toolCallProbe] },
+    });
+  });
+
+  it("does not send its tool when it is not picked", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      { selection: { protocol: [OUTPUT], protocolAdvice: [] }, probes },
+      "2026-07-28",
+    );
+    expect(protocol).toEqual({
+      checkIds: [OUTPUT],
+      readinessIds: [],
+      fixtures: { toolCalls: [toolCallProbe] },
+    });
+  });
+
+  it("sends no tool on a 2025 run, where it does not apply", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      { selection: { protocol: [S124] }, probes },
+      "2025-11-25",
+    );
+    expect(protocol).not.toHaveProperty("paramHeaderMismatchRejectedProbe");
+    expect(protocol).not.toHaveProperty("fixtures");
   });
 });

@@ -12,6 +12,7 @@ import type {
   MCPTasksCheckResult,
   MCPTasksConformanceResult,
 } from "../../src/tasks-conformance/index.js";
+import { readCreatedTask } from "../../src/tasks-conformance/created-task-readable.js";
 import {
   EXTENSION_PROTOCOL_VERSION,
   SYNC_TOOL_NAME,
@@ -127,6 +128,18 @@ describe("Created Task Is Readable Right Away", () => {
     expect(check.error?.message).toContain("plain result");
   });
 
+  it("warns, and does not skip, when the tool call itself fails", async () => {
+    // A CreateTaskResult with no `resultType` cannot be decoded, so the call
+    // throws. A call that threw is not a plain result.
+    const url = await serve(quickPhases(), {
+      misbehave: { omitCreateResultType: true },
+    });
+    const check = await run(url);
+    expect(grade(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain("failed");
+    expect(check.error?.message).not.toContain("plain result");
+  });
+
   it("warns when that tasks/get is refused with another error code", async () => {
     const url = await serve(quickPhases(), {
       misbehave: { firstGetErrorCode: -32603 },
@@ -155,6 +168,37 @@ describe("Created Task Is Readable Right Away", () => {
       [ID]: "failed",
       "tasks-status-payload-shape": "passed",
     });
+  });
+
+  it("still fails when the run has its own RPC logger, as CLI --rpc does", async () => {
+    const url = await serve(quickPhases(), {
+      misbehave: { firstGetErrorCode: -32602 },
+    });
+    const frames: unknown[] = [];
+    const check = await run(url, {
+      rpcLogger: (event: { message: unknown }) => {
+        frames.push(event.message);
+      },
+    });
+    expect(grade(check)).toBe("failed");
+    // The run's own logger still gets each frame, once.
+    const reads = frames.filter(
+      (message) =>
+        typeof message === "object" &&
+        message !== null &&
+        (message as { method?: unknown }).method === "tasks/get"
+    );
+    expect(reads).toHaveLength(1);
+  });
+
+  it("passes with the run's own RPC logger, and so does tasks-status-payload-shape", async () => {
+    const result = await runSuite(await serve(), {
+      checkIds: ["tasks-status-payload-shape", ID],
+      rpcLogger: () => {},
+    });
+    expect(
+      Object.fromEntries(result.checks.map((entry) => [entry.id, grade(entry)]))
+    ).toEqual({ [ID]: "passed", "tasks-status-payload-shape": "passed" });
   });
 
   it("skips on the 2025-11-25 tasks wire", async () => {
@@ -194,5 +238,44 @@ describe("Created Task Is Readable Right Away", () => {
           checkIds: [ID],
         } as never)
     ).toThrow(`Unknown MCP Tasks conformance check id: ${ID}`);
+  });
+});
+
+describe("readCreatedTask", () => {
+  it("takes the reply that came after the request, not another frame with its id", async () => {
+    // Ids are unique only per sender (2026-07-28 basic/index.mdx:48), so a
+    // frame from before the request, or the server's own request, can carry
+    // the same id. Neither is the reply.
+    const sent: unknown[] = [];
+    const received: unknown[] = [{ jsonrpc: "2.0", id: 2, result: {} }];
+    const manager = {
+      getTaskExt: async () => {
+        sent.push({
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tasks/get",
+          params: { taskId: "task-1" },
+        });
+        received.push({ jsonrpc: "2.0", id: 2, method: "ping" });
+        received.push({
+          jsonrpc: "2.0",
+          id: 2,
+          error: { code: -32602, message: "Unknown task" },
+        });
+        throw new Error("Unknown task");
+      },
+    };
+    const read = await readCreatedTask(
+      manager as never,
+      "server",
+      "task-1",
+      sent,
+      received
+    );
+    expect(read).toMatchObject({
+      outcome: "refused",
+      code: -32602,
+      message: "Unknown task",
+    });
   });
 });

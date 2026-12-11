@@ -58,6 +58,7 @@ export async function readCreatedTask(
 ): Promise<CreatedTaskRead> {
   const startedAt = Date.now();
   const sentBefore = sent.length;
+  const receivedBefore = received.length;
   let failure: unknown;
   try {
     await manager.getTaskExt(serverId, taskId);
@@ -75,11 +76,18 @@ export async function readCreatedTask(
         message.params.taskId === taskId
     );
   const requestId = isRecord(request) ? request.id : undefined;
+  // Only a response that came after the request. A frame that came earlier,
+  // or a server's own request with the same id, is not the answer.
   const answer =
     typeof requestId === "string" || typeof requestId === "number"
-      ? received.find(
-          (message) => isRecord(message) && message.id === requestId
-        )
+      ? received
+          .slice(receivedBefore)
+          .find(
+            (message) =>
+              isRecord(message) &&
+              message.id === requestId &&
+              ("result" in message || "error" in message)
+          )
       : undefined;
   if (isRecord(answer) && isRecord(answer.result)) {
     return { outcome: "resolved", durationMs };
@@ -114,11 +122,13 @@ export function createdTaskReadableResult(input: {
   }
   if (!createdTaskId || !read) {
     // The server may answer the call directly. No task was returned, so there
-    // is no task to read.
+    // is no task to read. A call that threw is not such an answer: `noTask`
+    // reports the failure, or the login it needs.
     if (
       toolName &&
       !createdTaskId &&
       isRecord(creationResult) &&
+      !(creationResult instanceof Error) &&
       creationResult.isError !== true
     ) {
       return notApplicable(

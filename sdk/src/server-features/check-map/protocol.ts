@@ -100,6 +100,7 @@ export const PROTOCOL_CHECK_FEATURES = {
   "progress-values-increase": ["request-control.progress"],
   "progress-token-from-active-request": ["request-control.progress"],
   "progress-only-while-in-progress": ["request-control.progress"],
+  "modern-param-header-mismatch-rejected": ["transport-behavior.x-mcp-header"],
   "modern-unsupported-version-error": ["lifecycle.unsupported-version-error"],
   "modern-missing-method-header-rejected": [
     "transport-behavior.method-name-headers",
