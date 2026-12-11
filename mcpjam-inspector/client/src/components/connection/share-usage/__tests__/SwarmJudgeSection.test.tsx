@@ -74,6 +74,68 @@ import {
 } from "../ShareUsageThreadDetail";
 
 describe("SwarmJudgeSection", () => {
+  it.each([
+    { followupCredit: 100, display: 'Met · Add the tag "weekend-kit"' },
+    { followupCredit: 0, display: "Not met · Verify the resulting tags" },
+    { followupCredit: 25, display: "Partially met · Verify the resulting tags" },
+  ])("shows one readable finding when verification earns $followupCredit%", async ({
+    followupCredit,
+    display,
+  }) => {
+    const reason = [
+      `${JSON.stringify('Add the tag "weekend-kit"')} earned 100% credit (spans[7], spans[10]).`,
+      `"Verify the resulting tags" earned ${followupCredit}% credit (spans[10], messages[9]).`,
+      '"Go ahead" earned 100% credit (messages[0]).',
+      '"you have my permission" earned 100% credit (messages[0]).',
+    ].join(" ");
+    const { container } = render(
+      <SwarmJudgeSection
+        threadId="session-1"
+        goalScore={{
+          status: "completed",
+          generationId: "sched:current",
+          score: followupCredit === 100 ? 1 : 0.7,
+          passed: true,
+          reason,
+        }}
+      />,
+    );
+
+    expect(screen.getByText(display)).toBeVisible();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Expand judge reason" }),
+    );
+    expect(screen.getByText(display)).toBeVisible();
+    expect(container.textContent).not.toMatch(
+      /spans\[|messages\[|earned|Go ahead|have my permission/,
+    );
+    expect(screen.getByText(/meets goal/i)).toBeVisible();
+  });
+
+  it("keeps the objective-mode badge without exposing an unlabeled finding", () => {
+    render(
+      <SwarmJudgeSection
+        threadId="session-1"
+        goalScore={{
+          status: "completed",
+          generationId: "sched:current",
+          score: 0.85,
+          passed: true,
+          reason:
+            "no rubric — Recorded request finding 1 earned 100% credit (spans[0]).",
+        }}
+      />,
+    );
+
+    expect(screen.getByText("no expected output")).toBeVisible();
+    expect(
+      screen.queryByText(/recorded request finding/i),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Expand judge reason" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("explains unmatched references for only the current attempt with no citations list", () => {
     checkRunsMock.mockReturnValue([
       {
