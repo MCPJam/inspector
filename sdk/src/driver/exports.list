@@ -3206,6 +3206,7 @@ internal/plugin-host:reducePluginSession	app-internal
 internal/report-plugin:REPORT_STATUS	app-internal
 internal/report-plugin:REPORT_WORKSPACE	app-internal
 internal/report-plugin:appOnly	app-internal
+internal/report-plugin:createReportsConnection	app-internal
 internal/report-plugin:createReportsServer	app-internal
 internal/report-plugin:readOnly	app-internal
 internal/report-plugin:reportResult	app-internal

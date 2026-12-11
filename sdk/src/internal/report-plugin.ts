@@ -1,4 +1,3 @@
-import type { PlatformApiClient } from "../platform/client.js";
 import { reportConsent } from "./report-plugin/consent.js";
 import { registerReportSettings, reportExtensions } from "./report-plugin/settings.js";
 import { registerReportMentions } from "./report-plugin/mentions.js";
@@ -8,6 +7,8 @@ import { registerLaunch, reportWorkload } from "./report-plugin/launch.js";
 import { registerPlanSave } from "./report-plugin/planning.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import type { PlatformApiClient } from "../platform/client.js";
+import { registerReportEvents, reportWebhooksAvailable } from "./report-plugin/events.js";
 import {
   findingEvidence, projectRef, readReport, reportId, reportRef, searchReports, summary,
 
@@ -98,5 +99,13 @@ export function createReportsServer(options: ReportServerOptions) {
   registerReportReview(server, client, consent);
   registerReportSettings(server, client);
   registerReportMentions(server, client);
+  return server;
+}
+
+/** A transport performs its availability check before attaching the server. */
+export async function createReportsConnection(options: ReportServerOptions & { webhookCacheScope?: { baseUrl: string; token: string } }) {
+  const server = createReportsServer(options);
+  const client = () => options.resolveClient(server.server.getClientVersion()?.name);
+  if (await reportWebhooksAvailable(client, options.webhookCacheScope)) registerReportEvents(server, client);
   return server;
 }

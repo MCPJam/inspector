@@ -573,6 +573,9 @@ const UNDOCUMENTED_GROUPS: ReadonlyArray<UndocumentedGroup> = [
       "get /projects/{projectId}/reports/{reportId}",
       "post /projects/{projectId}/reports/{reportId}/continue",
       "post /projects/{projectId}/reports/{reportId}/export",
+      "get /report-event-status",
+      "post /projects/{projectId}/reports/{reportId}/event-subscriptions",
+      "post /projects/{projectId}/reports/{reportId}/event-subscriptions/unsubscribe",
     ],
   },
   // The unified sessions feed.

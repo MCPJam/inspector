@@ -1,7 +1,7 @@
 import { createMcpHandler, type AuthInfo } from "@modelcontextprotocol/server";
 import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/server/validators/cf-worker";
 import { PlatformApiClient } from "@mcpjam/sdk/platform";
-import { createReportsServer } from "@mcpjam/sdk/internal/report-plugin";
+import { createReportsConnection } from "@mcpjam/sdk/internal/report-plugin";
 import { REPORT_APP_HTML } from "../generated/ReportAppHtml.bundled.js";
 
 const REPORTS_ORIGINS = new Set([
@@ -18,10 +18,11 @@ export async function handleHostedReports(request: Request, env: Env, auth: Auth
   const baseUrl = env.PLATFORM_API_URL;
   if (!baseUrl) return new Response("Reports service is missing its platform endpoint.", { status: 503 });
   const token = auth.token;
-  const handler = createMcpHandler(() => createReportsServer({
+  const handler = createMcpHandler(() => createReportsConnection({
     version: "0.2.0",
     jsonSchemaValidator: new CfWorkerJsonSchemaValidator(),
     confirmationKey: env.REPORTS_CONFIRMATION_KEY,
+    webhookCacheScope: { baseUrl, token },
     viewHtml: () => REPORT_APP_HTML,
     resolveClient: name => new PlatformApiClient({
       baseUrl,
