@@ -30,6 +30,17 @@ describe("config.toml", () => {
     expect(renderCodexConfigToml({ ...base, directHostTools: true })).not.toContain("direct_only_tool_namespaces");
   });
 
+  it("holds a code-mode cell on its tool while a person can answer a form", () => {
+    expect(renderCodexConfigToml(base)).not.toContain("default_exec_yield_time_ms");
+    expect(renderCodexConfigToml({ ...base, waitForTools: true })).toContain(
+      "[features.code_mode]\ndefault_exec_yield_time_ms = 3600000",
+    );
+    const relay = { ...base, hostToolsEntrypoint: "/b/relay", relayUrl: "http://localhost", relayCredential: "example" };
+    expect(renderCodexConfigToml({ ...relay, directHostTools: true, waitForTools: true })).toContain(
+      '[features.code_mode]\ndirect_only_tool_namespaces = ["mcp__mcpjam"]\ndefault_exec_yield_time_ms = 3600000',
+    );
+  });
+
   it("closes pilot model connections so a new turn receives its own lease", () => {
     expect(renderCodexConfigToml(base)).not.toContain("http_headers");
     expect(renderCodexConfigToml({ ...base, closeModelConnections: true }))

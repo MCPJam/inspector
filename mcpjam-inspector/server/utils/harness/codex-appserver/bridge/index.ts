@@ -346,6 +346,7 @@ async function main(): Promise<void> {
       apiKeyEnvVar: "CODEX_API_KEY",
       closeModelConnections: process.env.MCPJAM_CLOSE_MODEL_CONNECTIONS === "1",
       directHostTools: process.env.MCPJAM_CODEX_DIRECT_HOST_TOOLS === "1",
+      waitForTools: process.env.MCPJAM_CODEX_WAIT_FOR_TOOLS === "1",
       hostToolsEntrypoint: join(args.layerDir, "host-tools-mcp.mjs"),
       relayUrl: relay.url,
       relayCredential: relay.credential,
