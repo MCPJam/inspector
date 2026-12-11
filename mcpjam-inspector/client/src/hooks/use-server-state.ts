@@ -1959,6 +1959,15 @@ export function useServerState({
           }
           return negotiated.result;
         }
+        // The version this connection was made with. A connect can run before
+        // the lead client's profile loads, so the revalidation effect has to
+        // compare against what was sent, not seed from the pin it sees later.
+        if (result?.success && (isCurrent?.() ?? true)) {
+          lastAppliedProtocolVersionRef.current.set(
+            serverName,
+            effectiveProtocolVersion,
+          );
+        }
         if (
           result?.success &&
           effectiveProtocolVersion &&
@@ -3001,7 +3010,8 @@ export function useServerState({
       typeof rawHostPin === "string" && isKnownProtocolVersion(rawHostPin)
         ? rawHostPin
         : undefined;
-    // Only a client switch, not a pin edit, may negotiate past the pin.
+    // Anything but a pin edit may negotiate past the pin: a client switch, or
+    // the lead client's profile arriving after its server connected.
     const clientSwitched = lastRevalidatedHostIdRef.current !== activeHostId;
     lastRevalidatedHostIdRef.current = activeHostId;
     // A pin edit is a new selection, so a pin the server turned down earlier
@@ -3065,7 +3075,7 @@ export function useServerState({
             serverConfig,
             { attempt: "protocol_revalidation" },
             undefined,
-            clientSwitched,
+            !pinEdited,
             undefined,
             () => !isStaleOp(name, token),
           );
@@ -6928,6 +6938,10 @@ export function useServerState({
                 options?.allowInteractiveOAuthFlow ?? false,
               select: false,
               suppressErrors: true,
+              // A page load connects as the saved lead client, a selection as
+              // much as a client switch, and the connection is shared by
+              // every Compare pane.
+              negotiateUnsupportedHostPin: options?.automatic === true,
             });
 
             // "superseded" means a newer connect op took the pin mid-flight

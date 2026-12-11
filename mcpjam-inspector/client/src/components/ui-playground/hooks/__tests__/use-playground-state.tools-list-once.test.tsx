@@ -43,6 +43,7 @@ import {
   injectHostedServerMapping,
   setApiContext,
 } from "@/lib/apis/web/context";
+import { useUIPlaygroundStore } from "@/stores/ui-playground-store";
 
 const SERVER = "excalidraw";
 const UNMAPPED = "not-synced-yet";
@@ -242,6 +243,51 @@ describe("usePlaygroundState — one tools/list per request it would send", () =
     await act(async () => answers[1]("draw"));
     await waitFor(() =>
       expect(Object.keys(result.current.tools)).toEqual(["draw"]),
+    );
+  });
+
+  it("takes down a failed listing's error once a later listing succeeds", async () => {
+    useUIPlaygroundStore.getState().setExecutionError(null);
+    const { result } = renderPlayground();
+    await waitFor(() => expect(listed).toHaveLength(1));
+    await act(async () => answers[0](new Error("version not offered")));
+    await waitFor(() =>
+      expect(useUIPlaygroundStore.getState().executionError).toBe(
+        "version not offered",
+      ),
+    );
+
+    act(() => {
+      setApiContext({ ...BASE_CONTEXT, getAccessToken: async () => "t" });
+    });
+    await waitFor(() => expect(listed).toHaveLength(2));
+    await act(async () => answers[1]("draw"));
+    await waitFor(() =>
+      expect(Object.keys(result.current.tools)).toEqual(["draw"]),
+    );
+    expect(useUIPlaygroundStore.getState().executionError).toBeNull();
+  });
+
+  it("keeps an error that replaced the failed listing's", async () => {
+    useUIPlaygroundStore.getState().setExecutionError(null);
+    const { result } = renderPlayground();
+    await waitFor(() => expect(listed).toHaveLength(1));
+    await act(async () => answers[0](new Error("version not offered")));
+    await waitFor(() => expect(result.current.fetchingTools).toBe(false));
+    act(() => {
+      useUIPlaygroundStore.getState().setExecutionError("tool call failed");
+    });
+
+    act(() => {
+      setApiContext({ ...BASE_CONTEXT, getAccessToken: async () => "t" });
+    });
+    await waitFor(() => expect(listed).toHaveLength(2));
+    await act(async () => answers[1]("draw"));
+    await waitFor(() =>
+      expect(Object.keys(result.current.tools)).toEqual(["draw"]),
+    );
+    expect(useUIPlaygroundStore.getState().executionError).toBe(
+      "tool call failed",
     );
   });
 
