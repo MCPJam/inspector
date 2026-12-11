@@ -22,6 +22,7 @@ import {
   webClientVendorOfHost,
 } from "@/lib/web-accounts/clients";
 import type { WebClientVendor } from "@/shared/web-clients";
+import { useLocalWebClientPaneParts } from "./LocalWebClientPane";
 import { PaneBlocked } from "./PaneBlocked";
 import { releaseBrowserForChat } from "@/lib/browser-shell/chat-handoff";
 import { SaveWebAccountBar } from "./SaveWebAccountBar";
@@ -73,10 +74,10 @@ export interface WebClientPaneParts {
 /**
  * The browser pane's parts for Claude web and ChatGPT web, where the
  * vendor's own page is the client; `null` for any other client. The browser
- * body stays out until a run can use it: with a usable account, or on this
- * computer. Until then nothing attaches to a hosted browser, so picking the
+ * body stays out until a run can use it, with a usable account. Until then nothing attaches to a hosted browser, so picking the
  * client costs nothing; runs start the browser on the first send, and an
- * admin who starts signing in gets a browser of the sign-in's own.
+ * admin who starts signing in gets a browser of the sign-in's own. A local
+ * Inspector signs in on this computer instead (`LocalWebClientPane`).
  */
 export function useWebClientPane({
   projectId,
@@ -87,10 +88,14 @@ export function useWebClientPane({
   projectId: string | null;
   hostId: string | null;
   vendor: WebClientVendor | undefined;
-  /** This computer's browser, where people sign in with their own account. */
+  /** A local Inspector, where people sign in on this computer with their own account. */
   local: boolean;
 }): WebClientPaneParts | null {
-  const { accounts, loaded, isAdmin } = useWebAccounts(projectId, vendor);
+  // This computer's sign-in is the account on a local Inspector.
+  const { accounts, loaded, isAdmin } = useWebAccounts(
+    projectId,
+    local ? undefined : vendor,
+  );
   const createAccount = useMutation(webAccountsApi.create);
   // Per client, so switching clients doesn't carry a sign-in over.
   const [signIn, setSignIn] = useState<{
@@ -100,12 +105,14 @@ export function useWebClientPane({
     chatSessionId: string;
   } | null>(null);
   const [starting, setStarting] = useState(false);
+  const localParts = useLocalWebClientPaneParts(local ? vendor : undefined);
+  if (localParts) return localParts;
   if (!vendor || !hostId || !projectId) return null;
   const account = runAccountOf(accounts);
   const signedOut = account?.status === "needs_sign_in";
   // A new account needs sign-in too, but nobody was signed out of it.
   const signedOutBySite = !!account && webAccountWasSignedIn(account);
-  const active = signIn?.hostId === hostId && !local ? signIn : null;
+  const active = signIn?.hostId === hostId ? signIn : null;
   const site = webClientSite(vendor);
   const client = webClientName(vendor);
 
@@ -150,7 +157,7 @@ export function useWebClientPane({
         chatSessionId={active.chatSessionId}
       />
     );
-  else if (local || (account && !signedOut)) blocker = null;
+  else if (account && !signedOut) blocker = null;
   else if (!loaded)
     blocker = (
       <p role="status" className="p-4 text-sm text-muted-foreground">
@@ -200,7 +207,6 @@ export function useWebClientPane({
           hostId={hostId}
           account={account}
           loaded={loaded}
-          local={local}
         />
       </div>
     ),

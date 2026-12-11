@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { delay } from "@/lib/delay";
 import {
   readLocalWebClientStatus,
   signInLocalWebClient,
@@ -76,3 +77,68 @@ export const useLocalWebClientStore = create<LocalWebClientState>()((set) => {
     },
   };
 });
+
+export const LOCAL_STATUS_REFRESH_MS = 2_000;
+
+/** A check or an install finishes by itself; until then it is read again. */
+function settling(status: LocalWebClientStatus | undefined): boolean {
+  return (
+    !status ||
+    status.signIn === "checking" ||
+    status.browser.state === "installing" ||
+    (status.signIn === "signed_in" && status.relay === "connecting")
+  );
+}
+
+const watchers = new Map<WebClientVendor, number>();
+const polling = new Set<WebClientVendor>();
+
+/**
+ * Reads the status now, and again while it settles, for as long as anything
+ * watches it. A settled status isn't read again: each read past the
+ * Inspector's minute-long cache starts a browser to check the sign-in.
+ */
+export function watchLocalWebClient(vendor: WebClientVendor): () => void {
+  watchers.set(vendor, (watchers.get(vendor) ?? 0) + 1);
+  if (!polling.has(vendor)) void pollWhileWatched(vendor);
+  // A poll between reads would leave a new watcher waiting for its first one.
+  else
+    useLocalWebClientStore
+      .getState()
+      .refresh(vendor)
+      .catch((error: unknown) => {
+        // The store keeps the error for the pane; the poll reads again.
+        console.debug("[web-clients] the local status read failed", error);
+      });
+  return () => {
+    const left = (watchers.get(vendor) ?? 1) - 1;
+    if (left > 0) watchers.set(vendor, left);
+    else watchers.delete(vendor);
+  };
+}
+
+async function pollWhileWatched(vendor: WebClientVendor): Promise<void> {
+  polling.add(vendor);
+  try {
+    await poll(vendor);
+  } finally {
+    polling.delete(vendor);
+  }
+}
+
+async function poll(vendor: WebClientVendor): Promise<void> {
+  const store = useLocalWebClientStore.getState();
+  for (;;) {
+    try {
+      await store.refresh(vendor);
+    } catch (error) {
+      // The store keeps the error for the pane; a read is retried on request.
+      console.debug("[web-clients] the local status read failed", error);
+      return;
+    }
+    if (!watchers.has(vendor)) return;
+    if (!settling(useLocalWebClientStore.getState().statuses[vendor])) return;
+    await delay(LOCAL_STATUS_REFRESH_MS);
+    if (!watchers.has(vendor)) return;
+  }
+}
