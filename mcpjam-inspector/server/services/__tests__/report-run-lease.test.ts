@@ -2,7 +2,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { setRequestLocal } from "../../middleware/request-local.js";
-import { reportRunLeaseForRequest } from "../report-run-lease.js";
+import {
+  reportRunLeaseForRequest,
+  reportConformanceTokenForRequest,
+} from "../report-run-lease.js";
 
 const RUN = { projectId: "project", runId: "run" };
 const SCOPE = {
@@ -151,4 +154,47 @@ it("propagates revocation without disclosing service responses or reverting to t
     "This evaluation is no longer authorized",
   );
   expect(named).toHaveBeenCalledTimes(1);
+});
+
+it("issues one short execution credential for the exact accepted protocol run", async () => {
+  const result = {
+    projectId: "project",
+    reportId: "report",
+    conformanceRunId: "protocol",
+    token: "protocol-worker",
+    expiresAt: NOW + 60_000,
+  };
+  fetchMock.mockResolvedValueOnce(Response.json(result));
+  const bind = reportConformanceTokenForRequest(
+    await context("reports_oauth"),
+    RUN.projectId,
+  );
+  expect(await bind?.("protocol")).toBe("protocol-worker");
+  const [url, init] = fetchMock.mock.calls[0]!;
+  expect(String(url)).toBe(
+    "https://disposable.test/web/report-conformance-token",
+  );
+  expect(init?.headers).toMatchObject({
+    authorization: "Bearer report-bearer",
+  });
+  expect(JSON.parse(String(init?.body))).toEqual({
+    projectId: "project",
+    reportId: "report",
+    conformanceRunId: "protocol",
+  });
+  for (const fields of [
+    { conformanceRunId: "other" },
+    { reportId: "other" },
+    { expiresAt: NOW },
+    { expiresAt: NOW + 6 * 60_000 + 1 },
+  ]) {
+    fetchMock.mockResolvedValueOnce(Response.json({ ...result, ...fields }));
+    await expect(bind?.("protocol")).rejects.toMatchObject({ status: 403 });
+  }
+  expect(
+    reportConformanceTokenForRequest(
+      await context("workos_agent"),
+      RUN.projectId,
+    ),
+  ).toBeUndefined();
 });
