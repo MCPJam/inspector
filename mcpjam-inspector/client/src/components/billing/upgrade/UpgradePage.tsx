@@ -405,7 +405,13 @@ export function UpgradePage() {
         }}
         onAlreadyPaid={() => {
           setRedirectOutcome("complete");
-          setTicket({ userId, organizationId, tier, fromPlan });
+          setTicket({
+            userId,
+            organizationId,
+            tier,
+            fromPlan,
+            fromInterval: billingStatus.billingInterval ?? null,
+          });
         }}
       />
     );

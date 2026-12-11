@@ -336,7 +336,7 @@ describe("UpgradePage", () => {
       </MemoryRouter>,
     );
     expect(screen.getByText("Welcome to Pro")).toBeInTheDocument();
-    expect(screen.queryByTestId("upgrade-receipt")).not.toBeInTheDocument();
+    expect(screen.queryByText("Paid today")).not.toBeInTheDocument();
   });
 
   it("notes tax on the renewal when the purchase was taxed", () => {
