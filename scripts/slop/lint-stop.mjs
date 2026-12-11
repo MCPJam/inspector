@@ -134,7 +134,9 @@ function skipped(detail) {
 }
 
 function lint(input) {
-  if (input.stop_hook_active) return 0;
+  // This also runs on the Stop that follows a block (stop_hook_active): an
+  // edit made to fix the first report can add an error, and repeatCheck lets
+  // an unchanged report through so the turn can still end.
   const root = repoRootFor(input.cwd ?? process.cwd());
   if (!root) return 0;
   const snapshot = sessionFile("turn", input.session_id, root);

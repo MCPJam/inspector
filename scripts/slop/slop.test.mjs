@@ -1212,7 +1212,9 @@ describe("hooks in a worktree", async () => {
     });
     const startTurn = () =>
       assert.equal(lintRun(event("UserPromptSubmit")).status, 0);
-    const stop = () => lintRun(event("Stop"));
+    // Claude Code sets stop_hook_active on the Stop that follows a block.
+    const stop = (stop_hook_active = false) =>
+      lintRun({ ...event("Stop"), stop_hook_active });
     const write = (path, text) => writeFileSync(join(pkg, path), text);
 
     it("leaves the branch's earlier changes and a person's edits alone", () => {
@@ -1235,10 +1237,10 @@ describe("hooks in a worktree", async () => {
       assert.match(first.stderr, /server\/scratch\.ts: error/);
       assert.doesNotMatch(first.stderr, /wip\.ts|old\.ts/);
       // The same report on the same files goes back once.
-      assert.equal(stop().status, 0);
+      assert.equal(stop(true).status, 0);
       // The same report on edited files is new.
       write("server/scratch.ts", "export const s = 3; // LINT_ERROR\n");
-      assert.equal(stop().status, 2);
+      assert.equal(stop(true).status, 2);
     });
 
     it("says so when ESLint cannot give a verdict", () => {
