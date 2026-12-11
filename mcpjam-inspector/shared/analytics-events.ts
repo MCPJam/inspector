@@ -522,6 +522,13 @@ export const ANALYTICS_EVENTS = {
   // sign-in vs create-account conversion across control and treatment.
   plan_limit_create_account_clicked: { source: "client" },
   plan_limit_see_plans_clicked: { source: "client" },
+  // 7-day Free history window placements (BA-88): organization-scoped via the
+  // `plan_limit_` prefix. Categorical props only (`surface`, `variant`,
+  // `context`) so PostHog can compare impression -> click -> upgrade conversion
+  // per placement and retire low-performing surfaces.
+  plan_limit_history_notice_shown: { source: "client" },
+  plan_limit_history_upgrade_clicked: { source: "client" },
+  plan_limit_history_expired_link_shown: { source: "client" },
   // --- Plan confirmation step on the organization plans page ---
   // The modal that stands between an Upgrade/Change plan card and Stripe.
   // `shown` vs `submitted` measures how many confirmations are abandoned, and

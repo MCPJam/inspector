@@ -8,6 +8,7 @@
 import type {
   EvaluationReport,
   EvaluationReportFeature,
+  EvaluationReportSource,
 } from "../contract/evaluation-report.js";
 import type {
   EvaluationReportAction,
@@ -16,6 +17,7 @@ import type {
   EvaluationReportSeverity,
   EvaluationReportStep,
   EvaluationReportSurface,
+  EvaluationReportWaitingFor,
 } from "../contract/evaluation-report-vocabulary.js";
 
 /** A report as `list_reports` lists it. */
@@ -33,10 +35,17 @@ export interface PlatformReportSummary {
   stepAttempt: number;
   /** Why the report failed; set at step `failed`. */
   failure: { step: EvaluationReportStep; reason: string; at: number } | null;
+  /** The newest draft or published version, or null before the first draft. */
+  latestVersion: number | null;
   createdBy: string;
   createdAt: number;
   updatedAt: number;
 }
+
+/** A page coverage found or tried to read, with its stored source ID. */
+export type PlatformReportSource = Omit<EvaluationReportSource, "id"> & {
+  sourceId: string;
+};
 
 /** A feature in the report's inventory, with the pages that show it. */
 export interface PlatformReportFeature {
@@ -187,6 +196,17 @@ export interface PlatformReport extends PlatformReportSummary {
    * absent from a backend that doesn't propose yet.
    */
   proposals?: PlatformReportProposals | null;
+  /** Present on planning-aware deployments. A report starts at revision zero. */
+  planningRevision?: number;
+  planning?: PlatformReportPlanning | null;
+  /** Pages as of this read. Checkpoint write responses can omit the source list. */
+  sources?: PlatformReportSource[];
+  /** Billed coverage searches and page reads. */
+  coverageSpend: { searches: number; pageReads: number; costUsd: number } | null;
+  /** What is still keeping the report from drafting, as of the last check. */
+  waitingFor: EvaluationReportWaitingFor[] | null;
+  /** When the swarm sessions settled, in epoch milliseconds. */
+  runsSettledAt: number | null;
   selection: PlatformReportSelection | null;
   launch: PlatformReportLaunch | null;
   endRevisionId: string | null;
@@ -233,16 +253,32 @@ export interface PlatformReportDraftInput {
   noMcpTool?: boolean;
 }
 
-/** Checkpoint 2's approval: the goals to run, the clients and settings. */
-export interface PlatformReportGoalsInput {
+/** Select existing environments or ask the report to set up project hosts. */
+export type PlatformReportClients =
+  | { environmentIds: string[]; hostIds?: never }
+  | { hostIds: string[]; environmentIds?: never };
+
+/** A saved goal selection can have empty goal and client lists while it is being edited. */
+export type PlatformReportPlanningGoals = {
   personaIds: string[];
   goalIds: string[];
   drafts?: PlatformReportDraftInput[];
-  environmentIds: string[];
   sessionsPerGoal: number;
   judgeModel?: string;
+} & PlatformReportClients;
+
+export type PlatformReportGoalsInput = PlatformReportPlanningGoals & {
   testAccount: boolean;
-}
+};
+
+export type PlatformReportPlanningDraft =
+  | { inventory: PlatformReportInventoryInput; goals?: never }
+  | { goals: PlatformReportPlanningGoals; inventory?: never };
+
+export type PlatformReportPlanning = { editedBy: string; editedAt: number } & (
+  | { step: "inventory_review"; inventory: PlatformReportInventoryInput }
+  | { step: "goals_review"; goals: PlatformReportPlanningGoals }
+);
 
 /** Checkpoint 3's answers, or what a re-draft applies. */
 export interface PlatformReportReviewInput {
@@ -260,6 +296,10 @@ export interface PlatformReportContinueBody {
   /** The step being answered, as last read; another step is refused. */
   step: EvaluationReportStep;
   action: EvaluationReportAction;
+  expectedPlanningRevision?: number;
+  planning?: PlatformReportPlanningDraft;
+  /** Fresh answer from the reviewer when approving a saved goal selection. */
+  testAccount?: boolean;
   /** The reviewed version. A newer draft requires a fresh review. */
   version?: number;
   inventory?: PlatformReportInventoryInput;
@@ -267,6 +307,32 @@ export interface PlatformReportContinueBody {
   review?: PlatformReportReviewInput;
 }
 
+/** `POST /projects/:projectId/reports/:reportId/export`. */
+export interface PlatformReportExportBody {
+  /** A published version's number; the newest published one when left out. */
+  version?: number;
+}
+
+/** A published version's PDF, stored on the version by its first export. */
+export interface PlatformReportPdf {
+  reportId: string;
+  version: number;
+  /** A name to save the file as. */
+  fileName: string;
+  /** A signed link to the stored PDF. */
+  url: string;
+  /** True when an earlier export had stored the file, so it wasn't printed again. */
+  reused: boolean;
+}
+
 /** The project's report routes. */
 export const reportsPath = (projectId: string, tail = "") =>
   `/projects/${encodeURIComponent(projectId)}/reports${tail}`;
+
+/** Per-reviewer defaults. Use an empty client list to clear the selection. */
+export type PlatformReportPreferences = {
+  projectId: string | null;
+  hostIds: string[];
+  sessionsPerGoal: number | null;
+  judgeModel: string | null;
+};

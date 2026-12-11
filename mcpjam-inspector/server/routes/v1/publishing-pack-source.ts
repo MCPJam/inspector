@@ -89,6 +89,9 @@ function fillSavedAnswers(
   };
   for (const [field, keys] of Object.entries(fields)) {
     if (draft.editedFields.includes(field)) continue;
+    // An imported plugin's manifest owns its listing. Saved answers for those
+    // fields were read from whichever package was graded, maybe another version.
+    if (draft.plugin && field !== "reviewerInstructions") continue;
     const value = keys
       .map((k) => row.answers.find((a) => a.key === k)?.value)
       .find((v) => typeof v === "string" && v.trim());

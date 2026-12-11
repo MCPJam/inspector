@@ -1,10 +1,11 @@
 /**
  * The evaluation report operations: start a report on a saved server, read
- * it, list a project's reports and answer the step it waits at. A report
- * finds the product's features (checkpoint 1), proposes personas and goals
- * (checkpoint 2), runs one swarm run with a conformance run, drafts the report
- * when the runs settle and publishes it after a review (checkpoint 3). Every
- * one is behind the `evaluation-reports` beta, which the backend answers.
+ * it, list a project's reports, answer the step it waits at and export a
+ * published version as a PDF. A report finds the product's features
+ * (checkpoint 1), proposes personas and goals (checkpoint 2), runs one swarm
+ * run with a conformance run, drafts the report when the runs settle and
+ * publishes it after a review (checkpoint 3). Every one is behind the
+ * `evaluation-reports` beta, which the backend answers.
  */
 import { z } from "zod";
 import {
@@ -30,7 +31,12 @@ import {
 import { derivePermalinks, type PlatformResourceRef } from "./permalinks.js";
 import { operationInputError } from "./resource-selectors.js";
 import type { SelectedProjectInfo } from "./show-servers.js";
-import type { PlatformReport, PlatformReportSummary } from "./report-types.js";
+import type {
+  PlatformReport,
+  PlatformReportClients,
+  PlatformReportPdf,
+  PlatformReportSummary,
+} from "./report-types.js";
 
 const text = z.string().trim().min(1);
 const note = z.string().trim().min(1).max(1_000);
@@ -77,6 +83,8 @@ const getInput = z.object({
 });
 const listInput = z.object({
   project,
+  cursor: z.string().min(1).max(8192).optional().describe("Continue a page with the same project, server and query."),
+  query: z.string().max(120).optional().describe("Find a report by its product name or exact report ID."),
   server: text.optional().describe("Only this server's reports (name or ID)."),
   limit: z
     .number()
@@ -152,6 +160,19 @@ const draftInput = z.object({
     ),
 });
 
+const reportClients = z.array(text).min(1).max(10);
+const chooseReportClients =
+  "Choose clients with either environmentIds or hostIds, exactly one of the two.";
+
+function hasOneClientSelection(clients: {
+  environmentIds?: string[];
+  hostIds?: string[];
+}): clients is PlatformReportClients {
+  return (
+    (clients.environmentIds !== undefined) !== (clients.hostIds !== undefined)
+  );
+}
+
 const goalsInput = z
   .object({
     personaIds: z
@@ -172,12 +193,15 @@ const goalsInput = z
       .describe(
         "Drafted personas and goals to save and run: send get_report's proposals.drafts back as returned, edited or not, leaving out the ones to drop."
       ),
-    environmentIds: z
-      .array(text)
-      .min(1)
-      .max(10)
+    environmentIds: reportClients
+      .optional()
       .describe(
-        "The clients: 1 to 10 environments, each including the report's server."
+        "Choose 1 to 10 environments that include the report's server. Omit hostIds."
+      ),
+    hostIds: reportClients
+      .optional()
+      .describe(
+        "Choose 1 to 10 project hosts. Each evaluates only the report's server. Omit environmentIds."
       ),
     sessionsPerGoal: z
       .number()
@@ -194,6 +218,7 @@ const goalsInput = z
         "Whether the account connected to the server is a test account. Sessions create prefixed records in it either way."
       ),
   })
+  .refine(hasOneClientSelection, chooseReportClients)
   .refine(({ goalIds, drafts = [] }) => {
     const goals = goalIds.length + drafts.length;
     return goals >= 1 && goals <= MAX_GOALS;
@@ -202,7 +227,29 @@ const goalsInput = z
     "Approving goals_review: the goals and drafts to run, 1 to 50 in all, the clients and launch settings. The test-account answer is required."
   );
 
-const reviewInput = z
+const planningGoalFields = {
+  personaIds: z.array(text).max(50),
+  goalIds: goalsInput.shape.goalIds,
+  drafts: goalsInput.shape.drafts,
+  sessionsPerGoal: goalsInput.shape.sessionsPerGoal,
+  judgeModel: goalsInput.shape.judgeModel,
+};
+const plannedClients = z.array(text).max(10);
+
+/** Accepted by the SDK and the v1 route. A draft never contains a consent answer. */
+export const reportPlanningInputSchema = z.union([
+  z.strictObject({ inventory: z.strictObject({
+    features: z.array(inventoryInput.shape.features.element).max(100),
+  }) }),
+  z.strictObject({
+    goals: z.union([
+      z.strictObject({ ...planningGoalFields, hostIds: plannedClients }),
+      z.strictObject({ ...planningGoalFields, environmentIds: plannedClients }),
+    ]),
+  }),
+]);
+
+export const reportReviewInputSchema = z
   .object({
     verdicts: z
       .array(
@@ -251,14 +298,32 @@ const continueInput = z.object({
   action: z
     .enum(EVALUATION_REPORT_ACTIONS)
     .describe(
-      "approve a checkpoint, retry a failed launch (launching), redraft (report_review or published) or cancel."
+      "Save planning edits, approve a checkpoint, retry a failed launch, redraft or cancel."
     ),
   version: z.number().int().min(1).optional().describe(
     "The report version you reviewed. A newer version requires a fresh review."
   ),
+  expectedPlanningRevision: z.number().int().nonnegative().optional().describe(
+    "The planning revision returned by get_report. Required for saving edits and approving a saved plan."
+  ),
+  planning: reportPlanningInputSchema.optional(),
+  testAccount: z.boolean().optional().describe("Fresh test-account answer when approving saved goals."),
   inventory: inventoryInput.optional(),
   goals: goalsInput.optional(),
-  review: reviewInput.optional(),
+  review: reportReviewInputSchema.optional(),
+});
+
+const exportInput = z.object({
+  project,
+  report,
+  version: z
+    .number()
+    .int()
+    .min(1)
+    .optional()
+    .describe(
+      "A published version's number. Defaults to the newest published version."
+    ),
 });
 
 export type CreateReportInput = z.infer<typeof createInput>;
@@ -271,8 +336,10 @@ export type CreateReportResult = Scoped<{
   report: PlatformReport;
 }>;
 export type GetReportResult = Scoped<{ report: PlatformReport }>;
-export type ListReportsResult = Scoped<{ reports: PlatformReportSummary[] }>;
+export type ListReportsResult = Scoped<{ reports: PlatformReportSummary[]; nextCursor?: string }>;
 export type ContinueReportResult = Scoped<{ report: PlatformReport }>;
+export type ExportReportInput = z.infer<typeof exportInput>;
+export type ExportReportResult = Scoped<{ pdf: PlatformReportPdf }>;
 
 /** A report's page in the app's Reports tab. */
 const reportLink = (report: PlatformReportSummary): PlatformResourceRef => ({
@@ -359,10 +426,10 @@ export const listReportsOperation: PlatformOperation<
       ? await resolveSavedServer(client, project, input.server, signal)
       : undefined;
     const page = await client.listReports(
-      { projectId: project.id, serverId: server?.id, limit: input.limit },
+      { projectId: project.id, serverId: server?.id, limit: input.limit, cursor: input.cursor, query: input.query },
       { signal }
     );
-    return { project: toSelectedProjectInfo(project), reports: page.items };
+    return { project: toSelectedProjectInfo(project), reports: page.items, ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}) };
   },
 };
 
@@ -372,7 +439,7 @@ export const continueReportOperation: PlatformOperation<
 > = {
   name: "continue_report",
   title: "Continue an evaluation report",
-  description: `Answer the step an evaluation report waits at, named as you last read it: a call for any other step is refused, so a repeated call changes nothing. \`approve\` a checkpoint with its edits: inventory_review takes \`inventory\`; goals_review takes \`goals\` (existing goals and get_report's drafts, 1 to 50 in all; clients; sessions per goal; judge model; and the required test-account answer), saves the drafts to the project as goals, saves the judge model and seeding on each chosen goal, and launches the swarm run and the conformance run before it returns; report_review takes \`review\` (the sampled verdicts' answers, exclusions and severities) and publishes. \`retry\` a failed launch at launching. \`redraft\` at report_review or published drafts the next version from the same sessions with a fresh sample; it can carry \`review\` exclusions and severities. \`cancel\` at any step but published stops the report and leaves the runs it started alone. Returns the report after the change. Spends: approving goals_review launches the runs. ${BETA}`,
+  description: `Answer the step an evaluation report waits at, named as you last read it: a call for any other step is refused, so a repeated call changes nothing. \`approve\` a checkpoint with its edits: inventory_review takes \`inventory\`; goals_review takes \`goals\` (existing goals and get_report's drafts, 1 to 50 in all; clients; sessions per goal; judge model; and the required test-account answer), saves the drafts to the project as goals, saves the judge model and seeding on each chosen goal, and launches the swarm run and the conformance run before it returns; report_review takes \`review\` (the sampled verdicts' answers, exclusions and severities) and publishes. \`retry\` a failed launch at launching. \`redraft\` at report_review or published drafts the next version from the same sessions with a fresh sample; it can carry \`review\` exclusions and severities. \`cancel\` at any step but published stops the report and leaves the runs it started alone. Save non-spending planning edits at inventory_review or goals_review with action save, planning and expectedPlanningRevision. Approve a saved plan with its expectedPlanningRevision and a fresh testAccount answer at goals_review. Returns the report after the change. Spends: approving goals_review launches the runs. ${BETA}`,
   readOnly: false,
   risk: "spend",
   permalink: derivePermalinks((result) => [reportLink(result.report)]),
@@ -380,17 +447,15 @@ export const continueReportOperation: PlatformOperation<
   async execute(input, context) {
     checkContinue(input);
     const { project } = await resolveProjectOrThrow(context, input.project);
-    const { step, action, version, inventory, goals, review } = input;
+    const { report, project: _selector, goals, ...answer } = input;
+    if (goals && !hasOneClientSelection(goals))
+      throw operationInputError(chooseReportClients);
     const updated = await context.client.continueReport(
       {
         projectId: project.id,
-        reportId: input.report,
-        step,
-        action,
-        version,
-        inventory,
+        reportId: report,
+        ...answer,
         goals: goals && { ...goals, personaIds: goals.personaIds ?? [] },
-        review,
       },
       { signal: context.signal }
     );
@@ -398,7 +463,33 @@ export const continueReportOperation: PlatformOperation<
   },
 };
 
+export const exportReportOperation: PlatformOperation<
+  ExportReportInput,
+  ExportReportResult
+> = {
+  name: "export_report",
+  title: "Export an evaluation report as a PDF",
+  description: `Export a published version of an evaluation report as a PDF: the newest published version, or \`version\`. The first export prints the version and stores the file on it; later exports return the same file. Returns a signed link to the PDF and a name to save it as. A draft can't be exported: publish it at report_review first. Printing needs Chromium where the Inspector runs. ${BETA}`,
+  readOnly: false,
+  // It stores a file once and charges nothing: a published version never
+  // changes, so every later export returns the same file.
+  risk: "none",
+  permalink: derivePermalinks((result) => [{
+    type: "evaluation_report", id: result.pdf.reportId, projectId: result.project.id,
+  }]),
+  inputSchema: exportInput,
+  async execute(input, context) {
+    const { project } = await resolveProjectOrThrow(context, input.project);
+    const pdf = await context.client.exportReport(
+      { projectId: project.id, reportId: input.report, version: input.version },
+      { signal: context.signal }
+    );
+    return { project: toSelectedProjectInfo(project), pdf };
+  },
+};
+
 const WHERE_ACTION_APPLIES: Readonly<Record<EvaluationReportAction, string>> = {
+  save: "Only inventory_review or goals_review can save planning edits.",
   approve:
     "Only a checkpoint can be approved: inventory_review, goals_review or report_review.",
   retry: "Only a failed launch can be retried, at step launching.",
@@ -414,6 +505,8 @@ function editFor(
 ): { edit: Edit; required: boolean } | undefined {
   if (input.action === "redraft") return { edit: "review", required: false };
   if (input.action !== "approve") return undefined;
+  if (input.expectedPlanningRevision !== undefined &&
+      (input.step === "inventory_review" || input.step === "goals_review")) return undefined;
   if (input.step === "inventory_review") {
     return { edit: "inventory", required: true };
   }
@@ -428,6 +521,21 @@ function checkContinue(input: ContinueReportInput): void {
       `${WHERE_ACTION_APPLIES[input.action]} Read the report with get_report and answer the step it is at.`
     );
   }
+  if (input.action === "save") {
+    const matching = input.planning && (input.step === "inventory_review"
+      ? "inventory" in input.planning
+      : "goals" in input.planning);
+    if (!matching || input.expectedPlanningRevision === undefined)
+      throw operationInputError("Send the planning selection for this checkpoint and the revision you read.");
+  } else if (input.planning !== undefined) {
+    throw operationInputError("Send planning edits only with the save action.");
+  }
+  const planningApproval = input.action === "approve" && input.expectedPlanningRevision !== undefined &&
+    (input.step === "inventory_review" || input.step === "goals_review");
+  if (input.expectedPlanningRevision !== undefined && input.action !== "save" && !planningApproval)
+    throw operationInputError("Send a planning revision only when saving or approving inventory or goals.");
+  if ((input.testAccount !== undefined) !== (planningApproval && input.step === "goals_review"))
+    throw operationInputError("Answer testAccount only when approving a saved goal selection.");
   const expected = editFor(input);
   if (input.version !== undefined && expected?.edit !== "review") {
     throw operationInputError("Send a version only when publishing or re-drafting a report.");

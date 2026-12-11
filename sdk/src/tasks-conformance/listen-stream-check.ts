@@ -41,6 +41,13 @@ const ACKNOWLEDGED = "notifications/subscriptions/acknowledged";
 const FORBIDDEN = ["notifications/progress", "notifications/message"];
 /** How long a closed stream gets to hand over what it already sent. */
 const DRAIN_MS = 500;
+/**
+ * How long the check keeps the stream open after it stops watching the task.
+ * A task that is already done at the first read ends the watch a few
+ * milliseconds after the acknowledgment, before a notification the server
+ * sends right after it can arrive.
+ */
+const SETTLE_MS = 500;
 
 type Opened =
   | {
@@ -126,10 +133,11 @@ export async function listenCarriesNoProgressOrLog(
   const sentBefore = context.sent.length;
   const receivedBefore = context.received.length;
   let body: StreamBody | undefined;
-  // Only the first listen response is this stream: the check sends one.
+  // The check sends one listen, but the client sends it again after a 401
+  // or a scope step-up. The last response is the stream that opened.
   const stopObserving = operations.responseStatuses.onResponse(
     (method, response) => {
-      if (method === LISTEN) body ??= new StreamBody(response.clone());
+      if (method === LISTEN) body = new StreamBody(response.clone());
     }
   );
   /** A failed close is reported in the details, never as the verdict. */
@@ -205,6 +213,11 @@ export async function listenCarriesNoProgressOrLog(
           ),
         ]);
       }
+      if (!closed)
+        await Promise.race([
+          whenClosed,
+          delay(SETTLE_MS, undefined, { ref: false }),
+        ]);
       if (!closed) await close(handle);
     }
   } finally {

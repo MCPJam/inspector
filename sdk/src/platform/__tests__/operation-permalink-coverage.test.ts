@@ -178,6 +178,7 @@ describe("every catalog operation declares a permalink policy", () => {
       "get_report",
       "list_reports",
       "continue_report",
+      "export_report",
     ];
     const byName = new Map(ALL_OPERATIONS.map((op) => [op.name, op]));
     for (const name of mustDerive) {

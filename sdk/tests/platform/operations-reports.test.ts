@@ -4,6 +4,7 @@ import {
   continueReportOperation,
   createReportOperation,
   derivePermalinksFor,
+  exportReportOperation,
   getReportOperation,
   listReportsOperation,
   type ContinueReportInput,
@@ -40,6 +41,7 @@ const SUMMARY = {
   stepStartedAt: 1,
   stepAttempt: 0,
   failure: null,
+  latestVersion: null,
   createdBy: "user-1",
   createdAt: 1,
   updatedAt: 1,
@@ -51,6 +53,9 @@ const REPORT: PlatformReport = {
   approvals: [],
   cancellation: null,
   inventory: null,
+  coverageSpend: null,
+  waitingFor: null,
+  runsSettledAt: null,
   selection: null,
   launch: null,
   endRevisionId: null,
@@ -165,6 +170,13 @@ describe("report operations", () => {
     expect(result.reports).toEqual([SUMMARY]);
   });
 
+  it("preserves the continuation for an empty filtered page", async () => {
+    const {client,requests} = clientWith({[`GET ${BASE}/reports`]: {items:[], nextCursor:"page+2"}});
+    const result = await listReportsOperation.execute({query:"archive",cursor:"page+1",limit:20},ctx(client));
+    expect(requests.at(-1)?.key).toBe(`GET ${BASE}/reports?limit=20&cursor=page%2B1&query=archive`);
+    expect(result).toMatchObject({reports:[],nextCursor:"page+2"});
+  });
+
   it("links each report to its page in the Reports tab", async () => {
     const { client } = clientWith({
       [`GET ${BASE}/servers`]: { items: SERVERS },
@@ -189,6 +201,35 @@ describe("report operations", () => {
         resource: { type: "evaluation_report", id: "report-1" },
       },
     ]);
+  });
+
+  it("get_report returns coverage sources, spend and the outstanding run work", async () => {
+    const running: PlatformReport = {
+      ...REPORT,
+      step: "running",
+      sources: [
+        {
+          sourceId: "source-1",
+          url: "https://acme-notes.example/help",
+          title: "Help",
+          status: "read",
+          origin: "website",
+          readAt: 2,
+        },
+      ],
+      coverageSpend: { searches: 1, pageReads: 1, costUsd: 0.02 },
+      waitingFor: ["judge", "analysis"],
+      runsSettledAt: 3,
+      latestVersion: 1,
+    };
+    const { client } = clientWith({
+      [`GET ${BASE}/reports/report-1`]: running,
+    });
+    const result = await getReportOperation.execute(
+      { report: "report-1" },
+      ctx(client)
+    );
+    expect(result.report).toEqual(running);
   });
 
   it("continue_report sends the step, the action and that checkpoint's edits", async () => {
@@ -216,6 +257,63 @@ describe("report operations", () => {
       },
     ]);
     expect(result.report).toEqual(REPORT);
+  });
+
+  it("saves a partial plan without consent and approves only the selected revision", async () => {
+    const { client, requests } = clientWith({ [`POST ${BASE}/reports/report-1/continue`]: REPORT });
+    const scope = { personaIds: [], goalIds: [], hostIds: [], sessionsPerGoal: 2 };
+    const save = { report: "report-1", step: "goals_review", action: "save",
+      expectedPlanningRevision: 0, planning: { goals: scope } } as const;
+    await continueReportOperation.execute(continueReportOperation.inputSchema.parse(save), ctx(client));
+    expect(requests[0]?.body).toEqual({
+      step: save.step, action: "save", expectedPlanningRevision: 0, planning: { goals: scope },
+    });
+    expect(continueReportOperation.inputSchema.safeParse({
+      ...save, planning: { goals: { ...scope, testAccount: true } },
+    }).success).toBe(false);
+    await expect(continueReportOperation.execute({ ...save, expectedPlanningRevision: undefined }, ctx(client)))
+      .rejects.toThrow(/revision/);
+    const approve = { report: save.report, step: save.step, action: "approve", expectedPlanningRevision: 1 } as const;
+    await expect(continueReportOperation.execute(approve, ctx(client))).rejects.toThrow(/testAccount/);
+    await continueReportOperation.execute({ ...approve, testAccount: false }, ctx(client));
+    expect(requests[1]?.body).toEqual({ step: approve.step, action: "approve", expectedPlanningRevision: 1, testAccount: false });
+  });
+
+  it("continue_report accepts project hosts or environments, exactly one", async () => {
+    const answer = {
+      report: "report-1",
+      step: "goals_review",
+      action: "approve",
+    } as const;
+    const settings = {
+      goalIds: ["goal-1"],
+      sessionsPerGoal: 1,
+      testAccount: true,
+    };
+    const { client, requests } = clientWith({
+      [`POST ${BASE}/reports/report-1/continue`]: REPORT,
+    });
+    const goals = { ...settings, hostIds: ["host-1"] };
+    const input = continueReportOperation.inputSchema.parse({
+      ...answer,
+      goals,
+    });
+    await continueReportOperation.execute(input, ctx(client));
+    expect(requests[0]?.body).toMatchObject({
+      goals: { ...goals, personaIds: [] },
+    });
+    for (const selectors of [
+      {},
+      { hostIds: [] },
+      { hostIds: ["host-1"], environmentIds: ["env-1"] },
+    ]) {
+      expect(
+        continueReportOperation.inputSchema.safeParse({
+          ...answer,
+          goals: { ...settings, ...selectors },
+        }).success
+      ).toBe(false);
+    }
   });
 
   const DRAFT: PlatformReportDraft = {
@@ -375,5 +473,36 @@ describe("report operations", () => {
       { step: "published", action: "redraft", version: 2, review },
       { step: "failed", action: "cancel" },
     ]);
+  });
+
+  it("export_report asks for a version, or else the newest published one", async () => {
+    const pdf = {
+      reportId: "report-1",
+      version: 2,
+      fileName: "evaluation-report-v2.pdf",
+      url: "https://files.test/report-1-v2.pdf",
+      reused: false,
+    };
+    const { client, requests } = clientWith({
+      [`POST ${BASE}/reports/report-1/export`]: pdf,
+    });
+    const result = await exportReportOperation.execute(
+      { report: "report-1", version: 2 },
+      ctx(client)
+    );
+    await exportReportOperation.execute({ report: "report-1" }, ctx(client));
+    expect(requests).toEqual([
+      { key: `POST ${BASE}/reports/report-1/export`, body: { version: 2 } },
+      { key: `POST ${BASE}/reports/report-1/export`, body: {} },
+    ]);
+    expect(result).toEqual({
+      project: { id: "project-1", name: "Acme", organizationId: "org-a" },
+      pdf,
+    });
+    const parsed = exportReportOperation.inputSchema.safeParse({
+      report: "report-1",
+      version: 0,
+    });
+    expect(parsed.success).toBe(false);
   });
 });

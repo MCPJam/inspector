@@ -44,10 +44,10 @@ function quickPhases(): TaskPhase[] {
   ];
 }
 
-async function serve(
+async function serveFixture(
   phases: TaskPhase[] = quickPhases(),
   options: ExtensionTasksFixtureOptions = {}
-): Promise<string> {
+) {
   const fixture = await serveExtensionTasksFixture({
     tools: {
       [TASK_TOOL_NAME]: taskTool(phases),
@@ -56,7 +56,14 @@ async function serve(
     ...options,
   });
   closers.push(() => fixture.close());
-  return fixture.url;
+  return fixture;
+}
+
+async function serve(
+  phases: TaskPhase[] = quickPhases(),
+  options: ExtensionTasksFixtureOptions = {}
+): Promise<string> {
+  return (await serveFixture(phases, options)).url;
 }
 
 /** A server that answers every request with 401, like a login wall. */
@@ -144,6 +151,18 @@ describe("Task Read Includes A Valid Status", () => {
     expect(check.error?.message).toContain("plain result");
   });
 
+  it("warns, and does not skip, when the tool call itself fails", async () => {
+    // A CreateTaskResult with no `resultType` cannot be decoded, so the call
+    // throws. A call that threw is not a plain result.
+    const url = await serve(quickPhases(), {
+      misbehave: { omitCreateResultType: true },
+    });
+    const check = await run(url);
+    expect(grade(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain("failed");
+    expect(check.error?.message).not.toContain("plain result");
+  });
+
   it("reads a task that waits for input without answering it", async () => {
     const phases: TaskPhase[] = [
       { status: "input_required", awaitInputKeys: ["name"], pollIntervalMs: 5 },
@@ -164,6 +183,58 @@ describe("Task Read Includes A Valid Status", () => {
     expect(
       Object.fromEntries(result.checks.map((entry) => [entry.id, grade(entry)]))
     ).toEqual({ [ID]: "failed", "tasks-status-payload-shape": "failed" });
+  });
+
+  it("reads the task to its end after tasks-created-task-readable read it once", async () => {
+    // Works for one read, then ends with a status outside the five.
+    const phases = quickPhases();
+    phases[1] = { ...phases[1]!, extra: { status: "done" } };
+    const result = await runSuite(await serve(phases), {
+      checkIds: ["tasks-created-task-readable", ID],
+    });
+    const check = result.checks.find((entry) => entry.id === ID);
+    expect(check && grade(check)).toBe("failed");
+    expect(check?.details).toMatchObject({
+      observedStatuses: ["working", "done"],
+    });
+  });
+
+  it("does not read the task again when the group's own poll got no answer", async () => {
+    const fixture = await serveFixture(quickPhases(), {
+      misbehave: { firstGetErrorCode: -32603 },
+    });
+    const result = await runSuite(fixture.url, {
+      checkIds: ["tasks-status-payload-shape", ID],
+    });
+    const check = result.checks.find((entry) => entry.id === ID);
+    expect(check && grade(check)).toBe("could-not-run");
+    expect(check?.error?.message).toContain("Unknown task");
+    expect(
+      fixture.received.filter((entry) => entry.method === "tasks/get")
+    ).toHaveLength(1);
+  });
+
+  it("polls the task once for every check that reads it", async () => {
+    const fixture = await serveFixture(quickPhases(), {
+      misbehave: { firstGetErrorCode: -32603 },
+    });
+    const result = await runSuite(fixture.url, {
+      checkIds: [
+        ID,
+        "tasks-input-requests-complete",
+        "tasks-input-request-key-one-request",
+      ],
+    });
+    expect(
+      Object.fromEntries(result.checks.map((entry) => [entry.id, grade(entry)]))
+    ).toEqual({
+      [ID]: "could-not-run",
+      "tasks-input-requests-complete": "could-not-run",
+      "tasks-input-request-key-one-request": "could-not-run",
+    });
+    expect(
+      fixture.received.filter((entry) => entry.method === "tasks/get")
+    ).toHaveLength(1);
   });
 
   it("skips on the 2025-11-25 tasks wire", async () => {

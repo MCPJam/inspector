@@ -1,4 +1,10 @@
 import { usePublishEventAgent } from "@/components/playground/events/event-agent-bridge";
+import { getFreeHistoryAccessState } from "@/components/billing/HistoryAccessNotice";
+import { buildOrganizationPath, navigateApp } from "@/lib/app-navigation";
+import {
+  HISTORY_ACCESS_EXPIRED_LINK_COPY,
+  HISTORY_ACCESS_LIMITED_ERROR_CODE,
+} from "@/lib/billing-entitlements";
 import type { EventAtTurn } from "@/shared/event-at-turn";
 import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
 import { usePlaygroundEventAgentTools } from "@/components/playground/events/PlaygroundEventsProvider";
@@ -4474,7 +4480,35 @@ export function PlaygroundMain({
           (error.status === 403 || error.status === 404)
         ) {
           if (error.status === 403) {
-            toast.error("You no longer have access to that chat.");
+            if (error.code === HISTORY_ACCESS_LIMITED_ERROR_CODE) {
+              const { organizationId } = getFreeHistoryAccessState();
+              track("plan_limit_history_expired_link_shown", {
+                location: "playground",
+                organization_id: organizationId,
+                surface: "playground",
+              });
+              toast.error(HISTORY_ACCESS_EXPIRED_LINK_COPY, {
+                action: organizationId
+                  ? {
+                      label: "Upgrade",
+                      onClick: () => {
+                        track("plan_limit_history_upgrade_clicked", {
+                          location: "playground",
+                          organization_id: organizationId,
+                          surface: "playground",
+                          variant: "expired_link",
+                          context: "expired_link",
+                        });
+                        navigateApp(
+                          buildOrganizationPath(organizationId, "plans"),
+                        );
+                      },
+                    }
+                  : undefined,
+              });
+            } else {
+              toast.error("You no longer have access to that chat.");
+            }
           }
           return "unavailable";
         }
@@ -7130,6 +7164,7 @@ export function PlaygroundMain({
                 ? [globalOwnerWorkspace(extensionIdentity).workspaceId]
                 : []
             }
+            hostProfile={pluginExtensionProfileForHost(previewedHost?.config)}
           />
           {showPinnedConversationTargetNotice ? (
             <div
@@ -7644,6 +7679,9 @@ export function PlaygroundMain({
                         retainWhileLoading
                         projectId={globalFormScope.projectId}
                         workspaceId={globalFormScope.pluginWorkspace.workspaceId}
+                        hostProfile={pluginExtensionProfileForHost(
+                          previewedHost?.config,
+                        )}
                       />
                     </WorkspaceFileActionsProvider>
                   </ChatDeepLinkProvider>
@@ -8415,7 +8453,9 @@ export function PlaygroundMain({
       {/* Hosted MRTR (§12.5): a suspended `input_required` round. Durable, so
           it outlives its turn — answering it re-drives the chat turn. */}
       <MrtrElicitationHost />
-      <HostedMrtrHost />
+      <HostedMrtrHost
+        hostProfile={pluginExtensionProfileForHost(previewedHost?.config)}
+      />
     </WidgetSurfaceProvider>
   );
 

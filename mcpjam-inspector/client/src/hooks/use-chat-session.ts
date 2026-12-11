@@ -353,8 +353,11 @@ import { acknowledgeHostedMrtrContinuation, cancelHostedMrtrContinuation } from 
 import {
   buildMrtrChatResumeBody,
   buildOwnedMrtrChatResumeBody,
+  createInlineFormOutcomes,
+  createMrtrResumeOutcomes,
   findUnresolvedMrtrToolCallId,
 } from "@/lib/mrtr-chat-resume";
+import { ownLegacyFormAnswers } from "@/lib/legacy-form-answers";
 import {
   useHostedMrtrStore,
   type HostedMrtrRound,
@@ -2546,13 +2549,26 @@ export function useChatSession(
    * before it — the same late-binding shape the transport refs use.
    */
   const ownedMrtrAnswers = useRef(new Map<string, ReturnType<typeof createPrivateFormAnswer>>());
-  useEffect(() => () => { for (const answer of ownedMrtrAnswers.current.values()) answer.dispose(); ownedMrtrAnswers.current.clear(); }, []);
+  const [inlineFormOutcomes] = useState(createInlineFormOutcomes);
+  useEffect(() => {
+    // An inline form's answer (a Codex turn) is applied when the running
+    // turn's open tool call that asked for it has its output.
+    const release = ownLegacyFormAnswers(({ toolCallId }) =>
+      toolCallId &&
+      (statusRef.current === "submitted" || statusRef.current === "streaming")
+        ? inlineFormOutcomes.track(toolCallId, messagesRef.current)
+        : undefined,
+    );
+    const answers = ownedMrtrAnswers.current;
+    return () => { release(); for (const answer of answers.values()) answer.dispose(); answers.clear(); };
+  }, [inlineFormOutcomes]);
   const onMrtrRoundAnsweredRef = useRef(options.onMrtrRoundAnswered);
+  const [mrtrResumeOutcomes] = useState(createMrtrResumeOutcomes);
   const mrtrResumeSenderRef = useRef<
     | ((
         round: HostedMrtrRound,
         responses: Record<string, MrtrElicitationResponse>,
-      ) => Promise<boolean>)
+      ) => Promise<false | { applied?: Promise<unknown> }>)
     | null
   >(null);
   /** -32042 notices: display-only, anchored to the tool call that failed. */
@@ -2776,7 +2792,16 @@ export function useChatSession(
           ? { operationLabel: event.operationLabel }
           : {}),
         requests: event.inputRequests,
-        ...(event.pluginModelOperation ? { pluginModelOperation: event.pluginModelOperation, pluginFormProfile: event.pluginFormProfile, pluginFormServiceScope: event.pluginFormServiceScope } : {}),
+        // Owned chat rounds come only from an emulated turn (`chatPluginFormPlan`
+        // gives harness turns none), so they run the ChatGPT profile.
+        ...(event.pluginModelOperation
+          ? {
+              pluginModelOperation: event.pluginModelOperation,
+              pluginFormProfile: event.pluginFormProfile,
+              pluginFormServiceScope: event.pluginFormServiceScope,
+              hostProfile: "chatgpt" as const,
+            }
+          : {}),
         expiresAt: event.expiresAt,
         timestamp: new Date().toISOString(),
       };
@@ -2793,7 +2818,9 @@ export function useChatSession(
           // The chat the person answered in, in case they move to another
           // before the answers are sent.
           const origin = { chatSessionId: chatSessionIdRef.current, messages: messagesRef.current };
-          if (await send(round, responses)) onMrtrRoundAnsweredRef.current?.(round, responses, origin);
+          const sent = await send(round, responses);
+          if (sent) onMrtrRoundAnsweredRef.current?.(round, responses, origin);
+          return sent || undefined;
         },
         cancel: () => withdraw("dismissed by user"),
       });
@@ -3143,6 +3170,11 @@ export function useChatSession(
           // on stream end) and the answer re-drives a fresh chat turn.
           const event = part.data;
           const store = useHostedMrtrStore.getState();
+          if (event.pluginModelOperation)
+            mrtrResumeOutcomes.settle(
+              event.pluginModelOperation.toolCallId,
+              event.kind === "resolved" ? event : undefined,
+            );
           if (event.kind === "resolved") {
             store.resolveContinuation(event.continuationId);
             if (event.pluginModelOperation) {
@@ -3343,6 +3375,7 @@ export function useChatSession(
       handleMrtrInputRequired,
       presentChatAuthRequiredEvent,
       convexClient,
+      mrtrResumeOutcomes,
     ],
   );
 
@@ -4775,6 +4808,8 @@ export function useChatSession(
     onError: (error) => {
       turnAuthorizationRenewal.stop();
       disposeLocalElicitationOwners(chatSessionId);
+      mrtrResumeOutcomes.fail(error);
+      inlineFormOutcomes.fail(error);
       handleChatError(error);
     },
     // Records whether the turn was aborted, for `consumeTurnAborted`. Runs in
@@ -4785,6 +4820,8 @@ export function useChatSession(
     onFinish: ({ isAbort, message, finishReason }) => {
       turnAuthorizationRenewal.stop();
       turnAbortedRef.current = isAbort;
+      mrtrResumeOutcomes.finish(isAbort);
+      inlineFormOutcomes.finish(isAbort, message);
       disposeLocalElicitationOwners(chatSessionId);
       lastFinishRef.current = {
         chatSessionId: chatSessionIdRef.current,
@@ -5489,7 +5526,8 @@ export function useChatSession(
       // Fire the turn without awaiting the whole stream: the round is answered
       // the moment the request is dispatched, and holding the dialog's
       // `responding` flag for the turn's lifetime would freeze the NEXT round's
-      // dialog behind a spinner. Stream failures surface through `onError`.
+      // dialog behind a spinner. Stream failures surface through `onError`;
+      // an owned answer's outcome waits for the turn through `applied`.
       if (round.pluginModelOperation) {
         let answer = ownedMrtrAnswers.current.get(round.key);
         if (!answer) { answer = createPrivateFormAnswer({ kind: "mrtr", id: round.continuationId, round: round.round }); ownedMrtrAnswers.current.set(round.key, answer); }
@@ -5497,9 +5535,20 @@ export function useChatSession(
           const responsesBlobId = await answer.prepare(responses);
           // The policy can change while the answer uploads.
           refuseIfPolicyBlocks();
-          void baseSendMessage(undefined, { body: buildOwnedMrtrChatResumeBody({ operation: round.pluginModelOperation, serverId: round.serverId, continuationId: round.continuationId, round: round.round, responsesBlobId }) }).catch((error) => { console.warn("[hosted-mrtr] owned resume turn failed", error); });
+          const body = buildOwnedMrtrChatResumeBody({
+            operation: round.pluginModelOperation,
+            serverId: round.serverId,
+            continuationId: round.continuationId,
+            round: round.round,
+            responsesBlobId,
+          });
+          return {
+            applied: mrtrResumeOutcomes.track(
+              round.pluginModelOperation.toolCallId,
+              () => baseSendMessage(undefined, { body }),
+            ),
+          };
         }
-        return true;
       }
       void baseSendMessage(undefined, {
         body: buildMrtrChatResumeBody({
@@ -5512,9 +5561,9 @@ export function useChatSession(
       }).catch((error) => {
         console.warn("[hosted-mrtr] resume turn failed", error);
       });
-      return true;
+      return {};
     },
-    [baseSendMessage],
+    [baseSendMessage, mrtrResumeOutcomes],
   );
   mrtrResumeSenderRef.current = submitMrtrResume;
   onMrtrRoundAnsweredRef.current = options.onMrtrRoundAnswered;
@@ -5665,6 +5714,7 @@ export function useChatSession(
   >(null);
 
   useEffect(() => {
+    inlineFormOutcomes.observe(messages);
     const persistent = messages.filter(
       (message) => !isTransientMessage(message),
     );
@@ -5686,7 +5736,7 @@ export function useChatSession(
     return () => {
       cancelled = true;
     };
-  }, [messages]);
+  }, [inlineFormOutcomes, messages]);
 
   const [previewWallTick, setPreviewWallTick] = useState(0);
 

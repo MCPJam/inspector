@@ -46,6 +46,7 @@ const CATALOG: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
     outcome: ["success", "failure"],
     failure_stage: ["none", "execution", "rendering", "timeout", "unknown"],
     deployment: ["hosted", "self_hosted"],
+    environment: EXTENSION_OPERATION_PROPERTIES.environment,
     source: ["client"],
   },
   extension_operation_completed: {

@@ -203,6 +203,7 @@ import {
   getReportOperation,
   listReportsOperation,
   continueReportOperation,
+  exportReportOperation,
   type PlatformApiClient,
   type PlatformOperation,
 } from "@mcpjam/sdk/platform";
@@ -420,6 +421,7 @@ const WORKSPACE_OPERATIONS: ReadonlyArray<PlatformOperation<any, unknown>> = [
   getReportOperation,
   listReportsOperation,
   continueReportOperation,
+  exportReportOperation,
 ];
 
 /**
