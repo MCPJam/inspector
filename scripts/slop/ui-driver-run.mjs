@@ -92,9 +92,10 @@ export function newestReport(runsDir, inspectorDir, sinceMs = 0) {
 }
 
 /**
- * The reminder for `changed` ({ path, mtimeMs } of each UI file), or null
- * when a report is newer than every change or this change set was already
- * reminded about. `key` identifies the change set for the next Stop.
+ * The reminder for `changed` ({ path, mtimeMs, content } of each UI file),
+ * or null when a report is newer than every change or this change set was
+ * already reminded about. `key` identifies the change set for the next Stop
+ * by content, so a rewrite that only moves a timestamp does not count again.
  */
 export function checkEvidence(changed, newestReportMs, lastKey) {
   if (!changed.length) return null;
@@ -104,7 +105,7 @@ export function checkEvidence(changed, newestReportMs, lastKey) {
   const key = createHash("sha256")
     .update(
       changed
-        .map((file) => `${file.path}\0${file.mtimeMs}`)
+        .map((file) => `${file.path}\0${file.content}`)
         .sort()
         .join("\n"),
     )
@@ -133,6 +134,14 @@ function stateFile(sessionId, root) {
     .digest("hex")
     .slice(0, 16);
   return join(tmpdir(), `slop-hook-driver-${key}.txt`);
+}
+
+/** What `path` holds now; a deleted file holds nothing. */
+function contentOf(root, path) {
+  const at = join(root, path);
+  return existsSync(at)
+    ? createHash("sha256").update(readFileSync(at)).digest("hex")
+    : "";
 }
 
 /** When `path` last changed; for a deleted file, when its nearest folder did. */
@@ -184,7 +193,8 @@ function remind(input) {
   const changed = [...new Set(changedFiles(root, snapshot))]
     .filter(isUiSource)
     .map((path) => ({ path, mtimeMs: changedAt(root, path) }))
-    .filter((file) => file.mtimeMs >= turnStartMs);
+    .filter((file) => file.mtimeMs >= turnStartMs)
+    .map((file) => ({ ...file, content: contentOf(root, file.path) }));
   if (!changed.length) return 0;
   const state = stateFile(input.session_id, root);
   const last = existsSync(state) ? readFileSync(state, "utf8") : "";

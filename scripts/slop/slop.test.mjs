@@ -1043,6 +1043,29 @@ describe("hooks in a worktree", async () => {
     rmSync(snapshotFile(session, realpathSync(wt)), { force: true });
   });
 
+  it("reminds once about a new UI file, even after its timestamp changes", () => {
+    const session = `test-${process.pid}-${Date.now()}`;
+    const ui = join(wt, "mcpjam-inspector/client/src/New.tsx");
+    const stop = (stop_hook_active) =>
+      hook({
+        hook_event_name: "Stop",
+        cwd: wt,
+        session_id: session,
+        stop_hook_active,
+      });
+    hook({ hook_event_name: "UserPromptSubmit", cwd: wt, session_id: session });
+    mkdirSync(dirname(ui), { recursive: true });
+    writeFileSync(ui, "export const N = 1;\n");
+    assert.equal(stop(false), 2);
+    assert.equal(stop(true), 0);
+    // Rewriting the same bytes moves only the timestamp.
+    const later = new Date(Date.now() + 5000);
+    utimesSync(ui, later, later);
+    assert.equal(stop(true), 0);
+    rmSync(join(wt, "mcpjam-inspector"), { recursive: true, force: true });
+    rmSync(snapshotFile(session, realpathSync(wt)), { force: true });
+  });
+
   it("lets the turn end when the ratchet itself fails", () => {
     // No origin/main: the ratchet cannot find a base.
     const bare = makeRepo("no-origin");
@@ -1169,10 +1192,12 @@ describe("ui change needs a driver run", async () => {
   });
 
   it("reminds once per change set", () => {
-    const changed = [{ path: client("App.tsx"), mtimeMs: 2000 }];
+    const changed = [{ path: client("App.tsx"), mtimeMs: 2000, content: "a" }];
     const first = checkEvidence(changed, 0, "");
     assert.equal(checkEvidence(changed, 0, first.key), null);
-    const edited = [{ path: client("App.tsx"), mtimeMs: 2500 }];
+    const touched = [{ path: client("App.tsx"), mtimeMs: 2500, content: "a" }];
+    assert.equal(checkEvidence(touched, 0, first.key), null);
+    const edited = [{ path: client("App.tsx"), mtimeMs: 2500, content: "b" }];
     assert.notEqual(checkEvidence(edited, 0, first.key), null);
   });
 });
