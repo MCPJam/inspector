@@ -23,6 +23,7 @@ interface SwarmSessionsGroupedListProps {
   groupUnit?: "run" | "goal";
   /** The surrounding pane already scrolls through the heading and list. */
   embedded?: boolean;
+  searchQuery?: string;
 }
 
 function groupLabel(
@@ -53,6 +54,7 @@ function SwarmSessionGroupSection({
   runLabels,
   renderRow,
   selectedThreadId,
+  searchQuery,
 }: {
   group: SwarmSessionRunGroup;
   defaultOpen: boolean;
@@ -60,6 +62,7 @@ function SwarmSessionGroupSection({
   runLabels?: ReadonlyMap<string, string>;
   renderRow: SwarmSessionsGroupedListProps["renderRow"];
   selectedThreadId: string | null;
+  searchQuery?: string;
 }) {
   const sessionLabel = `${group.rows.length} session${
     group.rows.length === 1 ? "" : "s"
@@ -69,13 +72,15 @@ function SwarmSessionGroupSection({
     selectedThreadId !== null &&
     group.rows.some((row) => row.id === selectedThreadId);
 
-  const [open, setOpen] = useState(defaultOpen || holdsSelection);
+  const [open, setOpen] = useState(
+    defaultOpen || holdsSelection || Boolean(searchQuery),
+  );
   // A deep-linked session can live in any group, and its row may only arrive
   // with a later page — open the group that holds the selection whenever that
-  // becomes true, so the list never hides the session the detail pane shows.
+  // becomes true. Reveal matching conversations when the search changes too.
   useEffect(() => {
-    if (holdsSelection) setOpen(true);
-  }, [holdsSelection]);
+    if (holdsSelection || searchQuery) setOpen(true);
+  }, [holdsSelection, searchQuery]);
 
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
@@ -131,6 +136,7 @@ export function SwarmSessionsGroupedList({
   runLabels,
   groupUnit = "run",
   embedded = false,
+  searchQuery,
 }: SwarmSessionsGroupedListProps) {
   const list = (
     <div
@@ -146,6 +152,7 @@ export function SwarmSessionsGroupedList({
           runLabels={runLabels}
           renderRow={renderRow}
           selectedThreadId={selectedThreadId}
+          searchQuery={searchQuery}
         />
       ))}
     </div>

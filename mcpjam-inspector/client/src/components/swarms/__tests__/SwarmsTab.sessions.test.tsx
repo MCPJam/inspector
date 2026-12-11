@@ -498,11 +498,17 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
     fireEvent.click(screen.getByRole("button", { name: "Group by goal" }));
     const reschedule = screen.getByTestId("swarm-goal-group-journey-2");
     const refund = screen.getByTestId("swarm-goal-group-journey-1");
-    fireEvent.click(within(reschedule).getByRole("button", { name: /Reschedule my flight/i }));
+    expect(within(refund).queryByRole("button", { name: /hello/i })).toBeNull();
+    const search = screen.getByRole("searchbox", { name: "Search conversations" });
+    fireEvent.change(search, { target: { value: "hello" } });
+    expect(within(refund).getByRole("button", { name: /hello/i })).toBeVisible();
+    expect(reschedule).not.toBeInTheDocument();
+    fireEvent.change(search, { target: { value: "" } });
+
+    fireEvent.click(screen.getByRole("button", { name: /Reschedule my flight/i }));
     const viewer = screen.getByTestId("viewer");
     expect(viewer).toHaveAttribute("data-thread-id", "thread-second");
 
-    fireEvent.click(within(refund).getByRole("button", { name: /Refund/i }));
     fireEvent.click(within(refund).getByRole("button", { name: /hello/i }));
     expect(screen.getByTestId("viewer")).toBe(viewer);
     expect(viewer).toHaveAttribute("data-thread-id", "thread-xyz");

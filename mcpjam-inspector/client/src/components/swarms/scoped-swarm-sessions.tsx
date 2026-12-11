@@ -142,6 +142,7 @@ export function ScopedSwarmSessions({
               groupUnit="goal"
               runLabels={goalLabels}
               selectedThreadId={selectedThreadId}
+              searchQuery={search}
               renderRow={(row) => renderRow(row, row.id === selectedThreadId)}
               embedded
             />
