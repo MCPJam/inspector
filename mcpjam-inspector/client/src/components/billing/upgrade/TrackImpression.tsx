@@ -1,9 +1,6 @@
 import { useCallback, useRef } from "react";
 
-/**
- * Fires `onShow` on mount and `onHide` once, on unmount or `pagehide` (a closed
- * tab never unmounts). A ref callback with cleanup avoids an effect.
- */
+/** Fires `onShow` on mount and `onHide` once, on unmount or `pagehide`. */
 export function TrackImpression(props: {
   onShow: () => void;
   onHide?: () => void;
@@ -18,7 +15,7 @@ export function TrackImpression(props: {
       if (!controller.signal.aborted) latest.current.onHide?.();
       controller.abort();
     };
-    window.addEventListener("pagehide", hide, controller);
+    window.addEventListener("pagehide", hide, { signal: controller.signal });
     return hide;
   }, []);
   return <span hidden ref={ref} />;

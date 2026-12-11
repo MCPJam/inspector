@@ -9,10 +9,7 @@ type CheckoutAmount = { amount?: string; minorUnitsAmount?: number };
 
 export type CheckoutSessionState = {
   status?: { type?: "open" | "expired" | "complete" };
-  total?: {
-    total?: CheckoutAmount;
-    taxExclusive?: CheckoutAmount;
-  };
+  total?: { total?: CheckoutAmount; taxExclusive?: CheckoutAmount };
 };
 
 type CheckoutConfirmResult =
