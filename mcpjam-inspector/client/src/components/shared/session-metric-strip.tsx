@@ -52,6 +52,7 @@ export function SessionMetricsStripView({
   metrics,
   testIdPrefix,
   embedded = false,
+  inline = false,
 }: {
   metrics: SessionMetricsAggregate | undefined;
   /**
@@ -61,6 +62,8 @@ export function SessionMetricsStripView({
   testIdPrefix: string;
   /** When true, omit the outer card shell (parent provides chrome). */
   embedded?: boolean;
+  /** Lay out metrics by the width of the surrounding conversation pane. */
+  inline?: boolean;
 }) {
   const pointLabels = useMemo(
     () => (metrics?.trend ?? []).map((p) => formatDay(p.dayStartMs)),
@@ -106,12 +109,16 @@ export function SessionMetricsStripView({
     <div
       className={cn(
         !embedded && evalSurfaceCardClass,
-        "grid grid-cols-2 overflow-hidden sm:grid-cols-4",
+        "grid grid-cols-2",
+        inline
+          ? "gap-y-2 pb-2 @min-[31rem]:grid-cols-4"
+          : "overflow-hidden sm:grid-cols-4",
       )}
       data-testid={`${testIdPrefix}-sessions-metric-strip`}
     >
       <TrendMetric
         divider={false}
+        compact={inline}
         label="Tool errors"
         value={toolErrorRate != null ? formatPercent(toolErrorRate) : "—"}
         sub={
@@ -131,6 +138,7 @@ export function SessionMetricsStripView({
         }
       />
       <LatencyTrendMetric
+        compact={inline}
         p50={latencyP50Ms}
         p95={latencyP95Ms}
         p50Series={series.latencyP50}
@@ -140,6 +148,8 @@ export function SessionMetricsStripView({
         subLabel="per session"
       />
       <TrendMetric
+        compact={inline}
+        divider={!inline}
         label="Tool calls"
         value={
           avgToolCallsPerSession != null
@@ -159,6 +169,7 @@ export function SessionMetricsStripView({
         }
       />
       <TrendMetric
+        compact={inline}
         label="Tokens"
         value={
           avgTokensPerSession != null

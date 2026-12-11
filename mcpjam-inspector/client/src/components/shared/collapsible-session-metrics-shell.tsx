@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
+import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@/lib/utils";
 import { evalSurfaceCardClass } from "@/components/evals/eval-surface-chrome";
 import { formatCompactNumber } from "@/components/evals/metric-strip-data";
@@ -17,23 +18,26 @@ function CollapsedMetricChip({
   label,
   value,
   tone,
+  inline,
 }: {
   label: string;
   value: string;
   tone?: "default" | "warn";
+  inline?: boolean;
 }) {
   return (
     <span
       className={cn(
-        "inline-flex items-baseline gap-1 rounded-md px-1.5 py-0.5",
-        "bg-muted/50 dark:bg-muted/30",
+        inline
+          ? "flex min-w-0 flex-col"
+          : "inline-flex items-baseline gap-1 rounded-md bg-muted/50 px-1.5 py-0.5 dark:bg-muted/30",
         tone === "warn" && "text-destructive",
       )}
     >
-      <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+      <span className={cn("text-[10px] font-medium text-muted-foreground", !inline && "uppercase tracking-wide")}>
         {label}
       </span>
-      <span className="text-xs font-semibold tabular-nums tracking-tight text-foreground">
+      <span className={cn("text-xs font-semibold tabular-nums tracking-tight text-foreground", inline && "break-words")}>
         {value}
       </span>
     </span>
@@ -42,8 +46,10 @@ function CollapsedMetricChip({
 
 function CollapsedMetricsSummary({
   metrics,
+  inline,
 }: {
   metrics: SessionMetricsAggregate;
+  inline?: boolean;
 }) {
   const {
     toolErrorRate,
@@ -54,11 +60,13 @@ function CollapsedMetricsSummary({
 
   return (
     <div
-      className="hidden min-w-0 flex-1 flex-wrap items-center justify-start gap-1.5 sm:flex"
-      aria-hidden={false}
+      className={inline
+        ? "grid min-w-0 flex-1 grid-cols-4 gap-1"
+        : "hidden min-w-0 flex-1 flex-wrap items-center justify-start gap-1.5 sm:flex"}
     >
       <CollapsedMetricChip
-        label="Errors"
+        label={inline ? "Tool errors" : "Errors"}
+        inline={inline}
         value={
           toolErrorRate != null ? formatPercent(toolErrorRate) : "—"
         }
@@ -67,13 +75,15 @@ function CollapsedMetricsSummary({
         }
       />
       <CollapsedMetricChip
-        label="P50"
+        label={inline ? "P50 latency" : "P50"}
+        inline={inline}
         value={
           latencyP50Ms != null ? formatDurationMs(latencyP50Ms) : "—"
         }
       />
       <CollapsedMetricChip
-        label="Calls"
+        label={inline ? "Avg. calls" : "Calls"}
+        inline={inline}
         value={
           avgToolCallsPerSession != null
             ? formatCompactNumber(avgToolCallsPerSession)
@@ -81,7 +91,8 @@ function CollapsedMetricsSummary({
         }
       />
       <CollapsedMetricChip
-        label="Tokens"
+        label={inline ? "Avg. tokens" : "Tokens"}
+        inline={inline}
         value={
           avgTokensPerSession != null
             ? formatCompactNumber(avgTokensPerSession)
@@ -102,14 +113,53 @@ export function CollapsibleSessionMetricsShell({
   metrics,
   testIdPrefix,
   children,
+  inline = false,
 }: {
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
   metrics: SessionMetricsAggregate;
   testIdPrefix: string;
   children: ReactNode;
+  inline?: boolean;
 }) {
   const toggleLabel = expanded ? "Hide session metrics" : "Show session metrics";
+  const panelId = `${testIdPrefix}-sessions-metric-panel`;
+
+  if (inline) {
+    return (
+      <div
+        className="@container border-t border-border/60"
+        data-testid={`${testIdPrefix}-sessions-metric-shell`}
+        data-expanded={expanded}
+      >
+        <div className="flex min-h-11 items-center gap-1 py-1">
+          {expanded ? (
+            <span className="flex-1 text-xs text-muted-foreground">
+              {metrics.sessionCount} {metrics.sessionCount === 1 ? "session" : "sessions"} in scope
+            </span>
+          ) : (
+            <CollapsedMetricsSummary metrics={metrics} inline />
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-8 shrink-0 text-muted-foreground"
+            aria-label={expanded ? "Hide metric details" : "Show metric details"}
+            aria-expanded={expanded}
+            aria-controls={panelId}
+            data-testid={`${testIdPrefix}-sessions-metric-toggle`}
+            onClick={() => onExpandedChange(!expanded)}
+          >
+            {expanded ? <ChevronUp aria-hidden /> : <ChevronDown aria-hidden />}
+          </Button>
+        </div>
+        <div id={panelId} hidden={!expanded}>
+          {expanded && children}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -125,7 +175,7 @@ export function CollapsibleSessionMetricsShell({
           expanded && "border-b border-border/40 dark:border-border/30",
         )}
         aria-expanded={expanded}
-        aria-controls={`${testIdPrefix}-sessions-metric-panel`}
+        aria-controls={panelId}
         data-testid={`${testIdPrefix}-sessions-metric-toggle`}
         onClick={() => onExpandedChange(!expanded)}
       >
@@ -151,7 +201,7 @@ export function CollapsibleSessionMetricsShell({
       </button>
 
       <div
-        id={`${testIdPrefix}-sessions-metric-panel`}
+        id={panelId}
         // Collapsed content is only visually clipped, so it stays reachable by
         // screen readers unless it is taken out of the accessibility tree.
         aria-hidden={!expanded}

@@ -26,6 +26,7 @@ export function SwarmSessionsMetricStrip({
   projectId,
   personaRefId,
   journeyRunIds,
+  inline,
 }: {
   projectId: string;
   personaRefId: string | null;
@@ -35,6 +36,7 @@ export function SwarmSessionsMetricStrip({
    * is a count of a cohort the page is not showing.
    */
   journeyRunIds?: readonly string[];
+  inline?: boolean;
 }) {
   const metrics = useQuery(
     SWARM_QUERIES.getSwarmSessionMetrics as any,
@@ -46,7 +48,7 @@ export function SwarmSessionsMetricStrip({
         }
       : "skip") as any
   ) as SwarmSessionMetrics | undefined;
-  return <SwarmSessionsMetricStripView metrics={metrics} />;
+  return <SwarmSessionsMetricStripView metrics={metrics} inline={inline} />;
 }
 
 /**
@@ -55,12 +57,14 @@ export function SwarmSessionsMetricStrip({
  */
 export function SwarmSessionsMetricStripView({
   metrics,
+  inline = false,
 }: {
   metrics: SwarmSessionMetrics | null | undefined;
+  inline?: boolean;
 }) {
   const [expanded, setExpanded] = usePersistedBoolean(
-    collapsibleSessionMetricsStorageKey(),
-    true,
+    inline ? "swarm:scoped-session-metrics-expanded" : collapsibleSessionMetricsStorageKey(),
+    !inline,
   );
 
   if (!metrics || metrics.sessionCount === 0) return null;
@@ -71,11 +75,13 @@ export function SwarmSessionsMetricStripView({
       onExpandedChange={setExpanded}
       metrics={metrics}
       testIdPrefix="swarm"
+      inline={inline}
     >
       <SessionMetricsStripView
         metrics={metrics}
         testIdPrefix="swarm"
         embedded
+        inline={inline}
       />
     </CollapsibleSessionMetricsShell>
   );

@@ -428,9 +428,14 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
     const panel = screen.getByTestId("swarms-sessions-panel");
     expect(
       within(panel).getByTestId("swarm-sessions-metric-shell"),
-    ).toBeInTheDocument();
+    ).toHaveAttribute("data-expanded", "false");
+    const conversations = within(panel).getByRole("region", { name: "Conversations" });
+    expect(within(conversations).getByText("P50 latency")).toBeVisible();
+    expect(within(panel).queryByRole("complementary", { name: "Run history" })).toBeNull();
+    fireEvent.click(within(conversations).getByRole("button", { name: "Show metric details" }));
     expect(within(panel).getByText(/14 sessions in scope/i)).toBeInTheDocument();
     expect(within(panel).queryByText(/653 sessions in scope/i)).toBeNull();
+    fireEvent.click(within(conversations).getByRole("button", { name: "Hide metric details" }));
   });
 
   it("shows the loading state until the run's sessions arrive or all pages are exhausted", () => {

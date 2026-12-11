@@ -1,0 +1,138 @@
+import { useState, type ReactNode } from "react";
+import { ArrowDownUp, ArrowLeft, Search } from "lucide-react";
+import { Button } from "@mcpjam/design-system/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@mcpjam/design-system/dropdown-menu";
+import { Input } from "@mcpjam/design-system/input";
+import { sessionCountLabel } from "@/components/connection/share-usage/session-list-format";
+import type { JourneySessionRow } from "@/lib/swarm-api";
+import { cn } from "@/lib/utils";
+import { SwarmSessionDetailSkeleton, SwarmSessionListSkeleton } from "./swarm-sessions-skeleton";
+
+export function ScopedSwarmSessions({
+  rows,
+  filters,
+  metrics,
+  loading,
+  canLoadMore,
+  emptyCopy,
+  selectedThreadId,
+  onBack,
+  searchText,
+  renderRow,
+  renderTranscript,
+}: {
+  rows: JourneySessionRow[];
+  filters: ReactNode;
+  metrics: ReactNode;
+  loading: boolean;
+  canLoadMore: boolean;
+  emptyCopy: string;
+  selectedThreadId: string | null;
+  onBack: () => void;
+  searchText: (row: JourneySessionRow) => string;
+  renderRow: (row: JourneySessionRow, selected: boolean) => ReactNode;
+  renderTranscript: (row: JourneySessionRow) => ReactNode;
+}) {
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState("newest");
+  const search = query.trim().toLowerCase();
+  const visibleRows = rows
+    .filter((row) => !search || searchText(row).toLowerCase().includes(search))
+    .sort((a, b) =>
+      sort === "oldest" ? a.startedAt - b.startedAt : b.startedAt - a.startedAt,
+    );
+  const selectedRow = visibleRows.find((row) => row.id === selectedThreadId);
+  const transcript = selectedRow ?? visibleRows[0];
+
+  return (
+    <div className="flex h-full min-h-0 flex-col" data-testid="swarms-sessions-panel">
+      <div className={cn(
+        "flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-3 py-3 sm:px-8",
+        selectedRow && "max-lg:hidden",
+      )}>
+        <div className="relative min-w-40 flex-[1_1_16rem]">
+          <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            type="search"
+            aria-label="Search conversations"
+            placeholder="Search conversations"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            className="h-9 pl-9"
+          />
+        </div>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button type="button" variant="ghost" size="sm" aria-label={sort === "newest" ? "Sort: Newest first" : "Sort: Oldest first"}>
+              <ArrowDownUp aria-hidden />
+              {sort === "newest" ? "Newest" : "Oldest"}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="shadow-none">
+            <DropdownMenuRadioGroup value={sort} onValueChange={setSort}>
+              <DropdownMenuRadioItem value="newest">Newest first</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="oldest">Oldest first</DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        {filters}
+      </div>
+      <div className="flex min-h-0 flex-1">
+        <section
+          aria-label="Conversations"
+          className={cn(
+            "min-h-0 w-full min-w-0 overflow-y-auto lg:w-[clamp(23rem,40%,35rem)] lg:shrink-0 lg:border-r",
+            selectedRow && "max-lg:hidden",
+          )}
+        >
+          <header className="border-b px-3 pt-3 sm:px-8">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2">
+              <h2 className="text-sm font-semibold">Conversations</h2>
+              <span className="text-xs text-muted-foreground">
+                {loading
+                  ? <span role="status">Loading sessions…</span>
+                  : sessionCountLabel(visibleRows.length, { canLoadMore })}
+              </span>
+            </div>
+            {metrics}
+          </header>
+          {loading ? (
+            <SwarmSessionListSkeleton grouped={false} />
+          ) : visibleRows.length > 0 ? (
+            visibleRows.map((row) => renderRow(row, row.id === transcript?.id))
+          ) : (
+            <p className="px-3 py-6 text-sm text-muted-foreground sm:px-8">
+              {search && rows.length > 0 ? "No loaded conversations match your search" : emptyCopy}
+            </p>
+          )}
+        </section>
+        <div className={cn(
+          "flex min-h-0 min-w-0 flex-1 flex-col",
+          !selectedRow && "max-lg:hidden",
+        )}>
+          {selectedRow && (
+            <div className="shrink-0 border-b px-3 py-1 lg:hidden">
+              <Button type="button" variant="ghost" size="sm" onClick={onBack}>
+                <ArrowLeft aria-hidden />
+                Back to conversations
+              </Button>
+            </div>
+          )}
+          {loading ? (
+            <SwarmSessionDetailSkeleton />
+          ) : transcript ? (
+            renderTranscript(transcript)
+          ) : (
+            <p className="m-auto p-4 text-sm text-muted-foreground">Select a conversation to view</p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

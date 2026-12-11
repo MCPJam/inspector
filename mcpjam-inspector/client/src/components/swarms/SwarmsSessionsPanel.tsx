@@ -46,6 +46,7 @@ import {
   swarmSessionRunLabel,
 } from "./swarm-sessions-run-history";
 import type { SwarmPersonaIdentity } from "./swarm-persona-pill";
+import { ScopedSwarmSessions } from "./scoped-swarm-sessions";
 import { cn } from "@/lib/utils";
 
 type SessionsGroupBy = "session" | "run" | "goal";
@@ -275,20 +276,22 @@ export function SwarmsSessionsPanel({
   const selectedRow = (byRun ? activeRun?.rows : rows)
     ?.find((row) => row.id === selectedThreadId);
 
-  const renderRow = (row: JourneySessionRow) => (
+  const renderConversation = (row: JourneySessionRow, selected: boolean) => (
     <SwarmSessionConversationRow
       key={row.id}
       row={row}
       goalLabel={row.journeyRefId ? goalLabels?.get(row.journeyRefId) : undefined}
       hostName={hostNames.get(row.hostId)}
       persona={personas.find((persona) => persona._id === row.personaRefId)}
-      selected={row.id === selectedThreadId}
+      selected={selected}
       onSelect={() => {
         setSelectedRunId(row.journeyRunId ?? null);
         setSelectedThreadId(row.id);
       }}
     />
   );
+  const renderRow = (row: JourneySessionRow) =>
+    renderConversation(row, row.id === selectedThreadId);
 
   function sessionTarget(row: JourneySessionRow): ProjectLinkTarget | null {
     const runId = swarmRunId ?? row.journeyRunId;
@@ -301,6 +304,16 @@ export function SwarmsSessionsPanel({
       path: buildSwarmPath(runId, { tab: "sessions", session: row.id }),
     };
   }
+
+  const renderTranscript = (row: JourneySessionRow) => (
+    <ShareUsageThreadDetail
+      key={row.id}
+      threadId={row.id}
+      shareTarget={sessionTarget(row)}
+      hideInternalScreenshotCalls
+      promote={row.projectId ? { projectId: row.projectId, canPromote: true } : undefined}
+    />
+  );
 
   const emptyListCopy = hostFilter
     ? "No loaded sessions for this client"
@@ -318,6 +331,90 @@ export function SwarmsSessionsPanel({
         : sessionCountLabel(rows.length, { canLoadMore });
 
   const filterTriggerClass = "w-auto max-w-full min-w-0";
+  const personaAndClientFilters = (
+    <>
+      <Select
+        value={personaRefId ?? "all"}
+        onValueChange={(value) =>
+          onPersonaRefIdChange(value === "all" ? null : value)
+        }
+      >
+        <SelectTrigger
+          data-testid="swarms-sessions-persona-filter"
+          className={filterTriggerClass}
+          aria-label="Filter sessions by persona"
+        >
+          <SelectValue placeholder="Personas" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">All personas</SelectItem>
+          {personas.map((persona) => (
+            <SelectItem key={persona._id} value={persona._id}>
+              {persona.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {hostOptions.length > 0 && (
+        <Select
+          value={hostFilter ?? "all"}
+          onValueChange={(value) =>
+            setHostFilter(value === "all" ? null : value)
+          }
+        >
+          <SelectTrigger
+            data-testid="swarms-sessions-host-filter"
+            className={filterTriggerClass}
+            aria-label="Filter sessions by client"
+          >
+            <SelectValue placeholder="Clients" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All clients</SelectItem>
+            {hostOptions.map((host) => (
+              <SelectItem key={host.hostId} value={host.hostId}>
+                {host.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
+    </>
+  );
+
+  if (runIdSet) {
+    return (
+      <ScopedSwarmSessions
+        rows={rows}
+        filters={personaAndClientFilters}
+        metrics={metricRunIds?.length ? (
+          <ErrorBoundary fallback={null}>
+            <SwarmSessionsMetricStrip
+              projectId={projectId}
+              personaRefId={personaRefId}
+              journeyRunIds={metricRunIds}
+              inline
+            />
+          </ErrorBoundary>
+        ) : null}
+        loading={isLoadingSessions}
+        canLoadMore={canLoadMore}
+        emptyCopy={emptyListCopy}
+        selectedThreadId={selectedThreadId}
+        onBack={() => setSelectedThreadId(null)}
+        searchText={(row) => [
+          openingMessagePreview(row),
+          row.conversation?.goal,
+          row.journeyRefId && goalLabels?.get(row.journeyRefId),
+          personas.find((persona) => persona._id === row.personaRefId)?.name,
+          row.personaLabel,
+          row.conversation?.clientName || hostNames.get(row.hostId),
+        ].join(" ")}
+        renderRow={renderConversation}
+        renderTranscript={renderTranscript}
+      />
+    );
+  }
 
   return (
     <div
@@ -379,52 +476,7 @@ export function SwarmsSessionsPanel({
             <SelectItem value="goal">By goal</SelectItem>
           </SelectContent>
         </Select>
-        <Select
-          value={personaRefId ?? "all"}
-          onValueChange={(value) =>
-            onPersonaRefIdChange(value === "all" ? null : value)
-          }
-        >
-          <SelectTrigger
-            data-testid="swarms-sessions-persona-filter"
-            className={filterTriggerClass}
-            aria-label="Filter sessions by persona"
-          >
-            <SelectValue placeholder="Personas" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All personas</SelectItem>
-            {personas.map((persona) => (
-              <SelectItem key={persona._id} value={persona._id}>
-                {persona.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {hostOptions.length > 0 ? (
-          <Select
-            value={hostFilter ?? "all"}
-            onValueChange={(value) =>
-              setHostFilter(value === "all" ? null : value)
-            }
-          >
-            <SelectTrigger
-              data-testid="swarms-sessions-host-filter"
-              className={filterTriggerClass}
-              aria-label="Filter sessions by client"
-            >
-              <SelectValue placeholder="Clients" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All clients</SelectItem>
-              {hostOptions.map((h) => (
-                <SelectItem key={h.hostId} value={h.hostId}>
-                  {h.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        ) : null}
+        {personaAndClientFilters}
         {status === "CanLoadMore" && !autoPagingAllowed ? (
           <Button
             type="button"
@@ -526,21 +578,7 @@ export function SwarmsSessionsPanel({
               {isLoadingSessions ? (
                 byRun ? <SwarmSessionListSkeleton grouped={false} /> : <SwarmSessionDetailSkeleton />
               ) : selectedRow ? (
-                <ShareUsageThreadDetail
-                  threadId={selectedRow.id}
-                  shareTarget={sessionTarget(selectedRow)}
-                  hideInternalScreenshotCalls
-                  promote={
-                    selectedRow.projectId
-                      ? {
-                          projectId: selectedRow.projectId,
-                          // The Swarms route is gated at project member
-                          // (canViewSwarms), so being here is the check.
-                          canPromote: true,
-                        }
-                      : undefined
-                  }
-                />
+                renderTranscript(selectedRow)
               ) : byRun && activeRun ? (
                 <ScrollArea className="lg:h-full">
                   <section aria-label="Conversations">
