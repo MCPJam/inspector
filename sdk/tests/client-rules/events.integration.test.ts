@@ -279,8 +279,8 @@ describe("Events client rules", () => {
           publicOrigin: "https://hooks.test",
         });
         const runtime = new EventsPushRuntime({
-          // The port's parameter type spells the manager's events-stream
-          // methods more narrowly than MCPClientManager declares them.
+          // createManagerPushPort only calls openEventsStream,
+          // addNotificationHandler and removeNotificationHandler on it.
           port: createManagerPushPort(manager as never, SERVER_ID),
           inbox,
           maxBackoffMs: 200,

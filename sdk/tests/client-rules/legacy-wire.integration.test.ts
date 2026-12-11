@@ -139,6 +139,13 @@ describe("legacy wire corpus (2025-11-25, stateful mock server)", () => {
     );
     expect(judgeOneMessage({ ...sample, body: "{}" }, true)).toMatch(/^sent /);
     expect(judgeOneMessage({ ...sample, body: [] }, true)).toMatch(/batch/);
+    // A response is one message on 2025-11-25, but not on 2026-07-28.
+    const response = {
+      ...sample,
+      body: { jsonrpc: "2.0", id: 1, result: {} },
+    };
+    expect(judgeOneMessage(response, true)).toBeUndefined();
+    expect(judgeOneMessage(response, false)).toBe("sent a JSON-RPC response");
   });
 
   ruleTest(

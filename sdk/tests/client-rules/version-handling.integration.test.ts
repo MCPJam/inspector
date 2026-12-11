@@ -83,9 +83,7 @@ function rewriting(
 async function serve(
   handler: Handler
 ): Promise<{ url: string; close: () => Promise<void> }> {
-  // toNodeHandler only calls `fetch`; its type also asks for the handler's
-  // other members, which a plain fetch function does not have.
-  const server = http.createServer(toNodeHandler({ fetch: handler } as never));
+  const server = http.createServer(toNodeHandler({ fetch: handler }));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
   return {

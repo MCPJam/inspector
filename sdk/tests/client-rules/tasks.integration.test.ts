@@ -132,8 +132,8 @@ function operations(url: string, extra: Record<string, unknown> = {}) {
       url,
       pollTimeoutMs: 10_000,
       ...extra,
-      // The config type is a union over transports that a spread of extra
-      // options cannot narrow; this is always the HTTP shape.
+      // `extra` holds options of a different shape in each test, so the
+      // merged object is cast to the config type.
     } as never)
   );
 }
@@ -152,7 +152,7 @@ async function runSuite(
     pollTimeoutMs: 5_000,
     __suppressTelemetry: true,
     ...extra,
-    // Same union as in `operations`: always the HTTP shape.
+    // As in `operations`: `extra` differs in each test.
   } as never).run();
 }
 
@@ -436,9 +436,7 @@ describe("2026-07-28 tasks extension (extension-tasks-fixture)", () => {
               action: "accept",
               content: { input: "Luca" },
             },
-            // An elicitation answer; the InputResponses union does not narrow
-            // to this literal.
-          } as never)
+          })
         )
       ).toBe("refused");
       expect(
@@ -678,9 +676,7 @@ describe("2026-07-28 tasks extension (extension-tasks-fixture)", () => {
           action: "accept",
           content: { input: "Luca" },
         },
-        // An elicitation answer; the InputResponses union does not narrow to
-        // this literal.
-      } as never);
+      });
       await manager.cancelTaskExt(SERVER_ID, taskId);
       const routed = wire.filter((request) =>
         ROUTED_METHODS.includes(rpcMethodOf(request) ?? "")
@@ -763,7 +759,7 @@ describe("2026-07-28 tasks extension (extension-tasks-fixture)", () => {
           allowTaskResult: true,
         }
       )) as { taskId: string };
-      // The raw task fields (status, inputRequests) the suite reads.
+      // runInputRequiredLeg takes the task as a plain record.
       const task = (await manager.getTaskExt(
         SERVER_ID,
         taskId
