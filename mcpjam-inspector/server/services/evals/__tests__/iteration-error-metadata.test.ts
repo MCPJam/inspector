@@ -58,6 +58,33 @@ describe("compact error metadata", () => {
       }).evalExecutionFailure,
     ).toEqual({ phase: "setup", reason: "execution_stopped" });
   });
+  test("reports a turn-clock timeout as turn_timeout instead of execution_stopped", () => {
+    expect(
+      buildIterationErrorMetadata({
+        status: "failed",
+        error: "Turn exceeded its 360000ms budget (elapsed 360000ms)",
+        stepError: { source: "model" },
+        timeout: { clock: "turn" },
+      }).evalExecutionFailure,
+    ).toEqual({ phase: "execution", reason: "turn_timeout" });
+  });
+  test("keeps explicit stepError.code ahead of turn_timeout and leaves non-turn clocks as execution_stopped", () => {
+    expect(
+      buildIterationErrorMetadata({
+        status: "failed",
+        error: "Rate limited",
+        stepError: { source: "model", code: "provider_rate_limit" },
+        timeout: { clock: "turn" },
+      }).evalExecutionFailure,
+    ).toEqual({ phase: "execution", reason: "provider_rate_limit" });
+    expect(
+      buildIterationErrorMetadata({
+        status: "setup_failed",
+        error: "Sandbox at capacity",
+        timeout: { clock: "sandboxCapacity" },
+      }).evalExecutionFailure,
+    ).toEqual({ phase: "setup", reason: "execution_stopped" });
+  });
 });
 
 test("persists and sanitizes messages that were previously only in the trace", () => {
