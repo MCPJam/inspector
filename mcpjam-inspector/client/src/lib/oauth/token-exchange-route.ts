@@ -2,7 +2,9 @@ import { fetchOAuthClientSecret } from "@/lib/apis/hosted-oauth-client-secret-ap
 import { WebApiError } from "@/lib/apis/web/base";
 import { HOSTED_MODE } from "@/lib/config";
 import { readHostedOAuthPendingMarker } from "@/lib/hosted-oauth-callback";
+import { CREDENTIAL_EXPORT_SETTING_HINT } from "@/shared/credential-export-setting";
 import { isPrivateNetworkUrl } from "@/shared/private-address";
+import { isPrivateHost } from "@mcpjam/sdk/browser";
 
 /**
  * Who redeems an OAuth authorization code at the token endpoint.
@@ -12,7 +14,7 @@ import { isPrivateNetworkUrl } from "@/shared/private-address";
  * - `browser`: this Inspector, through its own OAuth proxy. Only it can reach
  *   an authorization server on the user's machine or private network.
  * - `blocked`: the flow needs the project's saved secret, the backend cannot
- *   use the token endpoint, and this user may not read the secret. No route
+ *   reach the MCP server or its token endpoint, and this user may not read the secret. No route
  *   works without handing the secret to someone who may not see it.
  */
 export type TokenExchangeRoute = "backend" | "browser" | "blocked";
@@ -21,7 +23,7 @@ export interface TokenExchangeFacts {
   hosted: boolean;
   /** The flow authenticates with a client secret saved on the project server. */
   usesSavedSecret: boolean;
-  /** MCPJam's backend can exchange a code at the token endpoint. */
+  /** Both the MCP resource and token endpoint are candidates for cloud access. */
   backendCanExchange: boolean;
   /** This user may read the saved secret. Only asked when the backend can't. */
   canReadSavedSecret?: boolean;
@@ -44,7 +46,19 @@ const SAVED_OAUTH_SETTINGS_ERROR =
   "Could not load the saved OAuth settings. Reopen the project and try again.";
 
 export const SAVED_SECRET_UNREACHABLE_ERROR =
-  "Ask the person who added this server to make its authorization server reachable over HTTPS. Until then, MCPJam can't use the saved client secret.";
+  "MCPJam couldn't reach the server or its sign-in provider from the cloud. Ask the person who added the server to make both publicly reachable over HTTPS.";
+
+const LEGACY_NOT_CREATOR_MESSAGE =
+  "Only the user who added this server can reveal its client secret.";
+
+export function isSavedSecretCreatorRefusal(error: unknown): boolean {
+  return (
+    error instanceof WebApiError &&
+    error.status === 403 &&
+    (error.code === "not_server_creator" ||
+      error.code === LEGACY_NOT_CREATOR_MESSAGE)
+  );
+}
 
 /** The one rule for where a sign-in's code is exchanged. */
 export function decideTokenExchangeRoute(
@@ -68,23 +82,19 @@ export function mayExchangeTokensOnBackend(server: {
 }
 
 /**
- * True when the backend will exchange a code with a saved secret at this
- * token endpoint. Mirrors its rule for saved secrets (https and not a private
- * address; `assertSavedClientTokenEndpoint` in the backend), and also refuses
- * a single-label name such as a Docker service, which only the user's own
- * network resolves. A public name that resolves privately still passes both
- * sides; that exchange fails on the backend after sign-in.
+ * Reject addresses the cloud cannot use before asking it to create a session.
+ * The backend still has to check reachability for public-looking names.
  */
-export function backendCanUseTokenEndpoint(tokenEndpoint: string): boolean {
+export function isCloudOAuthEndpoint(endpoint: string): boolean {
   let url: URL;
   try {
-    url = new URL(tokenEndpoint);
+    url = new URL(endpoint);
   } catch {
     return false;
   }
   if (url.protocol !== "https:" || isPrivateNetworkUrl(url.href)) return false;
   const host = url.hostname.replace(/\.+$/, "");
-  return host.startsWith("[") || host.includes(".");
+  return !isPrivateHost(host) && (host.startsWith("[") || host.includes("."));
 }
 
 /**
@@ -124,7 +134,9 @@ export async function planTokenExchange(input: {
   const savedSecretTarget = input.usesSavedSecret
     ? readPinnedSavedSecretTarget(input)
     : undefined;
-  const backendCanExchange = backendCanUseTokenEndpoint(input.tokenEndpoint);
+  const backendCanExchange =
+    isCloudOAuthEndpoint(input.serverUrl) &&
+    isCloudOAuthEndpoint(input.tokenEndpoint);
   const route = decideTokenExchangeRoute({
     hosted: HOSTED_MODE,
     usesSavedSecret: input.usesSavedSecret,
@@ -137,13 +149,13 @@ export async function planTokenExchange(input: {
   return { route, ...(savedSecretTarget ? { savedSecretTarget } : {}) };
 }
 
-/** Whether this user may read the saved secret; 403 means they may not. */
+/** Keep policy and credential failures distinct from creator-only access. */
 async function canReadSavedSecret(target: SavedSecretTarget): Promise<boolean> {
   try {
     await readSavedClientSecret(target);
     return true;
   } catch (error) {
-    if (error instanceof WebApiError && error.status === 403) return false;
+    if (isSavedSecretCreatorRefusal(error)) return false;
     throw error;
   }
 }
@@ -152,6 +164,15 @@ async function canReadSavedSecret(target: SavedSecretTarget): Promise<boolean> {
 export async function readSavedClientSecret(
   target: SavedSecretTarget
 ): Promise<string> {
-  const { clientSecret } = await fetchOAuthClientSecret(target);
-  return clientSecret;
+  try {
+    const { clientSecret } = await fetchOAuthClientSecret(target);
+    return clientSecret;
+  } catch (error) {
+    if (error instanceof WebApiError && error.code === "export_denied") {
+      throw new Error(
+        `Your organization blocks local use of saved credentials. ${CREDENTIAL_EXPORT_SETTING_HINT}`
+      );
+    }
+    throw error;
+  }
 }
