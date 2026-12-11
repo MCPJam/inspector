@@ -27,7 +27,14 @@ test("the archive imports and runs in an empty directory with no install or ambi
     readBytes: async (path, limit) => { assert.ok(remote[path].length <= limit); return remote[path]; },
   }, { profile: "openai-compatible" });
   assert.equal(hosted.manifest.name, parsed.manifest.name);
-  assert.equal(JSON.parse(new TextDecoder().decode(remote["mcp.json"])).mcpServers.reports.url, "https://reports.mcpjam.com/mcp");
+  const connection = JSON.parse(new TextDecoder().decode(remote["mcp.json"])).mcpServers.reports;
+  assert.equal(connection.url, "https://reports.mcpjam.com/mcp");
+  assert.deepEqual(connection.extensions["com.openai"].auth, {
+    type: "oauth",
+    authorizationUrl: "https://login.mcpjam.com/oauth2/authorize",
+    tokenUrl: "https://login.mcpjam.com/oauth2/token",
+    client: { mode: "cimd" },
+  });
   assert.ok(!remote["reports.mjs"]);
   const home = await mkdtemp(path.join(tmpdir(), "reports-package-"));
   const client = new Client({ name: "clean-install", version: "1" });
