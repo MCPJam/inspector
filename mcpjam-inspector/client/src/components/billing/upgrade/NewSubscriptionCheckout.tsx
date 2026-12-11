@@ -1,5 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import { useAction } from "convex/react";
+import { getBillingErrorMessage } from "@/lib/billing-entitlements";
+import { convexErrorCode } from "@/lib/convex-error";
 import { makeFunctionReference } from "convex/server";
 import { Button } from "@mcpjam/design-system/button";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
@@ -7,6 +9,8 @@ import type { BillingInterval } from "@/hooks/useOrganizationBilling";
 import {
   confirmCheckoutElements,
   initCheckoutElements,
+  PAYMENT_FAILED,
+  START_FAILED,
   type CheckoutActions,
   type CheckoutSessionState,
 } from "./checkout-elements";
@@ -26,7 +30,7 @@ import {
   type UpgradeTier,
 } from "./upgrade-params";
 import type { useUpgradeTracker } from "./upgrade-analytics";
-import { ProcessingLabel } from "./UpgradeSuccess";
+import { ProcessingLabel, ProcessingNote } from "./UpgradeSuccess";
 
 const createCheckout = makeFunctionReference<
   "action",
@@ -70,7 +74,6 @@ export function NewSubscriptionCheckout(props: {
   interval: BillingInterval;
   source: string;
   dueToday: string;
-  /** The org's plan before paying, recorded in the return ticket. */
   currentPlan: string;
   track: ReturnType<typeof useUpgradeTracker>;
   onTotals: (totals: StripeTotals | null) => void;
@@ -80,8 +83,9 @@ export function NewSubscriptionCheckout(props: {
   resumed?: boolean;
   resumeSession?: StoredCheckoutSession;
   onResumed?: (outcome: "complete" | "retry") => void;
-  /** True while a payment is in flight, so the page can lock the interval. */
   onBusyChange: (busy: boolean) => void;
+  /** The server saw this org pay in the last hour (a refresh or another tab). */
+  onAlreadyPaid: () => void;
 }) {
   const { track } = props;
   const create = useAction(createCheckout);
@@ -92,6 +96,7 @@ export function NewSubscriptionCheckout(props: {
   const sessionRef = useRef<StoredCheckoutSession | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmittingState] = useState(false);
+  const [paid, setPaid] = useState(false);
   const setSubmitting = (next: boolean) => {
     setSubmittingState(next);
     props.onBusyChange(next);
@@ -116,8 +121,7 @@ export function NewSubscriptionCheckout(props: {
       back.set("org", organizationId);
       const returnUrl = `${window.location.origin}/upgrade?${back.toString()}`;
       const key = { organizationId, tier, interval, returnUrl };
-      // Reuse the open session: the checkout limiter allows 5 a minute, and
-      // each interval switch remounts this component.
+      // Reuse the open session: interval switches remount this, and creates are rate-limited.
       const start = async (stored: StoredCheckoutSession | null) => {
         const session =
           stored ??
@@ -161,7 +165,6 @@ export function NewSubscriptionCheckout(props: {
               } catch (cause) {
                 latest.current.track("upgrade_payment_failed", {
                   reason: "redirect_unreadable",
-                  error: cause instanceof Error ? cause.message : String(cause),
                 });
               }
             }
@@ -169,13 +172,17 @@ export function NewSubscriptionCheckout(props: {
             const status = started?.actions.getSession().status?.type;
             const complete = status === "complete";
             latest.current.onResumed?.(complete ? "complete" : "retry");
-            if (complete) return;
+            if (complete) {
+              latest.current.track("upgrade_payment_submitted", {
+                redirect: true,
+              });
+              return;
+            }
             setError(retryMessage);
-            if (started) {
+            if (started)
               latest.current.track("upgrade_payment_failed", {
                 reason: "redirect_incomplete",
               });
-            }
             if (status === "expired") started = null;
           }
           const { checkout: elements, actions } =
@@ -196,11 +203,11 @@ export function NewSubscriptionCheckout(props: {
           setCheckout(actions);
         } catch (cause) {
           if (cancelled) return;
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : "Couldn't start checkout. Reload the page and try again.",
-          );
+          if (convexErrorCode(cause) === "billing_checkout_already_completed") {
+            latest.current.onAlreadyPaid();
+            return;
+          }
+          setError(getBillingErrorMessage(cause, START_FAILED));
         }
       })();
       return () => {
@@ -215,7 +222,6 @@ export function NewSubscriptionCheckout(props: {
     if (!checkout) return;
     setSubmitting(true);
     setError(null);
-    track("upgrade_payment_submitted");
     const ticket: UpgradeReturnTicket = {
       userId: props.userId,
       organizationId: props.organizationId,
@@ -225,20 +231,18 @@ export function NewSubscriptionCheckout(props: {
       paid: totalsFrom(checkout.getSession()) ?? undefined,
       session: sessionRef.current ?? undefined,
     };
-    // Only read back if Stripe redirects away; an in-place payment hands the
-    // ticket straight to the page.
+    // Read back only after a redirect; an in-place payment hands it over.
     saveUpgradeReturnTicket(ticket);
     try {
+      // Redirect methods leave here and count as submitted on return.
       await confirmCheckoutElements(checkout);
+      track("upgrade_payment_submitted", { redirect: false });
+      setPaid(true);
       props.onPaid(ticket);
     } catch (cause) {
       clearUpgradeReturnTicket(props.userId);
       track("upgrade_payment_failed", { reason: "confirm_error" });
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : "Your payment didn't go through. Check your card details and try again.",
-      );
+      setError(cause instanceof Error ? cause.message : PAYMENT_FAILED);
       setSubmitting(false);
     }
   };
@@ -279,12 +283,9 @@ export function NewSubscriptionCheckout(props: {
         onClick={() => void submit()}
         data-testid="upgrade-submit"
       >
-        {submitting ? (
-          <ProcessingLabel />
-        ) : (
-          <span>Subscribe, {props.dueToday}</span>
-        )}
+        {submitting ? <ProcessingLabel /> : `Subscribe, ${props.dueToday}`}
       </Button>
+      {paid ? <ProcessingNote /> : null}
       <p className="text-xs text-foreground/80">
         By subscribing you agree to the{" "}
         <a

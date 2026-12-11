@@ -23,10 +23,8 @@ function Logo() {
 }
 
 /**
- * Design B: the page splits in two. Both columns start on the same line (logo
- * row, then headings), and the summary stays put while the form scrolls.
- * `collapsed` drops the summary and glides the payment column to the center;
- * every motion is a transform or opacity, so it stays off the layout thread.
+ * Design B: two columns on one baseline; the summary stays put while the form
+ * scrolls. `collapsed` drops the summary and glides the payment to the center.
  */
 export function UpgradeLayout(props: {
   summary: ReactNode;

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { ConvexError } from "convex/values";
 import userEvent from "@testing-library/user-event";
 import { NewSubscriptionCheckout } from "../NewSubscriptionCheckout";
 import { readUpgradeReturnTicket } from "../upgrade-storage";
@@ -62,6 +63,7 @@ function renderCheckout(
     onTotals: vi.fn(),
     onPaid: vi.fn(),
     onBusyChange: vi.fn(),
+    onAlreadyPaid: vi.fn(),
     ...overrides,
   };
   return { props, ...render(<NewSubscriptionCheckout {...props} />) };
@@ -138,7 +140,9 @@ describe("NewSubscriptionCheckout", () => {
     expect(screen.getByTestId("upgrade-submit")).toHaveTextContent(
       "Processing payment…",
     );
-    expect(props.track).toHaveBeenCalledWith("upgrade_payment_submitted");
+    expect(props.track).toHaveBeenCalledWith("upgrade_payment_submitted", {
+      redirect: false,
+    });
     expect(readUpgradeReturnTicket("user-1")).toMatchObject({
       organizationId: "org-1",
       tier: "pro",
@@ -163,7 +167,58 @@ describe("NewSubscriptionCheckout", () => {
     expect(props.track).toHaveBeenCalledWith("upgrade_payment_failed", {
       reason: "confirm_error",
     });
+    expect(props.track).not.toHaveBeenCalledWith(
+      "upgrade_payment_submitted",
+      expect.anything(),
+    );
     expect(readUpgradeReturnTicket("user-1")).toBeNull();
+  });
+
+  it("says the buyer can leave after 30 s of processing a paid-in-place card", async () => {
+    mockConfirm.mockResolvedValue({ type: "success" });
+    renderCheckout();
+    await waitFor(() =>
+      expect(screen.getByTestId("upgrade-submit")).toBeEnabled(),
+    );
+    await userEvent.click(screen.getByTestId("upgrade-submit"));
+    const note = screen.getByText(/This usually takes a few seconds/);
+    fireEvent.animationEnd(note);
+    expect(screen.getByTestId("upgrade-processing-slow")).toHaveTextContent(
+      "You can leave this page",
+    );
+  });
+
+  it("hands off to processing when the server says this org already paid", async () => {
+    mockCreate.mockRejectedValue(
+      new ConvexError({
+        code: "billing_checkout_already_completed",
+        message: "already paid",
+      }),
+    );
+    const { props } = renderCheckout();
+    await waitFor(() => expect(props.onAlreadyPaid).toHaveBeenCalled());
+    expect(mountTargets).toEqual([]);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows the backend's message, not Convex's raw server error", async () => {
+    mockCreate.mockRejectedValue(
+      new ConvexError({
+        code: "billing_checkout_rate_limited",
+        message: "Too many checkout attempts. Try again in 30 seconds.",
+      }),
+    );
+    renderCheckout();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Too many checkout attempts. Try again in 30 seconds.",
+    );
+  });
+
+  it("falls back to a plain message for an unexpected server error", async () => {
+    mockCreate.mockRejectedValue(new Error("[Request ID: abc] Server Error"));
+    renderCheckout();
+    const alert = await screen.findByRole("alert");
+    expect(alert).not.toHaveTextContent("Server Error");
   });
 
   const ticketSession = {
@@ -236,7 +291,6 @@ describe("NewSubscriptionCheckout", () => {
     expect(onResumed).toHaveBeenCalledWith("retry");
     expect(props.track).toHaveBeenCalledWith("upgrade_payment_failed", {
       reason: "redirect_unreadable",
-      error: "No such checkout session",
     });
     await waitFor(() =>
       expect(screen.getByTestId("upgrade-submit")).toBeEnabled(),
