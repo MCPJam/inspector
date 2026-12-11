@@ -94,34 +94,38 @@ export function ProcessingLabel() {
   );
 }
 
+/** Under a "Processing payment…" button; after 30 s, says the buyer can leave. */
+export function ProcessingNote() {
+  const [slow, setSlow] = useState(false);
+  return (
+    <div className="text-xs text-foreground/80" role="status">
+      {slow ? (
+        <p className="animate-in fade-in" data-testid="upgrade-processing-slow">
+          Stripe hasn't confirmed your payment yet. You can leave this page;
+          your plan switches once it's confirmed. If it hasn't in a few days,
+          email support@mcpjam.com.
+        </p>
+      ) : (
+        <p
+          className="animate-out fade-out fill-mode-forwards"
+          style={{ animationDelay: "30s" }}
+          onAnimationEnd={() => setSlow(true)}
+        >
+          This usually takes a few seconds. Bank payments can take a few days.
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** After a redirect-based payment, until the org reads the new plan. */
 export function ProcessingPayment(props: { action: React.ReactNode }) {
-  const [slow, setSlow] = useState(false);
   return (
     <section className="space-y-3" data-testid="upgrade-processing">
       <Button className="w-full" size="lg" disabled>
         <ProcessingLabel />
       </Button>
-      <div className="text-xs text-foreground/80" role="status">
-        {slow ? (
-          <p
-            className="animate-in fade-in"
-            data-testid="upgrade-processing-slow"
-          >
-            Stripe hasn't confirmed your payment yet. You can leave this page;
-            your plan switches once it's confirmed. If it hasn't in a few days,
-            email support@mcpjam.com.
-          </p>
-        ) : (
-          <p
-            className="animate-out fade-out fill-mode-forwards"
-            style={{ animationDelay: "30s" }}
-            onAnimationEnd={() => setSlow(true)}
-          >
-            This usually takes a few seconds. Bank payments can take a few days.
-          </p>
-        )}
-      </div>
+      <ProcessingNote />
       {props.action}
     </section>
   );

@@ -17,7 +17,8 @@ export function readUpgradeParams(search: URLSearchParams): UpgradeParams {
   const source = search.get("source") ?? "";
   return {
     tier: search.get("plan") === "team" ? "team" : "pro",
-    interval: search.get("interval") === "monthly" ? "monthly" : "annual",
+    // Missing or unknown falls back to monthly, the smaller charge.
+    interval: search.get("interval") === "annual" ? "annual" : "monthly",
     source: SOURCE_PATTERN.test(source) ? source : "direct",
     returned: search.get("done") === "1",
   };

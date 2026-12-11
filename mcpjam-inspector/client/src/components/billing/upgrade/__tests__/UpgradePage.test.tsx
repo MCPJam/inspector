@@ -20,7 +20,7 @@ vi.mock("@/lib/app-route-context", () => ({
 }));
 
 let organizations: {
-  sortedOrganizations: Array<{ _id: string }>;
+  sortedOrganizations: Array<{ _id: string; name: string }>;
   isLoading: boolean;
 };
 vi.mock("@/hooks/useOrganizations", () => ({
@@ -42,6 +42,7 @@ vi.mock("../NewSubscriptionCheckout", () => ({
     resumed?: boolean;
     onPaid: (ticket: typeof paidTicket) => void;
     onResumed?: (outcome: "complete" | "retry") => void;
+    onAlreadyPaid: () => void;
   }) => (
     <div data-testid="new-subscription-checkout">
       {props.interval} {props.dueToday}
@@ -51,6 +52,7 @@ vi.mock("../NewSubscriptionCheckout", () => ({
         Session complete
       </button>
       <button onClick={() => props.onResumed?.("retry")}>Session open</button>
+      <button onClick={props.onAlreadyPaid}>Already paid</button>
     </div>
   ),
 }));
@@ -109,7 +111,7 @@ describe("UpgradePage", () => {
     mockTrack.mockClear();
     window.sessionStorage.clear();
     organizations = {
-      sortedOrganizations: [{ _id: "org-1" }],
+      sortedOrganizations: [{ _id: "org-1", name: "Acme" }],
       isLoading: false,
     };
     routeContext = { activeOrganizationId: "org-1", isAuthenticated: true };
@@ -125,6 +127,9 @@ describe("UpgradePage", () => {
     expect(
       screen.getByRole("heading", { name: "Upgrade to Pro" }),
     ).toBeInTheDocument();
+    expect(screen.getByTestId("upgrade-org-name")).toHaveTextContent(
+      "For Acme",
+    );
     const checklist = screen.getByTestId("upgrade-checklist");
     expect(checklist).toHaveTextContent("Up to 5 members");
     expect(checklist).toHaveTextContent("Run on every PR");
@@ -272,6 +277,27 @@ describe("UpgradePage", () => {
       </MemoryRouter>,
     );
     expect(screen.getByText("Welcome to Pro")).toBeInTheDocument();
+  });
+
+  it("waits for the plan instead of a new form when the org already paid", async () => {
+    const view = renderPage("?plan=pro&interval=annual");
+    await userEvent.click(screen.getByRole("button", { name: "Already paid" }));
+    expect(screen.getByTestId("upgrade-processing")).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("new-subscription-checkout"),
+    ).not.toBeInTheDocument();
+
+    billing = {
+      ...billing,
+      billingStatus: freeStatus({ plan: "pro", source: "subscription" }),
+    };
+    view.rerender(
+      <MemoryRouter initialEntries={["/upgrade?plan=pro&interval=annual"]}>
+        <UpgradePage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("Welcome to Pro")).toBeInTheDocument();
+    expect(screen.queryByTestId("upgrade-receipt")).not.toBeInTheDocument();
   });
 
   it("notes tax on the renewal when the purchase was taxed", () => {

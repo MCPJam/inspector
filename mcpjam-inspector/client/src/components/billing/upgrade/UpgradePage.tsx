@@ -70,10 +70,11 @@ export function UpgradePage() {
     useOrganizationBilling(organizationId);
   const { sortedOrganizations, isLoading: isLoadingOrganizations } =
     useOrganizationQueries({ isAuthenticated });
+  const organization = sortedOrganizations.find(
+    (org) => org._id === organizationId,
+  );
   const isMember =
-    !organizationId ||
-    isLoadingOrganizations ||
-    sortedOrganizations.some((org) => org._id === organizationId);
+    !organizationId || isLoadingOrganizations || organization !== undefined;
   const { user } = useAuth();
   const userId = user?.id ?? null;
   // `done=1` only counts when this tab started the payment for this org/plan.
@@ -160,6 +161,11 @@ export function UpgradePage() {
         <h1 className="text-2xl font-semibold tracking-tight">
           Upgrade to {entry.displayName}
         </h1>
+        {organization ? (
+          <p className="text-sm font-medium" data-testid="upgrade-org-name">
+            For {organization.name}
+          </p>
+        ) : null}
         <p className="text-sm text-foreground/80">
           {base
             ? `Everything in ${base.displayName}, plus:`
@@ -324,6 +330,15 @@ export function UpgradePage() {
         onPaid={(paid) => {
           setPaidHere(true);
           setTicket(paid);
+        }}
+        onAlreadyPaid={() => {
+          setRedirectOutcome("complete");
+          setTicket({
+            userId,
+            organizationId,
+            tier,
+            fromPlan: billingStatus.plan,
+          });
         }}
       />
     );

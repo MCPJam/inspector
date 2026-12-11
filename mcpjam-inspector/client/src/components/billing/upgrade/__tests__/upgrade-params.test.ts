@@ -17,15 +17,22 @@ describe("readUpgradeParams", () => {
     });
   });
 
-  it("defaults to Pro annual and drops a source that isn't a plain token", () => {
+  it("defaults to Pro monthly and drops a source that isn't a plain token", () => {
     expect(
       readUpgradeParams(new URLSearchParams("plan=enterprise&source=<x>")),
     ).toEqual({
       tier: "pro",
-      interval: "annual",
+      interval: "monthly",
       source: "direct",
       returned: false,
     });
+  });
+
+  it("falls back to monthly for an unknown interval", () => {
+    expect(
+      readUpgradeParams(new URLSearchParams("plan=team&interval=yearly"))
+        .interval,
+    ).toBe("monthly");
   });
 
   it("round-trips through buildUpgradeSearch", () => {

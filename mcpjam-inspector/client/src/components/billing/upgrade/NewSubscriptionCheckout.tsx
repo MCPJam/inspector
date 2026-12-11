@@ -1,5 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import { useAction } from "convex/react";
+import { getBillingErrorMessage } from "@/lib/billing-entitlements";
+import { convexErrorCode } from "@/lib/convex-error";
 import { makeFunctionReference } from "convex/server";
 import { Button } from "@mcpjam/design-system/button";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
@@ -22,7 +24,7 @@ import {
 import { buildStripeAppearance } from "./stripe-appearance";
 import { buildUpgradeSearch, type UpgradeTier } from "./upgrade-params";
 import type { useUpgradeTracker } from "./upgrade-analytics";
-import { ProcessingLabel } from "./UpgradeSuccess";
+import { ProcessingLabel, ProcessingNote } from "./UpgradeSuccess";
 
 const createCheckout = makeFunctionReference<
   "action",
@@ -44,6 +46,7 @@ export type StripeTotals = {
 
 const REDIRECT_RETRY =
   "Your payment didn't go through. Try again, or choose another payment method.";
+const START_FAILED = "Couldn't start checkout. Reload the page and try again.";
 const REDIRECT_UNREADABLE =
   "We couldn't check your payment with Stripe. If your bank approved it, your plan switches in a few minutes; otherwise, try again.";
 
@@ -78,6 +81,8 @@ export function NewSubscriptionCheckout(props: {
   onResumed?: (outcome: "complete" | "retry") => void;
   /** True while a payment is in flight, so the page can lock the interval. */
   onBusyChange: (busy: boolean) => void;
+  /** The server saw this org pay in the last hour (a refresh or another tab). */
+  onAlreadyPaid: () => void;
 }) {
   const { track } = props;
   const create = useAction(createCheckout);
@@ -88,6 +93,7 @@ export function NewSubscriptionCheckout(props: {
   const sessionRef = useRef<StoredCheckoutSession | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmittingState] = useState(false);
+  const [paid, setPaid] = useState(false);
   const setSubmitting = (next: boolean) => {
     setSubmittingState(next);
     props.onBusyChange(next);
@@ -155,7 +161,6 @@ export function NewSubscriptionCheckout(props: {
               } catch (cause) {
                 latest.current.track("upgrade_payment_failed", {
                   reason: "redirect_unreadable",
-                  error: cause instanceof Error ? cause.message : String(cause),
                 });
               }
             }
@@ -163,7 +168,12 @@ export function NewSubscriptionCheckout(props: {
             const status = started?.actions.getSession().status?.type;
             const complete = status === "complete";
             latest.current.onResumed?.(complete ? "complete" : "retry");
-            if (complete) return;
+            if (complete) {
+              latest.current.track("upgrade_payment_submitted", {
+                redirect: true,
+              });
+              return;
+            }
             setError(retryMessage);
             if (started) {
               latest.current.track("upgrade_payment_failed", {
@@ -190,11 +200,11 @@ export function NewSubscriptionCheckout(props: {
           setCheckout(actions);
         } catch (cause) {
           if (cancelled) return;
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : "Couldn't start checkout. Reload the page and try again.",
-          );
+          if (convexErrorCode(cause) === "billing_checkout_already_completed") {
+            latest.current.onAlreadyPaid();
+            return;
+          }
+          setError(getBillingErrorMessage(cause, START_FAILED));
         }
       })();
       return () => {
@@ -209,7 +219,6 @@ export function NewSubscriptionCheckout(props: {
     if (!checkout) return;
     setSubmitting(true);
     setError(null);
-    track("upgrade_payment_submitted");
     const ticket: UpgradeReturnTicket = {
       userId: props.userId,
       organizationId: props.organizationId,
@@ -222,7 +231,10 @@ export function NewSubscriptionCheckout(props: {
     // ticket straight to the page.
     saveUpgradeReturnTicket(ticket);
     try {
+      // Redirect methods leave the page here and count on their return.
       await confirmCheckoutElements(checkout);
+      track("upgrade_payment_submitted", { redirect: false });
+      setPaid(true);
       props.onPaid(ticket);
     } catch (cause) {
       clearUpgradeReturnTicket(props.userId);
@@ -278,6 +290,7 @@ export function NewSubscriptionCheckout(props: {
           <span>Subscribe, {props.dueToday}</span>
         )}
       </Button>
+      {paid ? <ProcessingNote /> : null}
       <p className="text-xs text-foreground/80">
         By subscribing you agree to the{" "}
         <a
