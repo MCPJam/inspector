@@ -68,17 +68,26 @@ export const MCPJAM_AGENT_FAILURE_CAPTURE: FailureCapture = {
  * first stamped. A project-membership refusal is classified by its own code:
  * other FORBIDDENs (our platform server's scope refusal, the v1 agent's lease
  * checks) stay incidents.
+ *
+ * Takes the inbound request (`c.req.raw`): once its signal has aborted, the
+ * caller went away, which is the user pressing Stop, so the rule returns no
+ * policy and the origin policy decides alone. The request-log backstop skips an
+ * aborted request for the same reason. A deadline of ours that fires while the
+ * caller is still connected is captured as before.
  */
 export const agentRouteCapture =
-  (source: string) => (mapped: MappedRuntimeError) =>
-    agentCapturePolicy({
-      source,
-      httpStatus: mapped.status,
-      code:
-        mapped.details?.code === PROJECT_ACCESS_REFUSED_CODE
-          ? PROJECT_ACCESS_REFUSED_CODE
-          : mapped.code,
-    });
+  (source: string, request: Request) =>
+  (mapped: MappedRuntimeError): CapturePolicy | undefined =>
+    request.signal.aborted
+      ? undefined
+      : agentCapturePolicy({
+          source,
+          httpStatus: mapped.status,
+          code:
+            mapped.details?.code === PROJECT_ACCESS_REFUSED_CODE
+              ? PROJECT_ACCESS_REFUSED_CODE
+              : mapped.code,
+        });
 
 /**
  * The MCP server an error names, when it names one.

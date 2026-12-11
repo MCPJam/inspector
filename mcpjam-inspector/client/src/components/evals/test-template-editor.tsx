@@ -308,7 +308,7 @@ import { SimpleCaseForm } from "../evaluate/simple-case/simple-case-form";
 import { CaseSpine } from "../evaluate/case-spine/case-spine";
 import { DescribeCaseSteps } from "../evaluate/case-steps/draft-case-steps";
 import { ToolErrorSwitch } from "../evaluate/tool-error-switch";
-import { CaseJudgeAnswer } from "../evaluate/case-scorecard/case-judge-answer";
+import { IterationCaseJudgeAnswer } from "../evaluate/case-scorecard/case-judge-answer";
 import {
   buildCaseScorecard,
   type CaseScorecardInput,
@@ -5024,7 +5024,7 @@ export function TestTemplateEditor({
                   <p className="mt-0.5 text-[11px] text-muted-foreground">
                     {readOnly
                       ? "Managed in code. Update this test in your repository."
-                      : "Synced from CI — the next CI report may overwrite manual edits."}
+                      : "Synced from CI. Edit the test in your repository to keep changes."}
                   </p>
                 ) : null}
                 {/*
@@ -5408,7 +5408,7 @@ export function TestTemplateEditor({
                       </TooltipTrigger>
                       <TooltipContent variant="muted" side="top" sideOffset={6}>
                         {liveRecordMode
-                          ? "Live record mode — click widgets to interact (no grading)"
+                          ? "Live recording without grading. Click widgets to interact."
                           : "Record: open a live playground to click widgets"}
                       </TooltipContent>
                     </Tooltip>
@@ -6027,11 +6027,6 @@ export function TestTemplateEditor({
                               )
                             : null
                       }
-                      run={workspaceTrialRun}
-                      judgeCase={resolveIterationJudge(
-                        selectedTrialIteration(workspaceSelectedTrial),
-                        suiteRuns,
-                      )}
                       iterations={recentIterations}
                       suiteRuns={suiteRuns}
                       hostNamesById={hostNamesById}
@@ -6187,15 +6182,10 @@ export function TestTemplateEditor({
                                 // The tab owns launch-triggered judging; this
                                 // row owns presentation and the review control.
                                 useSpine ? (
-                                  <CaseJudgeAnswer
+                                  <IterationCaseJudgeAnswer
                                     run={workspaceTrialRun ?? null}
-                                    iteration={workspacePersistedIteration}
-                                    isQuickRun={
-                                      !workspacePersistedIteration.suiteRunId
-                                    }
-                                    skippedForCase={
-                                      editForm?.judgeConfigOverride
-                                        ?.goalCompletion?.enabled === false
+                                    iterationId={
+                                      workspacePersistedIteration._id
                                     }
                                     onOpenSuiteSettings={onEditJudge}
                                     hidden={Boolean(
@@ -6221,7 +6211,7 @@ export function TestTemplateEditor({
                                         }
                                       />
                                     ) : null}
-                                  </CaseJudgeAnswer>
+                                  </IterationCaseJudgeAnswer>
                                 ) : ctx.reviewActive &&
                                   resolveIterationJudge(
                                     workspacePersistedIteration,
@@ -6275,8 +6265,7 @@ export function TestTemplateEditor({
                       </div>
                     ) : (
                       <div className="grid h-full place-items-center px-6 text-center text-sm text-muted-foreground">
-                        Start typing a prompt — the conversation will build
-                        here.
+                        Start typing a prompt to build the conversation here.
                       </div>
                     )}
                   </>
@@ -6509,7 +6498,7 @@ export function TestTemplateEditor({
                     </div>
                   ) : (
                     <div className="grid h-full place-items-center px-6 text-center text-sm text-muted-foreground">
-                      Start typing a prompt — the conversation will build here.
+                      Start typing a prompt to build the conversation here.
                     </div>
                   )
                 }
@@ -6837,6 +6826,7 @@ function RunColumn({
   scorecardSlot?: ReactNode;
 }) {
   const themeMode = usePreferencesStore((state) => state.themeMode);
+  const themePreset = usePreferencesStore((state) => state.themePreset);
   const globalPreferenceHostStyle = usePreferencesStore(
     (state) => state.hostStyle,
   );
@@ -7399,6 +7389,7 @@ function RunColumn({
                   themeMode === "dark" && "dark",
                 )}
                 data-host-style={hostStyle}
+                data-theme-preset={themePreset}
                 style={shellStyle}
               >
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden p-3">

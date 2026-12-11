@@ -59,13 +59,17 @@ function emit(outcome: ExtensionOperationOutcome) {
  * failure unless the person chose it (a denied approval, a cancel) or the
  * operation was withdrawn underneath it (AbortError, not recorded).
  * `accepted` lets a caller count a resolved-but-refused result (for example
- * `false`) as a failure.
+ * `false`) as a failure. `applied` defers the outcome until a sent answer is
+ * applied, when that happens after `run` settles (a chat resume turn): it
+ * settles with nothing when applied, else with the error that stopped it.
+ * The caller still only waits for `run`.
  */
 export async function observeExtensionOperation<T>(
   input: {
     operation: ExtensionOperation;
     profile?: ExtensionOperationProfile;
     choice?: ExtensionOperationChoice;
+    applied?: (value: T) => Promise<unknown> | undefined;
   },
   run: () => Promise<T>,
   accepted: (value: T) => boolean = () => true,
@@ -74,23 +78,16 @@ export async function observeExtensionOperation<T>(
     operation: input.operation,
     host_profile: input.profile ?? "unknown",
   } as const;
-  let value: T;
-  try {
-    value = await run();
-  } catch (error) {
-    if (!(error instanceof DOMException && error.name === "AbortError")) {
-      const code = extensionOperationErrorCode(error);
-      emit({
-        ...base,
-        outcome: USER_CHOICE_CODES[code] ?? "failure",
-        error_code: code,
-      });
-    }
-    throw error;
-  }
-  if (!accepted(value)) {
-    emit({ ...base, outcome: "failure", error_code: "refused" });
-  } else {
+  const failed = (error: unknown) => {
+    if (error instanceof DOMException && error.name === "AbortError") return;
+    const code = extensionOperationErrorCode(error);
+    emit({
+      ...base,
+      outcome: USER_CHOICE_CODES[code] ?? "failure",
+      error_code: code,
+    });
+  };
+  const succeeded = () =>
     emit({
       ...base,
       outcome:
@@ -101,6 +98,22 @@ export async function observeExtensionOperation<T>(
             : "success",
       error_code: "none",
     });
+  let value: T;
+  try {
+    value = await run();
+  } catch (error) {
+    failed(error);
+    throw error;
   }
+  if (!accepted(value)) {
+    emit({ ...base, outcome: "failure", error_code: "refused" });
+    return value;
+  }
+  const applied = input.applied?.(value);
+  if (applied)
+    void applied.then((error) =>
+      error === undefined ? succeeded() : failed(error),
+    );
+  else succeeded();
   return value;
 }

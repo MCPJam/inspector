@@ -28,10 +28,27 @@ export const OAUTH_CHECK_FEATURES = {
   oauth_invalid_redirect: "excluded",
   // Token response fields are OAuth 2.0 itself.
   oauth_token_format: "excluded",
+  oauth_token_response_no_store: "excluded",
+  oauth_authorization_response_single_code: "excluded",
+  oauth_authorization_response_single_state: "excluded",
   // A 401 with a Bearer challenge shows the server protects requests; the
   // resource_metadata parameter is graded by the next check.
   oauth_unauthenticated_challenge: ["auth.oauth"],
   oauth_resource_metadata_challenge: ["auth.resource-metadata-challenge"],
+  oauth_as_metadata_status: ["auth.as-metadata"],
+  oauth_as_endpoints_https: "excluded",
+  // The shape of the metadata body is RFC 8414 itself; whether the metadata
+  // exists at all is not what this grades.
+  oauth_as_metadata_json_object: "excluded",
+  // The media type of the metadata response is RFC 8414 itself; whether the
+  // metadata exists at all is not what this grades.
+  oauth_as_metadata_content_type: "excluded",
+  // The issuer match is RFC 8414 itself; whether the metadata exists at all
+  // is not what this grades.
+  oauth_as_metadata_issuer_match: "excluded",
+  // The iss metadata field is an authorization server rule with no feature
+  // row of its own.
+  oauth_iss_advertised_when_sent: "excluded",
   oauth_stale_session_rejection: ["transport-behavior.session-expiry"],
   // Grades the status code alone. `auth.step-up` also needs the
   // `insufficient_scope` challenge and its scopes, which this never reads.
@@ -39,4 +56,9 @@ export const OAUTH_CHECK_FEATURES = {
   // Refresh token rotation is an authorization server rule with no feature
   // row of its own.
   oauth_refresh_token_rotation: "excluded",
+  // Intended to have no effect while S572 is unscored: the canvas builds its
+  // evidence from the backend's check digest, which drops pending rows, so a
+  // Fail here does not reach "Token audience validation" until the row is
+  // promoted to scored.
+  oauth_token_audience_rejected: ["auth.token-validation"],
 } as const satisfies OAuthCheckFeatureMap;

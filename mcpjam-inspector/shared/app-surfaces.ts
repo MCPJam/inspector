@@ -408,6 +408,29 @@ export const APP_SURFACES = [
     showInAtlas: false,
   },
   {
+    id: "reports",
+    scope: "project",
+    canonicalPath: "/reports",
+    routePatterns: ["reports", "reports/:reportId"],
+    navSegments: ["reports"],
+    title: "Reports",
+    purpose:
+      "Evaluate one of the project's servers end to end and publish a report: a web search lists the product's features, swarms and conformance test them, and a person approves three checkpoints.",
+    userActivities: [
+      "Browse the project's reports grouped by server",
+      "Start a report for a server",
+      "Review the feature inventory found by the web search",
+      "Choose the personas, goals and clients the runs use",
+    ],
+    agentTools: {
+      kind: "none",
+      reason:
+        "Behind a rollout flag; agents use the report operations (create_report, get_report, continue_report, list_reports) instead of this screen.",
+    },
+    // Static Atlas cannot read `evaluation-reports` (same rationale as sessions).
+    showInAtlas: false,
+  },
+  {
     id: "evals",
     scope: "project",
     canonicalPath: "/evals",

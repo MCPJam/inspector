@@ -124,6 +124,7 @@ import {
   deleteExportDestinationOperation,
   testExportDestinationOperation,
   proposeEvalCaseOperation,
+  proposeEvalCasesOperation,
   summarizeRecordedAppActionsOperation,
   listEvalCasesOperation,
   listEvalRunIterationsOperation,
@@ -166,9 +167,15 @@ import {
   listReviewFindingsOperation,
   startClimbOperation,
   getClimbOperation,
+  getClimbChangesOperation,
   listClimbsOperation,
   submitClimbRoundOperation,
   stopClimbOperation,
+  createReportOperation,
+  getReportOperation,
+  listReportsOperation,
+  continueReportOperation,
+  exportReportOperation,
   listServerAccountsOperation,
   getServerAccountOperation,
   deleteServerAccountOperation,
@@ -210,11 +217,13 @@ import {
   cancelGoalRunOperation,
   getSwarmRunOperation,
   listSwarmRunSessionsOperation,
+  getToolErrorsOperation,
   planSwarmRunOperation,
   launchSwarmRunOperation,
   launchSwarmRunKeyedInput,
   stopSwarmRunOperation,
   resumeSwarmRunOperation,
+  requestSwarmRunJudgeOperation,
   listSwarmsOperation,
   getSwarmOperation,
   createSwarmOperation,
@@ -365,9 +374,18 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
   // CLIMBS. A round starts a paid eval run.
   startClimbOperation,
   getClimbOperation,
+  getClimbChangesOperation,
   listClimbsOperation,
   submitClimbRoundOperation,
   stopClimbOperation,
+  // EVALUATION REPORTS (beta). Starting a report runs a search, and approving
+  // goals_review launches a swarm run and a conformance run. Exporting a
+  // published version prints it once and returns a link to the PDF.
+  createReportOperation,
+  getReportOperation,
+  listReportsOperation,
+  continueReportOperation,
+  exportReportOperation,
   // SERVER ACCOUNTS — the reads plus the delete. The upload and the update
   // are in EXCLUDED_FROM_CATALOG; deleting the default while other accounts
   // exist is refused, so the delete never moves runs onto another account.
@@ -567,6 +585,7 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
   testExportDestinationOperation,
   summarizeRecordedAppActionsOperation,
   proposeEvalCaseOperation,
+  proposeEvalCasesOperation,
 
   // ── Swarms and user testing ─────────────────────────────────────────────
   //
@@ -613,10 +632,12 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
   cancelGoalRunOperation,
   getSwarmRunOperation,
   listSwarmRunSessionsOperation,
+  getToolErrorsOperation,
   planSwarmRunOperation,
   launchSwarmRunOperation,
   stopSwarmRunOperation,
   resumeSwarmRunOperation,
+  requestSwarmRunJudgeOperation,
   listSwarmsOperation,
   getSwarmOperation,
   createSwarmOperation,

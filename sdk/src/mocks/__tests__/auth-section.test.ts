@@ -424,7 +424,8 @@ describe("challenges", () => {
       `Bearer error="insufficient_scope", error_description="Sign in. Then retry. Ada's orders all of them.", scope="orders:write", resource_metadata="${resourceMetadata}"`
     );
     expect(
-      () => new Headers({ "WWW-Authenticate": challenge.wwwAuthenticate })
+      () =>
+        new Headers({ "WWW-Authenticate": String(challenge.wwwAuthenticate) })
     ).not.toThrow();
     expect(challenge.body.error_description).toBe(description);
     const result = toolResultChallenge({

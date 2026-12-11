@@ -546,6 +546,20 @@ describe("real upstream failures are still measured", () => {
     expect(rows.failureCategory).toBe("serverData");
   });
 
+  test("a call that broke the tool's input schema fails `call`", () => {
+    const span = {
+      ...domainErrorToolSpan("s1", "search"),
+      invalidArguments: ["limit"],
+    };
+    const rows = derive(base({ spans: [span] }));
+    expect(shape(rows.stageResults)).toMatchObject({
+      call: "failed",
+      response: "notReached",
+    });
+    expect(rowFor(rows.stageResults, "call").reason).toBe("invalidArguments");
+    expect(rows.failureCategory).toBe("arguments");
+  });
+
   test("an upstream failure discards a judge PASS rather than rendering it", () => {
     const rows = derive(
       base({

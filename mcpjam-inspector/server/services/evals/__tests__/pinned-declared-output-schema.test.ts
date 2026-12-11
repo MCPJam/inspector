@@ -6,13 +6,18 @@
 // check runs through the same verdict builder the runner calls after a run.
 import { createServer, type Server as HttpServer } from "node:http";
 import { once } from "node:events";
+import { setTimeout } from "node:timers/promises";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ModelMessage } from "ai";
 import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
 import { Server } from "@modelcontextprotocol/server";
-import { MCPClientManager } from "@mcpjam/sdk";
+import { connectionKey, MCPClientManager } from "@mcpjam/sdk";
 import type { Predicate, ToolErrorRecord } from "@/shared/eval-matching";
 import type { TestStep } from "@/shared/steps";
+import {
+  evalToolCallTimeoutForServer,
+  type ToolCallTimeoutForServer,
+} from "@/shared/eval-tool-call-timeout";
 import { buildEvalIterationVerdict } from "../iteration-verdict";
 import { buildHostedStepHandlers } from "../step-handlers";
 import { createStepExecutionState, executeSteps } from "../step-executor";
@@ -40,7 +45,11 @@ const BETA_LOOKUP: OutputSchema = {
 };
 
 /** What each server's tools answer, per call; swapped per test. */
-const answers: Record<string, () => Record<string, unknown>> = {};
+const answers: Record<
+  string,
+  () => Record<string, unknown> | Promise<Record<string, unknown>>
+> = {};
+let listDelayMs = 0;
 
 type Fixture = { close(): Promise<void> };
 
@@ -53,13 +62,19 @@ async function startServer(
     { name: `${serverId}-fixture`, version: "1" },
     { capabilities: { tools: {} } },
   );
-  mcp.setRequestHandler("tools/list", async () => ({
-    tools: tools.map((tool) => ({ ...tool, inputSchema: { type: "object" } })),
-  }));
+  mcp.setRequestHandler("tools/list", async () => {
+    if (listDelayMs) await setTimeout(listDelayMs);
+    return {
+      tools: tools.map((tool) => ({ ...tool, inputSchema: { type: "object" } })),
+    };
+  });
   mcp.setRequestHandler("tools/call", async ({ params: { name } }) => {
     const answer = answers[`${serverId}.${name}`];
     if (!answer) throw new Error(`No answer for ${serverId}.${name}`);
-    return { content: [{ type: "text", text: "fixture result" }], ...answer() };
+    return {
+      content: [{ type: "text", text: "fixture result" }],
+      ...(await answer()),
+    };
   });
   const transport = new NodeStreamableHTTPServerTransport({
     sessionIdGenerator: () => `${serverId}-session`,
@@ -121,7 +136,10 @@ const pinned = (serverName: string, toolName: string): TestStep => ({
 });
 
 /** Runs the steps as the hosted runner does, then the after-run verdict. */
-async function runCase(steps: TestStep[]) {
+async function runCase(
+  steps: TestStep[],
+  toolCallTimeoutForServer?: ToolCallTimeoutForServer,
+) {
   const acc = {
     messageHistory: [] as ModelMessage[],
     traceMessageHistory: [] as ModelMessage[],
@@ -147,6 +165,7 @@ async function runCase(steps: TestStep[]) {
     selectedServers: servers,
     resolvePinnedServerKey: (call: { serverName: string }) => call.serverName,
     pinnedToolErrors,
+    toolCallTimeoutForServer,
     prepared: { allTools: {} },
     runStartedAt: 0,
     isAborted: () => false,
@@ -177,8 +196,70 @@ async function runCase(steps: TestStep[]) {
     pinnedToolErrors,
     scriptedCheckFailures: [],
   });
-  return { state, caseResult: predicateResults[0] };
+  return { state, caseResult: predicateResults[0], pinnedToolErrors };
 }
+
+describe("the authored Evaluate tool timeout", () => {
+  it("applies to hosted pinned and model-facing calls, with per-server precedence", async () => {
+    answers["alpha.lookup"] = async () => {
+      await setTimeout(250);
+      return { structuredContent: { id: "alpha" } };
+    };
+    answers["beta.lookup"] = async () => {
+      await setTimeout(250);
+      return { structuredContent: { rank: 1 } };
+    };
+    const budgets = {
+      turnTimeoutMs: 10_000,
+      toolCallTimeoutMs: 50,
+      unitTimeoutMs: 60_000,
+      runTimeoutMs: 60_000,
+      turnRetries: 0,
+      sources: {
+        turnTimeoutMs: "default",
+        toolCallTimeoutMs: "authored",
+        unitTimeoutMs: "default",
+        runTimeoutMs: "default",
+        turnRetries: "default",
+      },
+    } as const;
+    const toolCallTimeoutForServer = evalToolCallTimeoutForServer(budgets, {
+      alpha: Number.NaN,
+      beta: 2_000,
+    });
+    expect(toolCallTimeoutForServer?.(connectionKey("beta", "a".repeat(32)))).toBe(2_000);
+
+    const pinnedResult = await runCase(
+      [pinned("alpha", "lookup"), pinned("beta", "lookup")],
+      toolCallTimeoutForServer,
+    );
+    expect(pinnedResult.pinnedToolErrors).toHaveLength(1);
+    expect(JSON.stringify(pinnedResult.pinnedToolErrors)).toContain("Request timed out");
+
+    listDelayMs = 120;
+    const alpha = await manager
+      .getToolsForAiSdk("alpha", { toolCallTimeoutForServer })
+      .finally(() => { listDelayMs = 0; });
+    const beta = await manager.getToolsForAiSdk("beta", { toolCallTimeoutForServer });
+    const options = { toolCallId: "lookup", messages: [], context: undefined };
+    await expect(Object.values(alpha)[0]?.execute?.({}, options)).rejects.toThrow("Request timed out");
+    await expect(Object.values(beta)[0]?.execute?.({}, options)).resolves.toMatchObject({
+      structuredContent: { rank: 1 },
+    });
+    const { toolCallTimeoutMs: _timeout, ...olderRun } = budgets;
+    const { toolCallTimeoutMs: _source, ...olderSources } = budgets.sources;
+    const defaultedRun = {
+      ...budgets,
+      sources: { ...budgets.sources, toolCallTimeoutMs: "default" },
+    } as const;
+    for (const run of [defaultedRun, { ...olderRun, sources: olderSources }]) {
+      const legacyTimeout = evalToolCallTimeoutForServer(run, { alpha: 50 });
+      expect(legacyTimeout).toBeUndefined();
+      const result = await runCase([pinned("alpha", "lookup")], legacyTimeout);
+      expect(result.pinnedToolErrors).toEqual([]);
+    }
+  });
+});
 
 describe("a declared output-schema check over pinned calls", () => {
   it("grades two successful pinned calls, each against its own server's schema", async () => {

@@ -178,6 +178,13 @@ describe("connected original form target authorization", () => {
     const f = await fixture(undefined, true, true, "model");
     expect((await describePluginFormFiles({ ...f.options, includeOperation: true })).operation).toBeUndefined();
   });
+  it("names a model-origin form's tool call, and only that form's", async () => {
+    const model = await fixture(undefined, true, true, "model");
+    expect((await describePluginFormFiles({ ...model.options, includeOperation: true })).toolCallId).toBe("operation");
+    expect((await describePluginFormFiles(model.options)).toolCallId).toBeUndefined();
+    const app = await fixture();
+    expect((await describePluginFormFiles({ ...app.options, includeOperation: true })).toolCallId).toBeUndefined();
+  });
   it("admits actual local opt-in through two durable checks and releases the discovery connection", async () => {
     const f = await fixture();
     expect(await describePluginFormFiles(f.options)).toEqual({

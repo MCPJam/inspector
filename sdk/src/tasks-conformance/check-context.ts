@@ -18,6 +18,8 @@ export interface TaskCheckContext {
   legacyCreatedTask?: Record<string, unknown>;
   finalTask?: Record<string, unknown>;
   createdTaskId?: string;
+  /** The decoded answer to the creation call, or the error it threw. */
+  creationResult?: unknown;
   noTask: (id: MCPTasksCheckId) => MCPTasksCheckResult;
   selected: Set<MCPTasksCheckId>;
   checks: MCPTasksCheckResult[];
@@ -29,6 +31,11 @@ export interface TaskCheckContext {
   resultLeg?: InputRequiredResultLeg;
   /** Why polling stopped, when a task read failed after an earlier one worked. */
   pollError?: unknown;
+  /**
+   * The poll a check made itself because the group made none, so the checks
+   * after it reuse it (`followTask`).
+   */
+  checkPoll?: { error?: unknown };
   received: unknown[];
   sent: unknown[];
   rawCreation?: RawTaskResponse;

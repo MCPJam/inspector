@@ -44,6 +44,16 @@ export interface PlatformGoalLineageUpdate {
  */
 export interface PlatformFrozenGoal extends PlatformGoalLineage {
   goal: string;
+  /** The goal's rubric, when it had one. Only the app can set a rubric. */
+  rubric?: PlatformFrozenGoalCriterion[];
+}
+
+/** One rubric criterion as the run froze it. */
+export interface PlatformFrozenGoalCriterion {
+  id: string;
+  label?: string;
+  /** The check it runs, such as `{type: "toolNeverCalled", toolName}`. */
+  predicate: { type: string } & Record<string, unknown>;
 }
 
 function isHttpUrl(value: string): boolean {

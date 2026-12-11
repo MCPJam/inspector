@@ -1,8 +1,9 @@
-import { watchOwnedLegacyInput } from "@/lib/owned-legacy-input";
+import { stopWithOutcome, watchOwnedLegacyInput } from "@/lib/owned-legacy-input";
 import { withPluginOperationAuthorization } from "@/lib/plugin-operation-authorization";
 import { readTransferredFile, writeTransferredFile } from "./file-transfer";
 import { PLUGIN_FILE_MEDIA_TYPE } from "@/shared/plugin-file-transfer";
 import { driveOwnedPluginMrtr } from "@/lib/apis/owned-plugin-mrtr";
+import type { ExtensionLaunchProfile } from "@/lib/extension-launch-health";
 import { pluginOnboardingSpecSchema } from "@/shared/plugin-onboarding";
 import { z } from "zod";
 import { mcpAppToolResultSchema } from "@mcpjam/sdk/widget-runtime";
@@ -169,7 +170,13 @@ function accepted(response: Response, value: Record<string, unknown>) {
       },
     );
 }
-export function createThreadAppApi(scope: ThreadAppScope, routePrefix = "", canInvoke: () => boolean = () => true) {
+export function createThreadAppApi(
+  scope: ThreadAppScope,
+  routePrefix = "",
+  canInvoke: () => boolean = () => true,
+  /** The client this owner's Apps run as, for their form outcomes. */
+  hostProfile: () => ExtensionLaunchProfile | undefined = () => undefined,
+) {
   const owner = {
     projectId: scope.projectId,
     pluginWorkspace: scope.pluginWorkspace,
@@ -583,9 +590,11 @@ export function createThreadAppApi(scope: ThreadAppScope, routePrefix = "", canI
             signal,
             onInputPending,
           );
-          return post(
-            path, { ...next, ...(authorization ? { authorization } : {}) }, signal,
-          ).finally(stop);
+          return stopWithOutcome(
+            post(path, { ...next, ...(authorization ? { authorization } : {}) }, signal),
+            stop,
+            (reply) => accepted(reply.response, reply.value),
+          );
         },
       );
       let reply = await send(body);
@@ -617,6 +626,7 @@ export function createThreadAppApi(scope: ThreadAppScope, routePrefix = "", canI
           projectId: scope.projectId,
           workspaceId: scope.pluginWorkspace.workspaceId,
         },
+        hostProfile: hostProfile(),
         submit: async (resume) => {
           const next = await send({ ...body, resume });
           accepted(next.response, next.value);

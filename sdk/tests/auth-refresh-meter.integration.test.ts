@@ -183,15 +183,17 @@ async function inParallel() {
 }
 
 /** One refresh of about the handler's delay, inside the call. */
-function expectOneRefresh(out: Called, failed = false) {
+function expectOneRefresh(
+  out: Called,
+  failed = false,
+  floorMs = REFRESH_DELAY_MS - 5
+) {
   expect(out.summary.authRefresh).toEqual({
     count: 1,
     ms: expect.any(Number),
     ...(failed ? { failed: true } : {}),
   });
-  expect(out.summary.authRefresh!.ms).toBeGreaterThanOrEqual(
-    REFRESH_DELAY_MS - 5
-  );
+  expect(out.summary.authRefresh!.ms).toBeGreaterThanOrEqual(floorMs);
   expect(out.summary.authRefresh!.ms).toBeLessThanOrEqual(out.durationMs);
 }
 
@@ -274,8 +276,13 @@ describe("a refresh the call waited on", () => {
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
     for (const out of both) {
       expectOrders(out);
-      expectOneRefresh(out);
+      expectOneRefresh(out, false, 0);
     }
+    // Each call times its own wait. The call that joins the refresh after it
+    // started waits less than the refresh took, so only the longer wait has
+    // to cover the handler's delay.
+    const waits = both.map((out) => out.summary.authRefresh!.ms);
+    expect(Math.max(...waits)).toBeGreaterThanOrEqual(REFRESH_DELAY_MS - 5);
   });
 });
 
@@ -324,16 +331,28 @@ describe("a refresh still running when the call stopped", () => {
   ])(
     "records its count and time so far, without `failed`, when %s",
     async (_, runsOn) => {
+      const stop = new AbortController();
+      let finishRefresh!: () => void;
+      const pendingRefresh = new Promise<void>((resolve) => {
+        finishRefresh = resolve;
+      });
       const { server, onUnauthorized } = await connectExpired({
-        onUnauthorized: (mint) => freshToken(mint, 400),
+        onUnauthorized: (mint) =>
+          vi.fn<UnauthorizedRefreshHandler>(async () => {
+            // Measure time spent refreshing, independent of how long the 401 took.
+            setTimeout(() => stop.abort(), 100);
+            await pendingRefresh;
+            return { accessToken: mint() };
+          }),
       });
       const tools = await manager!.getToolsForAiSdk(
         "fx",
         runsOn ? { toolCallCancellation: { legacy: false, modern: false } } : {}
       );
-      const stop = new AbortController();
-      setTimeout(() => stop.abort(), 100);
-      const out = await call("get_my_orders", { signal: stop.signal, tools });
+      const out = await call("get_my_orders", {
+        signal: stop.signal,
+        tools,
+      }).finally(finishRefresh);
       expect(out.error).toBeDefined();
       expect(out.summary.authRefresh).toEqual({
         count: 1,
