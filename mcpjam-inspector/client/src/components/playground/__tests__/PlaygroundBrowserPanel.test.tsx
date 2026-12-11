@@ -24,6 +24,22 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createWebAccountView } from "@/test/factories";
 
+// The server's mode, not the engine, decides where a web client signs in.
+const modeState = { hosted: false };
+vi.mock("@/lib/apis/mode-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/apis/mode-client")>()),
+  isHostedMode: () => modeState.hosted,
+}));
+vi.mock("@/lib/web-accounts/local-sign-in", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/web-accounts/local-sign-in")>()),
+  readLocalWebClientStatus: vi.fn(async () => ({
+    signIn: "signed_in",
+    accountEmail: "you@example.com",
+    browser: { state: "ready" },
+    relay: "ready",
+  })),
+}));
+
 const engineState = {
   engine: "local" as "local" | "cloud",
   selectedEngine: "local" as "local" | "cloud",
@@ -132,6 +148,7 @@ function renderPanel(visible = true) {
 }
 
 beforeEach(() => {
+  modeState.hosted = false;
   webAccountsState.accounts = [];
   webAccountsState.loaded = true;
   webAccountsState.isAdmin = false;
@@ -316,6 +333,7 @@ describe("the browser a chat owns", () => {
   });
 
   it("never offers to save a web client's browser as the person's profile", () => {
+    modeState.hosted = true;
     engineState.engine = "cloud";
     engineState.selectedEngine = "cloud";
     renderPanel();
@@ -374,6 +392,7 @@ it("makes a restored session browser available to its authenticated owner withou
 
 describe("a web client's pane", () => {
   function renderWebClient() {
+    modeState.hosted = true;
     engineState.engine = "cloud";
     engineState.selectedEngine = "cloud";
     return render(
@@ -406,5 +425,24 @@ describe("a web client's pane", () => {
       "hosted",
     );
     expect(screen.queryByTestId("web-pane-blocked")).toBeNull();
+  });
+
+  it("signs in on this computer on a local Inspector, whatever the engine", async () => {
+    engineState.engine = "cloud";
+    engineState.selectedEngine = "cloud";
+    render(
+      <PlaygroundBrowserPanel
+        projectId="proj-1"
+        hostId="host-1"
+        visible
+        onClose={vi.fn()}
+        webClientVendor="claude"
+      />,
+    );
+    expect(screen.queryByTestId("browser-pane")).toBeNull();
+    expect(screen.getByTestId("local-web-pane-note")).toBeInTheDocument();
+    expect(
+      await screen.findByText("you@example.com"),
+    ).toBeInTheDocument();
   });
 });
