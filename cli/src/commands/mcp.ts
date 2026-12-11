@@ -2,6 +2,7 @@
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { Command } from "commander";
 import packageJson from "../../package.json" with { type: "json" };
+import { createCliReportsServer } from "../lib/report-plugin-server.js";
 import { createMcpJamMcpServer } from "../lib/mcp-server.js";
 import { recordCommandOutcome } from "../lib/command-outcome.js";
 import { getGlobalOptions } from "../lib/server-config.js";
@@ -17,9 +18,11 @@ export function registerMcpCommands(program: Command): void {
       "--evals",
       "Also serve MCPJam's eval tools and their skill, signed in with your MCPJam login (mcpjam cloud login, or MCPJAM_API_KEY in this server's env)",
     )
-    .action(async (options: { evals?: boolean }, command) => {
+    .option("--reports", "Serve only the evaluation report plugin and its App using your MCPJam sign-in")
+    .action(async (options: { evals?: boolean; reports?: boolean }, command) => {
+      if (options.evals && options.reports) throw new Error("Choose either --reports or --evals.");
       const globalOptions = getGlobalOptions(command);
-      const handle = createMcpJamMcpServer({
+      const handle = options.reports ? createCliReportsServer(packageJson.version, globalOptions.timeout) : createMcpJamMcpServer({
         version: packageJson.version,
         defaultTimeoutMs: globalOptions.timeout,
         onToolCalled: captureMcpToolEvent,

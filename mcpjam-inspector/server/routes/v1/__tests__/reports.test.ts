@@ -211,6 +211,7 @@ beforeEach(() => {
   queries = {
     "reports:get": () => report(),
     "reports:list": () => [],
+    "reports:listPage": () => ({ items: [], nextCursor: null }),
     "reports:listVersions": () => [],
     "servers:getProjectServers": () => [
       { _id: SERVER, name: "Acme Notes MCP" },
@@ -419,23 +420,70 @@ describe("GET /projects/:projectId/reports/:reportId", () => {
 
 describe("GET /projects/:projectId/reports", () => {
   it("lists the project's reports for one server", async () => {
-    queries["reports:list"] = () => [report()];
+    queries["reports:listPage"] = () => ({
+      items: [report()],
+      nextCursor: null,
+    });
     const res = await request("GET", `${BASE}?serverId=${SERVER}&limit=5`);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ items: [report()] });
-    expect(calls(mocks.query, "reports:list")).toEqual([
+    expect(calls(mocks.query, "reports:listPage")).toEqual([
       { projectId: PROJECT, serverId: SERVER, limit: 5 },
     ]);
   });
 
-  it.each([["limit=0"], ["limit=101"], ["limit=2.5"], ["serverId=srv_1"]])(
-    "refuses %s",
-    async (query) => {
-      const res = await request("GET", `${BASE}?${query}`);
-      expect(res.status).toBe(400);
-      expect(mocks.query).not.toHaveBeenCalled();
-    },
-  );
+  it("forwards a filtered cursor with the signed-in project and preserves a continuation on empty pages", async () => {
+    queries["reports:listPage"] = () => ({
+      items: [],
+      nextCursor: "next+page",
+    });
+    const res = await request(
+      "GET",
+      `${BASE}?query=archive&cursor=prev%2Bpage&limit=20`,
+    );
+    expect(await res.json()).toEqual({ items: [], nextCursor: "next+page" });
+    expect(calls(mocks.query, "reports:listPage")).toEqual([
+      { projectId: PROJECT, query: "archive", cursor: "prev+page", limit: 20 },
+    ]);
+    expect(calls(mocks.query, "reports:list")).toEqual([]);
+  });
+
+  it("keeps the authorized first-page read on an earlier backend and refuses an unknown continuation", async () => {
+    queries["reports:listPage"] = () => {
+      throw new Error("Could not find public function for 'reports:listPage'");
+    };
+    queries["reports:list"] = () => [report()];
+    const res = await request("GET", `${BASE}?query=notes`);
+    expect(await res.json()).toEqual({ items: [report()] });
+    expect(calls(mocks.query, "reports:list")).toEqual([
+      { projectId: PROJECT },
+    ]);
+    const old = await request("GET", `${BASE}?cursor=old-page`);
+    expect(old.status).toBe(400);
+    expect(calls(mocks.query, "reports:list")).toHaveLength(1);
+  });
+
+  it("does not retry permission failures with the legacy reader", async () => {
+    queries["reports:listPage"] = () => {
+      throw refusal("FORBIDDEN");
+    };
+    const res = await request("GET", BASE);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({ code: "NOT_FOUND" });
+    expect(calls(mocks.query, "reports:list")).toEqual([]);
+  });
+  it.each([
+    ["limit=0"],
+    ["limit=101"],
+    ["limit=2.5"],
+    ["serverId=srv_1"],
+    ["cursor="],
+    ["query=" + "a".repeat(121)],
+  ])("refuses %s", async (query) => {
+    const res = await request("GET", `${BASE}?${query}`);
+    expect(res.status).toBe(400);
+    expect(mocks.query).not.toHaveBeenCalled();
+  });
 });
 
 describe("POST /projects/:projectId/reports/:reportId/continue", () => {

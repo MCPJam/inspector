@@ -1,0 +1,75 @@
+import { McpServer } from "@modelcontextprotocol/server";
+import { z } from "zod";
+import {
+  findingEvidence, projectRef, readReport, reportId, reportRef, searchReports, summary,
+  type ReportsReader,
+} from "./report-plugin/read.js";
+
+export const REPORT_WORKSPACE = "ui://mcpjam-reports/workspace.html";
+export const REPORT_STATUS = "ui://mcpjam-reports/status.html";
+const mimeType = "text/html;profile=mcp-app";
+export const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
+export const appOnly = { ui: { visibility: ["app"] } };
+export interface ReportServerOptions {
+  version: string;
+  resolveClient: (caller: string | undefined) => ReportsReader | Promise<ReportsReader>;
+  viewHtml: () => string | Promise<string>;
+}
+export function reportResult(data: Record<string, unknown>, text: string) {
+  return { content: [{ type: "text" as const, text }], structuredContent: data };
+}
+function ui(resourceUri: string, entrypoints?: { type: "global" | "thread" }[]) {
+  return { ui: { resourceUri }, "ui/resourceUri": resourceUri,
+    ...(entrypoints ? { "openai/ui": { entrypoints } } : {}) };
+}
+
+export function createReportsServer(options: ReportServerOptions) {
+  const server = new McpServer({ name: "MCPJam Reports", version: options.version });
+  const client = () => options.resolveClient(server.server.getClientVersion()?.name);
+  for (const [uri, title, preferred] of [
+    [REPORT_STATUS, "Report progress", "inline"], [REPORT_WORKSPACE, "Report workspace", "fullscreen"],
+  ] as const) {
+    const meta = { ui: { csp: { connectDomains: [], resourceDomains: [] } },
+      "openai/ui": { availableDisplayModes: ["inline", "fullscreen"], preferredDisplayMode: preferred } };
+    server.registerResource(title, uri, { mimeType, _meta: meta }, async () => ({
+      contents: [{ uri, mimeType, _meta: meta, text: await options.viewHtml() }],
+    }));
+  }
+  server.registerTool("open_report", { title: "Reports", description: "Open your reports, or review one version in its project.",
+    inputSchema: z.object({ projectId: reportId.optional(), reportId: reportId.optional(), version: z.number().int().positive().optional() }),
+    _meta: ui(REPORT_WORKSPACE, [{ type: "global" }, { type: "thread" }]), annotations: readOnly },
+    async ({ projectId, reportId, version }) => {
+      const c = await client();
+      if (reportId || version !== undefined) {
+        if (!projectId || !reportId) throw new Error("Choose a project and report to open this version.");
+        const report = await readReport(c, { projectId, reportId, version });
+        return reportResult({ view: "workspace", report: summary(report), version: report.documentVersion }, report.productName);
+      }
+      if (projectId) return reportResult({ view: "library", projectId, ...await searchReports(c, projectId) }, "Reports in this project");
+      const page = await c.listProjects({});
+      return reportResult({ view: "library", projects: page.items.map(({ id, name }) => ({ id, name })) }, "Choose a project to view its reports.");
+    });
+  server.registerTool("search_reports", { title: "Find reports", description: "Find reports by product name or exact ID in a project. Continue with nextCursor and the same search, even after an empty page.",
+    inputSchema: projectRef.extend({ query: z.string().max(120).optional(), cursor: z.string().min(1).max(8192).optional() }), annotations: readOnly },
+    async ({ projectId, query, cursor }) => {
+      const page = await searchReports(await client(), projectId, query, cursor);
+      return reportResult(page, JSON.stringify(page));
+    });
+  server.registerTool("get_report_summary", { title: "Report progress", description: "Show progress and the current review checkpoint.",
+    inputSchema: reportRef, annotations: readOnly, _meta: ui(REPORT_STATUS) }, async ref => {
+      const r = await readReport(await client(), ref);
+      const data = { view: "status", report: summary(r), checkpoint: r.checkpoint, version: r.documentVersion,
+        findings: r.document?.findings.length ?? 0, waitingFor: r.waitingFor };
+      return reportResult(data, JSON.stringify(data));
+    });
+  server.registerTool("get_report_evidence", { title: "Read finding evidence", description: "Read one selected finding from an exact report version.",
+    inputSchema: reportRef.extend({ version: z.number().int().positive(), findingId: reportId }), annotations: readOnly },
+    async ({ findingId, ...ref }) => {
+      const evidence = findingEvidence(await readReport(await client(), ref), findingId);
+      return reportResult(evidence, JSON.stringify(evidence));
+    });
+  server.registerTool("load_report", { title: "Load report workspace", description: "Load an authorized version for its report editor.",
+    inputSchema: reportRef, _meta: appOnly, annotations: readOnly },
+    async ref => reportResult({ report: await readReport(await client(), ref) }, "Report loaded."));
+  return server;
+}

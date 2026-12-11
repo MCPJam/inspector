@@ -151,13 +151,17 @@ export function registerReportsCommands(cloud: Command): void {
           "List the project's reports, newest first, with each one's step",
         )
         .option("--server <id-or-name>", "Only this server's reports")
+        .option("--query <text>", "Find a product name or exact report ID")
+        .option("--cursor <cursor>", "Continue the same project, server and search")
         .option("--limit <n>", "At most this many, 1 to 100 (default 50)"),
     ),
     listReportsOperation,
-    (options: Options & { server?: string; limit?: string }) =>
+    (options: Options & { server?: string; limit?: string; cursor?: string; query?: string }) =>
       checked(listReportsOperation, {
         project: options.project,
         server: options.server,
+        cursor: options.cursor,
+        query: options.query,
         limit: parseIntegerOption(options.limit, "--limit", {
           min: 1,
           max: 100,
