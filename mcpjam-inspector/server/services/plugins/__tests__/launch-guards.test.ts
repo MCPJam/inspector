@@ -7,6 +7,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
+import { existsSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -125,6 +126,56 @@ describe("checkPluginLaunch", () => {
           remote: false,
           declaredCommand: "uvx",
         }),
+      ).toBeNull();
+    },
+  );
+
+  it.skipIf(process.platform !== "win32")(
+    "reads the PATH from a server environment that spells it Path",
+    async () => {
+      const shims = path.join(base, "shims");
+      await mkdir(shims);
+      await writeFile(
+        path.join(shims, "path-key-runtime.cmd"),
+        "@echo off\r\n",
+      );
+      expect(
+        await checkPluginLaunch(
+          {
+            command: "path-key-runtime",
+            env: { Path: shims },
+            workingDirectory: root,
+          },
+          { root, dataDir },
+          { remote: false, declaredCommand: "path-key-runtime" },
+        ),
+      ).toBeNull();
+    },
+  );
+
+  // An app execution alias cannot be made by a test, so this uses one the
+  // machine already has, such as winget.exe or python.exe.
+  const windowsApps = path.join(
+    process.env.LOCALAPPDATA ?? "",
+    "Microsoft",
+    "WindowsApps",
+  );
+  const appAlias =
+    process.platform === "win32" && existsSync(windowsApps)
+      ? readdirSync(windowsApps, { withFileTypes: true }).find(
+          (entry) => entry.isSymbolicLink() && entry.name.endsWith(".exe"),
+        )
+      : undefined;
+  it.skipIf(appAlias === undefined)(
+    "finds a runtime installed as an app execution alias",
+    async () => {
+      const command = path.basename(appAlias!.name, ".exe");
+      expect(
+        await checkPluginLaunch(
+          { command, env: { PATH: windowsApps }, workingDirectory: root },
+          { root, dataDir },
+          { remote: false, declaredCommand: command },
+        ),
       ).toBeNull();
     },
   );

@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { access, realpath, stat } from "node:fs/promises";
+import { access, lstat, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 
 /**
@@ -37,7 +37,15 @@ const realOrSelf = (target: string) => realpath(target).catch(() => target);
 const isExecutableFile = async (target: string) =>
   (await stat(target).then(
     (info) => info.isFile(),
-    () => false,
+    // An app execution alias such as WindowsApps\python.exe is a link that
+    // stat cannot open, yet Windows runs it.
+    (error: NodeJS.ErrnoException) =>
+      process.platform === "win32" &&
+      error.code === "EACCES" &&
+      lstat(target).then(
+        (info) => info.isSymbolicLink(),
+        () => false,
+      ),
   )) &&
   access(target, constants.X_OK).then(
     () => true,
@@ -93,7 +101,16 @@ export async function checkPluginLaunch(
   }
   // The server's environment adds to this process's. With no PATH in either,
   // the spawn searches the system default, which only it knows.
-  const searchPath = launch.env.PATH ?? process.env.PATH;
+  // Windows ignores case in variable names, so a server's `Path` is its PATH.
+  // cross-spawn reads the last key that matches, as `path-key` does.
+  const pathKey = windows
+    ? Object.keys(launch.env)
+        .reverse()
+        .find((key) => key.toUpperCase() === "PATH")
+    : "PATH";
+  const searchPath =
+    (pathKey === undefined ? undefined : launch.env[pathKey]) ??
+    process.env.PATH;
   if (searchPath === undefined) return null;
   let dirs = searchPath.split(path.delimiter);
   let names = [command];
