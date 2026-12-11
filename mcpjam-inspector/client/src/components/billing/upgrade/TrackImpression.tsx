@@ -1,9 +1,8 @@
 import { useCallback, useRef } from "react";
 
 /**
- * Fires `onShow` when it mounts and `onHide` once, when it unmounts or the tab
- * closes or navigates away (`pagehide`, which unmount never sees). A ref
- * callback with cleanup ties analytics to what is on screen without an effect.
+ * Fires `onShow` on mount and `onHide` once, on unmount or `pagehide` (a closed
+ * tab never unmounts). A ref callback with cleanup avoids an effect.
  */
 export function TrackImpression(props: {
   onShow: () => void;
