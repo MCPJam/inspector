@@ -15,9 +15,20 @@ import { ThemePair } from "../_support/theme-pair";
 const meta = {
   title: "Billing/History access notice",
   component: HistoryAccessNotice,
+  tags: ["autodocs"],
   parameters: {
     layout: "fullscreen",
     globals: { theme: "light" },
+    docs: {
+      description: {
+        component:
+          "Built on `@mcpjam/design-system/alert` (`Alert`) and `@mcpjam/design-system/button` (`Button variant=\"outline\" size=\"sm\"`). " +
+          "Use `variant=\"banner\"` across wide history lists (Evals, Swarms, Conformance) and `variant=\"compact\"` in narrow sidebars (Playground Sessions, User Testing Sessions). " +
+          "Pass `context=\"empty\"` when no runs exist in the 7-day window and omit any redundant empty-state illustration below it. " +
+          "Wrap direct-link history detail routes in `HistoryAccessErrorBoundary`. " +
+          "Copy uses `text-pretty` and concise wording to avoid hanging words and never uses em dashes.",
+      },
+    },
   },
   decorators: [
     (Story) => {

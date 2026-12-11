@@ -478,9 +478,9 @@ export function getEvalIterationLimitFromError(
 
 export const HISTORY_ACCESS_LIMITED_ERROR_CODE = "HISTORY_ACCESS_LIMITED";
 export const HISTORY_ACCESS_UPGRADE_COPY =
-  "Showing the last 7 days of history. Upgrade to access full history.";
+  "Showing the last 7 days. Upgrade to access full history.";
 export const HISTORY_ACCESS_EMPTY_COPY =
-  "You can only view the last 7 days of history with your Free plan. Upgrade to access full history.";
+  "You can only view the last 7 days of history on the Free plan. Upgrade to access full history.";
 export const HISTORY_ACCESS_EXPIRED_LINK_COPY =
   "This page is outside your Free plan's 7-day history window.";
 

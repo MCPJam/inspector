@@ -72,10 +72,10 @@ describe("HistoryAccessNotice", () => {
     expect(screen.getByTestId("history-access-notice")).toBeInTheDocument();
     expect(screen.getByText(HISTORY_ACCESS_UPGRADE_COPY)).toBeInTheDocument();
     expect(HISTORY_ACCESS_UPGRADE_COPY).toBe(
-      "Showing the last 7 days of history. Upgrade to access full history.",
+      "Showing the last 7 days. Upgrade to access full history.",
     );
     expect(HISTORY_ACCESS_EMPTY_COPY).toBe(
-      "You can only view the last 7 days of history with your Free plan. Upgrade to access full history.",
+      "You can only view the last 7 days of history on the Free plan. Upgrade to access full history.",
     );
     expect(HISTORY_ACCESS_EXPIRED_LINK_COPY).toBe(
       "This page is outside your Free plan's 7-day history window.",

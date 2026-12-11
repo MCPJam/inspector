@@ -116,7 +116,7 @@ export function HistoryAccessNotice({
       >
         <div className="flex items-start gap-2 min-w-0">
           <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-          <span className="leading-relaxed">{copy}</span>
+          <span className="leading-relaxed text-pretty">{copy}</span>
         </div>
         <div className="pl-5.5">
           <Button
@@ -145,7 +145,7 @@ export function HistoryAccessNotice({
     >
       <div className="flex items-center gap-2 min-w-0">
         <Clock className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-        <span>{copy}</span>
+        <span className="text-pretty">{copy}</span>
       </div>
       <Button
         type="button"
