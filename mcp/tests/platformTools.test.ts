@@ -9,6 +9,7 @@ import {
   listProjectServersOperation,
   listProjectsOperation,
   listStudiesOperation,
+  proposeEvalCasesOperation,
   runEvalSuiteOperation,
   showServersOperation,
 } from "@mcpjam/sdk/platform";
@@ -183,9 +184,15 @@ const PLAIN_TOOLS = [
   "list_review_findings",
   "start_climb",
   "get_climb",
+  "get_climb_changes",
   "list_climbs",
   "submit_climb_round",
   "stop_climb",
+  "create_report",
+  "get_report",
+  "list_reports",
+  "continue_report",
+  "export_report",
   // Server accounts: metadata reads and the delete, no widget view.
   "list_server_accounts",
   "get_server_account",
@@ -369,10 +376,12 @@ const PLAIN_TOOLS = [
   "cancel_goal_run",
   "get_swarm_run",
   "list_swarm_run_sessions",
+  "get_tool_errors",
   "plan_swarm_run",
   "launch_swarm_run",
   "stop_swarm_run",
   "resume_swarm_run",
+  "request_swarm_run_judge",
   "list_swarms",
   "get_swarm",
   "create_swarm",
@@ -597,9 +606,15 @@ describe("platform tool registration", () => {
       "list_review_findings",
       "start_climb",
       "get_climb",
+      "get_climb_changes",
       "list_climbs",
       "submit_climb_round",
       "stop_climb",
+      "create_report",
+      "get_report",
+      "list_reports",
+      "continue_report",
+      "export_report",
       "list_server_accounts",
       "get_server_account",
       "delete_server_account",
@@ -736,6 +751,7 @@ describe("platform tool registration", () => {
       "test_export_destination",
       "summarize_recorded_app_actions",
       "propose_eval_case",
+      "propose_eval_cases",
       "get_capabilities",
       "list_personas",
       "get_persona",
@@ -759,10 +775,12 @@ describe("platform tool registration", () => {
       "cancel_goal_run",
       "get_swarm_run",
       "list_swarm_run_sessions",
+      "get_tool_errors",
       "plan_swarm_run",
       "launch_swarm_run",
       "stop_swarm_run",
       "resume_swarm_run",
+      "request_swarm_run_judge",
       "list_swarms",
       "get_swarm",
       "create_swarm",
@@ -1597,6 +1615,28 @@ describe("the permalink envelope", () => {
     );
   });
 
+  it("keeps a propose_eval_cases page at its size budget under the text cap, links included", async () => {
+    const ids = Array.from({ length: 20 }, (_, i) => `s${i}`);
+    const routes: Record<string, unknown> = { "/projects": PROJECTS_PAGE, "/servers": { items: [] } };
+    for (const id of ids) {
+      const prompt = `${id} ${"x".repeat(3_000)}`;
+      routes[`/chat-sessions/${id}/trace`] = { sessionId: id, projectId: "project-1", turnCount: 1, turns: [], clientActions: [] };
+      routes[`/chat-sessions/${id}`] = {
+        sessionId: id, projectId: "project-1", goalRunId: null, messageCount: 1,
+        messages: [{ index: 0, role: "user", content: [{ type: "text", text: prompt }] }],
+      };
+    }
+    stubPlatformFetch(routes);
+    const result = (await runPlatformOperation(fakeToolContext({ bearerToken: "jwt" }), proposeEvalCasesOperation, { sessionIds: ids })) as ToolResult;
+    const page = result.structuredContent as { nextCursor?: string; cases: unknown[] };
+    expect(page.nextCursor).toBeDefined();
+    expect(page.cases.length).toBeGreaterThan(1);
+    const text = result.content[0]!.text;
+    expect(text.startsWith("Open session: ")).toBe(true);
+    expect(text).not.toContain("…[truncated");
+    expect(text.length).toBeLessThan(24_000);
+  });
+
   it("honors a staging app origin rather than the hosted default", async () => {
     stubPlatformFetch({
       "/projects": { items: [{ id: "proj_demo", name: "Demo", updatedAt: 2 }] },
@@ -1919,7 +1959,11 @@ describe("swarm run launch tools", () => {
       readOnlyHint: true,
       openWorldHint: false,
     });
-    for (const name of ["launch_swarm_run", "resume_swarm_run"]) {
+    for (const name of [
+      "launch_swarm_run",
+      "resume_swarm_run",
+      "request_swarm_run_judge",
+    ]) {
       expect(registered(name).config.description, name).toContain(
         "COSTS MONEY",
       );

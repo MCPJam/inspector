@@ -80,12 +80,21 @@ export interface AuthorizedConformanceServer {
 }
 
 export interface StartHostedConformanceRunInput {
+  bindRunBearer?: (runId: string) => Promise<string>;
+  /** A workflow may bound its own run when the saved server settings omit a deadline. */
+  defaultRunTimeoutSeconds?: number;
   convexToken: string;
   projectId: string;
   serverId: string;
   authorized: AuthorizedConformanceServer;
   suites?: HostedConformanceSuite[];
   idempotencyKey?: string;
+  /**
+   * The run's external ID, used as given, for a caller that owns its keys (an
+   * evaluation report's `report:<id>:conformance`). Wins over `idempotencyKey`,
+   * which is scoped to the API caller's project and server.
+   */
+  externalRunId?: string;
   protocolVersion?: McpProtocolVersion;
   engineVersion?: string;
   /** The server's saved settings (the default), or none. */
@@ -189,9 +198,11 @@ export async function startHostedConformanceRun(
     );
   }
   const convex = createConvexClient(input.convexToken);
-  const externalRunId = input.idempotencyKey
-    ? `api:${input.projectId}:${input.serverId}:${input.idempotencyKey}`
-    : undefined;
+  const externalRunId =
+    input.externalRunId ??
+    (input.idempotencyKey
+      ? `api:${input.projectId}:${input.serverId}:${input.idempotencyKey}`
+      : undefined);
   // A retry answers with the run its key already started, as that run was
   // decided: its suites and settings, not what the saved settings say now.
   if (externalRunId) {
@@ -292,6 +303,7 @@ export async function startHostedConformanceRun(
     let settled = false;
     void executePersistedConformanceRun({
       convexToken: input.convexToken,
+      ...(input.bindRunBearer ? { bindRunBearer: input.bindRunBearer } : {}),
       projectId: input.projectId,
       server,
       suites: requestedSuites,
@@ -303,7 +315,7 @@ export async function startHostedConformanceRun(
       settings,
       suiteConfigs,
       ...(input.launcher ? { launcher: input.launcher } : {}),
-      runTimeoutSeconds: settings.runTimeoutSeconds,
+      runTimeoutSeconds: settings.runTimeoutSeconds ?? input.defaultRunTimeoutSeconds,
       externalRunId,
       onRunStarted: async (runId, meta) => {
         if (settled) return;

@@ -77,6 +77,7 @@ import {
 import { ProjectEnvironmentsRoute } from "./components/project-environments/ProjectEnvironmentsRoute";
 import { SessionsPanel } from "./components/sessions/SessionsPanel";
 import { ClimbsRoute } from "./components/climbs/ClimbsRoute";
+import { ReportsRoute } from "./components/reports/ReportsRoute";
 import { SettingsTab } from "./components/SettingsTab";
 import { ApiKeysRoute } from "./components/settings/ApiKeysRoute";
 import { GithubChecksRoute } from "./components/settings/GithubChecksRoute";
@@ -769,6 +770,8 @@ function NoRouterRouteBody({ activeTab }: { activeTab: string }) {
       return <SessionsRoute />;
     case "climbs":
       return <ClimbsRoute />;
+    case "reports":
+      return <ReportsRoute />;
     case "playground":
       return <PlaygroundRoute />;
     case "support":
@@ -2303,7 +2306,7 @@ export function SessionsRoute() {
   if (unifiedSessionsEnabled === false && !permalinkSessionId) {
     return <ScopedNavigate to={routePaths.servers} replace />;
   }
-  if (unifiedSessionsEnabled === undefined) {
+  if (unifiedSessionsEnabled === undefined && !permalinkSessionId) {
     return null;
   }
 
@@ -6789,40 +6792,44 @@ export default function App() {
               activeServerSelectorProps={activeServerSelectorProps}
               clientBootstrapProps={clientBootstrapProps}
             />
-            <AppChromePanel
-              settings={settingsShellActive}
-              headerHidden={appChromeHeaderHidden || settingsShellActive}
-            >
-              <PendingOrganizationDeletions />
-              {announcementsEnabled && showTrialDecisionNotice ? (
-                <div className="border-b border-border/60 px-4 py-3">
-                  <Alert>
-                    <AlertTriangle className="h-4 w-4" />
-                    <AlertTitle>Billing decision required</AlertTitle>
-                    <AlertDescription>
-                      This organization&apos;s trial has ended. An owner must
-                      upgrade or choose the free plan to restore full access.
-                    </AlertDescription>
-                  </Alert>
-                </div>
-              ) : null}
-              <AppRouteReactContext.Provider value={routeContext}>
-                {locationContext ? (
-                  <Outlet context={routeContext} />
-                ) : (
-                  <NoRouterRouteBody activeTab={activeTab} />
-                )}
-              </AppRouteReactContext.Provider>
-            </AppChromePanel>
+            {/* The header spans the working panel and the Ask dock, so its
+              actions stay in the top-right corner while chat is open. */}
+            <div className="relative flex min-h-0 min-w-0 flex-1 flex-row">
+              <AppChromePanel
+                settings={settingsShellActive}
+                headerHidden={appChromeHeaderHidden || settingsShellActive}
+              >
+                <PendingOrganizationDeletions />
+                {announcementsEnabled && showTrialDecisionNotice ? (
+                  <div className="border-b border-border/60 px-4 py-3">
+                    <Alert>
+                      <AlertTriangle className="h-4 w-4" />
+                      <AlertTitle>Billing decision required</AlertTitle>
+                      <AlertDescription>
+                        This organization&apos;s trial has ended. An owner must
+                        upgrade or choose the free plan to restore full access.
+                      </AlertDescription>
+                    </Alert>
+                  </div>
+                ) : null}
+                <AppRouteReactContext.Provider value={routeContext}>
+                  {locationContext ? (
+                    <Outlet context={routeContext} />
+                  ) : (
+                    <NoRouterRouteBody activeTab={activeTab} />
+                  )}
+                </AppRouteReactContext.Provider>
+              </AppChromePanel>
+              <div className={settingsShellActive ? "hidden" : "contents"}>
+                <AgentSidePanelMount
+                  hidden={settingsShellActive}
+                  projectId={activeProjectId ?? null}
+                  organizationId={activeOrganizationId ?? null}
+                  activeTab={activeTab}
+                />
+              </div>
+            </div>
           </SidebarInset>
-          <div className={settingsShellActive ? "hidden" : "contents"}>
-            <AgentSidePanelMount
-              hidden={settingsShellActive}
-              projectId={activeProjectId ?? null}
-              organizationId={activeOrganizationId ?? null}
-              activeTab={activeTab}
-            />
-          </div>
         </div>
         <TrialDecisionDialog
           eligible={announcementsEnabled && showTrialDecisionModal}

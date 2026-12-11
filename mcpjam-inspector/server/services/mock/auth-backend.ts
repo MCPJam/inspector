@@ -34,6 +34,8 @@ export type MockSignInDescriptor =
       baseScopes: string[];
       registration: { dynamic: boolean; clientIdMetadataDocuments: boolean };
       refreshTokens: boolean;
+      /** The mock's `auth.faults`; the SDK builders read only the faults they play. */
+      faults: string[];
     };
 
 /** The person a mock token names. `userId` is the WorkOS user id, `orgId` the MCPJam organization id. */
@@ -102,6 +104,7 @@ export function readDescriptor(raw: unknown, mockId: string): MockSignInDescript
       clientIdMetadataDocuments: registration.clientIdMetadataDocuments !== false,
     },
     refreshTokens: obj(d.tokens).refreshTokens !== false,
+    faults: strings(d.faults),
   };
 }
 

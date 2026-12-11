@@ -1,10 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
-import { scoreFromOAuthResult } from "../../src/conformance-score.js";
+import {
+  isAlwaysUnscoredOAuthStep,
+  scoreFromOAuthResult,
+} from "../../src/conformance-score.js";
 import { toConformanceReport } from "../../src/conformance-reporting.js";
 import { OAuthConformanceTest } from "../../src/oauth-conformance/runner.js";
 import type { OAuthConformanceConfig } from "../../src/oauth-conformance/types.js";
 import { DEFAULT_MCPJAM_CLIENT_ID_METADATA_URL } from "../../src/oauth/client-identity.js";
 import { resolveInitializeProtocolVersion } from "../../src/oauth/state-machines/shared/initialize.js";
+import * as operations from "../../src/operations.js";
 
 const protocolVersions = [
   "2025-03-26",
@@ -38,6 +42,7 @@ async function runFlow({
   anonymousToolsListSse = false,
   anonymousInitializeSse = false,
   anonymousJsonError = false,
+  verification,
 }: {
   protocolVersion?: OAuthConformanceConfig["protocolVersion"];
   registrationStrategy?: OAuthConformanceConfig["registrationStrategy"];
@@ -56,6 +61,7 @@ async function runFlow({
   anonymousToolsListSse?: boolean | "error";
   anonymousInitializeSse?: boolean;
   anonymousJsonError?: boolean;
+  verification?: OAuthConformanceConfig["verification"];
 } = {}) {
   const authServerUrl = "https://auth.example.com";
   const serverUrl = `${authServerUrl}/mcp`;
@@ -202,11 +208,13 @@ async function runFlow({
       if (body.get("redirect_uri")?.includes("invalid=1")) {
         return jsonResponse({ error: "invalid_redirect_uri" }, 400);
       }
-      return jsonResponse({
+      const response = jsonResponse({
         access_token: "access-token",
         token_type: "Bearer",
         expires_in: 3600,
       });
+      response.headers.set("Cache-Control", "no-store");
+      return response;
     }
 
     return jsonResponse({ error: "not_found" }, 404);
@@ -225,6 +233,7 @@ async function runFlow({
       redirectUrl,
       fetchFn,
       oauthConformanceChecks,
+      verification,
       ...(anonymousToolsListSse || anonymousInitializeSse ? { stepTimeout: 100 } : {}),
     },
     {
@@ -278,17 +287,30 @@ describe.each(protocolVersions)("audit-106 on %s", (protocolVersion) => {
         error: { message: "The server answered the invalid access token with HTTP 200; expected HTTP 401." },
       });
       expect(result.outcome).toBe("failed");
-      // audit-106 is pending, plus S573 when it grades (it is always unscored).
-      const s573 = result.steps.filter(
-        ({ step, status }) => step === "oauth_as_endpoints_https" && status !== "skipped",
+      // audit-106 is pending, plus each always-unscored check that graded.
+      const alwaysUnscored = result.steps.filter(
+        ({ step, status }) => isAlwaysUnscoredOAuthStep(step) && status !== "skipped",
       ).length;
-      expect(scoreFromOAuthResult(result)).toMatchObject({ failed: 1, pending: 1 + s573 });
+      expect(scoreFromOAuthResult(result)).toMatchObject({ failed: 1, pending: 1 + alwaysUnscored });
       expect(toConformanceReport(result).groups[0].cases).toContainEqual(
         expect.objectContaining({ id: VALIDATION, status: "failed", pending: true }),
       );
     } else {
       expect(rejectionFormat?.status).toBe("passed");
     }
+  });
+});
+
+it("does not blame a check that failed after sign-in when the callback count never arrived", async () => {
+  // The harness hands over a code with no count, as a relay that drops it does.
+  const { result } = await runFlow({ protocolVersion: "2025-11-25", acceptAnyBearerToken: true });
+
+  expect(result.steps.find((step) => step.step === "received_authorization_code")?.status).toBe("passed");
+  expect(result.steps.find((step) => step.step === REJECTION_FORMAT)?.status).toBe("failed");
+  expect(result.steps.find((step) => step.step === "oauth_authorization_response_single_code")).toMatchObject({
+    status: "skipped",
+    skipReason: "could-not-run",
+    error: { message: "The client could not see the callback URL to check for repeated code parameters." },
   });
 });
 
@@ -437,6 +459,52 @@ it("leaves client_credentials incomplete on invalid_grant", async () => {
   });
 });
 
+it.each([
+  ["passed", {}],
+  ["incomplete", { mode: "client_credentials", invalidClientError: "invalid_grant" }],
+] as const)(
+  "grades every check the same and fails the run when post-auth verification fails (%s without it)",
+  async (baseline, options) => {
+    const withoutVerification = (await runFlow(options)).result;
+    // Verification's MCP client connects, but tools/list fails.
+    let verifications = 0;
+    const spy = vi.spyOn(operations, "withEphemeralClient").mockImplementation(
+      async (_config, fn) => {
+        verifications += 1;
+        return fn(
+          {
+            listTools: async () => {
+              throw new Error("tools/list failed");
+            },
+          } as never,
+          "__conformance_verify__"
+        );
+      }
+    );
+    const { result } = await runFlow({
+      ...options,
+      verification: { listTools: true },
+    }).finally(() => spy.mockRestore());
+    const graded = (run: typeof result) =>
+      run.steps
+        .filter((step) => !step.step.startsWith("verify_"))
+        .map(({ step, status, skipReason }) => ({ step, status, skipReason }));
+
+    expect(withoutVerification.outcome).toBe(baseline);
+    expect(withoutVerification.incompleteReason !== undefined).toBe(
+      baseline === "incomplete"
+    );
+    expect(verifications).toBe(1);
+    expect(graded(result)).toEqual(graded(withoutVerification));
+    expect(
+      result.steps.find((step) => step.step === "verify_list_tools")
+    ).toMatchObject({ status: "failed" });
+    expect(result.outcome).toBe("failed");
+    expect(result.passed).toBe(false);
+    expect(result.incompleteReason).toBeUndefined();
+  }
+);
+
 it("fails the run when only the invalid-token response lacks a Bearer challenge", async () => {
   const { result } = await runFlow({ omitInvalidTokenChallenge: true });
   expect(result.steps.find((step) => step.step === VALIDATION)?.status).toBe("passed");
@@ -476,6 +544,7 @@ describe.each(["headless", "client_credentials"] as const)(
           "oauth_invalid_client",
           "oauth_invalid_token",
           "oauth_token_format",
+          "oauth_token_response_no_store",
         ]) {
           expect(result.steps.find((step) => step.step === check)?.status).toBe(
             "passed"

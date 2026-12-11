@@ -168,6 +168,7 @@ describe("agent op registry", () => {
     expect([...WRITE_OPERATION_NAMES].sort()).toEqual(
       [
         "backtest_eval_run",
+        "export_report",
         "generate_publishing_pack",
         "update_publishing_pack",
         "save_publishing_pack_revision",
@@ -337,6 +338,59 @@ describe("agent op registry", () => {
       proposalMetaFor("stop_swarm_run").description({ swarmRun: "sr_1" }),
     ).toBe("Stop swarm run sr_1");
     expect(proposalMetaFor("stop_swarm_run").kind).toBe("cancel");
+    const judge = proposalMetaFor("request_swarm_run_judge");
+    expect(judge.description({ swarmRun: "sr_1" })).toBe(
+      "Grade the sessions of swarm run sr_1 without a verdict",
+    );
+    expect(
+      judge.description({
+        swarmRun: "sr_1",
+        sessions: ["s1", "s2"],
+        model: "m",
+      }),
+    ).toBe(
+      "Grade the 2 named sessions of swarm run sr_1 that have no verdict, using m",
+    );
+    expect(judge.kind).toBe("generate");
+  });
+
+  it("names the report or server a report proposal acts on, and what the click does", () => {
+    const create = proposalMetaFor("create_report");
+    expect(
+      create.description({ server: "notes-mcp", productName: "Acme Notes" }),
+    ).toBe("Start an evaluation report of Acme Notes on server notes-mcp");
+    expect(create.severityFor({})).toBe("spend");
+    expect(create.targetFor({ server: "notes-mcp" })).toEqual({
+      type: "server",
+      selector: "notes-mcp",
+    });
+
+    const answer = proposalMetaFor("continue_report");
+    const at = (step: string, action: string) =>
+      answer.description({ report: "rep_1", step, action });
+    expect(at("inventory_review", "approve")).toBe(
+      "Approve the feature inventory of report rep_1",
+    );
+    expect(at("goals_review", "approve")).toBe(
+      "Approve the goals of report rep_1 and launch its swarm and conformance runs",
+    );
+    expect(at("report_review", "approve")).toBe(
+      "Approve and publish report rep_1",
+    );
+    expect(at("launching", "retry")).toBe(
+      "Launch the runs of report rep_1 again",
+    );
+    expect(at("report_review", "redraft")).toBe(
+      "Draft the next version of report rep_1",
+    );
+    expect(at("coverage", "cancel")).toBe("Cancel report rep_1");
+    // Cancelling spends nothing, so the approval must not warn that it does.
+    expect(answer.severityFor({ action: "cancel" })).toBe("none");
+    expect(answer.severityFor({ action: "approve" })).toBe("spend");
+    expect(answer.targetFor({ report: "rep_1" })).toEqual({
+      type: "report",
+      selector: "rep_1",
+    });
   });
 
   it("reads only the selector the operation's schema actually declares", () => {
@@ -2516,6 +2570,7 @@ const EXPECTED_PROMPT_NOTES = [
   "- To explain why a run failed, read `get_goal_run_scorecard` first. It is deterministic, free, and usually the whole answer. `failedGradingCount` is grading that BROKE — never add it to `failCount`, or you will report a crashed judge as a product regression.",
   "- Launching a goal fans out real model conversations and spends credits for every one. Calling `launch_goal_run` PROPOSES the launch; a person approves it. Say how many sessions it will produce in the message around the proposal — you can compute it from `get_goal`.",
   "- A swarm run launches many goals at once, and every session spends. Before proposing `launch_swarm_run`, call `plan_swarm_run` with the same request and state its goals x targets x iterations, the session total it returns, in the message around the proposal. A plan with `problems` cannot launch: say what they are instead of proposing.",
+  "- `request_swarm_run_judge` returns a pending receipt, not grades. Follow progress with `get_swarm_run`, whose grading counts are final once `settled` is true, and send the user to the swarm run page for each session's grade. It grades only sessions without a verdict: one still queued or running is not graded twice, but one whose grade failed is queued again, and billed again, if asked again.",
   "- `request_swarm_run_insights` consumes no credits, but it counts against a daily insight QUOTA shared with study, user-testing and eval run insights — a request here takes one from there. Read the run scorecards first; they cost no quota and usually explain the failure without a model pass.",
   "- Included operations (generation and insights) can be refused with `RATE_LIMITED`. `canTopUp` is false on those refusals: tell the user when it lifts (`retryAfterSeconds`, or 00:00 UTC for a daily budget), and do not retry sooner, suggest topping up credits, or switch identities to get around it.",
   "- For user testing, read `get_study_metrics` and `list_study_findings` first. They answer how a study is going without pulling real visitors' conversations into the turn, which is both the privacy-preserving move and the cheaper one.",

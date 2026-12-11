@@ -81,6 +81,7 @@ import { requirePersonaInProject } from "./personas.js";
 import { requireSwarmInProject } from "./swarms.js";
 import { requireProjectIdArg } from "./convex-id-param.js";
 import { routeParam } from "./route-param.js";
+import { toGoalJudgeResultProjection } from "./goal-judge-result-projection.js";
 import {
   goalJudgeWriteSchema,
   judgeConfigForWrite,
@@ -94,6 +95,7 @@ import {
   goalLineageCreateShape,
   goalLineageFields,
   goalLineageUpdateShape,
+  type FrozenGoalCriterion,
   type GoalLineage,
 } from "./goal-lineage.js";
 
@@ -242,6 +244,7 @@ type JourneyRunRow = {
   error?: string;
   snapshot?: GoalLineage & {
     goal?: string;
+    rubric?: FrozenGoalCriterion[];
     hosts?: Array<{
       hostId: string;
       hostName?: string;
@@ -294,10 +297,13 @@ export type JourneySessionRow = {
   status?: string;
   readiness?: unknown;
   goalScore?: unknown;
+  judges?: unknown;
   startedAt?: number;
   lastActivityAt?: number;
   modelId?: string;
   messageCount?: number;
+  /** Stored tool results, from every server and the client's own tools. */
+  toolCallCount?: number;
   firstMessagePreview?: string;
   personaLabel?: string;
   synthetic?: boolean;
@@ -445,7 +451,17 @@ export function toGoalSessionDto(
     outcome: outcome ?? null,
     readiness: row.readiness ?? null,
     goalScore: row.goalScore ?? null,
+    // The session's grade as the platform decides it; `goalScore` above is
+    // the judge's stored record. OMITTED when the platform sends none.
+    ...toGoalJudgeResultProjection(row.judges),
     messageCount: row.messageCount ?? 0,
+    /**
+     * Tool results the session stored, from every server and from the
+     * client's own tools. Absent on rows that predate the counter.
+     */
+    ...(row.toolCallCount !== undefined
+      ? { toolCallCount: row.toolCallCount }
+      : {}),
     ...(row.firstMessagePreview !== undefined
       ? { preview: row.firstMessagePreview }
       : {}),

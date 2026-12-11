@@ -28,6 +28,7 @@ export const LAUNCHER_TABS = [
   "prompts",
   "readiness",
   "registry",
+  "reports",
   "resources",
   "scenarios",
   "servers",
