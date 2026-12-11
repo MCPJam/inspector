@@ -18,6 +18,7 @@ import { SWARM_INSUFFICIENT_CREDITS_COPY } from "@/lib/credit-limit-copy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePaginatedQuery, useQuery } from "convex/react";
 import { Button } from "@mcpjam/design-system/button";
+import { Skeleton } from "@mcpjam/design-system/skeleton";
 import {
   isCanceledSwarmAttempt,
 } from "./swarm-verdict-presentation";
@@ -1183,13 +1184,16 @@ export function NewSwarmRunningStep({
 
   const launchNoticeVisible = launchNotice !== null && !launchNoticeDismissed;
   const runById = new Map(runs.map((run) => [run.runId, run]));
-  const matrixRows = launchRows.length > 0
-    ? launchRows.map((planned) => ({
-        key: planned.key,
-        run: planned.runId ? runById.get(planned.runId) : undefined,
-        planned,
-      }))
-    : runs.map((run) => ({ key: run.runId, run, planned: undefined }));
+  const plannedRunIds = new Set(launchRows.map((row) => row.runId));
+  const matrixRows = [
+    ...launchRows.map((planned) => ({
+      key: planned.key,
+      run: planned.runId ? runById.get(planned.runId) : undefined,
+      planned,
+    })),
+    ...runs.filter((run) => !plannedRunIds.has(run.runId))
+      .map((run) => ({ key: run.runId, run, planned: undefined })),
+  ];
   // Each persona owns its own run. Group the displayed goal while keeping
   // conversation selection and live state tied to the original run.
   const rowsByGoal = new Map<string, (typeof matrixRows)[number][]>();
@@ -1546,7 +1550,7 @@ export function NewSwarmRunningStep({
           </div>
         ) : null}
 
-        {columns.length === 0 ? (
+        {rowsByGoal.size === 0 ? (
           <p className="text-sm text-muted-foreground">
             Waiting for client targets from the launched runs…
           </p>
@@ -1580,6 +1584,11 @@ export function NewSwarmRunningStep({
                     {rows.flatMap(({ key, run, planned }) => {
                       if (!run) {
                         return planned ? <SwarmPendingLaunchRow key={key} row={planned} /> : null;
+                      }
+                      if (columns.length === 0) {
+                        return (
+                          <Skeleton key={key} className="h-24 max-w-56 flex-[1_1_11.5rem]" />
+                        );
                       }
                       const snap = snapshots[run.runId];
                       return columns.flatMap((column) => {

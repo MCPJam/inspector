@@ -291,6 +291,11 @@ let waveSignalsData: SwarmWaveSignals | undefined;
 let usageBreakdown: UsageBreakdown | undefined;
 
 vi.mock("convex/react", () => ({
+  useQueries: (queries: Record<string, { args: { journeyRefId: string } }>) =>
+    Object.fromEntries(Object.entries(queries).map(([key, { args }]) => [
+      key,
+      { name: `Planned ${args.journeyRefId}`, goal: "Verify the tool", personaRefId: "p1" },
+    ])),
   // The repair dialog's read of the launch plan: each goal of the swarm run,
   // nothing to repair.
   useConvex: () => ({
@@ -1103,6 +1108,7 @@ describe("Swarm Run detail — /swarms/:swarmId", () => {
     renderTab("run-2b");
 
     expect(await screen.findByTestId("new-swarm-running-step")).toBeTruthy();
+    expect(screen.getByTestId("swarm-running-hero")).toBeInTheDocument();
     expect(screen.getByTestId("new-swarm-running-stream")).toBeTruthy();
     expect(screen.queryByTestId("swarm-findings-tab")).toBeNull();
     expect(
@@ -1179,6 +1185,7 @@ describe("Swarm Run detail — /swarms/:swarmId", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Run" }));
     expect(window.location.search).toBe("?tab=run");
     expect(await screen.findByTestId("new-swarm-running-step")).toBeTruthy();
+    expect(screen.queryByTestId("swarm-running-hero")).toBeNull();
     expect(screen.getByTestId("new-swarm-running-stream")).toBeTruthy();
   });
 
@@ -1816,7 +1823,12 @@ describe("Swarm run page and Overview — read from the server", () => {
     expect(screen.queryByTestId("swarm-run-detail-missing")).toBeNull();
     // Still launching, so there is a launch to stop.
     const live = screen.getByTestId("swarm-run-detail-live");
-    expect(live.textContent).toMatch(/still running/i);
+    expect(live.textContent).toMatch(/Starting swarm/i);
+    expect(within(live).getByTestId("swarm-running-hero")).toBeInTheDocument();
+    const first = screen.getByRole("region", { name: "Planned journey-1" });
+    const second = screen.getByRole("region", { name: "Planned journey-2" });
+    expect(within(first).getByTestId("swarm-pending-launch-row")).toHaveTextContent("Starting");
+    expect(within(second).getByTestId("swarm-pending-launch-row")).toHaveTextContent("Queued");
     expect(
       screen.getByTestId("swarm-run-detail-stop").hasAttribute("disabled"),
     ).toBe(false);
@@ -2080,7 +2092,7 @@ describe("Swarm run page — Resume launch", () => {
 
     expect(screen.queryByTestId("swarm-launch-notice")).toBeNull();
     expect(screen.getByTestId("swarm-run-detail-live").textContent).toMatch(
-      /still running/i,
+      /Starting swarm/i,
     );
   });
 

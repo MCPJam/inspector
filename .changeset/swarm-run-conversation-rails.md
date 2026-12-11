@@ -2,4 +2,4 @@
 "@mcpjam/inspector": patch
 ---
 
-Group Swarm Run conversations by goal and show execution status on each rail alongside its goal grade.
+Group Swarm Run conversations by goal from startup through completion. Show the client, persona, and attempt on each card, with one status or grade.

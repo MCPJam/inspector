@@ -283,7 +283,7 @@ describe("NewSwarmRunningStep — session stream pane", () => {
     ).toHaveAttribute("data-goal-result", "passed");
   });
 
-  it("shows failed goal text separately from completed execution", async () => {
+  it("shows the goal grade on a finished conversation rail", async () => {
     sessionsFixture = [
       {
         ...failedSessionFixture,
@@ -296,7 +296,8 @@ describe("NewSwarmRunningStep — session stream pane", () => {
       },
     ];
     const [chip, ungradedChip] = await renderPaneAndSelectSession();
-    expect(chip).toHaveTextContent("Finished");
+    expect(chip).toHaveTextContent("Attempt 1");
+    expect(chip).not.toHaveTextContent("Finished");
     expect(chip).toHaveTextContent("Goal not met");
     expect(chip).not.toHaveClass("border-l-destructive");
     expect(screen.getAllByText("Refund a charge")).toHaveLength(1);

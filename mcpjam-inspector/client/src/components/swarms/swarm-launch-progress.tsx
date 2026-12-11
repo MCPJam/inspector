@@ -8,7 +8,7 @@ import { useQuery } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import type { LaunchTarget, ProposedPersona } from "./new-swarm-confirm-step";
 import type { SwarmLaunchedRun } from "./new-swarm-running-step";
-import { PersonaPixelAvatar } from "./persona-pixel-avatar";
+import { SwarmPersonaPill } from "./swarm-persona-pill";
 import { conversationRailClass } from "./swarm-conversation-rail";
 import {
   alsoFailedNotice,
@@ -266,15 +266,18 @@ export function SwarmPendingLaunchRow({ row }: { row: SwarmLaunchRow }) {
         row.status === "starting" && "border-l-primary",
       )}
     >
-      <PersonaPixelAvatar
-        seed={row.personaId}
-        shapeIndex={row.avatarShape}
-        paletteIndex={row.avatarPalette}
-        size="sm"
-        state={row.status === "starting" ? "running" : "idle"}
-      />
-      <div className="min-w-0 space-y-1.5 text-xs">
-        <p className="truncate font-semibold">{row.personaName}</p>
+      <div className="flex min-w-0 flex-col items-start gap-1.5 text-xs">
+        {row.personaName && (
+          <SwarmPersonaPill
+            name={row.personaName}
+            persona={{
+              _id: row.personaId,
+              name: row.personaName,
+              avatarShape: row.avatarShape,
+              avatarPalette: row.avatarPalette,
+            }}
+          />
+        )}
         <p className="text-muted-foreground">{labels[row.status]}</p>
         {row.error && <p className="break-words text-muted-foreground">{row.error}</p>}
       </div>

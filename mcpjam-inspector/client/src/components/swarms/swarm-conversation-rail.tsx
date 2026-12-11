@@ -1,7 +1,7 @@
 import { Badge } from "@mcpjam/design-system/badge";
 import { cn } from "@/lib/utils";
 import { JourneyHostLogoMark } from "./journey-host-logo";
-import { PersonaPixelAvatar } from "./persona-pixel-avatar";
+import { SwarmPersonaPill } from "./swarm-persona-pill";
 import { sessionStatusPresentation } from "./swarm-verdict-presentation";
 
 export const conversationRailClass =
@@ -44,12 +44,7 @@ export function SwarmConversationRail({
   const { outcome, verdict, errorCode } = slot.view;
   const status = sessionStatusPresentation(outcome, verdict, errorCode);
   const { execution, executionLabel, grade, Icon } = status;
-  const avatarState =
-    execution === "running" || outcome === "queued"
-      ? "running"
-      : execution === "failed"
-        ? "error"
-        : "idle";
+  const showGrade = execution === "succeeded" && grade && grade !== "Not graded";
   const Rail = onSelect ? "button" : "div";
 
   return (
@@ -70,47 +65,39 @@ export function SwarmConversationRail({
         selected && "bg-muted ring-1 ring-primary",
       )}
     >
-      <PersonaPixelAvatar
-        seed={slot.personaId}
-        shapeIndex={slot.avatarShape}
-        paletteIndex={slot.avatarPalette}
-        size="sm"
-        state={avatarState}
-      />
-      <span className="min-w-0 flex-1 space-y-1.5">
-        <span className="block truncate text-xs font-semibold">{slot.personaName}</span>
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <span className="inline-flex min-w-0 items-center gap-1 text-xs font-medium">
-            <JourneyHostLogoMark label={hostLabel} />
-            <span className="truncate">{column.label}</span>
-          </span>
-          <span className="text-xs tabular-nums text-muted-foreground">
-            #{slot.sessionIndex + 1}
-          </span>
-        </span>
+      <span className="flex min-w-0 flex-1 flex-col items-start gap-1.5">
+        <SwarmPersonaPill
+          name={slot.personaName}
+          persona={{
+            _id: slot.personaId,
+            name: slot.personaName,
+            avatarShape: slot.avatarShape,
+            avatarPalette: slot.avatarPalette,
+          }}
+        />
+        <Badge variant="outline" className="h-6 min-w-0 max-w-full gap-1 rounded-full font-normal">
+          <JourneyHostLogoMark label={hostLabel} />
+          <span className="truncate">{column.label}</span>
+        </Badge>
         {column.detail && (
           <span
-            className="block truncate text-[11px] text-muted-foreground"
+            className="max-w-full truncate text-[11px] text-muted-foreground"
             data-testid="new-swarm-running-column-model"
             title={column.detail}
           >
             {column.detail}
           </span>
         )}
-        <span className="flex flex-wrap items-center gap-1.5">
-          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-            <Icon
-              aria-hidden
-              className={cn(
-                "size-3 shrink-0",
-                execution === "running" && "motion-safe:animate-spin",
-              )}
-            />
-            {executionLabel}
+        <span className="mt-1 flex w-full flex-wrap items-end justify-between gap-x-2 gap-y-1">
+          <Badge variant="outline" className="gap-1 font-normal">
+            {execution === "running" && (
+              <Icon aria-hidden className="motion-safe:animate-spin" />
+            )}
+            {showGrade ? grade : executionLabel}
+          </Badge>
+          <span className="ml-auto text-[11px] tabular-nums text-muted-foreground">
+            Attempt {slot.sessionIndex + 1}
           </span>
-          {grade && (
-            <Badge variant="outline" className="font-normal">{grade}</Badge>
-          )}
         </span>
       </span>
     </Rail>
