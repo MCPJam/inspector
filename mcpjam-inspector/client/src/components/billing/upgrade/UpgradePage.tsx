@@ -260,7 +260,7 @@ export function UpgradePage() {
         />
       </UpgradeSuccess>
     );
-  } else if (!paidHere && redirectOutcome === "complete") {
+  } else if (ticket && !paidHere && redirectOutcome === "complete") {
     payment = <ProcessingPayment action={backToApp} />;
   } else if (billingStatus.staffPlan) {
     payment = (
@@ -306,6 +306,7 @@ export function UpgradePage() {
     payment = <LoadingColumn />;
   } else {
     const resumed = ticket !== null && !paidHere;
+    const fromPlan = billingStatus.plan;
     payment = (
       <NewSubscriptionCheckout
         key={`${tier}:${interval}`}
@@ -323,7 +324,7 @@ export function UpgradePage() {
           clearUpgradeReturnTicket(userId);
           setTicket(null);
         }}
-        currentPlan={billingStatus.plan}
+        currentPlan={fromPlan}
         track={track}
         onTotals={setTotals}
         onBusyChange={setPaying}
@@ -331,7 +332,10 @@ export function UpgradePage() {
           setPaidHere(true);
           setTicket(paid);
         }}
-        onAlreadyPaid={() => setRedirectOutcome("complete")}
+        onAlreadyPaid={() => {
+          setRedirectOutcome("complete");
+          setTicket({ userId, organizationId, tier, fromPlan });
+        }}
       />
     );
   }

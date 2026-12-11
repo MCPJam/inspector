@@ -119,7 +119,6 @@ export function UpgradeTotals(props: {
 }) {
   const price = props.entry.prices[props.interval] ?? 0;
   const period = props.interval === "annual" ? "year" : "month";
-  // Per-seat prices are per member; Stripe's total covers every seat.
   const unit = props.entry.billingModel === "per_seat" ? " per seat" : "";
   return (
     <dl className="space-y-2 text-sm" data-testid="upgrade-totals">

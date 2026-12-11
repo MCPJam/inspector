@@ -115,8 +115,7 @@ export function NewSubscriptionCheckout(props: {
         returned: true,
       })}&org=${encodeURIComponent(organizationId)}`;
       const key = { organizationId, tier, interval };
-      // Reuse the open session: the checkout limiter allows 5 a minute, and
-      // each interval switch remounts this component.
+      // Reuse the open session: interval switches remount this, and creates are rate-limited.
       const start = async (stored: StoredCheckoutSession | null) => {
         const session =
           stored ??
