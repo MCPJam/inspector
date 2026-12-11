@@ -327,7 +327,7 @@ export function SwarmsSessionsPanel({
 
   const listCountLabel =
     isLoadingSessions
-      ? <span role="status">Loading sessions…</span>
+      ? <span role="status">Loading conversations…</span>
       : groupBy === "run" || groupBy === "goal"
         ? null
         : sessionCountLabel(rows.length, { canLoadMore });
@@ -500,7 +500,7 @@ export function SwarmsSessionsPanel({
         ) : null}
       </div>
       {byRun && isLoadingSessions && (
-        <span className="sr-only" role="status">Loading sessions…</span>
+        <span className="sr-only" role="status">Loading conversations…</span>
       )}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
         <div

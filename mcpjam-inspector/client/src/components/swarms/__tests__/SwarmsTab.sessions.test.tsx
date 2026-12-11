@@ -451,7 +451,7 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
     );
     const { rerender } = render(panel("run-1"));
 
-    expect(screen.getByText("Loading sessions…")).toHaveAttribute(
+    expect(screen.getByText("Loading conversations…")).toHaveAttribute(
       "role",
       "status",
     );
@@ -463,13 +463,13 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
     });
     rerender(panel("later-run"));
     expect(projectSessionsLoadMore).toHaveBeenCalled();
-    expect(screen.getByText("Loading sessions…")).toBeInTheDocument();
+    expect(screen.getByText("Loading conversations…")).toBeInTheDocument();
     expect(screen.queryByText("No sessions for this swarm run yet")).toBeNull();
 
     projectSessionsStatus = "Exhausted";
     rerender(panel("later-run"));
     expect(screen.getByText("No sessions for this swarm run yet")).toBeInTheDocument();
-    expect(screen.queryByText("Loading sessions…")).toBeNull();
+    expect(screen.queryByText("Loading conversations…")).toBeNull();
 
     rerender(panel("run-1"));
     expect(within(screen.getByRole("region", { name: "Conversations" })).getByText("hello")).toBeInTheDocument();

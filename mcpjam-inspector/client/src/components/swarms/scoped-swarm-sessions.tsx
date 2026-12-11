@@ -62,8 +62,10 @@ export function ScopedSwarmSessions({
   const canGroupByGoal = new Set(rows.map((row) => row.journeyRefId)).size > 1;
   const selectedRow = visibleRows.find((row) => row.id === selectedThreadId);
   const countLabel = loading
-    ? "Loading sessions…"
+    ? "Loading conversations…"
     : sessionCountLabel(visibleRows.length, { canLoadMore });
+  const emptyLabel =
+    search && rows.length ? "No loaded conversations match your search" : emptyCopy;
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="swarms-sessions-panel">
@@ -130,23 +132,21 @@ export function ScopedSwarmSessions({
           </header>
           {loading ? (
             <SwarmSessionListSkeleton grouped={false} />
-          ) : visibleRows.length > 0 ? (
-            goalGroups ? (
-              <SwarmSessionsGroupedList
-                groups={goalGroups}
-                groupUnit="goal"
-                runLabels={goalLabels}
-                selectedThreadId={selectedThreadId}
-                renderRow={(row) => renderRow(row, row.id === selectedThreadId)}
-                embedded
-              />
-            ) : (
-              visibleRows.map((row) => renderRow(row, row.id === selectedThreadId))
-            )
-          ) : (
+          ) : visibleRows.length === 0 ? (
             <p className="px-3 py-6 text-sm text-muted-foreground sm:px-8">
-              {search && rows.length > 0 ? "No loaded conversations match your search" : emptyCopy}
+              {emptyLabel}
             </p>
+          ) : goalGroups ? (
+            <SwarmSessionsGroupedList
+              groups={goalGroups}
+              groupUnit="goal"
+              runLabels={goalLabels}
+              selectedThreadId={selectedThreadId}
+              renderRow={(row) => renderRow(row, row.id === selectedThreadId)}
+              embedded
+            />
+          ) : (
+            visibleRows.map((row) => renderRow(row, row.id === selectedThreadId))
           )}
         </section>
         <div className={cn(
