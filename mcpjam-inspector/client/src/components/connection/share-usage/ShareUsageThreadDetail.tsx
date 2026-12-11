@@ -244,15 +244,21 @@ export function SwarmJudgeSection({
 
 function SessionDetailHeader({
   thread,
+  title,
   children,
 }: {
   thread: SharedChatThread;
+  title?: string;
   children: ReactNode;
 }) {
   return (
-    <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border px-5">
-      <div className="flex min-w-0 items-center gap-3">
-        <p className="truncate text-sm font-semibold text-card-foreground">
+    <div className={cn(
+      "flex shrink-0 items-center justify-between gap-x-3 gap-y-2 border-b border-border px-5",
+      title ? "min-h-12 flex-wrap py-2" : "h-12",
+    )}>
+      <div className={cn("flex min-w-0 items-center", title ? "flex-wrap gap-x-2 gap-y-1" : "gap-3")}>
+        {title ? <h2 className="text-sm font-semibold">{title}</h2> : null}
+        <p className={cn("truncate", title ? "text-xs text-muted-foreground" : "text-sm font-semibold text-card-foreground")}>
           {thread.visitorDisplayName}
         </p>
         <SessionClientModelChip
@@ -313,6 +319,8 @@ interface ShareUsageThreadDetailProps {
    * chrome — the Evaluate inspect sheet is the one caller today.
    */
   hideHeader?: boolean;
+  headerTitle?: string;
+  afterHeader?: ReactNode;
   actionMenuContainer?: HTMLElement | null;
   hideInternalScreenshotCalls?: boolean;
   /**
@@ -353,6 +361,8 @@ export function ShareUsageThreadDetail({
   promote,
   fadeScrollEdges = false,
   hideHeader = false,
+  headerTitle,
+  afterHeader,
   actionMenuContainer,
   hideInternalScreenshotCalls = false,
   fallbackHostStyle,
@@ -870,7 +880,7 @@ export function ShareUsageThreadDetail({
     // judge section instead of a dead-end "No messages" message.
     if (thread.sourceType === "swarm") {
       const header = !hideHeader && shareTarget !== undefined && (
-        <SessionDetailHeader thread={thread}>
+        <SessionDetailHeader thread={thread} title={headerTitle}>
           {sessionShare}
         </SessionDetailHeader>
       );
@@ -883,6 +893,7 @@ export function ShareUsageThreadDetail({
           <div className="flex h-full flex-col">
             {actionMenuPortal}
             {header}
+            {afterHeader}
             <div className="flex min-h-0 flex-1 items-center justify-center px-6">
               <SwarmSessionNotRun
                 status={thread.runAttemptStatus}
@@ -898,6 +909,7 @@ export function ShareUsageThreadDetail({
         <div className="flex h-full flex-col">
           {actionMenuPortal}
           {header}
+          {afterHeader}
           <SwarmJudgeSection
             threadId={threadId}
             goalScore={thread.goalScore}
@@ -937,7 +949,7 @@ export function ShareUsageThreadDetail({
     <div className="flex h-full min-h-0 flex-col">
       {actionMenuPortal}
       {hideHeader ? null : (
-        <SessionDetailHeader thread={thread}>
+        <SessionDetailHeader thread={thread} title={headerTitle}>
           {thread.sourceType === "direct" && thread.chatSessionId && (
             <Button asChild variant="outline" size="sm">
               <a
@@ -1008,6 +1020,7 @@ export function ShareUsageThreadDetail({
           {sessionShare}
         </SessionDetailHeader>
       )}
+      {afterHeader}
 
       {thread.sourceType === "swarm" &&
       thread.runAttemptStatus === "failed" &&

@@ -6,6 +6,7 @@ import {
   within,
 } from "@testing-library/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JourneySessionRow } from "@/lib/swarm-api";
 
@@ -280,11 +281,15 @@ vi.mock("@/components/connection/share-usage/ShareUsageThreadDetail", () => ({
     shareTarget,
     promote,
     hideInternalScreenshotCalls,
+    headerTitle,
+    afterHeader,
   }: {
     threadId: string;
     shareTarget?: { path: string };
     promote?: { projectId: string; canPromote: boolean };
     hideInternalScreenshotCalls?: boolean;
+    headerTitle?: string;
+    afterHeader?: ReactNode;
   }) => (
     <div
       data-testid="viewer"
@@ -296,7 +301,8 @@ vi.mock("@/components/connection/share-usage/ShareUsageThreadDetail", () => ({
         hideInternalScreenshotCalls ?? false,
       )}
     >
-      viewer
+      {headerTitle ? <h2>{headerTitle}</h2> : "viewer"}
+      {afterHeader}
     </div>
   ),
 }));
@@ -426,16 +432,41 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
     );
 
     const panel = screen.getByTestId("swarms-sessions-panel");
-    expect(
-      within(panel).getByTestId("swarm-sessions-metric-shell"),
-    ).toHaveAttribute("data-expanded", "false");
     const conversations = within(panel).getByRole("region", { name: "Conversations" });
-    expect(within(conversations).getByText("P50 latency")).toBeVisible();
+    expect(within(panel).queryByTestId("swarm-sessions-metric-shell")).toBeNull();
+    fireEvent.click(within(conversations).getByRole("button", { name: /hello/i }));
+    const transcript = within(screen.getByTestId("viewer"));
+    expect(
+      transcript.getByTestId("swarm-sessions-metric-shell"),
+    ).toHaveAttribute("data-expanded", "false");
+    expect(transcript.getByRole("heading", { name: "Transcript" }).nextElementSibling)
+      .toBe(transcript.getByTestId("swarm-sessions-metric-shell"));
+    expect(transcript.getByText("P50 latency")).toBeVisible();
+    expect(within(conversations).queryByText("P50 latency")).toBeNull();
     expect(within(panel).queryByRole("complementary", { name: "Run history" })).toBeNull();
-    fireEvent.click(within(conversations).getByRole("button", { name: "Show metric details" }));
-    expect(within(panel).getByText(/14 sessions in scope/i)).toBeInTheDocument();
+    fireEvent.click(transcript.getByRole("button", { name: "Show metric details" }));
+    expect(transcript.getByText(/14 sessions in scope/i)).toBeInTheDocument();
     expect(within(panel).queryByText(/653 sessions in scope/i)).toBeNull();
-    fireEvent.click(within(conversations).getByRole("button", { name: "Hide metric details" }));
+    fireEvent.click(transcript.getByRole("button", { name: "Hide metric details" }));
+  });
+
+  it("keeps sort next to the scoped filter button and puts both filters in its panel", () => {
+    render(
+      <SwarmsSessionsPanel
+        projectId="proj-1"
+        personas={[persona]}
+        personaRefId={persona._id}
+        onPersonaRefIdChange={() => {}}
+        journeyRunIds={["run-1"]}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: /sort: newest first/i })).toBeVisible();
+    expect(screen.queryByRole("combobox", { name: /filter sessions/i })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Filters\s*1$/ }));
+    const filters = within(screen.getByRole("dialog"));
+    expect(filters.getByRole("combobox", { name: "Filter sessions by persona" })).toBeVisible();
+    expect(filters.getByRole("combobox", { name: "Filter sessions by client" })).toBeVisible();
   });
 
   it("shows the loading state until the run's sessions arrive or all pages are exhausted", () => {

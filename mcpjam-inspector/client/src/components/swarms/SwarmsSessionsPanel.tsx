@@ -314,6 +314,17 @@ export function SwarmsSessionsPanel({
       shareTarget={sessionTarget(row)}
       hideInternalScreenshotCalls
       promote={row.projectId ? { projectId: row.projectId, canPromote: true } : undefined}
+      headerTitle={runIdSet ? "Transcript" : undefined}
+      afterHeader={runIdSet && metricRunIds?.length ? (
+        <ErrorBoundary fallback={null}>
+          <SwarmSessionsMetricStrip
+            projectId={projectId}
+            personaRefId={personaRefId}
+            journeyRunIds={metricRunIds}
+            inline
+          />
+        </ErrorBoundary>
+      ) : undefined}
     />
   );
 
@@ -332,7 +343,7 @@ export function SwarmsSessionsPanel({
         ? null
         : sessionCountLabel(rows.length, { canLoadMore });
 
-  const filterTriggerClass = "w-auto max-w-full min-w-0";
+  const filterTriggerClass = cn("max-w-full min-w-0", runIdSet ? "w-full" : "w-auto");
   const personaAndClientFilters = (
     <>
       <Select
@@ -389,19 +400,10 @@ export function SwarmsSessionsPanel({
       <ScopedSwarmSessions
         rows={rows}
         filters={personaAndClientFilters}
+        activeFilterCount={Number(Boolean(personaRefId)) + Number(Boolean(hostFilter))}
         goalLabels={goalLabels}
         groupedByGoal={groupBy === "goal"}
         onGroupByGoalChange={(grouped) => setGroupBy(grouped ? "goal" : "session")}
-        metrics={metricRunIds?.length ? (
-          <ErrorBoundary fallback={null}>
-            <SwarmSessionsMetricStrip
-              projectId={projectId}
-              personaRefId={personaRefId}
-              journeyRunIds={metricRunIds}
-              inline
-            />
-          </ErrorBoundary>
-        ) : null}
         loading={isLoadingSessions}
         canLoadMore={canLoadMore}
         emptyCopy={emptyListCopy}

@@ -111,15 +111,15 @@ export function SessionMetricsStripView({
         !embedded && evalSurfaceCardClass,
         "grid grid-cols-2",
         inline
-          ? "gap-y-2 pb-2 @min-[31rem]:grid-cols-4"
+          ? "gap-y-2 px-1 pb-2 @min-[40rem]:grid-cols-4 @min-[40rem]:[&>*+*]:border-l"
           : "overflow-hidden sm:grid-cols-4",
       )}
       data-testid={`${testIdPrefix}-sessions-metric-strip`}
     >
       <TrendMetric
         divider={false}
-        compact={inline}
         label="Tool errors"
+        hint={inline ? "Share of recorded tool calls that returned an error." : undefined}
         value={toolErrorRate != null ? formatPercent(toolErrorRate) : "—"}
         sub={
           topFailingTool
@@ -129,6 +129,7 @@ export function SessionMetricsStripView({
         chart={
           showTrend ? (
             <EvalSparkline
+              bars={inline}
               points={series.toolErrorPct}
               pointLabels={pointLabels}
               formatValue={(v) => `${v.toFixed(1)}%`}
@@ -138,7 +139,8 @@ export function SessionMetricsStripView({
         }
       />
       <LatencyTrendMetric
-        compact={inline}
+        bars={inline}
+        hint={inline ? "Median and 95th percentile latency across recorded sessions." : undefined}
         p50={latencyP50Ms}
         p95={latencyP95Ms}
         p50Series={series.latencyP50}
@@ -148,8 +150,7 @@ export function SessionMetricsStripView({
         subLabel="per session"
       />
       <TrendMetric
-        compact={inline}
-        divider={!inline}
+        divider={inline ? false : undefined}
         label="Tool calls"
         value={
           avgToolCallsPerSession != null
@@ -160,6 +161,7 @@ export function SessionMetricsStripView({
         chart={
           showTrend ? (
             <EvalSparkline
+              bars={inline}
               points={series.toolCalls}
               pointLabels={pointLabels}
               formatValue={formatCompactNumber}
@@ -169,7 +171,6 @@ export function SessionMetricsStripView({
         }
       />
       <TrendMetric
-        compact={inline}
         label="Tokens"
         value={
           avgTokensPerSession != null
@@ -180,6 +181,7 @@ export function SessionMetricsStripView({
         chart={
           showTrend && tokenSampleCount > 0 ? (
             <EvalSparkline
+              bars={inline}
               points={series.tokens}
               pointLabels={pointLabels}
               formatValue={formatCompactNumber}

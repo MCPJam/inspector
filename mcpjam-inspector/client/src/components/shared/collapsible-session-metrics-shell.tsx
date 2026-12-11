@@ -128,11 +128,11 @@ export function CollapsibleSessionMetricsShell({
   if (inline) {
     return (
       <div
-        className="@container border-t border-border/60"
+        className="@container max-h-[40dvh] shrink-0 overflow-y-auto border-b border-border/60"
         data-testid={`${testIdPrefix}-sessions-metric-shell`}
         data-expanded={expanded}
       >
-        <div className="flex min-h-11 items-center gap-1 py-1">
+        <div className="flex min-h-11 items-center gap-1 px-5 py-1">
           {expanded ? (
             <span className="flex-1 text-xs text-muted-foreground">
               {metrics.sessionCount} {metrics.sessionCount === 1 ? "session" : "sessions"} in scope

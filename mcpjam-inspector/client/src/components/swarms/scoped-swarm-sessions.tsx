@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { ArrowDownUp, ArrowLeft, Search } from "lucide-react";
+import { ArrowDownUp, ArrowLeft, ListFilter, Search } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import {
   DropdownMenu,
@@ -9,6 +9,11 @@ import {
   DropdownMenuTrigger,
 } from "@mcpjam/design-system/dropdown-menu";
 import { Input } from "@mcpjam/design-system/input";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@mcpjam/design-system/popover";
 import { sessionCountLabel } from "@/components/connection/share-usage/session-list-format";
 import { groupSwarmSessionsByGoal, type JourneySessionRow } from "@/lib/swarm-api";
 import { cn } from "@/lib/utils";
@@ -18,10 +23,10 @@ import { SwarmSessionDetailSkeleton, SwarmSessionListSkeleton } from "./swarm-se
 export function ScopedSwarmSessions({
   rows,
   filters,
+  activeFilterCount,
   goalLabels,
   groupedByGoal,
   onGroupByGoalChange,
-  metrics,
   loading,
   canLoadMore,
   emptyCopy,
@@ -33,10 +38,10 @@ export function ScopedSwarmSessions({
 }: {
   rows: JourneySessionRow[];
   filters: ReactNode;
+  activeFilterCount: number;
   goalLabels?: ReadonlyMap<string, string>;
   groupedByGoal: boolean;
   onGroupByGoalChange: (grouped: boolean) => void;
-  metrics: ReactNode;
   loading: boolean;
   canLoadMore: boolean;
   emptyCopy: string;
@@ -98,7 +103,20 @@ export function ScopedSwarmSessions({
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>
-        {filters}
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button type="button" variant="outline" size="sm" className="h-9 rounded-full">
+              <ListFilter aria-hidden />
+              Filters
+              {activeFilterCount > 0 && (
+                <span className="tabular-nums">{activeFilterCount}</span>
+              )}
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="end" className="grid w-64 gap-2 p-3 shadow-none">
+            {filters}
+          </PopoverContent>
+        </Popover>
       </div>
       <div className="flex min-h-0 flex-1">
         <section
@@ -128,7 +146,6 @@ export function ScopedSwarmSessions({
                 )}
               </div>
             </div>
-            {metrics}
           </header>
           {loading ? (
             <SwarmSessionListSkeleton grouped={false} />
