@@ -38,6 +38,7 @@ import { CHATGPT_MODEL_CONTEXT_POLICY } from "./chatgpt-model-context-policy.js"
 import { MCPJAM_EVENTS_EXTENSION_ID } from "../events-support.js";
 import { MCPJAM_TRACE_CONTEXT_EXTENSION_ID } from "../trace-context-policy.js";
 import { OPENCODE_TEMPLATE } from "./opencode-template.js";
+import { claudeMobileTemplates } from "./claude-mobile-templates.js";
 
 type HostThemeMode = "light" | "dark";
 
@@ -245,6 +246,8 @@ export const HOST_TEMPLATE_IDS = [
   "claude-code",
   "claude-code-desktop",
   "claude-code-web",
+  "claude-ios",
+  "claude-android",
   "chatgpt",
   "chatgpt-desktop",
   "chatgpt-work",
@@ -1428,6 +1431,10 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       return base;
     },
   },
+  ...claudeMobileTemplates({
+    variables: CLAUDE_HOST_STYLE_VARIABLES,
+    css: { fonts: CLAUDE_FONTS_CSS },
+  }),
   {
     id: "chatgpt",
     label: "ChatGPT",

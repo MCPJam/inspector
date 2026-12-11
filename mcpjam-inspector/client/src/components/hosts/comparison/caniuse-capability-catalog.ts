@@ -10,13 +10,15 @@ import { CANIUSE_EXTENSION_ROWS } from "./caniuse-extension-probes";
 import type { HostConfigDtoV2 } from "@/lib/client-config-v2";
 
 export const PUBLIC_CAN_I_USE_INLINE_PRESET_IDS = [
-  // Ranked order for the caniuse chip row. Grouped by vendor — the two
-  // Anthropic siblings follow Claude, Codex follows ChatGPT — with VS Code and
-  // Slackbot pinned rightmost in that order.
+  // Ranked order for the caniuse chip row. Grouped by vendor — the Anthropic
+  // siblings follow Claude, Codex follows ChatGPT — with VS Code and Slackbot
+  // pinned rightmost in that order.
   //
   // FLAG_GATED_HOST_IDS controls which presets can offer a verify link.
   "preset:claude",
   "preset:claude-desktop",
+  "preset:claude-ios",
+  "preset:claude-android",
   "preset:claude-code",
   "preset:chatgpt",
   "preset:codex",

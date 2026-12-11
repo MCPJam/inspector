@@ -38,6 +38,8 @@ const LOGO_NAME_HINTS: Array<[RegExp, string]> = [
   // BEFORE the bare /claude/i below, same ordering trap as claude-code: a host
   // named "Claude Desktop" would otherwise resolve to the web app's mark.
   [/claude[ -]?desktop/i, "claude-desktop"],
+  [/claude[ -]?ios/i, "claude-ios"],
+  [/claude[ -]?android/i, "claude-android"],
   [/claude/i, "claude"],
   // BEFORE the bare /chatgpt|openai/i, most specific first.
   [/chatgpt[ -]?work[ -]?desktop/i, "chatgpt-work-desktop"],
