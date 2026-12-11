@@ -70,6 +70,8 @@ export const OPENAI_COMPAT_PRESET_BY_STYLE: Readonly<Record<string, boolean>> =
     "claude-desktop": false,
     "claude-code-desktop": false,
     "claude-code-web": false,
+    "claude-ios": false,
+    "claude-android": false,
     cursor: false,
     codex: false,
     "codex-cli": false,

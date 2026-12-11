@@ -20,6 +20,8 @@ const ALL_IDS: HostTemplateId[] = [
   "claude-code",
   "claude-code-desktop",
   "claude-code-web",
+  "claude-ios",
+  "claude-android",
   "chatgpt",
   "chatgpt-desktop",
   "chatgpt-work",
@@ -117,6 +119,8 @@ describe("seedHostTemplate", () => {
       // and the ChatGPT variants through ChatGPT's, so the same docs apply.
       "claude-code-desktop": { unauthorizedChallengeTrigger: "bearer-header" },
       "claude-code-web": { unauthorizedChallengeTrigger: "bearer-header" },
+      "claude-ios": { unauthorizedChallengeTrigger: "bearer-header" },
+      "claude-android": { unauthorizedChallengeTrigger: "bearer-header" },
       "chatgpt-desktop": { toolResultAuthChallenge: "prompt" },
       "chatgpt-work": { toolResultAuthChallenge: "prompt" },
       "chatgpt-work-desktop": { toolResultAuthChallenge: "prompt" },
@@ -154,6 +158,8 @@ describe("seedHostTemplate", () => {
     const autoHosts = new Set<HostTemplateId>([
       "claude",
       "claude-desktop",
+      "claude-ios",
+      "claude-android",
       "copilot-cli",
     ]);
     const onHosts = new Set<HostTemplateId>([

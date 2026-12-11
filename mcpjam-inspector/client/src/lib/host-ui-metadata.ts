@@ -39,6 +39,8 @@ const LOGO_BY_HOST_ID: Record<string, string> = {
   // The desktop and web variants carry their app's mark, not the CLI's.
   "claude-code-desktop": claudeDesktopLogo,
   "claude-code-web": claudeLogo,
+  "claude-ios": claudeLogo,
+  "claude-android": claudeLogo,
   chatgpt: openaiLogo,
   "chatgpt-desktop": chatgptDesktopLogo,
   "chatgpt-work": openaiLogo,
@@ -137,6 +139,8 @@ const TINT_BY_HOST_ID: Record<string, string> = {
   "claude-code": "#D97757",
   "claude-code-desktop": "#D97757",
   "claude-code-web": "#D97757",
+  "claude-ios": "#D97757",
+  "claude-android": "#D97757",
   chatgpt: NEUTRAL_HOST_TINT,
   "chatgpt-desktop": NEUTRAL_HOST_TINT,
   "chatgpt-work": NEUTRAL_HOST_TINT,

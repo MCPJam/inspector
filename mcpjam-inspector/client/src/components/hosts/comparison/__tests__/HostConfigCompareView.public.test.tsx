@@ -231,6 +231,8 @@ describe("HostConfigCompareView public mode", () => {
       "host-compare-chip-preset:claude",
       "host-compare-chip-preset:chatgpt",
       "host-compare-chip-preset:claude-desktop",
+      "host-compare-chip-preset:claude-ios",
+      "host-compare-chip-preset:claude-android",
       "host-compare-chip-preset:claude-code",
       "host-compare-chip-preset:codex",
       "host-compare-chip-preset:codex-cli",
