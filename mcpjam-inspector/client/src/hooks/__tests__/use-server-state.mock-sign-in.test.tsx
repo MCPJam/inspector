@@ -214,6 +214,25 @@ describe("useServerState connecting a mock that asks for sign-in", () => {
     expect(readiness?.reauthServerNames).toEqual([mockRow.name]);
   });
 
+  it("shows the sign-in state once the browser opens for the mock", async () => {
+    mockEnsureAuthorizedForReconnect.mockReset();
+    mockEnsureAuthorizedForReconnect
+      .mockResolvedValueOnce({ kind: "ready", serverConfig: mockRow.config })
+      .mockImplementationOnce(async (_server, options) => {
+        await options.onAuthorizationRedirect({ state: "issued-state" });
+        return { kind: "redirect" };
+      });
+    const { result } = renderWithMockRow();
+    await act(async () => {
+      await result.current.reconnectServerWithResult(mockRow.name);
+    });
+    expect(dispatch).toHaveBeenCalledWith({
+      type: "UPSERT_SERVER",
+      name: mockRow.name,
+      server: expect.objectContaining({ connectionStatus: "oauth-flow" }),
+    });
+  });
+
   /** The hosted sign-in answers `signedIn` instead of redirecting. */
   const signInAnswers = (signedIn: object) => {
     mockEnsureAuthorizedForReconnect.mockReset();
