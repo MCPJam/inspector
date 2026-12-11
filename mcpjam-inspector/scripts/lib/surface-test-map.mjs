@@ -183,7 +183,11 @@ export function parseSurfaces(source) {
       const match = new RegExp(`\\b${name}:\\s*\\[`).exec(text);
       if (!match) return [];
       const open = from + match.index + match[0].length;
-      const close = code.indexOf("]", open);
+      let close = code.indexOf("]", open);
+      // A `]` inside one of the array's strings does not close it.
+      for (const l of inside) {
+        if (l.start < close && l.end > close) close = code.indexOf("]", l.end);
+      }
       return inside
         .filter((l) => l.start >= open && l.start < close)
         .map((l) => l.value);
@@ -194,6 +198,12 @@ export function parseSurfaces(source) {
       id,
       canonicalPath: field("canonicalPath") ?? "",
       routePatterns: arrayField("routePatterns"),
+      scope: field("scope") ?? "",
+      title: field("title") ?? "",
+      purpose: field("purpose") ?? "",
+      navSegments: arrayField("navSegments"),
+      userActivities: arrayField("userActivities"),
+      showInAtlas: /\bshowInAtlas:\s*true\b/.test(text),
     };
   });
 }
@@ -428,7 +438,8 @@ function closingParen(code, open) {
  * nothing that runs. A file with no test call and no skip at all gets its
  * tests from a shared suite helper, and counts. A runtime skip
  * (`test.skip(condition, reason)`, `describe.skipIf`) is not detected, so only
- * a skip with a quoted title (or an `.each` table) declares a test.
+ * a skip with a quoted title, a callback second argument or an `.each` table
+ * declares a test.
  */
 export function runsTests(source) {
   const { executable } = scanSource(source);
@@ -440,7 +451,9 @@ export function runsTests(source) {
   const titled = (m) =>
     m[1] === "`" ||
     m[0].includes(".each") ||
-    /^\s*["'`]/.test(executable.slice(m.index + m[0].length));
+    /^\s*["'`]|^[^,()]*,\s*(?:async\s+)?(?:function\b|\([^()]*\)\s*=>|[\w$]+\s*=>)/.test(
+      executable.slice(m.index + m[0].length),
+    );
   let declares =
     skipped.length > 0 || [...code.matchAll(SKIPPED_TEST)].some(titled);
   for (const match of code.matchAll(TEST_CALL)) {
