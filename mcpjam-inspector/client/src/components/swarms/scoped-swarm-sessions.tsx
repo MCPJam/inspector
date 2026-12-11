@@ -48,7 +48,6 @@ export function ScopedSwarmSessions({
       sort === "oldest" ? a.startedAt - b.startedAt : b.startedAt - a.startedAt,
     );
   const selectedRow = visibleRows.find((row) => row.id === selectedThreadId);
-  const transcript = selectedRow ?? visibleRows[0];
   const countLabel = loading
     ? "Loading sessions…"
     : sessionCountLabel(visibleRows.length, { canLoadMore });
@@ -106,7 +105,7 @@ export function ScopedSwarmSessions({
           {loading ? (
             <SwarmSessionListSkeleton grouped={false} />
           ) : visibleRows.length > 0 ? (
-            visibleRows.map((row) => renderRow(row, row.id === transcript?.id))
+            visibleRows.map((row) => renderRow(row, row.id === selectedThreadId))
           ) : (
             <p className="px-3 py-6 text-sm text-muted-foreground sm:px-8">
               {search && rows.length > 0 ? "No loaded conversations match your search" : emptyCopy}
@@ -127,8 +126,8 @@ export function ScopedSwarmSessions({
           )}
           {loading ? (
             <SwarmSessionDetailSkeleton />
-          ) : transcript ? (
-            renderTranscript(transcript)
+          ) : selectedRow ? (
+            renderTranscript(selectedRow)
           ) : (
             <p className="m-auto p-4 text-sm text-muted-foreground">Select a conversation to view</p>
           )}
