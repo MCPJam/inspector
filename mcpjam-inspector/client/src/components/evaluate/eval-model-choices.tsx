@@ -143,7 +143,9 @@ export function EvalModelChoices({
             model: inheritedUnavailable
               ? { id: "Client default", name: "Client default", provider: "unknown" as const }
               : inheritedModel === null
-              ? orgKeysDisallowedRow({ id: "Client default", name: "Client default", provider: "unknown" })
+              ? (defaultModelId
+                ? orgKeysDisallowedRow(resolveModel(defaultModelId))
+                : orgKeysDisallowedRow({ id: "Client default", name: "Client default", provider: "unknown" }))
               : inheritedModel ?? resolveModel(
                 defaultModelId ?? "Client default",
                 defaultModelId !== undefined,
@@ -289,9 +291,11 @@ export function EvalModelChoices({
       {choices.map(({ key, model, inherited, target }) => {
         const effort = selectionReasoningEffort(target?.selection);
         const disallowed = isOrgKeysDisallowedRow(model);
-        const removeLabel = disallowed
-          ? "Remove unavailable model"
-          : `Remove ${model.name} model`;
+        const modelLabel = disallowed
+          ? `unavailable model ${model.name}`
+          : `${model.name} model`;
+        const effortSuffix = effort ? `, ${reasoningEffortLabel(effort)}` : "";
+        const removeLabel = `Remove ${modelLabel}${effortSuffix}`;
         return (
           <div key={key} className="flex min-w-0 items-start">
             <ModelSelector
@@ -342,7 +346,14 @@ export function EvalModelChoices({
                 >
                   {disallowed ? (
                     <>
-                      <OrgKeysDisallowedTriggerLabel />
+                      <span className="min-w-0 flex-1 break-words">
+                        <OrgKeysDisallowedTriggerLabel />
+                        {(!inherited || defaultModelId) && (
+                          <span className="block text-xs text-muted-foreground">
+                            {model.name}
+                          </span>
+                        )}
+                      </span>
                       {/* Tells apart two targets of one model. */}
                       {effort ? (
                         <span className="shrink-0 text-muted-foreground">
@@ -361,7 +372,9 @@ export function EvalModelChoices({
                         {compactModelLabel(model.name)}
                         {inherited && inheritedOverride && (
                           <span className="block text-xs text-muted-foreground">
-                            For this run. The client’s model is blocked by your organization’s policy.
+                            For this run. {defaultModelId
+                              ? `${resolveModel(defaultModelId).name} is blocked by your organization's policy.`
+                              : "The client's model is blocked by your organization's policy."}
                           </span>
                         )}
                         {effort ? (

@@ -1025,7 +1025,7 @@ describe("runPreflight while the organization requires its own keys", () => {
       models: [{ model: "anthropic/claude-haiku-4.5", provider: "anthropic" }],
       judge: { kind: "default" } as const,
     };
-    const review = (available: boolean) => (
+    const review = (available: boolean, incompatible = false) => (
       <SuiteRunReviewContent
         suite={connectionSuite}
         cases={connectionCases}
@@ -1035,14 +1035,15 @@ describe("runPreflight while the organization requires its own keys", () => {
         preflight={{
           ...runPreflight({
             ...base,
-            orgConfig: available ? policy : { ...policy, providers: [] },
+            orgConfig: available || incompatible ? policy : { ...policy, providers: [] },
             noOrgModels: !available,
             modelPickerCanReplace: available,
           }),
           serverNames: ["crm"],
           serverConnection: () => ({ connected: false }),
           serverName: (ref) => ref,
-          manageModels,
+          manageModels: incompatible ? undefined : manageModels,
+          hasIncompatibleOrgModels: incompatible,
         }}
       />
     );
@@ -1053,6 +1054,11 @@ describe("runPreflight while the organization requires its own keys", () => {
     expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
     await userEvent.click(screen.getByRole("button", { name: "Manage AI providers" }));
     expect(manageModels).toHaveBeenCalledOnce();
+
+    rerender(review(false, true));
+    expect(screen.getByText(/None of the organization’s models can run this suite/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Manage AI providers" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
 
     rerender(review(true));
     expect(screen.getAllByTestId("preflight-notice")).toHaveLength(1);
