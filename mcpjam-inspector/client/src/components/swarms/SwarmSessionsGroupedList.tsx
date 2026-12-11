@@ -31,7 +31,7 @@ function groupLabel(
   runLabels: ReadonlyMap<string, string> | undefined,
   groupUnit: "run" | "goal",
 ): string {
-  if (!group.runId) return "Ungrouped sessions";
+  if (!group.runId) return "Ungrouped conversations";
   const known = runLabels?.get(group.runId);
   if (known) return known;
   const prefix = groupUnit === "goal" ? "Goal" : "Run";

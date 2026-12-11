@@ -15,7 +15,7 @@ export function swarmSessionRunLabel(
   runLabels?: ReadonlyMap<string, string>,
   goalLabels?: ReadonlyMap<string, string>,
 ) {
-  if (!group.runId) return "Ungrouped sessions";
+  if (!group.runId) return "Ungrouped conversations";
   for (const row of group.rows) {
     const goal = (row.journeyRefId && goalLabels?.get(row.journeyRefId))
       || row.conversation?.goal.trim();
