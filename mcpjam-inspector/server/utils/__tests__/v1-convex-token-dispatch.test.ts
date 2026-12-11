@@ -148,7 +148,7 @@ describe("v1 Convex bearer dispatch", () => {
 });
 
 
-describe("an exchanged API key's token (MCPJAM_TOKEN_EXCHANGE)", () => {
+describe("an exchanged API key's token", () => {
   function seedExchanged(expiresInMs: number) {
     return (c: any) => {
       c.set("authMethod", "workos_api_key");

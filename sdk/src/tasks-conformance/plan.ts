@@ -1,5 +1,5 @@
+import { visibleMcpTasksCheckIds } from "../conformance-new-checks.js";
 import {
-  MCP_TASKS_CHECK_IDS,
   isTasksToolCheck,
   taskCheckUsesInput,
   type MCPTasksCheckOverrides,
@@ -64,7 +64,7 @@ export function validateTaskOverrides(value: unknown): MCPTasksCheckOverrides {
 }
 
 /** Object key order is irrelevant; array order and primitive types are not. */
-function canonical(value: unknown): string {
+export function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   if (value !== null && typeof value === "object")
     return `{${Object.entries(value)
@@ -78,6 +78,8 @@ function kind(id: MCPTasksCheckId): string {
   if (id === "tasks-undeclared-creation-refused") return "undeclared-creation";
   if (id === "tasks-update-ack-shape") return "update";
   if (id === "tasks-cancel-ack-shape") return "cancel";
+  if (id === "tasks-partial-update-keeps-unanswered") return "partial-update";
+  if (id === "tasks-listen-no-progress-or-log") return "listen";
   if (
     id === "tasks-undeclared-capability-rejected" ||
     id === "tasks-undeclared-capability-names-requirements"
@@ -94,10 +96,13 @@ export function planTasksConformance(
   options: MCPTasksRunOptions
 ): MCPTasksRunGroup[] {
   const overrides = validateTaskOverrides(options.checkOverrides ?? {});
-  const selected = new Set(options.checkIds ?? MCP_TASKS_CHECK_IDS);
+  const visible: readonly MCPTasksCheckId[] = visibleMcpTasksCheckIds(
+    options.newChecks
+  );
+  const selected = new Set(options.checkIds ?? visible);
   const groups = new Map<string, MCPTasksRunGroup>();
   for (const id of selected) {
-    if (!MCP_TASKS_CHECK_IDS.includes(id))
+    if (!visible.includes(id))
       throw new Error(`Unknown MCP Tasks check: ${id}`);
     const setup = isTasksToolCheck(id)
       ? (overrides[id] ?? {
@@ -108,13 +113,19 @@ export function planTasksConformance(
       : {};
     const flow = kind(id);
     const answers =
-      (flow === "observation" || flow === "update") &&
+      ["observation", "update", "partial-update"].includes(flow) &&
       setup.inputResponses &&
       Object.keys(setup.inputResponses).length > 0
         ? setup.inputResponses
         : undefined;
+    // With no answers these checks can only skip, so they share the observed
+    // task instead of making one of their own.
     const subject =
-      id === "tasks-update-ack-shape" && !answers ? "observation" : flow;
+      (id === "tasks-update-ack-shape" ||
+        id === "tasks-partial-update-keeps-unanswered") &&
+      !answers
+        ? "observation"
+        : flow;
     const key = canonical([
       subject,
       setup.toolName ?? null,

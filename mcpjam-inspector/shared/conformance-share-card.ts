@@ -26,6 +26,7 @@ import {
   MCPJAM_WORDMARK_ASPECT,
   MCPJAM_WORDMARK_DARK_DATA_URI,
 } from "./conformance-share-card-wordmark";
+import { fontFaceRule } from "./print-html";
 
 export const SHARE_CARD_WIDTH = 1200;
 export const SHARE_CARD_HEIGHT = 630;
@@ -70,10 +71,8 @@ export const SHARE_CARD_FONT_FACES = [
  * data URLs: the card is drawn as an image, which cannot fetch a font.
  */
 export function shareCardFontFaceCss(srcFor: (file: string) => string): string {
-  return SHARE_CARD_FONT_FACES.map(
-    ({ family, weight, file }) =>
-      `@font-face{font-family:"${family}";font-style:normal;font-weight:${weight};` +
-      `src:url(${JSON.stringify(srcFor(file))}) format("woff2");}`,
+  return SHARE_CARD_FONT_FACES.map((face) =>
+    fontFaceRule(face, srcFor(face.file)),
   ).join("");
 }
 

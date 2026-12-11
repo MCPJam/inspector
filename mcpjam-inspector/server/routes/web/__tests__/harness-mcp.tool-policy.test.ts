@@ -275,7 +275,7 @@ describe("harness MCP proxy tool policy", () => {
       "srv-a",
       "read_file",
       {},
-      { request: { signal: undefined } }
+      { request: { signal: undefined }, respectCancellationPolicy: true }
     );
   });
 
@@ -349,7 +349,7 @@ describe("harness MCP proxy tool policy", () => {
       "srv-a",
       "delete_repo",
       {},
-      { request: { signal: undefined } }
+      { request: { signal: undefined }, respectCancellationPolicy: true }
     );
   });
 });

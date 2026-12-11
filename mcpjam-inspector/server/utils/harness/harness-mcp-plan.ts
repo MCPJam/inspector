@@ -36,6 +36,7 @@ export const HARNESS_MCP_PLAN_REASONS = [
   "no host id",
   "no servers selected",
   "account routing",
+  "MCP request limits",
   "forwarding not admitted; configured route retained",
 ] as const;
 export type HarnessMcpPlanReason = (typeof HARNESS_MCP_PLAN_REASONS)[number];
@@ -60,6 +61,8 @@ export type HarnessMcpPlanFacts = {
   evalIterationId?: string;
   journeyRunId?: string;
   localExecution: boolean;
+  /** A Swarm launch paces this turn's MCP traffic, which only MCPJam's client does. */
+  mcpTrafficLimited?: boolean;
   /**
    * The adapter declares `mcpNativeDelivery: "web-connector"`: the vendor's
    * own app dials MCPJam's forwarding endpoint through a connector.
@@ -80,6 +83,12 @@ export type HarnessMcpPlan = {
   gaps: string[];
   reasons: HarnessMcpPlanReason[];
 };
+
+export function configuredHarnessMcpDelivery(
+  dispatch: Pick<AgentLoopDispatch, "mcpClient">,
+): HarnessMcpPlan["delivery"] {
+  return dispatch.mcpClient === "mcpjam" ? "host-tools" : "mcp-endpoint";
+}
 
 /** Hosted chat turns only: scenarios, evals, journeys and local runs never forward. */
 export function hostedForwardingSurface(facts: {
@@ -142,6 +151,7 @@ export function resolveHarnessMcpPlan(
   const surface = reasons.length === 0;
   refuse(facts.selectedServerCount === 0, "no servers selected");
   refuse(!configuredHarnessClient && facts.accountRouting, "account routing");
+  refuse(!!facts.mcpTrafficLimited, "MCP request limits");
   const candidate = reasons.length === 0;
   // Decided once, before anything is dispatched: a turn never moves to
   // another route after a call has gone out.
@@ -161,10 +171,9 @@ export function resolveHarnessMcpPlan(
         : undefined;
   return {
     upstream: forwardingKind === "pass-through" ? "harness" : "mcpjam",
-    delivery:
-      forwardingKind !== undefined || configuredHarnessClient
-        ? "mcp-endpoint"
-        : "host-tools",
+    delivery: forwardingKind !== undefined
+      ? "mcp-endpoint"
+      : configuredHarnessMcpDelivery(facts.dispatch),
     ...(forwardingKind !== undefined ? { forwardingKind } : {}),
     surface,
     candidate,

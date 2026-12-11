@@ -64,6 +64,8 @@ import {
   describeSwarmAttemptFailure,
   providerLabelForModelId,
 } from "./session-rate-limit";
+import { SwarmMcpTrafficNotice } from "./swarm-mcp-traffic-notice";
+import type { SwarmMcpTrafficServer } from "@/shared/swarm-launch";
 import {
   DEFAULT_PAGE_SIZE,
   SWARM_QUERIES,
@@ -737,12 +739,14 @@ export function NewSwarmRunningStep({
   onOpenSession,
   onRunsComplete,
   swarmRunId,
+  mcpTrafficServers,
 }: {
   projectId: string;
   organizationId?: string;
   runs: SwarmLaunchedRun[];
   /** The swarm run whose server launch a stop also stops, once the reply names it. */
   swarmRunId?: string | null;
+  mcpTrafficServers?: SwarmMcpTrafficServer[];
   /** The launch request is waiting for its answer: nothing can be left yet. */
   launching?: boolean;
   /**
@@ -1461,6 +1465,7 @@ export function NewSwarmRunningStep({
                   </Button>
                 </div>
               ) : null}
+              <SwarmMcpTrafficNotice servers={mcpTrafficServers} active={!allTerminal} />
               {missingPlannedClients.length > 0 ? (
                 <p
                   className="text-sm text-amber-700 dark:text-amber-300"
@@ -1471,7 +1476,7 @@ export function NewSwarmRunningStep({
                   {missingPlannedClients
                     .map((column) => clientLabel(column.key, column.label))
                     .join(" · ")}
-                  . These runs launched without that environment — leave and
+                  . These runs launched without that environment. Leave and
                   launch the swarm again to include it.
                 </p>
               ) : null}
@@ -1630,11 +1635,10 @@ export function NewSwarmRunningStep({
                   role="status"
                 >
                   <p className="font-medium">
-                    {bannerFailure.kind === "rate_limited"
-                      ? "No sessions completed successfully — requests were rate-limited."
-                      : bannerFailure.info.rerunnable
-                        ? "This run's authorization needs re-running."
-                        : "No sessions completed successfully."}
+                    {bannerFailure.kind !== "rate_limited" &&
+                    bannerFailure.info.rerunnable
+                      ? "This run's authorization needs re-running."
+                      : "No sessions completed successfully."}
                   </p>
                   {bannerFailure.causes.map((cause, index) => (
                     <p className="mt-0.5" key={index}>
@@ -1653,7 +1657,10 @@ export function NewSwarmRunningStep({
               {chrome === "wizard" ? (
                 <>
                   <SwarmRunningHero
-                    className={allTerminal ? "justify-end" : "justify-start"}
+                    className={cn(
+                      "pt-3",
+                      allTerminal ? "justify-end" : "justify-start",
+                    )}
                   />
                   <div className="flex items-center gap-3">
                     {startingGoals ? (

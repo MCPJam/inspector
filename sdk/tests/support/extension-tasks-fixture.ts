@@ -208,6 +208,12 @@ export interface ExtensionTasksMisbehavior {
   /** Serve a fabricated task for an unknown id instead of `-32602`. */
   answerUnknownTaskId?: boolean;
   /**
+   * Answer the FIRST `tasks/get` for each task with this JSON-RPC code, as a
+   * server does when it returns `CreateTaskResult` before the task is stored
+   * (`-32602` violates tasks.md:300). Later reads are answered normally.
+   */
+  firstGetErrorCode?: number;
+  /**
    * HTTP status of every `-32021` this fixture sends. 2026-07-28
    * basic/index.mdx:393 makes it `400 Bad Request` (the default); anything
    * else is the violation.
@@ -234,6 +240,12 @@ export interface ExtensionTasksMisbehavior {
    * is not an empty result at all (tasks.md:377).
    */
   updateAckOverride?: unknown;
+  /**
+   * Fail `tasks/update` below JSON-RPC: `"http-500"` answers HTTP 500 with a
+   * plain-text body, `"no-answer"` never answers. Either way the client gets
+   * no JSON-RPC error, so no error code.
+   */
+  updateTransportFailure?: "http-500" | "no-answer";
 }
 
 export interface ExtensionTasksFixtureOptions {
@@ -281,6 +293,25 @@ export interface ExtensionTasksFixtureOptions {
   /** Replaces the default tool set entirely when provided. */
   tools?: Record<string, ToolBehavior>;
   misbehave?: ExtensionTasksMisbehavior;
+  /**
+   * Answer a declared, task-filtered `subscriptions/listen` with an SSE
+   * stream: the acknowledgment, then `notifications`, then the closing
+   * result. Without it the fixture never opens a stream.
+   */
+  taskListenStream?: {
+    /** Notifications sent after the acknowledgment, each tagged with the subscription id. */
+    notifications?: { method: string; params?: Record<string, unknown> }[];
+    /** Leave the task ids out of the acknowledgment. */
+    acknowledgeWithoutTaskIds?: boolean;
+    /** Send nothing at all, and keep the stream open. */
+    silent?: boolean;
+    /** Keep the stream open after the notifications instead of closing it. */
+    keepOpen?: boolean;
+    /** Wait this long after the acknowledgment before sending the notifications. */
+    notificationsAfterMs?: number;
+    /** Answer the first declared listen with a 401, as an expired token would. */
+    unauthorizedFirst?: boolean;
+  };
   /** Task ids handed out, in order. Default `ext-task-1`, `ext-task-2`, … */
   taskIds?: string[];
 }
@@ -599,6 +630,8 @@ export async function serveExtensionTasksFixture(
 
   const received: ReceivedRequest[] = [];
   const store = new Map<string, TaskEntry>();
+  const refusedFirstGet = new Set<string>();
+  let declaredListens = 0;
   const order: string[] = [];
   const reservedIds = [...(options.taskIds ?? [])];
   let idCounter = 0;
@@ -872,6 +905,16 @@ export async function serveExtensionTasksFixture(
         // `-32602` on an unknown id is a MUST for `tasks/get` (tasks.md:794),
         // so this one is not configurable.
         const entry = requireTask(params?.taskId);
+        if (
+          misbehavior.firstGetErrorCode !== undefined &&
+          !refusedFirstGet.has(entry.taskId)
+        ) {
+          refusedFirstGet.add(entry.taskId);
+          throw new JsonRpcFailure(
+            misbehavior.firstGetErrorCode,
+            `Unknown task: ${entry.taskId}`
+          );
+        }
         advanceIfDue(entry);
         entry.pollsOnPhase += 1;
         return {
@@ -987,6 +1030,78 @@ export async function serveExtensionTasksFixture(
         return;
       }
 
+      const listenTaskIds = isRecord(message.params?.notifications)
+        ? message.params.notifications.taskIds
+        : undefined;
+      if (
+        options.taskListenStream &&
+        message.method === "subscriptions/listen" &&
+        Array.isArray(listenTaskIds) &&
+        declaresTasksExtension(message.params)
+      ) {
+        const stream = options.taskListenStream;
+        declaredListens += 1;
+        if (stream.unauthorizedFirst && declaredListens === 1) {
+          res
+            .writeHead(401, {
+              "www-authenticate": 'Bearer error="invalid_token"',
+            })
+            .end();
+          return;
+        }
+        const meta = { "io.modelcontextprotocol/subscriptionId": message.id };
+        const write = (body: Record<string, unknown>) =>
+          res.write(
+            `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", ...body })}\n\n`
+          );
+        res.writeHead(200, {
+          "content-type": "text/event-stream",
+          "mcp-protocol-version": supportedVersions[0],
+        });
+        res.flushHeaders();
+        if (stream.silent) return;
+        write({
+          method: "notifications/subscriptions/acknowledged",
+          params: {
+            notifications: stream.acknowledgeWithoutTaskIds
+              ? {}
+              : { taskIds: listenTaskIds },
+            _meta: meta,
+          },
+        });
+        const rest = () => {
+          // The client may have closed the stream while the notifications waited.
+          if (res.destroyed) return;
+          for (const note of stream.notifications ?? []) {
+            write({
+              method: note.method,
+              params: { ...note.params, _meta: meta },
+            });
+          }
+          if (stream.keepOpen) return;
+          write({
+            id: message.id,
+            result: { resultType: "complete", _meta: meta },
+          });
+          res.end();
+        };
+        if (stream.notificationsAfterMs)
+          setTimeout(rest, stream.notificationsAfterMs);
+        else rest();
+        return;
+      }
+
+      if (
+        message.method === "tasks/update" &&
+        misbehavior.updateTransportFailure
+      ) {
+        if (misbehavior.updateTransportFailure === "http-500")
+          res
+            .writeHead(500, { "content-type": "text/plain" })
+            .end("update broke");
+        return;
+      }
+
       let payload: Record<string, unknown>;
       let status = 200;
       try {
@@ -1049,6 +1164,15 @@ export async function serveExtensionTasksFixture(
     },
     misbehave: (patch) => Object.assign(misbehavior, patch),
     close: () =>
-      new Promise<void>((resolve) => httpServer.close(() => resolve())),
+      new Promise<void>((resolve) => {
+        httpServer.close(() => resolve());
+        // A listen stream kept open, or an update never answered, would
+        // otherwise hold the server up.
+        if (
+          options.taskListenStream ||
+          misbehavior.updateTransportFailure === "no-answer"
+        )
+          httpServer.closeAllConnections();
+      }),
   };
 }

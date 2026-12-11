@@ -25,6 +25,7 @@ export interface LocalHarnessSessionRecord {
   /** Opaque ids only — this record is read by telemetry and a stop-all route. */
   runtimeId: string;
   workspaceGrantId: string;
+  grantId?: string;
   userId?: string;
   projectId?: string;
   /** The broker run id, for revoking the lease server-side. */
@@ -338,7 +339,31 @@ export async function stopLocalHarnessWorkspace(workspaceGrantId: string): Promi
   return stopped;
 }
 
-export async function stopLocalHarnessProject(userId: string, projectId?: string): Promise<void> {
-  const records = new Set([...sessions.values(), ...unstopped].filter(record => record.userId === userId && (projectId === undefined || record.projectId === projectId)));
+async function stopMemberSessions(
+  userId: string,
+  matches: (record: LocalHarnessSessionRecord) => boolean,
+): Promise<void> {
+  const records = new Set(
+    [...sessions.values(), ...unstopped].filter(
+      (record) => record.userId === userId && matches(record),
+    ),
+  );
   await Promise.all([...records].filter(claimRecord).map(endRecord));
+}
+
+export function stopLocalHarnessProject(
+  userId: string,
+  projectId?: string,
+): Promise<void> {
+  return stopMemberSessions(
+    userId,
+    (record) => projectId === undefined || record.projectId === projectId,
+  );
+}
+
+export function stopLocalHarnessGrant(
+  userId: string,
+  grantId: string,
+): Promise<void> {
+  return stopMemberSessions(userId, (record) => record.grantId === grantId);
 }

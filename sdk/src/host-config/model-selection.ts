@@ -14,7 +14,8 @@
  *    a sealed secret handle or a vault id. Unknown keys are rejected at every
  *    level, so a secret-bearing field (`apiKey`, `headers`, …) can never be
  *    stored alongside one.
- *  - `source: "hosted"` has no `connectionRef`; `"org"` requires
+ *  - `source: "hosted"` and `"account"` have no `connectionRef`, and
+ *    `"account"` has `fallback.provider: "none"`; `"org"` requires
  *    `connectionRef.kind === "orgProvider"`; `"local"` requires
  *    `connectionRef.kind === "localProvider"`.
  *  - `modelId` is the canonical `provider/model` id (canonical spellings such
@@ -31,8 +32,12 @@
 
 // ── Types ────────────────────────────────────────────────────────────────
 
-/** Whose credentials pay for and serve the call. */
-export const MODEL_SELECTION_SOURCES = ["hosted", "org", "local"] as const;
+/**
+ * Whose credentials pay for and serve the call. `account` is the runtime's
+ * own account with its vendor (a Cursor key, a signed-in claude.ai): MCPJam
+ * holds no key for it, so it has no connection and never falls back.
+ */
+export const MODEL_SELECTION_SOURCES = ["hosted", "org", "local", "account"] as const;
 export type ModelSelectionSource = (typeof MODEL_SELECTION_SOURCES)[number];
 
 /**
@@ -93,7 +98,7 @@ export type ModelSelection = {
   /** Canonical `provider/model` id. */
   modelId: string;
   source: ModelSelectionSource;
-  /** Required for `org` / `local`, absent for `hosted`. */
+  /** Required for `org` / `local`, absent for `hosted` / `account`. */
   connectionRef?: ModelConnectionRef;
   /** Deployment / native id where it is not derivable from the canonical id
    *  (Azure deployment name, Bedrock inference profile, custom provider). */
@@ -475,7 +480,7 @@ export function validateModelSelection(
       message:
         value.source === "legacy"
           ? '"legacy" is read-only: a legacy selection is never saved'
-          : 'must be "hosted", "org" or "local"',
+          : 'must be "hosted", "org", "local" or "account"',
     });
   }
 
@@ -483,11 +488,11 @@ export function validateModelSelection(
     value.connectionRef === undefined
       ? undefined
       : readConnectionRef(value.connectionRef, issues);
-  if (source === "hosted" && value.connectionRef !== undefined) {
+  if ((source === "hosted" || source === "account") && value.connectionRef !== undefined) {
     issues.push({
       path: "connectionRef",
       code: "connection_ref_mismatch",
-      message: 'must be absent when source is "hosted"',
+      message: `must be absent when source is "${source}"`,
     });
   } else if (source === "org" || source === "local") {
     const expectedKind = source === "org" ? "orgProvider" : "localProvider";
@@ -523,6 +528,13 @@ export function validateModelSelection(
       ? undefined
       : readSettings(value.settings, issues);
   const fallback = readFallback(value.fallback, issues);
+  if (source === "account" && fallback !== undefined && fallback.provider !== "none") {
+    issues.push({
+      path: "fallback.provider",
+      code: "invalid_value",
+      message: 'must be "none" when source is "account" (no other account can stand in)',
+    });
+  }
 
   if (issues.length > 0) return { ok: false, issues };
 
@@ -615,7 +627,7 @@ export function isLegacySelection(
 /**
  * Stable row key: `${source}:${connection}:${modelId}` where `connection` is
  * the org provider id, the local `providerKey[:customProviderName]`, or `""`
- * (hosted / legacy). Two rows for the same model id through different
+ * (hosted / account / legacy). Two rows for the same model id through different
  * connections get different keys, so pickers never collapse them.
  *
  * Every variable part is `encodeURIComponent`-encoded, so a `:` inside an id,

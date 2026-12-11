@@ -3,6 +3,7 @@ import type { RequestedModelSelection } from "@mcpjam/sdk/browser";
 import type { ModelDefinition } from "./types";
 import type { EventToolsSnapshot } from "./event-agent-tools";
 import type { EventAtTurn } from "./event-at-turn";
+import type { AppMessageAtTurn } from "./app-message-at-turn";
 import type {
   McpToolResultImageRenderingPolicy,
   ModelReasoningEffort,
@@ -222,6 +223,11 @@ export interface ChatV2Request {
    * `turn_start`; it changes nothing about what the model sees.
    */
   eventAtTurn?: EventAtTurn;
+  /**
+   * The MCP App whose `ui/message` started this turn. Recorded on the turn
+   * trace for export only; it changes nothing about what the model sees.
+   */
+  appMessageAtTurn?: AppMessageAtTurn;
   /**
    * SEP-1865 `ui/update-model-context` snapshots for the next model turn.
    *

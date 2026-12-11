@@ -1326,6 +1326,7 @@ function RunSessionsView({
               threadId={detailSession.id}
               shareTarget={{
                 projectId: detailSession.projectId,
+                resourceType: "swarm session",
                 resourceName: `${detailSession.visitorDisplayName ?? detailSession.personaLabel ?? "Swarm"} session`,
                 path: buildSwarmPath(runId, {
                   tab: "sessions",

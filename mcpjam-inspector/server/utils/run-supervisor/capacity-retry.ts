@@ -6,8 +6,8 @@
  *   Playground   (`control-plane-client.ts`)  retry only `503 && at_capacity`;
  *                unbounded attempts inside a 10-minute deadline; no jitter;
  *                delay `max(30s, Retry-After)` doubling to 5 min; 30s an attempt.
- *   Swarm        (`swarm-sandbox.ts`)         retry 503s within the caller's
- *                run budget/signal; cap status-0 transport errors at five
+ *   Swarm        (`swarm-sandbox.ts`)         retry typed capacity refusals for
+ *                at most ten minutes; cap other 503s and transport errors at five
  *                attempts; jittered `4s·2^(n-1)` capped at 45s; honor
  *                `Retry-After`; 30s an attempt.
  *   Eval sandbox (PR 2, new)                  retry `503 && at_capacity`;
@@ -167,7 +167,7 @@ export const EVAL_SANDBOX_CAPACITY_POLICY = {
   jitter: defaultJitter,
 } as const satisfies CapacityRetryBudget;
 
-/** Typed Swarm capacity waits share the run budget; other transients stay capped. */
+/** Typed Swarm capacity waits have a wall-clock cap; other transients also have an attempt cap. */
 export const SWARM_SANDBOX_CAPACITY_POLICY = {
   shouldRetry: (result: { status?: number }) =>
     result.status === 503 || result.status === 0,
