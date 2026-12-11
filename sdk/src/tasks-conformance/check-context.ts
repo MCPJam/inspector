@@ -15,6 +15,8 @@ export interface TaskCheckContext {
   wire: TasksWire;
   inputSnapshots: Record<string, unknown>[];
   repeatedInputKeys?: string[];
+  /** Answered keys that later held another request, which stopped the poll. */
+  changedInputKeys?: string[];
   legacyCreatedTask?: Record<string, unknown>;
   finalTask?: Record<string, unknown>;
   createdTaskId?: string;
@@ -27,6 +29,8 @@ export interface TaskCheckContext {
   serverId: string;
   inputRequiredTask?: Record<string, unknown>;
   inputLeg?: InputRequiredLeg;
+  /** A later `tasks/update` the server rejected after an earlier answer went in. It stopped the poll. */
+  rejectedInputLeg?: InputRequiredLeg;
   /**
    * Every key a `tasks/update` of this run delivered, from all its updates.
    * `inputLeg` holds one update only: a later one with a bad ack replaces it.
