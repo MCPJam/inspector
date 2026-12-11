@@ -101,6 +101,12 @@ const stamped = (span: string) => {
     },
   };
 };
+/** A `roots/list` under `name`: its `params` are optional, so it has none. */
+const ROOTS = { name: { method: "roots/list" } };
+/** The same `roots/list`, with only a `traceparent` in `params._meta`. */
+const TRACED_ROOTS = {
+  name: { ...ROOTS.name, params: { _meta: { traceparent: "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01" } } },
+};
 /** A second question, under its own key. */
 const CONFIRM = {
   method: "elicitation/create",
@@ -275,6 +281,12 @@ describe("the record the input key checks read", () => {
     // Any other change in params is still another request.
     const asked = (message: string) => ({ name: { ...(FIRST.name as object), params: { message } } });
     expect(findInputKeyProblems([read(asked("a")), read(asked("b"))]).swapped).toMatchObject({ key: "name" });
+  });
+
+  it("reads a roots/list with no params, with {} and with only params._meta as one request", () => {
+    const findings = findInputKeyProblems([read(ROOTS), answered, read(TRACED_ROOTS), read({ name: { ...ROOTS.name, params: {} } })]);
+    expect(findings.swapped).toBeUndefined();
+    expect(findings.reused).toBeUndefined();
   });
 
   it("names the keys the last read waits on that no answer went to", () => {
@@ -646,6 +658,19 @@ describe("what the input key checks compare, and when the run stops", () => {
       DONE,
     ];
     const results = await run(phases, ids, answers);
+    for (const id of ids) {
+      expect([id, grade(results.get(id)), results.get(id)?.error?.message]).toEqual([id, "passed", undefined]);
+    }
+  });
+
+  it("passes, and reads on to the result, when an answered roots/list with no params shows again with only params._meta", async () => {
+    const ids: MCPTasksCheckId[] = [ONE_REQUEST, NOT_REUSED, UNIQUE, "tasks-inline-result"];
+    const phases: TaskPhase[] = [
+      waits(ROOTS),
+      { status: "input_required", pollIntervalMs: 5, polls: 4, extra: { inputRequests: TRACED_ROOTS } },
+      DONE,
+    ];
+    const results = await run(phases, ids, { inputResponses: { name: { roots: [] } } });
     for (const id of ids) {
       expect([id, grade(results.get(id)), results.get(id)?.error?.message]).toEqual([id, "passed", undefined]);
     }

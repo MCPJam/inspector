@@ -49,7 +49,9 @@ export type InputKeyEvent =
  * Whether two requests shown under one key are the same request. Key order
  * does not count, and neither does `params._meta`: it is metadata about the
  * message, not part of the question, and a server may stamp it fresh on every
- * `tasks/get` (a new `traceparent`, say) while it asks the same thing.
+ * `tasks/get` (a new `traceparent`, say) while it asks the same thing. So a
+ * request with no `params` (they are optional on `roots/list`), with `{}` or
+ * with only `_meta` is one request.
  */
 export function sameInputRequest(a: unknown, b: unknown): boolean {
   return canonical(withoutRequestMeta(a)) === canonical(withoutRequestMeta(b));
@@ -57,9 +59,9 @@ export function sameInputRequest(a: unknown, b: unknown): boolean {
 
 function withoutRequestMeta(request: unknown): unknown {
   if (!isRecord(request) || !isRecord(request.params)) return request;
-  if (!Object.hasOwn(request.params, "_meta")) return request;
   const { _meta: _ignored, ...params } = request.params;
-  return { ...request, params };
+  const { params: _params, ...rest } = request;
+  return Object.keys(params).length > 0 ? { ...rest, params } : rest;
 }
 
 /** The run's `tasks/get` answers and acknowledged answers for one task, in order. */
