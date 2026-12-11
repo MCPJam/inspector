@@ -213,6 +213,9 @@ describe("SwarmSessionsMetricStrip", () => {
         ? "metric-sparkline-latency"
         : `swarm-metric-sparkline-${metric}`;
       const chart = screen.getByTestId(testId);
+      vi.spyOn(chart, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(0, 0, 120, 24),
+      );
       fireEvent.mouseMove(chart, { clientX: 0 });
       expect(
         within(chart).getByTestId("metric-sparkline-tooltip-value").closest(".bottom-full"),
