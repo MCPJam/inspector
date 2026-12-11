@@ -1,4 +1,7 @@
 import { MCPClientManager } from "@mcpjam/sdk";
+import { createServer, request } from "node:http";
+import { once } from "node:events";
+import { randomUUID } from "node:crypto";
 import { refreshForwardingBridge } from "../bridge-refresh.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocketServer } from "ws";
@@ -125,7 +128,7 @@ async function configuredSessionServers(
         turnId: "turn",
       },
     });
-    return buildHarnessProxyMcpJson(inputs).mcpServers;
+    return buildHarnessProxyMcpJson(inputs.servers).mcpServers;
   } finally {
     vi.stubGlobal("fetch", originalFetch);
     vi.unstubAllEnvs();
@@ -189,6 +192,7 @@ describe("Claude forwarding refresh", () => {
       "q",
       "start",
       "mcpServers",
+      "pausedMcpRelay",
       `let mcpjamRefreshNativeMcp; ${patched.slice(begin, end)} return mcpjamRefreshNativeMcp;`,
     );
     const refresh = createRefresh(
@@ -291,6 +295,7 @@ describe("Claude forwarding refresh", () => {
       "q",
       "start",
       "mcpServers",
+      "pausedMcpRelay",
       `let mcpjamRefreshNativeMcp; ${patched.slice(begin, end)} return mcpjamRefreshNativeMcp;`,
     );
     const mcpServerStatus = vi.fn(async (): Promise<Array<{ name: string; status: string }>> =>
@@ -377,6 +382,82 @@ describe("Claude forwarding refresh", () => {
       errors: { server: "connection failed" },
     });
     await expect(refresh(servers)).rejects.toThrow("MCP refresh failed");
+  });
+  it("uses the current lease for a request from the transport captured before approval", async () => {
+    const target = createServer((req, res) => {
+      const status = req.headers["x-mcpjam-proxy-token"] === "mcpjps3.approval" ? 200 : 401;
+      if (status === 200) writes++;
+      res.writeHead(status).end();
+    });
+    let writes = 0;
+    target.listen(0, "127.0.0.1");
+    await once(target, "listening");
+    const address = target.address();
+    if (!address || typeof address === "string") throw new Error("Missing test port");
+
+    const makeConfig = (turn: string) => ({
+      server: {
+        type: "http",
+        url: `https://relay.test/mcp?k=test&mcpjam-scope-step-up-correlation=${turn}`,
+        headers: {
+          "X-MCPJam-Proxy-Token": `mcpjps3.${turn}`,
+          "X-MCPJam-Scope-Step-Up-Correlation": turn,
+        },
+      },
+    });
+    const initial = makeConfig("paused");
+    const bootstrap = await createHostedClaudeCodeHarness().getBootstrap?.();
+    const source = bootstrap?.files.find((file) => file.path.endsWith("/bridge.mjs"))?.content;
+    if (!source) throw new Error("Missing installed bridge");
+    const patched = patchClaudeForwardingResume(source);
+    const queryStart = patched.indexOf("  const pausedMcpRelay = await");
+    const queryEnd = patched.indexOf("  let q;", queryStart);
+    const helperStart = patched.indexOf("async function mcpjamOpenPausedMcpRelay");
+    const helperEnd = patched.indexOf("var mcpjamRefreshNativeMcp;", helperStart);
+    const open = new Function(
+      "forward",
+      "createHttpServer",
+      "newUUID",
+      "mcpServers",
+      `return (async () => { ${patched.slice(helperStart, helperEnd)
+        .replace('import("node:https")', "Promise.resolve({ request: forward })")
+        .replace('import("node:http")', "Promise.resolve({ createServer: createHttpServer })")
+        .replace('import("node:crypto")', "Promise.resolve({ randomUUID: newUUID })")}
+        ${patched.slice(queryStart, queryEnd)}
+        return pausedMcpRelay; })();`,
+    );
+    const native = { ...initial };
+    const relay = helperStart < 0 ? undefined : await open(
+      (_url: string, options: Parameters<typeof request>[1], callback: Parameters<typeof request>[2]) =>
+        request(`http://127.0.0.1:${address.port}`, options, callback),
+      createServer,
+      randomUUID,
+      native,
+    );
+    const captured = native.server;
+    const begin = patched.indexOf("  const refreshNativeMcp = async (servers) => {");
+    const end = patched.indexOf("  gracefulAbort = () => {", begin);
+    const setMcpServers = vi.fn(async () => ({ errors: {} }));
+    const create = new Function(
+      "q", "start", "mcpServers", "pausedMcpRelay",
+      `let mcpjamRefreshNativeMcp; ${patched.slice(begin, end)} return mcpjamRefreshNativeMcp;`,
+    );
+    try {
+      const refresh = create(
+        { setMcpServers, mcpServerStatus: async () => [{ name: "server", status: "connected" }] },
+        { mcpServers: initial }, native, relay,
+      );
+      expect(writes).toBe(0);
+      await refresh(makeConfig("approval"));
+      const destination = relay ? captured.url : `http://127.0.0.1:${address.port}`;
+      const result = await fetch(destination, { method: "POST", headers: captured.headers });
+      expect(result.status).toBe(200);
+      expect(writes).toBe(1);
+    } finally {
+      relay?.close();
+      target.closeAllConnections();
+      await new Promise<void>((resolve) => target.close(() => resolve()));
+    }
   });
   it.each([false, true])(
     "never respawns a paused query after refresh, restricted=%s",

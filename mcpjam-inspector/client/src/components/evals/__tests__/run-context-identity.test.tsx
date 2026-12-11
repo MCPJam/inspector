@@ -393,13 +393,13 @@ describe("group header counts CONTEXTS, not run rows", () => {
 describe("getEnvironmentConflictMessage", () => {
   it("recognises the environment-drift 409 and returns its readable message", () => {
     const error = Object.assign(
-      new Error("Environment changed — retry the run."),
+      new Error("The environment changed. Retry the run."),
       {
         code: "ENVIRONMENT_REVISION_CONFLICT",
       }
     );
     expect(getEnvironmentConflictMessage(error)).toBe(
-      "Environment changed — retry the run."
+      "The environment changed. Retry the run."
     );
   });
 

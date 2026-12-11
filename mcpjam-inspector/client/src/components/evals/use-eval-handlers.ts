@@ -8,7 +8,10 @@ import {
 } from "@/components/evaluate/tour/tour-attribution";
 import { toast } from "sonner";
 import { convexErrMessage } from "@/lib/convex-error";
-import { withLaunchReason } from "@/lib/eval-launch-reason";
+import {
+  EvalServerConnectionError,
+  withLaunchReason,
+} from "@/lib/eval-launch-reason";
 import { aiLaunchRefusalSentence } from "@/lib/ai-launch-problems";
 import { track } from "@/lib/analytics";
 import { isMCPJamProvidedModel } from "@/shared/types";
@@ -35,7 +38,8 @@ import { useProjectEnvironments } from "@/hooks/useProjectEnvironments";
 import { useEnvironmentLabelContext } from "@/components/project-environments/use-environment-label-context";
 import { disambiguateLabels, environmentLabel } from "@/lib/environment-label";
 import { draftTestCaseId } from "./draft-test-case";
-import { isModelFree, promptTurnsToSteps } from "@/shared/steps";
+import { isModelFree } from "@/shared/steps";
+import { caseStepsForRun } from "@/lib/evals/case-run-steps";
 import type { useEvalMutations } from "./use-eval-mutations";
 import { authFetch } from "@/lib/session-token";
 import {
@@ -178,6 +182,18 @@ export function formatEnsureServersReadyError(
   }
 
   return `Unable to prepare the required servers to ${actionLabel}.`;
+}
+
+function suiteServerConnectionError(
+  readiness: EnsureServersReadyResult,
+  projectServers: RemoteServer[] | undefined,
+) {
+  return new EvalServerConnectionError(
+    formatEnsureServersReadyError(readiness, "run this suite", projectServers),
+    readiness.missingServerNames.length
+      ? []
+      : [...readiness.failedServerNames, ...readiness.reauthServerNames],
+  );
 }
 
 export function normalizeSuiteServerRefs(
@@ -495,11 +511,7 @@ export function useEvalHandlers({
         // run as an empty-prompt LLM case). The sentinel model/provider strings
         // satisfy the wire schema; the server runs them model-free (routing on
         // the `toolCall` steps).
-        const caseSteps = Array.isArray(testCase.steps)
-          ? testCase.steps
-          : promptTurnsToSteps(
-              Array.isArray(testCase.promptTurns) ? testCase.promptTurns : [],
-            );
+        const caseSteps = caseStepsForRun(testCase);
         if (isModelFree(caseSteps)) {
           if (caseSteps.length === 0) {
             probesSkippedMissingConfig++;
@@ -895,6 +907,8 @@ export function useEvalHandlers({
             });
             return;
           } else {
+            if (options?.throwOnFailure)
+              throw suiteServerConnectionError(readiness, projectServers);
             if (options?.stayOnPage)
               throw new Error(
                 formatEnsureServersReadyError(
@@ -997,13 +1011,7 @@ export function useEvalHandlers({
             ensureServersReady,
           });
           if (blocked)
-            throw new Error(
-              formatEnsureServersReadyError(
-                blocked,
-                "run this suite",
-                projectServers,
-              ),
-            );
+            throw suiteServerConnectionError(blocked, projectServers);
         }
 
         // Local guests authenticate via this body token (the guest bearer);
@@ -1327,7 +1335,8 @@ export function useEvalHandlers({
           const message = policyRefusal ?? launchMessage;
           if (options?.stayOnPage || options?.throwOnFailure) {
             toast.dismiss(runStartedToastId);
-            throw policyRefusal ? error : withLaunchReason(new Error(message), error);
+            if (policyRefusal || error instanceof EvalServerConnectionError) throw error;
+            throw withLaunchReason(new Error(message), error);
           }
           toast.error(message, { id: runStartedToastId });
         }

@@ -102,6 +102,8 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
   "get /models": "listModels",
   "get /organizations": "listOrganizations",
   "get /me/features": "getMyFeatures",
+  "get /report-preferences": "getReportPreferences",
+  "patch /report-preferences": "updateReportPreferences",
   "get /chat-sessions": "listChatSessions",
 
   // Registry (directory + curated cards)
@@ -143,9 +145,26 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
   "post /projects/{projectId}/mock-servers/{mockId}/runs": "openMockRun",
   "post /projects/{projectId}/mock-servers/{mockId}/runs/{runId}/reset": "resetMockRun",
   "post /projects/{projectId}/mock-servers/{mockId}/runs/{runId}/close": "closeMockRun",
+  "get /projects/{projectId}/mock-servers/{mockId}/sign-ins": "listMockSignIns",
+  "post /projects/{projectId}/mock-servers/{mockId}/sign-ins/{signInId}/expire": "expireMockSignIn",
+  "post /projects/{projectId}/mock-servers/{mockId}/sign-ins/{signInId}/end": "endMockSignIn",
   "get /projects/{projectId}/mock-servers/{mockId}/forwarding-policy": "getMockForwardingPolicy",
   "get /projects/{projectId}/mock-forwarding-policy": "getMockForwardingPolicy",
   "put /projects/{projectId}/mock-forwarding-policy": "setMockForwardingPolicy",
+  "get /projects/{projectId}/eval-runs/{runId}/review-queue": "getReviewQueue",
+  "get /projects/{projectId}/session-notes": "listSessionNotes",
+  "post /projects/{projectId}/session-notes": "addSessionNote",
+  "patch /projects/{projectId}/session-notes/{noteId}": "updateSessionNote",
+  "delete /projects/{projectId}/session-notes/{noteId}": "removeSessionNote",
+  "post /projects/{projectId}/eval-runs/{runId}/review-findings": "proposeReviewFindings",
+  "get /projects/{projectId}/review-findings": "listReviewFindings",
+  "post /projects/{projectId}/climbs": "startClimb",
+  "get /projects/{projectId}/climbs": "listClimbs",
+  "get /projects/{projectId}/climbs/{climbId}": "getClimb",
+  "get /projects/{projectId}/climbs/{climbId}/changes": "getClimbChanges",
+  "post /projects/{projectId}/climbs/{climbId}/stop": "stopClimb",
+  "post /projects/{projectId}/climbs/{climbId}/rounds": "submitClimbRound",
+  "post /projects/{projectId}/reports/{reportId}/export": "exportReport",
   "get /projects/{projectId}/servers/{serverId}/revisions":
     "listServerRevisions",
   "get /projects/{projectId}/servers/{serverId}/revisions/{revisionNumber}":
@@ -514,6 +533,14 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
     "dismissSwarmFinding",
   "post /projects/{projectId}/journey-findings/{findingId}/undismiss":
     "undismissSwarmFinding",
+  // Evaluation reports (beta).
+  "get /report-event-status": "getReportEventStatus",
+  "post /projects/{projectId}/reports/{reportId}/event-subscriptions": "subscribeReportEvents",
+  "post /projects/{projectId}/reports/{reportId}/event-subscriptions/unsubscribe": "unsubscribeReportEvents",
+  "post /projects/{projectId}/reports": "createReport",
+  "get /projects/{projectId}/reports": "listReports",
+  "get /projects/{projectId}/reports/{reportId}": "getReport",
+  "post /projects/{projectId}/reports/{reportId}/continue": "continueReport",
   "post /projects/{projectId}/eval-runs/{runId}/insights":
     "requestEvalRunInsights",
   "delete /projects/{projectId}/eval-runs/{runId}/insights":
@@ -537,12 +564,15 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
   "get /projects/{projectId}/swarm-runs/{swarmRunId}": "getSwarmRun",
   "get /projects/{projectId}/swarm-runs/{swarmRunId}/sessions":
     "listSwarmRunSessions",
+  "get /projects/{projectId}/tool-errors": "getToolErrors",
   // Launching, planning, stopping and resuming a whole swarm run.
   "post /projects/{projectId}/swarm-runs": "launchSwarmRun",
   "post /projects/{projectId}/swarm-runs/plan": "planSwarmRun",
   "post /projects/{projectId}/swarm-runs/{swarmRunId}/stop": "stopSwarmRun",
   "post /projects/{projectId}/swarm-runs/{swarmRunId}/resume":
     "resumeSwarmRun",
+  "post /projects/{projectId}/swarm-runs/{swarmRunId}/judge":
+    "requestSwarmRunJudge",
   // The DEPRECATED `/waves` aliases, each on its own client method calling
   // its own old route.
   "get /projects/{projectId}/waves/{waveId}/insights": "getWaveInsights",
@@ -618,6 +648,8 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
   "post /chat-sessions/messages": "sendChatMessage",
   "get /chat-sessions/turns/{turnId}/approvals": "getChatTurnApprovals",
   "post /chat-sessions/turns/{turnId}/approvals": "respondToChatTurnApproval",
+  "get /chat-sessions/turns/{turnId}/inputs": "getChatTurnInputs",
+  "post /chat-sessions/turns/{turnId}/inputs": "respondToChatTurnInput",
   "get /chat-sessions/{sessionId}": "getChatSession",
   "get /chat-sessions/{sessionId}/trace": "getChatSessionTrace",
   // Session exports

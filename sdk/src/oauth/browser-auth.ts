@@ -230,20 +230,18 @@ function applyClientAuthentication(
   }
 }
 
-async function parseErrorResponse(input: Response | string): Promise<Error> {
-  const statusCode = input instanceof Response ? input.status : undefined;
-  const body = input instanceof Response ? await input.text() : input;
+async function parseErrorResponse(response: Response): Promise<Error> {
+  const body = await response.text();
 
   try {
     const parsed = JSON.parse(body) as OAuthErrorResponse;
     const message =
       parsed.error_description ||
       parsed.error ||
-      `${statusCode ? `HTTP ${statusCode}: ` : ""}OAuth request failed`;
+      `HTTP ${response.status}: OAuth request failed`;
     return new OAuthResponseError(message, parsed.error, parsed.error_uri);
   } catch (error) {
-    const prefix = statusCode ? `HTTP ${statusCode}: ` : "";
-    return new Error(`${prefix}Invalid OAuth error response: ${body}`);
+    return new Error(`HTTP ${response.status}: Invalid OAuth error response: ${body}`);
   }
 }
 
@@ -441,7 +439,7 @@ function prepareAuthorizationCodeRequest(
   });
 }
 
-async function executeTokenRequest(
+export async function executeTokenRequest(
   authorizationServerUrl: string | URL,
   {
     metadata,

@@ -161,7 +161,7 @@ describe("unavailable reasons explain themselves", () => {
     for (const [name, contains] of [
       ["snapshotMissing", "stored no tool snapshot"],
       ["partialCapture", "not zero, they are unmeasured"],
-      ["setupNotObserved", "unmeasured — not failed"],
+      ["setupNotObserved", "connect and discovery were not measured"],
     ] as const) {
       expect(unavailableReasonCopy(documents[name]!)).toContain(contains);
     }

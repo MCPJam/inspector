@@ -94,9 +94,9 @@ describe("runtime-chosen sentinels", () => {
     expect(runtimeChosenModelSentinelName("cursor/auto")).toBe("Cursor Auto");
   });
 
-  it("names the web clients' models after the clients, whose sites pick them", () => {
+  it("names the web clients' default models: Claude web's fixed model, ChatGPT web's site pick", () => {
     expect(runtimeChosenModelSentinelName("claude-web/default")).toBe(
-      "Claude web",
+      "Claude web (Sonnet 5.5)",
     );
     expect(runtimeChosenModelSentinelName("chatgpt-web/default")).toBe(
       "ChatGPT web",

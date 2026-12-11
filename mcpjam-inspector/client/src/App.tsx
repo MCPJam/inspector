@@ -52,7 +52,7 @@ import {
 } from "./lib/guest-session";
 import { HomeTab } from "./components/HomeTab";
 import { ServersTab } from "./components/ServersTab";
-import { ToolsTab } from "./components/ToolsTab";
+import { ProjectScopedToolsTab } from "./components/tools/ProjectScopedToolsTab";
 import { ResourcesTab } from "./components/ResourcesTab";
 import { PromptsTab } from "./components/PromptsTab";
 import { SkillsTab } from "./components/SkillsTab";
@@ -76,6 +76,8 @@ import {
 } from "./hooks/useProjects";
 import { ProjectEnvironmentsRoute } from "./components/project-environments/ProjectEnvironmentsRoute";
 import { SessionsPanel } from "./components/sessions/SessionsPanel";
+import { ClimbsRoute } from "./components/climbs/ClimbsRoute";
+import { ReportsRoute } from "./components/reports/ReportsRoute";
 import { SettingsTab } from "./components/SettingsTab";
 import { ApiKeysRoute } from "./components/settings/ApiKeysRoute";
 import { GithubChecksRoute } from "./components/settings/GithubChecksRoute";
@@ -243,6 +245,7 @@ import LoadingScreen from "./components/LoadingScreen";
 import { StartupScreen } from "./components/startup/StartupScreen";
 import { OccupationGate } from "./components/signup/OccupationGate";
 import { Header } from "./components/Header";
+import { useChecklistChromeStore } from "./components/home/checklist/checklist-chrome-store";
 import { ThemePreset } from "./types/preferences/theme";
 import type {
   ActiveServerSelectorProps,
@@ -765,6 +768,10 @@ function NoRouterRouteBody({ activeTab }: { activeTab: string }) {
       return <EnvironmentsRoute />;
     case "sessions":
       return <SessionsRoute />;
+    case "climbs":
+      return <ClimbsRoute />;
+    case "reports":
+      return <ReportsRoute />;
     case "playground":
       return <PlaygroundRoute />;
     case "support":
@@ -1609,14 +1616,20 @@ export function RegistryRoute() {
 }
 
 export function ToolsRoute() {
-  const { selectedMCPConfig, selectedServerEntry, appState, activeHost } =
-    useAppRouteContext();
+  const {
+    convexProjectId,
+    selectedMCPConfig,
+    selectedServerEntry,
+    appState,
+    activeHost,
+  } = useAppRouteContext();
   const prefHostStyle = usePreferencesStore((state) => state.hostStyle);
   const hostStyle = activeHost?.hostStyle ?? prefHostStyle;
   return (
     <ActiveHostCapsResolverScope activeHost={activeHost} hostStyle={hostStyle}>
       <div className="h-full overflow-hidden">
-        <ToolsTab
+        <ProjectScopedToolsTab
+          projectId={convexProjectId ?? null}
           serverConfig={selectedMCPConfig}
           serverName={appState.selectedServer}
           server={selectedServerEntry ?? undefined}
@@ -1825,8 +1838,12 @@ export function ConformanceRoute() {
 }
 
 export function ConformanceRunDetailRoute() {
-  const { convexProjectId, isAuthenticated, appState, ensureServersReady } =
-    useAppRouteContext();
+  const {
+    convexProjectId,
+    isAuthenticated,
+    projectServers,
+    ensureServersReady,
+  } = useAppRouteContext();
   const { serversById, serversByName, isLoading, isBootstrapping } =
     useProjectServers({
       isAuthenticated,
@@ -1863,7 +1880,8 @@ export function ConformanceRunDetailRoute() {
               loaded: true,
               inputs: inputsByServer,
               load: loadDefaults,
-              servers: appState.servers,
+              // Runtime entries drop saved auth flags, which CI export needs.
+              servers: projectServers,
               connect: async (name, options) => {
                 const result = await ensureServersReady(
                   [name],
@@ -2288,7 +2306,7 @@ export function SessionsRoute() {
   if (unifiedSessionsEnabled === false && !permalinkSessionId) {
     return <ScopedNavigate to={routePaths.servers} replace />;
   }
-  if (unifiedSessionsEnabled === undefined) {
+  if (unifiedSessionsEnabled === undefined && !permalinkSessionId) {
     return null;
   }
 
@@ -2962,8 +2980,11 @@ export function ServersRedirectRoute() {
 }
 
 export function HomeRoute() {
-  const { activeProjectId, homeOrganizationId, isHomeContextResolving } =
-    useAppRouteContext();
+  const {
+    activeProjectId,
+    homeOrganizationId,
+    isHomeContextResolving,
+  } = useAppRouteContext();
   return (
     <HomeTab
       // Membership-validated org for `/home` (the route carries none, so it is
@@ -2996,6 +3017,7 @@ export default function App() {
     setOptimisticallyDeletedOrganizationIds,
   ] = useState<string[]>([]);
   const [playgroundOnboarding, setPlaygroundOnboarding] = useState(false);
+  const homeChecklistShown = useChecklistChromeStore((s) => s.checklistShown);
   const [firstRunOverlayDismissed, setFirstRunOverlayDismissed] =
     useState(false);
   const [initialFirstRunServerChoiceState] = useState(() =>
@@ -3714,6 +3736,7 @@ export default function App() {
     reconnectServerWithResult,
     reconnectServerForClientSwitch,
     ensureServersReady,
+    signInToMock,
     ensureHostedServerIdsForNames,
     isConnectionPreflightPending,
     syncAgentStatus,
@@ -4017,6 +4040,15 @@ export default function App() {
   // banner behind a spinner that never ends.
   const isSettledSignedOut =
     !isWorkOsLoading && !workOsUser && !isAuthLoading && !isAuthenticated;
+  // A signed-in user whose org list loaded empty (e.g. they deleted their only
+  // org) never gets a project: the project state pins the id to "none". Home
+  // shows its "Get started" state for them, so there is nothing to wait for.
+  // Guests are excluded: they have no orgs by design and do get a project.
+  const isSignedInWithoutOrganization =
+    !!workOsUser &&
+    isAuthenticated &&
+    !isLoadingOrganizations &&
+    selectableOrganizations.length === 0;
   const shouldHoldHostedHomeRouteForAppReady =
     HOSTED_MODE &&
     !skipsAppStartup &&
@@ -4027,8 +4059,8 @@ export default function App() {
       !isAuthenticated ||
       isLoadingRemoteProjects ||
       !areServersHydrated ||
-      !activeProjectId ||
-      activeProjectId === "none");
+      ((!activeProjectId || activeProjectId === "none") &&
+        !isSignedInWithoutOrganization));
   const openFirstRunServerConnection = useCallback(
     async (draft: FirstRunServerDraft) => {
       // A token retry or edited submission replaces any OAuth authorization
@@ -6650,7 +6682,8 @@ export default function App() {
   // Shared by the top bar and the middle panel: the panel's 16px top radius +
   // shadow are only correct when the bar is above them.
   const appChromeHeaderHidden =
-    playgroundOnboarding || (activeTab === "home" && !!workOsUser);
+    playgroundOnboarding ||
+    (activeTab === "home" && !!workOsUser && !homeChecklistShown);
 
   const settingsProject =
     activeProject?.organizationId === activeOrganizationId
@@ -6759,40 +6792,44 @@ export default function App() {
               activeServerSelectorProps={activeServerSelectorProps}
               clientBootstrapProps={clientBootstrapProps}
             />
-            <AppChromePanel
-              settings={settingsShellActive}
-              headerHidden={appChromeHeaderHidden || settingsShellActive}
-            >
-              <PendingOrganizationDeletions />
-              {announcementsEnabled && showTrialDecisionNotice ? (
-                <div className="border-b border-border/60 px-4 py-3">
-                  <Alert>
-                    <AlertTriangle className="h-4 w-4" />
-                    <AlertTitle>Billing decision required</AlertTitle>
-                    <AlertDescription>
-                      This organization&apos;s trial has ended. An owner must
-                      upgrade or choose the free plan to restore full access.
-                    </AlertDescription>
-                  </Alert>
-                </div>
-              ) : null}
-              <AppRouteReactContext.Provider value={routeContext}>
-                {locationContext ? (
-                  <Outlet context={routeContext} />
-                ) : (
-                  <NoRouterRouteBody activeTab={activeTab} />
-                )}
-              </AppRouteReactContext.Provider>
-            </AppChromePanel>
+            {/* The header spans the working panel and the Ask dock, so its
+              actions stay in the top-right corner while chat is open. */}
+            <div className="relative flex min-h-0 min-w-0 flex-1 flex-row">
+              <AppChromePanel
+                settings={settingsShellActive}
+                headerHidden={appChromeHeaderHidden || settingsShellActive}
+              >
+                <PendingOrganizationDeletions />
+                {announcementsEnabled && showTrialDecisionNotice ? (
+                  <div className="border-b border-border/60 px-4 py-3">
+                    <Alert>
+                      <AlertTriangle className="h-4 w-4" />
+                      <AlertTitle>Billing decision required</AlertTitle>
+                      <AlertDescription>
+                        This organization&apos;s trial has ended. An owner must
+                        upgrade or choose the free plan to restore full access.
+                      </AlertDescription>
+                    </Alert>
+                  </div>
+                ) : null}
+                <AppRouteReactContext.Provider value={routeContext}>
+                  {locationContext ? (
+                    <Outlet context={routeContext} />
+                  ) : (
+                    <NoRouterRouteBody activeTab={activeTab} />
+                  )}
+                </AppRouteReactContext.Provider>
+              </AppChromePanel>
+              <div className={settingsShellActive ? "hidden" : "contents"}>
+                <AgentSidePanelMount
+                  hidden={settingsShellActive}
+                  projectId={activeProjectId ?? null}
+                  organizationId={activeOrganizationId ?? null}
+                  activeTab={activeTab}
+                />
+              </div>
+            </div>
           </SidebarInset>
-          <div className={settingsShellActive ? "hidden" : "contents"}>
-            <AgentSidePanelMount
-              hidden={settingsShellActive}
-              projectId={activeProjectId ?? null}
-              organizationId={activeOrganizationId ?? null}
-              activeTab={activeTab}
-            />
-          </div>
         </div>
         <TrialDecisionDialog
           eligible={announcementsEnabled && showTrialDecisionModal}
@@ -6916,6 +6953,7 @@ export default function App() {
         <ServerActionsProvider
           actions={{
             ensureServersReady,
+            signInToMock,
             ensureHostedServerIdsForNames,
             runtimeDisconnectServer: handleRuntimeDisconnect,
             reconnectServer: reconnectServerForClientSwitch,

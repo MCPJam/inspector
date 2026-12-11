@@ -87,12 +87,13 @@ function validateString(
   str: string,
   label: string,
 ): string | null {
-  if (field.minLength !== undefined && str.length < field.minLength) {
+  const length = Array.from(str).length;
+  if (field.minLength !== undefined && length < field.minLength) {
     return `${label} must be at least ${field.minLength} character${
       field.minLength === 1 ? "" : "s"
     }`;
   }
-  if (field.maxLength !== undefined && str.length > field.maxLength) {
+  if (field.maxLength !== undefined && length > field.maxLength) {
     return `${label} must be at most ${field.maxLength} character${
       field.maxLength === 1 ? "" : "s"
     }`;
