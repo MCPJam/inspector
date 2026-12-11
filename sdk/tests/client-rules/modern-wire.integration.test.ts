@@ -489,15 +489,16 @@ describe("per-request log level (2026-07-28 logging)", () => {
         calls.length > 0,
         "the logging check never called the log tool"
       );
-      // It calls the tool once wanting logs (and once on purpose without);
-      // the call that wants logs must carry a level, and every level sent
-      // must be a real one.
-      const levels = calls
-        .map((request) => metaOf(request)?.[LOG_LEVEL_KEY])
-        .filter((level) => level !== undefined);
-      expect(levels.length).toBeGreaterThan(0);
-      for (const level of levels) {
-        expect(MCP_LOG_LEVELS).toContain(level);
+      // The check calls the tool twice: first on purpose without a level
+      // (JSON-RPC id 7900), then asking for logs (id 7901). The rule is about
+      // the call that asks for logs: it must carry a log level in its _meta.
+      const asking = calls.filter((request) => rpcOf(request)?.id === 7901);
+      expect(
+        asking.length,
+        "the check never sent the call that asks for logs"
+      ).toBeGreaterThan(0);
+      for (const request of asking) {
+        expect(MCP_LOG_LEVELS).toContain(metaOf(request)?.[LOG_LEVEL_KEY]);
       }
     }
   );

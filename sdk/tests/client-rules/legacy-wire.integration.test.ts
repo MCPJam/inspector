@@ -120,7 +120,11 @@ describe("legacy wire corpus (2025-11-25, stateful mock server)", () => {
     );
     const asRequest = {
       ...sample,
-      body: { jsonrpc: "2.0", id: 7, method: "notifications/initialized" },
+      body: {
+        jsonrpc: "2.0",
+        id: "fresh-id",
+        method: "notifications/initialized",
+      },
     };
     expect(
       judgeInitializedSent({

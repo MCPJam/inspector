@@ -859,8 +859,9 @@ describe("2026-07-28 tasks extension (extension-tasks-fixture)", () => {
                 status: "input_required",
                 inputRequests: DEFAULT_INPUT_REQUESTS,
                 // The poll loop offers an answer after 3 input_required reads
-                // in a row, so 8 reads give it a second chance after the
-                // first answer.
+                // in a row (PARKED_INPUT_REQUIRED_POLLS in
+                // src/tasks-conformance/evidence.ts), so 8 reads give it a
+                // second chance after the first answer.
                 polls: 8,
                 awaitInputKeys: [DEFAULT_INPUT_REQUEST_KEY],
                 keepAnsweredInputRequests: true,
