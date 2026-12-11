@@ -16,3 +16,14 @@ article { border-inline-start: 3px solid var(--primary); padding-inline-start: 1
 .report-library-search input { width: 100%; min-width: 0; background: var(--background); color: var(--foreground); border: 1px solid var(--input); border-radius: .5rem; padding: .6rem .8rem; font: inherit; }
 .report-library-search input:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .report-library-search button { margin: 0; }
+
+.report-section { margin-block: 1.5rem; }
+.report-section form, .report-section fieldset { display: grid; gap: .65rem; }
+.report-section fieldset { border: 1px solid var(--border); border-radius: .5rem; padding: 1rem; margin-block: .85rem; }
+.report-section legend { color: var(--muted-foreground); font-size: .83rem; }
+.report-section label { display: grid; gap: .2rem; font-weight: 550; }
+.report-section input, .report-section textarea, .report-section select { width: 100%; min-width: 0; border: 1px solid var(--input); border-radius: .4rem; padding: .5rem .65rem; background: var(--background); color: var(--foreground); font: inherit; }
+.report-section :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.report-section button:disabled { opacity: .6; cursor: default; }
+.report-buttons { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
+.report-muted { font-size: .85rem; color: var(--muted-foreground); }

@@ -1,8 +1,12 @@
+import type { PlatformApiClient } from "../platform/client.js";
+import { reportConsent } from "./report-plugin/consent.js";
+import { registerResearch } from "./report-plugin/research.js";
+import { registerPlanSave } from "./report-plugin/planning.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import {
   findingEvidence, projectRef, readReport, reportId, reportRef, searchReports, summary,
-  type ReportsReader,
+
 } from "./report-plugin/read.js";
 
 export const REPORT_WORKSPACE = "ui://mcpjam-reports/workspace.html";
@@ -14,7 +18,7 @@ export interface ReportServerOptions {
   version: string;
   confirmationKey?: string;
   jsonSchemaValidator?: NonNullable<ConstructorParameters<typeof McpServer>[1]>["jsonSchemaValidator"];
-  resolveClient: (caller: string | undefined) => ReportsReader | Promise<ReportsReader>;
+  resolveClient: (caller: string | undefined) => PlatformApiClient | Promise<PlatformApiClient>;
   viewHtml: () => string | Promise<string>;
 }
 export function reportResult(data: Record<string, unknown>, text: string) {
@@ -26,7 +30,11 @@ function ui(resourceUri: string, entrypoints?: { type: "global" | "thread" }[]) 
 }
 
 export function createReportsServer(options: ReportServerOptions) {
-  const server = new McpServer({ name: "MCPJam Reports", version: options.version }, { jsonSchemaValidator: options.jsonSchemaValidator });
+  const consent = reportConsent(options.confirmationKey);
+  const server = new McpServer({ name: "MCPJam Reports", version: options.version }, {
+    jsonSchemaValidator: options.jsonSchemaValidator,
+    ...(consent.verifyState ? { requestState: {verify: consent.verifyState} } : {}),
+  });
   const client = () => options.resolveClient(server.server.getClientVersion()?.name);
   for (const [uri, title, preferred] of [
     [REPORT_STATUS, "Report progress", "inline"], [REPORT_WORKSPACE, "Report workspace", "fullscreen"],
@@ -73,5 +81,7 @@ export function createReportsServer(options: ReportServerOptions) {
   server.registerTool("load_report", { title: "Load report workspace", description: "Load an authorized version for its report editor.",
     inputSchema: reportRef, _meta: appOnly, annotations: readOnly },
     async ref => reportResult({ report: await readReport(await client(), ref) }, "Report loaded."));
+  registerResearch(server, client, consent);
+  registerPlanSave(server, client);
   return server;
 }
