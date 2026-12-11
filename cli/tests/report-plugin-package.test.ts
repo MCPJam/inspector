@@ -21,6 +21,21 @@ test("the archive imports and runs in an empty directory with no install or ambi
     },
   }, { profile: "openai-compatible" });
   assert.equal(parsed.manifest.name, "mcpjam-reports");
+  const remote = unzipSync(await readFile(path.join(cli, "dist/mcpjam-reports-remote.zip")));
+  const hosted = await parsePluginBundle({
+    list: async () => Object.entries(remote).map(([path, bytes]) => ({ path, size: bytes.length })),
+    readBytes: async (path, limit) => { assert.ok(remote[path].length <= limit); return remote[path]; },
+  }, { profile: "openai-compatible" });
+  assert.equal(hosted.manifest.name, parsed.manifest.name);
+  const connection = JSON.parse(new TextDecoder().decode(remote["mcp.json"])).mcpServers.reports;
+  assert.equal(connection.url, "https://reports.mcpjam.com/mcp");
+  assert.deepEqual(connection.extensions["com.openai"].auth, {
+    type: "oauth",
+    authorizationUrl: "https://login.mcpjam.com/oauth2/authorize",
+    tokenUrl: "https://login.mcpjam.com/oauth2/token",
+    client: { mode: "cimd" },
+  });
+  assert.ok(!remote["reports.mjs"]);
   const home = await mkdtemp(path.join(tmpdir(), "reports-package-"));
   const client = new Client({ name: "clean-install", version: "1" });
   try {
