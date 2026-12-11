@@ -103,7 +103,7 @@ vi.mock("@/hooks/useComputersEnabled", () => ({
 vi.mock("@/hooks/useProjectEnvironmentsEnabled", () => ({
   useProjectEnvironmentsEnabled: () => true,
 }));
-vi.mock("posthog-js/react", () => ({ useFeatureFlagEnabled: (flag: string) => flag !== "eval-suite-settings-tabs" }));
+vi.mock("posthog-js/react", () => ({ useFeatureFlagEnabled: () => true }));
 vi.mock("@/hooks/useProjectEnvironments", () => ({
   useProjectEnvironments: () => [],
   useEnsureAdhocEnvironments: () => vi.fn(),
@@ -228,7 +228,9 @@ describe("adding a scorer", () => {
     // Everything that iterates `defaultPredicates` then threw, taking the
     // sheet down.
     const user = userEvent.setup();
-    const { container } = renderSettingsSheet();
+    const { container } = renderSettingsSheet({
+      route: { type: "suite-edit", suiteId: "suite-1", tab: "evaluators" },
+    });
     openSettingsRow(container, "checks");
 
     await user.click(screen.getByRole("button", { name: "Add assertion" }));
