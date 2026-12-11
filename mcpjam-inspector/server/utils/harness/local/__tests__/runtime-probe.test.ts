@@ -111,6 +111,8 @@ afterAll(async () => {
 const probe = (harnessId: "claude-code" | "codex" | "copilot-cli" | "opencode", packRoot: string) =>
   probeRuntimeCandidate({ harnessId, packRoot, platform: process.platform as "linux", target: TARGET, layerRuntimeRoot: join(base, "runtime") });
 
+// On Windows the probe runs the pack's `bin/node.exe` and native vendor `.exe`
+// files, which these script fixtures cannot stand in for.
 describe.skipIf(!POSIX)("the candidate startup probe", () => {
   it("passes a Claude Code pack whose SDK the layer resolves and whose CLI answers", async () => {
     expect(await probe("claude-code", await claudePack("good-claude"))).toEqual({

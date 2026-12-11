@@ -44,7 +44,7 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-describe.skipIf(process.platform === "win32")("Inspector layer renames", () => {
+describe("Inspector layer renames", () => {
   it("writes a layer without renaming a sealed directory", async () => {
     const result = await ensureInspectorLayer("codex", { runtimeRoot: root });
     if (!result.ok) throw new Error(result.message);

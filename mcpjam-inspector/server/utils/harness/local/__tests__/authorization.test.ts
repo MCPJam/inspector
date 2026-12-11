@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { authorizeLocalHarness, readLocalHarnessAuthorization, readLocalHarnessConsentState, revokeLocalHarnessAuthorization, updateAuthorizedWorkspace, acknowledgeLocalHarnessAutoApprove } from "../authorization.js";
 import { LOCAL_HARNESS_POLICY_VERSION } from "../targets.js";
 import { localHarnessStateRoot } from "../grants.js";
+import { useDisposableHome } from "./disposable-home.js";
 import {
   registerLocalHarnessSession,
   resetLocalHarnessRegistryForTests,
@@ -23,9 +24,10 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 });
 
 let root: string;
+let restoreHome: () => void;
 const binding = { userId: "user", machineId: "machine", projectId: "project", workspaceGrantId: "workspace" };
-beforeEach(async () => { root = await mkdtemp(join(tmpdir(), "local-authorize-")); vi.stubEnv("HOME", root); });
-afterEach(async () => { onAuthorizationPrepared.mockReset(); vi.useRealTimers(); vi.unstubAllEnvs(); await rm(root, { recursive: true, force: true }); });
+beforeEach(async () => { root = await mkdtemp(join(tmpdir(), "local-authorize-")); restoreHome = useDisposableHome(root); });
+afterEach(async () => { onAuthorizationPrepared.mockReset(); vi.useRealTimers(); restoreHome(); await rm(root, { recursive: true, force: true }); });
 afterEach(resetLocalHarnessRegistryForTests);
 describe("durable local authorization", () => {
   it("distinguishes a revoked Codex authorization from first setup for the verified scope", async () => {

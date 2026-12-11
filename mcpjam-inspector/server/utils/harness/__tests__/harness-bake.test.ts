@@ -412,6 +412,8 @@ describe("the toolchain pins", () => {
     ]);
   });
 
+  // The guard only runs on the Linux E2B template, and its stand-in npm and
+  // sudo are `#!/bin/sh` scripts, which Windows will not execute from PATH.
   describe.skipIf(process.platform === "win32")(
     "the pnpm guard, executed",
     () => {
