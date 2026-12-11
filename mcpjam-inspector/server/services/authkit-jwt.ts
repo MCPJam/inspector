@@ -31,6 +31,9 @@ import { resolveWorkosApiBaseUrl } from "./workos-api-base.js";
 const PRODUCTION_WORKOS_CLIENT_ID = "client_01K4C1TVPBE7JTBFQJF9SDW9P9";
 const LEGACY_STAGING_WORKOS_CLIENT_ID = "client_01K4C1TVA6CMQ3G32F1P301A9G";
 const STAGING_WORKOS_CLIENT_ID = "client_01KTN2EWHHJCKRB8RSR307X4SG";
+// The disposable Jamroom tenant in mcpjam-backend/scripts/agentEnv/constants.ts.
+const AGENTS_WORKOS_CLIENT_ID = "client_01M7GY3B5CJCB8VHR0K9MWTWJ2";
+const AGENTS_AUTHKIT_DOMAIN = "balanced-cactus-76-agents.authkit.app";
 const PRODUCTION_AUTHKIT_DOMAIN = "login.mcpjam.com";
 const LEGACY_STAGING_AUTHKIT_DOMAIN = "dynamic-echo-14-staging.authkit.app";
 const STAGING_AUTHKIT_DOMAIN = "deep-vanilla-68-test.authkit.app";
@@ -105,8 +108,10 @@ export function isReportsResource(audience: string): boolean {
 }
 
 /** Only the dedicated Reports gateway can exchange these resource tokens. */
-export function resolveReportsResourceIndicators(clientId?: string): readonly string[] {
+export function resolveReportsResourceIndicators(clientId?: string, env: NodeJS.ProcessEnv = process.env): readonly string[] {
   switch (clientId) {
+    case AGENTS_WORKOS_CLIENT_ID:
+      return normalizeDomain(env.AUTHKIT_DOMAIN) === AGENTS_AUTHKIT_DOMAIN ? [DEVELOPMENT_REPORTS_RESOURCE] : [];
     case PRODUCTION_WORKOS_CLIENT_ID: return [PRODUCTION_REPORTS_RESOURCE];
     case LEGACY_STAGING_WORKOS_CLIENT_ID: return [STAGING_REPORTS_RESOURCE];
     case STAGING_WORKOS_CLIENT_ID: return [DEVELOPMENT_REPORTS_RESOURCE, STAGING_REPORTS_RESOURCE];
