@@ -384,6 +384,27 @@ function countPaletteClasses(path, text) {
   return count;
 }
 
+/** `<pre>` elements in a TSX file that print `JSON.stringify(...)` output. */
+function countJsonInPre(path, text) {
+  const ts = typescript();
+  let count = 0;
+  walk(parse(path, text), (node) => {
+    if (!ts.isJsxElement(node)) return;
+    if (node.openingElement.tagName.getText() !== "pre") return;
+    let stringifies = false;
+    walk(node, (child) => {
+      if (
+        ts.isCallExpression(child) &&
+        ts.isPropertyAccessExpression(child.expression) &&
+        child.expression.getText() === "JSON.stringify"
+      )
+        stringifies = true;
+    });
+    if (stringifies) count += 1;
+  });
+  return count;
+}
+
 export const RULES = [
   {
     id: "as-any",
@@ -469,6 +490,13 @@ export const RULES = [
     appliesTo: isClientColorCode,
     fix: "Use the role class instead: `bg-destructive/10 text-destructive` for errors, `text-success`, `text-warning`, `text-info`, `bg-muted text-muted-foreground` for neutral grays. Roles carry their dark-mode value, so no `dark:` twin is needed.",
     count: (text, path) => countPaletteClasses(path, text),
+  },
+  {
+    id: "client-json-pre",
+    label: "`<pre>` blocks printing `JSON.stringify` in the inspector client",
+    appliesTo: (path) => CLIENT_PATH.test(path) && path.endsWith(".tsx"),
+    fix: "Show JSON with `JsonEditor` from `@/components/ui/json-editor` (`viewOnly`, `collapsible`): it highlights, folds and truncates long values. See DESIGN.md, Showing JSON.",
+    count: (text, path) => countJsonInPre(path, text),
   },
   {
     id: "eslint-disable",

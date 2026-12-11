@@ -1,16 +1,22 @@
 import { useState } from "react";
-import { Check, ChevronDown, ShieldCheck, ShieldX, Terminal } from "lucide-react";
-import { JsonEditor } from "@/components/ui/json-editor";
+import { ChevronDown, ShieldCheck, ShieldX } from "lucide-react";
+import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@/lib/chat-utils";
+import { Payload, Reveal, ToolMark } from "./tool-call-group";
+import { toolCallSummary, toolIcon } from "./live-tool-call-group";
 
 export type ApprovalVisualState = "pending" | "approved" | "denied";
 
+/**
+ * A tool call waiting on the person: the grouped tool call's row (mark, the
+ * call in plain words, its input a click away) with Approve and Deny, which
+ * wrap under the call when the transcript is narrow.
+ */
 export function ToolApprovalCard({
   displayLabel,
   harnessTarget,
   appToolAttribution,
   pageToolAttribution,
-  paramCount,
   hasInput,
   inputData,
   visualState,
@@ -20,121 +26,118 @@ export function ToolApprovalCard({
   harnessTarget?: string | null;
   appToolAttribution?: { appName: string } | null;
   pageToolAttribution?: { origin?: string } | null;
-  paramCount: number;
   hasInput: boolean;
   inputData: unknown;
   visualState: ApprovalVisualState;
   onDecision: (approved: boolean) => void;
 }) {
-  const [paramsExpanded, setParamsExpanded] = useState(false);
+  const [open, setOpen] = useState(false);
+  const pending = visualState === "pending";
+  // A harness command is approved as its literal line (the target), never as
+  // the model's description of it.
+  const summary = toolCallSummary(
+    displayLabel,
+    harnessTarget ? undefined : inputData,
+  );
+  const meta = [
+    appToolAttribution?.appName && `from ${appToolAttribution.appName}`,
+    pageToolAttribution?.origin &&
+      `from ${pageToolAttribution.origin.replace(/^https?:\/\//, "")}`,
+  ].filter((value): value is string => Boolean(value));
   return (
-    <div className="text-xs">
-      <div className="flex flex-col gap-2 w-full">
-        <div
-          className={cn(
-            "flex w-full items-center gap-3 pl-3.5 pr-1.5 py-1.5 rounded-full border",
-            visualState === "approved"
-              ? "border-success/40 bg-success/10"
-              : visualState === "denied"
-              ? "border-destructive/40 bg-destructive/10"
-              : "border-border/60 bg-muted/30",
-          )}
+    <div
+      data-slot="tool-approval"
+      className="@container rounded-xl border border-border/60 bg-card text-card-foreground"
+    >
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 py-1.5 pl-1 pr-1.5">
+        <button
+          type="button"
+          disabled={!hasInput}
+          aria-expanded={hasInput ? open : undefined}
+          onClick={() => setOpen((value) => !value)}
+          className="flex min-w-[min(100%,12rem)] flex-1 items-center gap-2.5 rounded-lg px-2 py-1 text-left text-sm disabled:cursor-default"
         >
-          <span className="inline-flex items-center gap-1.5 text-muted-foreground text-[12px] shrink-0">
-            <Terminal className="h-3 w-3" />
-            <span>Run</span>
-          </span>
-          <span className="font-mono text-[13px] text-foreground truncate min-w-0 shrink-0 max-w-[40%]">
-            {displayLabel}
-          </span>
-          {harnessTarget && (
+          <ToolMark icon={toolIcon(displayLabel)} live={pending} />
+          <span className="flex min-w-0 flex-1 items-baseline gap-2">
             <span
-              data-testid="tool-approval-target"
-              className="min-w-0 truncate font-mono text-[12px] text-muted-foreground"
-              title={harnessTarget}
+              data-ph-no-capture
+              className="ph-no-capture min-w-0 truncate text-foreground/75"
+              title={displayLabel}
             >
-              {harnessTarget}
+              {summary}
             </span>
-          )}
-          {appToolAttribution && (
-            <span className="inline-flex items-center rounded-full bg-foreground/5 px-1.5 py-0.5 text-[10.5px] text-muted-foreground shrink-0">
-              from {appToolAttribution.appName}
+            {harnessTarget && (
+              <span
+                data-testid="tool-approval-target"
+                className="min-w-0 truncate font-mono text-[11px] text-foreground/75"
+                title={harnessTarget}
+              >
+                {harnessTarget}
+              </span>
+            )}
+            <span className="hidden min-w-0 shrink-[2] truncate font-mono text-[11px] text-foreground/75 @lg:inline">
+              {displayLabel}
             </span>
-          )}
-          {pageToolAttribution?.origin && (
-            <span className="inline-flex items-center rounded-full bg-foreground/5 px-1.5 py-0.5 text-[10.5px] text-muted-foreground shrink-0">
-              from {pageToolAttribution.origin.replace(/^https?:\/\//, "")}
-            </span>
-          )}
-
-          {visualState === "pending" && (
-            <>
-              {paramCount > 0 ? (
-                <button
-                  type="button"
-                  onClick={() => setParamsExpanded((v) => !v)}
-                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] text-muted-foreground hover:bg-foreground/5 hover:text-foreground transition-colors cursor-pointer shrink-0"
-                  aria-expanded={paramsExpanded}
-                >
-                  {paramCount} parameter{paramCount === 1 ? "" : "s"}
-                  <ChevronDown
-                    className={cn(
-                      "h-3 w-3 transition-transform",
-                      paramsExpanded && "rotate-180",
-                    )}
-                  />
-                </button>
-              ) : (
-                <span className="px-2 text-[12px] text-muted-foreground/60 shrink-0">
-                  no parameters
-                </span>
+            {meta.map((value) => (
+              <span
+                key={value}
+                className="min-w-0 shrink-[2] truncate font-mono text-[11px] text-foreground/75"
+                title={value}
+              >
+                {value}
+              </span>
+            ))}
+          </span>
+          {hasInput && (
+            <ChevronDown
+              className={cn(
+                "h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-200 motion-reduce:transition-none",
+                open && "rotate-180",
               )}
-              <span className="ml-auto h-4 w-px bg-border/60 shrink-0" />
-              <button
-                type="button"
-                onClick={() => onDecision(true)}
-                className="inline-flex items-center gap-1 rounded-full bg-primary px-3 py-1 text-[12px] font-semibold text-primary-foreground hover:brightness-110 transition cursor-pointer"
-              >
-                <Check className="h-3 w-3" />
-                Approve
-              </button>
-              <button
-                type="button"
-                onClick={() => onDecision(false)}
-                className="inline-flex items-center rounded-full px-3 py-1 text-[12px] font-medium text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition cursor-pointer"
-              >
-                Deny
-              </button>
-            </>
-          )}
-
-          {visualState === "approved" && (
-            <span className="inline-flex items-center gap-1 px-2 text-[12px] font-medium text-success">
-              <ShieldCheck className="h-3 w-3" />
-              Approved
-            </span>
-          )}
-          {visualState === "denied" && (
-            <span className="inline-flex items-center gap-1 px-2 text-[12px] font-medium text-destructive">
-              <ShieldX className="h-3 w-3" />
-              Denied
-            </span>
-          )}
-        </div>
-
-        {paramsExpanded && hasInput && visualState === "pending" && (
-          <div className="w-full rounded-lg border border-border/40 bg-muted/20 max-h-[300px] overflow-auto">
-            <JsonEditor
-              height="100%"
-              viewOnly
-              value={inputData}
-              className="p-2 text-[11px]"
-              collapsible
-              defaultExpandDepth={2}
+              aria-hidden
             />
+          )}
+        </button>
+
+        {pending ? (
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => onDecision(true)}
+              className="h-7 rounded-lg"
+            >
+              Approve
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => onDecision(false)}
+              className="h-7 rounded-lg text-foreground/75"
+            >
+              Deny
+            </Button>
           </div>
+        ) : (
+          <span className="chat-status-pop ml-auto inline-flex shrink-0 items-center gap-1 px-2 text-xs font-medium text-foreground/75">
+            {visualState === "approved" ? (
+              <ShieldCheck className="size-3.5 text-success" aria-hidden />
+            ) : (
+              <ShieldX className="size-3.5 text-destructive" aria-hidden />
+            )}
+            {visualState === "approved" ? "Approved" : "Denied"}
+          </span>
         )}
       </div>
+
+      {hasInput && (
+        <Reveal open={open}>
+          <div className="border-t border-border/40 px-3 pb-3 pt-2">
+            <Payload label="Input" value={inputData} />
+          </div>
+        </Reveal>
+      )}
     </div>
   );
 }
