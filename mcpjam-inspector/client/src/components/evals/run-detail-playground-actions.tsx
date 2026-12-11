@@ -28,6 +28,7 @@ export function RunDetailPlaygroundActions({
   showCloseButton = false,
   onBackToOverview,
   runsDisabledReason = null,
+  replayDisabledReason,
   className,
 }: {
   suite: EvalSuite;
@@ -56,6 +57,12 @@ export function RunDetailPlaygroundActions({
    * a replay provisions from the run's frozen image pin just like a rerun.
    */
   runsDisabledReason?: string | null;
+  /**
+   * The same reason without what only a NEW run of the suite needs (its own
+   * scripts and graders): a replay runs the run's frozen config, checked
+   * below. When left out, a replay takes `runsDisabledReason`.
+   */
+  replayDisabledReason?: string | null;
   className?: string;
 }) {
   // Spinner only — see the disabled prop below, which is the wider guard.
@@ -89,8 +96,12 @@ export function RunDetailPlaygroundActions({
             !HOSTED_MODE &&
             selectedRun.configSnapshot?.executionVenue === "local",
         })?.message ?? null);
+  const sharedDisabledReason =
+    isReplayAction && replayDisabledReason !== undefined
+      ? replayDisabledReason
+      : runsDisabledReason;
   const effectiveDisabledReason =
-    runsDisabledReason ?? replaySnapshotBlockedReason;
+    sharedDisabledReason ?? replaySnapshotBlockedReason;
   const runActionDisabled = Boolean(
     effectiveDisabledReason ||
       (isReplayAction

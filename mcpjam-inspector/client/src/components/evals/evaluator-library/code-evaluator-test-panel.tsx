@@ -203,6 +203,14 @@ export function CodeEvaluatorTestPanel({
   );
 }
 
+function StaleNotice() {
+  return (
+    <p className="text-xs text-muted-foreground">
+      From an earlier draft. Run the test again.
+    </p>
+  );
+}
+
 function TestOutcome({ run, stale }: { run: TestRun | null; stale: boolean }) {
   if (!run) {
     return (
@@ -221,24 +229,27 @@ function TestOutcome({ run, stale }: { run: TestRun | null; stale: boolean }) {
     );
   }
   if (run.status === "failed") {
+    // A refusal can name the draft or the iteration it was for.
     return (
-      <p
-        role="alert"
-        className="rounded-md border border-border bg-background p-3 text-xs text-foreground"
-      >
-        {run.message}
-      </p>
+      <div className="space-y-1.5">
+        {stale ? <StaleNotice /> : null}
+        <p
+          role="alert"
+          className={cn(
+            "rounded-md border border-border bg-background p-3 text-xs text-foreground",
+            stale && "opacity-60",
+          )}
+        >
+          {run.message}
+        </p>
+      </div>
     );
   }
   const { result } = run;
   const outcome = result.result;
   return (
     <div className="space-y-1.5">
-      {stale ? (
-        <p className="text-xs text-muted-foreground">
-          From an earlier draft. Run the test again.
-        </p>
-      ) : null}
+      {stale ? <StaleNotice /> : null}
       <div
         data-testid="code-evaluator-test-result"
         className={cn(

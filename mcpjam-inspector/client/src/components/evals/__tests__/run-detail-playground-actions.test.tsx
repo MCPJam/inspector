@@ -157,6 +157,69 @@ describe("RunDetailPlaygroundActions", () => {
     ).toBeDisabled();
   });
 
+  it("lets a replay past what only a new run of the suite needs", () => {
+    // The suite now has scripts this inspector can't run. This run's frozen
+    // config has none, so its replay needs no sandbox.
+    cloudState.ephemeralAvailable = false;
+    const suiteRefusal =
+      "This suite has a Before the run script, but this inspector can't run MCPJam cloud sandboxes. Run it on MCPJam instead.";
+    const props = {
+      suite,
+      selectedRun: baseRun,
+      readOnlyConfig: true,
+      onReplayRun: vi.fn(),
+      onRerun: vi.fn(),
+      onCancelRun: vi.fn(),
+      rerunningSuiteId: null,
+      replayingRunId: null,
+      cancellingRunId: null,
+      hasServersConfigured: true,
+      missingServers: [] as string[],
+    };
+    const { rerender } = render(
+      <RunDetailPlaygroundActions
+        {...props}
+        runsDisabledReason={suiteRefusal}
+        replayDisabledReason={null}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: /replay this run/i }),
+    ).toBeEnabled();
+    // A block every run shares, billing or a pinned image, still stops it.
+    rerender(
+      <RunDetailPlaygroundActions
+        {...props}
+        runsDisabledReason={suiteRefusal}
+        replayDisabledReason="Out of MCPJam credits"
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: /replay this run/i }),
+    ).toBeDisabled();
+  });
+
+  it("keeps a rerun behind the suite's own sandbox needs", () => {
+    cloudState.ephemeralAvailable = false;
+    render(
+      <RunDetailPlaygroundActions
+        suite={suite}
+        selectedRun={{ ...baseRun, hasServerReplayConfig: false }}
+        onReplayRun={vi.fn()}
+        onRerun={vi.fn()}
+        onCancelRun={vi.fn()}
+        rerunningSuiteId={null}
+        replayingRunId={null}
+        cancellingRunId={null}
+        hasServersConfigured
+        missingServers={[]}
+        runsDisabledReason="This suite has a Before the run script, but this inspector can't run MCPJam cloud sandboxes. Run it on MCPJam instead."
+        replayDisabledReason={null}
+      />,
+    );
+    expect(screen.getByRole("button", { name: /rerun/i })).toBeDisabled();
+  });
+
   it("allows that replay once cloud sandboxes are available", () => {
     render(
       <RunDetailPlaygroundActions
