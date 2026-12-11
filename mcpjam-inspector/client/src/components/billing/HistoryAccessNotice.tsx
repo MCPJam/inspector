@@ -9,6 +9,8 @@ import {
   useAppNavigate,
 } from "@/lib/app-navigation";
 import {
+  HISTORY_ACCESS_EMPTY_COPY,
+  HISTORY_ACCESS_EXPIRED_LINK_COPY,
   HISTORY_ACCESS_UPGRADE_COPY,
   isBillingEnforcementActive,
   isHistoryAccessLimitedError,
@@ -75,12 +77,14 @@ export function useFreeHistoryAccess(organizationId?: string | null) {
 interface HistoryAccessNoticeProps {
   organizationId?: string | null;
   variant?: "compact" | "banner";
+  context?: "list" | "empty";
   className?: string;
 }
 
 export function HistoryAccessNotice({
   organizationId,
   variant = "banner",
+  context = "list",
   className,
 }: HistoryAccessNoticeProps) {
   const { isLimited, organizationId: resolvedOrgId } =
@@ -88,6 +92,11 @@ export function HistoryAccessNotice({
   const navigate = useAppNavigate();
 
   if (!isLimited || !resolvedOrgId) return null;
+
+  const copy =
+    context === "empty"
+      ? HISTORY_ACCESS_EMPTY_COPY
+      : HISTORY_ACCESS_UPGRADE_COPY;
 
   const handleUpgrade = () => {
     navigate(buildOrganizationPath(resolvedOrgId, "plans"));
@@ -105,7 +114,7 @@ export function HistoryAccessNotice({
       >
         <div className="flex items-start gap-1.5 min-w-0">
           <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-          <span className="leading-snug">{HISTORY_ACCESS_UPGRADE_COPY}</span>
+          <span className="leading-snug">{copy}</span>
         </div>
         <Button
           type="button"
@@ -131,7 +140,7 @@ export function HistoryAccessNotice({
     >
       <div className="flex items-center gap-2 min-w-0">
         <Clock className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-        <span>{HISTORY_ACCESS_UPGRADE_COPY}</span>
+        <span>{copy}</span>
       </div>
       <Button
         type="button"
@@ -181,7 +190,7 @@ export class HistoryAccessErrorBoundary extends Component<
           <div className="mx-auto max-w-md space-y-3 rounded-lg border border-border bg-muted/40 p-5 text-center">
             <Clock className="mx-auto h-6 w-6 text-muted-foreground" />
             <p className="text-sm text-foreground">
-              {HISTORY_ACCESS_UPGRADE_COPY}
+              {HISTORY_ACCESS_EXPIRED_LINK_COPY}
             </p>
             {organizationId ? (
               <Button

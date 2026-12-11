@@ -10,6 +10,8 @@ import {
 } from "../HistoryAccessNotice";
 import {
   getBillingErrorMessage,
+  HISTORY_ACCESS_EMPTY_COPY,
+  HISTORY_ACCESS_EXPIRED_LINK_COPY,
   HISTORY_ACCESS_LIMITED_ERROR_CODE,
   HISTORY_ACCESS_UPGRADE_COPY,
   isHistoryAccessLimitedError,
@@ -70,9 +72,17 @@ describe("HistoryAccessNotice", () => {
     expect(screen.getByTestId("history-access-notice")).toBeInTheDocument();
     expect(screen.getByText(HISTORY_ACCESS_UPGRADE_COPY)).toBeInTheDocument();
     expect(HISTORY_ACCESS_UPGRADE_COPY).toBe(
-      "Last 7 days. Upgrade to access full history.",
+      "Showing the last 7 days of history. Upgrade to access full history.",
+    );
+    expect(HISTORY_ACCESS_EMPTY_COPY).toBe(
+      "You can only view the last 7 days of history with your Free plan. Upgrade to access full history.",
+    );
+    expect(HISTORY_ACCESS_EXPIRED_LINK_COPY).toBe(
+      "This page is outside your Free plan's 7-day history window.",
     );
     expect(HISTORY_ACCESS_UPGRADE_COPY).not.toContain("—");
+    expect(HISTORY_ACCESS_EMPTY_COPY).not.toContain("—");
+    expect(HISTORY_ACCESS_EXPIRED_LINK_COPY).not.toContain("—");
 
     fireEvent.click(screen.getByRole("button", { name: "Upgrade" }));
     expect(mockNavigate).toHaveBeenCalledWith("/organizations/org_free/plans");
@@ -85,6 +95,13 @@ describe("HistoryAccessNotice", () => {
     expect(screen.getByText(HISTORY_ACCESS_UPGRADE_COPY)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Upgrade" }));
     expect(mockNavigate).toHaveBeenCalledWith("/organizations/org_123/plans");
+  });
+
+  it("renders empty-history copy when context is empty", () => {
+    setFreeHistoryAccessState({ organizationId: "org_free", isLimited: true });
+
+    render(<HistoryAccessNotice context="empty" />);
+    expect(screen.getByText(HISTORY_ACCESS_EMPTY_COPY)).toBeInTheDocument();
   });
 
   it("hides notice when history access is unlimited", () => {
@@ -102,7 +119,7 @@ describe("HistoryAccessNotice", () => {
     });
     expect(isHistoryAccessLimitedError(err)).toBe(true);
     expect(getBillingErrorMessage(err, "Fallback")).toBe(
-      "Last 7 days. Upgrade to access full history.",
+      "This page is outside your Free plan's 7-day history window.",
     );
   });
 
@@ -111,7 +128,7 @@ describe("HistoryAccessNotice", () => {
     function ThrowLimited(): null {
       throw new ConvexError({
         code: HISTORY_ACCESS_LIMITED_ERROR_CODE,
-        message: HISTORY_ACCESS_UPGRADE_COPY,
+        message: HISTORY_ACCESS_EXPIRED_LINK_COPY,
       });
     }
     const consoleErrorSpy = vi
@@ -124,7 +141,9 @@ describe("HistoryAccessNotice", () => {
         </HistoryAccessErrorBoundary>,
       );
       expect(screen.getByTestId("history-access-blocked")).toBeInTheDocument();
-      expect(screen.getByText(HISTORY_ACCESS_UPGRADE_COPY)).toBeInTheDocument();
+      expect(
+        screen.getByText(HISTORY_ACCESS_EXPIRED_LINK_COPY),
+      ).toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Upgrade" }));
       expect(mockNavigateApp).toHaveBeenCalledWith(
         "/organizations/org_free/plans",

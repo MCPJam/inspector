@@ -873,14 +873,14 @@ export function ProjectRunsTable({
     if (emptyState) {
       return (
         <div className="flex flex-1 flex-col">
-          <HistoryAccessNotice className="mb-3" />
+          <HistoryAccessNotice context="empty" className="mb-3" />
           {emptyState}
         </div>
       );
     }
     return (
       <div className="flex flex-1 flex-col">
-        <HistoryAccessNotice className="mx-6 mt-5" />
+        <HistoryAccessNotice context="empty" className="mx-6 mt-5" />
         <div className="flex flex-1 items-center justify-center">
           <div className="mx-auto max-w-md p-6 text-center">
             <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-muted">

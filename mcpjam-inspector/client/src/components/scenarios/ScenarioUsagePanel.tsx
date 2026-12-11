@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MessageSquare } from "lucide-react";
+import { HistoryAccessNotice } from "@/components/billing/HistoryAccessNotice";
 import {
   Select,
   SelectContent,
@@ -421,6 +422,11 @@ export function ScenarioUsagePanel({
                   </SelectContent>
                 </Select>
               </SessionListChrome>
+              <HistoryAccessNotice
+                variant="compact"
+                context={sortedThreads?.length === 0 ? "empty" : "list"}
+                className="mx-2 mt-2"
+              />
               <div className="min-h-0 flex-1 overflow-hidden">
                 {/* `filterState` reaches an already-filtered list, so it only
                     feeds the empty-state copy. It carries the rating selection

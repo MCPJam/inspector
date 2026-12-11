@@ -256,7 +256,7 @@ export function ConformanceHistory({
           className="flex flex-1 flex-col space-y-3"
           aria-label="Run history"
         >
-          <HistoryAccessNotice />
+          <HistoryAccessNotice context="empty" />
           <ConformanceHistoryEmpty
             title={NO_RUNS_TITLE}
             description={NO_RUNS_DESCRIPTION}

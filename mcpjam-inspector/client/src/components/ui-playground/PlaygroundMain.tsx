@@ -2,8 +2,8 @@ import { usePublishEventAgent } from "@/components/playground/events/event-agent
 import { getFreeHistoryAccessState } from "@/components/billing/HistoryAccessNotice";
 import { buildOrganizationPath, navigateApp } from "@/lib/app-navigation";
 import {
+  HISTORY_ACCESS_EXPIRED_LINK_COPY,
   HISTORY_ACCESS_LIMITED_ERROR_CODE,
-  HISTORY_ACCESS_UPGRADE_COPY,
 } from "@/lib/billing-entitlements";
 import type { EventAtTurn } from "@/shared/event-at-turn";
 import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
@@ -4481,7 +4481,7 @@ export function PlaygroundMain({
           if (error.status === 403) {
             if (error.code === HISTORY_ACCESS_LIMITED_ERROR_CODE) {
               const { organizationId } = getFreeHistoryAccessState();
-              toast.error(HISTORY_ACCESS_UPGRADE_COPY, {
+              toast.error(HISTORY_ACCESS_EXPIRED_LINK_COPY, {
                 action: organizationId
                   ? {
                       label: "Upgrade",
