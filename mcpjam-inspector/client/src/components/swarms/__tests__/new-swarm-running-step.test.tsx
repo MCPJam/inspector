@@ -259,6 +259,7 @@ describe("NewSwarmRunningStep — session stream pane", () => {
     "offers working session navigation during startup on the %s surface",
     async (chrome) => {
       runFixture.status = "completed";
+      streamState.cellStatus["environment:env-1:0"] = "succeeded";
       sessionsFixture = [{
         ...failedSessionFixture,
         chatSessionId: "synth_run-1_env_env-1_0",
