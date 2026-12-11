@@ -24,6 +24,7 @@ import {
   type SavedServerTarget,
 } from "@/lib/launcher-attach/destination";
 import { useLauncherProjectChoiceStore } from "@/lib/launcher-attach/project-choice";
+import { delay } from "@/lib/delay";
 
 export const LAUNCHER_POLL_INTERVAL_MS = 2_000;
 /**
@@ -463,8 +464,4 @@ function newTabId(): string {
   return typeof crypto !== "undefined" && "randomUUID" in crypto
     ? crypto.randomUUID()
     : `tab_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-}
-
-function delay(ms: number) {
-  return new Promise<void>((resolve) => setTimeout(resolve, ms));
 }

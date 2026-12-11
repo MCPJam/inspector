@@ -372,12 +372,12 @@ const HOSTED_AUTH_PATH_PREFIXES = [
   // error anyone can see.
   "/api/v1/built-in-tools/",
   // Signing a project's Claude web or ChatGPT web account in, saving it and
-  // handing it back. The routes verify this bearer themselves; without it
-  // every sign-in answers 401 and no browser opens. The local Inspector's
-  // `/api/web-clients/local-connectors` is not listed: it takes the session
-  // token.
+  // handing it back, and a local Inspector's sign-in on this computer, which
+  // reads the member's flag from it. Without it sign-ins answer 401 or 404.
+  // `/api/web-clients/local-connectors` takes the session token instead.
   "/api/web-clients/accounts/",
   "/api/web-clients/reconnect/",
+  "/api/web-clients/local/",
   // The org-settings Capabilities page reading the agent's op registry, so its
   // toggles cannot drift from the tools the server actually offers.
   "/api/v1/agent-ops",
