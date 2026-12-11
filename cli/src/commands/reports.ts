@@ -15,6 +15,7 @@ import { Option, type Command } from "commander";
 import {
   EVALUATION_REPORT_ACTIONS,
   EVALUATION_REPORT_STEPS,
+  EVALUATION_REPORT_TEST_ACCOUNT_ANSWERS,
 } from "@mcpjam/sdk/contract";
 import {
   continueReportOperation,
@@ -174,7 +175,7 @@ export function registerReportsCommands(cloud: Command): void {
       reports
         .command("continue")
         .description(
-          "Answer the step a report waits at: approve a checkpoint with its edits, retry a failed launch, redraft, or cancel. Approving goals_review launches the swarm run and the conformance run",
+          "Save edits, approve a checkpoint, retry a failed launch, redraft, or cancel. Approving goals_review launches the swarm and conformance runs",
         )
         .requiredOption("--report <id>", "The report's ID")
         .addOption(
@@ -188,7 +189,7 @@ export function registerReportsCommands(cloud: Command): void {
         .addOption(
           new Option(
             "--action <action>",
-            "approve, retry (a failed launch), redraft (report_review or published) or cancel",
+            "save planning edits, approve, retry a failed launch, redraft or cancel",
           )
             .choices(EVALUATION_REPORT_ACTIONS)
             .makeOptionMandatory(),
@@ -209,6 +210,11 @@ export function registerReportsCommands(cloud: Command): void {
           "--goals-file <path>",
           "The goals, read from a file (- for stdin)",
         )
+        .option("--planning-revision <n>", "The saved planning revision you reviewed, starting at 0")
+        .option("--planning <json>", "Planning edits to save, containing inventory or goals")
+        .option("--planning-file <path>", "Planning edits from a file (- for stdin)")
+        .addOption(new Option("--test-account <answer>", "Fresh answer when approving saved goals")
+          .choices(EVALUATION_REPORT_TEST_ACCOUNT_ANSWERS))
         .option("--report-version <n>", "The version you reviewed before publishing or re-drafting")
         .option(
           "--review <json>",
@@ -228,6 +234,10 @@ export function registerReportsCommands(cloud: Command): void {
         inventory?: string;
         inventoryFile?: string;
         reportVersion?: string;
+        planningRevision?: string;
+        planning?: string;
+        planningFile?: string;
+        testAccount?: "yes" | "no";
         goals?: string;
         goalsFile?: string;
         review?: string;
@@ -239,6 +249,9 @@ export function registerReportsCommands(cloud: Command): void {
         report: options.report,
         step: options.step,
         action: options.action,
+        expectedPlanningRevision: parseIntegerOption(options.planningRevision, "--planning-revision", { min: 0 }),
+        planning: editFlag("--planning", options.planning, options.planningFile),
+        testAccount: options.testAccount === undefined ? undefined : options.testAccount === "yes",
         version: parseIntegerOption(options.reportVersion, "--report-version", { min: 1 }),
         inventory: editFlag(
           "--inventory",

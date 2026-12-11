@@ -503,6 +503,43 @@ describe("POST /projects/:projectId/reports/:reportId/continue", () => {
     noMcpTool: true,
   };
 
+  it("saves an incomplete goal selection without provisioning hosts or launching", async () => {
+    const scope = { goals: { personaIds: [], goalIds: [], hostIds: [cid("host1")], sessionsPerGoal: 2 } };
+    queries["reports:get"] = () => report({ planningRevision: 0, planning: null });
+    mutations["reports:continueReport"] = () => report({ planningRevision: 1,
+      planning: { step: "goals_review", ...scope, editedBy: cid("usr1"), editedAt: 2 } });
+    const body = { step: "goals_review", action: "save", expectedPlanningRevision: 0, planning: scope };
+    const res = await request("POST", continuePath, { body });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ planningRevision: 1, planning: scope });
+    expect(calls(mocks.mutation, "reports:continueReport")).toEqual([{ ...body, projectId: PROJECT, reportId: REPORT }]);
+    expect(calls(mocks.mutation, "projectEnvironments:ensureAdhocEnvironment")).toEqual([]);
+    expect(mocks.launchSwarmRun).not.toHaveBeenCalled();
+    expect(mocks.startHostedConformanceRun).not.toHaveBeenCalled();
+  });
+
+  it("refuses a stale or missing revision before a host can be provisioned", async () => {
+    const scope = { goals: { personaIds: [], goalIds: [cid("goal1")], hostIds: [cid("host1")], sessionsPerGoal: 2 } };
+    queries["reports:get"] = () => report({ planningRevision: 3, planning: { step: "goals_review", ...scope } });
+    for (const body of [
+      { step: "goals_review", action: "approve", goals: { ...scope.goals, testAccount: true } },
+      { step: "goals_review", action: "approve", expectedPlanningRevision: 2, testAccount: false },
+      { step: "goals_review", action: "save", expectedPlanningRevision: 2, planning: scope },
+    ]) {
+      expect((await request("POST", continuePath, { body })).status).toBe(409);
+    }
+    expect(mocks.mutation).not.toHaveBeenCalled();
+    expect(mocks.launchSwarmRun).not.toHaveBeenCalled();
+  });
+
+  it("passes a fresh negative test-account answer and revision to the transition transaction", async () => {
+    queries["reports:get"] = () => report({ planningRevision: 2, planning: { step: "goals_review" } });
+    const body = { step: "goals_review", action: "approve", expectedPlanningRevision: 2, testAccount: false };
+    expect((await request("POST", continuePath, { body })).status).toBe(200);
+    expect(calls(mocks.mutation, "reports:continueReport")).toEqual([{ projectId: PROJECT, reportId: REPORT, ...body }]);
+    expect(calls(mocks.mutation, "projectEnvironments:ensureAdhocEnvironment")).toEqual([]);
+  });
+
   it("answers a checkpoint that launches nothing", async () => {
     queries["reports:get"] = () => report({ step: "inventory_review" });
     const inventory = {

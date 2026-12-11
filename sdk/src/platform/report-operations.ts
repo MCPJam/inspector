@@ -227,6 +227,28 @@ const goalsInput = z
     "Approving goals_review: the goals and drafts to run, 1 to 50 in all, the clients and launch settings. The test-account answer is required."
   );
 
+const planningGoalFields = {
+  personaIds: z.array(text).max(50),
+  goalIds: goalsInput.shape.goalIds,
+  drafts: goalsInput.shape.drafts,
+  sessionsPerGoal: goalsInput.shape.sessionsPerGoal,
+  judgeModel: goalsInput.shape.judgeModel,
+};
+const plannedClients = z.array(text).max(10);
+
+/** Accepted by the SDK and the v1 route. A draft never contains a consent answer. */
+export const reportPlanningInputSchema = z.union([
+  z.strictObject({ inventory: z.strictObject({
+    features: z.array(inventoryInput.shape.features.element).max(100),
+  }) }),
+  z.strictObject({
+    goals: z.union([
+      z.strictObject({ ...planningGoalFields, hostIds: plannedClients }),
+      z.strictObject({ ...planningGoalFields, environmentIds: plannedClients }),
+    ]),
+  }),
+]);
+
 const reviewInput = z
   .object({
     verdicts: z
@@ -276,11 +298,16 @@ const continueInput = z.object({
   action: z
     .enum(EVALUATION_REPORT_ACTIONS)
     .describe(
-      "approve a checkpoint, retry a failed launch (launching), redraft (report_review or published) or cancel."
+      "Save planning edits, approve a checkpoint, retry a failed launch, redraft or cancel."
     ),
   version: z.number().int().min(1).optional().describe(
     "The report version you reviewed. A newer version requires a fresh review."
   ),
+  expectedPlanningRevision: z.number().int().nonnegative().optional().describe(
+    "The planning revision returned by get_report. Required for saving edits and approving a saved plan."
+  ),
+  planning: reportPlanningInputSchema.optional(),
+  testAccount: z.boolean().optional().describe("Fresh test-account answer when approving saved goals."),
   inventory: inventoryInput.optional(),
   goals: goalsInput.optional(),
   review: reviewInput.optional(),
@@ -412,7 +439,7 @@ export const continueReportOperation: PlatformOperation<
 > = {
   name: "continue_report",
   title: "Continue an evaluation report",
-  description: `Answer the step an evaluation report waits at, named as you last read it: a call for any other step is refused, so a repeated call changes nothing. \`approve\` a checkpoint with its edits: inventory_review takes \`inventory\`; goals_review takes \`goals\` (existing goals and get_report's drafts, 1 to 50 in all; clients; sessions per goal; judge model; and the required test-account answer), saves the drafts to the project as goals, saves the judge model and seeding on each chosen goal, and launches the swarm run and the conformance run before it returns; report_review takes \`review\` (the sampled verdicts' answers, exclusions and severities) and publishes. \`retry\` a failed launch at launching. \`redraft\` at report_review or published drafts the next version from the same sessions with a fresh sample; it can carry \`review\` exclusions and severities. \`cancel\` at any step but published stops the report and leaves the runs it started alone. Returns the report after the change. Spends: approving goals_review launches the runs. ${BETA}`,
+  description: `Answer the step an evaluation report waits at, named as you last read it: a call for any other step is refused, so a repeated call changes nothing. \`approve\` a checkpoint with its edits: inventory_review takes \`inventory\`; goals_review takes \`goals\` (existing goals and get_report's drafts, 1 to 50 in all; clients; sessions per goal; judge model; and the required test-account answer), saves the drafts to the project as goals, saves the judge model and seeding on each chosen goal, and launches the swarm run and the conformance run before it returns; report_review takes \`review\` (the sampled verdicts' answers, exclusions and severities) and publishes. \`retry\` a failed launch at launching. \`redraft\` at report_review or published drafts the next version from the same sessions with a fresh sample; it can carry \`review\` exclusions and severities. \`cancel\` at any step but published stops the report and leaves the runs it started alone. Save non-spending planning edits at inventory_review or goals_review with action save, planning and expectedPlanningRevision. Approve a saved plan with its expectedPlanningRevision and a fresh testAccount answer at goals_review. Returns the report after the change. Spends: approving goals_review launches the runs. ${BETA}`,
   readOnly: false,
   risk: "spend",
   permalink: derivePermalinks((result) => [reportLink(result.report)]),
@@ -420,19 +447,15 @@ export const continueReportOperation: PlatformOperation<
   async execute(input, context) {
     checkContinue(input);
     const { project } = await resolveProjectOrThrow(context, input.project);
-    const { step, action, version, inventory, goals, review } = input;
+    const { report, project: _selector, goals, ...answer } = input;
     if (goals && !hasOneClientSelection(goals))
       throw operationInputError(chooseReportClients);
     const updated = await context.client.continueReport(
       {
         projectId: project.id,
-        reportId: input.report,
-        step,
-        action,
-        version,
-        inventory,
+        reportId: report,
+        ...answer,
         goals: goals && { ...goals, personaIds: goals.personaIds ?? [] },
-        review,
       },
       { signal: context.signal }
     );
@@ -466,6 +489,7 @@ export const exportReportOperation: PlatformOperation<
 };
 
 const WHERE_ACTION_APPLIES: Readonly<Record<EvaluationReportAction, string>> = {
+  save: "Only inventory_review or goals_review can save planning edits.",
   approve:
     "Only a checkpoint can be approved: inventory_review, goals_review or report_review.",
   retry: "Only a failed launch can be retried, at step launching.",
@@ -481,6 +505,8 @@ function editFor(
 ): { edit: Edit; required: boolean } | undefined {
   if (input.action === "redraft") return { edit: "review", required: false };
   if (input.action !== "approve") return undefined;
+  if (input.expectedPlanningRevision !== undefined &&
+      (input.step === "inventory_review" || input.step === "goals_review")) return undefined;
   if (input.step === "inventory_review") {
     return { edit: "inventory", required: true };
   }
@@ -495,6 +521,21 @@ function checkContinue(input: ContinueReportInput): void {
       `${WHERE_ACTION_APPLIES[input.action]} Read the report with get_report and answer the step it is at.`
     );
   }
+  if (input.action === "save") {
+    const matching = input.planning && (input.step === "inventory_review"
+      ? "inventory" in input.planning
+      : "goals" in input.planning);
+    if (!matching || input.expectedPlanningRevision === undefined)
+      throw operationInputError("Send the planning selection for this checkpoint and the revision you read.");
+  } else if (input.planning !== undefined) {
+    throw operationInputError("Send planning edits only with the save action.");
+  }
+  const planningApproval = input.action === "approve" && input.expectedPlanningRevision !== undefined &&
+    (input.step === "inventory_review" || input.step === "goals_review");
+  if (input.expectedPlanningRevision !== undefined && input.action !== "save" && !planningApproval)
+    throw operationInputError("Send a planning revision only when saving or approving inventory or goals.");
+  if ((input.testAccount !== undefined) !== (planningApproval && input.step === "goals_review"))
+    throw operationInputError("Answer testAccount only when approving a saved goal selection.");
   const expected = editFor(input);
   if (input.version !== undefined && expected?.edit !== "review") {
     throw operationInputError("Send a version only when publishing or re-drafting a report.");
