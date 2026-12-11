@@ -66,48 +66,53 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 // re-exports and literal import() alike. It is a plugin rule because
 // no-restricted-syntax is already configured for server/routes, and a later
 // config's options replace an earlier one's.
+const noCrossLayerImports = {
+  meta: { type: "problem", schema: false },
+  create(context) {
+    const fromDir = path.dirname(context.filename);
+    const targets = context.options.map(({ dir, specifier, message }) => ({
+      dir,
+      specifier: specifier === undefined ? undefined : new RegExp(specifier),
+      message,
+    }));
+    const check = (source) => {
+      const spec =
+        source?.type === "Literal"
+          ? source.value
+          : source?.type === "TemplateLiteral" &&
+              source.expressions.length === 0
+            ? source.quasis[0].value.cooked
+            : undefined;
+      if (typeof spec !== "string") return;
+      const target = spec.startsWith(".")
+        ? path
+            .relative(ROOT, path.resolve(fromDir, spec))
+            .split(path.sep)
+            .join("/")
+        : undefined;
+      const match = targets.find(({ dir, specifier }) =>
+        specifier
+          ? specifier.test(spec)
+          : target !== undefined &&
+            (target === dir || target.startsWith(`${dir}/`)),
+      );
+      if (match) context.report({ node: source, message: match.message });
+    };
+    return {
+      ImportDeclaration: ({ source }) => check(source),
+      ExportNamedDeclaration: ({ source }) => check(source),
+      ExportAllDeclaration: ({ source }) => check(source),
+      ImportExpression: ({ source }) => check(source),
+    };
+  },
+};
+// The raw MCP SDK check runs under its own name so eslint-suppressions.json
+// counts it apart: a file's suppressed raw SDK import cannot be swapped for a
+// new cross-layer import under the same count.
 const layers = {
   rules: {
-    "no-cross-layer-imports": {
-      meta: { type: "problem", schema: false },
-      create(context) {
-        const fromDir = path.dirname(context.filename);
-        const targets = context.options.map(({ dir, specifier, message }) => ({
-          dir,
-          specifier: specifier === undefined ? undefined : new RegExp(specifier),
-          message,
-        }));
-        const check = (source) => {
-          const spec =
-            source?.type === "Literal"
-              ? source.value
-              : source?.type === "TemplateLiteral" &&
-                  source.expressions.length === 0
-                ? source.quasis[0].value.cooked
-                : undefined;
-          if (typeof spec !== "string") return;
-          const target = spec.startsWith(".")
-            ? path
-                .relative(ROOT, path.resolve(fromDir, spec))
-                .split(path.sep)
-                .join("/")
-            : undefined;
-          const match = targets.find(({ dir, specifier }) =>
-            specifier
-              ? specifier.test(spec)
-              : target !== undefined &&
-                (target === dir || target.startsWith(`${dir}/`)),
-          );
-          if (match) context.report({ node: source, message: match.message });
-        };
-        return {
-          ImportDeclaration: ({ source }) => check(source),
-          ExportNamedDeclaration: ({ source }) => check(source),
-          ExportAllDeclaration: ({ source }) => check(source),
-          ImportExpression: ({ source }) => check(source),
-        };
-      },
-    },
+    "no-cross-layer-imports": noCrossLayerImports,
+    "no-raw-mcp-sdk-imports": noCrossLayerImports,
   },
 };
 const restrictImports = (...targets) => ({
@@ -173,13 +178,15 @@ export default [
     files: ["shared/**/*.ts"],
     // Vitest loads its config in Node; the browser never does.
     ignores: [...TESTS, "shared/vitest.config.ts"],
-    rules: restrictImports(
-      SERVER_BY_PATH,
-      CLIENT_BY_PATH,
-      SDK_BY_PATH,
-      NODE_BUILTIN,
-      RAW_MCP_SDK,
-    ),
+    rules: {
+      ...restrictImports(
+        SERVER_BY_PATH,
+        CLIENT_BY_PATH,
+        SDK_BY_PATH,
+        NODE_BUILTIN,
+      ),
+      "layers/no-raw-mcp-sdk-imports": ["error", RAW_MCP_SDK],
+    },
   },
   {
     files: ["server/routes/**/*.ts"],

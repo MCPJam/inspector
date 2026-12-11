@@ -968,17 +968,17 @@
     }
   },
   "shared/plugin-icons.ts": {
-    "layers/no-cross-layer-imports": {
+    "layers/no-raw-mcp-sdk-imports": {
       "count": 1
     }
   },
   "shared/plugin-model-context.ts": {
-    "layers/no-cross-layer-imports": {
+    "layers/no-raw-mcp-sdk-imports": {
       "count": 1
     }
   },
   "shared/plugin-resource-link.ts": {
-    "layers/no-cross-layer-imports": {
+    "layers/no-raw-mcp-sdk-imports": {
       "count": 1
     }
   }
