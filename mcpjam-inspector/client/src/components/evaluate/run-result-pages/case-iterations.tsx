@@ -16,9 +16,8 @@ import {
 import {
   iterationOutcome,
   outcomeDotTone,
-  outcomeLabel,
-  outcomeTextTone,
 } from "./outcome";
+import { IterationResultBadge } from "./result-page-parts";
 import { followLink } from "./result-page-links";
 
 export function CaseIterations({
@@ -134,11 +133,7 @@ export function CaseIterations({
                     {target.model}
                   </span>
                 </span>
-                <span
-                  className={cn("text-xs font-medium", outcomeTextTone(result))}
-                >
-                  {outcomeLabel(result)}
-                </span>
+                <IterationResultBadge result={result} />
                 <span className="text-xs text-muted-foreground tabular-nums">
                   {formatRunCaseLatencyMs(iterationLatencyP95([item]))}
                 </span>

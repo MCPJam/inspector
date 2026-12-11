@@ -1,12 +1,11 @@
 import { cn } from "@/lib/utils";
-import { EVAL_FAILED_BADGE_CLASS } from "./constants";
+import { RESULT_BADGE_BASE, RESULT_BADGE_TONE } from "@mcpjam/design-system/result-badge";
 import { computeIterationResult } from "./pass-criteria";
 import { outcomeLabel } from "./iteration-outcome";
 import type { EvalIteration } from "./types";
 
 /** Shared layout for suite / iteration result pills (see {@link IterationListItem}). */
-export const ITERATION_RESULT_BADGE_BASE =
-  "inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase";
+export const ITERATION_RESULT_BADGE_BASE = RESULT_BADGE_BASE;
 
 export type SuitePassCriteriaCompactOutcome =
   | "passed"
@@ -19,9 +18,9 @@ export function suitePassCriteriaCompactBadgeClassNames(
 ) {
   const colorClass =
     outcome === "passed"
-      ? "bg-success/50 text-foreground"
+      ? RESULT_BADGE_TONE.passed
       : outcome === "failed"
-        ? EVAL_FAILED_BADGE_CLASS
+        ? RESULT_BADGE_TONE.failed
         : "bg-warning/50 text-foreground";
 
   return cn(ITERATION_RESULT_BADGE_BASE, colorClass);
@@ -42,10 +41,10 @@ export function getIterationResultDisplayLabel(iteration: EvalIteration) {
 export function getIterationResultBadgeClass(iteration: EvalIteration) {
   const result = computeIterationResult(iteration);
   if (result === "passed") {
-    return "bg-success/50 text-foreground";
+    return RESULT_BADGE_TONE.passed;
   }
   if (result === "failed") {
-    return EVAL_FAILED_BADGE_CLASS;
+    return RESULT_BADGE_TONE.failed;
   }
   if (result === "timed_out") {
     return "bg-warning/50 text-foreground";

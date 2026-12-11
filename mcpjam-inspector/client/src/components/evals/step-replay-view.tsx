@@ -2,18 +2,15 @@ import { useState } from "react";
 import {
   Bot,
   ChevronDown,
-  CheckCircle2,
-  CircleDashed,
   CircleDot,
   Gavel,
-  Loader2,
   MessageSquare,
   MousePointerClick,
-  MinusCircle,
   Wrench,
-  XCircle,
   type LucideIcon,
 } from "lucide-react";
+import { ResultBadge } from "@mcpjam/design-system/result-badge";
+import { StepStatusBadge } from "./step-status-badge";
 import { cn } from "@/lib/utils";
 import {
   isAssertStep,
@@ -104,38 +101,6 @@ const KIND_META: Record<
 };
 
 type StatusTone = EvalStepStatus | "unknown";
-
-const STATUS_META: Record<
-  StatusTone,
-  { label: string; Icon: LucideIcon; cls: string }
-> = {
-  ok: {
-    label: "Passed",
-    Icon: CheckCircle2,
-    cls: "text-success",
-  },
-  fail: {
-    label: "Failed",
-    Icon: XCircle,
-    cls: "text-destructive",
-  },
-  running: {
-    label: "Running",
-    Icon: Loader2,
-    cls: "text-muted-foreground animate-spin",
-  },
-  skipped: {
-    label: "Skipped",
-    Icon: MinusCircle,
-    cls: "text-muted-foreground",
-  },
-  not_applicable: {
-    label: "Not applicable",
-    Icon: MinusCircle,
-    cls: "text-muted-foreground",
-  },
-  unknown: { label: "", Icon: CircleDashed, cls: "text-muted-foreground/50" },
-};
 
 function statusTone(status: EvalStepStatus | undefined): StatusTone {
   return status ?? "unknown";
@@ -351,10 +316,6 @@ export function StepReplayView({
           stepResultsAuthoritative,
         );
         const tone = statusTone(status);
-        const sMeta = STATUS_META[tone];
-        const statusLabel = tone === "ok" && !isAssertStep(step)
-          ? "Executed"
-          : sMeta.label;
         const obs = obsByStep.get(step.id) ?? [];
         const ints = intsByStep.get(step.id) ?? [];
         const runEvidence = stepEvidenceById?.get(step.id);
@@ -390,11 +351,6 @@ export function StepReplayView({
           </div>
         ) : null;
         if (inlineInspector) {
-          const inlineStatusLabel = tone === "ok"
-            ? isAssertStep(step) ? "Passed" : "Completed"
-            : tone === "skipped" ? "Not reached"
-              : tone === "unknown" ? "Unavailable"
-                : sMeta.label;
           return (
             <div
               key={step.id}
@@ -430,18 +386,15 @@ export function StepReplayView({
                     )}
                   </span>
                 </span>
-                <span
-                  className={cn(
-                    "flex min-w-max shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] leading-3 font-medium",
-                    tone === "fail" ? "border-destructive/40 text-destructive"
-                      : tone === "ok" ? "border-success/40 text-success"
-                        : "border-border/50 text-muted-foreground",
-                  )}
-                  title={inlineStatusLabel}
-                >
-                  <sMeta.Icon className="h-3 w-3" />
-                  {inlineStatusLabel}
-                </span>
+                {tone === "unknown" ? (
+                  <ResultBadge tone="neutral">Unavailable</ResultBadge>
+                ) : (
+                  <StepStatusBadge
+                    status={tone}
+                    assertion={isAssertStep(step)}
+                    label={tone === "skipped" ? "Not reached" : undefined}
+                  />
+                )}
                 <ChevronDown
                   className={cn("h-[13px] w-[13px] shrink-0 text-muted-foreground transition-transform", expanded && "rotate-180")}
                   aria-hidden
@@ -495,9 +448,7 @@ export function StepReplayView({
               <span className="shrink-0 text-xs font-medium text-foreground">{meta.label}</span>
               <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{stepSummary(step, presentation)}</span>
               {tone !== "unknown" ? (
-                <span className={cn("flex shrink-0 items-center gap-1 text-[11px]", sMeta.cls)} title={statusLabel}>
-                  <sMeta.Icon className="h-3.5 w-3.5" />
-                </span>
+                <StepStatusBadge status={tone} assertion={isAssertStep(step)} />
               ) : <CircleDot className="h-3 w-3 shrink-0 text-muted-foreground/30" />}
             </div>
             {presentation === "scorecard" && isAdvisoryAssert(step) ? (
@@ -519,25 +470,12 @@ export function StepReplayView({
   );
 }
 
-/** Map an iteration verdict to the shared status tone vocabulary + a label. */
-function verdictMeta(verdict: StepVerdict | null): {
-  label: string;
-  Icon: LucideIcon;
-  cls: string;
-} {
-  switch (verdict) {
-    case "passed":
-      return { ...STATUS_META.ok, label: "Passed" };
-    case "failed":
-      return { ...STATUS_META.fail, label: "Failed" };
-    case "pending":
-      return { ...STATUS_META.running, label: "Running" };
-    case "cancelled":
-      return { ...STATUS_META.skipped, label: "Cancelled" };
-    default:
-      return { ...STATUS_META.unknown, label: "Not run" };
-  }
-}
+const VERDICT_LABEL: Record<StepVerdict, string> = {
+  passed: "Passed",
+  failed: "Failed",
+  pending: "Running",
+  cancelled: "Cancelled",
+};
 
 /**
  * Overall deterministic verdict for the iteration, sitting atop the step list —
@@ -560,19 +498,13 @@ function StepsVerdictHeader({
   checksFailed: number;
   warned: number;
 }) {
-  const derived = verdictMeta(verdict);
-  const meta = verdictWord ? { ...derived, label: verdictWord } : derived;
+  const tone = verdict === "passed" || verdict === "failed" ? verdict : "neutral";
   return (
     <div
       data-testid="steps-verdict-header"
       className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-border/50 bg-muted/15 px-3 py-2"
     >
-      <span className="flex shrink-0 items-center gap-1.5">
-        <meta.Icon className={cn("size-4", meta.cls)} aria-hidden />
-        <span className={cn("text-sm font-semibold", meta.cls)}>
-          {meta.label}
-        </span>
-      </span>
+      <ResultBadge tone={tone}>{verdictWord ?? VERDICT_LABEL[verdict]}</ResultBadge>
 
       {checkTotal > 0 ? (
         <span className="text-xs text-muted-foreground">

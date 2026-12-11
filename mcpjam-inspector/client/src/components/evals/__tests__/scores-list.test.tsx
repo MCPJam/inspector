@@ -10,10 +10,6 @@ import {
 } from "@mcpjam/sdk/contract";
 import type { ScoreDefinition, ScoreResult } from "@mcpjam/sdk/contract";
 import {
-  EVAL_FAILED_BADGE_STRONG_CLASS,
-  EVAL_PASSED_BADGE_STRONG_CLASS,
-} from "../constants";
-import {
   ScoresList,
   isGatingScore,
   parseEvaluationConfig,
@@ -172,8 +168,12 @@ describe("ScoresList", () => {
 
   it("renders every status", () => {
     renderAll();
-    expect(screen.getByText("PASS")).toBeInTheDocument();
-    expect(screen.getByText("FAIL")).toBeInTheDocument();
+    const passed = screen.getByText("Passed");
+    const failed = screen.getByText("Failed");
+    expect(passed).toHaveAttribute("data-slot", "result-badge");
+    expect(failed).toHaveAttribute("data-slot", "result-badge");
+    expect(passed.querySelector("svg")).toBeNull();
+    expect(failed.querySelector("svg")).toBeNull();
     expect(screen.getByText("ERROR")).toBeInTheDocument();
     expect(screen.getByText("SKIPPED")).toBeInTheDocument();
     expect(screen.getByText("N/A")).toBeInTheDocument();
@@ -258,8 +258,7 @@ describe("ScoresList", () => {
     // threshold was cleared, a red cross would report a regression that never
     // happened. "0 / 0 passed" under either badge is the version to avoid.
     const badge = screen.getByText("no required evaluators");
-    expect(badge.className).not.toContain(EVAL_PASSED_BADGE_STRONG_CLASS);
-    expect(badge.className).not.toContain(EVAL_FAILED_BADGE_STRONG_CLASS);
+    expect(badge).not.toHaveAttribute("data-slot", "result-badge");
     expect(screen.queryByText(/required evaluators passed/)).toBeNull();
   });
 
@@ -343,7 +342,7 @@ describe("ScoresList", () => {
     };
     render(<ScoresList scores={[orphan]} evaluationConfig={snapshot} />);
     expect(screen.getByText("UNRESOLVED")).toBeInTheDocument();
-    expect(screen.queryByText("PASS")).toBeNull();
+    expect(screen.queryByText("Passed")).toBeNull();
   });
 
   it("renders nothing for an empty score set with no integrity flag", () => {

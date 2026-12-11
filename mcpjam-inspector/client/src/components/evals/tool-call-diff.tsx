@@ -1,3 +1,4 @@
+import { ResultBadge } from "@mcpjam/design-system/result-badge";
 import type { EvalToolCallMatchResult } from "@/shared/eval-matching";
 import { FormattedValue } from "./formatted-value";
 
@@ -41,15 +42,9 @@ export function ToolCallDiff({
         <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
           Diff
         </div>
-        <div
-          className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-            result.passed
-              ? "bg-success/50 text-foreground"
-              : "bg-destructive/50 text-foreground"
-          }`}
-        >
-          {result.passed ? "PASS" : "FAIL"}
-        </div>
+        <ResultBadge tone={result.passed ? "passed" : "failed"}>
+          {result.passed ? "Passed" : "Failed"}
+        </ResultBadge>
       </div>
 
       {missing.length > 0 ? (

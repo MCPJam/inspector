@@ -29,7 +29,10 @@
  */
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { RunDecisionSummaryCard } from "../run-decision-summary-card";
+import {
+  RunDecisionSummaryCard,
+  RunDecisionVerdictBadge,
+} from "../run-decision-summary-card";
 import {
   readAllDecisionSummaryFixtures,
   readDecisionSummaryFixture,
@@ -75,6 +78,23 @@ const VERDICT_TEXT: Record<string, string> = {
   inconclusive: "Inconclusive",
   notEstablished: "No verdict",
 };
+
+describe("RunDecisionVerdictBadge", () => {
+  it.each(readAllDecisionSummaryFixtures())(
+    "%s uses the shared result badge for a pass or fail",
+    (_name, summary) => {
+      render(<RunDecisionVerdictBadge summary={summary} />);
+
+      const badge = screen.getByTestId("run-decision-verdict-badge");
+      expect(badge).toHaveTextContent(VERDICT_TEXT[summary.verdict]);
+      if (summary.verdict === "failed" || summary.verdict === "passed") {
+        expect(badge).toHaveAttribute("data-slot", "result-badge");
+      } else {
+        expect(badge).not.toHaveAttribute("data-slot", "result-badge");
+      }
+    },
+  );
+});
 
 describe("RunDecisionSummaryCard over the golden corpus", () => {
   it.each(readAllDecisionSummaryFixtures())(
