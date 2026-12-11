@@ -19,7 +19,6 @@ type OAuthNegativeCheckStep = Extract<
   | "oauth_dcr_http_redirect_uri"
   | "oauth_invalid_client"
   | "oauth_invalid_authorize_redirect"
-  | "oauth_invalid_token"
   | "oauth_invalid_redirect"
 >;
 
@@ -85,8 +84,10 @@ function buildTokenRequestHeaders(
   };
 }
 
-function buildInvalidTokenMcpRequest(
-  input: OAuthNegativeCheckInput,
+/** The run's authenticated MCP request, sent with `token` as the bearer token. */
+export function buildInvalidTokenMcpRequest(
+  input: Pick<OAuthNegativeCheckInput, "config">,
+  token = "invalid-access-token",
 ): {
   method: string;
   url: string;
@@ -95,7 +96,7 @@ function buildInvalidTokenMcpRequest(
 } {
   const headers: Record<string, string> = {
     ...(input.config.customHeaders ?? {}),
-    Authorization: "Bearer invalid-access-token",
+    Authorization: `Bearer ${token}`,
     "Content-Type": "application/json",
     Accept: "application/json, text/event-stream",
   };
@@ -653,49 +654,6 @@ export async function runInvalidAuthorizeRedirectCheck(
     },
   };
 }
-
-export async function runInvalidTokenCheck(
-  input: OAuthNegativeCheckInput,
-): Promise<OAuthNegativeCheckOutcome> {
-  const startedAt = Date.now();
-  const request = buildInvalidTokenMcpRequest(input);
-  let response: Awaited<ReturnType<TrackedRequestFn>>;
-
-  try {
-    response = await input.trackedRequest(request);
-  } catch (error) {
-    return buildTransportFailure(
-      "oauth_invalid_token",
-      startedAt,
-      request,
-      error,
-      "Authenticated MCP request failed",
-    );
-  }
-
-  if (response.status === 401) {
-    return {
-      step: "oauth_invalid_token",
-      status: "passed",
-      durationMs: Date.now() - startedAt,
-    };
-  }
-
-  return {
-    step: "oauth_invalid_token",
-    status: "failed",
-    durationMs: Date.now() - startedAt,
-    error: {
-      message: `MCP server accepted or mishandled an invalid bearer token (expected HTTP 401, received ${response.status})`,
-      details: {
-        response: response.body,
-        status: response.status,
-        statusText: response.statusText,
-      },
-    },
-  };
-}
-
 export async function runInvalidRedirectCheck(
   input: OAuthNegativeCheckInput,
 ): Promise<OAuthNegativeCheckOutcome> {

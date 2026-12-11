@@ -6,6 +6,7 @@ import { isModelFree } from "@/shared/steps";
 import type { ModelSelection } from "@mcpjam/sdk/browser";
 import type { SuiteRunReviewProps } from "../suite-run-review";
 import type { SharedEvalAccountSelection } from "@/lib/evals/eval-accounts";
+import type { CaseRunLaunchOptions } from "../../evals/types";
 import { CASE_SAVE_FAILURE_MESSAGE } from "../../evals/case-save-feedback";
 import {
   beginCaseLaunch,
@@ -95,6 +96,7 @@ export async function startCaseReview(
   targets: CaseLaunchTarget[],
   count: number,
   runAccounts: SharedEvalAccountSelection[] = [],
+  modeOption: Pick<CaseRunLaunchOptions, "mode"> = {},
 ) {
   let id: string | undefined;
   try {
@@ -117,6 +119,7 @@ export async function startCaseReview(
       throwOnFailure: true,
       caseLaunchId: id,
       ...(runAccounts.length ? { runAccounts } : {}),
+      ...modeOption,
     });
     finishCaseLaunch(id);
   } catch (error) {

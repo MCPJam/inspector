@@ -1,5 +1,7 @@
 import { asSchema, jsonSchema, type Tool, type ToolSet } from "ai";
 import type { OpenAIProfile } from "../openai-profile/profile.js";
+import { markClientRefusal } from "./mcp-call-fields.js";
+import type { McpCallFactsReader } from "./mcp-call-target.js";
 export interface McpToolConnection {
   serverId: string;
   connectionId: string;
@@ -24,6 +26,7 @@ export interface ConnectionToolMetadata {
   _connectionId?: string;
   _connectionForInput?: (input: unknown) => McpToolConnection | undefined;
   _connectionForCall?: (toolCallId: string) => McpToolConnection | undefined;
+  _mcpCallFacts?: McpCallFactsReader;
 }
 function canonical(value: any): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
@@ -136,15 +139,17 @@ const SELECTOR_GUIDANCE = [
     " account to use before calling this tool.",
 ].join("\n");
 
-const invalidAccount = () => ({
-  isError: true,
-  content: [
-    {
-      type: "text" as const,
-      text: "The selected account is unavailable for this tool. Select a connected account.",
-    },
-  ],
-});
+// Marked so a trace records MCPJam's refusal, not a tool error.
+const invalidAccount = () =>
+  markClientRefusal({
+    isError: true,
+    content: [
+      {
+        type: "text" as const,
+        text: "The selected account is unavailable for this tool. Select a connected account.",
+      },
+    ],
+  });
 
 /** Snapshot-owned closures preserve both credential directions for each call. */
 export function mergeConnectionToolsets(
@@ -153,6 +158,7 @@ export function mergeConnectionToolsets(
   options: {
     snapshot: ConnectionRoutingSnapshot;
     onRoute?: (toolCallId: string, connection: McpToolConnection) => void;
+    projectSavedResult?: boolean;
   }
 ): ToolSet {
   const output: ToolSet = {};
@@ -248,6 +254,17 @@ export function mergeConnectionToolsets(
         string,
         { tool: Tool; connection: McpToolConnection; input: unknown }
       >();
+      const resolveRoute = (input: unknown) => {
+        if (!input || typeof input !== "object" || !("link_id" in input)) return;
+        const connection = choices.find(
+          (choice) =>
+            choice.connectionId === input.link_id &&
+            options.snapshot.get(choice.connectionId) === choice.key
+        );
+        if (!connection) return;
+        const { link_id: _selector, ...args } = input;
+        return { tool: perKey[connection.key][name], connection, input: args };
+      };
       const baseTool = perKey[base.key][name];
       output[name] = {
         // The server's own description rides through untouched. The account
@@ -278,22 +295,16 @@ export function mergeConnectionToolsets(
           },
           required: [...(schemas[0].required ?? []), "link_id"],
         }),
-        execute: async (input: any, opts) => {
-          const connection = choices.find(
-            (c) =>
-              c.connectionId === input?.link_id &&
-              options.snapshot.get(c.connectionId) === c.key
-          );
-          if (!connection) return invalidAccount();
-          const { link_id: _linkId, ...args } = input;
-          const tool = perKey[connection.key][name];
-          selected.set(opts.toolCallId, { tool, connection, input: args });
-          options.onRoute?.(opts.toolCallId, connection);
-          if (!tool.execute) return invalidAccount();
-          return tool.execute(args, opts);
+        execute: async (input, opts) => {
+          const route = resolveRoute(input);
+          if (!route?.tool.execute) return invalidAccount();
+          selected.set(opts.toolCallId, route);
+          options.onRoute?.(opts.toolCallId, route.connection);
+          return route.tool.execute(route.input, opts);
         },
         toModelOutput: async (opts) => {
-          const route = selected.get(opts.toolCallId);
+          const route = selected.get(opts.toolCallId) ??
+            (options.projectSavedResult ? resolveRoute(opts.input) : undefined);
           if (!route)
             return {
               type: "text",
@@ -306,6 +317,12 @@ export function mergeConnectionToolsets(
         _connectionForInput: (input: any) =>
           choices.find((c) => c.connectionId === input?.link_id),
         _connectionForCall: (id: string) => selected.get(id)?.connection,
+        // The facts of the connection this call was routed to, if any.
+        _mcpCallFacts: (id: string | undefined, startedAt: number) => {
+          const route = id === undefined ? undefined : selected.get(id);
+          const tool = route?.tool as ConnectionToolMetadata | undefined;
+          return tool?._mcpCallFacts?.(id, startedAt);
+        },
         _serverId: serverId,
         _mcpToolName: name,
         _connectionIds: choices.map((c) => c.connectionId),

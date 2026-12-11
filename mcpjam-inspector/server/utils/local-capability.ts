@@ -1,6 +1,6 @@
 /** Shared mechanics only; each caller owns its grant policy and lock boundary. */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { mkdir, writeFile, rename, chmod } from "node:fs/promises";
+import { mkdir, writeFile, rename, chmod, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 
 export function mintCapabilityToken(): string {
@@ -40,10 +40,15 @@ export function createCapabilityMutationLock() {
 export async function persistCapabilityState(
   file: string,
   state: unknown,
+  signal?: AbortSignal,
 ): Promise<void> {
   await mkdir(dirname(file), { recursive: true, mode: 0o700 });
   const tmp = `${file}.tmp`;
   await writeFile(tmp, JSON.stringify(state), { mode: 0o600 });
   await chmod(tmp, 0o600);
+  if (signal?.aborted) {
+    await rm(tmp, { force: true });
+    signal.throwIfAborted();
+  }
   await rename(tmp, file);
 }

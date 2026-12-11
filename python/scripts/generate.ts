@@ -30,6 +30,7 @@ type Schema = {
 type Protocol = {
   protocolVersion: string;
   methods: Record<string, { params: Schema; result: Schema }>;
+  constants?: Record<string, unknown>;
 };
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -51,6 +52,8 @@ const PYTHON_RESERVED = new Set([
 export const snake = (name: string) =>
   name
     .replace(/^[$_]+/, "")
+    // One word in Python names: `deriveOAuthEmulation` is `derive_oauth_emulation`.
+    .replace(/OAuth/g, "Oauth")
     .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
     .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
     .toLowerCase();
@@ -101,11 +104,13 @@ const unionAliases = new Map<string, string>();
  * per variant, named from its literal discriminator (`kind: "judge"` gives
  * `<Name>Judge`), plus a `<Name>` alias for the union.
  */
+function variantHint(name: string, variant: Schema, index: number): string {
+  const literal = Object.values(variant.properties ?? {}).find((prop) => typeof prop.const === "string")?.const;
+  return `${name}${typeof literal === "string" ? pascal(literal) : index}`;
+}
+
 function unionOf(name: string, variants: Schema[]): string {
-  const parts = variants.map((variant, index) => {
-    const literal = Object.values(variant.properties ?? {}).find((prop) => typeof prop.const === "string")?.const;
-    return typeOf(variant, `${name}${typeof literal === "string" ? pascal(literal) : index}`);
-  });
+  const parts = variants.map((variant, index) => typeOf(variant, variantHint(name, variant, index)));
   unionAliases.set(name, `${name} = ${parts.join(" | ")}`);
   return name;
 }
@@ -117,7 +122,9 @@ function typeOf(schema: Schema, nameHint: string): string {
     if (name === HANDLE) return "Remote";
     if (name === CALLBACK) return "Callable[..., Any]";
     const target = defs[name] ?? {};
-    if (target.oneOf) return unionOf(name, target.oneOf);
+    // A named union, discriminated (`oneOf`) or not (`anyOf`), becomes an alias.
+    const variants = target.oneOf ?? target.anyOf;
+    if (variants) return unionOf(name, variants);
     emitModel(name, target);
     return name;
   }
@@ -162,13 +169,25 @@ function typeOf(schema: Schema, nameHint: string): string {
 function modelsOf(schema: Schema, nameHint: string): string[] {
   if (schema.$ref) {
     const name = refName(schema.$ref);
-    return name === HANDLE || name === CALLBACK ? [] : [name];
+    if (name === HANDLE || name === CALLBACK) return [];
+    // A named union coerces into whichever variant model fits.
+    const target = defs[name];
+    if (target?.oneOf) return target.oneOf.flatMap((s, i) => modelsOf(s, variantHint(name, s, i)));
+    const variants = target?.anyOf;
+    return variants ? variants.flatMap((s, i) => modelsOf(s, `${name}${i}`)) : [name];
   }
   if (schema.anyOf) return schema.anyOf.flatMap((s, i) => modelsOf(s, `${nameHint}${i}`));
   if (schema.type === "object" && schema.properties && Object.keys(schema.properties).length > 0) {
     return [nameHint];
   }
   return [];
+}
+
+/** Whether a property's schema allows `null` (zod's `.nullable()`). */
+function allowsNull(schema: Schema): boolean {
+  if (schema.type === "null") return true;
+  if (Array.isArray(schema.type)) return schema.type.includes("null");
+  return (schema.anyOf ?? schema.oneOf ?? []).some(allowsNull);
 }
 
 function emitModel(name: string, schema: Schema): void {
@@ -181,7 +200,9 @@ function emitModel(name: string, schema: Schema): void {
   lines.push(
     `    model_config = ConfigDict(populate_by_name=True, extra="${extra}", arbitrary_types_allowed=True, protected_namespaces=())`
   );
+  const nullable: string[] = [];
   for (const [key, prop] of Object.entries(schema.properties ?? {})) {
+    if (allowsNull(prop)) nullable.push(pyName(key));
     let annotation = typeOf(prop, `${name}${pascal(key)}`);
     if (annotation === "Remote" || annotation.startsWith("Callable")) annotation = "Any";
     const field = pyName(key);
@@ -191,6 +212,10 @@ function emitModel(name: string, schema: Schema): void {
     } else {
       lines.push(`    ${field}: ${annotation} | None = Field(default=None${alias ? `, ${alias}` : ""})`);
     }
+  }
+  if (nullable.length > 0) {
+    const names = nullable.map((field) => JSON.stringify(field)).join(", ");
+    lines.push(`    _nullable: ClassVar[frozenset[str]] = frozenset({${names}})`);
   }
   if (lines.length === 2) lines.push("    pass");
   models.set(name, lines.join("\n"));
@@ -269,8 +294,11 @@ function emitMethods(protocol: Protocol): string[] {
       continue;
     }
     const signature = ["self", ...args].join(", ");
+    // A leading underscore marks plumbing the package uses itself (the
+    // pytest plugin's gate); it stays private, so it gets no sync twin.
+    const name = member.startsWith("_") ? `_${snake(member)}` : snake(member);
     const lines = [
-      `    async def ${snake(member)}(${signature}) -> Any:`,
+      `    async def ${name}(${signature}) -> Any:`,
       `        """Calls \`\`${method}\`\` on the driver."""`,
       `        return await self._invoke(`,
       `            ${JSON.stringify(method)},`,
@@ -301,10 +329,11 @@ export function generate(protocol: Protocol): string {
     "# ruff: noqa: E501",
     "from __future__ import annotations",
     "",
+    "import json as _json",
     "from collections.abc import Callable, Mapping, Sequence",
-    "from typing import Any, Literal",
+    "from typing import Any, ClassVar, Literal",
     "",
-    "from pydantic import BaseModel, ConfigDict, Field",
+    "from pydantic import BaseModel, ConfigDict, Field, SerializationInfo, SerializerFunctionWrapHandler, model_serializer",
     "",
     "from .._runtime.remote import Remote, call_function, coerce",
     "",
@@ -313,11 +342,27 @@ export function generate(protocol: Protocol): string {
     "",
     "class _Model(BaseModel):",
     '    model_config = ConfigDict(populate_by_name=True, extra="forbid", arbitrary_types_allowed=True, protected_namespaces=())',
+    "    #: Fields whose schema allows null. ``None`` elsewhere means absent and is",
+    "    #: left out; ``None`` set on one of these is sent as null.",
+    "    _nullable: ClassVar[frozenset[str]] = frozenset()",
+    "",
+    '    @model_serializer(mode="wrap")',
+    "    def _keep_nulls(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo) -> Any:",
+    "        data = handler(self)",
+    "        for name in self._nullable & self.model_fields_set:",
+    "            if getattr(self, name) is None:",
+    "                alias = type(self).model_fields[name].alias",
+    "                data[alias if info.by_alias and alias else name] = None",
+    "        return data",
     "",
     "",
     ...modelOrder.map((name) => `${models.get(name)}\n\n`),
     ...[...unionAliases.values()].map((alias) => `${alias}\n\n`),
     ...methodClasses.map((source) => `${source}\n\n`),
+    ...Object.entries(protocol.constants ?? {}).map(
+      ([name, value]) =>
+        `#: \`\`${name}\`\` from \`\`@mcpjam/sdk\`\`, as data.\n${name}: Any = _json.loads(${JSON.stringify(JSON.stringify(value))})\n\n`
+    ),
     "#: The module-level functions above; the sync API mirrors each one.",
     `FUNCTIONS = (${functionNames.map((name) => JSON.stringify(name)).join(", ")}${functionNames.length === 1 ? "," : ""})`,
   ]

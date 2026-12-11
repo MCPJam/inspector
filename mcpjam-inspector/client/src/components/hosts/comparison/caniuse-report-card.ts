@@ -1,23 +1,22 @@
 import { clientBadges, groupResults } from "./CaniuseClientMap";
-import { publicClientIdentity, type CapabilityCoverage } from "./caniuse-coverage";
-import { CARD_INSET, CARD_RIGHT, prepareShareCanvas } from "./caniuse-share-canvas";
+import { clientLogo } from "./CaniuseSite";
+import { capabilityClientAction, publicClientIdentity, type CapabilityCoverage } from "./caniuse-coverage";
+import { CARD_INSET, CARD_RIGHT, prepareShareCanvas, shareTextLines } from "./caniuse-share-canvas";
 
 export { CARD_WIDTH, CARD_HEIGHT } from "./caniuse-share-canvas";
 
-function titleLines(title: string, measure: (value: string) => number, width: number) {
-  if (measure(title) <= width) return [title];
-  const words = title.split(" ");
-  let lines = [title];
-  let widestLine = measure(title);
-  for (let index = 1; index < words.length; index++) {
-    const candidate = [words.slice(0, index).join(" "), words.slice(index).join(" ")];
-    const max = Math.max(...candidate.map(measure));
-    if (max < widestLine) {
-      lines = candidate;
-      widestLine = max;
-    }
+type Client = CapabilityCoverage["rows"][number]["subject"];
+
+function reportThumbnails(clients: readonly Client[]) {
+  if (clients.length <= 4) return clients;
+  const byLogo = new Map<string, Client>();
+  const repeats: Client[] = [];
+  for (const client of clients) {
+    const logo = clientLogo(client);
+    if (byLogo.has(logo)) repeats.push(client);
+    else byLogo.set(logo, client);
   }
-  return lines;
+  return [...byLogo.values(), ...repeats].slice(0, 3);
 }
 
 export async function drawCaniuseReportCard(
@@ -28,53 +27,66 @@ export async function drawCaniuseReportCard(
   signal: AbortSignal,
   pagePath = "",
 ) {
-  const [supported, partial, unsupported] = groupResults(coverage, coverage.probedRows);
-  const group = supported.clients.length ? supported : partial.clients.length ? partial : unsupported;
-  const shown = group.clients.slice(0, group.clients.length > 4 ? 3 : 4);
+  // By status, not position: RESULT_GROUPS order changes as levels are added.
+  const groups = groupResults(coverage, coverage.probedRows);
+  const group =
+    (["supported", "partial"] as const)
+      .map((status) => groups.find((entry) => entry.status === status))
+      .find((entry) => entry?.clients.length) ??
+    groups.find((entry) => entry.status === "unsupported");
+  if (!group) return;
+  const shown = reportThumbnails(group.clients);
   const card = await prepareShareCanvas(canvas, shown, signal);
   if (!card) return;
-  const { ctx, text, fit, rect, clientImage } = card;
+  const { ctx, text, fit, fitSize, rect, statusPill, clientImage } = card;
   const muted = "--muted-foreground";
-  const leftWidth = 532;
-  if (slice) {
-    ctx.textAlign = "right";
-    text(slice, CARD_RIGHT, 69, 24, 500, muted);
-    ctx.textAlign = "left";
-  }
-
-  ctx.font = '700 72px "Caniuse Instrument Sans", sans-serif';
-  const lines = titleLines(title, (line) => ctx.measureText(line).width, leftWidth);
-  let titleY = lines.length === 1 ? 196 : 168;
-  for (const line of lines) {
-    fit(line, CARD_INSET, titleY, leftWidth, lines.length === 1 ? 72 : 55, 700);
-    titleY += 56;
+  const panelX = 615;
+  const leftWidth = panelX - CARD_INSET - 35;
+  const eventTitle = coverage.eventsMode && slice ? `${title} · ${slice}` : "";
+  const eventTitleSize = eventTitle ? fitSize(eventTitle, leftWidth, 50, 700) : 0;
+  if (eventTitleSize >= 46) {
+    fit(eventTitle, CARD_INSET, 185, leftWidth, eventTitleSize, 700);
+  } else if (slice && coverage.protocolVersion !== "") {
+    fit(title, CARD_INSET, 150, leftWidth, 42, 650);
+    fit(slice, CARD_INSET, 218, leftWidth, 58, 700);
+  } else {
+    const size = fitSize(title, leftWidth, 72, 700);
+    if (size >= 58 || !title.includes(" ")) {
+      fit(title, CARD_INSET, 185, leftWidth, Math.max(32, size), 700);
+    } else {
+      const lines = shareTextLines(title, (line) => ctx.measureText(line).width, leftWidth);
+      lines.forEach((line, index) => {
+        fit(line, CARD_INSET, 155 + index * 56, leftWidth, 55, 700);
+      });
+    }
+    if (slice) text(slice, CARD_INSET, 224, 30, 650, muted);
   }
   if (coverage.score === null) {
-    text("No published client results yet.", CARD_INSET, 325, 30, 600, muted);
+    fit("No published client results yet.", CARD_INSET, 325, leftWidth, 30, 600, muted);
   } else {
-    const metricLabel = coverage.reporting ? "Reporting coverage" : "Client adoption";
-    const verb = coverage.reporting
-      ? "report a value"
-      : coverage.eventsMode === "any"
-        ? "support a delivery mode"
-        : coverage.eventsMode
-          ? `support ${coverage.eventsMode} delivery`
-          : "fully support this capability";
     const ratio = `${coverage.full} of ${coverage.probed} probed clients`;
-    text(metricLabel, CARD_INSET, titleY, 27, 650);
-    text(`${coverage.score}%`, CARD_INSET, 415, 181, 700, "--primary");
-    text(ratio, CARD_INSET, 468, 33, 700);
-    text(verb, CARD_INSET, 506, 32, 500, muted);
+    // Leave room for the second title line or selected value above the score.
+    text(`${coverage.score}%`, CARD_INSET, 393, 174, 700, "--primary");
+    const ratioSize = fitSize(ratio, leftWidth, 33, 700);
+    fit(ratio, CARD_INSET, 449, leftWidth, ratioSize, 700);
+    ctx.font = '500 32px "Caniuse Instrument Sans", sans-serif';
+    const actionLines = shareTextLines(
+      capabilityClientAction(coverage),
+      (line) => ctx.measureText(line).width,
+      leftWidth,
+    );
+    actionLines.forEach((line, index) => {
+      const size = fitSize(line, leftWidth, 32, 500);
+      fit(line, CARD_INSET, 487 + index * 36, leftWidth, size, 500, muted);
+    });
   }
 
   if (shown.length) {
-    const panelX = 615;
     rect(panelX, 161, CARD_RIGHT - panelX, 321, 22, "--background", "--border");
-    const label = group === supported
+    const label = group.status === "supported"
       ? coverage.reporting ? "Clients reporting a value" : "Clients with support"
       : group.title;
-    rect(panelX + 24, 185, 318, 42, 21, "--card", "--border");
-    text(label, panelX + 44, 214, 25, 700, group.token);
+    statusPill(label, panelX + 24, 185, CARD_RIGHT - panelX - 48, 42, 25, group.status);
     const overflow = group.clients.length - shown.length;
     for (let i = 0; i < shown.length + Number(overflow > 0); i++) {
       const x = panelX + 24 + (i % 2) * 249;
@@ -89,7 +101,7 @@ export async function drawCaniuseReportCard(
       const badges = clientBadges(client, coverage);
       const name = publicClientIdentity(client).family === "chatgpt" ? "ChatGPT" : client.hostName;
       ctx.font = '700 24px "Caniuse Instrument Sans", sans-serif';
-      const nameLines = titleLines(name, (line) => ctx.measureText(line).width, 157);
+      const nameLines = shareTextLines(name, (line) => ctx.measureText(line).width, 157);
       const baseline = nameLines.length === 2 ? 29 : badges.length ? 42 : 59;
       nameLines.forEach((line, index) => {
         fit(line, x + 68, y + baseline + index * 23, 157, 24, 700);
@@ -102,5 +114,9 @@ export async function drawCaniuseReportCard(
     ? `${coverage.unpublished} without a published result`
     : `Results for all ${coverage.probed} probed clients`;
   text(footer, CARD_INSET, 589, 22, 500, muted);
-  fit(pagePath, 578, 589, 407, 22, 650, muted);
+  const footerEnd = CARD_INSET + ctx.measureText(footer).width;
+  const pathRight = CARD_RIGHT - 147 - 24;
+  ctx.textAlign = "right";
+  fit(pagePath, pathRight, 589, pathRight - footerEnd - 24, 22, 650, muted);
+  ctx.textAlign = "left";
 }

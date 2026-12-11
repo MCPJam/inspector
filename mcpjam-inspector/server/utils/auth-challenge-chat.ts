@@ -57,6 +57,7 @@ import {
   stampAuthChallenge,
 } from "./connection-effective-auth.js";
 import { logger } from "./logger.js";
+import { rememberReplacedAuthChallenge } from "./auth-challenge-replacements.js";
 import { AuthChallengeSuspendSignal } from "./scope-step-up-continuation.js";
 
 /** A thrown sign-in challenge, ready for the chat decision. */
@@ -484,7 +485,10 @@ export async function handleChatAuthChallenge(input: {
     }
     return {
       kind: "result",
-      result: authChallengeTextResult(authChallengeNotifyText(displayName)),
+      result: rememberReplacedAuthChallenge(
+        authChallengeTextResult(authChallengeNotifyText(displayName)),
+        signal,
+      ),
     };
   }
 
@@ -500,14 +504,17 @@ export async function handleChatAuthChallenge(input: {
   if (observer.hasRecentSignIn?.({ serverId, toolName, toolCallId })) {
     return {
       kind: "result",
-      result: authChallengeTextResult(
-        emitRepeatedSignInNotice(writer, {
-          serverId,
-          serverName,
-          toolCallId,
-          toolName,
-          signal,
-        }),
+      result: rememberReplacedAuthChallenge(
+        authChallengeTextResult(
+          emitRepeatedSignInNotice(writer, {
+            serverId,
+            serverName,
+            toolCallId,
+            toolName,
+            signal,
+          }),
+        ),
+        signal,
       ),
     };
   }

@@ -1,3 +1,4 @@
+import { visibleMcpTasksCheckIds } from "../conformance-new-checks.js";
 import { namesTasksExtension, errorCode } from "./metadata.js";
 import { isTasksToolCheck, taskCheckUsesInput } from "./types.js";
 import { canDeclareTasksExtension } from "../mcp-client-manager/task-input-driver.js";
@@ -28,7 +29,6 @@ import {
   partitionByProfile,
 } from "../conformance-profile.js";
 import {
-  MCP_TASKS_CHECK_IDS,
   type MCPTasksCheckId,
   type MCPTasksCheckResult,
   type MCPTasksConformanceResult,
@@ -70,13 +70,20 @@ import {
   serverConfigForAnswers,
   taskInputAnswersFor,
 } from "./input-required-result.js";
+import { notApplicableOnPinnedVersion } from "./extension-only-checks.js";
 import { runReadChecks } from "./read-checks.js";
 import { runMutationChecks } from "./mutation-checks.js";
+import {
+  CREATED_TASK_READABLE_ID,
+  createdTaskReadableResult,
+  readCreatedTask,
+} from "./created-task-readable.js";
+import { runInputRequestKeyChecks } from "./input-request-keys.js";
 export class TaskGroupRunner extends TaskOperations {
   async run(): Promise<MCPTasksConformanceResult> {
     const startedAt = Date.now();
     const selected = new Set<MCPTasksCheckId>(
-      this.config.checkIds ?? MCP_TASKS_CHECK_IDS
+      this.config.checkIds ?? visibleMcpTasksCheckIds(this.config.newChecks)
     );
     const checks: MCPTasksCheckResult[] = [];
     // The extension's SHOULDs, reported beside the verdict rather than as a
@@ -312,6 +319,14 @@ export class TaskGroupRunner extends TaskOperations {
             }
           }
 
+          // tasks.md:300: the first tasks/get for a new task, sent before
+          // any other request can give the server time to store it.
+          const createdTaskRead =
+            selected.has(CREATED_TASK_READABLE_ID) &&
+            wire === "extension" &&
+            createdTaskId
+              ? await readCreatedTask(manager, serverId, createdTaskId, sent, received)
+              : undefined;
           this.config.signal?.throwIfAborted();
           if (selected.has("tasks-result-type-discipline")) {
             const stepStartedAt = Date.now();
@@ -443,6 +458,9 @@ export class TaskGroupRunner extends TaskOperations {
                 }
               }
               const stepDurationMs = Date.now() - stepStartedAt;
+              let declaredProbe:
+                | Awaited<ReturnType<TaskOperations["toolMakesTaskWhenDeclared"]>>
+                | undefined;
               if (creation.outcome === "created") {
                 checks.push(
                   failed(
@@ -558,6 +576,31 @@ export class TaskGroupRunner extends TaskOperations {
                     `the undeclared tools/call was rejected with -32021 on HTTP ${creation.httpStatus}; on HTTP it must come with 400 Bad Request`,
                     { tool: probeTool.name, outcome: creation.outcome, httpStatus: creation.httpStatus }
                   )
+                );
+              } else if (
+                creation.outcome === "answered" &&
+                (declaredProbe ??= await this.toolMakesTaskWhenDeclared(
+                  manager,
+                  serverId,
+                  probeTool.name,
+                  createdTaskId !== undefined,
+                  sent,
+                  received
+                )).outcome !== "task"
+              ) {
+                // A plain answer only shows the server kept a task back if the
+                // tool makes one when the extension IS declared (catalog T4.W1).
+                // Arguments that do not fit the tool come first: that is the
+                // setup to fix, not the tool to change.
+                checks.push(
+                  badArgs("tasks-undeclared-creation-refused") ??
+                    couldNotRun(
+                      "tasks-undeclared-creation-refused",
+                      declaredProbe.outcome === "errored"
+                        ? `the declared tools/call that checks whether ${JSON.stringify(probeTool.name)} makes a task did not complete (${declaredProbe.message}), so it is unknown whether the server kept a task back`
+                        : `${JSON.stringify(probeTool.name)} never makes a task, even with the tasks extension declared, so there was no task for the server to keep from an undeclared client; pass --tool-name (SDK: toolName) with a tool that creates a task`,
+                      { tool: probeTool.name, outcome: creation.outcome }
+                    )
                 );
               } else {
                 checks.push(
@@ -719,6 +762,20 @@ export class TaskGroupRunner extends TaskOperations {
             );
           };
 
+          if (selected.has(CREATED_TASK_READABLE_ID)) {
+            checks.push(
+              createdTaskReadableResult({
+                wire,
+                toolName: probeTool?.name,
+                creationResult,
+                createdTaskId,
+                read: createdTaskRead,
+                serverConfig: this.config.serverConfig,
+                noTask,
+              })
+            );
+          }
+
           const context = {
             operations: this,
             legacyCreatedTask:
@@ -732,6 +789,7 @@ export class TaskGroupRunner extends TaskOperations {
             inputSnapshots,
             repeatedInputKeys,
             createdTaskId,
+            creationResult,
             noTask,
             selected,
             checks,
@@ -750,6 +808,10 @@ export class TaskGroupRunner extends TaskOperations {
           };
           this.config.signal?.throwIfAborted();
           await runReadChecks(context);
+          this.config.signal?.throwIfAborted();
+          // Before the mutation checks: `tasks-cancel-ack-shape` cancels the
+          // task, and a cancelled task no longer shows its input requests.
+          await runInputRequestKeyChecks(context);
           this.config.signal?.throwIfAborted();
           await runMutationChecks(context);
           this.config.signal?.throwIfAborted();
@@ -854,15 +916,21 @@ export class TaskGroupRunner extends TaskOperations {
       // could not run — `incomplete`, not `failed`. Each one is reported, so
       // the run names what it was asked rather than one stand-in check.
       const results: MCPTasksCheckResult[] = isAuthorizationRefusal(error)
-        ? [...selected].map((id) =>
-            couldNotRun(
-              id,
-              AUTHORIZATION_REQUIRED_MESSAGE,
-              loginRequiredDetails(
-                error,
-                credentialsFromServerConfig(this.config.serverConfig)
+        ? [...selected].map(
+            (id) =>
+              notApplicableOnPinnedVersion(
+                id,
+                this.config.serverConfig,
+                error
+              ) ??
+              couldNotRun(
+                id,
+                AUTHORIZATION_REQUIRED_MESSAGE,
+                loginRequiredDetails(
+                  error,
+                  credentialsFromServerConfig(this.config.serverConfig)
+                )
               )
-            )
           )
         : [...selected].map((id) =>
             failed(

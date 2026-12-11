@@ -3,12 +3,9 @@ import type { SwarmFundingPreview } from "@/lib/swarm-api";
 import type { LaunchTarget } from "@/components/swarms/new-swarm-confirm-step";
 import {
   alsoFailedNotice,
-  creditFundingExplanation,
   fundingChangedNotice,
-  fundingHeadline,
   fundingPreviewRuns,
   fundingReviewNotice,
-  fundingUnverifiedNotice,
   fundingSplitOf,
   fundingStoppedNotice,
   launchOutOfCreditsReason,
@@ -165,64 +162,6 @@ describe("alsoFailedNotice", () => {
   });
 });
 
-describe("funding split copy", () => {
-  it("reads 'N sponsored · M use org credits', dropping a zero side", () => {
-    expect(fundingHeadline({ sponsored: 5, credits: 10, total: 15 })).toBe(
-      "5 sponsored · 10 use org credits",
-    );
-    expect(fundingHeadline({ sponsored: 1, credits: 1, total: 2 })).toBe(
-      "1 sponsored · 1 uses org credits",
-    );
-    expect(fundingHeadline({ sponsored: 15, credits: 0, total: 15 })).toBe(
-      "15 sponsored conversations",
-    );
-    expect(fundingHeadline({ sponsored: 1, credits: 0, total: 1 })).toBe(
-      "1 sponsored conversation",
-    );
-    expect(fundingHeadline({ sponsored: 0, credits: 2, total: 2 })).toBe(
-      "2 conversations use org credits",
-    );
-    expect(fundingHeadline({ sponsored: 0, credits: 1, total: 1 })).toBe(
-      "1 conversation uses org credits",
-    );
-  });
-
-  it("makes no claim that anything is free or guaranteed", () => {
-    const texts = [
-      fundingHeadline({ sponsored: 5, credits: 10, total: 15 }),
-      fundingUnverifiedNotice(),
-      fundingReviewNotice({
-        shown: 5,
-        now: { sponsored: 0, credits: 15, total: 15 },
-      }),
-      fundingChangedNotice({
-        launched: 1,
-        total: 3,
-        actualSponsored: 0,
-        totalConversations: 4,
-      }),
-      creditFundingExplanation(
-        preview({
-          remaining: 0,
-          runs: [
-            {
-              sponsored: 0,
-              credits: 3,
-              total: 3,
-              targets: [{ targetId: "t", eligible: false }],
-            },
-          ],
-        }),
-        { sponsored: 0, credits: 3, total: 3 },
-      ) ?? "",
-    ];
-    for (const text of texts) {
-      expect(text).not.toMatch(/\bfree\b|guarantee/i);
-      expect(text).not.toContain("—");
-    }
-  });
-});
-
 describe("fundingSplitOf", () => {
   it("sums the runs of a supported preview", () => {
     expect(
@@ -300,200 +239,10 @@ describe("launchOutOfCreditsReason", () => {
   });
 });
 
-describe("creditFundingExplanation", () => {
-  const split = { sponsored: 0, credits: 3, total: 3 };
-
-  it("is silent when nothing uses credits", () => {
-    expect(
-      creditFundingExplanation(preview(), {
-        sponsored: 3,
-        credits: 0,
-        total: 3,
-      }),
-    ).toBeNull();
-  });
-
-  it("names targets that cannot be sponsored", () => {
-    const text = creditFundingExplanation(
-      preview({
-        runs: [
-          {
-            sponsored: 0,
-            credits: 3,
-            total: 3,
-            targets: [
-              { targetId: "a", eligible: false },
-              { targetId: "b", eligible: false },
-              { targetId: "c", eligible: true },
-            ],
-          },
-        ],
-      }),
-      split,
-    );
-    expect(text).toMatch(/2 targets can't use sponsored conversations/);
-    expect(text).toMatch(/org credits/);
-  });
-
-  // The old sentence said sponsored conversations "cover MCPJam-hosted models in
-  // emulated environments" for EVERY ineligible target. A target held back by the
-  // price gate is exactly that, so the sentence contradicted itself. Each reason
-  // now says its own cause and nothing broader.
-  describe("names why, per reason", () => {
-    const explain = (
-      targets: Array<{ targetId: string; reason?: string }>,
-    ): string =>
-      creditFundingExplanation(
-        preview({
-          remaining: 500,
-          runs: [
-            {
-              sponsored: 0,
-              credits: targets.length,
-              total: targets.length,
-              targets: targets.map((t) => ({ ...t, eligible: false })),
-            },
-          ],
-        }),
-        { sponsored: 0, credits: targets.length, total: targets.length },
-      ) ?? "";
-
-    it("a price-gated model is not described as an unsupported kind of target", () => {
-      const text = explain([{ targetId: "a", reason: "model_not_included" }]);
-      expect(text).toBe(
-        "One target can't use sponsored conversations (its model isn't included in them), so its conversations use org credits.",
-      );
-      expect(text).not.toMatch(/emulated environments|MCPJam-hosted models/i);
-    });
-
-    // The backend stamps `byok_model` on every target when the PERSONA driver
-    // is on an organization or local connection, and on a target whose own model
-    // is. "It uses your own model key" was untrue of the first: the target runs
-    // on MCPJam's hosted model.
-    it("names a model on your own connection without saying which target it belongs to", () => {
-      const one = explain([{ targetId: "a", reason: "byok_model" }]);
-      expect(one).toMatch(/a model it uses is set to your own connection/);
-      expect(one).not.toMatch(/model key|it uses your own/i);
-      expect(
-        explain([
-          { targetId: "a", reason: "byok_model" },
-          { targetId: "b", reason: "byok_model" },
-        ]),
-      ).toMatch(/a model they use is set to your own connection/);
-    });
-
-    it.each([
-      ["harness_target", /it runs a coding-agent harness/],
-      ["computer_target", /it uses a computer, shell or browser/],
-      ["unresolved", /its setup could not be read/],
-    ])("%s", (reason, clause) => {
-      expect(explain([{ targetId: "a", reason }])).toMatch(clause);
-    });
-
-    it("pluralizes per group", () => {
-      expect(
-        explain([
-          { targetId: "a", reason: "model_not_included" },
-          { targetId: "b", reason: "model_not_included" },
-        ]),
-      ).toBe(
-        "2 targets can't use sponsored conversations (their models aren't included in them), so their conversations use org credits.",
-      );
-    });
-
-    it("says each distinct cause once", () => {
-      const text = explain([
-        { targetId: "a", reason: "model_not_included" },
-        { targetId: "b", reason: "harness_target" },
-        { targetId: "c", reason: "model_not_included" },
-      ]);
-      expect(text).toMatch(
-        /2 targets can't use sponsored conversations \(their models/,
-      );
-      expect(text).toMatch(
-        /One target can't use sponsored conversations \(it runs a coding-agent harness\)/,
-      );
-    });
-
-    it("names a run-wide cause as the cause, whichever target carries it", () => {
-      expect(
-        explain([{ targetId: "a", reason: "judge_model_not_included" }]),
-      ).toMatch(/the judge model isn't included in them/);
-      expect(
-        explain([{ targetId: "a", reason: "persona_model_not_included" }]),
-      ).toMatch(/the persona model isn't included in them/);
-    });
-
-    it("names the organization's key policy as the cause", () => {
-      expect(explain([{ targetId: "a", reason: "org_keys_required" }])).toMatch(
-        /can't use sponsored conversations \(this organization requires its own provider keys\)/,
-      );
-    });
-
-    // The backend names the saved SELECTION (not hosted), not where the judge
-    // would run, so the copy says what the setting is.
-    it("describes a judge on a model MCPJam does not host as a setting, not as where it runs", () => {
-      const text = explain([
-        { targetId: "a", reason: "judge_selection_not_hosted" },
-      ]);
-      expect(text).toMatch(/the judge is set to a model MCPJam doesn't host/);
-      expect(text).not.toMatch(/runs on your own model/i);
-    });
-
-    it("counts a target once however many runs carry it", () => {
-      const text =
-        creditFundingExplanation(
-          preview({
-            runs: [
-              {
-                sponsored: 0,
-                credits: 1,
-                total: 1,
-                targets: [
-                  { targetId: "a", eligible: false, reason: "byok_model" },
-                ],
-              },
-              {
-                sponsored: 0,
-                credits: 1,
-                total: 1,
-                targets: [
-                  { targetId: "a", eligible: false, reason: "byok_model" },
-                ],
-              },
-            ],
-          }),
-          { sponsored: 0, credits: 2, total: 2 },
-        ) ?? "";
-      expect(text).toMatch(/^One target can't use sponsored conversations/);
-    });
-
-    it("says nothing it does not know for a reason it has no wording for", () => {
-      const text = explain([{ targetId: "a", reason: "something_new" }]);
-      expect(text).toBe(
-        "One target can't use sponsored conversations, so its conversations use org credits.",
-      );
-    });
-  });
-
-  it("says when the allowance is used up or short", () => {
-    expect(creditFundingExplanation(preview({ remaining: 0 }), split)).toMatch(
-      /allowance is used up/i,
-    );
-    expect(
-      creditFundingExplanation(preview({ remaining: 4 }), {
-        sponsored: 4,
-        credits: 2,
-        total: 6,
-      }),
-    ).toMatch(/covers 4 more conversations/i);
-  });
-});
-
 describe("notices", () => {
   it("a split that lost sponsored conversations says what changed and that nothing launched", () => {
     expect(fundingReviewNotice(2)).toBe(
-      "2 conversations will now use org credits. Press Continue to launch.",
+      "2 conversations will now use org credits. Select Start swarm to launch.",
     );
     expect(fundingReviewNotice(1)).toMatch(
       /1 conversation will now use org credits/,
@@ -555,7 +304,7 @@ describe("notices", () => {
       actualSponsored: 0,
       totalConversations: 1,
     });
-    expect(none).toMatch(/a run now has 0 of its 1 conversation sponsored/);
+    expect(none).toMatch(/A run now has 0 of its 1 conversation sponsored/);
     expect(none).not.toMatch(/conversations? of \d/);
     const partial = fundingStoppedNotice({ launched: 2, total: 15 });
     expect(partial).not.toMatch(/\d+ of its/);

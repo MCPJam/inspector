@@ -2,7 +2,8 @@ import {
   openEvalChat,
   useEvalAgentScopes,
 } from "@/lib/mcpjam-agent/eval-scope";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
+import { focusAskTrigger, isInAgentPanel } from "./ask-focus";
 import { useEvalChatHost } from "@/lib/mcpjam-agent/eval-chat-host";
 import { useDescribeSurface } from "@/lib/mcpjam-agent/describe-surface";
 /** Keep scoped eval chat in its dashboard and general chat available app-wide. */
@@ -46,22 +47,27 @@ export function AgentSidePanelMount({
   const describeScope = useDescribeSurface((s) => s.scope);
   const describeReady =
     !!describeScope && !!host && host.projectId === describeScope.projectId;
-  const resolvedProjectId = inEvaluate && host ? host.projectId : projectId;
+  // Describe hosts eval chat in its own pane; everywhere else, Evaluate
+  // included, the header's Ask opens the general chat.
+  const onDescribe = inEvaluate && !!describeScope;
+  const resolvedProjectId = onDescribe && host ? host.projectId : projectId;
   // Off on the server (MCPJAM_PLATFORM_AGENT=off): no panel and no shortcut.
   const agentOff = !isPlatformAgentEnabled();
 
   useEffect(() => {
-    if (!hidden && !inEvaluate && scoped && isOpen)
+    if (!hidden && !onDescribe && scoped && isOpen)
       useAgentPanelStore.getState().setOpen(false);
-  }, [hidden, inEvaluate, scoped, isOpen]);
+  }, [hidden, onDescribe, scoped, isOpen]);
 
   useEffect(() => {
-    if (hidden || agentOff || (inEvaluate && !describeReady)) return;
+    if (hidden || agentOff || (onDescribe && !describeReady)) return;
     const handler = (event: KeyboardEvent) => {
       if (event.key !== "\\") return;
       if (!(event.metaKey || event.ctrlKey)) return;
       if (event.shiftKey || event.altKey) return;
-      if (isEditableTarget(event.target)) return;
+      // Typing elsewhere keeps the key; inside chat it still closes chat.
+      const fromPanel = isInAgentPanel(event.target);
+      if (isEditableTarget(event.target) && !fromPanel) return;
       const willOpen = !useAgentPanelStore.getState().isOpen;
       const context = willOpen && inEvaluate ? describeScope : undefined;
 
@@ -73,12 +79,15 @@ export function AgentSidePanelMount({
           tab: activeTab,
         });
       }
-      if (context) openEvalChat(context);
-      else {
-        if (willOpen && scoped)
-          useAgentPanelStore.getState().setActiveSession(null, null);
-        toggle();
-      }
+      flushSync(() => {
+        if (context) openEvalChat(context);
+        else {
+          if (willOpen && scoped)
+            useAgentPanelStore.getState().setActiveSession(null, null);
+          toggle();
+        }
+      });
+      if (!willOpen && fromPanel) focusAskTrigger();
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
@@ -87,17 +96,19 @@ export function AgentSidePanelMount({
     agentOff,
     activeTab,
     inEvaluate,
+    onDescribe,
     describeReady,
     describeScope,
     scoped,
     toggle,
   ]);
 
-  // Drop the persisted session pointer whenever the panel state and the
-  // current active project disagree about which project the session belongs
-  // to. The render path (`AgentSidePanel`) already gates the thread on a
-  // project match, so a stale pointer is inert; this effect just GCs it so
-  // it doesn't linger in localStorage. Wait for `useAppReady` so the normal
+  // Drop the session pointer from this tab whenever it belongs to a
+  // different project than the current one. The render path
+  // (`AgentSidePanel`) already gates the thread on a project match. Only the
+  // in-memory pointer is cleared: the persisted one may belong to another
+  // tab, and clearing it would reset that tab's chat mid-send. Wait for
+  // `useAppReady` so the normal
   // bootstrap step where `activeProjectId` flips from a synthetic
   // local-fallback id to the real Convex-scoped id isn't treated as a
   // project switch.
@@ -108,29 +119,37 @@ export function AgentSidePanelMount({
   );
   useEffect(() => {
     if (appReady.status !== "ready") return;
-    if (inEvaluate && !host) return;
+    if (onDescribe && !host) return;
     if (activeSessionId === null) return;
     if (activeSessionProjectId === resolvedProjectId) return;
-    useAgentPanelStore.getState().setActiveSession(null, null);
+    useAgentPanelStore.getState().dropForeignSession();
   }, [
     activeSessionId,
     activeSessionProjectId,
     appReady.status,
     resolvedProjectId,
-    inEvaluate,
+    onDescribe,
     host,
   ]);
 
   if (agentOff) return null;
-  if (inEvaluate && (!describeReady || !scoped)) return null;
-  if (!inEvaluate && scoped) return null;
-  if (inEvaluate && scoped && !host) return null;
-  const panel = (
+  if (!onDescribe) {
+    if (scoped) return null;
+    return (
+      <AgentSidePanel
+        projectId={projectId}
+        organizationId={organizationId}
+        activeTab={activeTab}
+      />
+    );
+  }
+  if (!describeReady || !scoped || !host) return null;
+  return createPortal(
     <AgentSidePanel
-      projectId={resolvedProjectId}
-      organizationId={inEvaluate && host ? host.organizationId : organizationId}
+      projectId={host.projectId}
+      organizationId={host.organizationId}
       activeTab={activeTab}
-    />
+    />,
+    host.element,
   );
-  return inEvaluate && host ? createPortal(panel, host.element) : panel;
 }

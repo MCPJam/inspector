@@ -28,6 +28,9 @@
   --secondary: var(--muted);
   --secondary-foreground: var(--foreground);
   --caniuse-compare-background: oklch(0 0 0);
+  --caniuse-status-fill-tint: 25%;
+  --caniuse-status-border-tint: 55%;
+  --caniuse-status-text-tint: 35%;
 }
 
 .caniuse-site,
@@ -152,10 +155,10 @@
 
 [data-caniuse-matrix] [data-support-level] {
   --badge-color: var(--muted-foreground);
-  border: 1px solid color-mix(in oklab, var(--badge-color) 55%, var(--card));
+  border: 1px solid color-mix(in oklab, var(--badge-color) var(--caniuse-status-border-tint), var(--card));
   border-radius: 5px;
-  background-color: color-mix(in oklab, var(--badge-color) 25%, var(--card));
-  color: color-mix(in oklab, var(--foreground) 65%, var(--badge-color));
+  background-color: color-mix(in oklab, var(--badge-color) var(--caniuse-status-fill-tint), var(--card));
+  color: color-mix(in oklab, var(--badge-color) var(--caniuse-status-text-tint), var(--foreground));
   padding: 2px 6px;
   line-height: 1.5;
 }

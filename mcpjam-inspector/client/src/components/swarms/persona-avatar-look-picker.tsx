@@ -96,7 +96,7 @@ export function PersonaAvatarLookPicker({
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="rounded-md outline-none ring-offset-background hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring"
+          className="grid size-12 shrink-0 place-items-center rounded-lg bg-muted outline-none ring-offset-background hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:size-16"
           aria-label="Edit persona look"
           title="Edit look"
           data-testid="persona-avatar-look-trigger"

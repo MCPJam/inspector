@@ -1,3 +1,4 @@
+import { runInputRequestsCompleteCheck } from "./input-requests-complete.js";
 import { TASKS_READINESS_CATALOG } from "../conformance-catalog.js";
 
 import {
@@ -31,6 +32,7 @@ import {
 } from "./task-result-payload.js";
 import type { TaskCheckContext } from "./check-context.js";
 import { needsSetupDetails } from "../conformance-input.js";
+import { runGetStatusValidCheck } from "./get-status-valid.js";
 
 const TASK_ANSWERS_REJECTED_MESSAGE =
   "The server rejected your input answers, so there was nothing to check. Fix the answers in setup, then run again.";
@@ -142,6 +144,17 @@ export async function runReadChecks(context: TaskCheckContext) {
             finalTask.status
           )}); raise --poll-timeout (SDK: pollTimeoutMs) or probe a shorter-lived task`,
           resultCall
+        )
+      );
+    } else if (wire === "extension" && graded.status === "cancelled") {
+      // tasks.md:331: a cancelled task comes back with its status and nothing
+      // else. The result and error rules are for completed and failed tasks
+      // (:330, :332), so there is no payload to grade (catalog T7.S1).
+      checks.push(
+        notApplicable(
+          "tasks-inline-result",
+          "the task ended cancelled, which carries no result or error to check",
+          { status: graded.status }
         )
       );
     } else if (wire === "extension") {
@@ -366,6 +379,8 @@ export async function runReadChecks(context: TaskCheckContext) {
     }
   }
 
+  await runGetStatusValidCheck(context);
+
   if (selected.has("tasks-status-payload-shape")) {
     const stepStartedAt = Date.now();
     // The payload rules below are the EXTENSION's (`result` inline on
@@ -481,6 +496,8 @@ export async function runReadChecks(context: TaskCheckContext) {
       );
     }
   }
+
+  await runInputRequestsCompleteCheck(context);
 
   if (selected.has("tasks-ttl-integer-shape")) {
     const stepStartedAt = Date.now();

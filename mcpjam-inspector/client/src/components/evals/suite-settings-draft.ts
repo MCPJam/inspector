@@ -105,10 +105,10 @@ export type SuiteSettingsValues = {
    */
   gatePolicy: SuiteGatePolicyV1 | undefined;
   /**
-   * AUTHORED execution budgets, one draft key per clock.
+   * AUTHORED execution budgets, one draft key per budget.
    *
-   * Five keys rather than one object so a dirty badge names the clock that is
-   * actually dirty — the same reason `policy` and `iterations` were split. They
+   * One key each rather than one object so a dirty badge names the budget
+   * that is actually dirty — the same reason `policy` and `iterations` were split. They
    * are nonetheless SAVED as one object (see `toUpdateArgs`), because that is
    * the shape the mutation takes.
    *
@@ -122,6 +122,8 @@ export type SuiteSettingsValues = {
   iterationTimeoutMs: number | undefined;
   runTimeoutMs: number | undefined;
   turnRetries: number | undefined;
+  /** Not a clock: `undefined` is no limit, since there is no default. */
+  maxConcurrentCases: number | undefined;
   /** EFTW-90, each saved whole; `undefined` is none, and a clear sends `null`. */
   scripts?: SuiteScripts;
   grading?: SuiteGrading;
@@ -159,6 +161,7 @@ export const SUITE_SETTINGS_KEYS: readonly SuiteSettingsKey[] = [
   "iterationTimeoutMs",
   "runTimeoutMs",
   "turnRetries",
+  "maxConcurrentCases",
   "scripts",
   "grading",
   "codeEvaluators",
@@ -277,6 +280,7 @@ export function readSuiteSettingsValues(suite: {
     iterationTimeoutMs?: number;
     runTimeoutMs?: number;
     turnRetries?: number;
+    maxConcurrentCases?: number;
   };
   scripts?: SuiteScripts | null;
   grading?: SuiteGrading | null;
@@ -309,6 +313,7 @@ export function readSuiteSettingsValues(suite: {
     iterationTimeoutMs: suite.executionBudgets?.iterationTimeoutMs,
     runTimeoutMs: suite.executionBudgets?.runTimeoutMs,
     turnRetries: suite.executionBudgets?.turnRetries,
+    maxConcurrentCases: suite.executionBudgets?.maxConcurrentCases,
     ...readCodeGradingValues(suite),
     codeEvaluators: normalizeCodeEvaluators(suite.codeEvaluators),
   };
@@ -476,7 +481,8 @@ export type ExecutionBudgetDraftKey =
   | "toolCallTimeoutMs"
   | "iterationTimeoutMs"
   | "runTimeoutMs"
-  | "turnRetries";
+  | "turnRetries"
+  | "maxConcurrentCases";
 
 /**
  * Every clock the authored schema carries, taken from the schema rather than
@@ -537,9 +543,10 @@ export function outOfRangeBudgetKeys(
   return EXECUTION_BUDGET_DRAFT_KEYS.filter((key) => {
     const value = values[key];
     if (value === undefined) return false;
-    // Not a number at all is out of range too: a control that parsed junk into
-    // NaN must not reach a save that would send it.
-    if (!Number.isFinite(value)) return true;
+    // Not a whole number is out of range too: a control that parsed junk into
+    // NaN, or a count typed as 1.5, must not reach a save that would send it.
+    // Clocks are stored in whole milliseconds, so this never trips them.
+    if (!Number.isInteger(value)) return true;
     const bounds = EXECUTION_BUDGET_DRAFT_BOUNDS[key];
     return value < bounds.min || value > bounds.max;
   });
@@ -686,13 +693,14 @@ export function toUpdateArgs(
       case "iterationTimeoutMs":
       case "runTimeoutMs":
       case "turnRetries":
-        // WHOLE-OBJECT, however few of the five are dirty. The mutation takes
-        // `executionBudgets` as one value, so sending only the edited clock
-        // would clear the other four — the stored object is replaced, not
+      case "maxConcurrentCases":
+        // WHOLE-OBJECT, however few of them are dirty. The mutation takes
+        // `executionBudgets` as one value, so sending only the edited budget
+        // would clear the others — the stored object is replaced, not
         // merged. Assembling from `draft.current` sends every authored clock
         // whether or not it was touched this session.
         //
-        // All five arms share this, and assigning the same object five times
+        // Every arm shares this, and assigning the same object once per arm
         // is deliberate rather than guarded: it is idempotent, and a guard
         // would be one more thing to keep true.
         //
@@ -724,7 +732,7 @@ export function toUpdateArgs(
 }
 
 /**
- * The five draft clocks as the object the mutation stores, or `null` when the
+ * The draft budgets as the object the mutation stores, or `null` when the
  * author has left every one of them empty.
  */
 function authoredExecutionBudgets(
@@ -741,6 +749,8 @@ function authoredExecutionBudgets(
     authored.runTimeoutMs = values.runTimeoutMs;
   if (values.turnRetries !== undefined)
     authored.turnRetries = values.turnRetries;
+  if (values.maxConcurrentCases !== undefined)
+    authored.maxConcurrentCases = values.maxConcurrentCases;
   return Object.keys(authored).length > 0 ? authored : null;
 }
 
@@ -764,6 +774,7 @@ const EXECUTION_BUDGET_CHANGE_LABELS = {
   iterationTimeoutMs: "Per-iteration timeout",
   runTimeoutMs: "Whole-run timeout",
   turnRetries: "Model call retries",
+  maxConcurrentCases: "Max concurrent cases",
 } as const;
 
 /**
@@ -779,6 +790,8 @@ function describeBudgetValue(
   key: keyof typeof EXECUTION_BUDGET_CHANGE_LABELS,
   value: number | undefined,
 ): string {
+  if (key === "maxConcurrentCases")
+    return value === undefined ? "No limit" : String(value);
   if (value === undefined) return "Platform default";
   if (key === "turnRetries")
     return `${value} ${value === 1 ? "retry" : "retries"}`;
@@ -919,6 +932,7 @@ export function describeChange(
     case "iterationTimeoutMs":
     case "runTimeoutMs":
     case "turnRetries":
+    case "maxConcurrentCases":
       return {
         key,
         label: EXECUTION_BUDGET_CHANGE_LABELS[key],

@@ -13,6 +13,7 @@ import {
   type PassesThrough,
 } from "./common.js";
 import { matchOptions } from "./functions.js";
+import { reportingConfig } from "./reporting.js";
 
 /** What a custom evaluator declares about itself, as the engine records it. */
 const evaluatorDefinition = z
@@ -169,6 +170,8 @@ const runOptionShape = {
   onProgress: callbackRef.optional(),
   /** Called with the failure report when an iteration fails. */
   onFailure: callbackRef.optional(),
+  /** Saves the run's results to MCPJam. */
+  mcpjam: reportingConfig.optional(),
 };
 
 export const evalTestRunOptions = z
@@ -176,12 +179,8 @@ export const evalTestRunOptions = z
   .strict()
   .meta({ id: "EvalTestRunOptions" });
 
-/**
- * Not carried yet: reporting config (plan step 10). The rest are internal or
- * can't cross a process boundary.
- */
+/** Internal, or can't cross a process boundary. */
 type RunOptionsOmitted =
-  | "mcpjam"
   | "signal"
   | "mcpjamAuth"
   | "surface"
@@ -215,14 +214,22 @@ export const evalSuiteConfig = z
       .strict()
       .optional(),
     matchOptions: matchOptions.optional(),
+    mcpjam: reportingConfig.optional(),
   })
   .strict()
   .meta({ id: "EvalSuiteConfig" });
 
-/** Reporting config arrives with plan step 10. */
 type _SuiteKeys = Expect<
-  KeysCovered<z.infer<typeof evalSuiteConfig>, EvalSuiteConfig, "mcpjam">
+  KeysCovered<z.infer<typeof evalSuiteConfig>, EvalSuiteConfig, never>
 >;
+
+export const evalSuiteRunOptions = z
+  .object({
+    iterations: z.number().int().positive().optional(),
+    ...runOptionShape,
+  })
+  .strict()
+  .meta({ id: "EvalSuiteRunOptions" });
 
 const selfOnly = z.object({ self: handleRef }).strict();
 const query = { params: selfOnly, result: z.unknown() };
@@ -246,7 +253,11 @@ export const evalMethods = {
     params: z.object({ config: evalSuiteConfig.optional() }).strict(),
     result: handleResult,
   },
-  "EvalSuite.add": {
+  /**
+   * Private: Python's `EvalSuite.add` is synchronous, as TypeScript's is,
+   * and sends added cases through this before the suite's next call.
+   */
+  "EvalSuite._add": {
     params: z.object({ self: handleRef, test: handleRef }).strict(),
     result: z.null(),
   },
@@ -255,14 +266,7 @@ export const evalMethods = {
       .object({
         self: handleRef,
         executor: handleRef,
-        options: z
-          .object({
-            iterations: z.number().int().positive().optional(),
-            ...runOptionShape,
-          })
-          .strict()
-          .meta({ id: "EvalSuiteRunOptions" })
-          .optional(),
+        options: evalSuiteRunOptions.optional(),
       })
       .strict(),
     result: z.unknown(),

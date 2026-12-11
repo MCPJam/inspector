@@ -68,6 +68,41 @@ async function gateway(
 }
 
 describe("the gateway's front door", () => {
+  it("keeps only first-generation counts, skipping count_tokens", async () => {
+    const g = await gateway({
+      fetchImpl: async (url) =>
+        new Response(String(url).endsWith("count_tokens") ? "{}" :
+          'data: {"message":{"usage":{"input_tokens":8,"cache_read_input_tokens":5000,' +
+          '"cache_creation_input_tokens":3000,"output_tokens":1}}}\n\n' +
+          'data: {"usage":{"output_tokens":155}}\n\n', {
+          headers: { "content-type": "text/event-stream" },
+        }),
+    });
+    const post = async (path: string, body: unknown) =>
+      (await fetch(g.baseUrl + path, {
+        method: "POST",
+        headers: { "x-api-key": g.sessionCapability },
+        body: JSON.stringify(body),
+      })).text();
+    await post("/v1/messages/count_tokens", {});
+    expect(g.firstGeneration?.()).toBeUndefined();
+    await post("/v1/messages", {
+      tools: [
+        { name: "fixture", input_schema: { type: "object" } },
+        { name: "secret_fixture", input_schema: { type: "object" }, defer_loading: true },
+        { type: "tool_search_tool_regex_20251119" },
+      ],
+      messages: [{ content: [{ type: "tool_result", content: [
+        { type: "tool_reference", tool_name: "secret_fixture" },
+      ] }] }],
+    });
+    await post("/v1/messages", {});
+    expect(g.firstGeneration?.()).toEqual({
+      inlineSchemas: 1, deferredDefinitions: 1, references: 1,
+      inputTokens: 8008, outputTokens: 155, cacheReadTokens: 5000, cacheWriteTokens: 3000,
+    });
+  });
+
   it("binds loopback on a port nobody predicted", async () => {
     const g = await gateway();
     expect(g.baseUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
@@ -780,6 +815,33 @@ describe("the host and path rules on their own", () => {
 });
 
 describe("holding a session parked on an approval", () => {
+  it("captures a new first generation when the same Codex gateway starts another prompt", async () => {
+    const g = await gateway({
+      upstreamBaseUrl: "https://api.example.test/web/harness/model-proxy/openai/v1",
+      fetchImpl: async (_url, init) => {
+        const { tools } = JSON.parse(String(init?.body));
+        return Response.json({ usage: { input_tokens: tools.length * 100 } });
+      },
+    });
+    const send = async (names: string[]) =>
+      (await fetch(`${g.baseUrl}/responses`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${g.sessionCapability}` },
+        body: JSON.stringify({
+          tools: names.map((name) => ({ type: "function", name, parameters: { type: "object" } })),
+        }),
+      })).json();
+
+    await send(["first"]);
+    expect(g.firstGeneration?.()).toMatchObject({ inlineSchemas: 1, inputTokens: 100 });
+    g.hold();
+    g.rebind(fakeLease("jti_next_prompt"));
+    g.resetFirstGeneration?.();
+    expect(g.firstGeneration?.()).toBeUndefined();
+    await send(["second", "third"]);
+    expect(g.firstGeneration?.()).toMatchObject({ inlineSchemas: 2, inputTokens: 200 });
+  });
+
   it("refuses model traffic while held, then forwards with the rebound lease on the same port", async () => {
     const seen: string[] = [];
     const g = await gateway({

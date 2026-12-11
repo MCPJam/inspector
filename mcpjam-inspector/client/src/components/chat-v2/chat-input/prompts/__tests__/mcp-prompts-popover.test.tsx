@@ -1,5 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { getPrompt } from "@/lib/apis/mcp-prompts-api";
 import { PromptsPopover } from "../mcp-prompts-popover";
 
 const listPromptsForServersMock = vi.fn();
@@ -83,5 +90,41 @@ describe("PromptsPopover", () => {
     await waitFor(() =>
       expect(listPromptsForServersMock).toHaveBeenCalledTimes(2),
     );
+  });
+
+  it("requests a prompt once per pick, even when the parent re-renders while it loads", async () => {
+    listPromptsForServersMock.mockResolvedValue({
+      prompts: { excalidraw: [{ name: "draw", arguments: [] }] },
+    });
+    let respond!: (result: unknown) => void;
+    vi.mocked(getPrompt).mockReturnValue(
+      new Promise((resolve) => {
+        respond = resolve;
+      }) as ReturnType<typeof getPrompt>,
+    );
+    const atClick = vi.fn();
+    const later = vi.fn();
+    const props = {
+      ...baseProps,
+      value: "/",
+      caretIndex: 1,
+      selectedServers: ["excalidraw"],
+    };
+    const { rerender } = render(
+      <PromptsPopover {...props} onPromptSelected={atClick} />,
+    );
+
+    fireEvent.click(await screen.findByText("excalidraw/draw"));
+    // The user writes while the prompt loads, so the parent's callback changes.
+    rerender(<PromptsPopover {...props} onPromptSelected={later} />);
+    await act(async () => respond({ messages: [] }));
+
+    expect(getPrompt).toHaveBeenCalledTimes(1);
+    expect(atClick).toHaveBeenCalledTimes(1);
+    expect(later).not.toHaveBeenCalled();
+
+    // A new pick of the same prompt is a new request.
+    fireEvent.click(screen.getByText("excalidraw/draw"));
+    expect(getPrompt).toHaveBeenCalledTimes(2);
   });
 });

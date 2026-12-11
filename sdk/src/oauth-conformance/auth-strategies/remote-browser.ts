@@ -12,6 +12,9 @@ export interface RemoteBrowserAuthorizationInput {
 
 export interface RemoteBrowserAuthorizationCode {
   code: string;
+  codeParameterCount?: number;
+  /** How many `state` parameters the callback carried (S092). */
+  stateParameterCount?: number;
   state?: string;
   /** RFC 9207 `iss` from the callback, passed on for the runner's issuer check. */
   iss?: string;
@@ -112,12 +115,16 @@ export function createRemoteBrowserAuthorizationController(
   let pendingResolve: ((result: AuthorizationCodeResult) => void) | undefined;
   let pendingReject: ((error: Error) => void) | undefined;
   let activeExpectedState: string | undefined;
+  let recordActiveCallbackCodeCount: ((count: number) => void) | undefined;
+  let recordActiveCallbackStateCount: ((count: number) => void) | undefined;
   let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
 
   const clearPending = (): void => {
     pendingResolve = undefined;
     pendingReject = undefined;
     activeExpectedState = undefined;
+    recordActiveCallbackCodeCount = undefined;
+    recordActiveCallbackStateCount = undefined;
     if (timeoutHandle) {
       clearTimeout(timeoutHandle);
       timeoutHandle = undefined;
@@ -126,7 +133,12 @@ export function createRemoteBrowserAuthorizationController(
 
   return {
     awaitAuthorizationUrl,
-    deliverCode({ code, state, iss }) {
+    deliverCode({ code, state, iss, codeParameterCount, stateParameterCount }) {
+      // Counted before the state comparison: a repeated state is what S092
+      // looks for, and a mismatch still fails the sign-in below.
+      if (stateParameterCount !== undefined) {
+        recordActiveCallbackStateCount?.(stateParameterCount);
+      }
       if (activeExpectedState !== undefined && state !== activeExpectedState) {
         const err = new Error(
           `Authorization state mismatch. Expected ${activeExpectedState}, received ${state ?? "missing"}`,
@@ -134,6 +146,9 @@ export function createRemoteBrowserAuthorizationController(
         pendingReject?.(err);
         clearPending();
         return;
+      }
+      if (codeParameterCount !== undefined) {
+        recordActiveCallbackCodeCount?.(codeParameterCount);
       }
       pendingResolve?.({ code, ...(iss ? { iss } : {}) });
       clearPending();
@@ -148,13 +163,21 @@ export function createRemoteBrowserAuthorizationController(
     async createSession() {
       return {
         redirectUrl,
-        async authorize({ authorizationUrl, expectedState, timeoutMs }) {
+        async authorize({
+          authorizationUrl,
+          expectedState,
+          timeoutMs,
+          recordCallbackCodeCount,
+          recordCallbackStateCount,
+        }) {
           if (pendingResolve || pendingReject) {
             throw new Error(
               "Remote-browser authorization is already in progress",
             );
           }
           activeExpectedState = expectedState;
+          recordActiveCallbackCodeCount = recordCallbackCodeCount;
+          recordActiveCallbackStateCount = recordCallbackStateCount;
 
           const codePromise = new Promise<AuthorizationCodeResult>(
             (resolve, reject) => {

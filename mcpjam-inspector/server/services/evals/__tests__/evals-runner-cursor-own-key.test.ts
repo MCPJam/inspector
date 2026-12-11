@@ -11,6 +11,8 @@
  * The browser, the chat orchestration, the box and the turn itself are
  * mocked; the runner's routing, policy checks and finalize are real.
  */
+import { runningEvalRow, mockEvalCheckpoints } from "../../../test/support/native-eval-turn.js";
+import type { RunAssistantTurnOptions } from "../../../utils/assistant-turn.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelSelection } from "@mcpjam/sdk";
 
@@ -130,7 +132,7 @@ function manager() {
 function convexClient() {
   let iterations = 0;
   return {
-    query: vi.fn(async () => ({ status: "running" })),
+    query: vi.fn(runningEvalRow),
     mutation: vi.fn(async () => ({ iterationId: "iter-1" })),
     action: vi.fn(async (name: string, _args?: unknown) =>
       name === "testSuites:startQuickRunIteration"
@@ -164,7 +166,10 @@ const ORG_ANTHROPIC: ModelSelection = {
   fallback,
 };
 
+let checkpoint: ReturnType<typeof mockEvalCheckpoints>;
+
 beforeEach(() => {
+  checkpoint = mockEvalCheckpoints();
   vi.stubEnv("CONVEX_HTTP_URL", "https://example.convex.site");
   // Cloud execution is available, so a harness case gets a box.
   vi.stubEnv("E2B_API_KEY", "test-key");
@@ -172,7 +177,8 @@ beforeEach(() => {
   vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "test-token");
   provisionBox.mockClear();
   assistantTurn.mockReset();
-  assistantTurn.mockImplementation(async (opts: { messages: unknown[] }) => ({
+  assistantTurn.mockImplementation(async (opts: RunAssistantTurnOptions) => ({
+    ...checkpoint(opts),
     messages: [...opts.messages, { role: "assistant", content: "Done." }],
     turnTrace: { spans: [] },
     usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },

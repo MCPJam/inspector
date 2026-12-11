@@ -584,7 +584,14 @@ export type CreateRunSetupObserverOptions = {
    * (or returning nothing) ⇒ the failure is explained from the error alone.
    */
   context?: (serverId: string) => SetupFailureContext | undefined;
+  /** Per-server span fields (identity and cause), read when spans are built. */
+  spanFields?: SetupSpanFields;
 };
+
+type SetupSpanFields = (
+  serverId: string,
+  observation: SetupTargetObservation
+) => Partial<EvalTraceSpan>;
 
 async function defaultCanary(convexHttpUrl: string): Promise<boolean> {
   const pinned = createPinnedFetch({
@@ -692,6 +699,7 @@ export function createRunSetupObserver(
         connects,
         lists,
         runStartedAt,
+        spanFields: options.spanFields,
       }),
     buildAuditMetadata: () => {
       const signals = buildSignals();
@@ -729,6 +737,7 @@ function buildSyntheticSetupSpans(args: {
   connects: ReadonlyMap<string, SetupTargetObservation>;
   lists: ReadonlyMap<string, SetupTargetObservation>;
   runStartedAt: number;
+  spanFields?: SetupSpanFields;
 }): EvalTraceSpan[] {
   const spans: EvalTraceSpan[] = [];
   for (const serverId of args.expected) {
@@ -740,6 +749,7 @@ function buildSyntheticSetupSpans(args: {
         category: "connection",
         status: connect.outcome === "ok" ? "ok" : "error",
         serverId,
+        ...args.spanFields?.(serverId, connect),
         ...clampSpanToOffsetZero(connect.startedAt, connect.endedAt),
       });
     }
@@ -751,6 +761,7 @@ function buildSyntheticSetupSpans(args: {
         category: "discovery",
         status: list.outcome === "ok" ? "ok" : "error",
         serverId,
+        ...args.spanFields?.(serverId, list),
         ...clampSpanToOffsetZero(list.startedAt, list.endedAt),
       });
     }

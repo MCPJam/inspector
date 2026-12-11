@@ -10,6 +10,7 @@ import {
   environmentImageSaveBlock,
   initSuiteSettingsDraft,
   normalizeSuiteSettingsValues,
+  outOfRangeBudgetKeys,
   readSuiteSettingsValues,
   suiteImageSetting,
   SUITE_SETTINGS_KEYS,
@@ -52,6 +53,7 @@ const BASE: SuiteSettingsValues = {
   iterationTimeoutMs: undefined,
   runTimeoutMs: undefined,
   turnRetries: undefined,
+  maxConcurrentCases: undefined,
 };
 
 const SUITE_ID = "suite-a";
@@ -877,6 +879,94 @@ describe("execution budgets save as one object", () => {
         evalExecutionBudgetsSchema.safeParse({ [key]: bounds.max + 1 }).success,
       ).toBe(false);
     }
+  });
+});
+
+describe("max concurrent cases", () => {
+  // Saved inside `executionBudgets` like the clocks, so it inherits their
+  // whole-object rule, but it is not a clock: blank means no limit, not a
+  // platform default.
+  test("an edit to the limit keeps every authored clock beside it", () => {
+    const draft = edit(
+      draftOf({ runTimeoutMs: 2_400_000, turnRetries: 0 }),
+      "maxConcurrentCases",
+      2,
+    );
+    expect(toUpdateArgs(draft, SUITE_ID).executionBudgets).toEqual({
+      runTimeoutMs: 2_400_000,
+      turnRetries: 0,
+      maxConcurrentCases: 2,
+    });
+  });
+
+  test("an edit to a clock keeps the limit", () => {
+    const draft = edit(
+      draftOf({ maxConcurrentCases: 3 }),
+      "turnTimeoutMs",
+      300_000,
+    );
+    expect(toUpdateArgs(draft, SUITE_ID).executionBudgets).toEqual({
+      turnTimeoutMs: 300_000,
+      maxConcurrentCases: 3,
+    });
+  });
+
+  test("clearing the only authored budget sends null", () => {
+    const draft = edit(
+      draftOf({ maxConcurrentCases: 3 }),
+      "maxConcurrentCases",
+      undefined,
+    );
+    expect(toUpdateArgs(draft, SUITE_ID).executionBudgets).toBeNull();
+  });
+
+  test("reads the stored limit and leaves an absent one blank", () => {
+    expect(
+      readSuiteSettingsValues({
+        name: "Checkout suite",
+        executionBudgets: { maxConcurrentCases: 4 },
+      }).maxConcurrentCases,
+    ).toBe(4);
+    expect(
+      readSuiteSettingsValues({
+        name: "Checkout suite",
+        executionBudgets: { turnRetries: 1 },
+      }).maxConcurrentCases,
+    ).toBeUndefined();
+  });
+
+  test.each([0, -1, 101, 1.5])("refuses %s at the save button", (value) => {
+    const draft = edit(draftOf(), "maxConcurrentCases", value);
+    expect(outOfRangeBudgetKeys(draft.current)).toEqual([
+      "maxConcurrentCases",
+    ]);
+    expect(canCommit(draft, alwaysValid)).toBe(false);
+  });
+
+  test.each([1, 100])("saves %s, a bound of its range", (value) => {
+    const draft = edit(draftOf(), "maxConcurrentCases", value);
+    expect(outOfRangeBudgetKeys(draft.current)).toEqual([]);
+    expect(canCommit(draft, alwaysValid)).toBe(true);
+  });
+
+  test("takes its bounds from the contract", () => {
+    expect(EXECUTION_BUDGET_DRAFT_BOUNDS.maxConcurrentCases).toEqual({
+      min: 1,
+      max: 100,
+    });
+  });
+
+  test("reviews a blank limit as no limit, not as a platform default", () => {
+    expect(
+      describeChange("maxConcurrentCases", BASE, {
+        ...BASE,
+        maxConcurrentCases: 2,
+      }),
+    ).toMatchObject({
+      label: "Max concurrent cases",
+      before: "No limit",
+      after: "2",
+    });
   });
 });
 

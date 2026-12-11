@@ -5,7 +5,11 @@ import type {
 } from "../types.js";
 import { CHECK_ERAS } from "../types.js";
 import { jsonRpcResult } from "../raw-http.js";
-import { concurrentProbe, PING_ANSWERED_AS_JSON } from "./concurrent-probe.js";
+import {
+  concurrentProbe,
+  listingAnsweredAsJson,
+  PING_ANSWERED_AS_JSON,
+} from "./concurrent-probe.js";
 import { inspectSseStreamMessages } from "./sse-stream-messages.js";
 import {
   blockedResult,
@@ -18,6 +22,7 @@ import {
 } from "./helpers.js";
 import { legacyInitialize, type LegacyHandshake } from "../legacy-handshake.js";
 import {
+  carriesJsonRpcError,
   DEFAULT_LEGACY_PROTOCOL_VERSION,
   jsonRpcError,
   legacyHeaders,
@@ -638,21 +643,16 @@ export async function runTransportChecks(
                 `None of the three concurrent requests was accepted (${requestErrors.filter((error) => error !== undefined).length} failed before any HTTP answer), so no stream came back to check.`,
                 { ...acceptance, contentTypes },
               )
-            : probe.capability === undefined
-            ? notApplicableResult(
+            : // Every answer was JSON, which the spec allows ("either"
+              // text/event-stream or application/json), so nothing failed, but
+              // no stream was opened: the rule this check grades is about
+              // streams, and a pass would claim SSE works unseen (catalog 16.S1).
+              notApplicableResult(
                 TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
-                PING_ANSWERED_AS_JSON,
-                { probeMethod: probe.method, contentTypes },
-              )
-            : passedResult(
-                TRANSPORT_CHECK_METADATA["server-sse-streams-functional"],
-                Date.now() - multiStreamStartedAt,
-                {
-                  message:
-                    "Concurrent requests returned JSON responses instead of SSE streams",
-                  contentTypes,
-                  ...acceptance,
-                },
+                probe.capability === undefined
+                  ? PING_ANSWERED_AS_JSON
+                  : listingAnsweredAsJson(probe.method),
+                { ...acceptance, contentTypes },
               ),
         );
       } else if (polling.unreadMessage !== undefined) {
@@ -694,6 +694,21 @@ export async function runTransportChecks(
           couldNotRunResult(
             check,
             `The notification POST got HTTP ${status}. The spec allows an HTTP error when the server cannot accept the notification, so this run could not verify the empty 202 response.`,
+            { status },
+          ),
+        );
+      } else if (
+        status >= 200 &&
+        status < 300 &&
+        carriesJsonRpcError(response)
+      ) {
+        // A JSON-RPC error means the server did not accept the notification,
+        // so the 202 rule is not the one it broke. Notification Refusal Uses
+        // HTTP Error grades this answer.
+        results.push(
+          couldNotRunResult(
+            check,
+            `The server refused the notification POST with a JSON-RPC error on HTTP ${status}, so it did not accept it and this run could not verify the empty 202 response.`,
             { status },
           ),
         );

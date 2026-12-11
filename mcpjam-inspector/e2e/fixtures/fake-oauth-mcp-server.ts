@@ -1,4 +1,5 @@
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
+import https, { type ServerOptions } from "node:https";
 import { once } from "node:events";
 
 export interface FakeMcpRequestRecord {
@@ -24,6 +25,10 @@ export interface FakeMcpServer {
 }
 
 export interface FakeOAuthMcpServerOptions {
+  acceptAnyBearerToken?: boolean;
+  protocolVersion?: string;
+  tokenResponseHeaders?: Record<string, string>;
+  omitAuthorizationServerMetadata?: boolean;
   /**
    * Make `/token` fail with an OAuth error response. `echoInErrorDescription`
    * is interpolated into `error_description` verbatim, which is how a real
@@ -43,6 +48,31 @@ export interface FakeOAuthMcpServerOptions {
    * `code_challenge_methods_supported` at all is expressed.
    */
   authorizationServerMetadata?: Record<string, unknown>;
+  /**
+   * How the authorization-server metadata response is sent. `status` sets the
+   * HTTP status of both well-known paths, and `oidcStatus` overrides it for
+   * `/.well-known/openid-configuration`; a status of 300 or more sends an
+   * error body instead of the document. `contentType` replaces the
+   * `Content-Type` header while the body stays the same JSON. `rawBody` is sent
+   * verbatim as the body instead of the JSON document (`"[]"`, or text that
+   * is not JSON).
+   *
+   * Omitted by default: the document goes out as HTTP 200 `application/json`.
+   */
+  authorizationServerMetadataResponse?: {
+    status?: number;
+    oidcStatus?: number;
+    contentType?: string;
+    rawBody?: string;
+  };
+  /**
+   * `"openid-only"` serves the authorization-server metadata only at
+   * `/.well-known/openid-configuration` (OpenID Connect Discovery), and
+   * answers 404 at `/.well-known/oauth-authorization-server` (RFC 8414).
+   *
+   * Omitted by default: both well-known paths serve the document.
+   */
+  authorizationServerMetadataPath?: "openid-only";
   /** Same merge semantics, for the protected-resource metadata document. */
   protectedResourceMetadata?: Record<string, unknown>;
   /**
@@ -69,6 +99,19 @@ export interface FakeOAuthMcpServerOptions {
    * Omitted by default, matching servers that don't send it.
    */
   authorizationResponseIss?: boolean;
+  /**
+   * `"no-redirect"`: `/authorize` answers 200 with a sign-in page and never
+   * redirects to the callback, so sign-in cannot finish.
+   *
+   * Omitted by default: `/authorize` redirects to the callback.
+   */
+  authorizeFailure?: "no-redirect";
+  https?: Pick<ServerOptions, "cert" | "key">;
+  /**
+   * Name this scope in the `/mcp` 401 challenge (`Bearer scope="…"`).
+   * Omitted by default: the challenge names only `resource_metadata`.
+   */
+  challengeScope?: string;
 }
 
 /** Shallow merge where an explicit `null` removes the key. */
@@ -98,23 +141,26 @@ const REFRESH_TOKEN = FAKE_OAUTH_REFRESH_TOKEN;
 const CLIENT_ID = FAKE_OAUTH_CLIENT_ID;
 const AUTH_CODE = FAKE_OAUTH_AUTH_CODE;
 
-function createInitializeResult(parsedBody: unknown, serverName: string) {
+function createMcpResult(
+  parsedBody: unknown,
+  serverName: string,
+  protocolVersion = "2025-11-25",
+) {
+  const request =
+    typeof parsedBody === "object" && parsedBody
+      ? (parsedBody as { id?: unknown; method?: unknown })
+      : { id: 1 };
   return {
     jsonrpc: "2.0",
-    id:
-      typeof parsedBody === "object" && parsedBody
-        ? (parsedBody as { id?: unknown }).id
-        : 1,
-    result: {
-      protocolVersion: "2025-11-25",
-      capabilities: {
-        tools: {},
-      },
-      serverInfo: {
-        name: serverName,
-        version: "0.0.0",
-      },
-    },
+    id: request.id,
+    result:
+      protocolVersion === "2026-07-28" && request.method === "tools/list"
+        ? { tools: [] }
+        : {
+            protocolVersion,
+            capabilities: { tools: {} },
+            serverInfo: { name: serverName, version: "0.0.0" },
+          },
   };
 }
 
@@ -194,10 +240,14 @@ export async function startFakeOAuthMcpServer(
   const issuedCodes = new Map<string, number>();
   let codesIssued = 0;
 
-  const server = http.createServer(
+  const scheme = options.https ? "https" : "http";
+  const createServer = options.https
+    ? https.createServer.bind(https, options.https)
+    : http.createServer;
+  const server = createServer(
     async (request: IncomingMessage, response: ServerResponse) => {
       const host = request.headers.host;
-      const origin = `http://${host}`;
+      const origin = `${scheme}://${host}`;
       const url = new URL(request.url ?? "/", origin);
       const rawBody = await readRequestBody(request);
       const parsedBody = parseBody(rawBody, request.headers["content-type"]);
@@ -223,7 +273,11 @@ export async function startFakeOAuthMcpServer(
       }
 
       if (url.pathname === "/mcp") {
-        if (request.headers.authorization !== `Bearer ${ACCESS_TOKEN}`) {
+        const authorization = request.headers.authorization;
+        if (
+          authorization !== `Bearer ${ACCESS_TOKEN}` &&
+          !(options.acceptAnyBearerToken && /^Bearer +\S+$/i.test(authorization ?? ""))
+        ) {
           sendJson(
             response,
             401,
@@ -231,7 +285,11 @@ export async function startFakeOAuthMcpServer(
               error: "missing_token",
             },
             {
-              "WWW-Authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"`,
+              "WWW-Authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"${
+                options.challengeScope
+                  ? `, scope="${options.challengeScope}"`
+                  : ""
+              }`,
             }
           );
           return;
@@ -240,7 +298,7 @@ export async function startFakeOAuthMcpServer(
         sendJson(
           response,
           200,
-          createInitializeResult(parsedBody, "fake-oauth-mcp")
+          createMcpResult(parsedBody, "fake-oauth-mcp", options.protocolVersion)
         );
         return;
       }
@@ -262,12 +320,35 @@ export async function startFakeOAuthMcpServer(
       }
 
       if (
-        url.pathname === "/.well-known/oauth-authorization-server" ||
+        (url.pathname === "/.well-known/oauth-authorization-server" &&
+          options.authorizationServerMetadataPath !== "openid-only") ||
         url.pathname === "/.well-known/openid-configuration"
       ) {
+        if (options.omitAuthorizationServerMetadata) {
+          sendJson(response, 404, { error: "not_found" });
+          return;
+        }
+        const metadataResponse = options.authorizationServerMetadataResponse;
+        const status =
+          (url.pathname === "/.well-known/openid-configuration"
+            ? metadataResponse?.oidcStatus
+            : undefined) ?? metadataResponse?.status ?? 200;
+        if (status >= 300) {
+          sendJson(response, status, { error: "metadata_unavailable" });
+          return;
+        }
+        const contentType = metadataResponse?.contentType;
+        if (metadataResponse?.rawBody !== undefined) {
+          response.writeHead(status, {
+            "Content-Type": contentType ?? "application/json",
+            "Access-Control-Allow-Origin": "*",
+          });
+          response.end(metadataResponse.rawBody);
+          return;
+        }
         sendJson(
           response,
-          200,
+          status,
           applyMetadataOverrides(
             {
               issuer: origin,
@@ -281,7 +362,8 @@ export async function startFakeOAuthMcpServer(
               scopes_supported: ["openid", "profile", "email"],
             },
             options.authorizationServerMetadata
-          )
+          ),
+          contentType ? { "Content-Type": contentType } : {}
         );
         return;
       }
@@ -307,6 +389,12 @@ export async function startFakeOAuthMcpServer(
         const state = url.searchParams.get("state");
         if (!redirectUri) {
           sendJson(response, 400, { error: "missing_redirect_uri" });
+          return;
+        }
+
+        if (options.authorizeFailure === "no-redirect") {
+          response.writeHead(200, { "Content-Type": "text/html" });
+          response.end("<html>Sign in</html>");
           return;
         }
 
@@ -371,12 +459,17 @@ export async function startFakeOAuthMcpServer(
           }
         }
 
-        sendJson(response, 200, {
-          access_token: ACCESS_TOKEN,
-          refresh_token: REFRESH_TOKEN,
-          token_type: "Bearer",
-          expires_in: 3600,
-        });
+        sendJson(
+          response,
+          200,
+          {
+            access_token: ACCESS_TOKEN,
+            refresh_token: REFRESH_TOKEN,
+            token_type: "Bearer",
+            expires_in: 3600,
+          },
+          options.tokenResponseHeaders,
+        );
         return;
       }
 
@@ -391,7 +484,7 @@ export async function startFakeOAuthMcpServer(
     throw new Error("Fake OAuth MCP server did not receive a TCP address");
   }
 
-  const origin = `http://127.0.0.1:${address.port}`;
+  const origin = `${scheme}://127.0.0.1:${address.port}`;
   return {
     origin,
     serverUrl: `${origin}/mcp`,
@@ -403,7 +496,9 @@ export async function startFakeOAuthMcpServer(
   };
 }
 
-export async function startFakePlainMcpServer(): Promise<FakeMcpServer> {
+export async function startFakePlainMcpServer(
+  protocolVersion?: string,
+): Promise<FakeMcpServer> {
   const requests: FakeMcpServer["requests"] = [];
 
   const server = http.createServer(
@@ -438,7 +533,7 @@ export async function startFakePlainMcpServer(): Promise<FakeMcpServer> {
         sendJson(
           response,
           200,
-          createInitializeResult(parsedBody, "fake-plain-mcp")
+          createMcpResult(parsedBody, "fake-plain-mcp", protocolVersion)
         );
         return;
       }

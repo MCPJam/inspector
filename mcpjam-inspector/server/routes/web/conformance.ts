@@ -4,13 +4,8 @@ import { Hono } from "hono";
 import { withTasksDeadline } from "./tasks-deadline.js";
 import { z } from "zod";
 import {
-  MCP_APPS_CHECK_IDS,
-  MCP_CHECK_IDS,
   MCP_PROTOCOL_VERSIONS,
-  MCP_READINESS_IDS,
   MCP_OAUTH_READINESS_IDS,
-  MCP_TASKS_CHECK_IDS,
-  MCP_TASKS_READINESS_IDS,
   oauthConformanceProfileSchema,
   type MCPServerConfig,
 } from "@mcpjam/sdk";
@@ -32,16 +27,25 @@ import {
   runAppsConformance,
   runProtocolConformance,
   runTasksConformance,
+  createConformanceFetch,
   MOCK_HAS_NO_OAUTH,
   startOAuthConformance,
   submitOAuthConformanceCode,
 } from "../shared/conformance";
+import { appsRunSelection } from "../shared/conformance-apps-tool-call";
+import { oauthInsufficientScopeProbeSchema } from "../shared/conformance-probes";
+import { requestNewChecks } from "../shared/conformance-new-checks";
 import {
-  conformanceInputResponsesSchema,
-  conformanceTaskOverridesSchema,
-  conformanceProbeFields,
-} from "../shared/conformance-probes";
+  appsSchema,
+  protocolSchema,
+  tasksSchema,
+} from "./conformance-run-schemas.js";
 import { authorizeServer, toHttpConfig } from "./auth.js";
+import {
+  savedHeadersForConformance,
+  withoutSavedAuthorization,
+} from "./conformance-saved-headers.js";
+import type { CredentialHeaderBinding } from "../../utils/credential-header-binding.js";
 import { mockTransportOf } from "../../utils/mock-servers.js";
 import { WEB_CALL_TIMEOUT_MS } from "../../config.js";
 import {
@@ -117,6 +121,7 @@ async function resolveHostedHttpConfig(
   serverUrl: string;
   accessToken?: string;
   customHeaders?: Record<string, string>;
+  credentialBinding?: CredentialHeaderBinding;
   transport?: typeof fetch;
 }> {
   const wsBody = parseWithSchema(projectServerSchema, body);
@@ -152,7 +157,13 @@ async function resolveHostedHttpConfig(
     // A mock's address is a placeholder: the suite reaches it through the
     // in-process door as this caller, so there is no target to guard.
     if (!options.withLogin) {
-      throw new WebRouteError(400, ErrorCode.FEATURE_NOT_SUPPORTED, MOCK_HAS_NO_OAUTH);
+      if (auth.serverConfig.useOAuth !== true) {
+        throw new WebRouteError(400, ErrorCode.FEATURE_NOT_SUPPORTED, MOCK_HAS_NO_OAUTH);
+      }
+      // A mock with sign-in: its issuer is graded at its hosted address (D16),
+      // over the network and with no credential, like any server's.
+      await assertConformanceTarget(auth.serverConfig.url, "Server URL");
+      return { serverUrl: auth.serverConfig.url };
     }
     const dialed = toHttpConfig(
       auth,
@@ -178,17 +189,21 @@ async function resolveHostedHttpConfig(
   const oauthToken = options.withLogin
     ? (auth.oauthAccessToken ?? undefined)
     : undefined;
-  const headers: Record<string, string> = {
-    ...(auth.serverConfig.headers ?? {}),
-  };
-  if (oauthToken) {
-    // Replace a saved header in any case, or the request would carry two
-    // Authorization values and the server would see them joined.
-    for (const key of Object.keys(headers)) {
-      if (key.toLowerCase() === "authorization") delete headers[key];
-    }
-    headers["Authorization"] = `Bearer ${oauthToken}`;
-  }
+  // The OAuth suite can be pointed at a caller-chosen URL, so it never gets
+  // the vaulted credential.
+  const revealed = options.withLogin
+    ? await savedHeadersForConformance(auth, {
+        bearerToken,
+        projectId: wsBody.projectId,
+        serverId: wsBody.serverId,
+        accessScope: wsBody.accessScope,
+        scenarioId: wsBody.scenarioId,
+        accessVersion: wsBody.accessVersion,
+      })
+    : { headers: { ...(auth.serverConfig.headers ?? {}) } };
+  const saved = oauthToken ? withoutSavedAuthorization(revealed) : revealed;
+  const headers = saved.headers;
+  if (oauthToken) headers["Authorization"] = `Bearer ${oauthToken}`;
 
   await assertConformanceTarget(auth.serverConfig.url, "Server URL");
 
@@ -196,6 +211,7 @@ async function resolveHostedHttpConfig(
     serverUrl: auth.serverConfig.url,
     accessToken: undefined, // OAuth token goes in headers
     customHeaders: Object.keys(headers).length > 0 ? headers : undefined,
+    ...(saved.binding ? { credentialBinding: saved.binding } : {}),
   };
 }
 
@@ -218,9 +234,30 @@ async function resolveHostedServerConfig(
     }
   );
 
+  const revealed =
+    auth.serverConfig.transportType === "http" && !auth.serverConfig.mock
+      ? await savedHeadersForConformance(auth, {
+          bearerToken,
+          projectId: wsBody.projectId,
+          serverId: wsBody.serverId,
+          accessScope: wsBody.accessScope,
+          scenarioId: wsBody.scenarioId,
+          accessVersion: wsBody.accessVersion,
+        })
+      : undefined;
+  // toHttpConfig adds the saved login as `Authorization`.
+  const saved =
+    revealed && auth.oauthAccessToken
+      ? withoutSavedAuthorization(revealed)
+      : revealed;
   // Saved login only — see `resolveHostedHttpConfig`.
   const httpConfig = toHttpConfig(
-    auth,
+    saved
+      ? {
+          ...auth,
+          serverConfig: { ...auth.serverConfig, headers: saved.headers },
+        }
+      : auth,
     WEB_CALL_TIMEOUT_MS,
     auth.oauthAccessToken ?? undefined,
     wsBody.clientCapabilities as Record<string, unknown> | undefined,
@@ -236,6 +273,14 @@ async function resolveHostedServerConfig(
   // A mock's placeholder address is served in process and never dialed.
   if (typeof url === "string" && url && !mockTransportOf(httpConfig)) {
     await assertConformanceTarget(url, "Server URL");
+  }
+  const ownFetch = (httpConfig as { baseFetch?: unknown }).baseFetch;
+  if (saved?.binding && !ownFetch) {
+    // Hold the vaulted headers to their origins across redirects.
+    return {
+      ...httpConfig,
+      baseFetch: createConformanceFetch("MCP server", saved.binding),
+    } as MCPServerConfig;
   }
 
   return httpConfig as MCPServerConfig;
@@ -316,6 +361,7 @@ conformanceWeb.post("/connection-check", async (c) =>
       },
       parsed.protocolVersion,
       { requestStartedAt, signal: c.req.raw.signal, runTimeoutSeconds: parsed.runTimeoutSeconds, remainingRunTimeoutMs: parsed.remainingRunTimeoutMs },
+      resolved.credentialBinding,
     );
   }),
 );
@@ -340,20 +386,6 @@ function suiteDeadlineMessage(suite: string): string {
   }-second limit for a hosted run, so no results came back. Run them again, or pick fewer checks for this suite.`;
 }
 
-const protocolSchema = z
-  .object({
-    ...conformanceDeadlineFields,
-    /** Pin the run to one protocol version; absent ⇒ adopt the negotiated one. */
-    protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
-    /** Run only these checks, as picked before Run; absent ⇒ all of them. */
-    checkIds: z.array(z.enum(MCP_CHECK_IDS)).min(1).optional(),
-    /** Run only this advice; absent ⇒ all of it, empty ⇒ none. */
-    readinessIds: z.array(z.enum(MCP_READINESS_IDS)).optional(),
-    /** Tools named as safe for the checks that must call one. */
-    ...conformanceProbeFields,
-  })
-  .passthrough(); // project/guest fields pass through to resolveHostedHttpConfig
-
 conformanceWeb.post("/protocol", async (c) =>
   handleRoute(c, async () => {
     const bearerToken = assertBearerToken(c);
@@ -362,7 +394,8 @@ conformanceWeb.post("/protocol", async (c) =>
     const resolved = await resolveHostedHttpConfig(c, bearerToken, body, {
       withLogin: true,
     });
-    const parsed = parseWithSchema(protocolSchema, body);
+    const newChecks = await requestNewChecks(c);
+    const parsed = parseWithSchema(protocolSchema(newChecks), body);
 
     const controller = new AbortController();
     try {
@@ -375,11 +408,24 @@ conformanceWeb.post("/protocol", async (c) =>
           signal: AbortSignal.any([controller.signal, c.req.raw.signal]),
           protocolVersion: parsed.protocolVersion,
           checkIds: parsed.checkIds,
+          newChecks,
           readinessIds: parsed.readinessIds,
+          promptOverrides: parsed.promptOverrides,
           logProbe: parsed.logProbe,
+          loggingCapabilityProbe: parsed.loggingCapabilityProbe,
+          streamNotificationsProbe: parsed.streamNotificationsProbe,
+          missingNameHeaderErrorCodeProbe:
+            parsed.missingNameHeaderErrorCodeProbe,
+          missingNameHeaderStatusProbe: parsed.missingNameHeaderStatusProbe,
+          paramHeaderMismatchRejectedProbe:
+            parsed.paramHeaderMismatchRejectedProbe,
           logLevelFilteringProbe: parsed.logLevelFilteringProbe,
           inputRequiredProbe: parsed.inputRequiredProbe,
+          serverRequestsProbe: parsed.serverRequestsProbe,
+          inputRequestKeysProbe: parsed.inputRequestKeysProbe,
           toolCallProbe: parsed.toolCallProbe,
+          absentParamHeaderProbe: parsed.absentParamHeaderProbe,
+          progressProbe: parsed.progressProbe,
           checkTimeout: HOSTED_CHECK_TIMEOUT_MS,
         }),
         HOSTED_SUITE_DEADLINE_MS,
@@ -395,22 +441,14 @@ conformanceWeb.post("/protocol", async (c) =>
 
 // ── POST /apps ──────────────────────────────────────────────────────────
 
-const appsSchema = z
-  .object({
-    ...conformanceDeadlineFields,
-    protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
-    /** Run only these checks, as picked before Run; absent ⇒ all of them. */
-    checkIds: z.array(z.enum(MCP_APPS_CHECK_IDS)).min(1).optional(),
-  })
-  .passthrough(); // project/guest fields pass through to resolveHostedServerConfig
-
 conformanceWeb.post("/apps", async (c) =>
   handleRoute(c, async () => {
     const bearerToken = assertBearerToken(c);
     const requestStartedAt = Date.now();
     const body = await readJsonBody<Record<string, unknown>>(c);
     const config = await resolveHostedServerConfig(c, bearerToken, body);
-    const parsed = parseWithSchema(appsSchema, body);
+    const newChecks = await requestNewChecks(c);
+    const parsed = parseWithSchema(appsSchema(newChecks), body);
 
     const controller = new AbortController();
     try {
@@ -422,7 +460,8 @@ conformanceWeb.post("/apps", async (c) =>
           ...config,
           protocolVersion: parsed.protocolVersion,
           signal: AbortSignal.any([controller.signal, c.req.raw.signal]),
-          ...(parsed.checkIds ? { checkIds: parsed.checkIds } : {}),
+          ...appsRunSelection(parsed),
+          newChecks,
         }),
         HOSTED_SUITE_DEADLINE_MS,
         suiteDeadlineMessage("Apps"),
@@ -463,31 +502,14 @@ const HOSTED_TASKS_CALL_TIMEOUT_MS = 10_000;
 /** Wall-clock ceiling for the whole run, held just under the call budget. */
 const HOSTED_TASKS_DEADLINE_MS = WEB_CALL_TIMEOUT_MS - 2_000;
 
-const tasksSchema = z
-  .object({
-    ...conformanceDeadlineFields,
-    protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS).optional(),
-    /** Tool used to provoke a task; required on the extension wire, where
-     *  tools carry no task metadata to pick from. */
-    toolName: z.string().min(1).optional(),
-    toolArguments: z.record(z.string(), z.unknown()).optional(),
-    inputResponses: conformanceInputResponsesSchema,
-    checkOverrides: conformanceTaskOverridesSchema,
-    pollTimeoutMs: z.number().int().positive().max(120_000).optional(),
-    /** Run only these checks, as picked before Run; absent ⇒ all of them. */
-    checkIds: z.array(z.enum(MCP_TASKS_CHECK_IDS)).min(1).optional(),
-    /** Report only this advice; absent ⇒ all of it, empty ⇒ none. */
-    readinessIds: z.array(z.enum(MCP_TASKS_READINESS_IDS)).optional(),
-  })
-  .passthrough(); // project/guest fields pass through to resolveHostedServerConfig
-
 conformanceWeb.post("/tasks", async (c) =>
   handleRoute(c, async () => {
     const bearerToken = assertBearerToken(c);
     const requestStartedAt = Date.now();
     const body = await readJsonBody<Record<string, unknown>>(c);
     const config = await resolveHostedServerConfig(c, bearerToken, body);
-    const parsed = parseWithSchema(tasksSchema, body);
+    const newChecks = await requestNewChecks(c);
+    const parsed = parseWithSchema(tasksSchema(newChecks), body);
 
     try {
       const result = await withTasksDeadline(
@@ -501,6 +523,7 @@ conformanceWeb.post("/tasks", async (c) =>
             protocolVersion: parsed.protocolVersion,
             timeout: HOSTED_TASKS_CALL_TIMEOUT_MS,
             ...tasksSdkFields(parsed),
+            newChecks,
             pollTimeoutMs: Math.min(
               parsed.pollTimeoutMs ?? HOSTED_TASKS_POLL_TIMEOUT_MS,
               HOSTED_TASKS_POLL_TIMEOUT_MS,
@@ -525,6 +548,7 @@ const oauthStartSchema = z
     callbackOrigin: z.string().optional(),
     /** Report only this advice; absent ⇒ all of it, empty ⇒ none. */
     readinessIds: z.array(z.enum(MCP_OAUTH_READINESS_IDS)).optional(),
+    insufficientScopeProbe: oauthInsufficientScopeProbeSchema.optional(),
   })
   .passthrough(); // project/guest fields pass through to resolveHostedHttpConfig
 
@@ -580,7 +604,9 @@ conformanceWeb.post("/oauth/start", async (c) =>
         )}/oauth/callback/debug`,
         oauthProfile: parsed.oauthProfile,
         readinessIds: parsed.readinessIds,
+        insufficientScopeProbe: parsed.insufficientScopeProbe,
         owner: principalKey(c),
+        newChecks: await requestNewChecks(c),
         ...(convexBearer
           ? {
               onAuthorizationNeeded: async (session) => {
@@ -620,6 +646,8 @@ conformanceWeb.post("/oauth/start", async (c) =>
 const oauthAuthorizeSchema = z.object({
   sessionId: z.string().min(1),
   code: z.string().min(1),
+  codeParameterCount: z.number().int().nonnegative().optional(),
+  stateParameterCount: z.number().int().nonnegative().optional(),
   state: z.string().optional(),
   iss: z.string().optional(),
 });

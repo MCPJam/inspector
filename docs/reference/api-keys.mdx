@@ -28,7 +28,7 @@ The key for the **[MCPJam API](/reference/public-api)**, for programmatic access
 - `401 UNAUTHORIZED` → invalid or revoked key.
 - `401` with `details.reason: "ORPHANED_KEY"` → the key lost its organization binding; create a new one from Settings.
 - `403 FORBIDDEN` ("API keys cannot manage other API keys") → you pointed an `sk_…` key at the key-management endpoints; key management is UI-only.
-- `429 RATE_LIMITED` → per-key rate limit (60/min, burst 10); honor `Retry-After`.
+- `429 RATE_LIMITED` → honor `Retry-After`. The general limit is 60 requests per minute per key, with a burst of 10. On hosted MCPJam, SDK eval starts and iteration payments are exempt from this limit. See [running evals in parallel CI jobs](/sdk/concepts/running-evals#handle-rate-limits).
 
 Full surface in the [MCPJam API reference](/reference/public-api).
 

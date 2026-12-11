@@ -712,6 +712,11 @@ export {
   type ToolSecuritySchemeSource,
   type UnauthorizedChallengeTrigger,
 } from "./mcp-client-manager/auth-challenge.js";
+export type { McpCallSpanFields } from "./mcp-client-manager/mcp-call-fields.js";
+export type {
+  McpCallFacts,
+  McpCallTarget,
+} from "./mcp-client-manager/mcp-call-target.js";
 // The unauthenticated probe's acceptance gate. Exported so the debugger UI
 // decides "is this exchange an expected challenge?" from the same rule the flow
 // advances on, rather than re-testing `status === 401` and painting an accepted
@@ -906,6 +911,7 @@ export {
   MCP_READINESS_IDS,
   PROTOCOL_VERSION_ERAS,
   READINESS_ERAS,
+  RETIRED_MCP_READINESS_IDS,
 } from "./mcp-conformance/types.js";
 export type {
   MCPCheckEra,
@@ -930,6 +936,7 @@ export {
 export type {
   MCPOAuthReadinessId,
   OAuthConformanceCheckId,
+  OAuthInsufficientScopeProbe,
 } from "./oauth-conformance/types.js";
 
 // The shared verdict vocabulary and the score built on it. Both are pure data
@@ -977,6 +984,26 @@ export type {
 // The frozen scored-check manifest a score is computed over, plus the identity
 // stamp that says which questions a given number came from. Pure data, so it
 // ships from the browser entry alongside the score itself.
+// Checks behind the `conformance-new-checks` flag: the lists, the flag key and
+// the helpers a host uses to hide them.
+export {
+  CONFORMANCE_NEW_CHECKS_FLAG,
+  NEW_CONFORMANCE_CHECK_IDS,
+  NEW_MCP_APPS_CHECK_IDS,
+  NEW_MCP_CHECK_IDS,
+  NEW_MCP_TASKS_CHECK_IDS,
+  NEW_MCP_TASKS_TOOL_CHECK_IDS,
+  NEW_OAUTH_CHECK_IDS,
+  isNewCheckId,
+  isVisibleCheckId,
+  visibleCheckIds,
+  visibleMcpAppsCheckIds,
+  visibleMcpCheckIds,
+  visibleMcpTasksCheckIds,
+  withoutHiddenCheckIds,
+} from "./conformance-new-checks.js";
+export type { ConformanceNewCheckSuite } from "./conformance-new-checks.js";
+
 export {
   buildConformanceProfileStamp,
   conformanceProfile,
@@ -1102,6 +1129,7 @@ export {
   scanXMcpHeaderDeclarations,
   stripXMcpHeaderAnnotations,
 } from "./mcp-client-manager/mcp-header-mirror.js";
+export { absentParamHeaderDeclarations } from "./conformance-absent-param-header.js";
 export type {
   DecodedMcpHeaderValue,
   McpHeaderAssessment,
