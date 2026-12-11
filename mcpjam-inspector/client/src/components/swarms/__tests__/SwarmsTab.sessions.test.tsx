@@ -475,6 +475,39 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
     expect(within(screen.getByRole("region", { name: "Conversations" })).getByText("hello")).toBeInTheDocument();
   });
 
+  it("groups scoped conversations by goal and keeps the viewer mounted across selections", () => {
+    additionalProjectSessions = [{
+      ...session,
+      id: "thread-second",
+      journeyRunId: "run-second",
+      journeyRefId: "journey-2",
+      firstMessagePreview: "Reschedule my flight",
+      startedAt: 2,
+    }];
+    render(
+      <SwarmsSessionsPanel
+        projectId="proj-1"
+        personas={[persona]}
+        personaRefId={null}
+        onPersonaRefIdChange={() => {}}
+        journeyRunIds={["run-1", "run-second"]}
+        goalLabels={new Map([["journey-1", "Refund"], ["journey-2", "Reschedule"]])}
+      />,
+    );
+    expect(screen.queryByTestId("viewer")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Group by goal" }));
+    const reschedule = screen.getByTestId("swarm-goal-group-journey-2");
+    const refund = screen.getByTestId("swarm-goal-group-journey-1");
+    fireEvent.click(within(reschedule).getByRole("button", { name: /Reschedule my flight/i }));
+    const viewer = screen.getByTestId("viewer");
+    expect(viewer).toHaveAttribute("data-thread-id", "thread-second");
+
+    fireEvent.click(within(refund).getByRole("button", { name: /Refund/i }));
+    fireEvent.click(within(refund).getByRole("button", { name: /hello/i }));
+    expect(screen.getByTestId("viewer")).toBe(viewer);
+    expect(viewer).toHaveAttribute("data-thread-id", "thread-xyz");
+  });
+
   it("shows selected-run metrics on the top-level Sessions tab", () => {
     additionalProjectSessions = [{
       ...session,

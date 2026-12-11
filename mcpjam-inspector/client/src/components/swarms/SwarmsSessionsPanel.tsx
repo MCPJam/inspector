@@ -389,6 +389,9 @@ export function SwarmsSessionsPanel({
       <ScopedSwarmSessions
         rows={rows}
         filters={personaAndClientFilters}
+        goalLabels={goalLabels}
+        groupedByGoal={groupBy === "goal"}
+        onGroupByGoalChange={(grouped) => setGroupBy(grouped ? "goal" : "session")}
         metrics={metricRunIds?.length ? (
           <ErrorBoundary fallback={null}>
             <SwarmSessionsMetricStrip

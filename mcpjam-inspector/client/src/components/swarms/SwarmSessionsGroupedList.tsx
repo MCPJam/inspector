@@ -21,6 +21,8 @@ interface SwarmSessionsGroupedListProps {
   runLabels?: ReadonlyMap<string, string>;
   /** "run" | "goal" — drives ungrouped/fallback copy and test ids. */
   groupUnit?: "run" | "goal";
+  /** The surrounding pane already scrolls through the heading and list. */
+  embedded?: boolean;
 }
 
 function groupLabel(
@@ -128,27 +130,27 @@ export function SwarmSessionsGroupedList({
   selectedThreadId,
   runLabels,
   groupUnit = "run",
+  embedded = false,
 }: SwarmSessionsGroupedListProps) {
-  return (
-    <ScrollArea className="h-full">
-      <div
-        className="flex flex-col gap-1"
-        data-testid="swarm-sessions-grouped-list"
-      >
-        {groups.map((group, index) => (
-          <SwarmSessionGroupSection
-            key={group.runId ?? "ungrouped"}
-            group={group}
-            defaultOpen={index === 0}
-            groupUnit={groupUnit}
-            runLabels={runLabels}
-            renderRow={renderRow}
-            selectedThreadId={selectedThreadId}
-          />
-        ))}
-      </div>
-    </ScrollArea>
+  const list = (
+    <div
+      className="flex flex-col gap-1"
+      data-testid="swarm-sessions-grouped-list"
+    >
+      {groups.map((group, index) => (
+        <SwarmSessionGroupSection
+          key={group.runId ?? "ungrouped"}
+          group={group}
+          defaultOpen={index === 0}
+          groupUnit={groupUnit}
+          runLabels={runLabels}
+          renderRow={renderRow}
+          selectedThreadId={selectedThreadId}
+        />
+      ))}
+    </div>
   );
+  return embedded ? list : <ScrollArea className="h-full">{list}</ScrollArea>;
 }
 
 export function SwarmSessionsGroupCount({

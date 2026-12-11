@@ -10,13 +10,17 @@ import {
 } from "@mcpjam/design-system/dropdown-menu";
 import { Input } from "@mcpjam/design-system/input";
 import { sessionCountLabel } from "@/components/connection/share-usage/session-list-format";
-import type { JourneySessionRow } from "@/lib/swarm-api";
+import { groupSwarmSessionsByGoal, type JourneySessionRow } from "@/lib/swarm-api";
 import { cn } from "@/lib/utils";
+import { SwarmSessionsGroupedList } from "./SwarmSessionsGroupedList";
 import { SwarmSessionDetailSkeleton, SwarmSessionListSkeleton } from "./swarm-sessions-skeleton";
 
 export function ScopedSwarmSessions({
   rows,
   filters,
+  goalLabels,
+  groupedByGoal,
+  onGroupByGoalChange,
   metrics,
   loading,
   canLoadMore,
@@ -29,6 +33,9 @@ export function ScopedSwarmSessions({
 }: {
   rows: JourneySessionRow[];
   filters: ReactNode;
+  goalLabels?: ReadonlyMap<string, string>;
+  groupedByGoal: boolean;
+  onGroupByGoalChange: (grouped: boolean) => void;
   metrics: ReactNode;
   loading: boolean;
   canLoadMore: boolean;
@@ -42,11 +49,17 @@ export function ScopedSwarmSessions({
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("newest");
   const search = query.trim().toLowerCase();
+  const compareStart = (a: JourneySessionRow, b: JourneySessionRow) =>
+    sort === "oldest" ? a.startedAt - b.startedAt : b.startedAt - a.startedAt;
   const visibleRows = rows
     .filter((row) => !search || searchText(row).toLowerCase().includes(search))
-    .sort((a, b) =>
-      sort === "oldest" ? a.startedAt - b.startedAt : b.startedAt - a.startedAt,
-    );
+    .sort(compareStart);
+  const goalGroups = groupedByGoal
+    ? groupSwarmSessionsByGoal(visibleRows)
+        .map((group) => ({ ...group, rows: group.rows.sort(compareStart) }))
+        .sort((a, b) => compareStart(a.rows[0], b.rows[0]))
+    : null;
+  const canGroupByGoal = new Set(rows.map((row) => row.journeyRefId)).size > 1;
   const selectedRow = visibleRows.find((row) => row.id === selectedThreadId);
   const countLabel = loading
     ? "Loading sessions…"
@@ -96,16 +109,40 @@ export function ScopedSwarmSessions({
           <header className="border-b px-3 pt-3 sm:px-8">
             <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2">
               <h2 className="text-sm font-semibold">Conversations</h2>
-              <span role={loading ? "status" : undefined} className="text-xs text-muted-foreground">
-                {countLabel}
-              </span>
+              <div className="flex items-center gap-2">
+                <span role={loading ? "status" : undefined} className="text-xs text-muted-foreground">
+                  {countLabel}
+                </span>
+                {(canGroupByGoal || groupedByGoal) && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-pressed={groupedByGoal}
+                    onClick={() => onGroupByGoalChange(!groupedByGoal)}
+                  >
+                    Group by goal
+                  </Button>
+                )}
+              </div>
             </div>
             {metrics}
           </header>
           {loading ? (
             <SwarmSessionListSkeleton grouped={false} />
           ) : visibleRows.length > 0 ? (
-            visibleRows.map((row) => renderRow(row, row.id === selectedThreadId))
+            goalGroups ? (
+              <SwarmSessionsGroupedList
+                groups={goalGroups}
+                groupUnit="goal"
+                runLabels={goalLabels}
+                selectedThreadId={selectedThreadId}
+                renderRow={(row) => renderRow(row, row.id === selectedThreadId)}
+                embedded
+              />
+            ) : (
+              visibleRows.map((row) => renderRow(row, row.id === selectedThreadId))
+            )
           ) : (
             <p className="px-3 py-6 text-sm text-muted-foreground sm:px-8">
               {search && rows.length > 0 ? "No loaded conversations match your search" : emptyCopy}
