@@ -148,6 +148,7 @@ describe("protocol conformance against a server that requires authorization", ()
       "late-cancellation-tolerated",
       "messages-utf8-encoded",
       "meta-key-prefix-label-chars",
+      "modern-missing-name-header-status",
       "modern-no-requests-on-listen-stream",
       "modern-no-server-requests-on-stream",
       "modern-param-header-not-expected-when-absent",
@@ -155,8 +156,8 @@ describe("protocol conformance against a server that requires authorization", ()
       "progress-only-while-in-progress",
       "progress-token-from-active-request",
     ]);
-    expect(score.couldNotRun).toBe(result.checks.length - 10);
-    expect(score.pending).toBe(10);
+    expect(score.couldNotRun).toBe(result.checks.length - 11);
+    expect(score.pending).toBe(11);
     for (const check of result.checks) {
       expect(missingInputMessage(check), check.id).toBe(LOGIN_NEEDED_MESSAGE);
     }

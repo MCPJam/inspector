@@ -270,7 +270,6 @@
   "slackAgentSettings:sendTestNotification",
   "slackAgentSettings:setCapabilityPolicy",
   "slackAgentSettings:setOrgDefaultProject",
-  "swarmJudge:requestSwarmSessionJudge",
   "swarmReruns:save",
   "swarmWaveInsights:getWaveSignals",
   "telemetry:recordClientEvent",

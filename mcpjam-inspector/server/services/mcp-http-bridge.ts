@@ -15,9 +15,9 @@ import type { ClientDenial } from "@/shared/tool-approval";
 // while preserving their minor response-shape differences.
 
 export type BridgeMode = "adapter" | "manager";
-
 export type JsonRpcBridgeOptions = {
   signal?: AbortSignal;
+  toolCallTimeoutMs?: number;
   /** Apply the upstream connection's per-era tool cancellation profile. */
   respectToolCancellationPolicy?: boolean;
   downstreamProtocolVersion?: string;
@@ -546,7 +546,7 @@ export async function handleJsonRpc(
             targetServerId,
             toolName,
             toolArguments,
-            { request: { signal: options.signal },
+            { request: { signal: options.signal }, toolCallTimeoutMs: options.toolCallTimeoutMs,
               ...(options.respectToolCancellationPolicy ? { respectCancellationPolicy: true } : {}),
               ...(metadata === undefined ? {} : { metadata }), },
           );

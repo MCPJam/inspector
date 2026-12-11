@@ -136,7 +136,7 @@ export function summarizeRecording(
       label: formatRecordingDuration(meta.durationMs),
       ...(typeof meta.distinctFrames === "number"
         ? {
-            title: `${meta.distinctFrames.toLocaleString()} distinct frames — identical frames are dropped, so an idle page costs none`,
+            title: `${meta.distinctFrames.toLocaleString()} distinct frames. Identical frames are not recorded again`,
           }
         : {}),
     });
@@ -573,14 +573,14 @@ export function BrowserStepFilmstrip({
             data-testid="browser-replay-video-unavailable"
           >
             {isRunning
-              ? "Finalizing replay — the recording is written when the run ends."
+              ? "Finalizing replay. The recording is written when the run ends."
               : videoFailed
                 ? hasAnyScreenshot
-                  ? "Recording failed to load — screenshots preserved."
+                  ? "Recording failed to load. Screenshots are still available."
                   : "Recording failed to load, and no screenshots were captured."
                 : hasAnyScreenshot
-                  ? "Video unavailable — screenshots preserved."
-                  : "Partial capture — no recording, and no screenshots survived."}
+                  ? "Video unavailable. Screenshots are still available."
+                  : "Partial capture. No recording or screenshots are available."}
           </p>
         )}
       </div>

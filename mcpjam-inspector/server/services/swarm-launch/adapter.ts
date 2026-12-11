@@ -7,6 +7,7 @@
  * session token, which the background bearer is not) and admission (the
  * launch was admitted once; a drain that began since waits for it).
  */
+import { estimateGoalCost } from "./judge-estimate.js";
 import type { ManagerCallerContext } from "../../routes/web/auth.js";
 import {
   launchJourneyRun,
@@ -51,6 +52,7 @@ import { planSwarmLaunch, type PlanSwarmLaunchArgs } from "./plan.js";
 export type SwarmItemParams = FundedGoal & { kind: "swarm" };
 
 export interface SwarmLaunchDeps extends RunGroupLaunchDeps {
+  bindJourneyBearer?: LaunchJourneyRunDeps["bindJourneyBearer"];
   /** Resolved from the live request; the runs' XAA servers fail closed without it. */
   xaaIssuer: string;
   callerContext: ManagerCallerContext;
@@ -66,6 +68,8 @@ export interface SwarmLaunchPorts extends RunGroupLaunchPorts<SwarmItemParams> {
     bearer: string,
     args: { projectId: string; runs: SwarmFundingPreviewRunInput[] },
   ) => Promise<SwarmFundingPreview>;
+  /** One goal's run cost estimate, for the judge's spend on a plan. */
+  estimateGoal: typeof estimateGoalCost;
   resolveLocalHarness: (
     bearer: string,
     projectId: string,
@@ -82,6 +86,7 @@ export function defaultSwarmLaunchPorts(): SwarmLaunchPorts {
     plan: planSwarmLaunch,
     previewFunding: (bearer, args) =>
       previewSwarmFunding(requireConvexHttpUrl(), bearer, args),
+    estimateGoal: estimateGoalCost,
     resolveLocalHarness: resolveLaunchLocalHarness,
     launchGoal: launchJourneyRun,
   };
@@ -116,6 +121,7 @@ export function swarmLaunchAdapter(args: {
         {
           bearerToken: bearer,
           getRunBearer: deps.getRunBearer,
+          ...(deps.bindJourneyBearer ? { bindJourneyBearer: deps.bindJourneyBearer } : {}),
           xaaIssuer: deps.xaaIssuer,
           callerContext: deps.callerContext,
           localHarness,

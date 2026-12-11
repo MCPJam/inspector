@@ -26,6 +26,7 @@
  * it.
  */
 import { logger } from "../logger.js";
+import { redactForLog } from "../../routes/v1/redact-log-message.js";
 import {
   provisionPlaygroundTerminalSandbox,
   type ControlPlaneResult,
@@ -41,6 +42,7 @@ import {
   resolveOrgKeyCredentialPlan,
 } from "./external-account-credentials.js";
 import { getHarnessAdapter, harnessUsesExternalAccount } from "./registry.js";
+import { NATIVE_HARNESS_TRIAL_EXHAUSTED_CODE } from "@/shared/native-harness-trial";
 import { isWebClientRuntimeId } from "@/shared/web-clients";
 
 export type PlaygroundBoxReason = "credential" | "compare" | "conversation";
@@ -208,22 +210,15 @@ function subjectFor(harness: string, reason: PlaygroundBoxReason): string {
   return `The ${harness} harness runs on a disposable computer for this conversation`;
 }
 
-/**
- * A sentence for a refusal the control plane sent as a bare machine code (an
- * older control plane answered `{ error: "not_owner" }`). Anything else is
- * already written for a human and is kept as is.
- */
-const REFUSAL_CODE_SENTENCES: Record<string, string> = {
-  not_member: "you are not a member of this project.",
-  not_owner: "this conversation's computer belongs to someone else.",
-  environment_unavailable:
+const REFUSAL_CODE_SENTENCES = new Map([
+  ["not_member", "you are not a member of this project."],
+  ["not_owner", "this conversation's computer belongs to someone else."],
+  [
+    "environment_unavailable",
     "the environment this conversation runs in is unavailable.",
-  image_unavailable: "its computer image is unavailable.",
-};
-
-function refusalSentence(refusal: PlaygroundBoxRefusal): string {
-  return REFUSAL_CODE_SENTENCES[refusal.error.trim()] ?? refusal.error;
-}
+  ],
+  ["image_unavailable", "its computer image is unavailable."],
+]);
 
 /**
  * The status and sentence for a refused provision. Named per cause, because
@@ -235,32 +230,52 @@ export function describePlaygroundBoxRefusal(
   reason: PlaygroundBoxReason,
   refusal: PlaygroundBoxRefusal | undefined,
 ): { status: 403 | 409 | 429 | 502 | 503; message: string; code?: string } {
-  const subject = subjectFor(harness, reason);
-  const code = refusal?.code ? { code: refusal.code } : {};
-  if (refusal?.status === 429) {
+  if (refusal) {
+    logger.warn("[playground-box] provision refused", {
+      reason,
+      status: refusal.status,
+      code: refusal.code,
+      error: redactForLog(refusal.error),
+    });
+  }
+  const code = refusal?.code;
+  if (refusal?.status === 503 && code === "at_capacity") {
+    return {
+      status: 503,
+      message: "Sandboxes are busy right now. Please try again in a moment.",
+      code: "sandbox_at_capacity",
+    };
+  }
+  if (refusal?.status === 429 && code === "user_terminal_cap") {
     return {
       status: 429,
       message:
         refusal.error ||
         "You already have the maximum number of live Playground computers. Finish another conversation first.",
-      ...code,
+      code,
     };
   }
   if (refusal?.status === 403 || refusal?.status === 409) {
-    return {
-      status: refusal.status,
-      message: `${subject}, and one couldn't be started: ${refusalSentence(refusal)}`,
-      ...code,
-    };
+    const sentence = REFUSAL_CODE_SENTENCES.get(code ?? refusal.error.trim());
+    if (sentence) {
+      return {
+        status: refusal.status,
+        message: `${subjectFor(harness, reason)}, and one couldn't be started: ${sentence}`,
+        ...(code ? { code } : {}),
+      };
+    }
+    if (
+      code === "cursor_key_missing" ||
+      code === NATIVE_HARNESS_TRIAL_EXHAUSTED_CODE ||
+      code === "FEATURE_UNAVAILABLE" ||
+      code === "GUEST_NOT_ALLOWED"
+    ) {
+      return { status: refusal.status, message: refusal.error, code };
+    }
   }
-  const atCapacity = refusal?.status === 503;
   return {
-    status: atCapacity ? 503 : 502,
-    message:
-      `${subject}, and one couldn't be started` +
-      (refusal?.error ? `: ${refusal.error}` : ".") +
-      (atCapacity ? " Retry in a moment." : ""),
-    ...code,
+    status: 502,
+    message: "Couldn't start a sandbox. Please try again.",
   };
 }
 

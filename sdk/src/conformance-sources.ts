@@ -28,9 +28,10 @@ import {
 import type { OAuthConformanceCheckId } from "./oauth-conformance/types.js";
 import type { MCPTasksCheckId } from "./tasks-conformance/types.js";
 
-/** The spec section a check tests, per era it runs in. At least one is set. */
-export type ConformanceCheckSource =
-  { legacy: string; modern?: string } | { legacy?: string; modern: string };
+/** The spec section a check tests, with at least one era and optional version overrides. */
+export type ConformanceCheckSource = (
+  { legacy: string; modern?: string } | { legacy?: string; modern: string }
+) & { byVersion?: Readonly<Record<string, string>> };
 
 const LEGACY_SPEC = "https://modelcontextprotocol.io/specification/2025-11-25";
 const MODERN_SPEC = "https://modelcontextprotocol.io/specification/2026-07-28";
@@ -107,6 +108,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   "late-cancellation-tolerated": {
     legacy: `${LEGACY_SPEC}/basic/utilities/cancellation#timing-considerations`,
   },
+  "protocol-version-header-invalid-rejected": {
+    legacy: `${LEGACY_TRANSPORTS}#protocol-version-header`,
+  },
   "localhost-host-rebinding-rejected": {
     legacy: `${LEGACY_TRANSPORTS}#security-warning`,
     modern: `${MODERN_STREAMABLE_HTTP}#security-%26-endpoint`,
@@ -119,6 +123,10 @@ export const PROTOCOL_CHECK_SOURCES = {
   },
   "notification-post-accepted": {
     legacy: `${LEGACY_TRANSPORTS}#sending-messages-to-the-server`,
+  },
+  "notification-refusal-http-error": {
+    legacy: `${LEGACY_TRANSPORTS}#sending-messages-to-the-server`,
+    modern: `${MODERN_STREAMABLE_HTTP}#sending-messages`,
   },
   "get-stream-or-405": {
     legacy: `${LEGACY_TRANSPORTS}#listening-for-messages-from-the-server`,
@@ -180,6 +188,9 @@ export const PROTOCOL_CHECK_SOURCES = {
   "modern-param-header-missing-rejected": {
     modern: `${MODERN_STREAMABLE_HTTP}#server-behavior-for-custom-headers`,
   },
+  "modern-missing-name-header-error-code": {
+    modern: `${MODERN_STREAMABLE_HTTP}#server-validation`,
+  },
   "modern-param-header-not-expected-when-absent": {
     modern: `${MODERN_STREAMABLE_HTTP}#server-behavior-for-custom-headers`,
   },
@@ -196,14 +207,32 @@ export const PROTOCOL_CHECK_SOURCES = {
     legacy: `${LEGACY_SPEC}/basic/utilities/progress#behavior-requirements`,
     modern: `${MODERN_SPEC}/basic/patterns/progress#behavior-requirements`,
   },
+  "modern-param-header-mismatch-rejected": {
+    modern: `${MODERN_STREAMABLE_HTTP}#server-behavior-for-custom-headers`,
+  },
   "modern-unsupported-version-error": {
     modern: `${MODERN_SPEC}/basic/versioning#protocol-version-negotiation`,
   },
   "modern-missing-method-header-rejected": {
     modern: `${MODERN_STREAMABLE_HTTP}#standard-request-headers`,
   },
+  "modern-missing-name-header-status": {
+    modern: `${MODERN_STREAMABLE_HTTP}#server-validation`,
+  },
   "modern-missing-version-header-rejected": {
     modern: `${MODERN_STREAMABLE_HTTP}#protocol-version-header`,
+  },
+  "modern-missing-envelope-status-400": {
+    modern: `${MODERN_SPEC}/basic/index#_meta`,
+  },
+  "modern-missing-client-capabilities-rejected": {
+    modern: `${MODERN_SPEC}/basic/index#_meta`,
+  },
+  "modern-missing-meta-rejected": {
+    modern: `${MODERN_SPEC}/basic/index#_meta`,
+  },
+  "modern-missing-protocol-version-rejected": {
+    modern: `${MODERN_SPEC}/basic/index#_meta`,
   },
   "modern-header-names-case-insensitive": {
     modern: `${MODERN_STREAMABLE_HTTP}#case-sensitivity`,
@@ -257,6 +286,7 @@ export const APPS_CHECK_SOURCES = {
   "ui-resource-mime-type-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
   "ui-resource-contents-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
   "ui-resource-meta-valid": everyEra(`${APPS_SPEC}#ui-resource-format`),
+  "ui-tool-result-content-present": everyEra(`${APPS_SPEC}#server-behavior`),
 } as const satisfies Record<MCPAppsCheckId, ConformanceCheckSource>;
 
 /**
@@ -268,6 +298,9 @@ export const TASKS_CHECK_SOURCES = {
   "tasks-result-type-discipline": {
     legacy: `${LEGACY_TASKS_SPEC}#creating-tasks`,
     modern: `${TASKS_EXTENSION_SPEC}#polymorphic-results`,
+  },
+  "tasks-created-task-readable": {
+    modern: `${TASKS_EXTENSION_SPEC}#task-creation`,
   },
   "tasks-undeclared-creation-refused": {
     modern: `${TASKS_EXTENSION_SPEC}#task-creation`,
@@ -294,6 +327,9 @@ export const TASKS_CHECK_SOURCES = {
     legacy: `${LEGACY_TASKS_SPEC}#task-status`,
     modern: `${TASKS_EXTENSION_SPEC}#task-status`,
   },
+  "tasks-get-status-valid": {
+    modern: `${TASKS_EXTENSION_SPEC}#response`,
+  },
   "tasks-cancel-ack-shape": {
     legacy: `${LEGACY_TASKS_SPEC}#cancelling-tasks`,
     modern: `${TASKS_EXTENSION_SPEC}#task-cancellation`,
@@ -301,6 +337,12 @@ export const TASKS_CHECK_SOURCES = {
   "tasks-update-ack-shape": {
     modern: `${TASKS_EXTENSION_SPEC}#task-update-requests`,
   },
+  "tasks-input-requests-complete": {
+    modern: `${TASKS_EXTENSION_SPEC}#response`,
+  },
+  "tasks-input-request-key-not-reused": { modern: `${TASKS_EXTENSION_SPEC}#task-update-requests` },
+  "tasks-input-request-key-one-request": { modern: `${TASKS_EXTENSION_SPEC}#task-update-requests` },
+  "tasks-input-request-keys-unique": { modern: `${TASKS_EXTENSION_SPEC}#task-update-requests` },
   "tasks-ttl-integer-shape": {
     // The integer types are stated by the schema's `Task`.
     legacy: `${LEGACY_SPEC}/schema#task`,
@@ -308,6 +350,12 @@ export const TASKS_CHECK_SOURCES = {
   },
   "tasks-undeclared-capability-names-requirements": {
     modern: `${TASKS_EXTENSION_SPEC}#protocol-errors`,
+  },
+  "tasks-partial-update-keeps-unanswered": {
+    modern: `${TASKS_EXTENSION_SPEC}#task-polling`,
+  },
+  "tasks-listen-no-progress-or-log": {
+    modern: `${TASKS_EXTENSION_SPEC}#task-status-notifications`,
   },
 } as const satisfies Record<MCPTasksCheckId, ConformanceCheckSource>;
 
@@ -336,12 +384,24 @@ export const OAUTH_CHECK_SOURCES = {
     legacy: `${LEGACY_AUTHORIZATION}#token-handling`,
     modern: `${MODERN_AUTHORIZATION}#token-handling`,
   },
+  oauth_token_audience_rejected: {
+    legacy: `${LEGACY_AUTHORIZATION}#token-audience-binding-and-validation`,
+    modern: `${MODERN_AUTHORIZATION}/security-considerations#token-audience-binding-and-validation`,
+  },
   oauth_token_validated_before_processing: {
     legacy: `${LEGACY_AUTHORIZATION}#access-token-privilege-restriction`,
     modern: `${MODERN_AUTHORIZATION}/security-considerations#access-token-privilege-restriction`,
   },
   oauth_invalid_redirect: everyEra(`${OAUTH_2_RFC}#section-4.1.3`),
   oauth_token_format: everyEra(`${OAUTH_2_RFC}#section-5.1`),
+  oauth_token_response_no_store: {
+    ...everyEra("https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-13#section-3.2.3"),
+    byVersion: {
+      "2025-03-26": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-12#section-3.2.3",
+    },
+  },
+  oauth_authorization_response_single_code: everyEra(`${OAUTH_2_RFC}#section-3.1`),
+  oauth_authorization_response_single_state: everyEra(`${OAUTH_2_RFC}#section-3.1`),
   oauth_unauthenticated_challenge: {
     legacy: `${LEGACY_AUTHORIZATION}#protected-resource-metadata-discovery-requirements`,
     modern: `${MODERN_AUTHORIZATION}/authorization-server-discovery#protected-resource-metadata-discovery-requirements`,
@@ -350,8 +410,26 @@ export const OAUTH_CHECK_SOURCES = {
     legacy: `${LEGACY_AUTHORIZATION}#protected-resource-metadata-discovery-requirements`,
     modern: `${MODERN_AUTHORIZATION}/authorization-server-discovery#protected-resource-metadata-discovery-requirements`,
   },
+  oauth_as_metadata_json_object: everyEra(
+    "https://www.rfc-editor.org/rfc/rfc8414#section-3.2"
+  ),
+  oauth_as_metadata_content_type: everyEra(
+    "https://www.rfc-editor.org/rfc/rfc8414#section-3.2"
+  ),
+  oauth_as_metadata_issuer_match: {
+    legacy: "https://www.rfc-editor.org/rfc/rfc8414#section-3.3",
+    modern: `${MODERN_AUTHORIZATION}/authorization-server-discovery#authorization-server-metadata-discovery`,
+  },
+  oauth_iss_advertised_when_sent: {
+    modern: `${MODERN_AUTHORIZATION}#authorization-response-validation`,
+  },
   oauth_stale_session_rejection: {
     legacy: `${LEGACY_TRANSPORTS}#session-management`,
+  },
+  oauth_as_metadata_status: everyEra("https://www.rfc-editor.org/rfc/rfc8414#section-3.2"),
+  oauth_as_endpoints_https: {
+    legacy: `${LEGACY_AUTHORIZATION}#communication-security`,
+    modern: `${MODERN_AUTHORIZATION}/security-considerations#communication-security`,
   },
   oauth_insufficient_scope_403: {
     legacy: `${LEGACY_AUTHORIZATION}#error-handling`,
@@ -420,6 +498,13 @@ export function conformanceCheckSourceUrl(
   const source =
     CONFORMANCE_CHECK_SOURCES[checkId as ConformanceSourcedCheckId];
   if (!source) return undefined;
+  if (
+    protocolVersion &&
+    source.byVersion &&
+    Object.prototype.hasOwnProperty.call(source.byVersion, protocolVersion)
+  ) {
+    return source.byVersion[protocolVersion];
+  }
   const era = eraOf(protocolVersion);
   if (era === "legacy") return source.legacy ?? source.modern;
   return source.modern ?? source.legacy;

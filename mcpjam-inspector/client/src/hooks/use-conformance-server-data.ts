@@ -14,6 +14,7 @@ import {
   type StoredConformanceProbes,
 } from "@/shared/conformance-stored-probes";
 import type { ConformanceRunListItem } from "@/components/conformance/ConformanceHistory";
+import { useNewChecksEnabled } from "@/components/conformance/conformance-catalogs";
 
 export type ConformanceDefaults = {
   selection: ConformanceSelection;
@@ -57,6 +58,7 @@ export function useConformanceServerData({
   const [requested, setRequested] = useState<
     ReadonlyMap<string, { projectId: string; serverId: string }>
   >(() => new Map());
+  const newChecks = useNewChecksEnabled();
   const [snapshots, setSnapshots] = useState<
     ReadonlyMap<string, ServerSettingsRow | null>
   >(() => new Map());
@@ -92,15 +94,15 @@ export function useConformanceServerData({
         : result;
     const name = serversById.get(args.serverId);
     if (!name || row === undefined) continue;
-    let decoded = decodeStoredProbes(row?.defaultInputs);
+    let decoded = decodeStoredProbes(row?.defaultInputs, newChecks);
     if (decoded instanceof Error) {
       // Keep confirmed inputs visible; a new read must succeed before Run.
       row = snapshots.get(key);
       if (row === undefined) continue;
-      decoded = decodeStoredProbes(row?.defaultInputs);
+      decoded = decodeStoredProbes(row?.defaultInputs, newChecks);
       if (decoded instanceof Error) continue;
     }
-    defaults.set(name, storedSelection(row));
+    defaults.set(name, storedSelection(row, newChecks));
     inputs.set(name, decoded);
     if (row?.runTimeoutSeconds !== undefined) timeouts.set(name, row.runTimeoutSeconds);
   }
@@ -114,15 +116,15 @@ export function useConformanceServerData({
       const args = { projectId, serverId };
       setRequested((prev) => new Map(prev).set(key, args));
       const row = await client.query(settingsQuery, args);
-      const inputs = decodeStoredProbes(row?.defaultInputs);
+      const inputs = decodeStoredProbes(row?.defaultInputs, newChecks);
       if (inputs instanceof Error) throw inputs;
       setSnapshots((prev) => new Map(prev).set(key, row));
       return {
-        selection: storedSelection(row),
+        selection: storedSelection(row, newChecks),
         inputs,
       };
     },
-    [client, projectId, serversByName, serversLoading],
+    [client, projectId, serversByName, serversLoading, newChecks],
   );
   const saveTimeout = useCallback(async (serverName: string, seconds: number | null) => {
     const serverId = serversByName.get(serverName);
@@ -144,11 +146,11 @@ export function useConformanceServerData({
         defaultChecks: definedOnly(selection, false),
         defaultAdvice: definedOnly(selection, true),
         ...(inputs !== undefined
-          ? { defaultInputs: encodeStoredProbes(inputs) }
+          ? { defaultInputs: encodeStoredProbes(inputs, newChecks) }
           : {}),
       });
     },
-    [projectId, serversByName, saveSettings],
+    [projectId, serversByName, saveSettings, newChecks],
   );
   const lastRunByServer = useMemo(
     () =>

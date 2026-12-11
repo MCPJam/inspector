@@ -7,11 +7,8 @@ import { runHostSnapshot } from "@/lib/host-snapshot";
 import type { IterationTab } from "@/lib/eval-route-types";
 import { runClientIdentity } from "../../evals/helpers";
 import type { EvalIteration, EvalSuiteRun } from "../../evals/types";
-import {
-  awaitingJudgeEvidence,
-  CaseJudgeAnswer,
-  caseJudgeAnswerState,
-} from "../case-scorecard/case-judge-answer";
+import { CaseJudgeAnswer } from "../case-scorecard/case-judge-answer";
+import { goalJudgeAwaiting } from "../../shared/session-quality/goal-judge-display";
 import { resolveIterationJudge } from "../../evals/goal-completion-presentation";
 import { IterationDetails } from "../../evals/iteration-details";
 import { setupScriptFailures } from "../../evals/code-grading/script-failures";
@@ -89,17 +86,8 @@ export function IterationReport({
     forceSnapshot: true,
   }).authored;
   const decisionChain = diagnostic?.chain ?? chain;
-  const skippedForCase =
-    authored.judgeConfigOverride?.goalCompletion?.enabled === false;
-  const awaitingJudge = awaitingJudgeEvidence({
-    answer: caseJudgeAnswerState({
-      run: fullRun ?? null,
-      iteration,
-      isQuickRun: false,
-      skippedForCase,
-    }),
-    run: fullRun,
-  });
+  const goalJudge = iteration.judges?.goalCompletion;
+  const awaitingJudge = goalJudgeAwaiting(goalJudge);
 
   return (
     // The trace below names the account each tool call ran on.
@@ -149,9 +137,7 @@ export function IterationReport({
                     ) : (
                       <CaseJudgeAnswer
                         run={fullRun}
-                        iteration={iteration}
-                        isQuickRun={false}
-                        skippedForCase={skippedForCase}
+                        goalJudge={goalJudge}
                         hidden={context.reviewActive && context.judgeHidden}
                         onOpenSuiteSettings={onEditJudge}
                       />

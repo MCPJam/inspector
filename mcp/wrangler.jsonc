@@ -26,6 +26,7 @@
     "dev": {
       "workers_dev": true,
       "vars": {
+        "REPORTS_ORIGIN": "http://localhost:8789",
         "AUTHKIT_DOMAIN": "deep-vanilla-68-test.authkit.app",
         "WORKOS_CLIENT_ID": "client_01KTN2EWHHJCKRB8RSR307X4SG",
         "PLATFORM_API_URL": "http://localhost:6274/api/v1",
@@ -85,9 +86,14 @@
         {
           "pattern": "mcp-staging.mcpjam.com",
           "custom_domain": true
+        },
+        {
+          "pattern": "reports-staging.mcpjam.com",
+          "custom_domain": true
         }
       ],
       "vars": {
+        "REPORTS_ORIGIN": "https://reports-staging.mcpjam.com",
         // Must track the tenant backend-staging writes into Convex.
         "AUTHKIT_DOMAIN": "deep-vanilla-68-test.authkit.app",
         "WORKOS_CLIENT_ID": "client_01KTN2EWHHJCKRB8RSR307X4SG",
@@ -138,9 +144,14 @@
         {
           "pattern": "mcp.mcpjam.com",
           "custom_domain": true
+        },
+        {
+          "pattern": "reports.mcpjam.com",
+          "custom_domain": true
         }
       ],
       "vars": {
+        "REPORTS_ORIGIN": "https://reports.mcpjam.com",
         "AUTHKIT_DOMAIN": "login.mcpjam.com",
         "OPENAI_APPS_CHALLENGE": "IH6HDbY3QIAS1YoAoQItxHGb80lAxWiKmgkKen4_pDo",
         "WORKOS_CLIENT_ID": "client_01K4C1TVPBE7JTBFQJF9SDW9P9",

@@ -262,7 +262,7 @@ describe("GoalCompletionCard", () => {
     ).not.toBeInTheDocument();
     // Advisory framing + re-run.
     expect(
-      screen.getByText(/Advisory only — never changes/i),
+      screen.getByText(/Advisory only\. This grade never changes/i),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /Re-run judge/i }),

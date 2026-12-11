@@ -299,7 +299,7 @@ export function SwarmRunDetail({
       toast.success(
         goals === 1
           ? "New swarm run started"
-          : `New swarm run started — ${goals} goals`,
+          : `New swarm run started: ${goals} goals`,
         nextSwarmId
           ? {
               action: {
@@ -530,7 +530,7 @@ export function SwarmRunDetail({
             {live.total > 0 ? (
               <span className="text-muted-foreground">
                 {" "}
-                — {live.done} of {live.total} sessions
+                {live.done} of {live.total} sessions
               </span>
             ) : null}
           </span>
@@ -607,9 +607,10 @@ export function SwarmRunDetail({
               followedFinding.criterionId}
           </span>
           <span className="text-muted-foreground">
-            — failed in {followedFinding.failCount} of{" "}
+            {followedFinding.failCount} of{" "}
             {followedFinding.sessionsGraded} graded{" "}
-            {followedFinding.sessionsGraded === 1 ? "session" : "sessions"}
+            {followedFinding.sessionsGraded === 1 ? "session" : "sessions"} did
+            not meet this criterion.
           </span>
         </div>
       ) : null}

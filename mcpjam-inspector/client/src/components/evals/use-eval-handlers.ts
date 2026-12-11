@@ -8,7 +8,10 @@ import {
 } from "@/components/evaluate/tour/tour-attribution";
 import { toast } from "sonner";
 import { convexErrMessage } from "@/lib/convex-error";
-import { withLaunchReason } from "@/lib/eval-launch-reason";
+import {
+  EvalServerConnectionError,
+  withLaunchReason,
+} from "@/lib/eval-launch-reason";
 import { aiLaunchRefusalSentence } from "@/lib/ai-launch-problems";
 import { track } from "@/lib/analytics";
 import { isMCPJamProvidedModel } from "@/shared/types";
@@ -179,6 +182,18 @@ export function formatEnsureServersReadyError(
   }
 
   return `Unable to prepare the required servers to ${actionLabel}.`;
+}
+
+function suiteServerConnectionError(
+  readiness: EnsureServersReadyResult,
+  projectServers: RemoteServer[] | undefined,
+) {
+  return new EvalServerConnectionError(
+    formatEnsureServersReadyError(readiness, "run this suite", projectServers),
+    readiness.missingServerNames.length
+      ? []
+      : [...readiness.failedServerNames, ...readiness.reauthServerNames],
+  );
 }
 
 export function normalizeSuiteServerRefs(
@@ -892,6 +907,8 @@ export function useEvalHandlers({
             });
             return;
           } else {
+            if (options?.throwOnFailure)
+              throw suiteServerConnectionError(readiness, projectServers);
             if (options?.stayOnPage)
               throw new Error(
                 formatEnsureServersReadyError(
@@ -994,13 +1011,7 @@ export function useEvalHandlers({
             ensureServersReady,
           });
           if (blocked)
-            throw new Error(
-              formatEnsureServersReadyError(
-                blocked,
-                "run this suite",
-                projectServers,
-              ),
-            );
+            throw suiteServerConnectionError(blocked, projectServers);
         }
 
         // Local guests authenticate via this body token (the guest bearer);
@@ -1324,7 +1335,8 @@ export function useEvalHandlers({
           const message = policyRefusal ?? launchMessage;
           if (options?.stayOnPage || options?.throwOnFailure) {
             toast.dismiss(runStartedToastId);
-            throw policyRefusal ? error : withLaunchReason(new Error(message), error);
+            if (policyRefusal || error instanceof EvalServerConnectionError) throw error;
+            throw withLaunchReason(new Error(message), error);
           }
           toast.error(message, { id: runStartedToastId });
         }
