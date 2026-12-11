@@ -240,6 +240,12 @@ export interface ExtensionTasksMisbehavior {
    * is not an empty result at all (tasks.md:377).
    */
   updateAckOverride?: unknown;
+  /**
+   * Fail `tasks/update` below JSON-RPC: `"http-500"` answers HTTP 500 with a
+   * plain-text body, `"no-answer"` never answers. Either way the client gets
+   * no JSON-RPC error, so no error code.
+   */
+  updateTransportFailure?: "http-500" | "no-answer";
 }
 
 export interface ExtensionTasksFixtureOptions {
@@ -1085,6 +1091,17 @@ export async function serveExtensionTasksFixture(
         return;
       }
 
+      if (
+        message.method === "tasks/update" &&
+        misbehavior.updateTransportFailure
+      ) {
+        if (misbehavior.updateTransportFailure === "http-500")
+          res
+            .writeHead(500, { "content-type": "text/plain" })
+            .end("update broke");
+        return;
+      }
+
       let payload: Record<string, unknown>;
       let status = 200;
       try {
@@ -1149,8 +1166,13 @@ export async function serveExtensionTasksFixture(
     close: () =>
       new Promise<void>((resolve) => {
         httpServer.close(() => resolve());
-        // A listen stream kept open would otherwise hold the server up.
-        if (options.taskListenStream) httpServer.closeAllConnections();
+        // A listen stream kept open, or an update never answered, would
+        // otherwise hold the server up.
+        if (
+          options.taskListenStream ||
+          misbehavior.updateTransportFailure === "no-answer"
+        )
+          httpServer.closeAllConnections();
       }),
   };
 }

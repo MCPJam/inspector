@@ -31,6 +31,11 @@ export interface TaskCheckContext {
   inputLeg?: InputRequiredLeg;
   /** A later `tasks/update` the server rejected after an earlier answer went in. It stopped the poll. */
   rejectedInputLeg?: InputRequiredLeg;
+  /**
+   * Every key a `tasks/update` of this run delivered, from all its updates.
+   * `inputLeg` holds one update only: a later one with a bad ack replaces it.
+   */
+  answeredInputKeys?: string[];
   /** The 2025-11-25 `tasks/result` calls made for a task parked on `input_required`. */
   resultLeg?: InputRequiredResultLeg;
   /** Why polling stopped, when a task read failed after an earlier one worked. */

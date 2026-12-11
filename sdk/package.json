@@ -32,6 +32,11 @@
       "import": "./dist/internal/network-proxy.js",
       "default": "./dist/internal/network-proxy.js"
     },
+    "./internal/report-plugin": {
+      "types": "./dist/internal/report-plugin.d.ts",
+      "import": "./dist/internal/report-plugin.js",
+      "default": "./dist/internal/report-plugin.js"
+    },
     "./internal/mcp-surface": {
       "types": "./dist/internal/mcp-surface.d.ts",
       "import": "./dist/internal/mcp-surface.js",

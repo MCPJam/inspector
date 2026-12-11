@@ -1023,6 +1023,7 @@ describe("evaluation report contract", () => {
     );
     expect(answers).toEqual({
       approve: [...EVALUATION_REPORT_CHECKPOINTS],
+      save: ["inventory_review", "goals_review"],
       retry: ["launching"],
       redraft: ["report_review", "published"],
       cancel: EVALUATION_REPORT_STEPS.filter((step) => step !== "published"),

@@ -211,6 +211,7 @@ beforeEach(() => {
   queries = {
     "reports:get": () => report(),
     "reports:list": () => [],
+    "reports:listPage": () => ({ items: [], nextCursor: null }),
     "reports:listVersions": () => [],
     "servers:getProjectServers": () => [
       { _id: SERVER, name: "Acme Notes MCP" },
@@ -419,23 +420,70 @@ describe("GET /projects/:projectId/reports/:reportId", () => {
 
 describe("GET /projects/:projectId/reports", () => {
   it("lists the project's reports for one server", async () => {
-    queries["reports:list"] = () => [report()];
+    queries["reports:listPage"] = () => ({
+      items: [report()],
+      nextCursor: null,
+    });
     const res = await request("GET", `${BASE}?serverId=${SERVER}&limit=5`);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ items: [report()] });
-    expect(calls(mocks.query, "reports:list")).toEqual([
+    expect(calls(mocks.query, "reports:listPage")).toEqual([
       { projectId: PROJECT, serverId: SERVER, limit: 5 },
     ]);
   });
 
-  it.each([["limit=0"], ["limit=101"], ["limit=2.5"], ["serverId=srv_1"]])(
-    "refuses %s",
-    async (query) => {
-      const res = await request("GET", `${BASE}?${query}`);
-      expect(res.status).toBe(400);
-      expect(mocks.query).not.toHaveBeenCalled();
-    },
-  );
+  it("forwards a filtered cursor with the signed-in project and preserves a continuation on empty pages", async () => {
+    queries["reports:listPage"] = () => ({
+      items: [],
+      nextCursor: "next+page",
+    });
+    const res = await request(
+      "GET",
+      `${BASE}?query=archive&cursor=prev%2Bpage&limit=20`,
+    );
+    expect(await res.json()).toEqual({ items: [], nextCursor: "next+page" });
+    expect(calls(mocks.query, "reports:listPage")).toEqual([
+      { projectId: PROJECT, query: "archive", cursor: "prev+page", limit: 20 },
+    ]);
+    expect(calls(mocks.query, "reports:list")).toEqual([]);
+  });
+
+  it("keeps the authorized first-page read on an earlier backend and refuses an unknown continuation", async () => {
+    queries["reports:listPage"] = () => {
+      throw new Error("Could not find public function for 'reports:listPage'");
+    };
+    queries["reports:list"] = () => [report()];
+    const res = await request("GET", `${BASE}?query=notes`);
+    expect(await res.json()).toEqual({ items: [report()] });
+    expect(calls(mocks.query, "reports:list")).toEqual([
+      { projectId: PROJECT },
+    ]);
+    const old = await request("GET", `${BASE}?cursor=old-page`);
+    expect(old.status).toBe(400);
+    expect(calls(mocks.query, "reports:list")).toHaveLength(1);
+  });
+
+  it("does not retry permission failures with the legacy reader", async () => {
+    queries["reports:listPage"] = () => {
+      throw refusal("FORBIDDEN");
+    };
+    const res = await request("GET", BASE);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({ code: "NOT_FOUND" });
+    expect(calls(mocks.query, "reports:list")).toEqual([]);
+  });
+  it.each([
+    ["limit=0"],
+    ["limit=101"],
+    ["limit=2.5"],
+    ["serverId=srv_1"],
+    ["cursor="],
+    ["query=" + "a".repeat(121)],
+  ])("refuses %s", async (query) => {
+    const res = await request("GET", `${BASE}?${query}`);
+    expect(res.status).toBe(400);
+    expect(mocks.query).not.toHaveBeenCalled();
+  });
 });
 
 describe("POST /projects/:projectId/reports/:reportId/continue", () => {
@@ -454,6 +502,43 @@ describe("POST /projects/:projectId/reports/:reportId/continue", () => {
     goal: { goal: "Find last week's notes about the launch." },
     noMcpTool: true,
   };
+
+  it("saves an incomplete goal selection without provisioning hosts or launching", async () => {
+    const scope = { goals: { personaIds: [], goalIds: [], hostIds: [cid("host1")], sessionsPerGoal: 2 } };
+    queries["reports:get"] = () => report({ planningRevision: 0, planning: null });
+    mutations["reports:continueReport"] = () => report({ planningRevision: 1,
+      planning: { step: "goals_review", ...scope, editedBy: cid("usr1"), editedAt: 2 } });
+    const body = { step: "goals_review", action: "save", expectedPlanningRevision: 0, planning: scope };
+    const res = await request("POST", continuePath, { body });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ planningRevision: 1, planning: scope });
+    expect(calls(mocks.mutation, "reports:continueReport")).toEqual([{ ...body, projectId: PROJECT, reportId: REPORT }]);
+    expect(calls(mocks.mutation, "projectEnvironments:ensureAdhocEnvironment")).toEqual([]);
+    expect(mocks.launchSwarmRun).not.toHaveBeenCalled();
+    expect(mocks.startHostedConformanceRun).not.toHaveBeenCalled();
+  });
+
+  it("refuses a stale or missing revision before a host can be provisioned", async () => {
+    const scope = { goals: { personaIds: [], goalIds: [cid("goal1")], hostIds: [cid("host1")], sessionsPerGoal: 2 } };
+    queries["reports:get"] = () => report({ planningRevision: 3, planning: { step: "goals_review", ...scope } });
+    for (const body of [
+      { step: "goals_review", action: "approve", goals: { ...scope.goals, testAccount: true } },
+      { step: "goals_review", action: "approve", expectedPlanningRevision: 2, testAccount: false },
+      { step: "goals_review", action: "save", expectedPlanningRevision: 2, planning: scope },
+    ]) {
+      expect((await request("POST", continuePath, { body })).status).toBe(409);
+    }
+    expect(mocks.mutation).not.toHaveBeenCalled();
+    expect(mocks.launchSwarmRun).not.toHaveBeenCalled();
+  });
+
+  it("passes a fresh negative test-account answer and revision to the transition transaction", async () => {
+    queries["reports:get"] = () => report({ planningRevision: 2, planning: { step: "goals_review" } });
+    const body = { step: "goals_review", action: "approve", expectedPlanningRevision: 2, testAccount: false };
+    expect((await request("POST", continuePath, { body })).status).toBe(200);
+    expect(calls(mocks.mutation, "reports:continueReport")).toEqual([{ projectId: PROJECT, reportId: REPORT, ...body }]);
+    expect(calls(mocks.mutation, "projectEnvironments:ensureAdhocEnvironment")).toEqual([]);
+  });
 
   it("answers a checkpoint that launches nothing", async () => {
     queries["reports:get"] = () => report({ step: "inventory_review" });
@@ -647,6 +732,7 @@ describe("POST /projects/:projectId/reports/:reportId/continue", () => {
     );
     expect(mocks.startHostedConformanceRun).toHaveBeenCalledWith(
       expect.objectContaining({
+        defaultRunTimeoutSeconds: 300,
         convexToken: "convex-jwt",
         projectId: PROJECT,
         serverId: SERVER,

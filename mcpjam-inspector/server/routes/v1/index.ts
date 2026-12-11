@@ -54,6 +54,7 @@ import toolErrors from "./tool-errors.js";
 import swarmRunLaunch from "./swarm-run-launch.js";
 import swarmRunJudge from "./swarm-run-judge.js";
 import reports from "./reports.js";
+import reportEvents from "./report-events.js";
 import swarmGenerateV1 from "./swarm-generate.js";
 import scenarios from "./scenarios.js";
 import studies from "./studies.js";
@@ -76,6 +77,7 @@ import widgetSessions from "./widget-sessions.js";
 import registry from "./registry.js";
 import organizations from "./organizations.js";
 import meFeatures from "./me-features.js";
+import reportPreferences from "./report-preferences.js";
 import evalChecks from "./eval-checks.js";
 import spendBudget from "./spend-budget.js";
 import projects from "./projects.js";
@@ -313,6 +315,7 @@ v1.route("/", swarmRunJudge);
 // Approving checkpoint 2 launches paid runs and is refused while this process
 // drains. Guest-DENIED: no GUEST_ALLOWED_V1_RULES entry matches these.
 v1.route("/", reports);
+v1.route("/", reportEvents);
 // Scenarios — publishing a project environment for user testing. WRITES, so
 // they live here rather than in the read-proxy catalog. Guest-DENIED by
 // default: no GUEST_ALLOWED_V1_RULES entry matches these, and the existing
@@ -390,6 +393,7 @@ v1.route("/", organizations);
 // Which gated features are on for the caller, so a surface can hide a beta
 // they don't have. Guest-DENIED by default, like `/me`.
 v1.route("/", meFeatures);
+v1.route("/", reportPreferences);
 v1.route("/", evalChecks);
 v1.route("/", spendBudget);
 v1.route("/", projects);

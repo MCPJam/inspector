@@ -566,11 +566,16 @@ const UNDOCUMENTED_GROUPS: ReadonlyArray<UndocumentedGroup> = [
   {
     features: ["evaluation-reports"],
     routes: [
+      "get /report-preferences",
+      "patch /report-preferences",
       "post /projects/{projectId}/reports",
       "get /projects/{projectId}/reports",
       "get /projects/{projectId}/reports/{reportId}",
       "post /projects/{projectId}/reports/{reportId}/continue",
       "post /projects/{projectId}/reports/{reportId}/export",
+      "get /report-event-status",
+      "post /projects/{projectId}/reports/{reportId}/event-subscriptions",
+      "post /projects/{projectId}/reports/{reportId}/event-subscriptions/unsubscribe",
     ],
   },
   // The unified sessions feed.

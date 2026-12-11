@@ -296,6 +296,13 @@ export async function runReadChecks(context: TaskCheckContext) {
       // `noTask` already draws that distinction (and reports the
       // no-probe-tool case the way resolution decided).
       checks.push(noTask("tasks-update-ack-shape"));
+    } else if (
+      !inputRequiredTask &&
+      (!finalTask || context.pollError !== undefined)
+    ) {
+      // A read that failed or never worked is not a task that never asked:
+      // the run never got to an update, and `noTask` says the poll failed.
+      checks.push(noTask("tasks-update-ack-shape"));
     } else if (!inputRequiredTask) {
       // A task that completes without ever asking for anything is the
       // normal case, and there is genuinely no update to grade — so

@@ -409,6 +409,15 @@ describe.each(INPUT_KEY_CHECKS)("%s: the rows every input key check shares", (id
     expect(entry?.error?.message).toContain("neither finished nor asked for input within 300ms");
   });
 
+  it("could not run, saying the task waits with no request, when it waits for input with an empty inputRequests", async () => {
+    const waitsWithNoRequest: TaskPhase[] = [WORKING, { status: "input_required", inputRequests: {}, pollIntervalMs: 5 }];
+    const entry = (await run(waitsWithNoRequest, [id])).get(id);
+    expect(grade(entry)).toBe("could-not-run");
+    expect(entry?.error?.message).toContain(
+      "is waiting for input (input_required), but no tasks/get answer showed an input request"
+    );
+  });
+
   it("could not run, naming the polling error, when tasks/get fails before the task asks for input", async () => {
     const entry = (await run(neverAsks(), [id], { failReadsFrom: 1 })).get(id);
     expect(grade(entry)).toBe("could-not-run");

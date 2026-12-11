@@ -12,8 +12,15 @@ import {
   type PlatformReportCreateBody,
   type PlatformReportExportBody,
   type PlatformReportPdf,
+  type PlatformReportPreferences,
   type PlatformReportSummary,
 } from "./report-types.js";
+
+import type {
+  PlatformReportEventSubscribe,
+  PlatformReportEventSubscription,
+  PlatformReportEventUnsubscribe,
+} from "./report-event-types.js";
 
 type RequestOptions = { signal?: AbortSignal };
 
@@ -33,6 +40,19 @@ export abstract class ReportClient extends ToolErrorsClient {
     );
   }
 
+  /** The signed-in reviewer's effective defaults after access checks. */
+  getReportPreferences(options?: RequestOptions): Promise<PlatformReportPreferences> {
+    return this.request("GET", "/report-preferences", {}, options);
+  }
+
+  /** Omitted fields keep their value. Null clears a nullable default. */
+  updateReportPreferences(
+    patch: Partial<PlatformReportPreferences>,
+    options?: RequestOptions
+  ): Promise<PlatformReportPreferences> {
+    return this.request("PATCH", "/report-preferences", { body: patch }, options);
+  }
+
   /** A report with one version's document: `version`, else the latest. */
   getReport(
     params: { projectId: string; reportId: string; version?: number },
@@ -50,16 +70,16 @@ export abstract class ReportClient extends ToolErrorsClient {
     );
   }
 
-  /** The project's reports, newest first, optionally for one server. */
+  /** One page of the project's reports, newest first. Continue with the same project, server and query. */
   listReports(
-    params: { projectId: string; serverId?: string; limit?: number },
+    params: { projectId: string; serverId?: string; limit?: number; cursor?: string; query?: string },
     options?: RequestOptions
   ): Promise<PlatformPage<PlatformReportSummary>> {
-    const { projectId, serverId, limit } = params;
+    const { projectId, serverId, limit, cursor, query } = params;
     return this.request(
       "GET",
       reportsPath(projectId),
-      { query: { serverId, limit } },
+      { query: { serverId, limit, cursor, query } },
       options
     );
   }
@@ -76,12 +96,11 @@ export abstract class ReportClient extends ToolErrorsClient {
     } & PlatformReportContinueBody,
     options?: RequestOptions
   ): Promise<PlatformReport> {
-    const { projectId, reportId, step, action, version, inventory, goals, review } =
-      params;
+    const { projectId, reportId, ...body } = params;
     return this.request(
       "POST",
       reportsPath(projectId, `/${encodeURIComponent(reportId)}/continue`),
-      { body: { step, action, version, inventory, goals, review } },
+      { body },
       options
     );
   }
@@ -100,6 +119,47 @@ export abstract class ReportClient extends ToolErrorsClient {
       "POST",
       reportsPath(projectId, `/${encodeURIComponent(reportId)}/export`),
       { body: { version } },
+      options
+    );
+  }
+
+  /** Whether this signed-in caller can use the deployment's webhook publisher. */
+  getReportEventStatus(
+    options?: RequestOptions
+  ): Promise<{ webhook: boolean }> {
+    return this.request("GET", "/report-event-status", {}, options);
+  }
+
+  /** Repeating this call refreshes the same principal, event, scope and callback. */
+  subscribeReportEvents(
+    params: PlatformReportEventSubscribe,
+    options?: RequestOptions
+  ): Promise<PlatformReportEventSubscription> {
+    const { projectId, reportId, ...body } = params;
+    return this.request(
+      "POST",
+      reportsPath(
+        projectId,
+        `/${encodeURIComponent(reportId)}/event-subscriptions`
+      ),
+      { body },
+      options
+    );
+  }
+
+  /** The callback tuple identifies the subscription without its signing secret. */
+  unsubscribeReportEvents(
+    params: PlatformReportEventUnsubscribe,
+    options?: RequestOptions
+  ): Promise<{ resultType: "complete" }> {
+    const { projectId, reportId, ...body } = params;
+    return this.request(
+      "POST",
+      reportsPath(
+        projectId,
+        `/${encodeURIComponent(reportId)}/event-subscriptions/unsubscribe`
+      ),
+      { body },
       options
     );
   }
