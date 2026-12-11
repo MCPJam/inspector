@@ -3,6 +3,7 @@ import { Button } from "@mcpjam/design-system/button";
 import type { App } from "@modelcontextprotocol/ext-apps";
 import type { PlatformReport, PlatformReportReviewInput } from "@mcpjam/sdk/platform";
 import { evaluationReportPublishBlockers, type EvaluationReport } from "@mcpjam/sdk/contract";
+import { AttachEvidence } from "./attach-evidence";
 import { Report08 } from "./report08";
 import { approveReportAction } from "./actions";
 import { ReviewFields } from "./review-fields";
@@ -107,7 +108,8 @@ export function ReportDocument({ app, report, findingId, onSelect, onVersion, on
           </p>
         )}
       </header>
-      <Report08 doc={doc} product={report.productName} version={version} selected={findingId} onSelect={onSelect}/>
+      <Report08 doc={doc} product={report.productName} version={version} selected={findingId} onSelect={onSelect}
+        attachment={findingId ? <AttachEvidence key={findingId} app={app} {...ref} findingId={findingId}/> : null}/>
       {canReview && (
         <section aria-label="Publication review">
           <h2>Review before publishing</h2>

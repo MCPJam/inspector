@@ -1,5 +1,7 @@
 import type { PlatformApiClient } from "../platform/client.js";
 import { reportConsent } from "./report-plugin/consent.js";
+import { registerReportSettings, reportExtensions } from "./report-plugin/settings.js";
+import { registerReportMentions } from "./report-plugin/mentions.js";
 import { registerReportReview } from "./report-plugin/review.js";
 import { registerResearch } from "./report-plugin/research.js";
 import { registerLaunch, reportWorkload } from "./report-plugin/launch.js";
@@ -35,6 +37,7 @@ export function createReportsServer(options: ReportServerOptions) {
   const consent = reportConsent(options.confirmationKey);
   const server = new McpServer({ name: "MCPJam Reports", version: options.version }, {
     jsonSchemaValidator: options.jsonSchemaValidator,
+    capabilities: { extensions: reportExtensions, experimental: reportExtensions },
     ...(consent.verifyState ? { requestState: {verify: consent.verifyState} } : {}),
   });
   const client = () => options.resolveClient(server.server.getClientVersion()?.name);
@@ -59,7 +62,8 @@ export function createReportsServer(options: ReportServerOptions) {
       }
       if (projectId) return reportResult({ view: "library", projectId, ...await searchReports(c, projectId) }, "Reports in this project");
       const page = await c.listProjects({});
-      return reportResult({ view: "library", projects: page.items.map(({ id, name }) => ({ id, name })) }, "Choose a project to view its reports.");
+      const projects = page.items.map(({ id, name }) => ({ id, name }));
+      return reportResult({ view: "library", projects }, "Choose a project to view its reports.");
     });
   server.registerTool("search_reports", { title: "Find reports", description: "Find reports by product name or exact ID in a project. Continue with nextCursor and the same search, even after an empty page.",
     inputSchema: projectRef.extend({ query: z.string().max(120).optional(), cursor: z.string().min(1).max(8192).optional() }), annotations: readOnly },
@@ -80,7 +84,10 @@ export function createReportsServer(options: ReportServerOptions) {
     inputSchema: reportRef.extend({ version: z.number().int().positive(), findingId: reportId }), annotations: readOnly },
     async ({ findingId, ...ref }) => {
       const evidence = findingEvidence(await readReport(await client(), ref), findingId);
-      return reportResult(evidence, JSON.stringify(evidence));
+      return { structuredContent: evidence, content: [
+        { type: "text" as const, text: JSON.stringify(evidence) },
+        { type: "resource_link" as const, uri: evidence.uri, name: evidence.title, mimeType: "application/json" },
+      ] };
     });
   server.registerTool("load_report", { title: "Load report workspace", description: "Load an authorized version for its report editor.",
     inputSchema: reportRef, _meta: appOnly, annotations: readOnly },
@@ -89,5 +96,7 @@ export function createReportsServer(options: ReportServerOptions) {
   registerPlanSave(server, client);
   registerLaunch(server, client, consent);
   registerReportReview(server, client, consent);
+  registerReportSettings(server, client);
+  registerReportMentions(server, client);
   return server;
 }

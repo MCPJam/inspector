@@ -35,10 +35,16 @@ export async function searchReports(client: ReportsReader, projectId: string, qu
   return { reports, nextCursor: page.nextCursor ?? null };
 }
 
+export function reportResourceUri(projectId:string,reportId:string,version?:number|null,findingId?:string) {
+  const base = `mcpjam-report://projects/${encodeURIComponent(projectId)}/reports/${encodeURIComponent(reportId)}`;
+  return version ? `${base}/versions/${version}${findingId ? "/findings/"+encodeURIComponent(findingId) : ""}` : base;
+}
+
 export function findingEvidence(report: PlatformReport, findingId: string) {
   const finding = report.document?.findings.find(f => f.id === findingId);
   if (!finding || !report.documentVersion) throw new Error("This finding is unavailable in this version. Refresh the report.");
   return { projectId: report.projectId, reportId: report.reportId, version: report.documentVersion,
+    uri: reportResourceUri(report.projectId, report.reportId, report.documentVersion, finding.id),
     findingId: finding.id, title: finding.title.slice(0, 240), severity: finding.severity,
     summary: finding.summary.slice(0, 800), observed: finding.observed.slice(0, 800) };
 }
