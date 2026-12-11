@@ -649,6 +649,7 @@ export class TaskGroupRunner extends TaskOperations {
           /** Each answered key, with the request it held when the answer went in. */
           const answeredRequests = new Map<string, unknown>();
           let changedInputKeys: string[] | undefined;
+          let rejectedInputLeg: InputRequiredLeg | undefined;
           const inputSnapshots: Record<string, unknown>[] = [];
           const polled =
             createdTaskId && [...selected].some(taskCheckUsesInput)
@@ -714,6 +715,9 @@ export class TaskGroupRunner extends TaskOperations {
                         leg.ackVerdict?.violations.length
                       )
                         inputLeg = leg;
+                      // The key checks still need to know why the run stopped.
+                      if (inputLeg !== leg && leg.outcome === "update-rejected")
+                        rejectedInputLeg = leg;
                       if (leg.outcome !== "updated") return false;
                       inputSnapshots.push(task);
                       for (const key of leg.answered ?? []) {
@@ -840,6 +844,7 @@ export class TaskGroupRunner extends TaskOperations {
             serverId,
             inputRequiredTask,
             inputLeg,
+            rejectedInputLeg,
             resultLeg,
             pollError: polled.error,
             received,

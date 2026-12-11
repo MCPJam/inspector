@@ -131,12 +131,12 @@ async function run(
     },
   });
   closers.push(fixture.close);
-  const { failReadsFrom, ...config } = overrides as { failReadsFrom?: number };
+  const { failReadsFrom, rejectUpdate, ...config } = overrides as { failReadsFrom?: number; rejectUpdate?: number };
   const result = await new MCPTasksConformanceTest({
     url:
-      failReadsFrom === undefined
+      failReadsFrom === undefined && rejectUpdate === undefined
         ? fixture.url
-        : await failingReads(fixture.url, failReadsFrom),
+        : await refusing(fixture.url, failReadsFrom, rejectUpdate),
     mcpProtocolVersion: EXTENSION_PROTOCOL_VERSION,
     timeout: 10_000,
     toolName: TASK_TOOL_NAME,
@@ -160,10 +160,12 @@ async function loginWall(): Promise<string> {
 
 /**
  * Stands in front of a fixture and answers every `tasks/get` from the
- * `failFrom`-th on with a JSON-RPC error. Everything else passes through.
+ * `failFrom`-th on, and the `rejectUpdate`-th `tasks/update`, with a JSON-RPC
+ * error. Everything else passes through.
  */
-async function failingReads(target: string, failFrom: number): Promise<string> {
+async function refusing(target: string, failFrom = Infinity, rejectUpdate = 0): Promise<string> {
   let reads = 0;
+  let updates = 0;
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);
@@ -174,13 +176,15 @@ async function failingReads(target: string, failFrom: number): Promise<string> {
     } catch {
       // Not JSON: pass it through.
     }
-    if (message.method === "tasks/get" && (reads += 1) >= failFrom) {
+    const error =
+      message.method === "tasks/get" && (reads += 1) >= failFrom
+        ? { code: -32603, message: "task store offline" }
+        : message.method === "tasks/update" && (updates += 1) === rejectUpdate
+          ? { code: -32602, message: "inputResponses rejected" }
+          : undefined;
+    if (error) {
       res.writeHead(200, { "content-type": "application/json" }).end(
-        JSON.stringify({
-          jsonrpc: "2.0",
-          id: message.id,
-          error: { code: -32603, message: "task store offline" },
-        })
+        JSON.stringify({ jsonrpc: "2.0", id: message.id, error })
       );
       return;
     }
@@ -719,4 +723,33 @@ describe("what the input key checks compare, and when the run stops", () => {
       }
     }
   );
+
+  it("says the server rejected a later answer, not that a time limit was reached", async () => {
+    // The answered `name` still shows next to `confirm`: it is not this update's to answer.
+    const phases: TaskPhase[] = [
+      waits(),
+      { status: "input_required", inputRequests: { confirm: CONFIRM }, extra: { inputRequests: { ...FIRST, confirm: CONFIRM } }, pollIntervalMs: 5 },
+    ];
+    const answering = (ok: unknown) => ({
+      inputResponses: { ...ANSWER, confirm: { action: "accept", content: { ok } } },
+      pollTimeoutMs: 20_000,
+      rejectUpdate: 2,
+    });
+    const startedAt = Date.now();
+    const fits = await run(phases, [NOT_REUSED, UNIQUE], answering(true));
+    const unfit = await run(phases, [NOT_REUSED, UNIQUE], answering("yes"));
+    expect(Date.now() - startedAt).toBeLessThan(5_000);
+    for (const id of [NOT_REUSED, UNIQUE]) {
+      expect(grade(fits.get(id))).toBe("could-not-run");
+      expect(fits.get(id)?.error?.message).toContain("tasks/update was rejected (-32602");
+      expect(fits.get(id)?.error?.message).toContain('so the answer to "confirm" was not delivered; check the configured inputResponses');
+      expect(fits.get(id)?.details).not.toHaveProperty("missingInput");
+      // An answer that cannot fit the request is the setup to fix.
+      expect([grade(unfit.get(id)), unfit.get(id)?.error?.message]).toEqual([
+        "could-not-run",
+        'The server rejected your input answers, so the answer to "confirm" was not delivered. Fix the answers in setup, then run again.',
+      ]);
+      expect(unfit.get(id)?.details).toMatchObject({ answered: ["confirm"], missingInput: "tasksProbe" });
+    }
+  });
 });

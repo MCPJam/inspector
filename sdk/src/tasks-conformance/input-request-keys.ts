@@ -1,6 +1,7 @@
 import { needsSetupDetails } from "../conformance-input.js";
 import type { TaskCheckContext } from "./check-context.js";
 import { TERMINAL_STATUSES } from "./evidence.js";
+import type { InputRequiredLeg } from "./evidence.js";
 import { followTask } from "./observed-task-states.js";
 import {
   couldNotRun,
@@ -320,8 +321,38 @@ function reusedMessage(reused: NonNullable<InputKeyFindings["reused"]>) {
   }. A server must not reuse a key after the response for it was delivered`;
 }
 
-const ANSWERS_REJECTED_MESSAGE =
-  "The server rejected your input answers, so no answer was delivered. Fix the answers in setup, then run again.";
+/**
+ * A rejected `tasks/update`. Answers that cannot fit what the task asked for
+ * are the caller's setup to fix. `delivered` names the keys answered before
+ * it, when the rejection came later in the run.
+ */
+function answersRejected(
+  id: MCPTasksCheckId,
+  leg: InputRequiredLeg,
+  delivered: string[] = []
+): MCPTasksCheckResult {
+  const lost =
+    delivered.length > 0
+      ? `the answer to ${(leg.answered ?? []).map(quote).join(", ")} was not delivered`
+      : "no answer was delivered";
+  const details = { requested: leg.requested, answered: leg.answered };
+  if (leg.answersProblem) {
+    const message = `The server rejected your input answers, so ${lost}. Fix the answers in setup, then run again.`;
+    return couldNotRun(id, message, {
+      ...details,
+      answersProblem: leg.answersProblem,
+      ...needsSetupDetails("tasksProbe", message),
+    });
+  }
+  return couldNotRun(
+    id,
+    `tasks/update was rejected (${leg.code ?? "no code"}: ${
+      leg.message ?? "no message"
+    }), so ${lost}; check the configured inputResponses`,
+    details
+  );
+}
+
 const ANSWERS_UNMATCHED_MESSAGE =
   "The prefilled answers did not match any key the task requested.";
 const ANSWERS_MISSING_MESSAGE =
@@ -340,6 +371,10 @@ function answerNotFollowed(
   const { inputLeg, createdTaskId, operations } = context;
   if (findings.deliveredKeys.length > 0) {
     if (findings.ended) return undefined;
+    // A later answer the server rejected stopped the run, not a time limit.
+    if (context.rejectedInputLeg) {
+      return answersRejected(id, context.rejectedInputLeg, findings.deliveredKeys);
+    }
     // The run stops at once when the task waits on a key it has no answer
     // for, so no time limit was reached: the answer is the setup to add.
     const configured = operations.config.inputResponses ?? {};
@@ -383,23 +418,8 @@ function answerNotFollowed(
   }
   const requested = inputLeg.requested;
   if (inputLeg.outcome === "update-rejected") {
-    // Answers that cannot fit what the task asked for are the caller's setup
-    // to fix; either way no response was delivered, so there is no key to
-    // watch afterwards.
-    return inputLeg.answersProblem
-      ? couldNotRun(id, ANSWERS_REJECTED_MESSAGE, {
-          requested,
-          answered: inputLeg.answered,
-          answersProblem: inputLeg.answersProblem,
-          ...needsSetupDetails("tasksProbe", ANSWERS_REJECTED_MESSAGE),
-        })
-      : couldNotRun(
-          id,
-          `tasks/update was rejected (${inputLeg.code ?? "no code"}: ${
-            inputLeg.message ?? "no message"
-          }), so no answer was delivered; check the configured inputResponses`,
-          { requested, answered: inputLeg.answered }
-        );
+    // No response was delivered, so there is no key to watch afterwards.
+    return answersRejected(id, inputLeg);
   }
   if (inputLeg.outcome === "updated") {
     return couldNotRun(
