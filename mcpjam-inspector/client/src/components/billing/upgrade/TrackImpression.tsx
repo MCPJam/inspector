@@ -14,17 +14,13 @@ export function TrackImpression(props: {
   const ref = useCallback((node: HTMLSpanElement | null) => {
     if (!node) return;
     latest.current.onShow();
-    let hidden = false;
+    const controller = new AbortController();
     const hide = () => {
-      if (hidden) return;
-      hidden = true;
-      latest.current.onHide?.();
+      if (!controller.signal.aborted) latest.current.onHide?.();
+      controller.abort();
     };
-    window.addEventListener("pagehide", hide);
-    return () => {
-      window.removeEventListener("pagehide", hide);
-      hide();
-    };
+    window.addEventListener("pagehide", hide, controller);
+    return hide;
   }, []);
   return <span hidden ref={ref} />;
 }

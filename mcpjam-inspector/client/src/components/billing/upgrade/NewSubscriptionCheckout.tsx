@@ -227,11 +227,10 @@ export function NewSubscriptionCheckout(props: {
       paid: totalsFrom(checkout.getSession()) ?? undefined,
       session: sessionRef.current ?? undefined,
     };
-    // Only read back if Stripe redirects away; an in-place payment hands the
-    // ticket straight to the page.
+    // Read back only after a redirect; an in-place payment hands it over.
     saveUpgradeReturnTicket(ticket);
     try {
-      // Redirect methods leave the page here and count on their return.
+      // Redirect methods leave here and count as submitted on return.
       await confirmCheckoutElements(checkout);
       track("upgrade_payment_submitted", { redirect: false });
       setPaid(true);
