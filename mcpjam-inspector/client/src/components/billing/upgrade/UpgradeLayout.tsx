@@ -22,10 +22,6 @@ function Logo() {
   );
 }
 
-/**
- * Design B: two columns on one baseline; the summary stays put while the form
- * scrolls. `collapsed` drops the summary and glides the payment to the center.
- */
 export function UpgradeLayout(props: {
   summary: ReactNode;
   payment: ReactNode;

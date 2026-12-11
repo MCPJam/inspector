@@ -7,7 +7,6 @@ export interface UpgradeParams {
   interval: BillingInterval;
   /** Which "Upgrade to X" entry point sent the user here, for analytics. */
   source: string;
-  /** Set on Stripe's return after a successful checkout. */
   returned: boolean;
 }
 

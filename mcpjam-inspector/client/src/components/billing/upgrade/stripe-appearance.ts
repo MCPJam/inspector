@@ -1,9 +1,6 @@
 import type { CheckoutAppearance } from "./checkout-elements";
 
-/**
- * Stripe's appearance API takes rgb/hex colors, while our tokens may be
- * oklch. Paint each token onto a 1px canvas and read back sRGB.
- */
+/** Stripe takes rgb/hex and our tokens may be oklch, so paint each on a canvas and read sRGB. */
 function resolveToken(name: string): string | undefined {
   const raw = getComputedStyle(document.documentElement)
     .getPropertyValue(name)

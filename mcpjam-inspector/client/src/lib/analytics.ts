@@ -11,8 +11,7 @@ const ORGANIZATION_GROUP_ONLY_EVENT_PREFIXES = [
   "pricing_",
 ] as const;
 
-// `/upgrade` page events. Listed by name so the older `upgrade_button_clicked`
-// keeps `organization_id` as an event property.
+// By name, so the older `upgrade_button_clicked` keeps `organization_id`.
 const ORGANIZATION_GROUP_ONLY_EVENTS: ReadonlySet<ClientAnalyticsEventName> =
   new Set<ClientAnalyticsEventName>([
     "upgrade_page_viewed",

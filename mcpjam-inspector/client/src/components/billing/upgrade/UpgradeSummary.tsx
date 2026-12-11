@@ -34,11 +34,9 @@ export function UpgradeChecklist(props: { items: UpgradeBenefit[] }) {
 
 export function UpgradeIntervalChoice(props: {
   entry: PlanCatalogEntry;
-  /** Intervals self-serve checkout sells for this plan. */
   available: readonly BillingInterval[];
   interval: BillingInterval;
   currency: string;
-  /** From `getAnnualDiscountPercent`. */
   savingsPercent: number;
   disabled?: boolean;
   onChange: (interval: BillingInterval) => void;
