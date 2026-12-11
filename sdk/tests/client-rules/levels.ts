@@ -17,7 +17,13 @@
 
 import { CLIENT_RULES, type ClientRuleId } from "./rules.js";
 
-export const SPEC_LEVELS = ["MUST", "MUST NOT", "SHOULD", "SHOULD NOT", "MAY"] as const;
+export const SPEC_LEVELS = [
+  "MUST",
+  "MUST NOT",
+  "SHOULD",
+  "SHOULD NOT",
+  "MAY",
+] as const;
 export type SpecLevel = (typeof SPEC_LEVELS)[number];
 
 /** Rules the page gives no RFC keyword, with the spec sentence that sets their level. */
@@ -134,6 +140,9 @@ export function levelOf(id: ClientRuleId): SpecLevel {
   const fromSpec = LEVEL_FROM_SPEC[id];
   if (fromSpec) return fromSpec.level;
   const keyword = CLIENT_RULES[id].keyword.replace(/ \(host\)$/, "");
-  if ((SPEC_LEVELS as readonly string[]).includes(keyword)) return keyword as SpecLevel;
-  throw new Error(`${id} has page keyword "${CLIENT_RULES[id].keyword}" and no level in LEVEL_FROM_SPEC`);
+  if ((SPEC_LEVELS as readonly string[]).includes(keyword))
+    return keyword as SpecLevel;
+  throw new Error(
+    `${id} has page keyword "${CLIENT_RULES[id].keyword}" and no level in LEVEL_FROM_SPEC`
+  );
 }

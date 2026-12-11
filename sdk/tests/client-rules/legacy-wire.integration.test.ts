@@ -27,6 +27,7 @@ import {
   exercised,
   expectNoViolations,
   isRpcRequest,
+  judgeOneMessage,
   mayRule,
   rpcMethodOf,
   rpcOf,
@@ -40,7 +41,7 @@ import {
 import { createFixtureHandler } from "../support/dual-era-fixture.js";
 
 const LEGACY_CHECKS: string[] = MCP_CHECK_IDS.filter((id) =>
-  CHECK_ERAS[id].includes("legacy"),
+  CHECK_ERAS[id].includes("legacy")
 );
 
 const LATEST_LEGACY_VERSION = [...MCP_PROTOCOL_VERSIONS]
@@ -56,13 +57,15 @@ beforeAll(async () => {
   });
 }, 180_000);
 
-/** C003: the session sent notifications/initialized. */
+/** C003: the session sent notifications/initialized, as a notification (no id). */
 function judgeInitializedSent(session: WireSession): string | undefined {
-  return session.requests.some(
-    (request) => rpcMethodOf(request) === "notifications/initialized",
-  )
+  const initialized = session.requests.filter(
+    (request) => rpcMethodOf(request) === "notifications/initialized"
+  );
+  if (initialized.length === 0) return "never sent notifications/initialized";
+  return initialized.some((request) => !rpcOf(request)!.hasId)
     ? undefined
-    : "never sent notifications/initialized";
+    : "sent notifications/initialized as a request (with an id)";
 }
 
 /** C023: the request carries an MCP-Protocol-Version header. */
@@ -83,7 +86,9 @@ function acceptList(request: WireRequest): string[] {
  * initialize (C001), so that is every request that is not an initialize, with
  * or without a session id.
  */
-function requestsAfterInitialize(requests: readonly WireRequest[]): WireRequest[] {
+function requestsAfterInitialize(
+  requests: readonly WireRequest[]
+): WireRequest[] {
   return requests.filter((request) => rpcMethodOf(request) !== "initialize");
 }
 
@@ -92,15 +97,44 @@ function requestsAfterInitialize(requests: readonly WireRequest[]): WireRequest[
 // checks it saw demonstrate a rule, and a check it left out can still break it.
 describe("legacy wire corpus (2025-11-25, stateful mock server)", () => {
   it("(control) every legacy check but the wire-schema one sent traffic, and the judges can fail", () => {
+    // A check that skips (one that needs a setting this corpus does not give,
+    // like a progress tool) may send nothing; every other check must.
     for (const check of LEGACY_CHECKS) {
-      if (check === "wire-schema-valid") continue;
-      expect(corpus.requests.some((request) => request.check === check), check).toBe(true);
+      if (corpus.runs.get(check)?.check?.status === "skipped") continue;
+      expect(
+        corpus.requests.some((request) => request.check === check),
+        check
+      ).toBe(true);
     }
     const sample = corpus.requests[0]!;
-    expect(judgeInitializedSent({ id: "s", check: "x", initialize: sample, requests: [] })).toBe(
-      "never sent notifications/initialized",
+    expect(
+      judgeInitializedSent({
+        id: "s",
+        check: "x",
+        initialize: sample,
+        requests: [],
+      })
+    ).toBe("never sent notifications/initialized");
+    expect(judgeVersionHeaderSent({ ...sample, headers: {} })).toMatch(
+      /no MCP-Protocol-Version/
     );
-    expect(judgeVersionHeaderSent({ ...sample, headers: {} })).toMatch(/no MCP-Protocol-Version/);
+    const asRequest = {
+      ...sample,
+      body: { jsonrpc: "2.0", id: 7, method: "notifications/initialized" },
+    };
+    expect(
+      judgeInitializedSent({
+        id: "s",
+        check: "x",
+        initialize: sample,
+        requests: [asRequest],
+      })
+    ).toMatch(/as a request/);
+    expect(judgeOneMessage({ ...sample, body: undefined }, true)).toBe(
+      "sent no JSON-RPC message"
+    );
+    expect(judgeOneMessage({ ...sample, body: "{}" }, true)).toMatch(/^sent /);
+    expect(judgeOneMessage({ ...sample, body: [] }, true)).toMatch(/batch/);
   });
 
   ruleTest(
@@ -111,30 +145,38 @@ describe("legacy wire corpus (2025-11-25, stateful mock server)", () => {
       // must be the initialize that opens one.
       expectNoViolations(
         violationsByCheck(
-          corpus.requests.filter((request) => !request.headers["mcp-session-id"]),
+          corpus.requests.filter(
+            (request) => !request.headers["mcp-session-id"]
+          ),
           (request) =>
             rpcMethodOf(request) === "initialize"
               ? undefined
-              : `${request.httpMethod} ${rpcMethodOf(request) ?? "(no JSON-RPC)"} before any initialize`,
-        ),
+              : `${request.httpMethod} ${rpcMethodOf(request) ?? "(no JSON-RPC)"} before any initialize`
+        )
       );
-    },
+    }
   );
 
-  ruleTest("C002", "every initialize declares the client's capabilities", (context) => {
-    const initializes = corpus.requests.filter(
-      (request) => rpcMethodOf(request) === "initialize",
-    );
-    exercised(context, initializes.length > 0, "no initialize was sent");
-    expectNoViolations(
-      violationsByCheck(initializes, (request) => {
-        const capabilities = rpcOf(request)?.params?.capabilities;
-        return capabilities && typeof capabilities === "object" && !Array.isArray(capabilities)
-          ? undefined
-          : `params.capabilities was ${JSON.stringify(capabilities)}`;
-      }),
-    );
-  });
+  ruleTest(
+    "C002",
+    "every initialize declares the client's capabilities",
+    (context) => {
+      const initializes = corpus.requests.filter(
+        (request) => rpcMethodOf(request) === "initialize"
+      );
+      exercised(context, initializes.length > 0, "no initialize was sent");
+      expectNoViolations(
+        violationsByCheck(initializes, (request) => {
+          const capabilities = rpcOf(request)?.params?.capabilities;
+          return capabilities &&
+            typeof capabilities === "object" &&
+            !Array.isArray(capabilities)
+            ? undefined
+            : `params.capabilities was ${JSON.stringify(capabilities)}`;
+        })
+      );
+    }
+  );
 
   ruleTest(
     "C003",
@@ -142,9 +184,9 @@ describe("legacy wire corpus (2025-11-25, stateful mock server)", () => {
     (context) => {
       exercised(context, corpus.sessions.length > 0, "no session was opened");
       expectNoViolations(
-        violationsByCheck(corpus.sessions, judgeInitializedSent),
+        violationsByCheck(corpus.sessions, judgeInitializedSent)
       );
-    },
+    }
   );
 
   ruleTest(
@@ -152,24 +194,26 @@ describe("legacy wire corpus (2025-11-25, stateful mock server)", () => {
     "every logging/setLevel is a request whose level is one of the spec's levels",
     (context) => {
       const setLevels = corpus.requests.filter(
-        (request) => rpcMethodOf(request) === "logging/setLevel",
+        (request) => rpcMethodOf(request) === "logging/setLevel"
       );
       exercised(context, setLevels.length > 0, "no logging/setLevel was sent");
       expectNoViolations(
         violationsByCheck(setLevels, (request) => {
           const rpc = rpcOf(request)!;
           if (!rpc.hasId) return "sent as a notification (no id)";
-          return (MCP_LOG_LEVELS as readonly unknown[]).includes(rpc.params?.level)
+          return (MCP_LOG_LEVELS as readonly unknown[]).includes(
+            rpc.params?.level
+          )
             ? undefined
             : `params.level was ${JSON.stringify(rpc.params?.level)}`;
-        }),
+        })
       );
-    },
+    }
   );
 
   mayRule(
     "C007",
-    "MCPJam does send logging/setLevel (the logging check, and the client on connect); the request's form is C006",
+    "MCPJam does send logging/setLevel (the logging check, and the client on connect); the request's form is C006"
   );
 
   ruleTest(
@@ -177,19 +221,24 @@ describe("legacy wire corpus (2025-11-25, stateful mock server)", () => {
     "completion/complete names what it completes with a prompt or resource reference",
     (context) => {
       const completions = corpus.requests.filter(
-        (request) => rpcMethodOf(request) === "completion/complete",
+        (request) => rpcMethodOf(request) === "completion/complete"
       );
-      exercised(context, completions.length > 0, "no completion/complete was sent");
+      exercised(
+        context,
+        completions.length > 0,
+        "no completion/complete was sent"
+      );
       expectNoViolations(
         violationsByCheck(completions, (request) => {
-          const ref = rpcOf(request)?.params?.ref as Record<string, unknown> | undefined;
+          const ref = rpcOf(request)?.params?.ref as
+            Record<string, unknown> | undefined;
           return (ref?.type === "ref/prompt" && typeof ref.name === "string") ||
             (ref?.type === "ref/resource" && typeof ref.uri === "string")
             ? undefined
             : `ref ${JSON.stringify(ref)}`;
-        }),
+        })
       );
-    },
+    }
   );
 
   // The mock server offers prompts and resources, so these checks must list
@@ -198,20 +247,25 @@ describe("legacy wire corpus (2025-11-25, stateful mock server)", () => {
     expect(
       corpus.requests.some(
         (request) =>
-          request.check === "prompts-list" && rpcMethodOf(request) === "prompts/list",
-      ),
+          request.check === "prompts-list" &&
+          rpcMethodOf(request) === "prompts/list"
+      )
     ).toBe(true);
   });
 
-  ruleTest("C021", "the resources check lists resources with resources/list", () => {
-    expect(
-      corpus.requests.some(
-        (request) =>
-          request.check === "resources-list" &&
-          rpcMethodOf(request) === "resources/list",
-      ),
-    ).toBe(true);
-  });
+  ruleTest(
+    "C021",
+    "the resources check lists resources with resources/list",
+    () => {
+      expect(
+        corpus.requests.some(
+          (request) =>
+            request.check === "resources-list" &&
+            rpcMethodOf(request) === "resources/list"
+        )
+      ).toBe(true);
+    }
+  );
 
   ruleTest("C022", "every request id is a string or an integer", () => {
     expectNoViolations(
@@ -220,21 +274,23 @@ describe("legacy wire corpus (2025-11-25, stateful mock server)", () => {
         return typeof id === "string" || Number.isInteger(id)
           ? undefined
           : `${rpcMethodOf(request)} had id ${JSON.stringify(id)}`;
-      }),
+      })
     );
   });
 
   ruleTest("C064", "no request id is null", () => {
     expectNoViolations(
       violationsByCheck(
-        corpus.requests.filter((request) => rpcOf(request)?.method !== undefined),
+        corpus.requests.filter(
+          (request) => rpcOf(request)?.method !== undefined
+        ),
         (request) => {
           const rpc = rpcOf(request)!;
           return rpc.hasId && rpc.id === null
             ? `${rpc.method} had id null`
             : undefined;
-        },
-      ),
+        }
+      )
     );
   });
 
@@ -245,11 +301,12 @@ describe("legacy wire corpus (2025-11-25, stateful mock server)", () => {
         for (const request of [session.initialize, ...session.requests]) {
           if (!isRpcRequest(request)) continue;
           const key = JSON.stringify(rpcOf(request)!.id);
-          if (seen.has(key)) return `id ${key} sent twice (${rpcMethodOf(request)})`;
+          if (seen.has(key))
+            return `id ${key} sent twice (${rpcMethodOf(request)})`;
           seen.add(key);
         }
         return undefined;
-      }),
+      })
     );
   });
 
@@ -260,22 +317,29 @@ describe("legacy wire corpus (2025-11-25, stateful mock server)", () => {
       // The MUST is the header itself; that its value is the negotiated
       // version is a separate SHOULD.
       expectNoViolations(
-        violationsByCheck(requestsAfterInitialize(corpus.requests), judgeVersionHeaderSent),
+        violationsByCheck(
+          requestsAfterInitialize(corpus.requests),
+          judgeVersionHeaderSent
+        )
       );
-    },
+    }
   );
 
-  ruleTest("C024", "every JSON-RPC message goes by POST to the MCP endpoint", () => {
-    expectNoViolations(
-      violationsByCheck(
-        corpus.requests.filter((request) => rpcOf(request) !== undefined),
-        (request) =>
-          request.httpMethod === "POST" && request.path === "/mcp"
-            ? undefined
-            : `${request.httpMethod} ${request.path}`,
-      ),
-    );
-  });
+  ruleTest(
+    "C024",
+    "every JSON-RPC message goes by POST to the MCP endpoint",
+    () => {
+      expectNoViolations(
+        violationsByCheck(
+          corpus.requests.filter((request) => rpcOf(request) !== undefined),
+          (request) =>
+            request.httpMethod === "POST" && request.path === "/mcp"
+              ? undefined
+              : `${request.httpMethod} ${request.path}`
+        )
+      );
+    }
+  );
 
   ruleTest(
     "C025",
@@ -290,10 +354,10 @@ describe("legacy wire corpus (2025-11-25, stateful mock server)", () => {
               accepted.includes("text/event-stream")
               ? undefined
               : `${rpcMethodOf(request)} had Accept ${JSON.stringify(request.headers.accept)}`;
-          },
-        ),
+          }
+        )
       );
-    },
+    }
   );
 
   ruleTest(
@@ -302,29 +366,31 @@ describe("legacy wire corpus (2025-11-25, stateful mock server)", () => {
     () => {
       const issued = new Set(
         corpus.requests.flatMap((request) =>
-          request.mintedSessionId ? [request.mintedSessionId] : [],
-        ),
+          request.mintedSessionId ? [request.mintedSessionId] : []
+        )
       );
       expectNoViolations(
         violationsByCheck(
           corpus.requests.filter(
-            (request) => rpcMethodOf(request) !== "initialize",
+            (request) => rpcMethodOf(request) !== "initialize"
           ),
           (request) => {
             const session = request.headers["mcp-session-id"];
             if (!session) {
               return `${request.httpMethod} ${rpcMethodOf(request) ?? ""} had no Mcp-Session-Id`.trim();
             }
-            return issued.has(session) ? undefined : `unknown session ${session}`;
-          },
-        ),
+            return issued.has(session)
+              ? undefined
+              : `unknown session ${session}`;
+          }
+        )
       );
-    },
+    }
   );
 
   mayRule(
     "C027",
-    "MCPJam does: the functional-streams check keeps three POST answers open as SSE streams at once",
+    "MCPJam does: the functional-streams check keeps three POST answers open as SSE streams at once"
   );
 
   ruleTest(
@@ -334,48 +400,57 @@ describe("legacy wire corpus (2025-11-25, stateful mock server)", () => {
       exercised(
         context,
         corpus.requests.some((request) =>
-          request.responseContentType?.startsWith("text/event-stream"),
+          request.responseContentType?.startsWith("text/event-stream")
         ),
-        "the server answered nothing over SSE",
+        "the server answered nothing over SSE"
       );
-      for (const check of ["server-initialize", "ping", "tools-list", "prompts-list"]) {
+      for (const check of [
+        "server-initialize",
+        "ping",
+        "tools-list",
+        "prompts-list",
+      ]) {
         expect(corpus.runs.get(check)?.check?.status, check).toBe("passed");
       }
-    },
+    }
   );
 
-  ruleTest("C029", "every POST carries exactly one JSON-RPC message, never a batch", () => {
-    expectNoViolations(
-      violationsByCheck(
-        corpus.requests.filter((request) => request.httpMethod === "POST"),
-        (request) =>
-          Array.isArray(request.body) ? "sent a JSON array (batch)" : undefined,
-      ),
-    );
-  });
+  ruleTest(
+    "C029",
+    "every POST carries exactly one JSON-RPC request, notification or response",
+    () => {
+      expectNoViolations(
+        violationsByCheck(
+          corpus.requests.filter((request) => request.httpMethod === "POST"),
+          (request) => judgeOneMessage(request, true)
+        )
+      );
+    }
+  );
 
   mayRule(
     "C030",
-    "MCPJam does: the GET-stream check and the official client open an SSE stream with GET; its Accept header is C031",
+    "MCPJam does: the GET-stream check and the official client open an SSE stream with GET; its Accept header is C031"
   );
 
   ruleTest("C031", "every GET accepts text/event-stream", (context) => {
-    const gets = corpus.requests.filter((request) => request.httpMethod === "GET");
+    const gets = corpus.requests.filter(
+      (request) => request.httpMethod === "GET"
+    );
     exercised(context, gets.length > 0, "no GET was sent");
     expectNoViolations(
       violationsByCheck(gets, (request) =>
         acceptList(request).includes("text/event-stream")
           ? undefined
-          : `GET had Accept ${JSON.stringify(request.headers.accept)}`,
-      ),
+          : `GET had Accept ${JSON.stringify(request.headers.accept)}`
+      )
     );
   });
 
   mayRule(
     "C032",
-    "MCPJam does: the GET-stream check closes the stream it opened once it has the headers",
+    "MCPJam does: the GET-stream check closes the stream it opened once it has the headers"
   );
-
 });
 
 describe("legacy wire, other revisions and modes", () => {
@@ -392,11 +467,14 @@ describe("legacy wire, other revisions and modes", () => {
       "get-stream-or-405",
     ];
     older = await buildLegacyCorpus(sample, { protocolVersion: "2025-06-18" });
-    auto = await buildLegacyCorpus(["server-initialize", "protocol-invalid-method-error"]);
+    auto = await buildLegacyCorpus([
+      "server-initialize",
+      "protocol-invalid-method-error",
+    ]);
     json = await buildFetchCorpus(
       ["server-initialize", "ping", "tools-list", "prompts-list"],
       createFixtureHandler(),
-      { protocolVersion: "2025-11-25" },
+      { protocolVersion: "2025-11-25" }
     );
   }, 120_000);
 
@@ -405,24 +483,34 @@ describe("legacy wire, other revisions and modes", () => {
     "on 2025-06-18 too, every request after initialize carries an MCP-Protocol-Version header",
     (context) => {
       const requests = requestsAfterInitialize(older.requests);
-      exercised(context, requests.length > 0, "no request followed an initialize");
-      expectNoViolations(
-        violationsByCheck(requests, judgeVersionHeaderSent),
+      exercised(
+        context,
+        requests.length > 0,
+        "no request followed an initialize"
       );
-    },
+      expectNoViolations(violationsByCheck(requests, judgeVersionHeaderSent));
+    }
   );
 
-  ruleTest("C029", "on 2025-06-18 too, every POST carries one JSON-RPC message", () => {
-    const posts = older.requests.filter((request) => request.httpMethod === "POST");
-    expect(posts.filter((request) => Array.isArray(request.body))).toEqual([]);
-  });
+  ruleTest(
+    "C029",
+    "on 2025-06-18 too, every POST carries one JSON-RPC message",
+    () => {
+      expectNoViolations(
+        violationsByCheck(
+          older.requests.filter((request) => request.httpMethod === "POST"),
+          (request) => judgeOneMessage(request, true)
+        )
+      );
+    }
+  );
 
   ruleTest(
     "C068",
     "an unpinned run proposes the latest legacy version in initialize",
     (context) => {
       const initializes = auto.requests.filter(
-        (request) => rpcMethodOf(request) === "initialize",
+        (request) => rpcMethodOf(request) === "initialize"
       );
       exercised(context, initializes.length > 0, "no initialize was sent");
       expectNoViolations(
@@ -431,9 +519,9 @@ describe("legacy wire, other revisions and modes", () => {
           return proposed === LATEST_LEGACY_VERSION
             ? undefined
             : `proposed ${JSON.stringify(proposed)}, latest is ${LATEST_LEGACY_VERSION}`;
-        }),
+        })
       );
-    },
+    }
   );
 
   ruleTest(
@@ -443,13 +531,13 @@ describe("legacy wire, other revisions and modes", () => {
       exercised(
         context,
         json.requests.some((request) =>
-          request.responseContentType?.startsWith("application/json"),
+          request.responseContentType?.startsWith("application/json")
         ),
-        "the server answered nothing as a single JSON object",
+        "the server answered nothing as a single JSON object"
       );
       for (const [check, run] of json.runs) {
         expect(run.check?.status, check).toBe("passed");
       }
-    },
+    }
   );
 });

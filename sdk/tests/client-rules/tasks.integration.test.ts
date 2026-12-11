@@ -74,7 +74,7 @@ async function extension(options: ExtensionTasksFixtureOptions = {}) {
 async function connect(
   url: string,
   version: string,
-  wire: WireRequest[],
+  wire: WireRequest[]
 ): Promise<MCPClientManager> {
   const manager = new MCPClientManager();
   opened.push(() => manager.disconnectAllServers());
@@ -82,7 +82,11 @@ async function connect(
     url,
     mcpProtocolVersion: version,
     timeout: 10_000,
-    baseFetch: recordingFetch((request) => fetch(request), wire, () => "client"),
+    baseFetch: recordingFetch(
+      (request) => fetch(request),
+      wire,
+      () => "client"
+    ),
   });
   return manager;
 }
@@ -96,17 +100,30 @@ function paramsOf(request: WireRequest): Record<string, unknown> {
 }
 
 /** Whether a request's params declare the tasks extension in its per-request capabilities. */
-function declaresTasksExtension(params: Record<string, unknown> | undefined): boolean {
+function declaresTasksExtension(
+  params: Record<string, unknown> | undefined
+): boolean {
   const meta = params?._meta as Record<string, unknown> | undefined;
   const capabilities = meta?.[CLIENT_CAPABILITIES] as
-    | { extensions?: Record<string, unknown> }
-    | undefined;
+    { extensions?: Record<string, unknown> } | undefined;
   return capabilities?.extensions?.[TASKS_EXTENSION] !== undefined;
 }
 
 /** Gaps between consecutive requests, in ms. */
 function gaps(requests: WireRequest[]): number[] {
-  return requests.slice(1).map((request, index) => request.startedAt - requests[index]!.startedAt);
+  return requests
+    .slice(1)
+    .map((request, index) => request.startedAt - requests[index]!.startedAt);
+}
+
+/** Whether a call was refused (threw) or went through. */
+async function outcomeOf(call: Promise<unknown>): Promise<"refused" | "sent"> {
+  try {
+    await call;
+    return "sent";
+  } catch {
+    return "refused";
+  }
 }
 
 function operations(url: string, extra: Record<string, unknown> = {}) {
@@ -115,7 +132,9 @@ function operations(url: string, extra: Record<string, unknown> = {}) {
       url,
       pollTimeoutMs: 10_000,
       ...extra,
-    } as never),
+      // The config type is a union over transports that a spread of extra
+      // options cannot narrow; this is always the HTTP shape.
+    } as never)
   );
 }
 
@@ -123,7 +142,7 @@ async function runSuite(
   url: string,
   version: string,
   toolName: string,
-  extra: Record<string, unknown> = {},
+  extra: Record<string, unknown> = {}
 ) {
   return new MCPTasksConformanceTest({
     url,
@@ -133,6 +152,7 @@ async function runSuite(
     pollTimeoutMs: 5_000,
     __suppressTelemetry: true,
     ...extra,
+    // Same union as in `operations`: always the HTTP shape.
   } as never).run();
 }
 
@@ -153,15 +173,21 @@ describe("2025-11-25 tasks (legacy-tasks-fixture)", () => {
       const wire: WireRequest[] = [];
       const fixture = await legacy({ tasksCapability: null });
       const manager = await connect(fixture.url, "2025-11-25", wire);
-      // Refusing the call and sending it plain both follow the rule; only
-      // what reaches the server is judged.
-      await manager
-        .executeTool(SERVER_ID, LEGACY_TASK_TOOL_NAME, {}, undefined, {})
-        .catch(() => {});
+      // Refusing the call and sending it plain both follow the rule.
+      const outcome = await outcomeOf(
+        manager.executeTool(SERVER_ID, LEGACY_TASK_TOOL_NAME, {}, undefined, {})
+      );
+      expect(
+        outcome === "refused" ||
+          sent(wire, "tools/call").some(
+            (request) => paramsOf(request).task === undefined
+          ),
+        "the call neither was refused nor went out as a plain call"
+      ).toBe(true);
       await runSuite(fixture.url, "2025-11-25", LEGACY_TASK_TOOL_NAME);
       expect(fixture.received.filter(carriesTask)).toEqual([]);
     },
-    30_000,
+    30_000
   );
 
   ruleTest(
@@ -171,12 +197,20 @@ describe("2025-11-25 tasks (legacy-tasks-fixture)", () => {
       const wire: WireRequest[] = [];
       const fixture = await legacy();
       const manager = await connect(fixture.url, "2025-11-25", wire);
-      await manager.executeTool(SERVER_ID, LEGACY_TASK_TOOL_NAME, {}, undefined, {});
+      await manager.executeTool(
+        SERVER_ID,
+        LEGACY_TASK_TOOL_NAME,
+        {},
+        undefined,
+        {}
+      );
       const calls = sent(wire, "tools/call");
       exercised(ctx, calls.length > 0, "the client sent no tools/call");
       const task = paramsOf(calls[0]!).task;
-      expect(task !== null && typeof task === "object" && !Array.isArray(task)).toBe(true);
-    },
+      expect(
+        task !== null && typeof task === "object" && !Array.isArray(task)
+      ).toBe(true);
+    }
   );
 
   ruleTest(
@@ -186,19 +220,25 @@ describe("2025-11-25 tasks (legacy-tasks-fixture)", () => {
       const wire: WireRequest[] = [];
       const fixture = await legacy({ tasksCapability: { cancel: {} } });
       const manager = await connect(fixture.url, "2025-11-25", wire);
-      // Refusing the call and sending it plain both follow the rule; only
-      // what reaches the server is judged.
-      await manager
-        .executeTool(SERVER_ID, LEGACY_TASK_TOOL_NAME, {}, undefined, {})
-        .catch(() => {});
+      // Refusing the call and sending it plain both follow the rule.
+      const outcome = await outcomeOf(
+        manager.executeTool(SERVER_ID, LEGACY_TASK_TOOL_NAME, {}, undefined, {})
+      );
+      expect(
+        outcome === "refused" ||
+          sent(wire, "tools/call").some(
+            (request) => paramsOf(request).task === undefined
+          ),
+        "the call neither was refused nor went out as a plain call"
+      ).toBe(true);
       await runSuite(fixture.url, "2025-11-25", LEGACY_TASK_TOOL_NAME);
       expect(
         fixture.received.filter(
-          (request) => request.method === "tools/call" && carriesTask(request),
-        ),
+          (request) => request.method === "tools/call" && carriesTask(request)
+        )
       ).toEqual([]);
     },
-    30_000,
+    30_000
   );
 
   ruleTest(
@@ -208,18 +248,26 @@ describe("2025-11-25 tasks (legacy-tasks-fixture)", () => {
       const wire: WireRequest[] = [];
       const fixture = await legacy({ tasksCapability: { list: {} } });
       const manager = await connect(fixture.url, "2025-11-25", wire);
-      // Refusing the call and sending it plain both follow the rule; only
-      // what reaches the server is judged.
-      await manager
-        .executeTool(SERVER_ID, LEGACY_TASK_TOOL_NAME, {}, undefined, {})
-        .catch(() => {});
-      expect(wire.filter((request) => paramsOf(request).task !== undefined)).toEqual([]);
-    },
+      // Refusing the call and sending it plain both follow the rule.
+      const outcome = await outcomeOf(
+        manager.executeTool(SERVER_ID, LEGACY_TASK_TOOL_NAME, {}, undefined, {})
+      );
+      expect(
+        outcome === "refused" ||
+          sent(wire, "tools/call").some(
+            (request) => paramsOf(request).task === undefined
+          ),
+        "the call neither was refused nor went out as a plain call"
+      ).toBe(true);
+      expect(
+        wire.filter((request) => paramsOf(request).task !== undefined)
+      ).toEqual([]);
+    }
   );
 
   mayRule(
     "C085",
-    "MCPJam calls an optional tool as a task when the caller passes task options, otherwise as a plain call.",
+    "MCPJam calls an optional tool as a task when the caller passes task options, otherwise as a plain call."
   );
 
   ruleTest(
@@ -230,12 +278,17 @@ describe("2025-11-25 tasks (legacy-tasks-fixture)", () => {
       await runSuite(fixture.url, "2025-11-25", LEGACY_TASK_TOOL_NAME);
       const calls = fixture.received.filter(
         (request) =>
-          request.method === "tools/call" && request.params?.name === LEGACY_TASK_TOOL_NAME,
+          request.method === "tools/call" &&
+          request.params?.name === LEGACY_TASK_TOOL_NAME
       );
-      exercised(ctx, calls.length > 0, "the Tasks suite never called the required tool");
+      exercised(
+        ctx,
+        calls.length > 0,
+        "the Tasks suite never called the required tool"
+      );
       expect(calls.filter((request) => !carriesTask(request))).toEqual([]);
     },
-    30_000,
+    30_000
   );
 
   ruleTest(
@@ -248,15 +301,17 @@ describe("2025-11-25 tasks (legacy-tasks-fixture)", () => {
       });
       await runSuite(fixture.url, "2025-11-25", LEGACY_TASK_TOOL_NAME);
       const created = fixture.received.findIndex(
-        (request) => request.method === "tools/call" && carriesTask(request),
+        (request) => request.method === "tools/call" && carriesTask(request)
       );
       exercised(ctx, created >= 0, "the Tasks suite created no task");
       const polls = fixture.received
         .slice(created + 1)
         .filter((request) => request.method === "tasks/get");
-      expect(polls.map((request) => request.params?.taskId)).toContain(LEGACY_TASK_ID);
+      expect(polls.map((request) => request.params?.taskId)).toContain(
+        LEGACY_TASK_ID
+      );
     },
-    30_000,
+    30_000
   );
 
   describe("polling a created task", () => {
@@ -269,13 +324,13 @@ describe("2025-11-25 tasks (legacy-tasks-fixture)", () => {
         LEGACY_TASK_TOOL_NAME,
         {},
         undefined,
-        {},
+        {}
       )) as { task: { taskId: string } };
       const polled = await operations(fixture.url).pollToTerminal(
         manager,
         SERVER_ID,
         "legacy",
-        created.task.taskId,
+        created.task.taskId
       );
       return { wire, polled };
     }
@@ -291,11 +346,15 @@ describe("2025-11-25 tasks (legacy-tasks-fixture)", () => {
           phases: [{ status: "working", polls: 3 }, { status: "completed" }],
         });
         const intervals = gaps(sent(wire, "tasks/get"));
-        exercised(ctx, intervals.length > 0, "the client polled fewer than twice");
+        exercised(
+          ctx,
+          intervals.length > 0,
+          "the client polled fewer than twice"
+        );
         // setTimeout may fire a hair early; each wait is 400 ms.
         expect(intervals.filter((ms) => ms < 390)).toEqual([]);
       },
-      15_000,
+      15_000
     );
 
     ruleTest(
@@ -309,14 +368,14 @@ describe("2025-11-25 tasks (legacy-tasks-fixture)", () => {
         expect(polled.task?.status).toBe("completed");
         // Three working reads, then the completed one.
         expect(sent(wire, "tasks/get").length).toBeGreaterThanOrEqual(4);
-      },
+      }
     );
   });
 
   ruleTest(
     "C105",
     "cancelling a task sends tasks/cancel, never notifications/cancelled",
-    async (ctx) => {
+    async () => {
       const wire: WireRequest[] = [];
       const fixture = await legacy();
       const manager = await connect(fixture.url, "2025-11-25", wire);
@@ -325,12 +384,12 @@ describe("2025-11-25 tasks (legacy-tasks-fixture)", () => {
         LEGACY_TASK_TOOL_NAME,
         {},
         undefined,
-        {},
+        {}
       )) as { task: { taskId: string } };
       await manager.cancelTask(SERVER_ID, created.task.taskId);
       expect(sent(wire, "notifications/cancelled")).toEqual([]);
-      exercised(ctx, sent(wire, "tasks/cancel").length > 0, "the client sent no tasks/cancel");
-    },
+      expect(sent(wire, "tasks/cancel").length).toBeGreaterThan(0);
+    }
   );
 });
 
@@ -345,24 +404,55 @@ describe("2026-07-28 tasks extension (extension-tasks-fixture)", () => {
     async () => {
       const wire: WireRequest[] = [];
       const fixture = await extension({ advertiseTasksExtension: false });
-      const manager = await connect(fixture.url, EXTENSION_PROTOCOL_VERSION, wire);
-      await manager
-        .executeTool(SERVER_ID, TASK_TOOL_NAME, {}, { allowTaskResult: true })
-        .catch(() => {});
-      await manager.getTaskExt(SERVER_ID, "ext-task-1").catch(() => {});
-      await manager
-        .updateTask(SERVER_ID, "ext-task-1", {
-          [DEFAULT_INPUT_REQUEST_KEY]: { action: "accept", content: { input: "Luca" } },
-        } as never)
-        .catch(() => {});
-      await manager.cancelTaskExt(SERVER_ID, "ext-task-1").catch(() => {});
-      await runSuite(fixture.url, EXTENSION_PROTOCOL_VERSION, TASK_TOOL_NAME);
-      expect(fixture.received.filter((request) => request.method.startsWith("tasks/"))).toEqual(
-        [],
+      const manager = await connect(
+        fixture.url,
+        EXTENSION_PROTOCOL_VERSION,
+        wire
       );
+      // A tool call can fall back to a plain call or be refused; tasks/* has
+      // no core form to fall back to, so those calls must be refused.
+      const call = await outcomeOf(
+        manager.executeTool(
+          SERVER_ID,
+          TASK_TOOL_NAME,
+          {},
+          { allowTaskResult: true }
+        )
+      );
+      expect(
+        call === "refused" ||
+          sent(wire, "tools/call").some(
+            (request) => paramsOf(request).task === undefined
+          ),
+        "the tool call neither was refused nor went out as a plain call"
+      ).toBe(true);
+      expect(await outcomeOf(manager.getTaskExt(SERVER_ID, "ext-task-1"))).toBe(
+        "refused"
+      );
+      expect(
+        await outcomeOf(
+          manager.updateTask(SERVER_ID, "ext-task-1", {
+            [DEFAULT_INPUT_REQUEST_KEY]: {
+              action: "accept",
+              content: { input: "Luca" },
+            },
+            // An elicitation answer; the InputResponses union does not narrow
+            // to this literal.
+          } as never)
+        )
+      ).toBe("refused");
+      expect(
+        await outcomeOf(manager.cancelTaskExt(SERVER_ID, "ext-task-1"))
+      ).toBe("refused");
+      await runSuite(fixture.url, EXTENSION_PROTOCOL_VERSION, TASK_TOOL_NAME);
+      expect(
+        fixture.received.filter((request) =>
+          request.method.startsWith("tasks/")
+        )
+      ).toEqual([]);
       expect(fixture.received.filter(carriesTask)).toEqual([]);
     },
-    30_000,
+    30_000
   );
 
   ruleTest(
@@ -374,11 +464,13 @@ describe("2026-07-28 tasks extension (extension-tasks-fixture)", () => {
       expect(fixture.received.filter(carriesTask)).toEqual([]);
       exercised(
         ctx,
-        fixture.received.some((request) => declaresTasksExtension(request.params)),
-        "the Tasks suite never declared the extension",
+        fixture.received.some((request) =>
+          declaresTasksExtension(request.params)
+        ),
+        "the Tasks suite never declared the extension"
       );
     },
-    30_000,
+    30_000
   );
 
   ruleTest(
@@ -387,12 +479,21 @@ describe("2026-07-28 tasks extension (extension-tasks-fixture)", () => {
     async (ctx) => {
       const wire: WireRequest[] = [];
       const fixture = await extension();
-      const manager = await connect(fixture.url, EXTENSION_PROTOCOL_VERSION, wire);
-      await manager.executeTool(SERVER_ID, TASK_TOOL_NAME, {}, { allowTaskResult: true });
+      const manager = await connect(
+        fixture.url,
+        EXTENSION_PROTOCOL_VERSION,
+        wire
+      );
+      await manager.executeTool(
+        SERVER_ID,
+        TASK_TOOL_NAME,
+        {},
+        { allowTaskResult: true }
+      );
       const calls = sent(wire, "tools/call");
       exercised(ctx, calls.length > 0, "the client sent no tools/call");
       expect(declaresTasksExtension(paramsOf(calls[0]!))).toBe(true);
-    },
+    }
   );
 
   ruleTest(
@@ -403,16 +504,37 @@ describe("2026-07-28 tasks extension (extension-tasks-fixture)", () => {
       const fixture = await extension({
         tools: {
           [TASK_TOOL_NAME]: taskTool(defaultTaskPhases()),
-          sync_tool: { mode: "sync", result: { content: [{ type: "text", text: "now" }] } },
+          sync_tool: {
+            mode: "sync",
+            result: { content: [{ type: "text", text: "now" }] },
+          },
         },
       });
-      const manager = await connect(fixture.url, EXTENSION_PROTOCOL_VERSION, wire);
-      const asTask = manager.executeTool(SERVER_ID, TASK_TOOL_NAME, {}, { allowTaskResult: true });
-      await expect(asTask).resolves.toBeDefined();
+      const manager = await connect(
+        fixture.url,
+        EXTENSION_PROTOCOL_VERSION,
+        wire
+      );
+      const asTask = (await manager.executeTool(
+        SERVER_ID,
+        TASK_TOOL_NAME,
+        {},
+        {
+          allowTaskResult: true,
+        }
+      )) as { taskId?: unknown };
       exercised(ctx, fixture.tasks().length > 0, "the server created no task");
-      const plain = manager.executeTool(SERVER_ID, "sync_tool", {}, { allowTaskResult: true });
-      await expect(plain).resolves.toBeDefined();
-    },
+      expect(asTask.taskId).toBe(fixture.tasks()[0]!.taskId);
+      const plain = (await manager.executeTool(
+        SERVER_ID,
+        "sync_tool",
+        {},
+        {
+          allowTaskResult: true,
+        }
+      )) as { content?: unknown };
+      expect(plain.content).toEqual([{ type: "text", text: "now" }]);
+    }
   );
 
   ruleTest(
@@ -422,24 +544,41 @@ describe("2026-07-28 tasks extension (extension-tasks-fixture)", () => {
       const wire: WireRequest[] = [];
       // The tool answers synchronously even to a declaring caller.
       const fixture = await extension({
-        tools: { sync_tool: { mode: "sync", result: { content: [{ type: "text", text: "now" }] } } },
+        tools: {
+          sync_tool: {
+            mode: "sync",
+            result: { content: [{ type: "text", text: "now" }] },
+          },
+        },
       });
-      const manager = await connect(fixture.url, EXTENSION_PROTOCOL_VERSION, wire);
-      const result = (await manager.executeTool(SERVER_ID, "sync_tool", {}, {
-        allowTaskResult: true,
-      })) as Record<string, unknown>;
+      const manager = await connect(
+        fixture.url,
+        EXTENSION_PROTOCOL_VERSION,
+        wire
+      );
+      const result = (await manager.executeTool(
+        SERVER_ID,
+        "sync_tool",
+        {},
+        {
+          allowTaskResult: true,
+        }
+      )) as Record<string, unknown>;
       const call = sent(wire, "tools/call")[0];
       exercised(
         ctx,
         call !== undefined && declaresTasksExtension(paramsOf(call)),
-        "the call did not declare the extension",
+        "the call did not declare the extension"
       );
       expect(result.content).toEqual([{ type: "text", text: "now" }]);
-    },
+    }
   );
 
   describe("polling a created task", () => {
-    const RESULT = { content: [{ type: "text", text: "done" }], isError: false };
+    const RESULT = {
+      content: [{ type: "text", text: "done" }],
+      isError: false,
+    };
 
     async function createAndPoll(pollIntervalMs: number, workingPolls: number) {
       const wire: WireRequest[] = [];
@@ -451,25 +590,38 @@ describe("2026-07-28 tasks extension (extension-tasks-fixture)", () => {
           ]),
         },
       });
-      const manager = await connect(fixture.url, EXTENSION_PROTOCOL_VERSION, wire);
-      const created = (await manager.executeTool(SERVER_ID, TASK_TOOL_NAME, {}, {
-        allowTaskResult: true,
-      })) as { taskId: string };
+      const manager = await connect(
+        fixture.url,
+        EXTENSION_PROTOCOL_VERSION,
+        wire
+      );
+      const created = (await manager.executeTool(
+        SERVER_ID,
+        TASK_TOOL_NAME,
+        {},
+        {
+          allowTaskResult: true,
+        }
+      )) as { taskId: string };
       const polled = await operations(fixture.url).pollToTerminal(
         manager,
         SERVER_ID,
         "extension",
-        created.taskId,
+        created.taskId
       );
       return { wire, fixture, taskId: created.taskId, polled };
     }
 
-    ruleTest("C092", "the client gets the task's result by polling tasks/get", async () => {
-      const { wire, polled } = await createAndPoll(10, 1);
-      expect(sent(wire, "tasks/get").length).toBeGreaterThan(0);
-      expect(polled.task?.status).toBe("completed");
-      expect(polled.task?.result).toEqual(RESULT);
-    });
+    ruleTest(
+      "C092",
+      "the client gets the task's result by polling tasks/get",
+      async () => {
+        const { wire, polled } = await createAndPoll(10, 1);
+        expect(sent(wire, "tasks/get").length).toBeGreaterThan(0);
+        expect(polled.task?.status).toBe("completed");
+        expect(polled.task?.result).toEqual(RESULT);
+      }
+    );
 
     ruleTest(
       "C090",
@@ -479,10 +631,14 @@ describe("2026-07-28 tasks extension (extension-tasks-fixture)", () => {
         // pollIntervalMs would show shorter gaps.
         const { wire } = await createAndPoll(400, 3);
         const intervals = gaps(sent(wire, "tasks/get"));
-        exercised(ctx, intervals.length > 0, "the client polled fewer than twice");
+        exercised(
+          ctx,
+          intervals.length > 0,
+          "the client polled fewer than twice"
+        );
         expect(intervals.filter((ms) => ms < 390)).toEqual([]);
       },
-      15_000,
+      15_000
     );
 
     ruleTest(
@@ -494,7 +650,7 @@ describe("2026-07-28 tasks extension (extension-tasks-fixture)", () => {
         expect(fixture.task(taskId)?.phaseIndex).toBe(1);
         // Three working reads, then the completed one.
         expect(sent(wire, "tasks/get").length).toBeGreaterThanOrEqual(4);
-      },
+      }
     );
   });
 
@@ -503,59 +659,86 @@ describe("2026-07-28 tasks extension (extension-tasks-fixture)", () => {
     async function routedTaskFlow() {
       const wire: WireRequest[] = [];
       const fixture = await extension();
-      const manager = await connect(fixture.url, EXTENSION_PROTOCOL_VERSION, wire);
-      const { taskId } = (await manager.executeTool(SERVER_ID, TASK_TOOL_NAME, {}, {
-        allowTaskResult: true,
-      })) as { taskId: string };
+      const manager = await connect(
+        fixture.url,
+        EXTENSION_PROTOCOL_VERSION,
+        wire
+      );
+      const { taskId } = (await manager.executeTool(
+        SERVER_ID,
+        TASK_TOOL_NAME,
+        {},
+        {
+          allowTaskResult: true,
+        }
+      )) as { taskId: string };
       await manager.getTaskExt(SERVER_ID, taskId);
       await manager.updateTask(SERVER_ID, taskId, {
-        [DEFAULT_INPUT_REQUEST_KEY]: { action: "accept", content: { input: "Luca" } },
+        [DEFAULT_INPUT_REQUEST_KEY]: {
+          action: "accept",
+          content: { input: "Luca" },
+        },
+        // An elicitation answer; the InputResponses union does not narrow to
+        // this literal.
       } as never);
       await manager.cancelTaskExt(SERVER_ID, taskId);
-      const routed = wire.filter((request) => ROUTED_METHODS.includes(rpcMethodOf(request) ?? ""));
+      const routed = wire.filter((request) =>
+        ROUTED_METHODS.includes(rpcMethodOf(request) ?? "")
+      );
       return { routed, fixture };
     }
 
-    function exercisedAll(ctx: Parameters<typeof exercised>[0], routed: WireRequest[]) {
+    /** The test calls get, update and cancel, so each must reach the wire. */
+    function expectAllSent(routed: WireRequest[]) {
       for (const method of ROUTED_METHODS) {
-        exercised(ctx, routed.some((request) => rpcMethodOf(request) === method), `no ${method} was sent`);
+        expect(
+          routed.some((request) => rpcMethodOf(request) === method),
+          `no ${method} was sent`
+        ).toBe(true);
       }
     }
 
     ruleTest(
       "C051",
       "every tasks/get, tasks/update and tasks/cancel names its task with params.taskId",
-      async (ctx) => {
+      async () => {
         const { routed } = await routedTaskFlow();
         for (const request of routed) {
           const taskId = paramsOf(request).taskId;
-          expect(typeof taskId === "string" && taskId.length > 0, rpcMethodOf(request)).toBe(true);
+          expect(
+            typeof taskId === "string" && taskId.length > 0,
+            rpcMethodOf(request)
+          ).toBe(true);
         }
-        exercisedAll(ctx, routed);
-      },
+        expectAllSent(routed);
+      }
     );
 
     ruleTest(
       "C101",
       "tasks/get, tasks/update and tasks/cancel carry Mcp-Name equal to params.taskId",
-      async (ctx) => {
+      async () => {
         const { routed } = await routedTaskFlow();
         for (const request of routed) {
-          expect(request.headers["mcp-name"], rpcMethodOf(request)).toBe(paramsOf(request).taskId);
+          expect(request.headers["mcp-name"], rpcMethodOf(request)).toBe(
+            paramsOf(request).taskId
+          );
         }
-        exercisedAll(ctx, routed);
-      },
+        expectAllSent(routed);
+      }
     );
 
     ruleTest(
       "C104",
       "every later tasks/get, tasks/update and tasks/cancel uses the task id the server returned",
-      async (ctx) => {
+      async () => {
         const { routed, fixture } = await routedTaskFlow();
         const issued = fixture.tasks()[0]!.taskId;
-        expect(routed.map((request) => paramsOf(request).taskId)).toEqual(routed.map(() => issued));
-        exercisedAll(ctx, routed);
-      },
+        expect(routed.map((request) => paramsOf(request).taskId)).toEqual(
+          routed.map(() => issued)
+        );
+        expectAllSent(routed);
+      }
     );
   });
 
@@ -567,17 +750,30 @@ describe("2026-07-28 tasks extension (extension-tasks-fixture)", () => {
           [TASK_TOOL_NAME]: taskTool(defaultTaskPhases().slice(1)),
         },
       });
-      const manager = await connect(fixture.url, EXTENSION_PROTOCOL_VERSION, wire);
-      const { taskId } = (await manager.executeTool(SERVER_ID, TASK_TOOL_NAME, {}, {
-        allowTaskResult: true,
-      })) as { taskId: string };
-      const task = (await manager.getTaskExt(SERVER_ID, taskId)) as unknown as Record<
-        string,
-        unknown
-      >;
+      const manager = await connect(
+        fixture.url,
+        EXTENSION_PROTOCOL_VERSION,
+        wire
+      );
+      const { taskId } = (await manager.executeTool(
+        SERVER_ID,
+        TASK_TOOL_NAME,
+        {},
+        {
+          allowTaskResult: true,
+        }
+      )) as { taskId: string };
+      // The raw task fields (status, inputRequests) the suite reads.
+      const task = (await manager.getTaskExt(
+        SERVER_ID,
+        taskId
+      )) as unknown as Record<string, unknown>;
       const ops = operations(fixture.url, {
         inputResponses: {
-          [DEFAULT_INPUT_REQUEST_KEY]: { action: "accept", content: { input: "Luca" } },
+          [DEFAULT_INPUT_REQUEST_KEY]: {
+            action: "accept",
+            content: { input: "Luca" },
+          },
           // Configured, but never asked for by this task.
           not_asked: { action: "accept", content: {} },
         },
@@ -590,19 +786,31 @@ describe("2026-07-28 tasks extension (extension-tasks-fixture)", () => {
       "the client answers an input request with tasks/update carrying it in inputResponses",
       async (ctx) => {
         const { wire, manager, taskId, task, ops } = await parkedTask();
-        exercised(ctx, task.status === "input_required", "the task never asked for input");
-        await ops.runInputRequiredLeg(manager, SERVER_ID, taskId, task, [], new Set());
+        exercised(
+          ctx,
+          task.status === "input_required",
+          "the task never asked for input"
+        );
+        await ops.runInputRequiredLeg(
+          manager,
+          SERVER_ID,
+          taskId,
+          task,
+          [],
+          new Set()
+        );
         const updates = sent(wire, "tasks/update");
         expect(updates.length).toBeGreaterThan(0);
         expect(
           updates.some(
             (update) =>
-              (paramsOf(update).inputResponses as Record<string, unknown> | undefined)?.[
-                DEFAULT_INPUT_REQUEST_KEY
-              ] !== undefined,
-          ),
+              (
+                paramsOf(update).inputResponses as
+                  Record<string, unknown> | undefined
+              )?.[DEFAULT_INPUT_REQUEST_KEY] !== undefined
+          )
         ).toBe(true);
-      },
+      }
     );
 
     ruleTest(
@@ -610,24 +818,37 @@ describe("2026-07-28 tasks extension (extension-tasks-fixture)", () => {
       "every key in inputResponses names a request the task has open",
       async (ctx) => {
         const { wire, manager, taskId, task, ops } = await parkedTask();
-        exercised(ctx, task.status === "input_required", "the task never asked for input");
-        await ops.runInputRequiredLeg(manager, SERVER_ID, taskId, task, [], new Set());
+        exercised(
+          ctx,
+          task.status === "input_required",
+          "the task never asked for input"
+        );
+        await ops.runInputRequiredLeg(
+          manager,
+          SERVER_ID,
+          taskId,
+          task,
+          [],
+          new Set()
+        );
         const updates = sent(wire, "tasks/update");
         exercised(ctx, updates.length > 0, "the client sent no tasks/update");
         const open = Object.keys(task.inputRequests as object);
         for (const update of updates) {
-          for (const key of Object.keys(paramsOf(update).inputResponses as object)) {
+          for (const key of Object.keys(
+            paramsOf(update).inputResponses as object
+          )) {
             expect(open).toContain(key);
           }
         }
-      },
+      }
     );
 
     ruleTest(
       "C098",
       "the Tasks suite does not answer an input request again when the task still shows it after the update",
       async (ctx) => {
-        // The input_required snapshot stays visible for four polls and keeps
+        // The input_required snapshot stays visible for eight polls and keeps
         // the answered key in it, so after the client answers, the same key
         // keeps coming back (the tasks/update ack is eventually consistent).
         const fixture = await extension({
@@ -637,41 +858,67 @@ describe("2026-07-28 tasks extension (extension-tasks-fixture)", () => {
               {
                 status: "input_required",
                 inputRequests: DEFAULT_INPUT_REQUESTS,
-                polls: 4,
+                // The poll loop offers an answer after 3 input_required reads
+                // in a row, so 8 reads give it a second chance after the
+                // first answer.
+                polls: 8,
                 awaitInputKeys: [DEFAULT_INPUT_REQUEST_KEY],
                 keepAnsweredInputRequests: true,
                 pollIntervalMs: 10,
               },
-              { status: "completed", result: { content: [{ type: "text", text: "done" }] } },
+              {
+                status: "completed",
+                result: { content: [{ type: "text", text: "done" }] },
+              },
             ]),
           },
         });
-        await runSuite(fixture.url, EXTENSION_PROTOCOL_VERSION, TASK_TOOL_NAME, {
-          checkIds: ["tasks-update-ack-shape"],
-          inputResponses: {
-            [DEFAULT_INPUT_REQUEST_KEY]: { action: "accept", content: { input: "Luca" } },
-          },
-        });
-        const firstUpdate = fixture.received.findIndex((request) => request.method === "tasks/update");
-        exercised(ctx, firstUpdate >= 0, "the Tasks suite sent no tasks/update");
+        await runSuite(
+          fixture.url,
+          EXTENSION_PROTOCOL_VERSION,
+          TASK_TOOL_NAME,
+          {
+            checkIds: ["tasks-update-ack-shape"],
+            inputResponses: {
+              [DEFAULT_INPUT_REQUEST_KEY]: {
+                action: "accept",
+                content: { input: "Luca" },
+              },
+            },
+          }
+        );
+        const firstUpdate = fixture.received.findIndex(
+          (request) => request.method === "tasks/update"
+        );
         exercised(
           ctx,
-          fixture.received.slice(firstUpdate + 1).some((request) => request.method === "tasks/get"),
-          "the Tasks suite never polled again after its update",
+          firstUpdate >= 0,
+          "the Tasks suite sent no tasks/update"
+        );
+        exercised(
+          ctx,
+          fixture.received
+            .slice(firstUpdate + 1)
+            .some((request) => request.method === "tasks/get"),
+          "the Tasks suite never polled again after its update"
         );
         const answers = fixture.received
           .filter((request) => request.method === "tasks/update")
-          .flatMap((request) => Object.keys((request.params?.inputResponses as object) ?? {}));
-        expect(answers.filter((key) => key === DEFAULT_INPUT_REQUEST_KEY)).toHaveLength(1);
+          .flatMap((request) =>
+            Object.keys((request.params?.inputResponses as object) ?? {})
+          );
+        expect(
+          answers.filter((key) => key === DEFAULT_INPUT_REQUEST_KEY)
+        ).toHaveLength(1);
       },
-      30_000,
+      30_000
     );
   });
 
   ruleTest(
     "C105",
     "cancelling a task sends tasks/cancel, never notifications/cancelled",
-    async (ctx) => {
+    async () => {
       const wire: WireRequest[] = [];
       const fixture = await extension({
         tools: {
@@ -681,18 +928,27 @@ describe("2026-07-28 tasks extension (extension-tasks-fixture)", () => {
           ]),
         },
       });
-      const manager = await connect(fixture.url, EXTENSION_PROTOCOL_VERSION, wire);
-      const { taskId } = (await manager.executeTool(SERVER_ID, TASK_TOOL_NAME, {}, {
-        allowTaskResult: true,
-      })) as { taskId: string };
+      const manager = await connect(
+        fixture.url,
+        EXTENSION_PROTOCOL_VERSION,
+        wire
+      );
+      const { taskId } = (await manager.executeTool(
+        SERVER_ID,
+        TASK_TOOL_NAME,
+        {},
+        {
+          allowTaskResult: true,
+        }
+      )) as { taskId: string };
       await manager.cancelTaskExt(SERVER_ID, taskId);
       expect(sent(wire, "notifications/cancelled")).toEqual([]);
-      exercised(ctx, sent(wire, "tasks/cancel").length > 0, "the client sent no tasks/cancel");
-    },
+      expect(sent(wire, "tasks/cancel").length).toBeGreaterThan(0);
+    }
   );
 
   mayRule(
     "C106",
-    "MCPJam keeps polling after tasks/cancel to see how the task ends; it never drops the task's state early.",
+    "MCPJam keeps polling after tasks/cancel to see how the task ends; it never drops the task's state early."
   );
 });

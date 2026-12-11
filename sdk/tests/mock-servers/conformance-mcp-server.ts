@@ -30,12 +30,13 @@ export interface ConformanceMockRequest {
   /** Path and query, as the request line carried it. */
   url: string;
   headers: http.IncomingHttpHeaders;
-  /** The parsed JSON-RPC message. Undefined for a request with no body, or one refused before it was read. */
+  /**
+   * The parsed JSON-RPC message. Undefined for a request with no body, or one
+   * refused before it was read.
+   */
   body?: unknown;
   /** `performance.now()` when the request arrived. */
   startedAt: number;
-  /** `performance.now()` when the response finished or the connection closed. */
-  endedAt?: number;
   /** For an `initialize` that opened a session: the id the server minted. */
   mintedSessionId?: string;
   /** The response's `Content-Type`, once it was sent. */
@@ -54,7 +55,7 @@ type ConformanceServerOptions = {
   statelessTransport?: boolean;
   /**
    * Called once per request, as it arrives. The server fills the record in
-   * later (`body`, `endedAt`, `mintedSessionId`), so keep the reference.
+   * later (`body`, `mintedSessionId`), so keep the reference.
    */
   onRequest?: (request: ConformanceMockRequest) => void;
 };
@@ -824,12 +825,17 @@ export async function startConformanceMockServer(
       options.onRequest!(record);
       // Headers passed straight to `writeHead` never reach `getHeader`, so
       // read the content type off the call itself.
-      const writeHead = res.writeHead.bind(res) as (...args: unknown[]) => http.ServerResponse;
+      const writeHead = res.writeHead.bind(res) as (
+        ...args: unknown[]
+      ) => http.ServerResponse;
       (res as { writeHead: unknown }).writeHead = (...args: unknown[]) => {
         for (const arg of args.slice(1)) {
           if (!arg || typeof arg !== "object" || Array.isArray(arg)) continue;
           for (const [name, value] of Object.entries(arg)) {
-            if (name.toLowerCase() === "content-type" && typeof value === "string") {
+            if (
+              name.toLowerCase() === "content-type" &&
+              typeof value === "string"
+            ) {
               record.responseContentType = value;
             }
           }
@@ -837,7 +843,6 @@ export async function startConformanceMockServer(
         return writeHead(...args);
       };
       res.once("close", () => {
-        record.endedAt = performance.now();
         const contentType = res.getHeader("content-type");
         if (!record.responseContentType && typeof contentType === "string") {
           record.responseContentType = contentType;

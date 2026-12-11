@@ -750,7 +750,8 @@ export async function serveExtensionTasksFixture(
         // prototype (see HOSTILE_INPUT_REQUESTS).
         task.inputRequests = Object.fromEntries(
           Object.entries(phase.inputRequests ?? DEFAULT_INPUT_REQUESTS).filter(
-            ([key]) => phase.keepAnsweredInputRequests || !entry.answered.has(key)
+            ([key]) =>
+              phase.keepAnsweredInputRequests || !entry.answered.has(key)
           )
         );
       } else if (phase.status === "completed") {

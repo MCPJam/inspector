@@ -42,24 +42,35 @@ const SERVER_INFO_KEY = "io.modelcontextprotocol/serverInfo";
 function rewriting(
   inner: Handler,
   method: string,
-  edit: (body: { result?: Record<string, unknown> }) => void,
+  edit: (body: { result?: Record<string, unknown> }) => void
 ): Handler {
   return async (request) => {
-    const sent = request.method === "POST"
-      ? await request.clone().json().catch(() => undefined)
-      : undefined;
+    const sent =
+      request.method === "POST"
+        ? await request
+            .clone()
+            .json()
+            .catch(() => undefined)
+        : undefined;
     const response = await inner(request);
     if (sent?.method !== method) return response;
     const text = await response.text();
     const editMessage = (json: string) => {
       const message = JSON.parse(json);
-      if (message && typeof message === "object" && "result" in message) edit(message);
+      if (message && typeof message === "object" && "result" in message)
+        edit(message);
       return JSON.stringify(message);
     };
-    const rewritten = response.headers.get("content-type")?.includes("text/event-stream")
+    const rewritten = response.headers
+      .get("content-type")
+      ?.includes("text/event-stream")
       ? text
           .split("\n")
-          .map((line) => (line.startsWith("data: {") ? `data: ${editMessage(line.slice(6))}` : line))
+          .map((line) =>
+            line.startsWith("data: {")
+              ? `data: ${editMessage(line.slice(6))}`
+              : line
+          )
           .join("\n")
       : editMessage(text);
     const headers = new Headers(response.headers);
@@ -69,7 +80,11 @@ function rewriting(
 }
 
 /** Serve a fetch handler on a real localhost port, so `node:http` probes reach it too. */
-async function serve(handler: Handler): Promise<{ url: string; close: () => Promise<void> }> {
+async function serve(
+  handler: Handler
+): Promise<{ url: string; close: () => Promise<void> }> {
+  // toNodeHandler only calls `fetch`; its type also asks for the handler's
+  // other members, which a plain fetch function does not have.
   const server = http.createServer(toNodeHandler({ fetch: handler } as never));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
@@ -83,8 +98,12 @@ async function serve(handler: Handler): Promise<{ url: string; close: () => Prom
   };
 }
 
-const LEGACY_CHECKS = MCP_CHECK_IDS.filter((id) => CHECK_ERAS[id].includes("legacy"));
-const MODERN_CHECKS = MCP_CHECK_IDS.filter((id) => CHECK_ERAS[id].includes("modern"));
+const LEGACY_CHECKS = MCP_CHECK_IDS.filter((id) =>
+  CHECK_ERAS[id].includes("legacy")
+);
+const MODERN_CHECKS = MCP_CHECK_IDS.filter((id) =>
+  CHECK_ERAS[id].includes("modern")
+);
 
 describe("a server that answers initialize with a version MCPJam does not support", () => {
   ruleTest(
@@ -95,31 +114,41 @@ describe("a server that answers initialize with a version MCPJam does not suppor
       let current = "";
       const fixture = createFixtureHandler();
       const handler = recordingFetch(
-        rewriting((request) => fixture.fetch(request), "initialize", (body) => {
-          body.result!.protocolVersion = "2099-01-01";
-        }),
+        rewriting(
+          (request) => fixture.fetch(request),
+          "initialize",
+          (body) => {
+            body.result!.protocolVersion = "2099-01-01";
+          }
+        ),
         sent,
-        () => current,
+        () => current
       );
       const server = await serve((request) => handler(request));
       try {
         for (const check of LEGACY_CHECKS) {
           current = check;
-          await runOneCheck(check, { serverUrl: server.url, protocolVersion: "2025-11-25" });
+          await runOneCheck(check, {
+            serverUrl: server.url,
+            protocolVersion: "2025-11-25",
+          });
         }
       } finally {
         await server.close();
       }
-      expect(sent.some((request) => rpcMethodOf(request) === "initialize")).toBe(true);
+      expect(
+        sent.some((request) => rpcMethodOf(request) === "initialize")
+      ).toBe(true);
       expectNoViolations(
         violationsByCheck(sent, (request) => {
           const method = rpcMethodOf(request);
-          if (method === "initialize" || request.httpMethod === "DELETE") return undefined;
+          if (method === "initialize" || request.httpMethod === "DELETE")
+            return undefined;
           return `kept going: sent ${request.httpMethod} ${method ?? ""}`.trim();
-        }),
+        })
       );
     },
-    120_000,
+    120_000
   );
 });
 
@@ -128,7 +157,7 @@ describe("server identity does not steer the client", () => {
   async function wireShape(
     checks: readonly string[],
     protocolVersion: "2025-11-25" | "2026-07-28",
-    handler: Handler,
+    handler: Handler
   ): Promise<Map<string, string[]>> {
     const shapes = new Map<string, string[]>();
     for (const check of checks) {
@@ -153,25 +182,35 @@ describe("server identity does not steer the client", () => {
             ]
               .join(" ")
               // Some probes name a made-up target stamped with the time.
-              .replace(/\d{10,}/g, "<time>"),
+              .replace(/\d{10,}/g, "<time>")
           )
-          .sort(),
+          .sort()
       );
     }
     return shapes;
   }
 
-  const OTHER_IDENTITY = { name: "a-completely-different-server", version: "9.9.9" };
+  const OTHER_IDENTITY = {
+    name: "a-completely-different-server",
+    version: "9.9.9",
+  };
 
-  function expectSameWire(before: Map<string, string[]>, after: Map<string, string[]>) {
+  function expectSameWire(
+    before: Map<string, string[]>,
+    after: Map<string, string[]>
+  ) {
     const differing = [...before.keys()].filter(
-      (check) => JSON.stringify(before.get(check)) !== JSON.stringify(after.get(check)),
+      (check) =>
+        JSON.stringify(before.get(check)) !== JSON.stringify(after.get(check))
     );
     expect(
       differing,
       differing
-        .map((check) => `${check}\n  before: ${before.get(check)!.join(" | ")}\n  after:  ${after.get(check)!.join(" | ")}`)
-        .join("\n"),
+        .map(
+          (check) =>
+            `${check}\n  before: ${before.get(check)!.join(" | ")}\n  after:  ${after.get(check)!.join(" | ")}`
+        )
+        .join("\n")
     ).toEqual([]);
   }
 
@@ -181,15 +220,19 @@ describe("server identity does not steer the client", () => {
     async () => {
       const fixture = createFixtureHandler();
       const plain: Handler = (request) => fixture.fetch(request);
+      let served = 0;
       const renamed = rewriting(plain, "server/discover", (body) => {
         const meta = body.result!._meta as Record<string, unknown>;
         meta[SERVER_INFO_KEY] = OTHER_IDENTITY;
+        served += 1;
       });
       const before = await wireShape(MODERN_CHECKS, "2026-07-28", plain);
       const after = await wireShape(MODERN_CHECKS, "2026-07-28", renamed);
+      // (control) The other identity really reached the client.
+      expect(served).toBeGreaterThan(0);
       expectSameWire(before, after);
     },
-    120_000,
+    120_000
   );
 
   ruleTest(
@@ -198,16 +241,22 @@ describe("server identity does not steer the client", () => {
     async () => {
       const fixture = createFixtureHandler();
       const plain: Handler = (request) => fixture.fetch(request);
+      let served = 0;
       const renamed = rewriting(plain, "initialize", (body) => {
         body.result!.serverInfo = OTHER_IDENTITY;
+        served += 1;
       });
       // The localhost security checks dial node:http and need a real port.
-      const checks = LEGACY_CHECKS.filter((id) => !id.startsWith("localhost-host-"));
+      const checks = LEGACY_CHECKS.filter(
+        (id) => !id.startsWith("localhost-host-")
+      );
       const before = await wireShape(checks, "2025-11-25", plain);
       const after = await wireShape(checks, "2025-11-25", renamed);
+      // (control) The other identity really reached the client.
+      expect(served).toBeGreaterThan(0);
       expectSameWire(before, after);
     },
-    120_000,
+    120_000
   );
 });
 
@@ -229,16 +278,20 @@ describe("unknown result types", () => {
     async () => {
       const fixture = createFixtureHandler();
       const { manager, connected } = await connectModern(
-        rewriting((request) => fixture.fetch(request), "server/discover", (body) => {
-          body.result!.resultType = "partial";
-        }),
+        rewriting(
+          (request) => fixture.fetch(request),
+          "server/discover",
+          (body) => {
+            body.result!.resultType = "partial";
+          }
+        )
       );
       try {
         await expect(connected).rejects.toThrow(/partial/);
       } finally {
         await manager.disconnectAllServers().catch(() => {});
       }
-    },
+    }
   );
 
   ruleTest(
@@ -247,9 +300,13 @@ describe("unknown result types", () => {
     async () => {
       const fixture = createFixtureHandler();
       const { manager, connected } = await connectModern(
-        rewriting((request) => fixture.fetch(request), "tools/list", (body) => {
-          body.result!.resultType = "partial";
-        }),
+        rewriting(
+          (request) => fixture.fetch(request),
+          "tools/list",
+          (body) => {
+            body.result!.resultType = "partial";
+          }
+        )
       );
       try {
         await connected;
@@ -257,9 +314,8 @@ describe("unknown result types", () => {
       } finally {
         await manager.disconnectAllServers().catch(() => {});
       }
-    },
+    }
   );
-
 });
 
 describe("telling a modern server from a legacy one", () => {
@@ -274,7 +330,7 @@ describe("telling a modern server from a legacy one", () => {
    * JSON-RPC method; any other HTTP method gets 405.
    */
   async function unpinnedConnect(
-    answer: (method: string | undefined, id: unknown) => Response,
+    answer: (method: string | undefined, id: unknown) => Response
   ): Promise<Sent[]> {
     const sent: Sent[] = [];
     const manager = new MCPClientManager();
@@ -285,11 +341,16 @@ describe("telling a modern server from a legacy one", () => {
           timeout: 5_000,
           baseFetch: async (input, init) => {
             const request = new Request(input, init);
-            const body = request.method === "POST"
-              ? await request.clone().json().catch(() => undefined)
-              : undefined;
+            const body =
+              request.method === "POST"
+                ? await request
+                    .clone()
+                    .json()
+                    .catch(() => undefined)
+                : undefined;
             sent.push({ httpMethod: request.method, body });
-            if (request.method !== "POST") return new Response(null, { status: 405 });
+            if (request.method !== "POST")
+              return new Response(null, { status: 405 });
             return answer(body?.method, body?.id);
           },
         })
@@ -312,7 +373,7 @@ describe("telling a modern server from a legacy one", () => {
           data: { supported, requested: "2026-07-28" },
         },
       },
-      { status: 400 },
+      { status: 400 }
     );
   }
 
@@ -327,17 +388,21 @@ describe("telling a modern server from a legacy one", () => {
           serverInfo: { name: "client-rules-scripted", version: "1" },
         },
       },
-      { headers: { "mcp-session-id": "session-1" } },
+      { headers: { "mcp-session-id": "session-1" } }
     );
 
   ruleTest(
     "C046",
     "a 400 whose body is a modern error is read, and the client does not fall back to initialize",
     async () => {
-      const sent = await unpinnedConnect((method, id) => versionRefusal(id, ["2099-01-01"]));
+      const sent = await unpinnedConnect((method, id) =>
+        versionRefusal(id, ["2099-01-01"])
+      );
       expect(sent[0]?.body?.method).toBe("server/discover");
-      expect(sent.filter((request) => request.body?.method === "initialize")).toEqual([]);
-    },
+      expect(
+        sent.filter((request) => request.body?.method === "initialize")
+      ).toEqual([]);
+    }
   );
 
   ruleTest(
@@ -354,24 +419,32 @@ describe("telling a modern server from a legacy one", () => {
         await server.stop();
       }
       const methods = received.map(
-        (record) => (record.body as { method?: string } | undefined)?.method ?? record.method,
+        (record) =>
+          (record.body as { method?: string } | undefined)?.method ??
+          record.method
       );
       // The modern probe went first, got the legacy server's 400, and the
       // client then fell back to initialize.
       expect(methods[0]).toBe("server/discover");
       expect(methods).toContain("initialize");
-    },
+    }
   );
 
   ruleTest(
     "C050",
     "after a modern version error with no shared version, the client falls back to nothing",
     async () => {
-      const sent = await unpinnedConnect((method, id) => versionRefusal(id, ["2099-01-01"]));
+      const sent = await unpinnedConnect((method, id) =>
+        versionRefusal(id, ["2099-01-01"])
+      );
       // Neither the 2025 handshake nor the old HTTP+SSE transport.
-      expect(sent.filter((request) => request.body?.method === "initialize")).toEqual([]);
-      expect(sent.filter((request) => request.httpMethod === "GET")).toEqual([]);
-    },
+      expect(
+        sent.filter((request) => request.body?.method === "initialize")
+      ).toEqual([]);
+      expect(sent.filter((request) => request.httpMethod === "GET")).toEqual(
+        []
+      );
+    }
   );
 
   ruleTest(
@@ -383,11 +456,13 @@ describe("telling a modern server from a legacy one", () => {
           ? versionRefusal(id, ["2099-01-01", "2025-11-25"])
           : method === "initialize"
             ? LEGACY_INITIALIZE_ANSWER(id)
-            : new Response(null, { status: 202 }),
+            : new Response(null, { status: 202 })
       );
-      const retry = sent.find((request) => request.body?.method === "initialize");
+      const retry = sent.find(
+        (request) => request.body?.method === "initialize"
+      );
       expect(retry?.body?.params?.protocolVersion).toBe("2025-11-25");
-    },
+    }
   );
 
   ruleTest(
@@ -400,7 +475,9 @@ describe("telling a modern server from a legacy one", () => {
       });
       let legacyStatus: string | undefined;
       try {
-        legacyStatus = (await runOneCheck("tools-list", { serverUrl: legacy.url })).check?.status;
+        legacyStatus = (
+          await runOneCheck("tools-list", { serverUrl: legacy.url })
+        ).check?.status;
       } finally {
         await legacy.stop();
       }
@@ -415,16 +492,17 @@ describe("telling a modern server from a legacy one", () => {
       expect(legacyStatus).toBe("passed");
       expect(modern.result.protocolVersion).toBe("2026-07-28");
       expect(modern.check?.status).toBe("passed");
-    },
+    }
   );
 
   ruleTest(
     "C053",
     "a 404 with no JSON-RPC body is treated as an old HTTP+SSE server: the GET is tried",
     async () => {
-      const sent = await unpinnedConnect(() => new Response("Not Found", { status: 404 }));
+      const sent = await unpinnedConnect(
+        () => new Response("Not Found", { status: 404 })
+      );
       expect(sent.some((request) => request.httpMethod === "GET")).toBe(true);
-    },
+    }
   );
 });
-

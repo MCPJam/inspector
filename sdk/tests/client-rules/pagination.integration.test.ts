@@ -37,42 +37,57 @@ function page(cursor: unknown): { names: string[]; nextCursor?: string } {
   if (index < 0) {
     throw new ProtocolError(
       ProtocolErrorCode.InvalidParams,
-      `Unknown cursor ${JSON.stringify(cursor)}`,
+      `Unknown cursor ${JSON.stringify(cursor)}`
     );
   }
   const nextCursor = CURSORS[index + 1];
-  return { names: PAGES[index]!, ...(nextCursor === undefined ? {} : { nextCursor }) };
+  return {
+    names: PAGES[index]!,
+    ...(nextCursor === undefined ? {} : { nextCursor }),
+  };
 }
 
 function buildOddPagesServer(): Server {
   const server = new Server(
     { name: "client-rules-odd-pages", version: "1.0.0" },
-    { capabilities: { tools: {}, prompts: {}, resources: {} } },
+    { capabilities: { tools: {}, prompts: {}, resources: {} } }
   );
-  server.setRequestHandler("tools/list", (request: { params?: { cursor?: unknown } }) => {
-    const { names, nextCursor } = page(request?.params?.cursor);
-    return {
-      tools: names.map((name) => ({
-        name: `tool-${name}`,
-        inputSchema: { type: "object" as const, properties: {} },
-      })),
-      ...(nextCursor === undefined ? {} : { nextCursor }),
-    };
-  });
-  server.setRequestHandler("prompts/list", (request: { params?: { cursor?: unknown } }) => {
-    const { names, nextCursor } = page(request?.params?.cursor);
-    return {
-      prompts: names.map((name) => ({ name: `prompt-${name}` })),
-      ...(nextCursor === undefined ? {} : { nextCursor }),
-    };
-  });
-  server.setRequestHandler("resources/list", (request: { params?: { cursor?: unknown } }) => {
-    const { names, nextCursor } = page(request?.params?.cursor);
-    return {
-      resources: names.map((name) => ({ uri: `test://${name}`, name: `resource-${name}` })),
-      ...(nextCursor === undefined ? {} : { nextCursor }),
-    };
-  });
+  server.setRequestHandler(
+    "tools/list",
+    (request: { params?: { cursor?: unknown } }) => {
+      const { names, nextCursor } = page(request?.params?.cursor);
+      return {
+        tools: names.map((name) => ({
+          name: `tool-${name}`,
+          inputSchema: { type: "object" as const, properties: {} },
+        })),
+        ...(nextCursor === undefined ? {} : { nextCursor }),
+      };
+    }
+  );
+  server.setRequestHandler(
+    "prompts/list",
+    (request: { params?: { cursor?: unknown } }) => {
+      const { names, nextCursor } = page(request?.params?.cursor);
+      return {
+        prompts: names.map((name) => ({ name: `prompt-${name}` })),
+        ...(nextCursor === undefined ? {} : { nextCursor }),
+      };
+    }
+  );
+  server.setRequestHandler(
+    "resources/list",
+    (request: { params?: { cursor?: unknown } }) => {
+      const { names, nextCursor } = page(request?.params?.cursor);
+      return {
+        resources: names.map((name) => ({
+          uri: `test://${name}`,
+          name: `resource-${name}`,
+        })),
+        ...(nextCursor === undefined ? {} : { nextCursor }),
+      };
+    }
+  );
   return server;
 }
 
@@ -87,7 +102,11 @@ async function listEverything(era: (typeof ERAS)[number]) {
     await manager.connectToServer("odd", {
       url: "http://localhost/mcp",
       mcpProtocolVersion: era,
-      baseFetch: recordingFetch((request) => handler.fetch(request), sent, () => era),
+      baseFetch: recordingFetch(
+        (request) => handler.fetch(request),
+        sent,
+        () => era
+      ),
       timeout: 10_000,
     });
     const tools = await manager.listTools("odd");
@@ -125,7 +144,7 @@ describe.each(ERAS)("the official client on %s", (era) => {
       for (const method of ["tools/list", "prompts/list", "resources/list"]) {
         expect(cursorsSent(sent, method), method).toEqual(CURSORS);
       }
-    },
+    }
   );
 
   ruleTest(
@@ -137,7 +156,7 @@ describe.each(ERAS)("the official client on %s", (era) => {
       const { tools, resources } = await listEverything(era);
       expect(tools).toEqual(ALL_ITEMS.map((name) => `tool-${name}`));
       expect(resources).toEqual(ALL_ITEMS.map((name) => `resource-${name}`));
-    },
+    }
   );
 
   ruleTest("C019", "walks a long prompt list to the end", async () => {
@@ -153,7 +172,7 @@ describe.each(ERAS)("the official client on %s", (era) => {
       for (const method of ["tools/list", "prompts/list", "resources/list"]) {
         expect(cursorsSent(sent, method), method).toHaveLength(PAGES.length);
       }
-    },
+    }
   );
 });
 
@@ -164,12 +183,17 @@ describe("the raw modern tools walk the conformance checks use", () => {
     await runOneCheck(check, {
       serverUrl: "http://localhost/mcp",
       protocolVersion: "2026-07-28",
-      fetchFn: recordingFetch((request) => handler.fetch(request), sent, () => check),
+      fetchFn: recordingFetch(
+        (request) => handler.fetch(request),
+        sent,
+        () => check
+      ),
     });
     // Only the raw probes' own walk: the official client's ids are small integers.
     return sent.filter(
       (request) =>
-        rpcMethodOf(request) === "tools/list" && Number(rpcOf(request)!.id) >= 7000,
+        rpcMethodOf(request) === "tools/list" &&
+        Number(rpcOf(request)!.id) >= 7000
     );
   }
 
@@ -178,8 +202,10 @@ describe("the raw modern tools walk the conformance checks use", () => {
     "the raw walk sends every cursor back exactly as the server wrote it",
     async () => {
       const walk = await walkWithCheck("tools-x-mcp-header-declarations-valid");
-      expect(walk.map((request) => rpcOf(request)!.params?.cursor)).toEqual(CURSORS);
-    },
+      expect(walk.map((request) => rpcOf(request)!.params?.cursor)).toEqual(
+        CURSORS
+      );
+    }
   );
 
   ruleTest(
@@ -188,6 +214,6 @@ describe("the raw modern tools walk the conformance checks use", () => {
     async () => {
       const walk = await walkWithCheck("tools-x-mcp-header-declarations-valid");
       expect(walk).toHaveLength(PAGES.length);
-    },
+    }
   );
 });

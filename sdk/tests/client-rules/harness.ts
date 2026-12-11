@@ -19,8 +19,11 @@
  * sends is recorded and tagged with the check that sent it, and the test
  * asserts that no check breaks the rule (`expectNoViolations`).
  *
- * Rules MCPJam breaks today have no test here (see `BROKEN_TODAY` in
- * `rules-coverage.unit.test.ts`); their tests come back once they are fixed.
+ * Rules MCPJam breaks have no test of the broken behavior here. They are
+ * listed in `rules-coverage.unit.test.ts`, each as a todo: `BROKEN_TODAY` (no
+ * passing test at all), `BROKEN_ON_ANOTHER_PATH` (only the path that works is
+ * tested) and `DELIBERATE_DEVIATIONS` (MCPJam departs from the rule on
+ * purpose). Their tests come back once each is fixed.
  * `rules-coverage.unit.test.ts` reads these files and fails if any other rule
  * in the catalog is not accounted for, or a rule has no spec level.
  */
@@ -28,6 +31,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import { expect, it, type TestContext } from "vitest";
 import {
   MCPConformanceTest,
@@ -55,16 +59,14 @@ export function ruleName(id: ClientRuleId, label: string): string {
 
 type TestBody = (context: TestContext) => unknown;
 
-function ruleTestImpl(
+export function ruleTest(
   id: ClientRuleId,
   label: string,
   fn: TestBody,
-  timeout?: number,
+  timeout?: number
 ): void {
   it(ruleName(id, label), fn, timeout);
 }
-
-export const ruleTest = ruleTestImpl;
 
 /**
  * Skip the running test with "not exercised" when the setup did not make the
@@ -74,23 +76,87 @@ export const ruleTest = ruleTestImpl;
 export function exercised(
   context: TestContext,
   happened: boolean,
-  what: string,
+  what: string
 ): void {
   context.skip(!happened, `not exercised: ${what}`);
 }
 
-/** `file` is relative to the sdk folder; `testName` must open a test title in it. */
+/** One call in a test file, as the TypeScript parser sees it. */
+export interface DeclaredCall {
+  /** `it`, `test`, `ruleTest`, `coveredBy`, `mayRule`, … (`.each(…)` counts as its base). */
+  callee: string;
+  /** The first argument's text; for a template literal, the text before its first `${}`. */
+  title: string;
+  /** False for a template literal with substitutions: `title` is only its start. */
+  exact: boolean;
+}
+
+/**
+ * The calls a file really makes whose first argument is a string. Comments,
+ * other string literals and skipped or todo tests (`it.skip`, `it.todo`) do
+ * not count.
+ */
+export function declaredCalls(
+  source: string,
+  file = "test.ts"
+): DeclaredCall[] {
+  const sourceFile = ts.createSourceFile(
+    file,
+    source,
+    ts.ScriptTarget.Latest,
+    true
+  );
+  const calls: DeclaredCall[] = [];
+  const calleeOf = (expression: ts.Expression): string | undefined => {
+    if (ts.isIdentifier(expression)) return expression.text;
+    // it.each([...])("title", …)
+    if (ts.isCallExpression(expression)) return calleeOf(expression.expression);
+    if (ts.isPropertyAccessExpression(expression)) {
+      const member = expression.name.text;
+      if (member === "skip" || member === "todo") return undefined;
+      return calleeOf(expression.expression);
+    }
+    return undefined;
+  };
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node)) {
+      const callee = calleeOf(node.expression);
+      const first = node.arguments[0];
+      if (callee && first) {
+        if (
+          ts.isStringLiteral(first) ||
+          ts.isNoSubstitutionTemplateLiteral(first)
+        ) {
+          calls.push({ callee, title: first.text, exact: true });
+        } else if (ts.isTemplateExpression(first)) {
+          calls.push({ callee, title: first.head.text, exact: false });
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return calls;
+}
+
+/** `file` is relative to the sdk folder; `testName` must be the title of an `it` or `test` call in it. */
 export function coveredBy(
   id: ClientRuleId,
   file: string,
-  testName: string,
+  testName: string
 ): void {
   it(`${ruleName(id, "is proven by an existing test")}: ${file} › ${testName}`, () => {
-    // The title must open a string literal outside a comment.
-    const source = withoutCommentLines(readFileSync(resolve(SDK_ROOT, file), "utf8"));
+    const declared = declaredCalls(
+      readFileSync(resolve(SDK_ROOT, file), "utf8"),
+      file
+    ).filter((call) => call.callee === "it" || call.callee === "test");
     expect(
-      ["\"", "'", "`"].some((quote) => source.includes(`${quote}${testName}`)),
-      `${file} no longer declares the test "${testName}"`,
+      declared.some((call) =>
+        call.exact
+          ? call.title === testName
+          : call.title.length > 0 && testName.startsWith(call.title)
+      ),
+      `${file} no longer declares the test "${testName}"`
     ).toBe(true);
   });
 }
@@ -119,9 +185,8 @@ export interface WireRequest {
   body?: unknown;
   startedAt: number;
   /**
-   * When the exchange ended. Server-side records: when the response finished
-   * or the connection closed. Fetch-side records: when the response headers
-   * arrived (a streamed body may run on).
+   * Fetch-side only: when the exchange ended. For a streamed (SSE) answer,
+   * when the stream ended or was closed; otherwise when the answer arrived.
    */
   endedAt?: number;
   /** For an `initialize` that opened a session: the id the server minted. */
@@ -129,8 +194,10 @@ export interface WireRequest {
   responseContentType?: string;
   /** Fetch-side only: the parsed body of a JSON (not streamed) response. */
   responseJson?: unknown;
-  /** Fetch-side only: when the client aborted the request (closed the stream). */
+  /** Fetch-side only: when the client aborted the request. */
   abortedAt?: number;
+  /** Fetch-side only: when the client cancelled a streamed answer it was reading. */
+  cancelledAt?: number;
 }
 
 export interface JsonRpcView {
@@ -143,7 +210,8 @@ export interface JsonRpcView {
 /** The JSON-RPC message a request carried, or undefined for none (or a batch). */
 export function rpcOf(request: WireRequest): JsonRpcView | undefined {
   const body = request.body;
-  if (!body || typeof body !== "object" || Array.isArray(body)) return undefined;
+  if (!body || typeof body !== "object" || Array.isArray(body))
+    return undefined;
   const message = body as Record<string, unknown>;
   return {
     method: typeof message.method === "string" ? message.method : undefined,
@@ -172,7 +240,7 @@ export function isRpcRequest(request: WireRequest): boolean {
  */
 export function violationsByCheck<T extends { check: string }>(
   items: readonly T[],
-  judge: (item: T) => string | undefined,
+  judge: (item: T) => string | undefined
 ): Map<string, string> {
   const found = new Map<string, string>();
   for (const item of items) {
@@ -187,20 +255,12 @@ export function violationsByCheck<T extends { check: string }>(
 export function expectNoViolations(found: Map<string, string>): void {
   expect(
     [...found.keys()].sort(),
-    `breaking checks, one example each:\n${JSON.stringify(Object.fromEntries(found), null, 2)}`,
+    `breaking checks, one example each:\n${JSON.stringify(Object.fromEntries(found), null, 2)}`
   ).toEqual([]);
 }
 
-/** The source with comment lines dropped, so a title or call inside a comment does not count. */
-export function withoutCommentLines(source: string): string {
-  return source
-    .split("\n")
-    .filter((line) => !/^\s*(\/\/|\/\*|\*)/.test(line))
-    .join("\n");
-}
-
 function headersToRecord(
-  headers: Headers | ConformanceMockRequest["headers"],
+  headers: Headers | ConformanceMockRequest["headers"]
 ): Record<string, string> {
   const out: Record<string, string> = {};
   if (headers instanceof Headers) {
@@ -261,7 +321,7 @@ export interface CheckRun {
 /** Run one check through the real conformance runner. */
 export async function runOneCheck(
   checkId: string,
-  config: Omit<MCPConformanceConfig, "checkIds">,
+  config: Omit<MCPConformanceConfig, "checkIds">
 ): Promise<CheckRun> {
   const result = await new MCPConformanceTest({
     readinessIds: [],
@@ -295,9 +355,15 @@ export async function buildLegacyCorpus(
   checks: readonly string[],
   options: {
     protocolVersion?: MCPConformanceConfig["protocolVersion"];
-    server?: Omit<Parameters<typeof startConformanceMockServer>[0] & object, "onRequest">;
-    config?: Omit<MCPConformanceConfig, "checkIds" | "serverUrl" | "protocolVersion">;
-  } = {},
+    server?: Omit<
+      Parameters<typeof startConformanceMockServer>[0] & object,
+      "onRequest"
+    >;
+    config?: Omit<
+      MCPConformanceConfig,
+      "checkIds" | "serverUrl" | "protocolVersion"
+    >;
+  } = {}
 ): Promise<LegacyCorpus> {
   const received: Array<{ check: string; record: ConformanceMockRequest }> = [];
   let current = "";
@@ -317,7 +383,7 @@ export async function buildLegacyCorpus(
             ? { protocolVersion: options.protocolVersion }
             : {}),
           ...options.config,
-        }),
+        })
       );
     }
     current = "";
@@ -339,7 +405,6 @@ export async function buildLegacyCorpus(
         headers,
         body: record.body,
         startedAt: record.startedAt,
-        endedAt: record.endedAt,
         mintedSessionId: record.mintedSessionId,
         responseContentType: record.responseContentType,
       };
@@ -357,7 +422,7 @@ export async function buildLegacyCorpus(
 export function recordingFetch(
   inner: (request: Request) => Promise<Response>,
   sink: WireRequest[],
-  check: () => string,
+  check: () => string
 ): typeof fetch {
   return async (input, init) => {
     const request = new Request(input, init);
@@ -376,23 +441,93 @@ export function recordingFetch(
       () => {
         entry.abortedAt = performance.now();
       },
-      { once: true },
+      { once: true }
     );
+    let response: Response;
     try {
-      const response = await inner(request);
-      entry.responseContentType =
-        response.headers.get("content-type") ?? undefined;
-      if (entry.responseContentType?.includes("application/json")) {
-        entry.responseJson = await response
-          .clone()
-          .json()
-          .catch(() => undefined);
-      }
-      return response;
-    } finally {
+      response = await inner(request);
+    } catch (error) {
       entry.endedAt = performance.now();
+      throw error;
     }
+    entry.responseContentType =
+      response.headers.get("content-type") ?? undefined;
+    if (entry.responseContentType?.includes("application/json")) {
+      entry.responseJson = await response
+        .clone()
+        .json()
+        .catch(() => undefined);
+    }
+    if (
+      !entry.responseContentType?.includes("text/event-stream") ||
+      !response.body
+    ) {
+      entry.endedAt = performance.now();
+      return response;
+    }
+    // A streamed answer is still outstanding until its stream ends, so follow
+    // the body: note when it ends, and whether the client closed it.
+    const reader = response.body.getReader();
+    const finish = () => {
+      entry.endedAt ??= performance.now();
+    };
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        try {
+          const { done, value } = await reader.read();
+          if (done) {
+            finish();
+            controller.close();
+          } else {
+            controller.enqueue(value);
+          }
+        } catch (error) {
+          finish();
+          controller.error(error);
+        }
+      },
+      async cancel(reason) {
+        entry.cancelledAt = performance.now();
+        finish();
+        await reader.cancel(reason);
+      },
+    });
+    return new Response(body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    });
   };
+}
+
+/**
+ * C029: the POST body is exactly one JSON-RPC message. 2025-11-25 allows a
+ * request, notification or response; 2026-07-28 only a request or notification.
+ */
+export function judgeOneMessage(
+  request: WireRequest,
+  allowResponses: boolean
+): string | undefined {
+  const body = request.body;
+  if (Array.isArray(body)) return "sent a JSON array (batch)";
+  if (!body || typeof body !== "object") {
+    return body === undefined
+      ? "sent no JSON-RPC message"
+      : `sent ${JSON.stringify(body).slice(0, 40)}`;
+  }
+  const message = body as Record<string, unknown>;
+  if (message.jsonrpc !== "2.0") return "not a JSON-RPC 2.0 message";
+  if (typeof message.method === "string") return undefined;
+  const isResponse =
+    "id" in message && ("result" in message || "error" in message);
+  if (isResponse)
+    return allowResponses ? undefined : "sent a JSON-RPC response";
+  return "not a request, notification or response";
+}
+
+/** The client closed this streamed request itself: it aborted it or cancelled its stream. */
+export function closedByClient(request: WireRequest): boolean {
+  return request.abortedAt !== undefined || request.cancelledAt !== undefined;
 }
 
 export interface FetchCorpus {
@@ -404,7 +539,7 @@ export interface FetchCorpus {
 export async function buildFetchCorpus(
   checks: readonly string[],
   handler: { fetch: (request: Request) => Promise<Response> },
-  config: Omit<MCPConformanceConfig, "checkIds" | "serverUrl" | "fetchFn">,
+  config: Omit<MCPConformanceConfig, "checkIds" | "serverUrl" | "fetchFn">
 ): Promise<FetchCorpus> {
   const requests: WireRequest[] = [];
   const runs = new Map<string, CheckRun>();
@@ -413,9 +548,13 @@ export async function buildFetchCorpus(
       check,
       await runOneCheck(check, {
         serverUrl: "http://localhost/mcp",
-        fetchFn: recordingFetch((request) => handler.fetch(request), requests, () => check),
+        fetchFn: recordingFetch(
+          (request) => handler.fetch(request),
+          requests,
+          () => check
+        ),
         ...config,
-      }),
+      })
     );
   }
   return { requests, runs };

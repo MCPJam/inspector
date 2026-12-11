@@ -122,12 +122,8 @@ export const CLIENT_RULES = {
   C006: {
     keyword: "schema only",
     text: "logging/setLevel is a request from the client to the server, with a required level.",
-    spec: [
-      "https://modelcontextprotocol.io/specification/2025-11-25/schema",
-    ],
-    checks: [
-      "logging-set-level",
-    ],
+    spec: ["https://modelcontextprotocol.io/specification/2025-11-25/schema"],
+    checks: ["logging-set-level"],
   },
   C007: {
     keyword: "MAY",
@@ -135,9 +131,7 @@ export const CLIENT_RULES = {
     spec: [
       "https://modelcontextprotocol.io/specification/2025-11-25/server/utilities/logging#setting-log-level",
     ],
-    checks: [
-      "logging-set-level",
-    ],
+    checks: ["logging-set-level"],
   },
   C008: {
     keyword: "MUST",
@@ -163,9 +157,7 @@ export const CLIENT_RULES = {
       "https://modelcontextprotocol.io/specification/2025-11-25/server/utilities/completion#requesting-completions",
       "https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/completion#requesting-completions",
     ],
-    checks: [
-      "completion-complete",
-    ],
+    checks: ["completion-complete"],
   },
   C011: {
     keyword: "MAY",
@@ -693,10 +685,7 @@ export const CLIENT_RULES = {
     spec: [
       "https://modelcontextprotocol.io/specification/2026-07-28/server/discover#discoverresult",
     ],
-    checks: [
-      "modern-client-handshake",
-      "modern-server-discover",
-    ],
+    checks: ["modern-client-handshake", "modern-server-discover"],
   },
   C036: {
     keyword: "MUST",
@@ -839,9 +828,7 @@ export const CLIENT_RULES = {
     spec: [
       "https://modelcontextprotocol.io/specification/2026-07-28/basic#error-codes",
     ],
-    checks: [
-      "modern-resource-not-found-invalid-params",
-    ],
+    checks: ["modern-resource-not-found-invalid-params"],
   },
   C056: {
     keyword: "SHOULD",
@@ -851,9 +838,7 @@ export const CLIENT_RULES = {
       "https://modelcontextprotocol.io/specification/2025-11-25/server/tools#output-schema",
       "https://modelcontextprotocol.io/specification/2026-07-28/server/tools#output-schema",
     ],
-    checks: [
-      "modern-tool-output-schema-conformant",
-    ],
+    checks: ["modern-tool-output-schema-conformant"],
   },
   C057: {
     keyword: "SHOULD",
@@ -874,9 +859,7 @@ export const CLIENT_RULES = {
       "https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/logging#per-request-log-level",
       "https://modelcontextprotocol.io/specification/2026-07-28/schema",
     ],
-    checks: [
-      "modern-logs-require-log-level",
-    ],
+    checks: ["modern-logs-require-log-level"],
   },
   C060: {
     keyword: "none",
@@ -921,9 +904,7 @@ export const CLIENT_RULES = {
     spec: [
       "https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/subscriptions#graceful-closure",
     ],
-    checks: [
-      "modern-subscription-graceful-close",
-    ],
+    checks: ["modern-subscription-graceful-close"],
   },
   C064: {
     keyword: "MUST NOT",
@@ -1182,9 +1163,7 @@ export const CLIENT_RULES = {
     spec: [
       "https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning#extension-negotiation",
     ],
-    checks: [
-      "tasks-wire-resolvable",
-    ],
+    checks: ["tasks-wire-resolvable"],
   },
   C077: {
     keyword: "SHOULD NOT",
@@ -1192,10 +1171,7 @@ export const CLIENT_RULES = {
     spec: [
       "https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/tasks#capability-negotiation",
     ],
-    checks: [
-      "tasks-declaration-hygiene",
-      "tasks-wire-resolvable",
-    ],
+    checks: ["tasks-declaration-hygiene", "tasks-wire-resolvable"],
   },
   C078: {
     keyword: "none",
@@ -1217,9 +1193,7 @@ export const CLIENT_RULES = {
     spec: [
       "https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/tasks#tool-level-negotiation",
     ],
-    checks: [
-      "tasks-declaration-hygiene",
-    ],
+    checks: ["tasks-declaration-hygiene"],
   },
   C080: {
     keyword: "SHOULD",
@@ -1329,10 +1303,7 @@ export const CLIENT_RULES = {
     spec: [
       "https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/tasks#getting-tasks",
     ],
-    checks: [
-      "tasks-inline-result",
-      "tasks-ttl-shape",
-    ],
+    checks: ["tasks-inline-result", "tasks-ttl-shape"],
   },
   C089: {
     keyword: "none",
@@ -1376,10 +1347,7 @@ export const CLIENT_RULES = {
     spec: [
       "https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/tasks#getting-tasks",
     ],
-    checks: [
-      "tasks-inline-result",
-      "tasks-ttl-shape",
-    ],
+    checks: ["tasks-inline-result", "tasks-ttl-shape"],
   },
   C092: {
     keyword: "SHOULD",
@@ -1419,10 +1387,7 @@ export const CLIENT_RULES = {
     spec: [
       "https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/tasks#getting-tasks",
     ],
-    checks: [
-      "tasks-inline-result",
-      "tasks-ttl-shape",
-    ],
+    checks: ["tasks-inline-result", "tasks-ttl-shape"],
   },
   C096: {
     keyword: "SHOULD",
@@ -1432,9 +1397,7 @@ export const CLIENT_RULES = {
       "https://github.com/modelcontextprotocol/conformance/blob/96a6f9478b7f2e125cf0360a213383cf57533893/src/seps/sep-2663.yaml#L178",
       "https://github.com/modelcontextprotocol/ext-tasks/blob/cc9aaac1047a9440b07486e38f37060bbebeef4c/specification/2026-07-28/tasks.md#L342",
     ],
-    checks: [
-      "tasks-update-ack-shape",
-    ],
+    checks: ["tasks-update-ack-shape"],
   },
   C097: {
     keyword: "MUST",
@@ -1442,9 +1405,7 @@ export const CLIENT_RULES = {
     spec: [
       "https://github.com/modelcontextprotocol/ext-tasks/blob/cc9aaac1047a9440b07486e38f37060bbebeef4c/specification/2026-07-28/tasks.md#L312",
     ],
-    checks: [
-      "tasks-update-ack-shape",
-    ],
+    checks: ["tasks-update-ack-shape"],
   },
   C098: {
     keyword: "SHOULD",
@@ -1455,9 +1416,7 @@ export const CLIENT_RULES = {
       "https://github.com/modelcontextprotocol/ext-tasks/blob/cc9aaac1047a9440b07486e38f37060bbebeef4c/specification/2026-07-28/tasks.md#L324",
       "https://github.com/modelcontextprotocol/conformance/blob/96a6f9478b7f2e125cf0360a213383cf57533893/src/seps/sep-2663.yaml#L184",
     ],
-    checks: [
-      "tasks-update-ack-shape",
-    ],
+    checks: ["tasks-update-ack-shape"],
   },
   C101: {
     keyword: "MUST",
@@ -1507,9 +1466,7 @@ export const CLIENT_RULES = {
       "https://github.com/modelcontextprotocol/conformance/blob/96a6f9478b7f2e125cf0360a213383cf57533893/src/seps/sep-2663.yaml#L83",
       "https://github.com/modelcontextprotocol/ext-tasks/blob/cc9aaac1047a9440b07486e38f37060bbebeef4c/specification/2026-07-28/tasks.md#L383",
     ],
-    checks: [
-      "tasks-cancel-ack-shape",
-    ],
+    checks: ["tasks-cancel-ack-shape"],
   },
   C106: {
     keyword: "MAY",
@@ -1517,19 +1474,13 @@ export const CLIENT_RULES = {
     spec: [
       "https://github.com/modelcontextprotocol/ext-tasks/blob/cc9aaac1047a9440b07486e38f37060bbebeef4c/specification/2026-07-28/tasks.md#L324",
     ],
-    checks: [
-      "tasks-cancel-ack-shape",
-    ],
+    checks: ["tasks-cancel-ack-shape"],
   },
   C196: {
     keyword: "none",
     text: "The client rejects a callback whose state differs from the state it sent.",
-    spec: [
-      "https://www.rfc-editor.org/rfc/rfc6749.html#section-10.12",
-    ],
-    checks: [
-      "received_authorization_code",
-    ],
+    spec: ["https://www.rfc-editor.org/rfc/rfc6749.html#section-10.12"],
+    checks: ["received_authorization_code"],
   },
   C197: {
     keyword: "MUST",
@@ -1537,9 +1488,7 @@ export const CLIENT_RULES = {
     spec: [
       "https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations#authorization-code-protection",
     ],
-    checks: [
-      "request_authorization_server_metadata",
-    ],
+    checks: ["request_authorization_server_metadata"],
   },
   C198: {
     keyword: "MUST NOT",
@@ -1548,9 +1497,7 @@ export const CLIENT_RULES = {
       "https://www.rfc-editor.org/rfc/rfc9728.html#section-3.3",
       "https://github.com/MCPJam/inspector/blob/626bcd0d36e63e4b3f67828f84aa12693154744c/sdk/src/oauth/state-machines/shared/resource-indicator.ts#L57",
     ],
-    checks: [
-      "received_resource_metadata",
-    ],
+    checks: ["received_resource_metadata"],
   },
   C199: {
     keyword: "MUST",
@@ -1558,9 +1505,7 @@ export const CLIENT_RULES = {
     spec: [
       "https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration#client-id-metadata-documents",
     ],
-    checks: [
-      "cimd_metadata_response",
-    ],
+    checks: ["cimd_metadata_response"],
   },
   C201: {
     keyword: "none",
@@ -1568,9 +1513,7 @@ export const CLIENT_RULES = {
     spec: [
       "https://github.com/modelcontextprotocol/ext-events/blob/c77b84395eff0ae32f53b0516c2214fe276ed050/specification/beta/events/events.mdx#L92",
     ],
-    checks: [
-      "events-list-shape",
-    ],
+    checks: ["events-list-shape"],
   },
   C202: {
     keyword: "MUST NOT",
@@ -1578,9 +1521,7 @@ export const CLIENT_RULES = {
     spec: [
       "https://github.com/modelcontextprotocol/ext-events/blob/c77b84395eff0ae32f53b0516c2214fe276ed050/specification/beta/events/events.mdx#L78",
     ],
-    checks: [
-      "events-list-shape",
-    ],
+    checks: ["events-list-shape"],
   },
   C203: {
     keyword: "none",
@@ -1588,9 +1529,7 @@ export const CLIENT_RULES = {
     spec: [
       "https://github.com/modelcontextprotocol/ext-events/blob/c77b84395eff0ae32f53b0516c2214fe276ed050/specification/beta/events/events.mdx#L281",
     ],
-    checks: [
-      "events-poll-null-cursor",
-    ],
+    checks: ["events-poll-null-cursor"],
   },
   C204: {
     keyword: "REQUIRED",
@@ -1622,9 +1561,7 @@ export const CLIENT_RULES = {
     spec: [
       "https://github.com/modelcontextprotocol/ext-events/blob/c77b84395eff0ae32f53b0516c2214fe276ed050/specification/beta/events/events.mdx#L626",
     ],
-    checks: [
-      "events-delivery-signature",
-    ],
+    checks: ["events-delivery-signature"],
   },
   C207: {
     keyword: "MUST",
@@ -1633,9 +1570,7 @@ export const CLIENT_RULES = {
       "https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/subscriptions",
       "https://github.com/modelcontextprotocol/ext-events/blob/c77b84395eff0ae32f53b0516c2214fe276ed050/specification/beta/events/events.mdx#L365",
     ],
-    checks: [
-      "events-push-heartbeat",
-    ],
+    checks: ["events-push-heartbeat"],
   },
   C261: {
     keyword: "SHOULD",
@@ -1661,8 +1596,7 @@ export const CLIENT_RULES = {
       "https://github.com/modelcontextprotocol/ext-events/blob/c77b84395eff0ae32f53b0516c2214fe276ed050/specification/beta/events/events.mdx#L628",
       "https://github.com/MCPJam/inspector/blob/626bcd0d36e63e4b3f67828f84aa12693154744c/sdk/src/events/standard-webhooks.ts#L189",
     ],
-    checks: [
-    ],
+    checks: [],
   },
 } as const satisfies Record<string, ClientRule>;
 

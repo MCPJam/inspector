@@ -25,8 +25,11 @@ function toolServer(tools: unknown[], result: unknown = { content: [] }) {
   return createMcpHandler(() => {
     const server = new Server(
       { name: "client-rules-tools", version: "1.0.0" },
-      { capabilities: { tools: {} } },
+      { capabilities: { tools: {} } }
     );
+    // The tools and results here are built to break the schema on purpose
+    // (bad input schemas, bad structuredContent), so they cannot be typed as
+    // the valid results the handler type asks for.
     server.setRequestHandler("tools/list", () => ({ tools }) as never);
     server.setRequestHandler("tools/call", () => result as never);
     return server;
@@ -35,7 +38,7 @@ function toolServer(tools: unknown[], result: unknown = { content: [] }) {
 
 async function connect(
   handler: ReturnType<typeof toolServer>,
-  era: "2025-11-25" | "2026-07-28",
+  era: "2025-11-25" | "2026-07-28"
 ): Promise<MCPClientManager> {
   const manager = new MCPClientManager();
   await manager.connectToServer("tools", {
@@ -53,24 +56,32 @@ describe.each([
 ] as const)("dialects, %s validator", (_name, Validator) => {
   // Each schema uses a keyword only its own dialect knows. A validator that
   // used the other dialect would ignore the keyword and accept { a: 1 }.
-  ruleTest("C016", "validates a schema that declares draft-07 by draft-07", () => {
-    const validate = new Validator().getValidator({
-      $schema: "http://json-schema.org/draft-07/schema#",
-      type: "object",
-      dependencies: { a: ["b"] },
-    });
-    expect(validate({ a: 1, b: 2 }).valid).toBe(true);
-    expect(validate({ a: 1 }).valid).toBe(false);
-  });
+  ruleTest(
+    "C016",
+    "validates a schema that declares draft-07 by draft-07",
+    () => {
+      const validate = new Validator().getValidator({
+        $schema: "http://json-schema.org/draft-07/schema#",
+        type: "object",
+        dependencies: { a: ["b"] },
+      });
+      expect(validate({ a: 1, b: 2 }).valid).toBe(true);
+      expect(validate({ a: 1 }).valid).toBe(false);
+    }
+  );
 
-  ruleTest("C016", "validates a schema with no $schema by the default, 2020-12", () => {
-    const validate = new Validator().getValidator({
-      type: "object",
-      dependentRequired: { a: ["b"] },
-    });
-    expect(validate({ a: 1, b: 2 }).valid).toBe(true);
-    expect(validate({ a: 1 }).valid).toBe(false);
-  });
+  ruleTest(
+    "C016",
+    "validates a schema with no $schema by the default, 2020-12",
+    () => {
+      const validate = new Validator().getValidator({
+        type: "object",
+        dependentRequired: { a: ["b"] },
+      });
+      expect(validate({ a: 1, b: 2 }).valid).toBe(true);
+      expect(validate({ a: 1 }).valid).toBe(false);
+    }
+  );
 });
 
 describe.each([
@@ -84,7 +95,9 @@ describe.each([
       const fetchSpy = vi.spyOn(globalThis, "fetch");
       const schema = {
         type: "object",
-        properties: { name: { $ref: "https://schemas.example.invalid/name.json" } },
+        properties: {
+          name: { $ref: "https://schemas.example.invalid/name.json" },
+        },
         required: ["name"],
       };
       let outcome: "refused" | "permissive" | "validated";
@@ -97,41 +110,47 @@ describe.each([
       }
       expect(fetchSpy).not.toHaveBeenCalled();
       expect(outcome).not.toBe("permissive");
-    },
+    }
   );
 });
 
-describe.each(["2025-11-25", "2026-07-28"] as const)("tool results and definitions on %s", (era) => {
-  ruleTest(
-    "C056",
-    "refuses a structured result that breaks the tool's output schema",
-    async () => {
-      const handler = toolServer(
-        [
-          {
-            name: "greet",
-            inputSchema: { type: "object", properties: {} },
-            outputSchema: {
-              type: "object",
-              properties: { greeting: { type: "string" } },
-              required: ["greeting"],
+describe.each(["2025-11-25", "2026-07-28"] as const)(
+  "tool results and definitions on %s",
+  (era) => {
+    ruleTest(
+      "C056",
+      "refuses a structured result that breaks the tool's output schema",
+      async () => {
+        const handler = toolServer(
+          [
+            {
+              name: "greet",
+              inputSchema: { type: "object", properties: {} },
+              outputSchema: {
+                type: "object",
+                properties: { greeting: { type: "string" } },
+                required: ["greeting"],
+              },
             },
-          },
-        ],
-        { content: [{ type: "text", text: "5" }], structuredContent: { greeting: 5 } },
-      );
-      const manager = await connect(handler, era);
-      try {
-        await manager.listTools("tools");
-        await expect(manager.executeTool("tools", "greet", {})).rejects.toThrow(
-          /structured|schema|output/i,
+          ],
+          {
+            content: [{ type: "text", text: "5" }],
+            structuredContent: { greeting: 5 },
+          }
         );
-      } finally {
-        await manager.disconnectAllServers().catch(() => {});
+        const manager = await connect(handler, era);
+        try {
+          await manager.listTools("tools");
+          await expect(
+            manager.executeTool("tools", "greet", {})
+          ).rejects.toThrow(/structured|schema|output/i);
+        } finally {
+          await manager.disconnectAllServers().catch(() => {});
+        }
       }
-    },
-  );
-});
+    );
+  }
+);
 
 describe("dropping a tool for a bad x-mcp-header (2026-07-28)", () => {
   ruleTest(
@@ -142,7 +161,10 @@ describe("dropping a tool for a bad x-mcp-header (2026-07-28)", () => {
       const handler = toolServer([
         {
           name: "good-tool",
-          inputSchema: { type: "object", properties: { region: { type: "string" } } },
+          inputSchema: {
+            type: "object",
+            properties: { region: { type: "string" } },
+          },
         },
         {
           name: "bad-header-tool",
@@ -157,21 +179,31 @@ describe("dropping a tool for a bad x-mcp-header (2026-07-28)", () => {
       const manager = await connect(handler, "2026-07-28");
       let names: string[];
       try {
-        names = (await manager.listTools("tools")).tools.map((tool) => tool.name);
+        names = (await manager.listTools("tools")).tools.map(
+          (tool) => tool.name
+        );
       } finally {
         await manager.disconnectAllServers().catch(() => {});
       }
       // Dropping the tool is a separate MUST (C215); this rule is the warning.
-      exercised(context, !names.includes("bad-header-tool"), "the client kept the tool");
-      const warnings = warn.mock.calls.map((call) => call.map(String).join(" "));
+      exercised(
+        context,
+        !names.includes("bad-header-tool"),
+        "the client kept the tool"
+      );
+      const warnings = warn.mock.calls.map((call) =>
+        call.map(String).join(" ")
+      );
       // The reason names the property and the constraint it breaks.
       expect(
         warnings.some(
           (text) =>
-            text.includes("bad-header-tool") && text.includes("region") && /empty/i.test(text),
+            text.includes("bad-header-tool") &&
+            text.includes("region") &&
+            /empty/i.test(text)
         ),
-        `console.warn calls: ${JSON.stringify(warnings)}`,
+        `console.warn calls: ${JSON.stringify(warnings)}`
       ).toBe(true);
-    },
+    }
   );
 });

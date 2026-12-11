@@ -41,11 +41,16 @@ interface Message {
 }
 
 /** The `io.modelcontextprotocol/ui` settings a capabilities object declares, if any. */
-function uiSettings(capabilities: unknown): Record<string, unknown> | undefined {
-  const extensions = (capabilities as { extensions?: Record<string, unknown> } | undefined)
-    ?.extensions;
+function uiSettings(
+  capabilities: unknown
+): Record<string, unknown> | undefined {
+  const extensions = (
+    capabilities as { extensions?: Record<string, unknown> } | undefined
+  )?.extensions;
   const settings = extensions?.[UI_EXTENSION];
-  return settings && typeof settings === "object" ? (settings as Record<string, unknown>) : undefined;
+  return settings && typeof settings === "object"
+    ? (settings as Record<string, unknown>)
+    : undefined;
 }
 
 let legacy: { result: MCPAppsConformanceResult; messages: Message[] };
@@ -76,7 +81,11 @@ beforeAll(async () => {
     url: "http://localhost/mcp",
     mcpProtocolVersion: "2026-07-28",
     timeout: 10_000,
-    baseFetch: recordingFetch((request) => handler.fetch(request), requests, () => "apps"),
+    baseFetch: recordingFetch(
+      (request) => handler.fetch(request),
+      requests,
+      () => "apps"
+    ),
     __suppressTelemetry: true,
   }).run();
   modern = { result, requests };
@@ -86,9 +95,12 @@ beforeAll(async () => {
 function modernToolsListCapabilities(): unknown[] {
   return modern.requests
     .filter((request) => rpcMethodOf(request) === "tools/list")
-    .map((request) => (rpcOf(request)?.params?._meta as Record<string, unknown> | undefined)?.[
-      CLIENT_CAPABILITIES
-    ]);
+    .map(
+      (request) =>
+        (
+          rpcOf(request)?.params?._meta as Record<string, unknown> | undefined
+        )?.[CLIENT_CAPABILITIES]
+    );
 }
 
 describe("MCP Apps host rules", () => {
@@ -96,12 +108,14 @@ describe("MCP Apps host rules", () => {
     "C071",
     "2025-11-25: initialize declares io.modelcontextprotocol/ui in the client capabilities",
     (ctx) => {
-      const initializes = legacy.messages.filter((message) => message.method === "initialize");
+      const initializes = legacy.messages.filter(
+        (message) => message.method === "initialize"
+      );
       exercised(ctx, initializes.length > 0, "the apps run sent no initialize");
       for (const message of initializes) {
         expect(uiSettings(message.params?.capabilities)).toBeDefined();
       }
-    },
+    }
   );
 
   ruleTest(
@@ -113,7 +127,7 @@ describe("MCP Apps host rules", () => {
       for (const capabilities of declared) {
         expect(uiSettings(capabilities)).toBeDefined();
       }
-    },
+    }
   );
 
   ruleTest(
@@ -127,7 +141,7 @@ describe("MCP Apps host rules", () => {
       for (const entry of settings) {
         expect(entry?.mimeTypes).toContain(MCP_APP_MIME_TYPE);
       }
-    },
+    }
   );
 
   ruleTest(
@@ -137,18 +151,22 @@ describe("MCP Apps host rules", () => {
       const declared = modernToolsListCapabilities();
       exercised(ctx, declared.length > 0, "the apps run sent no tools/list");
       for (const capabilities of declared) {
-        expect(uiSettings(capabilities)?.mimeTypes).toContain(MCP_APP_MIME_TYPE);
+        expect(uiSettings(capabilities)?.mimeTypes).toContain(
+          MCP_APP_MIME_TYPE
+        );
       }
-    },
+    }
   );
 
   mayRule(
     "C073",
-    "MCPJam never prefetches or caches UI resources ahead of a render.",
+    "MCPJam never prefetches or caches UI resources ahead of a render."
   );
 
   function readCheckRan(result: MCPAppsConformanceResult): boolean {
-    const status = result.checks.find((check) => check.id === "ui-resources-readable")?.status;
+    const status = result.checks.find(
+      (check) => check.id === "ui-resources-readable"
+    )?.status;
     return status !== undefined && status !== "skipped";
   }
 
@@ -156,19 +174,35 @@ describe("MCP Apps host rules", () => {
     "C074",
     "2025-11-25: the UI resource a tool declares is fetched with resources/read for that URI",
     (ctx) => {
-      exercised(ctx, readCheckRan(legacy.result), "the apps run fetched no UI resource");
-      const reads = legacy.messages.filter((message) => message.method === "resources/read");
-      expect(reads.map((message) => message.params?.uri)).toContain(CONFORMANCE_UI_RESOURCE_URI);
-    },
+      exercised(
+        ctx,
+        readCheckRan(legacy.result),
+        "the apps run fetched no UI resource"
+      );
+      const reads = legacy.messages.filter(
+        (message) => message.method === "resources/read"
+      );
+      expect(reads.map((message) => message.params?.uri)).toContain(
+        CONFORMANCE_UI_RESOURCE_URI
+      );
+    }
   );
 
   ruleTest(
     "C074",
     "2026-07-28: the UI resource a tool declares is fetched with resources/read for that URI",
     (ctx) => {
-      exercised(ctx, readCheckRan(modern.result), "the apps run fetched no UI resource");
-      const reads = modern.requests.filter((request) => rpcMethodOf(request) === "resources/read");
-      expect(reads.map((request) => rpcOf(request)?.params?.uri)).toContain(FIXTURE_APP_WIDGET_URI);
-    },
+      exercised(
+        ctx,
+        readCheckRan(modern.result),
+        "the apps run fetched no UI resource"
+      );
+      const reads = modern.requests.filter(
+        (request) => rpcMethodOf(request) === "resources/read"
+      );
+      expect(reads.map((request) => rpcOf(request)?.params?.uri)).toContain(
+        FIXTURE_APP_WIDGET_URI
+      );
+    }
   );
 });

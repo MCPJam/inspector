@@ -1,45 +1,48 @@
 /**
- * Keeps the "every MCPJam-only client rule has a test" claim true.
+ * Keeps the "every MCPJam-only client rule is accounted for" claim true.
  *
  * Each test file in this folder accounts for rules by calling `ruleTest`,
- * `coveredBy` or `mayRule` (see `harness.ts`) with the
- * rule id as a string literal. This reads those files and checks that every
- * rule in `rules.ts` is accounted for at least once, that no file names a rule
- * the catalog does not have, and that every rule has a spec level.
+ * `coveredBy` or `mayRule` (see `harness.ts`) with the rule id as the first
+ * argument. This parses those files and checks that every rule in `rules.ts`
+ * is accounted for by a real call (a comment, another string or a skipped
+ * test does not count), that no file names a rule the catalog does not have,
+ * and that every rule has a spec level.
+ *
+ * Rules MCPJam breaks have no test of the broken behavior. Each one is listed
+ * below and shows up as a todo in the test report until it is fixed.
  */
 
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { withoutCommentLines } from "./harness.js";
+import { declaredCalls } from "./harness.js";
 import { levelOf, SPEC_LEVELS } from "./levels.js";
 import { CLIENT_RULE_IDS, CLIENT_RULES } from "./rules.js";
 
 const DIR = dirname(fileURLToPath(import.meta.url));
-const ACCOUNTING_CALL =
-  /\b(?:ruleTest|coveredBy|mayRule)\(\s*"(C\d{3})"/g;
+const ACCOUNTING_CALLEES = new Set(["ruleTest", "coveredBy", "mayRule"]);
 
-/**
- * Rules MCPJam breaks today and that have no other test that passes. Their
- * tests come back once the client follows them. Tracked under CQT-224.
- */
+/** Rules MCPJam breaks, with no passing test at all. Tracked under CQT-224. */
 const BROKEN_TODAY: Record<string, string> = {
   C055: "tasks-conformance/evidence.ts reads a server's -32001 as a timeout",
   C261: "MCPClientManager and the raw protocol probe never send DELETE to end a session",
 };
 
 /**
- * Rules MCPJam breaks on one path while another path follows them. Their tests
- * here cover only the path that works; the broken path has no test until it
- * is fixed. Tracked under CQT-224.
+ * Rules MCPJam breaks on one path while another path follows them. Only the
+ * path that works is tested here. Tracked under CQT-224.
  */
 const BROKEN_ON_ANOTHER_PATH: Record<string, string> = {
   C036: "the raw modern-result-type-present check accepts an unknown resultType",
   C053: "MCPClientManager still tries the HTTP+SSE GET after a 404 with a -32601 body",
   C086: "MCPClientManager.executeTool sends a plain call to a tool whose taskSupport is required",
   C197: "the exported startAuthorization goes on without code_challenge_methods_supported",
-  C198: "login accepts same-origin protected resource metadata for another path, on purpose",
+};
+
+/** Rules MCPJam departs from on purpose, on one path. Only the other paths are tested here. */
+const DELIBERATE_DEVIATIONS: Record<string, string> = {
+  C198: "login accepts same-origin protected resource metadata for another path, for servers like Asana (src/oauth/resource-policy.ts)",
 };
 
 function accountedRules(): Map<string, string[]> {
@@ -48,11 +51,13 @@ function accountedRules(): Map<string, string[]> {
     if (!file.endsWith(".test.ts") || file === "rules-coverage.unit.test.ts") {
       continue;
     }
-    // A call that is commented out does not count.
-    const source = withoutCommentLines(readFileSync(join(DIR, file), "utf8"));
-    for (const match of source.matchAll(ACCOUNTING_CALL)) {
-      const id = match[1]!;
-      seen.set(id, [...(seen.get(id) ?? []), file]);
+    for (const call of declaredCalls(
+      readFileSync(join(DIR, file), "utf8"),
+      file
+    )) {
+      if (!ACCOUNTING_CALLEES.has(call.callee) || !/^C\d{3}$/.test(call.title))
+        continue;
+      seen.set(call.title, [...(seen.get(call.title) ?? []), file]);
     }
   }
   return seen;
@@ -65,14 +70,18 @@ describe("client rule catalog", () => {
     expect(CLIENT_RULE_IDS).toHaveLength(94);
   });
 
-  it("accounts for every rule in some test file", () => {
+  it("accounts for every rule not broken today in some test file", () => {
     expect(
-      CLIENT_RULE_IDS.filter((id) => !seen.has(id) && !(id in BROKEN_TODAY)),
+      CLIENT_RULE_IDS.filter((id) => !seen.has(id) && !(id in BROKEN_TODAY))
     ).toEqual([]);
   });
 
-  it("still has a test for the path that works on each rule broken on another path", () => {
-    expect(Object.keys(BROKEN_ON_ANOTHER_PATH).filter((id) => !seen.has(id))).toEqual([]);
+  it("still tests the working path of each rule broken or departed from on another path", () => {
+    const partial = [
+      ...Object.keys(BROKEN_ON_ANOTHER_PATH),
+      ...Object.keys(DELIBERATE_DEVIATIONS),
+    ];
+    expect(partial.filter((id) => !seen.has(id))).toEqual([]);
   });
 
   it("marks every rule MUST, MUST NOT, SHOULD, SHOULD NOT or MAY", () => {
@@ -84,4 +93,29 @@ describe("client rule catalog", () => {
   it("names no rule that is missing from the catalog", () => {
     expect([...seen.keys()].filter((id) => !(id in CLIENT_RULES))).toEqual([]);
   });
+
+  it("(control) counts only real calls, not comments, other strings or skipped tests", () => {
+    const source = [
+      '// ruleTest("C001", "in a comment", () => {});',
+      'const example = \'ruleTest("C002", "inside a string", () => {})\';',
+      'it.skip("C003 skipped", () => {});',
+      'ruleTest("C004", "a real call", () => {});',
+    ].join("\n");
+    const ids = declaredCalls(source)
+      .filter((call) => ACCOUNTING_CALLEES.has(call.callee))
+      .map((call) => call.title);
+    expect(ids).toEqual(["C004"]);
+  });
+});
+
+describe("rules MCPJam breaks (no test of the broken behavior)", () => {
+  for (const [id, why] of Object.entries(BROKEN_TODAY)) {
+    it.todo(`${id} broken today: ${why}`);
+  }
+  for (const [id, why] of Object.entries(BROKEN_ON_ANOTHER_PATH)) {
+    it.todo(`${id} broken on another path: ${why}`);
+  }
+  for (const [id, why] of Object.entries(DELIBERATE_DEVIATIONS)) {
+    it.todo(`${id} departed from on purpose: ${why}`);
+  }
 });

@@ -31,20 +31,27 @@ import {
 function buildToolsOnlyServer(): McpServer {
   const server = new McpServer(
     { name: "client-rules-tools-only", version: "1.0.0" },
-    { capabilities: { tools: {} } },
+    { capabilities: { tools: {} } }
   );
   server.registerTool(
     "echo",
-    { description: "Echoes the message.", inputSchema: { message: z.string() } },
-    async ({ message }) => ({ content: [{ type: "text" as const, text: message }] }),
+    {
+      description: "Echoes the message.",
+      inputSchema: { message: z.string() },
+    },
+    async ({ message }) => ({
+      content: [{ type: "text" as const, text: message }],
+    })
   );
   return server;
 }
 
 const LEGACY_CHECKS = MCP_CHECK_IDS.filter(
-  (id) => CHECK_ERAS[id].includes("legacy") && !id.startsWith("localhost-host-"),
+  (id) => CHECK_ERAS[id].includes("legacy") && !id.startsWith("localhost-host-")
 );
-const MODERN_CHECKS = MCP_CHECK_IDS.filter((id) => CHECK_ERAS[id].includes("modern"));
+const MODERN_CHECKS = MCP_CHECK_IDS.filter(
+  (id) => CHECK_ERAS[id].includes("modern") && !id.startsWith("localhost-host-")
+);
 
 /**
  * Methods a check sends on purpose, by check. Only these are excused, and only
@@ -71,12 +78,14 @@ const DELIBERATE: Record<string, readonly string[]> = {
 
 function undeclaredUse(
   request: WireRequest,
-  prefixes: readonly string[],
+  prefixes: readonly string[]
 ): string | undefined {
   const method = rpcMethodOf(request);
   if (!method) return undefined;
   if (DELIBERATE[request.check]?.includes(method)) return undefined;
-  return prefixes.some((prefix) => method === prefix || method.startsWith(`${prefix}/`))
+  return prefixes.some(
+    (prefix) => method === prefix || method.startsWith(`${prefix}/`)
+  )
     ? `sent ${method}`
     : undefined;
 }
@@ -86,8 +95,12 @@ let modern: FetchCorpus;
 
 beforeAll(async () => {
   const handler = createMcpHandler(() => buildToolsOnlyServer());
-  legacy = await buildFetchCorpus(LEGACY_CHECKS, handler, { protocolVersion: "2025-11-25" });
-  modern = await buildFetchCorpus(MODERN_CHECKS, handler, { protocolVersion: "2026-07-28" });
+  legacy = await buildFetchCorpus(LEGACY_CHECKS, handler, {
+    protocolVersion: "2025-11-25",
+  });
+  modern = await buildFetchCorpus(MODERN_CHECKS, handler, {
+    protocolVersion: "2026-07-28",
+  });
 }, 180_000);
 
 describe("a server that declares tools only", () => {
@@ -97,15 +110,22 @@ describe("a server that declares tools only", () => {
     (context) => {
       expectNoViolations(
         violationsByCheck(legacy.requests, (request) =>
-          undeclaredUse(request, ["logging", "completion", "prompts", "resources"]),
-        ),
+          undeclaredUse(request, [
+            "logging",
+            "completion",
+            "prompts",
+            "resources",
+          ])
+        )
       );
       exercised(
         context,
-        legacy.requests.some((request) => rpcMethodOf(request) === "tools/list"),
-        "the checks never reached the server",
+        legacy.requests.some(
+          (request) => rpcMethodOf(request) === "tools/list"
+        ),
+        "the checks never reached the server"
       );
-    },
+    }
   );
 
   ruleTest(
@@ -114,22 +134,33 @@ describe("a server that declares tools only", () => {
     (context) => {
       expectNoViolations(
         violationsByCheck(modern.requests, (request) =>
-          undeclaredUse(request, ["logging", "completion", "prompts", "resources"]),
-        ),
+          undeclaredUse(request, [
+            "logging",
+            "completion",
+            "prompts",
+            "resources",
+          ])
+        )
       );
       exercised(
         context,
-        modern.requests.some((request) => rpcMethodOf(request) === "tools/list"),
-        "the checks never reached the server",
+        modern.requests.some(
+          (request) => rpcMethodOf(request) === "tools/list"
+        ),
+        "the checks never reached the server"
       );
-    },
+    }
   );
 
-  ruleTest("C020", "no check sends prompts/* when prompts were not declared", () => {
-    expectNoViolations(
-      violationsByCheck([...legacy.requests, ...modern.requests], (request) =>
-        undeclaredUse(request, ["prompts"]),
-      ),
-    );
-  });
+  ruleTest(
+    "C020",
+    "no check sends prompts/* when prompts were not declared",
+    () => {
+      expectNoViolations(
+        violationsByCheck([...legacy.requests, ...modern.requests], (request) =>
+          undeclaredUse(request, ["prompts"])
+        )
+      );
+    }
+  );
 });
