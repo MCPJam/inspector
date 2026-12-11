@@ -12,7 +12,6 @@ export type UpgradeReceipt = {
   renews: string;
 };
 
-/** Shown once the org reads the new plan: the payoff for paying. */
 export function UpgradeSuccess(props: {
   planName: string;
   items: UpgradeBenefit[];

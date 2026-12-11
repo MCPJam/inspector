@@ -143,7 +143,6 @@ export function NewSubscriptionCheckout(props: {
           sessionRef.current = session;
           return started;
         } catch (cause) {
-          // A stored session may have expired or completed since.
           clearCheckoutSession(key);
           if (stored) return await start(null);
           throw cause;
@@ -197,7 +196,6 @@ export function NewSubscriptionCheckout(props: {
           )
             return;
           elements.createBillingAddressElement().mount(addressRef.current);
-          // Collects the business name and tax ID the session asks for.
           elements.createTaxIdElement().mount(taxIdRef.current);
           elements.createPaymentElement().mount(paymentRef.current);
           onTotals(totalsFrom(actions.getSession()));
@@ -286,7 +284,7 @@ export function NewSubscriptionCheckout(props: {
         onClick={() => void submit()}
         data-testid="upgrade-submit"
       >
-        {submitting ? <ProcessingLabel /> : `Subscribe, ${props.dueToday}`}
+        {submitting ? <ProcessingLabel /> : <>Subscribe, {props.dueToday}</>}
       </Button>
       {paid ? <ProcessingNote /> : null}
       <p className="text-xs text-foreground/80">

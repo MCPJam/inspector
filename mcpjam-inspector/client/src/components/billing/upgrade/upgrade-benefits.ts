@@ -49,10 +49,7 @@ export function upgradeBase(
   return catalog.plans[plan as keyof PlanCatalog["plans"]];
 }
 
-/**
- * What the upgrade adds over `base`, each as a short title and the value it
- * brings. Without a base, every included feature is listed.
- */
+/** What the upgrade adds over `base`; without a base, every included feature. */
 export function buildUpgradeBenefits(
   entry: PlanCatalogEntry,
   base: PlanCatalogEntry | undefined,
