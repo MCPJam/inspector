@@ -608,6 +608,12 @@ export const SUPPORTED_MODELS: ModelDefinition[] = [
     contextLength: 200000,
   },
   {
+    id: "gpt-6.3-astra",
+    name: "GPT-6.3 Astra",
+    provider: "openai",
+    contextLength: 1050000,
+  },
+  {
     id: "gpt-6.1-sol",
     name: "GPT-6.1 Sol",
     provider: "openai",
