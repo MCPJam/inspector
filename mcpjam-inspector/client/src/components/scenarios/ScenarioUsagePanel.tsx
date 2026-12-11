@@ -425,7 +425,7 @@ export function ScenarioUsagePanel({
               <HistoryAccessNotice
                 variant="compact"
                 context={sortedThreads?.length === 0 ? "empty" : "list"}
-                className="mx-2 mt-2"
+                className="mx-3 my-3"
               />
               <div className="min-h-0 flex-1 overflow-hidden">
                 {/* `filterState` reaches an already-filtered list, so it only

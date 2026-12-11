@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { ConvexError } from "convex/values";
-import { GitBranch, MessageSquare } from "lucide-react";
+import { MessageSquare } from "lucide-react";
 import {
   HistoryAccessErrorBoundary,
   HistoryAccessNotice,
@@ -88,18 +88,8 @@ export const CompactInSidebar: Story = {
 export const EmptyHistoryState: Story = {
   render: () => (
     <ThemePair>
-      <div className="space-y-4 rounded-lg border border-border bg-card p-4">
+      <div className="rounded-lg border border-border bg-card p-4">
         <HistoryAccessNotice context="empty" />
-        <div className="py-8 text-center">
-          <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-muted">
-            <GitBranch className="h-5 w-5 text-muted-foreground" />
-          </div>
-          <p className="text-sm font-semibold text-foreground">No runs yet</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Runs from the SDK, the app, schedules, and GitHub checks all land
-            here.
-          </p>
-        </div>
       </div>
     </ThemePair>
   ),

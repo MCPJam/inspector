@@ -12,6 +12,7 @@ import { Button } from "@mcpjam/design-system/button";
 import {
   HistoryAccessErrorBoundary,
   HistoryAccessNotice,
+  useFreeHistoryAccess,
 } from "@/components/billing/HistoryAccessNotice";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadingState } from "@/components/evals/LoadingState";
@@ -159,6 +160,7 @@ export function ConformanceHistory({
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<HistorySort>(DEFAULT_HISTORY_SORT);
   const openRun = useOpenRunFromHistory(projectId);
+  const { isLimited: isFreeHistoryLimited } = useFreeHistoryAccess();
 
   const query = search.trim().toLowerCase();
   // Any order but the backend's needs every run. One server's runs all share
@@ -251,17 +253,15 @@ export function ConformanceHistory({
     }
 
     if (rows.length === 0) {
-      return (
-        <section
-          className="flex flex-1 flex-col space-y-3"
-          aria-label="Run history"
-        >
+      return isFreeHistoryLimited ? (
+        <section className="flex flex-1 flex-col" aria-label="Run history">
           <HistoryAccessNotice context="empty" />
-          <ConformanceHistoryEmpty
-            title={NO_RUNS_TITLE}
-            description={NO_RUNS_DESCRIPTION}
-          />
         </section>
+      ) : (
+        <ConformanceHistoryEmpty
+          title={NO_RUNS_TITLE}
+          description={NO_RUNS_DESCRIPTION}
+        />
       );
     }
   }

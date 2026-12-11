@@ -411,7 +411,7 @@ export function ChatHistoryRail({
 
             {enabled && !loading && !error && (
               <>
-                <HistoryAccessNotice variant="compact" className="mb-2" />
+                <HistoryAccessNotice variant="compact" className="mx-1 mb-3 mt-1" />
                 <div className={isAuthenticated ? "mb-1" : undefined}>
                   <ThreadSection
                     headingId="chat-history-my-threads-heading"

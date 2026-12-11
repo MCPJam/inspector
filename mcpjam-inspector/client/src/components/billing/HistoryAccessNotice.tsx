@@ -1,5 +1,6 @@
 import { Component, useSyncExternalStore, type ReactNode } from "react";
 import { Clock } from "lucide-react";
+import { Alert } from "@mcpjam/design-system/alert";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@mcpjam/design-system/cn";
 import type { PremiumnessState } from "@/hooks/useOrganizationBilling";
@@ -104,37 +105,41 @@ export function HistoryAccessNotice({
 
   if (variant === "compact") {
     return (
-      <div
+      <Alert
         role="status"
+        layout="compact"
         data-testid="history-access-notice"
         className={cn(
-          "flex items-start justify-between gap-2 rounded-md border border-border bg-muted/40 px-2.5 py-2 text-xs text-muted-foreground",
+          "flex flex-col gap-3 rounded-lg border border-border bg-muted/40 p-3.5 text-xs text-muted-foreground",
           className,
         )}
       >
-        <div className="flex items-start gap-1.5 min-w-0">
+        <div className="flex items-start gap-2 min-w-0">
           <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-          <span className="leading-snug">{copy}</span>
+          <span className="leading-relaxed">{copy}</span>
         </div>
-        <Button
-          type="button"
-          variant="link"
-          size="sm"
-          onClick={handleUpgrade}
-          className="h-auto shrink-0 p-0 text-xs font-medium text-foreground"
-        >
-          Upgrade
-        </Button>
-      </div>
+        <div className="pl-5.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleUpgrade}
+            className="h-7 px-2.5 text-xs"
+          >
+            Upgrade
+          </Button>
+        </div>
+      </Alert>
     );
   }
 
   return (
-    <div
+    <Alert
       role="status"
+      layout="compact"
       data-testid="history-access-notice"
       className={cn(
-        "flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground",
+        "flex items-center justify-between gap-4 rounded-lg border border-border bg-muted/40 px-4 py-3 text-xs text-muted-foreground",
         className,
       )}
     >
@@ -151,7 +156,7 @@ export function HistoryAccessNotice({
       >
         Upgrade
       </Button>
-    </div>
+    </Alert>
   );
 }
 
