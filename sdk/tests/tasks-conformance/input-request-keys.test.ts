@@ -771,4 +771,27 @@ describe("what the input key checks compare, and when the run stops", () => {
       expect(unfit.get(id)?.details).toMatchObject({ answered: ["confirm"], missingInput: "tasksProbe" });
     }
   });
+
+  it("tasks-inline-result names the key with no answer, not a time limit, when the run stops on it", async () => {
+    const later: TaskPhase[] = [
+      waits(),
+      { status: "input_required", inputRequests: { confirm: CONFIRM }, awaitInputKeys: ["confirm"], pollIntervalMs: 5 },
+      DONE,
+    ];
+    const cases: Array<[TaskPhase[], Record<string, unknown>, string]> = [
+      // An answer went to `name`, but setup has none for `confirm`.
+      [later, { inputResponses: ANSWER }, "confirm"],
+      // No answers at all, or none for the key the task asked for.
+      [[waits(), DONE], {}, "name"],
+      [[waits(), DONE], { inputResponses: { other: { action: "accept", content: {} } } }, "name"],
+    ];
+    for (const [phases, config, key] of cases) {
+      const entry = (await run(phases, ["tasks-inline-result"], { ...config, pollTimeoutMs: 20_000 })).get("tasks-inline-result");
+      expect([grade(entry), entry?.error?.message]).toEqual([
+        "could-not-run",
+        `The task is waiting for input under "${key}", but this check has no answer for that key. Add an answer for it in setup, then run again.`,
+      ]);
+      expect(entry?.details).toMatchObject({ requested: [key], missingInput: "tasksProbe" });
+    }
+  });
 });

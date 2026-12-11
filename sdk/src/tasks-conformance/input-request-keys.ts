@@ -279,6 +279,14 @@ function withoutInputRequests(
 
 const quote = (key: string) => JSON.stringify(key);
 
+/** The setup to add when the task waits on keys this check has no answer for. */
+export function missingAnswerMessage(keys: string[]): string {
+  const one = keys.length === 1;
+  return `The task is waiting for input under ${keys.map(quote).join(", ")}, but this check has no answer for ${
+    one ? "that key" : "those keys"
+  }. Add ${one ? "an answer for it" : "answers for them"} in setup, then run again.`;
+}
+
 function swappedMessage(swapped: NonNullable<InputKeyFindings["swapped"]>) {
   return `key ${quote(swapped.key)} held two different requests: a later tasks/get showed another request under it ${
     swapped.afterAnswer
@@ -388,12 +396,7 @@ function answerNotFollowed(
       (key) => !Object.hasOwn(configured, key)
     );
     if (pollError === undefined && waitingOn.length > 0) {
-      const one = waitingOn.length === 1;
-      const message = `The task is waiting for input under ${waitingOn
-        .map(quote)
-        .join(", ")}, but this check has no answer for ${
-        one ? "that key" : "those keys"
-      }. Add ${one ? "an answer for it" : "answers for them"} in setup, then run again.`;
+      const message = missingAnswerMessage(waitingOn);
       return couldNotRun(id, message, {
         answered: findings.deliveredKeys,
         requested: waitingOn,

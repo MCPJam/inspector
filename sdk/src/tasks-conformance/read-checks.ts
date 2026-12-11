@@ -1,4 +1,5 @@
 import { runInputRequestsCompleteCheck } from "./input-requests-complete.js";
+import { missingAnswerMessage } from "./input-request-keys.js";
 import { TASKS_READINESS_CATALOG } from "../conformance-catalog.js";
 
 import {
@@ -130,6 +131,19 @@ export async function runReadChecks(context: TaskCheckContext) {
     const rejected =
       context.rejectedInputLeg ??
       (inputLeg?.outcome === "update-rejected" ? inputLeg : undefined);
+    // Keys the task waits on that no answer went to and setup has none for.
+    // The run stops at once on them, so no time limit was reached either.
+    const configured = operations.config.inputResponses ?? {};
+    const waitingOn =
+      wire === "extension" &&
+      finalTask?.status === "input_required" &&
+      isRecord(finalTask.inputRequests)
+        ? Object.keys(finalTask.inputRequests).filter(
+            (key) =>
+              !(context.answeredInputKeys ?? []).includes(key) &&
+              !Object.hasOwn(configured, key)
+          )
+        : [];
     if (!finalTask || !graded || !createdTaskId) {
       checks.push(noTask("tasks-inline-result"));
     } else if (
@@ -155,6 +169,18 @@ export async function runReadChecks(context: TaskCheckContext) {
               }), so the task stayed waiting for input and never reached a terminal status; check the configured inputResponses`,
               { requested: rejected.requested, answered: rejected.answered }
             )
+      );
+    } else if (
+      !TERMINAL_STATUSES.has(String(graded.status)) &&
+      waitingOn.length > 0 &&
+      context.pollError === undefined
+    ) {
+      const message = missingAnswerMessage(waitingOn);
+      checks.push(
+        couldNotRun("tasks-inline-result", message, {
+          requested: waitingOn,
+          ...needsSetupDetails("tasksProbe", message),
+        })
       );
     } else if (!TERMINAL_STATUSES.has(String(graded.status))) {
       checks.push(
