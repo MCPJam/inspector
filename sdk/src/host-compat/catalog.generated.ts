@@ -1057,6 +1057,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "Claude Code",
       provenance: "probe",
       rendersMcpApps: false,
+      mcpSkillsInteractiveSince: "2.1.331",
       supportedProtocolVersions: [
         "2025-03-26",
         "2025-06-18",
