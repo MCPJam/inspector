@@ -246,28 +246,20 @@ describe("merging main while origin/main lags behind it", () => {
   git("add", ".");
   git("commit", "-qm", "topic work", "--no-verify");
   const work = head();
-
-  it("charges the merge for what it adds beyond both parents", () => {
+  // Each test starts from the topic work on its own branch, so any one of
+  // them can run alone under --test-name-pattern.
+  const startFromWork = (branch) => {
+    git("reset", "-q", "--hard");
+    git("checkout", "-q", "-B", branch, work);
+  };
+  const startMerge = () => {
+    startFromWork("merging");
     git("merge", "-q", "--no-ff", "--no-commit", "upstream");
-    write("sdk/src/mine.ts", FILE_BUDGET + 10, "export const y = z as any;\n");
-    git("add", "sdk/src/mine.ts");
-    const blocked = commit(repo);
-    assert.equal(blocked.code, 1);
-    assert.match(blocked.stderr, /sdk\/src\/mine\.ts`: as-any \+1/);
-    assert.match(blocked.stderr, /sdk\/src\/mine\.ts: \d+ -> \d+ lines/);
-    assert.doesNotMatch(blocked.stderr, /big\.ts|huge\.ts|a\.ts/);
-  });
-
-  it("passes a merge that only brings in main's change", () => {
-    git("checkout", "-q", "HEAD", "--", "sdk/src/mine.ts");
-    const result = commit(repo);
-    assert.equal(result.code, 0, result.stderr);
-  });
-
-  it("pushes the merged branch without charging it for main", () => {
-    // Committed as GitHub's "Update branch" commits it. A merge git commits
-    // itself skips pre-commit, so this checks pre-push alone.
-    git("checkout", "-q", "-b", "pushed", work);
+  };
+  // Committed as GitHub's "Update branch" commits it. A merge git commits
+  // itself skips pre-commit, so pushing it checks pre-push alone.
+  const updateBranchMerge = (branch) => {
+    startFromWork(branch);
     execFileSync(
       "git",
       [
@@ -275,7 +267,7 @@ describe("merging main while origin/main lags behind it", () => {
         "-q",
         "--no-ff",
         "-m",
-        "Merge branch 'main' into pushed",
+        `Merge branch 'main' into ${branch}`,
         "upstream",
       ],
       {
@@ -287,12 +279,34 @@ describe("merging main while origin/main lags behind it", () => {
         },
       },
     );
+  };
+
+  it("charges the merge for what it adds beyond both parents", () => {
+    startMerge();
+    write("sdk/src/mine.ts", FILE_BUDGET + 10, "export const y = z as any;\n");
+    git("add", "sdk/src/mine.ts");
+    const blocked = commit(repo);
+    assert.equal(blocked.code, 1);
+    assert.match(blocked.stderr, /sdk\/src\/mine\.ts`: as-any \+1/);
+    assert.match(blocked.stderr, /sdk\/src\/mine\.ts: \d+ -> \d+ lines/);
+    assert.doesNotMatch(blocked.stderr, /big\.ts|huge\.ts|a\.ts/);
+  });
+
+  it("passes a merge that only brings in main's change", () => {
+    startMerge();
+    const result = commit(repo);
+    assert.equal(result.code, 0, result.stderr);
+  });
+
+  it("pushes the merged branch without charging it for main", () => {
+    updateBranchMerge("pushed");
     const result = push(repo, head());
     assert.equal(result.status, 0, result.stderr);
     assert.doesNotMatch(result.stderr, /fatal/);
   });
 
   it("still blocks the branch's own slop on push", () => {
+    updateBranchMerge("pushed");
     writeFileSync(join(repo, "sdk/src/c.ts"), "export const c = d as any;\n");
     git("commit", "-qam", "cast", "--no-verify");
     const result = push(repo, head());
@@ -302,11 +316,12 @@ describe("merging main while origin/main lags behind it", () => {
 
   it("charges a local merge that only looks like it brought in main", () => {
     // A feature branch built on origin/main contains it, as main would.
-    git("checkout", "-q", "-b", "feature", "origin/main");
+    git("reset", "-q", "--hard");
+    git("checkout", "-q", "-B", "feature", "origin/main");
     writeFileSync(join(repo, "sdk/src/f.ts"), "export const f = g as any;\n");
     git("add", ".");
     git("commit", "-qm", "feature cast", "--no-verify");
-    git("checkout", "-q", "-b", "lookalike", work);
+    startFromWork("lookalike");
     git(
       "merge",
       "-q",

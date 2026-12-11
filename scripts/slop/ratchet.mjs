@@ -71,6 +71,7 @@ function isUpdateBranchMerge(merge) {
   const [committer, subject] = git([
     "log",
     "-1",
+    "--no-show-signature",
     "--format=%ce%n%s",
     merge,
   ]).split("\n");
