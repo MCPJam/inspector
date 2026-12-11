@@ -237,6 +237,7 @@ export function UpgradePage() {
     payment = (
       <UpgradeSuccess
         planName={entry.displayName}
+        organizationName={organization?.name}
         items={benefits}
         receipt={
           ticket?.paid && price != null

@@ -227,6 +227,7 @@ describe("UpgradePage", () => {
     );
 
     expect(screen.getByText("Welcome to Pro")).toBeInTheDocument();
+    expect(screen.getByText("Acme")).toBeInTheDocument();
     const receipt = screen.getByTestId("upgrade-receipt");
     expect(receipt).toHaveTextContent("Paid today$288.00");
     expect(receipt).toHaveTextContent("Renews at $288.00 per year.");
