@@ -48,6 +48,7 @@ import { WEB_CONNECT_TIMEOUT_MS } from "../../config.js";
 import { assertAdmitting } from "../../services/lifecycle/admission.js";
 import { serverDrain } from "../../services/lifecycle/drain.js";
 import { recordConnectInspectionRevision } from "../../services/server-canvas/connect-hook.js";
+import { reportConformanceTokenForRequest } from "../../services/report-run-lease.js";
 import { launchSwarmRun } from "../../services/swarm-launch/launch-swarm-run.js";
 import { readAnyIdempotencyKey } from "../../utils/idempotency.js";
 import { readLaunchContext } from "../../utils/launch-context.js";
@@ -582,7 +583,10 @@ function launchPorts(caller: Caller): ReportLaunchPorts {
         projectId,
         serverId,
       );
+      const bindRunBearer = reportConformanceTokenForRequest(c, projectId);
       const receipt = await startHostedConformanceRun({
+        defaultRunTimeoutSeconds: 300,
+        ...(bindRunBearer ? { bindRunBearer } : {}),
         convexToken,
         projectId,
         serverId,
