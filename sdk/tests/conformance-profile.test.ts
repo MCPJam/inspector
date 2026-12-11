@@ -160,13 +160,19 @@ describe("conformance profile manifest", () => {
       "late-cancellation-tolerated",
       "messages-utf8-encoded",
       "meta-key-prefix-label-chars",
+      "modern-missing-client-capabilities-rejected",
+      "modern-missing-envelope-status-400",
+      "modern-missing-meta-rejected",
       "modern-missing-name-header-status",
+      "modern-missing-protocol-version-rejected",
       "modern-no-requests-on-listen-stream",
       "modern-no-server-requests-on-stream",
       "modern-param-header-not-expected-when-absent",
       "modern-server-requests-use-mrtr",
+      "notification-refusal-http-error",
       "progress-only-while-in-progress",
       "progress-token-from-active-request",
+      "protocol-version-header-invalid-rejected",
     ]);
   });
 
@@ -201,6 +207,18 @@ describe("conformance profile manifest", () => {
 
 describe("the mcp-tasks profile", () => {
   const TASKS = conformanceProfile("mcp-tasks");
+  // Shipped Tasks checks this profile does not score: they stay pending until
+  // a profile version promotes them.
+  const PENDING_TASKS_CHECKS: string[] = [
+    "tasks-created-task-readable",
+    "tasks-get-status-valid",
+    "tasks-input-request-key-not-reused",
+    "tasks-input-request-key-one-request",
+    "tasks-input-request-keys-unique",
+    "tasks-input-requests-complete",
+    "tasks-listen-no-progress-or-log",
+    "tasks-partial-update-keeps-unanswered",
+  ];
 
   it("is a separate profile, not a section of mcp-protocol", () => {
     // The design decision this encodes: folding tasks into the protocol
@@ -220,7 +238,7 @@ describe("the mcp-tasks profile", () => {
   });
 
   it("states exactly which shipped tasks checks it leaves unscored", () => {
-    expect([...unscoredCheckIds(TASKS)].sort()).toEqual([]);
+    expect([...unscoredCheckIds(TASKS)].sort()).toEqual(PENDING_TASKS_CHECKS);
   });
 
   it("scores the integer TTL check from v2026-10-31.1", () => {
@@ -234,11 +252,15 @@ describe("the mcp-tasks profile", () => {
     expect(TASKS.scored).toContain("tasks-update-ack-shape");
   });
 
-  it("scores every shipped tasks check from v2026-11-01.2", () => {
+  it("scores every other shipped tasks check from v2026-11-01.2", () => {
     // Each of the last four states a MUST: -32602 for an unknown id on
     // tasks/get, the per-status payload, the empty cancel ack, and
     // data.requiredCapabilities on -32021.
-    expect([...TASKS.scored].sort()).toEqual([...MCP_TASKS_CHECK_IDS].sort());
+    expect([...TASKS.scored].sort()).toEqual(
+      MCP_TASKS_CHECK_IDS.filter(
+        (id) => !PENDING_TASKS_CHECKS.includes(id),
+      ).sort(),
+    );
   });
 
   it("bumps to v2026-11-26.1 and scores 12 checks without the two client checks", () => {

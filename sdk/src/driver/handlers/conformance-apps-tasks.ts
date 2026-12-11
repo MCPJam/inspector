@@ -20,10 +20,11 @@ function appsFromWire(
   ctx: DriverContext,
   config: WireApps
 ): MCPAppsConformanceConfig {
-  const { checkIds } = config;
+  const { checkIds, fixtures } = config;
   return {
     ...serverConfigFromWire(ctx, config),
     ...(checkIds && { checkIds }),
+    ...(fixtures && { fixtures }),
   };
 }
 

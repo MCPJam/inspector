@@ -91,10 +91,18 @@ const test = new MCPTasksConformanceTest({
 |---|---|---|
 | `tasks-result-type-discipline` | `creation` | A task-eligible `tools/call` returns either a normal tool result or a flat `CreateTaskResult` with `resultType: "task"` and a non-empty `taskId`. The discriminator is required whether absent or wrong; it is the only signal that separates a task from a standard result. |
 | `tasks-undeclared-creation-refused` | `creation` | On the extension wire, a `tools/call` that did not carry the extension declaration must not come back as a `CreateTaskResult`. |
+| `tasks-created-task-readable` | `creation` | On the extension wire, a `tasks/get` sent right after a task is created must get the task. A `-32602` answer fails: the server returned the task before `tasks/get` could read it. |
 | `tasks-ttl-shape` | `lifecycle` | TTL and poll interval use the era-native shapes: `ttlMs`/`pollIntervalMs` on the extension, `ttl`/`pollInterval` on the legacy wire. |
 | `tasks-inline-result` | `lifecycle` | A completed extension task carries its result inline on `tasks/get`; a legacy task exposes it via `tasks/result`. |
 | `tasks-mcp-name-routing` | `lifecycle` | Over HTTP, `tasks/get` is sent with `Mcp-Name` set to the task id. |
 | `tasks-undeclared-capability-rejected` | `lifecycle` | `tasks/get`, `tasks/update`, `tasks/cancel` and a task-filtered `subscriptions/listen` sent WITHOUT the extension declaration must each be rejected with `-32021` (Missing Required Client Capability). Per-method outcomes are reported in the check's `details.probes`. |
+| `tasks-get-status-valid` | `lifecycle` | On the extension wire, every `tasks/get` answer must carry the task's status, one of `working`, `input_required`, `completed`, `failed` or `cancelled`. |
+| `tasks-input-requests-complete` | `lifecycle` | On the extension wire, a task in `input_required` must list the requests it is waiting on. A missing or empty `inputRequests` fails. |
+| `tasks-input-request-key-not-reused` | `lifecycle` | On the extension wire, after the answer to an input request is delivered, the server must not ask a new question under the same key. |
+| `tasks-input-request-key-one-request` | `lifecycle` | On the extension wire, while a task waits for input, each key in `inputRequests` must hold the same request on every `tasks/get`. |
+| `tasks-input-request-keys-unique` | `lifecycle` | On the extension wire, each key in a task's `inputRequests` is used for one request over the task's lifetime: it must never hold a different request, or come back after its answer is delivered. |
+| `tasks-partial-update-keeps-unanswered` | `lifecycle` | On the extension wire, after a `tasks/update` that answers only some of a task's input requests, a task that still waits for input must still list the ones that got no answer. |
+| `tasks-listen-no-progress-or-log` | `lifecycle` | On the extension wire, a `subscriptions/listen` stream opened for a task must carry no `notifications/progress` or `notifications/message`. |
 
 <Note>
   `tasks-wire-resolvable` and `tasks-declaration-hygiene` were removed. Both graded MCPJam's own client, not the server: the first passed whenever a protocol version was negotiated, and the second read only the requests MCPJam sent. Their rules now run as client tests in MCPJam's CI. A `--check-id` or `checkIds` list that still names them runs its other checks; a list that names only them is refused with the reason.

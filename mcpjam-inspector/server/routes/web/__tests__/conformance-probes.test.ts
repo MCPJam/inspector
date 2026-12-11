@@ -1,4 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  MCP_APPS_CHECK_IDS,
+  MCP_CHECK_IDS,
+  MCP_TASKS_CHECK_IDS,
+} from "@mcpjam/sdk";
 
 /**
  * The hosted protocol route passes unknown fields through to the project and
@@ -8,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const runProtocolConformanceMock = vi.hoisted(() => vi.fn());
 const runAppsConformanceMock = vi.hoisted(() => vi.fn());
+const runTasksConformanceMock = vi.hoisted(() => vi.fn());
 const authorizeServerMock = vi.hoisted(() => vi.fn());
 
 // The route authorizes a saved mock as the caller; these cases use ordinary servers.
@@ -47,7 +53,7 @@ vi.mock("../auth.js", async () => {
 vi.mock("../../shared/conformance", () => ({
   runProtocolConformance: runProtocolConformanceMock,
   runAppsConformance: runAppsConformanceMock,
-  runTasksConformance: vi.fn(),
+  runTasksConformance: runTasksConformanceMock,
   startOAuthConformance: vi.fn(),
   completeOAuthConformance: vi.fn(),
   submitOAuthConformanceCode: vi.fn(),
@@ -57,7 +63,7 @@ vi.mock("../../shared/conformance", () => ({
 }));
 
 async function postSuite(
-  suite: "protocol" | "apps",
+  suite: "protocol" | "apps" | "tasks",
   body: Record<string, unknown>
 ) {
   const { default: conformanceWeb } = await import("../conformance.js");
@@ -90,6 +96,9 @@ beforeEach(async () => {
     result: { outcome: "passed", checks: [] },
   });
   runProtocolConformanceMock.mockResolvedValue({
+    result: { outcome: "passed", checks: [] },
+  });
+  runTasksConformanceMock.mockResolvedValue({
     result: { outcome: "passed", checks: [] },
   });
 });
@@ -197,6 +206,29 @@ describe("POST /api/web/conformance/protocol advice picks", () => {
     expect(res.status).toBe(400);
     expect(runProtocolConformanceMock).not.toHaveBeenCalled();
   });
+});
+
+describe("POST /api/web/conformance check picks", () => {
+  const SUITES = [
+    ["protocol", MCP_CHECK_IDS, runProtocolConformanceMock],
+    ["apps", MCP_APPS_CHECK_IDS, runAppsConformanceMock],
+    ["tasks", MCP_TASKS_CHECK_IDS, runTasksConformanceMock],
+  ] as const;
+
+  it.each(SUITES)("%s runs any check the suite has", async (suite, ids, run) => {
+    const res = await postSuite(suite, { checkIds: ids });
+    expect(res.status).toBe(200);
+    expect(run.mock.calls[0]?.[0].checkIds).toEqual(ids);
+  });
+
+  it.each(SUITES)(
+    "%s refuses a check id the suite does not have",
+    async (suite, _ids, run) => {
+      const res = await postSuite(suite, { checkIds: ["no-such-check"] });
+      expect(res.status).toBe(400);
+      expect(run).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("POST /api/web/conformance/protocol time limits", () => {

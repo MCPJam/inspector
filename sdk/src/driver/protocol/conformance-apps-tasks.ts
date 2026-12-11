@@ -38,6 +38,17 @@ const record = z.record(z.string(), z.unknown());
 /** The Apps suite's own options; the rest of its config is the server's. */
 export const appsOptions = {
   checkIds: z.array(z.enum(MCP_APPS_CHECK_IDS)).optional(),
+  /** Tools the operator declares safe to call. */
+  fixtures: z
+    .object({
+      toolCalls: z
+        .array(
+          z.object({ toolName: z.string(), arguments: record.optional() }).strict()
+        )
+        .optional(),
+    })
+    .strict()
+    .optional(),
 };
 
 /** A current id, or a renamed or removed one the engine maps or drops. */
@@ -98,16 +109,11 @@ export const tasksConformanceConfig = withServer(
  * a process boundary; `__suppressTelemetry` is set by hosts.
  */
 type ServerKeys = keyof StdioServerConfig | keyof HttpServerConfig;
-type JsOnly = "signal" | "__suppressTelemetry" | "__newChecks";
-/**
- * `fixtures` is used only by a check behind the `conformance-new-checks`
- * flag, so the driver does not carry it until that check leaves the flag.
- */
-type AppsJsOnly = JsOnly | "fixtures";
+type JsOnly = "signal" | "__suppressTelemetry";
 type _AppsOwnKeys = Expect<
   Equal<
     Exclude<keyof MCPAppsConformanceConfig, ServerKeys>,
-    keyof typeof appsOptions | AppsJsOnly
+    keyof typeof appsOptions | JsOnly
   >
 >;
 type _TasksOwnKeys = Expect<
@@ -123,7 +129,7 @@ type _AppsDefaultKeys = Expect<
   KeysCovered<
     z.infer<typeof appsRunOptions>,
     MCPAppsConformanceSuiteDefaults,
-    AppsJsOnly
+    JsOnly
   >
 >;
 
@@ -141,7 +147,7 @@ type _AppsSuiteKeys = Expect<
   KeysCovered<
     z.infer<typeof appsConformanceSuiteConfig>,
     MCPAppsConformanceSuiteConfig,
-    "__suppressTelemetry" | "__newChecks"
+    "__suppressTelemetry"
   >
 >;
 

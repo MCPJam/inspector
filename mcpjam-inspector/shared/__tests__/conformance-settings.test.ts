@@ -400,7 +400,7 @@ describe("stored probes", () => {
     ).toEqual({ promptOverrides: {} });
   });
 
-  it("sends and reads each Tasks check's own tool only with the new checks flag", () => {
+  it("saves and reads each Tasks check's own tool", () => {
     const probes: ConformanceProbes = {
       tasksOverrides: {
         "tasks-inline-result": { toolName: "finish", arguments: { a: 1 } },
@@ -409,13 +409,43 @@ describe("stored probes", () => {
     const saved = {
       "tasks-inline-result": { toolName: "finish", arguments: '{"a":1}' },
     };
-    // Off, as on a backend that does not know the field: the key is absent.
-    expect(encodeStoredProbes(probes)).toEqual({ promptOverrides: {} });
-    expect(encodeStoredProbes(probes)).not.toHaveProperty("tasksOverrides");
-    expect(decodeStoredProbes({ tasksOverrides: saved })).toEqual({});
-    expect(encodeStoredProbes(probes, true).tasksOverrides).toEqual(saved);
-    expect(encodeStoredProbes({}, true).tasksOverrides).toEqual({});
-    expect(decodeStoredProbes({ tasksOverrides: saved }, true)).toEqual(probes);
+    expect(encodeStoredProbes(probes)).toEqual({
+      promptOverrides: {},
+      tasksOverrides: saved,
+    });
+    expect(decodeStoredProbes({ tasksOverrides: saved })).toEqual(probes);
+  });
+
+  it("leaves the Tasks picks out of a save without them, so the backend keeps its own", () => {
+    expect(encodeStoredProbes({})).toEqual({ promptOverrides: {} });
+    expect(encodeStoredProbes({})).not.toHaveProperty("tasksOverrides");
+  });
+
+  it("sends an empty Tasks picks map, which clears the saved one", () => {
+    expect(encodeStoredProbes({ tasksOverrides: {} })).toEqual({
+      promptOverrides: {},
+      tasksOverrides: {},
+    });
+    // A check with no tool chosen yet is not saved; the map is still sent.
+    expect(
+      encodeStoredProbes({
+        tasksOverrides: { "tasks-ttl-shape": { toolName: " " } },
+      }),
+    ).toEqual({ promptOverrides: {}, tasksOverrides: {} });
+  });
+
+  it("reads a saved empty Tasks picks map as a clear, and no map as none saved", () => {
+    expect(decodeStoredProbes({ tasksOverrides: {} })).toEqual({
+      tasksOverrides: {},
+    });
+    expect(decodeStoredProbes({})).toEqual({});
+    expect(decodeStoredProbes({})).not.toHaveProperty("tasksOverrides");
+    expect(decodeStoredProbes({ tasksProbe: { toolName: "job" } })).toEqual({
+      tasksProbe: { toolName: "job" },
+    });
+    expect(
+      decodeStoredProbes({ tasksProbe: { toolName: "job" } }),
+    ).not.toHaveProperty("tasksOverrides");
   });
 
   it("does not save the missing Mcp-Name check's own field left on Not set", () => {
@@ -451,6 +481,38 @@ describe("stored probes", () => {
         toolCallProbe: { toolName: "echo", arguments: "[1]" },
       }),
     ).toBeInstanceOf(Error);
+  });
+});
+
+describe("the checks added last to each suite", () => {
+  const PROTOCOL = "modern-missing-meta-rejected";
+  const APPS = "ui-tool-result-content-present";
+  const TASKS = "tasks-created-task-readable";
+  const selection = {
+    protocol: [PROTOCOL],
+    apps: [APPS],
+    tasks: [TASKS],
+  } as ConformanceSelection;
+
+  it("are kept in saved defaults and handed to a run with their own tool", () => {
+    expect(storedSelection({ defaultChecks: selection })).toEqual(selection);
+    const configs = conformanceSuiteConfigs(
+      {
+        selection,
+        probes: { tasksOverrides: { [TASKS]: { toolName: "own-tool" } } },
+      },
+      "2026-07-28",
+    );
+    expect(configs.protocol.checkIds).toEqual([PROTOCOL]);
+    expect(configs.apps).toEqual({ checkIds: [APPS] });
+    expect(configs.tasks).toEqual({
+      checkIds: [TASKS],
+      checkOverrides: { [TASKS]: { toolName: "own-tool" } },
+    });
+  });
+
+  it("run with the whole Tasks suite", () => {
+    expect(withoutTaskAnswersCheck(undefined).tasks).toContain(TASKS);
   });
 });
 

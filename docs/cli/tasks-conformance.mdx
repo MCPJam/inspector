@@ -23,7 +23,7 @@ For a local stdio server:
 mcpjam tasks conformance --command node --args server.js --cwd /path/to/project
 ```
 
-On the extension wire you must name the probe tool. Auto-selection reads `execution.taskSupport`, which the 2026-07-28 `ToolSchema` strips, so a tasks-extension server cannot advertise which tool creates a task. Without `--tool-name` the six task-dependent checks cannot run and the command reports `"outcome": "incomplete"` (exit code `3`) rather than a green run:
+On the extension wire you must name the probe tool. Auto-selection reads `execution.taskSupport`, which the 2026-07-28 `ToolSchema` strips, so a tasks-extension server cannot advertise which tool creates a task. Without `--tool-name` the task-dependent checks cannot run and the command reports `"outcome": "incomplete"` (exit code `3`) rather than a green run:
 
 ```bash
 mcpjam tasks conformance \
@@ -47,10 +47,18 @@ mcpjam tasks conformance \
 |---|---|---|
 | `tasks-result-type-discipline` | `creation` | A task-eligible `tools/call` returns either a normal tool result or a flat `CreateTaskResult` with `resultType: "task"` and a non-empty `taskId`. The discriminator is required whether absent or wrong: it is the only signal that separates a task from a standard result. |
 | `tasks-undeclared-creation-refused` | `creation` | On the extension wire, a `tools/call` that did not carry the extension declaration must not come back as a `CreateTaskResult`; the server must answer normally or reject with `-32021`. |
+| `tasks-created-task-readable` | `creation` | On the extension wire, a `tasks/get` sent right after a task is created must get the task. A `-32602` answer fails: the server returned the task before `tasks/get` could read it. |
 | `tasks-ttl-shape` | `lifecycle` | TTL and poll interval use the era-native shapes: `ttlMs`/`pollIntervalMs` on the extension, `ttl`/`pollInterval` on the legacy wire. |
 | `tasks-inline-result` | `lifecycle` | A completed extension task carries its result inline on `tasks/get`; a legacy task exposes it via `tasks/result`. |
 | `tasks-mcp-name-routing` | `lifecycle` | Over HTTP, `tasks/get` is sent with `Mcp-Name` set to the task id. |
 | `tasks-undeclared-capability-rejected` | `lifecycle` | `tasks/get`, `tasks/update`, `tasks/cancel` and a task-filtered `subscriptions/listen` sent WITHOUT the extension declaration must each be rejected with `-32021` (Missing Required Client Capability). |
+| `tasks-get-status-valid` | `lifecycle` | On the extension wire, every `tasks/get` answer must carry the task's status, one of `working`, `input_required`, `completed`, `failed` or `cancelled`. |
+| `tasks-input-requests-complete` | `lifecycle` | On the extension wire, a task in `input_required` must list the requests it is waiting on. A missing or empty `inputRequests` fails. |
+| `tasks-input-request-key-not-reused` | `lifecycle` | On the extension wire, after the answer to an input request is delivered, the server must not ask a new question under the same key. |
+| `tasks-input-request-key-one-request` | `lifecycle` | On the extension wire, while a task waits for input, each key in `inputRequests` must hold the same request on every `tasks/get`. |
+| `tasks-input-request-keys-unique` | `lifecycle` | On the extension wire, each key in a task's `inputRequests` is used for one request over the task's lifetime: it must never hold a different request, or come back after its answer is delivered. |
+| `tasks-partial-update-keeps-unanswered` | `lifecycle` | On the extension wire, after a `tasks/update` that answers only some of a task's input requests, a task that still waits for input must still list the ones that got no answer. |
+| `tasks-listen-no-progress-or-log` | `lifecycle` | On the extension wire, a `subscriptions/listen` stream opened for a task must carry no `notifications/progress` or `notifications/message`. |
 
 <Note>
   `tasks-wire-resolvable` and `tasks-declaration-hygiene` were removed. Both graded MCPJam's own client, not the server: the first passed whenever a protocol version was negotiated, and the second read only the requests MCPJam sent. Their rules now run as client tests in MCPJam's CI. A `--check-id` or `checkIds` list that still names them runs its other checks; a list that names only them is refused with the reason.
@@ -95,6 +103,7 @@ mcpjam tasks conformance \
 | `--tool-name <tool>` | Tool used to provoke a task. Required for servers whose tools carry no task metadata (the extension wire). |
 | `--tool-args <json>` | Tool arguments as a JSON object. |
 | `--check-overrides <json>` | A different tool for some checks, keyed by check id: `{"tasks-cancel-ack-shape":{"toolName":"slow_job","toolArguments":{"seconds":5}}}`. Checks left out use `--tool-name` and `--tool-args`. Only checks that call a tool accept one. |
+| `--input-responses <json>` | Answers to the task's input requests on the 2026-07-28 extension wire, keyed by input key: `{"name":{"action":"accept","content":{"name":"Ada"}}}`. Only the keys the task asks for are sent. A check can also take answers from `inputResponses` in its own `--check-overrides` entry. Without answers for a check, it stops when the task waits for input. |
 | `--poll-timeout <ms>` | How long to poll a created task for a terminal status. Default: `30000`. |
 | `--protocol-version <version>` | Pin the MCP protocol version for the conformance connection (e.g. `2026-07-28`). HTTP targets only. Without it, the version is negotiated. |
 | `--reporter <reporter>` | Structured reporter output: `json-summary` or `junit-xml`. |

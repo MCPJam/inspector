@@ -12,7 +12,6 @@ export const CLIENT_FEATURE_FLAG_KEYS = [
   "client-agent-loop",
   "climbs-enabled",
   "codex-host-enabled",
-  "conformance-new-checks",
   "conformance-tasks-update-check",
   "copilot-cli-harness",
   "credit-estimate-enabled",

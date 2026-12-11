@@ -170,7 +170,7 @@ export function useConformanceRun({
   const [resolvedProtocolVersion, setResolvedProtocolVersion] =
     useState<McpProtocolVersion>();
   // Read when a run starts; the caller passes it once, before Run.
-  const shownRef = useShownSelectionRef(selection);
+  const selectionRef = useShownSelectionRef(selection);
   // Read when the protocol suite starts, like the selection.
   const probesRef = useRef(probes);
   probesRef.current = probes;
@@ -599,9 +599,9 @@ export function useConformanceRun({
     const currentServer = server;
     const httpServerNow = isHttpServer(currentServer);
 
-    const { selection, newChecks } = shownRef.current;
+    const selection = selectionRef.current;
     const probes = probesRef.current ?? {};
-    const selected = runnableSelection(selection, versionPin, newChecks);
+    const selected = runnableSelection(selection, versionPin);
     // Count only a run that starts a suite: protocol and OAuth need HTTP.
     if (
       isSelected(selected?.apps) ||
@@ -651,7 +651,7 @@ export function useConformanceRun({
     if (!isRunActive(runToken, currentServer.name)) return;
     setResolvedProtocolVersion(resolved);
     const pin = resolved ?? versionPin;
-    const picked = runnableSelection(selection, pin, newChecks);
+    const picked = runnableSelection(selection, pin);
     setOAuthUnscored(scorableOAuthIds(picked?.oauthUnscored));
     const promises: Promise<void>[] = [];
     if (httpServerNow) {
@@ -660,7 +660,7 @@ export function useConformanceRun({
           runProtocol(
             runToken,
             currentServer.name,
-            protocolRunOptions(probes, picked, pin, newChecks),
+            protocolRunOptions(probes, picked, pin),
           ),
         );
       } else {
@@ -679,7 +679,7 @@ export function useConformanceRun({
     if (isSelected(picked?.tasks)) {
       promises.push(
         runTasks(runToken, currentServer.name, {
-          ...tasksRunOptions(probes, picked, newChecks),
+          ...tasksRunOptions(probes, picked),
           protocolVersion: pin === "auto" ? undefined : pin,
         }),
       );

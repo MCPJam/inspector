@@ -348,7 +348,7 @@ export function scoreFromAppsResult(
   return scoreFromWarningChecks(
     result.checks,
     result.protocolVersion,
-    // Set only when a new check ran: new Apps checks are unscored.
+    // Set only when an unscored check (`UNSCORED_MCP_APPS_CHECK_IDS`) ran.
     result.profile,
     // The typed advice channel, read like the Tasks suite's. A "Deprecation
     // Notice" costs 0 points only because it is `informational`; without

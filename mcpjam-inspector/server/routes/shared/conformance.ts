@@ -181,17 +181,6 @@ export interface ResolvedHttpConfig extends ConformanceDeadlineInput {
   readinessIds?: MCPReadinessId[];
   /** Per-check limit in ms; absent ⇒ the SDK default. */
   checkTimeout?: number;
-  /** See {@link NewChecksInput}. */
-  newChecks?: boolean;
-}
-
-/**
- * Whether the run includes checks behind `conformance-new-checks`. Only the
- * app's run routes pass it, from `requestNewChecks`; absent is off, so hosted
- * API runs, scheduled runs and the bench worker never run those checks.
- */
-export interface NewChecksInput {
-  newChecks?: boolean;
 }
 
 /** Why the sign-in checks refuse a mock that asks for no sign-in: there is nothing of its own to grade. */
@@ -247,7 +236,6 @@ export async function runProtocolConformance(
     ),
     // The browser counts the whole run once; a suite request must not.
     __suppressTelemetry: true,
-    __newChecks: input.newChecks === true,
   };
   const test = new MCPConformanceTest(config);
   const result = await test.run();
@@ -273,11 +261,9 @@ function pinSuiteVersion<T extends MCPServerConfig>(
 
 export async function runAppsConformance({
   protocolVersion,
-  newChecks,
   ...serverConfig
 }: MCPAppsConformanceConfig &
-  ConformanceDeadlineInput &
-  NewChecksInput & {
+  ConformanceDeadlineInput & {
     protocolVersion?: McpProtocolVersion;
   }): Promise<{ result: MCPAppsConformanceResult }> {
   return runWithinConformanceDeadline(serverConfig, async (signal) => {
@@ -287,7 +273,6 @@ export async function runAppsConformance({
       baseFetch: deadlineFetch(serverConfig.baseFetch ?? createConformanceFetch("MCP server"), signal),
       // The browser counts the whole run once; a suite request must not.
       __suppressTelemetry: true,
-      __newChecks: newChecks === true,
     });
     return { result: await test.run() };
   });
@@ -334,11 +319,9 @@ export async function runLocalDirectoryReadiness(input: {
 
 export async function runTasksConformance({
   protocolVersion,
-  newChecks,
   ...serverConfig
 }: MCPTasksConformanceConfig &
-  ConformanceDeadlineInput &
-  NewChecksInput & {
+  ConformanceDeadlineInput & {
     protocolVersion?: McpProtocolVersion;
   }): Promise<{ result: MCPTasksConformanceResult }> {
   const deadline = createConformanceDeadline(serverConfig);
@@ -352,7 +335,6 @@ export async function runTasksConformance({
       ),
       // The browser counts the whole run once; a Tasks group request must not.
       __suppressTelemetry: true,
-      __newChecks: newChecks === true,
     });
     const result = await test.run();
     deadline.signal.throwIfAborted();
@@ -364,8 +346,7 @@ export async function runTasksConformance({
 
 // ── OAuth (interactive, remote-browser) ─────────────────────────────────
 
-export interface StartOAuthConformanceInput
-  extends ConformanceDeadlineInput, NewChecksInput {
+export interface StartOAuthConformanceInput extends ConformanceDeadlineInput {
   /** Fallback server URL when `oauthProfile.serverUrl` is not set. */
   defaultServerUrl: string;
   /** Fallback headers when `oauthProfile.customHeaders` is not set. */
@@ -458,7 +439,6 @@ export async function startOAuthConformance(
     ),
     // The browser counts the whole run once; a suite request must not.
     __suppressTelemetry: true,
-    __newChecks: input.newChecks === true,
   };
 
   const test = new OAuthConformanceTest(oauthConfig, {

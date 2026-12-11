@@ -1,8 +1,6 @@
 import {
   MCP_APPS_CHECK_CATEGORIES,
   MCP_APPS_SELECTABLE_CHECK_IDS,
-  NEW_MCP_APPS_CHECK_IDS,
-  withoutHiddenCheckIds,
   isKnownProtocolVersion,
   type MCPAppsCheckCategory,
   type MCPAppsCheckId,
@@ -10,14 +8,12 @@ import {
   type McpProtocolVersion,
 } from "@mcpjam/sdk";
 import { parseServerConfig, type SharedServerTargetOptions } from "./server-config.js";
-import { newChecksEnabled } from "./new-checks-flag.js";
 import { usageError } from "./output.js";
 
 const APPS_CHECK_IDS_BY_CATEGORY: Record<
   MCPAppsCheckCategory,
-  readonly (MCPAppsCheckId | (typeof NEW_MCP_APPS_CHECK_IDS)[number])[]
+  readonly MCPAppsCheckId[]
 > = {
-  // The second is behind `conformance-new-checks`; it is dropped while off.
   tools: ["ui-tool-metadata-valid", "ui-tool-result-content-present"],
   resources: [
     "ui-listed-resources-valid",
@@ -61,11 +57,7 @@ export function buildAppsConformanceConfig(
   }
 
   const checkIds = options.checkId?.filter(Boolean);
-  const newChecks = newChecksEnabled();
-  const invalidCheckIds = collectInvalidEntries(checkIds, [
-    ...MCP_APPS_SELECTABLE_CHECK_IDS,
-    ...(newChecks ? NEW_MCP_APPS_CHECK_IDS : []),
-  ]);
+  const invalidCheckIds = collectInvalidEntries(checkIds, MCP_APPS_SELECTABLE_CHECK_IDS);
   if (invalidCheckIds.length > 0) {
     throw usageError(
       `Unknown check id${
@@ -78,17 +70,13 @@ export function buildAppsConformanceConfig(
     checkIds && checkIds.length > 0
       ? checkIds
       : categories && categories.length > 0
-      ? withoutHiddenCheckIds(
-          Array.from(
-            new Set(
-              categories.flatMap(
-                (category) =>
-                  APPS_CHECK_IDS_BY_CATEGORY[category as MCPAppsCheckCategory],
-              ),
+      ? Array.from(
+          new Set(
+            categories.flatMap(
+              (category) =>
+                APPS_CHECK_IDS_BY_CATEGORY[category as MCPAppsCheckCategory],
             ),
           ),
-          NEW_MCP_APPS_CHECK_IDS,
-          newChecks,
         )
       : undefined;
 
@@ -109,9 +97,6 @@ export function buildAppsConformanceConfig(
   const fixtureTools = (options.fixtureTool ?? [])
     .map((name) => name.trim())
     .filter(Boolean);
-  if (fixtureTools.length > 0 && !newChecks) {
-    throw usageError("Unknown option: --fixture-tool");
-  }
 
   return {
     ...serverConfig,

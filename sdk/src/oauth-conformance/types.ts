@@ -21,8 +21,6 @@ import type { OAuthStepInfo } from "../oauth/state-machines/shared/step-metadata
 // These are validation checks that do NOT belong in OAuthFlowStep
 // (the interactive debugger state machine never enters these states).
 
-import { NEW_OAUTH_CHECK_IDS } from "../conformance-new-check-ids.js";
-
 export const OAUTH_TOKEN_VALIDATION_CHECK_ID = "oauth_token_validated_before_processing";
 /** S100. Its metadata entry is `alwaysUnscored` until a profile scores it. */
 export const OAUTH_AS_METADATA_JSON_OBJECT_CHECK_ID = "oauth_as_metadata_json_object";
@@ -32,8 +30,6 @@ export const OAUTH_AS_METADATA_CONTENT_TYPE_CHECK_ID = "oauth_as_metadata_conten
 export const OAUTH_AS_METADATA_ISSUER_MATCH_CHECK_ID = "oauth_as_metadata_issuer_match";
 
 export type OAuthConformanceCheckId =
-  // Checks behind the `conformance-new-checks` flag.
-  | (typeof NEW_OAUTH_CHECK_IDS)[number]
   | "verify_profile_shape"
   | "verify_profile_stable"
   | "verify_profile_id_opaque"
@@ -57,6 +53,7 @@ export type OAuthConformanceCheckId =
   | typeof OAUTH_AS_METADATA_JSON_OBJECT_CHECK_ID
   | typeof OAUTH_AS_METADATA_CONTENT_TYPE_CHECK_ID
   | typeof OAUTH_AS_METADATA_ISSUER_MATCH_CHECK_ID
+  | "oauth_iss_advertised_when_sent"
   | "oauth_stale_session_rejection"
   | "oauth_insufficient_scope_403"
   | "oauth_refresh_token_rotation"
@@ -358,12 +355,6 @@ export interface OAuthConformanceConfig {
    * Inspector) and by suites for their inner runs. See `captureConformanceRun`.
    */
   __suppressTelemetry?: boolean;
-  /**
-   * @internal set by a host that resolved the `conformance-new-checks` flag
-   * (the CLI, the Inspector). Absent means off: the checks in
-   * `conformance-new-check-ids.ts` are left out and refused by id.
-   */
-  __newChecks?: boolean;
   serverUrl: string;
   protocolVersion: OAuthProtocolVersion;
   registrationStrategy: OAuthRegistrationStrategy;
@@ -592,12 +583,6 @@ export interface OAuthConformanceSuiteConfig {
   name?: string;
   /** @internal set by a host that counts the run itself. See `captureConformanceRun`. */
   __suppressTelemetry?: boolean;
-  /**
-   * @internal set by a host that resolved the `conformance-new-checks` flag
-   * (the CLI, the Inspector). Absent means off: the checks in
-   * `conformance-new-check-ids.ts` are left out and refused by id.
-   */
-  __newChecks?: boolean;
   /** The MCP server URL. Shared across all flows. */
   serverUrl: string;
   /** Shared defaults applied to each flow unless overridden. */

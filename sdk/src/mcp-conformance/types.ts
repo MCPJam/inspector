@@ -26,8 +26,6 @@ export {
   type MCPCheckEras,
 } from "./check-eras.js";
 
-import { NEW_MCP_CHECK_IDS } from "../conformance-new-check-ids.js";
-
 export const MCP_CHECK_IDS = [
   "server-initialize",
   "ping",
@@ -142,15 +140,15 @@ export const MCP_CHECK_IDS = [
   // say against the revision's published JSON Schema. Both eras: each revision
   // ships its own schema, so only the document changes.
   "wire-schema-valid",
+  "modern-missing-client-capabilities-rejected",
+  "modern-missing-envelope-status-400",
+  "modern-missing-meta-rejected",
+  "modern-missing-protocol-version-rejected",
+  "notification-refusal-http-error",
+  "protocol-version-header-invalid-rejected",
 ] as const;
 
-/**
- * Every protocol check id: the main list, plus the checks behind the
- * `conformance-new-checks` flag ({@link NEW_MCP_CHECK_IDS}).
- */
-export type MCPCheckId =
-  | (typeof MCP_CHECK_IDS)[number]
-  | (typeof NEW_MCP_CHECK_IDS)[number];
+export type MCPCheckId = (typeof MCP_CHECK_IDS)[number];
 
 export type MCPCheckStatus = "passed" | "failed" | "skipped";
 
@@ -198,12 +196,6 @@ export interface MCPConformanceConfig {
    * Inspector) and by suites for their inner runs. See `captureConformanceRun`.
    */
   __suppressTelemetry?: boolean;
-  /**
-   * @internal set by a host that resolved the `conformance-new-checks` flag
-   * (the CLI, the Inspector). Absent means off: the checks in
-   * `conformance-new-check-ids.ts` are left out and refused by id.
-   */
-  __newChecks?: boolean;
   serverUrl: string;
   accessToken?: string;
   customHeaders?: Record<string, string>;
@@ -388,8 +380,6 @@ export interface NormalizedMCPConformanceConfig {
   customHeaders?: Record<string, string>;
   checkTimeout: number;
   categories: MCPCheckCategory[];
-  /** See {@link MCPConformanceConfig.__newChecks}. */
-  newChecks: boolean;
   checkIds?: MCPCheckId[];
   /**
    * Checks a retired advice id stands for ({@link RETIRED_MCP_READINESS_IDS}).
@@ -691,12 +681,6 @@ export interface MCPConformanceSuiteConfig {
   name?: string;
   /** @internal set by a host that counts the run itself. See `captureConformanceRun`. */
   __suppressTelemetry?: boolean;
-  /**
-   * @internal set by a host that resolved the `conformance-new-checks` flag
-   * (the CLI, the Inspector). Absent means off: the checks in
-   * `conformance-new-check-ids.ts` are left out and refused by id.
-   */
-  __newChecks?: boolean;
   serverUrl: string;
   defaults?: Partial<Omit<MCPConformanceConfig, "serverUrl">>;
   runs: Array<

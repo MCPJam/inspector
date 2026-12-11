@@ -7,7 +7,6 @@ import {
 import { OAuthConformanceTest } from "../../src/oauth-conformance/index.js";
 import { toConformanceReport } from "../../src/conformance-reporting.js";
 import { isAlwaysUnscoredOAuthStep } from "../../src/conformance-score.js";
-import { NEW_OAUTH_CHECK_IDS } from "../../src/conformance-new-check-ids.js";
 import {
   MCP_PROTOCOL_VERSIONS,
   type McpProtocolVersion,
@@ -125,11 +124,7 @@ const startServer = (
         https: certificate,
       });
 
-async function run(
-  server: FakeMcpServer,
-  protocolVersion: McpProtocolVersion,
-  newChecks = true
-) {
+async function run(server: FakeMcpServer, protocolVersion: McpProtocolVersion) {
   try {
     return await new OAuthConformanceTest({
       serverUrl: server.serverUrl,
@@ -140,7 +135,6 @@ async function run(
       oauthConformanceChecks: true,
       readinessIds: [],
       fetchFn,
-      ...(newChecks ? { __newChecks: true } : {}),
     }).run();
   } finally {
     await server.close();
@@ -155,8 +149,7 @@ function gradeOf(step: { status: string; skipReason?: string } | undefined) {
 }
 
 describe("S306: iss in the authorization response is advertised in metadata", () => {
-  it("is behind the conformance-new-checks flag and unscored", () => {
-    expect(NEW_OAUTH_CHECK_IDS).toContain(CHECK);
+  it("is unscored", () => {
     expect(isAlwaysUnscoredOAuthStep(CHECK)).toBe(true);
   });
 
@@ -216,18 +209,19 @@ describe("S306: iss in the authorization response is advertised in metadata", ()
       expect(reported?.pending).toBe(graded ? true : undefined);
     });
 
-    it("leaves no step when the flag is off", async () => {
+    it("is in a default run and reported as pending, not left out", async () => {
       const fake = await startServer(
         { authorizationResponseIss: true },
         protocolVersion
       );
-      const result = await run(fake, protocolVersion, false);
-      expect(result.steps.some(({ step }) => step === CHECK)).toBe(false);
-      expect(
-        toConformanceReport(result).groups.flatMap(({ cases }) =>
-          cases.filter(({ id }) => id === CHECK)
-        )
-      ).toEqual([]);
+      const result = await run(fake, protocolVersion);
+      expect(result.steps.filter(({ step }) => step === CHECK)).toHaveLength(1);
+      const reported = toConformanceReport(result).groups.flatMap(
+        ({ cases }) => cases.filter(({ id }) => id === CHECK)
+      );
+      expect(reported).toHaveLength(1);
+      // On 2026-07-28 the row fails, and stays pending; before it, it skips.
+      expect(reported[0]?.pending).toBe(isModern ? true : undefined);
     });
   });
 
@@ -249,7 +243,6 @@ describe("S306: iss in the authorization response is advertised in metadata", ()
           oauthConformanceChecks: true,
           readinessIds: [],
           fetchFn,
-          __newChecks: true,
         },
         {
           completeHeadlessAuthorization: async () => ({

@@ -142,15 +142,25 @@ describe("MCPTasksConformanceTest against the extension fixture", () => {
         ?.taskId
     ).toBeTruthy();
     expect(result.checks).toHaveLength(MCP_TASKS_CHECK_IDS.length);
-    // One skip is expected and correct: this fixture's task completes without
-    // ever asking for input, so the `tasks/update` acknowledgement is not
-    // applicable to it (a task that never asks is the normal case, not a
-    // defect). Everything else ran.
+    // These skips are expected and correct: this fixture's task completes
+    // without ever asking for input, so the `tasks/update` acknowledgement and
+    // the input checks are not applicable to it (a task that never asks is
+    // the normal case, not a defect). The fixture also closes a declared
+    // listen without acknowledging it, so no task stream opens. Everything
+    // else ran.
     expect(
       result.checks
         .filter((entry) => entry.status === "skipped")
         .map((entry) => [entry.id, entry.skipReason])
-    ).toEqual([["tasks-update-ack-shape", "not-applicable"]]);
+    ).toEqual([
+      ["tasks-update-ack-shape", "not-applicable"],
+      ["tasks-input-request-key-not-reused", "not-applicable"],
+      ["tasks-input-request-key-one-request", "not-applicable"],
+      ["tasks-input-request-keys-unique", "not-applicable"],
+      ["tasks-input-requests-complete", "not-applicable"],
+      ["tasks-listen-no-progress-or-log", "could-not-run"],
+      ["tasks-partial-update-keeps-unanswered", "not-applicable"],
+    ]);
   });
 
   it("passes the undeclared-capability checks against a conformant fixture, having actually sent the probes", async () => {
@@ -193,9 +203,10 @@ describe("MCPTasksConformanceTest against the extension fixture", () => {
 
     // The undeclared tools/call reached it too, and produced no task. The
     // fourth task is T4's own declared call, which shows the tool does make a
-    // task when the extension is declared (catalog T4.W1).
+    // task when the extension is declared (catalog T4.W1). The listen check
+    // makes one more task of its own.
     expect(undeclaredRequests(fixture, "tools/call").length).toBeGreaterThan(0);
-    expect(fixture.tasks()).toHaveLength(4);
+    expect(fixture.tasks()).toHaveLength(5);
   });
 
   it("passes the rest of the suite against a conformant fixture", async () => {
@@ -222,13 +233,32 @@ describe("MCPTasksConformanceTest against the extension fixture", () => {
       "tasks-status-payload-shape": "passed",
       "tasks-cancel-ack-shape": "passed",
       "tasks-undeclared-capability-names-requirements": "passed",
+      // Unscored by `mcp-tasks`: they report these verdicts without moving
+      // the number.
+      "tasks-created-task-readable": "passed",
+      "tasks-get-status-valid": "passed",
+      "tasks-input-request-key-not-reused": "skipped",
+      "tasks-input-request-key-one-request": "skipped",
+      "tasks-input-request-keys-unique": "skipped",
+      "tasks-input-requests-complete": "skipped",
+      "tasks-listen-no-progress-or-log": "skipped",
+      "tasks-partial-update-keeps-unanswered": "skipped",
     });
-    // Green DESPITE the skip, because the skipped check is `not-applicable`
-    // (this task never asks for input) rather than `could-not-run`.
+    // Green DESPITE the scored skip, because it is `not-applicable` (this
+    // task never asks for input) rather than `could-not-run`.
     expect(result.passed).toBe(true);
     expect(result.profile).toMatchObject({
       profileId: "mcp-tasks",
-      pendingCheckIds: [],
+      pendingCheckIds: [
+        "tasks-created-task-readable",
+        "tasks-get-status-valid",
+        "tasks-input-request-key-not-reused",
+        "tasks-input-request-key-one-request",
+        "tasks-input-request-keys-unique",
+        "tasks-input-requests-complete",
+        "tasks-listen-no-progress-or-log",
+        "tasks-partial-update-keeps-unanswered",
+      ],
     });
   });
 
@@ -331,7 +361,7 @@ describe("MCPTasksConformanceTest against the extension fixture", () => {
         .map((entry) => entry.id)
         .sort()
     ).toEqual(["tasks-invalid-task-id-rejected"]);
-    expect(unrunChecks(result)).toHaveLength(11);
+    expect(unrunChecks(result)).toHaveLength(19);
     expect(
       result.checks.filter(
         (entry) =>
@@ -348,11 +378,12 @@ describe("MCPTasksConformanceTest against the extension fixture", () => {
     expect(guidance).toContain("execution.taskSupport");
     expect(guidance).toContain("2026-07-28");
     expect(guidance).toContain(TASK_TOOL_NAME);
-    // Every tasks check is scored since `mcp-tasks@2026-11-01.2`, so the
-    // SUMMARY counts all 11 unrun checks and names nothing pending.
+    // The SUMMARY counts the 11 unrun checks `mcp-tasks` scores, and names
+    // the 8 it does not as pending.
     expect(result.summary).toContain("11 could not run");
-    expect(result.summary).not.toContain("pending");
-    expect(result.categorySummary.creation.couldNotRun).toBe(2);
+    expect(result.summary).toContain("8 pending");
+    // The tally counts every check, `tasks-created-task-readable` included.
+    expect(result.categorySummary.creation.couldNotRun).toBe(3);
     expect(result.discovery.createdTaskId).toBeUndefined();
   });
 
@@ -363,7 +394,7 @@ describe("MCPTasksConformanceTest against the extension fixture", () => {
     const result = await runAgainst(fixture, { toolName: "task_toool" });
 
     const unrun = unrunChecks(result);
-    expect(unrun).toHaveLength(11);
+    expect(unrun).toHaveLength(19);
     expect(unrun.every(isMissingInputCheck)).toBe(true);
     const reason = unrun[0]!.error?.message ?? "";
     expect(reason).toContain('"task_toool"');

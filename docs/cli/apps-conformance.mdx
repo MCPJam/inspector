@@ -58,6 +58,7 @@ The current runner validates:
 5. UI resource contents use the MIME type `text/html;profile=mcp-app`.
 6. Resource contents provide exactly one HTML payload via `text` or `blob`.
 7. `_meta.ui.csp`, `permissions`, `domain`, and `prefersBorder` use valid shapes.
+8. UI tools you name as safe to call (`--fixture-tool` or `fixtures.toolCalls`) return at least one `content` item.
 
 ## Example output
 
@@ -112,6 +113,16 @@ Example config:
         "ui-resource-contents-valid",
         "ui-resource-meta-valid"
       ]
+    },
+    {
+      "label": "tool-results",
+      "checkIds": ["ui-tool-result-content-present"],
+      "fixtures": {
+        "toolCalls": [
+          { "toolName": "show_dashboard" },
+          { "toolName": "create_view", "arguments": { "title": "Q3 report" } }
+        ]
+      }
     }
   ]
 }
@@ -130,6 +141,16 @@ mcpjam apps conformance-suite \
 - an HTTP target with `url`
 - a stdio target with `command`, optional `args`, optional `env`, and optional `cwd`
 
+`fixtures.toolCalls` lists the UI tools that are safe to call, each with a `toolName` and optional `arguments`. It can go in `defaults` or in a run. `ui-tool-result-content-present` calls only these tools, and only the ones that link a UI resource. Without them it calls no tool and reports not applicable. If none of the named tools links a UI resource, it reports could not run.
+
+`apps conformance` takes the same list as `--fixture-tool <name>`, for tools that need no arguments. Repeat it to name more than one tool:
+
+```bash
+mcpjam apps conformance \
+  --url https://your-server.com/mcp \
+  --fixture-tool show_dashboard
+```
+
 ## Categories and check ids
 
 Two categories are available:
@@ -141,6 +162,7 @@ Specific check ids:
 
 - `ui-tools-present`
 - `ui-tool-metadata-valid`
+- `ui-tool-result-content-present`
 - `ui-listed-resources-valid`
 - `ui-resources-readable`
 - `ui-resource-mime-type-valid`
