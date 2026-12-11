@@ -329,7 +329,16 @@ function ModelApp({
     ],
   );
   const invokeGate = useRef(ports?.canInvoke);
-  const api = useMemo(() => createThreadAppApi(scope, "model/", () => invokeGate.current?.() ?? true), [scope]);
+  const api = useMemo(
+    () =>
+      createThreadAppApi(
+        scope,
+        "model/",
+        () => invokeGate.current?.() ?? true,
+        () => ports?.profile,
+      ),
+    [scope, ports],
+  );
   useEffect(() => {
     mounted.current = true;
     launch?.awaitingReadiness();

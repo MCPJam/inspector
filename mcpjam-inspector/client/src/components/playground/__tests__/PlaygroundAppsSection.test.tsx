@@ -11,6 +11,7 @@ import {
 import type { ReactNode } from "react";
 
 const f = vi.hoisted(() => ({
+  reviewCommand: vi.fn(),
   discover: vi.fn(),
   open: vi.fn(),
   invoke: vi.fn(),
@@ -18,6 +19,7 @@ const f = vi.hoisted(() => ({
   /** What discovery reports about each server beside its entries. */
   facts: {} as Record<string, object>,
 }));
+vi.mock("@/lib/stdio-command-approval", () => ({ reviewStdioCommandApproval: f.reviewCommand }));
 vi.mock("@/components/host-workspace/thread-app-api", async (original) => ({
   ...(await original<
     typeof import("@/components/host-workspace/thread-app-api")
@@ -85,6 +87,7 @@ vi.mock("@/stores/preferences/preferences-provider", () => ({
 }));
 
 import { PlaygroundAppsSection } from "../PlaygroundAppsSection";
+import { ThreadAppError } from "@/components/host-workspace/thread-app-api";
 import {
   ExtensionWorkspaceProvider,
   useExtensionOwners,
@@ -196,6 +199,41 @@ afterEach(async () => {
 });
 
 describe("Apps in the left rail and the global takeover", () => {
+  it("retries a refused server only after its command has been approved", async () => {
+    f.discover.mockRejectedValueOnce(new ThreadAppError("STDIO_COMMAND_APPROVAL_REQUIRED", { fromHost: true }));
+    f.reviewCommand.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    render(view("chat-1"));
+    const review = await screen.findByRole("button", { name: "Review command" });
+    expect(f.reviewCommand).not.toHaveBeenCalled();
+    fireEvent.click(review);
+    await waitFor(() => expect(review).toBeEnabled());
+    expect(f.reviewCommand).toHaveBeenCalledWith("p", "saved", server.name, "apps");
+    expect(f.discover).toHaveBeenCalledTimes(1);
+    fireEvent.click(review);
+    expect(await screen.findByRole("button", { name: library.title })).toBeEnabled();
+    expect(f.discover).toHaveBeenCalledTimes(2);
+    expect(f.open).not.toHaveBeenCalled();
+  });
+  it("does not retry discovery if its workspace closed during command review", async () => {
+    f.discover.mockRejectedValueOnce(new ThreadAppError("STDIO_COMMAND_APPROVAL_REQUIRED", { fromHost: true }));
+    let approve: (allowed: boolean) => void = () => {};
+    f.reviewCommand.mockImplementationOnce(() => new Promise<boolean>(resolve => { approve = resolve; }));
+    const ui = render(view("chat-1"));
+    fireEvent.click(await screen.findByRole("button", { name: "Review command" }));
+    await waitFor(() => expect(f.reviewCommand).toHaveBeenCalled());
+    ui.unmount();
+    await act(async () => { approve(true); });
+    expect(f.discover).toHaveBeenCalledTimes(1);
+  });
+  it("keeps Retry for other or unverified discovery refusals", async () => {
+    f.discover.mockRejectedValueOnce(new ThreadAppError("STDIO_COMMAND_APPROVAL_REQUIRED"));
+    render(view("chat-1"));
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    expect(screen.queryByRole("button", { name: "Review command" })).toBeNull();
+    fireEvent.click(retry);
+    expect(await screen.findByRole("button", { name: library.title })).toBeEnabled();
+    expect(f.reviewCommand).not.toHaveBeenCalled();
+  });
   it("lists global entrypoints with their sidebar icon and opens one over the client area", async () => {
     const { rerender } = render(view("chat-1"));
     const row = await screen.findByRole("button", {

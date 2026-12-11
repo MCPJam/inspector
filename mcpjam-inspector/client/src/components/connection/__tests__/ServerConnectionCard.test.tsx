@@ -511,6 +511,29 @@ describe("ServerConnectionCard", () => {
       });
     });
 
+    it("lets turning a mock row on start its sign-in", () => {
+      // A mock saves no auth of its own; only connecting it says it needs
+      // sign-in. Rows read from the backend carry the address as a URL.
+      const server = createServer({
+        connectionStatus: "disconnected",
+        config: { url: new URL("https://mock.mcpjam.invalid/mock1") } as any,
+      });
+      const onReconnect = vi.fn().mockResolvedValue(undefined);
+      render(
+        <ServerConnectionCard
+          server={server}
+          {...defaultProps}
+          onReconnect={onReconnect}
+        />
+      );
+
+      fireEvent.click(screen.getByRole("switch"));
+
+      expect(onReconnect).toHaveBeenCalledWith("test-server", {
+        allowInteractiveOAuthFlow: true,
+      });
+    });
+
     it("catches rejected reconnect promises and clears reconnect loading state", async () => {
       const server = createServer({ connectionStatus: "disconnected" });
       const onReconnect = vi.fn().mockImplementation(
@@ -1318,6 +1341,32 @@ describe("ServerConnectionCard — protocol version pin", () => {
     expect(
       screen.getByRole("button", { name: /change protocol version/i })
     ).toBeInTheDocument();
+  });
+
+  // A sign-in that expired or was rejected is one click from fixed, like
+  // missing consent; the card should not send the user to the overflow menu.
+  it("offers an inline Reconnect that opens sign-in when the saved sign-in is gone", async () => {
+    const onReconnect = vi.fn().mockResolvedValue(undefined);
+    render(
+      <ServerConnectionCard
+        server={failedServer(
+          "auth/oauth_refresh_failed",
+          'Your sign-in to "acme" expired, and its server doesn\'t let MCPJam renew it. Reconnect "acme" to continue.'
+        )}
+        projectId="proj_1"
+        {...props}
+        onReconnect={onReconnect}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
+
+    await waitFor(() =>
+      expect(onReconnect).toHaveBeenCalledWith(
+        "acme",
+        expect.objectContaining({ allowInteractiveOAuthFlow: true })
+      )
+    );
   });
 
   it("stays out of the way for every other connect failure", () => {

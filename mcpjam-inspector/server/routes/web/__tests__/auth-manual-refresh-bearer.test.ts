@@ -74,8 +74,8 @@ function routeOf(input: string | URL | Request) {
 
 /**
  * A manager kept past its request (a v1 eval run, a detached op) refreshes a
- * server's OAuth token, or re-mints its cross-app access token, on a 401. For an `sk_` key the backend exchanged
- * (`MCPJAM_TOKEN_EXCHANGE`), the request's bearer is a token of at most 10
+ * server's OAuth token, or re-mints its cross-app access token, on a 401. For an exchanged API key,
+ * the request's bearer is a token of at most 10
  * minutes that can't be renewed, so the refresh must not send it after it
  * has run out.
  */

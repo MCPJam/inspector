@@ -61,9 +61,12 @@ export const PLATFORM_FEATURE_KEYS = [
   "eval-code-evaluators",
   "eval-setup-cleanup-scripts",
   "mock-servers",
+  "session-review",
+  "climbs",
   "github-checks",
   "scheduled-evals",
   "export-destinations",
+  "evaluation-reports",
 ] as const;
 
 export type PlatformFeatureKey = (typeof PLATFORM_FEATURE_KEYS)[number];
@@ -97,9 +100,12 @@ export const PLATFORM_FEATURES: Readonly<Record<PlatformFeatureKey, string>> = {
   "eval-code-evaluators": "Code evaluators",
   "eval-setup-cleanup-scripts": "Setup and cleanup scripts",
   "mock-servers": "Mock servers",
+  "session-review": "Session review",
+  climbs: "Climbs",
   "github-checks": "GitHub checks",
   "scheduled-evals": "Scheduled evals",
   "export-destinations": "Export destinations",
+  "evaluation-reports": "Evaluation reports",
 };
 
 /**
@@ -224,8 +230,31 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   open_mock_run: "mock-servers",
   reset_mock_run: "mock-servers",
   close_mock_run: "mock-servers",
+  list_mock_sign_ins: "mock-servers",
+  expire_mock_sign_in: "mock-servers",
+  end_mock_sign_in: "mock-servers",
   get_mock_forwarding_policy: "mock-servers",
   set_mock_forwarding_policy: "mock-servers",
+  // Session review and climbs.
+  get_review_queue: "session-review",
+  list_session_notes: "session-review",
+  add_session_note: "session-review",
+  update_session_note: "session-review",
+  remove_session_note: "session-review",
+  propose_findings: "session-review",
+  list_review_findings: "session-review",
+  start_climb: "climbs",
+  get_climb: "climbs",
+  get_climb_changes: "climbs",
+  list_climbs: "climbs",
+  submit_climb_round: "climbs",
+  stop_climb: "climbs",
+  // Evaluation reports.
+  create_report: "evaluation-reports",
+  get_report: "evaluation-reports",
+  list_reports: "evaluation-reports",
+  continue_report: "evaluation-reports",
+  export_report: "evaluation-reports",
   // Released: no feature, or only some inputs need one (see the comment at
   // the top). Swarms, studies, conformance and readiness runs have no rollout
   // gate.
@@ -258,9 +287,11 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   request_swarm_run_insights: null,
   get_swarm_run: null,
   list_swarm_run_sessions: null,
+  get_tool_errors: null,
   plan_swarm_run: null,
   launch_swarm_run: null,
   resume_swarm_run: null,
+  request_swarm_run_judge: null,
   publish_study: null,
   list_study_sessions: null,
   get_study_session: null,
@@ -395,6 +426,7 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   update_export_destination: null,
   delete_export_destination: "export-destinations",
   propose_eval_case: null,
+  propose_eval_cases: null,
   summarize_recorded_app_actions: null,
   list_clients: null,
   get_client: null,

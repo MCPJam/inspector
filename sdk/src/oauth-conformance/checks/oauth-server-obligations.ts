@@ -190,7 +190,6 @@ export function buildUnauthenticatedMcpRequest(
   body: Record<string, unknown>;
 } {
   // Deliberately no Authorization header — this is the unauthenticated probe.
-  // Mirrors buildInvalidTokenMcpRequest (oauth-negative.ts) minus the bearer.
   // Merged case-insensitively, as the OAuth machines do: a custom
   // `mcp-method` or `mcp-protocol-version` would otherwise ride alongside
   // ours, the two values get joined, and a 2026-07-28 server rejects the

@@ -1,3 +1,4 @@
+import { EvalsRunInCi } from "@/components/ci-cd/evals-run-in-ci";
 import { useRunGroupSummaries } from "../evals/use-run-group-summaries";
 import type { EvalSuiteRunListItem } from "@/components/evals/types";
 import {
@@ -315,6 +316,7 @@ export function SuiteDetailOverview({
     <ProjectLinkShareButton
       target={{
         projectId,
+        resourceType: "eval suite",
         resourceName: suite.name,
         path: buildEvaluatePath({ type: "suite-overview", suiteId: suite._id }),
       }}
@@ -820,7 +822,8 @@ export function SuiteDetailOverview({
             onRunReviewClose?.();
           }}
           onStart={onRerun}
-          onEditSettings={readOnlyConfig ? undefined : onEditSuite}
+          onEditSettings={openSettings}
+          configLocked={configLocked}
           disabledReason={runBlockedReason}
         />
       )}
@@ -831,6 +834,11 @@ export function SuiteDetailOverview({
           review={resumeImportButton}
           onExportSdk={onSetupSdk}
           onOpenSettings={openSettings}
+          runInCi={
+            projectId && !runBlockedReason ? (
+              <EvalsRunInCi projectId={projectId} suiteId={suite._id} />
+            ) : undefined
+          }
           ciLocked={configLocked}
           onDuplicate={onDuplicateSuite}
           cancel={cancelButton}
@@ -909,6 +917,9 @@ export function SuiteDetailOverview({
             ) : null}
             {cancelButton}
             {share}
+            {projectId && !runBlockedReason ? (
+              <EvalsRunInCi projectId={projectId} suiteId={suite._id} />
+            ) : null}
             {runDisabled && runBlockedReason ? (
               <Tooltip>
                 <TooltipTrigger asChild>

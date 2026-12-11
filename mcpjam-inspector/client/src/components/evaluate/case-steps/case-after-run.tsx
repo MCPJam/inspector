@@ -9,6 +9,7 @@ import type { PredicateKind } from "@mcpjam/sdk/contract";
 import { CheckRow } from "@/components/evals/checks-section";
 import type { AvailableTool } from "@/components/evals/step-fields";
 import { ROUTE_CHECK_LABELS } from "@/components/evals/eval-add-catalog";
+import { isModelFree } from "@/shared/steps";
 import type { ScorecardRow } from "../case-scorecard/case-scorecard-model";
 import { EvalAddDrawer } from "../case-spine/assertion-drawer";
 import { assertionSummary } from "./assertion-summary";
@@ -284,7 +285,7 @@ export function CaseAfterRun({
             triggerLabel="Add after-run assertion"
             title="Add an after-run assertion"
             description="Graded once, over the finished transcript."
-            allowRouteChecks
+            allowRouteChecks={!isModelFree(draft.steps)}
             authorableKinds={authorableKinds}
             filter={(entry) => entry.scope === "whole-run"}
             className={ADD_SMALL}
