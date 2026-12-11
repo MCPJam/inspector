@@ -327,7 +327,7 @@ describe("NewSwarmRunningStep — session stream pane", () => {
     expect(chip).toHaveTextContent("Attempt 1");
     expect(chip).not.toHaveTextContent("Finished");
     expect(chip).toHaveTextContent("Goal not met");
-    expect(chip).not.toHaveClass("border-l-destructive");
+    expect(chip).not.toHaveClass("border-destructive/30");
     expect(screen.getAllByText("Refund a charge")).toHaveLength(1);
     expect(chip).toHaveAccessibleName(/Watch .* session 1\. Finished · Goal not met/);
     expect(ungradedChip).not.toHaveTextContent("Goal not met");

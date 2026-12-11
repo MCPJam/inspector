@@ -17,17 +17,17 @@ describe("SwarmConversationRail", () => {
     outcome: Outcome;
     errorCode?: string;
     label: string;
-    rail: string;
+    tone: string;
   }>([
-    { outcome: "pending", label: "Pending", rail: "border-l-border" },
-    { outcome: "queued", label: "Pending", rail: "border-l-border" },
-    { outcome: "running", label: "Running", rail: "border-l-primary" },
-    { outcome: "succeeded", label: "Finished", rail: "border-l-border" },
-    { outcome: "failed", label: "Execution failed", rail: "border-l-destructive" },
-    { outcome: "rate_limited", label: "Rate limited", rail: "border-l-warning" },
-    { outcome: "failed", errorCode: "canceled", label: "Canceled", rail: "border-l-border" },
-    { outcome: "failed", errorCode: "stale_runner", label: "Stopped", rail: "border-l-border" },
-  ])("shows $label as execution state", ({ outcome, errorCode, label, rail }) => {
+    { outcome: "pending", label: "Pending", tone: "bg-pending/15" },
+    { outcome: "queued", label: "Pending", tone: "bg-pending/15" },
+    { outcome: "running", label: "Running", tone: "bg-info/15" },
+    { outcome: "succeeded", label: "Finished", tone: "bg-muted" },
+    { outcome: "failed", label: "Execution failed", tone: "bg-destructive/15" },
+    { outcome: "rate_limited", label: "Rate limited", tone: "bg-warning/25" },
+    { outcome: "failed", errorCode: "canceled", label: "Canceled", tone: "bg-muted" },
+    { outcome: "failed", errorCode: "stale_runner", label: "Stopped", tone: "bg-muted" },
+  ])("shows $label as execution state", ({ outcome, errorCode, label, tone }) => {
     render(
       <SwarmConversationRail
         slot={{ ...slot, view: { outcome, errorCode } }}
@@ -35,8 +35,8 @@ describe("SwarmConversationRail", () => {
         hostLabel="Claude" selected={false} onSelect={() => {}}
       />,
     );
-    expect(screen.getByText(label)).toBeInTheDocument();
-    expect(screen.getByRole("button")).toHaveClass(rail);
+    expect(screen.getByText(label)).toHaveClass(tone);
+    expect(screen.getByRole("button").className).not.toMatch(/\bborder-l-/);
     expect(screen.getByText("Weekend traveler")).toBeInTheDocument();
     expect(screen.getByText("Sonnet")).toBeInTheDocument();
   });
@@ -59,9 +59,8 @@ describe("SwarmConversationRail", () => {
     );
     const rail = screen.getByRole("button");
     expect(rail).toHaveAttribute("aria-pressed", "true");
-    expect(rail).toHaveClass("border-l-border");
     expect(rail).toHaveAccessibleName(/Finished.*Goal not met/);
-    expect(screen.getByText("Goal not met")).toBeInTheDocument();
+    expect(screen.getByText("Goal not met")).toHaveClass("bg-warning/25");
     await userEvent.click(rail);
     expect(onSelect).toHaveBeenCalledOnce();
   });

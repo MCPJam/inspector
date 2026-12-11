@@ -5,16 +5,25 @@ import { SwarmPersonaPill } from "./swarm-persona-pill";
 import { sessionStatusPresentation } from "./swarm-verdict-presentation";
 
 export const conversationRailClass =
-  "flex min-w-0 max-w-56 flex-[1_1_11.5rem] items-start gap-2 rounded-lg border border-l-[3px] bg-card px-2.5 py-2.5 text-card-foreground";
+  "flex min-w-0 max-w-56 flex-[1_1_11.5rem] items-start gap-2 rounded-lg border bg-card px-2.5 py-2.5 text-card-foreground";
 
-const railTone = {
-  pending: "border-l-border",
-  running: "border-l-primary",
-  succeeded: "border-l-border",
-  failed: "border-l-destructive",
-  rate_limited: "border-l-warning",
-  canceled: "border-l-border",
-  stopped: "border-l-border",
+export const swarmRunStatusTone = {
+  pending: "border-pending/30 bg-pending/15",
+  running: "border-info/30 bg-info/15",
+  succeeded: "border-border bg-muted",
+  failed: "border-destructive/30 bg-destructive/15",
+  rate_limited: "border-warning/40 bg-warning/25",
+  canceled: "border-border bg-muted",
+  stopped: "border-border bg-muted",
+};
+
+const gradeTone: Readonly<Partial<Record<string, string>>> = {
+  "Goal met": "border-success/30 bg-success/15",
+  "Goal not met": swarmRunStatusTone.rate_limited,
+  "Grading failed": swarmRunStatusTone.rate_limited,
+  "Grading unavailable": swarmRunStatusTone.succeeded,
+  Inconclusive: swarmRunStatusTone.rate_limited,
+  Grading: swarmRunStatusTone.running,
 };
 
 export function SwarmConversationRail({
@@ -61,7 +70,6 @@ export function SwarmConversationRail({
         conversationRailClass,
         "text-left",
         onSelect && "hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring",
-        railTone[execution],
         selected && "bg-muted ring-1 ring-primary",
       )}
     >
@@ -89,7 +97,13 @@ export function SwarmConversationRail({
           </span>
         )}
         <span className="mt-1 flex w-full flex-wrap items-end justify-between gap-x-2 gap-y-1">
-          <Badge variant="outline" className="gap-1 font-normal">
+          <Badge
+            variant="outline"
+            className={cn(
+              "gap-1 font-normal",
+              (showGrade && gradeTone[grade]) || swarmRunStatusTone[execution],
+            )}
+          >
             {execution === "running" && (
               <Icon aria-hidden className="motion-safe:animate-spin" />
             )}

@@ -6,10 +6,11 @@
  */
 import { useQuery } from "convex/react";
 import { makeFunctionReference } from "convex/server";
+import { Badge } from "@mcpjam/design-system/badge";
 import type { LaunchTarget, ProposedPersona } from "./new-swarm-confirm-step";
 import type { SwarmLaunchedRun } from "./new-swarm-running-step";
 import { SwarmPersonaPill } from "./swarm-persona-pill";
-import { conversationRailClass } from "./swarm-conversation-rail";
+import { conversationRailClass, swarmRunStatusTone } from "./swarm-conversation-rail";
 import {
   alsoFailedNotice,
   fundingStoppedNotice,
@@ -253,18 +254,20 @@ export function SwarmPendingLaunchRow({ row }: { row: SwarmLaunchRow }) {
   const labels = {
     queued: "Queued",
     starting: "Starting",
-    failed: "Couldn't start this goal. Review the launch details before trying again.",
+    failed: "Couldn't start",
     not_started: "Not started",
+  };
+  const tones = {
+    queued: swarmRunStatusTone.pending,
+    starting: swarmRunStatusTone.running,
+    failed: swarmRunStatusTone.failed,
+    not_started: swarmRunStatusTone.stopped,
   };
   return (
     <div
       data-testid="swarm-pending-launch-row"
       data-outcome={row.status}
-      className={cn(
-        conversationRailClass,
-        row.status === "failed" && "border-l-destructive",
-        row.status === "starting" && "border-l-primary",
-      )}
+      className={conversationRailClass}
     >
       <div className="flex min-w-0 flex-col items-start gap-1.5 text-xs">
         {row.personaName && (
@@ -278,7 +281,12 @@ export function SwarmPendingLaunchRow({ row }: { row: SwarmLaunchRow }) {
             }}
           />
         )}
-        <p className="text-muted-foreground">{labels[row.status]}</p>
+        <Badge variant="outline" className={cn("font-normal", tones[row.status])}>
+          {labels[row.status]}
+        </Badge>
+        {row.status === "failed" && !row.error && (
+          <p className="text-muted-foreground">Review the launch details before trying again.</p>
+        )}
         {row.error && <p className="break-words text-muted-foreground">{row.error}</p>}
       </div>
     </div>
