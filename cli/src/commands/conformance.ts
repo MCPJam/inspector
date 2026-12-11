@@ -10,12 +10,13 @@ import {
   isKnownProtocolVersion,
   scoreFromProtocolResult,
   MCP_CHECK_CATEGORIES,
-  MCP_CHECK_IDS,
+  visibleMcpCheckIds,
   MCP_LOG_LEVELS,
   MCP_PROTOCOL_VERSIONS,
   MCP_READINESS_IDS,
   REMOVED_MCP_CHECK_IDS,
   RETIRED_MCP_CHECK_IDS,
+  RETIRED_MCP_READINESS_IDS,
   type MCPConformanceConfig,
   type MCPLogLevel,
   MCPConformanceSuite,
@@ -27,6 +28,11 @@ import {
   loadProtocolSuiteConfig,
   validateFixtures,
 } from "../lib/config-file.js";
+import {
+  loadNewChecksFlag,
+  newChecksEnabled,
+  newChecksInput,
+} from "../lib/new-checks-flag.js";
 import {
   renderConformanceForCli,
   resolveConformanceOutputFormatForCli,
@@ -77,6 +83,8 @@ export interface ProtocolRunOptions {
   logFilterLevel?: string;
   inputRequiredTool?: string;
   inputRequiredArgs?: string;
+  progressTool?: string;
+  progressArgs?: string;
 }
 
 export function registerProtocolCommands(program: Command): void {
@@ -141,11 +149,13 @@ export function registerProtocolCommands(program: Command): void {
     .action(async (options, command) => {
       const reporter = parseReporterFormat(options.reporter as string | undefined);
       const format = getFormat(command, reporter);
+      await loadNewChecksFlag();
       const config = buildConfig(options as ProtocolConformanceOptions);
       // The CLI counts the run itself, under its own opt-outs.
       const test = new MCPConformanceTest({
         ...config,
         __suppressTelemetry: true,
+        ...newChecksInput(),
       });
       captureConformanceRunEvent("protocol", "single");
       const result = await test.run();
@@ -185,11 +195,13 @@ export function registerProtocolCommands(program: Command): void {
     .action(async (options, command) => {
       const reporter = parseReporterFormat(options.reporter as string | undefined);
       const format = getFormat(command, reporter);
+      await loadNewChecksFlag();
       const config = loadProtocolSuiteConfig(options.config as string);
       // The CLI counts the run itself, under its own opt-outs.
       const suite = new MCPConformanceSuite({
         ...config,
         __suppressTelemetry: true,
+        ...newChecksInput(),
       });
       captureConformanceRunEvent("protocol", "suite");
       const result = await suite.run();
@@ -257,11 +269,19 @@ export function addProtocolToolOptions(command: Command): Command {
     )
     .option(
       "--input-required-tool <name>",
-      "Name of a tool that asks the client for input and is safe to call. Lets the 2026-07-28 undeclared capability check run. Nothing is called without this.",
+      "Name of a tool that asks the client for input and is safe to call. Lets the 2026-07-28 checks that need a tool asking for input run (undeclared capability, input request kinds, server asks inside its answer, input request keys are unique). Nothing is called without this.",
     )
     .option(
       "--input-required-args <json>",
       "Arguments for --input-required-tool, as a JSON object. Default: {}.",
+    )
+    .option(
+      "--progress-tool <name>",
+      "Name of a tool that reports progress while it works and is safe to call. Lets the progress checks run. Nothing is called without this.",
+    )
+    .option(
+      "--progress-args <json>",
+      "Arguments for --progress-tool, as a JSON object. Default: {}.",
     );
 }
 
@@ -333,11 +353,11 @@ function resolveFixtures(
  * that is silently ignored.
  */
 function resolveToolProbe(
-  prefix: "log-probe" | "log-filter" | "input-required",
+  prefix: "log-probe" | "log-filter" | "input-required" | "progress",
   flags: { tool?: string; args?: string; level?: string },
   argsLabel: string,
 ): MCPConformanceConfig["logProbe"] | undefined {
-  const hasLevel = prefix !== "input-required";
+  const hasLevel = prefix === "log-probe" || prefix === "log-filter";
   const toolName = flags.tool?.trim();
   // A blank name is a mistake, not an omitted flag: without this the probe
   // would be dropped and the check that calls it could not run.
@@ -520,7 +540,7 @@ export function buildProtocolRunConfig(
 
   const checkIds = options.checkId?.filter(Boolean);
   const invalidCheckIds = collectInvalidEntries(checkIds, [
-    ...MCP_CHECK_IDS,
+    ...visibleMcpCheckIds(newChecksEnabled()),
     ...Object.keys(RETIRED_MCP_CHECK_IDS),
     ...Object.keys(REMOVED_MCP_CHECK_IDS),
   ]);
@@ -567,14 +587,22 @@ export function buildProtocolRunConfig(
     throw usageError("--advice-id needs an advice id.");
   }
   const readinessIds = options.adviceId;
-  const invalidReadinessIds = collectInvalidEntries(
-    readinessIds,
-    MCP_READINESS_IDS,
-  );
+  const invalidReadinessIds = collectInvalidEntries(readinessIds, [
+    ...MCP_READINESS_IDS,
+    ...Object.keys(RETIRED_MCP_READINESS_IDS),
+  ]);
   if (invalidReadinessIds.length > 0) {
     throw usageError(
       `Unknown advice id${invalidReadinessIds.length === 1 ? "" : "s"}: ${invalidReadinessIds.join(", ")}. Valid advice ids: ${MCP_READINESS_IDS.join(", ")}`,
     );
+  }
+  // A retired id still runs (the SDK swaps in its check); say what changed.
+  for (const id of readinessIds ?? []) {
+    if (Object.hasOwn(RETIRED_MCP_READINESS_IDS, id)) {
+      process.stderr.write(
+        `Note: advice ${id} is now the ${RETIRED_MCP_READINESS_IDS[id as keyof typeof RETIRED_MCP_READINESS_IDS]} check. Running that instead.\n`,
+      );
+    }
   }
 
   const fixtures = resolveFixtures(options);
@@ -583,6 +611,11 @@ export function buildProtocolRunConfig(
     "input-required",
     { tool: options.inputRequiredTool, args: options.inputRequiredArgs },
     "Input required arguments",
+  );
+  const progressProbe = resolveToolProbe(
+    "progress",
+    { tool: options.progressTool, args: options.progressArgs },
+    "Progress arguments",
   );
 
   const protocolVersion = options.protocolVersion?.trim();
@@ -618,5 +651,6 @@ export function buildProtocolRunConfig(
     ...(logProbe ? { logProbe } : {}),
     ...(logLevelFilteringProbe ? { logLevelFilteringProbe } : {}),
     ...(inputRequiredProbe ? { inputRequiredProbe } : {}),
+    ...(progressProbe ? { progressProbe } : {}),
   };
 }

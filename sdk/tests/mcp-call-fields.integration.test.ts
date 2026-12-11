@@ -374,6 +374,10 @@ describe("HostRunner tool spans", () => {
       };
       expect(span("echo")).toMatchObject({ status: "ok", ...identity });
       expect(span("echo")?.errorType).toBeUndefined();
+      // Only the AI SDK closure meters a call: `getTools` tools get no id.
+      expect(span("echo")?.mcpRequestCount).toBe(
+        source === "getToolsForAiSdk" ? 1 : undefined
+      );
       expect(span("bad_params")).toMatchObject({
         status: "error",
         errorType: "-32602",

@@ -1,6 +1,7 @@
 import { useMutation } from "convex/react";
 import {
   ConnectionAccountsList,
+  type AccountListLimit,
   type AccountListTerms,
 } from "@/components/connection/ConnectionAccountsSection";
 import { LocalRunsControl } from "@/components/connection/LocalRunsControl";
@@ -22,6 +23,13 @@ export const WEB_ACCOUNT_TERMS: AccountListTerms = {
   reauthenticate: "Sign in again",
   removeBody: "MCPJam will remove this account and its saved sign-in.",
 };
+
+/**
+ * Separate from a server's accounts, so raising those leaves web accounts as
+ * they were. The backend caps web accounts at 20 per project across clients
+ * (`webClientAccess.ts`).
+ */
+export const WEB_ACCOUNT_LIMIT: AccountListLimit = { live: 8, rows: 16 };
 
 /**
  * The client's accounts on its Browser settings tab, in the list MCP servers
@@ -61,6 +69,7 @@ export function WebAccountsSettings({
         isAdmin={isAdmin}
         localDeliveryAllowed={everyAccountAllowsLocalRuns}
         terms={WEB_ACCOUNT_TERMS}
+        limit={WEB_ACCOUNT_LIMIT}
         sharingControl={
           isAdmin && accounts.length ? (
             <LocalRunsControl

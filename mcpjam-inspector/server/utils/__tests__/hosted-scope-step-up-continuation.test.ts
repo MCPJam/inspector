@@ -120,7 +120,7 @@ describe("hosted scope step-up continuation", () => {
     });
     expect(event.connectionId).toBe(onEvent);
     const saved = store.create.mock.calls[0][1];
-    const state = JSON.parse(saved.resumeState);
+    const { state } = JSON.parse(saved.resumeState);
     expect(state.connectionId).toBe("acct-b");
   });
 
@@ -202,6 +202,107 @@ describe("hosted scope step-up continuation", () => {
       undefined
     );
     expect(store.scrub).toHaveBeenCalledTimes(1);
+  });
+
+  it("names its pause and repeats the call through the engine's trace wrapper (KES-1101)", async () => {
+    const before = Date.now();
+    await createHostedScopeStepUpContinuation({
+      bearer: "bearer",
+      authPrincipal: "user-1",
+      projectId: "project-1",
+      chatSessionId: "chat-1",
+      manager: manager(),
+      info: {
+        serverId: "server-1",
+        toolCallId: "call-1",
+        requiredScope: "bench:write",
+      },
+      toolName: "bench_write",
+      toolInput: { value: 7 },
+    });
+    const { resumeState } = store.create.mock.calls[0][1];
+    const { suspendedAt } = JSON.parse(resumeState).state;
+    expect(suspendedAt).toBeGreaterThanOrEqual(before);
+    store.claim.mockResolvedValue({
+      ok: true,
+      status: "resuming",
+      stateVersion: 0,
+      state: {
+        continuationId: "continuation-1",
+        serverId: "server-1",
+        operationId: "call-1",
+        operationMethod: "tools/call",
+        sideEffecting: true,
+        negotiatedEra: "2026-07-28",
+        projectId: "project-1",
+        chatSessionId: "chat-1",
+        resumeState,
+        round: 0,
+        maxRounds: 1,
+        attempt: 0,
+      },
+    });
+    const execute = vi.fn().mockResolvedValue({ ok: true });
+    const traced = vi.fn();
+    // A pass-through wrapper, so the lent tool must be the one that marks
+    // the wire and runs the original.
+    const traceTools = vi.fn((tools: Record<string, any>) =>
+      Object.fromEntries(
+        Object.entries(tools).map(([name, tool]) => [
+          name,
+          {
+            ...tool,
+            execute: (...args: unknown[]) => {
+              traced(...args);
+              return tool.execute(...args);
+            },
+          },
+        ]),
+      ),
+    );
+    const paused = vi.fn();
+    const resume = buildHostedScopeStepUpResume({
+      request: { continuationId: "continuation-1", toolCallId: "call-1" },
+      bearer: "bearer",
+      authPrincipal: "user-1",
+      projectId: "project-1",
+      chatSessionId: "chat-1",
+      manager: manager(),
+      messages: [
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: "call-1",
+              toolName: "bench_write",
+              input: { value: 7 },
+            },
+          ],
+        } as any,
+      ],
+      tools: { bench_write: { _serverId: "server-1", execute } } as any,
+    });
+
+    const result = await resume.resolve(() => {}, {
+      traceTools: traceTools as any,
+      paused,
+    });
+
+    expect(result.kind).toBe("complete");
+    expect(paused).toHaveBeenCalledWith({
+      reason: "scope_step_up",
+      pausedAt: suspendedAt,
+    });
+    expect(traceTools).toHaveBeenCalledWith({
+      bench_write: expect.objectContaining({ execute: expect.any(Function) }),
+    });
+    expect(traced).toHaveBeenCalledWith(
+      { value: 7 },
+      expect.objectContaining({ toolCallId: "call-1" }),
+    );
+    expect(store.markWire).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledTimes(1);
   });
 
   it("resolves OAuth denial as a tool error without starting the tool", async () => {

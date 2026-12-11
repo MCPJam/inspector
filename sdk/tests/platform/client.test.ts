@@ -37,6 +37,30 @@ function requestOf(fetchMock: FetchMock, call = 0): { url: URL; init: RequestIni
 }
 
 describe("PlatformApiClient", () => {
+  it("reads and answers a pending form with the initiating API client", async () => {
+    const pending = { turnId: "turn/1", status: "pending", round: 1 };
+    const completed = { turnId: "turn/1", status: "completed" };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(pending, { status: 202 }))
+      .mockResolvedValueOnce(jsonResponse(completed));
+    const client = makeClient(fetchMock);
+    const answer = {
+      round: 1,
+      responseKey: "profile-1",
+      responses: { profile: { name: "Ada" } },
+    };
+
+    expect(await client.getChatTurnInputs("turn/1")).toEqual(pending);
+    expect(await client.respondToChatTurnInput("turn/1", answer)).toEqual(completed);
+    const read = requestOf(fetchMock, 0);
+    const write = requestOf(fetchMock, 1);
+    expect(read.url.pathname).toBe("/api/v1/chat-sessions/turns/turn%2F1/inputs");
+    expect(read.init.method).toBe("GET");
+    expect(write.url.pathname).toBe(read.url.pathname);
+    expect(write.init.method).toBe("POST");
+    expect(JSON.parse(String(write.init.body))).toEqual(answer);
+  });
+
   it.each(["goal", "journey"] as const)(
     "preserves asynchronous %s cancellation acceptance",
     async (surface) => {
@@ -766,6 +790,141 @@ describe("PlatformApiClient", () => {
     expect((error as PlatformApiError).code).toBe("RATE_LIMITED");
     expect((error as PlatformApiError).status).toBe(429);
     expect((error as PlatformApiError).retryAfter).toBe(12);
+    // Twelve seconds is longer than one call waits out, so it was sent once.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  describe("a 429 with a short Retry-After", () => {
+    const limited = () =>
+      jsonResponse(
+        { code: "RATE_LIMITED", message: "Slow down" },
+        { status: 429, headers: { "retry-after": "0" } }
+      );
+
+    it("sends the same request again after the wait", async () => {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(limited())
+        .mockResolvedValueOnce(jsonResponse({ id: "prj_1", name: "Alpha" }));
+
+      const created = await makeClient(fetchMock).createProject(
+        { body: { name: "Alpha" } },
+        { idempotencyKey: "key_1" }
+      );
+
+      expect(created).toEqual({ id: "prj_1", name: "Alpha" });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      const first = requestOf(fetchMock, 0);
+      const second = requestOf(fetchMock, 1);
+      expect(second.url.href).toBe(first.url.href);
+      expect(second.init.method).toBe("POST");
+      expect(second.init.body).toBe(first.init.body);
+      expect(
+        (second.init.headers as Record<string, string>)["idempotency-key"]
+      ).toBe("key_1");
+    });
+
+    it("throws the refusal once its retries run out", async () => {
+      const fetchMock = vi.fn(async () => limited());
+
+      const error = await makeClient(fetchMock)
+        .getMe()
+        .catch((caught: unknown) => caught);
+
+      expect((error as PlatformApiError).code).toBe("RATE_LIMITED");
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+
+    it("is thrown at once when the client turns retries off", async () => {
+      const fetchMock = vi.fn(async () => limited());
+
+      const error = await makeClient(fetchMock, { rateLimitRetries: 0 })
+        .getMe()
+        .catch((caught: unknown) => caught);
+
+      expect((error as PlatformApiError).code).toBe("RATE_LIMITED");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("sends the bytes it first sent, though the caller changed the body while it waited", async () => {
+      const body = { name: "Alpha" };
+      const fetchMock = vi
+        .fn()
+        .mockImplementationOnce(async () => {
+          body.name = "Beta";
+          return limited();
+        })
+        .mockResolvedValueOnce(jsonResponse({ id: "prj_1", name: "Alpha" }));
+
+      await makeClient(fetchMock).createProject({ body }, { idempotencyKey: "key_1" });
+
+      expect(requestOf(fetchMock, 1).init.body).toBe(JSON.stringify({ name: "Alpha" }));
+    });
+
+    it("throws the refusal at once when the wait would pass the request's timeout", async () => {
+      const fetchMock = vi.fn(async () =>
+        jsonResponse(
+          { code: "RATE_LIMITED", message: "Slow down" },
+          { status: 429, headers: { "retry-after": "2" } }
+        )
+      );
+
+      const error = await makeClient(fetchMock, { timeoutMs: 1000 })
+        .getMe()
+        .catch((caught: unknown) => caught);
+
+      expect((error as PlatformApiError).code).toBe("RATE_LIMITED");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("throws the refusal when the wait ends after the request's timeout", async () => {
+      // A busy event loop can run the wait's timer late: here the clock
+      // passes the deadline while the client waits.
+      let now = 1_000_000;
+      const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+      try {
+        const fetchMock = vi.fn(async () => {
+          setTimeout(() => {
+            now += 5_000;
+          }, 0);
+          return limited();
+        });
+
+        const error = await makeClient(fetchMock, { timeoutMs: 1000 })
+          .getMe()
+          .catch((caught: unknown) => caught);
+
+        expect((error as PlatformApiError).code).toBe("RATE_LIMITED");
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
+    it("refuses a retry count that isn't a finite number", () => {
+      for (const rateLimitRetries of [Number.NaN, Number.POSITIVE_INFINITY]) {
+        expect(() => makeClient(vi.fn(), { rateLimitRetries })).toThrow(RangeError);
+      }
+    });
+
+    it("stops waiting when the caller aborts", async () => {
+      const fetchMock = vi.fn(async () =>
+        jsonResponse(
+          { code: "RATE_LIMITED", message: "Slow down" },
+          { status: 429, headers: { "retry-after": "5" } }
+        )
+      );
+      const controller = new AbortController();
+      const reason = new Error("stopped");
+      const pending = makeClient(fetchMock)
+        .getMe({ signal: controller.signal })
+        .catch((caught: unknown) => caught);
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      controller.abort(reason);
+
+      expect(await pending).toBe(reason);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("derives UNAUTHORIZED from a bare 401 with a non-JSON body", async () => {

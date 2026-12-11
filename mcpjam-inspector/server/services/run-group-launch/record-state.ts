@@ -30,6 +30,10 @@ export class LaunchRecordState<P> {
     return this.view.runGroupId;
   }
 
+  get mcpTraffic(): RunGroupLaunchRecord<P>["mcpTraffic"] {
+    return this.view.mcpTraffic;
+  }
+
   items(): readonly RunGroupLaunchItem<P>[] {
     return this.view.items;
   }

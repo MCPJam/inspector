@@ -17,18 +17,22 @@ export function useLocalAutoApproveConsent(args: {
   harnessId: LocalHarnessClientId;
   scopeKey: string;
   acknowledged: boolean;
+  compareHarnesses?: readonly LocalHarnessClientId[];
   onCancel: () => void;
   onAcknowledged: () => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [promptHarness, setPromptHarness] =
+    useState<LocalHarnessClientId | null>(null);
   const pending = useRef<Array<(allowed: boolean) => void>>([]);
   const currentScope = useRef(args.scopeKey);
   currentScope.current = args.scopeKey;
   const enabled = useRef(args.enabled);
-  enabled.current = args.enabled;
+  const isCompare = args.compareHarnesses !== undefined;
+  enabled.current = args.enabled || isCompare;
+  const checkingCompare = useRef(false);
   const acceptedScope = useRef<string | null>(null);
   const settle = useCallback((allowed: boolean) => {
-    setOpen(false);
+    setPromptHarness(null);
     for (const resolve of pending.current.splice(0)) resolve(allowed);
   }, []);
   useEffect(() => {
@@ -39,6 +43,7 @@ export function useLocalAutoApproveConsent(args: {
     };
   }, [args.scopeKey, settle]);
   useEffect(() => {
+    if (isCompare) return;
     if (!args.enabled) {
       settle(false);
       return;
@@ -48,53 +53,65 @@ export function useLocalAutoApproveConsent(args: {
       !args.acknowledged &&
       acceptedScope.current !== args.scopeKey
     )
-      setOpen(true);
-  }, [args.enabled, args.ready, args.acknowledged, args.scopeKey, settle]);
-  const request = useCallback(() => {
-    setOpen(true);
+      setPromptHarness(args.harnessId);
+  }, [isCompare, args.enabled, args.ready, args.acknowledged, args.scopeKey, args.harnessId, settle]);
+  const request = useCallback((harnessId = args.harnessId) => {
+    setPromptHarness(harnessId);
     return new Promise<boolean>((resolve) => pending.current.push(resolve));
-  }, []);
-  const ensure = useCallback(async () => {
-    if (!args.enabled || args.acknowledged) return true;
-    if (!args.projectId) return false;
+  }, [args.harnessId]);
+  const ensure = useCallback(async (forCompare = false) => {
+    const compare = forCompare ? args.compareHarnesses : undefined;
+    const harnesses = compare ?? (args.enabled && !args.acknowledged ? [args.harnessId] : []);
     const scope = args.scopeKey;
-    const result = await fetchLocalHarnessAvailability(
-      args.projectId,
-      args.harnessId,
-    );
-    if (currentScope.current !== scope || !enabled.current) return false;
-    if (!result.ok) throw new Error(result.message);
-    if (result.availability.autoApproveAcknowledged === true) return true;
-    return request();
+    if (currentScope.current !== scope) return false;
+    if (harnesses.length === 0) return true;
+    if (!args.projectId || (compare && checkingCompare.current)) return false;
+    if (compare) checkingCompare.current = true;
+    try {
+      for (const harnessId of harnesses) {
+        if (currentScope.current !== scope || !enabled.current) return false;
+        const result = await fetchLocalHarnessAvailability(args.projectId, harnessId);
+        if (currentScope.current !== scope || !enabled.current) return false;
+        if (!result.ok) {
+          if (compare && result.kind === "not-found") continue;
+          throw new Error(result.message);
+        }
+        if (compare && result.availability.consentRevoked) return false;
+        if (compare && result.availability.preferredVenue !== "local") continue;
+        if (result.availability.autoApproveAcknowledged !== true && !(await request(harnessId))) return false;
+      }
+      return currentScope.current === scope && enabled.current;
+    } finally {
+      if (compare) checkingCompare.current = false;
+    }
   }, [
     args.enabled,
     args.acknowledged,
     args.projectId,
     args.scopeKey,
     args.harnessId,
+    args.compareHarnesses,
     request,
   ]);
   const approve = useCallback(async () => {
+    if (!promptHarness) return;
     if (!args.projectId) throw new Error("Choose a project first");
     const scope = args.scopeKey;
-    await acknowledgeLocalAutoApprove(args.projectId, args.harnessId);
-    if (currentScope.current !== scope) {
-      settle(false);
-      return;
-    }
+    await acknowledgeLocalAutoApprove(args.projectId, promptHarness);
+    if (currentScope.current !== scope) return;
     acceptedScope.current = scope;
     args.onAcknowledged();
     settle(true);
   }, [
     args.projectId,
-    args.harnessId,
+    promptHarness,
     args.scopeKey,
     args.onAcknowledged,
     settle,
   ]);
   const cancel = useCallback(() => {
-    args.onCancel();
+    if (!isCompare) args.onCancel();
     settle(false);
-  }, [args.onCancel, settle]);
-  return { open, ensure, request, approve, cancel };
+  }, [isCompare, args.onCancel, settle]);
+  return { open: promptHarness !== null, promptHarness, ensure, request, approve, cancel };
 }

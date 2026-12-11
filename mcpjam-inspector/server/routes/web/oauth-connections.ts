@@ -24,7 +24,7 @@ connections.use("*", bearerAuthMiddleware);
 connections.use("*", guestRateLimitMiddleware);
 // MJ-012: see the same line in oauth.ts.
 connections.use("*", passthroughRateLimitMiddleware);
-for (const op of ["", "/label", "/default", "/delete", "/profile"]) {
+for (const op of ["", "/status", "/label", "/default", "/delete", "/profile"]) {
   connections.post(op || "/", async (c) => {
     try {
       const body = await c.req.json();

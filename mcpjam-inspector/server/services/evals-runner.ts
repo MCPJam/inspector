@@ -1,6 +1,8 @@
 import { executeStepsWithClientControls } from "./evals/shared-client-eval";
 import { projectSecretsFor } from "./evals/agent-step/secrets";
 import { recordingOutcome } from "./evals/recording-outcome";
+import { trackIterationCalls } from "./evals/cancelled-turn-calls";
+import { createRunLiveness, type RunLiveness } from "./evals/run-liveness";
 import { serverRefusalText } from "../utils/listing-refusal.js";
 import { credentialFailureMessage } from "../routes/web/errors.js";
 import {
@@ -23,6 +25,9 @@ import {
 import { assertNativeDiscovery } from "../utils/harness/native-discovery.js";
 import { mergeViewToolEvidence } from "./evals/view-tool-evidence.js";
 import { evalWidgetServerCall } from "./evals/view-tool-policy.js";
+import { evalToolCallTimeoutForServer } from "@/shared/eval-tool-call-timeout";
+import { buildHostConnectionPins } from "./host-connection-pins";
+import { WEB_CALL_TIMEOUT_MS } from "@/shared/hosted-web-timeouts";
 import {
   InvalidClientProfileError,
   resolveBrowserHostCapabilities,
@@ -49,7 +54,7 @@ import {
   peekPageToolsForChatTurn,
   pageToolsSnapshotFrom,
 } from "./browserd/page-tools-peek.js";
-import { traceContextEnabled, webmcpPageToolsMode } from "../config.js";
+import { HOSTED_MODE, traceContextEnabled, webmcpPageToolsMode } from "../config.js";
 import {
   planEvalToolTraceContext,
   type ToolTraceContextPlan,
@@ -91,9 +96,14 @@ import {
   singleCaseHarnessBoxRefusal,
 } from "./evals/needs-ephemeral-sandbox";
 import { createStepExecutionState, executeSteps } from "./evals/step-executor";
+import { webTurnStepsFor } from "./evals/web-turn-steps";
+import { createWebTurnVideos } from "./evals/web-turn-video";
+import { vendorVideoMeta } from "./evals/vendor-video-meta";
+import type { ScreenVideo } from "../utils/harness/real-ui/screen-recording";
 import { caseConcurrencyForRun } from "./evals/run-sandbox-slots";
 import { classifyEvalInfraError } from "./evals/infra-error-classification";
 import type { EvalInfraError } from "@/shared/eval-infra-error";
+import { UNCERTAIN_WRITES_KEY, type UncertainWrite } from "@/shared/eval-uncertain-writes";
 import {
   byokEndpointOwnership,
   httpStatusOrUndefined,
@@ -367,6 +377,7 @@ import {
   createConcurrencyLimiter,
   MAX_CONCURRENT_RENDER_CHECKS,
 } from "./evals/run-concurrency.js";
+import { iterationConcurrencyFor, runIterationPool } from "./evals/iteration-pool.js";
 import { joinCaseJob, startRunDeadline } from "./evals/case-jobs.js";
 
 export { createConcurrencyLimiter } from "./evals/run-concurrency.js";
@@ -2306,10 +2317,21 @@ async function finalizeIterationWithBrowserArtifacts(args: {
    * which, on a hosted iteration, is always.
    */
   hostedRecording?: HostedRecording | null;
+  /** A web client iteration's video of the vendor's window (`web-turn-video.ts`). */
+  vendorVideo?: ScreenVideo | null;
 }): Promise<void> {
   await finalizeWithBrowserArtifacts({
     browser: args.browser,
     logScope: "evals",
+    ...(args.vendorVideo && !args.hostedRecording
+      ? {
+          fallbackVideo: {
+            bytes: args.vendorVideo.bytes,
+            mime: args.vendorVideo.mime,
+            meta: vendorVideoMeta(args.vendorVideo),
+          },
+        }
+      : {}),
     ...(args.hostedRecording
       ? {
           fallbackVideo: {
@@ -2347,6 +2369,8 @@ type RunIterationBaseParams = {
    */
   budgets: ResolvedExecutionBudgets;
   iterationDeadlineAt?: number;
+  /** When the worker last saw the run live; absent when it can't be cancelled. */
+  runLiveness?: RunLiveness;
   /**
    * Suite-level raw tool set, kept for `toolSignals` telemetry only.
    * Iteration runners route the actual tool prep through `prepareChatV2`
@@ -3098,6 +3122,9 @@ async function markIterationStopped(args: {
   iterationId: string | undefined;
   attemptId?: string;
   abortSignal?: AbortSignal;
+  /** Calls the iteration dispatched before it stopped. */
+  toolCalls?: ToolCall[];
+  uncertainWrites?: UncertainWrite[];
 }): Promise<void> {
   if (!args.iterationId) return;
 
@@ -3115,7 +3142,13 @@ async function markIterationStopped(args: {
       ...(args.attemptId ? { attemptId: args.attemptId } : {}),
       status: terminal,
       result: terminal,
-      actualToolCalls: [],
+      actualToolCalls: sanitizeForConvexTransport(
+        (args.toolCalls ?? []).map(({ toolName, arguments: input, toolCallId }) => ({
+          toolName,
+          arguments: input,
+          ...(toolCallId ? { toolCallId } : {}),
+        })),
+      ),
       tokensUsed: 0,
       usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
       messages: [{ role: "assistant", content: message }],
@@ -3128,6 +3161,9 @@ async function markIterationStopped(args: {
         // learn which clock ended it.
         ...(stopReason === "run_timeout"
           ? { timeout: { clock: "run" as const } }
+          : {}),
+        ...(args.uncertainWrites?.length
+          ? { [UNCERTAIN_WRITES_KEY]: args.uncertainWrites }
           : {}),
       },
     });
@@ -3259,6 +3295,7 @@ const executeTestCase = async (params: {
   suiteId?: string;
   runId: string | null;
   abortSignal?: AbortSignal;
+  runLiveness?: RunLiveness;
   /** Lifecycle abort hook: an iteration timeout aborts the whole run through it. */
   abortRun?: (error: EvalRunStoppedError) => void;
   creditStop?: RunStop;
@@ -3339,6 +3376,7 @@ const executeTestCase = async (params: {
     suiteId,
     runId,
     abortSignal,
+    runLiveness,
     abortRun,
     compareRunId,
     committedIterationIds,
@@ -3675,6 +3713,13 @@ const executeTestCase = async (params: {
     : undefined;
   const hostedSelection =
     forwardedSelection?.source === "hosted" ? forwardedSelection : undefined;
+  // A web client's case runs its own model on the project's web account; its
+  // `account` selection carries the effort the turn sets in the chat.
+  const accountSelection =
+    externalAccount && test.selection?.source === "account" &&
+    test.selection.modelId === String(caseModel.id)
+      ? test.selection
+      : undefined;
   const orgSelection =
     forwardedSelection?.source === "org" ? forwardedSelection : undefined;
   // A stored legacy selection (own key only) for the model that runs. Same
@@ -3823,8 +3868,6 @@ const executeTestCase = async (params: {
     ? resolveOrgTargetForEval(test, orgModelConfigTarget)
     : undefined;
 
-  const outcomes: EvalIterationOutcome[] = [];
-
   // Mirrors `streamTestCase`: pre-create all N pending iteration rows for
   // quick-run paths with runs > 1 so the iteration history shows every row
   // immediately, not one-at-a-time as the loop progresses.
@@ -3880,10 +3923,12 @@ const executeTestCase = async (params: {
     }
   }
 
-  for (let runIndex = 0; runIndex < test.runs; runIndex++) {
+  const runIteration = async (
+    runIndex: number,
+  ): Promise<EvalIterationOutcome | undefined> => {
     // A stopped run leaves this and every later committed attempt unentered;
     // `executeCommittedTestCase` settles their rows.
-    if (committedIterationIds && abortSignal?.aborted) break;
+    if (committedIterationIds && abortSignal?.aborted) return undefined;
     onCommittedAttemptEntered?.(runIndex);
     if (creditStop.exhausted) {
       // Only untouched rows are skipped. Completed evidence remains intact.
@@ -3908,12 +3953,11 @@ const executeTestCase = async (params: {
           error: creditStop.note ?? CREDITS_EXHAUSTED_NOTE,
         });
       }
-      outcomes.push({
+      return {
         evaluation: evaluateMultiTurnResults([], []),
         skipped: true,
         ...(iterationId ? { iterationId } : {}),
-      });
-      continue;
+      };
     }
     const precreatedIterationId = committedIterationIds
       ? committedIterationIds[runIndex]
@@ -3948,7 +3992,11 @@ const executeTestCase = async (params: {
                 ...(hostedSelection ? { modelSelection: hostedSelection } : {}),
               }
             : undefined,
-        ...(hostedSelection ? { modelSelection: hostedSelection } : {}),
+        ...(hostedSelection
+          ? { modelSelection: hostedSelection }
+          : accountSelection
+            ? { modelSelection: accountSelection }
+            : {}),
         ...(extraHeaders ? { extraHeaders } : {}),
         convexClient,
         modelApiKeys,
@@ -3956,6 +4004,7 @@ const executeTestCase = async (params: {
         orgModelConfigTarget,
         runId,
         abortSignal,
+        ...(runLiveness ? { runLiveness } : {}),
         compareRunId,
         ...(toolDescriptionOverride ? { toolDescriptionOverride } : {}),
         precreatedIterationId,
@@ -3999,8 +4048,7 @@ const executeTestCase = async (params: {
         runIndex,
         test,
       );
-      outcomes.push(iterationOutcome);
-      continue;
+      return iterationOutcome;
     }
 
     if (orgByokRuntime?.kind === "cloud") {
@@ -4033,6 +4081,7 @@ const executeTestCase = async (params: {
         orgModelConfigTarget,
         runId,
         abortSignal,
+        ...(runLiveness ? { runLiveness } : {}),
         compareRunId,
         ...(toolDescriptionOverride ? { toolDescriptionOverride } : {}),
         precreatedIterationId,
@@ -4076,8 +4125,7 @@ const executeTestCase = async (params: {
         runIndex,
         test,
       );
-      outcomes.push(iterationOutcome);
-      continue;
+      return iterationOutcome;
     }
 
     const localParams = {
@@ -4139,10 +4187,22 @@ const executeTestCase = async (params: {
       runIndex,
       test,
     );
-    outcomes.push(iterationOutcome);
-  }
+    return iterationOutcome;
+  };
 
-  return outcomes;
+  return runIterationPool(
+    test.runs,
+    iterationConcurrencyFor({
+      hosted: HOSTED_MODE,
+      streaming,
+      harness: harnessOfHostConfig(suiteHostConfig),
+      harnessRuntimeVenue,
+      suiteHostConfig,
+      environment,
+      runId,
+    }),
+    runIteration,
+  );
 };
 
 /**
@@ -4541,6 +4601,69 @@ export const runEvalSuiteWithAiSdk = async ({
     let stopControls = false;
     let stopRunDeadline: (() => void) | undefined;
 
+    // One read of the run's status. User cancellation, or a `timed_out`
+    // status set elsewhere (e.g. a sibling worker), aborts the run and rejects.
+    const stopForRunState = (currentRun: any) => {
+      if (currentRun?.status === "cancelled") {
+        abortRun(RUN_CANCELLED_ERROR);
+        throw RUN_CANCELLED_ERROR;
+      }
+      if (currentRun?.status === "timed_out") {
+        const stop = runTimeoutError(budgets.runTimeoutMs);
+        abortRun(stop);
+        throw stop;
+      }
+    };
+    const stopIfDeleted = (error: unknown) => {
+      if (isRunDeletedError(error)) {
+        abortRun(RUN_CANCELLED_ERROR);
+        throw RUN_CANCELLED_ERROR;
+      }
+    };
+    const readRunState = async (): Promise<boolean> => {
+      // An iteration write already learned the run or its suite is gone.
+      if (recorder?.isRunDeleted?.()) {
+        abortRun(RUN_CANCELLED_ERROR);
+        throw RUN_CANCELLED_ERROR;
+      }
+      try {
+        stopForRunState(
+          await convexClient.query("testSuites:getTestSuiteRun" as any, {
+            runId,
+          }),
+        );
+        return true;
+      } catch (error) {
+        if (isEvalRunStoppedError(error)) {
+          throw error;
+        }
+        stopIfDeleted(error);
+        // Production masks a missing run as a bare "Server Error", which
+        // must never cancel a run on its own (an outage looks the same).
+        // Ask once more naming the suite: a backend that can tell a
+        // purged run from a stranger's answers that readably. An older
+        // backend rejects the extra argument; that failure is ignored.
+        try {
+          stopForRunState(
+            await convexClient.query("testSuites:getTestSuiteRun" as any, {
+              runId,
+              suiteId,
+            }),
+          );
+          return true;
+        } catch (retryError) {
+          if (isEvalRunStoppedError(retryError)) {
+            throw retryError;
+          }
+          stopIfDeleted(retryError);
+          return false;
+        }
+      }
+    };
+    // Quick runs can't be cancelled, so they have no run to read.
+    const runLiveness =
+      runId === null ? undefined : createRunLiveness(readRunState);
+
     // Run tests in parallel, but cap concurrent render checks: each
     // `widget_probe` case launches a headless Chromium, so an all-render-check
     // monitoring suite would otherwise spawn one browser per case at once and
@@ -4626,6 +4749,7 @@ export const runEvalSuiteWithAiSdk = async ({
         suiteId,
         runId,
         abortSignal: abortController.signal,
+        ...(runLiveness ? { runLiveness } : {}),
         abortRun,
         creditStop,
         injectOpenAiCompat,
@@ -4753,64 +4877,11 @@ export const runEvalSuiteWithAiSdk = async ({
     // Poll the run status: user cancellation, or a `timed_out` status set
     // elsewhere (e.g. a sibling worker), both abort the run with a reason.
     const createCancellationChecker = async () => {
-      if (runId === null) return; // Quick runs can't be cancelled
-
-      const stopForRunState = (currentRun: any) => {
-        if (currentRun?.status === "cancelled") {
-          abortRun(RUN_CANCELLED_ERROR);
-          throw RUN_CANCELLED_ERROR;
-        }
-        if (currentRun?.status === "timed_out") {
-          const stop = runTimeoutError(budgets.runTimeoutMs);
-          abortRun(stop);
-          throw stop;
-        }
-      };
-      const stopIfDeleted = (error: unknown) => {
-        if (isRunDeletedError(error)) {
-          abortRun(RUN_CANCELLED_ERROR);
-          throw RUN_CANCELLED_ERROR;
-        }
-      };
-
+      if (!runLiveness) return; // Quick runs can't be cancelled
       while (!stopControls) {
         await delay(EVAL_CANCEL_POLL_MS);
         if (stopControls) return;
-        // An iteration write already learned the run or its suite is gone.
-        if (recorder?.isRunDeleted?.()) {
-          abortRun(RUN_CANCELLED_ERROR);
-          throw RUN_CANCELLED_ERROR;
-        }
-        try {
-          stopForRunState(
-            await convexClient.query("testSuites:getTestSuiteRun" as any, {
-              runId,
-            }),
-          );
-        } catch (error) {
-          if (isEvalRunStoppedError(error)) {
-            throw error;
-          }
-          stopIfDeleted(error);
-          // Production masks a missing run as a bare "Server Error", which
-          // must never cancel a run on its own (an outage looks the same).
-          // Ask once more naming the suite: a backend that can tell a
-          // purged run from a stranger's answers that readably. An older
-          // backend rejects the extra argument; that failure is ignored.
-          try {
-            stopForRunState(
-              await convexClient.query("testSuites:getTestSuiteRun" as any, {
-                runId,
-                suiteId,
-              }),
-            );
-          } catch (retryError) {
-            if (isEvalRunStoppedError(retryError)) {
-              throw retryError;
-            }
-            stopIfDeleted(retryError);
-          }
-        }
+        await runLiveness.check();
       }
     };
 
@@ -5221,6 +5292,10 @@ const runLocalIteration = async ({
 }: RunIterationAiSdkParams & {
   emit?: StreamEmit;
 }): Promise<EvalIterationOutcome> => {
+  const toolCallTimeoutForServer = evalToolCallTimeoutForServer(
+    budgets,
+    buildHostConnectionPins(suiteHostConfig ?? {}, WEB_CALL_TIMEOUT_MS).requestTimeoutByServerId,
+  );
   const resolvedTest = resolveEvalTestCase(test);
   // A stored effort matters only to a case that invokes a model: a pinned-only
   // case never does, so a legacy value on it is inert, not refused.
@@ -5511,7 +5586,7 @@ const runLocalIteration = async ({
   // try so the finally can dispose even on a mid-stream abort.
   const browser = await createBrowserSessionContext({
     enableViewTools: true,
-    callWidgetTool: evalWidgetServerCall(toolPolicyGate, mcpClientManager),
+    callWidgetTool: evalWidgetServerCall(toolPolicyGate, mcpClientManager, toolCallTimeoutForServer),
     getWorkspacePresentation: () => projectWorkspaceTranscript(acc.conversationMessages, test.hostConfigOverride?.hostContext ?? suiteHostConfig?.hostContext, workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride)),
     // Model-free (pinned-only) iterations pass no model: no Computer Use, but
     // the harness still renders pinned widgets and records observations.
@@ -5566,10 +5641,12 @@ const runLocalIteration = async ({
   // A pinned-only case (render check) with no authored predicates defaults to
   // "the widget rendered" — the model-free equivalent of the legacy probe
   // verdict. Mirrors the former runIterationWithAiSdk post-loop. Out here so
-  // the failure path declares the same checks.
+  // the failure path declares the same checks. A frozen run's prompts become
+  // pinned calls, and a prompt case has no such default, so only a frozen case
+  // that had prompt steps goes without it.
   const effectivePredicates = test.successPredicates?.length
     ? test.successPredicates
-    : !test.frozenRun && isPinnedOnly({ caseType: test.caseType, promptTurns, steps: test.steps })
+    : !test.frozenRun?.hasPromptSteps && isPinnedOnly({ caseType: test.caseType, promptTurns, steps: test.steps })
       ? ([{ type: "widgetRendered" }] as NonNullable<
           typeof test.successPredicates
         >)
@@ -5618,6 +5695,7 @@ const runLocalIteration = async ({
         respectToolVisibility: hostPolicy?.respectToolVisibility,
         runUnloadedToolCalls: resolvedExecution.runUnloadedToolCalls,
         modelVisibleMcpToolResults: hostPolicy?.modelVisibleMcpToolResults,
+        toolCallTimeoutForServer,
         ...(resolvedExecution.harness
           ? { harness: resolvedExecution.harness }
           : {}),
@@ -5937,6 +6015,7 @@ const runLocalIteration = async ({
       // iteration clock the runner already armed, so a wedged provider call
       // costs one turn rather than the iteration's whole allowance.
       turnTimeoutMs: budgets.turnTimeoutMs,
+      toolCallTimeoutForServer,
       turnRetries: budgets.turnRetries,
       browser,
       mcpClientManager,
@@ -6781,6 +6860,7 @@ const runHostedIterationWithBrowser = async (
     convexClient,
     runId,
     abortSignal,
+    runLiveness,
     emit,
     compareRunId,
     toolDescriptionOverride,
@@ -6815,6 +6895,10 @@ const runHostedIterationWithBrowser = async (
   },
   browser: BrowserSessionContext,
 ): Promise<EvalIterationOutcome> => {
+  const toolCallTimeoutForServer = evalToolCallTimeoutForServer(
+    budgets,
+    buildHostConnectionPins(suiteHostConfig ?? {}, WEB_CALL_TIMEOUT_MS).requestTimeoutByServerId,
+  );
   const resolvedTest = resolveEvalTestCase(test);
   assertNoStoredAdvancedReasoningEffort(resolvedTest.advancedConfig);
   const toolPolicyGate = resolveEnforcementGate({
@@ -6827,7 +6911,7 @@ const runHostedIterationWithBrowser = async (
     annotations: toolAnnotations ?? new Map(),
     ...(toolPolicyWarnings ? { warnings: toolPolicyWarnings } : {}),
   });
-  browser.setWidgetToolCallPolicy(evalWidgetServerCall(toolPolicyGate, mcpClientManager));
+  browser.setWidgetToolCallPolicy(evalWidgetServerCall(toolPolicyGate, mcpClientManager, toolCallTimeoutForServer));
 
   // A web client's turns act as the run's owner on the accounts it froze.
   let webClientRun: WebClientRunContext | undefined;
@@ -6959,6 +7043,7 @@ const runHostedIterationWithBrowser = async (
   const traceMessageHistory: ModelMessage[] = [];
   const traceMessagePromptIndices = new Map<ModelMessage, number>();
   const toolsCalledByPrompt: ToolCall[][] = [];
+  const iterationCalls = trackIterationCalls(mcpClientManager);
   const runStartedAt = Date.now();
   const iterationMetadataBase: IterationMetadataBase = {};
   if (promptTurns.length > 1) {
@@ -7506,6 +7591,7 @@ const runHostedIterationWithBrowser = async (
       respectToolVisibility: hostPolicy?.respectToolVisibility,
         runUnloadedToolCalls: resolvedExecution.runUnloadedToolCalls,
       modelVisibleMcpToolResults: hostPolicy?.modelVisibleMcpToolResults,
+      toolCallTimeoutForServer,
       ...(resolvedExecution.harness
         ? { harness: resolvedExecution.harness }
         : {}),
@@ -7723,6 +7809,10 @@ const runHostedIterationWithBrowser = async (
         ? recorder?.executionAttemptIdFor?.(iterationId)
         : undefined,
       abortSignal,
+      toolCalls: toolsCalledByPrompt.flat(),
+      uncertainWrites: iterationCalls.uncertainWrites(
+        runLiveness?.confirmedAt(),
+      ),
     });
     return {
       // Aborted mid-iteration — never score as passed (a pinned-only case would
@@ -7840,10 +7930,17 @@ const runHostedIterationWithBrowser = async (
           ...(runId ? { evalRunId: String(runId) } : {}),
         }
       : extraBodyFields;
+  // Claude web and ChatGPT web: steps run on the vendor's App, on each prompt's still-open page.
+  const webTurnSteps = webTurnStepsFor(resolvedExecution.harness, steps, abortSignal);
+  // and each turn records the vendor's window, joined into the iteration's video.
+  const webTurnVideos = isWebClientRuntimeId(resolvedExecution.harness) ? createWebTurnVideos() : undefined;
   const hostedHandlers = buildHostedStepHandlers({
     ...evalToolTraceContextOption(suiteHostConfig, iterationId),
+    ...(webTurnSteps ? { webTurnSteps } : {}),
+    ...(webTurnVideos ? { webTurnVideos } : {}),
     // See the local path: one turn's slice of the run's frozen budget.
     turnTimeoutMs: budgets.turnTimeoutMs,
+    toolCallTimeoutForServer,
     iterationDeadlineAt,
     browser,
     prepared,
@@ -8009,6 +8106,7 @@ const runHostedIterationWithBrowser = async (
       evidenceHadHole,
       accumulatedUsage,
       toolsCalledByPrompt,
+      iterationCalls,
     },
     buildSinks: hostedBuildSinks,
     // Same closure shape the local step handlers use (see runLocalIteration).
@@ -8037,7 +8135,7 @@ const runHostedIterationWithBrowser = async (
     result = await executeStepsWithClientControls({
       steps,
       state: stepState,
-      browser,
+      browser: webTurnSteps ? webTurnSteps.route(browser) : browser,
       handlers: hostedHandlers,
       // Read the way the readiness sign-in reads them: by name, before the steps.
       projectSecrets: projectSecretsFor({
@@ -8079,6 +8177,7 @@ const runHostedIterationWithBrowser = async (
   } finally {
     // EFTW-90: the declared files come off the agent's box before it goes.
     gradingFiles = await collectDeclaredGradingFiles(phases, evalBox?.binding.sandboxId);
+    await webTurnSteps?.release();
     // The eval sandbox is only used during the agent run; release as soon as it
     // finishes or throws — the verdict/finalize below don't need it, and the
     // backend GC reaps anything this misses.
@@ -8091,6 +8190,15 @@ const runHostedIterationWithBrowser = async (
   if (isIterationBudgetAbort(undefined, abortSignal)) {
     await runIterationCleanupInto(phases, iterationMetadataBase);
     throw abortSignal?.reason;
+  }
+  // Cancel reaches this worker only at its next read of the run, and the row
+  // ignores a finished write once it is cancelled. Read it now so a write the
+  // user cancelled is recorded on the stopped row rather than dropped.
+  if (!result.cancelled && !isAborted() && iterationCalls.dispatchedWrite()) {
+    await runLiveness?.check().catch((error: unknown) => {
+      // The run is aborted with this stop; `isAborted` below acts on it.
+      if (!isEvalRunStoppedError(error)) throw error;
+    });
   }
   // The executor's own report first — see the local runner for why.
   if (result.cancelled || isAborted()) return await returnCancelled();
@@ -8419,6 +8527,7 @@ const runHostedIterationWithBrowser = async (
     // file only ever existed there, so it had to come off ahead of the
     // release, several hundred lines above this line.
     hostedRecording,
+    vendorVideo: await webTurnVideos?.take(browser.secrets),
   });
 
   return {

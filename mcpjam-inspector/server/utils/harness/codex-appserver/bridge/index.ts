@@ -17,8 +17,7 @@
  */
 import { mkdirSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import { runBridge, type BridgeTurn } from "@ai-sdk/harness/bridge";
-import { callHostTool } from "./host-tool-call.js";
+import { runBridge } from "@ai-sdk/harness/bridge";
 import { RELAY_MCP_SERVER_NAME } from "../shared/tool-names.js";
 import {
   runtimeConfigFingerprint,
@@ -42,6 +41,8 @@ import type {
   ThreadStartParams,
   TurnStartResult,
 } from "./app-server-protocol.js";
+import { createCodexAppHandoff } from "./app-handoff.js";
+import { APP_HANDOFF_YIELD_TIMEOUT_MS } from "../../shared/app-handoff.js";
 import {
   createNativeMcpRefresher,
   type NativeMcpRuntime,
@@ -268,12 +269,7 @@ async function main(): Promise<void> {
   let threadId: string | undefined;
   let lastFingerprint: string | undefined;
   /** Set by the current turn so the relay can reach its tool channel. */
-  let activeTurn:
-    | {
-        turn: BridgeTurn;
-        aliasToCanonical: Map<string, string>;
-      }
-    | undefined;
+  let activeTurn: ReturnType<typeof createCodexAppHandoff> | undefined;
   let catalog = buildHostToolCatalog([]);
   /**
    * The config that is baked into `CODEX_HOME` when the runtime starts, and
@@ -333,7 +329,10 @@ async function main(): Promise<void> {
 
     relay = await startHostToolRelay({
       listTools: () => catalog.descriptors,
-      callTool: (request) => callHostTool(activeTurn, request),
+      callTool: (request) => {
+        if (!activeTurn) throw new Error("no active turn for a host tool call");
+        return activeTurn.call(request);
+      },
     });
 
     const homeInput: CodexHomeInput = {
@@ -482,11 +481,6 @@ async function main(): Promise<void> {
           throw error;
         }
       }
-      activeTurn = {
-        turn,
-        aliasToCanonical: catalog.aliasToCanonical,
-      };
-
       const translator = createStreamTranslator({
         emit: (event) => turn.emit(event),
         emitWarning: (input) => turn.emitWarning(input),
@@ -494,9 +488,17 @@ async function main(): Promise<void> {
         relayServerName: RELAY_MCP_SERVER_NAME,
       });
       const approvals = createApprovalController({ turn, translator });
+      let requestAppYield: (() => void) | undefined;
+      let appYieldPending = false;
+      const handoff = createCodexAppHandoff(turn, catalog.aliasToCanonical, () => {
+        appYieldPending = true;
+        requestAppYield?.();
+      });
 
       runtime.onNotification((notification: JsonRpcNotification) => {
+        if (notification.method === "turn/completed") appYieldPending = false;
         translator.handleNotification(notification);
+        handoff.notify(notification);
       });
       runtime.onServerRequest((request) => approvals.handle(request));
 
@@ -550,6 +552,7 @@ async function main(): Promise<void> {
         ...(thread.model ? { modelId: thread.model } : {}),
       });
 
+      activeTurn = handoff;
       const started = await runtime.request<TurnStartResult>("turn/start", {
         threadId,
         input: toCodexTurnStartInput(start.prompt),
@@ -566,21 +569,43 @@ async function main(): Promise<void> {
       });
       const turnId = started.turn?.id;
 
-      const onAbort = () => {
+      let interrupted: Promise<unknown> | undefined;
+      const interrupt = () => {
         // Order matters: cancel the pauses FIRST so nothing is still waiting on
         // a human, then ask Codex to stop. Interrupting while an approval is
         // outstanding would leave the child blocked on a request nobody is
         // going to answer.
         approvals.cancelAll();
+        if (!turnId) return Promise.reject(new Error("Codex did not return a turn ID"));
+        return interrupted ??= runtime.request("turn/interrupt", { threadId, turnId });
+      };
+      const onAbort = () => {
+        handoff.close();
         relay?.cancelAll("turn aborted");
-        if (turnId) {
-          void runtime
-            .request("turn/interrupt", { threadId, turnId })
-            .catch(() => {});
-        }
+        void interrupt().catch(() => {});
+      };
+      let rejectAppYield!: (error: unknown) => void;
+      const appYieldFailed = new Promise<never>((_, reject) => {
+        rejectAppYield = reject;
+      });
+      let yieldTimeout: ReturnType<typeof setTimeout> | undefined;
+      requestAppYield = () => {
+        turn.bridgeLog({
+          level: "info",
+          subsystem: "apps",
+          message: "Ending the active Codex turn for a queued App message.",
+        });
+        yieldTimeout = setTimeout(
+          () => rejectAppYield(new Error("Codex did not finish the App handoff interrupt")),
+          APP_HANDOFF_YIELD_TIMEOUT_MS,
+        );
+        void interrupt().catch(rejectAppYield);
       };
       if (turn.abortSignal.aborted) onAbort();
-      else turn.abortSignal.addEventListener("abort", onAbort, { once: true });
+      else {
+        turn.abortSignal.addEventListener("abort", onAbort, { once: true });
+        if (appYieldPending) requestAppYield();
+      }
 
       /*
        * Whichever comes first. A child that dies mid-turn must settle the turn
@@ -596,19 +621,31 @@ async function main(): Promise<void> {
        * turn inherited the first one's failure.
        */
       let settled = false;
-      await Promise.race([
-        translator.waitForTurn().then(() => {
-          settled = true;
-        }),
-        runtime.exited.then((error) => {
-          if (settled || !error) return;
-          settled = true;
-          turn.emitError({ error });
-          translator.finishTurn({ status: "failed" });
-        }),
-      ]);
-      settled = true;
-      activeTurn = undefined;
+      try {
+        await Promise.race([
+          translator.waitForTurn().then(() => {
+            settled = true;
+          }),
+          appYieldFailed,
+          runtime.exited.then((error) => {
+            if (settled || !error) return;
+            settled = true;
+            turn.emitError({ error });
+            translator.finishTurn({ status: "failed" });
+          }),
+        ]);
+      } catch (error) {
+        settled = true;
+        await retireRuntime(runtime);
+        throw error;
+      } finally {
+        settled = true;
+        clearTimeout(yieldTimeout);
+        handoff.close();
+        turn.abortSignal.removeEventListener("abort", onAbort);
+        relay?.cancelAll("turn ended");
+        activeTurn = undefined;
+      }
     },
   };
   await runBridge<StartMessage>(bridgeOptions);

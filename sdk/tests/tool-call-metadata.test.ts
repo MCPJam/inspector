@@ -4,6 +4,7 @@ import {
   toolCallMetadataOf,
   withToolCallMetadata,
 } from "../src/mcp-client-manager/tool-call-metadata.js";
+import { ToolCallMeter } from "../src/mcp-client-manager/tool-call-summary.js";
 import { toolTaskSeamOptionsFor } from "../src/mcp-client-manager/tool-task-seam.js";
 
 const TRACEPARENT = "00-0314779cfdca14a9f7277cd4e3c053b5-f6a66155ff235b33-01";
@@ -82,6 +83,9 @@ describe("the AI SDK tool closure", () => {
     };
   }
 
+  // Every call from the closure carries the meter that counts its requests.
+  const meter = expect.any(ToolCallMeter);
+
   const withMeta = () =>
     withToolCallMetadata(
       { toolCallId: "call_1", messages: [] },
@@ -95,7 +99,7 @@ describe("the AI SDK tool closure", () => {
       "srv",
       "echo_meta",
       { n: 1 },
-      { request: undefined, metadata: { traceparent: TRACEPARENT } }
+      { request: undefined, meter, metadata: { traceparent: TRACEPARENT } }
     );
   });
 
@@ -104,6 +108,7 @@ describe("the AI SDK tool closure", () => {
     await execute(withMeta());
     expect(executeTool.mock.calls[0]![3]).toEqual({
       request: undefined,
+      meter,
       metadata: { traceparent: TRACEPARENT },
     });
   });
@@ -113,19 +118,20 @@ describe("the AI SDK tool closure", () => {
     await execute(withMeta());
     expect(executeTool.mock.calls[0]![3]).toEqual({
       metadata: { traceparent: TRACEPARENT },
+      meter,
       allowTaskResult: true,
     });
   });
 
   it.each([undefined, "none", "extension"] as const)(
-    "with no entries, executeTool gets exactly what it did before (tasks wire %s)",
+    "with no entries, executeTool gets no metadata (tasks wire %s)",
     async (wire) => {
       const { execute, executeTool } = await toolsWith(wire);
       await execute({ toolCallId: "call_1", messages: [] });
       expect(executeTool.mock.calls[0]).toEqual(
         wire === "extension"
-          ? ["srv", "echo_meta", { n: 1 }, { allowTaskResult: true }]
-          : ["srv", "echo_meta", { n: 1 }, undefined]
+          ? ["srv", "echo_meta", { n: 1 }, { meter, allowTaskResult: true }]
+          : ["srv", "echo_meta", { n: 1 }, { request: undefined, meter }]
       );
     }
   );

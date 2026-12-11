@@ -56,6 +56,8 @@ import App, {
   WebmcpInspectorRoute,
   XAAFlowRoute,
 } from "./App";
+import { ClimbsRoute } from "./components/climbs/ClimbsRoute";
+import { ReportsRoute } from "./components/reports/ReportsRoute";
 import { LoginInitiationRoute } from "./components/auth/login-initiation-route";
 import { ReadinessRoute } from "./components/readiness/ReadinessPage";
 import LoadingScreen from "./components/LoadingScreen";
@@ -250,6 +252,14 @@ const ROUTE_ELEMENTS: Record<
   // enforces the `unified-sessions-enabled` flag itself (redirects when off),
   // so registration here does not expose the dark feature.
   sessions: { element: <SessionsRoute /> },
+  // `/climbs` — climbs list and `/climbs/:climbId` page. The route component
+  // enforces `climbs-enabled` itself (redirects when off).
+  climbs: { element: <ClimbsRoute /> },
+  "climbs/:climbId": { element: <ClimbsRoute /> },
+  // `/reports` — evaluation reports list and `/reports/:reportId` page. The
+  // route component enforces `evaluation-reports` itself (redirects when off).
+  reports: { element: <ReportsRoute /> },
+  "reports/:reportId": { element: <ReportsRoute /> },
   playground: { element: <PlaygroundRoute /> },
   triggers: { element: <EventTriggersRoute /> },
   support: { loader: () => redirect("/settings/support") },
