@@ -118,8 +118,14 @@ export function planTasksConformance(
       Object.keys(setup.inputResponses).length > 0
         ? setup.inputResponses
         : undefined;
+    // With no answers these checks can only skip, so they share the observed
+    // task instead of making one of their own.
     const subject =
-      id === "tasks-update-ack-shape" && !answers ? "observation" : flow;
+      (id === "tasks-update-ack-shape" ||
+        id === "tasks-partial-update-keeps-unanswered") &&
+      !answers
+        ? "observation"
+        : flow;
     const key = canonical([
       subject,
       setup.toolName ?? null,

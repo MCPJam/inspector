@@ -640,6 +640,12 @@ export class TaskGroupRunner extends TaskOperations {
           // as parked before it stops — see the note there on why one frame is
           // not enough.
           this.config.signal?.throwIfAborted();
+          // `tasks-partial-update-keeps-unanswered` grades the first read after
+          // its partial answer shows, so its poll waits while the task still
+          // lists any key this run answered.
+          const partialUpdate = selected.has(
+            "tasks-partial-update-keeps-unanswered"
+          );
           let inputRequiredTask: Record<string, unknown> | undefined;
           let inputLeg: InputRequiredLeg | undefined;
           const answered = new Set<string>();
@@ -684,7 +690,9 @@ export class TaskGroupRunner extends TaskOperations {
                         inputLeg ??= leg;
                         // The server can repeat acknowledged keys until the update takes effect.
                         return leg.requested.length > 0 &&
-                          leg.requested.every(key => answered.has(key));
+                          (partialUpdate
+                            ? leg.requested.some((key) => answered.has(key))
+                            : leg.requested.every((key) => answered.has(key)));
                       }
                       // T12 grades actual acknowledgments. A later rejection cannot erase one.
                       if (
@@ -809,6 +817,7 @@ export class TaskGroupRunner extends TaskOperations {
             serverId,
             inputRequiredTask,
             inputLeg,
+            answeredInputKeys: [...answered],
             resultLeg,
             pollError: polled.error,
             received,
