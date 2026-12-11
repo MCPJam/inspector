@@ -5,9 +5,9 @@
  * The connector is the `chatgpt` template's: both phones discovered the
  * server as `openai-mcp` 1.0.0 with the same capabilities, so the handshake,
  * the sign-in trigger and the protocol versions are copied from that
- * template. The widget host is measured, and both runs agreed on everything
- * except what each device's entry holds. Kept in lockstep with the backend
- * template.
+ * template. The widget host is measured except where a comment says a value
+ * is carried over, and both runs agreed on everything except what each
+ * device's entry holds. Kept in lockstep with the backend template.
  */
 import { emptyHostConfigInputV2 } from "./empty-input.js";
 import type { HostTemplate } from "./seed-host-template.js";
@@ -118,8 +118,9 @@ function chatgptMobileTemplate(device: ChatGptMobileDevice): HostTemplate {
       };
       base.mcpProfile = {
         profileVersion: 1,
-        // MCPJam policy: no MCP Events, as on the `chatgpt` template. Neither
-        // phone sent an events request.
+        // MCPJam policy, not a probe result: Events delivery follows the
+        // account (Personal vs Work), not the device. Both phones are Personal
+        // ChatGPT, which receives no events, as on the `chatgpt` template.
         extensions: {
           [MCPJAM_EVENTS_EXTENSION_ID]: {},
         },
@@ -134,9 +135,9 @@ function chatgptMobileTemplate(device: ChatGptMobileDevice): HostTemplate {
           clientInfo: { name: "openai-mcp", version: "1.0.0" },
         },
         apps: {
-          // As on the `chatgpt` template: composer mentions and the file
-          // extensions are desktop features, and neither phone run saw a
-          // plugin click.
+          // ChatGPT's product preset, not a probe result: the `chatgpt`
+          // template's values. Composer mentions and the file extensions are
+          // desktop features.
           pluginExtensions: {
             capabilities: {
               fileResources: false,
@@ -223,7 +224,10 @@ function chatgptMobileTemplate(device: ChatGptMobileDevice): HostTemplate {
             },
             // The frame's `allow` is `clipboard-write 'self'; … microphone
             // 'self'` on both phones.
-            permissions: { mode: "custom", allow: device.permissionsAllow },
+            permissions: {
+              mode: "custom",
+              allow: { ...device.permissionsAllow },
+            },
             browserStorage: {
               localStorage: true,
               sessionStorage: true,
