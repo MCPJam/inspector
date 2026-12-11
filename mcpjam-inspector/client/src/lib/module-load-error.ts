@@ -15,7 +15,7 @@ export function isModuleLoadError(error: unknown): boolean {
 
   return (
     typeof message === "string" &&
-    /^(?:TypeError: )?(?:Failed to fetch dynamically imported module:|error loading dynamically imported module:|Importing a module script failed\.?$)/i.test(
+    /^(?:TypeError: )?(?:Failed to fetch dynamically imported module:|error loading dynamically imported module:|Importing a module script failed\.?$|'[^']+' is not a valid JavaScript MIME type for module script )/i.test(
       message,
     )
   );
