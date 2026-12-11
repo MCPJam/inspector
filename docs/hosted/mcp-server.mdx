@@ -267,7 +267,7 @@ recently updated project, so name the project when you have several.
 **`403 FORBIDDEN`.** Either your role or plan does not allow that action, the
 feature is not enabled for your account (`details.code: "FEATURE_UNAVAILABLE"`),
 or your organization could not cover a required platform fee
-(`details.reason: "platform_fee_required"` — out of credits, locked wallet, or
+(`details.reason: "PLATFORM_FEE_REQUIRED"` — out of credits, locked wallet, or
 transient in-flight holds `holds_committed` with `recovery.resetAt` 15 seconds
 ahead and no `Retry-After`). The MCP tool error surfaces the required recovery
 step as text in the tool error message (calling the underlying `/api/v1`
@@ -277,7 +277,7 @@ endpoints directly returns the structured `recovery` object in JSON; see
 
 **`RATE_LIMITED`.** Either a per-minute/daily usage limit (which includes when
 the tool can be called again via `Retry-After`) or an organization spend-budget
-limit (`details.reason: "spend_budget_reached"`, `recovery.action: "raise_budget"`).
+limit (`details.reason: "ORGANIZATION_SPEND_BUDGET_REACHED"`, `recovery.action: "raise_budget"`).
 Spend-budget refusals are not retryable and intentionally omit `Retry-After`;
 follow the step in the error message (see
 [Out of MCPJam credits](/troubleshooting/error-codes#out-of-mcpjam-credits) and

@@ -14254,7 +14254,7 @@
           },
           "recovery": {
             "type": "object",
-            "description": "Optional structured next step returned on credit, spend-budget, and platform-fee refusals (`429 RATE_LIMITED` with `details.reason: \"spend_budget_reached\"`, or `403 FORBIDDEN` with `details.reason: \"platform_fee_required\"`). `/api/v1` does not emit top-level `isRetryable` or `refusalReason`; branch on `recovery.action`.",
+            "description": "Optional structured next step returned on credit, spend-budget, and platform-fee refusals (`429 RATE_LIMITED` with `details.reason: \"ORGANIZATION_SPEND_BUDGET_REACHED\"`, or `403 FORBIDDEN` with `details.reason: \"PLATFORM_FEE_REQUIRED\"`). `/api/v1` does not emit top-level `isRetryable` or `refusalReason`; branch on `recovery.action`.",
             "required": ["version", "reason", "action", "actor"],
             "properties": {
               "version": {
@@ -37472,7 +37472,7 @@
         }
       },
       "Forbidden": {
-        "description": "Key is valid but not allowed to do this, or the organization could not cover a required platform fee (`details.reason: \"platform_fee_required\"`, which includes a top-level `recovery` object for out-of-credits, locked wallet, or transient `holds_committed` with `recovery.resetAt` 15 seconds ahead; `Retry-After` is omitted).",
+        "description": "Key is valid but not allowed to do this, or the organization could not cover a required platform fee (`details.reason: \"PLATFORM_FEE_REQUIRED\"`, which includes a top-level `recovery` object for out-of-credits, locked wallet, or transient `holds_committed` with `recovery.resetAt` 15 seconds ahead; `Retry-After` is omitted).",
         "content": {
           "application/json": {
             "schema": {
@@ -37524,7 +37524,7 @@
         }
       },
       "RateLimited": {
-        "description": "Rate limit, concurrency cap, or spend-budget refusal. Per-key rate limits (60 requests/minute sustained, bursts up to 10) and daily launch caps include `Retry-After` and should be retried after that delay with jitter. Organization concurrency caps (`details.reason: \"CONCURRENT_RUN_LIMIT\"`) omit `Retry-After` and `recovery` — wait for an in-flight run to finish before launching another. Organization spend-budget refusals (`details.reason: \"spend_budget_reached\"`) intentionally omit `Retry-After` and return a top-level `recovery` object (always `action: \"raise_budget\"`, with `actor: \"caller\"` for owners/admins or `\"owner_or_admin\"` for members) — follow `recovery` instead of retrying. (`/api/v1` does not emit top-level `isRetryable` or `refusalReason`; branch on `recovery.action`.)",
+        "description": "Rate limit, concurrency cap, or spend-budget refusal. Per-key rate limits (60 requests/minute sustained, bursts up to 10) and daily launch caps include `Retry-After` and should be retried after that delay with jitter. Organization concurrency caps (`details.reason: \"CONCURRENT_RUN_LIMIT\"`) omit `Retry-After` and `recovery` — wait for an in-flight run to finish before launching another. Organization spend-budget refusals (`details.reason: \"ORGANIZATION_SPEND_BUDGET_REACHED\"`) intentionally omit `Retry-After` and return a top-level `recovery` object (always `action: \"raise_budget\"`, with `actor: \"caller\"` for owners/admins or `\"owner_or_admin\"` for members) — follow `recovery` instead of retrying. (`/api/v1` does not emit top-level `isRetryable` or `refusalReason`; branch on `recovery.action`.)",
         "headers": {
           "Retry-After": {
             "description": "Seconds to wait before retrying. Present on per-key rate limits and daily caps; intentionally omitted on spend-budget `429` refusals that return `recovery`.",

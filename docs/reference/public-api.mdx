@@ -185,7 +185,7 @@ is stable and machine-readable; `message` is human-readable and may change;
 | `UNAUTHORIZED` | 401 | Missing, invalid, revoked, or orphaned key |
 | `OAUTH_REQUIRED` | 401 | The **target MCP server** needs an OAuth grant; distinct from a bad key |
 | `AUTH_REQUIRED` | 403 | The **target MCP server** allowed the connection and asked for sign-in on this call. `details.authChallenge` carries the parsed challenge. Your key is fine; see [Sign-in challenges](#sign-in-challenges) |
-| `FORBIDDEN` | 403 | Key is valid but not allowed to do this, the **target MCP server** rejected the credentials MCPJam presented (retrying with a different MCPJam key will not help; reconnect or re-authorize the server), or the organization could not cover a required platform fee (`details.reason: "platform_fee_required"` with top-level `recovery` for out-of-credits, locked wallet, or transient `holds_committed`; `Retry-After` is omitted) |
+| `FORBIDDEN` | 403 | Key is valid but not allowed to do this, the **target MCP server** rejected the credentials MCPJam presented (retrying with a different MCPJam key will not help; reconnect or re-authorize the server), or the organization could not cover a required platform fee (`details.reason: "PLATFORM_FEE_REQUIRED"` with top-level `recovery` for out-of-credits, locked wallet, or transient `holds_committed`; `Retry-After` is omitted) |
 | `VALIDATION_ERROR` | 400 | Malformed body or parameters |
 | `NOT_FOUND` | 404 | Unknown project, server, or resource |
 | `CONFLICT` | 409 | The resource isn't in a state that accepts this write, such as a stale `expectedRevision`, a duplicate name, or an environment that can't currently be launched. Re-read and retry |
@@ -244,11 +244,11 @@ Spend and credit refusals work differently depending on the surface:
   envelope (no top-level `isRetryable`, `retryAfter`, or `refusalReason` — branch
   on `recovery.action` instead):
   - **Spend budget reached**: `429 RATE_LIMITED` with
-    `details: { reason: "spend_budget_reached" }` and top-level `recovery`
+    `details: { reason: "ORGANIZATION_SPEND_BUDGET_REACHED" }` and top-level `recovery`
     (`action: "raise_budget"`). `Retry-After` is intentionally omitted; do not
     back off and retry.
   - **Credits, locked wallet, or transient holds**: `403 FORBIDDEN` with
-    `details: { reason: "platform_fee_required" }` and top-level `recovery`
+    `details: { reason: "PLATFORM_FEE_REQUIRED" }` and top-level `recovery`
     (`buy_credits`, `upgrade_plan`, `ask_admin`, `contact_support`, or `wait`
     for `holds_committed` with `recovery.resetAt` 15 seconds ahead).
     `Retry-After` is omitted on `/api/v1` `403` responses (for
