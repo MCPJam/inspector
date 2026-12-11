@@ -20,6 +20,8 @@ import { handleReportsBearer, reportsRouteScope } from "../reports-bearer.js";
 
 const issuer = "https://deep-vanilla-68-test.authkit.app",
   audience = "https://reports-staging.mcpjam.com/mcp";
+const agentsIssuer = "https://balanced-cactus-76-agents.authkit.app";
+const developmentAudience = "http://localhost:8789/mcp";
 const project = "j".repeat(32),
   report = "k".repeat(32);
 const path = `/api/v1/projects/${project}/reports/${report}/continue`;
@@ -62,7 +64,7 @@ beforeEach(() => {
     "fetch",
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : String(input);
-      if (url === issuer + "/oauth2/jwks") return Response.json(keys);
+      if (url === issuer + "/oauth2/jwks" || url === agentsIssuer + "/oauth2/jwks") return Response.json(keys);
       if (url !== "https://backend.test/web/reports-delegated-token")
         throw new Error("Unexpected URL");
       const body = JSON.parse(String(init?.body));
@@ -130,6 +132,23 @@ async function request(token: string, route = path, method = "POST") {
   });
 }
 describe("Reports OAuth at the Inspector gateway", () => {
+  it("accepts the development Reports resource only for the configured Jamroom tenant", async () => {
+    vi.stubEnv("WORKOS_CLIENT_ID", "client_01M7GY3B5CJCB8VHR0K9MWTWJ2");
+    const exp = Math.floor(Date.now() / 1000) + 120;
+    const token = await signed(developmentAudience, member, exp, agentsIssuer);
+    expect((await request(token)).status).toBe(401);
+    vi.stubEnv("AUTHKIT_DOMAIN", new URL(agentsIssuer).hostname);
+    for (const invalid of [
+      await signed(audience, member, exp, agentsIssuer),
+      await signed("https://reports.mcpjam.com/mcp", member, exp, agentsIssuer),
+      await signed(developmentAudience, member, exp, issuer),
+    ]) {
+      expect((await request(invalid)).status).toBe(401);
+    }
+    expect(exchanges).toHaveLength(0);
+    expect((await request(token)).status).toBe(200);
+    expect(exchanges).toHaveLength(1);
+  });
   it("uses a verified member and the exact report to obtain the server-side credential", async () => {
     const exp = Math.floor(Date.now() / 1000) + 120;
     const response = await request(await signed(audience, member, exp));
