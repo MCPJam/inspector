@@ -205,6 +205,7 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
       "modern-input-request-keys-unique",
       "modern-input-requests-known-kinds",
       "modern-logs-require-log-level",
+      "modern-missing-name-header-status",
       "modern-server-requests-use-mrtr",
       "modern-stream-notifications-relate-to-request",
       "modern-undeclared-capability-error",
@@ -281,6 +282,7 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
     for (const id of [
       "modern-subscription-ack-precedes-notifications",
       "modern-subscription-filter-and-tagging",
+      "modern-no-requests-on-listen-stream",
     ] as const) {
       expect([id, byId(result.checks, id).status]).toEqual([id, "passed"]);
     }
@@ -351,6 +353,7 @@ describe("MCP conformance × era-awareness against the dual-era fixture", () => 
       "modern-input-request-keys-unique",
       "modern-input-requests-known-kinds",
       "modern-logs-require-log-level",
+      "modern-missing-name-header-status",
       "modern-server-requests-use-mrtr",
       "modern-stream-notifications-relate-to-request",
       "modern-undeclared-capability-error",

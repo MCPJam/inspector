@@ -553,8 +553,8 @@ export function GoalCompletionCard({
             </div>
           ) : cases.length === 0 && ungraded.length === 0 ? (
             <div className="px-3 py-4 text-sm text-muted-foreground">
-              This run wasn&apos;t graded — no completed cases were available to
-              judge. Re-run the judge to grade against the current suite config.
+              This run had no completed cases to judge. Re-run the judge to
+              grade against the current suite config.
             </div>
           ) : (
             <>
@@ -617,8 +617,8 @@ export function GoalCompletionCard({
               )}
               <p className="px-3 py-2 text-[11px] text-muted-foreground/70">
                 Judged by {goalCompletion.modelUsed} · pass when score ≥{" "}
-                {goalCompletion.threshold}. Advisory only — never changes the
-                run&apos;s pass/fail.
+                {goalCompletion.threshold}. Advisory only. This grade never
+                changes the run&apos;s pass/fail.
               </p>
             </>
           )}

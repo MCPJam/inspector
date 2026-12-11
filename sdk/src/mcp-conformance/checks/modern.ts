@@ -77,6 +77,7 @@ import {
   MAX_TOOLS_LIST_PAGES,
   modernHeaders,
   modernRequestBody,
+  isDispatchedEvent,
   isHeaderMismatch,
   mirroredToolCall,
   rawRequest,
@@ -86,7 +87,10 @@ import {
   type JsonRpcErrorShape,
   type RawHttpResult,
 } from "../raw-http.js";
-import { runNoServerRequestsOnStream } from "./server-requests-on-stream.js";
+import {
+  runNoServerRequestsOnStream,
+  serverRequest,
+} from "./server-requests-on-stream.js";
 import { probeStateOnlyRounds } from "../raw-request-state.js";
 import {
   needsSetupDetails,
@@ -112,11 +116,20 @@ import {
   walkResourceTemplates,
   type TemplateListing,
 } from "./resource-templates.js";
+import { runParamHeaderBase64Check } from "./param-header-base64.js";
 import {
   runParamHeaderMissingCheck,
   withoutCustomHeader,
 } from "./param-header-missing.js";
 import { runParamHeaderNotExpectedWhenAbsentCheck } from "./param-header-not-expected-when-absent.js";
+import { runMissingClientCapabilitiesCheck } from "./missing-client-capabilities.js";
+import { runMissingEnvelopeStatusCheck } from "./missing-envelope-status.js";
+import { runMissingProtocolVersionCheck } from "./missing-protocol-version.js";
+import { runMissingMetaCheck } from "./missing-meta.js";
+import {
+  MISSING_NAME_HEADER,
+  runMissingNameHeaderErrorCodeCheck,
+} from "./missing-name-header.js";
 import {
   gradeProgressValues,
   noProgressProbeResult,
@@ -125,11 +138,17 @@ import {
 } from "./progress-values.js";
 import { gradeProgressToken } from "./progress-token.js";
 import { gradeProgressOrdering } from "./progress-only-while-in-progress.js";
+import { runMissingNameHeaderStatusCheck } from "./missing-name-header-status.js";
+import {
+  MISMATCH_PROBE_REQUEST_ID,
+  runParamHeaderMismatchRejectedCheck,
+} from "./param-header-mismatch-rejected.js";
 import {
   INPUT_REQUEST_CAPABILITIES,
   couldNotRunOnTimeout,
   runInputRequestKindsCheck,
 } from "./input-request-kinds.js";
+import { runParamHeaderMismatchCheck } from "./param-header-mismatch.js";
 import {
   answerRecorder,
   runServerRequestsUseMrtrCheck,
@@ -322,12 +341,33 @@ const MODERN_CHECK_METADATA = {
     description:
       "An Mcp-Name header disagreeing with the body target is rejected with HTTP 400 and JSON-RPC -32020.",
   },
+  "modern-param-header-base64-decoded": {
+    id: "modern-param-header-base64-decoded",
+    category: "protocol",
+    title: "Base64 Mcp-Param Header Decoded",
+    description:
+      "A Base64 Mcp-Param header (=?base64?…?=) is decoded before the server compares it with the body, so a correctly encoded value is accepted.",
+  },
+  "modern-param-header-mismatch": {
+    id: "modern-param-header-mismatch",
+    category: "protocol",
+    title: "Mcp-Param Header Mismatch",
+    description:
+      "An Mcp-Param header disagreeing with the body argument is rejected with HTTP 400 and JSON-RPC -32020.",
+  },
   "modern-param-header-missing-rejected": {
     id: "modern-param-header-missing-rejected",
     category: "protocol",
     title: "Missing Mcp-Param Header Rejected",
     description:
       "A tools/call whose Mcp-Param header is missing while the body has the value is rejected with HTTP 400 and JSON-RPC -32020.",
+  },
+  "modern-missing-name-header-error-code": {
+    id: "modern-missing-name-header-error-code",
+    category: "protocol",
+    title: "Missing Mcp-Name Header Error Code",
+    description:
+      "The server answers JSON-RPC error -32020 when a tool call arrives without the Mcp-Name header.",
   },
   "modern-param-header-not-expected-when-absent": {
     id: "modern-param-header-not-expected-when-absent",
@@ -357,12 +397,61 @@ const MODERN_CHECK_METADATA = {
     description:
       "Progress notifications for a tool call stop once the server answers it.",
   },
+  "modern-param-header-mismatch-rejected": {
+    id: "modern-param-header-mismatch-rejected",
+    category: "protocol",
+    title: "Mismatched Mcp-Param Header Refused",
+    description:
+      "The server refuses a tools/call whose Mcp-Param header does not match the same argument in the body.",
+  },
   "modern-missing-method-header-rejected": {
     id: "modern-missing-method-header-rejected",
     category: "protocol",
     title: "Missing Mcp-Method Header Rejected",
     description:
       "A request that omits the required Mcp-Method header is rejected with HTTP 400 and JSON-RPC -32020.",
+  },
+  "modern-missing-name-header-status": {
+    id: "modern-missing-name-header-status",
+    category: "protocol",
+    title: "Missing Mcp-Name Header Answers 400",
+    description:
+      "The server answers HTTP 400 Bad Request when it refuses a tool call that has no Mcp-Name header.",
+  },
+  "modern-missing-version-header-rejected": {
+    id: "modern-missing-version-header-rejected",
+    category: "protocol",
+    title: "Missing MCP-Protocol-Version Header Rejected",
+    description:
+      "A request with no MCP-Protocol-Version header is refused with HTTP 400 and the HeaderMismatch error (-32020), unless the server still serves clients older than 2025-06-18.",
+  },
+  "modern-missing-envelope-status-400": {
+    id: "modern-missing-envelope-status-400",
+    category: "protocol",
+    title: "Missing _meta Fields Get HTTP 400",
+    description:
+      "A request that lacks a required _meta field is refused with HTTP 400 Bad Request.",
+  },
+  "modern-missing-client-capabilities-rejected": {
+    id: "modern-missing-client-capabilities-rejected",
+    category: "protocol",
+    title: "Missing Client Capabilities Rejected",
+    description:
+      "A request with no client capabilities in its _meta is refused with the Invalid params error (-32602).",
+  },
+  "modern-missing-meta-rejected": {
+    id: "modern-missing-meta-rejected",
+    category: "protocol",
+    title: "Missing _meta Rejected",
+    description:
+      "A request with no _meta is refused with the Invalid params error (-32602).",
+  },
+  "modern-missing-protocol-version-rejected": {
+    id: "modern-missing-protocol-version-rejected",
+    category: "protocol",
+    title: "Missing Protocol Version In _meta Rejected",
+    description:
+      "A request with no protocol version in its _meta is refused with the Invalid params error (-32602).",
   },
   "modern-header-names-case-insensitive": {
     id: "modern-header-names-case-insensitive",
@@ -483,6 +572,13 @@ const MODERN_CHECK_METADATA = {
     description:
       "A subscription emits only the requested notification types and tags every message with the subscription id.",
   },
+  "modern-no-requests-on-listen-stream": {
+    id: "modern-no-requests-on-listen-stream",
+    category: "transport",
+    title: "No Server Requests On Subscription Streams",
+    description:
+      "A subscriptions/listen stream carries notifications and its closing result, never a request from the server.",
+  },
   // The one modern check that reads as a `tools-*` check in a report. It lives
   // on the RAW path for the same reason as its neighbours: the official client
   // hides exactly the fact it asserts — `Client.listTools()` EXCLUDES tools
@@ -511,6 +607,7 @@ const MODERN_CHECK_METADATA = {
 export const SUBSCRIPTION_CHECK_IDS = [
   "modern-subscription-ack-precedes-notifications",
   "modern-subscription-filter-and-tagging",
+  "modern-no-requests-on-listen-stream",
 ] as const;
 
 function isModernCheckId(id: MCPCheckId): id is ModernCheckId {
@@ -645,6 +742,8 @@ interface ModernRunState {
    * listing of them (a pinned run that selected only raw checks).
    */
   resourceTemplates?: Promise<TemplateListing>;
+  /** The S123 and S120 tool calls sent so far. See {@link paramHeaderDeps}. */
+  paramHeaderCalls?: Map<string, Promise<RawHttpResult>>;
   /** One raw `tools/list` walk, shared by every check that needs tool schemas. */
   toolsWalk?: Promise<ToolsListWalk>;
   /**
@@ -787,6 +886,64 @@ async function toolInputSchema(
   } catch {
     return undefined;
   }
+}
+
+/** Whether the run read the whole tools listing. */
+async function toolsListingComplete(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState
+): Promise<boolean> {
+  try {
+    const walk = await walkToolsOnce(ctx, state);
+    return walk.termination === "complete" && !walk.malformedPage;
+  } catch {
+    // A listing that could not be read is not a complete one.
+    return false;
+  }
+}
+
+/**
+ * What S123 and S120 share: the operator's tool calls, the listed schemas,
+ * and one sender. S120 runs S123 on a tool call S123 may already have sent,
+ * so the sender keeps each answer and a call with the same tool, arguments
+ * and `Mcp-Param-*` headers goes out once per run.
+ */
+function paramHeaderDeps(ctx: RawHttpCheckContext, state: ModernRunState) {
+  const sent = (state.paramHeaderCalls ??= new Map());
+  return {
+    fixtures: ctx.config.fixtures.toolCalls,
+    inputSchema: (name: string) => toolInputSchema(ctx, state, name),
+    listingComplete: async () => {
+      try {
+        const walk = await walkToolsOnce(ctx, state);
+        return walk.termination === "complete" && !walk.malformedPage;
+      } catch {
+        // A listing that could not be read is not a complete one.
+        return false;
+      }
+    },
+    // The probe's Mcp-Param headers win over an operator's custom header of
+    // the same name, so the changed value is the one sent.
+    send: (
+      fixture: { toolName: string; arguments?: Record<string, unknown> },
+      paramHeaders: Record<string, string>
+    ): Promise<RawHttpResult> => {
+      const args = fixture.arguments ?? {};
+      const key = JSON.stringify([fixture.toolName, args, paramHeaders]);
+      let answer = sent.get(key);
+      if (!answer) {
+        answer = modernProbe(ctx, {
+          id: 8120 + sent.size,
+          method: "tools/call",
+          params: { name: fixture.toolName, arguments: args },
+          name: fixture.toolName,
+          paramHeaders,
+        });
+        sent.set(key, answer);
+      }
+      return answer;
+    },
+  };
 }
 
 /**
@@ -2034,14 +2191,11 @@ async function runUndeclaredCapabilityCheck(
  * JSON-RPC error response" with code `-32020`. So this asserts both halves at
  * MUST strength, exactly like its `*-header-mismatch` siblings.
  *
- * `Mcp-Method` and NOT `MCP-Protocol-Version`, deliberately. The
- * protocol-version header carries a documented escape hatch — a server "**MAY**
- * treat a request that omits the header as protocol version `2025-03-26`" for
- * pre-2025-06-18 clients — so tolerating its absence is spec-LEGAL and cannot
- * be a failing check. That case is reported on the readiness channel instead
- * (`readiness-protocol-version-header-required`). `Mcp-Method` has no such
- * carve-out: the spec calls the standard headers "REQUIRED for compliance"
- * flatly, and the reference server rejects a request without it.
+ * `Mcp-Method` has no carve-out: the spec calls the standard headers "REQUIRED
+ * for compliance" flatly, so a server that serves the request anyway fails.
+ * A missing `MCP-Protocol-Version` has its own check,
+ * `modern-missing-version-header-rejected`, because that header has a
+ * documented escape hatch for servers that still support older clients.
  *
  * The probe targets `server/discover`, which is read-only: a NON-conforming
  * server processes whatever it was sent, and a conformance run must never fire
@@ -2085,6 +2239,174 @@ async function runMissingMethodHeaderCheck(
         Date.now() - startedAt,
         rejectionDetails(result, error)
       );
+}
+
+/** The first protocol version that defined the `MCP-Protocol-Version` header. */
+const VERSION_HEADER_INTRODUCED = "2025-06-18";
+
+/**
+ * Whether a listed version is from before the header existed. Versions are
+ * `YYYY-MM-DD` dates, so they compare as strings.
+ */
+function isPreHeaderVersion(version: unknown): boolean {
+  return (
+    typeof version === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(version) &&
+    version < VERSION_HEADER_INTRODUCED
+  );
+}
+
+/**
+ * `supportedVersions` from a 2xx `server/discover` result, or `undefined` when
+ * discovery failed or listed none.
+ */
+async function discoveredVersions(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState
+): Promise<unknown[] | undefined> {
+  let discover: RawHttpResult;
+  try {
+    discover = await discoverOnce(ctx, state);
+  } catch {
+    ctx.config.signal?.throwIfAborted();
+    return undefined;
+  }
+  if (discover.status < 200 || discover.status >= 300) return undefined;
+  const supported = jsonRpcResult(discover)?.supportedVersions;
+  // An empty list says nothing about older clients either.
+  return Array.isArray(supported) && supported.length > 0
+    ? supported
+    : undefined;
+}
+
+/**
+ * 2026-07-28 Streamable HTTP, Protocol Version Header: "A server that does not
+ * support such clients **MUST** reject a request without the header per Server
+ * Validation", which is HTTP 400 with JSON-RPC `-32020`. The same paragraph
+ * lets a server that still supports clients older than 2025-06-18 treat the
+ * request as `2025-03-26`, and nothing on the wire says which kind of server
+ * this is. So the check grades only what it can prove:
+ *
+ * - served normally: the escape hatch may apply, so not applicable;
+ * - refused with 400 and -32020: pass;
+ * - refused another way: fail, unless `server/discover` itself lists a version
+ *   older than 2025-06-18, which says the escape hatch applies; when discovery
+ *   cannot be read, the check could not run.
+ *
+ * The probe is the normal `server/discover` with only the header left out.
+ * `server/discover` is read-only, so a server that serves it runs nothing.
+ */
+async function runMissingVersionHeaderCheck(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState
+): Promise<MCPCheckResult> {
+  const meta = MODERN_CHECK_METADATA["modern-missing-version-header-rejected"];
+  const startedAt = Date.now();
+  let result: RawHttpResult;
+  try {
+    // An operator's custom header must not put back the one left out.
+    result = await modernProbe(
+      withoutCustomHeader(ctx, "MCP-Protocol-Version"),
+      {
+        id: 7260,
+        method: "server/discover",
+        omitHeaders: ["MCP-Protocol-Version"],
+      }
+    );
+  } catch (thrown) {
+    ctx.config.signal?.throwIfAborted();
+    // The server never judged the header. A timeout is handled by the caller.
+    if (isUnreachable(thrown)) {
+      return couldNotRunResult(
+        meta,
+        `The server could not be reached: ${errorMessage(thrown)}`
+      );
+    }
+    throw thrown;
+  }
+  const error = jsonRpcError(result);
+
+  if (answeredInFrontOfServer(result, 400)) {
+    return couldNotRunResult(
+      meta,
+      inFrontOfServerMessage(
+        "A server/discover with no MCP-Protocol-Version header",
+        result
+      ),
+      rejectionDetails(result, error)
+    );
+  }
+  if (result.status === 401) {
+    // A login wall that answers with a JSON-RPC body: still no sign of how
+    // the server treats the missing header.
+    return couldNotRunResult(
+      meta,
+      "A server/discover with no MCP-Protocol-Version header got HTTP 401, so the server never judged the header",
+      rejectionDetails(result, error)
+    );
+  }
+
+  const { problems } = checkRejection(result, {
+    status: 400,
+    code: HEADER_MISMATCH,
+  });
+  if (problems.length === 0) {
+    return passedResult(
+      meta,
+      Date.now() - startedAt,
+      rejectionDetails(result, error)
+    );
+  }
+
+  if (
+    result.status >= 200 &&
+    result.status < 300 &&
+    !error &&
+    jsonRpcResult(result)
+  ) {
+    return notApplicableResult(
+      meta,
+      `The server answered a request with no MCP-Protocol-Version header (HTTP ${result.status}). The spec allows this for a server that still supports clients older than 2025-06-18.`,
+      rejectionDetails(result, error)
+    );
+  }
+
+  if (result.bodyError !== undefined && !error) {
+    // The answer was cut off before any error object was read.
+    return couldNotRunResult(
+      meta,
+      `The answer to a request with no MCP-Protocol-Version header could not be read in full (${result.bodyError}), so its error code is unknown`,
+      { ...rejectionDetails(result, error), bodyError: result.bodyError }
+    );
+  }
+
+  const supported = await discoveredVersions(ctx, state);
+  if (supported === undefined) {
+    // Unreadable discovery does not prove the escape hatch is absent.
+    return couldNotRunResult(
+      meta,
+      `The server did not refuse a request with no MCP-Protocol-Version header as required (${problems.join(
+        "; "
+      )}), and server/discover did not list its supported versions, so the check cannot tell whether the server still supports clients older than 2025-06-18`,
+      rejectionDetails(result, error)
+    );
+  }
+  if (supported.some(isPreHeaderVersion)) {
+    return notApplicableResult(
+      meta,
+      "The server lists a protocol version older than 2025-06-18, so it may treat a request with no MCP-Protocol-Version header as 2025-03-26.",
+      { ...rejectionDetails(result, error), supportedVersions: supported }
+    );
+  }
+
+  return failedResult(
+    meta,
+    Date.now() - startedAt,
+    `A request with no MCP-Protocol-Version header was not refused as required: ${problems.join(
+      "; "
+    )}`,
+    rejectionDetails(result, error)
+  );
 }
 
 /**
@@ -2792,6 +3114,44 @@ async function runStreamNotifications(
   );
 }
 
+/** S129; the grading lives in `missing-name-header-status.ts`. */
+async function runMissingNameHeaderStatus(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState,
+  startedAt: number
+): Promise<MCPCheckResult> {
+  const meta = MODERN_CHECK_METADATA["modern-missing-name-header-status"];
+  // The capability gate already graded an unusable discovery.
+  const capabilities = advertisedCapabilities(await discoverOnce(ctx, state));
+  // An operator's custom header must not put back the one left out.
+  const bare = withoutCustomHeader(ctx, MISSING_NAME_HEADER);
+  // A call the check's timer ended saw no refusal, so it is no failure.
+  return await couldNotRunOnTimeout(meta, ctx.config, () =>
+    runMissingNameHeaderStatusCheck(meta, startedAt, {
+      hasTools: capabilities.tools !== undefined,
+      probe:
+        ctx.config.missingNameHeaderStatusProbe ??
+        ctx.config.fixtures.toolCalls[0],
+      inputSchema: (toolName) => toolInputSchema(ctx, state, toolName),
+      listingComplete: () => toolsListingComplete(ctx, state),
+      listingStatus: () =>
+        walkToolsOnce(ctx, state).then((w) => w.failedPageStatus, () => undefined),
+      send: (probe, paramHeaders) =>
+        modernProbe(bare, {
+          id: 8129,
+          method: "tools/call",
+          params: { name: probe.toolName, arguments: probe.arguments ?? {} },
+          name: probe.toolName,
+          omitHeaders: [MISSING_NAME_HEADER],
+          paramHeaders,
+        }),
+      signal: ctx.config.signal,
+      badArgs: (tool, args, status) =>
+        badArgsResult(ctx, state, meta, tool, args, "toolCallProbe", status),
+    })
+  );
+}
+
 /**
  * Outcome of the shared subscription probe: either an observed stream, or a
  * reason none could be observed. A reason is always a SKIP for both
@@ -2830,8 +3190,11 @@ type SubscriptionProbe =
        */
       skipReason: MCPCheckSkipReason;
       details?: Record<string, unknown>;
-      /** Messages read before the stream broke. */
-      messages?: Array<Record<string, unknown>>;
+      /**
+       * The listen answer, when one came back but was not a readable stream.
+       * Messages read before a stream broke still count (S493, progress).
+       */
+      observation?: ListenObservation;
     };
 
 /**
@@ -2935,6 +3298,7 @@ async function probeSubscription(
       skipReason: "could-not-run",
       reason: `Server did not open a ${LISTEN_METHOD} stream (HTTP ${observation.status}, content-type "${observation.contentType}"), so the subscription MUSTs could not be observed`,
       details: { httpStatus: observation.status, jsonRpcCode: code },
+      observation,
     };
   }
   if (observation.outcome === "stream-error") {
@@ -2943,7 +3307,7 @@ async function probeSubscription(
       skipReason: "could-not-run",
       reason: `The ${LISTEN_METHOD} stream could not be read to a stopping point (${observation.streamError}); reported as a skip rather than a conformance failure`,
       details: { httpStatus: observation.status },
-      messages: observation.messages,
+      observation,
     };
   }
 
@@ -3119,6 +3483,133 @@ async function runSubscriptionFilterAndTaggingCheck(
     : passedResult(meta, Date.now() - startedAt, details);
 }
 
+/**
+ * S493 (`modern-no-requests-on-listen-stream`), 2026-07-28.
+ * basic/patterns/index.mdx: "Servers **MUST NOT** initiate JSON-RPC
+ * requests". basic/transports/streamable-http.mdx, Receiving Messages: input
+ * requests are "not delivered as separate requests on this or any other
+ * stream". This check reads the one stream that answers no single request:
+ * the shared `subscriptions/listen` observation. A message with a string
+ * `method` and an `id` is a request. A pass means none arrived while the
+ * stream was watched.
+ */
+async function runNoRequestsOnListenStreamCheck(
+  ctx: RawHttpCheckContext,
+  state: ModernRunState
+): Promise<MCPCheckResult> {
+  const meta = MODERN_CHECK_METADATA["modern-no-requests-on-listen-stream"];
+  const startedAt = Date.now();
+  let probe: SubscriptionProbe;
+  try {
+    probe = await subscriptionOnce(ctx, state);
+  } catch (error) {
+    // A listen request that never got an answer saw no message at all.
+    ctx.config.signal?.throwIfAborted();
+    if (!isUnreachable(error) && !isUnansweredRequest(error)) throw error;
+    return couldNotRunResult(
+      meta,
+      `The ${LISTEN_METHOD} request got no answer, so no stream was opened to check: ${errorMessage(error)}`
+    );
+  }
+  const observation = probe.observation;
+  const messages = observation ? dispatchedMessages(observation) : [];
+  const requests = messages.flatMap(
+    (message) => serverRequest(message, LISTEN_METHOD) ?? []
+  );
+  // The status lets the runner name a 401 as a login gap.
+  const details = {
+    ...(observation
+      ? { ...observationDetails(observation), httpStatus: observation.status }
+      : {}),
+    ...(probe.kind === "unavailable" ? probe.details : {}),
+    serverRequests: requests,
+  };
+
+  // Requests read before a stream broke are still requests on the stream.
+  if (requests.length > 0) {
+    const count = requests.length;
+    const methods = [...new Set(requests.map((request) => request.method))];
+    return failedResult(
+      meta,
+      Date.now() - startedAt,
+      `The server sent ${count} JSON-RPC request${count === 1 ? "" : "s"} (${methods.join(", ")}) on the ${LISTEN_METHOD} stream. A 2026-07-28 server may send only notifications and the closing result there; it asks the client for input inside an input_required result instead.`,
+      details
+    );
+  }
+  // The server may answer the listen request with an error as an SSE event
+  // instead of as JSON. Either way it opened no subscription. The event
+  // counts even when the stream broke after it.
+  const streamError = observation
+    ? listenErrorOnStream(observation.subscriptionId, messages)
+    : undefined;
+  const errorCode =
+    (probe.kind === "unavailable" ? probe.details?.jsonRpcCode : undefined) ??
+    streamError?.code;
+  // A server that does not implement subscriptions/listen opens no stream,
+  // so there is nothing to send a request on.
+  if (errorCode === METHOD_NOT_FOUND) {
+    return notApplicableResult(
+      meta,
+      `The server answered ${LISTEN_METHOD} with JSON-RPC ${METHOD_NOT_FOUND} (method not found), so it opened no subscription stream to check`,
+      { ...details, jsonRpcCode: errorCode }
+    );
+  }
+  if (probe.kind === "unavailable") {
+    return skippedFromProbe(meta, probe.reason, probe.skipReason, details);
+  }
+  if (streamError) {
+    return couldNotRunResult(
+      meta,
+      `The server answered ${LISTEN_METHOD} with a JSON-RPC error (code ${String(streamError.code)}) on the stream, so no subscription was opened to check`,
+      { ...details, jsonRpcCode: streamError.code }
+    );
+  }
+  // An event stream sent with an error status is not an open subscription.
+  const { status } = probe.observation;
+  if (status < 200 || status >= 300) {
+    return couldNotRunResult(
+      meta,
+      `The server answered ${LISTEN_METHOD} with HTTP ${status}, so no subscription was opened to check`,
+      details
+    );
+  }
+  return passedResult(meta, Date.now() - startedAt, details);
+}
+
+/**
+ * The stream's messages a client dispatches. Only the default `message` event
+ * type is JSON-RPC, the same rule `dispatched` uses for answer streams.
+ */
+function dispatchedMessages(
+  observation: ListenObservation
+): Array<Record<string, unknown>> {
+  return observation.frames.flatMap((frame) =>
+    isDispatchedEvent(frame) &&
+    frame.json !== null &&
+    typeof frame.json === "object"
+      ? [frame.json as Record<string, unknown>]
+      : []
+  );
+}
+
+/** The error the server answered the listen request with on its stream, if any. */
+function listenErrorOnStream(
+  subscriptionId: number,
+  messages: Array<Record<string, unknown>>
+): { code: unknown } | undefined {
+  for (const message of messages) {
+    const error = message.error;
+    if (
+      message.id === subscriptionId &&
+      error !== null &&
+      typeof error === "object"
+    ) {
+      return { code: (error as { code?: unknown }).code };
+    }
+  }
+  return undefined;
+}
+
 export async function subscriptionCloseAdvice(
   ctx: RawHttpCheckContext,
   state: ModernRunState
@@ -3216,12 +3707,18 @@ async function runInputRequiredMethods(
 // These checks use discovery to decide whether there is anything to test.
 const capabilityGatedChecks = new Set<ModernCheckId>([
   "tools-x-mcp-header-declarations-valid",
+  "modern-param-header-base64-decoded",
   "modern-cache-scope-stable-across-pages",
   "modern-resource-not-found-invalid-params",
   "modern-subscription-ack-precedes-notifications",
   "modern-subscription-filter-and-tagging",
+  "modern-no-requests-on-listen-stream",
+  "modern-param-header-mismatch",
   "modern-param-header-missing-rejected",
+  "modern-missing-name-header-status",
+  "modern-missing-name-header-error-code",
   "modern-param-header-not-expected-when-absent",
+  "modern-param-header-mismatch-rejected",
 ]);
 
 /**
@@ -3405,6 +3902,46 @@ async function runModernCheck(
       return await runMethodHeaderMismatchCheck(ctx);
     case "modern-name-header-mismatch":
       return await runNameHeaderMismatchCheck(ctx, state);
+    case "modern-param-header-mismatch": {
+      // The capability gate above already graded an unusable discovery.
+      const meta = MODERN_CHECK_METADATA[id];
+      const discover = await discoverOnce(ctx, state);
+      if (advertisedCapabilities(discover).tools === undefined) {
+        return notApplicableResult(meta, "Server does not advertise the tools capability");
+      }
+      // A tool call the check's timer ended shows no answer to judge.
+      return await couldNotRunOnTimeout(meta, ctx.config, () =>
+        runParamHeaderMismatchCheck(meta, startedAt, paramHeaderDeps(ctx, state))
+      );
+    }
+    case "modern-param-header-base64-decoded": {
+      // The capability gate above already graded an unusable discovery.
+      const meta = MODERN_CHECK_METADATA[id];
+      const discover = await discoverOnce(ctx, state);
+      if (advertisedCapabilities(discover).tools === undefined) {
+        return notApplicableResult(
+          meta,
+          "Server does not advertise the tools capability"
+        );
+      }
+      return await couldNotRunOnTimeout(meta, ctx.config, () =>
+        runParamHeaderBase64Check(meta, startedAt, {
+          ...paramHeaderDeps(ctx, state),
+          // S120 runs S123 first, on the same tool call.
+          mismatchCheck: MODERN_CHECK_METADATA["modern-param-header-mismatch"],
+          badArgs: (fixture, status) =>
+            badArgsResult(
+              ctx,
+              state,
+              meta,
+              fixture.toolName,
+              fixture.arguments,
+              "toolCallProbe",
+              status
+            ),
+        })
+      );
+    }
     case "modern-param-header-missing-rejected": {
       // The capability gate above already graded an unusable discovery.
       const meta = MODERN_CHECK_METADATA[id];
@@ -3419,15 +3956,7 @@ async function runModernCheck(
         runParamHeaderMissingCheck(meta, startedAt, {
         fixtures: ctx.config.fixtures.toolCalls,
         inputSchema: (name) => toolInputSchema(ctx, state, name),
-        listingComplete: async () => {
-          try {
-            const walk = await walkToolsOnce(ctx, state);
-            return walk.termination === "complete" && !walk.malformedPage;
-          } catch {
-            // A listing that could not be read is not a complete one.
-            return false;
-          }
-        },
+        listingComplete: () => toolsListingComplete(ctx, state),
         // An operator's custom header must not put back the one left out.
         send: (fixture, paramHeaders, omitted) =>
           modernProbe(withoutCustomHeader(ctx, omitted), {
@@ -3437,6 +3966,37 @@ async function runModernCheck(
             name: fixture.toolName,
             paramHeaders,
           }),
+        })
+      );
+    }
+    case "modern-missing-name-header-error-code": {
+      // The capability gate above already graded an unusable discovery.
+      const meta = MODERN_CHECK_METADATA[id];
+      const discover = await discoverOnce(ctx, state);
+      // A call the check's timer ended saw no answer, so it is no failure.
+      // The run's own abort still ends the run, and the call is not retried.
+      return await couldNotRunOnTimeout(meta, ctx.config, () =>
+        runMissingNameHeaderErrorCodeCheck(meta, startedAt, {
+          hasTools: advertisedCapabilities(discover).tools !== undefined,
+          toolCall:
+            ctx.config.missingNameHeaderErrorCodeProbe ??
+            ctx.config.fixtures.toolCalls[0],
+          inputSchema: (name) => toolInputSchema(ctx, state, name),
+          listingComplete: () => toolsListingComplete(ctx, state),
+          signal: ctx.config.signal,
+          // An operator's custom header must not put back the one left out.
+          send: (toolCall, paramHeaders) =>
+            modernProbe(withoutCustomHeader(ctx, MISSING_NAME_HEADER), {
+              id: 8128,
+              method: "tools/call",
+              params: {
+                name: toolCall.toolName,
+                arguments: toolCall.arguments ?? {},
+              },
+              name: toolCall.toolName,
+              paramHeaders,
+              omitHeaders: [MISSING_NAME_HEADER],
+            }),
         })
       );
     }
@@ -3477,8 +4037,54 @@ async function runModernCheck(
         }
       });
     }
+    case "modern-param-header-mismatch-rejected": {
+      // The capability gate above already graded an unusable discovery.
+      const meta = MODERN_CHECK_METADATA[id];
+      const discover = await discoverOnce(ctx, state);
+      if (advertisedCapabilities(discover).tools === undefined) {
+        return notApplicableResult(meta, "Server does not advertise the tools capability");
+      }
+      const own = ctx.config.paramHeaderMismatchRejectedProbe;
+      // A call the check's timer ended saw no refusal and no result, so it is
+      // no failure. The side-effecting call is sent once and never retried.
+      return await couldNotRunOnTimeout(meta, ctx.config, () =>
+        runParamHeaderMismatchRejectedCheck(meta, startedAt, {
+          fixtures: own ? [own] : ctx.config.fixtures.toolCalls,
+          inputSchema: (name) => toolInputSchema(ctx, state, name),
+          listingComplete: () => toolsListingComplete(ctx, state),
+          badArgs: (tool, args) =>
+            badArgsResult(ctx, state, meta, tool, args, "toolCallProbe"),
+          // Probe headers are set after the operator's custom headers, so the
+          // changed value is the one sent even when a custom header has the
+          // same name.
+          send: (fixture, paramHeaders) =>
+            modernProbe(ctx, {
+              id: MISMATCH_PROBE_REQUEST_ID,
+              method: "tools/call",
+              params: { name: fixture.toolName, arguments: fixture.arguments ?? {} },
+              name: fixture.toolName,
+              paramHeaders,
+            }),
+        })
+      );
+    }
     case "modern-missing-method-header-rejected":
       return await runMissingMethodHeaderCheck(ctx);
+    case "modern-missing-name-header-status":
+      return await runMissingNameHeaderStatus(ctx, state, startedAt);
+    case "modern-missing-version-header-rejected":
+      // A probe with no answer saw no refusal and no result: no failure.
+      return await couldNotRunOnTimeout(MODERN_CHECK_METADATA[id], ctx.config, () =>
+        runMissingVersionHeaderCheck(ctx, state)
+      );
+    case "modern-missing-envelope-status-400":
+      return await runMissingEnvelopeStatusCheck(MODERN_CHECK_METADATA[id], ctx);
+    case "modern-missing-client-capabilities-rejected":
+      return await runMissingClientCapabilitiesCheck(MODERN_CHECK_METADATA[id], ctx);
+    case "modern-missing-meta-rejected":
+      return await runMissingMetaCheck(MODERN_CHECK_METADATA[id], ctx);
+    case "modern-missing-protocol-version-rejected":
+      return await runMissingProtocolVersionCheck(MODERN_CHECK_METADATA[id], ctx);
     case "modern-header-names-case-insensitive":
       return await runHeaderCaseInsensitivityCheck(ctx);
     case "modern-unsupported-version-error":
@@ -3532,7 +4138,7 @@ async function runModernCheck(
         const messages =
           listen?.kind === "observed"
             ? listen.observation.messages
-            : (listen?.messages ?? []);
+            : (listen?.observation?.messages ?? []);
         return await gradeProgressToken(meta, at, probe, messages);
       });
     }
@@ -3555,6 +4161,8 @@ async function runModernCheck(
       return await runSubscriptionAckOrderingCheck(ctx, state);
     case "modern-subscription-filter-and-tagging":
       return await runSubscriptionFilterAndTaggingCheck(ctx, state);
+    case "modern-no-requests-on-listen-stream":
+      return await runNoRequestsOnListenStreamCheck(ctx, state);
     case "tools-x-mcp-header-declarations-valid":
       return await runXMcpHeaderDeclarationsCheck(ctx, state);
   }

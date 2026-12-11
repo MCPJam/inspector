@@ -81,6 +81,7 @@ import {
   sessionAuthMiddleware,
   scrubTokenFromUrl,
 } from "./middleware/session-auth.js";
+import { mountCaniuseMcp } from "./routes/caniuse-mcp.js";
 import { originValidationMiddleware } from "./middleware/origin-validation.js";
 import { localHostAllowlistMiddleware } from "./middleware/local-host-allowlist.js";
 import { mountLocalSandboxViewHost } from "./middleware/local-sandbox-view-host.js";
@@ -326,6 +327,9 @@ export async function createHonoApp() {
 
   // 1c. Host allowlist (blocks DNS rebinding), local mode only.
   if (!HOSTED_MODE) app.use("*", localHostAllowlistMiddleware);
+
+  // This host-scoped, read-only endpoint accepts cross-origin MCP clients.
+  if (HOSTED_MODE) mountCaniuseMcp(app);
 
   // 2. Origin validation (blocks CSRF/DNS rebinding)
   app.use("*", originValidationMiddleware);

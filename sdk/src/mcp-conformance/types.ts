@@ -26,6 +26,8 @@ export {
   type MCPCheckEras,
 } from "./check-eras.js";
 
+import { NEW_MCP_CHECK_IDS } from "../conformance-new-check-ids.js";
+
 export const MCP_CHECK_IDS = [
   "server-initialize",
   "ping",
@@ -100,16 +102,22 @@ export const MCP_CHECK_IDS = [
   "modern-protocol-version-header-mismatch",
   "modern-method-header-mismatch",
   "modern-name-header-mismatch",
+  "modern-param-header-mismatch",
+  "modern-param-header-base64-decoded",
   "modern-param-header-missing-rejected",
+  "modern-missing-name-header-error-code",
   "modern-param-header-not-expected-when-absent",
   "progress-values-increase",
   "progress-token-from-active-request",
   "progress-only-while-in-progress",
+  "modern-param-header-mismatch-rejected",
   "modern-unsupported-version-error",
   // SEP-2243 header cases the mismatch checks above do not reach: a MISSING
   // required header is a distinct failure from a present-but-wrong one, and
   // case-insensitivity is an ACCEPTANCE MUST rather than a rejection MUST.
   "modern-missing-method-header-rejected",
+  "modern-missing-name-header-status",
+  "modern-missing-version-header-rejected",
   "modern-header-names-case-insensitive",
   "modern-undeclared-capability-error",
   "modern-input-requests-known-kinds",
@@ -128,6 +136,7 @@ export const MCP_CHECK_IDS = [
   "modern-stream-notifications-relate-to-request",
   "modern-subscription-ack-precedes-notifications",
   "modern-subscription-filter-and-tagging",
+  "modern-no-requests-on-listen-stream",
   // The one check whose subject is the RUN rather than a probe of its own: it
   // sends nothing and grades every message the other families made the server
   // say against the revision's published JSON Schema. Both eras: each revision
@@ -135,7 +144,13 @@ export const MCP_CHECK_IDS = [
   "wire-schema-valid",
 ] as const;
 
-export type MCPCheckId = (typeof MCP_CHECK_IDS)[number];
+/**
+ * Every protocol check id: the main list, plus the checks behind the
+ * `conformance-new-checks` flag ({@link NEW_MCP_CHECK_IDS}).
+ */
+export type MCPCheckId =
+  | (typeof MCP_CHECK_IDS)[number]
+  | (typeof NEW_MCP_CHECK_IDS)[number];
 
 export type MCPCheckStatus = "passed" | "failed" | "skipped";
 
@@ -183,6 +198,12 @@ export interface MCPConformanceConfig {
    * Inspector) and by suites for their inner runs. See `captureConformanceRun`.
    */
   __suppressTelemetry?: boolean;
+  /**
+   * @internal set by a host that resolved the `conformance-new-checks` flag
+   * (the CLI, the Inspector). Absent means off: the checks in
+   * `conformance-new-check-ids.ts` are left out and refused by id.
+   */
+  __newChecks?: boolean;
   serverUrl: string;
   accessToken?: string;
   customHeaders?: Record<string, string>;
@@ -199,9 +220,10 @@ export interface MCPConformanceConfig {
    * advice. Unlike `checkIds`, an empty list means NO advice: advice never
    * decides the verdict, so turning all of it off is a real choice. An advice
    * left out never sends its probe, so the log level filtering advice, for
-   * one, does not call the `logProbe` tool.
+   * one, does not call the `logProbe` tool. A retired id
+   * ({@link RETIRED_MCP_READINESS_IDS}) runs the check that replaced it.
    */
-  readinessIds?: MCPReadinessId[];
+  readinessIds?: (MCPReadinessId | RetiredMCPReadinessId)[];
   fetchFn?: typeof fetch;
   clientName?: string;
   /**
@@ -273,6 +295,16 @@ export interface MCPConformanceConfig {
    */
   streamNotificationsProbe?: MCPLoggingCapabilityProbe;
   /**
+   * Tool for S129 (`modern-missing-name-header-status`), called once with no
+   * `Mcp-Name` header; absent ⇒ use the first `fixtures.toolCalls` entry.
+   */
+  missingNameHeaderStatusProbe?: MCPLoggingCapabilityProbe;
+  /**
+   * Tool call for S128 (`modern-missing-name-header-error-code`), sent once
+   * with no `Mcp-Name` header; absent ⇒ use the first `fixtures.toolCalls`.
+   */
+  missingNameHeaderErrorCodeProbe?: MCPLoggingCapabilityProbe;
+  /**
    * Tool for S501 (`modern-server-requests-use-mrtr`); absent ⇒ use
    * {@link MCPConformanceConfig.inputRequiredProbe}.
    */
@@ -285,6 +317,16 @@ export interface MCPConformanceConfig {
    * {@link MCPConformanceConfig.inputRequiredProbe}.
    */
   inputRequestKeysProbe?: {
+    toolName: string;
+    arguments?: Record<string, unknown>;
+  };
+  /**
+   * Tool call for S124 (`modern-param-header-mismatch-rejected`), sent once
+   * with one `Mcp-Param-*` header that does not match the body. Its arguments
+   * must give an `x-mcp-header` argument a value. Absent ⇒ the check uses
+   * {@link MCPConformanceConfig.fixtures}' `toolCalls`.
+   */
+  paramHeaderMismatchRejectedProbe?: {
     toolName: string;
     arguments?: Record<string, unknown>;
   };
@@ -346,7 +388,14 @@ export interface NormalizedMCPConformanceConfig {
   customHeaders?: Record<string, string>;
   checkTimeout: number;
   categories: MCPCheckCategory[];
+  /** See {@link MCPConformanceConfig.__newChecks}. */
+  newChecks: boolean;
   checkIds?: MCPCheckId[];
+  /**
+   * Checks a retired advice id stands for ({@link RETIRED_MCP_READINESS_IDS}).
+   * They run on top of the picked checks or categories, as the advice did.
+   */
+  retiredAdviceCheckIds?: MCPCheckId[];
   /** See {@link MCPConformanceConfig.readinessIds}. Absent ⇒ every advice. */
   readinessIds?: MCPReadinessId[];
   fetchFn: typeof fetch;
@@ -377,6 +426,10 @@ export interface NormalizedMCPConformanceConfig {
   absentParamHeaderProbe?: MCPConformanceConfig["absentParamHeaderProbe"];
   /** See {@link MCPConformanceConfig.streamNotificationsProbe}. */
   streamNotificationsProbe?: MCPLoggingCapabilityProbe;
+  /** See {@link MCPConformanceConfig.missingNameHeaderStatusProbe}. */
+  missingNameHeaderStatusProbe?: MCPLoggingCapabilityProbe;
+  /** See {@link MCPConformanceConfig.missingNameHeaderErrorCodeProbe}. */
+  missingNameHeaderErrorCodeProbe?: MCPLoggingCapabilityProbe;
   /** See {@link MCPConformanceConfig.serverRequestsProbe}. */
   serverRequestsProbe?: {
     toolName: string;
@@ -384,6 +437,11 @@ export interface NormalizedMCPConformanceConfig {
   };
   /** See {@link MCPConformanceConfig.inputRequestKeysProbe}. */
   inputRequestKeysProbe?: {
+    toolName: string;
+    arguments?: Record<string, unknown>;
+  };
+  /** See {@link MCPConformanceConfig.paramHeaderMismatchRejectedProbe}. */
+  paramHeaderMismatchRejectedProbe?: {
     toolName: string;
     arguments?: Record<string, unknown>;
   };
@@ -430,12 +488,6 @@ export const MCP_READINESS_IDS = [
   // on the 2025 revisions, and 405-on-GET/DELETE is the 2026 revision's
   // backward-compat SHOULD; neither can fail a run.
   "readiness-session-termination",
-  // SEP-2243 makes `MCP-Protocol-Version` REQUIRED on every POST and lists its
-  // absence as a validation-failure condition — but the same section says a
-  // server supporting pre-2025-06-18 clients "MAY treat a request that omits
-  // the header as protocol version 2025-03-26". Tolerating the omission is
-  // therefore spec-legal, so it can only be advice.
-  "readiness-protocol-version-header-required",
   // 2026-07-28: "Servers SHOULD include [io.modelcontextprotocol/serverInfo]
   // in every result's `_meta`, unless specifically configured not to do so".
   // The field is optional, so a server without it can only be advised.
@@ -495,6 +547,18 @@ export const REMOVED_MCP_CHECK_IDS = {
 export type RemovedMCPCheckId = keyof typeof REMOVED_MCP_CHECK_IDS;
 
 /**
+ * Advice ids an older SDK accepted that are now scored checks, each with the
+ * check that runs the same test. Kept so configs and `--advice-id` values
+ * written for that SDK still run instead of failing as unknown.
+ */
+export const RETIRED_MCP_READINESS_IDS = {
+  "readiness-protocol-version-header-required":
+    "modern-missing-version-header-rejected",
+} as const satisfies Record<string, MCPCheckId>;
+
+export type RetiredMCPReadinessId = keyof typeof RETIRED_MCP_READINESS_IDS;
+
+/**
  * The eras each advice can show up in, so a UI lists only the advice a pinned
  * run can produce. Mirrors the era guards in `readiness.ts`: an advice listed
  * for an era may still find nothing to say there (its probe decides).
@@ -504,7 +568,6 @@ export const READINESS_ERAS: Record<MCPReadinessId, MCPCheckEras> = {
   // Modern: removed capabilities. Legacy: a revision older than 2025-11-25.
   "readiness-deprecated-feature-use": ["legacy", "modern"],
   "readiness-session-termination": ["legacy", "modern"],
-  "readiness-protocol-version-header-required": ["modern"],
   // The 2025 revisions carry `serverInfo` in `InitializeResult`, as a
   // required member: there it is a check's business, not advice.
   "readiness-server-identity": ["modern"],
@@ -628,6 +691,12 @@ export interface MCPConformanceSuiteConfig {
   name?: string;
   /** @internal set by a host that counts the run itself. See `captureConformanceRun`. */
   __suppressTelemetry?: boolean;
+  /**
+   * @internal set by a host that resolved the `conformance-new-checks` flag
+   * (the CLI, the Inspector). Absent means off: the checks in
+   * `conformance-new-check-ids.ts` are left out and refused by id.
+   */
+  __newChecks?: boolean;
   serverUrl: string;
   defaults?: Partial<Omit<MCPConformanceConfig, "serverUrl">>;
   runs: Array<

@@ -10,12 +10,13 @@ import {
   isKnownProtocolVersion,
   scoreFromProtocolResult,
   MCP_CHECK_CATEGORIES,
-  MCP_CHECK_IDS,
+  visibleMcpCheckIds,
   MCP_LOG_LEVELS,
   MCP_PROTOCOL_VERSIONS,
   MCP_READINESS_IDS,
   REMOVED_MCP_CHECK_IDS,
   RETIRED_MCP_CHECK_IDS,
+  RETIRED_MCP_READINESS_IDS,
   type MCPConformanceConfig,
   type MCPLogLevel,
   MCPConformanceSuite,
@@ -27,6 +28,11 @@ import {
   loadProtocolSuiteConfig,
   validateFixtures,
 } from "../lib/config-file.js";
+import {
+  loadNewChecksFlag,
+  newChecksEnabled,
+  newChecksInput,
+} from "../lib/new-checks-flag.js";
 import {
   renderConformanceForCli,
   resolveConformanceOutputFormatForCli,
@@ -143,11 +149,13 @@ export function registerProtocolCommands(program: Command): void {
     .action(async (options, command) => {
       const reporter = parseReporterFormat(options.reporter as string | undefined);
       const format = getFormat(command, reporter);
+      await loadNewChecksFlag();
       const config = buildConfig(options as ProtocolConformanceOptions);
       // The CLI counts the run itself, under its own opt-outs.
       const test = new MCPConformanceTest({
         ...config,
         __suppressTelemetry: true,
+        ...newChecksInput(),
       });
       captureConformanceRunEvent("protocol", "single");
       const result = await test.run();
@@ -187,11 +195,13 @@ export function registerProtocolCommands(program: Command): void {
     .action(async (options, command) => {
       const reporter = parseReporterFormat(options.reporter as string | undefined);
       const format = getFormat(command, reporter);
+      await loadNewChecksFlag();
       const config = loadProtocolSuiteConfig(options.config as string);
       // The CLI counts the run itself, under its own opt-outs.
       const suite = new MCPConformanceSuite({
         ...config,
         __suppressTelemetry: true,
+        ...newChecksInput(),
       });
       captureConformanceRunEvent("protocol", "suite");
       const result = await suite.run();
@@ -530,7 +540,7 @@ export function buildProtocolRunConfig(
 
   const checkIds = options.checkId?.filter(Boolean);
   const invalidCheckIds = collectInvalidEntries(checkIds, [
-    ...MCP_CHECK_IDS,
+    ...visibleMcpCheckIds(newChecksEnabled()),
     ...Object.keys(RETIRED_MCP_CHECK_IDS),
     ...Object.keys(REMOVED_MCP_CHECK_IDS),
   ]);
@@ -577,14 +587,22 @@ export function buildProtocolRunConfig(
     throw usageError("--advice-id needs an advice id.");
   }
   const readinessIds = options.adviceId;
-  const invalidReadinessIds = collectInvalidEntries(
-    readinessIds,
-    MCP_READINESS_IDS,
-  );
+  const invalidReadinessIds = collectInvalidEntries(readinessIds, [
+    ...MCP_READINESS_IDS,
+    ...Object.keys(RETIRED_MCP_READINESS_IDS),
+  ]);
   if (invalidReadinessIds.length > 0) {
     throw usageError(
       `Unknown advice id${invalidReadinessIds.length === 1 ? "" : "s"}: ${invalidReadinessIds.join(", ")}. Valid advice ids: ${MCP_READINESS_IDS.join(", ")}`,
     );
+  }
+  // A retired id still runs (the SDK swaps in its check); say what changed.
+  for (const id of readinessIds ?? []) {
+    if (Object.hasOwn(RETIRED_MCP_READINESS_IDS, id)) {
+      process.stderr.write(
+        `Note: advice ${id} is now the ${RETIRED_MCP_READINESS_IDS[id as keyof typeof RETIRED_MCP_READINESS_IDS]} check. Running that instead.\n`,
+      );
+    }
   }
 
   const fixtures = resolveFixtures(options);

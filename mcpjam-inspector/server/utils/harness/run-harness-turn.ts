@@ -382,7 +382,7 @@ import {
   type HarnessPolicyBlockEvent,
 } from "./harness-policy-block-channel.js";
 import type { ToolPolicySnapshot } from "@mcpjam/sdk/contract";
-import { withoutStructuredContentRule } from "@mcpjam/sdk";
+import { withoutStructuredContentRule, type McpCallSpanFields } from "@mcpjam/sdk";
 import {
   harnessScopeStepUpServerMatches,
   matchHarnessScopeStepUpToolCall,
@@ -421,6 +421,7 @@ export const HARNESS_EMPTY_VISIBLE_OUTPUT_TEXT =
  * selected id with no live config is skipped.
  */
 export async function buildHarnessProxyMcpJsonFromManager(args: {
+  toolCallTimeoutForServer?: MCPJamHandlerOptions["toolCallTimeoutForServer"];
   caseToolScope?: (serverId: string) => CaseToolScope | undefined;
   refuseUnattendedTools?: true;
   manager: MCPJamHandlerOptions["mcpClientManager"];
@@ -490,6 +491,7 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
   if (configured.length > 0 && strategy.plane === "web-authorized" && args.session) {
     const sessionInputs = await sessionProxyInputs({ manager, serverIds: configured, strategy, authHeader, toolPolicy, session: args.session,
       caseToolScope: args.caseToolScope,
+      toolCallTimeoutForServer: args.toolCallTimeoutForServer,
       refuseUnattendedTools: args.refuseUnattendedTools,
       ...(args.fingerprintedSession ? { fingerprinted: true } : {}),
       ...(args.chatSessionId ? { chatSessionId: args.chatSessionId } : {}) });
@@ -538,6 +540,7 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
         proxyUrl: url,
         // The sealed profile carries connection behavior and the tool policy together.
         sealedProxyToken: sealHarnessProxyToken({
+          toolCallTimeoutMs: args.toolCallTimeoutForServer?.(id),
           caseToolScope: args.caseToolScope?.(id),
           refuseUnattendedTools: args.refuseUnattendedTools,
           turn: args.proxyTurn,
@@ -1410,6 +1413,8 @@ export async function runHarnessTurn(
     // which shows the raw result and projects for the model alone. Claimed once
     // per tool result and then dropped, so the map cannot outgrow the turn.
     const hostExecutedRawResults = new Map<string, unknown>();
+    // HOST-EXECUTED delivery only: each settled call's MCP span fields, by `toolCallId`.
+    const hostExecutedCallFields = new Map<string, McpCallSpanFields>();
     const localClientDenials = new Map<string, ReturnType<typeof caseApprovalBlockedResult>>();
     const nativePersonaDenials = new Set<string>();
     const rememberClientDenial = (callId: string, decision: ClientDenial, reason?: string) => {
@@ -1869,6 +1874,7 @@ export async function runHarnessTurn(
         session,
         ...(session && harnessAdapter.fingerprintsMcpConfig ? { fingerprintedSession: true } : {}),
         manager: mcpClientManager,
+        toolCallTimeoutForServer: options.toolCallTimeoutForServer,
         selectedServerIds: selectedServers ?? [],
         unavailableServerIds: options.unavailableServerIds,
         authHeader,
@@ -2063,6 +2069,7 @@ export async function runHarnessTurn(
               onRawResult: ({ toolCallId, raw }) => {
                 hostExecutedRawResults.set(toolCallId, raw);
               },
+              onCallFields: ({ toolCallId, fields }) => hostExecutedCallFields.set(toolCallId, fields),
               // The host's own tool-CONSTRUCTION inputs. Everything the
               // emulated engine derives for `getToolsForAiSdk` lands here too,
               // via the same shared builder — this projection is the host's
@@ -2078,6 +2085,7 @@ export async function runHarnessTurn(
                 modelVisibleMcpToolResults,
                 includeAppOnly: respectToolVisibility === false,
                 tasks,
+                toolCallTimeoutForServer: options.toolCallTimeoutForServer,
               },
             })
           : { tools: {}, keyToServerId: {}, toolRegistry: new Map() };
@@ -2826,6 +2834,7 @@ export async function runHarnessTurn(
           localMcpPlane = await localPrepared.bindMcpPlane({
             manager: mcpClientManager, serverIds: selectedServers ?? [], turnId,
             toolPolicy: harnessToolPolicy, evidence: localEvidence?.evidence, failureReporter,
+            toolCallTimeoutForServer: options.toolCallTimeoutForServer,
             caseApproval: caseApproval && (async (call) => {
               if (!caseApproval.applies(call.serverId, call.toolName)) return;
               if (call.invocationId === null) return "refused";
@@ -3099,6 +3108,7 @@ export async function runHarnessTurn(
         if (!confirmed || !harnessMcpProxy || (harnessAdapter.fingerprintsMcpConfig && !lane?.laneId))
           throw new Error("Native forwarding was not confirmed.");
         nativeForwarding = await prepareNativeForwarding({ ...confirmed, expiresAt, turnId: turnRunId, promptIndex, strategy: harnessMcpProxy, authHeader, policies: harnessToolPolicy, writer,
+          toolCallTimeoutForServer: options.toolCallTimeoutForServer,
           correlationKey: forwardingRuntime?.correlationKey, tasks, attributeToolCall: harnessAdapter.attributeToolCall,
           ...(lane ? { session: { owner: lane.owner, leaseId: lane.leaseId, turnId } } : {}),
           ...(lane && !harnessAdapter.fingerprintsMcpConfig
@@ -4364,6 +4374,7 @@ export async function runHarnessTurn(
                 rawToolName,
                 toolName,
                 serverId,
+                harnessId: harnessAdapter.id,
                 hostTools: hostExecutedTools,
                 nativeTools: harnessAdapter.listBuiltinTools?.() ?? [],
               }),
@@ -4643,6 +4654,7 @@ export async function runHarnessTurn(
                     rawToolName: String((part as { toolName?: unknown }).toolName ?? meta.toolName),
                     toolName: meta.toolName,
                     serverId: meta.serverId,
+                    harnessId: harnessAdapter.id,
                     hostTools: hostExecutedTools,
                     nativeTools: harnessAdapter.listBuiltinTools?.() ?? [],
                   }),
@@ -4655,6 +4667,7 @@ export async function runHarnessTurn(
                 ...(toolMeta.get(toolCallId)?.skill
                   ? { skill: toolMeta.get(toolCallId)!.skill }
                   : {}),
+                ...hostExecutedCallFields.get(toolCallId),
               };
               capturedSpans.push(toolSpan);
               await onToolResult?.({
@@ -4671,6 +4684,7 @@ export async function runHarnessTurn(
                 promptIndex,
                 serverId: meta.serverId,
               });
+              hostExecutedCallFields.delete(toolCallId);
             }
             // `!policyBlock` for the SAME reason the result and span above
             // exclude it: a policy block never reached the server, so no tool

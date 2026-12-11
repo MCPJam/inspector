@@ -606,17 +606,18 @@ export async function rawHeadersProbe(
  */
 export function dispatched(result: RawHttpResult): RawHttpResult {
   return result.sse
-    ? {
-        ...result,
-        sse: result.sse.filter(
-          (event) =>
-            event.terminated &&
-            (event.event === undefined ||
-              event.event === "" ||
-              event.event === "message")
-        ),
-      }
+    ? { ...result, sse: result.sse.filter(isDispatchedEvent) }
     : result;
+}
+
+/** Whether a client dispatches this SSE event as a JSON-RPC message. */
+export function isDispatchedEvent(event: RawSseEvent): boolean {
+  return (
+    event.terminated &&
+    (event.event === undefined ||
+      event.event === "" ||
+      event.event === "message")
+  );
 }
 
 /**
@@ -680,6 +681,25 @@ export function jsonRpcError(
     }
   }
   return undefined;
+}
+
+/**
+ * Whether the response carries a JSON-RPC error response: a message with
+ * `jsonrpc: "2.0"` and an error object with a numeric `code` and a string
+ * `message`. Unlike `jsonRpcError`, a JSON body with an `error` field and no
+ * `jsonrpc: "2.0"` does not count, so a check that reads the answer as the
+ * server's own refusal only does so when the server spoke JSON-RPC.
+ */
+export function carriesJsonRpcError(result: DecodedBody): boolean {
+  return jsonRpcMessages(result).some((message) => {
+    const record = asRecord(message);
+    const error = asRecord(record?.error);
+    return (
+      record?.jsonrpc === "2.0" &&
+      typeof error?.code === "number" &&
+      typeof error?.message === "string"
+    );
+  });
 }
 
 /**

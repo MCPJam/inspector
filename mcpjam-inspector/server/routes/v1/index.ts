@@ -50,7 +50,10 @@ import feedback from "./feedback.js";
 import swarms from "./swarms.js";
 import swarmInsights from "./swarm-insights.js";
 import swarmRunReads from "./swarm-run-reads.js";
+import toolErrors from "./tool-errors.js";
 import swarmRunLaunch from "./swarm-run-launch.js";
+import swarmRunJudge from "./swarm-run-judge.js";
+import reports from "./reports.js";
 import swarmGenerateV1 from "./swarm-generate.js";
 import scenarios from "./scenarios.js";
 import studies from "./studies.js";
@@ -83,6 +86,7 @@ import hostCatalog from "./host-catalog.js";
 import browserSessions from "./browser-sessions.js";
 import tunnels from "./tunnels.js";
 import readiness from "./readiness.js";
+import reportExport from "./report-export.js";
 import directoryReviewerAttempts from "./directory-reviewer-attempts.js";
 import directorySubmissions from "./directory-submissions.js";
 import publishingPacks from "./publishing-packs.js";
@@ -221,6 +225,8 @@ v1.route("/", serverSkills);
 v1.route("/", exporter);
 v1.route("/", evals);
 v1.route("/", readiness);
+// Evaluation report PDFs (guest-DENIED: a report belongs to a project member).
+v1.route("/", reportExport);
 // Reviewer sign-in attempts, under their submission: guest-DENIED like it.
 v1.route("/", directoryReviewerAttempts);
 // Directory submissions and the directory flows they rehearse. Guest-DENIED
@@ -296,9 +302,17 @@ v1.route("/", swarms);
 v1.route("/", swarmInsights);
 // One swarm run and its sessions. Reads; Convex checks project membership.
 v1.route("/", swarmRunReads);
+// A run's failed tool calls, grouped. A read of up to 20 seconds; Convex
+// checks project membership.
+v1.route("/", toolErrors);
 // Launching, planning, stopping and resuming a swarm run. Launching SPENDS;
 // launch and resume are refused while this process drains.
 v1.route("/", swarmRunLaunch);
+v1.route("/", swarmRunJudge);
+// Evaluation reports, in beta behind the backend's `evaluation-reports` gate.
+// Approving checkpoint 2 launches paid runs and is refused while this process
+// drains. Guest-DENIED: no GUEST_ALLOWED_V1_RULES entry matches these.
+v1.route("/", reports);
 // Scenarios — publishing a project environment for user testing. WRITES, so
 // they live here rather than in the read-proxy catalog. Guest-DENIED by
 // default: no GUEST_ALLOWED_V1_RULES entry matches these, and the existing

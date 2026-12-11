@@ -7,7 +7,7 @@ import type {
 } from "./chat-turn-approval-types.js";
 import { MCPJAM_CLOUD_API_URL } from "../deployment/address.js";
 import { widgetSessionPath } from "./widget-session-types.js";
-import { ExportDestinationClient } from "./export-destination-client.js";
+import { ReportClient } from "./report-client.js";
 import type { PlatformFeatureReport } from "./features.js";
 import type {
   PlatformWidgetSessionTarget,
@@ -43,6 +43,11 @@ import type {
   ModelSelection,
 } from "../host-config/model-selection.js";
 import { PlatformApiError } from "./errors.js";
+import {
+  DEFAULT_RATE_LIMIT_RETRIES,
+  rateLimitRetryDelayMs,
+  waitUnlessAborted,
+} from "./rate-limit-retry.js";
 import { asciiJson, clientDeclarationHeaders } from "./client-declaration.js";
 import { readSdkVersion } from "../sdk-version.js";
 import type {
@@ -246,6 +251,11 @@ export interface PlatformApiClientOptions {
   fetch?: typeof fetch;
   /** Per-request timeout. */
   timeoutMs?: number;
+  /**
+   * Times a request the API refused with 429 and a short Retry-After is sent
+   * again after that wait (`rate-limit-retry.ts`). Defaults to 2; 0 never does.
+   */
+  rateLimitRetries?: number;
   /**
    * A token naming the calling PROGRAM, prefixed onto this client's own
    * `mcpjam-sdk/<version>` rather than replacing it — see
@@ -742,11 +752,12 @@ function isBrowserPage(): boolean {
   return scope.window !== undefined && scope.document !== undefined;
 }
 
-export class PlatformApiClient extends ExportDestinationClient {
+export class PlatformApiClient extends ReportClient {
   private readonly baseUrl: string;
   private readonly getAuth: () => string | Promise<string>;
   private readonly fetchFn: typeof fetch;
   private readonly timeoutMs: number;
+  private readonly rateLimitRetries: number;
   private readonly userAgent?: string;
   private readonly extraHeaders?: Record<string, string>;
   /**
@@ -784,6 +795,12 @@ export class PlatformApiClient extends ExportDestinationClient {
     // client instance, which throws "Illegal invocation" in Workers/browsers.
     this.fetchFn = options.fetch ?? fetch.bind(globalThis);
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const retries = options.rateLimitRetries ?? DEFAULT_RATE_LIMIT_RETRIES;
+    // Not a finite number, the retry loop would never run out.
+    if (!Number.isFinite(retries)) {
+      throw new RangeError("rateLimitRetries must be a finite number; 0 turns retries off.");
+    }
+    this.rateLimitRetries = Math.max(0, Math.floor(retries));
     this.userAgent = isBrowserPage()
       ? options.userAgent
       : options.userAgent
@@ -6756,6 +6773,40 @@ export class PlatformApiClient extends ExportDestinationClient {
       headers["idempotency-key"] = options.idempotencyKey;
     }
 
+    // Serialized once, so a retry sends the same bytes under the same key,
+    // and one deadline covers every try and every wait between them.
+    const sent = {
+      body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+      onStatus: init.onStatus,
+    };
+    const timeout = { ms: timeoutMs, at: Date.now() + timeoutMs };
+    for (let retriesLeft = this.rateLimitRetries; ; retriesLeft -= 1) {
+      try {
+        return await this.send<T>(method, url, path, headers, sent, timeout, options);
+      } catch (error) {
+        const waitMs =
+          error instanceof PlatformApiError
+            ? rateLimitRetryDelayMs(error, retriesLeft)
+            : undefined;
+        if (waitMs === undefined || Date.now() + waitMs >= timeout.at) throw error;
+        await waitUnlessAborted(waitMs, options?.signal);
+        // A timer can fire late, and no try starts once the deadline has passed.
+        if (Date.now() >= timeout.at) throw error;
+      }
+    }
+  }
+
+  /** One try at a request `request` built: send it, read it, map a refusal. */
+  private async send<T>(
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
+    url: URL,
+    path: string,
+    headers: Record<string, string>,
+    init: { body?: string; onStatus?: (status: number) => void },
+    timeout: { ms: number; at: number },
+    options?: RequestOptions
+  ): Promise<T> {
+    const timeoutMs = timeout.ms;
     const controller = new AbortController();
     const externalSignal = options?.signal;
     const onExternalAbort = () => controller.abort(externalSignal?.reason);
@@ -6773,7 +6824,7 @@ export class PlatformApiClient extends ExportDestinationClient {
         controller.abort(
           new Error(`Request timed out after ${timeoutMs}ms`)
         ),
-      timeoutMs
+      Math.max(0, timeout.at - Date.now())
     );
 
     // BOTH THE FETCH AND THE BODY READ ARE INSIDE THIS `try`, and that is the
@@ -6791,7 +6842,7 @@ export class PlatformApiClient extends ExportDestinationClient {
         response = await this.fetchFn(url, {
           method,
           headers,
-          body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+          body: init.body,
           signal: controller.signal,
         });
       } catch (error) {

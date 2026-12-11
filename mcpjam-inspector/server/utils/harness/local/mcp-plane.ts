@@ -25,6 +25,7 @@ export interface LocalHarnessMcpPlaneArgs {
   evidence?: () => ToolCallEvidenceHook;
   caseApproval?: JsonRpcBridgeOptions["caseApproval"];
   failureReporter?: StreamFailureReporter;
+  toolCallTimeoutForServer?: import("@/shared/eval-tool-call-timeout").ToolCallTimeoutForServer;
 }
 
 export async function startLocalHarnessMcpPlane(args: LocalHarnessMcpPlaneArgs) {
@@ -83,6 +84,7 @@ export async function startLocalHarnessMcpPlane(args: LocalHarnessMcpPlaneArgs) 
         if (await binding.serve(response, serverId, parsed.body, manager)) return;
       }
       const result = await handleJsonRpc(serverId, parsed.body, manager, "adapter", {
+        toolCallTimeoutMs: current.toolCallTimeoutForServer?.(serverId),
         downstreamProtocolVersion: downstreamProtocolVersionOf(parsed.body),
         failureReporter: current.failureReporter,
         caseApproval: current.caseApproval,

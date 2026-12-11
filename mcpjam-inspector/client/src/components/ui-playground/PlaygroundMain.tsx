@@ -529,6 +529,7 @@ function PlaygroundCompareThemeScope({
   hostShellStyle,
   inheritCapabilities,
 }: PlaygroundCompareThemeScopeProps & { inheritCapabilities?: boolean }) {
+  const themePreset = usePreferencesStore((s) => s.themePreset);
   return (
     <ScenarioHostStyleProvider value={hostStyle}>
       <PlaygroundCapabilitiesScope
@@ -544,6 +545,7 @@ function PlaygroundCompareThemeScope({
               )}
               data-testid="playground-compare-shell"
               data-host-style={hostStyle}
+              data-theme-preset={themePreset}
               data-thread-theme={effectiveThreadTheme}
               style={hostShellStyle}
             >
@@ -7127,6 +7129,7 @@ export function PlaygroundMain({
                 ? [globalOwnerWorkspace(extensionIdentity).workspaceId]
                 : []
             }
+            hostProfile={pluginExtensionProfileForHost(previewedHost?.config)}
           />
           {showPinnedConversationTargetNotice ? (
             <div
@@ -7638,6 +7641,9 @@ export function PlaygroundMain({
                         retainWhileLoading
                         projectId={globalFormScope.projectId}
                         workspaceId={globalFormScope.pluginWorkspace.workspaceId}
+                        hostProfile={pluginExtensionProfileForHost(
+                          previewedHost?.config,
+                        )}
                       />
                     </WorkspaceFileActionsProvider>
                   </ChatDeepLinkProvider>
@@ -8229,6 +8235,7 @@ export function PlaygroundMain({
                           effectiveThreadTheme === "dark" && "dark",
                         )}
                         data-testid="playground-trace-diagnostics"
+                        data-theme-preset={themePreset}
                       >
                         <SingleModelTraceDiagnosticsBody
                           chatSessionId={chatSessionId}
@@ -8406,7 +8413,9 @@ export function PlaygroundMain({
       {/* Hosted MRTR (§12.5): a suspended `input_required` round. Durable, so
           it outlives its turn — answering it re-drives the chat turn. */}
       <MrtrElicitationHost />
-      <HostedMrtrHost />
+      <HostedMrtrHost
+        hostProfile={pluginExtensionProfileForHost(previewedHost?.config)}
+      />
     </WidgetSurfaceProvider>
   );
 

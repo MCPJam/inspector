@@ -14,6 +14,10 @@ export * from "./auth/read-auth.js";
 export * from "./auth/metadata.js";
 export * from "./auth/challenge.js";
 export {
+  MOCK_SLOW_TOKEN_DELAY_MS,
+  mockAuthFaultDelayMs,
+} from "./auth/fault-effects.js";
+export {
   MOCK_AUTH_MIN_REVISION,
   decideMockAuth,
   mockAuthResponse,
@@ -59,6 +63,22 @@ export {
   type MockFieldChange,
 } from "./change-list.js";
 export { mockPathOf } from "./change-kinds.js";
+export {
+  roundChanges,
+  serverChanges,
+  type RoundFieldChange,
+  type ServerChange,
+  type ServerListing,
+} from "./server-changes.js";
+export {
+  handOverPrompt,
+  handOverRounds,
+  type HandOverInput,
+  type HandOverRanWith,
+  type HandOverRound,
+  type HandOverRoundRecord,
+  type HandOverRounds,
+} from "./hand-over.js";
 export {
   findBindingIssues,
   type MockBindingCode,
