@@ -260,8 +260,14 @@ export function ToolPart({
   const needsApproval = state === "approval-requested" && !!approvalId;
   const [approvalVisualState, setApprovalVisualState] =
     useState<ApprovalVisualState>("pending");
+  // A person's Deny can settle as `approval-responded`: the denial result
+  // arrives on the next response, not on this part.
+  const respondedDenied =
+    part.state === "approval-responded" && part.approval?.approved === false;
   const isDenied =
-    approvalVisualState === "denied" || state === "output-denied";
+    approvalVisualState === "denied" ||
+    state === "output-denied" ||
+    respondedDenied;
   const hideDiagnosticsUI = minimalMode;
   const hideAppControls = isDenied;
   const [userExpanded, setUserExpanded] = useState(false);
@@ -347,14 +353,6 @@ export function ToolPart({
   const traceDisplayText = readTraceDisplayText(part);
   const hasAttachedTraceDisplay = traceDisplayText !== undefined;
   const hasInput = inputData !== undefined && inputData !== null;
-  const paramCount = useMemo(() => {
-    if (!hasInput) return 0;
-    if (Array.isArray(inputData)) return inputData.length;
-    if (typeof inputData === "object") {
-      return Object.keys(inputData as Record<string, unknown>).length;
-    }
-    return 1;
-  }, [hasInput, inputData]);
   const hasOutput =
     resultDisplayData !== undefined && resultDisplayData !== null;
   const hasError = state === "output-error" && !!errorText;
@@ -944,16 +942,17 @@ export function ToolPart({
     );
   };
 
-  const approvalCard = needsApproval ? (
+  const personDenied =
+    (state === "output-denied" && !approvalStopped) || respondedDenied;
+  const approvalCard = needsApproval || personDenied ? (
     <ToolApprovalCard
       displayLabel={displayLabel}
       harnessTarget={harnessTarget}
       appToolAttribution={appToolAttribution}
       pageToolAttribution={pageToolAttribution}
-      paramCount={paramCount}
       hasInput={hasInput}
       inputData={inputData}
-      visualState={approvalVisualState}
+      visualState={personDenied ? "denied" : approvalVisualState}
       onDecision={(approved) => {
         if (!approvalId) return;
         setApprovalVisualState(approved ? "approved" : "denied");
@@ -964,7 +963,7 @@ export function ToolPart({
     />
   ) : null;
 
-  const toolCard = needsApproval ? null : (
+  const toolCard = approvalCard ? null : (
     <div className="@container rounded-lg border text-xs border-border/50 bg-background/70">
       <div
         role="button"

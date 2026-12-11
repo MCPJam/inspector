@@ -68,6 +68,21 @@ describe("segmentStepParts", () => {
     ]);
   });
 
+  it("groups an approved call once it settles, so its output opens", () => {
+    const segments = segmentStepParts(
+      [
+        tool("a", "output-available", {
+          approval: { id: "ap-1", approved: true },
+        }),
+        tool("b", "output-denied", {
+          approval: { id: "ap-2", approved: false },
+        }),
+      ],
+      { toolsMetadata: {} },
+    );
+    expect(segments.map((segment) => segment.kind)).toEqual(["tools", "part"]);
+  });
+
   it("leaves App widgets to the full tool card", () => {
     const segments = segmentStepParts([tool("a", "output-available")], {
       toolsMetadata: {

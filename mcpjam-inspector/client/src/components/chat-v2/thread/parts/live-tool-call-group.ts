@@ -45,7 +45,7 @@ const ICONS: [RegExp, LucideIcon][] = [
   [/create|update|write|edit|set|add|delete|remove|save/, Pencil],
 ];
 
-function toolIcon(toolName: string): LucideIcon {
+export function toolIcon(toolName: string): LucideIcon {
   const name = toolName.toLowerCase();
   return ICONS.find(([pattern]) => pattern.test(name))?.[1] ?? Wrench;
 }
@@ -81,7 +81,7 @@ function toolStatus(state: string | undefined, errorText?: string) {
 }
 
 /**
- * A tool call the compact group can stand in for: no approval, question,
+ * A tool call the compact group can stand in for: no open or denied approval, no question,
  * App widget or image result, which each need their own card.
  */
 function asGroupableTool(
@@ -91,7 +91,10 @@ function asGroupableTool(
   if (!isToolPart(part) && !isDynamicTool(part)) return null;
   const tool = part as ToolPartLike;
   const info = getToolInfo(tool);
-  if ("approval" in tool && tool.approval) return null;
+  // Once approved and settled, the call reads like any other in the group.
+  if ("approval" in tool && tool.approval && tool.approval.approved !== true) {
+    return null;
+  }
   if (info.toolState?.startsWith("approval")) return null;
   if (info.toolState === "output-denied") return null;
   if (info.toolName === ASK_USER_TOOL_NAME) return null;
@@ -112,19 +115,29 @@ function asGroupableTool(
     : tool;
 }
 
+/** The call in plain words: "Search mcp docs · login bug". */
+export function toolCallSummary(toolName: string, input: unknown): string {
+  const step = isHarnessActivityToolName(toolName)
+    ? describeHarnessToolStep(
+        toolName,
+        input && typeof input === "object"
+          ? (input as Record<string, unknown>)
+          : undefined,
+      )
+    : undefined;
+  return step
+    ? [step.verb, step.detail].filter(Boolean).join(" ")
+    : [humanizeToolName(toolName), inputDetail(input)]
+        .filter(Boolean)
+        .join(" · ");
+}
+
 export function toToolCallGroupItem(part: ToolPartLike): ToolCallGroupItem {
   const info = getToolInfo(part);
-  const step = isHarnessActivityToolName(info.toolName)
-    ? describeHarnessToolStep(info.toolName, info.input)
-    : undefined;
   return {
     id: info.toolCallId ?? info.toolName,
     toolName: info.toolName,
-    summary: step
-      ? [step.verb, step.detail].filter(Boolean).join(" ")
-      : [humanizeToolName(info.toolName), inputDetail(info.input)]
-          .filter(Boolean)
-          .join(" · "),
+    summary: toolCallSummary(info.toolName, info.input),
     status: toolStatus(info.toolState, info.errorText),
     icon: toolIcon(info.toolName),
     input: info.input,
