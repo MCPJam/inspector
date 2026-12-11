@@ -3255,6 +3255,10 @@ export async function runHarnessTurn(
             (sourceType === "direct" && requireToolApproval === true && mcpPlan.delivery === "host-tools"));
         auth = buildBrokerDummyAuth(harnessAdapter.id, broker.proxyBaseUrl, warmAgentPilot || codexDurableApproval);
         if (codexDurableApproval) auth = { ...auth, MCPJAM_CODEX_DIRECT_HOST_TOOLS: "1" };
+        // Someone is there to answer a form or an approval, so a tool call may
+        // wait on them.
+        if (harnessAdapter.id === "codex" && sourceType !== "eval" && sourceType !== "swarm" && sourceType !== "event")
+          auth = { ...auth, MCPJAM_CODEX_WAIT_FOR_TOOLS: "1" };
         if (harnessAdapter.id === "opencode" && options.harnessApiApproval !== undefined)
           auth = { ...auth, MCPJAM_OPENCODE_API_APPROVAL: "1" };
         modelEndpoint = org.brokeredEndpoint;
