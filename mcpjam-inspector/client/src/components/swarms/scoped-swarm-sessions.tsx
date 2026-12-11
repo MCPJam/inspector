@@ -49,6 +49,9 @@ export function ScopedSwarmSessions({
     );
   const selectedRow = visibleRows.find((row) => row.id === selectedThreadId);
   const transcript = selectedRow ?? visibleRows[0];
+  const countLabel = loading
+    ? "Loading sessions…"
+    : sessionCountLabel(visibleRows.length, { canLoadMore });
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="swarms-sessions-panel">
@@ -94,10 +97,8 @@ export function ScopedSwarmSessions({
           <header className="border-b px-3 pt-3 sm:px-8">
             <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2">
               <h2 className="text-sm font-semibold">Conversations</h2>
-              <span className="text-xs text-muted-foreground">
-                {loading
-                  ? <span role="status">Loading sessions…</span>
-                  : sessionCountLabel(visibleRows.length, { canLoadMore })}
+              <span role={loading ? "status" : undefined} className="text-xs text-muted-foreground">
+                {countLabel}
               </span>
             </div>
             {metrics}

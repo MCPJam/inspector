@@ -38,7 +38,10 @@ import {
 
 import { buildSwarmPath } from "@/lib/app-navigation";
 import type { ProjectLinkTarget } from "@/components/sharing/project-link-share";
-import { SwarmSessionConversationRow } from "./swarm-session-conversation-row";
+import {
+  openingMessagePreview,
+  SwarmSessionConversationRow,
+} from "./swarm-session-conversation-row";
 import {
   SwarmSessionRunSummary,
   SwarmSessionRunTime,
@@ -430,8 +433,8 @@ export function SwarmsSessionsPanel({
             />
             <Input
               type="search"
-              aria-label="Search loaded runs"
-              placeholder="Search runs"
+              aria-label="Search run history"
+              placeholder="Search run history"
               value={runSearch}
               onChange={(event) => {
                 setRunSearch(event.target.value);
@@ -591,7 +594,7 @@ export function SwarmsSessionsPanel({
                     <MessageSquare className="mx-auto mb-2 h-8 w-8 text-muted-foreground/50" />
                     <p className="text-sm text-muted-foreground">
                       {byRun && search && rows.length > 0
-                        ? "No loaded runs match your search"
+                        ? "No matches in run history."
                         : rows.length === 0
                           ? emptyListCopy
                           : "Select a conversation to view"}
