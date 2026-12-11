@@ -1733,15 +1733,7 @@
             "$ref": "#/components/parameters/ciHeader"
           },
           {
-            "name": "x-mcpjam-idempotency-key",
-            "in": "header",
-            "required": false,
-            "description": "Write-idempotency key (wins over body `idempotencyKey`). A repeat call with the same key returns the existing run instead of starting a new one, except when the prior run failed before starting with internal stop reason `platform_fee_required`.",
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 256
-            }
+            "$ref": "#/components/parameters/idempotencyKeyHeader"
           }
         ],
         "requestBody": {
@@ -2419,15 +2411,7 @@
             "$ref": "#/components/parameters/runId"
           },
           {
-            "name": "x-mcpjam-idempotency-key",
-            "in": "header",
-            "required": false,
-            "description": "Write-idempotency key (wins over body `idempotencyKey`). A repeat call with the same key returns the existing rerun instead of starting a new one, except when the prior run failed before starting with internal stop reason `platform_fee_required`.",
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 256
-            }
+            "$ref": "#/components/parameters/idempotencyKeyHeader"
           }
         ],
         "requestBody": {
@@ -3955,15 +3939,7 @@
             "$ref": "#/components/parameters/ciHeader"
           },
           {
-            "name": "x-mcpjam-idempotency-key",
-            "in": "header",
-            "required": false,
-            "description": "Write-idempotency key (wins over body `idempotencyKey`). Derives `runGroupId` and per-target run keys so retries replay already-started targets instead of double-launching, except targets whose prior run failed before starting with internal stop reason `platform_fee_required`.",
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 256
-            }
+            "$ref": "#/components/parameters/idempotencyKeyHeader"
           }
         ],
         "requestBody": {
@@ -13761,6 +13737,17 @@
         },
         "example": "{\"provider\":\"github_actions\",\"commitSha\":\"a1b2c3d\",\"branch\":\"main\",\"runId\":\"1234.1\",\"job\":\"evals\"}"
       },
+      "idempotencyKeyHeader": {
+        "name": "x-mcpjam-idempotency-key",
+        "in": "header",
+        "required": false,
+        "description": "Write-idempotency key (wins over body `idempotencyKey`). Replays an existing run (or already-started group targets) instead of starting a new one, except when the prior run failed before starting with internal stop reason `platform_fee_required`.",
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
       "evalVocabularyHeader": {
         "name": "x-mcpjam-eval-vocabulary",
         "in": "header",
@@ -14254,7 +14241,7 @@
           },
           "recovery": {
             "type": "object",
-            "description": "Optional structured next step returned on credit, spend-budget, and platform-fee refusals (`429 RATE_LIMITED` with `details.reason: \"ORGANIZATION_SPEND_BUDGET_REACHED\"`, or `403 FORBIDDEN` with `details.reason: \"PLATFORM_FEE_REQUIRED\"`). `/api/v1` does not emit top-level `isRetryable` or `refusalReason`; branch on `recovery.action`.",
+            "description": "Structured next step returned on credit, spend-budget, and platform-fee refusals (`429 RATE_LIMITED` with `details.reason: \"ORGANIZATION_SPEND_BUDGET_REACHED\"`, or `403 FORBIDDEN` with `details.reason: \"PLATFORM_FEE_REQUIRED\"`). Branch on `recovery.action`.",
             "required": ["version", "reason", "action", "actor"],
             "properties": {
               "version": {
@@ -37524,7 +37511,7 @@
         }
       },
       "RateLimited": {
-        "description": "Rate limit, concurrency cap, or spend-budget refusal. Per-key rate limits (60 requests/minute sustained, bursts up to 10) and daily launch caps include `Retry-After` and should be retried after that delay with jitter. Organization concurrency caps (`details.reason: \"CONCURRENT_RUN_LIMIT\"`) omit `Retry-After` and `recovery` — wait for an in-flight run to finish before launching another. Organization spend-budget refusals (`details.reason: \"ORGANIZATION_SPEND_BUDGET_REACHED\"`) intentionally omit `Retry-After` and return a top-level `recovery` object (always `action: \"raise_budget\"`, with `actor: \"caller\"` for owners/admins or `\"owner_or_admin\"` for members) — follow `recovery` instead of retrying. (`/api/v1` does not emit top-level `isRetryable` or `refusalReason`; branch on `recovery.action`.)",
+        "description": "Rate limit, concurrency cap, or spend-budget refusal.\n\n- **Per-key rate limit** (60 requests/minute sustained, bursts up to 10) and **daily launch caps**: include `Retry-After`; retry after that delay with jitter.\n- **Organization concurrency cap** (`details.reason: \"CONCURRENT_RUN_LIMIT\"`): omits `Retry-After` and `recovery`; wait for an in-flight run to finish.\n- **Organization spend budget** (`details.reason: \"ORGANIZATION_SPEND_BUDGET_REACHED\"`): omits `Retry-After` and returns `recovery` (`action: \"raise_budget\"`, `actor: \"caller\"` for owners/admins or `\"owner_or_admin\"` for members); follow `recovery` instead of retrying.",
         "headers": {
           "Retry-After": {
             "description": "Seconds to wait before retrying. Present on per-key rate limits and daily caps; intentionally omitted on spend-budget `429` refusals that return `recovery`.",

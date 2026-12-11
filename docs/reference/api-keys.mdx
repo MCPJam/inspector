@@ -46,7 +46,7 @@ You don't need one to run inspector probes (Tools, Resources, Prompts, OAuth Deb
 
 ## Playground BYOK (not an MCPJam key)
 
-A per-server bearer token for an HTTP MCP server that requires `Authorization: Bearer ...` (distinct from **LLM provider keys** added under **Settings → LLM Providers**, which credit-refusal docs also refer to as BYOK for Playground chat). MCPJam forwards this bearer token to that one server only; it never authenticates you to MCPJam.
+A per-server bearer token for an HTTP MCP server that requires `Authorization: Bearer ...`. MCPJam forwards it to that one server only; it never authenticates you to MCPJam. (For Playground chat model keys—also called BYOK in credit-refusal docs—see **LLM provider keys** under **Settings → LLM Providers** above.)
 
 **Where it lives:** **Servers card → Headers field**, or `config.json` under `mcpServers.<name>.headers.Authorization` (e.g. `"Authorization": "Bearer ${MY_SERVER_TOKEN}"`).
 
