@@ -179,13 +179,15 @@ Check ids:
 - `prompts-list`
 - `resources-list`
 - `protocol-invalid-method-error`: requires the JSON-RPC error `-32601`; on `2026-07-28` it also requires HTTP 404, and `-32601` on any other status fails
-- `localhost-host-rebinding-rejected`: requires HTTP 403 when the run explicitly pins `protocolVersion` to `2025-11-25` or later; accepts any 4xx on earlier pins or when no version is pinned. On `2026-07-28` the probe is a `server/discover` instead of `initialize`, and it requires HTTP 403. Runs on local and remote servers; a remote server that serves the foreign Origin is reported as could not run, since each server decides which origins it allows. If the same request without Origin also fails, the check is inconclusive
+- `localhost-host-rebinding-rejected` (SDK 12.4.0): runs on local and remote servers in both protocol eras. It requires HTTP 403 when the run pins or negotiates `2025-11-25` or `2026-07-28`. It accepts any 4xx for an earlier version or when the run has no pinned or negotiated version. It reports `skipped` with `skipReason: "could-not-run"` if a remote server accepts the Origin or if the request without Origin is refused or cannot complete.
 - `server-sse-polling-session`
 - `server-sse-streams-functional`
 - `notification-post-accepted` (2025 revisions only)
 - `get-stream-or-405` (2025 revisions only)
 - `session-id-visible-ascii` (2025 revisions only)
 - `post-response-content-type`
+
+In `@mcpjam/sdk@12.4.0`, `localhost-host-valid-accepted` is a compatibility ID, not a check result. The SDK drops it from `checkIds` when other checks are selected, and rejects a selection containing only removed IDs.
 
 ## Result types
 
