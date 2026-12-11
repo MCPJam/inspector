@@ -142,6 +142,7 @@ describe("public caniuse MCP", () => {
         version: 0,
         publishedAt: 0,
       },
+      cacheControl: "no-store",
     }));
     onTestFinished(() => {
       read.mockImplementation(defaultRead);
