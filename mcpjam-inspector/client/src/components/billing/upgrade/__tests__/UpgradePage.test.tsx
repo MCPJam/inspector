@@ -34,6 +34,7 @@ const paidTicket = {
   organizationId: "org-1",
   tier: "pro" as const,
   fromPlan: "free",
+  fromState: "free" as const,
   paid: { total: "$288.00", tax: null, taxMinor: null },
 };
 
@@ -224,6 +225,7 @@ describe("UpgradePage", () => {
       organizationId: "org-1",
       tier: "pro",
       fromPlan: "free",
+      fromState: "free",
       fromInterval: null,
       paid: { total: "$288.00", tax: "$0.00", taxMinor: 0 },
     });
@@ -342,12 +344,56 @@ describe("UpgradePage", () => {
     expect(screen.queryByText("Paid today")).not.toBeInTheDocument();
   });
 
+  it("offers a paid org its plan change when its recent payment was for another tier", async () => {
+    billing.planCatalog = {
+      currency: "usd",
+      plans: {
+        pro: proEntry,
+        team: {
+          ...proEntry,
+          plan: "team",
+          displayName: "Team",
+          prices: { monthly: 24_900, annual: 238_800 },
+          checkout: { plan: "team", supportedIntervals: ["monthly", "annual"] },
+        },
+      },
+    };
+    const view = renderPage("?plan=team&interval=annual");
+    await userEvent.click(screen.getByRole("button", { name: "Already paid" }));
+    expect(screen.getByTestId("upgrade-processing")).toBeInTheDocument();
+
+    billing = {
+      ...billing,
+      billingStatus: freeStatus({ plan: "pro", source: "subscription" }),
+    };
+    view.rerender(
+      <MemoryRouter initialEntries={["/upgrade?plan=team&interval=annual"]}>
+        <UpgradePage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId("paid-plan-change")).toBeInTheDocument();
+    expect(screen.queryByTestId("upgrade-processing")).not.toBeInTheDocument();
+  });
+
+  it("reports a first purchase by its start state after Stripe's return reloads the page", () => {
+    saveUpgradeReturnTicket({ ...paidTicket, fromInterval: null });
+    billing.billingStatus = freeStatus({ plan: "pro", source: "subscription" });
+    renderPage("?plan=pro&interval=annual&done=1");
+
+    expect(screen.getByText("Welcome to Pro")).toBeInTheDocument();
+    expect(mockTrack).toHaveBeenCalledWith(
+      "upgrade_completed",
+      expect.objectContaining({ org_state: "free" }),
+    );
+  });
+
   it("notes tax on the renewal when the purchase was taxed", () => {
     saveUpgradeReturnTicket({
       userId: "user-1",
       organizationId: "org-1",
       tier: "pro",
       fromPlan: "free",
+      fromState: "free",
       paid: { total: "$311.04", tax: "$23.04", taxMinor: 2_304 },
     });
     billing = {
@@ -449,6 +495,7 @@ describe("UpgradePage", () => {
       organizationId: "org-1",
       tier: "pro",
       fromPlan: "pro",
+      fromState: "paid",
       fromInterval: "monthly",
       taxed: true,
     });
@@ -486,6 +533,7 @@ describe("UpgradePage", () => {
       organizationId: "org-1",
       tier: "pro",
       fromPlan: "pro",
+      fromState: "paid",
       fromInterval: "monthly",
     });
     billing.billingStatus = freeStatus({

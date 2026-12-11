@@ -17,6 +17,7 @@ import {
   clearUpgradeReturnTicket,
   readUpgradeReturnTicket,
   saveUpgradeReturnTicket,
+  type UpgradeOrgState,
   type UpgradeReturnTicket,
 } from "./upgrade-storage";
 import {
@@ -83,7 +84,7 @@ export function UpgradePage() {
   );
   const isMember =
     !organizationId || isLoadingOrganizations || organization !== undefined;
-  const { user, signIn } = useAuth();
+  const { user, signIn, isLoading: isWorkOsLoading } = useAuth();
   const userId = user?.id ?? null;
   // A return marker only counts when this tab started the payment for this
   // org/plan. A card paid in place keeps its form up, busy, until it switches.
@@ -130,7 +131,7 @@ export function UpgradePage() {
   // A trial has no Stripe subscription yet, so it buys through first-time
   // checkout like a Free org.
   const isPaid = billingStatus?.source === "subscription";
-  const orgState = !billingStatus
+  const orgState: UpgradeOrgState | "unknown" = !billingStatus
     ? "unknown"
     : isPaid
       ? "paid"
@@ -148,10 +149,12 @@ export function UpgradePage() {
     organizationId,
     tier,
     interval,
+    // A return from Stripe reloads the page, so the ticket keeps the start.
     orgState:
-      startState && startState.organizationId === organizationId
+      ticket?.fromState ??
+      (startState && startState.organizationId === organizationId
         ? startState.orgState
-        : orgState,
+        : orgState),
     source,
   });
   const onTarget =
@@ -185,6 +188,7 @@ export function UpgradePage() {
         tier,
         fromPlan: billingStatus.plan,
         fromInterval: billingStatus.billingInterval ?? null,
+        fromState: "paid",
         taxed,
       });
     },
@@ -255,7 +259,8 @@ export function UpgradePage() {
   );
 
   let payment: React.ReactNode;
-  if (!isAuthLoading && !isAuthenticated) {
+  // A hosted guest session is authenticated to Convex but has no user.
+  if (!isAuthLoading && !isWorkOsLoading && (!isAuthenticated || !user)) {
     payment = (
       <Notice
         title="Sign in to upgrade"
@@ -332,7 +337,9 @@ export function UpgradePage() {
   } else if (
     ticket &&
     !paidHere &&
-    (isPaid || redirectOutcome === "complete")
+    // A ticket from first-time checkout stops waiting once the org is paid,
+    // even on another tier; a portal ticket waits for its plan.
+    (isPaid ? ticket.fromState === "paid" : redirectOutcome === "complete")
   ) {
     payment = <ProcessingPayment action={backToApp} />;
   } else if (billingStatus.staffPlan) {
@@ -398,6 +405,7 @@ export function UpgradePage() {
   } else {
     const resumed = ticket !== null && !paidHere;
     const fromPlan = billingStatus.plan;
+    const fromState = billingStatus.source === "trial" ? "trial" : "free";
     payment = (
       <NewSubscriptionCheckout
         key={`${tier}:${interval}`}
@@ -416,6 +424,7 @@ export function UpgradePage() {
           setTicket(null);
         }}
         currentPlan={fromPlan}
+        currentState={fromState}
         track={track}
         onTotals={setTotals}
         onBusyChange={setPaying}
@@ -431,6 +440,7 @@ export function UpgradePage() {
             tier,
             fromPlan,
             fromInterval: billingStatus.billingInterval ?? null,
+            fromState,
           });
         }}
       />

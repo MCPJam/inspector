@@ -81,12 +81,16 @@ export function clearCheckoutSession(key: CheckoutSessionKey) {
   remove(sessionKey(key));
 }
 
+export type UpgradeOrgState = "free" | "trial" | "paid";
+
 export type UpgradeReturnTicket = {
   userId: string;
   organizationId: string;
   tier: UpgradeTier;
   fromPlan: string;
   fromInterval: BillingInterval | null;
+  /** Where the org started, since a return from Stripe reloads the page. */
+  fromState: UpgradeOrgState;
   paid?: { total: string; tax: string | null; taxMinor: number | null };
   /** Stripe's preview charged tax; set when Stripe's portal takes the payment. */
   taxed?: boolean;

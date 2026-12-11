@@ -21,6 +21,7 @@ import {
   saveCheckoutSession,
   saveUpgradeReturnTicket,
   type StoredCheckoutSession,
+  type UpgradeOrgState,
   type UpgradeReturnTicket,
 } from "./upgrade-storage";
 import { buildStripeAppearance } from "./stripe-appearance";
@@ -75,6 +76,7 @@ export function NewSubscriptionCheckout(props: {
   source: string;
   dueToday: string;
   currentPlan: string;
+  currentState: UpgradeOrgState;
   track: ReturnType<typeof useUpgradeTracker>;
   onTotals: (totals: StripeTotals | null) => void;
   /** Stripe took the payment without leaving the page. */
@@ -228,6 +230,7 @@ export function NewSubscriptionCheckout(props: {
       tier: props.tier,
       fromPlan: props.currentPlan,
       fromInterval: null,
+      fromState: props.currentState,
       paid: totalsFrom(checkout.getSession()) ?? undefined,
       session: sessionRef.current ?? undefined,
     };

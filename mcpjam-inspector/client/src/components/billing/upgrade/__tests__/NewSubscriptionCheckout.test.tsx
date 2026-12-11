@@ -59,6 +59,7 @@ function renderCheckout(
     source: "test",
     dueToday: "$288",
     currentPlan: "free",
+    currentState: "free" as const,
     track: vi.fn(),
     onTotals: vi.fn(),
     onPaid: vi.fn(),
@@ -147,6 +148,7 @@ describe("NewSubscriptionCheckout", () => {
       organizationId: "org-1",
       tier: "pro",
       fromPlan: "free",
+      fromState: "free",
       session: { clientSecret: "cs_secret_1", publishableKey: "pk_test_1" },
     });
   });
