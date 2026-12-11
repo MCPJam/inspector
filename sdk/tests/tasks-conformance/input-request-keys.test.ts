@@ -733,7 +733,7 @@ describe("what the input key checks compare, and when the run stops", () => {
     }
   );
 
-  it("says the server rejected a later answer, not that a time limit was reached", async () => {
+  it("says the server rejected an answer, not that a time limit was reached", async () => {
     // The answered `name` still shows next to `confirm`: it is not this update's to answer.
     const phases: TaskPhase[] = [
       waits(),
@@ -744,10 +744,20 @@ describe("what the input key checks compare, and when the run stops", () => {
       pollTimeoutMs: 20_000,
       rejectUpdate: 2,
     });
+    const ids: MCPTasksCheckId[] = [NOT_REUSED, UNIQUE, "tasks-inline-result"];
     const startedAt = Date.now();
-    const fits = await run(phases, [NOT_REUSED, UNIQUE], answering(true));
-    const unfit = await run(phases, [NOT_REUSED, UNIQUE], answering("yes"));
+    const fits = await run(phases, ids, answering(true));
+    const unfit = await run(phases, ids, answering("yes"));
+    // tasks-inline-result says the same when the first answer is rejected.
+    const first = await run([waits(), DONE], ["tasks-inline-result"], { inputResponses: ANSWER, pollTimeoutMs: 20_000, rejectUpdate: 1 });
     expect(Date.now() - startedAt).toBeLessThan(5_000);
+    for (const inline of [fits.get("tasks-inline-result"), first.get("tasks-inline-result")]) {
+      expect(grade(inline)).toBe("could-not-run");
+      expect(inline?.error?.message).toMatch(
+        /^tasks\/update was rejected \(-32602: .*\), so the task stayed waiting for input and never reached a terminal status; check the configured inputResponses$/
+      );
+    }
+    expect(unfit.get("tasks-inline-result")?.details).toMatchObject({ answered: ["confirm"], missingInput: "tasksProbe" });
     for (const id of [NOT_REUSED, UNIQUE]) {
       expect(grade(fits.get(id))).toBe("could-not-run");
       expect(fits.get(id)?.error?.message).toContain("tasks/update was rejected (-32602");

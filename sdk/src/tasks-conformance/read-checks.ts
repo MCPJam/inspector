@@ -126,8 +126,36 @@ export async function runReadChecks(context: TaskCheckContext) {
         : undefined;
     const graded: { status?: unknown; result?: unknown; error?: unknown } | undefined =
       rawTerminal ?? finalTask;
+    // The answer the server rejected, which stopped the poll.
+    const rejected =
+      context.rejectedInputLeg ??
+      (inputLeg?.outcome === "update-rejected" ? inputLeg : undefined);
     if (!finalTask || !graded || !createdTaskId) {
       checks.push(noTask("tasks-inline-result"));
+    } else if (
+      !TERMINAL_STATUSES.has(String(graded.status)) &&
+      rejected &&
+      context.pollError === undefined
+    ) {
+      // A rejected answer stops the run at once, so no time limit was reached.
+      // Answers that cannot satisfy what the task asked for are the caller's
+      // setup to fix; a rejection of answers that fit is the server's.
+      checks.push(
+        rejected.answersProblem
+          ? couldNotRun("tasks-inline-result", TASK_ANSWERS_REJECTED_MESSAGE, {
+              requested: rejected.requested,
+              answered: rejected.answered,
+              answersProblem: rejected.answersProblem,
+              ...needsSetupDetails("tasksProbe", TASK_ANSWERS_REJECTED_MESSAGE),
+            })
+          : couldNotRun(
+              "tasks-inline-result",
+              `tasks/update was rejected (${rejected.code ?? "no code"}: ${
+                rejected.message ?? "no message"
+              }), so the task stayed waiting for input and never reached a terminal status; check the configured inputResponses`,
+              { requested: rejected.requested, answered: rejected.answered }
+            )
+      );
     } else if (!TERMINAL_STATUSES.has(String(graded.status))) {
       checks.push(
         couldNotRun(
