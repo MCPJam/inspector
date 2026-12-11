@@ -33,7 +33,7 @@ export function swarmJudgeDisplayReason(reason: string | undefined) {
   }
 
   if (!isSavedFindings) return reason;
-  const prefix = noRubric ? "no rubric — " : "";
+  const prefix = noRubric ? "no rubric: " : "";
   if (!keyFinding) return prefix || undefined;
 
   const status =
