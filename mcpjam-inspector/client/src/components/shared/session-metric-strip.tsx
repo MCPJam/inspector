@@ -81,6 +81,7 @@ export function SessionMetricsStripView({
   }, [metrics]);
 
   const showTrend = (metrics?.trend?.length ?? 0) >= MIN_TREND_POINTS;
+  const tooltipPlacement = inline ? "above" : undefined;
 
   if (!metrics || metrics.sessionCount === 0) return null;
 
@@ -131,6 +132,7 @@ export function SessionMetricsStripView({
           showTrend ? (
             <EvalSparkline
               bars={inline}
+              tooltipPlacement={tooltipPlacement}
               points={series.toolErrorPct}
               pointLabels={pointLabels}
               formatValue={(v) => `${v.toFixed(1)}%`}
@@ -142,6 +144,7 @@ export function SessionMetricsStripView({
       <LatencyTrendMetric
         bars={inline}
         compact={inline}
+        tooltipPlacement={tooltipPlacement}
         hint={inline ? "Median and 95th percentile latency across recorded sessions." : undefined}
         p50={latencyP50Ms}
         p95={latencyP95Ms}
@@ -165,6 +168,7 @@ export function SessionMetricsStripView({
           showTrend ? (
             <EvalSparkline
               bars={inline}
+              tooltipPlacement={tooltipPlacement}
               points={series.toolCalls}
               pointLabels={pointLabels}
               formatValue={formatCompactNumber}
@@ -186,6 +190,7 @@ export function SessionMetricsStripView({
           showTrend && tokenSampleCount > 0 ? (
             <EvalSparkline
               bars={inline}
+              tooltipPlacement={tooltipPlacement}
               points={series.tokens}
               pointLabels={pointLabels}
               formatValue={formatCompactNumber}

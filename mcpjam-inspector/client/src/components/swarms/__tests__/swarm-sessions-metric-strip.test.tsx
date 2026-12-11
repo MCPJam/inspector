@@ -203,6 +203,23 @@ describe("SwarmSessionsMetricStrip", () => {
     ).toBeNull();
   });
 
+  it("shows inline daily values above their charts within the scrolling strip", () => {
+    metricsFixture = fullMetrics();
+    render(<SwarmSessionsMetricStrip projectId="proj-1" personaRefId={null} inline />);
+    fireEvent.click(screen.getByRole("button", { name: "Show metric details" }));
+
+    for (const metric of ["tool-errors", "latency", "tool-calls", "tokens"]) {
+      const testId = metric === "latency"
+        ? "metric-sparkline-latency"
+        : `swarm-metric-sparkline-${metric}`;
+      const chart = screen.getByTestId(testId);
+      fireEvent.mouseMove(chart, { clientX: 0 });
+      expect(
+        within(chart).getByTestId("metric-sparkline-tooltip-value").closest(".bottom-full"),
+      ).toBeInTheDocument();
+    }
+  });
+
   it("renders a collapsible shell with a metrics toggle", () => {
     metricsFixture = fullMetrics();
     render(<SwarmSessionsMetricStrip projectId="proj-1" personaRefId={null} />);

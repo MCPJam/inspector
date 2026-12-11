@@ -52,6 +52,7 @@ export function LatencyTrendMetric({
   divider,
   bars = false,
   hint,
+  tooltipPlacement,
 }: {
   p50: number | null;
   p95: number | null;
@@ -68,6 +69,7 @@ export function LatencyTrendMetric({
   divider?: boolean;
   bars?: boolean;
   hint?: string;
+  tooltipPlacement?: "above" | "below";
 }) {
   const valueClass = cn(
     "font-semibold leading-none tabular-nums tracking-tight text-foreground",
@@ -156,6 +158,7 @@ export function LatencyTrendMetric({
         >
           <EvalDualSparkline
             bars={bars}
+            tooltipPlacement={tooltipPlacement}
             primary={p50Series}
             secondary={p95Series}
             pointLabels={pointLabels}
