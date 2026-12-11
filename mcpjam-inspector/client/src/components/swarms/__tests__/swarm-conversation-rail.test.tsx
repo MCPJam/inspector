@@ -60,7 +60,7 @@ describe("SwarmConversationRail", () => {
     const rail = screen.getByRole("button");
     expect(rail).toHaveAttribute("aria-pressed", "true");
     expect(rail).toHaveClass("border-l-border");
-    expect(screen.getByText("Finished")).toBeInTheDocument();
+    expect(rail).toHaveAccessibleName(/Finished.*Goal not met/);
     expect(screen.getByText("Goal not met")).toBeInTheDocument();
     await userEvent.click(rail);
     expect(onSelect).toHaveBeenCalledOnce();
