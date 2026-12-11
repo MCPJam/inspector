@@ -29,8 +29,11 @@
  */
 
 import { readFileSync } from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { toNodeHandler } from "@modelcontextprotocol/node";
 import ts from "typescript";
 import { expect, it, type TestContext } from "vitest";
 import {
@@ -91,10 +94,23 @@ export interface DeclaredCall {
   exact: boolean;
 }
 
+/** Members that keep a test or suite active. Any other (`skip`, `todo`, `skipIf`, `runIf`, `fails`, …) does not. */
+const ACTIVE_MEMBERS = new Set([
+  "each",
+  "for",
+  "only",
+  "concurrent",
+  "sequential",
+]);
+
+/** The test APIs whose inactive forms hide everything they wrap. */
+const TEST_APIS = new Set(["describe", "suite", "it", "test"]);
+
 /**
  * The calls a file really makes whose first argument is a string. Comments,
- * other string literals and skipped or todo tests (`it.skip`, `it.todo`) do
- * not count.
+ * other string literals, skipped, todo or conditional tests and suites
+ * (`it.skip`, `it.todo`, `it.skipIf(…)`, `describe.skip`), and anything
+ * declared inside one of those, do not count.
  */
 export function declaredCalls(
   source: string,
@@ -107,29 +123,45 @@ export function declaredCalls(
     true
   );
   const calls: DeclaredCall[] = [];
-  const calleeOf = (expression: ts.Expression): string | undefined => {
-    if (ts.isIdentifier(expression)) return expression.text;
+  // The callee's base name, and whether every member on the way keeps it
+  // active: `it.each([...])` is ("it", true), `it.skipIf(x)` is ("it", false).
+  const calleeOf = (
+    expression: ts.Expression
+  ): { name: string; active: boolean } | undefined => {
+    if (ts.isIdentifier(expression)) {
+      return { name: expression.text, active: true };
+    }
     // it.each([...])("title", …)
     if (ts.isCallExpression(expression)) return calleeOf(expression.expression);
     if (ts.isPropertyAccessExpression(expression)) {
-      const member = expression.name.text;
-      if (member === "skip" || member === "todo") return undefined;
-      return calleeOf(expression.expression);
+      const base = calleeOf(expression.expression);
+      return (
+        base && {
+          name: base.name,
+          active: base.active && ACTIVE_MEMBERS.has(expression.name.text),
+        }
+      );
     }
     return undefined;
   };
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node)) {
       const callee = calleeOf(node.expression);
+      // A skipped, todo or conditional test or suite: nothing in it counts.
+      if (callee && !callee.active && TEST_APIS.has(callee.name)) return;
       const first = node.arguments[0];
-      if (callee && first) {
+      if (callee?.active && first) {
         if (
           ts.isStringLiteral(first) ||
           ts.isNoSubstitutionTemplateLiteral(first)
         ) {
-          calls.push({ callee, title: first.text, exact: true });
+          calls.push({ callee: callee.name, title: first.text, exact: true });
         } else if (ts.isTemplateExpression(first)) {
-          calls.push({ callee, title: first.head.text, exact: false });
+          calls.push({
+            callee: callee.name,
+            title: first.head.text,
+            exact: false,
+          });
         }
       }
     }
@@ -179,6 +211,8 @@ export interface WireRequest {
   httpMethod: string;
   /** Path only. */
   path: string;
+  /** The request target as sent: path and query. */
+  target: string;
   /** Lowercase names; a repeated header is joined with ", ". */
   headers: Record<string, string>;
   /** The parsed JSON-RPC message, when the request carried one. */
@@ -198,6 +232,11 @@ export interface WireRequest {
   abortedAt?: number;
   /** Fetch-side only: when the client cancelled a streamed answer it was reading. */
   cancelledAt?: number;
+  /**
+   * Fetch-side only: when the server finished its answer. For a streamed
+   * (SSE) answer, when its stream reached the end; otherwise when it arrived.
+   */
+  serverEndedAt?: number;
 }
 
 export interface JsonRpcView {
@@ -402,6 +441,7 @@ export async function buildLegacyCorpus(
         check: (session && owner.get(session)) || check,
         httpMethod: record.method,
         path: new URL(record.url, "http://server.invalid").pathname,
+        target: record.url,
         headers,
         body: record.body,
         startedAt: record.startedAt,
@@ -427,10 +467,12 @@ export function recordingFetch(
   return async (input, init) => {
     const request = new Request(input, init);
     const text = request.body ? await request.clone().text() : "";
+    const url = new URL(request.url);
     const entry: WireRequest = {
       check: check(),
       httpMethod: request.method,
-      path: new URL(request.url).pathname,
+      path: url.pathname,
+      target: `${url.pathname}${url.search}`,
       headers: headersToRecord(request.headers),
       body: parseJson(text),
       startedAt: performance.now(),
@@ -463,6 +505,7 @@ export function recordingFetch(
       !response.body
     ) {
       entry.endedAt = performance.now();
+      entry.serverEndedAt = entry.endedAt;
       return response;
     }
     // A streamed answer is still outstanding until its stream ends, so follow
@@ -476,6 +519,7 @@ export function recordingFetch(
         try {
           const { done, value } = await reader.read();
           if (done) {
+            entry.serverEndedAt = performance.now();
             finish();
             controller.close();
           } else {
@@ -517,17 +561,36 @@ export function judgeOneMessage(
   }
   const message = body as Record<string, unknown>;
   if (message.jsonrpc !== "2.0") return "not a JSON-RPC 2.0 message";
+  // JSON-RPC does not forbid other members on a request, so a method makes
+  // it a request (or a notification) whatever else it carries.
   if (typeof message.method === "string") return undefined;
-  const isResponse =
-    "id" in message && ("result" in message || "error" in message);
-  if (isResponse)
+  const hasResult = "result" in message;
+  const hasError = "error" in message;
+  if ("id" in message && (hasResult || hasError)) {
+    // A response carries "either the result or error" (2025-11-25
+    // basic/index.mdx); JSON-RPC 2.0 says never both.
+    if (hasResult && hasError)
+      return "sent a response with both result and error";
     return allowResponses ? undefined : "sent a JSON-RPC response";
+  }
   return "not a request, notification or response";
 }
 
-/** The client closed this streamed request itself: it aborted it or cancelled its stream. */
+/**
+ * The client closed this request while the server still had it open: it
+ * aborted the request or cancelled the streamed answer before the server
+ * ended it. A close after the server already ended the answer (clean-up)
+ * does not count.
+ */
 export function closedByClient(request: WireRequest): boolean {
-  return request.abortedAt !== undefined || request.cancelledAt !== undefined;
+  const closes = [request.abortedAt, request.cancelledAt].filter(
+    (at): at is number => at !== undefined
+  );
+  if (closes.length === 0) return false;
+  return (
+    request.serverEndedAt === undefined ||
+    Math.min(...closes) < request.serverEndedAt
+  );
 }
 
 export interface FetchCorpus {
@@ -535,7 +598,15 @@ export interface FetchCorpus {
   runs: Map<string, CheckRun>;
 }
 
-/** Run each check once against an in-process handler, recording at the fetch seam. */
+/** Checks whose probes dial `node:http` directly, so they never use `fetchFn`. */
+const NODE_HTTP_CHECKS = /^localhost-host-/;
+
+/**
+ * Run each check once against an in-process handler, recording at the fetch
+ * seam. A check that dials `node:http` itself (the localhost security checks)
+ * runs against the same handler served on a real localhost port instead, and
+ * its requests are recorded as the server receives them.
+ */
 export async function buildFetchCorpus(
   checks: readonly string[],
   handler: { fetch: (request: Request) => Promise<Response> },
@@ -544,6 +615,10 @@ export async function buildFetchCorpus(
   const requests: WireRequest[] = [];
   const runs = new Map<string, CheckRun>();
   for (const check of checks) {
+    if (NODE_HTTP_CHECKS.test(check)) {
+      runs.set(check, await runOnRealPort(check, handler, config, requests));
+      continue;
+    }
     runs.set(
       check,
       await runOneCheck(check, {
@@ -558,6 +633,34 @@ export async function buildFetchCorpus(
     );
   }
   return { requests, runs };
+}
+
+/** Serve `handler` on a real localhost port, record what it receives, and run one check against it. */
+async function runOnRealPort(
+  check: string,
+  handler: { fetch: (request: Request) => Promise<Response> },
+  config: Omit<MCPConformanceConfig, "checkIds" | "serverUrl" | "fetchFn">,
+  sink: WireRequest[]
+): Promise<CheckRun> {
+  const record = recordingFetch(
+    (request) => handler.fetch(request),
+    sink,
+    () => check
+  );
+  const server = http.createServer(
+    toNodeHandler({ fetch: (request) => record(request) })
+  );
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const { port } = server.address() as AddressInfo;
+  try {
+    return await runOneCheck(check, {
+      serverUrl: `http://127.0.0.1:${port}/mcp`,
+      ...config,
+    });
+  } finally {
+    server.closeAllConnections();
+    await new Promise((done) => server.close(done));
+  }
 }
 
 /** Two requests overlap in time (both outstanding at once). */

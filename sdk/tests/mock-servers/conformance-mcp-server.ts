@@ -124,6 +124,22 @@ async function readJsonBody(req: http.IncomingMessage): Promise<unknown> {
   return JSON.parse(bodyText);
 }
 
+/**
+ * Starts reading the body now, so Node keeps it (a body nobody reads is
+ * dropped once the response ends), and records it when it is complete.
+ */
+function captureBody(
+  req: http.IncomingMessage,
+  record: ConformanceMockRequest
+): void {
+  readJsonBody(req).then(
+    (body) => {
+      record.body = body;
+    },
+    () => {}
+  );
+}
+
 function isInitializeRequest(body: unknown): boolean {
   return (
     !!body &&
@@ -851,7 +867,8 @@ export async function startConformanceMockServer(
     }
 
     if (shouldRejectForRebinding(req)) {
-      if (record) record.body = await readJsonBody(req).catch(() => undefined);
+      // Record the body when it arrives, without holding up the refusal.
+      if (record) captureBody(req, record);
       res.writeHead(403, { "Content-Type": "application/json" });
       res.end(
         JSON.stringify({
@@ -869,9 +886,7 @@ export async function startConformanceMockServer(
     if (req.url !== "/mcp") {
       // A JSON-RPC message sent to the wrong path is still one the client
       // sent; keep it visible to a test that asserts where messages go.
-      if (record && req.method === "POST") {
-        record.body = await readJsonBody(req).catch(() => undefined);
-      }
+      if (record && req.method === "POST") captureBody(req, record);
       res.writeHead(404);
       res.end("Not found");
       return;

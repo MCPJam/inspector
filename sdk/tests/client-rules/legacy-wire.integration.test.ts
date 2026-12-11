@@ -146,6 +146,16 @@ describe("legacy wire corpus (2025-11-25, stateful mock server)", () => {
     };
     expect(judgeOneMessage(response, true)).toBeUndefined();
     expect(judgeOneMessage(response, false)).toBe("sent a JSON-RPC response");
+    const both = {
+      ...sample,
+      body: {
+        jsonrpc: "2.0",
+        id: 1,
+        result: {},
+        error: { code: -32603, message: "x" },
+      },
+    };
+    expect(judgeOneMessage(both, true)).toMatch(/both result and error/);
   });
 
   ruleTest(
@@ -343,10 +353,11 @@ describe("legacy wire corpus (2025-11-25, stateful mock server)", () => {
       expectNoViolations(
         violationsByCheck(
           corpus.requests.filter((request) => rpcOf(request) !== undefined),
+          // The raw target: /mcp?x=1 is not the endpoint the client was given.
           (request) =>
-            request.httpMethod === "POST" && request.path === "/mcp"
+            request.httpMethod === "POST" && request.target === "/mcp"
               ? undefined
-              : `${request.httpMethod} ${request.path}`
+              : `${request.httpMethod} ${request.target}`
         )
       );
     }

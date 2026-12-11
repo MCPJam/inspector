@@ -61,6 +61,20 @@ afterEach(async () => {
   opened.runtimes = [];
 });
 
+/**
+ * Answers the fixture's webhook calls in process: echoes a verification
+ * challenge and accepts anything else, so no test reaches the network.
+ */
+const localDelivery: typeof fetch = async (_input, init) => {
+  const body = JSON.parse(String(init?.body ?? "{}")) as {
+    type?: unknown;
+    challenge?: unknown;
+  };
+  return body.type === "verification"
+    ? Response.json({ challenge: body.challenge })
+    : new Response(null, { status: 204 });
+};
+
 async function connected(
   fixtureOptions: Parameters<typeof startEventsFixture>[0],
   protocolVersion: "2025-11-25" | "2026-07-28"
@@ -238,7 +252,10 @@ describe("Events client rules", () => {
       "C204",
       `${protocolVersion}: a webhook subscription's events/subscribe carries the client's signing secret`,
       async () => {
-        const { server, manager } = await connected({ beta }, protocolVersion);
+        const { server, manager } = await connected(
+          { beta, deliveryFetch: localDelivery },
+          protocolVersion
+        );
         const inbox = new MemoryEventInbox({
           publicOrigin: "https://inbox.example",
         });

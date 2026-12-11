@@ -155,11 +155,19 @@ describe("a server that declares tools only", () => {
   ruleTest(
     "C020",
     "no check sends prompts/* when prompts were not declared",
-    () => {
+    (context) => {
+      const requests = [...legacy.requests, ...modern.requests];
       expectNoViolations(
-        violationsByCheck([...legacy.requests, ...modern.requests], (request) =>
+        violationsByCheck(requests, (request) =>
           undeclaredUse(request, ["prompts"])
         )
+      );
+      // Listing what the server declared is where a client that ignores
+      // capabilities would also ask for prompts.
+      exercised(
+        context,
+        requests.some((request) => rpcMethodOf(request) === "tools/list"),
+        "the checks never listed what the server declared"
       );
     }
   );

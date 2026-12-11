@@ -94,17 +94,26 @@ describe("client rule catalog", () => {
     expect([...seen.keys()].filter((id) => !(id in CLIENT_RULES))).toEqual([]);
   });
 
-  it("(control) counts only real calls, not comments, other strings or skipped tests", () => {
+  it("(control) counts only active declarations, not comments, strings or skipped tests and suites", () => {
     const source = [
       '// ruleTest("C001", "in a comment", () => {});',
       'const example = \'ruleTest("C002", "inside a string", () => {})\';',
       'it.skip("C003 skipped", () => {});',
+      'it.todo("C003 todo");',
+      'it.skipIf(true)("C003 skipped if", () => {});',
+      'describe.skip("a skipped suite", () => { ruleTest("C005", "in a skipped suite", () => {}); });',
+      'describe("an active suite", () => { ruleTest("C006", "in an active suite", () => {}); });',
       'ruleTest("C004", "a real call", () => {});',
+      'it("an active test", () => {});',
+      'it.each([1])("an each test %s", () => {});',
     ].join("\n");
-    const ids = declaredCalls(source)
-      .filter((call) => ACCOUNTING_CALLEES.has(call.callee))
-      .map((call) => call.title);
-    expect(ids).toEqual(["C004"]);
+    expect(declaredCalls(source)).toEqual([
+      { callee: "describe", title: "an active suite", exact: true },
+      { callee: "ruleTest", title: "C006", exact: true },
+      { callee: "ruleTest", title: "C004", exact: true },
+      { callee: "it", title: "an active test", exact: true },
+      { callee: "it", title: "an each test %s", exact: true },
+    ]);
   });
 });
 

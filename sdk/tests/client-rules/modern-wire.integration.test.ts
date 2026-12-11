@@ -195,6 +195,18 @@ describe("modern wire corpus (2026-07-28, in-process fixtures)", () => {
         check
       ).toBe(true);
     }
+    // The localhost security checks dial node:http, not fetch; the corpus
+    // serves them on a real port, so their requests are judged too.
+    const nodeHttp = MODERN_CHECKS.filter((id) =>
+      id.startsWith("localhost-host-")
+    );
+    expect(nodeHttp.length).toBeGreaterThan(0);
+    for (const check of nodeHttp) {
+      expect(
+        main.requests.some((request) => request.check === check),
+        check
+      ).toBe(true);
+    }
     expect(mcpNameProblem(NAMED_TOOL, NAMED_TOOL)).toBe(
       "Mcp-Name has characters that are not visible ASCII"
     );
@@ -560,19 +572,60 @@ describe("subscriptions/listen (2026-07-28 subscriptions)", () => {
     "C062",
     "over HTTP the client ends a subscription by closing its stream",
     (context) => {
-      exercised(
-        context,
-        listens.length > 0,
-        "no subscriptions/listen was sent"
+      // A stream the server ended first was not the client's to close.
+      const open = listens.filter(
+        (listen) => listen.serverEndedAt === undefined || closedByClient(listen)
       );
-      for (const listen of listens) {
+      for (const listen of open) {
         expect(
           closedByClient(listen),
           `${listen.check}: stream was never closed by the client`
         ).toBe(true);
       }
+      exercised(
+        context,
+        open.length > 0,
+        "no subscriptions/listen stream stayed open for the client to close"
+      );
     }
   );
+
+  it("(control) a close counts only while the server still has the stream open", async () => {
+    const sent: WireRequest[] = [];
+    const stream = (end: boolean) => async () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode("data: {}\n\n"));
+            if (end) controller.close();
+          },
+        }),
+        { headers: { "content-type": "text/event-stream" } }
+      );
+    const post = { method: "POST", body: "{}" };
+    // The server ends the stream, then the client aborts while cleaning up.
+    const ended = new AbortController();
+    const first = await recordingFetch(
+      stream(true),
+      sent,
+      () => "x"
+    )("http://localhost/mcp", { ...post, signal: ended.signal });
+    await first.text();
+    ended.abort();
+    // The client cancels the stream while it is still open.
+    const second = await recordingFetch(
+      stream(false),
+      sent,
+      () => "x"
+    )("http://localhost/mcp", post);
+    const reader = second.body!.getReader();
+    await reader.read();
+    await reader.cancel();
+    // The late abort was seen, but it came after the server ended the stream.
+    expect(sent[0]!.abortedAt).toBeGreaterThan(sent[0]!.serverEndedAt!);
+    expect(closedByClient(sent[0]!)).toBe(false);
+    expect(closedByClient(sent[1]!)).toBe(true);
+  });
 
   mayRule(
     "C063",
