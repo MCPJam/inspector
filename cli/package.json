@@ -19,6 +19,7 @@
     "build": "tsup && node ../mcp/scripts/build-report-app.mjs",
     "package:reports": "node scripts/package-reports.mjs",
     "bundle:skills": "node scripts/generate-skills-bundle.mjs",
+    "map:commands": "npm run build && node scripts/command-map.mjs",
     "test": "npm run build -w @mcpjam/sdk && npm run test:fast",
     "pretest:fast": "npm run build",
     "test:fast": "node scripts/run-tests.mjs",
