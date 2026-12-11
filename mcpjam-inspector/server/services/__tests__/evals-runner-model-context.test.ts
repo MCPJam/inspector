@@ -1,0 +1,49 @@
+import { describe, expect, it } from "vitest";
+import { buildModelDefinition } from "../evals-runner.js";
+
+describe("eval model context windows", () => {
+  it("uses catalog windows only for a provider-qualified matching model", () => {
+    expect(
+      buildModelDefinition({
+        title: "GPT-5 Mini",
+        model: "openai/gpt-5-mini",
+        provider: "openai",
+      }).contextLength,
+    ).toBe(200000);
+    expect(
+      buildModelDefinition({
+        title: "Grok 4.5",
+        model: "spacexai/grok-4.5",
+        provider: "xai",
+      }).contextLength,
+    ).toBe(500000);
+  });
+
+  it.each(["ollama", "openrouter"])(
+    "does not borrow OpenAI's window for bare GPT-5 Mini under %s",
+    (provider) => {
+      expect(
+        buildModelDefinition({
+          title: "GPT-5 Mini",
+          model: "gpt-5-mini",
+          provider,
+        }),
+      ).not.toHaveProperty("contextLength");
+    },
+  );
+
+  it("keeps custom unknown-model BYOK resolution without a static window", () => {
+    expect(
+      buildModelDefinition({
+        title: "Custom model",
+        model: "custom:Acme",
+        provider: "custom",
+      }),
+    ).toEqual({
+      id: "custom:Acme",
+      name: "Custom model",
+      provider: "custom",
+      customProviderName: "Acme",
+    });
+  });
+});

@@ -29,6 +29,9 @@ export type ListingAnswer =
   | { outcome: "refused"; code?: number; httpStatus?: number; message: string }
   | { outcome: "no-answer"; message: string };
 
+/** A listing request that did not come back as a list. */
+export type ListingError = Exclude<ListingAnswer, { outcome: "listed" }>;
+
 const ANY_RESULT = z.looseObject({});
 
 /**
@@ -49,9 +52,7 @@ function isNoVerdictStatus(status: number): boolean {
 /** `SdkErrorCode.InvalidResult`, matched by its string value. */
 const INVALID_RESULT_CODE = "INVALID_RESULT";
 
-function classify(
-  error: unknown
-): Exclude<ListingAnswer, { outcome: "listed" }> {
+function classify(error: unknown): ListingError {
   const message = errorMessage(error);
   if (isRequestTimeoutError(error)) return { outcome: "no-answer", message };
   if ((error as { code?: unknown } | null)?.code === INVALID_RESULT_CODE) {
@@ -124,36 +125,24 @@ export async function askUndeclaredListings(
   return { answers, mismatches };
 }
 
-/** Grade the original list attempt, including errors normalized to empty by the client manager. */
+/**
+ * Classify the run's own list attempt for each declared capability, including
+ * errors the client manager turned into an empty list. S007
+ * (`modern-declared-list-answered`, 2026-07-28 only) fails on an error or a
+ * result that is not a list.
+ */
 export function gradeDeclaredListings(
   ctx: MCPClientCheckContext,
   caps: Record<string, unknown>
-) {
-  const answers: Record<string, ListingAnswer> = {};
-  const mismatches: string[] = [];
+): { answers: Record<string, ListingError> } {
+  const answers: Record<string, ListingError> = {};
   for (const { capability, method } of LISTINGS) {
     if (method === "resources/templates/list" || !declares(caps, capability))
       continue;
     if (!ctx.listingErrors?.has(capability)) continue;
-
-    const answer = classify(ctx.listingErrors.get(capability));
-    answers[method] = answer;
-    if (answer.outcome === "no-answer") continue;
-    if (ctx.config.era === "legacy") {
-      answers[method] = { outcome: "no-answer", message: answer.message };
-      continue;
-    }
-    const reason =
-      answer.outcome === "refused"
-        ? answer.code !== undefined
-          ? `error ${answer.code}`
-          : `HTTP ${answer.httpStatus}`
-        : answer.message;
-    mismatches.push(
-      `the server advertises capabilities.${capability} but ${method} answered with ${reason}`
-    );
+    answers[method] = classify(ctx.listingErrors.get(capability));
   }
-  return { answers, mismatches };
+  return { answers };
 }
 
 /** The first listing that got no answer, for a could-not-run message. */

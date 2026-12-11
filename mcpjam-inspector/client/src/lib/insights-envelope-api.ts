@@ -43,6 +43,7 @@ import type {
   PlatformFindingProblem,
 } from "@mcpjam/sdk/platform";
 import { PLATFORM_EVAL_FINDINGS_VIEW_VERSION } from "@mcpjam/sdk/platform";
+import type { UserValueStage } from "@mcpjam/sdk/contract";
 
 export type InsightsEnvelopeStatus = PlatformInsightsStatus;
 export type InsightAttribution = PlatformInsightAttribution;
@@ -53,7 +54,16 @@ export type InsightTargetSurface = NonNullable<
   PlatformActionableFinding["target"]
 >["surface"];
 export type ActionableFindingEvidence = PlatformActionableFindingEvidence;
-export type ActionableFinding = PlatformActionableFinding;
+/**
+ * A finding as the client renders it. A report finding adds what the eval
+ * wire does not carry: the Critical level, which only a reviewer sets (and
+ * no level at all on a draft until one does), and the User Value Chain stage
+ * where its sessions went wrong.
+ */
+export type ActionableFinding = Omit<PlatformActionableFinding, "severity"> & {
+  severity: PlatformActionableFinding["severity"] | "critical" | null;
+  stage?: UserValueStage;
+};
 export type InsightsEnvelope = PlatformInsightsEnvelope;
 
 // ── findings (additive; absent on a backend that predates them) ─────────────

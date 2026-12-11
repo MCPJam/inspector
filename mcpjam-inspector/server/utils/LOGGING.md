@@ -58,6 +58,7 @@ request body, path or header is not one, whatever its shape. Other IDs,
 | `tunnel.record_failed` | `routes/mcp/tunnels.ts` | `tunnelKind`, `tunnelDomain?`, `errorCode` |
 | `chat.session.persist.failed` | `utils/chat-ingestion.ts` | `failureKind`, `ingestStatusCode?`, `sourceType?`, `chatOrigin?` |
 | `chat.session.persist.skipped` | `utils/chat-ingestion.ts` | `hasTurnId`, `sourceType?`, `chatOrigin?` |
+| `chat.partial_turn.persist` | `services/chat-turn/partial-turn-save.ts` | `result`, `reason?`, `failureKind?`, `ingestStatusCode?`, `turnOutcome`, `sourceType?` |
 | `chat.secrets.undelivered` | `routes/web/chat-v2.ts` | `secretCount`, `isScenarioSession` |
 | `chat.builtin_tools.withheld` | `routes/web/chat-v2.ts` | `toolIds`, `unknownCount`, `reasons`, `targetKind` |
 | `chat.harness_model_unverified` | `routes/web/chat-v2.ts`, `routes/mcp/chat-v2.ts` | `harness`, `modelId`, `reason` |
@@ -75,6 +76,8 @@ request body, path or header is not one, whatever its shape. Other IDs,
 | `computer.terminal.input_failed` | `routes/web/computer-terminal.ts` | `errorCode` |
 | `mcp.connection.closed_with_pending_requests` | `index.ts` (system event) | `errorCode` |
 | `process.vitals` | `utils/process-vitals.ts` (system event) | `reason`, `heapUsedBytes`, `heapLimitBytes`, `oldSpaceUsedBytes`, `rpcLogBufferBytes`, `peakHeapUsedBytes`, `openFdCount`, `openFdError` |
+| `caniuse_mcp.tool_call` | `routes/caniuse-mcp.ts` (system event) | `tool`, `outcome`, `catalogSource?`, `durationMs` |
+| `caniuse_mcp.request_rejected` | `routes/caniuse-mcp.ts` (system event) | none |
 
 All events live in `server/utils/log-events.ts`. Add new events there before emitting them.
 

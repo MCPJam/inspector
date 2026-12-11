@@ -156,6 +156,8 @@ export interface MrtrResolvedEvent {
    * user retry decision. Mirrors PR3a's `indeterminate` terminal state.
    */
   indeterminate?: boolean;
+  /** A `completed` resume whose call returned an MCP error result. */
+  toolError?: true;
 }
 
 export type MrtrContinuationEvent = MrtrInputRequiredEvent | MrtrResolvedEvent;
@@ -362,7 +364,8 @@ export function isMrtrContinuationEvent(
         value.outcome === "cancelled" ||
         value.outcome === "expired") &&
       (value.indeterminate === undefined ||
-        typeof value.indeterminate === "boolean")
+        typeof value.indeterminate === "boolean") &&
+      (value.toolError === undefined || value.toolError === true)
     );
   }
 

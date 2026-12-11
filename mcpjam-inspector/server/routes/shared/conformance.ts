@@ -37,6 +37,7 @@ import {
   type OAuthConformanceConfig,
   type MCPOAuthReadinessId,
   type OAuthConformanceProfile,
+  type OAuthInsufficientScopeProbe,
   type OpenAISubmissionMode,
 } from "@mcpjam/sdk";
 import type { ConformanceProbes } from "./conformance-probes.js";
@@ -52,7 +53,7 @@ import {
   type OAuthConformanceSession,
 } from "../../services/conformance-oauth-sessions.js";
 import { createStreamingPinnedFetch } from "../../utils/pinned-fetch.js";
-import { mockTransportOf } from "../../utils/mock-servers.js";
+import { mockSignInAddressOf, mockTransportOf } from "../../utils/mock-servers.js";
 import { http1Fetch } from "@mcpjam/sdk/internal/network-proxy";
 import {
   bindCredentialHeaders,
@@ -180,11 +181,22 @@ export interface ResolvedHttpConfig extends ConformanceDeadlineInput {
   readinessIds?: MCPReadinessId[];
   /** Per-check limit in ms; absent ⇒ the SDK default. */
   checkTimeout?: number;
+  /** See {@link NewChecksInput}. */
+  newChecks?: boolean;
 }
 
-/** Why the sign-in checks refuse a mock: it has no sign-in of its own to grade. */
+/**
+ * Whether the run includes checks behind `conformance-new-checks`. Only the
+ * app's run routes pass it, from `requestNewChecks`; absent is off, so hosted
+ * API runs, scheduled runs and the bench worker never run those checks.
+ */
+export interface NewChecksInput {
+  newChecks?: boolean;
+}
+
+/** Why the sign-in checks refuse a mock that asks for no sign-in: there is nothing of its own to grade. */
 export const MOCK_HAS_NO_OAUTH =
-  "OAuth checks grade a real server's sign-in, and a mock server has none. Run them on the server the mock is based on.";
+  "OAuth checks grade a server's sign-in, and this mock server has none. Add sign-in to the mock, or run them on the server the mock is based on.";
 
 export class UnsupportedTransportError extends Error {
   readonly code = "unsupportedTransport" as const;
@@ -196,7 +208,8 @@ export function assertHttpSupported(
   config: MCPServerConfig,
 ): void {
   const support = canRunConformance(suite, config);
-  if (suite === "oauth" && mockTransportOf(config)) {
+  // A mock with sign-in is graded at its hosted address, over the network.
+  if (suite === "oauth" && mockTransportOf(config) && !mockSignInAddressOf(config)) {
     throw new UnsupportedTransportError(MOCK_HAS_NO_OAUTH);
   }
   if (!support.supported) {
@@ -234,6 +247,7 @@ export async function runProtocolConformance(
     ),
     // The browser counts the whole run once; a suite request must not.
     __suppressTelemetry: true,
+    __newChecks: input.newChecks === true,
   };
   const test = new MCPConformanceTest(config);
   const result = await test.run();
@@ -259,10 +273,13 @@ function pinSuiteVersion<T extends MCPServerConfig>(
 
 export async function runAppsConformance({
   protocolVersion,
+  newChecks,
   ...serverConfig
-}: MCPAppsConformanceConfig & ConformanceDeadlineInput & {
-  protocolVersion?: McpProtocolVersion;
-}): Promise<{ result: MCPAppsConformanceResult }> {
+}: MCPAppsConformanceConfig &
+  ConformanceDeadlineInput &
+  NewChecksInput & {
+    protocolVersion?: McpProtocolVersion;
+  }): Promise<{ result: MCPAppsConformanceResult }> {
   return runWithinConformanceDeadline(serverConfig, async (signal) => {
     const test = new MCPAppsConformanceTest({
       ...pinSuiteVersion(serverConfig, protocolVersion),
@@ -270,6 +287,7 @@ export async function runAppsConformance({
       baseFetch: deadlineFetch(serverConfig.baseFetch ?? createConformanceFetch("MCP server"), signal),
       // The browser counts the whole run once; a suite request must not.
       __suppressTelemetry: true,
+      __newChecks: newChecks === true,
     });
     return { result: await test.run() };
   });
@@ -316,9 +334,11 @@ export async function runLocalDirectoryReadiness(input: {
 
 export async function runTasksConformance({
   protocolVersion,
+  newChecks,
   ...serverConfig
 }: MCPTasksConformanceConfig &
-  ConformanceDeadlineInput & {
+  ConformanceDeadlineInput &
+  NewChecksInput & {
     protocolVersion?: McpProtocolVersion;
   }): Promise<{ result: MCPTasksConformanceResult }> {
   const deadline = createConformanceDeadline(serverConfig);
@@ -332,6 +352,7 @@ export async function runTasksConformance({
       ),
       // The browser counts the whole run once; a Tasks group request must not.
       __suppressTelemetry: true,
+      __newChecks: newChecks === true,
     });
     const result = await test.run();
     deadline.signal.throwIfAborted();
@@ -343,7 +364,8 @@ export async function runTasksConformance({
 
 // ── OAuth (interactive, remote-browser) ─────────────────────────────────
 
-export interface StartOAuthConformanceInput extends ConformanceDeadlineInput {
+export interface StartOAuthConformanceInput
+  extends ConformanceDeadlineInput, NewChecksInput {
   /** Fallback server URL when `oauthProfile.serverUrl` is not set. */
   defaultServerUrl: string;
   /** Fallback headers when `oauthProfile.customHeaders` is not set. */
@@ -358,6 +380,8 @@ export interface StartOAuthConformanceInput extends ConformanceDeadlineInput {
   oauthProfile?: OAuthConformanceProfile;
   /** Report only this advice; absent ⇒ all of it, empty ⇒ none. */
   readinessIds?: MCPOAuthReadinessId[];
+  /** The tool and scope for `oauth_insufficient_scope_403`. */
+  insufficientScopeProbe?: OAuthInsufficientScopeProbe;
   /**
    * Hosted only: the caller starting the run (`principalKey`). Only that
    * caller can then deliver its code or read its result. Local runs omit it.
@@ -419,6 +443,9 @@ export async function startOAuthConformance(
     // The runner only reaches them once the happy path passes end to end.
     oauthConformanceChecks: true,
     ...(input.readinessIds ? { readinessIds: input.readinessIds } : {}),
+    ...(input.insufficientScopeProbe
+      ? { insufficientScopeProbe: input.insufficientScopeProbe }
+      : {}),
     // The OAuth suite dials URLs it DISCOVERS — authorization, token,
     // registration and metadata endpoints all come out of the target's own
     // documents — so the profile URL it was handed is the one address here that
@@ -431,6 +458,7 @@ export async function startOAuthConformance(
     ),
     // The browser counts the whole run once; a suite request must not.
     __suppressTelemetry: true,
+    __newChecks: input.newChecks === true,
   };
 
   const test = new OAuthConformanceTest(oauthConfig, {
@@ -496,6 +524,8 @@ export function cancelOAuthConformance(input: { sessionId: string; owner?: strin
 export interface SubmitOAuthConformanceCodeInput {
   sessionId: string;
   code: string;
+  codeParameterCount?: number;
+  stateParameterCount?: number;
   state?: string;
   /** RFC 9207 `iss` from the callback, for the runner's issuer check. */
   iss?: string;
@@ -513,6 +543,8 @@ export function submitOAuthConformanceCode(
     input.state,
     input.owner,
     input.iss,
+    input.codeParameterCount,
+    input.stateParameterCount,
   );
 }
 

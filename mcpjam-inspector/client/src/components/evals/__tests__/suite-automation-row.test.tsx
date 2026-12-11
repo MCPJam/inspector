@@ -106,8 +106,8 @@ describe("SuiteAutomationRow", () => {
   });
 
   it.each([
-    ["paused_quota", /eval iteration quota was exhausted/],
-    ["paused_auth", /could no longer authenticate/],
+    ["paused_quota", /reached its eval iteration quota/],
+    ["paused_auth", /scheduled runs lost access/i],
     ["paused_failures", /repeated consecutive failures/],
   ] as const)("says why it paused for %s", (state, copy) => {
     renderRow({
@@ -184,6 +184,8 @@ describe("SuiteAutomationRow", () => {
       },
     });
     expect(screen.queryByRole("button", { name: "Take over" })).toBeNull();
+    expect(screen.queryByText(/select take over/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/ask someone who can edit this suite/i)).toBeInTheDocument();
   });
 
   it("shows only scheduled runs, and never paints an inconclusive one red", () => {
@@ -277,5 +279,6 @@ describe("SuiteAutomationRow — a schedule that paused itself", () => {
     });
     expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
     expect(screen.getByRole("button", { name: "Pause" })).toBeTruthy();
+    expect(screen.getByText(/select take over/i)).toBeInTheDocument();
   });
 });
