@@ -5509,8 +5509,10 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
     opencode: {
       id: "opencode",
       label: "OpenCode",
-      provenance: "assumed",
+      provenance: "probe",
       rendersMcpApps: false,
+      supportedProtocolVersions: ["2026-07-28"],
+      verifiedAt: 1796860800000,
       modelVisibleMcpToolResults: {},
       mcpToolResultImageRendering: {},
       hostStyle: "opencode",
@@ -5537,6 +5539,13 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       hostCapabilitiesOverride: {},
       mcpProfile: {
         profileVersion: 1,
+        paginationTraversal: "full",
+        initialize: {
+          clientInfo: {
+            name: "opencode",
+            version: "2.5.1",
+          },
+        },
       },
     },
     "web-claude": {

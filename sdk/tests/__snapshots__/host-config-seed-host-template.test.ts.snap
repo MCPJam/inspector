@@ -8941,6 +8941,13 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "hostContext": {},
     "hostStyle": "opencode",
     "mcpProfile": {
+      "initialize": {
+        "clientInfo": {
+          "name": "opencode",
+          "version": "2.5.1",
+        },
+      },
+      "paginationTraversal": "full",
       "profileVersion": 1,
     },
     "modelId": "anthropic/claude-haiku-4.5",
@@ -8971,6 +8978,13 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "hostContext": {},
     "hostStyle": "opencode",
     "mcpProfile": {
+      "initialize": {
+        "clientInfo": {
+          "name": "opencode",
+          "version": "2.5.1",
+        },
+      },
+      "paginationTraversal": "full",
       "profileVersion": 1,
     },
     "modelId": "anthropic/claude-haiku-4.5",
