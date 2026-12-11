@@ -135,10 +135,10 @@ function paneCopy(
       };
     case "check_failed":
       return {
-        chip: "Couldn't check sign-in",
+        chip: "Couldn't check sign-in. Check again.",
         icon: "alert",
         tone: "destructive",
-        note: error ?? `Couldn't check your ${site} sign-in.`,
+        note: error ?? `Couldn't check your ${site} sign-in. Check again.`,
         action: "check",
       };
   }
