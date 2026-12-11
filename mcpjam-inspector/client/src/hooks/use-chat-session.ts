@@ -5545,7 +5545,7 @@ export function useChatSession(
       // `responding` flag for the turn's lifetime would freeze the NEXT round's
       // dialog behind a spinner. Stream failures surface through `onError`;
       // an owned answer's outcome waits for the turn through `applied`.
-      // Arm the one-shot `mrtrResume` gate (#6893) for this round's send; a
+      // Arm the one-shot `mrtrResume` gate for this round's send; a
       // send that rejects disarms it so a stale descriptor cannot linger.
       const sendResume = (
         body: NonNullable<Parameters<typeof baseSendMessage>[1]>["body"],
