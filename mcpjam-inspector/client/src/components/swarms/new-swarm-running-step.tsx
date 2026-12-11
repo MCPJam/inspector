@@ -1655,9 +1655,11 @@ export function NewSwarmRunningStep({
           // `onLeave`, which threw away the session it was called with and left
           // the viewer on the flat Sessions list hunting for the transcript
           // they had been watching a moment earlier.
-          onOpenCompleted={(session) => {
-            if (!launching) onOpenSession(session.id);
-          }}
+          onOpenCompleted={
+            !launching || chrome === "page"
+              ? (session) => onOpenSession(session.id)
+              : undefined
+          }
           fillHeight
         />
       </aside>

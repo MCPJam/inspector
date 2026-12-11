@@ -374,7 +374,7 @@ export function SwarmLiveStreamPane({
   fallbackTrace: TraceEnvelope | null;
   runStatus: string;
   /** Open the full ShareUsageThreadDetail for a completed Convex session. */
-  onOpenCompleted: (session: JourneySessionRow) => void;
+  onOpenCompleted?: (session: JourneySessionRow) => void;
   /** Fill the parent's height instead of capping the trace viewport. */
   fillHeight?: boolean;
   /**
@@ -769,7 +769,7 @@ export function SwarmLiveStreamPane({
         )}
       </div>
 
-      {isTerminal && convexSession ? (
+      {isTerminal && convexSession && onOpenCompleted ? (
         <button
           type="button"
           className="self-start text-[11px] font-medium text-primary hover:underline"

@@ -214,7 +214,11 @@ describe("NewSwarmRunningStep — session stream pane", () => {
   });
 
   /** Render the wizard and open the pane on the first session chip. */
-  const renderPaneAndSelectSession = async () => {
+  const renderPaneAndSelectSession = async (
+    options: Partial<Pick<React.ComponentProps<typeof NewSwarmRunningStep>,
+      "chrome" | "launching" | "onOpenSession"
+    >> = {},
+  ) => {
     render(
       <div className="h-[40rem]">
         <NewSwarmRunningStep
@@ -242,6 +246,7 @@ describe("NewSwarmRunningStep — session stream pane", () => {
           ]}
           onLeave={vi.fn()}
           onOpenSession={vi.fn()}
+          {...options}
         />
       </div>,
     );
@@ -249,6 +254,28 @@ describe("NewSwarmRunningStep — session stream pane", () => {
     fireEvent.click(chips[0]!);
     return chips;
   };
+
+  it.each(["page", "wizard"] as const)(
+    "offers working session navigation during startup on the %s surface",
+    async (chrome) => {
+      runFixture.status = "completed";
+      sessionsFixture = [{
+        ...failedSessionFixture,
+        chatSessionId: "synth_run-1_env_env-1_0",
+        status: "completed",
+      }];
+      const onOpenSession = vi.fn();
+      await renderPaneAndSelectSession({ chrome, launching: true, onOpenSession });
+      const open = screen.queryByRole("button", { name: "Open full session detail" });
+      if (chrome === "page") {
+        expect(open).toBeInTheDocument();
+        fireEvent.click(open!);
+        expect(onOpenSession).toHaveBeenCalledWith("thread-fail");
+      } else {
+        expect(open).not.toBeInTheDocument();
+      }
+    },
+  );
 
   it("keeps session report copy off the chip and the live pane", async () => {
     sessionsFixture = [
