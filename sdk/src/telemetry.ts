@@ -14,6 +14,7 @@ const SEMVER =
 /** A week: longer than any run, short enough to reject garbage. */
 const MAX_RUN_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
 let client: PostHog | undefined;
+const inFlightSends = new Set<Promise<unknown>>();
 
 /**
  * The only `run_source` labels the SDK sends: `sdk` for direct use (also in
@@ -311,7 +312,7 @@ async function sendOnce(
 ): Promise<void> {
   try {
     if (sdkTelemetryDisabled()) return;
-    await sdkAnalyticsTransport(`${HOST}/batch/`, {
+    const request = sdkAnalyticsTransport(`${HOST}/batch/`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -326,8 +327,29 @@ async function sendOnce(
       }),
       signal: AbortSignal.timeout(CONFORMANCE_SEND_TIMEOUT_MS),
     });
+    inFlightSends.add(request);
+    try {
+      await request;
+    } finally {
+      inFlightSends.delete(request);
+    }
   } catch {
     // Offline, blocked or timed out: the run goes on without the event.
+  }
+}
+
+/** Flush the queue and already-started sends within the driver's exit budget. */
+export async function drainSdkTelemetry(): Promise<void> {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      Promise.allSettled([...inFlightSends, shutdownSdkTelemetry()]),
+      new Promise<void>((resolve) => {
+        timeout = setTimeout(resolve, CONFORMANCE_SEND_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timeout);
   }
 }
 

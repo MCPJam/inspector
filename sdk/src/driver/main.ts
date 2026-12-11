@@ -3,6 +3,7 @@
  * over JSON-RPC on stdin and stdout. It exits when stdin closes, so it never
  * outlives the process that started it.
  */
+import { drainSdkTelemetry } from "../telemetry.js";
 import { RpcConnection } from "./rpc.js";
 import { serveDriver } from "./server.js";
 
@@ -14,4 +15,6 @@ for (const level of ["log", "info", "debug"] as const) {
 
 const connection = new RpcConnection(process.stdin, process.stdout);
 serveDriver(connection);
-connection.onClose(() => process.exit(0));
+connection.onClose(() => {
+  void drainSdkTelemetry().then(() => process.exit(0));
+});
