@@ -122,7 +122,7 @@ import type {
  * Generalizes the PR-3c single-host runner to a bounded host-worker pool over
  * `snapshot.hosts[]`. Each host runs its `sessionsPerTarget` synthetic
  * persona-driven sessions SEQUENTIALLY (one active session per host); at most
- * {@link MAX_CONCURRENT_HOSTS} hosts are active concurrently. The per-session
+ * {@link MAX_CONCURRENT_TARGETS} targets are active concurrently. The per-session
  * host-turn machinery is the shared {@link runSyntheticHostSession} core
  * (identical to scenario session-simulation); this file owns the swarm surface:
  * the claim→run→persist→terminal attempt ordering, the swarm persona driver,
@@ -201,10 +201,6 @@ export const MAX_CONCURRENT_TARGETS = 3;
  * A journey-level knob is deliberately not added yet; this is the default.
  */
 export const SWARM_PERSONA_TURN_MAX_STEPS = 10;
-/** @deprecated Renamed {@link MAX_CONCURRENT_TARGETS} (targets ≠ hosts once
- * environments land). Kept for existing tests/imports. */
-export const MAX_CONCURRENT_HOSTS = MAX_CONCURRENT_TARGETS;
-
 /** Session-id identity for a pinned execution target (shared mint — D1).
  * `environmentId` comes from the FIRST-CLASS `environmentRef`; the opaque
  * `targetId` is never parsed. */
