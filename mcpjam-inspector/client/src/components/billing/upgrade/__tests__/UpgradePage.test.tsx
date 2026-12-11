@@ -300,6 +300,37 @@ describe("UpgradePage", () => {
     expect(screen.queryByTestId("upgrade-receipt")).not.toBeInTheDocument();
   });
 
+  it("sends a paid org to Plans when its recent payment was for another tier", async () => {
+    billing.planCatalog = {
+      currency: "usd",
+      plans: {
+        pro: proEntry,
+        team: {
+          ...proEntry,
+          plan: "team",
+          displayName: "Team",
+          prices: { monthly: 24_900, annual: 238_800 },
+          checkout: { plan: "team", supportedIntervals: ["monthly", "annual"] },
+        },
+      },
+    };
+    const view = renderPage("?plan=team&interval=annual");
+    await userEvent.click(screen.getByRole("button", { name: "Already paid" }));
+    expect(screen.getByTestId("upgrade-processing")).toBeInTheDocument();
+
+    billing = {
+      ...billing,
+      billingStatus: freeStatus({ plan: "pro", source: "subscription" }),
+    };
+    view.rerender(
+      <MemoryRouter initialEntries={["/upgrade?plan=team&interval=annual"]}>
+        <UpgradePage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("Change your plan from Plans")).toBeInTheDocument();
+    expect(screen.queryByTestId("upgrade-processing")).not.toBeInTheDocument();
+  });
+
   it("notes tax on the renewal when the purchase was taxed", () => {
     saveUpgradeReturnTicket({
       userId: "user-1",

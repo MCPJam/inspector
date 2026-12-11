@@ -260,7 +260,12 @@ export function UpgradePage() {
         />
       </UpgradeSuccess>
     );
-  } else if (ticket && !paidHere && redirectOutcome === "complete") {
+  } else if (
+    ticket &&
+    !paidHere &&
+    redirectOutcome === "complete" &&
+    !isPaid
+  ) {
     payment = <ProcessingPayment action={backToApp} />;
   } else if (billingStatus.staffPlan) {
     payment = (
