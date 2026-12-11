@@ -31,3 +31,8 @@ article { border-inline-start: 3px solid var(--primary); padding-inline-start: 1
 .report-check input[type=checkbox] { width:auto; accent-color:var(--primary); }
 .report-section details { padding-block:.4rem; }
 .report-section summary { cursor:pointer; font-weight:600; }
+
+.review-row,.approval-note { border:1px solid var(--border); border-radius:.5rem; padding:.8rem 1rem; }
+.review-row p { margin-block:.3rem; }
+.report-reader header label { max-width:20rem; }
+.report-reader .approval-note { background:var(--muted); }

@@ -3751,6 +3751,7 @@ platform:removeStudyMemberOperation	app-internal
 platform:removeUserTestingMemberOperation	not-applicable undocumented
 platform:renderServerWidgetOperation	app-internal
 platform:reportPlanningInputSchema	app-internal
+platform:reportReviewInputSchema	app-internal
 platform:requestEvalRunInsightsOperation	app-internal
 platform:requestEvalRunJudgeOperation	app-internal
 platform:requestSessionExportOperation	app-internal
