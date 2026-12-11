@@ -55,9 +55,11 @@ for (const theme of ["light", "dark"] as const) {
           .getByRole("button", { name: "Sessions", exact: true })
           .click();
         await expect(
-          page.getByText("What is the weather in an unknown city?", {
-            exact: true,
-          }),
+          page
+            .getByRole("region", { name: "Conversations" })
+            .getByText("What is the weather in an unknown city?", {
+              exact: true,
+            }),
         ).toBeVisible();
         await expect(
           page.getByText("3 sessions in scope", { exact: true }),
