@@ -310,7 +310,6 @@ export function SwarmsSessionsPanel({
 
   const renderTranscript = (row: JourneySessionRow) => (
     <ShareUsageThreadDetail
-      key={row.id}
       threadId={row.id}
       shareTarget={sessionTarget(row)}
       hideInternalScreenshotCalls
