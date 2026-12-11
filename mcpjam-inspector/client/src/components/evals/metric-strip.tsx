@@ -100,7 +100,7 @@ export function LatencyTrendMetric({
           className={cn(
             matrixCell
               ? "mt-1 flex flex-col gap-0.5"
-              : cn("mt-2 flex items-baseline", compact ? "gap-3" : "gap-4"),
+              : cn("mt-2 flex flex-wrap items-baseline gap-y-1", compact ? "gap-x-3" : "gap-x-4"),
           )}
         >
           {matrixCell ? (

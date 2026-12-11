@@ -118,6 +118,7 @@ export function SessionMetricsStripView({
     >
       <TrendMetric
         divider={false}
+        compact={inline}
         label="Tool errors"
         hint={inline ? "Share of recorded tool calls that returned an error." : undefined}
         value={toolErrorRate != null ? formatPercent(toolErrorRate) : "—"}
@@ -140,6 +141,7 @@ export function SessionMetricsStripView({
       />
       <LatencyTrendMetric
         bars={inline}
+        compact={inline}
         hint={inline ? "Median and 95th percentile latency across recorded sessions." : undefined}
         p50={latencyP50Ms}
         p95={latencyP95Ms}
@@ -151,6 +153,7 @@ export function SessionMetricsStripView({
       />
       <TrendMetric
         divider={inline ? false : undefined}
+        compact={inline}
         label="Tool calls"
         value={
           avgToolCallsPerSession != null
@@ -171,6 +174,7 @@ export function SessionMetricsStripView({
         }
       />
       <TrendMetric
+        compact={inline}
         label="Tokens"
         value={
           avgTokensPerSession != null
