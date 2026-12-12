@@ -278,6 +278,8 @@ const mutationCalls: Array<{ name: string; args: unknown }> = [];
 let mutationResult: (name: string, args: unknown) => unknown = () => ({});
 
 let overviewData: OverviewFixture | undefined = overview;
+/** What the overview answers for an older page (`before` set). */
+let olderOverviewData: OverviewFixture | undefined;
 /** The swarm run's launch, when a test gives it one. */
 let launchData: SwarmRunLaunch | null = null;
 /** The project's swarms, which name the swarm a swarm run was launched for. */
@@ -290,7 +292,8 @@ let overviewThrows = false;
 let waveSignalsData: SwarmWaveSignals | undefined;
 let usageBreakdown: UsageBreakdown | undefined;
 
-vi.mock("convex/react", () => ({
+vi.mock("convex/react", () => {
+  const mock = {
   // The repair dialog's read of the launch plan: each goal of the swarm run,
   // nothing to repair.
   useConvex: () => ({
@@ -319,6 +322,14 @@ vi.mock("convex/react", () => ({
       case "journeyRuns:getSwarmOverview":
         if (overviewThrows) {
           throw new Error("Could not find public function getSwarmOverview");
+        }
+        if ((args as { before?: number }).before !== undefined) {
+          return (
+            olderOverviewData && {
+              swarmRuns: overviewSwarmRuns(olderOverviewData.runs),
+              ...olderOverviewData,
+            }
+          );
         }
         return (
           overviewData && {
@@ -381,7 +392,21 @@ vi.mock("convex/react", () => ({
       isLoading: false,
     };
   },
-}));
+  };
+  return {
+    ...mock,
+    useQueries: (requests: Record<string, { query: string | FunctionReference<"query">; args: unknown }>) =>
+      Object.fromEntries(
+        Object.entries(requests).map(([key, { query, args }]) => {
+          try {
+            return [key, mock.useQuery(query, args)];
+          } catch (error) {
+            return [key, error];
+          }
+        }),
+      ),
+  };
+});
 
 const launchJourneyRunMock = vi.fn();
 const launchSwarmRunMock = vi.fn();
@@ -449,6 +474,7 @@ beforeEach(() => {
   queryCalls.length = 0;
   paginatedCalls.length = 0;
   overviewData = overview;
+  olderOverviewData = undefined;
   launchData = null;
   swarmRunOverride = undefined;
   personasData = [persona];
@@ -825,6 +851,26 @@ describe("Overview — history and report", () => {
     expect(screen.getByTestId("swarm-overview-filter-empty")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(screen.getAllByTestId("swarm-overview-run-row")).toHaveLength(3);
+  });
+
+  it("loads older swarm runs into Run history from the page cursor", async () => {
+    const [first] = overview.runs;
+    overviewData = { ...overview, continueBefore: 123 };
+    olderOverviewData = {
+      ...overview,
+      runs: [withGroup({ ...first!, runId: "run-older", createdAt: 1 }, "wave-older")],
+      continueBefore: null,
+    };
+    renderTab();
+    expect(await screen.findAllByTestId("swarm-overview-run-row")).toHaveLength(3);
+    fireEvent.click(screen.getByRole("button", { name: "Load older runs" }));
+    expect(await screen.findAllByTestId("swarm-overview-run-row")).toHaveLength(4);
+    expect(waveRow("wave-older")).toBeTruthy();
+    expect(queryCalls).toContainEqual({
+      name: "journeyRuns:getSwarmOverview",
+      args: { projectId: "proj-1", before: 123 },
+    });
+    expect(screen.queryByRole("button", { name: "Load older runs" })).toBeNull();
   });
 
   it("places a saved descriptive name beside the report's server and date", async () => {

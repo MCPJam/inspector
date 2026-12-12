@@ -501,6 +501,11 @@ export interface SwarmOverview {
    */
   swarmRuns: SwarmOverviewSwarmRun[];
   runsConsidered: number;
+  /**
+   * `before` for the next, older page; null on the last page. Absent from a
+   * backend that predates paging, which answers one page.
+   */
+  continueBefore?: number | null;
   goalCompletion: {
     gradedCount: number;
     passedCount: number;
