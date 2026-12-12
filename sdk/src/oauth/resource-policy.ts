@@ -74,6 +74,20 @@ export interface EvaluateResourceIndicatorInput {
   configuredResource?: string;
 }
 
+/**
+ * True when the decision is valid and strict-bound, and its one RFC 9728 gap
+ * is the `http` scheme. Origin equality is part of `valid`, so the server URL
+ * is `http` on the same origin too.
+ */
+export function isHttpOnlyGap(decision: ResourceIndicatorDecision): boolean {
+  return (
+    decision.status === "valid" &&
+    decision.strictClientCompatible &&
+    URL.canParse(decision.value) &&
+    new URL(decision.value).protocol === "http:"
+  );
+}
+
 export function canonicalizeResourceUrl(url: string): string {
   try {
     const parsed = new URL(url);

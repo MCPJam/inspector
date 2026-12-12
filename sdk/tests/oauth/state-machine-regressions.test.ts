@@ -1,6 +1,7 @@
 import { createOAuthStateMachine } from "../../src/oauth/state-machines/factory.js";
 import { EMPTY_OAUTH_FLOW_STATE } from "../../src/oauth/state-machines/types.js";
 import type { OAuthProtocolVersion } from "../../src/oauth/state-machines/types.js";
+import { RESOURCE_HTTP_SCHEME_LOG_ID } from "../../src/oauth/state-machines/shared/logging.js";
 
 const REDIRECT_URI = "http://127.0.0.1:3333/callback";
 const SERVER_URL = "https://mcp.example.com/mcp";
@@ -826,6 +827,7 @@ describe("OAuth state machine regressions", () => {
   const runHttpResourceStep = async (
     protocolVersion: OAuthProtocolVersion,
     resource: string,
+    enforcement: "warn" | "reject-rfc9728" = "reject-rfc9728",
   ) => {
     let state: any = {
       ...seedResourceMetadataFetch(),
@@ -844,7 +846,7 @@ describe("OAuth state machine regressions", () => {
       serverName: "Test Server",
       redirectUrl: REDIRECT_URI,
       requestExecutor: prmExecutor(resource),
-      resourceIndicatorEnforcement: "reject-rfc9728",
+      resourceIndicatorEnforcement: enforcement,
       // A loopback origin; opt into loopback so the SSRF guard (which blocks
       // loopback by default) doesn't intercept before the step under test.
       allowLoopbackMetadataFetch: true,
@@ -870,6 +872,36 @@ describe("OAuth state machine regressions", () => {
         value: "http://localhost:8000/mcp",
         rfc9728Compliant: false,
       });
+    },
+  );
+
+  it.each<OAuthProtocolVersion>(["2025-06-18", "2025-11-25", "2026-07-28"])(
+    "logs an http-only resource under its own id in the debugger in %s",
+    async (protocolVersion) => {
+      const state = await runHttpResourceStep(
+        protocolVersion,
+        "http://localhost:8000/mcp",
+        "warn",
+      );
+      const ids = (state.infoLogs ?? []).map((log: any) => log.id);
+
+      expect(ids).toContain(RESOURCE_HTTP_SCHEME_LOG_ID);
+      expect(ids).not.toContain("resource-identifier-mismatch");
+    },
+  );
+
+  it.each<OAuthProtocolVersion>(["2025-06-18", "2025-11-25", "2026-07-28"])(
+    "keeps the mismatch warning for an http resource on another path in %s",
+    async (protocolVersion) => {
+      const state = await runHttpResourceStep(
+        protocolVersion,
+        "http://localhost:8000/v2/other",
+        "warn",
+      );
+      const ids = (state.infoLogs ?? []).map((log: any) => log.id);
+
+      expect(ids).toContain("resource-identifier-mismatch");
+      expect(ids).not.toContain(RESOURCE_HTTP_SCHEME_LOG_ID);
     },
   );
 
