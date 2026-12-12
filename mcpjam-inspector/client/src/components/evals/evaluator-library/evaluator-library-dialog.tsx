@@ -17,7 +17,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@mcpjam/design-system/dialog";
-import { ArrowLeft, Library } from "lucide-react";
+import { ArrowLeft, Plus } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
@@ -80,16 +80,18 @@ const SAVED_STATUS = "Added to your unsaved changes. Save settings to keep it.";
 
 /**
  * Opens the evaluator library from suite settings. Adding an evaluator hands
- * what the suite does not have yet to `onAdd`, which saves it like "Add
- * assertion" does. Renders nothing unless the evaluator-library flag is on
- * and this deployment can add a preset or author an evaluator.
+ * what the suite does not have yet to `onAdd`. Keep assertion authoring
+ * available while the library is disabled or unavailable.
  */
-export function EvaluatorLibraryButton(props: LibraryProps) {
+export function EvaluatorLibraryButton({
+  fallback = null,
+  ...props
+}: LibraryProps & { fallback?: ReactNode }) {
   const enabled = useEvaluatorLibraryEnabled();
   const anyAuthorable =
     LIBRARY_EVALUATORS.some((e) => isAuthorable(e, props.support)) ||
     Object.values(props.authoring.methods).some((reason) => reason === null);
-  if (!enabled || !anyAuthorable) return null;
+  if (!enabled || !anyAuthorable) return fallback;
   return <EvaluatorLibraryDialog {...props} />;
 }
 
@@ -194,9 +196,9 @@ function EvaluatorLibraryDialog({
       }}
     >
       <DialogTrigger asChild>
-        <Button type="button" variant="outline">
-          <Library aria-hidden />
-          From library
+        <Button type="button" size="sm">
+          <Plus className="size-3.5" aria-hidden />
+          Add evaluator
         </Button>
       </DialogTrigger>
       <DialogContent
