@@ -61,22 +61,27 @@ export function PortalStepRail({
   active,
   marked,
   onSelect,
+  showCompletionMarks = true,
+  preview = false,
 }: {
   label: string;
   steps: readonly RailStep[];
   active: number;
   marked: (index: number) => boolean;
   onSelect: (index: number) => void;
+  showCompletionMarks?: boolean;
+  preview?: boolean;
 }) {
   return (
     <nav aria-label={label} className="w-56 shrink-0 pt-1">
+      {preview && <p className="px-2.5 pb-2 text-xs font-medium text-muted-foreground">Portal steps</p>}
       <ol className="flex flex-col gap-0.5">
         {steps.map((step, index) => {
           const toFix = marked(index) ? step.toFix : 0;
           // The portal's tick: nothing required is missing. Never a pass of
           // MCPJam's checks, whose open results show as counts beside it. The
           // review page has none, since MCPJam does not submit.
-          const done = marked(index) && toFix === 0 && index < steps.length - 1;
+          const done = showCompletionMarks && marked(index) && toFix === 0 && index < steps.length - 1;
           return (
             <li
               key={step.id}
@@ -84,10 +89,13 @@ export function PortalStepRail({
             >
               <button
                 type="button"
+                disabled={preview}
                 onClick={() => onSelect(index)}
                 className={cn(
                   "flex w-full items-center gap-3 rounded-lg px-2.5 py-1.5 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-                  index === active
+                  preview
+                    ? "text-muted-foreground"
+                    : index === active
                     ? "bg-accent text-accent-foreground"
                     : "hover:bg-accent/60",
                 )}

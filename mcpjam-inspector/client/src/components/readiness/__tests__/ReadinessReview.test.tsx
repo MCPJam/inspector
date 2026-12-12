@@ -83,7 +83,7 @@ vi.mock("@/lib/apis/directory-submissions-api", () => api);
 
 async function openRehearsal() {
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={["/readiness?view=submissions"]}>
       <ReadinessRoute />
     </MemoryRouter>,
   );

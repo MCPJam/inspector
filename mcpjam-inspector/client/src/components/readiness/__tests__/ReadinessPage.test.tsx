@@ -20,8 +20,9 @@ import {
 } from "@mcpjam/sdk/browser";
 import type { SubmissionView } from "@/lib/apis/directory-submissions-api";
 import { ReadinessPage, ReadinessRoute } from "../ReadinessPage";
+import { recordedEvent } from "./readiness-fixtures";
 
-function renderRoute(search = "") {
+function renderRoute(search = "?view=submissions") {
   return render(
     <MemoryRouter initialEntries={[`/readiness${search}`]}>
       <ReadinessRoute />
@@ -42,7 +43,7 @@ async function chooseServer(name: string) {
   );
 }
 
-const flag = vi.hoisted(() => ({ plugins: true, value: undefined as boolean | undefined }));
+const flag = vi.hoisted(() => ({ plugins: true as boolean | undefined, value: undefined as boolean | undefined }));
 vi.mock("posthog-js/react", () => ({
   useFeatureFlagEnabled: (key: string) =>
     key === "plugins-enabled" ? true : key === "mcpjam-directory-readiness" ? flag.value : undefined,
@@ -103,6 +104,14 @@ const api = vi.hoisted(() => ({
   recordSubmissionEvent: vi.fn(),
 }));
 vi.mock("@/lib/apis/directory-submissions-api", () => api);
+const history = vi.hoisted(() => ({
+  listServerReadinessRuns: vi.fn(),
+  getHostedReadinessReport: vi.fn(),
+}));
+vi.mock("@/lib/apis/directory-readiness-api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/apis/directory-readiness-api")>()),
+  ...history,
+}));
 vi.mock("@/components/plugins/AddPluginModal", () => ({
   AddPluginModal: ({ isOpen, onInstalled }: {
     isOpen: boolean;
@@ -113,13 +122,31 @@ vi.mock("@/components/plugins/AddPluginModal", () => ({
     </button>
   ) : null,
 }));
-vi.mock("@/hooks/usePluginImportApi", () => ({
-  useProjectPlugins: () => [{ pluginId: "plugin_one", displayName: "QA plugin" }],
-  useProjectPlugin: (id?: string) => id === "plugin_one" ? {
-    versions: [{ pluginVersionId: "version_7", declaredVersion: "1.2.0", status: "ready" }],
-  } : undefined,
-  usePluginVersion: () => undefined,
-}));
+vi.mock("@/hooks/usePluginImportApi", () => {
+  const packages = [
+    {
+      pluginId: "plugin_one",
+      displayName: "QA plugin",
+      servers: [],
+      versions: [
+        { pluginVersionId: "version_7", declaredVersion: "1.2.0", status: "ready" },
+        { pluginVersionId: "version_6", declaredVersion: "1.1.0", status: "ready" },
+      ],
+    },
+    {
+      pluginId: "plugin_two",
+      displayName: "Other QA plugin",
+      servers: [],
+      versions: [{ pluginVersionId: "version_b", declaredVersion: "2.0.0", status: "ready" }],
+    },
+  ];
+  return {
+    useProjectPlugins: (projectId?: string | null) => projectId ? packages : undefined,
+    useProjectPlugin: (id?: string) => packages.find(({ pluginId }) => pluginId === id),
+    usePluginVersion: (id?: string) =>
+      packages.find(({ versions }) => versions.some(({ pluginVersionId }) => pluginVersionId === id)),
+  };
+});
 vi.mock("@/hooks/usePluginsEnabled", () => ({
   usePluginsEnabledState: () => flag.plugins,
 }));
@@ -230,6 +257,8 @@ describe("ReadinessRoute", () => {
   beforeEach(() => {
     for (const mock of Object.values(api)) mock.mockReset();
     for (const mock of Object.values(plans)) mock.mockReset();
+    history.listServerReadinessRuns.mockReset().mockResolvedValue([]);
+    history.getHostedReadinessReport.mockReset();
     plans.getTestPlan.mockResolvedValue(null);
     plans.getToolTests.mockResolvedValue({ run: null, tools: [], inDoubt: [] });
     api.getDirectoryFlow.mockResolvedValue(CLAUDE_CONNECTOR_FLOW);
@@ -262,6 +291,199 @@ describe("ReadinessRoute", () => {
     await waitFor(() => expect(api.getDirectorySubmission).toHaveBeenCalledWith(expect.objectContaining({ submissionId: "sub_1", projectId: "proj_1" })));
     await waitFor(() => expect(context.setSelectedServer).toHaveBeenCalledWith("Sample server"));
     expect(await screen.findByRole("heading", { level: 1, name: "Connection" })).toBeVisible();
+  });
+
+  it("opens checks by default and retries a failed Claude start against the same submission", async () => {
+    const current = submission();
+    api.listServerSubmissions.mockResolvedValue([current]);
+    api.startDirectorySubmissionRun.mockRejectedValue(new Error("The server is unreachable."));
+    renderRoute("");
+
+    expect(screen.getByRole("heading", { name: "Marketplace readiness" })).toBeVisible();
+    const rail = screen.getByRole("navigation", { name: "Directory portal steps" });
+    expect(within(rail).getAllByRole("button").map((button) => button.textContent))
+      .toEqual(CLAUDE_CONNECTOR_FLOW.steps.map(({ title }) => expect.stringContaining(title)));
+    expect(await screen.findByText("Add a one-liner of 200 characters or fewer.")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Run checks again" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The server is unreachable.");
+    expect(screen.getByText("Add a one-liner of 200 characters or fewer.")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Retry checks" }));
+    await waitFor(() => expect(api.startDirectorySubmissionRun).toHaveBeenCalledTimes(2));
+    expect(api.startDirectorySubmissionRun).toHaveBeenLastCalledWith(
+      { projectId: "proj_1", submissionId: current.id }, expect.any(String), undefined, undefined,
+    );
+    expect(api.createDirectorySubmission).not.toHaveBeenCalled();
+  });
+
+  it("previews the portal rail and shows the existing Claude and ChatGPT logos", async () => {
+    renderRoute("");
+    const phases = screen.getByRole("list", { name: "Submission phases" });
+    const steps = within(phases).getAllByRole("listitem");
+    expect(steps.map((step) => step.textContent)).toEqual([
+      "Check",
+      "Prepare (upcoming)",
+      "Submit (upcoming)",
+      "Track (upcoming)",
+    ]);
+    expect(steps[0]).toHaveAttribute("aria-current", "step");
+    expect(within(phases).queryByRole("button")).not.toBeInTheDocument();
+    const directory = screen.getByRole("combobox", { name: "Directory" });
+    expect(directory.querySelector("img")).toHaveAttribute("src", "/claude_logo.png");
+    const rail = screen.getByRole("navigation", { name: "Directory portal steps" });
+    expect(within(rail).getByRole("button", { name: "Connection" })).toBeDisabled();
+    expect(screen.getByRole("heading", { name: "Check readiness for Claude" })).toBeVisible();
+    await userEvent.click(directory);
+    const chatgpt = await screen.findByRole("option", { name: "ChatGPT" });
+    expect(chatgpt.querySelector("img")).toHaveAttribute("src", "/openai_logo.png");
+    await userEvent.click(chatgpt);
+    expect(screen.getByRole("combobox", { name: "Directory" }).querySelector("img")).toHaveAttribute("src", "/openai_logo.png");
+    expect(screen.getByRole("heading", { name: "Check readiness for ChatGPT" })).toBeVisible();
+    expect(screen.getByRole("list", { name: "Submission phases" })).toHaveTextContent("Check");
+  });
+
+  it("opens the progress panel for the selected directory and returns to portal results", async () => {
+    api.listServerSubmissions.mockResolvedValue([submission()]);
+    renderRoute("");
+    await userEvent.click(await screen.findByRole("button", { name: "Progress & status" }));
+    const phases = screen.getByRole("list", { name: "Submission phases" });
+    expect(within(phases).getByText("Check").closest("li")).toHaveAttribute("aria-current", "step");
+    expect(screen.getByRole("heading", { name: "Claude submission status" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Back to results" }));
+    expect(screen.getByRole("heading", { name: "Claude check results" })).toBeVisible();
+  });
+
+  it("saves the selected ready package version before starting ChatGPT checks", async () => {
+    const plugin = { ...pluginSubmission(), pluginId: "plugin_one" };
+    api.listServerSubmissions.mockResolvedValue([submission(), plugin]);
+    api.getDirectorySubmission.mockImplementation(async ({ submissionId }) =>
+      submissionId === plugin.id ? plugin : submission(),
+    );
+    api.updateDirectorySubmission.mockResolvedValue({
+      ...plugin, pluginVersionId: "version_7", revision: plugin.revision + 1,
+    });
+    api.startDirectorySubmissionRun.mockRejectedValue(new Error("Test run stops here."));
+    renderRoute("");
+    await userEvent.click(screen.getByRole("combobox", { name: "Directory" }));
+    await userEvent.click(await screen.findByRole("option", { name: "ChatGPT" }));
+    expect(screen.getByRole("button", { name: "Run checks" })).toBeDisabled();
+    await userEvent.click(await screen.findByRole("combobox", { name: "Package version" }));
+    await userEvent.click(await screen.findByRole("option", { name: "1.2.0" }));
+    await userEvent.click(screen.getByRole("button", { name: "Run checks" }));
+    await waitFor(() => expect(api.startDirectorySubmissionRun).toHaveBeenCalledTimes(1));
+    expect(api.updateDirectorySubmission).toHaveBeenCalledWith(
+      { projectId: "proj_1", submissionId: plugin.id },
+      { expectedRevision: plugin.revision, plugin: { pluginId: "plugin_one", pluginVersionId: "version_7" } },
+    );
+    expect(api.updateDirectorySubmission).toHaveBeenCalledBefore(api.startDirectorySubmissionRun);
+    expect(api.startDirectorySubmissionRun).toHaveBeenCalledWith(
+      { projectId: "proj_1", submissionId: plugin.id }, expect.any(String), "version_7", undefined,
+    );
+  });
+
+  it("shows only known fields to fill after checks grade a ChatGPT package", async () => {
+    const checked = { ...pluginSubmission(), resultsRunId: "run_chatgpt" };
+    api.getDirectoryFlow.mockResolvedValue(CHATGPT_PLUGIN_FLOW);
+    api.getDirectorySubmission.mockResolvedValue(checked);
+    api.listServerSubmissions.mockResolvedValue([checked]);
+    renderRoute("");
+    await userEvent.click(screen.getByRole("combobox", { name: "Directory" }));
+    await userEvent.click(await screen.findByRole("option", { name: "ChatGPT" }));
+    await screen.findByRole("heading", { name: "ChatGPT check results" });
+    const rail = screen.getByRole("navigation", { name: "Directory portal steps" });
+    const metadata = within(rail).getByRole("button", { name: /Metadata/ });
+    expect(metadata).not.toHaveTextContent("to fix");
+    await userEvent.click(metadata);
+    expect(screen.queryByRole("heading", { name: "Fields to fill" })).not.toBeInTheDocument();
+    const submit = within(rail).getByRole("button", { name: /Review and submit|Submit/ });
+    expect(submit).toHaveTextContent("to fix");
+    await userEvent.click(submit);
+    expect(screen.getByRole("heading", { name: "Fields to fill" })).toBeVisible();
+  });
+
+  it("keeps the displayed ChatGPT comparison when the next package is selected", async () => {
+    const blocker = finding("openai.tools.descriptions", "violated");
+    const checked = {
+      ...pluginSubmission(),
+      resultsRunId: "current_a",
+      pluginId: "plugin_one",
+      pluginVersionId: "version_7",
+      steps: placeDirectoryResults({ flow: CHATGPT_PLUGIN_FLOW, answers: [], findings: [blocker] }),
+    };
+    api.getDirectoryFlow.mockResolvedValue(CHATGPT_PLUGIN_FLOW);
+    api.getDirectorySubmission.mockResolvedValue(checked);
+    api.listServerSubmissions.mockResolvedValue([checked]);
+    const completed = { status: "completed", submissionId: checked.id };
+    history.listServerReadinessRuns.mockResolvedValue([
+      { ...completed, id: "current_a", pluginVersionId: "version_7", updatedAt: 3 },
+      { ...completed, id: "original_a", pluginVersionId: "version_6", updatedAt: 2 },
+      { ...completed, id: "original_b", pluginVersionId: "version_b", updatedAt: 1 },
+    ]);
+    const baseline = Promise.withResolvers<{ findings: PlacedFinding["finding"][] }>();
+    history.getHostedReadinessReport.mockReturnValue(baseline.promise);
+    renderRoute("");
+    await userEvent.click(screen.getByRole("combobox", { name: "Directory" }));
+    await userEvent.click(await screen.findByRole("option", { name: "ChatGPT" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Progress & status" }));
+    expect(screen.getByRole("heading", { name: "1 blocker remaining" })).toBeVisible();
+    expect(screen.queryByText("The original run is unavailable for comparison.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("progressbar", { name: "Original blockers cleared" })).not.toBeInTheDocument();
+    baseline.resolve({ findings: [blocker] });
+    expect(await screen.findByText("0 new blockers")).toBeVisible();
+    await userEvent.click(screen.getByRole("combobox", { name: "Saved package" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Other QA plugin" }));
+    expect(screen.getByText("0 new blockers")).toBeVisible();
+    expect(history.getHostedReadinessReport).toHaveBeenCalledExactlyOnceWith(
+      "original_a", expect.any(AbortSignal), "proj_1",
+    );
+  });
+
+  it.each([false, undefined])("shows saved ChatGPT progress when the plugin flag is %s", async (enabled) => {
+    flag.plugins = enabled;
+    const checked = {
+      ...pluginSubmission(),
+      resultsRunId: "current",
+      steps: placeDirectoryResults({
+        flow: CHATGPT_PLUGIN_FLOW,
+        answers: [],
+        findings: [finding("openai.tools.descriptions", "violated")],
+      }),
+    };
+    api.getDirectoryFlow.mockResolvedValue(CHATGPT_PLUGIN_FLOW);
+    api.getDirectorySubmission.mockResolvedValue(checked);
+    api.listServerSubmissions.mockResolvedValue([checked]);
+    history.listServerReadinessRuns.mockResolvedValue([
+      { id: "current", submissionId: checked.id, status: "completed", pluginVersionId: "version_7", updatedAt: 3 },
+    ]);
+    renderRoute("");
+    await userEvent.click(screen.getByRole("combobox", { name: "Directory" }));
+    await userEvent.click(await screen.findByRole("option", { name: "ChatGPT" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Progress & status" }));
+    expect(await screen.findByText("The original run is unavailable for comparison.")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "1 blocker remaining" })).toBeVisible();
+    expect(history.getHostedReadinessReport).not.toHaveBeenCalled();
+  });
+
+  it("shows the dated manual status for each directory on the same server", async () => {
+    const claude = submission();
+    const chatgpt = pluginSubmission();
+    api.listServerSubmissions.mockResolvedValue([claude, chatgpt]);
+    api.listSubmissionEvents.mockImplementation(async ({ submissionId }) => [
+      submissionId === claude.id
+        ? recordedEvent({ id: "e_claude", kind: "status", state: "approved" })
+        : recordedEvent({
+            id: "e_chatgpt", kind: "status", state: "in-review",
+            submissionId: chatgpt.id, createdAt: Date.UTC(2026, 10, 1, 12),
+          }),
+    ]);
+    renderRoute("");
+    expect(await screen.findByText(/Approved · Recorded Oct 29, 2026/)).toBeVisible();
+    expect(await screen.findByText(/In review · Recorded Nov 1, 2026/)).toBeVisible();
+    expect(api.listSubmissionEvents).toHaveBeenCalledWith(
+      { projectId: "proj_1", submissionId: claude.id }, "status", expect.any(AbortSignal),
+    );
+    expect(api.listSubmissionEvents).toHaveBeenCalledWith(
+      { projectId: "proj_1", submissionId: chatgpt.id }, "status", expect.any(AbortSignal),
+    );
   });
 
   it("keeps the ChatGPT tab when picking the same server or switching to another saved submission", async () => {

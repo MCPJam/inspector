@@ -9,11 +9,13 @@ import {
 
 const stamp = "2026-11-17T00:00:00Z";
 async function grade(
-  raw: Record<string, unknown>,
-  hasPublishedVersion = false
+  raw: Record<string, unknown> | string,
+  hasPublishedVersion = false,
+  root?: Record<string, unknown>,
 ) {
   const source = new InMemoryOpenAIPackageSource({
-    ".codex-plugin/plugin.json": manifestJson(raw),
+    ".codex-plugin/plugin.json": typeof raw === "string" ? raw : manifestJson(raw),
+    ...(root ? { "plugin.json": JSON.stringify(root) } : {}),
     ".mcp.json": JSON.stringify({
       mcpServers: { sample: { url: "https://example.com/mcp" } },
     }),
@@ -36,8 +38,14 @@ const presentation = {
   shortDescription: "Find sample notes",
   longDescription: "Search a sample workspace.",
   category: "Developer Tools",
+  websiteURL: "https://example.com",
   privacyPolicyURL: "https://example.com/privacy",
   supportURL: "https://example.com/help",
+  termsOfServiceURL: "https://example.com/terms",
+};
+const agentPluginsRoot = {
+  $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  name: "sample",
 };
 
 describe("package evidence in a saved ChatGPT rehearsal", () => {
@@ -112,6 +120,56 @@ describe("package evidence in a saved ChatGPT rehearsal", () => {
     expect(
       result.findings.find((f) => f.id === "openai.submission.urls")?.status
     ).toBe("violated");
+  });
+  it("reports website and terms links missing from a package it read", async () => {
+    const result = await grade({
+      interface: {
+        ...presentation,
+        websiteURL: undefined,
+        termsOfServiceURL: undefined,
+      },
+    });
+    expect(result.findings.find((f) => f.id === "openai.submission.urls")).toMatchObject({
+      status: "violated",
+      details: {
+        issues: [
+          expect.objectContaining({ key: "listing.website" }),
+          expect.objectContaining({ key: "listing.terms" }),
+        ],
+      },
+    });
+  });
+  it("reads the Codex overlay when the root has no OpenAI extension", async () => {
+    const result = await grade({ interface: presentation }, false, agentPluginsRoot);
+    expect(result.findings.find((f) => f.id === "openai.submission.urls")).toMatchObject({
+      status: "satisfied",
+    });
+  });
+  it("uses the root listing when the Codex overlay has no listing", async () => {
+    const result = await grade({ extensions: { "com.openai": { review: {} } } }, false, {
+      ...agentPluginsRoot,
+      interface: presentation,
+    });
+    expect(result.findings.find((f) => f.id === "openai.submission.urls")?.status).toBe("satisfied");
+  });
+  it("does not report a gap for malformed Codex JSON when the root declares OpenAI metadata", async () => {
+    const result = await grade("{invalid", false, {
+      ...agentPluginsRoot,
+      extensions: { "com.openai": { interface: presentation } },
+    });
+    expect(result.findings.find((f) => f.id === "openai.submission.urls")?.status).toBe("satisfied");
+    expect(result.findings.map(({ id }) => id)).not.toContain(
+      "openai.package.observation..codex-plugin/plugin.json"
+    );
+  });
+  it("rejects HTTPS links that the URL parser repairs", async () => {
+    const result = await grade({
+      interface: { ...presentation, websiteURL: "https:/example.com" },
+    });
+    expect(result.findings.find((f) => f.id === "openai.submission.urls")).toMatchObject({
+      status: "violated",
+      details: { issues: [expect.objectContaining({ key: "listing.website", code: "format" })] },
+    });
   });
   it("does not confuse a publisher name with verified publishing permission", async () => {
     const result = await grade({ interface: presentation });

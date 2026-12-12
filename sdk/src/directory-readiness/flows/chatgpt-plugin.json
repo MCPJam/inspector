@@ -509,8 +509,10 @@
       "field": "listing.privacyPolicy",
       "needs": [],
       "reads": [
+        "listing.website",
         "listing.privacyPolicy",
-        "listing.support"
+        "listing.support",
+        "listing.terms"
       ],
       "checks": [
         "openai.submission.urls"

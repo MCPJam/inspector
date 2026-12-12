@@ -209,6 +209,15 @@ export async function findLatestHostedReadinessRun(
   return page.items[0] ?? null;
 }
 
+export async function listServerReadinessRuns(
+  scope: { projectId: string; serverId: string; readinessKind: DirectoryReadinessPublisher },
+  limit: number,
+  signal: AbortSignal,
+): Promise<ReadinessRun[]> {
+  const page = await client().listReadinessRuns({ ...scope, limit }, { signal });
+  return page.items;
+}
+
 /**
  * Ask the platform to stop.
  *
@@ -246,9 +255,10 @@ export async function resumeHostedReadinessRun(
 export async function getHostedReadinessReport(
   runId: string,
   signal?: AbortSignal,
+  projectId = getHostedProjectId(),
 ): Promise<DirectoryReadinessResult> {
   const report = await client().getReadinessReport(
-    { projectId: getHostedProjectId(), runId },
+    { projectId, runId },
     { signal },
   );
   // `unknown` by design at the client boundary — the narrow type lives in the

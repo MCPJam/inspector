@@ -47,7 +47,7 @@ type Details =
   | { state: "done"; stored: StoredFinding };
 
 /** The rule a finding cites, from whichever shape its directory uses. */
-function citationOf(source: unknown) {
+export function citationOf(source: unknown) {
   const ref =
     source && typeof source === "object"
       ? (source as Record<string, unknown>)
