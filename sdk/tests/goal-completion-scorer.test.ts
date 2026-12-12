@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 const mocks = vi.hoisted(() => ({ generate: vi.fn(), model: vi.fn(() => ({})) }));
 vi.mock("ai", () => ({ generateObject: mocks.generate }));
 vi.mock("../src/model-factory.js", () => ({
@@ -133,7 +134,40 @@ it("uses automatically captured tool catalogs without an evidence callback", asy
   expect(prompt).toContain("system at execution");
 });
 
-it("sends captured images as model parts and preserves provenance through the public evaluator result", async () => {
+it.each([
+  {
+    name: "direct image",
+    image: { type: "image", image: "data:image/png;base64,AQID" },
+    base64: "AQID",
+  },
+  {
+    name: "image file",
+    image: {
+      type: "file",
+      mediaType: "image/png",
+      data: { type: "data", data: "AQID" },
+    },
+    base64: "AQID",
+  },
+  {
+    name: "unpadded image file",
+    image: {
+      type: "file",
+      mediaType: "image/png",
+      data: { type: "data", data: "AQI" },
+    },
+    base64: "AQI=",
+  },
+  {
+    name: "partially padded image file",
+    image: {
+      type: "file",
+      mediaType: "image/png",
+      data: { type: "data", data: "iVBORw0KGg=" },
+    },
+    base64: "iVBORw0KGg==",
+  },
+])("sends a captured $name to the judge", async ({ image, base64 }) => {
   const { resolveScoreDefinition, finalizeScoreResult } =
     await import("../src/contract/derive.js");
   const { toEvaluatorResult, fromEvaluatorResult } =
@@ -153,7 +187,7 @@ it("sends captured images as model parts and preserves provenance through the pu
       messages: [
         {
           role: "user",
-          content: [{ type: "image", image: "data:image/png;base64,AQID" }],
+          content: [image],
         },
       ],
     },
@@ -161,7 +195,7 @@ it("sends captured images as model parts and preserves provenance through the pu
   const parts = mocks.generate.mock.calls[0][0].messages[0].content;
   expect(parts).toContainEqual({
     type: "image",
-    image: "data:image/png;base64,AQID",
+    image: `data:image/png;base64,${base64}`,
     mediaType: "image/png",
   });
   const finalized = finalizeScoreResult(
@@ -182,4 +216,130 @@ it("sends captured images as model parts and preserves provenance through the pu
       ],
     },
   });
+});
+
+it.each([
+  { type: "data", data: "" },
+  { type: "url", url: "https://example.test/image.png" },
+])("rejects a recorded image without captured bytes ($type)", async (data) => {
+  await expect(
+    goalCompletionScorer(options).score({
+      ...context,
+      trace: {
+        messages: [
+          {
+            role: "tool",
+            content: [{ type: "file", mediaType: "image/png", data }],
+          },
+        ],
+      },
+    })
+  ).rejects.toMatchObject({ code: "judge_evidence_unsupported" });
+  expect(mocks.generate).not.toHaveBeenCalled();
+});
+
+it("deduplicates an unpadded App image also recorded as a raw MCP image", async () => {
+  await goalCompletionScorer({
+    ...options,
+    modelLimits: {
+      ...options.modelLimits,
+      supportedModalities: ["image"],
+    },
+    evidence: () => ({
+      version: 1,
+      trace: {
+        messages: [
+          {
+            role: "tool",
+            content: [
+              {
+                type: "file",
+                mediaType: "image/png",
+                data: { type: "data", data: "AQI" },
+              },
+            ],
+          },
+        ],
+      },
+      context: {
+        toolOutput: {
+          content: [{ type: "image", mimeType: "image/png", data: "AQI" }],
+          structuredContent: { data: "AQI=" },
+        },
+      },
+    }),
+  }).score(context);
+  const parts = mocks.generate.mock.calls[0][0].messages[0].content;
+  expect(parts[0].text).toContain('"structuredContent":{"data":"AQI="}');
+  expect(parts[0].text).not.toContain('"mimeType":"image/png","data":"AQI"');
+  expect(
+    parts.filter((part: { type: string }) => part.type === "image")
+  ).toEqual([
+    {
+      type: "image",
+      image: "data:image/png;base64,AQI=",
+      mediaType: "image/png",
+    },
+  ]);
+});
+
+it("grades a realistic screenshot once through the default hosted SDK route", async () => {
+  const png = readFileSync(
+    new URL("../../docs/images/connection/streamable.png", import.meta.url)
+  );
+  expect(png.length).toBeGreaterThan(85_000);
+  const data = png.toString("base64");
+  const score = await goalCompletionScorer({
+    ...options,
+    model: "mcpjam/openai/gpt-5.4-mini",
+    modelLimits: {
+      ...options.modelLimits,
+      supportedModalities: ["image"],
+    },
+  }).score({
+    ...context,
+    trace: {
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "Inspect the screenshot" },
+            { type: "image", image: `data:image/png;base64,${data}` },
+          ],
+        },
+        {
+          role: "tool",
+          content: [{
+            type: "image",
+            mimeType: "image/png",
+            data: data.replace(/=+$/, ""),
+          }],
+        },
+      ],
+    },
+  });
+  expect(score).toMatchObject({ kind: "scored", value: 0.85 });
+  const parts = mocks.generate.mock.calls[0][0].messages[0].content;
+  expect(parts).toEqual([
+    { type: "text", text: expect.stringContaining("Inspect the screenshot") },
+    { type: "image", image: `data:image/png;base64,${data}`, mediaType: "image/png" },
+  ]);
+  expect(parts[0].text).not.toContain(data.slice(0, 100));
+});
+
+it.each([
+  { type: "image", mimeType: "image/png", data: "A" },
+  { type: "audio", mimeType: "audio/wav", data: "AQI" },
+])("does not repair invalid recorded $type data", async (artifact) => {
+  await expect(
+    goalCompletionScorer({
+      ...options,
+      evidence: () => ({
+        version: 1,
+        trace: context.trace,
+        context: { toolOutput: { content: [artifact] } },
+      }),
+    }).score(context)
+  ).rejects.toMatchObject({ code: "judge_evidence_unavailable" });
+  expect(mocks.generate).not.toHaveBeenCalled();
 });

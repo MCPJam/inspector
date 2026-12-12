@@ -27,5 +27,16 @@
     "reason": "The tool created ticket-17",
     "rubricHits": []
   },
-  "expectedScore": 0.85
+  "expectedScore": 0.85,
+  "inlineImage": {
+    "captures": [
+      {
+        "type": "file",
+        "mediaType": "image/png",
+        "data": { "type": "data", "data": "AQI" }
+      },
+      { "type": "image", "mimeType": "image/png", "data": "AQI" }
+    ],
+    "expectedData": "AQI="
+  }
 }
