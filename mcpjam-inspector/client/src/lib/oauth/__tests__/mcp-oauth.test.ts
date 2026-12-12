@@ -1843,6 +1843,57 @@ describe("mcp-oauth", () => {
       expect(mockExchangeAuthorization).toHaveBeenCalledTimes(1);
     });
 
+    it("notes an http server and auth server once sign-in is back", async () => {
+      mockDiscoverOAuthServerInfo.mockResolvedValue({
+        authorizationServerUrl: "http://127.0.0.1:8788",
+        resourceMetadataUrl:
+          "http://127.0.0.1:8787/.well-known/oauth-protected-resource/mcp",
+        resourceMetadata: {
+          resource: "http://127.0.0.1:8787/mcp",
+          authorization_servers: ["http://127.0.0.1:8788"],
+        },
+        authorizationServerMetadata: {
+          issuer: "http://127.0.0.1:8788",
+          authorization_endpoint: "http://127.0.0.1:8788/authorize",
+          token_endpoint: "http://127.0.0.1:8788/token",
+          registration_endpoint: "http://127.0.0.1:8788/register",
+        },
+      });
+      mockStartAuthorization.mockResolvedValueOnce({
+        authorizationUrl: new URL("http://127.0.0.1:8788/authorize"),
+        codeVerifier: "code-verifier",
+      });
+      mockExchangeAuthorization.mockResolvedValueOnce({
+        access_token: "access-token",
+        token_type: "Bearer",
+      });
+      const { handleOAuthCallback, initiateOAuth } = await import(
+        "../mcp-oauth"
+      );
+
+      expect(
+        await initiateOAuth({
+          serverName: "example",
+          serverUrl: "http://127.0.0.1:8787/mcp",
+        })
+      ).toMatchObject({ success: true });
+      // Not before the redirect: the page leaves before a toast could be seen.
+      expect(
+        sessionStorage.getItem("mcpjam:oauth-http-url-toast-v1")
+      ).toBeNull();
+
+      const result = await handleOAuthCallback("oauth-code", {
+        callbackState: issuedCallbackState(),
+      });
+
+      expect(result.success).toBe(true);
+      expect(
+        JSON.parse(
+          sessionStorage.getItem("mcpjam:oauth-http-url-toast-v1") ?? "[]"
+        )
+      ).toEqual(["server", "authServer"]);
+    });
+
     it("stops a 2026 issuer mismatch before token exchange", async () => {
       await seedPendingOAuth(
         undefined,
