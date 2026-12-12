@@ -108,6 +108,21 @@ const invoiceProratedSeatDelta = (
   return toSeats !== null && fromSeats !== null ? toSeats - fromSeats : null;
 };
 
+const linePlanName = (line: InvoiceLine | undefined): string | null =>
+  line?.description.match(/MCPJam (\w+)/i)?.[1] ?? null;
+
+const invoiceProratedPlanChange = (
+  invoice: InvoiceHistoryEntry
+): { from: string; to: string } | null => {
+  const from = linePlanName(
+    invoice.lines.find((line) => /unused time/i.test(line.description))
+  );
+  const to = linePlanName(
+    invoice.lines.find((line) => /remaining time/i.test(line.description))
+  );
+  return from && to && from !== to ? { from, to } : null;
+};
+
 function summarizeProratedInvoice(invoice: InvoiceHistoryEntry): string | null {
   if (invoice.status === "upcoming") {
     const line = invoice.lines[0];
@@ -117,6 +132,9 @@ function summarizeProratedInvoice(invoice: InvoiceHistoryEntry): string | null {
   }
 
   if (!invoice.lines.some(isStripeProrationLine)) return null;
+
+  const planChange = invoiceProratedPlanChange(invoice);
+  if (planChange) return `${planChange.from} to ${planChange.to} · prorated`;
 
   const seatDelta = invoiceProratedSeatDelta(invoice);
   if (seatDelta !== null && seatDelta !== 0) {

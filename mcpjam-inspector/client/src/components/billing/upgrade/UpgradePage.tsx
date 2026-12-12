@@ -345,6 +345,8 @@ export function UpgradePage() {
       >
         <TrackImpression
           onShow={() => {
+            // StrictMode remounts refs; report each completed upgrade once.
+            if (completedRef.current) return;
             completedRef.current = true;
             // Kept in state so later renders stay on the success view.
             setTicket(ticket);

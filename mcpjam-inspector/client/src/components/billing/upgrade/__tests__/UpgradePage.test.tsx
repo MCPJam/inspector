@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -394,6 +395,26 @@ describe("UpgradePage", () => {
       "upgrade_completed",
       expect.objectContaining({ org_state: "free" }),
     );
+  });
+
+  it("reports upgrade_completed once when StrictMode remounts the success view", () => {
+    saveUpgradeReturnTicket({ ...paidTicket, fromInterval: null });
+    billing.billingStatus = freeStatus({ plan: "pro", source: "subscription" });
+    render(
+      <StrictMode>
+        <MemoryRouter
+          initialEntries={["/upgrade?plan=pro&interval=annual&done=1"]}
+        >
+          <UpgradePage />
+        </MemoryRouter>
+      </StrictMode>,
+    );
+
+    expect(screen.getByText("Welcome to Pro")).toBeInTheDocument();
+    const completions = mockTrack.mock.calls.filter(
+      ([event]) => event === "upgrade_completed",
+    );
+    expect(completions).toHaveLength(1);
   });
 
   it("notes tax on the renewal when the purchase was taxed", () => {
