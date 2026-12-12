@@ -12,9 +12,10 @@ import { pickEffort } from "@/test/effort";
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 
 const selectedRun = vi.hoisted(() => vi.fn());
+const requestGoalCompletion = vi.hoisted(() => vi.fn());
 vi.mock("../use-selected-run", () => ({ useSelectedRun: selectedRun }));
 vi.mock("../use-goal-completion", () => ({
-  useGoalCompletion: () => ({ failedGeneration: true }),
+  useGoalCompletion: () => ({ failedGeneration: false, requestGoalCompletion }),
 }));
 
 // Whether the deployment stores saved selections. Most tests run against one
@@ -93,6 +94,71 @@ const baseProps = {
 };
 
 describe("GoalCompletionCard", () => {
+  it("retries a refused custom judge with the run's existing settings", async () => {
+    const onRun = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <GoalCompletionCard
+        {...baseProps}
+        iterations={[
+          makeIteration({
+            metadata: {
+              customJudgesRetryRefusal: {
+                code: "score_lookup_failed",
+                judgeIds: ["custom"],
+              },
+            },
+          }),
+        ]}
+        onAddProvider={null}
+        onRun={onRun}
+      />,
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: "Retry unfinished judges" }),
+    );
+
+    expect(onRun).toHaveBeenCalledExactlyOnceWith({ scope: "failed" }, true);
+  });
+
+  it.each([
+    {
+      customJudgesRetryRefusal: {
+        code: "custom_judge_cap_reached",
+        judgeIds: ["custom"],
+      },
+    },
+    { customJudgesVerdict: { judges: [{ id: "custom", status: "error" }] } },
+  ])("offers a failed-only retry on a saved run with %j", async (metadata) => {
+    requestGoalCompletion.mockClear();
+    const run = makeRun({
+      goalCompletionStatus: "completed",
+      judgeConfigOverride: {
+        goalCompletion: { judgeModel: "openai/gpt-5.4-mini", threshold: 0.8 },
+      },
+    });
+    selectedRun.mockReturnValue({ run });
+    const user = userEvent.setup();
+    render(
+      <SavedRunJudgeRecovery
+        run={run}
+        iterations={[makeIteration({ metadata })]}
+        availableModels={[]}
+        onAddProvider={null}
+      />,
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: "Retry unfinished judges" }),
+    );
+
+    expect(requestGoalCompletion).toHaveBeenCalledExactlyOnceWith(
+      { scope: "failed" },
+      true,
+    );
+  });
+
   it("associates each judge model label with its own picker", () => {
     render(
       <>
@@ -663,7 +729,7 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
     expect(screen.getByRole("button", { name: /Run judge/i })).toBeDisabled();
   });
 
-  it("explains the refusal and retries with the chosen organization judge", async () => {
+  it.each([false, true])("replaces a refused organization judge (unfinished custom work: %s)", async (unfinished) => {
     const user = userEvent.setup();
     const onRun = vi.fn();
     const orgJudge: ModelDefinition = {
@@ -680,6 +746,13 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
         onRun={onRun}
         requireOrgKeys
         failedGeneration
+        iterations={[
+          makeIteration({
+            metadata: unfinished
+              ? { customJudgesVerdict: { judges: [{ status: "error" }] } }
+              : undefined,
+          }),
+        ]}
         run={makeRun({
           goalCompletionStatus: "failed",
           goalCompletionErrorCode: "org_keys_required",
@@ -708,14 +781,24 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
       />,
     );
     expect(screen.getByText(/Choose one above to grade this run/)).toBeVisible();
-    const retry = screen.getByRole("button", { name: "Retry" });
+    const retry = screen.getByRole("button", {
+      name: unfinished ? "Retry unfinished judges" : "Retry",
+    });
     expect(retry).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Judge model" }));
     await user.click(screen.getByRole("option", { name: /Claude Sonnet 4.5/ }));
-    await user.click(retry);
+    if (unfinished) {
+      expect(retry).toBeDisabled();
+      await user.click(retry);
+      expect(onRun).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: "Regrade all" }));
+    } else {
+      await user.click(retry);
+    }
     expect(onRun).toHaveBeenCalledOnce();
     expect(onRun).toHaveBeenCalledWith(
       {
+        ...(unfinished ? { scope: "all" } : {}),
         runOverride: {
           judgeModel: "anthropic/claude-sonnet-4.5",
           judgeSelection: expect.objectContaining({

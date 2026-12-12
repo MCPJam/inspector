@@ -18,10 +18,9 @@ export interface GoalCompletionRunOverride {
 export interface GoalCompletionRequestArgs {
   scope?: "all" | "failed";
   /**
-   * Explicit per-run exploration override. Omit to clear any previously
-   * persisted run override and grade against the suite-level config — the
-   * card's default behavior. See `requestGoalCompletion` on the backend
-   * for the clear-on-omit semantic.
+   * Explicit per-run exploration override. For a full grade, omitting it
+   * clears the stored override. Failed-only retries must omit this field
+   * because the backend retains the run's original settings.
    */
   runOverride?: GoalCompletionRunOverride;
 }
@@ -37,11 +36,8 @@ export interface GoalCompletionRequestArgs {
  * V2 arg shape (suite-as-authoritative-config): `requestGoalCompletion(
  * { runOverride? }, force?)`. The bare `{ judgeModel, threshold }` form is
  * gone — those fields now live on the suite (authoring) and run.configSnapshot
- * (snapshotted at run start). Callers passing only the override disclosure's
- * values can omit `runOverride` entirely to grade against the suite config;
- * the backend explicitly clears any previously persisted run override on
- * such a call, so re-running without re-confirming exploration returns to
- * the suite contract on its own.
+ * (snapshotted at run start). A full regrade without an override returns
+ * to the suite settings; a failed-only retry keeps the persisted override.
  */
 export function useGoalCompletion(run: EvalSuiteRun | null) {
   const hook = useInsight(
