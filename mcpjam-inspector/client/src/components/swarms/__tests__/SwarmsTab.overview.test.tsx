@@ -1921,6 +1921,25 @@ describe("Swarm run page and Overview — read from the server", () => {
     );
   });
 
+  it("pages the overview back to an older swarm run it opens", async () => {
+    const [first] = overview.runs;
+    const older = withGroup(
+      { ...first!, runId: "run-older", createdAt: 1 },
+      "wave-older",
+    );
+    overviewData = { ...overview, continueBefore: 123 };
+    olderOverviewData = { ...overview, runs: [older], continueBefore: null };
+    swarmRunOverride = (id) => swarmRunViewOf([older], id);
+    renderTab("wave-older");
+
+    expect(await screen.findByTestId("swarm-run-detail")).toBeTruthy();
+    expect(queryCalls).toContainEqual({
+      name: "journeyRuns:getSwarmOverview",
+      args: { projectId: "proj-1", before: 123 },
+    });
+    expect(screen.queryByTestId("swarm-run-window-notice")).toBeNull();
+  });
+
   it("names the page for the swarm the swarm run says it was launched for", async () => {
     swarmRunOverride = (id) => ({
       ...swarmRunViewOf(overview.runs, id)!,
