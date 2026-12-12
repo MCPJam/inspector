@@ -1,5 +1,5 @@
-import { useId, type Dispatch, type ReactNode } from "react";
-import { Trash2 } from "lucide-react";
+import { useId, useRef, type Dispatch, type ReactNode } from "react";
+import { Repeat2, Trash2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@mcpjam/design-system/cn";
 import { FieldError } from "@mcpjam/design-system/field-error";
@@ -17,6 +17,7 @@ import type {
 } from "../suite-settings-draft";
 import type { EvalSuite } from "../types";
 import { readOnlyNote, type CodeGradingGate } from "./code-grading-flags";
+import { GuidedScriptSetup } from "./guided-script-setup";
 import {
   SCRIPT_SLOTS,
   hasScripts,
@@ -27,11 +28,13 @@ import {
   type SuiteScripts,
 } from "./code-grading-values";
 
-const SCRIPT_EXAMPLE =
-  "For example, create a test account before each iteration and remove it afterward, or set it up once for the whole run.";
+const SCRIPT_DESCRIPTION = "Use Bash to prepare test data and clean it up.";
+const SCRIPT_ENVIRONMENT = "Scripts run in an MCPJam cloud sandbox.";
 const SCRIPT_TIME_LIMITS =
-  "Setup can run for up to 5 minutes and cleanup for up to 2.";
-const SETUP_CLEANUP_HINT = `Bash that runs in an MCPJam cloud sandbox, never on this machine. ${SCRIPT_TIME_LIMITS}`;
+  "Setup scripts have a 5-minute limit. Cleanup scripts have a 2-minute limit.";
+const SETUP_CLEANUP_HINT = `${SCRIPT_ENVIRONMENT} ${SCRIPT_TIME_LIMITS}`;
+
+type ScriptSlotDetails = (typeof SCRIPT_SLOTS)[ScriptSlot];
 
 /** Monospace with ligatures off: JetBrains Mono would draw `!=` as one glyph. */
 export const SCRIPT_TEXT_CLASS =
@@ -46,6 +49,7 @@ export function SetupCleanupRow({
   draft,
   dispatch,
   gate,
+  locked = false,
   runRefusal,
   accessory,
 }: {
@@ -53,10 +57,12 @@ export function SetupCleanupRow({
   draft: SuiteSettingsDraft;
   dispatch: Dispatch<SuiteSettingsAction>;
   gate: CodeGradingGate;
+  locked?: boolean;
   /** Why Run is off for this suite on this Inspector, when it is. */
   runRefusal?: string | null;
   accessory?: ReactNode;
 }) {
+  const iterationGroupId = useId();
   const scripts = draft.current.scripts;
   const saved = draft.base.scripts;
   const stored = hasScripts(scripts) || hasScripts(saved);
@@ -70,38 +76,74 @@ export function SetupCleanupRow({
         withScript(previous, slot, text),
     });
   };
-  const note = readOnlyNote(gate, stored ? "scripts" : null);
+  const editable = gate.canEdit && !locked;
+  const canClear = !gate.canEdit && !locked;
+  const note = readOnlyNote(gate, stored ? "scripts" : null, {
+    canRemove: canClear,
+  });
   // Code evaluators share the cap, as drafted beside these scripts.
   const totalHint = totalSizeHint(scripts, draft.current.codeEvaluators);
+  const renderSlot = (key: ScriptSlot) => {
+    const slot = SCRIPT_SLOTS[key];
+    const text = scripts?.[slot.key];
+    const dirty = text !== saved?.[slot.key];
+    if (!editable && text === undefined && !dirty) return null;
+    return (
+      <ScriptSlotEditor
+        slot={slot}
+        text={text}
+        editable={editable}
+        canClear={canClear}
+        dirty={dirty}
+        onChange={(next) => edit(slot.key, next)}
+      />
+    );
+  };
+  const iterationSetup = !editable && renderSlot("iterationSetup");
+  const iterationCleanup = !editable && renderSlot("iterationCleanup");
 
   return (
     <SuiteSettingsRow
       settingKey="scripts"
       chained={false}
       data-subsection-id="scripts"
-      description={`Give each test a fresh starting point. ${SCRIPT_EXAMPLE}`}
-      stackedDescription={`Give each test run a fresh starting point with Bash scripts that run in an MCPJam cloud sandbox, never on your machine. ${SCRIPT_EXAMPLE} ${SCRIPT_TIME_LIMITS}`}
+      description={SCRIPT_DESCRIPTION}
+      stackedDescription={`${SCRIPT_DESCRIPTION} ${SETUP_CLEANUP_HINT}`}
       hint={SETUP_CLEANUP_HINT}
       accessory={accessory}
       {...(note ? { "data-read-only-reason": note } : {})}
     >
-      <div className="space-y-4">
+      <div className="min-w-0 space-y-5">
         {note ? <p className="text-sm text-muted-foreground">{note}</p> : null}
-        {SCRIPT_SLOTS.map((slot) => {
-          const text = scripts?.[slot.key];
-          const dirty = text !== saved?.[slot.key];
-          if (!gate.canEdit && text === undefined && !dirty) return null;
-          return (
-            <ScriptSlotEditor
-              key={slot.key}
-              slot={slot}
-              text={text}
-              editable={gate.canEdit}
-              dirty={dirty}
-              onChange={(next) => edit(slot.key, next)}
-            />
-          );
-        })}
+        {editable ? (
+          <GuidedScriptSetup
+            scripts={scripts}
+            saved={saved}
+            renderSlot={renderSlot}
+          />
+        ) : (
+          <>
+            {renderSlot("runSetup")}
+            {iterationSetup || iterationCleanup ? (
+              <div
+                role="group"
+                aria-labelledby={iterationGroupId}
+                className="space-y-4 border-l-2 border-border pl-3 sm:pl-4"
+              >
+                <p
+                  id={iterationGroupId}
+                  className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
+                >
+                  <Repeat2 className="size-3.5 shrink-0" aria-hidden="true" />
+                  For each iteration
+                </p>
+                {iterationSetup}
+                {iterationCleanup}
+              </div>
+            ) : null}
+            {renderSlot("runCleanup")}
+          </>
+        )}
         <FieldError className="text-xs">{totalHint}</FieldError>
         {runRefusal && hasScripts(saved) ? (
           <CloudUnreachableNotice
@@ -131,16 +173,19 @@ function ScriptSlotEditor({
   slot,
   text,
   editable,
+  canClear,
   dirty,
   onChange,
 }: {
-  slot: (typeof SCRIPT_SLOTS)[number];
+  slot: ScriptSlotDetails;
   text: string | undefined;
   editable: boolean;
+  canClear: boolean;
   dirty: boolean;
   onChange: (text: string | undefined) => void;
 }) {
   const fieldId = useId();
+  const editorRef = useRef<HTMLTextAreaElement>(null);
   const sizeHint = scriptSizeHint(text);
   const showField = editable || text !== undefined;
   const describedBy = [
@@ -177,7 +222,7 @@ function ScriptSlotEditor({
             </p>
           ) : null}
         </div>
-        {!editable && showField ? (
+        {canClear && showField ? (
           <Button
             type="button"
             variant="ghost"
@@ -193,6 +238,7 @@ function ScriptSlotEditor({
       {showField ? (
         <>
           <Textarea
+            ref={editorRef}
             id={fieldId}
             value={text ?? ""}
             placeholder={editable ? slot.placeholder : undefined}
@@ -207,6 +253,27 @@ function ScriptSlotEditor({
             {sizeHint}
           </FieldError>
         </>
+      ) : null}
+      {editable ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/30 px-3 py-2">
+          <div className="min-w-0 space-y-0.5">
+            <p className="text-xs text-muted-foreground">Bash example</p>
+            <code className={SCRIPT_TEXT_CLASS}>{slot.example}</code>
+          </div>
+          {!text ? (
+            <Button
+              size="sm"
+              type="button"
+              variant="outline"
+              onClick={() => {
+                editorRef.current?.focus();
+                onChange(slot.example);
+              }}
+            >
+              Insert example
+            </Button>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );
