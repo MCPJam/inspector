@@ -120,6 +120,8 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
     "Re-grades a session that already has a verdict, which stays in the app for now; agents grade sessions without one with request_swarm_run_judge",
   "swarmJudge:getSwarmSessionJudgeEligibility":
     "Feeds the Inspector session grading controls; the agent interface has no per-session grading UI",
+  "evalAuthoringRecovery:*":
+    "Offers back generated tests a person left unreviewed in the app's generate flow; agents add generated cases directly and leave none waiting",
 };
 
 /**

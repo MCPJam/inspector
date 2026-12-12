@@ -636,8 +636,8 @@ export function suiteRunBlockedReason({
   if (caseCount === 0) {
     return draftCount > 0
       ? `${draftCount} generated ${
-          draftCount === 1 ? "draft is" : "drafts are"
-        } waiting to be added. Use “Add all to suite” on the suite page before running.`
+          draftCount === 1 ? "test is" : "tests are"
+        } waiting. Review them to add the ones you want.`
       : "Add a test case first.";
   }
   if (isRerunning || isReplaying) {

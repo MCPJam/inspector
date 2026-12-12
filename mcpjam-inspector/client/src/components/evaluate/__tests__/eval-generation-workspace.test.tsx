@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import { act, fireEvent } from "@testing-library/react";
-import { beforeEach, afterEach, expect, it, vi } from "vitest";
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders, screen } from "@/test";
 import { useAgentPanelStore } from "@/stores/agent-panel/agent-panel-store";
 import {
@@ -15,6 +15,20 @@ import {
 } from "@/shared/eval-generation-errors";
 import { authoringRequest } from "@/lib/apis/eval-authoring-api";
 import { readAppSignInReturnPath } from "@/lib/app-signin-return-path";
+
+// The suite's waiting generated tests come from a live Convex query this
+// suite does not mount; none are waiting here.
+const recovery = vi.hoisted(() => ({
+  pending: undefined as
+    | { waitingCount: number; running: boolean; groups: unknown[] }
+    | undefined,
+}));
+vi.mock("../use-generated-recovery", () => ({
+  usePendingGenerated: () => recovery.pending,
+  useSyncedGeneratedDrafts: () => recovery.pending,
+  useGeneratedDismissal: () => async () => true,
+  generationGroupLabels: () => new Map(),
+}));
 
 const auth = vi.hoisted(() => ({
   member: true as boolean | undefined,
@@ -76,7 +90,10 @@ beforeEach(() => {
   started.mockClear();
   useEvalGeneration.setState({ suites: {} });
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  recovery.pending = undefined;
+});
 it("blocks guest workspace auto-start even when WorkOS reports a user", () => {
   auth.member = false;
   const onDone = vi.fn();
@@ -422,4 +439,37 @@ it("explains a model-limit refusal instead of echoing its raw body", () => {
   expect(
     screen.getByRole("button", { name: "Retry generation" }),
   ).toBeEnabled();
+});
+
+describe("review mode", () => {
+  it("shows the waiting tests without starting a generation", () => {
+    seed("ready", ["Left from Tuesday", "Left from today"]);
+    recovery.pending = { waitingCount: 2, running: false, groups: [] };
+    renderWithProviders(
+      <EvalGenerationWorkspace {...target} mode="review" onDone={vi.fn()} />,
+    );
+    expect(started).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("generating-case-skeleton")).toBeNull();
+    expect(screen.getByText("Left from Tuesday")).toBeVisible();
+    expect(screen.getByText("2 waiting")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Dismiss all" })).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /Try the generation again/ }),
+    ).toBeNull();
+  });
+
+  it("waits for the list before saying nothing is left", () => {
+    seed("ready", []);
+    const view = renderWithProviders(
+      <EvalGenerationWorkspace {...target} mode="review" onDone={vi.fn()} />,
+    );
+    expect(screen.getByText("Loading generated tests…")).toBeVisible();
+    recovery.pending = { waitingCount: 0, running: false, groups: [] };
+    view.rerender(
+      <EvalGenerationWorkspace {...target} mode="review" onDone={vi.fn()} />,
+    );
+    expect(
+      screen.getByText("Every generated test has been added or dismissed."),
+    ).toBeVisible();
+  });
 });

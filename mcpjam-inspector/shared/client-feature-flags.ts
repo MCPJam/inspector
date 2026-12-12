@@ -20,6 +20,7 @@ export const CLIENT_FEATURE_FLAG_KEYS = [
   "discord-agent",
   "eval-account-selection-enabled",
   "eval-code-evaluators",
+  "eval-generated-tests-recovery",
   "eval-recorded-cases",
   "eval-run-stage-analytics",
   "eval-setup-cleanup-scripts",

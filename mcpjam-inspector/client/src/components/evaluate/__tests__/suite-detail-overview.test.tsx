@@ -26,6 +26,15 @@ import type {
   EvalSuiteRun,
 } from "../../evals/types";
 
+// The suite's waiting generated tests come from a live Convex query this
+// suite does not mount; none are waiting here.
+vi.mock("../use-generated-recovery", () => ({
+  usePendingGenerated: () => undefined,
+  useSyncedGeneratedDrafts: () => undefined,
+  useGeneratedDismissal: () => async () => true,
+  generationGroupLabels: () => new Map(),
+}));
+
 vi.mock("../suite-run-matrix", () => ({
   ConfiguredSuiteRunReview: (props: SuiteRunReviewProps) => (
     <SuiteRunReviewContent {...props} />
@@ -892,8 +901,7 @@ it("keeps draft review out of the suite, but still warns drafts are waiting", as
   expect(screen.getByTestId("suite-detail-empty-cases")).toBeTruthy();
   expect(screen.getByTestId("suite-empty-action-generate")).toBeVisible();
   expect(screen.getByTestId("suite-empty-action-import")).toBeVisible();
-  // The run button still says drafts are waiting — that is the pointer back to
-  // the generate tab, and the only place the suite page mentions them.
+  // The run button still says tests are waiting, and points at reviewing them.
   await userEvent
     .setup()
     .hover(
@@ -901,7 +909,7 @@ it("keeps draft review out of the suite, but still warns drafts are waiting", as
         .parentElement!,
     );
   expect(await screen.findByRole("tooltip")).toHaveTextContent(
-    "1 generated draft is waiting to be added",
+    "1 generated test is waiting. Review them",
   );
 });
 

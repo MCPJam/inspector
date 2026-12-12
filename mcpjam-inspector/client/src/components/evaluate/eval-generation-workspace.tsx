@@ -18,6 +18,11 @@ import { describeMCPJamLimitMessage } from "@/lib/mcpjam-limit";
 import { isUnretryableGenerationScope } from "@/shared/eval-generation-errors";
 import { useIsMemberActor } from "@/hooks/use-is-member-actor";
 import { GuestSignInMessage } from "@/components/auth/GuestSignInMessage";
+import {
+  generationGroupLabels,
+  useSyncedGeneratedDrafts,
+} from "./use-generated-recovery";
+import { DismissGeneratedButton } from "./pending-generated-notice";
 
 export function EvalGenerationWorkspace(
   props: Omit<
@@ -62,7 +67,8 @@ function MemberEvalGenerationWorkspace({
   projectId,
   suiteId,
   suiteName,
-  autoStart = true,
+  mode = "generate",
+  autoStart = mode === "generate",
   config,
   environmentId,
   onChangeSettings,
@@ -74,6 +80,11 @@ function MemberEvalGenerationWorkspace({
   projectId: string;
   suiteId: string;
   suiteName: string;
+  /**
+   * `review` reopens the suite's waiting generated tests without generating:
+   * no start, no placeholders, and Dismiss all in place of cancel/retry.
+   */
+  mode?: "generate" | "review";
   autoStart?: boolean;
   config?: GenerateCasesConfig;
   /** Environment suites: the environment the cases are written for. */
@@ -89,12 +100,26 @@ function MemberEvalGenerationWorkspace({
   const generation = useEvalGeneration(
     (s) => s.suites[evalSuiteKey({ projectId, suiteId })],
   );
+  const reviewing = mode === "review";
+  // Earlier generations' waiting tests sit in this list too, whichever mode.
+  const pending = useSyncedGeneratedDrafts({ projectId, suiteId });
   const initialIds = useRef(
     new Set(generation?.drafts.map((draft) => draft.id)),
   );
   const [visibleIds, setVisibleIds] = useState(
     () => new Set(initialIds.current),
   );
+  // Tests from a finished generation are already written: show them at once
+  // and leave the one-by-one reveal to the generation still writing.
+  const settledJobs = new Set(
+    pending?.groups
+      .filter((group) => !group.running)
+      .map((group) => group.jobId),
+  );
+  const shownIds = new Set(visibleIds);
+  for (const draft of generation?.drafts ?? [])
+    if (draft.authoringJobId && settledJobs.has(draft.authoringJobId))
+      shownIds.add(draft.id);
   const [expectedCount] = useState(() => {
     const selected = config ?? loadGenerateConfig(suiteId);
     // Show placeholders for the lower bound; the final count is model-selected.
@@ -133,7 +158,7 @@ function MemberEvalGenerationWorkspace({
   }, []);
 
   const nextDraftId = generation?.drafts.find(
-    (draft) => !visibleIds.has(draft.id),
+    (draft) => !shownIds.has(draft.id),
   )?.id;
   useEffect(() => {
     if (!nextDraftId) return;
@@ -162,18 +187,20 @@ function MemberEvalGenerationWorkspace({
   const [sawDraft, setSawDraft] = useState(false);
   const draftCount = generation?.drafts.length ?? 0;
   const generationStatus = generation?.status;
-  useEffect(() => {
-    if (draftCount > 0) setSawDraft(true);
-    else if (generationStatus === "running") setSawDraft(false);
-  }, [draftCount, generationStatus]);
-  const running = generation?.status === "running" || (!generation && !error);
+  // Adjusted during render rather than in an effect: it only follows props.
+  if (draftCount > 0 && !sawDraft) setSawDraft(true);
+  else if (!draftCount && generationStatus === "running" && sawDraft)
+    setSawDraft(false);
+  const running = reviewing
+    ? generation?.status === "running"
+    : generation?.status === "running" || (!generation && !error);
   const revealing = Boolean(nextDraftId);
   const busy = running || revealing;
   const revealedCount = [...visibleIds].filter(
     (id) => !initialIds.current.has(id),
   ).length;
   const waitingCount =
-    generation?.drafts.filter((draft) => !visibleIds.has(draft.id)).length ?? 0;
+    generation?.drafts.filter((draft) => !shownIds.has(draft.id)).length ?? 0;
   const skeletonCount = running
     ? Math.max(expectedCount - revealedCount, waitingCount)
     : waitingCount;
@@ -193,12 +220,28 @@ function MemberEvalGenerationWorkspace({
             Discovering your servers and drafting cases…
           </p>
         )}
+        {reviewing && !pending && (
+          <p role="status" className="text-sm text-muted-foreground">
+            Loading generated tests…
+          </p>
+        )}
         <EvalGeneratedDrafts
           projectId={projectId}
           suiteId={suiteId}
           suiteName={suiteName}
-          visibleDraftIds={visibleIds}
+          visibleDraftIds={shownIds}
           hideChat
+          waiting={reviewing}
+          groupLabels={generationGroupLabels(pending)}
+          headerAction={
+            reviewing && pending?.waitingCount && !running ? (
+              <DismissGeneratedButton
+                scope={{ projectId, suiteId }}
+                count={pending.waitingCount}
+                label="Dismiss all"
+              />
+            ) : undefined
+          }
         />
         {Array.from({ length: skeletonCount }, (_, index) => (
           <div
@@ -242,22 +285,27 @@ function MemberEvalGenerationWorkspace({
             )}
           </div>
         )}
-        {!busy && !error && !generation?.drafts.length && (
-          <div className="space-y-3">
-            <p className="text-sm text-muted-foreground">
-              {sawDraft
-                ? "Every generated case has been reviewed."
-                : "No cases were generated."}
-            </p>
-            {/* The breadcrumb is the only other way back, and it does not
+        {!busy &&
+          !error &&
+          !generation?.drafts.length &&
+          (!reviewing || pending) && (
+            <div className="space-y-3">
+              <p className="text-sm text-muted-foreground">
+                {reviewing
+                  ? "Every generated test has been added or dismissed."
+                  : sawDraft
+                    ? "Every generated case has been reviewed."
+                    : "No cases were generated."}
+              </p>
+              {/* The breadcrumb is the only other way back, and it does not
                 read as the next step once the work here is done. */}
-            {onDone && (
-              <Button variant="outline" size="sm" onClick={onDone}>
-                Back to {suiteName}
-              </Button>
-            )}
-          </div>
-        )}
+              {onDone && (
+                <Button variant="outline" size="sm" onClick={onDone}>
+                  Back to {suiteName}
+                </Button>
+              )}
+            </div>
+          )}
       </div>
     </section>
   );
