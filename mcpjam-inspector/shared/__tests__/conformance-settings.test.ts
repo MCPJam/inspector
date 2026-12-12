@@ -514,6 +514,30 @@ describe("the checks added last to each suite", () => {
   it("run with the whole Tasks suite", () => {
     expect(withoutTaskAnswersCheck(undefined).tasks).toContain(TASKS);
   });
+
+  it("hand the saved UI tool to the Apps check only while it runs", () => {
+    const uiTool = { toolName: "show-widget", arguments: { id: 1 } };
+    const runs = (apps: ConformanceSelection["apps"]) =>
+      conformanceSuiteConfigs(
+        { selection: { apps }, probes: { uiToolResultProbe: uiTool } },
+        "2026-07-28",
+      ).apps;
+
+    expect(runs([APPS])).toEqual({
+      checkIds: [APPS],
+      fixtures: { toolCalls: [uiTool] },
+    });
+    expect(runs(undefined)).toEqual({ fixtures: { toolCalls: [uiTool] } });
+    expect(runs(["ui-tool-metadata-valid"])).toEqual({
+      checkIds: ["ui-tool-metadata-valid"],
+    });
+    expect(
+      conformanceSuiteConfigs(
+        { selection: { apps: [APPS] }, probes: {} },
+        "2026-07-28",
+      ).apps,
+    ).toEqual({ checkIds: [APPS] });
+  });
 });
 
 describe("withoutTaskAnswersCheck", () => {

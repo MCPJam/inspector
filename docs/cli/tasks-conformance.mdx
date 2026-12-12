@@ -57,7 +57,7 @@ mcpjam tasks conformance \
 | `tasks-input-request-key-not-reused` | `lifecycle` | On the extension wire, after the answer to an input request is delivered, the server must not ask a new question under the same key. |
 | `tasks-input-request-key-one-request` | `lifecycle` | On the extension wire, while a task waits for input, each key in `inputRequests` must hold the same request on every `tasks/get`. |
 | `tasks-input-request-keys-unique` | `lifecycle` | On the extension wire, each key in a task's `inputRequests` is used for one request over the task's lifetime: it must never hold a different request, or come back after its answer is delivered. |
-| `tasks-partial-update-keeps-unanswered` | `lifecycle` | On the extension wire, after a `tasks/update` that answers only some of a task's input requests, a task that still waits for input must still list the ones that got no answer. |
+| `tasks-partial-update-keeps-unanswered` | `lifecycle` | On the extension wire, after a `tasks/update` that answers only some of a task's input requests, a task that still waits for input must keep listing its still-outstanding requests. A superseded request need not stay listed: if an unanswered key is gone and a new key is listed, the check reports not applicable. |
 | `tasks-listen-no-progress-or-log` | `lifecycle` | On the extension wire, a `subscriptions/listen` stream opened for a task must carry no `notifications/progress` or `notifications/message`. |
 
 <Note>
@@ -144,6 +144,16 @@ A run reports one of three outcomes, and `passed` is `true` only for the first:
 | `passed` | `0` | Every selected check either ran and passed, or does not apply to this server. |
 | `failed` | `1` | At least one check found a violation. |
 | `incomplete` | `3` | Nothing failed, but at least one selected check could not be run, so the run does not establish conformance. |
+
+<Note>
+  Eight checks are unscored: `tasks-created-task-readable`,
+  `tasks-get-status-valid`, `tasks-input-requests-complete`,
+  `tasks-input-request-key-not-reused`, `tasks-input-request-key-one-request`,
+  `tasks-input-request-keys-unique`, `tasks-partial-update-keeps-unanswered`
+  and `tasks-listen-no-progress-or-log`. They run and show their grades, but
+  their grades do not set the run's `outcome` or exit code. A run that selects
+  only unscored checks is `incomplete` (exit code `3`).
+</Note>
 
 Every skipped check says which kind of skip it is in `skipReason`:
 

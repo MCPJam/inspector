@@ -27,6 +27,7 @@ import {
   type ServedExtensionTasksFixture,
   type TaskPhase,
 } from "../support/extension-tasks-fixture.js";
+import { serveLegacyTasksFixture } from "../support/legacy-tasks-fixture.js";
 
 const ID = "tasks-listen-no-progress-or-log" as MCPTasksCheckId;
 const LOG = {
@@ -215,6 +216,22 @@ describe("tasks-listen-no-progress-or-log", () => {
       "does not declare the tasks extension"
     );
     expect(listens(fixture)).toEqual([]);
+  });
+
+  it("skips a 2025-11-25 tasks server without making a task", async () => {
+    const fixture = await serveLegacyTasksFixture();
+    closers.push(fixture.close);
+    const entry = await grade(fixture.url, {
+      mcpProtocolVersion: "2025-11-25",
+      toolName: undefined,
+    });
+    expect([entry.status, entry.skipReason]).toEqual([
+      "skipped",
+      "not-applicable",
+    ]);
+    expect(
+      fixture.received.filter((request) => request.method === "tools/call")
+    ).toEqual([]);
   });
 
   it("skips when the acknowledgment leaves the task id out", async () => {

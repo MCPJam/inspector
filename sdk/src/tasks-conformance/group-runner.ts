@@ -74,6 +74,7 @@ import {
 import { notApplicableOnPinnedVersion } from "./extension-only-checks.js";
 import { runReadChecks } from "./read-checks.js";
 import { runMutationChecks } from "./mutation-checks.js";
+import { listenCheckApplies } from "./listen-stream-check.js";
 import {
   CREATED_TASK_READABLE_ID,
   createdTaskReadableResult,
@@ -279,7 +280,10 @@ export class TaskGroupRunner extends TaskOperations {
 
           const needsTask = [...selected].some(
             (id) =>
-              isTasksToolCheck(id) && id !== "tasks-undeclared-creation-refused"
+              isTasksToolCheck(id) &&
+              id !== "tasks-undeclared-creation-refused" &&
+              (id !== "tasks-listen-no-progress-or-log" ||
+                listenCheckApplies(wire))
           );
           if (needsTask && wire !== "none" && probeTool) {
             const sentBefore = sent.length;

@@ -222,6 +222,8 @@ The current runner checks:
 7. `_meta.ui.csp`, `permissions`, `domain`, and `prefersBorder` use valid shapes.
 8. UI tools named in `fixtures.toolCalls` return at least one `content` item.
 
+Item 8 is `ui-tool-result-content-present`, and it is unscored. Its result shows in `checks`, but it does not change `outcome` or `passed`: if it fails, the run can still be `"passed"`. A run that selects only this check is `"incomplete"`.
+
 ## Notes
 
 - The runner always advertises the MCP Apps UI extension capability so servers do not hide their MCP Apps surface when custom `clientCapabilities` are supplied.

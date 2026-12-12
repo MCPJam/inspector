@@ -39,7 +39,10 @@ import {
   type MCPTasksToolCheckId,
   type McpProtocolVersion,
 } from "@mcpjam/sdk/browser";
-import { uiToolResultCheckRuns } from "./conformance-apps-probe";
+import {
+  appsRunOptions,
+  uiToolResultCheckRuns,
+} from "./conformance-apps-probe";
 import {
   INPUT_REQUEST_KEYS_CHECK,
   MISSING_NAME_HEADER_ERROR_CODE_CHECK,
@@ -882,6 +885,11 @@ export function conformanceSuiteConfigs(
   );
   const { checkIds, readinessIds, probes, promptOverrides } =
     protocolRunOptions(settings.probes, selection, pin);
+  const apps = appsRunOptions(
+    settings.probes.uiToolResultProbe,
+    selection?.apps,
+    pin,
+  );
   return {
     selection,
     protocol: protocolSdkFields({
@@ -890,7 +898,13 @@ export function conformanceSuiteConfigs(
       promptOverrides,
       ...protocolProbeFields(probes),
     }),
-    apps: selection?.apps ? { checkIds: selection.apps } : {},
+    // The UI tool is a fixture to the SDK, as an Apps run request makes it.
+    apps: {
+      ...(apps.checkIds ? { checkIds: apps.checkIds } : {}),
+      ...(apps.uiToolResultProbe
+        ? { fixtures: { toolCalls: [apps.uiToolResultProbe] } }
+        : {}),
+    },
     tasks: tasksSdkFields(tasksRunOptions(settings.probes, selection)),
   };
 }

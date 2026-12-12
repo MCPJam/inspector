@@ -367,6 +367,19 @@ function createStdioServer(
   };
 }
 
+/**
+ * jsdom checks every element against each style rule when getComputedStyle
+ * runs, which Testing Library does for every role query. Its selector engine
+ * keeps the elements an `:nth-child` rule looked at, and sonner's styles have
+ * twelve such rules, so each test's DOM stayed in memory until the file ended.
+ * No test here reads a toast's style.
+ */
+function dropSonnerStyles() {
+  for (const style of document.head.querySelectorAll("style")) {
+    if (style.textContent?.includes("[data-sonner-toaster]")) style.remove();
+  }
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   enabledFlags.clear();
@@ -374,6 +387,7 @@ beforeEach(() => {
   enabledFlags.add("conformance-tasks-update-check");
   window.localStorage.clear();
   window.sessionStorage.clear();
+  dropSonnerStyles();
 });
 
 describe("ConformanceTab", () => {
