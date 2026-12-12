@@ -343,7 +343,7 @@ test.describe("OAuth Debugger e2e", () => {
 
       await checkWarning(
         "request_without_token",
-        "This server uses HTTP.",
+        "OAuth traffic on this server uses HTTP.",
         "draft-ietf-oauth-v2-1-13#section-1.5"
       );
       await checkWarning(

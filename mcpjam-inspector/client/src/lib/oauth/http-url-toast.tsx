@@ -6,8 +6,8 @@ import { toast } from "@/lib/toast";
 
 const warnings = {
   server: {
-    title: "This server uses HTTP.",
-    description: "MCP requires OAuth traffic to go over HTTPS.",
+    title: "OAuth traffic on this server uses HTTP.",
+    description: "Use HTTPS to keep tokens private.",
     spec: "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-13#section-1.5",
   },
   resource: {

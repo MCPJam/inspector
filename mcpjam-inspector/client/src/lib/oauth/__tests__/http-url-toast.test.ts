@@ -115,25 +115,29 @@ describe("OAuth HTTP warnings", () => {
   it("shows each linked warning once, in order, even across repeated discoveries", () => {
     const expected = [
       [
-        "This server uses HTTP.",
+        "OAuth traffic on this server uses HTTP.",
+        "Use HTTPS to keep tokens private.",
         "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-13#section-1.5",
       ],
       [
         "The resource URL uses HTTP.",
+        "The MCP server’s resource field must use HTTPS.",
         "https://www.rfc-editor.org/rfc/rfc9728.html#section-1.2",
       ],
       [
         "The issuer URL uses HTTP.",
+        "The authorization server’s issuer field must use HTTPS.",
         "https://www.rfc-editor.org/rfc/rfc8414.html#section-2",
       ],
     ];
     showHttpWarnings(["server"]);
     showHttpWarnings(["server", "resource", "issuer"]);
-    for (const [index, [title, href]] of expected.entries()) {
+    for (const [index, [title, description, href]] of expected.entries()) {
       expect(toastWarning).toHaveBeenCalledTimes(index + 1);
       const [message, options] = toastWarning.mock.calls[index];
       expect(message).toBe(title);
       const { container } = render(options.description as ReactElement);
+      expect(container).toHaveTextContent(description);
       const link = within(container).getByRole("link", {
         name: "Read the spec",
       });
