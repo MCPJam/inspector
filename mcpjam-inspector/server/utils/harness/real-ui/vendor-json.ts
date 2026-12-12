@@ -6,7 +6,8 @@
  * browser), the browser opens the URL itself and the module reads the JSON
  * the browser shows, then goes back to the page it was on, whatever it read;
  * only a cookie-authenticated endpoint works that way, and only an answer
- * short enough for the browser's page text.
+ * that fits the page text the web-client transport asks for (400 KB; an
+ * older daemon gives 16 KB).
  */
 import { PageDriverError, type PageDriver } from "./page-driver.js";
 

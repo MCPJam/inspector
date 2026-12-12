@@ -185,6 +185,25 @@ describe('ChromiumDriver — observe {mode:"text"}', () => {
     ).toBeLessThanOrEqual(500);
   });
 
+  it("reads more text when a caller asks, never less than its own budget or past the ceiling", async () => {
+    const page = fakePage({ url: "https://x.test/", text: "z".repeat(450_000) });
+    const { context } = fakeContext({ pages: [page] });
+    const driver = new ChromiumDriver(context, { pageTextBytes: 500 });
+    await driver.execute(cmd({ kind: "navigate", url: "https://x.test/" }));
+    const bytes = async (textBytes?: number) => {
+      const res = await driver.execute(
+        cmd({ kind: "observe", mode: "text", ...(textBytes !== undefined ? { textBytes } : {}) }),
+      );
+      return new TextEncoder().encode((res.output as { text: string }).text).byteLength;
+    };
+    expect(await bytes(20_000)).toBeGreaterThan(19_000);
+    expect(await bytes(20_000)).toBeLessThanOrEqual(20_000);
+    expect(await bytes(10)).toBeLessThanOrEqual(500);
+    expect(await bytes(10)).toBeGreaterThan(400);
+    expect(await bytes(10_000_000)).toBeLessThanOrEqual(400_000);
+    expect(await bytes(10_000_000)).toBeGreaterThan(399_000);
+  });
+
   it("does not flag text that fit", async () => {
     const page = fakePage({ text: "short" });
     const { context } = fakeContext({ pages: [page] });
@@ -1084,6 +1103,15 @@ describe("ChromiumDriver — act verbs (W3)", () => {
         "fill:#email:a@b.c",
       ],
       [{ kind: "act", verb: "press", value: "Enter" }, "press:Enter"],
+      [
+        {
+          kind: "act",
+          verb: "press",
+          target: { selector: "#menu" },
+          value: "ArrowRight",
+        },
+        "press:#menu:ArrowRight",
+      ],
       [{ kind: "act", verb: "scroll" }, "scroll:0,600"],
       [{ kind: "act", verb: "scroll", value: "up" }, "scroll:0,-600"],
       [{ kind: "act", verb: "scroll", value: "250" }, "scroll:0,250"],
