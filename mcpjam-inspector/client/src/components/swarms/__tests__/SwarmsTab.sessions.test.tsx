@@ -585,6 +585,38 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
     expect(within(panel).queryByRole("region", { name: "Sessions in this run" })).toBeNull();
   });
 
+  it("shows metrics from the opened session's run after changing grouping", async () => {
+    additionalProjectSessions = [{
+      ...session,
+      id: "thread-other-run",
+      journeyRunId: "run-other",
+      firstMessagePreview: "another opening message",
+      conversation: { goal: "Review the other run" },
+    }];
+    render(
+      <SwarmsSessionsPanel
+        projectId="proj-1"
+        personas={[persona]}
+        personaRefId={null}
+        onPersonaRefIdChange={() => {}}
+      />,
+    );
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search by run name" }), {
+      target: { value: "Review the other run" },
+    });
+    fireEvent.click(screen.getByRole("combobox", { name: "Group sessions by" }));
+    fireEvent.click(await screen.findByRole("option", { name: "By session" }));
+    fireEvent.click(screen.getByRole("button", { name: /hello/i }));
+
+    const transcript = screen.getByTestId("viewer");
+    expect(transcript).toHaveAttribute("data-thread-id", "thread-xyz");
+    const expand = within(transcript).queryByRole("button", { name: "Show metric details" });
+    if (expand) fireEvent.click(expand);
+    expect(within(transcript).getByText(/14 sessions in scope/i)).toBeInTheDocument();
+    expect(within(transcript).queryByText(/31 sessions in scope/i)).toBeNull();
+  });
+
   it("opens the specific run named in a run-only deep link", async () => {
     openLinkedRun();
 

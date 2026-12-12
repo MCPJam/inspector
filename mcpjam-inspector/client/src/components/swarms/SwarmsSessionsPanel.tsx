@@ -314,10 +314,14 @@ export function SwarmsSessionsPanel({
       promote={row.projectId ? { projectId: row.projectId, canPromote: true } : undefined}
       headerTitle="Transcript"
       renderMetrics={(judge) => {
-        const runIds = runIdSet ? metricRunIds : activeRunMetricIds;
+        const runIds = runIdSet
+          ? metricRunIds
+          : row.journeyRunId
+            ? [row.journeyRunId]
+            : undefined;
         return (
           <ErrorBoundary fallback={<SwarmSessionsMetricStripView metrics={null} inline judge={judge} />}>
-            {runIds?.length || !byRun ? (
+            {runIds?.length ? (
               <SwarmSessionsMetricStrip
                 projectId={projectId}
                 personaRefId={personaRefId}
