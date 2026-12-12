@@ -50,6 +50,7 @@ export type OAuthConformanceCheckId =
   | "oauth_resource_metadata_challenge"
   | "oauth_as_metadata_status"
   | "oauth_as_endpoints_https"
+  | "oauth_resource_urls_https"
   | typeof OAUTH_AS_METADATA_JSON_OBJECT_CHECK_ID
   | typeof OAUTH_AS_METADATA_CONTENT_TYPE_CHECK_ID
   | typeof OAUTH_AS_METADATA_ISSUER_MATCH_CHECK_ID
@@ -197,6 +198,15 @@ export const CONFORMANCE_CHECK_METADATA: Record<
       "Check that the authorization server metadata URL and every endpoint it advertises use HTTPS.",
     teachableMoments: [
       "Serve authorization server metadata and all advertised authorization server endpoints over HTTPS.",
+    ],
+  },
+  oauth_resource_urls_https: {
+    title: "OAuth Check: MCP Server URLs Use HTTPS",
+    alwaysUnscored: true,
+    summary:
+      "Check that the MCP server URL, its protected resource metadata URL and the resource it advertises use HTTPS.",
+    teachableMoments: [
+      "Serve the MCP server and its protected resource metadata over HTTPS, and advertise an https resource.",
     ],
   },
   [OAUTH_AS_METADATA_JSON_OBJECT_CHECK_ID]: {

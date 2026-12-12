@@ -8,7 +8,8 @@
 // enforcement is the caller's job and differs by surface: the debugger warns
 // and continues (so users can observe real server behavior), while connect,
 // login rejects non-`valid` decisions, and conformance additionally requires
-// `rfc9728Compliant`.
+// `rfc9728Compliant`, except for a plain-http scheme, which it grades as a
+// separate check instead of stopping the flow.
 //
 // `status` is the interoperability/security taxonomy: a URN or fragment is
 // invalid metadata, and a well-formed URL on a different origin is
