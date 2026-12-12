@@ -1,6 +1,8 @@
 const MS_PER_HOUR = 60 * 60 * 1000;
 const MS_PER_DAY = 24 * MS_PER_HOUR;
 
+export const OUT_OF_CREDITS_LABEL = "Out of MCPJam credits";
+
 export const formatCreditResetText = (resetAt: number): string => {
   if (!resetAt || !Number.isFinite(resetAt)) return "resets daily";
   const diffMs = resetAt - Date.now();

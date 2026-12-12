@@ -16,6 +16,7 @@ import type { EvalSuite, EvalCase } from "../../evals/types";
 import { replaceRunModelSelection } from "../suite-run-inherited-model";
 import type { ModelSelection as SavedModelSelection } from "@mcpjam/sdk/browser";
 import type { ModelDefinition } from "@/shared/types";
+import { OUT_OF_CREDITS_MODEL_REASON } from "@/components/chat-v2/shared/available-models";
 const {
   ensure,
   query,
@@ -100,6 +101,7 @@ vi.mock("@/hooks/use-available-models", () => ({
     pending: availableModels.pending,
     requireOrgKeys: availableModels.strict,
     modelSelectionsSupported: availableModels.strict,
+    creditOrganizationId: "org-eval",
   }),
 }));
 vi.mock("@/hooks/use-hosted-org-model-config", async (original) => ({
@@ -689,6 +691,38 @@ it("stops preflighting a saved pairing once it is deselected", () => {
   // The matrix stub keeps only "opus" on this client.
   fireEvent.click(screen.getByRole("button", { name: "Change model" }));
   expect(asked()).toEqual(["env-opus"]);
+});
+
+it("allows a replacement model to run when the saved model is out of credits", () => {
+  const savedModelId = "anthropic/claude-haiku-5.5";
+  availableModels.value = [
+    {
+      id: savedModelId,
+      name: "Haiku",
+      provider: "anthropic",
+      hosted: true,
+      disabledReason: OUT_OF_CREDITS_MODEL_REASON,
+    },
+    { id: "opus", name: "Opus", provider: "ollama", hosted: false },
+  ];
+  render(
+    <SuiteRunReview
+      projectId="project"
+      suite={suite}
+      cases={cases}
+      environments={[{ ...environments[0], modelId: savedModelId }]}
+      hostNamesById={new Map()}
+      onStart={vi.fn()}
+      onClose={vi.fn()}
+      disabledReason="Out of MCPJam credits · resets in 1h"
+    />,
+  );
+  const start = screen.getByRole("button", { name: "Start run" });
+  expect(start).toBeDisabled();
+  expect(screen.getByRole("button", { name: "See credit options" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Change model" }));
+  expect(start).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "See credit options" })).toBeNull();
 });
 
 it("resolves changed combinations only at launch without modifying the suite", async () => {

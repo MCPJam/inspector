@@ -78,6 +78,7 @@ export type RunPreflight = {
 } & AccountPreflight;
 
 export type RunPreflightState = RunPreflight & {
+  organizationId?: string;
   /** Every model the launch runs is out of MCPJam credits: why it cannot start. */
   outOfCreditsReason?: string | null;
   /** The same answer for only the environments picked in the sheet. */
@@ -483,6 +484,7 @@ export function useSuiteRunPreflight({
     availableModels,
     modelSelectionsSupported,
     outOfCreditsReason,
+    creditOrganizationId,
     pending: modelsPending,
   } = useAvailableModels({
     projectId,
@@ -574,6 +576,7 @@ export function useSuiteRunPreflight({
     orgModelsLoading,
     ...accounts,
     ...environmentServerNames,
+    organizationId: creditOrganizationId,
     outOfCreditsReason: creditsReasonFor(targets.models),
     // Planned cells are already what launches; otherwise the sheet picks
     // environments, and only theirs count.
