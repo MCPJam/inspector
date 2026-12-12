@@ -42,6 +42,7 @@ import type {
 import type { EvalStepStatus } from "@/shared/eval-stream-events";
 import { RenderObservationCard } from "./browser-artifacts-view";
 import { EVAL_WARN_BADGE_STRONG_CLASS } from "./constants";
+import { ROLE_LEGEND } from "./suite-scorer-table-model";
 import { ArtifactImage } from "@/components/ui/artifact-image";
 import {
   StepPromptEvidence,
@@ -502,7 +503,14 @@ export function StepReplayView({
             </div>
             {presentation === "scorecard" && isAdvisoryAssert(step) ? (
               <div className="px-3 pb-1 pl-9">
-                <span className={cn("rounded px-1.5 py-0.5 text-[10px] font-semibold", EVAL_WARN_BADGE_STRONG_CLASS)}>Advisory</span>
+                <span
+                  className={cn(
+                    "rounded px-1.5 py-0.5 text-[10px] font-semibold",
+                    EVAL_WARN_BADGE_STRONG_CLASS,
+                  )}
+                >
+                  {ROLE_LEGEND.advisory.label}
+                </span>
               </div>
             ) : null}
             {presentation === "scorecard" && (tone === "fail" || tone === "skipped") && reasonByStep.get(step.id) ? (
@@ -589,7 +597,7 @@ function StepsVerdictHeader({
       {warned > 0 ? (
         <span className={cn("text-xs", EVAL_WARN_BADGE_STRONG_CLASS)}>
           {checkTotal > 0 ? " · " : ""}
-          {warned} advisory
+          {warned} {ROLE_LEGEND.advisory.label}
         </span>
       ) : null}
     </div>

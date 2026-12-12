@@ -60,7 +60,7 @@ describe("Scorecard report", () => {
         />
       </ul>,
     );
-    expect(screen.getByText("Missed · advisory")).toBeVisible();
+    expect(screen.getByText("Missed · Report only")).toBeVisible();
     expect(screen.getByText("No observation recorded.")).toBeVisible();
     expect(screen.queryByText("No reason recorded.")).toBeNull();
   });

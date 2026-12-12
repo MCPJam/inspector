@@ -151,7 +151,7 @@ describe("code evaluator rows on the scorecard", () => {
     expect(
       screen.getByText("unresolved, left out of the pass rate"),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/required evaluators passed/)).toBeNull();
+    expect(screen.queryByText(/passed · Must pass/)).toBeNull();
     const ledger = row("Totals match the ledger");
     expect(ledger).toHaveTextContent("Stopped at its time limit.");
     expect(ledger).toHaveTextContent("Not counted as a failure.");
@@ -170,7 +170,7 @@ describe("code evaluator rows on the scorecard", () => {
     );
     // An Advisory error leaves the count alone.
     expect(
-      screen.getByText("1 / 1 required evaluators passed"),
+      screen.getByText("1 / 1 passed · Must pass"),
     ).toBeInTheDocument();
   });
 
@@ -181,7 +181,7 @@ describe("code evaluator rows on the scorecard", () => {
     });
     renderScores([low]);
     expect(
-      screen.getByText("0 / 1 required evaluators passed"),
+      screen.getByText("0 / 1 passed · Must pass"),
     ).toBeInTheDocument();
     expect(row("Invoice totals add up").className).toContain(
       "border-destructive",

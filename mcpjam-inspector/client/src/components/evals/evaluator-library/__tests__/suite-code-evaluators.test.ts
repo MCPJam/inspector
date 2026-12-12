@@ -107,7 +107,7 @@ describe("Required", () => {
   it("is offered only at enforce, with the reason otherwise", () => {
     expect(requiredRoleRefusal("enforce")).toBeUndefined();
     expect(requiredRoleRefusal("dual_write")).toBe(
-      "Required needs this suite's grading set to Enforce. Until it is, this evaluator can only be Advisory.",
+      "This suite’s grading settings don’t let code evaluators fail an iteration. Choose Report only.",
     );
   });
 });
@@ -128,7 +128,7 @@ describe("codeEvaluatorRunRefusal", () => {
         evaluators: [evaluator({ role: "required" })],
         gradingMode: "dual_write",
       }),
-    ).toMatch(/^Make each Required code evaluator Advisory to run this suite\./);
+    ).toMatch(/^Choose Report only for each Must pass code evaluator/);
     expect(
       codeEvaluatorRunRefusal({
         evaluators: [evaluator({ role: "required" })],

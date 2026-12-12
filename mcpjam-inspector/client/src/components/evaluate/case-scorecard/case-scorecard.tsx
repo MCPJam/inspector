@@ -13,7 +13,6 @@ import type { Predicate } from "@/shared/eval-matching";
 import { blankPredicate } from "@/shared/predicate-kinds";
 import { PASS_OR_FAIL_HINT } from "@/components/evals/suite-pass-or-fail-section";
 import { SuiteScorerLibraryMenu } from "@/components/evals/suite-scorer-library-menu";
-import { ROLE_LEGEND } from "@/components/evals/suite-scorer-table-model";
 import type { SimpleCaseOverlay } from "../simple-case/status-dot";
 import type {
   CaseKind,
@@ -28,11 +27,6 @@ import { ScorecardGroupSection } from "./scorecard-group";
 import { ScorecardRowView } from "./scorecard-row";
 import { RouteRow, type ToolCatalogStatus } from "./route-row";
 import { JudgeBlock } from "./judge-block";
-
-const legendMeaning = (role: keyof typeof ROLE_LEGEND) =>
-  ROLE_LEGEND[role].meaning.toLowerCase().replace(/\.$/, "");
-
-export const ROLE_LEGEND_LINE = `Required ${legendMeaning("required")} · Advisory ${legendMeaning("advisory")}`;
 
 export function CaseScorecard({
   input,

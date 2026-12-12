@@ -12,6 +12,7 @@ import {
 import { cn } from "@/lib/utils";
 import { RoleSegmentGroup } from "@/components/evals/scorer-role-control";
 import {
+  ROLE_LEGEND,
   roleOfPredicate,
   withPredicateRole,
 } from "@/components/evals/suite-scorer-table-model";
@@ -65,11 +66,8 @@ export const ScopeChip = ({ suite }: { suite?: boolean }) =>
   );
 
 export const NonBlockingChip = () => (
-  <StepChip
-    tone="outline"
-    title="Shown on the result. Never fails the iteration."
-  >
-    Advisory
+  <StepChip tone="outline" title={ROLE_LEGEND.advisory.meaning}>
+    {ROLE_LEGEND.advisory.label}
   </StepChip>
 );
 
@@ -149,7 +147,7 @@ export function StepMenu({
   );
 }
 
-/** "If this misses": the shared Required / Advisory switch. */
+/** "If this misses": the shared evaluator role switch. */
 export function RoleControl({
   predicate,
   onChange,
