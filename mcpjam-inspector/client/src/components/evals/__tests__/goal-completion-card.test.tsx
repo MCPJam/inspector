@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
@@ -13,9 +13,16 @@ vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 
 const selectedRun = vi.hoisted(() => vi.fn());
 vi.mock("../use-selected-run", () => ({ useSelectedRun: selectedRun }));
-vi.mock("../use-goal-completion", () => ({
-  useGoalCompletion: () => ({ failedGeneration: true }),
+const requestGoalCompletion = vi.hoisted(() => vi.fn());
+vi.mock("convex/react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("convex/react")>()),
+  useMutation: () => requestGoalCompletion,
 }));
+
+beforeEach(() => {
+  selectedRun.mockReset();
+  requestGoalCompletion.mockReset();
+});
 
 // Whether the deployment stores saved selections. Most tests run against one
 // that does; one test flips it to prove the card falls back to the bare id.
@@ -471,6 +478,14 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
     provider: "anthropic",
     hosted: true,
   };
+  const orgJudge: ModelDefinition = {
+    id: "claude-sonnet-4-5",
+    name: "Claude Sonnet 4.5",
+    provider: "anthropic",
+    hosted: false,
+    orgProvider: { providerKey: "anthropic", id: "orgprov_anthropic" },
+    judgeEligible: true,
+  };
   const ineligibleHosted: ModelDefinition = {
     id: "openai/gpt-5-mini",
     name: "GPT-5 Mini",
@@ -666,14 +681,6 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
   it("explains the refusal and retries with the chosen organization judge", async () => {
     const user = userEvent.setup();
     const onRun = vi.fn();
-    const orgJudge: ModelDefinition = {
-      id: "claude-sonnet-4-5",
-      name: "Claude Sonnet 4.5",
-      provider: "anthropic",
-      hosted: false,
-      orgProvider: { providerKey: "anthropic", id: "orgprov_anthropic" },
-      judgeEligible: true,
-    };
     render(
       <GoalCompletionCard
         {...baseProps}
@@ -728,22 +735,88 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
     );
   });
 
-  it("shows a replacement request error instead of the saved refusal guidance", () => {
-    const error = "The judge request failed. Try again.";
-    render(
-      <GoalCompletionCard
-        {...baseProps}
-        requireOrgKeys
-        failedGeneration
-        error={error}
-        run={makeRun({
-          goalCompletionStatus: "failed",
-          goalCompletionErrorCode: "org_keys_required",
-        })}
-      />,
+  it.each(["spend refusal", "redacted server error"])("shows a %s without hiding the selected judge", async (failure) => {
+    const user = userEvent.setup();
+    const budgetMessage =
+      "This organization's spend budget is reached. An owner or admin can raise it in Organization → Budget.";
+    const isSpendRefusal = failure === "spend refusal";
+    const message = isSpendRefusal
+      ? budgetMessage
+      : "Couldn't request grading. Try again.";
+    const run = makeRun({
+      goalCompletionStatus: "failed",
+      goalCompletionErrorCode: "org_keys_required",
+    });
+    selectedRun.mockReturnValue({ run });
+    const serverError = new Error(
+      "[CONVEX M(goalCompletion:requestGoalCompletion)] [Request ID: deadbeef12345678] Server Error\n  Called by client",
     );
-    expect(screen.getByText(error)).toBeVisible();
-    expect(screen.queryByText(/Grading needs an organization judge model/)).toBeNull();
+    requestGoalCompletion.mockRejectedValueOnce(
+      isSpendRefusal
+        ? Object.assign(serverError, {
+            data: {
+              code: "ORGANIZATION_SPEND_BUDGET_REACHED",
+              message: budgetMessage,
+            },
+          })
+        : serverError,
+    );
+    const card = () => (
+      <SavedRunJudgeRecovery
+        run={run}
+        iterations={baseProps.iterations}
+        availableModels={[orgJudge]}
+        requireOrgKeys
+      />
+    );
+    const { rerender } = render(card());
+    const picker = screen.getByRole("button", { name: "Judge model" });
+    await user.click(picker);
+    await user.click(screen.getByRole("option", { name: /Claude Sonnet 4.5/ }));
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(screen.getByText("Not started")).toBeVisible();
+    expect(picker).toBeVisible();
+    expect(picker).toHaveTextContent(/sonnet/i);
+    expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
+    expect(
+      screen.queryByText(/Grading needs an organization judge model/),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Server Error/)).not.toBeInTheDocument();
+
+    selectedRun.mockReturnValue({
+      run: { ...run, goalCompletionStatus: "pending" },
+    });
+    rerender(card());
+    expect(screen.getByText("Grading…")).toBeVisible();
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
+
+    selectedRun.mockReturnValue({
+      run: {
+        ...run,
+        goalCompletionStatus: "completed",
+        goalCompletionErrorCode: undefined,
+        goalCompletion: {
+          generatedAt: 100,
+          modelUsed: "anthropic/claude-sonnet-4.5",
+          threshold: 0.7,
+          cases: [
+            {
+              caseKey: "ck-1",
+              score: 1,
+              passed: true,
+              reason: "Returned the forecast.",
+              rubricHits: [],
+            },
+          ],
+        },
+      },
+    });
+    rerender(card());
+    expect(screen.getByText("1/1 meet goal (advisory)")).toBeVisible();
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
+    expect(screen.queryByText("Not started")).not.toBeInTheDocument();
   });
 
   it("requires a new run rather than offering to regrade a finalized required judge", () => {
