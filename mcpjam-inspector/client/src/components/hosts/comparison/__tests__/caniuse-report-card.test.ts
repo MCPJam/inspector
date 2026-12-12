@@ -1,10 +1,14 @@
-import { bundledHostCompatCatalog } from "@mcpjam/sdk/host-compat";
+import {
+  bundledHostCompatCatalog,
+  type ExtensionProbeResult,
+} from "@mcpjam/sdk/host-compat";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hostConfigField } from "@/lib/host-config-field-schema";
 import {
   capabilityCoverage,
   type CapabilityCoverage,
 } from "../caniuse-coverage";
+import { CANIUSE_EXTENSION_FIELDS } from "../caniuse-extension-probes";
 import { drawCaniuseReportCard } from "../caniuse-report-card";
 import { buildPresetCompareEntries } from "../host-compare-presets";
 
@@ -187,6 +191,28 @@ describe("caniuse report card", () => {
       coverage.probedRows.some(({ status }) => status === "supported" || status === "partial"),
     ).toBe(false);
     expect(await cardText(coverage)).toContain("Claude");
+  });
+
+  it("features the beta clients when every result is beta", async () => {
+    const [tasks] = CANIUSE_EXTENSION_FIELDS;
+    const beta: ExtensionProbeResult = {
+      extension: "tasks",
+      specRevision: "modelcontextprotocol/modelcontextprotocol@abc1234",
+      client: null,
+      advertised: true,
+      checks: [],
+      level: "beta",
+      deviations: [],
+      betaFlag: "Labs",
+      testedAt: "2026-12-08T12:00:00.000Z",
+      runUrl: null,
+    };
+    const claude = clients.find(({ hostId }) => hostId === "preset:claude")!;
+    const coverage = capabilityCoverage(tasks, [
+      { ...claude, config: { ...claude.config, extensionProbeResults: [beta] } },
+    ]);
+    const labels = await cardText(coverage, "Tasks", "");
+    expect(labels).toEqual(expect.arrayContaining(["0%", "Behind a flag", "Claude"]));
   });
 
   it("keeps an unmeasured capability distinct from measured zero support", async () => {

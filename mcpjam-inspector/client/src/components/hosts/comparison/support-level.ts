@@ -241,13 +241,23 @@ export function computeVisibleFieldIds(args: {
   divergingOnly: boolean;
   supportFilter: SupportFilterMode;
   searchQuery: string;
+  /**
+   * The row a `?capability=` link restored. It is shown alone when it passes
+   * the other filters, so "Events" doesn't also pull in Event delivery; a
+   * typed query, or a restored row the filters hide, matches as free text.
+   */
+  capabilityFieldId?: string | null;
 }): Set<string> {
   const q = args.searchQuery.trim().toLowerCase();
+  const passing = (args.fields ?? HOST_CONFIG_FIELDS).filter(
+    (field) =>
+      (!args.divergingOnly || fieldDiverges(field, args.configs)) &&
+      rowPassesSupportFilter(field, args.configs, args.supportFilter),
+  );
+  const restored = passing.find(({ id }) => id === args.capabilityFieldId);
+  if (restored) return new Set([restored.id]);
   const set = new Set<string>();
-  for (const field of args.fields ?? HOST_CONFIG_FIELDS) {
-    if (args.divergingOnly && !fieldDiverges(field, args.configs)) continue;
-    if (!rowPassesSupportFilter(field, args.configs, args.supportFilter))
-      continue;
+  for (const field of passing) {
     if (!fieldMatchesQuery(field, q)) continue;
     set.add(field.id);
   }

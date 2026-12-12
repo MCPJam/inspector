@@ -137,6 +137,8 @@ describe("CaniuseCapabilityPage", () => {
       screen.queryByRole("region", { name: "Not supported" }),
     ).not.toBeInTheDocument();
     expect(screen.getByText(/No probe runs yet/)).toBeVisible();
+    expect(screen.queryAllByLabelText(/Last checked/)).toHaveLength(0);
+    expect(screen.getAllByLabelText(/No probe run yet/).length).toBeGreaterThan(0);
   });
 
   it("shows Tasks without claiming any published results", () => {

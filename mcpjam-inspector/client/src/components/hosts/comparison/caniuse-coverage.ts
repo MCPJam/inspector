@@ -89,9 +89,12 @@ export function capabilityCoverage(
     evidence: "evidence" in row ? row.evidence : null,
   }));
   // Provenance identifies clients we've probed. An individual capability
-  // can still have no published result for a client in that cohort.
+  // can still have no published result for a client in that cohort. An
+  // extension row also counts any client with its own probe result, whatever
+  // the catalog provenance of the rest of its profile.
   const probedRows = rows.filter(
-    ({ subject }) =>
+    ({ subject, evidence }) =>
+      evidence !== null ||
       (subject.config as HostConfigDtoWithCatalogFacts).provenance === "probe",
   );
   const probed = probedRows.length;
@@ -105,6 +108,8 @@ export function capabilityCoverage(
     published,
     unpublished: probed - published,
     protocolVersion: field.id === PROTOCOL ? slice || "" : null,
+    /** Results come from per-client extension probe runs, not the catalog. */
+    extensionProbe: field.kind.kind === "extension-probe",
     reporting,
     eventsMode,
     score: published ? Math.round((full / probed) * 100) : null,

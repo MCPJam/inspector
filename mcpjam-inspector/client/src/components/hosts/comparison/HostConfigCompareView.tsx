@@ -136,31 +136,9 @@ function sameStringArray(a: ReadonlyArray<string>, b: ReadonlyArray<string>) {
   return a.length === b.length && a.every((value, index) => value === b[index]);
 }
 
-function normalizeSearchParamValue(value: string): string {
-  return value.trim().toLowerCase();
-}
-
-function capabilityForSearchQuery(
-  query: string,
-  fields: ReadonlyArray<HostConfigFieldDef>
-) {
-  const normalized = normalizeSearchParamValue(query);
-  if (!normalized) return null;
-
-  for (const field of fields) {
-    const capability = getCaniuseCapabilityForField(field);
-    if (!capability) continue;
-    const shortFieldId = field.id.replace(/^capabilities\./, "");
-    const exactMatches = [
-      field.label,
-      capability.slug,
-      field.id,
-      shortFieldId,
-    ].map(normalizeSearchParamValue);
-    if (exactMatches.includes(normalized)) return capability;
-  }
-
-  return null;
+/** The row a `?capability=` link names, shown alone until the user types. */
+export function capabilityFieldIdFromParams(searchParams: URLSearchParams) {
+  return getCaniuseCapabilityBySlug(searchParams.get(CAPABILITY_QUERY_PARAM))?.field.id ?? null;
 }
 
 export function fieldSearchQueryFromParams(searchParams: URLSearchParams): string {
@@ -171,23 +149,23 @@ export function fieldSearchQueryFromParams(searchParams: URLSearchParams): strin
   return searchParams.get(SEARCH_QUERY_PARAM) ?? "";
 }
 
+/**
+ * `?capability=` names one row, so only a row restored from such a link
+ * writes it; every typed search, even an exact name, is `?q=`.
+ */
 function writeFieldSearchParams(
   next: URLSearchParams,
   query: string,
-  fields: ReadonlyArray<HostConfigFieldDef>
+  fields: ReadonlyArray<HostConfigFieldDef>,
+  capabilityFieldId: string | null
 ) {
   const trimmed = query.trim();
   next.delete(CAPABILITY_QUERY_PARAM);
   next.delete(SEARCH_QUERY_PARAM);
-  if (!trimmed) return;
-
-  const capability = capabilityForSearchQuery(trimmed, fields);
-  if (capability) {
-    next.set(CAPABILITY_QUERY_PARAM, capability.slug);
-    return;
-  }
-
-  next.set(SEARCH_QUERY_PARAM, trimmed);
+  const restored = fields.find(({ id }) => id === capabilityFieldId);
+  const capability = restored ? getCaniuseCapabilityForField(restored) : null;
+  if (capability) next.set(CAPABILITY_QUERY_PARAM, capability.slug);
+  else if (trimmed) next.set(SEARCH_QUERY_PARAM, trimmed);
 }
 
 /**
@@ -200,17 +178,13 @@ export function buildShareComparisonUrl(
   hostIds: ReadonlyArray<string>,
   query: string,
   fields: ReadonlyArray<HostConfigFieldDef>,
-  preserveQuery: boolean
+  capabilityFieldId: string | null = null
 ): string {
   const params = new URLSearchParams();
   if (hostIds.length > 0) {
     params.set(HOSTS_QUERY_PARAM, hostIds.join(","));
   }
-  if (preserveQuery) {
-    if (query) params.set(SEARCH_QUERY_PARAM, query);
-  } else {
-    writeFieldSearchParams(params, query, fields);
-  }
+  writeFieldSearchParams(params, query, fields, capabilityFieldId);
   const search = params.toString();
   if (typeof window === "undefined") {
     return search ? `?${search}` : "";
@@ -363,6 +337,12 @@ export function HostConfigCompareView({
   const [fieldSearchQuery, setFieldSearchQuery] = useState(() =>
     fieldSearchQueryFromParams(searchParams)
   );
+  const [capabilityFieldId, setCapabilityFieldId] = useState(() =>
+    capabilityFieldIdFromParams(searchParams)
+  );
+  const fieldSearchQueryRef = useRef(fieldSearchQuery);
+  // The URL this view last wrote, so reading it back restores nothing.
+  const writtenSearchParamsRef = useRef<string | null>(null);
   const [viewMode, setViewMode] = useState<CompareViewMode>(() =>
     getInitialCompareViewMode()
   );
@@ -417,11 +397,22 @@ export function HostConfigCompareView({
   }, [presetOnly]);
 
   useEffect(() => {
+    // Typing writes the URL too; only a navigation changes the query here.
+    const written = writtenSearchParamsRef.current;
+    writtenSearchParamsRef.current = null;
+    if (searchParams.toString() === written) return;
+    // `?q=Message` and `?capability=…-message` share text but not the row.
+    setCapabilityFieldId(capabilityFieldIdFromParams(searchParams));
     const nextQuery = fieldSearchQueryFromParams(searchParams);
-    setFieldSearchQuery((previous) =>
-      previous === nextQuery ? previous : nextQuery
-    );
+    if (nextQuery === fieldSearchQueryRef.current) return;
+    fieldSearchQueryRef.current = nextQuery;
+    setFieldSearchQuery(nextQuery);
   }, [searchParams]);
+  const handleFieldSearchQueryChange = useCallback((query: string) => {
+    fieldSearchQueryRef.current = query;
+    setCapabilityFieldId(null);
+    setFieldSearchQuery(query);
+  }, []);
 
   useEffect(() => {
     if (!presetOnly && !projectId) return;
@@ -491,10 +482,12 @@ export function HostConfigCompareView({
       next.set(HOSTS_QUERY_PARAM, selectedHostIds.join(","));
     }
 
-    writeFieldSearchParams(next, fieldSearchQuery, compareFields);
+    writeFieldSearchParams(next, fieldSearchQuery, compareFields, capabilityFieldId);
     if (next.toString() === searchParams.toString()) return;
+    writtenSearchParamsRef.current = next.toString();
     setSearchParams(next, { replace: true });
   }, [
+    capabilityFieldId,
     compareFields,
     fieldSearchQuery,
     selectedHostIds,
@@ -606,6 +599,8 @@ export function HostConfigCompareView({
   }, []);
 
   const handleResetCompareView = useCallback(() => {
+    fieldSearchQueryRef.current = "";
+    setCapabilityFieldId(null);
     setFieldSearchQuery("");
     setSupportFilter("all");
   }, []);
@@ -707,7 +702,7 @@ export function HostConfigCompareView({
           <>
             <CompareSearchBar
               query={fieldSearchQuery}
-              onQueryChange={setFieldSearchQuery}
+              onQueryChange={handleFieldSearchQueryChange}
               fields={compareFields}
               mobileOptimized={presetOnly}
               onReset={handleResetCompareView}
@@ -724,6 +719,7 @@ export function HostConfigCompareView({
                       selectedHostIds={selectedHostIds}
                       searchQuery={fieldSearchQuery}
                       fields={compareFields}
+                      capabilityFieldId={capabilityFieldId}
                     />
                     <ThemeToggleButton />
                   </div>
@@ -791,6 +787,7 @@ export function HostConfigCompareView({
                       divergingOnly={divergingOnly}
                       supportFilter={effectiveSupportFilter}
                       searchQuery={fieldSearchQuery}
+                      capabilityFieldId={capabilityFieldId}
                       showDescriptions={showDescriptions}
                       themeMode={themeMode}
                       mobileOptimized={presetOnly}
@@ -808,6 +805,7 @@ export function HostConfigCompareView({
                     divergingOnly={divergingOnly}
                     supportFilter={effectiveSupportFilter}
                     searchQuery={fieldSearchQuery}
+                    capabilityFieldId={capabilityFieldId}
                     themeMode={themeMode}
                     mobileOptimized={presetOnly}
                   />
@@ -1421,14 +1419,14 @@ export function ShareComparisonDialog({
   selectedHostIds,
   searchQuery,
   fields,
-  preserveQuery = false,
+  capabilityFieldId = null,
   copyOnShare = false,
   iconOnly = false,
 }: {
   selectedHostIds: ReadonlyArray<string>;
   searchQuery: string;
   fields: ReadonlyArray<HostConfigFieldDef>;
-  preserveQuery?: boolean;
+  capabilityFieldId?: string | null;
   copyOnShare?: boolean;
   iconOnly?: boolean;
 }) {
@@ -1437,8 +1435,9 @@ export function ShareComparisonDialog({
   const [tooltipOpen, setTooltipOpen] = useState(false);
 
   const shareUrl = useMemo(
-    () => buildShareComparisonUrl(selectedHostIds, searchQuery, fields, preserveQuery),
-    [selectedHostIds, searchQuery, fields, preserveQuery]
+    () =>
+      buildShareComparisonUrl(selectedHostIds, searchQuery, fields, capabilityFieldId),
+    [selectedHostIds, searchQuery, fields, capabilityFieldId]
   );
 
   const handleCopy = useCallback(async () => {

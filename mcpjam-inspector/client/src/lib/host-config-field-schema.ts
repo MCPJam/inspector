@@ -1478,8 +1478,17 @@ export function fieldDiverges(
   hosts: ReadonlyArray<HostConfigDtoV2>
 ): boolean {
   if (hosts.length < 2) return false;
-  const read = (cfg: HostConfigDtoV2) =>
-    stableStringify(comparable(field.read(cfg)));
+  const read = (cfg: HostConfigDtoV2) => {
+    const value = field.read(cfg);
+    // An extension cell shows only its level; each client's run behind it
+    // (date, checks, link) always differs, so it is not part of the fact.
+    if (field.kind.kind === "extension-probe") {
+      return value !== null && typeof value === "object" && "level" in value
+        ? String(value.level)
+        : "untested";
+    }
+    return stableStringify(comparable(value));
+  };
   const first = read(hosts[0]);
   for (let i = 1; i < hosts.length; i += 1) {
     if (read(hosts[i]) !== first) return true;

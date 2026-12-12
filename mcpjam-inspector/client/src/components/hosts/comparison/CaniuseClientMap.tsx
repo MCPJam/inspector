@@ -101,7 +101,8 @@ export function ClientMap({ coverage }: { coverage: CapabilityCoverage }) {
               {clients.map((client) => {
                 const badges = clientBadges(client, coverage);
                 const evidence = evidenceByHost.get(client.hostId);
-                // An extension row dates its own probe run, not the catalog.
+                // An extension row dates its own probe run, never the catalog:
+                // the catalog date says nothing about an untested extension.
                 const date = evidence
                   ? [
                       evidence.clientVersion
@@ -111,9 +112,11 @@ export function ClientMap({ coverage }: { coverage: CapabilityCoverage }) {
                     ]
                       .filter(Boolean)
                       .join(" · ")
-                  : client.verifiedAt
-                    ? `Last checked ${formatVerifiedAt(client.verifiedAt)}`
-                    : "No verification date";
+                  : coverage.extensionProbe
+                    ? "No probe run yet"
+                    : client.verifiedAt
+                      ? `Last checked ${formatVerifiedAt(client.verifiedAt)}`
+                      : "No verification date";
                 return (
                   <li key={client.hostId}>
                     <Tooltip

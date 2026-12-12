@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { HostConfigDtoV2 } from "@/lib/client-config-v2";
+import { CANIUSE_EXTENSION_FIELDS } from "../caniuse-extension-probes";
 import {
+  HOST_CONFIG_FIELDS,
   hostConfigField,
   type HostConfigFieldDef,
 } from "@/lib/host-config-field-schema";
@@ -298,6 +300,52 @@ describe("fieldMatchesQuery / computeVisibleFieldIds", () => {
     expect(narrowed.has("temperature")).toBe(true);
     expect(narrowed.has("modelId")).toBe(false);
     expect(narrowed.size).toBeLessThan(all.size);
+  });
+
+  describe("a row restored from ?capability=", () => {
+    const fields = [...HOST_CONFIG_FIELDS, ...CANIUSE_EXTENSION_FIELDS];
+    const visible = (args: {
+      searchQuery: string;
+      capabilityFieldId?: string | null;
+      divergingOnly?: boolean;
+    }) =>
+      computeVisibleFieldIds({
+        fields,
+        configs: [makeConfig(), makeConfig()],
+        divergingOnly: args.divergingOnly ?? false,
+        supportFilter: "all",
+        searchQuery: args.searchQuery,
+        capabilityFieldId: args.capabilityFieldId,
+      });
+
+    it.each([
+      ["Events", "extensions.events", "eventsDeliveryModes"],
+      ["Skills over MCP", "extensions.skills", "capabilities.skillsExtension"],
+    ])("shows only the %s row", (label, id, overlapping) => {
+      expect([...visible({ searchQuery: label, capabilityFieldId: id })]).toEqual([id]);
+      // The same text typed in the box still matches every row it names.
+      const typed = visible({ searchQuery: label });
+      expect(typed.has(id)).toBe(true);
+      expect(typed.has(overlapping)).toBe(true);
+    });
+
+    it("falls back to text matching when the filters hide the restored row", () => {
+      // Event delivery differs between the two clients; the Events extension
+      // row (no probe results on either) does not.
+      const delivery = {
+        ...hostConfigField("eventsDeliveryModes"),
+        read: (cfg: HostConfigDtoV2) => cfg.id,
+      };
+      const shown = computeVisibleFieldIds({
+        fields: [delivery, ...CANIUSE_EXTENSION_FIELDS],
+        configs: [makeConfig(), makeConfig({ id: "hc_other" })],
+        divergingOnly: true,
+        supportFilter: "all",
+        searchQuery: "Events",
+        capabilityFieldId: "extensions.events",
+      });
+      expect([...shown]).toEqual(["eventsDeliveryModes"]);
+    });
   });
 });
 
