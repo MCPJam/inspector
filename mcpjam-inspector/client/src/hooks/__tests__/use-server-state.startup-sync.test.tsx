@@ -162,7 +162,6 @@ function renderWithReducer(initialState: AppState) {
       currentUserId: null,
       isAuthLoading: false,
       isLoadingProjects: false,
-      useLocalFallback: true,
       effectiveProjects: appState.projects,
       effectiveActiveProjectId: appState.activeProjectId,
       activeProjectServersFlat: undefined,

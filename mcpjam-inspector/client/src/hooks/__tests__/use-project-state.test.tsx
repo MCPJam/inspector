@@ -1819,7 +1819,6 @@ describe("useProjectState automatic project creation", () => {
       });
     });
 
-    expect(result.current.useLocalFallback).toBe(false);
     expect(result.current.effectiveActiveProjectId).toBe("convex-project-a");
     expect(result.current.effectiveProjects["project-a"]).toBeUndefined();
     expect(result.current.effectiveProjects["convex-project-a"]).toBeDefined();
@@ -1884,6 +1883,51 @@ describe("useProjectState guest active project handling", () => {
     useOrganizationBillingStatusMock.mockImplementation(
       () => organizationBillingStatusState.value,
     );
+  });
+
+  it("waits for Convex, then provisions a guest project without an organization", async () => {
+    const appState = createAppState({
+      default: createSyntheticDefaultProject(),
+    });
+    projectQueryState.allProjects = undefined;
+    projectQueryState.projects = undefined;
+    projectQueryState.isLoading = true;
+
+    const { result, rerender } = renderUseProjectState({
+      appState,
+      hasOrganizations: false,
+      hasSignedInUser: false,
+      currentActorKey: "guest-abc",
+    });
+
+    expect(result.current.isLoadingRemoteProjects).toBe(true);
+    expect(result.current.effectiveProjects).toEqual({});
+    expect(ensureDefaultProjectMock).not.toHaveBeenCalled();
+
+    projectQueryState.allProjects = [];
+    projectQueryState.projects = [];
+    projectQueryState.isLoading = false;
+    await act(async () => rerender({}));
+
+    expect(ensureDefaultProjectMock).toHaveBeenCalledExactlyOnceWith({});
+
+    projectQueryState.projects = [
+      {
+        _id: "guest-project-id",
+        name: "Default",
+        ownerId: "guest-user",
+        servers: {},
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ];
+    projectQueryState.allProjects = projectQueryState.projects;
+    await act(async () => rerender({}));
+
+    expect(result.current.effectiveActiveProjectId).toBe("guest-project-id");
+    expect(Object.keys(result.current.effectiveProjects)).toEqual([
+      "guest-project-id",
+    ]);
   });
 
   it("ignores any pre-existing per-actor stored project id for guests", async () => {

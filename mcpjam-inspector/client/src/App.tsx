@@ -6226,9 +6226,8 @@ export default function App() {
    * `activeProjectId` is derived from the organization-FILTERED project map,
    * which does not contain a project in the org being moved to.
    *
-   * Local fallback is the exception, and the only reason the switch is not
-   * purely a navigation: a local id is a UUID, which `buildProjectPath` refuses
-   * to put in the canonical position, so no URL can name the project and state
+   * Local project creation is the exception: a local id is a UUID, which
+   * `buildProjectPath` refuses to put in the canonical position, so state
    * is the only thing that can select it. That selection has to happen INSIDE
    * `handleCreateProject`, atomically with the create — calling
    * `handleSwitchProject` afterwards does not work, because it validates the id
