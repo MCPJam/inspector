@@ -15,6 +15,7 @@ import { useState } from "react";
 import { ArrowUpRight } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@/lib/utils";
+import type { EvalRunDecisionChain } from "@mcpjam/sdk/contract";
 import {
   outcomeDotTone,
   outcomeLabel,
@@ -31,7 +32,25 @@ export type AffectedIterationRow = {
   /** Names the result where the eval outcome words don't fit, as for a report session. */
   resultLabel?: string;
   canOpen: boolean;
+  chain?: EvalRunDecisionChain;
 };
+
+/** The row for an iteration or session this page has not loaded. */
+export const unloadedRow = (
+  iterationId: string,
+  unit: "iteration" | "session" = "iteration",
+): AffectedIterationRow => ({
+  iterationId,
+  caseTitle:
+    unit === "session"
+      ? "Session not loaded on this page"
+      : "Iteration not loaded on this page",
+  iterationNumber: null,
+  client: null,
+  model: null,
+  result: "unknown",
+  canOpen: false,
+});
 
 const INITIAL = 5;
 
