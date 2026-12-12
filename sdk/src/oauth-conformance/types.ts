@@ -22,11 +22,8 @@ import type { OAuthStepInfo } from "../oauth/state-machines/shared/step-metadata
 // (the interactive debugger state machine never enters these states).
 
 export const OAUTH_TOKEN_VALIDATION_CHECK_ID = "oauth_token_validated_before_processing";
-/** S100. Its metadata entry is `alwaysUnscored` until a profile scores it. */
 export const OAUTH_AS_METADATA_JSON_OBJECT_CHECK_ID = "oauth_as_metadata_json_object";
-/** S099. Its metadata entry is `alwaysUnscored` until a profile scores it. */
 export const OAUTH_AS_METADATA_CONTENT_TYPE_CHECK_ID = "oauth_as_metadata_content_type";
-/** S103. Its metadata entry is `alwaysUnscored` until a profile scores it. */
 export const OAUTH_AS_METADATA_ISSUER_MATCH_CHECK_ID = "oauth_as_metadata_issuer_match";
 
 export type OAuthConformanceCheckId =
@@ -65,7 +62,7 @@ export type ConformanceStepId = OAuthFlowStep | OAuthConformanceCheckId;
 
 export const CONFORMANCE_CHECK_METADATA: Record<
   OAuthConformanceCheckId,
-  OAuthStepInfo & { alwaysUnscored?: true }
+  OAuthStepInfo
 > = {
   verify_profile_shape: {
     title: "Profile response",
@@ -150,20 +147,17 @@ export const CONFORMANCE_CHECK_METADATA: Record<
   },
   oauth_authorization_response_single_code: {
     title: "OAuth Check: One Authorization Code",
-    alwaysUnscored: true,
     summary: "Check that the OAuth callback does not repeat the code parameter.",
     teachableMoments: [],
   },
   oauth_authorization_response_single_state: {
     title: "OAuth Check: One State Parameter",
-    alwaysUnscored: true,
     summary:
       "Check that the OAuth callback does not repeat the state parameter.",
     teachableMoments: [],
   },
   oauth_token_response_no_store: {
     title: "OAuth Check: Token Response Cache-Control",
-    alwaysUnscored: true,
     summary: "Check that a successful OAuth token response includes the Cache-Control: no-store directive.",
     teachableMoments: [
       "OAuth 2.1 §3.2.3 requires no-store so HTTP caches do not store responses that contain tokens.",
@@ -187,13 +181,11 @@ export const CONFORMANCE_CHECK_METADATA: Record<
   },
   oauth_as_metadata_status: {
     title: "Authorization Server Metadata Status",
-    alwaysUnscored: true,
     summary: "Check that the authorization server returns HTTP 200 with its discovery metadata.",
     teachableMoments: [],
   },
   oauth_as_endpoints_https: {
     title: "OAuth Check: Authorization Server Endpoints Use HTTPS",
-    alwaysUnscored: true,
     summary:
       "Check that the authorization server metadata URL and every endpoint it advertises use HTTPS.",
     teachableMoments: [
@@ -202,7 +194,6 @@ export const CONFORMANCE_CHECK_METADATA: Record<
   },
   oauth_resource_urls_https: {
     title: "OAuth Check: MCP Server URLs Use HTTPS",
-    alwaysUnscored: true,
     summary:
       "Check that the MCP server URL, its protected resource metadata URL and the resource it advertises use HTTPS.",
     teachableMoments: [
@@ -211,7 +202,6 @@ export const CONFORMANCE_CHECK_METADATA: Record<
   },
   [OAUTH_AS_METADATA_JSON_OBJECT_CHECK_ID]: {
     title: "Authorization Server Metadata JSON Object",
-    alwaysUnscored: true,
     summary:
       "Check that the authorization server returns its RFC 8414 metadata as a JSON object.",
     teachableMoments: [
@@ -220,7 +210,6 @@ export const CONFORMANCE_CHECK_METADATA: Record<
   },
   [OAUTH_AS_METADATA_CONTENT_TYPE_CHECK_ID]: {
     title: "Authorization Server Metadata Content Type",
-    alwaysUnscored: true,
     summary:
       "Check that the authorization server returns its RFC 8414 metadata with Content-Type: application/json.",
     teachableMoments: [
@@ -229,7 +218,6 @@ export const CONFORMANCE_CHECK_METADATA: Record<
   },
   [OAUTH_AS_METADATA_ISSUER_MATCH_CHECK_ID]: {
     title: "Authorization Server Metadata Issuer Match",
-    alwaysUnscored: true,
     summary:
       "Check that the issuer in the authorization server's RFC 8414 or OpenID Connect Discovery metadata is exactly the issuer the metadata URL was built from.",
     teachableMoments: [
@@ -238,7 +226,6 @@ export const CONFORMANCE_CHECK_METADATA: Record<
   },
   oauth_iss_advertised_when_sent: {
     title: "OAuth Check: Metadata Advertises iss in Authorization Responses",
-    alwaysUnscored: true,
     summary:
       "When the authorization response carries iss, the authorization server metadata sets authorization_response_iss_parameter_supported to true.",
     teachableMoments: [
@@ -272,7 +259,6 @@ export const CONFORMANCE_CHECK_METADATA: Record<
   },
   oauth_token_audience_rejected: {
     title: "OAuth Check: Token For Another Server",
-    alwaysUnscored: true,
     summary:
       "Your server rejects an access token that was issued for another server.",
     teachableMoments: [
@@ -281,13 +267,6 @@ export const CONFORMANCE_CHECK_METADATA: Record<
     ],
   },
 };
-
-export const OAUTH_PENDING_CHECK_IDS: ReadonlySet<OAuthConformanceCheckId> =
-  new Set(
-    (Object.keys(CONFORMANCE_CHECK_METADATA) as OAuthConformanceCheckId[]).filter(
-      (id) => CONFORMANCE_CHECK_METADATA[id].alwaysUnscored,
-    ),
-  );
 
 /**
  * The tool and scope for `oauth_insufficient_scope_403`. The check refreshes

@@ -90,7 +90,6 @@ import type { HttpServerConfig } from "../mcp-client-manager/index.js";
 import { withEphemeralClient, listTools } from "../operations.js";
 import {
   CONFORMANCE_CHECK_METADATA,
-  OAUTH_PENDING_CHECK_IDS,
   OAUTH_TOKEN_VALIDATION_CHECK_ID,
   type ConformanceStepId,
   type ClientCredentialsResult,
@@ -246,10 +245,6 @@ function isConformanceCheckId(
   step: ConformanceStepId,
 ): step is OAuthConformanceCheckId {
   return step in CONFORMANCE_CHECK_METADATA;
-}
-
-function isScoredOAuthStep({ step }: StepResult): boolean {
-  return !isConformanceCheckId(step) || !OAUTH_PENDING_CHECK_IDS.has(step);
 }
 
 function resolveStepInfo(step: ConformanceStepId): OAuthStepInfo {
@@ -472,16 +467,12 @@ export function deriveOAuthRunOutcome(input: {
     return { outcome: "failed" };
   }
   const verdict = decideConformanceOutcome(
-    input.steps
-      .filter(
-        (step) => isScoredOAuthStep(step) && step.step !== OAUTH_TOKEN_VALIDATION_CHECK_ID,
-      )
-      .map((step) => ({
-        id: step.step,
-        status: step.status,
-        ...(step.skipReason ? { skipReason: step.skipReason } : {}),
-        ...(step.error?.message ? { error: { message: step.error.message } } : {}),
-      })),
+    input.steps.map((step) => ({
+      id: step.step,
+      status: step.status,
+      ...(step.skipReason ? { skipReason: step.skipReason } : {}),
+      ...(step.error?.message ? { error: { message: step.error.message } } : {}),
+    })),
   );
   return verdict.outcome === "incomplete"
     ? { outcome: "incomplete", incompleteReason: verdict.incompleteReason }
@@ -1753,7 +1744,7 @@ export class OAuthConformanceTest {
 
     let summary = buildSummary(
       gradingConfig,
-      steps.filter(isScoredOAuthStep),
+      steps,
       outcome
     );
     if (
