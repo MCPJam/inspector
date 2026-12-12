@@ -3431,7 +3431,11 @@ function writeExportRefusal(
 export function registerEvalCommands(program: Command): void {
   const evals = program
     .command("eval")
-    .description("Author and run eval suites in your hosted MCPJam projects");
+    .description("Author and run eval suites in your hosted MCPJam projects")
+    .addHelpText(
+      "after",
+      "\nAgents: install the mcpjam-cloud skill for the run, poll, triage and credit rules:\n  npx skills add mcpjam/inspector --skill mcpjam-cloud\n"
+    );
 
   evals
     .command("create")
@@ -3660,7 +3664,7 @@ export function registerEvalCommands(program: Command): void {
     .option("--wait", "Wait for every started run to reach a terminal status")
     .option(
       "--wait-timeout <ms>",
-      "Maximum time to wait for completion (default 600000; a run held for its judge gets up to 31 more minutes unless this flag is set)"
+      `Maximum time to wait for completion (default ${DEFAULT_RUN_WAIT_TIMEOUT_MS}; a run held for its judge gets up to 31 more minutes unless this flag is set)`
     )
     .option(
       "--reporter <json-summary|junit-xml|html>",
@@ -5441,7 +5445,7 @@ export function registerEvalCommands(program: Command): void {
     .option("--wait", "Poll until the run reaches a terminal status")
     .option(
       "--wait-timeout <ms>",
-      "Give up waiting after this many milliseconds (default 600000; a run held for its judge gets up to 31 more minutes unless this flag is set)"
+      `Give up waiting after this many milliseconds (default ${DEFAULT_RUN_WAIT_TIMEOUT_MS}; a run held for its judge gets up to 31 more minutes unless this flag is set)`
     )
     .option(
       "--reporter <json-summary|junit-xml|html>",
