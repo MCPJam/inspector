@@ -36,7 +36,7 @@ describe("SwarmSessionConversationRow", () => {
   it.each([
     { session: { ...row, firstMessagePreview: " " }, goalLabel: undefined, title: "Book travel" },
     { session: { ...row, firstMessagePreview: "", conversation: undefined }, goalLabel: "Saved goal", title: "Saved goal" },
-    { session: { ...row, firstMessagePreview: undefined, conversation: undefined }, goalLabel: undefined, title: "Swarm conversation" },
+    { session: { ...row, firstMessagePreview: undefined, conversation: undefined }, goalLabel: undefined, title: "Swarm session" },
   ])("uses $title when the opening message is missing", ({ session, goalLabel, title }) => {
     render(
       <SwarmSessionConversationRow
