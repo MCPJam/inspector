@@ -8,6 +8,7 @@ import {
 import { getAnnualDiscountPercent } from "@/lib/billing-entitlements";
 import { buildUpgradeHref } from "@/components/billing/upgrade/upgrade-params";
 import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page";
+import { isUpgradePageEnabled } from "@/components/billing/upgrade/upgrade-page-flag";
 import { track } from "@/lib/analytics";
 import { toast } from "@/lib/toast";
 import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
@@ -381,7 +382,7 @@ export function useUpgradeCheckout({
     // The token is what makes the way back from /upgrade trustworthy. The
     // desktop app pays in the system browser, whose /upgrade shows the
     // receipt, so a token in Electron's storage would never be read.
-    if (userId && !window.isElectron)
+    if (userId && !window.isElectron && isUpgradePageEnabled())
       stashUpgradeReturnToken(organizationId, origin, userId, currentPlan);
     openUpgradePage(
       buildUpgradeHref({

@@ -599,7 +599,6 @@ export function MCPSidebar({
     openUpgradePage(
       buildUpgradeHref({
         tier: trialBilling?.trialPlan === "team" ? "team" : "pro",
-        interval: "annual",
         source: "sidebar_trial_countdown",
         organizationId: activeProject.organizationId,
         returnTo: `${window.location.pathname}${window.location.search}`,

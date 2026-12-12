@@ -113,7 +113,6 @@ function SharedSettingsAccess({
                       openUpgradePage(
                         buildUpgradeHref({
                           tier: "team",
-                          interval: "annual",
                           source: "shared_settings",
                           organizationId,
                           returnTo: `${window.location.pathname}${window.location.search}`,

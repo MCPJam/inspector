@@ -698,7 +698,6 @@ export function ShareProjectDialog({
                         openUpgradePage(
                           buildUpgradeHref({
                             tier,
-                            interval: "annual",
                             source: "member_invite",
                             organizationId,
                             returnTo: window.location.pathname,

@@ -828,7 +828,6 @@ function ActiveBillingUpsellGate() {
         openUpgradePage(
           buildUpgradeHref({
             tier: upgradePlanForActiveTab,
-            interval: "annual",
             source: "upsell_gate",
             organizationId: billingOrganizationId,
             returnTo: window.location.pathname,
@@ -6852,7 +6851,6 @@ export default function App() {
                   openUpgradePage(
                     buildUpgradeHref({
                       tier: "team",
-                      interval: "annual",
                       source: "trial_ended",
                       organizationId: billingOrganizationId,
                       returnTo: window.location.pathname,

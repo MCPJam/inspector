@@ -34,6 +34,7 @@ import { canCheckoutPlanEntry } from "@/lib/pricing-catalog";
 import {
   buildUpgradeSearch,
   carryUpgradeContext,
+  defaultUpgradeInterval,
   isInstantUpgrade,
   readReturnTo,
   readUpgradeParams,
@@ -65,6 +66,20 @@ function LoadingColumn() {
       <Skeleton className="h-4 w-5/6" />
     </div>
   );
+}
+
+/**
+ * How the org paid: `embedded` on this page's card form, `redirect` through a
+ * bank or wallet redirect back here, `stripe_portal` on Stripe's confirm page
+ * for a paid org, `already_completed` when another tab or visit finished it.
+ */
+function paymentPath(
+  ticket: UpgradeReturnTicket | null,
+  paidHere: boolean,
+): string {
+  if (paidHere) return "embedded";
+  if (ticket?.fromState === "paid") return "stripe_portal";
+  return ticket?.session ? "redirect" : "already_completed";
 }
 
 export function UpgradePage() {
@@ -125,9 +140,13 @@ export function UpgradePage() {
         (paidFrom.plan === tier && paidFrom.interval === candidate)),
   );
   const [paying, setPaying] = useState(false);
-  const interval: BillingInterval = available.includes(params.interval)
-    ? params.interval
-    : (available[0] ?? params.interval);
+  const requested = defaultUpgradeInterval(
+    params.interval,
+    paidFrom?.interval,
+  );
+  const interval: BillingInterval = available.includes(requested)
+    ? requested
+    : (available[0] ?? requested);
   // A trial has no Stripe subscription yet, so it buys through first-time
   // checkout like a Free org.
   const isPaid = billingStatus?.source === "subscription";
@@ -330,7 +349,11 @@ export function UpgradePage() {
             // Kept in state so later renders stay on the success view.
             setTicket(ticket);
             if (userId) clearUpgradeReturnTicket(userId);
-            track("upgrade_completed");
+            track("upgrade_completed", {
+              from_plan: ticket?.fromPlan ?? "unknown",
+              from_interval: ticket?.fromInterval ?? "none",
+              payment_path: paymentPath(ticket, paidHere),
+            });
           }}
         />
       </UpgradeSuccess>

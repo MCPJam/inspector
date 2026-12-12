@@ -46,6 +46,10 @@ vi.mock("@workos-inc/authkit-react", () => ({
 vi.mock("@/components/billing/upgrade/open-upgrade-page", () => ({
   openUpgradePage,
 }));
+const upgradePageFlag = vi.hoisted(() => ({ enabled: true }));
+vi.mock("@/components/billing/upgrade/upgrade-page-flag", () => ({
+  isUpgradePageEnabled: () => upgradePageFlag.enabled,
+}));
 vi.mock("@/lib/analytics", () => ({ track: trackMock }));
 vi.mock("@/lib/toast", () => ({
   toast: { error: toastError, info: toastInfo, success: toastSuccess },
@@ -282,6 +286,26 @@ describe("useUpgradeCheckout", () => {
     expect(
       window.sessionStorage.getItem("mcpjam.upgradeReturnToken:user-1"),
     ).not.toBeNull();
+  });
+
+  it("stashes no return token when the upgrade-page flag is off", async () => {
+    billingState.planCatalog = planCatalog(["annual"]);
+    upgradePageFlag.enabled = false;
+    const { result } = renderHook(() =>
+      useUpgradeCheckout({
+        organizationId: "org-1",
+        origin: "credits",
+        limitKind: "credits",
+      }),
+    );
+    await act(async () => {
+      await result.current.start();
+    });
+    expect(openUpgradePage).toHaveBeenCalled();
+    expect(
+      window.sessionStorage.getItem("mcpjam.upgradeReturnToken:user-1"),
+    ).toBeNull();
+    upgradePageFlag.enabled = true;
   });
 
   it("stashes no return token in the desktop app, which pays in the system browser", async () => {

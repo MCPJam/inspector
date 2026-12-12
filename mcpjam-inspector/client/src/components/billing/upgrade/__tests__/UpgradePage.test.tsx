@@ -97,6 +97,14 @@ const proEntry = {
   },
 };
 
+const teamEntry = {
+  ...proEntry,
+  plan: "team",
+  displayName: "Team",
+  prices: { monthly: 24_900, annual: 238_800 },
+  checkout: { plan: "team", supportedIntervals: ["monthly", "annual"] },
+};
+
 let billing: {
   billingStatus: Record<string, unknown> | undefined;
   planCatalog: Record<string, unknown> | undefined;
@@ -557,6 +565,106 @@ describe("UpgradePage", () => {
     expect(screen.getByText("You're already on Pro")).toBeInTheDocument();
     expect(screen.queryByTestId("paid-plan-change")).toBeNull();
   });
+  describe("a link without an interval", () => {
+    beforeEach(() => {
+      billing.planCatalog = {
+        currency: "usd",
+        plans: { pro: proEntry, team: teamEntry },
+      };
+    });
+
+    it.each(["monthly", "annual"] as const)(
+      "opens a paid %s org on the interval it already pays",
+      (billingInterval) => {
+        billing.billingStatus = freeStatus({
+          plan: "pro",
+          source: "subscription",
+          billingInterval,
+        });
+        renderPage("?plan=team&source=member_invite");
+        expect(screen.getByTestId("paid-plan-change")).toHaveTextContent(
+          billingInterval,
+        );
+      },
+    );
+
+    it.each([
+      ["free", freeStatus()],
+      ["trial", freeStatus({ source: "trial" })],
+    ])("opens a %s org on monthly", (_state, status) => {
+      billing.billingStatus = status;
+      renderPage("?plan=team&source=trial_ended");
+      expect(
+        screen.getByTestId("new-subscription-checkout"),
+      ).toHaveTextContent("monthly");
+    });
+  });
+
+  it("reports where the org started and how it paid when the upgrade completes", async () => {
+    const view = renderPage("?plan=pro&interval=annual");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Paid in place" }),
+    );
+    billing = {
+      ...billing,
+      billingStatus: freeStatus({ plan: "pro", source: "subscription" }),
+    };
+    view.rerender(
+      <MemoryRouter initialEntries={["/upgrade?plan=pro&interval=annual"]}>
+        <UpgradePage />
+      </MemoryRouter>,
+    );
+    expect(mockTrack).toHaveBeenCalledWith(
+      "upgrade_completed",
+      expect.objectContaining({
+        from_plan: "free",
+        from_interval: "none",
+        payment_path: "embedded",
+      }),
+    );
+  });
+
+  it("reports a Stripe portal confirm and a bank redirect by their path", () => {
+    saveUpgradeReturnTicket({
+      userId: "user-1",
+      organizationId: "org-1",
+      tier: "pro",
+      fromPlan: "pro",
+      fromState: "paid",
+      fromInterval: "monthly",
+    });
+    billing.billingStatus = freeStatus({
+      plan: "pro",
+      source: "subscription",
+      billingInterval: "annual",
+    });
+    const portal = renderPage(
+      "?plan=pro&interval=annual&plan_checkout=success",
+    );
+    expect(mockTrack).toHaveBeenCalledWith(
+      "upgrade_completed",
+      expect.objectContaining({
+        from_plan: "pro",
+        from_interval: "monthly",
+        payment_path: "stripe_portal",
+      }),
+    );
+    portal.unmount();
+
+    mockTrack.mockClear();
+    saveUpgradeReturnTicket({
+      ...paidTicket,
+      fromInterval: null,
+      session: { clientSecret: "cs_test_secret", publishableKey: "pk_test" },
+    });
+    billing.billingStatus = freeStatus({ plan: "pro", source: "subscription" });
+    renderPage("?plan=pro&interval=annual&done=1");
+    expect(mockTrack).toHaveBeenCalledWith(
+      "upgrade_completed",
+      expect.objectContaining({ payment_path: "redirect" }),
+    );
+  });
+
   it("sends a trial org without a subscription through first-time checkout", () => {
     billing.billingStatus = freeStatus({ source: "trial" });
     renderPage("?plan=pro&interval=annual");

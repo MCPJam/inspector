@@ -3409,6 +3409,45 @@ describe("OrganizationsTab billing", () => {
     expect(toasted).not.toContain("billing_plan_change_requires_support");
   });
 
+  describe("with the upgrade-page flag off", () => {
+    beforeEach(() => {
+      openUpgradePageMock.mockClear();
+      mockUseFeatureFlagEnabled.mockImplementation(
+        (key: unknown) => key !== "upgrade-page-enabled",
+      );
+    });
+
+    it("confirms a billing deep link here, as before /upgrade", async () => {
+      mockUseOrganizationBilling.mockReturnValue(
+        createBillingHookState({ billingStatus: billingStatusFixture() }),
+      );
+      renderAutoCheckoutTab({ onCheckoutIntentConsumed: vi.fn() });
+      const dialog = await screen.findByRole("dialog", {
+        name: "Confirm your plan",
+      });
+      expect(within(dialog).getByText("Team")).toBeInTheDocument();
+      expect(openUpgradePageMock).not.toHaveBeenCalled();
+    });
+
+    it("confirms a plan column's upgrade here", async () => {
+      mockUseOrganizationBilling.mockReturnValue(
+        createBillingHookState({
+          billingStatus: billingStatusFixture({
+            catalogPlanId: "free",
+            priceModel: "free" as const,
+          }),
+          planCatalog: createV2PlanCatalog(),
+        }),
+      );
+      render(<OrganizationsTab organizationId="org-1" section="plans" />);
+      fireEvent.click(
+        within(getPlanColumn("Team")).getByRole("button", { name: "Upgrade" }),
+      );
+      await screen.findByRole("dialog", { name: "Confirm your plan" });
+      expect(openUpgradePageMock).not.toHaveBeenCalled();
+    });
+  });
+
   it("sends a billing deep link to /upgrade instead of checking out", async () => {
     openUpgradePageMock.mockClear();
     const startPlanChange = vi.fn();

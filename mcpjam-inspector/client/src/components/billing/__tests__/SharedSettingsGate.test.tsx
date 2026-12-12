@@ -150,7 +150,7 @@ describe("shared settings access", () => {
     screen.getByRole("button", { name: "Upgrade to Team" }).click();
     expect(openUpgradePage).toHaveBeenCalledWith(
       expect.stringMatching(
-        /^\/upgrade\?plan=team&interval=annual&source=shared_settings&org=org&return=/,
+        /^\/upgrade\?plan=team&source=shared_settings&org=org&return=/,
       ),
     );
     expect(

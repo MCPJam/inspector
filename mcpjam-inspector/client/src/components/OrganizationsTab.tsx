@@ -2008,7 +2008,6 @@ function OrganizationPage({
                                   openUpgradePage(
                                     buildUpgradeHref({
                                       tier,
-                                      interval: "annual",
                                       source: "member_invite",
                                       organizationId: organization._id,
                                       returnTo: window.location.pathname,

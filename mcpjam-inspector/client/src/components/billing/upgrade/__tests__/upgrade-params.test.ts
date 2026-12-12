@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildUpgradeHref,
   buildUpgradeSearch,
+  defaultUpgradeInterval,
   isInstantUpgrade,
   readReturnTo,
   readUpgradeParams,
@@ -30,22 +31,32 @@ describe("readUpgradeParams", () => {
     ).toBe(true);
   });
 
-  it("defaults to Pro monthly and drops a source that isn't a plain token", () => {
+  it("defaults to Pro, leaves the interval to the org and drops a source that isn't a plain token", () => {
     expect(
       readUpgradeParams(new URLSearchParams("plan=enterprise&source=<x>")),
     ).toEqual({
       tier: "pro",
-      interval: "monthly",
+      interval: null,
       source: "direct",
       returned: false,
     });
   });
 
-  it("falls back to monthly for an unknown interval", () => {
+  it("leaves an unknown interval to the org", () => {
     expect(
       readUpgradeParams(new URLSearchParams("plan=team&interval=yearly"))
         .interval,
-    ).toBe("monthly");
+    ).toBeNull();
+  });
+});
+
+describe("defaultUpgradeInterval", () => {
+  it("keeps the link's interval, else the org's paid one, else monthly", () => {
+    expect(defaultUpgradeInterval("annual", "monthly")).toBe("annual");
+    expect(defaultUpgradeInterval(null, "annual")).toBe("annual");
+    expect(defaultUpgradeInterval(null, "monthly")).toBe("monthly");
+    expect(defaultUpgradeInterval(null, null)).toBe("monthly");
+    expect(defaultUpgradeInterval(null, undefined)).toBe("monthly");
   });
 
   it("round-trips through buildUpgradeSearch", () => {
@@ -76,6 +87,12 @@ describe("buildUpgradeHref", () => {
     ).toBe(
       "/upgrade?plan=team&interval=monthly&source=evals&org=org+1&return=%2Fevals%3Fupgrade%3Dreturn",
     );
+  });
+
+  it("leaves the interval out when the button has no picker", () => {
+    expect(
+      buildUpgradeHref({ tier: "team", source: "member_invite" }),
+    ).toBe("/upgrade?plan=team&source=member_invite");
   });
 
   it("drops a return path that points off the app", () => {

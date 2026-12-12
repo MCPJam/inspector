@@ -4,6 +4,7 @@ import {
   isInstantUpgrade,
 } from "@/components/billing/upgrade/upgrade-params";
 import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page";
+import { useUpgradePageEnabled } from "@/components/billing/upgrade/upgrade-page-flag";
 import {
   isV2PlanCatalog,
   isLegacyTeamEntry,
@@ -873,6 +874,7 @@ export function OrganizationBillingSection({
   const [arrivedForPlans, setArrivedForPlans] = useState(false);
   const plansHeadingRef = useRef<HTMLDivElement | null>(null);
   const deepLinkHandledForKeyRef = useRef<string | null>(null);
+  const upgradePageEnabled = useUpgradePageEnabled();
   const [billingInterval, setBillingInterval] =
     useState<BillingInterval>("annual");
   const annualDiscounts = (["pro", "team"] as const)
@@ -991,6 +993,24 @@ export function OrganizationBillingSection({
       return;
     }
 
+    if (!upgradePageEnabled) {
+      // The deep link pre-selects the plan; the buyer still confirms it (and
+      // may switch interval) before anything reaches Stripe.
+      setBillingInterval(checkoutIntent.interval);
+      setPendingPlanChange({
+        plan: checkoutIntent.plan,
+        interval: checkoutIntent.interval,
+      });
+      track("plans_upgrade_confirm_shown", {
+        location: "billing_deep_link",
+        organization_id: organizationId,
+        target_plan: checkoutIntent.plan,
+        billing_interval: checkoutIntent.interval,
+        current_plan: billingStatus.plan ?? "free",
+      });
+      onCheckoutIntentConsumed?.();
+      return;
+    }
     // A pricing-page link lands on /upgrade: the checklist and payment sit
     // side by side, and the buyer can still switch interval there.
     onCheckoutIntentConsumed?.();
@@ -1011,6 +1031,7 @@ export function OrganizationBillingSection({
     onCheckoutIntentConsumed,
     organizationId,
     planCatalog,
+    upgradePageEnabled,
   ]);
 
   const currentPlan = getDisplayedCurrentPlan(billingStatus);
@@ -1042,6 +1063,7 @@ export function OrganizationBillingSection({
     plan: "pro" | "team",
     targetBillingInterval: BillingInterval,
   ) =>
+    upgradePageEnabled &&
     planCatalog?.plans[plan]?.billingModel !== "per_seat" &&
     (billingStatus?.source !== "subscription" ||
       isInstantUpgrade(
