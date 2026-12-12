@@ -88,7 +88,7 @@ export function parseScoreIntegrity(
   return raw === "score_integrity_invalid" ? raw : null;
 }
 
-type JoinedScore = {
+export type JoinedScore = {
   score: ScoreResult;
   definition: ResolvedScoreDefinition | null;
 };
@@ -105,7 +105,7 @@ type JoinedScore = {
  * uses @noble/hashes rather than async Web Crypto), and a snapshot holds a
  * handful of definitions, so this is cheap.
  */
-function joinScores(
+export function joinIterationScores(
   scores: ScoreResult[],
   config: EvaluationConfigSnapshot | null,
 ): JoinedScore[] {
@@ -189,7 +189,7 @@ function joinOne(
   score: ScoreResult,
   config: EvaluationConfigSnapshot | null,
 ): JoinedScore {
-  return joinScores([score], config)[0];
+  return joinIterationScores([score], config)[0];
 }
 
 /** Whether this score decides the verdict — see {@link countsTowardGate}. */
@@ -323,7 +323,7 @@ export function ScoresList({
   if (scores.length === 0 && integrity !== "score_integrity_invalid") {
     return null;
   }
-  const joined = joinScores(scores, evaluationConfig);
+  const joined = joinIterationScores(scores, evaluationConfig);
   const code = joined.filter(isCodeRow);
   const gating = joined.filter((row) => isGating(row) && !isCodeRow(row));
   const advisory = joined.filter(

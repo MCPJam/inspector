@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, renderHook, screen } from "@testing-library/react";
+import { render, renderHook, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type {
   EvalIteration,
@@ -352,7 +352,10 @@ describe("RunResultPage", () => {
       iterationId: "it2",
     });
     expect(screen.getByRole("heading", { name: "Iteration #1" })).toBeVisible();
-    expect(screen.getByText(/Cursor · gpt/)).toBeVisible();
+    const resultPage = screen.getByTestId("iteration-results-page");
+    expect(within(resultPage).getByText("Cursor", { exact: true })).toBeVisible();
+    expect(within(resultPage).getByText("Model", { exact: true })).toBeVisible();
+    expect(within(resultPage).getByText("gpt", { exact: true })).toBeVisible();
     expect(screen.getByTestId("iteration-report")).toHaveTextContent(
       "it2 chain:yes trace:auto",
     );

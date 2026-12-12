@@ -133,10 +133,16 @@ describe("code evaluator rows on the scorecard", () => {
       .closest("details")!;
     expect(logs).toHaveTextContent("Logs check_totals.py");
     expect(logs).not.toHaveAttribute("open");
+    expect(
+      logs!.querySelector('button[aria-label="Copy output"]'),
+    ).toBeInTheDocument();
     const output = logs.querySelector("pre")!;
     expect(output).toHaveTextContent("Checked 2 invoices");
-    expect(output.className).toContain("font-code");
-    expect(output.className).toContain("[font-variant-ligatures:none]");
+    expect(output).toHaveClass("whitespace-pre-wrap", "break-words");
+    expect(output).toHaveStyle({ maxHeight: "14rem" });
+    const code = output.querySelector("code")!;
+    expect(code.className).toContain("font-code");
+    expect(code.className).toContain("[font-variant-ligatures:none]");
     // The evidence line repeats the logs, so it stays out of the row.
     expect(
       within(row("Invoice totals add up")).getAllByText(/Checked 2 invoices/),

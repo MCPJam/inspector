@@ -1,5 +1,5 @@
-import { cn } from "@mcpjam/design-system/cn";
 import { ChevronRight } from "lucide-react";
+import { FormattedValue } from "../formatted-value";
 import { SCRIPT_TEXT_CLASS } from "./setup-cleanup-row";
 
 /**
@@ -32,14 +32,15 @@ export function CodeEvaluatorLogs({
         ) : null}
       </summary>
       {output ? (
-        <pre
-          className={cn(
-            SCRIPT_TEXT_CLASS,
-            "mt-1.5 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-2 text-foreground",
-          )}
-        >
-          {output}
-        </pre>
+        <FormattedValue
+          kind="text"
+          value={output}
+          copyLabel="Copy output"
+          className="mt-1.5 rounded-md border-0 bg-transparent"
+          codeClassName={SCRIPT_TEXT_CLASS}
+          preClassName="whitespace-pre-wrap break-words rounded-md bg-muted p-2 pr-12 text-foreground"
+          maxHeight="14rem"
+        />
       ) : (
         <p className="mt-1.5 text-muted-foreground">No output.</p>
       )}

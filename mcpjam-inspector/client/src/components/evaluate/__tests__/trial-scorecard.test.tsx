@@ -356,7 +356,12 @@ describe("TrialScorecard", () => {
     });
     const row = rowFor("No tool errors so far");
     expect(row).toHaveAttribute("data-state", "failed");
-    expect(within(row).queryByRole("button")).toBeNull();
+    expect(
+      within(row).getByRole("button", { name: "Copy expected" }),
+    ).toBeVisible();
+    expect(
+      within(row).getByRole("button", { name: "Copy actual" }),
+    ).toBeVisible();
     expect(
       within(row).getByTestId("trial-scorecard-reason").textContent,
     ).toBe("get_me returned isError");
