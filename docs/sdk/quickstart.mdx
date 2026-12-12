@@ -173,9 +173,9 @@ async function main() {
     test: async (a) => (await a.run("Add 1 and 2")).hasToolCall("add"),
   }));
 
-  await suite.run(agent, { iterations: 10 });
-
-  console.log(`\nSuite accuracy: ${(suite.accuracy() * 100).toFixed(1)}%`);
+  // Prints which tests failed. Below 90% of iterations passing, the
+  // process exits 1, so CI fails.
+  await suite.run(agent, { iterations: 10, gate: { minimumPassRate: 0.9 } });
 
   // Cleanup
   await manager.disconnectServer("everything");

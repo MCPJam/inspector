@@ -3,7 +3,7 @@
  * narrowing, one meaning across terminals, and secrets that never reach any
  * of them.
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSuiteFileRunner } from "../src/suite-file-run/run-suite-file.js";
 import { SuiteFileRunError } from "../src/suite-file-run/errors.js";
 import {
@@ -374,5 +374,21 @@ describe("value-based scrubbing", () => {
     expect(error).toBeInstanceOf(SuiteFileRunError);
     expect(error.code).toBe("SERVER_CONNECT_FAILED");
     expect(error.details.problems?.[0]?.server).toBe("notebook");
+  });
+});
+
+describe("SDK verdict output on the CLI path (EFTW-56)", () => {
+  it("prints no SDK verdict and leaves the exit code alone", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    process.exitCode = undefined;
+    try {
+      await run(reads);
+      expect(
+        log.mock.calls.some((call) => String(call[0]).includes("Eval verdict"))
+      ).toBe(false);
+      expect(process.exitCode).toBeUndefined();
+    } finally {
+      log.mockRestore();
+    }
   });
 });
