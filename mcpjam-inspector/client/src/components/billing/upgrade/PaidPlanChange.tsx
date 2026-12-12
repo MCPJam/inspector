@@ -29,7 +29,7 @@ function totalsOf(preview: PlanChangePreview): StripeTotals {
 }
 
 const CHARGE_NOTE =
-  "Stripe shows the exact total on the next page and charges your card when you confirm. Your plan changes once the payment goes through and renews automatically until you cancel.";
+  "Stripe shows the exact total on the next page and charges your card when you confirm. Your plan renews automatically until you cancel.";
 
 /**
  * For an org that already pays: shows Stripe's prorated preview, then sends
