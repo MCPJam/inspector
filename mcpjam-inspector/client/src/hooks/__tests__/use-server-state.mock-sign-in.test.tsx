@@ -128,7 +128,6 @@ describe("useServerState connecting a mock that asks for sign-in", () => {
         oauthProjectIds: new Set(["ws_1"]),
         isAuthLoading: false,
         isLoadingProjects: false,
-        useLocalFallback: false,
         effectiveProjects: { ws_1: project },
         effectiveActiveProjectId: "ws_1",
         activeProjectServersFlat: [mockServerRow],
