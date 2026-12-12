@@ -1,5 +1,9 @@
 import { useEffect, useRef } from "react";
-import { useUpgradeCheckout } from "@/hooks/use-upgrade-checkout";
+import {
+  useUpgradeCheckout,
+  type UpgradeStartOptions,
+} from "@/hooks/use-upgrade-checkout";
+import { PlanChangeConfirmDialog } from "@/components/organization/PlanChangeConfirmDialog";
 import { useUpgradeRequestRecipients } from "@/hooks/use-upgrade-request-recipients";
 import { useNativeHarnessTrial } from "@/hooks/use-native-harness-trial";
 import { track } from "@/lib/analytics";
@@ -74,8 +78,8 @@ function NativeHarnessUpgradeDialog({
   // does, or it would open with no request to make.
   const isReady =
     !upgrade.isLoadingBilling &&
-    (upgrade.canManageBilling || !isLoadingRecipients);
-  const audience = upgrade.canManageBilling ? "billing_manager" : "member";
+    (upgrade.canUpgradePlan || !isLoadingRecipients);
+  const audience = upgrade.canUpgradePlan ? "billing_manager" : "member";
 
   const shownRef = useRef(false);
   useEffect(() => {
@@ -85,7 +89,7 @@ function NativeHarnessUpgradeDialog({
       ...WALL,
       organization_id: organizationId,
       audience,
-      primary_action: upgrade.canManageBilling
+      primary_action: upgrade.canUpgradePlan
         ? "upgrade"
         : recipients.length > 0
           ? "request_owner"
@@ -98,7 +102,7 @@ function NativeHarnessUpgradeDialog({
     isReady,
     organizationId,
     recipients.length,
-    upgrade.canManageBilling,
+    upgrade.canUpgradePlan,
     upgrade.effectivePlan,
   ]);
 
@@ -112,10 +116,10 @@ function NativeHarnessUpgradeDialog({
       audience,
     });
   };
-  const startUpgrade = async () => {
+  const startUpgrade = async (options?: UpgradeStartOptions) => {
     // Checkout can outlast its notice: one that replaced it stays open.
     const { noticeSerial } = useNativeHarnessLimitDialogStore.getState();
-    const result = await upgrade.start();
+    const result = await upgrade.start(options);
     if (result.shouldDismiss)
       useNativeHarnessLimitDialogStore.getState().closeNotice(noticeSerial);
   };
@@ -136,19 +140,27 @@ function NativeHarnessUpgradeDialog({
   };
 
   return (
-    <NativeHarnessLimitDialogView
-      granted={notice.granted ?? trial?.granted ?? NATIVE_HARNESS_TRIAL_TURNS}
-      canUpgrade={upgrade.canManageBilling}
-      requestRecipients={recipients}
-      organizationId={organizationId}
-      organizationName={upgrade.organizationName}
-      teamName={upgrade.teamName}
-      isUpgrading={upgrade.isStarting || upgrade.isLoadingPrices}
-      switchCount={harnessSwitch.switchCount}
-      isSwitching={harnessSwitch.isSwitching}
-      onUpgrade={() => void startUpgrade()}
-      onSwitch={() => void switchClients()}
-      onDismiss={dismiss}
-    />
+    <>
+      <NativeHarnessLimitDialogView
+        granted={notice.granted ?? trial?.granted ?? NATIVE_HARNESS_TRIAL_TURNS}
+        canUpgrade={upgrade.canUpgradePlan}
+        requestRecipients={recipients}
+        organizationId={organizationId}
+        organizationName={upgrade.organizationName}
+        teamName={upgrade.teamName}
+        isUpgrading={upgrade.isStarting || upgrade.isLoadingPrices}
+        switchCount={harnessSwitch.switchCount}
+        isSwitching={harnessSwitch.isSwitching}
+        onUpgrade={() => void startUpgrade()}
+        onSwitch={() => void switchClients()}
+        onDismiss={dismiss}
+      />
+      {upgrade.paidChangeConfirmation ? (
+        <PlanChangeConfirmDialog
+          {...upgrade.paidChangeConfirmation}
+          onConfirm={() => void startUpgrade({ confirmPaidPlanChange: true })}
+        />
+      ) : null}
+    </>
   );
 }
