@@ -78,16 +78,24 @@ A table of what grades each iteration, ordered by the stage of the user value ch
 
 ## Time and retry limits
 
-Empty timeout and retry fields inherit the platform default. If a timeout or retry count exceeds the platform ceiling or a lower ceiling set by your organization, the save fails and names the field and its limit. Send `null` for `settings.executionBudgets` to reset all limits. The API measures timeouts in milliseconds.
+Empty timeout and retry fields use the defaults in the table below. If a timeout or retry count exceeds the platform ceiling or a lower ceiling set by your organization, the save fails and names the field and its limit. Send `null` for `settings.executionBudgets` to reset all limits. The API measures timeouts in milliseconds.
 
 | On screen | API field | Default | Notes |
 | --- | --- | --- | --- |
 | Per-turn timeout | `settings.executionBudgets.turnTimeoutMs` | 6 minutes | One assistant turn, including the tool steps it drives. 10 seconds to 30 minutes. |
-| Per-tool-call timeout | `settings.executionBudgets.toolCallTimeoutMs` | 30 seconds | One MCP request. 1 second to 10 minutes. Saved with the suite, but runs do not apply it yet. |
+| Per-tool-call timeout | `settings.executionBudgets.toolCallTimeoutMs` | Client's request timeout | One MCP tool call in hosted evals. 1 second to 10 minutes. The 30-second placeholder in an empty field only applies when the client sets no request timeout. |
 | Per-iteration timeout | `settings.executionBudgets.iterationTimeoutMs` | 10 minutes | One iteration. An iteration that runs out of time fails alone; the rest keep going. 30 seconds to 2 hours. |
 | Whole-run timeout | `settings.executionBudgets.runTimeoutMs` | 30 minutes | A backstop for the whole run. 1 minute to 12 hours. |
 | Model call retries | `settings.executionBudgets.turnRetries` | 2 | Retries of one model call. Never applied to a live stream. 0 to 5. |
 | Max concurrent cases | `settings.executionBudgets.maxConcurrentCases` | No case limit | Enter a whole number from 1 to 100. All client and model pairs in one suite launch share the limit. Clear the field to remove it. |
+
+For hosted evals, per-tool-call timeouts resolve in this order:
+
+1. A per-server `requestTimeoutOverride` in the client's `serverConnectionOverrides`. The app has no UI field for it today; it comes from the client config. A timeout saved on the server itself does not apply to hosted eval runs.
+2. The suite's **Per-tool-call timeout**, if set.
+3. The client's request timeout: 10 seconds for most client templates, 5 minutes for command-line agents such as Claude Code and Codex CLI, or 30 seconds if the client sets none. See [Request timeout](/inspector/connecting-servers#request-timeout).
+
+The per-turn timeout can still end a call first. Clients configured not to cancel in-flight tool calls ignore per-tool-call timeouts, so only the per-turn timeout ends the call.
 
 ## Read and change settings
 
@@ -139,7 +147,7 @@ Empty timeout and retry fields inherit the platform default. If a timeout or ret
   </Tab>
 </Tabs>
 
-Over the API, send only the fields you change. A run page's URL carries both IDs: `/evals/suite/<suiteId>/runs/<runId>?project=<projectId>`.
+Over the API, send only the fields you change. A run page's URL carries both IDs: `/evaluate/suite/<suiteId>/runs/<runId>?project=<projectId>`.
 
 ```bash Suite accuracy suite, over the API
 curl -fsS -X PATCH \
