@@ -122,7 +122,7 @@ function showNext() {
           href={spec}
           target="_blank"
           rel="noopener noreferrer"
-          className="underline underline-offset-2"
+          className="whitespace-nowrap underline underline-offset-2"
         >
           Read the spec
         </a>
