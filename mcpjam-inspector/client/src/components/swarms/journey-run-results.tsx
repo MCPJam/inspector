@@ -491,7 +491,7 @@ export function SwarmLiveStreamPane({
         )}
         data-testid="swarm-live-pane-empty"
       >
-        Select a cell to watch the live stream
+        Select a session to view its stream
       </div>
     );
   }

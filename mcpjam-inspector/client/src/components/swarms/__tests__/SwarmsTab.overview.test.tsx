@@ -1080,9 +1080,9 @@ describe("Swarm Run detail — /swarms/:swarmId", () => {
     renderTab("run-2b");
 
     const live = await screen.findByTestId("swarm-run-detail-live");
-    expect(live.textContent).toMatch(/still running/i);
+    expect(within(live).getByText("Swarm running")).toBeVisible();
     // Terminal attempts, not just successes: 1 + 3 + 1 of 20.
-    expect(live.textContent).toMatch(/5 of 20 sessions/);
+    expect(within(live).getByText("5 of 20 sessions finished")).toBeVisible();
     expect(
       screen
         .getByTestId("swarm-run-detail-live-progress")
@@ -1168,7 +1168,7 @@ describe("Swarm Run detail — /swarms/:swarmId", () => {
     renderTab("run-2b");
 
     const live = await screen.findByTestId("swarm-run-detail-live");
-    expect(live.textContent).toMatch(/still running/i);
+    expect(within(live).getByText("Swarm running")).toBeVisible();
     expect(live.textContent).not.toMatch(/Finishing up/);
     // No fan-out to report, so the count is omitted rather than reading 0 of 0.
     expect(live.textContent).not.toMatch(/sessions/);
@@ -2103,7 +2103,7 @@ describe("Swarm run page — Resume launch", () => {
     await screen.findByTestId("swarm-run-detail");
 
     const live = screen.getByTestId("swarm-run-detail-live");
-    expect(live.textContent).toMatch(/still running/i);
+    expect(within(live).getByText("Swarm running")).toBeVisible();
     expect(notice().textContent).toContain("1 of 3 goals did not start");
     expect(resumeButton()).toBeTruthy();
     // The strip is the work in flight, so it comes first.

@@ -527,17 +527,16 @@ export function SwarmRunDetail({
           {tab === "run" && (
             <SwarmRunningHero className="shrink-0 [&_img]:h-7 [&_img]:w-6" />
           )}
-          <span className="flex items-center gap-2 text-sm text-foreground">
-            {dataRunState === "launching"
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-sm text-foreground">
+            <span>{dataRunState === "launching"
               ? "Starting swarm"
-              : settling ? "Finishing up" : "This swarm is still running"}
+              : settling ? "Finishing up" : "Swarm running"}</span>
             {live.total > 0 ? (
               <span className="text-muted-foreground">
-                {" "}
-                — {live.done} of {live.total} sessions
+                {live.done} of {live.total} sessions finished
               </span>
             ) : null}
-          </span>
+          </div>
           <div
             className="h-1.5 min-w-[6rem] flex-1 overflow-hidden rounded-full bg-muted"
             role="progressbar"
