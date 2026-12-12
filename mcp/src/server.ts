@@ -51,6 +51,9 @@ const SERVER_INFO = {
  * ask for (the `send_feedback` line that used to close this list did).
  */
 const SERVER_INSTRUCTIONS = [
+  "Connection diagnostics explain why a saved server cannot connect. Host compatibility checks describe support in a client. Protocol conformance runs test the server against the MCP specification.",
+  "Repeatable task evaluations use a suite with at least one authored case. Case generation expands an existing suite from its server tools. Saving a suite and adding cases are authoring steps. Running the suite starts paid execution and produces a run ID for results.",
+  "Simulated journeys pair a persona with a goal and target environments. Authoring a goal defines the task. Launching it starts paid sessions with a scorecard. Feature availability depends on the organization.",
   "Tool results may include a `permalinks` array; the text output repeats each one as a `Label: https://…` line.",
   "Those URLs carry the project they belong to. An MCPJam app URL built from an id alone has no project in it, so it opens whichever project the reader last selected rather than the one described.",
   "Results without a permalink identify resources by id; the resource type names the MCPJam screen it lives on.",
