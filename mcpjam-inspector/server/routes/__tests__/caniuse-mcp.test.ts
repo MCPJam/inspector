@@ -99,6 +99,31 @@ describe("public caniuse MCP", () => {
     }
   });
 
+  it("points a display name to the tool that returns its ID", async () => {
+    await withClient(async (client) => {
+      const getSupport = (args: Record<string, unknown>) =>
+        client.callTool({ name: "get_support", arguments: args });
+      expect(
+        await getSupport({ capability: "ui-extension", clients: ["Codex CLI"] }),
+      ).toMatchObject({
+        isError: true,
+        content: [
+          {
+            text: `Couldn't find a client with the ID "Codex CLI". Call list_clients to find its ID.`,
+          },
+        ],
+      });
+      expect(await getSupport({ capability: "MCP Apps" })).toMatchObject({
+        isError: true,
+        content: [
+          {
+            text: `Couldn't find a capability with the slug "MCP Apps". Call search_capabilities to find its slug.`,
+          },
+        ],
+      });
+    });
+  });
+
   it("only handles the exact endpoint on configured vanity hosts", async () => {
     for (const host of [
       "app.mcpjam.com",
