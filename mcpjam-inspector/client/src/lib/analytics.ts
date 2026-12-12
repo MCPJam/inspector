@@ -119,6 +119,16 @@ export function track(
   }
 }
 
+/** Current PostHog distinct_id (anonymous before sign-in), or null if unavailable. */
+export function getAnalyticsAnonymousId(): string | null {
+  try {
+    const id = posthog.get_distinct_id?.();
+    return typeof id === "string" && id.length > 0 ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 export interface PersonProfileProperties {
   deployment: "hosted" | "self_hosted";
   email?: string | null;

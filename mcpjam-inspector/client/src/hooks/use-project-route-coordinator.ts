@@ -6,11 +6,17 @@ import {
   type ProjectRouteState,
 } from "@/lib/project-route-state";
 import {
+  trackProjectAccessRequestResumed,
   trackProjectRouteInaccessible,
   trackProjectRouteRecovered,
   trackProjectRouteResolved,
   trackProjectRouteScopeMismatch,
 } from "@/lib/project-route-telemetry";
+import {
+  consumePendingAccessRequest,
+  consumeRememberedSentForProject,
+  sha256HexClient,
+} from "@/components/access-requests/pending-access-request";
 
 /** How long a scoped URL may sit resolving before it reports as unavailable. */
 const RESOLVE_BUDGET_MS = 15_000;
@@ -231,11 +237,28 @@ export function useProjectRouteCoordinator(
         trackProjectRouteRecovered();
         return;
       }
+      const pending = consumePendingAccessRequest(state.projectId);
+      if (pending) {
+        trackProjectAccessRequestResumed({
+          outcome: "already_member",
+          projectIdHash: sha256HexClient(state.projectId),
+          preSigninAnonId: pending.anonId,
+        });
+      }
       const started = requestedAtRef.current;
-      trackProjectRouteResolved(
+      const durationMs =
         started && started.projectId === state.projectId
           ? Date.now() - started.at
-          : 0,
+          : 0;
+      const afterAccessGrant = consumeRememberedSentForProject(state.projectId);
+      trackProjectRouteResolved(
+        durationMs,
+        afterAccessGrant
+          ? {
+              afterAccessGrant: true,
+              projectIdHash: sha256HexClient(state.projectId),
+            }
+          : undefined,
       );
       return;
     }
@@ -250,9 +273,11 @@ export function useProjectRouteCoordinator(
         projectId: state.requestedProjectId,
         outcome: "inaccessible",
       };
-      trackProjectRouteInaccessible(state.reason);
+      trackProjectRouteInaccessible(state.reason, {
+        signedIn: input.isAuthenticated,
+      });
     }
-  }, [state]);
+  }, [state, input.isAuthenticated]);
 
   return state;
 }

@@ -49,16 +49,23 @@ export function isAccessRequestPathname(pathname: string): boolean {
   return ACCESS_REQUEST_PATHNAME.test(pathname);
 }
 
-/** The page plus the email's `decision` choice, and nothing else. */
+/** The page plus the email/bell `decision` and `via` params, and nothing else. */
 function accessRequestReturnPath(path: string): string | null {
   const url = new URL(path, "https://app.mcpjam.com");
   // The router opens the page with a trailing slash too; return it without.
   const pathname = url.pathname.replace(/\/+$/, "");
   if (!isAccessRequestPathname(pathname)) return null;
+  const params = new URLSearchParams();
   const decision = url.searchParams.get("decision");
-  return decision === "approve" || decision === "decline"
-    ? `${pathname}?decision=${decision}`
-    : pathname;
+  if (decision === "approve" || decision === "decline") {
+    params.set("decision", decision);
+  }
+  const via = url.searchParams.get("via");
+  if (via === "email" || via === "bell") {
+    params.set("via", via);
+  }
+  const query = params.toString();
+  return query ? `${pathname}?${query}` : pathname;
 }
 
 function isStorableReturnPath(path: string): boolean {

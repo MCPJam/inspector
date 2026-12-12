@@ -713,6 +713,8 @@ export const ANALYTICS_EVENTS = {
   project_route_legacy_normalized: { source: "client" },
   project_route_resolved: { source: "client" },
   project_route_inaccessible: { source: "client" },
+  project_access_request_resumed: { source: "client" },
+  project_access_request_viewed: { source: "client" },
   project_route_recovered: { source: "client" },
   project_route_stale_return_recovered: { source: "client" },
   project_route_scope_mismatch: { source: "client" },

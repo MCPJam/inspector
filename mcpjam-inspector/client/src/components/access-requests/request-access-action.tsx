@@ -1,55 +1,26 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation } from "convex/react";
 import { Button } from "@mcpjam/design-system/button";
 import { GuestSignInButton } from "@/components/auth/GuestSignInMessage";
 import { useDbUserReady } from "@/contexts/db-user-ready-context";
 import { useInspectorAuth } from "@/hooks/use-inspector-auth";
+import { getAnalyticsAnonymousId } from "@/lib/analytics";
 import { convexErrMessage } from "@/lib/convex-error";
+import { trackProjectAccessRequestResumed } from "@/lib/project-route-telemetry";
 import { toast } from "@/lib/toast";
 import { requestProjectAccessRef } from "./access-request-api";
+import {
+  REQUEST_WINDOW_MS,
+  consumePendingAccessRequest,
+  readPendingAccessRequest,
+  readSentRequests,
+  rememberSentRequest,
+  savePendingAccessRequest,
+  sha256HexClient,
+} from "./pending-access-request";
 
-/** Matches the backend's dedupe window: a repeat inside it records nothing. */
-const REQUEST_WINDOW_MS = 24 * 60 * 60 * 1000;
-const STORAGE_KEY = "mcpjam-project-access-requests";
-
-/**
- * Per-viewer memory of sent requests, so a reload inside the window still
- * reads "Request sent". The backend answers `sent` for every project id, so
- * remembering the click reveals nothing about the project. Storage is a
- * convenience: every access is try/caught and the button works without it.
- */
-function readSent(): Record<string, number> {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    const parsed: unknown = raw ? JSON.parse(raw) : {};
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return {};
-    }
-    const now = Date.now();
-    const out: Record<string, number> = {};
-    for (const [key, value] of Object.entries(parsed)) {
-      if (typeof value === "number" && now - value < REQUEST_WINDOW_MS) {
-        out[key] = value;
-      }
-    }
-    return out;
-  } catch {
-    return {};
-  }
-}
-
-function rememberSent(key: string): number {
-  const now = Date.now();
-  try {
-    window.localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({ ...readSent(), [key]: now }),
-    );
-  } catch {
-    // Blocked storage only loses the reload memory; the request already went.
-  }
-  return now;
-}
+/** How long a resumed signed-out request waits for the Convex user row. */
+const DB_USER_READY_TIMEOUT_MS = 15_000;
 
 /**
  * The primary action on the unavailable-project screen. It renders the same
@@ -59,23 +30,23 @@ function rememberSent(key: string): number {
 export function RequestAccessAction({ projectId }: { projectId: string }) {
   const { user, isLoading } = useInspectorAuth();
   const ready = useDbUserReady();
+
   if (isLoading) return null;
   if (!user) {
+    const anonId = getAnalyticsAnonymousId();
     return (
       <GuestSignInButton
         size="sm"
         label="Sign in to ask for access"
         location="project_route_inaccessible"
+        extraEventProps={{
+          pending_project_id_hash: sha256HexClient(projectId),
+          ...(anonId ? { pre_signin_anon_id: anonId } : {}),
+        }}
+        onBeforeSignIn={() =>
+          savePendingAccessRequest(projectId, getAnalyticsAnonymousId())
+        }
       />
-    );
-  }
-  // Until the Convex user row exists the request would fail with "User not
-  // found", which a colleague who just signed up from this link would hit.
-  if (!ready) {
-    return (
-      <Button type="button" size="sm" disabled>
-        Ask for access
-      </Button>
     );
   }
   return (
@@ -83,6 +54,7 @@ export function RequestAccessAction({ projectId }: { projectId: string }) {
       key={`${user.id}:${projectId}`}
       storageKey={`${user.id}:${projectId}`}
       projectId={projectId}
+      ready={ready}
     />
   );
 }
@@ -90,40 +62,119 @@ export function RequestAccessAction({ projectId }: { projectId: string }) {
 function SignedInRequestButton({
   projectId,
   storageKey,
+  ready,
 }: {
   projectId: string;
   storageKey: string;
+  ready: boolean;
 }) {
   const requestAccess = useMutation(requestProjectAccessRef);
   const [sentAt, setSentAt] = useState<number | null>(
-    () => readSent()[storageKey] ?? null,
+    () => readSentRequests()[storageKey] ?? null,
   );
   const [sending, setSending] = useState(false);
+  const resumedRef = useRef(false);
   const sent = sentAt !== null;
+  const hasPendingResume = readPendingAccessRequest(projectId) !== null;
 
-  // The window can end while this screen stays open; offer a new request then.
+  const send = useCallback(
+    async (options?: {
+      fromSigninResume?: boolean;
+      preSigninAnonId?: string | null;
+    }) => {
+      const fromSigninResume = Boolean(options?.fromSigninResume);
+      setSending(true);
+      try {
+        await requestAccess(
+          fromSigninResume
+            ? { projectId, fromSigninResume: true }
+            : { projectId },
+        );
+        setSentAt(rememberSentRequest(storageKey));
+        if (fromSigninResume) {
+          trackProjectAccessRequestResumed({
+            outcome: "sent",
+            projectIdHash: sha256HexClient(projectId),
+            preSigninAnonId: options?.preSigninAnonId ?? null,
+          });
+        }
+      } catch (error) {
+        if (fromSigninResume) {
+          trackProjectAccessRequestResumed({
+            outcome: "failed",
+            projectIdHash: sha256HexClient(projectId),
+            preSigninAnonId: options?.preSigninAnonId ?? null,
+          });
+        }
+        toast.error(
+          convexErrMessage(error, "Could not send the request. Try again."),
+        );
+      } finally {
+        setSending(false);
+      }
+    },
+    [projectId, requestAccess, storageKey],
+  );
+
+  // One lifecycle effect for this button:
+  // 1) Resume a signed-out "Sign in to ask for access" once `ready` is true,
+  //    or report `not_ready` if the Convex user row never arrives in time.
+  // 2) Clear `sentAt` when the 24h dedupe window expires while open.
   useEffect(() => {
-    if (sentAt === null) return;
-    const timer = window.setTimeout(
-      () => setSentAt(null),
-      sentAt + REQUEST_WINDOW_MS - Date.now(),
-    );
-    return () => window.clearTimeout(timer);
-  }, [sentAt]);
-
-  const send = async () => {
-    setSending(true);
-    try {
-      await requestAccess({ projectId });
-      setSentAt(rememberSent(storageKey));
-    } catch (error) {
-      toast.error(
-        convexErrMessage(error, "Could not send the request. Try again."),
-      );
-    } finally {
-      setSending(false);
+    if (!resumedRef.current && ready) {
+      const pending = consumePendingAccessRequest(projectId);
+      if (pending) {
+        resumedRef.current = true;
+        if (sentAt !== null) {
+          trackProjectAccessRequestResumed({
+            outcome: "sent",
+            projectIdHash: sha256HexClient(projectId),
+            preSigninAnonId: pending.anonId,
+          });
+          return;
+        }
+        void send({
+          fromSigninResume: true,
+          preSigninAnonId: pending.anonId,
+        });
+        return;
+      }
     }
-  };
+
+    const delayMs =
+      !ready && hasPendingResume
+        ? DB_USER_READY_TIMEOUT_MS
+        : sentAt !== null
+          ? sentAt + REQUEST_WINDOW_MS - Date.now()
+          : null;
+    if (delayMs === null) return;
+
+    const timer = window.setTimeout(() => {
+      if (!ready) {
+        const pending = consumePendingAccessRequest(projectId);
+        if (pending) {
+          trackProjectAccessRequestResumed({
+            outcome: "not_ready",
+            projectIdHash: sha256HexClient(projectId),
+            preSigninAnonId: pending.anonId,
+          });
+        }
+      } else {
+        setSentAt(null);
+      }
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [ready, hasPendingResume, projectId, send, sentAt]);
+
+  // Until the Convex user row exists the request would fail with "User not
+  // found", which a colleague who just signed up from this link would hit.
+  if (!ready) {
+    return (
+      <Button type="button" size="sm" disabled>
+        {hasPendingResume ? "Sending request…" : "Ask for access"}
+      </Button>
+    );
+  }
 
   return (
     <Button
