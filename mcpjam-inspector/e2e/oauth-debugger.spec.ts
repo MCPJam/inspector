@@ -315,6 +315,52 @@ test.describe("OAuth Debugger e2e", () => {
     expect(cloudAuthRequests).toEqual([]);
   });
 
+  test("shows the three HTTP warnings one at a time during discovery", async ({ page }) => {
+    const server = await startFakeOAuthMcpServer();
+    try {
+      await page.route("**/api/**/oauth/debug/proxy", fulfillDebugProxy);
+      await page.goto("/__e2e/oauth-debugger");
+      await waitForHarnessReady(page);
+      await addOAuthServerThroughDebugger(page, server.serverUrl);
+
+      const next = page.getByRole("button", { name: /^Continue$/ });
+      const currentStep = () =>
+        page.evaluate(() => window.__oauthDebuggerE2EFlowState?.currentStep);
+      async function checkWarning(step: string, title: string, section: string) {
+        const toast = page.locator("[data-sonner-toast]").filter({ hasText: title });
+        await expect(toast).toHaveCount(0);
+        while ((await currentStep()) !== step) {
+          const previous = await currentStep();
+          await next.click();
+          await expect.poll(currentStep).not.toBe(previous);
+        }
+        await expect(toast).toBeVisible();
+        const link = toast.getByRole("link", { name: "Read the spec" });
+        expect(await link.getAttribute("href")).toContain(section);
+        await toast.getByRole("button", { name: "Close toast" }).click();
+        await expect(toast).toBeHidden();
+      }
+
+      await checkWarning(
+        "request_without_token",
+        "This server uses HTTP.",
+        "draft-ietf-oauth-v2-1-13#section-1.5"
+      );
+      await checkWarning(
+        "received_resource_metadata",
+        "The resource URL uses HTTP.",
+        "rfc9728.html#section-1.2"
+      );
+      await checkWarning(
+        "received_authorization_server_metadata",
+        "The issuer URL uses HTTP.",
+        "rfc8414.html#section-2"
+      );
+    } finally {
+      await server.close();
+    }
+  });
+
   test("covers first connect and reconnect for plain and OAuth MCP servers", async ({
     page,
   }) => {

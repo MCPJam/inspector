@@ -1843,7 +1843,7 @@ describe("mcp-oauth", () => {
       expect(mockExchangeAuthorization).toHaveBeenCalledTimes(1);
     });
 
-    it("notes an http server and auth server once sign-in is back", async () => {
+    it("waits until sign-in returns to show HTTP warnings", async () => {
       mockDiscoverOAuthServerInfo.mockResolvedValue({
         authorizationServerUrl: "http://127.0.0.1:8788",
         resourceMetadataUrl:
@@ -1879,7 +1879,7 @@ describe("mcp-oauth", () => {
       ).toMatchObject({ success: true });
       // Not before the redirect: the page leaves before a toast could be seen.
       expect(
-        sessionStorage.getItem("mcpjam:oauth-http-url-toast-v1")
+        sessionStorage.getItem("mcpjam:oauth-http-server")
       ).toBeNull();
 
       const result = await handleOAuthCallback("oauth-code", {
@@ -1887,11 +1887,7 @@ describe("mcp-oauth", () => {
       });
 
       expect(result.success).toBe(true);
-      expect(
-        JSON.parse(
-          sessionStorage.getItem("mcpjam:oauth-http-url-toast-v1") ?? "[]"
-        )
-      ).toEqual(["server", "authServer"]);
+      expect(sessionStorage.getItem("mcpjam:oauth-http-server")).toBe("1");
     });
 
     it("stops a 2026 issuer mismatch before token exchange", async () => {

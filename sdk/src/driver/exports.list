@@ -1590,6 +1590,7 @@ browser:assertOutboundOAuthUrlAllowed	not-applicable JavaScript runtime entry po
 browser:auth	not-applicable JavaScript runtime entry point
 browser:authChallengeNotifyText	not-applicable JavaScript runtime entry point
 browser:authChallengePolicyFrom	not-applicable JavaScript runtime entry point
+browser:authorizationServerEndpoints	not-applicable JavaScript runtime entry point
 browser:bodyKindFromContentType	not-applicable JavaScript runtime entry point
 browser:boundedProbeValues	not-applicable JavaScript runtime entry point
 browser:buildAuthorizationServerMetadataCandidates	not-applicable JavaScript runtime entry point
@@ -1818,8 +1819,6 @@ browser:modelRejectsTemperature	not-applicable JavaScript runtime entry point
 browser:museSubmissionProfileSchema	not-applicable JavaScript runtime entry point
 browser:nextStepFor	not-applicable JavaScript runtime entry point
 browser:noTaskCreatedMessage	not-applicable JavaScript runtime entry point
-browser:nonHttpsAuthorizationServerUrls	not-applicable JavaScript runtime entry point
-browser:nonHttpsResourceServerUrls	not-applicable JavaScript runtime entry point
 browser:normalizeAuthMethod	not-applicable JavaScript runtime entry point
 browser:normalizeCaptureContext	not-applicable JavaScript runtime entry point
 browser:normalizeCaptureTransport	not-applicable JavaScript runtime entry point

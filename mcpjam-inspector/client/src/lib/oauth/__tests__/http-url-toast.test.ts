@@ -1,156 +1,169 @@
+import { render, within } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const toastWarning = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/toast", () => ({ toast: { warning: toastWarning } }));
 
 import {
-  findHttpUrlGroups,
-  showHttpUrlToast,
-  showHttpUrlToastForFlow,
+  httpWarningsForFlow,
+  httpWarningsForResponse,
+  showHttpWarnings,
 } from "../http-url-toast";
 
-const HTTP_SERVER = {
-  serverUrl: "http://localhost:3000/mcp",
-  resourceMetadataUrl:
-    "http://localhost:3000/.well-known/oauth-protected-resource/mcp",
-  resource: "http://localhost:3000/mcp",
-};
-const HTTPS_SERVER = {
-  serverUrl: "https://mcp.example.com/mcp",
-  resource: "https://mcp.example.com/mcp",
-};
-const HTTP_AUTH_SERVER = {
-  issuer: "http://localhost:3000",
-  authorization_endpoint: "http://localhost:3000/authorize",
-  token_endpoint: "http://localhost:3000/token",
-};
-const HTTPS_AUTH_SERVER = {
-  issuer: "https://auth.example.com",
-  authorization_endpoint: "https://auth.example.com/authorize",
-  token_endpoint: "https://auth.example.com/token",
-};
+const https = "https://example.com/mcp";
+const http = "http://example.com/mcp";
 
-describe("http URL toast", () => {
+describe("OAuth HTTP warnings", () => {
   beforeEach(() => {
     sessionStorage.clear();
     toastWarning.mockClear();
   });
 
-  it("names nothing when every URL uses https", () => {
+  it("checks the server even without resource metadata on 2025-03-26", () => {
+    expect(httpWarningsForFlow({ serverUrl: http })).toEqual(["server"]);
+  });
+
+  it("distinguishes the advertised resource and issuer from the server URL", () => {
     expect(
-      findHttpUrlGroups({
-        ...HTTPS_SERVER,
-        authorizationServerMetadata: HTTPS_AUTH_SERVER,
+      httpWarningsForFlow({
+        serverUrl: https,
+        resourceMetadata: { resource: http },
+      }),
+    ).toEqual(["resource"]);
+    expect(
+      httpWarningsForFlow({
+        authorizationServerUrl: https,
+        authorizationServerMetadata: { issuer: http, token_endpoint: https },
+      }),
+    ).toEqual(["issuer"]);
+  });
+
+  it("checks metadata requests, redirect targets and endpoint aliases", () => {
+    expect(httpWarningsForFlow({ resourceMetadataUrl: http })).toEqual([
+      "server",
+    ]);
+    expect(
+      httpWarningsForFlow({
+        authorizationServerUrl: http,
+        authorizationServerMetadata: { issuer: https, token_endpoint: https },
+      }),
+    ).toEqual(["server"]);
+    expect(
+      httpWarningsForFlow({
+        authorizationServerMetadata: {
+          mtls_endpoint_aliases: { token_endpoint: http },
+        },
+      }),
+    ).toEqual(["server"]);
+    expect(
+      httpWarningsForResponse(
+        "request_authorization_server_metadata",
+        https,
+        http,
+        200,
+        { issuer: https },
+      ),
+    ).toEqual(["server"]);
+  });
+
+  it("reads fields from the matching discovery response even if validation rejects them", () => {
+    const document = { resource: http, issuer: http };
+    expect(
+      httpWarningsForResponse(
+        "request_resource_metadata",
+        https,
+        undefined,
+        200,
+        document,
+      ),
+    ).toEqual(["resource"]);
+    expect(
+      httpWarningsForResponse(
+        "request_authorization_server_metadata",
+        https,
+        undefined,
+        200,
+        document,
+      ),
+    ).toEqual(["issuer"]);
+    expect(
+      httpWarningsForResponse(
+        "request_authorization_server_metadata",
+        https,
+        undefined,
+        404,
+        document,
+      ),
+    ).toEqual([]);
+  });
+
+  it("never calls HTTPS, malformed or other schemes HTTP", () => {
+    expect(
+      httpWarningsForFlow({
+        serverUrl: https,
+        resourceMetadata: { resource: "urn:example" },
+        authorizationServerMetadata: {
+          authorization_endpoint: https,
+          token_endpoint: "broken",
+          issuer: "not a URL",
+        },
       }),
     ).toEqual([]);
-    expect(
-      showHttpUrlToast({
-        ...HTTPS_SERVER,
-        authorizationServerMetadata: HTTPS_AUTH_SERVER,
-      }),
-    ).toBe(false);
-    expect(toastWarning).not.toHaveBeenCalled();
   });
 
-  it("names the server and the auth server when they use http", () => {
-    expect(
-      findHttpUrlGroups({
-        ...HTTP_SERVER,
-        authorizationServerMetadata: HTTP_AUTH_SERVER,
-      }),
-    ).toEqual(["server", "authServer"]);
-    expect(
-      findHttpUrlGroups({
-        ...HTTPS_SERVER,
-        authorizationServerMetadata: HTTP_AUTH_SERVER,
-      }),
-    ).toEqual(["authServer"]);
+  it("shows each linked warning once, in order, even across repeated discoveries", () => {
+    const expected = [
+      [
+        "This server uses HTTP.",
+        "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-13#section-1.5",
+      ],
+      [
+        "The resource URL uses HTTP.",
+        "https://www.rfc-editor.org/rfc/rfc9728.html#section-1.2",
+      ],
+      [
+        "The issuer URL uses HTTP.",
+        "https://www.rfc-editor.org/rfc/rfc8414.html#section-2",
+      ],
+    ];
+    showHttpWarnings(["server"]);
+    showHttpWarnings(["server", "resource", "issuer"]);
+    for (const [index, [title, href]] of expected.entries()) {
+      expect(toastWarning).toHaveBeenCalledTimes(index + 1);
+      const [message, options] = toastWarning.mock.calls[index];
+      expect(message).toBe(title);
+      const { container } = render(options.description as ReactElement);
+      const link = within(container).getByRole("link", {
+        name: "Read the spec",
+      });
+      expect(link).toHaveAttribute("href", href);
+      expect(link).toHaveAttribute("target", "_blank");
+      if (index === 0) options.onAutoClose();
+      else options.onDismiss();
+    }
+    showHttpWarnings(["server", "resource", "issuer"]);
+    expect(toastWarning).toHaveBeenCalledTimes(3);
   });
 
-  it("names the auth server when only its metadata URL uses http", () => {
-    // The issuer is the auth server's address, so it is http too. Every
-    // endpoint it lists is https.
-    const metadata = {
-      ...HTTPS_AUTH_SERVER,
-      issuer: "http://auth.example.com",
-      response_types_supported: ["code"],
+  it("deduplicates in memory when the tab blocks storage", () => {
+    const blocked = () => {
+      throw new Error("blocked");
     };
-    expect(
-      findHttpUrlGroups({
-        ...HTTPS_SERVER,
-        authorizationServerMetadata: metadata,
-      }),
-    ).toEqual([]);
-
-    // Connect reads the address from its saved flow, as the Debugger does.
-    expect(
-      showHttpUrlToastForFlow(HTTPS_SERVER.serverUrl, {
-        resourceMetadata: { resource: HTTPS_SERVER.resource },
-        authorizationServerUrl: "http://auth.example.com",
-        authorizationServerMetadata: metadata,
-      }),
-    ).toBe(true);
-    expect(toastWarning.mock.calls[0]?.[1]).toMatchObject({
-      description: expect.stringMatching(/^The server's sign-in server/),
-    });
-  });
-
-  it("shows once per tab, not again for the same server", () => {
-    expect(showHttpUrlToast(HTTP_SERVER)).toBe(true);
-    expect(showHttpUrlToast(HTTP_SERVER)).toBe(false);
-
-    expect(toastWarning).toHaveBeenCalledTimes(1);
-    expect(toastWarning).toHaveBeenCalledWith(
-      "This server uses http. MCP requires https for OAuth.",
-      {
-        id: "oauth-http-url",
-        description:
-          "The server address uses http. Serve it over https before other people use this server.",
-      },
-    );
-  });
-
-  it("shows again, under the same id, when the auth server turns out to use http too", () => {
-    showHttpUrlToast(HTTP_SERVER);
-    expect(
-      showHttpUrlToast({
-        ...HTTP_SERVER,
-        authorizationServerMetadata: HTTP_AUTH_SERVER,
-      }),
-    ).toBe(true);
-
-    expect(toastWarning).toHaveBeenCalledTimes(2);
-    expect(toastWarning.mock.calls[1]?.[1]).toEqual({
-      id: "oauth-http-url",
-      description:
-        "The server address and its sign-in server use http. Serve both over https before other people use this server.",
-    });
-  });
-
-  it("still shows when the tab's storage throws", () => {
-    const getItem = vi
+    const get = vi
       .spyOn(Storage.prototype, "getItem")
-      .mockImplementation(() => {
-        throw new Error("blocked");
-      });
-    const setItem = vi
+      .mockImplementation(blocked);
+    const set = vi
       .spyOn(Storage.prototype, "setItem")
-      .mockImplementation(() => {
-        throw new Error("blocked");
-      });
+      .mockImplementation(blocked);
     try {
-      expect(
-        showHttpUrlToast({
-          ...HTTPS_SERVER,
-          authorizationServerMetadata: HTTP_AUTH_SERVER,
-        }),
-      ).toBe(true);
-      expect(toastWarning.mock.calls[0]?.[1]).toMatchObject({
-        description: expect.stringMatching(/^The server's sign-in server/),
-      });
+      showHttpWarnings(["issuer"]);
+      toastWarning.mock.calls[0][1].onDismiss();
+      showHttpWarnings(["issuer"]);
+      expect(toastWarning).toHaveBeenCalledTimes(1);
     } finally {
-      getItem.mockRestore();
-      setItem.mockRestore();
+      get.mockRestore();
+      set.mockRestore();
     }
   });
 });
