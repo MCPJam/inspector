@@ -636,20 +636,19 @@ describe("OrganizationsTab billing", () => {
   });
 
   it.each([
-    ["v2", createV2PlanCatalog, ["Free", "Pro", "Enterprise"]],
+    ["v2", createV2PlanCatalog, ["Free", "Pro", "Team"]],
     // The v1 catalog names no bundle on its entries and has no Pro column.
-    ["v1", createPlanCatalog, ["Free", "Enterprise"]],
+    ["v1", createPlanCatalog, ["Free", "Team"]],
   ] as const)(
-    "shows a plan set by MCPJam staff as current and sends every other plan to support (%s catalog)",
+    "shows an Enterprise plan set by MCPJam staff as current and sends every other plan to support (%s catalog)",
     (_world, buildCatalog, otherColumns) => {
       mockUseOrganizationBilling.mockReturnValue(
         createBillingHookState({
           billingStatus: billingStatusFixture({
             plan: "free",
-            effectivePlan: "team",
+            effectivePlan: "enterprise",
             source: "subscription",
-            catalogPlanId: "team",
-            priceModel: "flat",
+            catalogPlanId: "enterprise",
             // A cadence left over from an old subscription must not turn the
             // other toggle into an offer.
             billingInterval: "monthly",
@@ -663,9 +662,8 @@ describe("OrganizationsTab billing", () => {
       render(<OrganizationsTab organizationId="org-1" section="plans" />);
 
       const panel = within(screen.getByTestId("current-plan-panel"));
-      expect(panel.getByText("Team")).toBeInTheDocument();
+      expect(panel.getByText("Enterprise")).toBeInTheDocument();
       expect(panel.getByText("Through Dec 31, 2026")).toBeInTheDocument();
-      expect(panel.queryByText(/flat monthly rate|per seat\/month/)).toBeNull();
       expect(panel.queryByText(/existing subscription terms/)).toBeNull();
       expect(panel.queryByText("Limited functionality")).toBeNull();
       expect(screen.queryByTestId("free-plan-team-upsell")).toBeNull();
@@ -674,9 +672,9 @@ describe("OrganizationsTab billing", () => {
       const toggle = within(
         card.getByRole("group", { name: "Billing interval" }),
       );
-      const expectOnlyTeamIsCurrent = () => {
+      const expectOnlyEnterpriseIsCurrent = () => {
         expect(
-          within(getPlanColumn("Team")).getByRole("button", {
+          within(getPlanColumn("Enterprise")).getByRole("button", {
             name: "Current plan",
           }),
         ).toBeDisabled();
@@ -687,22 +685,100 @@ describe("OrganizationsTab billing", () => {
             }),
           ).toBeEnabled();
         }
-        for (const label of ["Upgrade", "Downgrade", "Change plan"]) {
+        for (const label of [
+          "Upgrade",
+          "Downgrade",
+          "Change plan",
+          "Subscribe",
+        ]) {
           expect(card.queryByRole("button", { name: label })).toBeNull();
         }
       };
 
       // The toggle opens on the stored cadence.
       expect(toggle.getByRole("radio", { name: "Monthly" })).toBeChecked();
-      expectOnlyTeamIsCurrent();
+      expectOnlyEnterpriseIsCurrent();
 
       fireEvent.click(toggle.getByRole("radio", { name: /^Annual/ }));
       expect(toggle.getByRole("radio", { name: /^Annual/ })).toBeChecked();
-      expectOnlyTeamIsCurrent();
+      expectOnlyEnterpriseIsCurrent();
     },
   );
 
-  it("withdraws an open plan confirmation when a staff plan arrives", async () => {
+  it.each([
+    ["Team", "team", "Pro"],
+    ["Pro", "pro", "Team"],
+  ] as const)(
+    "lets the owner subscribe over a %s plan set by MCPJam staff",
+    async (staffName, staffPlan, otherName) => {
+      const startPlanChange = vi.fn();
+      mockUseOrganizationBilling.mockReturnValue(
+        createBillingHookState({
+          billingStatus: billingStatusFixture({
+            plan: "free",
+            effectivePlan: staffPlan,
+            source: "subscription",
+            catalogPlanId: staffPlan,
+            priceModel: "flat",
+            hasCustomer: false,
+            staffPlan: { expiresAt: null },
+          }),
+          planCatalog: createV2PlanCatalog(),
+          startPlanChange,
+        }),
+      );
+
+      render(<OrganizationsTab organizationId="org-1" section="plans" />);
+
+      const staffColumn = within(getPlanColumn(staffName));
+      expect(staffColumn.getByText("Current")).toBeInTheDocument();
+      expect(staffColumn.queryByText("Popular")).toBeNull();
+      for (const scope of [staffColumn, within(getPlanColumn(otherName))]) {
+        expect(scope.getByRole("button", { name: "Subscribe" })).toBeEnabled();
+      }
+      for (const column of ["Free", "Enterprise"]) {
+        expect(
+          within(getPlanColumn(column)).getByRole("button", {
+            name: "Contact us",
+          }),
+        ).toBeEnabled();
+      }
+      const card = within(screen.getByTestId("compare-plans-card"));
+      for (const label of [
+        "Current plan",
+        "Upgrade",
+        "Downgrade",
+        "Change plan",
+      ]) {
+        expect(card.queryByRole("button", { name: label })).toBeNull();
+      }
+
+      fireEvent.click(staffColumn.getByRole("button", { name: "Subscribe" }));
+      const dialog = within(
+        await screen.findByRole("dialog", { name: "Confirm your plan" }),
+      );
+      expect(
+        dialog.getByTestId("plan-confirm-replacement-notice"),
+      ).toHaveTextContent(
+        `Paying replaces the ${staffName} plan MCPJam set up for you. Its unused credits are removed, and your ${staffName} credits start today.`,
+      );
+      expect(dialog.getByText("Due at checkout")).toBeInTheDocument();
+      expect(dialog.queryByText(/prorates/)).toBeNull();
+      fireEvent.click(
+        dialog.getByRole("button", { name: "Continue to checkout" }),
+      );
+      await waitFor(() =>
+        expect(startPlanChange).toHaveBeenCalledWith(
+          expect.any(String),
+          staffPlan,
+          expect.any(String),
+          { confirmPaidPlanChange: true },
+        ),
+      );
+    },
+  );
+
+  it("withdraws an open plan confirmation when an Enterprise staff plan arrives", async () => {
     const startPlanChange = vi.fn();
     const freeOrg = {
       catalogPlanId: "free",
@@ -723,15 +799,14 @@ describe("OrganizationsTab billing", () => {
     );
     await screen.findByRole("dialog", { name: "Confirm your plan" });
 
-    // A CSM sets Team from Backstage while the owner is still deciding.
+    // A CSM sets Enterprise from Backstage while the owner is still deciding.
     mockUseOrganizationBilling.mockReturnValue(
       createBillingHookState({
         billingStatus: billingStatusFixture({
           ...freeOrg,
-          effectivePlan: "team",
+          effectivePlan: "enterprise",
           source: "subscription",
-          catalogPlanId: "team",
-          priceModel: "flat",
+          catalogPlanId: "enterprise",
           staffPlan: { expiresAt: null },
         }),
         planCatalog: createV2PlanCatalog(),

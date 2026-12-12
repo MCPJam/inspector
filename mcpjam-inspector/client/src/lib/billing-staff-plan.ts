@@ -35,6 +35,38 @@ export function isStaffSetPlan(
 }
 
 /**
+ * Whether the owner may buy Pro or Team over a staff plan. The server ends a
+ * Pro or Team staff plan when the subscription it sells turns active, and
+ * refuses checkout under an Enterprise one (`PLAN_SET_BY_MCPJAM`) or a
+ * contract (`CONTRACT_MANAGED`).
+ */
+export function staffPlanAllowsCheckout(
+  billingStatus:
+    | Pick<
+        OrganizationBillingStatus,
+        "staffPlan" | "source" | "effectivePlan" | "unlimitedCreditsUntil"
+      >
+    | null
+    | undefined,
+  now: number,
+): boolean {
+  return (
+    isStaffSetPlan(billingStatus) &&
+    (billingStatus?.effectivePlan === "pro" ||
+      billingStatus?.effectivePlan === "team") &&
+    (billingStatus.unlimitedCreditsUntil ?? 0) <= now
+  );
+}
+
+/** What paying does to the staff plan, said before the owner leaves for Stripe. */
+export function formatStaffPlanReplacementNotice(
+  staffPlanName: string,
+  targetPlanName: string,
+): string {
+  return `Paying replaces the ${staffPlanName} plan MCPJam set up for you. Its unused credits are removed, and your ${targetPlanName} credits start today.`;
+}
+
+/**
  * The plan the Plans page calls current. Under a staff plan `plan` is still
  * the stored commercial plan (usually Free), so the staff tier comes from
  * `effectivePlan`.
