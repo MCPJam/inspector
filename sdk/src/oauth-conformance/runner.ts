@@ -72,6 +72,10 @@ import {
 import { gradeRecordedMetadata } from "./recorded-metadata.js";
 import { gradeAuthorizationServerEndpoints } from "./checks/oauth-as-endpoints-https.js";
 import {
+  advertisedResource,
+  gradeResourceServerUrls,
+} from "./checks/oauth-resource-urls-https.js";
+import {
   ISS_ADVERTISED_WHEN_SENT,
   gradeIssAdvertisedWhenSent,
 } from "./checks/oauth-iss-advertised-when-sent.js";
@@ -709,7 +713,8 @@ export class OAuthConformanceTest {
           };
           historyEntry.duration = Date.now() - historyEntry.timestamp;
           if (
-            historyEntry.step === "request_authorization_server_metadata" &&
+            (historyEntry.step === "request_authorization_server_metadata" ||
+              historyEntry.step === "request_resource_metadata") &&
             response.url &&
             response.url !== request.url
           ) {
@@ -808,8 +813,10 @@ export class OAuthConformanceTest {
         strictConformance: true,
         // Fail the discovery step on unusable OR RFC 9728-noncompliant PRM
         // resource metadata so downstream negative-test results aren't
-        // produced against a broken baseline. Connect surfaces intentionally
-        // retain a looser interoperability posture.
+        // produced against a broken baseline. A plain-http resource is the
+        // one gap that does not stop the flow: `oauth_resource_urls_https`
+        // grades it. Connect surfaces intentionally retain a looser
+        // interoperability posture.
         resourceIndicatorEnforcement: "reject-rfc9728",
       });
 
@@ -1488,6 +1495,31 @@ export class OAuthConformanceTest {
           ...buildStepResult(checkId, grade.status, 0, [], [], grade.error),
           ...(grade.skipReason ? { skipReason: grade.skipReason } : {}),
         });
+      }
+
+      // Graded from the URLs alone, so an http server fails here even when
+      // sign-in never finished. 2025-03-26 has no resource metadata.
+      const resourceCheckId = "oauth_resource_urls_https";
+      if (notApplicableReason) {
+        steps.push(buildSkippedStepResult(
+          resourceCheckId,
+          "not-applicable",
+          "The MCP server does not use OAuth.",
+        ));
+      } else {
+        const legacy = wireVersion === "2025-03-26";
+        const resourceMetadataUrl = legacy ? undefined : state.resourceMetadataUrl;
+        const grade = gradeResourceServerUrls({
+          serverUrl: this.config.serverUrl,
+          resourceMetadataUrl,
+          resourceMetadataLandingUrl: resourceMetadataUrl
+            ? metadataLandingUrls.get(resourceMetadataUrl)
+            : undefined,
+          resource: legacy ? undefined : advertisedResource(state),
+        });
+        steps.push(
+          buildStepResult(resourceCheckId, grade.status, 0, [], [], grade.error),
+        );
       }
 
       // S091 and S092 read the same callback, so they share why it is missing.
