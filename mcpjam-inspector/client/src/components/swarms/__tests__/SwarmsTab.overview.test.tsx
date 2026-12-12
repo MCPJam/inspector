@@ -443,6 +443,7 @@ vi.mock("@/lib/toast", () => ({
 }));
 
 import { SwarmsTab } from "../SwarmsTab";
+import { SwarmOverviewPanel } from "../swarm-overview-workspace";
 import { toast } from "@/lib/toast";
 import {
   LaunchJourneyRunError,
@@ -871,6 +872,28 @@ describe("Overview — history and report", () => {
       args: { projectId: "proj-1", before: 123 },
     });
     expect(screen.queryByRole("button", { name: "Load older runs" })).toBeNull();
+  });
+
+  it("pages back to a selected older run when the overview mounts again", async () => {
+    const [first] = overview.runs;
+    overviewData = { ...overview, continueBefore: 123 };
+    olderOverviewData = {
+      ...overview,
+      runs: [withGroup({ ...first!, runId: "run-older", createdAt: 1 }, "wave-older")],
+      continueBefore: null,
+    };
+    render(
+      <SwarmOverviewPanel
+        projectId="proj-1"
+        personas={[persona]}
+        selectedId="wave-older"
+        onSelectRun={vi.fn()}
+        onNewSwarm={vi.fn()}
+        onOpenSwarm={vi.fn()}
+      />,
+    );
+    expect(await screen.findAllByTestId("swarm-overview-run-row")).toHaveLength(4);
+    expect(waveRow("wave-older")).toBeTruthy();
   });
 
   it("places a saved descriptive name beside the report's server and date", async () => {

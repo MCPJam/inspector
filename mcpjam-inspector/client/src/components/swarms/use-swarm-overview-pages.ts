@@ -22,7 +22,11 @@ export type SwarmOverviewPages = {
  * cursor the page before it answers now, so a new run on the first page moves
  * the later pages with it instead of leaving a gap.
  */
-export function useSwarmOverviewPages(projectId: string | null): SwarmOverviewPages {
+export function useSwarmOverviewPages(
+  projectId: string | null,
+  /** A swarm run to page back to, such as the one selected before a remount. */
+  seekSwarmRunId?: string,
+): SwarmOverviewPages {
   const [pageCount, setPageCount] = useState(1);
   const [cursors, setCursors] = useState<number[]>([]);
   const [pagedProjectId, setPagedProjectId] = useState(projectId);
@@ -57,6 +61,11 @@ export function useSwarmOverviewPages(projectId: string | null): SwarmOverviewPa
   const last = pages[pages.length - 1];
   const loadingOlder = pageCount > pages.length;
   const hasOlder = !loadingOlder && last?.continueBefore != null;
+  const seeking =
+    seekSwarmRunId !== undefined &&
+    hasOlder &&
+    !overview?.swarmRuns.some((run) => run.swarmRunId === seekSwarmRunId);
+  if (seeking) setPageCount(pages.length + 1);
   const loadOlder = useCallback(() => setPageCount((count) => count + 1), []);
   return { overview, hasOlder, loadingOlder, loadOlder };
 }

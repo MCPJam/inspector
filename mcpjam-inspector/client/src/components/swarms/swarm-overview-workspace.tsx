@@ -80,12 +80,12 @@ export function SwarmOverviewPanel(props: PanelProps) {
 function OverviewBody({ projectId, personas, hosts, selectedId, onSelectRun, onOpenSwarm }: PanelProps) {
   const { overview, ...older } = useSwarmOverviewPages(
     shouldQueryProjectId(projectId) ? projectId : null,
+    selectedId,
   );
   const waves = useMemo(
     () => (overview ? overviewWaves(overview) : []),
     [overview],
   );
-
   if (!projectId || !overview || !personas)
     return (
       <div
