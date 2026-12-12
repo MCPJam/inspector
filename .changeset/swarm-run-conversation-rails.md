@@ -2,4 +2,4 @@
 "@mcpjam/inspector": patch
 ---
 
-Group Swarm Run conversations by goal from startup through completion. Show the client, persona, and attempt on each card, with a badge for the status or grade.
+Group Swarm Run sessions by goal from startup through completion. Show the client, persona, model, and attempt on each card, with an accessible badge for the status or grade.

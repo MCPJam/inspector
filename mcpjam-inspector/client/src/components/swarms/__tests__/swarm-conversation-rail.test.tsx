@@ -31,14 +31,15 @@ describe("SwarmConversationRail", () => {
     render(
       <SwarmConversationRail
         slot={{ ...slot, view: { outcome, errorCode } }}
-        column={{ label: "Claude", detail: "Sonnet" }}
+        column={{ label: "Claude · Sonnet", detail: "Sonnet" }}
         hostLabel="Claude" selected={false} onSelect={() => {}}
       />,
     );
     expect(screen.getByText(label)).toHaveClass(tone);
     expect(screen.getByRole("button").className).not.toMatch(/\bborder-l-/);
     expect(screen.getByText("Weekend traveler")).toBeInTheDocument();
-    expect(screen.getByText("Sonnet")).toBeInTheDocument();
+    expect(screen.getByText("Claude")).toBeInTheDocument();
+    expect(screen.getByText("Sonnet").closest("[data-slot=badge]")).toBeInTheDocument();
   });
 
   it("keeps a missed goal separate from finished execution and opens the selected conversation", async () => {

@@ -1,24 +1,27 @@
 import { Badge } from "@mcpjam/design-system/badge";
 import { cn } from "@/lib/utils";
 import { JourneyHostLogoMark } from "./journey-host-logo";
+import { SwarmModelPill } from "./swarm-model-pill";
 import { SwarmPersonaPill } from "./swarm-persona-pill";
 import { sessionStatusPresentation } from "./swarm-verdict-presentation";
 
 export const conversationRailClass =
   "flex min-w-0 max-w-56 flex-[1_1_11.5rem] items-start gap-2 rounded-lg border bg-card px-2.5 py-2.5 text-card-foreground";
 
+// Blend each status color toward the reading foreground to keep small labels
+// legible on the tint in both inspected themes.
 export const swarmRunStatusTone = {
-  pending: "border-pending/30 bg-pending/15",
-  running: "border-info/30 bg-info/15",
-  succeeded: "border-border bg-muted",
-  failed: "border-destructive/30 bg-destructive/15",
-  rate_limited: "border-warning/40 bg-warning/25",
-  canceled: "border-border bg-muted",
-  stopped: "border-border bg-muted",
+  pending: "border-pending/30 bg-pending/15 text-[color:color-mix(in_oklab,var(--pending)_45%,var(--card-foreground))]",
+  running: "border-info/30 bg-info/15 text-[color:color-mix(in_oklab,var(--info)_45%,var(--card-foreground))]",
+  succeeded: "border-border bg-muted text-card-foreground",
+  failed: "border-destructive/30 bg-destructive/15 text-[color:color-mix(in_oklab,var(--destructive)_45%,var(--card-foreground))]",
+  rate_limited: "border-warning/40 bg-warning/25 text-[color:color-mix(in_oklab,var(--warning)_45%,var(--card-foreground))]",
+  canceled: "border-border bg-muted text-card-foreground",
+  stopped: "border-border bg-muted text-card-foreground",
 };
 
 const gradeTone: Readonly<Partial<Record<string, string>>> = {
-  "Goal met": "border-success/30 bg-success/15",
+  "Goal met": "border-success/30 bg-success/15 text-[color:color-mix(in_oklab,var(--success)_45%,var(--card-foreground))]",
   "Goal not met": swarmRunStatusTone.rate_limited,
   "Grading failed": swarmRunStatusTone.rate_limited,
   "Grading unavailable": swarmRunStatusTone.succeeded,
@@ -54,6 +57,10 @@ export function SwarmConversationRail({
   const status = sessionStatusPresentation(outcome, verdict, errorCode);
   const { execution, executionLabel, grade, Icon } = status;
   const showGrade = execution === "succeeded" && grade && grade !== "Not graded";
+  const modelSuffix = column.detail ? ` · ${column.detail}` : "";
+  const clientLabel = modelSuffix && column.label.endsWith(modelSuffix)
+    ? column.label.slice(0, -modelSuffix.length)
+    : column.label;
   const Rail = onSelect ? "button" : "div";
 
   return (
@@ -85,17 +92,9 @@ export function SwarmConversationRail({
         />
         <Badge variant="outline" className="h-6 min-w-0 max-w-full gap-1 rounded-full font-normal">
           <JourneyHostLogoMark label={hostLabel} />
-          <span className="truncate">{column.label}</span>
+          <span className="truncate">{clientLabel}</span>
         </Badge>
-        {column.detail && (
-          <span
-            className="max-w-full truncate text-[11px] text-muted-foreground"
-            data-testid="new-swarm-running-column-model"
-            title={column.detail}
-          >
-            {column.detail}
-          </span>
-        )}
+        {column.detail && <SwarmModelPill label={column.detail} />}
         <span className="mt-1 flex w-full flex-wrap items-end justify-between gap-x-2 gap-y-1">
           <Badge
             variant="outline"
