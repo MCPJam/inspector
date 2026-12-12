@@ -362,7 +362,8 @@ export interface BaseOAuthStateMachineConfig {
   // advertised value so real server behavior stays observable); connect-like
   // surfaces pass "reject" to reject unsafe/unparseable values while retaining
   // interoperability with same-origin servers; conformance passes
-  // "reject-rfc9728" to additionally reject HTTP and strict-binding gaps.
+  // "reject-rfc9728" to additionally reject strict-binding gaps. A plain-http
+  // resource is not rejected there: conformance grades it as its own check.
   // Orthogonal to `strictConformance`, which governs registration strictness.
   resourceIndicatorEnforcement?: "warn" | "reject" | "reject-rfc9728";
   /**

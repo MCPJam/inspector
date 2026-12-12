@@ -431,6 +431,10 @@ export const OAUTH_CHECK_SOURCES = {
     legacy: `${LEGACY_AUTHORIZATION}#communication-security`,
     modern: `${MODERN_AUTHORIZATION}/security-considerations#communication-security`,
   },
+  oauth_resource_urls_https: {
+    legacy: `${LEGACY_AUTHORIZATION}#communication-security`,
+    modern: `${MODERN_AUTHORIZATION}/security-considerations#communication-security`,
+  },
   oauth_insufficient_scope_403: {
     legacy: `${LEGACY_AUTHORIZATION}#error-handling`,
     modern: `${MODERN_AUTHORIZATION}#error-handling`,

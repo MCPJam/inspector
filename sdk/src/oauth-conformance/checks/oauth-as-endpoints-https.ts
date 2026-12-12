@@ -76,10 +76,15 @@ export function gradeAuthorizationServerEndpoints(
   };
 }
 
-function gradeMetadata(
+/**
+ * Names of the authorization server's URLs that do not use https: every
+ * advertised endpoint, its mTLS aliases, and the metadata URLs (the one asked
+ * for and the one landed on). A URL that does not parse counts too.
+ */
+export function nonHttpsAuthorizationServerUrls(
   metadata: Record<string, unknown>,
   metadataUrls: readonly string[] = []
-): Grade {
+): string[] {
   const nonHttps = nonHttpsEndpoints(metadata);
   if (isRecord(metadata.mtls_endpoint_aliases)) {
     nonHttps.push(
@@ -89,6 +94,14 @@ function gradeMetadata(
   if (metadataUrls.some((url) => !isHttps(url))) {
     nonHttps.unshift("authorization server metadata URL");
   }
+  return nonHttps;
+}
+
+function gradeMetadata(
+  metadata: Record<string, unknown>,
+  metadataUrls: readonly string[] = []
+): Grade {
+  const nonHttps = nonHttpsAuthorizationServerUrls(metadata, metadataUrls);
   return nonHttps.length
     ? {
         status: "failed",
