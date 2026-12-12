@@ -83,6 +83,33 @@ describe("oauth_resource_urls_https: MCP server URLs use HTTPS", () => {
     },
   );
 
+  it.each(MODERN_VERSIONS)(
+    "fails an HTTPS MCP server whose resource metadata names an HTTP resource (%s)",
+    async (protocolVersion) => {
+      const certificate = mintTestCertificate();
+      const server = await startFakeOAuthMcpServer({
+        https: certificate,
+        protocolVersion,
+        protectedResourceMetadata: { resource: "http://127.0.0.1/mcp" },
+      });
+
+      const { step, result } = await runCheck(
+        server,
+        trustingFetch(certificate),
+        protocolVersion,
+      );
+      expect(step).toMatchObject({
+        status: "failed",
+        error: {
+          message:
+            "These MCP server URLs must use HTTPS: resource in protected resource metadata.",
+        },
+      });
+      // Another origin is still rejected, so discovery stops there.
+      expect(statusOf(result, "request_resource_metadata")).toBe("failed");
+    },
+  );
+
   it("fails an HTTP MCP server on 2025-03-26, which has no resource metadata", async () => {
     const protocolVersion = "2025-03-26";
     const server = await startFakeOAuthMcpServer({ protocolVersion });

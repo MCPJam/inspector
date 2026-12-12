@@ -8,6 +8,7 @@
 //
 // The MCP server is the resource server (RS). The authorization server's own
 // URLs are graded by `oauth_as_endpoints_https`.
+import type { OAuthFlowState } from "../../oauth/state-machines/types.js";
 import type { StepResult } from "../types.js";
 
 type Grade = Pick<StepResult, "status" | "error">;
@@ -41,6 +42,37 @@ export function nonHttpsResourceServerUrls(urls: ResourceServerUrls): string[] {
   )
     names.push("resource in protected resource metadata");
   return names;
+}
+
+/**
+ * The `resource` the server advertised. Discovery can reject the metadata
+ * before saving it (an http resource on an https server is another origin),
+ * so fall back to the last successful metadata response the flow recorded.
+ */
+export function advertisedResource(
+  state: Pick<OAuthFlowState, "resourceMetadata" | "httpHistory">,
+): unknown {
+  if (state.resourceMetadata) return state.resourceMetadata.resource;
+  const response = [...(state.httpHistory ?? [])]
+    .reverse()
+    .find(
+      (entry) =>
+        entry.step === "request_resource_metadata" &&
+        entry.response !== undefined &&
+        entry.response.status >= 200 &&
+        entry.response.status < 300,
+    )?.response;
+  let body: unknown = response?.body;
+  if (typeof body === "string") {
+    try {
+      body = JSON.parse(body);
+    } catch {
+      return undefined;
+    }
+  }
+  return body && typeof body === "object"
+    ? (body as { resource?: unknown }).resource
+    : undefined;
 }
 
 /** Read only from the URLs, so it grades even when sign-in never finished. */

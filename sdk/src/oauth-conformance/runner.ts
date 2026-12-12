@@ -71,7 +71,10 @@ import {
 } from "./checks/oauth-token-audience.js";
 import { gradeRecordedMetadata } from "./recorded-metadata.js";
 import { gradeAuthorizationServerEndpoints } from "./checks/oauth-as-endpoints-https.js";
-import { gradeResourceServerUrls } from "./checks/oauth-resource-urls-https.js";
+import {
+  advertisedResource,
+  gradeResourceServerUrls,
+} from "./checks/oauth-resource-urls-https.js";
 import {
   ISS_ADVERTISED_WHEN_SENT,
   gradeIssAdvertisedWhenSent,
@@ -1507,7 +1510,7 @@ export class OAuthConformanceTest {
         const grade = gradeResourceServerUrls({
           serverUrl: this.config.serverUrl,
           resourceMetadataUrl: legacy ? undefined : state.resourceMetadataUrl,
-          resource: legacy ? undefined : state.resourceMetadata?.resource,
+          resource: legacy ? undefined : advertisedResource(state),
         });
         steps.push(
           buildStepResult(resourceCheckId, grade.status, 0, [], [], grade.error),
