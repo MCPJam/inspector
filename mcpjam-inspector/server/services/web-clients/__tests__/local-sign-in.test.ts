@@ -1,0 +1,235 @@
+/**
+ * The local sign-in routes: status, the sign-in window and raising it.
+ * Evidence: fixture (a fake page module, headless driver and window
+ * launcher; no browser starts).
+ */
+import { describe, expect, it, vi } from "vitest";
+import type { PageDriver } from "../../../utils/harness/real-ui/page-driver.js";
+import { needsSignIn, pageChanged, type RealUiPageModule } from "../../../utils/harness/real-ui/page-module.js";
+import { claimLocalProfile, releaseLocalProfile } from "../local-web-client-environment.js";
+import { createLocalSignInRoutes, SIGN_IN_CHECK_TTL_MS, type LocalSignInDeps } from "../local-sign-in.js";
+
+type SignedIn = RealUiPageModule["signedIn"];
+
+function setup(overrides: Partial<LocalSignInDeps> & { signedIn?: SignedIn } = {}) {
+  const profileDir = `/profiles/${Math.random().toString(36).slice(2)}`;
+  const signedIn = vi.fn<SignedIn>(overrides.signedIn ?? (async () => ({ email: "member@example.com" })));
+  const module = { sites: ["https://claude.ai"], signedIn } as unknown as RealUiPageModule;
+  const closeDriver = vi.fn(async () => undefined);
+  const openDriver = vi.fn(async () => ({ driver: {} as PageDriver, close: closeDriver }));
+  let closeWindow: () => void = () => undefined;
+  const openWindow = vi.fn(async () => ({
+    executablePath: "/chromium",
+    closed: new Promise<void>((done) => {
+      closeWindow = done;
+    }),
+  }));
+  const raiseWindow = vi.fn(async () => undefined);
+  let clock = 1_000;
+  const deps: LocalSignInDeps = {
+    isEnabled: async () => true,
+    profileDir: () => profileDir,
+    pageModule: () => module,
+    openDriver,
+    profileInUse: async () => false,
+    openWindow,
+    raiseWindow,
+    browserState: async () => ({ state: "ready" }),
+    relayState: async () => "unreachable",
+    now: () => clock,
+    ...overrides,
+  };
+  const app = createLocalSignInRoutes(deps);
+  return {
+    app,
+    profileDir,
+    signedIn,
+    openDriver,
+    closeDriver,
+    openWindow,
+    raiseWindow,
+    closeWindow: () => closeWindow(),
+    advance: (ms: number) => {
+      clock += ms;
+    },
+    status: async (vendor = "claude") => {
+      const response = await app.request(`/${vendor}/status`);
+      return { code: response.status, body: (await response.json()) as Record<string, unknown> };
+    },
+  };
+}
+
+/** The status once the background check has finished. */
+async function settledStatus(t: ReturnType<typeof setup>) {
+  const first = await t.status();
+  expect(first.body.signIn).toBe("checking");
+  await vi.waitFor(() => expect(t.closeDriver).toHaveBeenCalled());
+  return t.status();
+}
+
+describe("GET /:vendor/status", () => {
+  it("says checking, then signed in with the account's email, and keeps it for a minute", async () => {
+    const t = setup();
+    expect((await settledStatus(t)).body).toEqual({
+      signIn: "signed_in",
+      accountEmail: "member@example.com",
+      browser: { state: "ready" },
+      relay: "unreachable",
+    });
+    t.advance(SIGN_IN_CHECK_TTL_MS - 1);
+    expect((await t.status()).body.signIn).toBe("signed_in");
+    expect(t.signedIn).toHaveBeenCalledTimes(1);
+    t.advance(1);
+    expect((await t.status()).body.signIn).toBe("checking");
+  });
+
+  it("says signed out when the page module finds no signed-in account", async () => {
+    const t = setup({
+      signedIn: async () => {
+        throw needsSignIn("signed_out", "sign_in_check", "The Claude account is signed out.");
+      },
+    });
+    expect((await settledStatus(t)).body.signIn).toBe("signed_out");
+  });
+
+  it("says in use without opening the profile when another browser holds it", async () => {
+    const t = setup({ profileInUse: async () => true });
+    await t.status();
+    await vi.waitFor(async () => expect((await t.status()).body.signIn).toBe("in_use"));
+    expect(t.openDriver).not.toHaveBeenCalled();
+  });
+
+  it("says in use while a turn in this process has the profile", async () => {
+    const t = setup();
+    expect(claimLocalProfile(t.profileDir)).toBe(true);
+    try {
+      await t.status();
+      await vi.waitFor(async () => expect((await t.status()).body.signIn).toBe("in_use"));
+      expect(t.openDriver).not.toHaveBeenCalled();
+    } finally {
+      releaseLocalProfile(t.profileDir);
+    }
+  });
+
+  it("says browser missing, with the install's progress, before Chromium is ready", async () => {
+    const t = setup({ browserState: async () => ({ state: "installing", percent: 40 }) });
+    expect((await t.status()).body).toEqual({
+      signIn: "browser_missing",
+      browser: { state: "installing", percent: 40 },
+      relay: "unreachable",
+    });
+    expect(t.openDriver).not.toHaveBeenCalled();
+  });
+
+  it("reports the relay seam's answer", async () => {
+    const t = setup({ relayState: async () => "ready" });
+    expect((await t.status()).body.relay).toBe("ready");
+  });
+
+  it("says once that a check failed for a reason other than sign-in, then checks again", async () => {
+    const t = setup({
+      signedIn: async () => {
+        throw pageChanged("sign_in_check", "The composer is missing.");
+      },
+    });
+    await t.status();
+    await vi.waitFor(() => expect(t.closeDriver).toHaveBeenCalled());
+    const failed = await t.status();
+    expect(failed.code).toBe(502);
+    expect(failed.body.error).toMatch(/^Couldn't check the Claude web sign-in: The composer is missing\./);
+    expect((await t.status()).body.signIn).toBe("checking");
+  });
+
+  it("refuses an unknown vendor", async () => {
+    expect((await setup().status("gemini")).code).toBe(404);
+  });
+});
+
+describe("POST /:vendor/sign-in", () => {
+  it("opens the vendor's sign-in page and answers with a fresh check once the window closes", async () => {
+    const t = setup();
+    const answer = t.app.request("/chatgpt/sign-in", { method: "POST" });
+    await vi.waitFor(() => expect(t.openWindow).toHaveBeenCalled());
+    expect(t.openWindow).toHaveBeenCalledWith({ profileDir: t.profileDir, url: "https://chatgpt.com/auth/login" });
+    expect((await t.status("chatgpt")).body.signIn).toBe("in_use");
+    // A turn waits for the window rather than opening the profile beside it.
+    expect(claimLocalProfile(t.profileDir)).toBe(false);
+    expect(t.signedIn).not.toHaveBeenCalled();
+
+    t.closeWindow();
+    const response = await answer;
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ signIn: "signed_in", accountEmail: "member@example.com" });
+    expect(t.signedIn).toHaveBeenCalledTimes(1);
+    expect(claimLocalProfile(t.profileDir)).toBe(true);
+    releaseLocalProfile(t.profileDir);
+  });
+
+  it("refuses with in use when another browser has the profile open", async () => {
+    const t = setup({ profileInUse: async () => true });
+    const response = await t.app.request("/claude/sign-in", { method: "POST" });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ status: { signIn: "in_use" } });
+    expect(t.openWindow).not.toHaveBeenCalled();
+    expect(claimLocalProfile(t.profileDir)).toBe(true);
+    releaseLocalProfile(t.profileDir);
+  });
+
+  it("refuses a second window while the first is open", async () => {
+    const t = setup();
+    const first = t.app.request("/claude/sign-in", { method: "POST" });
+    await vi.waitFor(() => expect(t.openWindow).toHaveBeenCalled());
+    const second = await t.app.request("/claude/sign-in", { method: "POST" });
+    expect(second.status).toBe(409);
+    expect(t.openWindow).toHaveBeenCalledTimes(1);
+    t.closeWindow();
+    await first;
+  });
+
+  it("refuses before Chromium is installed", async () => {
+    const t = setup({ browserState: async () => ({ state: "missing" }) });
+    const response = await t.app.request("/claude/sign-in", { method: "POST" });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ status: { signIn: "browser_missing" } });
+    expect(t.openWindow).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /:vendor/sign-in/show", () => {
+  it("relaunches the same browser on the same profile to raise the open window", async () => {
+    const t = setup();
+    const answer = t.app.request("/claude/sign-in", { method: "POST" });
+    await vi.waitFor(() => expect(t.openWindow).toHaveBeenCalled());
+    const shown = await t.app.request("/claude/sign-in/show", { method: "POST" });
+    expect(shown.status).toBe(204);
+    expect(t.raiseWindow).toHaveBeenCalledWith({
+      executablePath: "/chromium",
+      profileDir: t.profileDir,
+      url: "https://claude.ai/login",
+    });
+    t.closeWindow();
+    await answer;
+  });
+
+  it("says no window is open when there is none", async () => {
+    const t = setup();
+    const shown = await t.app.request("/claude/sign-in/show", { method: "POST" });
+    expect(shown.status).toBe(409);
+    expect(t.raiseWindow).not.toHaveBeenCalled();
+  });
+});
+
+describe("the web-clients-enabled flag", () => {
+  it("hides every route when the flag is off for the member", async () => {
+    const t = setup({ isEnabled: async () => false });
+    for (const [method, path] of [
+      ["GET", "/claude/status"],
+      ["POST", "/claude/sign-in"],
+      ["POST", "/claude/sign-in/show"],
+    ] as const) {
+      expect((await t.app.request(path, { method })).status).toBe(404);
+    }
+    expect(t.openDriver).not.toHaveBeenCalled();
+    expect(t.openWindow).not.toHaveBeenCalled();
+  });
+});
