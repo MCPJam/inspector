@@ -12,6 +12,10 @@ import { authFetch } from "@/lib/session-token";
 import { notifyMCPJamLimitError } from "@/lib/mcpjam-limit";
 import { EvalServerConnectionError } from "@/lib/eval-launch-reason";
 import {
+  currentBillingErrorContext,
+  trackEvalLaunchRefusal,
+} from "@/lib/billing-error-telemetry";
+import {
   aiLaunchProblemsOf,
   type AiLaunchProblem,
 } from "@/lib/ai-launch-problems";
@@ -357,6 +361,8 @@ async function postEvalRequest<TResponse>(
   path: string,
   payload: JsonRecord,
 ): Promise<TResponse> {
+  // A refusal belongs to the organization in view when the request started.
+  const launchedFrom = currentBillingErrorContext();
   const response = await authFetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -435,6 +441,7 @@ async function postEvalRequest<TResponse>(
     // that reason's fix.
     if (typeof details?.reason === "string") {
       (error as Error & { reason?: string }).reason = details.reason;
+      trackEvalLaunchRefusal(details.reason, launchedFrom);
     }
     if (typeof details?.rule === "string") {
       (error as Error & { rule?: string }).rule = details.rule;

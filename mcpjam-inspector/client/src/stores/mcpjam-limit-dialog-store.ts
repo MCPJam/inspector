@@ -26,6 +26,9 @@ export interface MCPJamLimitNotifyInput {
   /** The user asked to see the dialog (a button), so a dismissal never hides
    * it; see {@link MCPJamLimitDialogState.outOfCreditsDismissed}. */
   userInitiated?: boolean;
+  /** The backend code of the refusal that opened the dialog; absent when a
+   * button did. The dialog reports a refusal only when it has one. */
+  backendCode?: string;
 }
 
 interface MCPJamLimitDialogState {
@@ -82,6 +85,10 @@ interface MCPJamLimitDialogState {
   surface: MCPJamLimitSurface | null;
   period: MCPJamLimitPeriod | null;
   shortfall: MCPJamCreditShortfall | null;
+  backendCode: string | null;
+  /** Counts the refusals that opened or reached the dialog, so one that
+   * arrives while it is open still counts as its own. */
+  refusalSerial: number;
   /** Stash the full notify input rather than just a boolean: future fields
    * on the limit signal should be forwarded to setAuthStatus's deferred
    * resolve without each addition needing a store change. */
@@ -277,6 +284,7 @@ const CLOSED = {
   surface: null,
   period: null,
   shortfall: null,
+  backendCode: null,
   pendingInput: null,
 } satisfies Partial<MCPJamLimitDialogState>;
 
@@ -364,6 +372,8 @@ export const useMCPJamLimitDialogStore = create<MCPJamLimitDialogState>(
     surface: null,
     period: null,
     shortfall: null,
+    backendCode: null,
+    refusalSerial: 0,
     pendingInput: null,
     notifyLimitHit: (input = {}) =>
       set((state) => {
@@ -501,6 +511,8 @@ export const useMCPJamLimitDialogStore = create<MCPJamLimitDialogState>(
           surface: input.surface ?? null,
           period: input.period ?? null,
           shortfall: input.shortfall ?? null,
+          backendCode: input.backendCode ?? null,
+          refusalSerial: state.refusalSerial + (input.backendCode ? 1 : 0),
           pendingInput: null,
         };
       }),
@@ -524,6 +536,8 @@ export const useMCPJamLimitDialogStore = create<MCPJamLimitDialogState>(
           surface: input.surface ?? null,
           period: input.period ?? null,
           shortfall: input.shortfall ?? null,
+          backendCode: input.backendCode ?? null,
+          refusalSerial: state.refusalSerial + (input.backendCode ? 1 : 0),
           pendingInput: null,
         };
       }),

@@ -212,6 +212,7 @@ import {
   setTelemetryIdentity,
 } from "./lib/telemetry-context";
 import { usePostHogOrgContext } from "./hooks/usePostHogOrgContext";
+import { setBillingErrorContext } from "./lib/billing-error-telemetry";
 import { PostHogThemeContext } from "./hooks/usePostHogThemeContext";
 import { DarkDefaultNudge } from "./components/DarkDefaultNudge";
 import { useSentryOrgContext } from "./hooks/useSentryOrgContext";
@@ -4989,6 +4990,13 @@ export default function App() {
     isOpeningPortal: isOpeningShellBillingPortal,
   } = useOrganizationBilling(isAuthenticated ? billingOrganizationId : null, {
     projectId: billingProjectId,
+  });
+  // Plain assignment, like the refs above: billing refusals read it later.
+  setBillingErrorContext({
+    organizationId: billingOrganizationId,
+    plan: shellBillingStatus?.effectivePlan ?? shellBillingStatus?.plan,
+    role: effectiveOrganizations.find((org) => org._id === billingOrganizationId)
+      ?.myRole,
   });
   setFreeHistoryAccessState({
     organizationId: billingOrganizationId ?? null,

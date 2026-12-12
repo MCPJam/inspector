@@ -13,6 +13,11 @@ import {
 import { useAuth } from "@workos-inc/authkit-react";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { track } from "@/lib/analytics";
+import {
+  trackBillingErrorAction,
+  trackBillingErrorShown,
+} from "@/lib/billing-error-telemetry";
+import type { BillingErrorAction } from "@/shared/billing-error-event";
 import { toast } from "@/lib/toast";
 import { usePlanLimitDialogStore } from "@/stores/plan-limit-dialog-store";
 import { useUpgradeRequestRecipients } from "@/hooks/use-upgrade-request-recipients";
@@ -347,6 +352,15 @@ function PlanLimitWall() {
       annual_supported: upgrade.annualSupported,
       monthly_supported: upgrade.monthlySupported,
     });
+    // Only the Run pre-check opens this wall, so every opening is a refusal.
+    trackBillingErrorShown({
+      errorCode: "billing_limit_reached",
+      limitKind: "eval_iterations",
+      display: "dialog",
+      activity: "eval_run",
+      organizationId,
+      plan: upgrade.effectivePlan,
+    });
   }, [
     isOpen,
     isLoadingRequestRecipients,
@@ -369,7 +383,19 @@ function PlanLimitWall() {
   // New tab, not a same-tab navigation or a mailto. The user is mid-task with a
   // blocked eval run; sending them away from the app (or into a mail client
   // that may not be configured) loses their place for no reason.
+  const reportAction = useCallback(
+    (action: BillingErrorAction) =>
+      trackBillingErrorAction({
+        errorCode: "billing_limit_reached",
+        action,
+        activity: "eval_run",
+        organizationId,
+      }),
+    [organizationId],
+  );
+
   const handleRequestEnterprise = useCallback(() => {
+    reportAction("contact_sales");
     window.open(ENTERPRISE_CONTACT_URL, "_blank", "noopener,noreferrer");
     close();
     track("plan_limit_enterprise_cta_clicked", {
@@ -386,12 +412,14 @@ function PlanLimitWall() {
     close,
     limit,
     organizationId,
+    reportAction,
     upgrade.canManageBilling,
     upgrade.currentPlan,
     upgrade.effectivePlan,
   ]);
 
   const handleDismiss = useCallback(() => {
+    reportAction("dismissed");
     close();
     if (limit) {
       track("plan_limit_dialog_dismissed", {
@@ -411,13 +439,15 @@ function PlanLimitWall() {
     organizationId,
     upgrade.canManageBilling,
     upgrade.currentPlan,
+    reportAction,
     upgrade.effectivePlan,
   ]);
 
   const handleUpgrade = useCallback(async () => {
+    reportAction("upgrade");
     const result = await upgrade.start();
     if (result?.shouldDismiss) close();
-  }, [close, upgrade]);
+  }, [close, reportAction, upgrade]);
 
   if (
     !isOpen ||
@@ -505,6 +535,7 @@ function PlanLimitWall() {
       isLoadingPrices={upgrade.isLoadingPrices}
       onUpgrade={() => void handleUpgrade()}
       onRequestEnterprise={handleRequestEnterprise}
+      onRequestUpgrade={() => reportAction("request_owner")}
       onDismiss={handleDismiss}
     />
   );

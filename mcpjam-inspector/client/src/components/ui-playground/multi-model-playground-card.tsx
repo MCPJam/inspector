@@ -1395,6 +1395,7 @@ export function MultiModelPlaygroundCard({
               statusCode={errorMessage.statusCode}
               isRetryable={errorMessage.isRetryable}
               isMCPJamPlatformError={errorMessage.isMCPJamPlatformError}
+              isScenarioSession={Boolean(hostedContext?.scenarioId)}
               onChangeProtocolVersion={changeProtocolVersionHandler}
             />
           </div>

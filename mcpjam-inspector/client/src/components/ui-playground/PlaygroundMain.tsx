@@ -1105,6 +1105,7 @@ export function PlaygroundMain({
     isAuthenticated: isConvexAuthenticated,
   });
   const projectOrganizationId = activeProject?.organizationId ?? null;
+  const isScenarioSession = Boolean(tester?.hostedContext.scenarioId);
   const hostedOrgModelConfig = useHostedOrgModelConfig({
     projectId: tester?.hostedContext.projectId ?? convexProjectId,
     organizationId: tester?.hostedContext.scenarioId
@@ -7230,6 +7231,7 @@ export function PlaygroundMain({
                             <ErrorBox
                               canTopUp={isConvexAuthenticated && errorMessage.code === "free_tier_model_restricted"}
                               organizationId={projectOrganizationId}
+                              isScenarioSession={isScenarioSession}
                               onManageOrgProviders={manageOrgProviders}
                               message={errorMessage.message}
                               errorDetails={errorMessage.details}
@@ -7304,6 +7306,7 @@ export function PlaygroundMain({
                             <ErrorBox
                               canTopUp={isConvexAuthenticated && errorMessage.code === "free_tier_model_restricted"}
                               organizationId={projectOrganizationId}
+                              isScenarioSession={isScenarioSession}
                               onManageOrgProviders={manageOrgProviders}
                               message={errorMessage.message}
                               errorDetails={errorMessage.details}
@@ -7506,6 +7509,7 @@ export function PlaygroundMain({
                     <ErrorBox
                               canTopUp={isConvexAuthenticated && errorMessage.code === "free_tier_model_restricted"}
                               organizationId={projectOrganizationId}
+                              isScenarioSession={isScenarioSession}
                       onManageOrgProviders={manageOrgProviders}
                       message={errorMessage.message}
                       errorDetails={errorMessage.details}
@@ -7861,6 +7865,7 @@ export function PlaygroundMain({
                         <ErrorBox
                               canTopUp={isConvexAuthenticated && errorMessage.code === "free_tier_model_restricted"}
                               organizationId={projectOrganizationId}
+                              isScenarioSession={isScenarioSession}
                           onManageOrgProviders={manageOrgProviders}
                           message={errorMessage.message}
                           errorDetails={errorMessage.details}
@@ -8309,6 +8314,7 @@ export function PlaygroundMain({
                                 <ErrorBox
                               canTopUp={isConvexAuthenticated && errorMessage.code === "free_tier_model_restricted"}
                               organizationId={projectOrganizationId}
+                              isScenarioSession={isScenarioSession}
                                   onManageOrgProviders={manageOrgProviders}
                                   message={errorMessage.message}
                                   errorDetails={errorMessage.details}
