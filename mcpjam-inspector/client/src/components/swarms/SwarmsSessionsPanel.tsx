@@ -18,10 +18,7 @@ import {
 } from "@mcpjam/design-system/select";
 import { sessionCountLabel } from "@/components/connection/share-usage/session-list-format";
 import { ShareUsageThreadDetail } from "@/components/connection/share-usage/ShareUsageThreadDetail";
-import {
-  SwarmSessionsGroupedList,
-  SwarmSessionsGroupCount,
-} from "@/components/swarms/SwarmSessionsGroupedList";
+import { SwarmSessionsGroupedList } from "@/components/swarms/SwarmSessionsGroupedList";
 import { SwarmSessionsMetricStrip, SwarmSessionsMetricStripView } from "@/components/swarms/swarm-sessions-metric-strip";
 import {
   SwarmSessionListSkeleton,
@@ -371,12 +368,8 @@ export function SwarmsSessionsPanel({
     ? "No sessions for this persona yet"
     : "No swarm sessions yet";
 
-  const listCountLabel =
-    isLoadingSessions
-      ? <span role="status">Loading sessions…</span>
-      : groupBy === "run" || groupBy === "goal"
-        ? null
-        : sessionCountLabel(rows.length, { canLoadMore });
+  const goalCount = goalGroups.length;
+  const goalCountLabel = `${goalCount}${canLoadMore ? "+" : ""} ${goalCount === 1 ? "goal" : "goals"}`;
 
   const activeFilterCount = Number(Boolean(personaRefId)) + Number(Boolean(hostFilter));
   const personaAndClientFilters = (
@@ -480,12 +473,11 @@ export function SwarmsSessionsPanel({
           </div>
         ) : (
           <div className="mr-auto text-sm font-semibold text-card-foreground">
-            {listCountLabel ?? (
-              <SwarmSessionsGroupCount
-                groups={goalGroups}
-                canLoadMore={canLoadMore}
-                unit="goal"
-              />
+            {isLoadingSessions ? <span role="status">Loading sessions…</span> : (
+              <span className="truncate">
+                {groupBy === "goal" && `${goalCountLabel} · `}
+                {sessionCountLabel(rows.length, { canLoadMore })}
+              </span>
             )}
           </div>
         )}

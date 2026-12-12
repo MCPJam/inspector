@@ -17,11 +17,11 @@ export function SwarmFilters({
   return (
     <Popover>
       <PopoverTrigger asChild>
-          <Button
-            type="button"
-            variant="outline"
-            aria-label={activeCount > 0 ? `Filters, ${activeCount} active` : undefined}
-          >
+        <Button
+          type="button"
+          variant="outline"
+          aria-label={activeCount > 0 ? `Filters, ${activeCount} active` : undefined}
+        >
           <ListFilter aria-hidden />
           Filters
           {activeCount > 0 && <span className="tabular-nums">{activeCount}</span>}
