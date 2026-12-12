@@ -150,3 +150,28 @@ export function SwarmSessionsGroupedList({
     </ScrollArea>
   );
 }
+
+export function SwarmSessionsGroupCount({
+  groups,
+  canLoadMore,
+  unit = "run",
+}: {
+  groups: SwarmSessionRunGroup[];
+  canLoadMore: boolean;
+  unit?: "run" | "goal";
+}) {
+  const sessionCount = groups.reduce(
+    (total, group) => total + group.rows.length,
+    0,
+  );
+  const unitLabel = unit === "goal" ? "goal" : "run";
+  return (
+    <span className="truncate">
+      {groups.length}
+      {canLoadMore ? "+" : ""} {unitLabel}
+      {groups.length === 1 ? "" : "s"} ·{" "}
+      {sessionCount}
+      {canLoadMore ? "+" : ""} total session{sessionCount === 1 ? "" : "s"}
+    </span>
+  );
+}
