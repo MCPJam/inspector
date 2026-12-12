@@ -52,6 +52,8 @@ export function LatencyTrendMetric({
   divider,
   bars = false,
   hint,
+  tooltipPlacement,
+  valueClassName,
 }: {
   p50: number | null;
   p95: number | null;
@@ -68,10 +70,13 @@ export function LatencyTrendMetric({
   divider?: boolean;
   bars?: boolean;
   hint?: string;
+  tooltipPlacement?: "above" | "below";
+  valueClassName?: string;
 }) {
   const valueClass = cn(
     "font-semibold leading-none tabular-nums tracking-tight text-foreground",
     matrixCell ? "text-[12px]" : compact ? "text-[15px]" : "text-[17px]",
+    valueClassName,
   );
 
   const latencyRow = (label: string, value: number | null) => (
@@ -100,7 +105,7 @@ export function LatencyTrendMetric({
           className={cn(
             matrixCell
               ? "mt-1 flex flex-col gap-0.5"
-              : cn("mt-2 flex items-baseline", compact ? "gap-3" : "gap-4"),
+              : cn("mt-2 flex flex-wrap items-baseline gap-y-1", compact ? "gap-x-3" : "gap-x-4"),
           )}
         >
           {matrixCell ? (
@@ -156,6 +161,7 @@ export function LatencyTrendMetric({
         >
           <EvalDualSparkline
             bars={bars}
+            tooltipPlacement={tooltipPlacement}
             primary={p50Series}
             secondary={p95Series}
             pointLabels={pointLabels}
@@ -179,6 +185,7 @@ export function TrendMetric({
   matrixCell = false,
   divider,
   hint,
+  valueClassName,
 }: {
   label: string;
   value: string;
@@ -190,6 +197,7 @@ export function TrendMetric({
   /** Draw the left divider. Defaults to the horizontal-layout behavior. */
   divider?: boolean;
   hint?: string;
+  valueClassName?: string;
 }) {
   return (
     <div
@@ -209,6 +217,7 @@ export function TrendMetric({
               : compact
                 ? "text-[15px]"
                 : "text-[17px]",
+            valueClassName,
           )}
         >
           {value}

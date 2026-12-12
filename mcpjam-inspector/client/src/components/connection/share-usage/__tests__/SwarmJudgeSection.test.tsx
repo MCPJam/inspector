@@ -68,12 +68,23 @@ vi.mock("@/components/scenarios/session-readiness", () => ({
   SessionInsightBar: () => null,
 }));
 
-import {
-  isNotGradeableSwarmSessionError,
-  SwarmJudgeSection,
-} from "../ShareUsageThreadDetail";
+import { isNotGradeableSwarmSessionError } from "../ShareUsageThreadDetail";
+import { SwarmJudgeSection } from "../swarm-judge-section";
 
 describe("SwarmJudgeSection", () => {
+  it("summarizes a grade in the metric and opens the saved reason on demand", () => {
+    render(
+      <SwarmJudgeSection
+        threadId="session-1"
+        goalScore={{ status: "completed", score: 0.9, passed: true, reason: "Matched the expected output." }}
+        compact
+      />,
+    );
+    expect(screen.queryByText("Matched the expected output.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Goal score.*90%.*Goal met/i }));
+    expect(screen.getByText("Matched the expected output.")).toBeVisible();
+  });
+
   it.each([
     { followupCredit: 100, display: 'Met · Add the tag "weekend-kit"' },
     { followupCredit: 0, display: "Not met · Verify the resulting tags" },

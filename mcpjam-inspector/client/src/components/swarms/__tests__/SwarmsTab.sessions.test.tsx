@@ -6,7 +6,9 @@ import {
   within,
 } from "@testing-library/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { JourneySessionRow } from "@/lib/swarm-api";
 
 // NewJourneyButton's Advanced → Judge section pulls the model catalog via
 // useAvailableModels (AppStateProvider-coupled); these tests render SwarmsTab
@@ -30,7 +32,7 @@ vi.mock("@/hooks/use-available-models", () => ({
  * row's `id` is what the viewer opens.
  *
  * The top-level Journeys tab defaults to `journeyRuns:listSessionsByProject`
- * (`{ projectId }`) and narrows to `listSessionsByPersona` (`{ personaRefId }`)
+ * (`{ projectId }`) and narrows to `listSessionsByPersona`
  * when a persona filter is applied via the top bar — same `id`-keyed DTO.
  */
 
@@ -132,6 +134,7 @@ let projectSessionsStatus:
   | "LoadingMore"
   | "Exhausted" = "Exhausted";
 const projectSessionsLoadMore = vi.fn();
+let additionalProjectSessions: JourneySessionRow[] = [];
 let personaSessionsStatus: "CanLoadMore" | "LoadingMore" | "Exhausted" =
   "Exhausted";
 const personaSessionsLoadMore = vi.fn();
@@ -174,16 +177,19 @@ vi.mock("convex/react", () => ({
         return { journeyRefId: "journey-1", runCount: 2, hosts: [] };
       case "journeyRuns:getSwarmSessionMetrics":
         return swarmSessionMetrics(
-          (args as { journeyRunIds?: readonly string[] })?.journeyRunIds?.length
-            ? 14
-            : 653
+          (args as { journeyRunIds?: readonly string[] }).journeyRunIds?.includes("run-other")
+            ? 31
+            : (args as { journeyRunIds?: readonly string[] }).journeyRunIds?.length
+              ? 14
+              : 653
         );
       default:
         return undefined;
     }
   },
   useMutation: () => vi.fn(),
-  usePaginatedQuery: (name: string, args: unknown) => {
+  usePaginatedQuery: (reference: string | FunctionReference<"query">, args: unknown) => {
+    const name = typeof reference === "string" ? reference : getFunctionName(reference);
     paginatedCalls.push({ name, args });
     if (name === "journeyRuns:listJourneyRuns") {
       return {
@@ -236,6 +242,7 @@ vi.mock("convex/react", () => ({
                   chatSessionId: "synth_run-1_host-2_0",
                   firstMessagePreview: "hola",
                 },
+                ...additionalProjectSessions,
               ],
         status: projectSessionsStatus,
         loadMore: projectSessionsLoadMore,
@@ -243,8 +250,15 @@ vi.mock("convex/react", () => ({
       };
     }
     if (name === "journeyRuns:listSessionsByPersona") {
+      const { personaRefId, includeConversation } = args as {
+        personaRefId: string;
+        includeConversation?: boolean;
+      };
       return {
-        results: [session],
+        results: [
+          { ...session, conversation: includeConversation ? { goal: "Order support" } : undefined },
+          ...additionalProjectSessions.filter((row) => row.personaRefId === personaRefId),
+        ],
         status: personaSessionsStatus,
         loadMore: personaSessionsLoadMore,
         isLoading: false,
@@ -267,11 +281,17 @@ vi.mock("@/components/connection/share-usage/ShareUsageThreadDetail", () => ({
     shareTarget,
     promote,
     hideInternalScreenshotCalls,
+    headerTitle,
+    headerLeading,
+    renderMetrics,
   }: {
     threadId: string;
     shareTarget?: { path: string };
     promote?: { projectId: string; canPromote: boolean };
     hideInternalScreenshotCalls?: boolean;
+    headerTitle?: string;
+    headerLeading?: ReactNode;
+    renderMetrics?: (judge: ReactNode) => ReactNode;
   }) => (
     <div
       data-testid="viewer"
@@ -283,7 +303,9 @@ vi.mock("@/components/connection/share-usage/ShareUsageThreadDetail", () => ({
         hideInternalScreenshotCalls ?? false,
       )}
     >
-      viewer
+      {headerLeading}
+      {headerTitle ? <h2>{headerTitle}</h2> : "viewer"}
+      {renderMetrics?.(null)}
     </div>
   ),
 }));
@@ -309,6 +331,7 @@ import { openPersonasTab } from "./swarms-tab-test-helpers";
 beforeEach(() => {
   paginatedCalls.length = 0;
   projectSessionsStatus = "Exhausted";
+  additionalProjectSessions = [];
   projectSessionsLoadMore.mockReset();
   personaSessionsStatus = "Exhausted";
   personaSessionsLoadMore.mockReset();
@@ -342,6 +365,8 @@ function openSessionsTab() {
 }
 
 async function selectPersonaFilter(name: string) {
+  const trigger = screen.getByRole("button", { name: /^Filters/i });
+  if (trigger.getAttribute("aria-expanded") !== "true") fireEvent.click(trigger);
   const filter = await screen.findByTestId("swarms-sessions-persona-filter");
   fireEvent.click(filter);
   fireEvent.click(await screen.findByRole("option", { name }));
@@ -412,11 +437,41 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
     );
 
     const panel = screen.getByTestId("swarms-sessions-panel");
+    const conversations = within(panel).getByRole("region", { name: "Session history" });
+    expect(within(panel).queryByTestId("swarm-sessions-metric-shell")).toBeNull();
+    fireEvent.click(within(conversations).getByRole("button", { name: /hello/i }));
+    const transcript = within(screen.getByTestId("viewer"));
     expect(
-      within(panel).getByTestId("swarm-sessions-metric-shell"),
-    ).toBeInTheDocument();
-    expect(within(panel).getByText(/14 sessions in scope/i)).toBeInTheDocument();
+      transcript.getByTestId("swarm-sessions-metric-shell"),
+    ).toHaveAttribute("data-expanded", "false");
+    expect(transcript.getByRole("heading", { name: "Transcript" }).nextElementSibling)
+      .toBe(transcript.getByTestId("swarm-sessions-metric-shell"));
+    expect(transcript.getByText("P50 latency")).toBeVisible();
+    expect(within(conversations).queryByText("P50 latency")).toBeNull();
+    expect(within(panel).queryByRole("complementary", { name: "Session history" })).toBeNull();
+    fireEvent.click(transcript.getByRole("button", { name: "Show metric details" }));
+    expect(transcript.getByText(/14 sessions in scope/i)).toBeInTheDocument();
     expect(within(panel).queryByText(/653 sessions in scope/i)).toBeNull();
+    fireEvent.click(transcript.getByRole("button", { name: "Hide metric details" }));
+  });
+
+  it("keeps sort next to the scoped filter button and puts both filters in its panel", () => {
+    render(
+      <SwarmsSessionsPanel
+        projectId="proj-1"
+        personas={[persona]}
+        personaRefId={persona._id}
+        onPersonaRefIdChange={() => {}}
+        journeyRunIds={["run-1"]}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: /sort: newest first/i })).toBeVisible();
+    expect(screen.queryByRole("combobox", { name: /filter sessions/i })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Filters, 1 active" }));
+    const filters = within(screen.getByRole("dialog"));
+    expect(filters.getByRole("combobox", { name: "Filter sessions by persona" })).toBeVisible();
+    expect(filters.getByRole("combobox", { name: "Filter sessions by client" })).toBeVisible();
   });
 
   it("shows the loading state until the run's sessions arrive or all pages are exhausted", () => {
@@ -453,11 +508,57 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
     expect(screen.queryByText("Loading sessions…")).toBeNull();
 
     rerender(panel("run-1"));
-    expect(screen.getByText("Select a conversation to view")).toBeInTheDocument();
-    expect(screen.getByText("hello")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Session history" })).getByText("hello")).toBeInTheDocument();
   });
 
-  it("keeps project-wide session metrics on the top-level Sessions tab", () => {
+  it("searches the flat scoped session history and keeps the viewer mounted across selections", () => {
+    additionalProjectSessions = [{
+      ...session,
+      id: "thread-second",
+      journeyRunId: "run-second",
+      journeyRefId: "journey-2",
+      firstMessagePreview: "Reschedule my flight",
+      startedAt: 2,
+    }];
+    render(
+      <SwarmsSessionsPanel
+        projectId="proj-1"
+        personas={[persona]}
+        personaRefId={null}
+        onPersonaRefIdChange={() => {}}
+        journeyRunIds={["run-1", "run-second"]}
+        goalLabels={new Map([["journey-1", "Refund"], ["journey-2", "Reschedule"]])}
+      />,
+    );
+    expect(screen.queryByTestId("viewer")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Group by goal" })).toBeNull();
+    const history = within(screen.getByRole("region", { name: "Session history" }));
+    expect(history.getByText("3 sessions")).toBeVisible();
+    expect(history.getByRole("button", { name: /hello/i })).toBeVisible();
+    const search = screen.getByRole("searchbox", { name: "Search sessions" });
+    fireEvent.change(search, { target: { value: "hello" } });
+    expect(history.getByRole("button", { name: /hello/i })).toBeVisible();
+    expect(history.getByText("1 session")).toBeVisible();
+    expect(history.queryByRole("button", { name: /Reschedule my flight/i })).toBeNull();
+    fireEvent.change(search, { target: { value: "" } });
+
+    fireEvent.click(screen.getByRole("button", { name: /Reschedule my flight/i }));
+    const viewer = screen.getByTestId("viewer");
+    expect(viewer).toHaveAttribute("data-thread-id", "thread-second");
+
+    fireEvent.click(history.getByRole("button", { name: /hello/i }));
+    expect(screen.getByTestId("viewer")).toBe(viewer);
+    expect(viewer).toHaveAttribute("data-thread-id", "thread-xyz");
+  });
+
+  it("shows selected-run metrics on the top-level Sessions tab", () => {
+    additionalProjectSessions = [{
+      ...session,
+      id: "thread-other-run",
+      journeyRunId: "run-other",
+      firstMessagePreview: "another opening message",
+      conversation: { goal: "Review the other run" },
+    }];
     render(
       <SwarmsSessionsPanel
         projectId="proj-1"
@@ -471,7 +572,55 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
     expect(
       within(panel).getByTestId("swarm-sessions-metric-shell"),
     ).toBeInTheDocument();
-    expect(within(panel).getByText(/653 sessions in scope/i)).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("button", { name: "Show metric details" }));
+    expect(within(panel).getByText(/14 sessions in scope/i)).toBeInTheDocument();
+    expect(within(panel).queryByText(/653 sessions in scope/i)).toBeNull();
+    const history = within(panel).getByRole("complementary", { name: "Session history" });
+    const conversations = () => within(panel).getByRole("region", { name: "Sessions in this run" });
+    expect(within(history).getByRole("button", { name: /hello/i })).toHaveAttribute("aria-pressed", "true");
+    expect(within(conversations()).getByText("hello")).toBeInTheDocument();
+    expect(within(conversations()).queryByText("another opening message")).toBeNull();
+
+    const search = within(panel).getByRole("searchbox", { name: "Search session history" });
+    fireEvent.change(search, { target: { value: "Review the other run" } });
+    expect(within(history).queryByRole("button", { name: /hello/i })).toBeNull();
+    expect(within(history).getByRole("button", { name: /Review the other run/ })).toHaveAttribute("aria-pressed", "true");
+    expect(within(conversations()).getByText("another opening message")).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: "Nothing matches" } });
+    expect(within(panel).getByText("No matches. Try a different search.")).toBeInTheDocument();
+    expect(within(panel).queryByRole("region", { name: "Sessions in this run" })).toBeNull();
+  });
+
+  it("shows metrics from the opened session's run after changing grouping", async () => {
+    additionalProjectSessions = [{
+      ...session,
+      id: "thread-other-run",
+      journeyRunId: "run-other",
+      firstMessagePreview: "another opening message",
+      conversation: { goal: "Review the other run" },
+    }];
+    render(
+      <SwarmsSessionsPanel
+        projectId="proj-1"
+        personas={[persona]}
+        personaRefId={null}
+        onPersonaRefIdChange={() => {}}
+      />,
+    );
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search session history" }), {
+      target: { value: "Review the other run" },
+    });
+    fireEvent.click(screen.getByRole("combobox", { name: "Group sessions by" }));
+    fireEvent.click(await screen.findByRole("option", { name: "By session" }));
+    fireEvent.click(screen.getByRole("button", { name: /hello/i }));
+
+    const transcript = screen.getByTestId("viewer");
+    expect(transcript).toHaveAttribute("data-thread-id", "thread-xyz");
+    const expand = within(transcript).queryByRole("button", { name: "Show metric details" });
+    if (expand) fireEvent.click(expand);
+    expect(within(transcript).getByText(/14 sessions in scope/i)).toBeInTheDocument();
+    expect(within(transcript).queryByText(/31 sessions in scope/i)).toBeNull();
   });
 
   it("opens the specific run named in a run-only deep link", async () => {
@@ -657,12 +806,13 @@ describe("SwarmsTab — top-level Journeys view", () => {
     });
 
     const panel = await screen.findByTestId("swarms-sessions-panel");
-    expect(
-      within(panel).getByTestId("swarms-sessions-persona-filter")
-    ).toHaveTextContent("All personas");
+    const filters = within(panel).getByRole("button", { name: "Filters" });
+    fireEvent.click(filters);
+    expect(screen.getByTestId("swarms-sessions-persona-filter")).toHaveTextContent("All personas");
+    fireEvent.click(filters);
 
-    // Select via preview text — name appears twice (title + persona badge).
-    fireEvent.click(within(panel).getByText("hello"));
+    // The opening message leads the conversation row.
+    fireEvent.click(within(within(panel).getByRole("region", { name: "Sessions in this run" })).getByText("hello"));
 
     const viewer = await screen.findByTestId("viewer");
     expect(viewer.getAttribute("data-thread-id")).toBe("thread-xyz");
@@ -673,6 +823,10 @@ describe("SwarmsTab — top-level Journeys view", () => {
     expect(viewer.getAttribute("data-hide-internal-screenshot-calls")).toBe(
       "true",
     );
+    fireEvent.click(screen.getByRole("button", { name: "Back to sessions" }));
+    const sessions = within(panel).getByRole("region", { name: "Sessions in this run" });
+    expect(within(sessions).getByRole("button", { name: /^hello/i })).toHaveFocus();
+    expect(screen.queryByTestId("viewer")).toBeNull();
   });
 
   it("filters the visible list by client (host) without changing the query", async () => {
@@ -682,16 +836,26 @@ describe("SwarmsTab — top-level Journeys view", () => {
 
     // Both hosts' sessions are listed before filtering.
     const panel = await screen.findByTestId("swarms-sessions-panel");
-    expect(within(panel).getByText("hello")).toBeInTheDocument();
-    expect(within(panel).getByText("hola")).toBeInTheDocument();
+    const conversations = () => within(panel).getByRole("region", { name: "Sessions in this run" });
+    expect(within(conversations()).getByText("hello")).toBeInTheDocument();
+    expect(within(conversations()).getByText("hola")).toBeInTheDocument();
 
+    const filters = screen.getByRole("button", { name: "Filters" });
+    fireEvent.click(filters);
     fireEvent.click(screen.getByTestId("swarms-sessions-host-filter"));
     fireEvent.click(await screen.findByRole("option", { name: "Host Two" }));
 
     await waitFor(() => {
-      expect(within(panel).queryByText("hello")).toBeNull();
-      expect(within(panel).getByText("hola")).toBeInTheDocument();
+      expect(within(conversations()).queryByText("hello")).toBeNull();
+      expect(within(conversations()).getByText("hola")).toBeInTheDocument();
     });
+
+    fireEvent.change(within(panel).getByRole("searchbox", { name: "Search session history" }), {
+      target: { value: "hello" },
+    });
+    const history = within(panel).getByRole("complementary", { name: "Session history" });
+    expect(within(history).getByRole("button", { name: /hello/i })).toBeVisible();
+    expect(within(conversations()).getByText("hola")).toBeVisible();
 
     // Client filtering is client-side: still the project-level query, no new
     // query name.
@@ -703,10 +867,11 @@ describe("SwarmsTab — top-level Journeys view", () => {
       )
     ).toBe(true);
 
+    if (filters.getAttribute("aria-expanded") !== "true") fireEvent.click(filters);
     fireEvent.click(screen.getByTestId("swarms-sessions-host-filter"));
     fireEvent.click(await screen.findByRole("option", { name: "All clients" }));
     await waitFor(() => {
-      expect(within(panel).getByText("hello")).toBeInTheDocument();
+      expect(within(conversations()).getByText("hello")).toBeInTheDocument();
     });
   });
 
@@ -721,8 +886,14 @@ describe("SwarmsTab — top-level Journeys view", () => {
         (c) => c.name === "journeyRuns:listSessionsByPersona"
       );
       expect(call).toBeTruthy();
-      expect(call!.args).toEqual({ personaRefId: "persona-1" });
+      expect(call!.args).toEqual({ personaRefId: "persona-1", includeConversation: true });
     });
+
+    const history = screen.getByRole("complementary", { name: "Session history" });
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search session history" }), {
+      target: { value: "Order support" },
+    });
+    expect(within(history).getByRole("button", { name: /Order support/ })).toBeVisible();
 
     await selectPersonaFilter("All personas");
 
@@ -734,5 +905,29 @@ describe("SwarmsTab — top-level Journeys view", () => {
       );
       expect(projectCalls.length).toBeGreaterThan(0);
     });
+  });
+
+  it("keeps a linked transcript and its metrics on the same run after a persona change", async () => {
+    additionalProjectSessions = [{
+      ...session,
+      id: "thread-newer",
+      journeyRunId: "run-other",
+      lastActivityAt: 10,
+      conversation: { goal: "Newer run" },
+    }];
+    const { rerender } = render(
+      <SwarmsSessionsPanel projectId="proj-1" personas={[persona]} personaRefId={null}
+        initialThreadId={session.id} onPersonaRefIdChange={() => {}} />,
+    );
+    expect(await screen.findByTestId("viewer")).toHaveAttribute("data-thread-id", session.id);
+
+    rerender(
+      <SwarmsSessionsPanel projectId="proj-1" personas={[persona]} personaRefId={persona._id}
+        initialThreadId={session.id} onPersonaRefIdChange={() => {}} />,
+    );
+    const history = screen.getByRole("complementary", { name: "Session history" });
+    expect(within(history).getByRole("button", { name: /Newer run/ })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("viewer")).toHaveAttribute("data-thread-id", session.id);
+    expect(screen.getByText(/14 sessions in scope/i)).toBeInTheDocument();
   });
 });

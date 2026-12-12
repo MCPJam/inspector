@@ -115,4 +115,29 @@ describe("CollapsibleSessionMetricsShell", () => {
       document.getElementById("swarm-sessions-metric-panel"),
     ).toHaveAttribute("aria-hidden", "true");
   });
+
+  it("keeps Goal score in the same inline grid as both metric views", () => {
+    const renderShell = (expanded: boolean) => (
+      <CollapsibleSessionMetricsShell
+        expanded={expanded}
+        onExpandedChange={vi.fn()}
+        metrics={metricsFixture}
+        testIdPrefix="swarm"
+        inline
+        inlineExtra={<button type="button">Goal score</button>}
+      >
+        <div>Expanded metrics</div>
+      </CollapsibleSessionMetricsShell>
+    );
+    const { rerender } = render(renderShell(false));
+    const score = screen.getByRole("button", { name: "Goal score" });
+    const grid = score.parentElement;
+    expect(grid).toHaveTextContent("P50 latency");
+    expect(grid).not.toHaveTextContent("Expanded metrics");
+
+    rerender(renderShell(true));
+    expect(screen.getByRole("button", { name: "Goal score" })).toBe(score);
+    expect(grid).toHaveTextContent("Expanded metrics");
+    expect(grid).not.toHaveTextContent("P50 latency");
+  });
 });

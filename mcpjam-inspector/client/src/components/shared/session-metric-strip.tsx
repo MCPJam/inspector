@@ -26,6 +26,7 @@ import {
   formatCompactNumber,
 } from "@/components/evals/metric-strip-data";
 import type { SwarmSessionMetrics } from "@/lib/swarm-api";
+import { sessionToolErrorTone } from "./session-metric-tones";
 
 /**
  * The aggregate shape, named for what it is rather than where it started.
@@ -52,6 +53,7 @@ export function SessionMetricsStripView({
   metrics,
   testIdPrefix,
   embedded = false,
+  inline = false,
 }: {
   metrics: SessionMetricsAggregate | undefined;
   /**
@@ -61,6 +63,8 @@ export function SessionMetricsStripView({
   testIdPrefix: string;
   /** When true, omit the outer card shell (parent provides chrome). */
   embedded?: boolean;
+  /** Lay out metrics by the width of the surrounding conversation pane. */
+  inline?: boolean;
 }) {
   const pointLabels = useMemo(
     () => (metrics?.trend ?? []).map((p) => formatDay(p.dayStartMs)),
@@ -78,6 +82,7 @@ export function SessionMetricsStripView({
   }, [metrics]);
 
   const showTrend = (metrics?.trend?.length ?? 0) >= MIN_TREND_POINTS;
+  const tooltipPlacement = inline ? "above" : undefined;
 
   if (!metrics || metrics.sessionCount === 0) return null;
 
@@ -104,16 +109,18 @@ export function SessionMetricsStripView({
 
   return (
     <div
-      className={cn(
-        !embedded && evalSurfaceCardClass,
-        "grid grid-cols-2 overflow-hidden sm:grid-cols-4",
-      )}
+      className={inline
+        ? "contents"
+        : cn(!embedded && evalSurfaceCardClass, "grid grid-cols-2 overflow-hidden sm:grid-cols-4")}
       data-testid={`${testIdPrefix}-sessions-metric-strip`}
     >
       <TrendMetric
         divider={false}
+        compact={inline}
         label="Tool errors"
+        hint={inline ? "Share of recorded tool calls that returned an error." : undefined}
         value={toolErrorRate != null ? formatPercent(toolErrorRate) : "—"}
+        valueClassName={inline ? sessionToolErrorTone(toolErrorRate) : undefined}
         sub={
           topFailingTool
             ? `top: ${topFailingTool.toolName} (${topFailingTool.errorCount})`
@@ -122,6 +129,8 @@ export function SessionMetricsStripView({
         chart={
           showTrend ? (
             <EvalSparkline
+              bars={inline}
+              tooltipPlacement={tooltipPlacement}
               points={series.toolErrorPct}
               pointLabels={pointLabels}
               formatValue={(v) => `${v.toFixed(1)}%`}
@@ -131,6 +140,12 @@ export function SessionMetricsStripView({
         }
       />
       <LatencyTrendMetric
+        bars={inline}
+        compact={inline}
+        divider={inline ? false : undefined}
+        valueClassName={inline ? "text-primary-strong" : undefined}
+        tooltipPlacement={tooltipPlacement}
+        hint={inline ? "Median and 95th percentile latency across recorded sessions." : undefined}
         p50={latencyP50Ms}
         p95={latencyP95Ms}
         p50Series={series.latencyP50}
@@ -140,6 +155,8 @@ export function SessionMetricsStripView({
         subLabel="per session"
       />
       <TrendMetric
+        divider={inline ? false : undefined}
+        compact={inline}
         label="Tool calls"
         value={
           avgToolCallsPerSession != null
@@ -150,6 +167,8 @@ export function SessionMetricsStripView({
         chart={
           showTrend ? (
             <EvalSparkline
+              bars={inline}
+              tooltipPlacement={tooltipPlacement}
               points={series.toolCalls}
               pointLabels={pointLabels}
               formatValue={formatCompactNumber}
@@ -159,6 +178,8 @@ export function SessionMetricsStripView({
         }
       />
       <TrendMetric
+        divider={inline ? false : undefined}
+        compact={inline}
         label="Tokens"
         value={
           avgTokensPerSession != null
@@ -169,6 +190,8 @@ export function SessionMetricsStripView({
         chart={
           showTrend && tokenSampleCount > 0 ? (
             <EvalSparkline
+              bars={inline}
+              tooltipPlacement={tooltipPlacement}
               points={series.tokens}
               pointLabels={pointLabels}
               formatValue={formatCompactNumber}
