@@ -397,6 +397,11 @@ const WEB_CLIENT_ROWS: Record<string, Row> = {
     layer: "platform",
     retryable: false,
   },
+  browser_not_installed: {
+    class: "configuration",
+    layer: "sandbox",
+    retryable: false,
+  },
 };
 
 /**

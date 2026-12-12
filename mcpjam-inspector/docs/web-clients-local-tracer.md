@@ -5,6 +5,13 @@ MCPJam's forwarding endpoint, run by a person on a laptop with their own
 Claude account. It sends one harmless prompt and prints what crossed the wire.
 Evidence from it is "live vendor"; nothing else in the repository is.
 
+The tracer is an engineering check, not how members use web clients. A member
+runs Claude web or ChatGPT web from the Playground of a local Inspector: the
+Inspector keeps its relay address up, installs Chromium and opens the
+sign-in window itself (see `web-clients-forwarding.md`). The tracer runs its
+own forwarding endpoint outside the Inspector, so it is the one place that
+takes a tunnel URL.
+
 ## What it does
 
 1. Starts a recording MCP server with one `echo` tool, so no real server is
@@ -34,8 +41,9 @@ The turn window only allows the tracer's `echo` tool.
 Use the Node version in `mcpjam-inspector/.nvmrc`. Set up the checkout once,
 since the server code imports generated files: from the repository root run
 `npm ci`, then in `mcpjam-inspector/` run
-`npm run sdk:build && npm run bundle:all`. Install Chromium for Playwright if
-you have not:
+`npm run sdk:build && npm run bundle:all`. The tracer doesn't start the
+Inspector's background install, so install Chromium for Playwright if you
+have not:
 
 ```sh
 npx playwright install chromium
@@ -73,10 +81,11 @@ npx tsx --tsconfig server/tsconfig.json scripts/web-clients-local-tracer.ts --si
 Sign in to claude.ai in the window that opens, close it, then run the tracer
 again. The window is Playwright's Chromium started as a plain browser, with no
 automation flags or remote control, so claude.ai's human check treats it like
-any browser; answer the check yourself. The profile keeps the session for later runs. Add `--vendor chatgpt` to
-sign in to ChatGPT instead; the tracer itself drives Claude web only, but a
-local Inspector runs either vendor on these profiles (see
-`web-clients-forwarding.md`).
+any browser; answer the check yourself. The profile keeps the session for
+later runs. Add `--vendor chatgpt` to sign in to ChatGPT instead; the tracer
+itself drives Claude web only. A local Inspector runs either vendor on these
+same profiles, and signs in from the Playground, so a profile signed in here
+is already signed in there (see `web-clients-forwarding.md`).
 
 ## Notes
 

@@ -72,7 +72,9 @@ export type RealUiFailure =
         /** Another turn is running on this connector. */
         | "turn_running"
         /** The backend no longer knows the run's connector. */
-        | "connector_not_found";
+        | "connector_not_found"
+        /** This machine has no Chromium for the turn yet: installing, failed or missing. */
+        | "browser_not_installed";
       step: RealUiStep;
       message: string;
     };
