@@ -223,6 +223,8 @@ for (const n of [
   "isEvalRunTerminalStatus",
   "isEvalRunPastExecution",
   "isEvalIterationTerminalStatus",
+  "isEvalRunNonVerdictStatus",
+  "isEvalIterationNonVerdictStatus",
 ]) {
   if (typeof contract[n] !== "function") {
     throw new Error("missing contract export: " + n);
@@ -311,6 +313,8 @@ for (const n of [
   "EVAL_RUN_STATUSES",
   "EVAL_RUN_TERMINAL_STATUSES",
   "EVAL_ITERATION_TERMINAL_STATUSES",
+  "EVAL_RUN_NON_VERDICT_STATUSES",
+  "EVAL_ITERATION_NON_VERDICT_STATUSES",
   "evalRunStatusSchema",
 ]) {
   if (contract[n] === undefined) {
