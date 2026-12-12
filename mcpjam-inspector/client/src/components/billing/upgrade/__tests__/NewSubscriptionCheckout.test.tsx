@@ -59,6 +59,7 @@ function renderCheckout(
     source: "test",
     dueToday: "$288",
     currentPlan: "free",
+    currentState: "free" as const,
     track: vi.fn(),
     onTotals: vi.fn(),
     onPaid: vi.fn(),
@@ -116,6 +117,16 @@ describe("NewSubscriptionCheckout", () => {
     expect(mockCreate).toHaveBeenCalledTimes(1);
   });
 
+  it("starts a new session when the return path differs", async () => {
+    const first = renderCheckout();
+    await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+    first.unmount();
+    window.history.replaceState(null, "", "/upgrade?return=%2Fevals");
+    renderCheckout();
+    await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(2));
+    window.history.replaceState(null, "", "/");
+  });
+
   it("records a return ticket and confirms with Stripe", async () => {
     mockConfirm.mockResolvedValue({ type: "success" });
     const { props } = renderCheckout();
@@ -137,6 +148,7 @@ describe("NewSubscriptionCheckout", () => {
       organizationId: "org-1",
       tier: "pro",
       fromPlan: "free",
+      fromState: "free",
       session: { clientSecret: "cs_secret_1", publishableKey: "pk_test_1" },
     });
   });

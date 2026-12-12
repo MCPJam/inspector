@@ -10,7 +10,7 @@ export function useUpgradeTracker(context: {
   organizationId: string | null;
   tier: UpgradeTier;
   interval: BillingInterval;
-  orgState: "free" | "paid" | "unknown";
+  orgState: "free" | "trial" | "paid" | "unknown";
   source: string;
 }) {
   const { organizationId, tier, interval, orgState, source } = context;

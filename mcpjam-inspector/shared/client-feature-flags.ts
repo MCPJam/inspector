@@ -73,6 +73,7 @@ export const CLIENT_FEATURE_FLAG_KEYS = [
   "trace-destinations",
   "unified-sessions-enabled",
   "unified-share-evals",
+  "upgrade-page-enabled",
   "web-clients-enabled",
 ] as const;
 

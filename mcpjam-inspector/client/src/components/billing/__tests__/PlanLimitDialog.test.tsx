@@ -78,7 +78,6 @@ vi.mock("@/hooks/use-upgrade-checkout", async (importOriginal) => {
       pricingVersion: upgradeState.pricingVersion,
       isLoadingBilling: upgradeState.isLoadingBilling,
       isLoadingPrices: upgradeState.isLoadingPrices,
-      isStarting: false,
       start: startMock,
     }),
   };
@@ -115,6 +114,7 @@ beforeEach(() => {
   toastSuccess.mockReset();
   trackMock.mockReset();
   startMock.mockReset();
+  startMock.mockResolvedValue({ redirected: true, shouldDismiss: false });
   upgradeState.pricingVersion = "v1";
   upgradeState.isLoadingBilling = false;
   upgradeState.currentPlan = "free";
@@ -148,7 +148,7 @@ function arriveFromCheckout(
   origin: UpgradeOrigin = "evals",
   userId = "user-1",
 ) {
-  stashUpgradeReturnToken(organizationId, origin, userId);
+  stashUpgradeReturnToken(organizationId, origin, userId, "free");
   window.history.replaceState(null, "", url);
 }
 
@@ -307,15 +307,17 @@ describe("PlanLimitDialog", () => {
     expect(startMock).toHaveBeenCalledTimes(1);
   });
 
-  it("closes after an in-place plan change succeeds", async () => {
+
+  it("closes once the desktop app hands checkout to the browser", async () => {
     const user = userEvent.setup();
-    startMock.mockResolvedValue({ redirected: false, shouldDismiss: true });
+    startMock.mockResolvedValue({ redirected: true, shouldDismiss: true });
     openEvalLimit();
     render(<PlanLimitDialog />);
 
     await user.click(screen.getByTestId("upgrade-plan-cta"));
-
-    expect(usePlanLimitDialogStore.getState().isOpen).toBe(false);
+    await waitFor(() =>
+      expect(screen.queryByTestId("upgrade-plan-cta")).not.toBeInTheDocument(),
+    );
   });
 
   it("has no wait-for-reset button; the close control is the only dismissal", () => {

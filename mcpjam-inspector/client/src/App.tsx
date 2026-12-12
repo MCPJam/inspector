@@ -137,6 +137,8 @@ import { parseCommandInput } from "@/lib/command-input";
 import { listTools } from "@/lib/apis/mcp-tools-api";
 import { ProfileTab } from "./components/ProfileTab";
 import { BillingUpsellGate } from "./components/billing/BillingUpsellGate";
+import { buildUpgradeHref } from "./components/billing/upgrade/upgrade-params";
+import { openUpgradePage } from "./components/billing/upgrade/open-upgrade-page";
 import { OrganizationsTab } from "./components/OrganizationsTab";
 import { SupportTab } from "./components/SupportTab";
 import { RegistryTab } from "./components/RegistryTab";
@@ -826,9 +828,22 @@ function ActiveBillingUpsellGate() {
       upgradePlan={upgradePlanForActiveTab}
       canManageBilling={shellBillingStatus?.canManageBilling ?? false}
       onNavigateToBilling={() => {
-        if (billingOrganizationId) {
+        if (!billingOrganizationId) return;
+        if (
+          upgradePlanForActiveTab !== "pro" &&
+          upgradePlanForActiveTab !== "team"
+        ) {
           navigateToTarget(`organizations/${billingOrganizationId}/billing`);
+          return;
         }
+        openUpgradePage(
+          buildUpgradeHref({
+            tier: upgradePlanForActiveTab,
+            source: "upsell_gate",
+            organizationId: billingOrganizationId,
+            returnTo: window.location.pathname,
+          }),
+        );
       }}
     />
   );
@@ -6878,8 +6893,13 @@ export default function App() {
               onClick={() => {
                 setTrialModalDismissedForOrg(billingOrganizationId ?? null);
                 if (billingOrganizationId) {
-                  navigateToTarget(
-                    `organizations/${billingOrganizationId}/billing`,
+                  openUpgradePage(
+                    buildUpgradeHref({
+                      tier: "team",
+                      source: "trial_ended",
+                      organizationId: billingOrganizationId,
+                      returnTo: window.location.pathname,
+                    }),
                   );
                 }
               }}
@@ -6987,7 +7007,8 @@ export default function App() {
             <Toaster />
             <DarkDefaultNudge enabled={announcementsEnabled} />
             <MCPJamLimitDialog />
-            <PlanLimitDialog />
+            {/* /upgrade is where the ticket's payment happens, not where it returns. */}
+            {barePathname !== routePaths.upgrade && <PlanLimitDialog />}
             <AccountCreatedToast />
             <StdioCommandApprovalDialog />
             <AutoOAuthAuthorizationDialog />
