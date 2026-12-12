@@ -3137,7 +3137,7 @@ describe("OrganizationsTab billing", () => {
       }),
     );
     fireEvent.click(
-      screen.getByRole("button", { name: "Open cancellation flow" }),
+      screen.getByRole("button", { name: "Continue to cancel" }),
     );
 
     await waitFor(() => expect(openCancellationPortal).toHaveBeenCalled());
@@ -3237,22 +3237,27 @@ describe("OrganizationsTab billing", () => {
       }),
     );
 
-    expect(screen.getByText("Return to Free at renewal?")).toBeInTheDocument();
+    const dialog = within(
+      screen.getByRole("alertdialog", { name: "Downgrade to Free on renewal?" }),
+    );
     expect(
-      screen.getByText(/This cancellation takes effect at renewal, not now\./),
+      dialog.getByText(
+        /Your Team annual subscription will remain active until Apr 1, 2027\. After that, Org One will move to the Free plan\./,
+      ),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Team annual remains active until Apr 1, 2027/),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/the organization returns to Free/),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/you can't change your billing interval/),
+      dialog.getByText("You can undo this downgrade anytime before Apr 1, 2027."),
     ).toBeInTheDocument();
 
+    fireEvent.click(dialog.getByRole("button", { name: "Compare plans" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(openCancellationPortal).not.toHaveBeenCalled();
+
     fireEvent.click(
-      screen.getByRole("button", { name: "Open cancellation flow" }),
+      within(getPlanColumn("Free")).getByRole("button", { name: "Downgrade" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continue to cancel" }),
     );
 
     await waitFor(() => {
