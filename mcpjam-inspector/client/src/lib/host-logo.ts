@@ -45,6 +45,8 @@ const LOGO_NAME_HINTS: Array<[RegExp, string]> = [
   [/chatgpt[ -]?work[ -]?desktop/i, "chatgpt-work-desktop"],
   [/chatgpt[ -]?work/i, "chatgpt-work"],
   [/chatgpt[ -]?desktop/i, "chatgpt-desktop"],
+  [/chatgpt[ -]?ios/i, "chatgpt-ios"],
+  [/chatgpt[ -]?android/i, "chatgpt-android"],
   [/chatgpt|openai/i, "chatgpt"],
   [/codex[ -]?cli/i, "codex-cli"],
   [/codex/i, "codex"],

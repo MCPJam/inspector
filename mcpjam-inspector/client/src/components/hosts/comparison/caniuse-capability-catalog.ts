@@ -11,8 +11,8 @@ import type { HostConfigDtoV2 } from "@/lib/client-config-v2";
 
 export const PUBLIC_CAN_I_USE_INLINE_PRESET_IDS = [
   // Ranked order for the caniuse chip row. Grouped by vendor — the Anthropic
-  // siblings follow Claude, Codex follows ChatGPT — with VS Code and Slackbot
-  // pinned rightmost in that order.
+  // siblings follow Claude, the ChatGPT phone apps and Codex follow ChatGPT —
+  // with VS Code and Slackbot pinned rightmost in that order.
   //
   // FLAG_GATED_HOST_IDS controls which presets can offer a verify link.
   "preset:claude",
@@ -21,6 +21,8 @@ export const PUBLIC_CAN_I_USE_INLINE_PRESET_IDS = [
   "preset:claude-android",
   "preset:claude-code",
   "preset:chatgpt",
+  "preset:chatgpt-ios",
+  "preset:chatgpt-android",
   "preset:codex",
   "preset:codex-cli",
   "preset:copilot",

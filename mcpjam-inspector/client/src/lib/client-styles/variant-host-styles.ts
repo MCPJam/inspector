@@ -1,8 +1,8 @@
 /**
  * Built-in styles for clients that borrow an existing client's surface (the
- * ChatGPT and Claude Code app clients, the Claude phone apps, Codex CLI) and
- * for clients shown in MCPJam's neutral chrome (OpenCode, Muse, Grokbot).
- * `built-ins.ts` lists them in BUILT_IN_HOST_STYLES.
+ * ChatGPT and Claude Code app clients, the Claude and ChatGPT phone apps,
+ * Codex CLI) and for clients shown in MCPJam's neutral chrome (OpenCode,
+ * Muse, Grokbot). `built-ins.ts` lists them in BUILT_IN_HOST_STYLES.
  */
 
 import claudeLogo from "/claude_logo.png";
@@ -43,6 +43,7 @@ import { HOST_STYLE_CAPABILITIES } from "@/shared/host-style-capabilities";
 import {
   OPENAI_APPS_DESKTOP_SURFACE,
   OPENAI_APPS_FULL_SURFACE,
+  OPENAI_APPS_MOBILE_SURFACE,
 } from "./openai-apps-surfaces";
 
 // Claude Code in the Claude desktop app and on the web. Its connectors use
@@ -208,6 +209,56 @@ export const CHATGPT_WORK_DESKTOP_HOST_STYLE: HostStyleDefinition = {
     loadingIndicator: ChatGptDotIndicator,
   },
 };
+
+// ChatGPT for iOS and Android run OpenAI's app runtime in the phone's webview,
+// so both borrow ChatGPT's surface and differ in identity, platform and a
+// smaller `window.openai`; the rest lives in the catalog rows.
+function chatgptMobileHostStyle(
+  id: "chatgpt-ios" | "chatgpt-android",
+  label: string,
+  pickerDescription: string,
+): HostStyleDefinition {
+  return {
+    id,
+    mcp: {
+      protocolOverride: UIType.OPENAI_SDK,
+      platform: "mobile",
+      fontCss: CHATGPT_FONT_CSS,
+      ...HOST_STYLE_CAPABILITIES[id],
+      // Web ChatGPT's tokens stand in, as on chatgpt-desktop. The phones'
+      // measured dark tokens ship only on the catalog rows.
+      resolveStyleVariables: getChatGPTStyleVariables,
+      compatRuntime: {
+        openaiApps: true,
+        openaiAppsCapabilities: OPENAI_APPS_MOBILE_SURFACE,
+      },
+    },
+    chatUi: {
+      // Must match the catalog label byte-for-byte (see CLAUDE_DESKTOP_HOST_STYLE).
+      label,
+      shortLabel: `${label}-style host`,
+      pickerDescription,
+      logoSrc: openaiLogo,
+      family: "chatgpt",
+      resolveChatBackground: (theme) => CHATGPT_CHAT_BACKGROUND[theme],
+      loadingIndicator: ChatGptDotIndicator,
+    },
+  };
+}
+
+// ChatGPT's phone apps, in the order BUILT_IN_HOST_STYLES lists them.
+export const CHATGPT_MOBILE_HOST_STYLES: HostStyleDefinition[] = [
+  chatgptMobileHostStyle(
+    "chatgpt-ios",
+    "ChatGPT iOS",
+    "The ChatGPT iPhone app",
+  ),
+  chatgptMobileHostStyle(
+    "chatgpt-android",
+    "ChatGPT Android",
+    "The ChatGPT Android app",
+  ),
+];
 
 /**
  * Codex in a terminal. Borrows Codex's chrome and differs in identity; the
