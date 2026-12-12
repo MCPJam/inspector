@@ -17,6 +17,7 @@ import {
 import {
   BrowserStepFilmstrip,
   browserStepKey,
+  recordingCaption,
   stepAtVideoOffset,
   summarizeRecording,
 } from "../browser-step-replay";
@@ -153,7 +154,7 @@ describe("BrowserStepFilmstrip", () => {
     // Not a blank frame — say what happened and what survived.
     expect(
       screen.getByTestId("browser-replay-video-unavailable"),
-    ).toHaveTextContent("Video unavailable — screenshots preserved.");
+    ).toHaveTextContent("Video unavailable. Screenshots are still available.");
     expect(screen.getAllByTestId("browser-filmstrip-frame")).toHaveLength(1);
   });
 
@@ -312,7 +313,7 @@ describe("BrowserStepFilmstrip", () => {
     );
     expect(
       screen.getByTestId("browser-replay-video-unavailable"),
-    ).toHaveTextContent("no screenshots survived");
+    ).toHaveTextContent("No recording or screenshots are available.");
   });
 
   it("says the recording failed to LOAD when the player errored", async () => {
@@ -326,7 +327,7 @@ describe("BrowserStepFilmstrip", () => {
     // Distinct from "never uploaded" — the run DID record one.
     expect(
       await screen.findByTestId("browser-replay-video-unavailable"),
-    ).toHaveTextContent("Recording failed to load — screenshots preserved.");
+    ).toHaveTextContent("Recording failed to load. Screenshots are still available.");
   });
 
   describe("a recording served as an artifact link", () => {
@@ -429,7 +430,7 @@ describe("BrowserStepFilmstrip", () => {
     expect(screen.queryByTestId("browser-replay-video")).toBeNull();
     expect(
       screen.getByTestId("browser-replay-video-unavailable"),
-    ).toHaveTextContent("Video unavailable — screenshots preserved.");
+    ).toHaveTextContent("Video unavailable. Screenshots are still available.");
   });
 
   it("shows an empty state rather than a broken player with nothing at all", () => {
@@ -471,7 +472,7 @@ describe("BrowserStepFilmstrip", () => {
     video.dispatchEvent(new Event("error"));
     expect(
       await screen.findByTestId("browser-replay-video-unavailable"),
-    ).toHaveTextContent("Recording failed to load — screenshots preserved.");
+    ).toHaveTextContent("Recording failed to load. Screenshots are still available.");
   });
 });
 
@@ -642,5 +643,28 @@ describe("summarizeRecording", () => {
     expect(
       summarizeRecording({ source: "hosted", durationMs: 3_725_000 })[0]!.label,
     ).toBe("1:02:05");
+  });
+});
+
+describe("a web client's video of the vendor's window", () => {
+  it("says it shows the web client's window, with its numbers", async () => {
+    const { evalTraceVideoMetaZ } = await import("@/shared/eval-trace");
+    const meta = { source: "vendor" as const, durationMs: 65_000, distinctFrames: 310, truncated: false };
+    expect(evalTraceVideoMetaZ.safeParse(meta).success).toBe(true);
+
+    render(
+      <BrowserStepFilmstrip steps={[]} videoUrl="https://example.test/run.mp4" videoMeta={meta} />,
+    );
+
+    expect(screen.getByText("screen recording of the web client's window in this run")).toBeTruthy();
+    expect(screen.getByTestId("browser-replay-video-meta").textContent).toContain("1:05");
+    expect(screen.queryByTestId("browser-replay-truncated-badge")).toBeNull();
+  });
+
+  it("keeps the App caption for the other recorders", () => {
+    expect(recordingCaption({ source: "hosted" })).toBe(
+      "screen recording of the app interactions in this run",
+    );
+    expect(recordingCaption(null)).toBe("screen recording of the app interactions in this run");
   });
 });

@@ -351,8 +351,15 @@ export class TaskOperations {
       // ZodError for a frame that is not a valid JSON-RPC message, and the
       // extension guard throws for a result that is not an object.
       if (!isMalformedResponseError(error)) {
+        // Keys answered earlier are not this update's to answer.
         const answersProblem = describeAnswersGap(
-          task.inputRequests,
+          isRecord(task.inputRequests)
+            ? Object.fromEntries(
+                Object.entries(task.inputRequests).filter(
+                  ([key]) => !alreadyAnswered.has(key)
+                )
+              )
+            : task.inputRequests,
           responses
         );
         return {

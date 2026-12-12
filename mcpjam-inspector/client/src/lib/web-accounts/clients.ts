@@ -1,4 +1,4 @@
-import { harnessTargetOfHost } from "@/lib/harness-model-locks";
+import { effectiveHarnessId } from "@/shared/harness-descriptors";
 import type { OAuthConnection } from "@/shared/oauth-connections";
 import {
   WEB_CLIENT_DISPLAY_NAMES,
@@ -8,14 +8,20 @@ import {
 } from "@/shared/web-clients";
 import type { WebAccount } from "./api";
 
-/** Which web client a client is, read from the runtime it runs on. */
+/**
+ * Which web client a client is, read from the runtime it runs on: its
+ * resolved `runtime`, or, from a backend older than that field, its own
+ * `agentLoop` / `harness`, as `harnessTargetOfHost` reads it. Read here from
+ * the shared descriptors, not the model locks, because the MCP Apps
+ * capability context (and so the browser harness page) imports this.
+ */
 export function webClientVendorOfHost(host: {
   runtime?: string | null;
   harness?: string | null;
   agentLoop?: string | null;
 }): WebClientVendor | undefined {
-  const target = harnessTargetOfHost(host);
-  return target ? webClientVendorForRuntime(target.harnessId) : undefined;
+  const harnessId = host.runtime !== undefined ? host.runtime : effectiveHarnessId(host);
+  return harnessId ? webClientVendorForRuntime(harnessId) : undefined;
 }
 
 /**

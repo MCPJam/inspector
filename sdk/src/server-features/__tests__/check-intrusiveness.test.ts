@@ -52,6 +52,9 @@ describe("check intrusiveness", () => {
     // The protocol checks the Inspector's PROBE_CHECKS name a tool for.
     for (const id of [
       "modern-logs-require-log-level",
+      "modern-stream-notifications-relate-to-request",
+      "modern-missing-name-header-status",
+      "modern-missing-name-header-error-code",
       "modern-undeclared-capability-error",
       "modern-tool-output-schema-conformant",
     ]) {
@@ -71,14 +74,17 @@ describe("check intrusiveness", () => {
     }
     for (const id of [
       "completion-complete",
+      "completions-capability-declared",
       "logging-set-level",
       "logging-capability-declared",
       "localhost-host-rebinding-rejected",
       "protocol-invalid-method-error",
+      "late-cancellation-tolerated",
       "modern-protocol-version-header-mismatch",
       "modern-method-header-mismatch",
       "modern-name-header-mismatch",
       "modern-missing-method-header-rejected",
+      "modern-missing-version-header-rejected",
       "modern-header-names-case-insensitive",
       "modern-unsupported-version-error",
       "modern-removed-methods-not-found",
@@ -88,9 +94,12 @@ describe("check intrusiveness", () => {
   });
 
   it("lets the background probes grade Apps and the read-only Events checks", () => {
-    for (const id of MCP_APPS_CHECK_IDS) {
+    // The Apps check that calls a tool the user picked stays out.
+    const callsTool = "ui-tool-result-content-present";
+    for (const id of MCP_APPS_CHECK_IDS.filter((id) => id !== callsTool)) {
       expect(isBackgroundSafeCheck(`apps:${id}`)).toBe(true);
     }
+    expect(checkIntrusiveness(`apps:${callsTool}`)).toBe("side-effecting");
     expect(isBackgroundSafeCheck("events:events-capability-declared")).toBe(true);
     expect(isBackgroundSafeCheck("events:events-list-shape")).toBe(true);
     expect(isBackgroundSafeCheck("events:events-poll-null-cursor")).toBe(false);

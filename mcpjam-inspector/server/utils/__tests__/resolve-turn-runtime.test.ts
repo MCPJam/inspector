@@ -120,6 +120,40 @@ afterEach(() => {
 });
 
 describe("resolveTurnRuntime — runtime shape", () => {
+  it("carries the public Codex gateway's saved selection through to the harness", async () => {
+    const modelId = "custom:qa-gateway/gpt-5-nano";
+    const selection = {
+      source: "org" as const,
+      modelId,
+      connectionRef: { kind: "orgProvider" as const, id: "qa-connection" },
+      fallback: { provider: "none" as const, model: "none" as const },
+    };
+    resolveSyntheticModelSourceMock.mockResolvedValue({
+      source: "byok",
+      orgRuntime: { runtimeLocation: "cloud", providerKey: "custom:qa-gateway" },
+    });
+    const result = await resolveTurnRuntime(baseArgs({
+      sourceType: "direct",
+      harness: "codex",
+      modelDefinition: {
+        id: modelId,
+        name: "GPT",
+        provider: "custom",
+        customProviderName: "qa-gateway",
+      },
+      modelSelection: selection,
+    }));
+
+    expect(resolveSyntheticModelSourceMock).toHaveBeenCalledWith(
+      expect.objectContaining({ harness: "codex", modelSelection: selection }),
+    );
+    expect(result.runtime).toMatchObject({
+      kind: "hosted",
+      harness: "codex",
+      modelSelection: selection,
+    });
+  });
+
   it("MCPJam → hosted /stream, no providerKey, no-op usage writeback", async () => {
     resolveSyntheticModelSourceMock.mockResolvedValue({ source: "mcpjam" });
 

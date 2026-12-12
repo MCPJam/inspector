@@ -7,12 +7,36 @@
 export class TaskResponseStatuses {
   private readonly listeners = new Set<(method: string, status: number) => void>();
 
-  readonly observe = (init: RequestInit | undefined, status: number) => {
-    if (!this.listeners.size) return;
+  private readonly responseListeners = new Set<
+    (method: string, response: Response) => void
+  >();
+
+  readonly observe = (
+    init: RequestInit | undefined,
+    status: number,
+    response?: Response
+  ) => {
+    if (!this.listeners.size && !this.responseListeners.size) return;
     const method = methodOf(init?.body);
     if (method === undefined) return;
     for (const listener of this.listeners) listener(method, status);
+    if (response)
+      for (const listener of this.responseListeners) listener(method, response);
   };
+
+  /**
+   * Call `listener` with each HTTP response and the JSON-RPC method it
+   * answers, before the client reads the body, so a listener may `clone()` it.
+   * Returns the function that stops the calls.
+   */
+  onResponse(
+    listener: (method: string, response: Response) => void
+  ): () => void {
+    this.responseListeners.add(listener);
+    return () => {
+      this.responseListeners.delete(listener);
+    };
+  }
 
   /**
    * Run `fn` and report the status of the last `method` response it caused,

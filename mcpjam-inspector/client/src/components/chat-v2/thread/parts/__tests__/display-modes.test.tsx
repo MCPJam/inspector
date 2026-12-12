@@ -8,6 +8,15 @@ import { useHostContextStore } from "@/stores/client-context-store";
 vi.mock("lucide-react", () => {
   const s = (props: any) => <div {...props} />;
   return {
+    BookOpen: s,
+    CircleAlert: s,
+    FileText: s,
+    List: s,
+    Loader2: s,
+    Search: s,
+    ShieldCheck: s,
+    ShieldX: s,
+    Wrench: s,
     AlignLeft: s,
     AlertCircle: s,
     Box: s,

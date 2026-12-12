@@ -96,16 +96,15 @@ describe("capabilities-consistent on 2025-11-25", () => {
     }
   );
 
-  it("warns on a declared listing that errors on 2025", async () => {
+  it("passes a declared listing that errors on 2025", async () => {
+    // Whether a declared listing answers is S007's rule, and only from
+    // 2026-07-28.
     const { check, sent } = await run({
       capabilities: { tools: {} },
       listErrors: { "tools/list": -32603 },
     });
 
-    expect(check).toMatchObject({
-      status: "skipped",
-      skipReason: "could-not-run",
-    });
+    expect(check.status).toBe("passed");
     expect(sent("tools/list")).toBe(1);
   });
 });
@@ -116,14 +115,14 @@ it.each([
   ["missing array", "failed"],
   ["empty array", "passed"],
 ] as const)(
-  "grades the first 2026 tools/list reply: %s",
+  "S007, not check 5, grades the first 2026 tools/list reply: %s",
   async (reply, status) => {
     const handler = createFixtureHandler();
     let attempts = 0;
     const result = await new MCPConformanceTest({
       serverUrl: "http://localhost/mcp",
       protocolVersion: "2026-07-28",
-      checkIds: [ID],
+      checkIds: [ID, "modern-declared-list-answered"],
       readinessIds: [],
       fetchFn: async (input, init) => {
         const request = new Request(input, init);
@@ -145,9 +144,10 @@ it.each([
         return Response.json(body, { headers: response.headers });
       },
     }).run();
-    expect(result.checks[0]?.status, result.checks[0]?.error?.message).toBe(
-      status
-    );
+    const byId = (id: string) => result.checks.find((check) => check.id === id);
+    expect(byId(ID)?.status, byId(ID)?.error?.message).toBe("passed");
+    const s007 = byId("modern-declared-list-answered");
+    expect(s007?.status, s007?.error?.message).toBe(status);
     expect(attempts).toBe(1);
   }
 );

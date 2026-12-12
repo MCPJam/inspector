@@ -337,6 +337,22 @@ describe("ensureAuthorizedForReconnect", () => {
     );
   });
 
+  it("leaves a tokenless Auto server ready until the person confirms OAuth", async () => {
+    const server = createServer({ authMethod: "auto", oauthTokens: undefined });
+
+    const result = await ensureAuthorizedForReconnect(server, {
+      allowInteractiveOAuthFlow: true,
+      forceInteractiveFlow: true,
+    });
+
+    expect(initiateOAuthMock).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      kind: "ready",
+      serverConfig: server.config,
+      tokens: undefined,
+    });
+  });
+
   it("does not launch OAuth for a server explicitly saved without OAuth", async () => {
     const server = createServer({
       useOAuth: false,

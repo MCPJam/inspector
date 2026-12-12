@@ -140,6 +140,8 @@ export const routePaths = {
   swarms: "/swarms",
   environments: "/environments",
   sessions: "/sessions",
+  climbs: "/climbs",
+  reports: "/reports",
   playground: "/playground",
   triggers: "/triggers",
   support: "/settings/support",
@@ -408,32 +410,9 @@ export function parseSwarmDetailTab(search: string): SwarmDetailTab {
 }
 
 /**
- * Build a Swarms deep-link to one synthetic session. Unlike the scenario
- * Sessions tab (host-anchored), the Swarms surface is Persona → Journey → Run →
- * Session, so a link that only carried `host`/`session` couldn't restore the
- * persona + run selection the recipient needs to reach the session. This
- * encodes `persona` (personaRefId) and `run` (runId) alongside `host`/`session`
- * so `SwarmsTab` can restore the full selection chain on load.
- */
-export function buildSwarmSessionPath(args: {
-  personaRefId: string;
-  runId: string;
-  hostId: string;
-  threadId: string;
-}): string {
-  const search = new URLSearchParams({
-    persona: args.personaRefId,
-    run: args.runId,
-    host: args.hostId,
-    session: args.threadId,
-  });
-  return `${routePaths.swarms}?${search.toString()}`;
-}
-
-/**
- * Parse a Swarms session deep-link's selection params (see
- * {@link buildSwarmSessionPath}) from a search string. Every field is optional —
- * a bare `/swarms` visit returns all-undefined.
+ * Parse a Swarms session deep-link's selection params (`persona`, `run`,
+ * `host`, `session`) from a search string. Every field is optional — a bare
+ * `/swarms` visit returns all-undefined.
  */
 export function parseSwarmSessionParams(search: string): {
   personaRefId?: string;
@@ -458,7 +437,7 @@ export function parseSwarmSessionParams(search: string): {
  * Build a deep-link to the cross-surface Sessions page, optionally focused on
  * one session.
  *
- * Unlike {@link buildSwarmSessionPath} this carries no selection chain: the
+ * Unlike a Swarms session link this carries no selection chain: the
  * Sessions detail pane loads by `threadId` alone (`ShareUsageThreadDetail`
  * subscribes per-thread), so a link never has to describe how to page a list
  * to the row. That is what lets the backend mint `/sessions?session=…` as the
@@ -611,6 +590,7 @@ function buildEvalRoutePath(prefix: EvalRoutePrefix, route: EvalRoute): string {
       if (route.iteration) params.set("iteration", route.iteration);
       if (route.testCaseId) params.set("case", route.testCaseId);
       if (route.insightsFocus) params.set("insights", "1");
+      if (route.view) params.set("view", route.view);
       if (route.compareToRunId) params.set("compareTo", route.compareToRunId);
       const query = params.toString();
       return `${prefix}/suite/${encodeURIComponent(

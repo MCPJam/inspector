@@ -4,6 +4,7 @@ import type {
   RequestedModelSelection,
 } from "@mcpjam/sdk/browser";
 import type { CaseSource } from "@mcpjam/sdk/contract";
+import type { PlatformJudgeResults } from "@mcpjam/sdk/platform";
 import type {
   EvalSuiteFileCaseImport,
   SuiteGatePolicyV1,
@@ -603,10 +604,16 @@ export type EvalIterationUsage = {
 };
 export type EvalIteration = {
   _id: string;
+  /**
+   * Where this iteration stands with each judge, as the platform decides it.
+   * Absent from a platform that predates it, and from reads that don't carry it.
+   */
+  judges?: PlatformJudgeResults;
   testCaseId?: string;
   projectId?: string;
   testCaseSnapshot?: {
     caseKey?: string;
+    judgeConfigOverride?: EvalJudgeConfigOverride;
     title: string;
     query: string;
     provider: string;
@@ -651,6 +658,9 @@ export type EvalIteration = {
     probeConfig?: import("@/shared/probe-config").ProbeConfig;
   };
   suiteRunId?: string;
+  environmentRef?: { environmentId: string; revision: number };
+  quickRunEnvironment?: { hostId: string; effectiveModelId: string };
+  executionVenue?: "hosted" | "local";
   /**
    * `comparisonKey` of the selection this iteration ran with: the bare model
    * id for a default selection. Absent on older backends — read it through
@@ -666,6 +676,8 @@ export type EvalIteration = {
   startedAt?: number;
   iterationNumber: number;
   updatedAt: number;
+  /** When execution ended; read it through `iterationFinishedAt`. */
+  finishedAt?: number;
   blob?: string;
   /**
    * PR-4 R6: present on iterations whose transcript was written via the
@@ -1390,6 +1402,9 @@ export type EvalSuiteRun = {
     skipped: number;
   };
   goalCompletionStatus?: "pending" | "completed" | "failed";
+  goalCompletionErrorCode?: string;
+  goalCompletionStageFanout?: "pending" | "completed" | "failed";
+  metadataAttributionStageFanout?: "pending" | "completed" | "failed";
   goalCompletion?: {
     summary: string;
     generatedAt: number;
@@ -1726,6 +1741,8 @@ export type EvalSuiteRunListItem = Pick<
   | "runInsightsStatus"
   | "serverQualityStatus"
   | "goalCompletionStatus"
+  | "goalCompletionStageFanout"
+  | "metadataAttributionStageFanout"
 > & {
   configSnapshot: Pick<
     EvalSuiteRun["configSnapshot"],

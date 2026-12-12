@@ -45,6 +45,11 @@ export const ConnectClients = () => {
       href: "https://chatgpt.com/plugins/plugin_asdk_app_6ae3a54df10c8191b901cbadc1d0df56",
       desktopHref: "https://chatgpt.com/plugins/plugin_asdk_app_6ae3a54df10c8191b901cbadc1d0df56?open_in_app",
     },
+    {
+      name: "Claude connector",
+      icons: ["/images/clients/claude_logo.png"],
+      href: "https://claude.com/marketplace/connectors/mcpjam",
+    },
   ];
 
   const writeClipboard = (text, key) => {

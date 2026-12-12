@@ -28,11 +28,12 @@ import {
   type CatalogEntry,
 } from "./ConformanceCheckRows";
 import {
-  APPS_CATALOG,
+  appsCatalog,
   OAUTH_ADVICE_CATALOG,
-  OAUTH_CATALOG,
+  OAUTH_SCORABLE_CATALOG,
+  oauthUnscoredCatalog,
   TASKS_ADVICE_CATALOG,
-  TASKS_CATALOG,
+  tasksCatalog,
   protocolAdviceCatalog,
   protocolCatalog,
   shownTasksCatalog,
@@ -50,8 +51,8 @@ export function checkCatalogs(
 ): Record<CheckSuite, CatalogEntry[]> {
   return {
     protocol: protocolCatalog(versionPin),
-    apps: APPS_CATALOG,
-    tasks: TASKS_CATALOG,
+    apps: appsCatalog(),
+    tasks: tasksCatalog(),
   };
 }
 
@@ -178,17 +179,19 @@ export function withOAuthStep(
   id: string,
   scored: boolean,
 ): ConformanceSelection {
+  if (oauthUnscoredCatalog().some((entry) => entry.id === id))
+    return selection;
   // Checking a box while the flow is off turns it on with only that check
   // counting, as the other suites' rows do.
   const unscored = new Set(
     selection.oauth === false
-      ? OAUTH_CATALOG.map((entry) => entry.id)
+      ? OAUTH_SCORABLE_CATALOG.map((entry) => entry.id)
       : (selection.oauthUnscored ?? []),
   );
   if (scored) unscored.delete(id);
   else unscored.add(id);
   // Nothing left counting: the flow would run for no score, so leave it out.
-  if (OAUTH_CATALOG.every((entry) => unscored.has(entry.id))) {
+  if (OAUTH_SCORABLE_CATALOG.every((entry) => unscored.has(entry.id))) {
     return withOAuthSuite(selection, false);
   }
   const next: ConformanceSelection = { ...selection, oauth: true };
@@ -206,6 +209,7 @@ export function ConformanceCheckPicker({
   showAdvice = false,
   renderCheckExtra,
   renderSuiteExtra,
+  renderOAuthCheckExtra,
   checkInputStatus,
   checkNotApplicable,
   allowMissingDeselect,
@@ -234,6 +238,8 @@ export function ConformanceCheckPicker({
     opened: boolean,
   ) => ReactNode;
   renderSuiteExtra?: (suite: CheckSuite) => ReactNode;
+  /** What an OAuth check shows under it: the inputs it reads, if any. */
+  renderOAuthCheckExtra?: (checkId: string, opened: boolean) => ReactNode;
   /** Whether a check that needs an input (a tool to call) has it. */
   checkInputStatus?: (
     suite: CheckSuite,
@@ -397,7 +403,8 @@ export function ConformanceCheckPicker({
         <SuiteChecks
           title={SUITE_COPY.oauth.title}
           description={SUITE_COPY.oauth.description}
-          catalog={OAUTH_CATALOG}
+          catalog={OAUTH_SCORABLE_CATALOG}
+          unscoredCatalog={oauthUnscoredCatalog()}
           countLabel={countLabel}
           defaultOpen={defaultOpen}
           onSuiteChange={(value) =>
@@ -410,6 +417,11 @@ export function ConformanceCheckPicker({
             onChange(withOAuthStep(selection, id, value))
           }
           listNote=". They run together as one sign-in flow, so an unchecked check still runs but does not count toward the score."
+          renderExtra={
+            renderOAuthCheckExtra
+              ? (entry, opened) => renderOAuthCheckExtra(entry.id, opened)
+              : undefined
+          }
           advice={oauthAdvice.prop}
         />
       </div>
@@ -426,6 +438,7 @@ function SuiteChecks({
   title,
   description,
   catalog,
+  unscoredCatalog,
   countLabel,
   defaultOpen,
   onSuiteChange,
@@ -445,6 +458,7 @@ function SuiteChecks({
   title: string;
   description: string;
   catalog: CatalogEntry[];
+  unscoredCatalog?: CatalogEntry[];
   countLabel: (picked: number, total: number) => string;
   defaultOpen: boolean;
   onSuiteChange: (picked: boolean) => void;
@@ -584,6 +598,14 @@ function SuiteChecks({
             renderTag={renderTag}
             notApplicableReason={notApplicableReason}
           />
+          {unscoredCatalog?.length ? (
+            <div className="border-t border-border/60">
+              <CatalogList
+                catalog={unscoredCatalog}
+                heading="Runs with OAuth without counting toward the score."
+              />
+            </div>
+          ) : null}
           {advice ? (
             <div className="border-t border-border/60">
               <CatalogList

@@ -180,16 +180,17 @@ function getPlanColumnCta(params: {
   const isHigherTier = getPlanRank(plan) > getPlanRank(currentPlan);
   const isDowngrade = getPlanRank(plan) < getPlanRank(currentPlan);
   const isEnterprisePlan = plan === "enterprise";
+  const isEnterpriseToFree = currentPlan === "enterprise" && plan === "free";
 
   if (isCurrentPlan) {
     return { label: "Current plan", disabled: true, variant: "outline" };
   }
 
-  if (isEnterprisePlan || params.contractManaged) {
+  if (isEnterprisePlan || isEnterpriseToFree || params.contractManaged) {
     return {
       label: "Contact us",
       disabled: false,
-      variant: "outline",
+      variant: isEnterprisePlan && isHigherTier ? "default" : "outline",
       onClick: navigateToSupport,
     };
   }
@@ -486,7 +487,8 @@ const V2_ROW_EXPLANATIONS: Record<string, string> = {
     "Run acceptance flows against a server before you ship a change.",
   Evaluations:
     "Score server responses against expected outputs to catch regressions before release.",
-  "Eval history": "How long past evaluation results remain available.",
+  "Eval history":
+    "How far back you can view evaluation runs on your plan. Upgrading unlocks full retained history.",
   "Triage Insights": "Review evaluation findings to investigate failures.",
   Swarm:
     "Run simulated user sessions across personas, goals, and selected clients to test your MCP server at scale.",
@@ -497,7 +499,7 @@ const V2_ROW_EXPLANATIONS: Record<string, string> = {
   WebMCP:
     "Connect to WebMCP tools exposed by a website to inspect tool calls and inputs directly, then debug agent behavior against them in Playground.",
   "Traces history":
-    "How long full request traces stay searchable before they are rolled off.",
+    "How far back you can view request traces on your plan. Upgrading unlocks full retained history.",
   "SSO / SAML":
     "Single sign-on connects your workspace to your organization’s identity provider. Availability is shown for each plan.",
   "Role-based access control":

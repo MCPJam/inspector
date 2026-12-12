@@ -39,6 +39,7 @@ import { useQuery, useMutation } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import { Plus, Sparkles } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
+import { HistoryAccessNotice } from "@/components/billing/HistoryAccessNotice";
 import { Sheet, SheetContent, SheetTitle } from "@mcpjam/design-system/sheet";
 import { Label } from "@mcpjam/design-system/label";
 import { Textarea } from "@mcpjam/design-system/textarea";
@@ -85,13 +86,11 @@ import { RunScorecardSection } from "@/components/swarms/run-scorecard";
 import type { GoalJudgeConfig } from "@/components/shared/session-quality/judge-config";
 import {
   buildSwarmPath,
-  buildSwarmSessionPath,
   parseSwarmSessionParams,
   routePaths,
   swarmsCreatePath,
   useAppNavigate,
 } from "@/lib/app-navigation";
-import { getShareableAppOrigin } from "@/lib/scenario-session";
 import { SwarmsSessionsPanel } from "@/components/swarms/SwarmsSessionsPanel";
 import { SwarmOverviewPanel } from "@/components/swarms/swarm-overview-workspace";
 import { RepairableSwarmRunDetail } from "./swarm-rerun-repair";
@@ -113,8 +112,6 @@ import {
   runStatusChipClass,
   runSummaryLine,
 } from "@/components/swarms/journey-run-format";
-// Re-exported for the goal-score unit test, which imports from `../SwarmsTab`.
-export { goalScoreAvgLabel } from "@/components/swarms/journey-run-format";
 import {
   SwarmsTabHeader,
   type SwarmViewMode,
@@ -963,6 +960,11 @@ export function SwarmsTab({
         showCreate={personas !== undefined && personas.length > 0}
         onNewSwarm={() => navigate(swarmsCreatePath)}
       />
+      <HistoryAccessNotice
+        organizationId={organizationId}
+        surface="swarms"
+        className="mx-6 mt-3 shrink-0"
+      />
       <div className="flex min-h-0 flex-1">
         {viewMode === "overview" ? (
           <main className="min-w-0 flex-1 overflow-hidden">
@@ -1209,7 +1211,6 @@ function RunDetailPanel({
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <RunSessionsView
-          personaRefId={journey.personaRefId}
           runId={run._id}
           goalScoreSummary={run.goalScoreSummary}
         />
@@ -1219,11 +1220,9 @@ function RunDetailPanel({
 }
 
 function RunSessionsView({
-  personaRefId,
   runId: scorecardRunId,
   goalScoreSummary,
 }: {
-  personaRefId: string;
   runId: string;
   goalScoreSummary?: GoalScoreRollup;
 }) {
@@ -1331,12 +1330,15 @@ function RunSessionsView({
           <div className="h-[420px] overflow-hidden rounded-lg border">
             <ShareUsageThreadDetail
               threadId={detailSession.id}
-              sessionLink={`${getShareableAppOrigin()}${buildSwarmSessionPath({
-                personaRefId,
-                runId,
-                hostId: detailSession.hostId,
-                threadId: detailSession.id,
-              })}`}
+              shareTarget={{
+                projectId: detailSession.projectId,
+                resourceType: "swarm session",
+                resourceName: `${detailSession.visitorDisplayName ?? detailSession.personaLabel ?? "Swarm"} session`,
+                path: buildSwarmPath(runId, {
+                  tab: "sessions",
+                  session: detailSession.id,
+                }),
+              }}
               hideInternalScreenshotCalls
               promote={
                 detailSession.projectId

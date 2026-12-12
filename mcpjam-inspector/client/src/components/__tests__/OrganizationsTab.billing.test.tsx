@@ -791,6 +791,14 @@ describe("OrganizationsTab billing", () => {
         scope.queryByRole("button", { name: "Contact us" }),
       ).not.toBeInTheDocument();
     }
+
+    const enterpriseContact = within(getPlanColumn("Enterprise")).getByRole(
+      "button",
+      { name: "Contact us" },
+    );
+    expect(enterpriseContact).toHaveClass("bg-primary");
+    fireEvent.click(enterpriseContact);
+    expect(navigateToSupportMock).toHaveBeenCalledOnce();
   });
 
   it("still offers the Free downgrade to a paid org instead of routing the cancellation to support", () => {
@@ -817,6 +825,29 @@ describe("OrganizationsTab billing", () => {
     expect(
       freeColumn.queryByRole("button", { name: "Contact us" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("sends Enterprise owners to Contact us from the Free plan column", () => {
+    mockUseOrganizationBilling.mockReturnValue(
+      createBillingHookState({
+        billingStatus: billingStatusFixture({
+          plan: "enterprise",
+          effectivePlan: "enterprise",
+          catalogPlanId: "enterprise",
+          priceModel: "contact",
+        }),
+        planCatalog: createV2PlanCatalog(),
+      }),
+    );
+
+    render(<OrganizationsTab organizationId="org-1" section="plans" />);
+
+    const freeColumn = within(getPlanColumn("Free"));
+    expect(
+      freeColumn.queryByRole("button", { name: "Downgrade" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(freeColumn.getByRole("button", { name: "Contact us" }));
+    expect(navigateToSupportMock).toHaveBeenCalledOnce();
   });
 
   it("offers the cadence change rather than calling the other cadence current", () => {

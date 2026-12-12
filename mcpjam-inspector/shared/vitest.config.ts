@@ -3,6 +3,10 @@ import path from "path";
 
 const rootDir = path.resolve(__dirname, "..");
 const sdkIndexEntry = path.resolve(rootDir, "../sdk/src/index.ts");
+const sdkContextCompactionEntry = path.resolve(
+  rootDir,
+  "../sdk/src/context-compaction/index.ts",
+);
 const sdkOperationsEntry = path.resolve(rootDir, "../sdk/src/operations.ts");
 const sdkSkillReferenceEntry = path.resolve(
   rootDir,
@@ -92,6 +96,10 @@ export default defineConfig({
       { find: "@mcpjam/sdk/assertions", replacement: sdkAssertionsEntry },
       { find: "@mcpjam/sdk/contract", replacement: sdkContractEntry },
       { find: "@mcpjam/sdk/events", replacement: sdkEventsEntry },
+      {
+        find: "@mcpjam/sdk/internal/context-compaction",
+        replacement: sdkContextCompactionEntry,
+      },
       {
         find: "@mcpjam/sdk/host-config/internal",
         replacement: sdkHostConfigInternalEntry,
