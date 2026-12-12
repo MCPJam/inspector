@@ -15,6 +15,7 @@
  */
 import { setTimeout as delay } from "node:timers/promises";
 import { SUBSCRIPTION_ID_META_KEY } from "../mcp-client-manager/subscription-coordinator.js";
+import type { TasksWire } from "../mcp-client-manager/tasks-dispatch.js";
 import { parseSseEvents } from "../mcp-conformance/raw-capture.js";
 import type { TaskCheckContext } from "./check-context.js";
 import {
@@ -111,13 +112,22 @@ export function listenRefusalCode(
   }
 }
 
+/**
+ * Whether the check can open a task stream on this wire. Only the tasks
+ * extension has one: on any other wire the check is not applicable, so a run
+ * makes no task for it.
+ */
+export function listenCheckApplies(wire: TasksWire): boolean {
+  return wire === "extension";
+}
+
 export async function listenCarriesNoProgressOrLog(
   context: TaskCheckContext
 ): Promise<MCPTasksCheckResult> {
   const startedAt = Date.now();
   const { operations, manager, serverId, wire, createdTaskId } = context;
   const { signal, pollTimeoutMs, serverConfig } = operations.config;
-  if (wire !== "extension")
+  if (!listenCheckApplies(wire))
     return notApplicable(
       ID,
       "The server does not declare the tasks extension, so there is no task stream to open."

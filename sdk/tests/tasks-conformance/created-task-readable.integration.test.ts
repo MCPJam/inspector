@@ -85,7 +85,6 @@ async function runSuite(
     toolName: TASK_TOOL_NAME,
     pollTimeoutMs: 5_000,
     checkIds: [ID],
-    __newChecks: true,
     ...overrides,
   } as never).run();
 }
@@ -222,22 +221,6 @@ describe("Created Task Is Readable Right Away", () => {
       mcpProtocolVersion: "2025-06-18",
     });
     expect(grade(check)).toBe("not-applicable");
-  });
-
-  it("is left out and refused by id unless the flag is on", async () => {
-    const url = await serve();
-    const result = await runSuite(url, {
-      checkIds: undefined,
-      __newChecks: undefined,
-    });
-    expect(result.checks.some((entry) => entry.id === ID)).toBe(false);
-    expect(
-      () =>
-        new MCPTasksConformanceTest({
-          url,
-          checkIds: [ID],
-        } as never)
-    ).toThrow(`Unknown MCP Tasks conformance check id: ${ID}`);
   });
 });
 

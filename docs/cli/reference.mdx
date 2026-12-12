@@ -526,6 +526,7 @@ MCP Apps server-side conformance checks. Uses shared connection flags plus:
 |------|-------------|
 | `--category <category>` | Check category to run (`tools`, `resources`). Repeatable |
 | `--check-id <id>` | Specific check id to run. Repeatable |
+| `--fixture-tool <name>` | UI tool that is safe to call with no arguments, for `ui-tool-result-content-present`. Repeatable. For a tool that needs arguments, use `fixtures.toolCalls` in an `apps conformance-suite` config |
 | `--reporter <reporter>` | `json-summary` or `junit-xml` CI report output |
 
 Use `--format json|human` for raw output and `--reporter json-summary|junit-xml` for CI reports.

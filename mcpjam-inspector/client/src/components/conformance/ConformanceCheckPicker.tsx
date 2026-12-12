@@ -37,7 +37,6 @@ import {
   protocolAdviceCatalog,
   protocolCatalog,
   shownTasksCatalog,
-  useNewChecksEnabled,
   useTasksUpdateCheckEnabled,
 } from "./conformance-catalogs";
 import { Collapse, SUITE_COPY } from "./conformance-ui";
@@ -47,15 +46,13 @@ export type CheckSuite = "protocol" | "apps" | "tasks";
 
 const CHECK_SUITES = ["protocol", "apps", "tasks"] as const;
 
-/** `newChecks`: whether this user sees the checks behind `conformance-new-checks`. */
 export function checkCatalogs(
   versionPin: ProtocolVersionPin,
-  newChecks = false,
 ): Record<CheckSuite, CatalogEntry[]> {
   return {
-    protocol: protocolCatalog(versionPin, newChecks),
-    apps: appsCatalog(newChecks),
-    tasks: tasksCatalog(newChecks),
+    protocol: protocolCatalog(versionPin),
+    apps: appsCatalog(),
+    tasks: tasksCatalog(),
   };
 }
 
@@ -107,7 +104,6 @@ export function withPicked(
   catalog: CatalogEntry[],
   ids: string[],
   picked: boolean,
-  newChecks = false,
 ): ConformanceSelection {
   const next = pickedIds(selection, suite, catalog);
   for (const id of ids) {
@@ -122,7 +118,7 @@ export function withPicked(
   const all = (
     adviceSuite
       ? adviceCatalogs("auto")[adviceSuite]
-      : checkCatalogs("auto", newChecks)[suite as CheckSuite]
+      : checkCatalogs("auto")[suite as CheckSuite]
   ).map((entry) => entry.id);
   const kept = all.filter((id) =>
     shown.has(id) ? next.has(id) : stored === undefined || stored.includes(id),
@@ -183,7 +179,7 @@ export function withOAuthStep(
   id: string,
   scored: boolean,
 ): ConformanceSelection {
-  if (oauthUnscoredCatalog(true).some((entry) => entry.id === id))
+  if (oauthUnscoredCatalog().some((entry) => entry.id === id))
     return selection;
   // Checking a box while the flow is off turns it on with only that check
   // counting, as the other suites' rows do.
@@ -266,10 +262,9 @@ export function ConformanceCheckPicker({
    */
   inputsSettling?: boolean;
 }) {
-  const newChecks = useNewChecksEnabled();
   const catalogs = {
-    ...checkCatalogs(versionPin, newChecks),
-    tasks: shownTasksCatalog(useTasksUpdateCheckEnabled(), newChecks),
+    ...checkCatalogs(versionPin),
+    tasks: shownTasksCatalog(useTasksUpdateCheckEnabled()),
   };
   const advice = adviceCatalogs(versionPin);
   const adviceCatalog = (suite: AdviceSuite) =>
@@ -292,16 +287,7 @@ export function ConformanceCheckPicker({
               isPicked: (id: string) => picked.has(id),
               onChange: suiteRuns
                 ? (id: string, value: boolean) =>
-                    onChange(
-                      withPicked(
-                        selection,
-                        list,
-                        catalog,
-                        [id],
-                        value,
-                        newChecks,
-                      ),
-                    )
+                    onChange(withPicked(selection, list, catalog, [id], value))
                 : undefined,
             }
           : undefined,
@@ -321,7 +307,6 @@ export function ConformanceCheckPicker({
           catalog,
           catalog.map((entry) => entry.id),
           value,
-          newChecks,
         )
       : next;
   };
@@ -384,7 +369,6 @@ export function ConformanceCheckPicker({
                   catalog,
                   catalog.map((entry) => entry.id),
                   value,
-                  newChecks,
                 );
                 onChange(
                   adviceSuite ? withAllAdvice(next, adviceSuite, value) : next,
@@ -398,9 +382,7 @@ export function ConformanceCheckPicker({
                   : undefined
               }
               onCheckChange={(id, value) =>
-                onChange(
-                  withPicked(selection, suite, catalog, [id], value, newChecks),
-                )
+                onChange(withPicked(selection, suite, catalog, [id], value))
               }
               suiteExtra={renderSuiteExtra?.(suite)}
               renderExtra={renderExtra}
@@ -422,7 +404,7 @@ export function ConformanceCheckPicker({
           title={SUITE_COPY.oauth.title}
           description={SUITE_COPY.oauth.description}
           catalog={OAUTH_SCORABLE_CATALOG}
-          unscoredCatalog={oauthUnscoredCatalog(newChecks)}
+          unscoredCatalog={oauthUnscoredCatalog()}
           countLabel={countLabel}
           defaultOpen={defaultOpen}
           onSuiteChange={(value) =>

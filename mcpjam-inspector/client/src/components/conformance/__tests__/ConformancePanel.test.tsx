@@ -367,6 +367,19 @@ function createStdioServer(
   };
 }
 
+/**
+ * jsdom checks every element against each style rule when getComputedStyle
+ * runs, which Testing Library does for every role query. Its selector engine
+ * keeps the elements an `:nth-child` rule looked at, and sonner's styles have
+ * twelve such rules, so each test's DOM stayed in memory until the file ended.
+ * No test here reads a toast's style.
+ */
+function dropSonnerStyles() {
+  for (const style of document.head.querySelectorAll("style")) {
+    if (style.textContent?.includes("[data-sonner-toaster]")) style.remove();
+  }
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   enabledFlags.clear();
@@ -374,6 +387,7 @@ beforeEach(() => {
   enabledFlags.add("conformance-tasks-update-check");
   window.localStorage.clear();
   window.sessionStorage.clear();
+  dropSonnerStyles();
 });
 
 describe("ConformanceTab", () => {
@@ -1008,12 +1022,14 @@ describe("ConformanceTab", () => {
     fireEvent.click(screen.getAllByRole("button", { name: RUN_LABEL })[0]);
     await continueSetup();
 
-    // Every suite starts fully picked.
+    // Every suite starts fully picked. The Apps check that calls a UI tool
+    // still waits for one, so the box shows a dash.
     const appsBox = screen.getByRole("checkbox", { name: "Run Apps" });
-    expect(appsBox).toHaveAttribute("data-state", "checked");
+    expect(appsBox).toHaveAttribute("data-state", "indeterminate");
 
     // Leave one Apps check out: the suite's box goes unchecked, and the
-    // count says how many of the suite's checks are left.
+    // count says how many of the suite's checks are left, without the one
+    // waiting for its tool.
     const appsRow = appsBox.closest("label")!.parentElement!.parentElement!;
     const appsChecks = within(appsRow)
       .getAllByRole("checkbox")
@@ -1022,7 +1038,7 @@ describe("ConformanceTab", () => {
     fireEvent.click(dropped);
     expect(appsBox).toHaveAttribute("data-state", "unchecked");
     expect(appsRow).toHaveTextContent(
-      `${appsChecks.length - 1}/${appsChecks.length} checks selected`,
+      `${appsChecks.length - 2}/${appsChecks.length} checks selected`,
     );
 
     // Leave Tasks and OAuth out entirely.
@@ -2098,12 +2114,7 @@ describe("ConformanceTab", () => {
     expect(screen.queryByRole("button", { name: "Run again" })).toBeNull();
   });
 
-  // S091's check is in the main list, so the new-checks flag does not change it.
-  it.each([
-    ["off", false],
-    ["on", true],
-  ])("runs an unchecked OAuth check but leaves it out of the score, with the new-checks flag %s", async (_label, newChecks) => {
-    if (newChecks) enabledFlags.add("conformance-new-checks");
+  it("runs an unchecked OAuth check but leaves it out of the score", async () => {
     const left = oauthCatalog()[0]!;
     const httpsTitle = "OAuth Check: Authorization Server Endpoints Use HTTPS";
     const pending = oauthCatalog().find((entry) =>
@@ -2565,7 +2576,7 @@ describe("ConformanceTab", () => {
         suite: "Tasks",
         field: "Tool that creates a task",
         row: "Result Type Discipline",
-        missing: "11 optional checks need input",
+        missing: "19 optional checks need input",
         ready: undefined,
       },
     ])(
@@ -3014,8 +3025,9 @@ describe("ConformanceTab", () => {
       expect(within(header).getByText("optional").tagName).toBe("EM");
 
       fireEvent.click(header);
-      // Fifteen protocol checks, the log advice, and eleven Tasks checks.
-      expect(screen.getAllByText("Needs input")).toHaveLength(27);
+      // Fifteen protocol checks, the log advice, nineteen Tasks checks, and
+      // the Apps check that calls a UI tool.
+      expect(screen.getAllByText("Needs input")).toHaveLength(36);
       const absentHeader = screen.getByRole("checkbox", {
         name: "Run No Mcp-Param Header for Absent Arguments",
       });
@@ -3037,7 +3049,7 @@ describe("ConformanceTab", () => {
       );
 
       expect(screen.getAllByText("Input set")).toHaveLength(4);
-      expect(screen.getAllByText("Needs input")).toHaveLength(23);
+      expect(screen.getAllByText("Needs input")).toHaveLength(32);
       expect(absentHeader).toBeDisabled();
       expect(
         within(header).getByText(inputBadge("12 optional checks need input")),
@@ -3280,9 +3292,10 @@ describe("ConformanceTab", () => {
         within(header).getByText(inputBadge("5 optional checks need input")),
       ).toBeInTheDocument();
       fireEvent.click(header);
-      // Tasks needs its tool on Auto as before; the logging and output checks
-      // and the progress checks add five more.
-      expect(screen.getAllByText("Needs input")).toHaveLength(16);
+      // Tasks needs its tool on Auto as before (nineteen checks), and the
+      // Apps check its UI tool; the logging and output checks and the
+      // progress checks add five more.
+      expect(screen.getAllByText("Needs input")).toHaveLength(25);
       expect(
         screen.getByRole("combobox", {
           name: "Tool that emits logs for Logging capability declared",
@@ -3488,7 +3501,7 @@ describe("ConformanceTab", () => {
         });
         expect(header).toHaveAttribute("aria-expanded", "false");
         expect(
-          within(header).getByText(inputBadge("11 optional checks need input")),
+          within(header).getByText(inputBadge("19 optional checks need input")),
         ).toBeInTheDocument();
         expect(within(header).getByText("optional").tagName).toBe("EM");
 
@@ -3503,7 +3516,7 @@ describe("ConformanceTab", () => {
         fireEvent.click(suite);
         expect(suite).toHaveAttribute("data-state", "indeterminate");
         expect(
-          within(header).getByText(inputBadge("11 optional checks need input")),
+          within(header).getByText(inputBadge("19 optional checks need input")),
         ).toHaveClass("animate-needs-input-shake");
 
         fireEvent.click(header);
@@ -3541,7 +3554,7 @@ describe("ConformanceTab", () => {
         fireEvent.click(header);
         expect(header).toHaveAttribute("aria-expanded", "false");
         expect(
-          within(header).getByText(inputBadge("11 optional checks need input")),
+          within(header).getByText(inputBadge("19 optional checks need input")),
         ).toBeInTheDocument();
       },
     );
@@ -3634,7 +3647,7 @@ describe("ConformanceTab", () => {
           ).toBeEnabled(),
         );
         expect(
-          within(header).getByText(inputBadge("11 optional checks need input")),
+          within(header).getByText(inputBadge("19 optional checks need input")),
         ).toBeInTheDocument();
         expect(
           screen.getByRole("button", {
@@ -3661,7 +3674,7 @@ describe("ConformanceTab", () => {
         ).toBeEnabled(),
       );
       expect(
-        within(header).getByText(inputBadge("11 optional checks need input")),
+        within(header).getByText(inputBadge("19 optional checks need input")),
       ).toBeInTheDocument();
     });
 
@@ -6353,13 +6366,9 @@ describe("ConformanceTab blocked sign-in window", () => {
       sharedCapabilityProbe: undefined,
       expectedCapabilityProbe: undefined,
     },
-  ].flatMap((row) => [
-    { ...row, flag: "without the new checks flag keeps", newChecks: false },
-    { ...row, flag: "with the new checks flag moves", newChecks: true },
-  ]))(
-    "$flag Tasks overrides in browser storage and respects $scenario when Settings saves",
-    async ({ sharedCapabilityProbe, expectedCapabilityProbe, newChecks }) => {
-      if (newChecks) enabledFlags.add("conformance-new-checks");
+  ])(
+    "moves Tasks overrides from browser storage to the server and respects $scenario when Settings saves",
+    async ({ sharedCapabilityProbe, expectedCapabilityProbe }) => {
       setupSuccessfulRunMocks();
       const alpha = createHttpServer({ name: "alpha" });
       const local = {
@@ -6426,13 +6435,11 @@ describe("ConformanceTab blocked sign-in window", () => {
       fireEvent.click(await screen.findByRole("checkbox", { name: "Run OAuth" }));
       await waitFor(() => expect(save).toHaveBeenCalled());
       const savedInputs = save.mock.calls.at(-1)?.[2];
-      // Off: the picks stay on this browser and the save leaves the key out.
-      if (newChecks)
-        expect(savedInputs).toHaveProperty(
-          "tasksOverrides",
-          local.tasksOverrides,
-        );
-      else expect(savedInputs).not.toHaveProperty("tasksOverrides");
+      // None are saved with the server yet, so the save carries them there.
+      expect(savedInputs).toHaveProperty(
+        "tasksOverrides",
+        local.tasksOverrides,
+      );
       if (expectedCapabilityProbe) {
         expect(savedInputs).toHaveProperty(
           "loggingCapabilityProbe",
@@ -6441,22 +6448,23 @@ describe("ConformanceTab blocked sign-in window", () => {
       } else {
         expect(savedInputs).not.toHaveProperty("loggingCapabilityProbe");
       }
-      expect(
-        JSON.parse(
-          window.localStorage.getItem("mcpjam.conformance.probes.v1:alpha")!,
-        ),
-      ).toEqual({
-        tasksProbe: local.tasksProbe,
-        ...(newChecks ? {} : { tasksOverrides: local.tasksOverrides }),
-        ...(expectedCapabilityProbe
-          ? { loggingCapabilityProbe: expectedCapabilityProbe }
-          : {}),
-      });
+      // Once the save lands, browser storage no longer holds them.
+      await waitFor(() =>
+        expect(
+          JSON.parse(
+            window.localStorage.getItem("mcpjam.conformance.probes.v1:alpha")!,
+          ),
+        ).toEqual({
+          tasksProbe: local.tasksProbe,
+          ...(expectedCapabilityProbe
+            ? { loggingCapabilityProbe: expectedCapabilityProbe }
+            : {}),
+        }),
+      );
     },
   );
 
-  it("with the new checks flag, runs with the Tasks picks saved with the server after a reload, over ones left in browser storage", async () => {
-    enabledFlags.add("conformance-new-checks");
+  it("runs with the Tasks picks saved with the server after a reload, over ones left in browser storage", async () => {
     setupSuccessfulRunMocks();
     const alpha = createHttpServer({ name: "alpha" });
     // What an older build left behind on this browser.
@@ -6524,11 +6532,159 @@ describe("ConformanceTab blocked sign-in window", () => {
       "tasksOverrides",
       sharedInputs.tasksOverrides,
     );
-    expect(
-      window.localStorage.getItem("mcpjam.conformance.probes.v1:alpha") ?? "",
-    ).not.toContain("tasksOverrides");
+    // The stale picks go once the save lands.
+    await waitFor(() =>
+      expect(
+        window.localStorage.getItem("mcpjam.conformance.probes.v1:alpha") ?? "",
+      ).not.toContain("tasksOverrides"),
+    );
   });
 
+});
+
+describe("ConformanceTab Tasks picks an older build left in browser storage", () => {
+  const KEY = "mcpjam.conformance.probes.v1:alpha";
+  const OLD = { "tasks-inline-result": { toolName: "custom-job" } };
+  const selection = {
+    protocol: [],
+    apps: [],
+    tasks: ["tasks-inline-result"],
+    oauth: false,
+  } satisfies import("@/hooks/use-conformance-run").ConformanceSelection;
+  const storedPicks = () =>
+    JSON.parse(window.localStorage.getItem(KEY) ?? "{}").tasksOverrides;
+
+  beforeEach(() => {
+    window.history.replaceState(null, "", "/");
+    window.localStorage.setItem(KEY, JSON.stringify({ tasksOverrides: OLD }));
+  });
+  afterEach(() => {
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("keeps them when a Settings save fails", async () => {
+    setupSuccessfulRunMocks();
+    const error = vi.spyOn(toast, "error");
+    const alpha = createHttpServer({ name: "alpha" });
+    const save = vi.fn(
+      async (_name: string, _selection: unknown, _inputs?: unknown) => {
+        throw new Error("offline");
+      },
+    );
+    const sharedInputs = { tasksProbe: { toolName: "shared-job" } };
+    window.history.replaceState(null, "", "/conformance?run=alpha");
+    render(
+      <ConformanceTab
+        server={alpha}
+        servers={[alpha]}
+        serverInputs={{ alpha: sharedInputs }}
+        serverDefaults={{ alpha: selection }}
+        onLoadServerDefaults={vi.fn(async () => ({
+          selection,
+          inputs: sharedInputs,
+        }))}
+        onSaveServerDefaults={save}
+      />,
+    );
+    await waitFor(() =>
+      expect(mockRunTasks).toHaveBeenCalledWith(
+        "alpha",
+        expect.objectContaining({
+          checkOverrides: { "tasks-inline-result": { toolName: "custom-job" } },
+        }),
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Run again" })).toBeEnabled(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Run OAuth" }));
+    await waitFor(() =>
+      expect(error).toHaveBeenCalledWith(
+        "Could not save the default checks and inputs. Try again.",
+      ),
+    );
+    expect(save.mock.calls.at(-1)?.[2]).toHaveProperty("tasksOverrides", OLD);
+    expect(storedPicks()).toEqual(OLD);
+    error.mockRestore();
+  });
+
+  it.each(["fails", "lands"])(
+    "keeps them until a save from the setup steps lands, when the save %s",
+    async (outcome) => {
+      setupSuccessfulRunMocks();
+      const error = vi.spyOn(toast, "error");
+      const alpha = createHttpServer({ name: "alpha" });
+      const save = vi.fn(
+        async (_name: string, _selection: unknown, _inputs?: unknown) => {
+          if (outcome === "fails") throw new Error("offline");
+        },
+      );
+      render(
+        <ConformanceTab
+          server={alpha}
+          servers={[alpha]}
+          onSelectServer={vi.fn()}
+          onLoadServerDefaults={vi.fn(async () => ({ selection, inputs: {} }))}
+          onSaveServerDefaults={save}
+        />,
+      );
+      fireEvent.click(screen.getAllByRole("button", { name: RUN_LABEL })[0]);
+      await continueSetup();
+      const run = await screen.findByRole("button", { name: RUN_LABEL });
+      await waitFor(() => expect(run).toBeEnabled());
+      fireEvent.click(run);
+      await waitFor(() => expect(save).toHaveBeenCalled());
+      expect(save.mock.calls[0]?.[2]).toHaveProperty("tasksOverrides", OLD);
+      if (outcome === "fails") {
+        await waitFor(() =>
+          expect(error).toHaveBeenCalledWith(
+            "Could not save these checks as the server's defaults. Change them in Settings to try again.",
+          ),
+        );
+        expect(storedPicks()).toEqual(OLD);
+      } else {
+        await waitFor(() => expect(storedPicks()).toBeUndefined());
+        expect(error).not.toHaveBeenCalledWith(
+          "Could not save these checks as the server's defaults. Change them in Settings to try again.",
+        );
+      }
+      error.mockRestore();
+    },
+  );
+
+  it("runs without them once the server has its picks cleared", async () => {
+    setupSuccessfulRunMocks();
+    const alpha = createHttpServer({ name: "alpha" });
+    // A saved empty map: every pick was removed, so the old ones stay out.
+    const sharedInputs = {
+      tasksProbe: { toolName: "shared-job" },
+      tasksOverrides: {},
+    };
+    window.history.replaceState(null, "", "/conformance?run=alpha");
+    render(
+      <ConformanceTab
+        server={alpha}
+        servers={[alpha]}
+        serverInputs={{ alpha: sharedInputs }}
+        serverDefaults={{ alpha: selection }}
+        onLoadServerDefaults={vi.fn(async () => ({
+          selection,
+          inputs: sharedInputs,
+        }))}
+        onSaveServerDefaults={vi.fn(async () => {})}
+      />,
+    );
+    await waitFor(() =>
+      expect(mockRunTasks).toHaveBeenCalledWith(
+        "alpha",
+        expect.objectContaining({ toolName: "shared-job" }),
+      ),
+    );
+    expect(mockRunTasks.mock.calls[0]?.[1]).not.toHaveProperty(
+      "checkOverrides",
+    );
+  });
 });
 
 

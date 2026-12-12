@@ -30,6 +30,8 @@ describe("MCPConformanceTest", () => {
   const PROMPT_AUDIO_CHECK = "prompt-audio-data-base64";
   const PROMPT_IMAGE_MIME_CHECK = "prompt-image-mime-type-valid";
   const PROMPT_AUDIO_MIME_CHECK = "prompt-audio-mime-type-valid";
+  // The mock accepts every notification, so there is no refusal to grade.
+  const NOTIFICATION_REFUSAL_CHECK = "notification-refusal-http-error";
   const appliesToThisServer = (id: keyof typeof CHECK_ERAS) =>
     CHECK_ERAS[id].includes("legacy") &&
     id !== OUTPUT_SCHEMA_CHECK &&
@@ -64,7 +66,8 @@ describe("MCPConformanceTest", () => {
           check.id !== PROMPT_IMAGE_CHECK &&
           check.id !== PROMPT_AUDIO_CHECK &&
           check.id !== PROMPT_IMAGE_MIME_CHECK &&
-          check.id !== PROMPT_AUDIO_MIME_CHECK
+          check.id !== PROMPT_AUDIO_MIME_CHECK &&
+          check.id !== NOTIFICATION_REFUSAL_CHECK
             ? "passed"
             : "skipped";
         expect([check.id, check.status]).toEqual([
@@ -75,6 +78,9 @@ describe("MCPConformanceTest", () => {
       expect(
         result.checks.find((check) => check.id === LOGGING_CAPABILITY_CHECK),
       ).toMatchObject({ status: "skipped", skipReason: "could-not-run" });
+      expect(
+        result.checks.find((check) => check.id === NOTIFICATION_REFUSAL_CHECK),
+      ).toMatchObject({ status: "skipped", skipReason: "not-applicable" });
       // The output-schema check runs on this revision, lists the tools, and
       // finds that none declares an outputSchema.
       expect(
@@ -125,9 +131,9 @@ describe("MCPConformanceTest", () => {
       // The mock's dashboard tool carries a valid _meta.ui key, and its
       // replies are UTF-8.
       expect(result.categorySummary.core.passed).toBe(8);
-      // The three era-neutral protocol checks and late cancellation pass on
-      // this legacy fixture.
-      expect(result.categorySummary.protocol.passed).toBe(4);
+      // The three era-neutral protocol checks, late cancellation and the
+      // invalid version header check pass on this legacy fixture.
+      expect(result.categorySummary.protocol.passed).toBe(5);
       expect(result.categorySummary.tools.passed).toBe(2);
       expect(result.categorySummary.prompts.passed).toBe(1);
       // `resources-list`, `resource-uri-valid` and the URI scheme check: the
@@ -147,19 +153,25 @@ describe("MCPConformanceTest", () => {
           "late-cancellation-tolerated",
           "messages-utf8-encoded",
           "meta-key-prefix-label-chars",
+          "modern-missing-client-capabilities-rejected",
+          "modern-missing-envelope-status-400",
+          "modern-missing-meta-rejected",
           "modern-missing-name-header-status",
+          "modern-missing-protocol-version-rejected",
           "modern-no-requests-on-listen-stream",
           "modern-no-server-requests-on-stream",
           "modern-param-header-not-expected-when-absent",
           "modern-server-requests-use-mrtr",
+          "notification-refusal-http-error",
           "progress-only-while-in-progress",
           "progress-token-from-active-request",
+          "protocol-version-header-invalid-rejected",
         ],
       });
       // The digest is stamped only because the schema pass actually ran.
       expect(result.profile?.schemaDigest).toMatch(/^[0-9a-f]{64}$/);
       const score = scoreFromProtocolResult(result);
-      expect(score.pending).toBe(11);
+      expect(score.pending).toBe(17);
       // The new checks remain pending; checks needing absent probes are
       // nonblocking and do not enter the score.
       const legacyScored = result.checks.filter(

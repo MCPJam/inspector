@@ -13,9 +13,11 @@ import {
   gradeUiToolResultContent,
   type UiToolCallOutcome,
 } from "../../src/apps-conformance/ui-tool-result-content.js";
-import { appsVerdict } from "../../src/apps-conformance/unscored.js";
+import {
+  UNSCORED_MCP_APPS_CHECK_IDS,
+  appsVerdict,
+} from "../../src/apps-conformance/unscored.js";
 import { normalizeMCPAppsConformanceConfig } from "../../src/apps-conformance/validation.js";
-import { NEW_MCP_APPS_CHECK_IDS } from "../../src/conformance-new-checks.js";
 import { scoreFromAppsResult } from "../../src/conformance-score.js";
 import { MCPAuthError } from "../../src/mcp-client-manager/errors.js";
 import { createFixtureHandler } from "../support/dual-era-fixture.js";
@@ -187,7 +189,7 @@ describe("ui-tool-result-content-present: grading", () => {
     expect(check.status).toBe("failed");
   });
 
-  it("is graded by gradeMCPApps only when picked", () => {
+  it("is graded by gradeMCPApps by default and when picked", () => {
     const base = {
       tools: [rawUiTool()] as never,
       resources: [],
@@ -196,8 +198,8 @@ describe("ui-tool-result-content-present: grading", () => {
       uiToolCalls: [{ toolName: UI_TOOL, result: { content: TEXT } }],
     };
     expect(
-      gradeMCPApps(base).checks.map((check) => check.id),
-    ).not.toContain(ID);
+      gradeMCPApps(base).checks.find((check) => check.id === ID)?.status,
+    ).toBe("passed");
     expect(
       gradeMCPApps({ ...base, checkIds: [ID] }).checks.map((check) => [
         check.id,
@@ -208,21 +210,15 @@ describe("ui-tool-result-content-present: grading", () => {
 });
 
 describe("ui-tool-result-content-present: config", () => {
-  it("is a new check, outside the main Apps list", () => {
-    expect(NEW_MCP_APPS_CHECK_IDS).toContain(ID);
-    expect(MCP_APPS_CHECK_IDS as readonly string[]).not.toContain(ID);
+  it("is in the main Apps list, and unscored", () => {
+    expect(MCP_APPS_CHECK_IDS).toContain(ID);
+    expect(UNSCORED_MCP_APPS_CHECK_IDS).toContain(ID);
   });
 
-  it("is refused by id without the new-checks input", () => {
+  it("is accepted by id", () => {
     expect(
-      () => new MCPAppsConformanceTest({ command: "echo", checkIds: [ID] }),
-    ).toThrow(`Unknown MCP Apps conformance check id: ${ID}`);
-    expect(
-      normalizeMCPAppsConformanceConfig({
-        command: "echo",
-        checkIds: [ID],
-        __newChecks: true,
-      }).checkIds,
+      normalizeMCPAppsConformanceConfig({ command: "echo", checkIds: [ID] })
+        .checkIds,
     ).toEqual([ID]);
   });
 
@@ -282,7 +278,6 @@ async function runRaw(
     protocolVersion: "2025-11-25",
     timeout: 8_000,
     __suppressTelemetry: true,
-    __newChecks: true,
     checkIds: [ID],
     fixtures: { toolCalls: [{ toolName: UI_TOOL }] },
     ...config,
@@ -391,39 +386,28 @@ describe("ui-tool-result-content-present: on the wire", () => {
     expect(only(result).error?.message).toContain(`Calling "${UI_TOOL}" failed`);
   });
 
-  it("leaves the check out of a default run and calls no tool", async () => {
-    const calls: RawAppsFixtureOptions["calls"] = [];
-    const result = await runRaw(
-      { callTool: () => ({ content: TEXT }), calls },
-      { __newChecks: undefined, checkIds: undefined },
-    );
-    expect(result.checks.map((check) => check.id)).toEqual([
-      ...MCP_APPS_CHECK_IDS,
-    ]);
-    expect(calls).toEqual([]);
-  });
-
-  it("runs with the other checks when new checks are on", async () => {
+  it("runs with the other checks in a default run", async () => {
     const result = await runRaw(
       { callTool: () => ({ content: TEXT }) },
       { checkIds: undefined },
     );
     expect(result.checks.map((check) => check.id)).toEqual([
       ...MCP_APPS_CHECK_IDS,
-      ID,
     ]);
-    expect(result.checks.at(-1)?.status).toBe("passed");
+    expect(result.checks.at(-1)).toMatchObject({ id: ID, status: "passed" });
     expect(result.categorySummary.tools.total).toBe(2);
     expect(result.profile).toEqual({ pendingCheckIds: [ID] });
     expect(scoreFromAppsResult(result).pending).toBe(1);
   });
 
-  it("a failing new check does not change the verdict or the score of the other checks", async () => {
-    const config = { checkIds: undefined };
-    const failing = await runRaw({ callTool: () => ({ content: [] }) }, config);
+  it("a failing unscored check does not change the verdict or the score of the other checks", async () => {
+    const failing = await runRaw(
+      { callTool: () => ({ content: [] }) },
+      { checkIds: undefined },
+    );
     const without = await runRaw(
       { callTool: () => ({ content: [] }) },
-      { ...config, __newChecks: undefined },
+      { checkIds: MCP_APPS_CHECK_IDS.filter((id) => id !== ID) },
     );
     expect(failing.checks.at(-1)).toMatchObject({ id: ID, status: "failed" });
     expect(failing.outcome).toBe(without.outcome);
@@ -435,35 +419,37 @@ describe("ui-tool-result-content-present: on the wire", () => {
   });
 });
 
-describe("new Apps checks are unscored", () => {
+describe("unscored Apps checks", () => {
   const scoredPass = { id: "ui-tools-present", status: "passed" as const };
-  const newFail = { id: "some-new-check", status: "failed" as const };
+  const unscoredFail = { id: "some-unscored-check", status: "failed" as const };
 
-  it("every id in NEW_MCP_APPS_CHECK_IDS is left out, by default", () => {
-    for (const id of NEW_MCP_APPS_CHECK_IDS) {
+  it("every id in UNSCORED_MCP_APPS_CHECK_IDS is left out, by default", () => {
+    for (const id of UNSCORED_MCP_APPS_CHECK_IDS) {
       const verdict = appsVerdict([scoredPass, { id, status: "failed" }]);
       expect(verdict.outcome).toBe("passed");
       expect(verdict.profile).toEqual({ pendingCheckIds: [id] });
     }
   });
 
-  it("a new check cannot fail or pass the run", () => {
-    expect(appsVerdict([scoredPass, newFail], [newFail.id])).toMatchObject({
+  it("an unscored check cannot fail or pass the run", () => {
+    expect(
+      appsVerdict([scoredPass, unscoredFail], [unscoredFail.id]),
+    ).toMatchObject({
       passed: true,
       outcome: "passed",
       summary:
         "1/1 checks passed, 0 failed, 0 could not run, 0 not applicable, 1 pending (unscored new checks)",
     });
-    const onlyNew = appsVerdict(
-      [{ id: newFail.id, status: "passed" }],
-      [newFail.id],
+    const onlyUnscored = appsVerdict(
+      [{ id: unscoredFail.id, status: "passed" }],
+      [unscoredFail.id],
     );
-    expect(onlyNew.passed).toBe(false);
-    expect(onlyNew.outcome).toBe("incomplete");
-    expect(onlyNew.incompleteReason).toContain("new and unscored");
+    expect(onlyUnscored.passed).toBe(false);
+    expect(onlyUnscored.outcome).toBe("incomplete");
+    expect(onlyUnscored.incompleteReason).toContain("new and unscored");
   });
 
-  it("a run with no new check keeps its result as it was", () => {
+  it("a run with no unscored check keeps its result as it was", () => {
     const verdict = appsVerdict([
       scoredPass,
       { id: "ui-resources-readable", status: "failed" },
@@ -496,7 +482,6 @@ describe("ui-tool-result-content-present: 2025-11-25 and 2026-07-28 clients", ()
           mcpProtocolVersion: version,
           timeout: 10_000,
           __suppressTelemetry: true,
-          __newChecks: true,
           checkIds: [ID],
           fixtures: { toolCalls: [{ toolName, arguments: args }] },
         }).run();

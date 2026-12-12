@@ -114,24 +114,11 @@ export type RunConformanceConfig = {
    */
   __suppressTelemetry?: boolean;
   /**
-   * @internal set by a host that resolved the `conformance-new-checks` flag
-   * (the CLI, the Inspector). Absent means off: the checks in
-   * `conformance-new-check-ids.ts` are left out and refused by id.
-   */
-  __newChecks?: boolean;
-  /**
    * @internal the Inspector's label for a run it hosts. Absent means a
    * direct SDK run, labeled `sdk`.
    */
   __telemetryRunSource?: Exclude<SdkConformanceRunSource, "sdk">;
 };
-
-/** Carries the host's flag answer into each inner suite. Absent means off. */
-function newChecksInput(config: RunConformanceConfig): {
-  __newChecks?: true;
-} {
-  return config.__newChecks === true ? { __newChecks: true } : {};
-}
 
 function isHeaderRecord(value: unknown): value is Record<string, string> {
   return (
@@ -203,7 +190,6 @@ async function runSuite(
           : {}),
         // runConformance counted this run. Last, so no spread undoes it.
         __suppressTelemetry: true,
-        ...newChecksInput(config),
       } as MCPConformanceConfig).run();
       const report = toConformanceReport(result);
       return { ...report, score: scoreFromProtocolResult(result) };
@@ -219,7 +205,6 @@ async function runSuite(
             }
           : {}),
         __suppressTelemetry: true,
-        ...newChecksInput(config),
       } as MCPAppsConformanceConfig).run();
       const report = toConformanceReport(result);
       return { ...report, score: scoreFromAppsResult(result) };
@@ -235,7 +220,6 @@ async function runSuite(
             }
           : {}),
         __suppressTelemetry: true,
-        ...newChecksInput(config),
       } as MCPTasksConformanceConfig).run();
       const report = toConformanceReport(result);
       return { ...report, score: scoreFromTasksResult(result) };
@@ -256,7 +240,7 @@ async function runSuite(
         config.login && !requestedRunProtocolVersion(config) &&
         server.url === oauth.serverUrl;
       const result = await new OAuthConformanceTest(
-        { ...oauth, __suppressTelemetry: true, ...newChecksInput(config) },
+        { ...oauth, __suppressTelemetry: true },
         {
           resolveAuthenticatedVersion: negotiateAfterLogin
             ? (token) => resolveRunProtocolVersion(withAccessToken(config, token))

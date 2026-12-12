@@ -1,4 +1,4 @@
-import { visibleMcpCheckIds, type MCPCheckId } from "@mcpjam/sdk/browser";
+import { MCP_CHECK_IDS, type MCPCheckId } from "@mcpjam/sdk/browser";
 
 /** The prompt one check renders, with its arguments. */
 export interface ConformancePromptOverride {
@@ -54,19 +54,15 @@ function hasPromptName(
 /**
  * The picks a run sends: known checks in this run with a non-blank prompt
  * name. The run route refuses a blank name, which would stop every check.
- * A pick for a check behind `conformance-new-checks` is sent only when
- * `newChecks` is true.
  */
 export function promptOverridesForRun(
   overrides: ConformancePromptOverrides | undefined,
   checkIds?: readonly MCPCheckId[],
-  newChecks = false,
 ): ConformancePromptOverrides {
-  const known: readonly string[] = visibleMcpCheckIds(newChecks);
   return Object.fromEntries(
     Object.entries(overrides ?? {}).filter(
       ([id, override]) =>
-        known.includes(id) &&
+        MCP_CHECK_IDS.includes(id as MCPCheckId) &&
         (!checkIds || checkIds.includes(id as MCPCheckId)) &&
         hasPromptName(override),
     ),

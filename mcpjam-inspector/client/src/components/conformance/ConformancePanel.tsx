@@ -36,7 +36,6 @@ import {
   oauthCatalog,
   protocolCatalog,
   shownTasksCatalog,
-  useNewChecksEnabled,
   useTasksUpdateCheckEnabled,
 } from "./conformance-catalogs";
 import {
@@ -334,14 +333,9 @@ export function ConformanceContent({
 
   useConformanceRunCompleted(isRunning, pooledScore);
 
-  const newChecks = useNewChecksEnabled();
   const protocolChecks = useMemo(
-    () =>
-      protocolCatalog(
-        snapshot.resolvedProtocolVersion ?? versionPin,
-        newChecks,
-      ),
-    [snapshot.resolvedProtocolVersion, versionPin, newChecks],
+    () => protocolCatalog(snapshot.resolvedProtocolVersion ?? versionPin),
+    [snapshot.resolvedProtocolVersion, versionPin],
   );
   const protocolPendingIds = pendingIdSet(protocol.result);
   const versionRefusal = liveConformanceVersionRefusal(
@@ -722,7 +716,7 @@ export function ConformanceContent({
                     description={SUITE_COPY.apps.description}
                     state={apps}
                     score={appsScore}
-                    catalog={appsCatalog(newChecks)}
+                    catalog={appsCatalog()}
                     hasResult={Boolean(apps.result)}
                   >
                     {apps.result ? (
@@ -742,7 +736,7 @@ export function ConformanceContent({
                     description={SUITE_COPY.tasks.description}
                     state={tasks}
                     score={tasksScore}
-                    catalog={shownTasksCatalog(tasksUpdateCheck, newChecks)}
+                    catalog={shownTasksCatalog(tasksUpdateCheck)}
                     hasResult={Boolean(tasks.result)}
                   >
                     {tasks.result ? (
@@ -765,7 +759,7 @@ export function ConformanceContent({
                     description={SUITE_COPY.oauth.description}
                     state={oauth}
                     score={oauthScore}
-                    catalog={oauthCatalog(newChecks)}
+                    catalog={oauthCatalog()}
                     catalogNote="The authorization flow steps are recorded as the run proceeds."
                     hasResult={
                       Boolean(oauth.result) || Boolean(oauth.waitingForAuth)

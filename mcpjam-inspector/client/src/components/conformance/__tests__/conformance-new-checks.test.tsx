@@ -1,19 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, renderHook, screen } from "@testing-library/react";
 
-// The real lists are empty until the first check lands behind the flag, so
-// this file gives them test-only ids. Nothing outside this file sees them.
-vi.mock("../../../../../../sdk/src/conformance-new-check-ids", () => ({
-  NEW_MCP_CHECK_IDS: ["test-new-protocol-check"],
-  NEW_MCP_TASKS_CHECK_IDS: [
-    "test-new-tasks-check",
-    "test-new-tasks-tool-check",
-  ],
-  NEW_MCP_TASKS_TOOL_CHECK_IDS: ["test-new-tasks-tool-check"],
-  NEW_MCP_APPS_CHECK_IDS: ["test-new-apps-check"],
-  NEW_OAUTH_CHECK_IDS: ["test-new-oauth-check"],
-}));
-
+// No flag is on, so the Tasks update check stays hidden.
 const flags = vi.hoisted(() => ({ values: {} as Record<string, unknown> }));
 vi.mock("@/lib/feature-flags", () => ({
   useFeatureFlagEnabled: (key: string) => flags.values[key],
@@ -22,11 +10,10 @@ const run = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/apis/mcp-conformance-api", () => ({ runTasksConformance: run }));
 
 import {
-  CHECK_ERAS,
-  CONFORMANCE_CHECK_METADATA,
   MCP_APPS_CHECK_IDS,
   MCP_CHECK_IDS,
   MCP_TASKS_CHECK_IDS,
+  MCP_TASKS_TOOL_CHECK_IDS,
   taskGroupFailure,
   type MCPTasksCheckId,
 } from "@mcpjam/sdk/browser";
@@ -52,27 +39,14 @@ import {
   shownTasksCatalog,
   suiteCatalog,
   tasksCatalog,
-  useNewChecksEnabled,
 } from "../conformance-catalogs";
 
-// A real check brings its SDK records; the test-only ids need the two the
-// lists read: the protocol check's eras and the OAuth check's metadata.
-Object.assign(CHECK_ERAS, { "test-new-protocol-check": ["legacy", "modern"] });
-Object.assign(CONFORMANCE_CHECK_METADATA, {
-  "test-new-oauth-check": {
-    title: "Test New OAuth Check",
-    summary: "A test-only check.",
-    alwaysUnscored: true,
-  },
-});
+// One of the checks added last to each suite.
+const PROTOCOL = "modern-missing-meta-rejected";
+const APPS = "ui-tool-result-content-present";
+const TASKS = "tasks-created-task-readable";
+const OAUTH = "oauth_iss_advertised_when_sent";
 
-const NEW_IDS = [
-  "test-new-protocol-check",
-  "test-new-tasks-check",
-  "test-new-tasks-tool-check",
-  "test-new-apps-check",
-  "test-new-oauth-check",
-];
 const ids = (catalog: ReadonlyArray<{ id: string }>) =>
   catalog.map((entry) => entry.id);
 
@@ -81,157 +55,88 @@ beforeEach(() => {
   run.mockReset();
 });
 
-describe("useNewChecksEnabled", () => {
-  it("is on only when the flag is exactly true", () => {
-    expect(renderHook(() => useNewChecksEnabled()).result.current).toBe(false);
-    flags.values = { "conformance-new-checks": "variant" };
-    expect(renderHook(() => useNewChecksEnabled()).result.current).toBe(false);
-    flags.values = { "conformance-new-checks": true };
-    expect(renderHook(() => useNewChecksEnabled()).result.current).toBe(true);
-  });
-});
-
 describe("catalogs", () => {
-  const everyCatalog = (newChecks?: boolean) => [
-    ...protocolCatalog("auto", newChecks),
-    ...appsCatalog(newChecks),
-    ...tasksCatalog(newChecks),
-    ...shownTasksCatalog(true, newChecks),
-    ...shownTasksCatalog(false, newChecks),
-    ...oauthCatalog(newChecks),
-    ...oauthUnscoredCatalog(newChecks),
-    ...OAUTH_SCORABLE_CATALOG,
-    ...Object.values(checkCatalogs("auto", newChecks)).flat(),
-    ...["protocol", "apps", "tasks", "oauth"].flatMap((suite) =>
-      suiteCatalog(suite, newChecks),
-    ),
-  ];
-
-  it("lists no new check in any suite with the flag off", () => {
-    for (const newChecks of [undefined, false]) {
-      const listed = ids(everyCatalog(newChecks));
-      for (const id of NEW_IDS) expect(listed).not.toContain(id);
-    }
+  it("list every check of each suite, the ones added last included", () => {
     expect(ids(protocolCatalog("auto"))).toEqual([...MCP_CHECK_IDS]);
     expect(ids(appsCatalog())).toEqual([...MCP_APPS_CHECK_IDS]);
     expect(ids(tasksCatalog())).toEqual([...MCP_TASKS_CHECK_IDS]);
+    expect(ids(protocolCatalog("auto"))).toContain(PROTOCOL);
+    expect(ids(appsCatalog())).toContain(APPS);
+    expect(ids(shownTasksCatalog(false))).toContain(TASKS);
+    expect(ids(oauthCatalog())).toContain(OAUTH);
+    expect(ids(oauthUnscoredCatalog())).toContain(OAUTH);
+    expect(ids(suiteCatalog("oauth"))).toContain(OAUTH);
+    expect(ids(suiteCatalog("tasks"))).toContain(TASKS);
   });
 
-  it("lists each suite's new checks with the flag on", () => {
-    expect(ids(protocolCatalog("auto", true))).toContain(
-      "test-new-protocol-check",
-    );
-    expect(ids(appsCatalog(true))).toContain("test-new-apps-check");
-    expect(ids(shownTasksCatalog(false, true))).toEqual(
-      expect.arrayContaining([
-        "test-new-tasks-check",
-        "test-new-tasks-tool-check",
-      ]),
-    );
-    expect(ids(oauthCatalog(true))).toContain("test-new-oauth-check");
-    expect(ids(suiteCatalog("oauth", true))).toContain("test-new-oauth-check");
-    expect(ids(suiteCatalog("tasks", true))).toContain("test-new-tasks-check");
-  });
-
-  it("never offers a new OAuth check as one that counts toward the score", () => {
-    expect(ids(OAUTH_SCORABLE_CATALOG)).not.toContain("test-new-oauth-check");
+  it("never offers the iss OAuth check as one that counts toward the score", () => {
+    expect(ids(OAUTH_SCORABLE_CATALOG)).not.toContain(OAUTH);
   });
 });
 
 describe("picking", () => {
-  const off = checkCatalogs("auto");
-  const on = checkCatalogs("auto", true);
+  const catalogs = checkCatalogs("auto");
 
-  it("goes back to the whole suite when every shown check is picked", () => {
+  it("goes back to the whole suite when every check is picked", () => {
     const some = { apps: [MCP_APPS_CHECK_IDS[0]] } as ConformanceSelection;
-    expect(withPicked(some, "apps", off.apps, ids(off.apps), true).apps).toBe(
-      undefined,
-    );
     expect(
-      withPicked(some, "apps", on.apps, ids(on.apps), true, true).apps,
+      withPicked(some, "apps", catalogs.apps, ids(catalogs.apps), true).apps,
     ).toBe(undefined);
   });
 
-  it("keeps a new check's pick with the flag on and drops it with the flag off", () => {
+  it("keeps the pick of a check added last when another is left out", () => {
     const next = withPicked(
       {},
       "apps",
-      on.apps,
+      catalogs.apps,
       [MCP_APPS_CHECK_IDS[0]],
       false,
-      true,
     );
-    expect(next.apps).toContain("test-new-apps-check");
+    expect(next.apps).toContain(APPS);
     expect(next.apps).not.toContain(MCP_APPS_CHECK_IDS[0]);
-    const hidden = withPicked(
-      next,
-      "apps",
-      off.apps,
-      [MCP_APPS_CHECK_IDS[0]],
-      false,
-    );
-    expect(hidden.apps).not.toContain("test-new-apps-check");
   });
 
-  it("counts a run of only new checks as something picked, with the flag on", () => {
+  it("counts a run of only a check added last as something picked", () => {
     const onlyNew = {
       protocol: [],
       tasks: [],
-      apps: ["test-new-apps-check"],
+      apps: [APPS],
       oauth: false,
     } as unknown as ConformanceSelection;
-    expect(nothingPicked(onlyNew, on)).toBe(false);
-    expect(nothingPicked(onlyNew, off)).toBe(true);
+    expect(nothingPicked(onlyNew, catalogs)).toBe(false);
   });
 });
 
 describe("a run's picks", () => {
-  it("names the new Tasks checks only with the flag on when the update check is hidden", () => {
-    const picks = () =>
-      renderHook(() => useShownSelectionRef(undefined)).result.current;
-    expect(picks().current.selection?.tasks).not.toContain(
-      "test-new-tasks-check",
-    );
-    expect(picks().current.newChecks).toBe(false);
-    flags.values = { "conformance-new-checks": true };
-    expect(picks().current.selection?.tasks).toContain("test-new-tasks-check");
-    expect(picks().current.newChecks).toBe(true);
+  it("name the Tasks checks added last when the update check is hidden", () => {
+    const picks = renderHook(() => useShownSelectionRef(undefined)).result
+      .current;
+    expect(picks.current?.tasks).toContain(TASKS);
+    expect(picks.current?.tasks).not.toContain("tasks-update-ack-shape");
   });
 });
 
-describe("Tasks inputs for a new check", () => {
-  const probes = {
-    tasksOverrides: Object.fromEntries(
-      MCP_TASKS_CHECK_IDS.map((id) => [id, { toolName: "own-tool" }]),
-    ),
-  } as ConformanceProbes;
-
-  it("needs the suite tool for a new tool check only with the flag on", () => {
-    // Every main check has its own tool, so only the new one can use the default.
-    expect(taskProbePartIsSelected("tasksProbe", probes)).toBe(false);
-    expect(taskProbePartIsSelected("tasksProbe", probes, undefined, true)).toBe(
-      true,
-    );
-  });
-
-  it("ignores a hidden check's own field", () => {
-    expect(taskProbePartIsSelected("test-new-tasks-tool-check", probes)).toBe(
-      false,
-    );
-    expect(
-      taskProbePartIsSelected(
-        "test-new-tasks-tool-check",
-        probes,
-        undefined,
-        true,
+describe("Tasks inputs for a check added last", () => {
+  /** Every Tasks tool check with its own tool, but `without`. */
+  const ownTools = (without?: string) =>
+    ({
+      tasksOverrides: Object.fromEntries(
+        MCP_TASKS_TOOL_CHECK_IDS.filter((id) => id !== without).map((id) => [
+          id,
+          { toolName: "own-tool" },
+        ]),
       ),
-    ).toBe(true);
+    }) as ConformanceProbes;
+
+  it("needs the suite tool while it has no tool of its own", () => {
+    expect(taskProbePartIsSelected("tasksProbe", ownTools())).toBe(false);
+    expect(taskProbePartIsSelected("tasksProbe", ownTools(TASKS))).toBe(true);
   });
 
-  const blank = {
-    checkOverrides: { "test-new-tasks-tool-check": { toolName: " " } },
-    toolName: "suite-tool",
-  } as Parameters<typeof runTaskConformanceGroups>[1];
+  it("counts its own field", () => {
+    expect(taskProbePartIsSelected(TASKS, ownTools())).toBe(true);
+  });
+
   const passed = (checkIds: MCPTasksCheckId[]) => {
     const result = taskGroupFailure(checkIds, "", "fixture");
     result.checks = result.checks.map((check) => ({
@@ -243,80 +148,50 @@ describe("Tasks inputs for a new check", () => {
     return { success: true, result };
   };
 
-  it("holds back a new check whose own tool is blank, with the flag on", async () => {
+  it("holds it back while its own tool is blank", async () => {
     run.mockImplementation(
       (_name: string, group: { checkIds: MCPTasksCheckId[] }) =>
         Promise.resolve(passed(group.checkIds)),
     );
     const result = await runTaskConformanceGroups(
       "fixture",
-      { ...blank, newChecks: true },
+      {
+        checkOverrides: { [TASKS]: { toolName: " " } },
+        toolName: "suite-tool",
+      } as Parameters<typeof runTaskConformanceGroups>[1],
       () => true,
     );
     const sent = run.mock.calls.flatMap(([, group]) => group.checkIds);
-    expect(sent).toContain("test-new-tasks-check");
-    expect(sent).not.toContain("test-new-tasks-tool-check");
-    // The flag answer plans the groups; it is not part of a request.
-    for (const [, group] of run.mock.calls) {
-      expect(group).not.toHaveProperty("newChecks");
-      expect(group).not.toHaveProperty("__newChecks");
-    }
-    // The result has a row for each new check too. (The test-only ids have no
-    // SDK metadata, so those two rows cannot be matched by id here.)
-    expect(result?.checks).toHaveLength(MCP_TASKS_CHECK_IDS.length + 2);
-  });
-
-  it("sends no new check with the flag off", async () => {
-    run.mockImplementation(
-      (_name: string, group: { checkIds: MCPTasksCheckId[] }) =>
-        Promise.resolve(passed(group.checkIds)),
-    );
-    const result = await runTaskConformanceGroups(
-      "fixture",
-      { toolName: "suite-tool" },
-      () => true,
-    );
-    const sent = run.mock.calls.flatMap(([, group]) => group.checkIds);
-    expect(sent).toEqual(expect.arrayContaining([...MCP_TASKS_CHECK_IDS]));
-    for (const id of NEW_IDS) {
-      expect(sent).not.toContain(id);
-      expect(result?.checks.map((check) => check.id)).not.toContain(id);
-    }
+    expect(sent).toContain("tasks-get-status-valid");
+    expect(sent).not.toContain(TASKS);
+    // The result still has a row for every check, the held one included.
+    expect(result?.checks).toHaveLength(MCP_TASKS_CHECK_IDS.length);
+    expect(result?.checks.map((check) => check.id)).toContain(TASKS);
   });
 });
 
 describe("run history", () => {
-  const cases = [
-    {
-      id: "ui-tool-metadata-valid",
-      title: "UI Tool Metadata Valid",
-      status: "passed",
-    },
-    {
-      id: "test-new-apps-check",
-      title: "Test New Apps Check",
-      status: "passed",
-    },
-  ];
-  const show = () =>
+  it("shows a row for each saved check, the ones added last included", () => {
     render(
       <SuiteReportCases
         suiteKind="apps"
         incompleteReason={null}
         load
-        inlineCases={cases}
+        inlineCases={[
+          {
+            id: "ui-tool-metadata-valid",
+            title: "UI Tool Metadata Valid",
+            status: "passed",
+          },
+          {
+            id: APPS,
+            title: "UI Tool Result Has Content",
+            status: "passed",
+          },
+        ]}
       />,
     );
-
-  it("shows no row for a new check with the flag off", () => {
-    show();
     expect(screen.getByText("UI Tool Metadata Valid")).toBeInTheDocument();
-    expect(screen.queryByText("Test New Apps Check")).not.toBeInTheDocument();
-  });
-
-  it("shows the row with the flag on", () => {
-    flags.values = { "conformance-new-checks": true };
-    show();
-    expect(screen.getByText("Test New Apps Check")).toBeInTheDocument();
+    expect(screen.getByText("UI Tool Result Has Content")).toBeInTheDocument();
   });
 });

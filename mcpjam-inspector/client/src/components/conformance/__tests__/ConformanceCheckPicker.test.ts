@@ -274,12 +274,7 @@ describe("OAuth checks that do not count", () => {
     "oauth_token_response_no_store",
   ])("cannot make always-unscored %s count toward the score", (pendingId) => {
     expect(withOAuthStep({ oauth: false }, pendingId, true)).toEqual({ oauth: false });
-    // A main-list check: listed with the new-checks flag off and on.
-    for (const newChecks of [false, true]) {
-      expect(
-        oauthCatalog(newChecks).some((entry) => entry.id === pendingId),
-      ).toBe(true);
-    }
+    expect(oauthCatalog().some((entry) => entry.id === pendingId)).toBe(true);
     expect(ids).not.toContain(pendingId);
   });
 

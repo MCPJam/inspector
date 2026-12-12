@@ -4,9 +4,7 @@ import { Command } from "commander";
 import { reportReadiness, reportScore } from "../lib/conformance-exit-code.js";
 import {
   MCP_TASKS_CHECK_CATEGORIES,
-  NEW_MCP_TASKS_CHECK_IDS,
-  visibleMcpTasksCheckIds,
-  withoutHiddenCheckIds,
+  MCP_TASKS_CHECK_IDS,
   MCP_TASKS_READINESS_IDS,
   MCPTasksConformanceTest,
   REMOVED_MCP_TASKS_CHECK_CATEGORIES,
@@ -32,11 +30,6 @@ import {
 } from "../lib/conformance-output.js";
 import { maybeUploadSingleSuite } from "../lib/conformance-upload.js";
 import { withEphemeralManager } from "../lib/ephemeral.js";
-import {
-  loadNewChecksFlag,
-  newChecksEnabled,
-  newChecksInput,
-} from "../lib/new-checks-flag.js";
 import { parseReporterFormat } from "../lib/reporting.js";
 import { createCliRpcLogCollector } from "../lib/rpc-logs.js";
 import { withRpcLogsIfRequested } from "../lib/rpc-helpers.js";
@@ -208,11 +201,7 @@ export function buildTasksConformanceConfig(
     );
     return current;
   });
-  const newChecks = newChecksEnabled();
-  const invalidCheckIds = collectInvalidEntries(
-    checkIds,
-    visibleMcpTasksCheckIds(newChecks)
-  );
+  const invalidCheckIds = collectInvalidEntries(checkIds, MCP_TASKS_CHECK_IDS);
   if (invalidCheckIds.length > 0) {
     throw usageError(
       `Unknown check id${
@@ -243,17 +232,13 @@ export function buildTasksConformanceConfig(
     checkIds && checkIds.length > 0
       ? checkIds
       : categories && categories.length > 0
-      ? withoutHiddenCheckIds(
-          Array.from(
-            new Set(
-              categories.flatMap(
-                (category) =>
-                  TASKS_CHECK_IDS_BY_CATEGORY[category as MCPTasksCheckCategory]
-              )
+      ? Array.from(
+          new Set(
+            categories.flatMap(
+              (category) =>
+                TASKS_CHECK_IDS_BY_CATEGORY[category as MCPTasksCheckCategory]
             )
-          ),
-          NEW_MCP_TASKS_CHECK_IDS,
-          newChecks
+          )
         )
       : undefined;
 
@@ -959,7 +944,6 @@ export function registerTasksCommands(program: Command): void {
       ? createCliRpcLogCollector({ __cli__: target })
       : undefined;
 
-    await loadNewChecksFlag();
     const config: MCPTasksConformanceConfig = {
       ...buildTasksConformanceConfig({
         ...(options as TasksConformanceOptions),
@@ -971,7 +955,6 @@ export function registerTasksCommands(program: Command): void {
     const test = new MCPTasksConformanceTest({
       ...config,
       __suppressTelemetry: true,
-      ...newChecksInput(),
     });
     captureConformanceRunEvent("tasks", "single");
     const result = await test.run();

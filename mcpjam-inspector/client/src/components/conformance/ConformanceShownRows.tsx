@@ -1,19 +1,12 @@
 import type { OAuthConformanceStepResult } from "@mcpjam/sdk";
 import {
-  isHiddenCheckId,
-  withoutHiddenChecks,
-} from "@/shared/conformance-new-checks";
-import {
   CheckRow,
   OAuthStepRow,
   type CheckRowResult,
 } from "./ConformanceCheckRows";
-import {
-  oauthUnscoredCatalog,
-  useNewChecksEnabled,
-} from "./conformance-catalogs";
+import { oauthUnscoredCatalog } from "./conformance-catalogs";
 
-/** A suite's result rows, without the checks `conformance-new-checks` hides. */
+/** A suite's result rows, one per check the run reported. */
 export function ShownCheckRows({
   checks,
   runVersion,
@@ -25,10 +18,9 @@ export function ShownCheckRows({
   /** The checks that ran but are left out of the score. */
   pendingIds?: ReadonlySet<string>;
 }) {
-  const newChecks = useNewChecksEnabled();
   return (
     <>
-      {withoutHiddenChecks(checks, newChecks).map((check) => (
+      {checks.map((check) => (
         <CheckRow
           key={`${runVersion}-${check.id}`}
           check={check}
@@ -39,7 +31,7 @@ export function ShownCheckRows({
   );
 }
 
-/** The OAuth run's steps, without the ones `conformance-new-checks` hides. */
+/** The OAuth run's steps, one row each. */
 export function ShownOAuthStepRows({
   steps,
   runVersion,
@@ -50,21 +42,18 @@ export function ShownOAuthStepRows({
   /** The steps this server's settings leave out of the score. */
   unscored: readonly string[];
 }) {
-  const newChecks = useNewChecksEnabled();
   return (
     <>
-      {steps
-        .filter((step) => !isHiddenCheckId(step.step, newChecks))
-        .map((step) => (
-          <OAuthStepRow
-            key={`${runVersion}-${step.step}`}
-            step={step}
-            pending={
-              unscored.includes(step.step) ||
-              oauthUnscoredCatalog(true).some(({ id }) => id === step.step)
-            }
-          />
-        ))}
+      {steps.map((step) => (
+        <OAuthStepRow
+          key={`${runVersion}-${step.step}`}
+          step={step}
+          pending={
+            unscored.includes(step.step) ||
+            oauthUnscoredCatalog().some(({ id }) => id === step.step)
+          }
+        />
+      ))}
     </>
   );
 }

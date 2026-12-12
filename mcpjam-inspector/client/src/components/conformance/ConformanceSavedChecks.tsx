@@ -4,8 +4,6 @@ import { isMissingInputCheck } from "@mcpjam/sdk/browser";
 import { isRecord } from "@/lib/host-capabilities";
 import { CheckRow, type CheckRowResult } from "./ConformanceCheckRows";
 import type { LoadReport, SavedReportCase } from "./use-saved-run-reports";
-import { useNewChecksEnabled } from "./conformance-catalogs";
-import { withoutHiddenChecks } from "@/shared/conformance-new-checks";
 
 function savedCheckRowResult(check: SavedReportCase): CheckRowResult {
   let details = check.details;
@@ -54,13 +52,7 @@ export function SuiteReportCases({
   const [fetched, setCases] = useState<SavedReportCase[] | null | "error">(
     null,
   );
-  // A run saved while `conformance-new-checks` was on keeps those checks in
-  // its report; a user without the flag does not see their rows.
-  const newChecks = useNewChecksEnabled();
-  const loaded = inlineCases ?? fetched;
-  const cases = Array.isArray(loaded)
-    ? withoutHiddenChecks(loaded, newChecks)
-    : loaded;
+  const cases = inlineCases ?? fetched;
   const unrun = Array.isArray(cases)
     ? cases.filter(
         (check) =>

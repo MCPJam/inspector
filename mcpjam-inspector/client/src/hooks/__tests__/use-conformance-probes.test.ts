@@ -1,14 +1,9 @@
 import { act, renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-const { enabledFlags } = vi.hoisted(() => ({
-  enabledFlags: new Set<string>(),
-}));
-vi.mock("posthog-js/react", () => ({
-  useFeatureFlagEnabled: (key: string) => enabledFlags.has(key),
-}));
+import { beforeEach, describe, expect, it } from "vitest";
 import { MCP_TASKS_CHECK_IDS } from "@mcpjam/sdk/browser";
 import {
   LOG_LEVEL_ADVICE,
+  dropStoredTasksOverrides,
   readStoredProbes,
   probeInputStatus,
   probeKeyFor,
@@ -580,6 +575,14 @@ describe("Tasks probe", () => {
       "tasks-update-ack-shape",
       "tasks-ttl-integer-shape",
       "tasks-undeclared-capability-names-requirements",
+      "tasks-created-task-readable",
+      "tasks-get-status-valid",
+      "tasks-input-request-key-not-reused",
+      "tasks-input-request-key-one-request",
+      "tasks-input-request-keys-unique",
+      "tasks-input-requests-complete",
+      "tasks-listen-no-progress-or-log",
+      "tasks-partial-update-keeps-unanswered",
     ];
     // Probes an unknown task id.
     const noTool = ["tasks-invalid-task-id-rejected"];
@@ -625,10 +628,7 @@ describe("Tasks probe", () => {
 });
 
 describe("Tasks per-check settings", () => {
-  beforeEach(() => {
-    window.localStorage.clear();
-    enabledFlags.clear();
-  });
+  beforeEach(() => window.localStorage.clear());
   it("sends only selected overrides and uses the update override answers", () => {
     const probes = {
       tasksProbe,
@@ -670,38 +670,7 @@ describe("Tasks per-check settings", () => {
       ).inputResponses,
     ).toBeUndefined();
   });
-  it("without the new checks flag, keeps unselected overrides through storage and across a reload", () => {
-    const probes = {
-      tasksProbe,
-      tasksOverrides: {
-        "tasks-inline-result": { toolName: "finish" },
-        "tasks-update-ack-shape": { toolName: "" },
-      },
-    };
-    const store = renderHook(() => useConformanceProbeStore());
-    act(() =>
-      store.result.current.setProbes(
-        "overrides-test",
-        probesAfterRun(
-          {},
-          probes,
-          { tasks: ["tasks-invalid-task-id-rejected"] },
-          "auto",
-        ),
-      ),
-    );
-    expect(readStoredProbes("overrides-test").tasksOverrides).toEqual(
-      probes.tasksOverrides,
-    );
-    // A reload: a new store reads the picks back from the browser.
-    store.unmount();
-    const reloaded = renderHook(() => useConformanceProbeStore());
-    expect(
-      reloaded.result.current.probesFor("overrides-test").tasksOverrides,
-    ).toEqual(probes.tasksOverrides);
-  });
-  it("with the new checks flag, keeps unselected overrides for this session, never writes them to storage, and reads old defaults with their answers", () => {
-    enabledFlags.add("conformance-new-checks");
+  it("keeps unselected overrides for this session, never writes them to storage, and reads old defaults with their answers", () => {
     const probes = {
       tasksProbe,
       tasksOverrides: {
@@ -747,6 +716,60 @@ describe("Tasks per-check settings", () => {
       JSON.stringify({ tasksProbe }),
     );
     expect(readStoredProbes("old-test")).toEqual({ tasksProbe });
+  });
+  it("keeps the picks an older build stored when it rewrites the entry, so a failed save loses none", () => {
+    const key = "mcpjam.conformance.probes.v1:legacy-test";
+    const old = { "tasks-inline-result": { toolName: "old" } };
+    const changed = { "tasks-ttl-shape": { toolName: "new" } };
+    window.localStorage.setItem(
+      key,
+      JSON.stringify({ tasksProbe, tasksOverrides: old }),
+    );
+    const store = renderHook(() => useConformanceProbeStore());
+    // No suite default is left, but the old picks keep the entry.
+    act(() =>
+      store.result.current.setProbes("legacy-test", {
+        tasksOverrides: changed,
+      }),
+    );
+    expect(JSON.parse(window.localStorage.getItem(key)!)).toEqual({
+      tasksOverrides: old,
+    });
+    expect(
+      store.result.current.probesFor("legacy-test").tasksOverrides,
+    ).toEqual(changed);
+    // A reload still finds the old picks, to move them on the next save.
+    store.unmount();
+    const reloaded = renderHook(() => useConformanceProbeStore());
+    expect(
+      reloaded.result.current.probesFor("legacy-test").tasksOverrides,
+    ).toEqual(old);
+  });
+  it("drops the old picks once a save has moved them, and the entry when nothing else is left", () => {
+    const old = { "tasks-inline-result": { toolName: "old" } };
+    window.localStorage.setItem(
+      "mcpjam.conformance.probes.v1:with-default",
+      JSON.stringify({ tasksProbe, tasksOverrides: old }),
+    );
+    window.localStorage.setItem(
+      "mcpjam.conformance.probes.v1:only-picks",
+      JSON.stringify({ tasksOverrides: old }),
+    );
+    dropStoredTasksOverrides("with-default");
+    dropStoredTasksOverrides("only-picks");
+    dropStoredTasksOverrides("never-saved");
+    expect(
+      JSON.parse(
+        window.localStorage.getItem(
+          "mcpjam.conformance.probes.v1:with-default",
+        )!,
+      ),
+    ).toEqual({ tasksProbe });
+    expect(readStoredProbes("with-default")).toEqual({ tasksProbe });
+    expect(
+      window.localStorage.getItem("mcpjam.conformance.probes.v1:only-picks"),
+    ).toBeNull();
+    expect(window.localStorage.length).toBe(1);
   });
 });
 

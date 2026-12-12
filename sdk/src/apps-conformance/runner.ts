@@ -10,6 +10,7 @@ import type { MCPResource } from "../mcp-client-manager/index.js";
 import { withEphemeralClient } from "../operations.js";
 import {
   MCP_APPS_CHECK_CATEGORIES,
+  MCP_APPS_CHECK_IDS,
   type MCPAppsCheckId,
   type MCPAppsCheckResult,
   type MCPAppsConformanceConfig,
@@ -32,8 +33,6 @@ import {
   type MCPListedTool,
 } from "./grading.js";
 
-import { visibleMcpAppsCheckIds } from "../conformance-new-checks.js";
-
 import {
   UI_TOOL_RESULT_CONTENT_CHECK,
   callUiToolFixtures,
@@ -44,9 +43,7 @@ export { APPS_CHECK_METADATA } from "./check-results.js";
 function buildCheckSelection(
   config: NormalizedMCPAppsConformanceConfig,
 ): Set<MCPAppsCheckId> {
-  return new Set(
-    config.checkIds ?? visibleMcpAppsCheckIds(config.newChecks),
-  );
+  return new Set(config.checkIds ?? MCP_APPS_CHECK_IDS);
 }
 
 function summarizeChecks(checks: MCPAppsCheckResult[]) {
@@ -114,7 +111,7 @@ function buildConnectionFailureResult(
   // shared verdict lands on "failed" — same as the hardcoded value it replaces,
   // but derived rather than asserted. An authorization refusal leaves every
   // check unrun, so the same derivation lands on "incomplete".
-  // New checks are left out of it: see `appsVerdict`.
+  // Unscored checks are left out of it: see `appsVerdict`.
   return {
     ...appsVerdict(checks),
     target: config.target,
@@ -250,7 +247,7 @@ export class MCPAppsConformanceTest {
 
           // A check that COULD NOT RUN is neither a violation nor a pass: the
           // obligation went untested, so the run is `incomplete`.
-          // New checks are left out of it: see `appsVerdict`.
+          // Unscored checks are left out of it: see `appsVerdict`.
           const verdict = appsVerdict(checks);
           // The negotiated revision, so the score label is data. Only the
           // success path can state one — a failed connection established none.

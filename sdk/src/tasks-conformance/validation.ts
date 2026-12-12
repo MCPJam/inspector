@@ -1,8 +1,4 @@
 import { validateTaskOverrides } from "./plan.js";
-import {
-  NEW_MCP_TASKS_CHECK_IDS,
-  isVisibleCheckId,
-} from "../conformance-new-checks.js";
 import type { MCPServerConfig } from "../mcp-client-manager/index.js";
 import {
   MCP_TASKS_CHECK_IDS,
@@ -16,8 +12,7 @@ import {
 } from "./types.js";
 
 function normalizeCheckIds(
-  checkIds: MCPTasksConformanceConfig["checkIds"],
-  newChecks: boolean
+  checkIds: MCPTasksConformanceConfig["checkIds"]
 ): MCPTasksCheckId[] | undefined {
   if (!checkIds || checkIds.length === 0) {
     return undefined;
@@ -49,15 +44,7 @@ function normalizeCheckIds(
     )
   );
   for (const checkId of normalized) {
-    // A check behind the flag is unknown while the flag is off.
-    if (
-      !isVisibleCheckId(
-        checkId,
-        MCP_TASKS_CHECK_IDS,
-        NEW_MCP_TASKS_CHECK_IDS,
-        newChecks
-      )
-    ) {
+    if (!MCP_TASKS_CHECK_IDS.includes(checkId)) {
       throw new Error(`Unknown MCP Tasks conformance check id: ${checkId}`);
     }
   }
@@ -97,7 +84,6 @@ export function normalizeMCPTasksConformanceConfig(
     inputResponses,
     // The runner's usage-ping flag, kept out of the server config.
     __suppressTelemetry: _suppressTelemetry,
-    __newChecks,
     ...rest
   } = config;
   const serverConfig = rest as MCPServerConfig;
@@ -113,8 +99,7 @@ export function normalizeMCPTasksConformanceConfig(
     target,
     timeout: serverConfig.timeout ?? 30_000,
     pollTimeoutMs: pollTimeoutMs ?? 30_000,
-    ...(__newChecks === true ? { newChecks: true } : {}),
-    checkIds: normalizeCheckIds(checkIds, __newChecks === true),
+    checkIds: normalizeCheckIds(checkIds),
     ...(readinessIds !== undefined
       ? { readinessIds: normalizeReadinessIds(readinessIds) }
       : {}),
