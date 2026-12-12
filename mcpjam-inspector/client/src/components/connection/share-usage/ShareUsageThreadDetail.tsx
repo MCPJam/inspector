@@ -600,13 +600,15 @@ export function ShareUsageThreadDetail({
     }
   }, [thread, sessionLink, actionMenuContainer]);
 
+  const fallbackHeader = !hideHeader && headerLeading && (
+    <SessionDetailHeader title={headerTitle} leading={headerLeading} />
+  );
+
   // Loading state: thread query or messages fetch
   if (thread == null || isLoadingMessages) {
     return (
       <div className="flex h-full flex-col">
-        {!hideHeader && headerLeading && (
-          <SessionDetailHeader title={headerTitle} leading={headerLeading} />
-        )}
+        {fallbackHeader}
         <div className="flex flex-1 items-center justify-center">
           {thread === null ? (
             <p className="text-sm text-muted-foreground">Thread not found</p>
@@ -695,9 +697,12 @@ export function ShareUsageThreadDetail({
 
   if (error) {
     return (
-      <div className="flex h-full items-center justify-center">
+      <div className="flex h-full flex-col">
+        {fallbackHeader}
         {actionMenuPortal}
-        <p className="text-sm text-destructive">{error}</p>
+        <div className="flex flex-1 items-center justify-center">
+          <p className="text-sm text-destructive">{error}</p>
+        </div>
       </div>
     );
   }
