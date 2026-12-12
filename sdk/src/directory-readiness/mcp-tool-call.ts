@@ -9,10 +9,8 @@ import {
 /**
  * What one `tools/call` answered, reduced to what readiness reads.
  *
- * The tool's CONTENT is deliberately absent. Readiness grades how a server
- * refuses or serves a call, never what the tool returned, and a result body
- * kept as evidence would be one more place a server's data could be persisted
- * and shared with a report.
+ * The returned evidence omits tool content so readiness reports can be shared
+ * without including the tool's response body.
  */
 export interface DirectoryToolCallEvidence {
   /** HTTP status. Absent when nothing answered. */
@@ -95,6 +93,7 @@ export function reportsInputValidation(content: unknown): boolean {
  *
  * Arguments default to `{}`. A probe that invented arguments would be calling
  * a different operation from the one it was asked to observe.
+ * The observer sees both successful and tool-level error results in memory.
  */
 export async function dialToolCall(
   options: DirectoryDialOptions,
@@ -158,7 +157,7 @@ export async function dialToolCall(
     return { ...base, error: "tools/call returned no result" };
   }
   const isError = result.isError === true;
-  if (!isError) observeResult?.(result);
+  observeResult?.(result);
   return {
     ...base,
     result: {

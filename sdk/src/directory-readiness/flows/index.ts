@@ -39,6 +39,7 @@ export {
 export {
   directoryFindingPlace,
   directoryPlacementOf,
+  isDirectoryLikelyFlag,
   placeDirectoryResults,
 } from "./place.js";
 export type { PlaceDirectoryResultsInput } from "./place.js";

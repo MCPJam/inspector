@@ -52,6 +52,7 @@ import {
 } from "@mcpjam/sdk";
 import type { PluginFileSource } from "@mcpjam/sdk/plugin-bundle";
 import { logger } from "../../utils/logger.js";
+import type { CheckoutLinkEvidence } from "./checkout-links.js";
 import {
   claudeDecisionInput,
   decisionScanFor,
@@ -115,7 +116,10 @@ export interface RunReadinessOptions {
   requestObservations?: ObservationRequester;
   /** Absent ⇒ this run asks no decision questions and cannot spend on them. */
   requestDecisions?: DecisionRequester;
-  observeWidgets?: (path?: DirectoryReviewerPathEvidence) => Promise<EmulatorWidgetReceipt[]>;
+  observeTestPlan?: (path?: DirectoryReviewerPathEvidence) => Promise<{
+    widgets: EmulatorWidgetReceipt[];
+    checkoutLinks: CheckoutLinkEvidence;
+  }>;
   /** Per-request budget. The caller owns the run-level deadline. */
   timeoutMs?: number;
   /**
@@ -525,13 +529,14 @@ export async function runDirectoryReadiness(
     );
     assertNotCancelled(options.signal);
 
-    const widgets = await options.observeWidgets?.(reviewer.reviewerPath);
+    const tested = await options.observeTestPlan?.(reviewer.reviewerPath);
     assertNotCancelled(options.signal);
     return {
       result: gradeOpenAIReadiness({
         ...evidence,
         ...reviewer,
-        ...(widgets && evidence.appsUi && { appsUi: { ...evidence.appsUi, emulatorReceipts: widgets } }),
+        ...(tested && evidence.appsUi && { appsUi: { ...evidence.appsUi, emulatorReceipts: tested.widgets } }),
+        checkoutLinks: tested?.checkoutLinks,
         submissionAnswers: options.submissionAnswers,
         llmObservations: observations,
         decisionScan,
