@@ -575,13 +575,13 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
     expect(within(conversations()).getByText("hello")).toBeInTheDocument();
     expect(within(conversations()).queryByText("another opening message")).toBeNull();
 
-    const search = within(panel).getByRole("searchbox", { name: "Search by run name" });
+    const search = within(panel).getByRole("searchbox", { name: "Search session history" });
     fireEvent.change(search, { target: { value: "Review the other run" } });
     expect(within(history).queryByRole("button", { name: /hello/i })).toBeNull();
     expect(within(history).getByRole("button", { name: /Review the other run/ })).toHaveAttribute("aria-pressed", "true");
     expect(within(conversations()).getByText("another opening message")).toBeInTheDocument();
     fireEvent.change(search, { target: { value: "Nothing matches" } });
-    expect(within(panel).getByText("No runs match your search.")).toBeInTheDocument();
+    expect(within(panel).getByText("No matches. Try a different search.")).toBeInTheDocument();
     expect(within(panel).queryByRole("region", { name: "Sessions in this run" })).toBeNull();
   });
 
@@ -602,7 +602,7 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
       />,
     );
 
-    fireEvent.change(screen.getByRole("searchbox", { name: "Search by run name" }), {
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search session history" }), {
       target: { value: "Review the other run" },
     });
     fireEvent.click(screen.getByRole("combobox", { name: "Group sessions by" }));
@@ -840,7 +840,7 @@ describe("SwarmsTab — top-level Journeys view", () => {
       expect(within(conversations()).getByText("hola")).toBeInTheDocument();
     });
 
-    fireEvent.change(within(panel).getByRole("searchbox", { name: "Search by run name" }), {
+    fireEvent.change(within(panel).getByRole("searchbox", { name: "Search session history" }), {
       target: { value: "hello" },
     });
     const history = within(panel).getByRole("complementary", { name: "Session history" });
@@ -879,7 +879,7 @@ describe("SwarmsTab — top-level Journeys view", () => {
     });
 
     const history = screen.getByRole("complementary", { name: "Session history" });
-    fireEvent.change(screen.getByRole("searchbox", { name: "Search by run name" }), {
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search session history" }), {
       target: { value: "Order support" },
     });
     expect(within(history).getByRole("button", { name: /Order support/ })).toBeVisible();
