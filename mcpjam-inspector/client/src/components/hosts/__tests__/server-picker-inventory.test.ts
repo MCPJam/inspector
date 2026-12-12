@@ -73,11 +73,6 @@ const ALLOWED: Record<string, string> = {
     "leaves the list as it was. Nothing is selected and no serverAttachmentId " +
     "is written.",
 
-  "components/client-workspace/ClientAppsSection.tsx":
-    "Recovery actions, not a choice. The left rail's Apps list names each " +
-    "server whose App discovery failed, with a Retry button that re-runs " +
-    "discovery. Nothing is selected and no serverAttachmentId is written.",
-
   "components/playground/events/AddPlaygroundEvent.tsx":
     "Event selection. Connected servers are section headings, and each " +
     "button selects an event to configure for the active Playground agent.",

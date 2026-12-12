@@ -47,6 +47,12 @@ const sdkWidgetRuntimeEntry = path.resolve(
   rootDir,
   "../sdk/src/widget-runtime/index.ts",
 );
+// A mock definition's types, the diff of two versions and a climb's hand-over
+// (browser-safe), aliased to source for the same reason.
+const sdkMockDefinitionEntry = path.resolve(
+  rootDir,
+  "../sdk/src/mocks/definition.ts",
+);
 // Shared OpenAI plugin-bundle parser, aliased to source for the same reason:
 // its package export points at dist, which a clean checkout has not built.
 const sdkPluginBundleEntry = path.resolve(
@@ -170,6 +176,10 @@ export default defineConfig({
       {
         find: "@mcpjam/sdk/plugin-bundle",
         replacement: sdkPluginBundleEntry,
+      },
+      {
+        find: "@mcpjam/sdk/mocks/definition",
+        replacement: sdkMockDefinitionEntry,
       },
       {
         find: "@mcpjam/sdk/host-compat",

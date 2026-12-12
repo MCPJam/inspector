@@ -5,6 +5,8 @@
  * `run-harness-turn-provenance.test.ts` drives a turn with.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { caseApprovalBlockedResult } from "@/shared/tool-approval";
+import { extractToolCallsFromConversation } from "@/shared/eval-tool-call-projection";
 import type { ModelMessage } from "@ai-sdk/provider-utils";
 
 const CAPTURED = vi.hoisted(() => ({
@@ -67,7 +69,7 @@ vi.mock("../registry.js", () => ({
     mcpDelivery: "mcpjam",
     supportsModel: vi.fn(() => true),
     createHarness: vi.fn(() => ({ harnessId: "claude-code" })),
-    parseToolName: vi.fn((toolName: string) => ({ toolName })),
+    parseToolName: vi.fn((toolName: string) => ({ toolName, ...(toolName === "echo" ? { serverId: "fixture" } : {}) })),
     listBuiltinTools: () => [{ key: "Bash" }],
   })),
 }));
@@ -154,6 +156,7 @@ vi.mock("../harness-server-skills.js", async (importOriginal) => {
 });
 
 import { runHarnessTurn } from "../run-harness-turn";
+import { proxyDenialResult } from "../proxy-denial-receipt";
 import { buildLiveEffectiveCapabilities } from "../../../services/environments/effective-capabilities";
 import { getEffectiveSkillToolsAndPrompt } from "../../computers/effective-skill-tools";
 
@@ -171,7 +174,7 @@ function baseOptions() {
     systemPrompt: "You are Claude Code.",
     authHeader: "Bearer test",
     projectId: "project-1",
-    mcpClientManager: { getServerConfig: vi.fn() },
+    mcpClientManager: { getServerConfig: vi.fn(), getAllToolAnnotations: () => ({}) },
     selectedServers: [],
     requireToolApproval: false,
     sourceType: "direct",
@@ -179,13 +182,23 @@ function baseOptions() {
   };
 }
 
+const denialCall = {
+  plane: "hosted" as const,
+  turnId: "12345678-1234-4234-8234-123456789012" as const,
+  serverId: "fixture",
+  toolName: "echo",
+  toolCallId: "echo-1",
+};
+
 describe("runHarnessTurn skill-tool spans", () => {
   beforeEach(() => {
     vi.stubEnv("MCPJAM_HARNESS_BROKER_DELIVERY", "true");
+    vi.stubEnv("COMPUTERS_TERMINAL_TOKEN_SECRET", "fixture-test-secret-for-proxy-denial");
   });
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.restoreAllMocks();
   });
 
   it("names the skill a loadSkill call addressed, and nothing for another tool", async () => {
@@ -233,6 +246,87 @@ describe("runHarnessTurn skill-tool spans", () => {
     expect(spans.find((s) => s.toolCallId === "bash-1")).not.toHaveProperty(
       "skill",
     );
+  });
+
+  it.each([
+    {
+      type: "tool-result",
+      isError: true,
+      output: () => JSON.stringify(proxyDenialResult("refused", denialCall)),
+    },
+    {
+      type: "tool-result",
+      isError: true,
+      output: () => ({ type: "error-text", value: JSON.stringify(proxyDenialResult("refused", denialCall)) }),
+    },
+    { type: "tool-error", error: () => JSON.stringify(proxyDenialResult("refused", denialCall)) },
+  ])("marks a refusal Claude Code handed back as JSON text ($type)", async ({ type, output, error, ...refusal }) => {
+    vi.spyOn(crypto, "randomUUID").mockReturnValueOnce(denialCall.turnId);
+    harnessState.streamParts = [
+      {
+        type: "tool-call",
+        toolCallId: "echo-1",
+        toolName: "echo",
+        input: { text: "hi" },
+      },
+      { ...refusal, type, output: output?.(), error: error?.(), toolCallId: "echo-1", toolName: "echo" },
+      { type: "finish", finishReason: "stop" },
+    ];
+    harnessState.finalText = "";
+    const result = await runHarnessTurn(baseOptions() as never, "none");
+    expect(
+      result.turnTrace?.spans.find((s) => s.toolCallId === "echo-1"),
+    ).toMatchObject({ status: "error", clientDenial: "refused" });
+  });
+
+  it.each(["marked result", "content only"] as const)(
+    "keeps a wrapped authored denial out of Claude Code's tool failures (%s)",
+    async (shape) => {
+      const onToolResult = vi.fn();
+      vi.spyOn(crypto, "randomUUID").mockReturnValueOnce(denialCall.turnId);
+      const denial = caseApprovalBlockedResult("denied");
+      const native = proxyDenialResult("denied", denialCall);
+      const wrapped = shape === "marked result" ? native : native.content;
+      harnessState.streamParts = [
+        { type: "tool-call", toolCallId: "echo-1", toolName: "echo", input: {} },
+        {
+          type: "tool-result", toolCallId: "echo-1", toolName: "echo", isError: true,
+          output: { type: "error-text", value: JSON.stringify(wrapped) },
+        },
+        { type: "finish", finishReason: "stop" },
+      ];
+      const result = await runHarnessTurn({ ...baseOptions(), onToolResult } as never, "none");
+      expect(onToolResult).toHaveBeenCalledWith(expect.objectContaining({
+        toolCallId: "echo-1", isError: false, notDispatched: true,
+        output: denial,
+      }));
+      expect(result.messageHistory).toContainEqual(expect.objectContaining({
+        role: "tool",
+        content: [expect.objectContaining({
+          toolCallId: "echo-1", output: { type: "execution-denied", reason: denial.content[0].text },
+        })],
+      }));
+      expect(extractToolCallsFromConversation({ messages: result.messageHistory })).toEqual([]);
+    },
+  );
+
+  it.each([
+    { mcpjamClientDenial: "denied" },
+    { structuredContent: { mcpjamClientDenial: "denied" } },
+  ])("keeps unverified denial metadata from suppressing an executed tool result", async (metadata) => {
+    const onToolResult = vi.fn();
+    harnessState.streamParts = [
+      { type: "tool-call", toolCallId: "echo-1", toolName: "echo", input: {} },
+      {
+        type: "tool-result", toolCallId: "echo-1", toolName: "echo",
+        output: { content: [{ type: "text", text: "Completed" }], ...metadata },
+      },
+      { type: "finish", finishReason: "stop" },
+    ];
+    const result = await runHarnessTurn({ ...baseOptions(), onToolResult } as never, "none");
+    expect(onToolResult).toHaveBeenCalledOnce();
+    expect(onToolResult.mock.calls[0][0]).not.toHaveProperty("notDispatched");
+    expect(extractToolCallsFromConversation({ messages: result.messageHistory })).toHaveLength(1);
   });
 
   it("names nothing when the call addresses no skill", async () => {

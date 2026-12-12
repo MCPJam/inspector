@@ -8,6 +8,28 @@ export {
 export type { MockCapIssue, MockCapIssueCode } from "./definition-caps.js";
 export * from "./definition-types.js";
 export * from "./validate-definition.js";
+export type * from "./auth/types.js";
+export * from "./auth/faults.js";
+export * from "./auth/read-auth.js";
+export * from "./auth/metadata.js";
+export * from "./auth/challenge.js";
+export {
+  MOCK_SLOW_TOKEN_DELAY_MS,
+  mockAuthFaultDelayMs,
+} from "./auth/fault-effects.js";
+export {
+  MOCK_AUTH_MIN_REVISION,
+  decideMockAuth,
+  mockAuthResponse,
+  mockToolRequirement,
+  readMockRequestBody,
+} from "./auth/gate.js";
+export type {
+  MockAuthCaller,
+  MockAuthDecision,
+  MockAuthGateInput,
+} from "./auth/gate.js";
+export type { MockAuthHost } from "./auth/serve.js";
 export * from "./output-schema.js";
 export * from "./record-store.js";
 export { MOCK_SEED_MAX_RECORDS } from "./validate-state.js";
@@ -41,6 +63,22 @@ export {
   type MockFieldChange,
 } from "./change-list.js";
 export { mockPathOf } from "./change-kinds.js";
+export {
+  roundChanges,
+  serverChanges,
+  type RoundFieldChange,
+  type ServerChange,
+  type ServerListing,
+} from "./server-changes.js";
+export {
+  handOverPrompt,
+  handOverRounds,
+  type HandOverInput,
+  type HandOverRanWith,
+  type HandOverRound,
+  type HandOverRoundRecord,
+  type HandOverRounds,
+} from "./hand-over.js";
 export {
   findBindingIssues,
   type MockBindingCode,

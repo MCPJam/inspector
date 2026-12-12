@@ -14,6 +14,7 @@ import {
 import { createPortal } from "react-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import { track } from "@/lib/analytics";
+import type { LiveChatTraceTurnSummary } from "@/shared/live-chat-trace";
 import {
   AlertCircle,
   Bot,
@@ -212,19 +213,20 @@ type TraceTurnRuntime = {
   harness?: string;
 };
 
-function aggregateLlmTokenTotals(spans: EvalTraceSpan[]): {
+type TraceTokenTotals = {
   inputTokens?: number;
   outputTokens?: number;
   totalTokens?: number;
-} {
-  const llm = spans.filter((s) => s.category === "llm");
+};
+
+function aggregateTokenTotals(usages: TraceTokenTotals[]): TraceTokenTotals {
   let inputSum = 0;
   let inputN = 0;
   let outputSum = 0;
   let outputN = 0;
   let totalSum = 0;
   let totalN = 0;
-  for (const s of llm) {
+  for (const s of usages) {
     if (typeof s.inputTokens === "number") {
       inputSum += s.inputTokens;
       inputN++;
@@ -1916,6 +1918,7 @@ function TimelineDetailPane({
 }
 
 export interface TraceTimelineProps {
+  turnSummaries?: LiveChatTraceTurnSummary[];
   recordedSpans?: EvalTraceSpan[] | null;
   /**
    * Widget "Interact" steps (app-side eval artifacts). Rendered as leaf rows
@@ -1954,6 +1957,7 @@ export interface TraceTimelineProps {
 
 export function TraceTimeline({
   recordedSpans: sourceSpans,
+  turnSummaries,
   projectedMessages = false,
   interactionSteps,
   estimatedDurationMs,
@@ -2298,7 +2302,14 @@ export function TraceTimeline({
         group.messageEndIndex,
       );
 
-      const aggTokens = aggregateLlmTokenTotals(group.spans);
+      const reportedTurnUsage = turnSummaries?.flatMap((turn) =>
+        turn.promptIndex === group.promptIndex && turn.usage ? [turn.usage] : [],
+      );
+      const aggTokens = aggregateTokenTotals(
+        reportedTurnUsage?.length
+          ? reportedTurnUsage
+          : group.spans.filter((span) => span.category === "llm"),
+      );
       const turnEvent = turnEventByPromptIndex?.get(group.promptIndex);
 
       nextRows.push({
@@ -2339,6 +2350,7 @@ export function TraceTimeline({
     projectedMessages,
     costedSpanIds,
     turnEventByPromptIndex,
+    turnSummaries,
   ]);
 
   const fullyExpandedStepIds = useMemo(
@@ -2512,7 +2524,7 @@ export function TraceTimeline({
     return (
       <>
         {costSummary()}
-        <div className="text-xs text-muted-foreground">
+        <div className="p-4 text-xs text-muted-foreground">
           No timing data recorded for this iteration.
         </div>
       </>

@@ -61,6 +61,8 @@ interface FixtureServerOptions {
   noOutputSchemas?: boolean;
   /** Hand back the same `nextCursor` on every `tools/list` page. */
   repeatToolsCursor?: boolean;
+  /** Declare `resources` and list a resource at each of these URIs. */
+  listedResourceUris?: string[];
 }
 
 async function serveFixtureServer(options: FixtureServerOptions) {
@@ -96,11 +98,24 @@ async function serveFixtureServer(options: FixtureServerOptions) {
           }),
         );
 
+      if (method === "resources/list" && options.listedResourceUris) {
+        return ok({
+          resources: options.listedResourceUris.map((uri, index) => ({
+            uri,
+            name: `resource-${index}`,
+          })),
+        });
+      }
+
       switch (method) {
         case "server/discover":
           return ok({
             supportedVersions: [MODERN],
-            capabilities: { tools: {}, prompts: {} },
+            capabilities: {
+              tools: {},
+              prompts: {},
+              ...(options.listedResourceUris ? { resources: {} } : {}),
+            },
           });
         case "tools/list":
           return ok({
@@ -429,6 +444,25 @@ describe("prompt embedded resource text-or-blob check reads the raw prompt reply
     expect(byId(result.checks, CHECK)).toMatchObject({
       status: "passed",
       details: { resourceCount: 1, prompts: ["welcome"] },
+    });
+  });
+});
+
+describe("listed resource URI check grades the run's own resources/list", () => {
+  const CHECK: MCPCheckId = "resource-uri-valid";
+
+  it("fails a listed URI that isn't a valid URI, through the real client", async () => {
+    const calls: string[] = [];
+    const result = await run(
+      { calls, listedResourceUris: ["hello://greeting", "not a uri"] },
+      undefined,
+      [CHECK],
+    );
+
+    expect(calls).toContain("resources/list");
+    expect(byId(result.checks, CHECK)).toMatchObject({
+      status: "failed",
+      details: { invalidUris: [{ index: 1, uri: "not a uri" }] },
     });
   });
 });

@@ -1,4 +1,4 @@
-import { isTasksToolCheck } from "@mcpjam/sdk/browser";
+import { absentParamHeaderDeclarations, isTasksToolCheck } from "@mcpjam/sdk/browser";
 import { TasksSuiteDefaults, TasksCheckOverride } from "./TasksCheckOverride";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ServerWithName } from "@/hooks/use-app-state";
@@ -9,11 +9,17 @@ import {
   type ProtocolVersionPin,
 } from "@/hooks/use-conformance-run";
 import {
+  INPUT_REQUEST_KEYS_CHECK,
   LOGGING_CAPABILITY_CHECK,
   LOG_LEVEL_ADVICE,
+  MISSING_NAME_HEADER_ERROR_CODE_CHECK,
+  MISSING_NAME_HEADER_STATUS_CHECK,
+  PARAM_HEADER_MISMATCH_REJECTED_CHECK,
+  STREAM_NOTIFICATIONS_CHECK,
   probeInputStatus,
   promptSelectionInputStatus,
   PROBE_KEYS,
+  SERVER_REQUESTS_CHECK,
   probeKeyFor,
   probesApply,
   protocolProbesFor,
@@ -27,10 +33,15 @@ import {
   INSUFFICIENT_SCOPE_CHECK,
   InsufficientScopeField,
 } from "./InsufficientScopeField";
-import { OAUTH_CATALOG } from "./conformance-catalogs";
+import { UiToolResultField } from "./UiToolResultField";
+import {
+  UI_TOOL_RESULT_CHECK,
+  uiToolResultCheckRuns,
+} from "@/shared/conformance-apps-probe";
+import { oauthCatalog } from "./conformance-catalogs";
 import { acceptsToolArguments } from "./conformance-tool-input";
 
-const OAUTH_CHECK_TITLE = OAUTH_CATALOG.find(
+const OAUTH_CHECK_TITLE = oauthCatalog().find(
   (entry) => entry.id === INSUFFICIENT_SCOPE_CHECK,
 )?.title;
 
@@ -67,7 +78,7 @@ export function ConformanceChecksEditor({
       new Set(
         PROBE_KEYS.filter((key) => {
           const probe = probes[key];
-          if (!probe) return false;
+          if (!probe || (key === "absentParamHeaderProbe" && probeTools.differentHeaderCatalog)) return false;
           const tool = probeTools.tools.find(
             (item) => item.name === probe.toolName,
           );
@@ -78,7 +89,7 @@ export function ConformanceChecksEditor({
           );
         }),
       ),
-    [probes, probeTools.tools],
+    [probes, probeTools.tools, probeTools.differentHeaderCatalog],
   );
   // The advice's own log tool counts only while a logging check is picked.
   const usedProbes = protocolProbesFor(probes, selection.protocol);
@@ -87,7 +98,19 @@ export function ConformanceChecksEditor({
       ? usedProbes.tasksOverrides?.[checkId]
       : checkId === LOG_LEVEL_ADVICE
         ? usedProbes.logLevelOverride
-        : undefined;
+        : checkId === STREAM_NOTIFICATIONS_CHECK
+          ? usedProbes.streamNotificationsProbe
+          : checkId === SERVER_REQUESTS_CHECK
+            ? usedProbes.serverRequestsProbe
+            : checkId === INPUT_REQUEST_KEYS_CHECK
+              ? usedProbes.inputRequestKeysProbe
+              : checkId === MISSING_NAME_HEADER_ERROR_CODE_CHECK
+                ? usedProbes.missingNameHeaderErrorCodeProbe
+                : checkId === MISSING_NAME_HEADER_STATUS_CHECK
+                  ? usedProbes.missingNameHeaderStatusProbe
+                  : checkId === PARAM_HEADER_MISMATCH_REJECTED_CHECK
+                    ? usedProbes.paramHeaderMismatchRejectedProbe
+                    : undefined;
   const protocolPicked = (id: string) => {
     const { protocol, protocolAdvice } = selection;
     if (id !== LOG_LEVEL_ADVICE)
@@ -121,6 +144,8 @@ export function ConformanceChecksEditor({
     // suite runs.
     if (report === INSUFFICIENT_SCOPE_CHECK)
       return selection.oauth !== false ? [report] : [];
+    if (report === UI_TOOL_RESULT_CHECK)
+      return uiToolResultCheckRuns(selection.apps) ? [report] : [];
     const at = report.indexOf("|");
     if (at < 0)
       return taskProbePartIsSelected(report, probes, selection.tasks)
@@ -150,21 +175,20 @@ export function ConformanceChecksEditor({
       ? "missing"
       : probeInputStatus(checkId, usedProbes);
   };
-  // With no output schema declared, the output check has nothing to grade, so
-  // it does not apply. A cut-off list cannot show that: a later tool may
-  // declare one.
-  const noOutputSchemas =
-    probeTools.status === "ready" &&
-    !probeTools.truncated &&
-    !probeTools.tools.some((tool) => tool.hasOutputSchema);
-  // A saved output tool still gets called, so its field stays shown until the
-  // user clears it.
-  const outputCheckNotApplicable = (suite: string, checkId: string) =>
-    suite === "protocol" &&
-    protocolProbes &&
-    noOutputSchemas &&
-    !probes.toolCallProbe &&
-    probeKeyFor(checkId) === "toolCallProbe";
+  const hasHeaderTool = useMemo(
+    () => probeTools.tools.some((tool) => absentParamHeaderDeclarations(tool.inputSchema)),
+    [probeTools.tools],
+  );
+  const checkNotApplicable = (suite: string, checkId: string) => {
+    if (suite !== "protocol" || !protocolProbes || probeTools.status !== "ready" || probeTools.truncated) return;
+    const key = probeKeyFor(checkId);
+    // S128, S129 and S124 share the output check's key but may call any tool.
+    if (key === "toolCallProbe" && checkId !== MISSING_NAME_HEADER_ERROR_CODE_CHECK && checkId !== MISSING_NAME_HEADER_STATUS_CHECK && checkId !== PARAM_HEADER_MISMATCH_REJECTED_CHECK && !probes.toolCallProbe && !probeTools.tools.some((tool) => tool.hasOutputSchema))
+      return "No tool on this server declares an output schema, so this check does not apply.";
+    if (key === "absentParamHeaderProbe" && !probeTools.differentHeaderCatalog && !probes.absentParamHeaderProbe && !hasHeaderTool)
+      return "No tool on this server has an optional argument that maps to a header.";
+    return undefined;
+  };
   // A connected server's tools are on their way: the first render is "idle"
   // before the fetch starts. Until they land, a check's input status (a task
   // tool picked automatically, an output check that does not apply) is a
@@ -229,6 +253,26 @@ export function ConformanceChecksEditor({
                     setProbeValid((prev) => ({ ...prev, [part]: valid }))
                   }
                 />
+              ) : suite === "apps" ? (
+                checkId === UI_TOOL_RESULT_CHECK ? (
+                  <UiToolResultField
+                    tools={probeTools}
+                    probe={probes.uiToolResultProbe}
+                    checkTitle={checkTitle(checkId)}
+                    onChange={(next) => {
+                      const all = { ...probes };
+                      if (next) all.uiToolResultProbe = next;
+                      else delete all.uiToolResultProbe;
+                      onProbesChange(all);
+                    }}
+                    onValidChange={(valid) =>
+                      setProbeValid((prev) => ({
+                        ...prev,
+                        [UI_TOOL_RESULT_CHECK]: valid,
+                      }))
+                    }
+                  />
+                ) : null
               ) : suite === "protocol" &&
                 isPromptOverrideCheck(checkId) &&
                 isHttpServer(probeServer) ? (
@@ -260,7 +304,7 @@ export function ConformanceChecksEditor({
                 />
               ) : suite === "protocol" &&
                 protocolProbes &&
-                !outputCheckNotApplicable(suite, checkId) ? (
+                !checkNotApplicable(suite, checkId) ? (
                 <ProbeCheckExtra
                   checkId={checkId}
                   checkTitle={checkTitle}
@@ -319,9 +363,16 @@ export function ConformanceChecksEditor({
           );
         }
         if (suite === "protocol" && protocolProbes) {
-          return outputCheckNotApplicable(suite, checkId)
+          return checkNotApplicable(suite, checkId)
             ? undefined
             : inputStatusFor(checkId);
+        }
+        if (suite === "apps") {
+          if (checkId !== UI_TOOL_RESULT_CHECK || !probeServer) return undefined;
+          return probes.uiToolResultProbe?.toolName &&
+            probeValid[UI_TOOL_RESULT_CHECK] !== false
+            ? "set"
+            : "missing";
         }
         // With the suite off too, so an off row still says it needs a tool.
         if (suite === "tasks") {
@@ -340,20 +391,29 @@ export function ConformanceChecksEditor({
         }
         return undefined;
       }}
-      allowMissingDeselect={(suite, checkId) =>
-        suite === "protocol" &&
-        checkId === LOGGING_CAPABILITY_CHECK &&
-        Boolean(
-          probes.loggingCapabilityProbe &&
-            !probes.loggingCapabilityProbe.toolName.trim(),
-        )
-      }
+      allowMissingDeselect={(suite, checkId) => {
+        if (suite !== "protocol") return false;
+        // A check's own tool left blank can still be turned off.
+        const own =
+          checkId === LOGGING_CAPABILITY_CHECK
+            ? probes.loggingCapabilityProbe
+            : checkId === STREAM_NOTIFICATIONS_CHECK
+              ? probes.streamNotificationsProbe
+              : checkId === SERVER_REQUESTS_CHECK
+                ? probes.serverRequestsProbe
+                : checkId === INPUT_REQUEST_KEYS_CHECK
+                  ? probes.inputRequestKeysProbe
+                  : checkId === MISSING_NAME_HEADER_ERROR_CODE_CHECK
+                    ? probes.missingNameHeaderErrorCodeProbe
+                    : checkId === MISSING_NAME_HEADER_STATUS_CHECK
+                      ? probes.missingNameHeaderStatusProbe
+                      : checkId === PARAM_HEADER_MISMATCH_REJECTED_CHECK
+                        ? probes.paramHeaderMismatchRejectedProbe
+                        : undefined;
+        return Boolean(own && !own.toolName.trim());
+      }}
       inputsSettling={inputsSettling}
-      checkNotApplicable={(suite, checkId) =>
-        outputCheckNotApplicable(suite, checkId)
-          ? "No tool on this server declares an output schema, so this check does not apply."
-          : undefined
-      }
+      checkNotApplicable={checkNotApplicable}
     />
   );
 }

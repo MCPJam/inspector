@@ -164,6 +164,23 @@ describe("runAppsConformance (local)", () => {
   });
 });
 
+it("sends the Apps UI tool to the local apps endpoint", async () => {
+  fetchMock.mockResolvedValue({
+    ok: true,
+    json: () => Promise.resolve({ success: true, result: {} }),
+  });
+  const uiToolResultProbe = { toolName: "show_chart", arguments: { range: "week" } };
+
+  await runAppsConformance("my-server", { uiToolResultProbe });
+
+  expect(fetchMock).toHaveBeenCalledWith(
+    "/api/mcp/conformance/apps",
+    expect.objectContaining({
+      body: JSON.stringify({ serverId: "my-server", uiToolResultProbe }),
+    }),
+  );
+});
+
 describe("startOAuthConformance (local)", () => {
   it("sends oauth start with profile and options", async () => {
     fetchMock.mockResolvedValue({

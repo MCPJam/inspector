@@ -6,6 +6,10 @@ import { serverHasSignIn } from "./components/connection/server-auth";
 import { projectTransitionRecovery } from "./lib/auth/project-transition-recovery";
 import { useProjectTransitionRecovery } from "./hooks/use-project-transition-recovery";
 import { PricingFeatureSignInGate } from "./components/billing/PricingFeatureSignInGate";
+import {
+  isFreeHistoryAccessLimited,
+  setFreeHistoryAccessState,
+} from "./components/billing/HistoryAccessNotice";
 import { useCurrentPathname } from "./lib/app-navigation";
 import { isCaniuseLandingHost } from "./lib/vanity-landing-hosts";
 import { SettingsDraftProvider } from "./components/settings/SettingsDraftProvider";
@@ -77,6 +81,7 @@ import {
 import { ProjectEnvironmentsRoute } from "./components/project-environments/ProjectEnvironmentsRoute";
 import { SessionsPanel } from "./components/sessions/SessionsPanel";
 import { ClimbsRoute } from "./components/climbs/ClimbsRoute";
+import { ReportsRoute } from "./components/reports/ReportsRoute";
 import { SettingsTab } from "./components/SettingsTab";
 import { ApiKeysRoute } from "./components/settings/ApiKeysRoute";
 import { GithubChecksRoute } from "./components/settings/GithubChecksRoute";
@@ -244,6 +249,7 @@ import LoadingScreen from "./components/LoadingScreen";
 import { StartupScreen } from "./components/startup/StartupScreen";
 import { OccupationGate } from "./components/signup/OccupationGate";
 import { Header } from "./components/Header";
+import { useChecklistChromeStore } from "./components/home/checklist/checklist-chrome-store";
 import { ThemePreset } from "./types/preferences/theme";
 import type {
   ActiveServerSelectorProps,
@@ -768,6 +774,8 @@ function NoRouterRouteBody({ activeTab }: { activeTab: string }) {
       return <SessionsRoute />;
     case "climbs":
       return <ClimbsRoute />;
+    case "reports":
+      return <ReportsRoute />;
     case "playground":
       return <PlaygroundRoute />;
     case "support":
@@ -2302,7 +2310,7 @@ export function SessionsRoute() {
   if (unifiedSessionsEnabled === false && !permalinkSessionId) {
     return <ScopedNavigate to={routePaths.servers} replace />;
   }
-  if (unifiedSessionsEnabled === undefined) {
+  if (unifiedSessionsEnabled === undefined && !permalinkSessionId) {
     return null;
   }
 
@@ -2977,9 +2985,7 @@ export function ServersRedirectRoute() {
 
 export function HomeRoute() {
   const {
-    activeProject,
     activeProjectId,
-    convexProjectId,
     homeOrganizationId,
     isHomeContextResolving,
   } = useAppRouteContext();
@@ -2990,13 +2996,6 @@ export function HomeRoute() {
       // App). Null → the welcome "Get started" state.
       organizationId={homeOrganizationId ?? null}
       projectId={activeProjectId ?? null}
-      shareTarget={
-        activeProject && {
-          projectId: convexProjectId,
-          resourceName: activeProject.name,
-          path: routePaths.home,
-        }
-      }
       isContextLoading={isHomeContextResolving}
     />
   );
@@ -3022,6 +3021,7 @@ export default function App() {
     setOptimisticallyDeletedOrganizationIds,
   ] = useState<string[]>([]);
   const [playgroundOnboarding, setPlaygroundOnboarding] = useState(false);
+  const homeChecklistShown = useChecklistChromeStore((s) => s.checklistShown);
   const [firstRunOverlayDismissed, setFirstRunOverlayDismissed] =
     useState(false);
   const [initialFirstRunServerChoiceState] = useState(() =>
@@ -3740,6 +3740,7 @@ export default function App() {
     reconnectServerWithResult,
     reconnectServerForClientSwitch,
     ensureServersReady,
+    signInToMock,
     ensureHostedServerIdsForNames,
     isConnectionPreflightPending,
     syncAgentStatus,
@@ -4043,6 +4044,15 @@ export default function App() {
   // banner behind a spinner that never ends.
   const isSettledSignedOut =
     !isWorkOsLoading && !workOsUser && !isAuthLoading && !isAuthenticated;
+  // A signed-in user whose org list loaded empty (e.g. they deleted their only
+  // org) never gets a project: the project state pins the id to "none". Home
+  // shows its "Get started" state for them, so there is nothing to wait for.
+  // Guests are excluded: they have no orgs by design and do get a project.
+  const isSignedInWithoutOrganization =
+    !!workOsUser &&
+    isAuthenticated &&
+    !isLoadingOrganizations &&
+    selectableOrganizations.length === 0;
   const shouldHoldHostedHomeRouteForAppReady =
     HOSTED_MODE &&
     !skipsAppStartup &&
@@ -4053,8 +4063,8 @@ export default function App() {
       !isAuthenticated ||
       isLoadingRemoteProjects ||
       !areServersHydrated ||
-      !activeProjectId ||
-      activeProjectId === "none");
+      ((!activeProjectId || activeProjectId === "none") &&
+        !isSignedInWithoutOrganization));
   const openFirstRunServerConnection = useCallback(
     async (draft: FirstRunServerDraft) => {
       // A token retry or edited submission replaces any OAuth authorization
@@ -4979,6 +4989,10 @@ export default function App() {
     isOpeningPortal: isOpeningShellBillingPortal,
   } = useOrganizationBilling(isAuthenticated ? billingOrganizationId : null, {
     projectId: billingProjectId,
+  });
+  setFreeHistoryAccessState({
+    organizationId: billingOrganizationId ?? null,
+    isLimited: isFreeHistoryAccessLimited(organizationPremiumness),
   });
   // Resolve every visible context using this actor's access. Unverified
   // contexts stay strict and id-only; the most restrictive answer wins.
@@ -6676,7 +6690,8 @@ export default function App() {
   // Shared by the top bar and the middle panel: the panel's 16px top radius +
   // shadow are only correct when the bar is above them.
   const appChromeHeaderHidden =
-    playgroundOnboarding || (activeTab === "home" && !!workOsUser);
+    playgroundOnboarding ||
+    (activeTab === "home" && !!workOsUser && !homeChecklistShown);
 
   const settingsProject =
     activeProject?.organizationId === activeOrganizationId
@@ -6785,40 +6800,44 @@ export default function App() {
               activeServerSelectorProps={activeServerSelectorProps}
               clientBootstrapProps={clientBootstrapProps}
             />
-            <AppChromePanel
-              settings={settingsShellActive}
-              headerHidden={appChromeHeaderHidden || settingsShellActive}
-            >
-              <PendingOrganizationDeletions />
-              {announcementsEnabled && showTrialDecisionNotice ? (
-                <div className="border-b border-border/60 px-4 py-3">
-                  <Alert>
-                    <AlertTriangle className="h-4 w-4" />
-                    <AlertTitle>Billing decision required</AlertTitle>
-                    <AlertDescription>
-                      This organization&apos;s trial has ended. An owner must
-                      upgrade or choose the free plan to restore full access.
-                    </AlertDescription>
-                  </Alert>
-                </div>
-              ) : null}
-              <AppRouteReactContext.Provider value={routeContext}>
-                {locationContext ? (
-                  <Outlet context={routeContext} />
-                ) : (
-                  <NoRouterRouteBody activeTab={activeTab} />
-                )}
-              </AppRouteReactContext.Provider>
-            </AppChromePanel>
+            {/* The header spans the working panel and the Ask dock, so its
+              actions stay in the top-right corner while chat is open. */}
+            <div className="relative flex min-h-0 min-w-0 flex-1 flex-row">
+              <AppChromePanel
+                settings={settingsShellActive}
+                headerHidden={appChromeHeaderHidden || settingsShellActive}
+              >
+                <PendingOrganizationDeletions />
+                {announcementsEnabled && showTrialDecisionNotice ? (
+                  <div className="border-b border-border/60 px-4 py-3">
+                    <Alert>
+                      <AlertTriangle className="h-4 w-4" />
+                      <AlertTitle>Billing decision required</AlertTitle>
+                      <AlertDescription>
+                        This organization&apos;s trial has ended. An owner must
+                        upgrade or choose the free plan to restore full access.
+                      </AlertDescription>
+                    </Alert>
+                  </div>
+                ) : null}
+                <AppRouteReactContext.Provider value={routeContext}>
+                  {locationContext ? (
+                    <Outlet context={routeContext} />
+                  ) : (
+                    <NoRouterRouteBody activeTab={activeTab} />
+                  )}
+                </AppRouteReactContext.Provider>
+              </AppChromePanel>
+              <div className={settingsShellActive ? "hidden" : "contents"}>
+                <AgentSidePanelMount
+                  hidden={settingsShellActive}
+                  projectId={activeProjectId ?? null}
+                  organizationId={activeOrganizationId ?? null}
+                  activeTab={activeTab}
+                />
+              </div>
+            </div>
           </SidebarInset>
-          <div className={settingsShellActive ? "hidden" : "contents"}>
-            <AgentSidePanelMount
-              hidden={settingsShellActive}
-              projectId={activeProjectId ?? null}
-              organizationId={activeOrganizationId ?? null}
-              activeTab={activeTab}
-            />
-          </div>
         </div>
         <TrialDecisionDialog
           eligible={announcementsEnabled && showTrialDecisionModal}
@@ -6942,6 +6961,7 @@ export default function App() {
         <ServerActionsProvider
           actions={{
             ensureServersReady,
+            signInToMock,
             ensureHostedServerIdsForNames,
             runtimeDisconnectServer: handleRuntimeDisconnect,
             reconnectServer: reconnectServerForClientSwitch,

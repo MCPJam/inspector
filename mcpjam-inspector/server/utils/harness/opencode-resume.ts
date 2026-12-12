@@ -5,6 +5,8 @@ export const OPENCODE_EVAL_BRIDGE = "OPENCODE_MCPJAM_EVAL_BRIDGE";
 export const REQUIRED_OPENCODE_SESSION = "OPENCODE_MCPJAM_REQUIRED_SESSION";
 
 const original = "async function ensureSession({ client, start, emit }) {";
+const originalUsage = "total: value.input,\n\t\t\tnoCache: Math.max(0, value.input - cacheRead),";
+const inclusiveUsage = "total: value.input + cacheRead + value.cache.write,\n\t\t\tnoCache: value.input,";
 const guarded = original + `
   const evalBridge = process.env.${OPENCODE_EVAL_BRIDGE} === "1";
   const required = process.env.${REQUIRED_OPENCODE_SESSION} ||
@@ -33,7 +35,8 @@ export function withOpenCodeResumeGuard<T extends HarnessV1>(adapter: T): T {
       const recipe = await bootstrap(...args);
       const bridge = recipe.files.find(file => file.path === `${recipe.bootstrapDir}/bridge.mjs`);
       if (!bridge || typeof bridge.content !== "string") throw new Error("The OpenCode recipe has no bridge.mjs.");
-      const content = replaceInRegion(bridge.content, "src/bridge/index.ts", original, guarded);
+      const withResume = replaceInRegion(bridge.content, "src/bridge/index.ts", original, guarded);
+      const content = replaceInRegion(withResume, "src/bridge/opencode-usage.ts", originalUsage, inclusiveUsage);
       return { ...recipe, files: recipe.files.map(file => file === bridge ? { ...file, content } : file) };
     },
   };

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "reports": {
+      "type": "streamable-http",
+      "url": "https://reports.mcpjam.com/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "authorizationUrl": "https://login.mcpjam.com/oauth2/authorize",
+            "tokenUrl": "https://login.mcpjam.com/oauth2/token",
+            "client": {
+              "mode": "cimd"
+            }
+          }
+        }
+      }
+    }
+  }
+}

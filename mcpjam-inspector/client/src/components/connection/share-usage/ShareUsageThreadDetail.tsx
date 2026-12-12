@@ -86,6 +86,7 @@ import {
   useSwarmJudgeAutomaticPolicy,
   useSwarmJudgeRequest,
 } from "./use-swarm-judge";
+import { swarmJudgeDisplayReason } from "./swarm-judge-display-reason";
 import {
   SwarmJudgeFindings,
   swarmJudgeFailureMessage,
@@ -186,7 +187,7 @@ export function SwarmJudgeSection({
               verdict={{
                 score: goalScore.score,
                 passed: goalScore.passed,
-                reason: goalScore.reason,
+                reason: swarmJudgeDisplayReason(goalScore.reason),
               }}
             />
           </div>
@@ -549,6 +550,12 @@ export function ShareUsageThreadDetail({
       messages: messages as any,
       widgetSnapshots,
       spans: hydratedSpans,
+      turns: turnTraces?.map((turn) => ({
+        turnId: turn.turnId,
+        promptIndex: turn.promptIndex,
+        durationMs: Math.max(0, turn.endedAt - turn.startedAt),
+        usage: turn.usage,
+      })),
       ...requestPayloadEnvelopeFields(requestPayloads),
       ...(renderObservations.length > 0
         ? { widgetRenderObservations: renderObservations }
@@ -582,6 +589,7 @@ export function ShareUsageThreadDetail({
       },
       toolResultDisplay:
         thread?.sourceType === "scenario" ? "attached-to-tool" : "sibling-text",
+      showClientRefusals: thread?.sourceType === "swarm",
       hideInternalScreenshotCalls,
     });
     return {

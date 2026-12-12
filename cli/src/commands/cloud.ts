@@ -12,6 +12,7 @@ import { registerGoalsCommands } from "./goals.js";
 import { registerMocksCommands } from "./mocks.js";
 import { registerReviewCommands } from "./review.js";
 import { registerClimbsCommands } from "./climbs.js";
+import { registerReportsCommands } from "./reports.js";
 import { registerOrganizationsCommands } from "./organizations.js";
 import { registerProjectsCommands } from "./projects.js";
 import { registerStudiesCommands } from "./studies.js";
@@ -58,6 +59,7 @@ export function registerCloudCommands(program: Command): Command {
   registerMocksCommands(cloud);
   registerReviewCommands(cloud);
   registerClimbsCommands(cloud);
+  registerReportsCommands(cloud);
   registerImagesCommands(cloud);
   registerSkillsCommands(cloud);
 

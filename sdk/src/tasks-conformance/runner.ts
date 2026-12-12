@@ -6,10 +6,11 @@ import { normalizeMCPTasksConformanceConfig } from "./validation.js";
 import { planTasksConformance } from "./plan.js";
 import { mergeTasksConformanceResults } from "./report.js";
 import { TaskGroupRunner } from "./group-runner.js";
-import type {
-  MCPTasksConformanceConfig,
-  MCPTasksConformanceResult,
-  NormalizedMCPTasksConformanceConfig,
+import {
+  MCP_TASKS_CHECK_IDS,
+  type MCPTasksConformanceConfig,
+  type MCPTasksConformanceResult,
+  type NormalizedMCPTasksConformanceConfig,
 } from "./types.js";
 export class MCPTasksConformanceTest {
   private readonly config: NormalizedMCPTasksConformanceConfig;
@@ -40,7 +41,7 @@ export class MCPTasksConformanceTest {
     this.config.signal?.throwIfAborted();
     return mergeTasksConformanceResults(
       results,
-      this.config.checkIds,
+      this.config.checkIds ?? MCP_TASKS_CHECK_IDS,
       Date.now() - started
     );
   }

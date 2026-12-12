@@ -5,9 +5,7 @@ import {
   createHarnessInputHost,
   harnessElicitationModes,
 } from "../../utils/harness/input-host.js";
-import { isForwardingOrganization } from "../../utils/harness/forwarding/native-turn.js";
 import { qualifiedForwardingRuntime } from "../../utils/harness/forwarding/runtime-contract.js";
-import { nativeForwardingEnabled } from "../../utils/harness/harness-flags.js";
 import { hostedForwardingSurface } from "../../utils/harness/harness-mcp-plan.js";
 import { getHarnessAdapter } from "../../utils/harness/registry.js";
 import { chatTurnIsolatedServerIds } from "../../utils/plugin-server-isolation.js";
@@ -306,7 +304,6 @@ export async function prepareManagedConnections(args: {
     resolvedExecution.harness &&
     qualifiedForwardingRuntime(getHarnessAdapter(resolvedExecution.harness))?.ownedInput === true &&
     rawBody.hostedHarnessInputVersion === HOSTED_HARNESS_INPUT_VERSION &&
-    nativeForwardingEnabled() &&
     (turnRail === "hosted" || turnRail === "org") &&
     typeof inputHostId === "string" &&
     hostedForwardingSurface({ hostId: inputHostId, scenarioId, localExecution: !!rawBody.harnessExecutionTarget })
@@ -548,10 +545,7 @@ export async function prepareManagedConnections(args: {
         ? modelFormDispatch?.inlineCollectorForServer(serverId)
         : undefined,
     hosted: (serverId) => mrtrBridge?.mrtrInputCollectorForServer(serverId),
-    harness: (serverId, organizationId) =>
-      isForwardingOrganization(organizationId)
-        ? harnessInput?.collectMrtrForServer(serverId)
-        : undefined,
+    harness: (serverId) => harnessInput?.collectMrtrForServer(serverId),
     harnessUrlCapable: harnessInputModes.includes("url"),
     localForm: localMrtrCollector,
   });
@@ -677,7 +671,7 @@ export async function prepareManagedConnections(args: {
       : mrtrResumeRequest && later
         ? {
             toolCallId: mrtrResumeRequest.toolCallId,
-            resolve: (emit) =>
+            resolve: (emit, run) =>
               resolveMrtrChatResume({
                 manager,
                 bearer: later,
@@ -694,6 +688,7 @@ export async function prepareManagedConnections(args: {
                   ? { modelVisibleMcpToolResults }
                   : {}),
                 emit,
+                ...(run?.paused ? { onPause: run.paused } : {}),
               }),
           }
         : undefined;

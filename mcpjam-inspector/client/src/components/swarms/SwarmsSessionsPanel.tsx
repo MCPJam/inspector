@@ -244,6 +244,7 @@ export function SwarmsSessionsPanel({
 
     return {
       projectId: row.projectId,
+      resourceType: "swarm session",
       resourceName: `${row.visitorDisplayName ?? row.personaLabel ?? "Swarm"} session`,
       path: buildSwarmPath(runId, { tab: "sessions", session: row.id }),
     };

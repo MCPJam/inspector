@@ -218,12 +218,28 @@ export const HOST_STYLE_CAPABILITIES = {
   "claude-code-web": {
     mcpAppsCapabilities: MCP_APPS_CLAUDE_SURFACE,
   },
+  // The Claude phone apps render through claude.ai's widget host too.
+  "claude-ios": {
+    mcpAppsCapabilities: MCP_APPS_CLAUDE_SURFACE,
+  },
+  "claude-android": {
+    mcpAppsCapabilities: MCP_APPS_CLAUDE_SURFACE,
+  },
   chatgpt: {
     mcpAppsCapabilities: MCP_APPS_CHATGPT_SURFACE,
     hostCapabilitiesReplacement: OPENAI_APP_HOST_CAPABILITIES_REPLACEMENT,
   },
   // ChatGPT's desktop app and work mode run the same OpenAI app runtime.
   "chatgpt-desktop": {
+    mcpAppsCapabilities: MCP_APPS_CHATGPT_SURFACE,
+    hostCapabilitiesReplacement: OPENAI_APP_HOST_CAPABILITIES_REPLACEMENT,
+  },
+  // The ChatGPT phone apps run it too, in the phone's webview.
+  "chatgpt-ios": {
+    mcpAppsCapabilities: MCP_APPS_CHATGPT_SURFACE,
+    hostCapabilitiesReplacement: OPENAI_APP_HOST_CAPABILITIES_REPLACEMENT,
+  },
+  "chatgpt-android": {
     mcpAppsCapabilities: MCP_APPS_CHATGPT_SURFACE,
     hostCapabilitiesReplacement: OPENAI_APP_HOST_CAPABILITIES_REPLACEMENT,
   },

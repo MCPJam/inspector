@@ -21,5 +21,9 @@ export function isStandardBase64(data: string): boolean {
       return false;
     }
   }
-  return true;
+  if (padding === 0) return true;
+  // RFC 4648 §3.5: unused low bits of the last sextet must be zero.
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const last = alphabet.indexOf(data.charAt(contentLength - 1));
+  return (last & (padding === 2 ? 0x0f : 0x03)) === 0;
 }

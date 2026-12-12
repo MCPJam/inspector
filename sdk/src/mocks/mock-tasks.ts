@@ -6,6 +6,7 @@ import type {
 import { runCase } from "./case-steps.js";
 import type { StepHost } from "./case-steps.js";
 import type { MockSavedCase } from "./definition-types.js";
+import type { AnswerRefs } from "./saved-answers.js";
 
 /**
  * A saved case that runs as a task. Two wires carry the same record: the
@@ -195,7 +196,7 @@ export function legacyTask(record: MockTaskRecord, pollInterval: number): Obj {
 /** What a task run needs: the case, how to finish it, and the notifications it may send. */
 export interface TaskRun {
   chosen: MockSavedCase;
-  input: Obj;
+  refs: AnswerRefs;
   finish: (replies: Obj) => CallToolResult;
   /** Notification steps; a legacy task has no stream to send them on, so these are no-ops there. */
   notify: Pick<StepHost, "listChanged" | "resourceUpdated">;
@@ -256,7 +257,7 @@ async function drive(tasks: MockTasks, taskId: string, run: TaskRun) {
     },
   };
   try {
-    const outcome = await runCase(run.chosen, run.input, host, run.finish);
+    const outcome = await runCase(run.chosen, run.refs, host, run.finish);
     if (outcome.kind === "result") {
       await write({ status: "completed", result: outcome.result });
     }

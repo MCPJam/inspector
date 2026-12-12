@@ -14,6 +14,7 @@ import { streamDirectChatWithLiveTrace } from "../services/chat-turn/direct-stre
 import { createDirectCallPricer } from "./call-cost/direct-call-pricer.js";
 import { DEFAULT_TURN_MAX_STEPS } from "../../shared/turn-step-budget.js";
 import { capturePreparedWebSetup } from "../services/chat-turn/setup-manifest.js";
+import { buildOnPartialTurn } from "../services/chat-turn/partial-turn-save.js";
 import type { ResolvedEnvironmentRuntime } from "../services/environments/runtime.js";
 import { assertConversationExecution, conversationExecutionArgs } from './harness/conversation-execution.js';
 import { assertAgentLoopResume } from './harness/agent-loop-dispatch.js';
@@ -164,6 +165,7 @@ import {
   buildHostedScopeStepUpCancellation,
   buildHostedScopeStepUpResume,
   createHostedScopeStepUpContinuation,
+  hostedSignInResumeTool,
 } from "./hosted-scope-step-up-continuation.js";
 import { endsWithNewUserMessage } from "./direct-chat-scope-step-up.js";
 import {
@@ -914,6 +916,10 @@ export async function streamChatTurn(
     prepared = await prepareChatV2({
       mcpClientManager: manager,
       modelToolExecutor: prepare.modelToolExecutor,
+      resumeTool: hostedSignInResumeTool(
+        runtime.scopeStepUp?.resumeRequest,
+        modelMessages,
+      ),
       selectedServers: prepare.selectedServerIds,
       ...(serverNames ? { serverNames } : {}),
       isolatedServers: prepare.isolatedServers?.serverIds,
@@ -1103,6 +1109,7 @@ export async function streamChatTurn(
           manager,
           messages: modelMessages,
           tools: preparedTools,
+          replayTools: prepared.replayTools,
           modelVisibleMcpToolResults: prepare.modelVisibleMcpToolResults,
           abortSignal: runtime.abortSignal,
         })
@@ -1705,6 +1712,28 @@ export async function streamChatTurn(
     };
   };
 
+  // A stopped turn, or one that failed without its conversation saved, keeps
+  // its trace: same conversation, caller and provenance as the save above.
+  const onPartialTurn = buildOnPartialTurn({
+    chatSessionId: hostedChatSessionId,
+    sourceType: persist.sourceType,
+    projectId: persist.projectId,
+    scenarioId: persist.scenarioId,
+    getAuthorization:
+      runtime.turnAuthorization?.getCleanupAuthorization ??
+      persist.getAuthorization,
+    authHeader: runtime.authHeader,
+    ...(secretScrubber ? { secretScrubber } : {}),
+    turnFields: () => ({
+      ...(persist.turnProvenance ?? {}),
+      ...(persist.eventAtTurn ? { eventAtTurn: persist.eventAtTurn } : {}),
+      ...(persist.appMessageAtTurn
+        ? { appMessageAtTurn: persist.appMessageAtTurn }
+        : {}),
+    }),
+    c,
+  });
+
   if (!usesMcpjamFreePath && prepare.directProvider) {
     const provider = await prepareDirectProvider({
       input: prepare.directProvider,
@@ -1777,6 +1806,7 @@ export async function streamChatTurn(
       discoveryState,
       abortSignal: runtime.abortSignal,
       chatSessionId: persist.chatSessionId,
+      onPartialTurn,
       scopeStepUpResume,
       ...(settleSuspendedHistoryToolCall
         ? { settleSuspendedHistoryToolCall }
@@ -1934,6 +1964,7 @@ export async function streamChatTurn(
         serverIds: persist.selectedServerIds,
         requireToolApproval: persist.requireToolApproval,
         onConversationComplete,
+        onPartialTurn,
         onStreamComplete: cleanupStream,
         ...(persist.eventAtTurn ? { eventAtTurn: persist.eventAtTurn } : {}),
         onStreamWriterReady: (writer) => {
@@ -2006,6 +2037,7 @@ export async function streamChatTurn(
       // steps, so it is the one that gets this.
       ...(refreshTools ? { refreshTools } : {}),
       onConversationComplete,
+      onPartialTurn,
       onStreamComplete: cleanupStream,
       ...(persist.eventAtTurn ? { eventAtTurn: persist.eventAtTurn } : {}),
       onStreamWriterReady: (writer) => {
@@ -2230,6 +2262,7 @@ export async function streamChatTurn(
       : {}),
     abortSignal: runtime.abortSignal,
     onConversationComplete,
+    onPartialTurn,
     ...(interruptedSaveOwner ? {
       onInterruptedSaveSkipped: async (turnId: string) => {
         await completedTurnPersistence.rememberInterrupted(
