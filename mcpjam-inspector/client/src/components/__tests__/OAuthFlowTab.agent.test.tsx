@@ -41,6 +41,9 @@ const STEP_ORDER_FOR_TEST = [
 ];
 
 vi.mock("@mcpjam/sdk/browser", () => ({
+  RESOURCE_HTTP_SCHEME_LOG_ID: "resource-http-scheme",
+  nonHttpsAuthorizationServerUrls: () => [],
+  nonHttpsResourceServerUrls: () => [],
   EMPTY_OAUTH_FLOW_STATE: {
     currentStep: "idle",
     isInitiatingAuth: false,

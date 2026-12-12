@@ -3,6 +3,7 @@ import {
   EMPTY_OAUTH_FLOW_STATE,
   buildOAuthSequenceActions,
   getSupportedRegistrationStrategies,
+  RESOURCE_HTTP_SCHEME_LOG_ID,
   type OAuthFlowState,
   type OAuthFlowStep,
 } from "@mcpjam/sdk/browser";
@@ -12,6 +13,7 @@ import { OAuthSequenceDiagram } from "@/components/oauth/OAuthSequenceDiagram";
 import { OAuthAuthorizationModal } from "@/components/oauth/OAuthAuthorizationModal";
 import type { OAuthCallbackMessage } from "@/lib/oauth/popup-handoff";
 import { providerErrorMessage } from "@/lib/oauth/provider-error-message";
+import { showHttpUrlToast } from "@/lib/oauth/http-url-toast";
 
 function issuerCheckInputs(state: OAuthFlowState) {
   return {
@@ -407,6 +409,33 @@ export const OAuthFlowTab = ({
     lastToastedErrorRef.current = error;
     toast.error(error);
   }, [oauthFlowState.error]);
+
+  // MCP requires https for OAuth URLs. An http-only resource gets no log row
+  // (OAuthFlowLogger hides it), so the toast says it; an http auth server had
+  // no notice at all before.
+  useEffect(() => {
+    const httpResource = oauthFlowState.infoLogs?.some(
+      (log) => log.id === RESOURCE_HTTP_SCHEME_LOG_ID
+    );
+    showHttpUrlToast({
+      ...(httpResource
+        ? {
+            serverUrl: oauthFlowState.serverUrl,
+            resourceMetadataUrl: oauthFlowState.resourceMetadataUrl,
+            resource: oauthFlowState.resourceMetadata?.resource,
+          }
+        : {}),
+      authorizationServerMetadata: oauthFlowState.authorizationServerMetadata as
+        | Record<string, unknown>
+        | undefined,
+    });
+  }, [
+    oauthFlowState.infoLogs,
+    oauthFlowState.serverUrl,
+    oauthFlowState.resourceMetadataUrl,
+    oauthFlowState.resourceMetadata,
+    oauthFlowState.authorizationServerMetadata,
+  ]);
 
   const updateOAuthFlowState = useCallback(
     (updates: Partial<OAuthFlowState>) => {

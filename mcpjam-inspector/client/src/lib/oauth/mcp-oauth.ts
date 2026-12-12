@@ -44,6 +44,7 @@ import type {
 import type { HttpServerConfig } from "@mcpjam/sdk/browser";
 import { generateRandomString } from "./pkce";
 import { buildOAuthFlowSummary, rememberOAuthFlowSummary } from "./flow-summary";
+import { showHttpUrlToastForFlow } from "./http-url-toast";
 import {
   hasIssuerKeyedVersionMarker,
   isIssuerKeyedStore,
@@ -3415,6 +3416,7 @@ export async function completeHostedOAuthCallback(
       : mergeHostedCallbackTrace(result.oauthTrace);
     publishOAuthTraceUpdate(serverName, mergedTrace, options.onTraceUpdate);
     clearOAuthFlowSession(serverName);
+    showHttpUrlToastForFlow(serverUrl, storedSession?.state);
     const completedProtocolVersion =
       result.protocolVersion ??
       storedSession?.protocolVersion ??
@@ -3846,6 +3848,7 @@ export async function handleOAuthCallback(
         resourceUrl: oauthResourceUrl,
       });
       clearOAuthFlowSession(serverName);
+      showHttpUrlToastForFlow(serverUrl, flowResult.state);
       localStorage.removeItem(`mcp-verifier-${serverName}`);
       localStorage.removeItem(`mcp-oauth-issued-state-${serverName}`);
       localStorage.removeItem(OAUTH_PENDING_STORAGE_KEY);

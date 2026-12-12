@@ -524,6 +524,10 @@ export {
   evaluateResourceIndicator,
   resolveResourceIndicatorValue,
 } from "./oauth/resource-policy.js";
+// The URLs an http toast names, read the same way the two https checks read them.
+export { RESOURCE_HTTP_SCHEME_LOG_ID } from "./oauth/state-machines/shared/logging.js";
+export { nonHttpsAuthorizationServerUrls } from "./oauth-conformance/checks/oauth-as-endpoints-https.js";
+export { nonHttpsResourceServerUrls } from "./oauth-conformance/checks/oauth-resource-urls-https.js";
 export type {
   ResourceIndicatorDecision,
   ResourceIndicatorSource,
