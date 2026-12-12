@@ -6,6 +6,7 @@ import { evalSurfaceCardClass } from "@/components/evals/eval-surface-chrome";
 import { formatCompactNumber } from "@/components/evals/metric-strip-data";
 import { formatDurationMs } from "@/components/evals/metric-strip-data";
 import type { SessionMetricsAggregate } from "@/components/shared/session-metric-strip";
+import { sessionToolErrorTone } from "./session-metric-tones";
 
 const STORAGE_KEY = "mcpjam.sessions-metric-strip-expanded";
 
@@ -17,12 +18,12 @@ function formatPercent(rate: number): string {
 function CollapsedMetricChip({
   label,
   value,
-  tone,
+  valueClassName,
   inline,
 }: {
   label: string;
   value: string;
-  tone?: "default" | "warn";
+  valueClassName?: string;
   inline?: boolean;
 }) {
   return (
@@ -31,13 +32,12 @@ function CollapsedMetricChip({
         inline
           ? "flex min-w-0 flex-col"
           : "inline-flex items-baseline gap-1 rounded-md bg-muted/50 px-1.5 py-0.5 dark:bg-muted/30",
-        tone === "warn" && "text-destructive",
       )}
     >
       <span className={cn("text-[10px] font-medium text-muted-foreground", !inline && "uppercase tracking-wide")}>
         {label}
       </span>
-      <span className={cn("text-xs font-semibold tabular-nums tracking-tight text-foreground", inline && "break-words")}>
+      <span className={cn("text-xs font-semibold tabular-nums tracking-tight text-foreground", inline && "break-words", valueClassName)}>
         {value}
       </span>
     </span>
@@ -61,7 +61,7 @@ function CollapsedMetricsSummary({
   return (
     <div
       className={inline
-        ? "grid min-w-0 flex-1 grid-cols-4 gap-1"
+        ? "contents"
         : "hidden min-w-0 flex-1 flex-wrap items-center justify-start gap-1.5 sm:flex"}
     >
       <CollapsedMetricChip
@@ -70,13 +70,12 @@ function CollapsedMetricsSummary({
         value={
           toolErrorRate != null ? formatPercent(toolErrorRate) : "—"
         }
-        tone={
-          toolErrorRate != null && toolErrorRate >= 0.1 ? "warn" : "default"
-        }
+        valueClassName={inline ? sessionToolErrorTone(toolErrorRate) : undefined}
       />
       <CollapsedMetricChip
         label={inline ? "P50 latency" : "P50"}
         inline={inline}
+        valueClassName={inline && latencyP50Ms != null ? "text-primary-strong" : undefined}
         value={
           latencyP50Ms != null ? formatDurationMs(latencyP50Ms) : "—"
         }
@@ -130,26 +129,34 @@ export function CollapsibleSessionMetricsShell({
   if (inline) {
     return (
       <div
-        className="@container max-h-[40dvh] shrink-0 overflow-y-auto border-b border-border/60"
+        className="@container group/metrics max-h-[40dvh] shrink-0 overflow-y-auto border-b border-border/60"
         data-testid={`${testIdPrefix}-sessions-metric-shell`}
         data-expanded={expanded}
       >
-        <div className="flex min-h-11 flex-wrap items-center gap-1 px-3 py-1 sm:px-5">
-          <div className="min-w-0 flex flex-[1_1_12rem] items-center">
-            {metrics && (expanded ? (
-              <span className="text-xs text-muted-foreground">
+        <div className="flex min-h-11 items-start gap-1 px-3 py-1 sm:px-4">
+          <div
+            className={cn(
+              "grid min-w-0 flex-1",
+              !metrics ? "grid-cols-1" : inlineExtra
+                ? "grid-cols-2 @min-[31rem]:grid-cols-5"
+                : "grid-cols-2 @min-[24rem]:grid-cols-4",
+              expanded ? "auto-rows-auto" : "items-center gap-x-2 gap-y-1 self-center",
+            )}
+            id={panelId}
+          >
+            {metrics && expanded && (
+              <span className="col-span-full px-2 pt-1 pb-0.5 text-xs text-muted-foreground">
                 {metrics.sessionCount} {metrics.sessionCount === 1 ? "session" : "sessions"} in scope
               </span>
-            ) : (
-              <CollapsedMetricsSummary metrics={metrics} inline />
-            ))}
+            )}
+            {metrics && (expanded ? children : <CollapsedMetricsSummary metrics={metrics} inline />)}
+            {inlineExtra}
           </div>
-          {inlineExtra}
           {metrics && <Button
             type="button"
             variant="ghost"
             size="icon"
-            className="size-8 shrink-0 text-muted-foreground"
+            className={cn("size-8 shrink-0 text-muted-foreground", !expanded && "self-center")}
             aria-label={expanded ? "Hide metric details" : "Show metric details"}
             aria-expanded={expanded}
             aria-controls={panelId}
@@ -159,9 +166,6 @@ export function CollapsibleSessionMetricsShell({
             {expanded ? <ChevronUp aria-hidden /> : <ChevronDown aria-hidden />}
           </Button>}
         </div>
-        {metrics && <div id={panelId} hidden={!expanded}>
-          {expanded && children}
-        </div>}
       </div>
     );
   }

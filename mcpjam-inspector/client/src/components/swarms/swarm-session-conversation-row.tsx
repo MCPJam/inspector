@@ -1,5 +1,6 @@
 import { Badge } from "@mcpjam/design-system/badge";
 import { ChevronRight } from "lucide-react";
+import type { Ref } from "react";
 import { modelLabelForSession } from "@/components/connection/share-usage/session-client-model";
 import type { JourneySessionRow } from "@/lib/swarm-api";
 import { cn } from "@/lib/utils";
@@ -22,6 +23,7 @@ export function SwarmSessionConversationRow({
   hostName,
   persona,
   selected,
+  buttonRef,
   onSelect,
 }: {
   row: JourneySessionRow;
@@ -29,6 +31,7 @@ export function SwarmSessionConversationRow({
   hostName?: string;
   persona?: SwarmPersonaIdentity;
   selected: boolean;
+  buttonRef?: Ref<HTMLButtonElement>;
   onSelect: () => void;
 }) {
   const title =
@@ -43,12 +46,13 @@ export function SwarmSessionConversationRow({
 
   return (
     <button
+      ref={buttonRef}
       type="button"
       onClick={onSelect}
       aria-pressed={selected}
       className={cn(
         "flex w-full min-w-0 items-center gap-3 border-b px-4 py-3.5 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-5",
-        selected ? "bg-muted" : "hover:bg-muted/50",
+        selected ? "bg-primary/10" : "hover:bg-muted/50",
       )}
     >
       <span className="flex min-w-0 flex-1 flex-col items-start gap-2">

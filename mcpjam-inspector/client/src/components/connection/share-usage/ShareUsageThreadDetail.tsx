@@ -89,20 +89,23 @@ const DRAWER_COPY_TOAST_ID = "persona-session-copy";
 function SessionDetailHeader({
   thread,
   title,
+  leading,
   children,
 }: {
-  thread: SharedChatThread;
+  thread?: SharedChatThread;
   title?: string;
-  children: ReactNode;
+  leading?: ReactNode;
+  children?: ReactNode;
 }) {
   return (
     <div className={cn(
       "flex shrink-0 items-center justify-between gap-x-3 gap-y-2 border-b border-border px-5",
       title ? "min-h-12 flex-wrap py-2" : "h-12",
     )}>
-      <div className={cn("flex min-w-0 items-center", title ? "flex-wrap gap-x-2 gap-y-1" : "gap-3")}>
+      <div className={cn("flex min-w-0 items-center", title ? "gap-2" : "gap-3")}>
+        {leading}
         {title ? <h2 className="text-sm font-semibold">{title}</h2> : null}
-        {!title && (
+        {!title && thread && (
           <>
             <p className="truncate text-sm font-semibold text-card-foreground">
               {thread.visitorDisplayName}
@@ -114,9 +117,9 @@ function SessionDetailHeader({
             />
           </>
         )}
-        <SessionFeedbackMark thread={thread} variant="header" />
+        {thread && <SessionFeedbackMark thread={thread} variant="header" />}
       </div>
-      <div className="flex shrink-0 items-center gap-2">{children}</div>
+      {children && <div className="flex shrink-0 items-center gap-2">{children}</div>}
     </div>
   );
 }
@@ -168,6 +171,7 @@ interface ShareUsageThreadDetailProps {
    */
   hideHeader?: boolean;
   headerTitle?: string;
+  headerLeading?: ReactNode;
   renderMetrics?: (judge: ReactNode) => ReactNode;
   actionMenuContainer?: HTMLElement | null;
   hideInternalScreenshotCalls?: boolean;
@@ -210,6 +214,7 @@ export function ShareUsageThreadDetail({
   fadeScrollEdges = false,
   hideHeader = false,
   headerTitle,
+  headerLeading,
   renderMetrics,
   actionMenuContainer,
   hideInternalScreenshotCalls = false,
@@ -596,18 +601,19 @@ export function ShareUsageThreadDetail({
   }, [thread, sessionLink, actionMenuContainer]);
 
   // Loading state: thread query or messages fetch
-  if (thread === undefined || isLoadingMessages) {
+  if (thread == null || isLoadingMessages) {
     return (
-      <div className="flex h-full items-center justify-center">
-        <TranscriptEmptyState kind="loading" />
-      </div>
-    );
-  }
-
-  if (thread === null) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <p className="text-sm text-muted-foreground">Thread not found</p>
+      <div className="flex h-full flex-col">
+        {!hideHeader && headerLeading && (
+          <SessionDetailHeader title={headerTitle} leading={headerLeading} />
+        )}
+        <div className="flex flex-1 items-center justify-center">
+          {thread === null ? (
+            <p className="text-sm text-muted-foreground">Thread not found</p>
+          ) : (
+            <TranscriptEmptyState kind="loading" />
+          )}
+        </div>
       </div>
     );
   }
@@ -738,7 +744,7 @@ export function ShareUsageThreadDetail({
     // judge section instead of a dead-end "No messages" message.
     if (thread.sourceType === "swarm") {
       const header = !hideHeader && shareTarget !== undefined && (
-        <SessionDetailHeader thread={thread} title={headerTitle}>
+        <SessionDetailHeader thread={thread} title={headerTitle} leading={headerLeading}>
           {sessionShare}
         </SessionDetailHeader>
       );
@@ -802,7 +808,7 @@ export function ShareUsageThreadDetail({
     <div className="flex h-full min-h-0 flex-col">
       {actionMenuPortal}
       {hideHeader ? null : (
-        <SessionDetailHeader thread={thread} title={headerTitle}>
+        <SessionDetailHeader thread={thread} title={headerTitle} leading={headerLeading}>
           {thread.sourceType === "direct" && thread.chatSessionId && (
             <Button asChild variant="outline" size="sm">
               <a

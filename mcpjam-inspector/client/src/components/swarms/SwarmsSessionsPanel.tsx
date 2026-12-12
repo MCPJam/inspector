@@ -48,6 +48,7 @@ import {
 } from "./swarm-sessions-run-history";
 import type { SwarmPersonaIdentity } from "./swarm-persona-pill";
 import { ScopedSwarmSessions } from "./scoped-swarm-sessions";
+import { SwarmFilters } from "./swarm-filters";
 import { cn } from "@/lib/utils";
 
 type SessionsGroupBy = "session" | "run" | "goal";
@@ -161,6 +162,7 @@ export function SwarmsSessionsPanel({
   );
 
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
+  const [returnFocusId, setReturnFocusId] = useState<string | null>(null);
   const [selectedRunId, setSelectedRunId] = useState<string | null>();
   const appliedInitialRef = useRef(false);
 
@@ -285,6 +287,7 @@ export function SwarmsSessionsPanel({
       hostName={hostNames.get(row.hostId)}
       persona={personas.find((persona) => persona._id === row.personaRefId)}
       selected={selected}
+      buttonRef={row.id === returnFocusId ? restoreSessionFocus : undefined}
       onSelect={() => {
         setSelectedRunId(row.journeyRunId ?? null);
         setSelectedThreadId(row.id);
@@ -293,6 +296,12 @@ export function SwarmsSessionsPanel({
   );
   const renderRow = (row: JourneySessionRow) =>
     renderConversation(row, row.id === selectedThreadId);
+
+  function restoreSessionFocus(button: HTMLButtonElement | null) {
+    if (!button) return;
+    button.focus();
+    setReturnFocusId(null);
+  }
 
   function sessionTarget(row: JourneySessionRow): ProjectLinkTarget | null {
     const runId = swarmRunId ?? row.journeyRunId;
@@ -313,6 +322,22 @@ export function SwarmsSessionsPanel({
       hideInternalScreenshotCalls
       promote={row.projectId ? { projectId: row.projectId, canPromote: true } : undefined}
       headerTitle="Transcript"
+      headerLeading={
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className={cn("size-8", (runIdSet || !byRun) && "lg:hidden")}
+          aria-label="Back to sessions"
+          title="Back to sessions"
+          onClick={() => {
+            setReturnFocusId(row.id);
+            setSelectedThreadId(null);
+          }}
+        >
+          <ArrowLeft aria-hidden />
+        </Button>
+      }
       renderMetrics={(judge) => {
         const runIds = runIdSet
           ? metricRunIds
@@ -353,7 +378,7 @@ export function SwarmsSessionsPanel({
         ? null
         : sessionCountLabel(rows.length, { canLoadMore });
 
-  const filterTriggerClass = cn("max-w-full min-w-0", runIdSet ? "w-full" : "w-auto");
+  const activeFilterCount = Number(Boolean(personaRefId)) + Number(Boolean(hostFilter));
   const personaAndClientFilters = (
     <>
       <Select
@@ -364,7 +389,7 @@ export function SwarmsSessionsPanel({
       >
         <SelectTrigger
           data-testid="swarms-sessions-persona-filter"
-          className={filterTriggerClass}
+          className="w-full min-w-0"
           aria-label="Filter sessions by persona"
         >
           <SelectValue placeholder="Personas" />
@@ -387,7 +412,7 @@ export function SwarmsSessionsPanel({
         >
           <SelectTrigger
             data-testid="swarms-sessions-host-filter"
-            className={filterTriggerClass}
+            className="w-full min-w-0"
             aria-label="Filter sessions by client"
           >
             <SelectValue placeholder="Clients" />
@@ -410,15 +435,11 @@ export function SwarmsSessionsPanel({
       <ScopedSwarmSessions
         rows={rows}
         filters={personaAndClientFilters}
-        activeFilterCount={Number(Boolean(personaRefId)) + Number(Boolean(hostFilter))}
-        goalLabels={goalLabels}
-        groupedByGoal={groupBy === "goal"}
-        onGroupByGoalChange={(grouped) => setGroupBy(grouped ? "goal" : "session")}
+        activeFilterCount={activeFilterCount}
         loading={isLoadingSessions}
         canLoadMore={canLoadMore}
         emptyCopy={emptyListCopy}
         selectedThreadId={selectedThreadId}
-        onBack={() => setSelectedThreadId(null)}
         searchText={(row) => [
           openingMessagePreview(row),
           row.conversation?.goal,
@@ -482,7 +503,7 @@ export function SwarmsSessionsPanel({
         >
           <SelectTrigger
             data-testid="swarms-sessions-group-by"
-            className={filterTriggerClass}
+            className="w-auto min-w-0 max-w-full"
             aria-label="Group sessions by"
           >
             <SelectValue placeholder="Group by sessions" />
@@ -493,7 +514,7 @@ export function SwarmsSessionsPanel({
             <SelectItem value="goal">By goal</SelectItem>
           </SelectContent>
         </Select>
-        {personaAndClientFilters}
+        <SwarmFilters activeCount={activeFilterCount}>{personaAndClientFilters}</SwarmFilters>
         {status === "CanLoadMore" && !autoPagingAllowed ? (
           <Button
             type="button"
@@ -569,14 +590,6 @@ export function SwarmsSessionsPanel({
                 inline
               />
             </ErrorBoundary>
-          )}
-          {selectedRow && (
-            <div className={cn("shrink-0 border-b px-3 py-1", !byRun && "lg:hidden")}>
-              <Button type="button" variant="ghost" size="sm" onClick={() => setSelectedThreadId(null)}>
-                <ArrowLeft aria-hidden />
-                Back to sessions
-              </Button>
-            </div>
           )}
           <div
             className={cn(

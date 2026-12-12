@@ -81,7 +81,7 @@ describe("SwarmJudgeSection", () => {
       />,
     );
     expect(screen.queryByText("Matched the expected output.")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Judge \(advisory\).*90%.*Meets goal/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Goal score.*90%.*Goal met/i }));
     expect(screen.getByText("Matched the expected output.")).toBeVisible();
   });
 

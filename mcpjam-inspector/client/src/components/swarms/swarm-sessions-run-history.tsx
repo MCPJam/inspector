@@ -73,7 +73,6 @@ export function SwarmSessionRunSummary({
           title={modelLabels.join(", ")}
         />
       )}
-      <span>{group.rows.length} {group.rows.length === 1 ? "session" : "sessions"}</span>
     </span>
   );
 }
@@ -116,17 +115,18 @@ export function SwarmSessionsRunHistory({
               aria-pressed={selected}
               onClick={() => onSelect(group)}
               className={cn(
-                "flex w-full min-w-0 flex-col items-start gap-1.5 border-b border-l-2 px-4 py-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
-                selected
-                  ? "border-l-primary bg-muted"
-                  : "border-l-transparent hover:bg-muted/50",
+                "flex w-full min-w-0 flex-col items-start gap-1.5 border-b px-4 py-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+                selected ? "bg-primary/10" : "hover:bg-muted/50",
               )}
             >
               <span className="line-clamp-2 text-sm font-medium break-words">
                 {labelFor(group)}
               </span>
-              <SwarmSessionRunTime timestamp={group.latestActivityAt} />
               <SwarmSessionRunSummary group={group} personas={personas} hostNames={hostNames} />
+              <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+                <SwarmSessionRunTime timestamp={group.latestActivityAt} />
+                <span>{group.rows.length} {group.rows.length === 1 ? "session" : "sessions"}</span>
+              </span>
             </button>
           );
         })}

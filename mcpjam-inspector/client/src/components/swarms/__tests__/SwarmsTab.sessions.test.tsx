@@ -282,6 +282,7 @@ vi.mock("@/components/connection/share-usage/ShareUsageThreadDetail", () => ({
     promote,
     hideInternalScreenshotCalls,
     headerTitle,
+    headerLeading,
     renderMetrics,
   }: {
     threadId: string;
@@ -289,6 +290,7 @@ vi.mock("@/components/connection/share-usage/ShareUsageThreadDetail", () => ({
     promote?: { projectId: string; canPromote: boolean };
     hideInternalScreenshotCalls?: boolean;
     headerTitle?: string;
+    headerLeading?: ReactNode;
     renderMetrics?: (judge: ReactNode) => ReactNode;
   }) => (
     <div
@@ -301,6 +303,7 @@ vi.mock("@/components/connection/share-usage/ShareUsageThreadDetail", () => ({
         hideInternalScreenshotCalls ?? false,
       )}
     >
+      {headerLeading}
       {headerTitle ? <h2>{headerTitle}</h2> : "viewer"}
       {renderMetrics?.(null)}
     </div>
@@ -362,6 +365,8 @@ function openSessionsTab() {
 }
 
 async function selectPersonaFilter(name: string) {
+  const trigger = screen.getByRole("button", { name: /^Filters/i });
+  if (trigger.getAttribute("aria-expanded") !== "true") fireEvent.click(trigger);
   const filter = await screen.findByTestId("swarms-sessions-persona-filter");
   fireEvent.click(filter);
   fireEvent.click(await screen.findByRole("option", { name }));
@@ -463,7 +468,7 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
 
     expect(screen.getByRole("button", { name: /sort: newest first/i })).toBeVisible();
     expect(screen.queryByRole("combobox", { name: /filter sessions/i })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /^Filters\s*1$/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Filters, 1 active" }));
     const filters = within(screen.getByRole("dialog"));
     expect(filters.getByRole("combobox", { name: "Filter sessions by persona" })).toBeVisible();
     expect(filters.getByRole("combobox", { name: "Filter sessions by client" })).toBeVisible();
@@ -506,7 +511,7 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
     expect(within(screen.getByRole("region", { name: "Session history" })).getByText("hello")).toBeInTheDocument();
   });
 
-  it("groups scoped conversations by goal and keeps the viewer mounted across selections", () => {
+  it("searches the flat scoped session history and keeps the viewer mounted across selections", () => {
     additionalProjectSessions = [{
       ...session,
       id: "thread-second",
@@ -526,21 +531,22 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
       />,
     );
     expect(screen.queryByTestId("viewer")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Group by goal" }));
-    const reschedule = screen.getByTestId("swarm-goal-group-journey-2");
-    const refund = screen.getByTestId("swarm-goal-group-journey-1");
-    expect(within(refund).queryByRole("button", { name: /hello/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Group by goal" })).toBeNull();
+    const history = within(screen.getByRole("region", { name: "Session history" }));
+    expect(history.getByText("3 sessions")).toBeVisible();
+    expect(history.getByRole("button", { name: /hello/i })).toBeVisible();
     const search = screen.getByRole("searchbox", { name: "Search sessions" });
     fireEvent.change(search, { target: { value: "hello" } });
-    expect(within(refund).getByRole("button", { name: /hello/i })).toBeVisible();
-    expect(reschedule).not.toBeInTheDocument();
+    expect(history.getByRole("button", { name: /hello/i })).toBeVisible();
+    expect(history.getByText("1 session")).toBeVisible();
+    expect(history.queryByRole("button", { name: /Reschedule my flight/i })).toBeNull();
     fireEvent.change(search, { target: { value: "" } });
 
     fireEvent.click(screen.getByRole("button", { name: /Reschedule my flight/i }));
     const viewer = screen.getByTestId("viewer");
     expect(viewer).toHaveAttribute("data-thread-id", "thread-second");
 
-    fireEvent.click(within(refund).getByRole("button", { name: /hello/i }));
+    fireEvent.click(history.getByRole("button", { name: /hello/i }));
     expect(screen.getByTestId("viewer")).toBe(viewer);
     expect(viewer).toHaveAttribute("data-thread-id", "thread-xyz");
   });
@@ -800,9 +806,10 @@ describe("SwarmsTab — top-level Journeys view", () => {
     });
 
     const panel = await screen.findByTestId("swarms-sessions-panel");
-    expect(
-      within(panel).getByTestId("swarms-sessions-persona-filter")
-    ).toHaveTextContent("All personas");
+    const filters = within(panel).getByRole("button", { name: "Filters" });
+    fireEvent.click(filters);
+    expect(screen.getByTestId("swarms-sessions-persona-filter")).toHaveTextContent("All personas");
+    fireEvent.click(filters);
 
     // The opening message leads the conversation row.
     fireEvent.click(within(within(panel).getByRole("region", { name: "Sessions in this run" })).getByText("hello"));
@@ -817,7 +824,8 @@ describe("SwarmsTab — top-level Journeys view", () => {
       "true",
     );
     fireEvent.click(screen.getByRole("button", { name: "Back to sessions" }));
-    expect(within(within(panel).getByRole("region", { name: "Sessions in this run" })).getByText("hello")).toBeInTheDocument();
+    const sessions = within(panel).getByRole("region", { name: "Sessions in this run" });
+    expect(within(sessions).getByRole("button", { name: /^hello/i })).toHaveFocus();
     expect(screen.queryByTestId("viewer")).toBeNull();
   });
 
@@ -832,6 +840,8 @@ describe("SwarmsTab — top-level Journeys view", () => {
     expect(within(conversations()).getByText("hello")).toBeInTheDocument();
     expect(within(conversations()).getByText("hola")).toBeInTheDocument();
 
+    const filters = screen.getByRole("button", { name: "Filters" });
+    fireEvent.click(filters);
     fireEvent.click(screen.getByTestId("swarms-sessions-host-filter"));
     fireEvent.click(await screen.findByRole("option", { name: "Host Two" }));
 
@@ -857,6 +867,7 @@ describe("SwarmsTab — top-level Journeys view", () => {
       )
     ).toBe(true);
 
+    if (filters.getAttribute("aria-expanded") !== "true") fireEvent.click(filters);
     fireEvent.click(screen.getByTestId("swarms-sessions-host-filter"));
     fireEvent.click(await screen.findByRole("option", { name: "All clients" }));
     await waitFor(() => {

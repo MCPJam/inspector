@@ -3,7 +3,9 @@ import { Button } from "@mcpjam/design-system/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@mcpjam/design-system/popover";
 import { ErrorCard } from "@/components/ui/error-card";
 import { formatScore, JudgeVerdictCard } from "@/components/shared/session-quality/judge-presentation";
+import { sessionMetricSuccess, sessionMetricWarning } from "@/components/shared/session-metric-tones";
 import type { SharedChatThread } from "@/hooks/useSharedChatThreads";
+import { cn } from "@/lib/utils";
 import { useSwarmJudgeRequest } from "./use-swarm-judge";
 import { swarmJudgeDisplayReason } from "./swarm-judge-display-reason";
 import { SwarmJudgeFindings, swarmJudgeFailureMessage, useSwarmJudgeFindings } from "./swarm-judge-findings";
@@ -165,14 +167,23 @@ export function SwarmJudgeSection({
       <PopoverTrigger asChild>
         <Button
           variant="ghost"
-          className="h-auto min-w-0 shrink-0 flex-col items-start gap-0 border-l px-2 py-1 text-left font-normal whitespace-normal"
+          className="h-auto min-w-0 flex-col items-start justify-start gap-0 p-0 text-left font-normal whitespace-normal group-data-[expanded=true]/metrics:px-3 group-data-[expanded=true]/metrics:py-2.5"
         >
-          <span className="text-[10px] font-medium text-muted-foreground">Judge (advisory)</span>
-          <span className="text-xs font-semibold tabular-nums">
-            {value}
-            {verdict && <span className="sr-only"> {verdict.passed ? "Meets goal" : "Below threshold"}</span>}
-            <ChevronDown className="ml-1 inline size-3 text-muted-foreground" aria-hidden />
+          <span className="text-[10px] font-medium text-muted-foreground group-data-[expanded=true]/metrics:text-[9px] group-data-[expanded=true]/metrics:font-semibold group-data-[expanded=true]/metrics:tracking-wider group-data-[expanded=true]/metrics:uppercase">
+            Goal score
           </span>
+          <span className={cn(
+            "flex items-center gap-1 text-xs font-semibold tabular-nums tracking-tight group-data-[expanded=true]/metrics:mt-1 group-data-[expanded=true]/metrics:text-[15px] group-data-[expanded=true]/metrics:leading-none",
+            verdict && (verdict.passed ? sessionMetricSuccess : sessionMetricWarning),
+          )}>
+            {value}
+            <ChevronDown className="size-3 shrink-0 text-muted-foreground" aria-hidden />
+          </span>
+          {verdict && (
+            <span className="sr-only text-[10.5px] text-muted-foreground group-data-[expanded=true]/metrics:not-sr-only group-data-[expanded=true]/metrics:mt-1">
+              {verdict.passed ? "Goal met" : "Goal not met"}
+            </span>
+          )}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="max-h-[60dvh] w-[min(28rem,calc(100vw-2rem))] space-y-1.5 overflow-auto bg-card p-3 text-card-foreground shadow-none">

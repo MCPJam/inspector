@@ -21,9 +21,6 @@ interface SwarmSessionsGroupedListProps {
   runLabels?: ReadonlyMap<string, string>;
   /** "run" | "goal" — drives ungrouped/fallback copy and test ids. */
   groupUnit?: "run" | "goal";
-  /** The surrounding pane already scrolls through the heading and list. */
-  embedded?: boolean;
-  searchQuery?: string;
 }
 
 function groupLabel(
@@ -54,7 +51,6 @@ function SwarmSessionGroupSection({
   runLabels,
   renderRow,
   selectedThreadId,
-  searchQuery,
 }: {
   group: SwarmSessionRunGroup;
   defaultOpen: boolean;
@@ -62,7 +58,6 @@ function SwarmSessionGroupSection({
   runLabels?: ReadonlyMap<string, string>;
   renderRow: SwarmSessionsGroupedListProps["renderRow"];
   selectedThreadId: string | null;
-  searchQuery?: string;
 }) {
   const sessionLabel = `${group.rows.length} session${
     group.rows.length === 1 ? "" : "s"
@@ -72,15 +67,13 @@ function SwarmSessionGroupSection({
     selectedThreadId !== null &&
     group.rows.some((row) => row.id === selectedThreadId);
 
-  const [open, setOpen] = useState(
-    defaultOpen || holdsSelection || Boolean(searchQuery),
-  );
+  const [open, setOpen] = useState(defaultOpen || holdsSelection);
   // A deep-linked session can live in any group, and its row may only arrive
   // with a later page — open the group that holds the selection whenever that
-  // becomes true. Reveal matching conversations when the search changes too.
+  // becomes true.
   useEffect(() => {
-    if (holdsSelection || searchQuery) setOpen(true);
-  }, [holdsSelection, searchQuery]);
+    if (holdsSelection) setOpen(true);
+  }, [holdsSelection]);
 
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
@@ -135,29 +128,27 @@ export function SwarmSessionsGroupedList({
   selectedThreadId,
   runLabels,
   groupUnit = "run",
-  embedded = false,
-  searchQuery,
 }: SwarmSessionsGroupedListProps) {
-  const list = (
-    <div
-      className="flex flex-col gap-1"
-      data-testid="swarm-sessions-grouped-list"
-    >
-      {groups.map((group, index) => (
-        <SwarmSessionGroupSection
-          key={group.runId ?? "ungrouped"}
-          group={group}
-          defaultOpen={index === 0}
-          groupUnit={groupUnit}
-          runLabels={runLabels}
-          renderRow={renderRow}
-          selectedThreadId={selectedThreadId}
-          searchQuery={searchQuery}
-        />
-      ))}
-    </div>
+  return (
+    <ScrollArea className="h-full">
+      <div
+        className="flex flex-col gap-1"
+        data-testid="swarm-sessions-grouped-list"
+      >
+        {groups.map((group, index) => (
+          <SwarmSessionGroupSection
+            key={group.runId ?? "ungrouped"}
+            group={group}
+            defaultOpen={index === 0}
+            groupUnit={groupUnit}
+            runLabels={runLabels}
+            renderRow={renderRow}
+            selectedThreadId={selectedThreadId}
+          />
+        ))}
+      </div>
+    </ScrollArea>
   );
-  return embedded ? list : <ScrollArea className="h-full">{list}</ScrollArea>;
 }
 
 export function SwarmSessionsGroupCount({

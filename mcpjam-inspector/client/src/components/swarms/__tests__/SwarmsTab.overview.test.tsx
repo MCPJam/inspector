@@ -817,8 +817,11 @@ describe("Overview — history and report", () => {
   it("narrows by search and restores history when filters are cleared", async () => {
     renderTab();
     const search = await screen.findByRole("searchbox", { name: "Search runs" });
+    const filters = screen.getByRole("button", { name: "Filters" });
+    fireEvent.click(filters);
     expect(screen.getByRole("combobox", { name: "All servers" })).toBeTruthy();
     expect(screen.getByRole("combobox", { name: "All clients" })).toBeTruthy();
+    fireEvent.click(filters);
     fireEvent.change(search, { target: { value: "linear" } });
     expect(screen.getAllByTestId("swarm-overview-run-row")).toHaveLength(1);
     expect(screen.getByRole("heading", { name: "Linear" })).toBeTruthy();

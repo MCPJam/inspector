@@ -2,4 +2,4 @@
 "@mcpjam/inspector": patch
 ---
 
-Browse Swarm run history and session transcripts with a shared collapsible metrics strip. View the advisory judge result below the transcript heading and filter scoped sessions by persona and client from one control.
+Browse Swarm run history and session transcripts with collapsible metrics that include the goal score. Filter Swarms from one control and see the session count beside the scoped history heading.

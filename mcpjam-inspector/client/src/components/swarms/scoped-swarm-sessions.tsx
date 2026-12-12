@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { ArrowDownUp, ArrowLeft, ListFilter, Search } from "lucide-react";
+import { ArrowDownUp, Search } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import {
   DropdownMenu,
@@ -9,29 +9,19 @@ import {
   DropdownMenuTrigger,
 } from "@mcpjam/design-system/dropdown-menu";
 import { Input } from "@mcpjam/design-system/input";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@mcpjam/design-system/popover";
-import { sessionCountLabel } from "@/components/connection/share-usage/session-list-format";
-import { groupSwarmSessionsByGoal, type JourneySessionRow } from "@/lib/swarm-api";
+import type { JourneySessionRow } from "@/lib/swarm-api";
 import { cn } from "@/lib/utils";
-import { SwarmSessionsGroupedList } from "./SwarmSessionsGroupedList";
+import { SwarmFilters } from "./swarm-filters";
 import { SwarmSessionDetailSkeleton, SwarmSessionListSkeleton } from "./swarm-sessions-skeleton";
 
 export function ScopedSwarmSessions({
   rows,
   filters,
   activeFilterCount,
-  goalLabels,
-  groupedByGoal,
-  onGroupByGoalChange,
   loading,
   canLoadMore,
   emptyCopy,
   selectedThreadId,
-  onBack,
   searchText,
   renderRow,
   renderTranscript,
@@ -39,14 +29,10 @@ export function ScopedSwarmSessions({
   rows: JourneySessionRow[];
   filters: ReactNode;
   activeFilterCount: number;
-  goalLabels?: ReadonlyMap<string, string>;
-  groupedByGoal: boolean;
-  onGroupByGoalChange: (grouped: boolean) => void;
   loading: boolean;
   canLoadMore: boolean;
   emptyCopy: string;
   selectedThreadId: string | null;
-  onBack: () => void;
   searchText: (row: JourneySessionRow) => string;
   renderRow: (row: JourneySessionRow, selected: boolean) => ReactNode;
   renderTranscript: (row: JourneySessionRow) => ReactNode;
@@ -59,16 +45,11 @@ export function ScopedSwarmSessions({
   const visibleRows = rows
     .filter((row) => !search || searchText(row).toLowerCase().includes(search))
     .sort(compareStart);
-  const goalGroups = groupedByGoal
-    ? groupSwarmSessionsByGoal(visibleRows)
-        .map((group) => ({ ...group, rows: group.rows.sort(compareStart) }))
-        .sort((a, b) => compareStart(a.rows[0], b.rows[0]))
-    : null;
-  const canGroupByGoal = new Set(rows.map((row) => row.journeyRefId)).size > 1;
   const selectedRow = visibleRows.find((row) => row.id === selectedThreadId);
+  const count = visibleRows.length;
   const countLabel = loading
     ? "Loading sessions…"
-    : sessionCountLabel(visibleRows.length, { canLoadMore });
+    : `${count}${canLoadMore ? "+" : ""} ${count === 1 && !canLoadMore ? "session" : "sessions"}`;
   const emptyLabel =
     search && rows.length ? "No loaded sessions match your search" : emptyCopy;
 
@@ -103,20 +84,7 @@ export function ScopedSwarmSessions({
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>
-        <Popover>
-          <PopoverTrigger asChild>
-            <Button type="button" variant="outline">
-              <ListFilter aria-hidden />
-              Filters
-              {activeFilterCount > 0 && (
-                <span className="tabular-nums">{activeFilterCount}</span>
-              )}
-            </Button>
-          </PopoverTrigger>
-            <PopoverContent align="end" className="grid w-64 gap-2 bg-card p-3 text-card-foreground shadow-none">
-            {filters}
-          </PopoverContent>
-        </Popover>
+        <SwarmFilters activeCount={activeFilterCount}>{filters}</SwarmFilters>
       </div>
       <div className="flex min-h-0 flex-1 overflow-hidden rounded-xl border">
         <section
@@ -126,26 +94,11 @@ export function ScopedSwarmSessions({
             selectedRow && "max-lg:hidden",
           )}
         >
-          <header className="border-b px-4 pt-3">
-            <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2">
-              <h2 className="text-sm font-semibold">Session history</h2>
-              <div className="flex items-center gap-2">
-                <span role={loading ? "status" : undefined} className="text-xs text-muted-foreground">
-                  {countLabel}
-                </span>
-                {(canGroupByGoal || groupedByGoal) && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    aria-pressed={groupedByGoal}
-                    onClick={() => onGroupByGoalChange(!groupedByGoal)}
-                  >
-                    Group by goal
-                  </Button>
-                )}
-              </div>
-            </div>
+          <header className="flex flex-wrap items-baseline gap-x-2 gap-y-1 border-b px-4 py-3">
+            <h2 className="text-sm font-semibold">Session history</h2>
+            <span role={loading ? "status" : undefined} className="text-xs text-muted-foreground">
+              {countLabel}
+            </span>
           </header>
           {loading ? (
             <SwarmSessionListSkeleton grouped={false} />
@@ -153,16 +106,6 @@ export function ScopedSwarmSessions({
             <p className="px-4 py-6 text-sm text-muted-foreground">
               {emptyLabel}
             </p>
-          ) : goalGroups ? (
-            <SwarmSessionsGroupedList
-              groups={goalGroups}
-              groupUnit="goal"
-              runLabels={goalLabels}
-              selectedThreadId={selectedThreadId}
-              searchQuery={search}
-              renderRow={(row) => renderRow(row, row.id === selectedThreadId)}
-              embedded
-            />
           ) : (
             visibleRows.map((row) => renderRow(row, row.id === selectedThreadId))
           )}
@@ -171,14 +114,6 @@ export function ScopedSwarmSessions({
           "flex min-h-0 min-w-0 flex-1 flex-col",
           !selectedRow && "max-lg:hidden",
         )}>
-          {selectedRow && (
-            <div className="shrink-0 border-b px-3 py-1 lg:hidden">
-              <Button type="button" variant="ghost" size="sm" onClick={onBack}>
-                <ArrowLeft aria-hidden />
-                Back to sessions
-              </Button>
-            </div>
-          )}
           {loading ? (
             <SwarmSessionDetailSkeleton />
           ) : selectedRow ? (

@@ -53,6 +53,7 @@ export function LatencyTrendMetric({
   bars = false,
   hint,
   tooltipPlacement,
+  valueClassName,
 }: {
   p50: number | null;
   p95: number | null;
@@ -70,10 +71,12 @@ export function LatencyTrendMetric({
   bars?: boolean;
   hint?: string;
   tooltipPlacement?: "above" | "below";
+  valueClassName?: string;
 }) {
   const valueClass = cn(
     "font-semibold leading-none tabular-nums tracking-tight text-foreground",
     matrixCell ? "text-[12px]" : compact ? "text-[15px]" : "text-[17px]",
+    valueClassName,
   );
 
   const latencyRow = (label: string, value: number | null) => (
@@ -182,6 +185,7 @@ export function TrendMetric({
   matrixCell = false,
   divider,
   hint,
+  valueClassName,
 }: {
   label: string;
   value: string;
@@ -193,6 +197,7 @@ export function TrendMetric({
   /** Draw the left divider. Defaults to the horizontal-layout behavior. */
   divider?: boolean;
   hint?: string;
+  valueClassName?: string;
 }) {
   return (
     <div
@@ -212,6 +217,7 @@ export function TrendMetric({
               : compact
                 ? "text-[15px]"
                 : "text-[17px]",
+            valueClassName,
           )}
         >
           {value}

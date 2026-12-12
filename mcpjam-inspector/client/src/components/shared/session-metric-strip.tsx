@@ -26,6 +26,7 @@ import {
   formatCompactNumber,
 } from "@/components/evals/metric-strip-data";
 import type { SwarmSessionMetrics } from "@/lib/swarm-api";
+import { sessionToolErrorTone } from "./session-metric-tones";
 
 /**
  * The aggregate shape, named for what it is rather than where it started.
@@ -108,13 +109,9 @@ export function SessionMetricsStripView({
 
   return (
     <div
-      className={cn(
-        !embedded && evalSurfaceCardClass,
-        "grid grid-cols-2",
-        inline
-          ? "gap-y-2 px-1 pb-2 @min-[40rem]:grid-cols-4 @min-[40rem]:[&>*+*]:border-l"
-          : "overflow-hidden sm:grid-cols-4",
-      )}
+      className={inline
+        ? "contents"
+        : cn(!embedded && evalSurfaceCardClass, "grid grid-cols-2 overflow-hidden sm:grid-cols-4")}
       data-testid={`${testIdPrefix}-sessions-metric-strip`}
     >
       <TrendMetric
@@ -123,6 +120,7 @@ export function SessionMetricsStripView({
         label="Tool errors"
         hint={inline ? "Share of recorded tool calls that returned an error." : undefined}
         value={toolErrorRate != null ? formatPercent(toolErrorRate) : "—"}
+        valueClassName={inline ? sessionToolErrorTone(toolErrorRate) : undefined}
         sub={
           topFailingTool
             ? `top: ${topFailingTool.toolName} (${topFailingTool.errorCount})`
@@ -144,6 +142,8 @@ export function SessionMetricsStripView({
       <LatencyTrendMetric
         bars={inline}
         compact={inline}
+        divider={inline ? false : undefined}
+        valueClassName={inline ? "text-primary-strong" : undefined}
         tooltipPlacement={tooltipPlacement}
         hint={inline ? "Median and 95th percentile latency across recorded sessions." : undefined}
         p50={latencyP50Ms}
@@ -178,6 +178,7 @@ export function SessionMetricsStripView({
         }
       />
       <TrendMetric
+        divider={inline ? false : undefined}
         compact={inline}
         label="Tokens"
         value={
