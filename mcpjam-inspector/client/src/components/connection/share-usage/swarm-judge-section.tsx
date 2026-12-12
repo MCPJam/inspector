@@ -63,11 +63,13 @@ export function SwarmJudgeSection({
     </div>
   );
 
-  const complete =
+  const verdict =
     goalScore?.status === "completed" &&
     typeof goalScore.score === "number" &&
     Number.isFinite(goalScore.score) &&
-    typeof goalScore.passed === "boolean";
+    typeof goalScore.passed === "boolean"
+      ? { score: goalScore.score, passed: goalScore.passed, reason: goalScore.reason }
+      : null;
   const details = (
     <>
       {judging ? (
@@ -90,18 +92,12 @@ export function SwarmJudgeSection({
           <Gavel className="mr-1.5 size-3.5" />
           Grade
         </Button>
-      ) : complete ? (
+      ) : verdict ? (
         // Both fields validated — a malformed `passed` must not render as
         // "below threshold" (same guard as the list badge).
         <div className="flex items-start gap-1.5">
           <div className="min-w-0 flex-1">
-            <JudgeVerdictCard
-              verdict={{
-                score: goalScore.score,
-                passed: goalScore.passed,
-                reason: goalScore.reason,
-              }}
-            />
+            <JudgeVerdictCard verdict={verdict} />
           </div>
           <Button
             type="button"
@@ -158,7 +154,7 @@ export function SwarmJudgeSection({
     return <div className="shrink-0 space-y-1.5 px-4 pt-2">{details}</div>;
   }
 
-  const value = judging ? "Grading" : complete ? formatScore(goalScore.score) : "Ungraded";
+  const value = judging ? "Grading" : verdict ? formatScore(verdict.score) : "Ungraded";
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -169,7 +165,7 @@ export function SwarmJudgeSection({
           <span className="text-[10px] font-medium text-muted-foreground">Judge (advisory)</span>
           <span className="text-xs font-semibold tabular-nums">
             {value}
-            {complete && <span className="sr-only"> {goalScore.passed ? "Meets goal" : "Below threshold"}</span>}
+            {verdict && <span className="sr-only"> {verdict.passed ? "Meets goal" : "Below threshold"}</span>}
             <ChevronDown className="ml-1 inline size-3 text-muted-foreground" aria-hidden />
           </span>
         </Button>
