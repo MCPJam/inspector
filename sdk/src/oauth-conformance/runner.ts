@@ -1088,7 +1088,7 @@ export class OAuthConformanceTest {
             } else if (negotiated !== wireVersion) {
               machine = machineForVersion(negotiated);
               wireVersion = negotiated;
-              gradeRecordedMetadata(steps, state, wireVersion);
+              gradeRecordedMetadata(steps, state, wireVersion, this.config.auth.mode);
             }
           } catch {
             this.config.signal?.throwIfAborted();
