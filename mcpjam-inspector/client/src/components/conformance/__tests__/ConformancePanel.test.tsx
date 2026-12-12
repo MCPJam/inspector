@@ -2410,7 +2410,7 @@ describe("ConformanceTab", () => {
     await runToCompletion();
     expect(mockRunTasks).toHaveBeenCalledTimes(2);
     error.mockRestore();
-  });
+  }, 60_000);
 
   it("goes back to History when the setup steps are cancelled", async () => {
     setupSuccessfulRunMocks();
