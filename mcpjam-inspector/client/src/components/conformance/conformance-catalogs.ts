@@ -79,15 +79,20 @@ export const OAUTH_ADVICE_CATALOG: CatalogEntry[] = MCP_OAUTH_READINESS_IDS.map(
 // Catalog rows carry no spec link: `CatalogRow` builds it from the id and the
 // revision of the list it sits in (`ConformanceSourceVersion`), so a saved
 // run's rows and a pinned pre-run list link the pages they are graded against.
-export const APPS_CATALOG: CatalogEntry[] = MCP_APPS_CHECK_IDS.map((id) => ({
-  id,
-  ...APPS_CHECK_CATALOG[id],
-}));
+export function appsCatalog(): CatalogEntry[] {
+  return MCP_APPS_CHECK_IDS.map((id) => ({
+    id,
+    ...APPS_CHECK_CATALOG[id],
+  }));
+}
 
-export const TASKS_CATALOG: CatalogEntry[] = MCP_TASKS_CHECK_IDS.map((id) => ({
-  id,
-  ...TASKS_CHECK_CATALOG[id],
-}));
+/** Every Tasks check, the update check included. */
+export function tasksCatalog(): CatalogEntry[] {
+  return MCP_TASKS_CHECK_IDS.map((id) => ({
+    id,
+    ...TASKS_CHECK_CATALOG[id],
+  }));
+}
 
 /**
  * The update acknowledgement check stays behind
@@ -100,21 +105,35 @@ export const useTasksUpdateCheckEnabled = () =>
 
 /** The Tasks checks a user can see and pick. */
 export function shownTasksCatalog(updateCheck: boolean): CatalogEntry[] {
+  const catalog = tasksCatalog();
   return updateCheck
-    ? TASKS_CATALOG
-    : TASKS_CATALOG.filter((entry) => entry.id !== TASK_ANSWERS_CHECK);
+    ? catalog
+    : catalog.filter((entry) => entry.id !== TASK_ANSWERS_CHECK);
 }
 
-// Only the post-flow checks have static identities. The authorization flow
+// Only the conformance checks have static identities. The authorization flow
 // steps themselves depend on the server's registration strategy and protocol
 // version, so they are discovered during the run rather than listed here.
-export const OAUTH_CATALOG: CatalogEntry[] = (
-  Object.keys(CONFORMANCE_CHECK_METADATA) as OAuthConformanceCheckId[]
-).map((id) => ({
-  id,
-  title: CONFORMANCE_CHECK_METADATA[id].title,
-  description: CONFORMANCE_CHECK_METADATA[id].summary,
-}));
+export function oauthCatalog() {
+  return (
+    Object.keys(CONFORMANCE_CHECK_METADATA) as OAuthConformanceCheckId[]
+  ).map((id) => ({
+    id,
+    title: CONFORMANCE_CHECK_METADATA[id].title,
+    description: CONFORMANCE_CHECK_METADATA[id].summary,
+    alwaysUnscored: CONFORMANCE_CHECK_METADATA[id].alwaysUnscored,
+  }));
+}
+
+/** The OAuth checks a user can count toward the score. */
+export const OAUTH_SCORABLE_CATALOG = oauthCatalog().filter(
+  (entry) => !entry.alwaysUnscored,
+);
+
+/** The OAuth checks that run with the flow and never count. */
+export function oauthUnscoredCatalog() {
+  return oauthCatalog().filter((entry) => entry.alwaysUnscored);
+}
 
 /** A saved run does not record its pin, so its protocol list is the "auto" one. */
 export function suiteCatalog(suiteKind: string): CatalogEntry[] {
@@ -122,11 +141,11 @@ export function suiteCatalog(suiteKind: string): CatalogEntry[] {
     case "protocol":
       return protocolCatalog("auto");
     case "apps":
-      return APPS_CATALOG;
+      return appsCatalog();
     case "tasks":
-      return TASKS_CATALOG;
+      return tasksCatalog();
     case "oauth":
-      return OAUTH_CATALOG;
+      return oauthCatalog();
     default:
       return [];
   }

@@ -70,7 +70,9 @@ export class UnsupportedModelSelectionError extends Error {
           ? "an organization provider connection"
           : source === "local"
             ? "a local provider"
-            : "your own provider key only"
+            : source === "account"
+              ? "the client runtime's own account"
+              : "your own provider key only"
       }), which it cannot honour. Run this client from MCPJam, or save it with a hosted model.`
     );
     this.name = "UnsupportedModelSelectionError";

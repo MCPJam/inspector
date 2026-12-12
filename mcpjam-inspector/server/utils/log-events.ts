@@ -394,6 +394,7 @@ export type RequestEventMap = {
       | "event"
       | "readiness";
   };
+  "chat.partial_turn.persist": import("./log-events/partial-turn-persist.js").ChatPartialTurnPersistEvent;
   /**
    * The backend accepted the request but declined the write, judging the
    * transcript a replay. Previously invisible — the turn was dropped and
@@ -509,6 +510,11 @@ export type RequestEventMap = {
   // record was written and no retry was scheduled. Expected for an expired
   // token; a burst of them means Convex stopped accepting AuthKit tokens.
   "auth.session.revoke_refused": Record<string, never>;
+  // A signed-in WorkOS user with no MCPJam account reached /api/v1, usually
+  // from the hosted MCP server or the CLI (middleware/provision-signed-in-account.ts).
+  "auth.account.created": Record<string, never>;
+  // Creating that account failed; the request ran without it.
+  "auth.account.create_failed": { reason: "refused" | "timeout" };
   "route.operation.failed": RouteOperationFailedFields;
   /**
    * API key lifecycle (routes/web/api-keys.ts). `workosKeyId` is the WorkOS
@@ -565,6 +571,9 @@ export type SystemEventMap = {
     reason: "fetch_failed" | "invalid_catalog";
   };
   "mcp_app.resource_read.failed": import("./log-events/mcp-app-resource-read.js").McpAppResourceReadFailedEvent;
+  "caniuse_mcp.tool_call": import("./log-events/caniuse-mcp.js").CaniuseMcpToolCallEvent;
+  /** A request the MCP handler refused before a tool ran. */
+  "caniuse_mcp.request_rejected": Record<string, never>;
   "harness.timing": import("./log-events/harness-timing.js").HarnessTimingEvent;
   "harness.bootstrap": Record<string, never>;
   "harness.turn.failed": Record<string, never>;

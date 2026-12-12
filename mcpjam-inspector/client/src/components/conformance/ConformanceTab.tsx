@@ -52,10 +52,12 @@ import type { ConformanceProbes } from "@/hooks/use-conformance-probes";
 import { ConformanceDefaultsError } from "./ConformanceDefaultsError";
 import { ConformanceSettings } from "./ConformanceSettings";
 import { ConformanceSetup } from "./ConformanceSetup";
+import { useDropSetupParam } from "./use-drop-setup-param";
 import { useTasksUpdateCheckEnabled } from "./conformance-catalogs";
 import { track } from "@/lib/analytics";
 import { ConformanceRunRequestContext } from "./conformance-run-request";
 import {
+  dropStoredTasksOverrides,
   probesAfterRun,
   useConformanceProbeStore,
 } from "@/hooks/use-conformance-probes";
@@ -178,17 +180,7 @@ export function ConformanceTab({
     new URLSearchParams(location.search).has(CONFORMANCE_SETUP_PARAM) ? {} : null,
   );
   const tasksUpdateCheckEnabled = useTasksUpdateCheckEnabled();
-  // Dropped once read, so a refresh or a view change doesn't reopen setup.
-  useEffect(() => {
-    const params = new URLSearchParams(location.search);
-    if (!params.has(CONFORMANCE_SETUP_PARAM)) return;
-    params.delete(CONFORMANCE_SETUP_PARAM);
-    const query = params.toString();
-    navigate(
-      `${location.pathname}${query ? `?${query}` : ""}${location.hash}`,
-      { replace: true },
-    );
-  }, [location.search, location.pathname, location.hash, navigate]);
+  useDropSetupParam(location, navigate);
   const [start, setStart] = useState<{
     id: number;
     serverName: string;
@@ -293,11 +285,7 @@ export function ConformanceTab({
         inputs?: ConformanceProbes,
       ) => {
         if (inputs) setProbes(serverName, inputs);
-        const {
-          tasksOverrides: _localOverrides,
-          logLevelOverride: _localLogTool,
-          ...sharedInputs
-        } = inputs ?? {};
+        const { logLevelOverride: _localLogTool, ...sharedInputs } = inputs ?? {};
         setChangedDefaults((prev) => ({ ...prev, [serverName]: selection }));
         const settle = () =>
           setChangedDefaults((prev) => {
@@ -313,7 +301,12 @@ export function ConformanceTab({
                 serverName,
                 selection,
                 inputs ? sharedInputs : undefined,
-              )
+              ).then(() => {
+                // Convex holds the Tasks picks now, so the ones an older
+                // build left in this browser can go. A failed save keeps them.
+                if (sharedInputs.tasksOverrides !== undefined)
+                  dropStoredTasksOverrides(serverName);
+              })
         ).then(settle, (error: unknown) => {
           settle();
           throw error;
@@ -411,10 +404,7 @@ export function ConformanceTab({
     !(isSavedServer && !isSavedServer(name) && !projectServersLoading)
       ? onLoadServerDefaults(name).then((defaults) => ({
           ...defaults,
-          inputs: mergeConformanceInputs(
-            defaults.inputs,
-            sessionProbesFor(name),
-          ),
+          inputs: mergeConformanceInputs(defaults.inputs, sessionProbesFor(name)),
         }))
       : Promise.resolve({
           selection:

@@ -140,6 +140,14 @@ describe("web routes — Ask MCPJam billing claim", () => {
     expect(args.runtime.maxSteps).toBe(AGENT_MAX_STEPS);
   });
 
+  // Its saved turns resolve no client setting, so they never send trace
+  // context to a server, whatever the switch says (KES-1071).
+  it("hands the turn no trace context decision, so it sends none", async () => {
+    vi.stubEnv("MCPJAM_TRACE_CONTEXT_ENABLED", "1");
+    const args = await postTurn();
+    expect(args.prepare).not.toHaveProperty("traceContextHostSends");
+  });
+
   it("sends the billing claim and the step ceiling for a signed-in caller", async () => {
     const args = await postTurn();
     expect(args.runtime.billingFeature).toBe(MCPJAM_AGENT_BILLING_FEATURE);

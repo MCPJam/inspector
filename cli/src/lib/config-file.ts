@@ -138,6 +138,9 @@ const FIXTURE_COLLECTIONS = [
   ["promptGets", "promptName"],
 ] as const;
 
+/** An Apps run calls tools only. */
+const APPS_FIXTURE_COLLECTIONS = [["toolCalls", "toolName"]] as const;
+
 /**
  * Fixtures name primitives the operator says are SAFE TO EXECUTE, so the
  * validation is deliberately strict about the KEYS and the NAMES, and
@@ -153,14 +156,20 @@ const FIXTURE_COLLECTIONS = [
  * Shared with the `--fixtures-file` reader so the two paths cannot drift into
  * disagreeing about what a valid fixtures block is.
  */
-export function validateFixtures(value: unknown, label: string): void {
+export function validateFixtures(
+  value: unknown,
+  label: string,
+  collections: ReadonlyArray<
+    readonly [string, string]
+  > = FIXTURE_COLLECTIONS,
+): void {
   if (value === undefined) {
     return;
   }
   assertObject(value, label);
   const fixtures = value as JsonObject;
 
-  const known = new Set<string>(FIXTURE_COLLECTIONS.map(([key]) => key));
+  const known = new Set<string>(collections.map(([key]) => key));
   const unknown = Object.keys(fixtures).filter((key) => !known.has(key));
   if (unknown.length > 0) {
     throw usageError(
@@ -170,7 +179,7 @@ export function validateFixtures(value: unknown, label: string): void {
     );
   }
 
-  for (const [key, nameField] of FIXTURE_COLLECTIONS) {
+  for (const [key, nameField] of collections) {
     const entries = fixtures[key];
     if (entries === undefined) continue;
     if (!Array.isArray(entries)) {
@@ -273,6 +282,8 @@ function validateAppsTarget(value: unknown, label: string): void {
 function validateAppsRun(run: JsonObject, label: string): void {
   validateOptionalString(run.label, `${label}.label`);
   validateEnumArray(run.checkIds, MCP_APPS_SELECTABLE_CHECK_IDS, `${label}.checkIds`);
+  // An Apps run calls tools only.
+  validateFixtures(run.fixtures, `${label}.fixtures`, APPS_FIXTURE_COLLECTIONS);
 }
 
 export function loadOAuthSuiteConfig(

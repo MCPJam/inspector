@@ -641,26 +641,28 @@ describe("a forwarded chat turn on its lane", () => {
     expect(args).not.toHaveProperty("toolCatalog");
   });
 
-  // A paused process keeps the configuration it started with, so only one
-  // that started on the lane's session envelopes may be kept.
+  // A saved continuation must finish or be explicitly resumed before a new
+  // prompt can reuse the process that owns it.
   it.each([
-    ["started on per-turn contexts", {}, "https://inspector.test", false],
-    ["started on session envelopes", { mcpjamSessionEnvelopes: true }, "https://inspector.test", true],
-    ["started on session envelopes, granted on another origin", { mcpjamSessionEnvelopes: true }, "https://preview.example", false],
-  ])("decides whether to keep a paused process %s", async (_case, data, grantOrigin, stable) => {
+    ["per-turn contexts", {}],
+    ["session envelopes", { mcpjamSessionEnvelopes: true }],
+  ])("blocks a new prompt while the %s saved turn is unresolved", async (_case, data) => {
     const start = await onLane({ resumeState: { type: "continue", data } });
     start.mockResolvedValueOnce({
       ok: true,
       proxyBaseUrl: "https://broker.example",
       forwarding: {},
       expiresAt: Date.now() + 60_000,
-      sessionGrantOrigin: grantOrigin,
+      sessionGrantOrigin: "https://inspector.test",
     } as never);
     forwardingRefresh.mockClear();
     await runHarnessTurn(admit("forwarded-native") as never, "none");
-    expect(loggerSpy.error).not.toHaveBeenCalled();
-    expect(forwardingRefresh).toHaveBeenCalled();
-    expect(forwardingRefresh.mock.calls.at(-1)![3]).toEqual({ sessionStable: stable });
+    expect(loggerSpy.error).toHaveBeenCalledWith(
+      "[harness] turn failed",
+      expect.anything(),
+      expect.anything(),
+    );
+    expect(forwardingRefresh).not.toHaveBeenCalled();
   });
 });
 

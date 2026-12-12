@@ -356,6 +356,7 @@ export function HomeTab({
                 onSessionStart={handleSessionStart}
                 onResumeSession={handleResumeSession}
                 ready={Boolean(projectId)}
+                projectId={projectId}
               />
             </div>
           </div>
@@ -409,6 +410,7 @@ export function HomeTab({
                 onSessionStart={handleSessionStart}
                 onResumeSession={handleResumeSession}
                 ready={Boolean(projectId)}
+                projectId={projectId}
               />
             ) : null}
 

@@ -44,6 +44,7 @@ export function EventsActivity({
   hosted,
   notice,
   registryError,
+  subscriptionsUnavailable,
   subscriptionsLoading,
   busySubscriptionId,
   slotStates,
@@ -64,6 +65,7 @@ export function EventsActivity({
   hosted: boolean;
   notice: string | null;
   registryError: string | null;
+  subscriptionsUnavailable: boolean;
   subscriptionsLoading: boolean;
   busySubscriptionId: string | null;
   slotStates: Record<string, EventsSlotStateResponse>;
@@ -175,7 +177,7 @@ export function EventsActivity({
                 empty
               )
             ) : activeTab === "subscriptions" ? (
-              subscriptionsLoading ? (
+              subscriptionsUnavailable ? null : subscriptionsLoading ? (
                 <p className="text-xs text-muted-foreground">Loading…</p>
               ) : subscription ? (
                 <SubscriptionsPanel

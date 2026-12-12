@@ -167,7 +167,7 @@ export function useSuiteSettingsCommit() {
         toast.success(
           dropped.length === 0
             ? "Settings saved"
-            : `Settings saved, except ${dropped.join(" and ")} — this deployment does not support it yet`,
+            : `Settings saved, except ${dropped.join(" and ")}. This deployment does not support those settings yet.`,
         );
         return { status: "saved", revisionNumber: null, droppedKeys: dropped };
       } catch (error) {

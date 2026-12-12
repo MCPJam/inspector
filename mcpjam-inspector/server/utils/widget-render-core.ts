@@ -12,6 +12,7 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { CHROMIUM_INSTALL_HINT } from "./browser-rendering-setup.js";
 import type { MCPClientManager } from "@mcpjam/sdk";
 import {
   McpAppBrowserHarness,
@@ -27,8 +28,7 @@ import { hasUpstreamFailureEvidence } from "./hosted-connect-failure";
 import { markLocalRouteFailure } from "./hosted-route-failure";
 import { currentAppToolVisibility, findCurrentTool } from "./browser-harness/current-tool";
 
-/** Actionable hint surfaced when the harness reports `browser_unavailable`. */
-export const CHROMIUM_INSTALL_HINT = "npx playwright install chromium";
+export { CHROMIUM_INSTALL_HINT };
 
 export interface RenderWidgetForRequestParams {
   mcpClientManager: Pick<MCPClientManager, "listTools" | "readResource"> & {

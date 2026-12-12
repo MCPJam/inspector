@@ -1,3 +1,4 @@
+import { iterationFinishedAt } from "@/shared/eval-iteration-times";
 import {
   modelDisplayName,
   ModelDisplayNamesContext,
@@ -42,7 +43,7 @@ export function CompactIterationRow({
 }: IterationRowProps) {
   const availableModels = useContext(ModelDisplayNamesContext);
   const startedAt = iteration.startedAt ?? iteration.createdAt;
-  const completedAt = iteration.updatedAt ?? iteration.createdAt;
+  const completedAt = iterationFinishedAt(iteration);
   const durationMs =
     startedAt && completedAt ? Math.max(completedAt - startedAt, 0) : null;
   const isPending = iteration.result === "pending";

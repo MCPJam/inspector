@@ -1,11 +1,19 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { Hono } from "hono";
+import {
+  MCP_APPS_CHECK_IDS,
+  MCP_CHECK_IDS,
+  MCP_TASKS_CHECK_IDS,
+  MCP_TASKS_TOOL_CHECK_IDS,
+} from "@mcpjam/sdk";
 
 const {
+  runAppsConformanceMock,
   runProtocolConformanceMock,
   runTasksConformanceMock,
   startOAuthConformanceMock,
 } = vi.hoisted(() => ({
+  runAppsConformanceMock: vi.fn(),
   runProtocolConformanceMock: vi.fn(),
   runTasksConformanceMock: vi.fn(),
   startOAuthConformanceMock: vi.fn(),
@@ -13,6 +21,7 @@ const {
 
 vi.mock("../../shared/conformance", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../shared/conformance")>()),
+  runAppsConformance: runAppsConformanceMock,
   runProtocolConformance: runProtocolConformanceMock,
   runTasksConformance: runTasksConformanceMock,
   startOAuthConformance: startOAuthConformanceMock,
@@ -51,6 +60,41 @@ beforeEach(() => {
 });
 
 describe("POST /api/mcp/conformance/protocol probe tools", () => {
+  it("preserves special prompt argument keys through the SDK protocol run", async () => {
+    const promptArguments = JSON.parse(
+      '{"__proto__":"proto-value","$locale":"en-US","año":"hola"}',
+    );
+    const promptOverrides = {
+      "prompt-embedded-resource-uri-valid": {
+        promptName: " hello-prompt ",
+        arguments: promptArguments,
+      },
+    };
+    const res = await postProtocol({ promptOverrides });
+
+    expect(res.status).toBe(200);
+    expect(runProtocolConformanceMock).toHaveBeenCalledWith(
+      expect.objectContaining({ promptOverrides }),
+    );
+    const forwardedArguments =
+      runProtocolConformanceMock.mock.calls[0]?.[0]?.promptOverrides?.[
+        "prompt-embedded-resource-uri-valid"
+      ]?.arguments;
+    expect(forwardedArguments).toEqual(promptArguments);
+    if (!forwardedArguments || typeof forwardedArguments !== "object") {
+      throw new Error("Expected prompt arguments to be an object");
+    }
+    expect(Object.keys(forwardedArguments)).toEqual([
+      "__proto__",
+      "$locale",
+      "año",
+    ]);
+    expect(
+      Object.getOwnPropertyDescriptor(forwardedArguments, "__proto__")?.value,
+    ).toBe("proto-value");
+    expect(Object.getPrototypeOf(forwardedArguments)).toBe(Object.prototype);
+  });
+
   it("forwards the named probe tools to the protocol run", async () => {
     const res = await postProtocol({
       logProbe: {
@@ -59,7 +103,13 @@ describe("POST /api/mcp/conformance/protocol probe tools", () => {
         level: "info",
       },
       loggingCapabilityProbe: { toolName: "capability-logs" },
+      streamNotificationsProbe: { toolName: "stream-logs" },
+      missingNameHeaderErrorCodeProbe: { toolName: "hello" },
+      missingNameHeaderStatusProbe: { toolName: "hello" },
+      paramHeaderMismatchRejectedProbe: { toolName: "hello-region" },
       inputRequiredProbe: { toolName: "ask-user" },
+      serverRequestsProbe: { toolName: "s501-ask" },
+      inputRequestKeysProbe: { toolName: "s500-ask" },
       toolCallProbe: { toolName: "weather" },
     });
 
@@ -73,7 +123,13 @@ describe("POST /api/mcp/conformance/protocol probe tools", () => {
           level: "info",
         },
         loggingCapabilityProbe: { toolName: "capability-logs" },
+        streamNotificationsProbe: { toolName: "stream-logs" },
+        missingNameHeaderErrorCodeProbe: { toolName: "hello" },
+        missingNameHeaderStatusProbe: { toolName: "hello" },
+        paramHeaderMismatchRejectedProbe: { toolName: "hello-region" },
         inputRequiredProbe: { toolName: "ask-user" },
+        serverRequestsProbe: { toolName: "s501-ask" },
+        inputRequestKeysProbe: { toolName: "s500-ask" },
         toolCallProbe: { toolName: "weather" },
       }),
     );
@@ -107,6 +163,10 @@ describe("POST /api/mcp/conformance/protocol probe tools", () => {
     const input = runProtocolConformanceMock.mock.calls[0]![0];
     expect(input.logProbe).toBeUndefined();
     expect(input.loggingCapabilityProbe).toBeUndefined();
+    expect(input.streamNotificationsProbe).toBeUndefined();
+    expect(input.missingNameHeaderErrorCodeProbe).toBeUndefined();
+    expect(input.missingNameHeaderStatusProbe).toBeUndefined();
+    expect(input.paramHeaderMismatchRejectedProbe).toBeUndefined();
     expect(input.logLevelFilteringProbe).toBeUndefined();
     expect(input.inputRequiredProbe).toBeUndefined();
     expect(input.toolCallProbe).toBeUndefined();
@@ -158,6 +218,44 @@ describe("POST /api/mcp/conformance/protocol advice picks", () => {
   });
 });
 
+describe("POST /api/mcp/conformance check picks", () => {
+  const SUITES = [
+    ["protocol", MCP_CHECK_IDS, runProtocolConformanceMock],
+    ["apps", MCP_APPS_CHECK_IDS, runAppsConformanceMock],
+    ["tasks", MCP_TASKS_CHECK_IDS, runTasksConformanceMock],
+  ] as const;
+
+  function post(suite: string, body: Record<string, unknown>) {
+    return createTestApp().request(`/api/mcp/conformance/${suite}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ serverId: "test-server", ...body }),
+    });
+  }
+
+  beforeEach(() => {
+    for (const run of [runAppsConformanceMock, runTasksConformanceMock]) {
+      run.mockReset();
+      run.mockResolvedValue({ result: { checks: [] } });
+    }
+  });
+
+  it.each(SUITES)("%s runs any check the suite has", async (suite, ids, run) => {
+    const res = await post(suite, { checkIds: ids });
+    expect(res.status).toBe(200);
+    expect(run.mock.calls[0]?.[0].checkIds).toEqual(ids);
+  });
+
+  it.each(SUITES)(
+    "%s refuses a check id the suite does not have",
+    async (suite, _ids, run) => {
+      const res = await post(suite, { checkIds: ["no-such-check"] });
+      expect(res.status).toBe(400);
+      expect(run).not.toHaveBeenCalled();
+    },
+  );
+});
+
 describe("POST /api/mcp/conformance tasks and oauth advice picks", () => {
   function post(path: string, body: Record<string, unknown>) {
     return createTestApp().request(`/api/mcp/conformance/${path}`, {
@@ -191,6 +289,30 @@ describe("POST /api/mcp/conformance tasks and oauth advice picks", () => {
     expect(startOAuthConformanceMock.mock.calls[0]![0].readinessIds).toEqual(
       [],
     );
+  });
+
+  it("forwards the insufficient-scope tool and scope to the OAuth run", async () => {
+    const insufficientScopeProbe = {
+      toolName: "cancel_order",
+      scope: "orders:write",
+      arguments: { order_id: "ord_1" },
+    };
+    await post("oauth/start", {
+      callbackOrigin: "http://localhost:5173",
+      insufficientScopeProbe,
+    });
+    expect(
+      startOAuthConformanceMock.mock.calls[0]![0].insufficientScopeProbe,
+    ).toEqual(insufficientScopeProbe);
+  });
+
+  it("rejects an unknown field on the insufficient-scope probe", async () => {
+    const res = await post("oauth/start", {
+      callbackOrigin: "http://localhost:5173",
+      insufficientScopeProbe: { toolName: "cancel_order", extra: true },
+    });
+    expect(res.status).toBe(400);
+    expect(startOAuthConformanceMock).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -238,6 +360,17 @@ describe("POST /api/mcp/conformance/tasks task tool", () => {
       expect.objectContaining({ checkOverrides }),
     );
   });
+
+  it("forwards a tool for every Tasks check that calls one", async () => {
+    const checkOverrides = Object.fromEntries(
+      MCP_TASKS_TOOL_CHECK_IDS.map((id) => [id, { toolName: "job" }]),
+    );
+    expect((await postTasks({ checkOverrides })).status).toBe(200);
+    expect(runTasksConformanceMock).toHaveBeenCalledWith(
+      expect.objectContaining({ checkOverrides }),
+    );
+  });
+
   it.each([
     { unknown: { toolName: "job" } },
     { "tasks-invalid-task-id-rejected": { toolName: "job" } },
@@ -277,5 +410,48 @@ describe("POST /api/mcp/conformance/tasks task tool", () => {
     const res = await postTasks({ toolName: "long-job", ...body });
     expect(res.status).toBe(400);
     expect(runTasksConformanceMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/mcp/conformance/apps UI tool", () => {
+  const postApps = (body: Record<string, unknown>) =>
+    createTestApp().request("/api/mcp/conformance/apps", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ serverId: "test-server", ...body }),
+    });
+
+  beforeEach(() => {
+    runAppsConformanceMock.mockReset();
+    runAppsConformanceMock.mockResolvedValue({
+      result: { passed: true, checks: [] },
+    });
+  });
+
+  it("passes the named UI tool to the run as its tool call", async () => {
+    const res = await postApps({
+      uiToolResultProbe: { toolName: "show_chart", arguments: { range: "week" } },
+    });
+
+    expect(res.status).toBe(200);
+    expect(runAppsConformanceMock.mock.calls[0]?.[0]?.fixtures).toEqual({
+      toolCalls: [{ toolName: "show_chart", arguments: { range: "week" } }],
+    });
+  });
+
+  it("names no tool call when no UI tool is named", async () => {
+    const res = await postApps({});
+
+    expect(res.status).toBe(200);
+    expect(runAppsConformanceMock.mock.calls[0]?.[0]).not.toHaveProperty(
+      "fixtures",
+    );
+  });
+
+  it("rejects a UI tool pick with a blank name", async () => {
+    const res = await postApps({ uiToolResultProbe: { toolName: " " } });
+
+    expect(res.status).toBe(400);
+    expect(runAppsConformanceMock).not.toHaveBeenCalled();
   });
 });

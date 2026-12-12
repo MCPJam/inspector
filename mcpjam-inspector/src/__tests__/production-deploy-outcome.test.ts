@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
 import {
   buildDeploymentNotification,
@@ -74,6 +74,7 @@ function workflowRun(
       workflow_id: 41,
       run_attempt: 1,
       name,
+      display_title: name,
       event,
       head_branch: branch,
       head_repository: headRepository
@@ -124,6 +125,45 @@ describe("Inspector production deployment outcome notifications", () => {
     },
   );
 
+  it("classifies a versioned Release title from workflow metadata", async () => {
+    const event = workflowRun("Release 1.2.3");
+    const originalName = event.workflow_run.name;
+    const originalDisplayTitle = event.workflow_run.display_title;
+    const requests: URL[] = [];
+    const fetchImpl = async (input: URL | RequestInfo) => {
+      const url = new URL(input.toString());
+      requests.push(url);
+      return Response.json(
+        url.pathname.endsWith("/workflows/41")
+          ? {
+              id: 41,
+              name: "Release",
+              path: ".github/workflows/release.yml",
+            }
+          : {
+              total_count: 1,
+              jobs: [{ name: "shipped", conclusion: "failure" }],
+            },
+      );
+    };
+    const notification = await fetchDeploymentNotification(event, {
+      repository,
+      serverUrl,
+      apiUrl,
+      token: "test-token",
+      fetchImpl,
+    });
+    expect(notification).toMatchObject({ kind: "failed" });
+    expect(notification?.text).toContain("`shipped`");
+    expect("workflow" in event).toBe(false);
+    expect(event.workflow_run.name).toBe(originalName);
+    expect(event.workflow_run.display_title).toBe(originalDisplayTitle);
+    expect(requests.map((url) => url.pathname)).toEqual([
+      "/repos/MCPJam/inspector/actions/workflows/41",
+      "/repos/MCPJam/inspector/actions/runs/48392017/attempts/1/jobs",
+    ]);
+  });
+
   it("reports skipped direct production jobs when their gates passed", () => {
     const event = workflowRun("Deploy Webapp");
     const notification = build(event, ".github/workflows/deploy-webapp.yml", [
@@ -132,6 +172,27 @@ describe("Inspector production deployment outcome notifications", () => {
     expect(notification).toMatchObject({ kind: "skipped" });
     expect(notification?.text).toContain("`deploy` was skipped");
   });
+
+  it.each([
+    { steps: [{ name: "Deploy", conclusion: "success" }], kind: null },
+    { steps: [{ name: "Deploy", conclusion: "skipped" }], kind: "skipped" },
+    { steps: [{ name: "Deploy", conclusion: "failure" }], kind: "failed" },
+    { steps: [{ name: "Checkout", conclusion: "success" }], kind: "failed" },
+  ])(
+    "checks the Discord rollout step inside a green job ($kind)",
+    ({ steps, kind }) => {
+      const result = build(
+        workflowRun("Deploy Discord app", "push"),
+        ".github/workflows/deploy-discord-app.yml",
+        [{ name: "Deploy to Railway", conclusion: "success", steps }],
+      );
+      if (kind === null) expect(result).toBeNull();
+      else {
+        expect(result?.kind).toBe(kind);
+        expect(result?.text).toContain("`Deploy to Railway / Deploy`");
+      }
+    },
+  );
 
   it("does not report expected optional skips in Release runs", () => {
     const event = workflowRun("Release");
@@ -399,10 +460,175 @@ describe("Inspector production deployment outcome notifications", () => {
       "/repos/MCPJam/inspector/actions/workflows/41",
       "/repos/MCPJam/inspector/actions/runs/48392017/attempts/1/jobs",
     ]);
-    expect(requests[1]?.url.searchParams.get("per_page")).toBe("100");
+    expect(requests[1]?.url.searchParams.get("per_page")).toBe("30");
     expect(requests[0]?.init.headers).toMatchObject({
       authorization: "Bearer test-token",
     });
+  });
+
+  it.each([
+    {
+      field: "id",
+      metadata: {
+        id: 42,
+        name: "Release",
+        path: ".github/workflows/release.yml",
+      },
+    },
+    {
+      field: "name",
+      metadata: {
+        id: 41,
+        name: "Release 1.2.3",
+        path: ".github/workflows/release.yml",
+      },
+    },
+    {
+      field: "path",
+      metadata: {
+        id: 41,
+        name: "Release",
+        path: ".github/workflows/deploy-webapp.yml",
+      },
+    },
+  ])(
+    "rejects a workflow API $field mismatch before reading jobs",
+    async ({ metadata }) => {
+      const requests: URL[] = [];
+      const notification = await fetchDeploymentNotification(
+        workflowRun("Release 1.2.3"),
+        {
+          repository,
+          serverUrl,
+          apiUrl,
+          token: "test-token",
+          fetchImpl: async (input: URL | RequestInfo) => {
+            const url = new URL(input.toString());
+            requests.push(url);
+            return Response.json(
+              url.pathname.endsWith("/workflows/41")
+                ? metadata
+                : {
+                    total_count: 1,
+                    jobs: [{ name: "shipped", conclusion: "failure" }],
+                  },
+            );
+          },
+        },
+      );
+      expect(notification).toBeNull();
+      expect(requests.map((url) => url.pathname)).toEqual([
+        "/repos/MCPJam/inspector/actions/workflows/41",
+      ]);
+    },
+  );
+
+  it.each([
+    {
+      guard: "repository",
+      event: workflowRun(
+        "Release 1.2.3",
+        "workflow_dispatch",
+        "main",
+        "fork/inspector",
+      ),
+    },
+    {
+      guard: "head repository",
+      event: workflowRun(
+        "Release 1.2.3",
+        "workflow_dispatch",
+        "main",
+        repository,
+        "fork/inspector",
+      ),
+    },
+    {
+      guard: "branch",
+      event: workflowRun("Release 1.2.3", "workflow_dispatch", "feature"),
+    },
+    {
+      guard: "event",
+      event: workflowRun("Release 1.2.3", "schedule"),
+    },
+  ])("rejects an invalid $guard before metadata reads", async ({ event }) => {
+    const requests: URL[] = [];
+    const notification = await fetchDeploymentNotification(event, {
+      repository,
+      serverUrl,
+      apiUrl,
+      token: "test-token",
+      fetchImpl: async (input: URL | RequestInfo) => {
+        requests.push(new URL(input.toString()));
+        return Response.json({});
+      },
+    });
+    expect(notification).toBeNull();
+    expect(requests).toHaveLength(0);
+  });
+
+  it("recovers a transient gateway failure and reads the last job page", async () => {
+    vi.useFakeTimers();
+    try {
+      const pages: string[] = [];
+      const notificationPromise = fetchDeploymentNotification(
+        workflowRun("Deploy Webapp"),
+        {
+          repository,
+          serverUrl,
+          apiUrl,
+          token: "test-token",
+          fetchImpl: async (input: URL | RequestInfo) => {
+            const url = new URL(input.toString());
+            const page = url.searchParams.get("page");
+            if (!page)
+              return Response.json({
+                id: 41,
+                name: "Deploy Webapp",
+                path: ".github/workflows/deploy-webapp.yml",
+              });
+            pages.push(page);
+            if (pages.length === 1)
+              return new Response(null, { status: 502 });
+            const jobs =
+              page === "1"
+                ? Array.from({ length: 30 }, (_, i) => ({
+                    name: `build-${i}`,
+                    conclusion: "success",
+                  }))
+                : [{ name: "deploy", conclusion: "failure" }];
+            return Response.json({ total_count: 31, jobs });
+          },
+        },
+      );
+      await vi.runAllTimersAsync();
+      const notification = await notificationPromise;
+      expect(pages).toEqual(["1", "1", "2"]);
+      expect(notification?.kind).toBe("failed");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops when GitHub returns an empty page before its reported total", async () => {
+    await expect(
+      fetchDeploymentNotification(workflowRun("Deploy Webapp"), {
+        repository,
+        serverUrl,
+        apiUrl,
+        token: "test-token",
+        fetchImpl: async (input: URL | RequestInfo) =>
+          Response.json(
+            new URL(input.toString()).searchParams.has("page")
+              ? { total_count: 1, jobs: [] }
+              : {
+                  id: 41,
+                  name: "Deploy Webapp",
+                  path: ".github/workflows/deploy-webapp.yml",
+                },
+          ),
+      }),
+    ).rejects.toThrow("incomplete deployment job list");
   });
 
   it("combines prior jobs when a partial rerun omits them from the latest attempt", async () => {

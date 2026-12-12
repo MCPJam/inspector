@@ -179,8 +179,8 @@ function scrub(value: unknown): unknown {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
       if (k === "stageAnalyzerVersion") {
-        // Preserve immutable v11 payload fixtures while asserting the v12 producer.
-        expect(v).toBe(12);
+        // Preserve immutable v11 payload fixtures while asserting the v13 producer.
+        expect(v).toBe(13);
         out[k] = 11;
       } else if (k === "engineVersion") {
         expect(v).toEqual(expect.any(String));
