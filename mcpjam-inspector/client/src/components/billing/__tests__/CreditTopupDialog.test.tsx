@@ -517,7 +517,7 @@ it("routes Free organizations to Plans instead of checkout", async () => {
   ).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Compare plans" }));
   expect(onOpenChange).toHaveBeenCalledWith(false);
-  expect(navigateMock).toHaveBeenCalledWith("/organizations/org-1/plans");
+  expect(navigateMock).toHaveBeenCalledWith("/organizations/org-1/plans?billing_from=credit_topup");
   expect(startCheckoutMock).not.toHaveBeenCalled();
 });
 

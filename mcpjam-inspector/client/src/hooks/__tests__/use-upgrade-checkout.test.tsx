@@ -289,6 +289,14 @@ describe("useUpgradeCheckout", () => {
         "_blank",
         "noopener,noreferrer",
       );
+      expect(trackMock).toHaveBeenCalledWith(
+        "billing_handoff_succeeded",
+        expect.objectContaining({
+          entry_point: "evals",
+          billing_interval: "annual",
+          outcome: "checkout_handoff",
+        }),
+      );
       // The dialog closes here, unlike the same-tab path where the page is
       // already on its way out.
       expect(outcome!).toEqual({ redirected: true, shouldDismiss: true });
@@ -463,11 +471,20 @@ describe("useUpgradeCheckout", () => {
     );
 
     act(() => view.result.current.setInterval("monthly"));
+    expect(trackMock).not.toHaveBeenCalledWith(
+      "plan_limit_interval_selected",
+      expect.anything(),
+    );
+    billingState.planCatalog = planCatalog(["monthly", "annual"]);
+    view.rerender();
+    act(() => view.result.current.setInterval("annual"));
     expect(trackMock).toHaveBeenCalledWith(
       "plan_limit_interval_selected",
       expect.objectContaining({
         organization_id: "org-1",
-        billing_interval: "monthly",
+        entry_point: "evals",
+        previous_billing_interval: "monthly",
+        billing_interval: "annual",
       }),
     );
   });

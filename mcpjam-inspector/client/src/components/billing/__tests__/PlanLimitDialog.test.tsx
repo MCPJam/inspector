@@ -31,6 +31,8 @@ const {
     effectivePlan: "free" as string,
     canManageBilling: true,
     isLoadingPrices: false,
+    annualSupported: true,
+    monthlySupported: true,
   },
   recipientsState: {
     current: {
@@ -67,8 +69,8 @@ vi.mock("@/hooks/use-upgrade-checkout", async (importOriginal) => {
       annualPriceLabel: "$30",
       monthlyPriceLabel: "$38",
       annualDiscountPct: 21,
-      annualSupported: true,
-      monthlySupported: true,
+      annualSupported: upgradeState.annualSupported,
+      monthlySupported: upgradeState.monthlySupported,
       teamName: "Team",
       teamEvalIterations: 5000,
       currentPlan: upgradeState.currentPlan,
@@ -121,6 +123,8 @@ beforeEach(() => {
   upgradeState.effectivePlan = "free";
   upgradeState.canManageBilling = true;
   upgradeState.isLoadingPrices = false;
+  upgradeState.annualSupported = true;
+  upgradeState.monthlySupported = true;
   recipientsState.current = { recipients: [], isLoading: false };
   billingState.plan = "free";
   billingState.isLoading = false;
@@ -213,7 +217,7 @@ describe("PlanLimitDialog", () => {
     expect(description).not.toHaveTextContent(/reset at/i);
   });
 
-  it("reports one rich impression, even when the dialog rerenders", () => {
+  it("reports the wall before its priced interval when the catalog is already loaded", () => {
     openEvalLimit();
     const view = render(<PlanLimitDialog />);
 
@@ -222,6 +226,10 @@ describe("PlanLimitDialog", () => {
     const impressions = trackMock.mock.calls.filter(
       ([event]) => event === "plan_limit_dialog_shown",
     );
+    const wallEvents = trackMock.mock.calls
+      .map(([event]) => event)
+      .filter((event) => event === "plan_limit_dialog_shown" || event === "billing_interval_shown");
+    expect(wallEvents).toEqual(["plan_limit_dialog_shown", "billing_interval_shown"]);
     expect(impressions).toHaveLength(1);
     expect(impressions[0]?.[1]).toEqual(
       expect.objectContaining({
@@ -261,6 +269,20 @@ describe("PlanLimitDialog", () => {
     );
   });
 
+  it("reports the supported interval on a monthly-only catalog", () => {
+    upgradeState.annualSupported = false;
+    openEvalLimit();
+    render(<PlanLimitDialog />);
+
+    expect(trackMock).toHaveBeenCalledWith(
+      "plan_limit_dialog_shown",
+      expect.objectContaining({
+        billing_interval: "monthly",
+        annual_supported: false,
+      }),
+    );
+  });
+
   it("shows both prices at once, no toggle to discover", () => {
     openEvalLimit();
     render(<PlanLimitDialog />);
@@ -287,6 +309,29 @@ describe("PlanLimitDialog", () => {
     const cta = screen.getByTestId("upgrade-plan-cta");
     expect(cta).toBeDisabled();
     expect(cta).toHaveTextContent(/Loading prices/);
+  });
+
+  it("records the open wall immediately and the offered interval after prices load", () => {
+    upgradeState.isLoadingPrices = true;
+    openEvalLimit();
+    const view = render(<PlanLimitDialog />);
+    expect(trackMock).toHaveBeenCalledWith(
+      "plan_limit_dialog_shown",
+      expect.objectContaining({ billing_interval: null }),
+    );
+    expect(trackMock.mock.calls.some(([event]) => event === "billing_interval_shown")).toBe(false);
+
+    upgradeState.isLoadingPrices = false;
+    upgradeState.annualSupported = false;
+    view.rerender(<PlanLimitDialog />);
+    expect(trackMock).toHaveBeenCalledWith(
+      "billing_interval_shown",
+      expect.objectContaining({
+        billing_interval: "monthly",
+        entry_point: "evals",
+      }),
+    );
+    expect(trackMock.mock.calls.filter(([event]) => event === "plan_limit_dialog_shown")).toHaveLength(1);
   });
 
   it("selects an interval, then confirms with the upgrade button", async () => {

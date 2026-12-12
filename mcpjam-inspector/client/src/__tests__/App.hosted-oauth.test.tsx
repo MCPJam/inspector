@@ -3006,6 +3006,7 @@ describe("App hosted OAuth callback handling", () => {
       expect(mockOrganizationsTab).toHaveBeenCalled();
     });
     expect(window.location.pathname).toBe("/organizations/org-1/plans");
+    expect(window.location.search).toBe("?billing_from=pricing_deep_link");
 
     expect(
       mockOrganizationsTab.mock.calls.some(

@@ -4,6 +4,7 @@ import {
   clearUpgradeReturnToken,
   markUpgradeReturnWaited,
   readUpgradeReturnToken,
+  resolveUpgradeInterval,
   UPGRADE_RETURN_ORG_PARAM,
   UPGRADE_RETURN_ORIGIN_PARAM,
   UPGRADE_RETURN_PARAM,
@@ -274,6 +275,7 @@ function PlanLimitWall() {
   const limit = usePlanLimitDialogStore((s) => s.limit);
   const close = usePlanLimitDialogStore((s) => s.close);
   const impressionTrackedRef = useRef(false);
+  const intervalTrackedRef = useRef(false);
 
   const organizationId = limit?.organizationId ?? null;
   const upgrade = useUpgradeCheckout({
@@ -315,38 +317,62 @@ function PlanLimitWall() {
   useEffect(() => {
     if (!isOpen || !limit) {
       impressionTrackedRef.current = false;
+      intervalTrackedRef.current = false;
       return;
     }
-    if (upgrade.isLoadingBilling || isPricingV2 || impressionTrackedRef.current)
-      return;
-    if (showRequest && isLoadingRequestRecipients) return;
+    if (upgrade.isLoadingBilling || isPricingV2 || (showRequest && isLoadingRequestRecipients)) return;
 
-    impressionTrackedRef.current = true;
-    track("plan_limit_dialog_shown", {
-      location: "plan_limit_dialog",
-      organization_id: organizationId,
-      wall_kind: "eval_iterations",
-      limit_kind: limit.kind,
-      origin: limit.origin,
-      used: limit.used,
-      allowed: limit.allowed,
-      window_kind: limit.windowKind,
-      current_plan: upgrade.currentPlan,
-      effective_plan: upgrade.effectivePlan,
-      can_manage_billing: upgrade.canManageBilling,
-      audience: upgrade.canManageBilling ? "billing_manager" : "member",
-      primary_action: showUpgrade
-        ? "upgrade"
-        : showEnterprise
-          ? "enterprise"
-          : requestRecipients.length > 0
-            ? "request_owner"
-            : "none",
-      request_recipient_count: requestRecipients.length,
-      billing_interval: upgrade.interval,
-      annual_supported: upgrade.annualSupported,
-      monthly_supported: upgrade.monthlySupported,
-    });
+    const interval = showUpgrade && !upgrade.isLoadingPrices
+      ? resolveUpgradeInterval(
+          upgrade.interval,
+          upgrade.annualSupported,
+          upgrade.monthlySupported,
+        )
+      : null;
+    const pricing = {
+      billing_interval: interval,
+      annual_supported: upgrade.isLoadingPrices ? null : upgrade.annualSupported,
+      monthly_supported: upgrade.isLoadingPrices ? null : upgrade.monthlySupported,
+    };
+    if (!impressionTrackedRef.current) {
+      impressionTrackedRef.current = true;
+      track("plan_limit_dialog_shown", {
+        ...pricing,
+        location: "plan_limit_dialog",
+        organization_id: organizationId,
+        wall_kind: "eval_iterations",
+        entry_point: "evals",
+        limit_kind: limit.kind,
+        origin: limit.origin,
+        used: limit.used,
+        allowed: limit.allowed,
+        window_kind: limit.windowKind,
+        current_plan: upgrade.currentPlan,
+        effective_plan: upgrade.effectivePlan,
+        can_manage_billing: upgrade.canManageBilling,
+        audience: upgrade.canManageBilling ? "billing_manager" : "member",
+        primary_action: showUpgrade
+          ? "upgrade"
+          : showEnterprise
+            ? "enterprise"
+            : requestRecipients.length > 0
+              ? "request_owner"
+              : "none",
+        request_recipient_count: requestRecipients.length,
+      });
+    }
+    if (interval && !intervalTrackedRef.current) {
+      intervalTrackedRef.current = true;
+      track("billing_interval_shown", {
+        ...pricing,
+        location: "plan_limit_dialog",
+        organization_id: organizationId,
+        entry_point: "evals",
+        current_plan: upgrade.currentPlan,
+        effective_plan: upgrade.effectivePlan,
+        can_manage_billing: upgrade.canManageBilling,
+      });
+    }
   }, [
     isOpen,
     isLoadingRequestRecipients,
@@ -363,6 +389,7 @@ function PlanLimitWall() {
     upgrade.effectivePlan,
     upgrade.interval,
     upgrade.isLoadingBilling,
+    upgrade.isLoadingPrices,
     upgrade.monthlySupported,
   ]);
 
