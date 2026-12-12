@@ -37,6 +37,8 @@ function chatgptSite(options: {
   rowsDrawAfter?: number;
   /** What the add form says in place of its fields: a plan wall. */
   addFormText?: string;
+  /** What the add form says when it refuses Create, staying open. */
+  createRefused?: string;
   canChoose?: boolean;
 } = {}) {
   const installed = new Map(Object.entries(options.installed ?? {}));
@@ -44,6 +46,7 @@ function chatgptSite(options: {
   let open: string | undefined;
   let dialog: "addMenu" | "addForm" | "connect" | "delete" | undefined;
   let manageReads = 0;
+  let refused = "";
   const form = { name: "", url: "", trusted: false };
   const rowsShown = () => page === "manage" && manageReads > (options.rowsDrawAfter ?? 0);
   const shown = (selector: string): string | undefined => {
@@ -65,7 +68,7 @@ function chatgptSite(options: {
     if (selector === role("button", "Add")) return page === "plugins" ? "Add" : undefined;
     if (selector === role("menuitem", "Add custom MCP server")) return dialog === "addMenu" ? "Add custom MCP server" : undefined;
     if (selector === "role=dialog") {
-      if (dialog === "addForm") return options.addFormText ?? "Add custom MCP server";
+      if (dialog === "addForm") return options.addFormText ?? `Add custom MCP server\n${refused}`;
       return dialog && dialog !== "addMenu" ? dialog : undefined;
     }
     if (dialog === "addForm" && !options.addFormText) {
@@ -95,6 +98,7 @@ function chatgptSite(options: {
       else if (selector === role("button", "Add")) dialog = "addMenu";
       else if (selector === role("menuitem", "Add custom MCP server")) dialog = "addForm";
       else if (selector === UNTRUSTED) form.trusted = true;
+      else if (selector === CREATE && options.createRefused) refused = options.createRefused;
       else if (selector === CREATE) {
         installed.set(form.name, { url: form.url, connected: false });
         dialog = undefined;
@@ -185,6 +189,17 @@ describe("adding MCPJam's connector as a ChatGPT plugin", () => {
     });
     expect(clicked(foreign.driver)).not.toContain(DELETE);
     expect(foreign.installed.get(NAME)?.url).toBe("https://someone.example/server");
+  });
+
+  it("says a leftover plugin holds the name when ChatGPT won't create it, and what it says otherwise", async () => {
+    const taken = chatgptSite({ createRefused: "An app with this name already exists. Choose another name" });
+    await expect(ensureChatGptPlugin(taken.driver, CONNECTOR, ctx)).rejects.toMatchObject({
+      failure: { kind: "connector_failed", step: "connector", message: expect.stringContaining(`already has a plugin named ${NAME}`) },
+    });
+    const other = chatgptSite({ createRefused: "Server URL is invalid" });
+    await expect(ensureChatGptPlugin(other.driver, CONNECTOR, ctx)).rejects.toMatchObject({
+      failure: { kind: "page_changed", message: expect.stringContaining("It says: Server URL is invalid") },
+    });
   });
 
   it("stops at a plan wall in the add form", async () => {

@@ -149,7 +149,40 @@ async function createPlugin(driver: PageDriver, connector: RealUiConnector, ctx:
   await driver.click(create);
   // Leaving before the form goes can drop the plugin. ChatGPT can open the
   // new plugin's own dialog in its place, so only the form is waited out.
-  await waitUnlessBlocked(driver, async () => (await driver.readText(create)) === undefined, ctx, "ChatGPT to create the plugin");
+  try {
+    await waitUnlessBlocked(driver, async () => (await driver.readText(create)) === undefined, ctx, "ChatGPT to create the plugin");
+  } catch (error) {
+    if (error instanceof PageDriverError && error.code === "timeout") throw await formStuck(driver, connector.name);
+    throw error;
+  }
+}
+
+/** A line the add form shows when it refuses the server, as ChatGPT words it. */
+const FORM_PROBLEM = /\b(?:error|invalid|unable|couldn.t|can.t|cannot|failed|required|must|already exists|not (?:supported|allowed|reachable))\b/i;
+/**
+ * A plugin of this name that isn't installed: one whose connection was
+ * removed stays on /plugins as the account's own cloud plugin, which the
+ * Manage page doesn't list. It shows no server address, so MCPJam can't
+ * confirm it added it and leaves it to the person.
+ */
+const NAME_TAKEN = /already exists/i;
+
+/** Why the add form is still open, from what it shows: its own message, or the trust box. */
+async function formStuck(driver: PageDriver, name: string): Promise<RealUiError> {
+  const shown = ((await driver.readText(DIALOG)) ?? "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => FORM_PROBLEM.test(line) && !/^Only connect to MCP servers you trust/.test(line));
+  if (shown.some((line) => NAME_TAKEN.test(line))) {
+    return new RealUiError({
+      kind: "connector_failed",
+      step: "connector",
+      message: `ChatGPT already has a plugin named ${name} that MCPJam can't confirm it added. Delete it in ChatGPT (Plugins, then ${name}, More actions, Edit, More actions, Delete plugin), then run again.`,
+    });
+  }
+  const said = shown.length ? ` It says: ${shown.slice(0, 3).join(" ")}` : "";
+  const unticked = (await driver.readText(UNTRUSTED)) !== undefined ? " Its trust box is not ticked." : "";
+  return pageChanged("connector", `ChatGPT kept the add server form open.${said}${unticked} Check the form in ChatGPT, then run again.`);
 }
 
 /** Connects the plugin whose settings page is open; its Connect asks once more in a dialog. */
