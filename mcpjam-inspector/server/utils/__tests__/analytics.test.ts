@@ -42,8 +42,14 @@ import {
 function fakeContext(overrides: {
   requestLogContext?: Record<string, unknown>;
   guestId?: string;
+  // Defaults to a visitor who allowed analytics.
+  headers?: Record<string, string>;
 }): Context {
+  const headers = new Headers(
+    overrides.headers ?? { cookie: "mcpjam-analytics-consent=granted" },
+  );
   return {
+    req: { raw: { headers }, header: (name: string) => headers.get(name) ?? undefined },
     var: { requestLogContext: overrides.requestLogContext },
     get: (key: string) =>
       key === "guestId" ? (overrides.guestId ?? undefined) : undefined,
@@ -115,6 +121,35 @@ describe("captureServerEvent", () => {
   it("drops events with no resolvable actor instead of capturing anonymously", () => {
     captureServerEvent(fakeContext({}), "send_message_server");
     expect(captureMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a visitor who declined", { cookie: "mcpjam-analytics-consent=denied" }],
+    ["an unanswered visitor in the EU", { "cf-ipcountry": "DE" }],
+    ["an unanswered visitor from an unknown location", {}],
+  ])("sends nothing for %s", (_case, headers) => {
+    captureServerEvent(
+      fakeContext({
+        requestLogContext: { userExternalId: "user_01H00000000000000000000000" },
+        headers,
+      }),
+      "execute_tool_server",
+    );
+    expect(captureMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a visitor who allowed analytics in the EU", { cookie: "mcpjam-analytics-consent=granted", "cf-ipcountry": "DE" }],
+    ["an unanswered visitor where consent is not required", { "cf-ipcountry": "US" }],
+  ])("sends the event for %s", (_case, headers) => {
+    captureServerEvent(
+      fakeContext({
+        requestLogContext: { userExternalId: "user_01H00000000000000000000000" },
+        headers,
+      }),
+      "execute_tool_server",
+    );
+    expect(captureMock).toHaveBeenCalledTimes(1);
   });
 
   it.each(["VITE_DISABLE_POSTHOG_LOCAL"])(

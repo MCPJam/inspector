@@ -23,7 +23,10 @@ import { captureServerEvent, shutdownAnalytics } from "../analytics.js";
 function fakeContext(overrides: {
   requestLogContext?: Record<string, unknown>;
 }): Context {
+  // A visitor who allowed analytics; consent cases are in analytics.test.ts.
+  const headers = new Headers({ cookie: "mcpjam-analytics-consent=granted" });
   return {
+    req: { raw: { headers }, header: (name: string) => headers.get(name) ?? undefined },
     var: { requestLogContext: overrides.requestLogContext },
     get: () => undefined,
   } as unknown as Context;
