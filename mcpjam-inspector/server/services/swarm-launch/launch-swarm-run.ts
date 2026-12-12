@@ -94,6 +94,11 @@ export function isSwarmLaunchRefusal(
   return "error" in result.body;
 }
 
+/** A Reports OAuth launch is executed in the cloud and has no authority on the user's device. */
+function resolveSwarmLocalHarness(deps: SwarmLaunchDeps, ports: SwarmLaunchPorts, projectId: string) {
+  return deps.bindJourneyBearer ? { eligibleHarnessIds: [] } : ports.resolveLocalHarness(deps.bearerToken, projectId);
+}
+
 const refuse = (error: WebRouteError) => refusalOf<SwarmItemParams>(error);
 
 function toSwarmRefusal(
@@ -233,10 +238,7 @@ export async function launchSwarmRun(
   const { projectId, request } = input;
   const checked = checkRequest(request);
   if (checked instanceof WebRouteError) return toSwarmRefusal(refuse(checked));
-  const localHarness = await ports.resolveLocalHarness(
-    deps.bearerToken,
-    projectId,
-  );
+  const localHarness = await resolveSwarmLocalHarness(deps, ports, projectId);
   // Filled in only when this call plans the launch, not on a replay.
   let sponsoredInPreview: boolean | undefined;
   let planReply: Pick<SwarmLaunchReply, "plan" | "funding"> = {};
@@ -313,10 +315,7 @@ export async function resumeSwarmRun(
   ports: SwarmLaunchPorts = defaultSwarmLaunchPorts(),
 ): Promise<SwarmLaunchResult> {
   const { projectId, swarmRunId } = input;
-  const localHarness = await ports.resolveLocalHarness(
-    deps.bearerToken,
-    projectId,
-  );
+  const localHarness = await resolveSwarmLocalHarness(deps, ports, projectId);
   const outcome = await resumeRunGroup({
     adapter: swarmLaunchAdapter({ projectId, deps, ports, localHarness }),
     projectId,

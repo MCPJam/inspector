@@ -220,6 +220,26 @@ describe("ReportSections", () => {
     );
   });
 
+  it("shows the available evidence and missing fix on sparse findings", () => {
+    const report = acmeNotesReport();
+    report.findings = report.findings.map((finding, index) => ({
+      ...finding,
+      observed: " ",
+      summary: index === 0 ? "The session never called the tool." : "",
+      fix: "",
+    }));
+    renderDocument(report);
+    const findings = screen.getAllByTestId("report-finding");
+    const observations = screen.getAllByTestId("unified-finding-observed");
+    expect(observations.map((observation) => observation.textContent)).toEqual([
+      "The session never called the tool.",
+      "This finding has no recorded observation.",
+    ]);
+    for (const finding of findings) {
+      expect(finding).toHaveTextContent("This finding has no suggested fix.");
+    }
+  });
+
   it("opens a finding's session from its details", () => {
     renderDocument();
     const [first] = screen.getAllByTestId("report-finding");

@@ -169,6 +169,33 @@ describe("Input Requests Listed While Waiting For Input", () => {
     expect(check.error?.message).toContain("did not ask for input or finish");
   });
 
+  it("warns with the poll's error when a read fails before the task asks for input", async () => {
+    const phases: TaskPhase[] = [
+      { status: "working", ttlMs: 60_000, pollIntervalMs: 5, polls: 2 },
+      // A status the client refuses, so the poll stops with an error here.
+      { status: "working", pollIntervalMs: 5, extra: { status: "bogus" } },
+      ...quickPhases(),
+    ];
+    const check = await run(await serve(phases));
+    expect(grade(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain(
+      "polling task ext-task-1 failed before it asked for input or finished"
+    );
+    expect(check.error?.message).not.toContain("within");
+  });
+
+  it("warns with the real error when the tool call fails", async () => {
+    // A CreateTaskResult with no `resultType` cannot be decoded, so the call
+    // throws. A call that threw is not a plain result.
+    const url = await serve(quickPhases(), {
+      misbehave: { omitCreateResultType: true },
+    });
+    const check = await run(url);
+    expect(grade(check)).toBe("could-not-run");
+    expect(check.error?.message).toContain("failed");
+    expect(check.error?.message).not.toContain("plain result");
+  });
+
   it("fails together with tasks-status-payload-shape, which reads the same answers", async () => {
     const result = await runSuite(await serve(waits({})), {
       checkIds: ["tasks-status-payload-shape", ID],
@@ -196,15 +223,23 @@ describe("Input Requests Listed While Waiting For Input", () => {
       },
       ...quickPhases(),
     ];
-    const result = await runSuite(await serve(phases), {
-      checkIds: ["tasks-update-ack-shape", ID],
+    const fixture = await serveExtensionTasksFixture({
+      tools: { [TASK_TOOL_NAME]: taskTool(phases) },
+    });
+    closers.push(() => fixture.close());
+    // The check must see the task the run answers. `tasks-inline-result`
+    // uses input, so it shares this check's task and the run answers it.
+    // `tasks-update-ack-shape` with answers gets a task of its own.
+    const result = await runSuite(fixture.url, {
+      checkIds: ["tasks-inline-result", ID],
       inputResponses: { name: { action: "accept", content: { name: "Ada" } } },
     });
-    const grades = Object.fromEntries(
-      result.checks.map((entry) => [entry.id, grade(entry)])
-    );
-    expect(grades[ID]).toBe("passed");
-    expect(grades["tasks-update-ack-shape"]).toBe("passed");
+    expect(
+      Object.fromEntries(result.checks.map((entry) => [entry.id, grade(entry)]))
+    ).toEqual({ [ID]: "passed", "tasks-inline-result": "passed" });
+    expect(fixture.tasks().map((task) => task.answeredKeys)).toEqual([
+      ["name"],
+    ]);
   });
 
   it("skips on the 2025-11-25 tasks wire", async () => {

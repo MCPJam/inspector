@@ -184,6 +184,16 @@ test("continue approves goals_review with the goals it is given", async () => {
   });
 });
 
+test("continue saves a selection and approves the named planning revision", async () => {
+  const requests = stubFetch();
+  const scope = { goals: { personaIds: [], goalIds: [], hostIds: [], sessionsPerGoal: 1 } };
+  const args = ["--report", "report-1", "--step", "goals_review"];
+  await run("continue", [...args, "--action", "save", "--planning-revision", "0", "--planning", JSON.stringify(scope)]);
+  assert.deepEqual(requests.at(-1)?.body, { step: "goals_review", action: "save", expectedPlanningRevision: 0, planning: scope });
+  await run("continue", [...args, "--action", "approve", "--planning-revision", "1", "--test-account", "no"]);
+  assert.deepEqual(requests.at(-1)?.body, { step: "goals_review", action: "approve", expectedPlanningRevision: 1, testAccount: false });
+});
+
 test("continue refuses a malformed edit and one its step doesn't take, before any request", async () => {
   const requests = stubFetch();
   const goals = {

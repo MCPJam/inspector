@@ -92,6 +92,18 @@ describe("owned private MRTR browser driver", () => {
     expect(ack).toHaveBeenCalledWith("disposable-continuation");
     expect(useHostedMrtrStore.getState().rounds).toHaveLength(0);
   });
+  it("stamps each round with the operation's client profile", async () => {
+    const controller = new AbortController();
+    const result = driveOwnedPluginMrtr(pending(), {
+      signal: controller.signal,
+      submit: vi.fn(),
+      cancel: vi.fn(async () => {}),
+      hostProfile: "codex",
+    });
+    expect(useHostedMrtrStore.getState().rounds[0]?.hostProfile).toBe("codex");
+    controller.abort();
+    await expect(result).rejects.toThrow("owner closed");
+  });
   it("aborts uploads and refuses a late actor-owned delivery", async () => {
     let done!: (value: unknown) => void;
     upload.mockImplementation(

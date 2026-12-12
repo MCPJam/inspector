@@ -6,7 +6,7 @@ icon: "plug"
 
 Connect your agent to your MCPJam account.
 
-- **Access:** Projects, saved servers, and evals.
+- **Access:** Projects, saved servers, evals, goals, and swarms.
 - **Client support:** Remote MCP over Streamable HTTP with OAuth sign-in.
 - **Setup:** No MCPJam installation or API key required.
 
@@ -192,21 +192,18 @@ actions. Do not assume every client will prompt before running them.
 
 ## Costs
 
-Most tools are free to call. These spend your organization's MCPJam credits,
-or the model-provider keys your organization configured, and their
-descriptions say so:
+Most tools are free to call. Only the tools below spend your organization's MCPJam credits (or its configured model-provider keys), and their descriptions say so:
 
 | Tool | Spends on |
 | --- | --- |
 | `run_eval_suite`, `run_eval_case` | Model calls for every iteration of every case |
 | `request_eval_run_judge`, `backtest_eval_run_judge` | LLM-as-judge grading |
+| `launch_goal_run`, `launch_swarm_run`, `resume_swarm_run` | Model calls for every session in the goal or swarm run |
+| `request_swarm_run_judge` | LLM-as-judge grading for each queued swarm session |
+| `import_eval_cases` | AI authoring of eval cases from a markdown, JSON, or CSV document |
 | `send_chat_message` | Each Playground message |
 
-These are included with MCPJam and are not charged to you, but they count
-against per-minute and daily usage limits: `generate_eval_cases` and
-`import_eval_cases`. A tool that hits a limit is refused with `RATE_LIMITED`
-and the time it can be called again.
-Adding credits does not lift these limits.
+`generate_eval_cases` is included with MCPJam and is not charged to you, but it counts against per-minute and daily usage limits. Adding credits does not lift these limits. See [Usage limits](/hosted/overview#usage-limits), [Out of MCPJam credits](/troubleshooting/error-codes#out-of-mcpjam-credits), and [Public API rate limits](/reference/public-api#rate-limits) for billing limits and refusal handling.
 
 ## Examples
 
@@ -267,12 +264,19 @@ using.
 match anything your account can see. Project tools default to your most
 recently updated project, so name the project when you have several.
 
-**`403 FORBIDDEN`.** Your role or plan does not allow that action, or the
-feature is not enabled for your account. A refusal for a feature carries
-`details.code: "FEATURE_UNAVAILABLE"` and names the feature.
+**`403 FORBIDDEN`.** Your role or plan does not allow that action, the feature
+is not enabled (`details.code: "FEATURE_UNAVAILABLE"`), or your organization
+could not cover a required platform fee (`details.reason: "PLATFORM_FEE_REQUIRED"`
+— out of credits, locked wallet, or transient `holds_committed`). The MCP tool
+error surfaces the required step as text; calling `/api/v1` directly returns
+the structured `recovery` object in JSON (see
+[Out of MCPJam credits](/troubleshooting/error-codes#out-of-mcpjam-credits)).
 
-**`RATE_LIMITED`.** A usage limit was reached. The error says when the tool can
-be called again.
+**`RATE_LIMITED`.** Either a per-minute/daily usage limit (which says when the
+tool can be called again) or an organization spend-budget limit
+(`details.reason: "ORGANIZATION_SPEND_BUDGET_REACHED"`). Spend-budget refusals
+are not retryable and omit `Retry-After`; follow the step in the error message
+(see [Out of MCPJam credits](/troubleshooting/error-codes#out-of-mcpjam-credits)).
 
 **`TARGET_REQUIRED` from `run_eval_suite`.** The suite is attached to several
 environments or clients. The error lists them; tell your agent which one to run.

@@ -2743,6 +2743,34 @@ A turn whose spans could not be read reports `spansUnavailable: true` rather tha
 | `--no-spans` | Per-turn summaries without span payloads |
 | `--project <id-or-name>` | Optional project scope |
 
+### `cloud sessions tool-errors`
+
+Group the failed tool calls of a swarm run or an eval run by client, server, tool, failure stage, and cause, with one example call per group. Open an example's session with `mcpjam cloud sessions trace --session <sessionId>` (using `example.sessionId` from any group; this works for both swarm sessions and eval-run iterations). Backed by [Get a run's tool errors](/api-reference/chat-sessions/get-a-runs-tool-errors).
+
+Reads every page (up to 200 sessions or eval iterations per page) and merges them by default. When merging multiple pages, if any page omits groups past its 200-group cap (`groupsOmitted > 0`), `countsExact` is `false` and the merged counts are lower bounds.
+
+Output JSON includes `{ project, pages, run, groups, groupsOmitted, countsExact, coverage, nextCursor? }`, where each item in `groups` carries `example.sessionId`.
+
+```bash
+# Merge all pages for a swarm run
+mcpjam cloud sessions tool-errors --swarm-run <swarmRunId> --project <id-or-name>
+
+# Read a single page of 50 eval iterations from a cursor
+mcpjam cloud sessions tool-errors --eval-run <evalRunId> --session-limit 50 --cursor <cursor> --single-page --project <id-or-name>
+
+# Inspect an example session from the output
+mcpjam cloud sessions trace --session <exampleSessionId> --project <id-or-name>
+```
+
+| Flag | Description |
+|------|-------------|
+| `--swarm-run <swarmRunId>` | Read the sessions of this swarm run. Mutually exclusive with `--eval-run`; exactly one is required. |
+| `--eval-run <evalRunId>` | Read the iterations of this eval run. Mutually exclusive with `--swarm-run`; exactly one is required. |
+| `--session-limit <n>` | Sessions (or eval iterations for `--eval-run`) to read per page (1–200, default 200) |
+| `--cursor <cursor>` | Start from this page's `nextCursor` (merges all remaining pages unless `--single-page` is also passed) |
+| `--single-page` | Print one page (counts cover only that page's sessions, so `countsExact` is `true` for that page) and its `nextCursor` |
+| `--project <id-or-name>` | Project name or ID (defaults to the most recently updated project) |
+
 ### `cloud feedback`
 
 Tell the MCPJam team about MCPJam itself: a bug, a missing capability, something confusing, or a docs gap.

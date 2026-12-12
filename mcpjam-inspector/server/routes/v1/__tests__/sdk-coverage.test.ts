@@ -102,6 +102,8 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
   "get /models": "listModels",
   "get /organizations": "listOrganizations",
   "get /me/features": "getMyFeatures",
+  "get /report-preferences": "getReportPreferences",
+  "patch /report-preferences": "updateReportPreferences",
   "get /chat-sessions": "listChatSessions",
 
   // Registry (directory + curated cards)
@@ -532,6 +534,9 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
   "post /projects/{projectId}/journey-findings/{findingId}/undismiss":
     "undismissSwarmFinding",
   // Evaluation reports (beta).
+  "get /report-event-status": "getReportEventStatus",
+  "post /projects/{projectId}/reports/{reportId}/event-subscriptions": "subscribeReportEvents",
+  "post /projects/{projectId}/reports/{reportId}/event-subscriptions/unsubscribe": "unsubscribeReportEvents",
   "post /projects/{projectId}/reports": "createReport",
   "get /projects/{projectId}/reports": "listReports",
   "get /projects/{projectId}/reports/{reportId}": "getReport",

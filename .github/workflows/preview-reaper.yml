@@ -6,8 +6,10 @@ name: Preview reaper
 # `pull_request` workflow for a PR with a merge conflict, bulk closes drop
 # runs, and a close run can fail, be cancelled, or be followed by an upsert
 # that recreates the environment. Each missed close left a full inspector
-# running indefinitely. See .github/scripts/reap-preview-envs.sh for the
-# safety rules.
+# running indefinitely. It also reaps any preview older than
+# PREVIEW_MAX_AGE_DAYS (default 7) while its PR is still open, so a long-open
+# PR no longer keeps a public preview of old code running. See
+# .github/scripts/reap-preview-envs.sh for the safety rules.
 
 on:
   schedule:
@@ -53,4 +55,5 @@ jobs:
           # default to a dry run.
           DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
           MAX_DELETIONS: ${{ inputs.max_deletions || 50 }}
+          MAX_AGE_DAYS: ${{ vars.PREVIEW_MAX_AGE_DAYS || 7 }}
         run: .github/scripts/reap-preview-envs.sh

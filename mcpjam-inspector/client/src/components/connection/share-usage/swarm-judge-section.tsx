@@ -5,6 +5,7 @@ import { ErrorCard } from "@/components/ui/error-card";
 import { formatScore, JudgeVerdictCard } from "@/components/shared/session-quality/judge-presentation";
 import type { SharedChatThread } from "@/hooks/useSharedChatThreads";
 import { useSwarmJudgeRequest } from "./use-swarm-judge";
+import { swarmJudgeDisplayReason } from "./swarm-judge-display-reason";
 import { SwarmJudgeFindings, swarmJudgeFailureMessage, useSwarmJudgeFindings } from "./swarm-judge-findings";
 
 /**
@@ -68,7 +69,11 @@ export function SwarmJudgeSection({
     typeof goalScore.score === "number" &&
     Number.isFinite(goalScore.score) &&
     typeof goalScore.passed === "boolean"
-      ? { score: goalScore.score, passed: goalScore.passed, reason: goalScore.reason }
+      ? {
+          score: goalScore.score,
+          passed: goalScore.passed,
+          reason: swarmJudgeDisplayReason(goalScore.reason),
+        }
       : null;
   const details = (
     <>

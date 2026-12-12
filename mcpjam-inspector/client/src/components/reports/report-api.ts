@@ -10,6 +10,10 @@
  * to the fields the screens read. Optional fields are ones a later backend
  * slice adds; the screens work without them.
  */
+import type {
+  PlatformReportPlanning,
+  PlatformReportPlanningDraft,
+} from "@mcpjam/sdk/platform";
 import { useMemo } from "react";
 import { useConvexAuth, useQuery } from "convex/react";
 import { makeFunctionReference } from "convex/server";
@@ -132,6 +136,8 @@ export type ReportProposals = {
 
 /** One report, as `reports:get` returns it. */
 export type ReportView = ReportSummary & {
+  planningRevision?: number;
+  planning?: PlatformReportPlanning | null;
   history: { step: ReportStep; at: number }[];
   approvals: {
     step: ReportCheckpoint;
@@ -401,6 +407,9 @@ export type GoalsBody = {
 
 /** Names the step it answers, so a stale page's call is refused. */
 export type ContinueReportBody =
+  | { step: "inventory_review" | "goals_review"; action: "save"; expectedPlanningRevision: number; planning: PlatformReportPlanningDraft }
+  | { step: "inventory_review"; action: "approve"; expectedPlanningRevision: number }
+  | { step: "goals_review"; action: "approve"; expectedPlanningRevision: number; testAccount: boolean }
   | {
       step: "inventory_review";
       action: "approve";

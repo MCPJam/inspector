@@ -68,6 +68,8 @@ describe("resolveHostLogoByName", () => {
       "claude-code-desktop",
     );
     expect(resolveHostStyleByName("Claude Code Web")).toBe("claude-code-web");
+    expect(resolveHostStyleByName("Claude iOS")).toBe("claude-ios");
+    expect(resolveHostStyleByName("Claude Android")).toBe("claude-android");
     expect(resolveHostStyleByName("ChatGPT Desktop")).toBe("chatgpt-desktop");
     expect(resolveHostStyleByName("ChatGPT Work")).toBe("chatgpt-work");
     expect(resolveHostStyleByName("ChatGPT Work Desktop")).toBe(

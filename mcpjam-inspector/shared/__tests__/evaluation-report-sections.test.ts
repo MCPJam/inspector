@@ -191,6 +191,34 @@ describe("evaluation report sections", () => {
     });
   });
 
+  it.each([
+    [
+      "The features couldn’t be listed from the pages read.",
+      "Write the inventory by hand, with a source link for each feature.",
+    ],
+    [
+      "Some searches failed or pages couldn’t be read.",
+      "Add any missing features by hand, with a source link for each.",
+    ],
+  ])("keeps the recorded coverage result: %s", (reason, prompt) => {
+    const coverage = filled(acmeNotesReport().coverage);
+    coverage.note = `${reason} ${prompt}`;
+    const prose = coverageProse(coverage);
+    expect(prose).toContain(reason);
+    expect(prose).not.toContain(prompt);
+    expect(prose).toContain("The inventory lists 2 features");
+    expect(coverage.note).toBe(`${reason} ${prompt}`);
+  });
+
+  it("reports a hand-written inventory and the recorded reason for it", () => {
+    const coverage = filled(acmeNotesReport().coverage);
+    coverage.outcome = "by_hand";
+    coverage.note = "The search didn’t read any pages.";
+    expect(coverageProse(coverage)).toContain(
+      "A reviewer wrote the inventory by hand. The search didn’t read any pages.",
+    );
+  });
+
   it("describes coverage, conformance, the revision and the test data", () => {
     const report = acmeNotesReport();
     expect(coverageProse(filled(report.coverage))).toBe(

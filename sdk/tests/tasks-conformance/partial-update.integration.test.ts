@@ -27,6 +27,7 @@ import {
 const ID = "tasks-partial-update-keeps-unanswered" as MCPTasksCheckId;
 const NAME = { name: { action: "accept", content: { name: "Ada" } } };
 const CITY = { city: { action: "accept", content: { city: "Lima" } } };
+const ZIP = { zip: { action: "accept", content: { city: "02139" } } };
 
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -41,6 +42,15 @@ const WORKING: TaskPhase = {
 const DONE: TaskPhase = {
   status: "completed",
   result: { content: [{ type: "text", text: "done" }], isError: false },
+};
+/**
+ * A read that still lists `name` after it was answered. The fixture drops
+ * answered keys from `inputRequests`, so `extra` puts both back.
+ */
+const STALE: TaskPhase = {
+  status: "input_required",
+  inputRequests: {},
+  extra: { inputRequests: PARTIAL_INPUT_REQUESTS },
 };
 /** Asks for `name` and `city`, then shows `after` once `name` is answered. */
 function asksTwo(...after: TaskPhase[]): TaskPhase[] {
@@ -142,9 +152,7 @@ describe("tasks-partial-update-keeps-unanswered", () => {
     });
   });
 
-  it("passes when the answered key is still listed beside the unanswered one", async () => {
-    // The acknowledgement is eventually consistent: a read may still show the
-    // request that was just answered.
+  it("passes when another key is listed beside the unanswered one", async () => {
     const fixture = await serve(
       asksTwo({
         status: "input_required",
@@ -155,6 +163,92 @@ describe("tasks-partial-update-keeps-unanswered", () => {
       })
     );
     expect((await grade(fixture.url)).status).toBe("passed");
+  });
+
+  it("waits out reads that still list the answered key, then grades the next one", async () => {
+    // The acknowledgement is eventually consistent (tasks.md:377): a read may
+    // still show the request that was just answered. That read is not one
+    // taken after the answer.
+    const fixture = await serve(
+      asksTwo(
+        { ...STALE, polls: 3 },
+        { status: "input_required", inputRequests: PARTIAL_INPUT_REQUESTS }
+      )
+    );
+    const entry = await grade(fixture.url);
+    expect([entry.status, entry.error?.message]).toEqual(["passed", undefined]);
+    expect(entry.details).toMatchObject({
+      answered: ["name"],
+      listed: ["city"],
+    });
+    expect(updates(fixture)).toEqual([["name"]]);
+  });
+
+  it("fails when the unanswered key is gone once the answer shows", async () => {
+    // Before, the poll stopped on the stale reads and passed them.
+    const fixture = await serve(
+      asksTwo(
+        { ...STALE, polls: 3 },
+        { status: "input_required", inputRequests: {} }
+      )
+    );
+    const entry = await grade(fixture.url);
+    expect(entry.status).toBe("failed");
+    expect(entry.details).toMatchObject({ missing: ["city"], listed: [] });
+  });
+
+  it("could not run when the answered key is still listed at the polling deadline", async () => {
+    const fixture = await serve(asksTwo(STALE));
+    const entry = await grade(fixture.url, { pollTimeoutMs: 1_000 });
+    expect([entry.status, entry.skipReason]).toEqual([
+      "skipped",
+      "could-not-run",
+    ]);
+    expect(entry.error?.message).toContain(
+      'The server kept requesting "name", which this run already answered, until the polling deadline'
+    );
+    expect(entry.details).toMatchObject({ stale: ["name"] });
+    expect(entry.details).not.toHaveProperty("missingInput");
+    // The answer is sent once, not again on every stale read.
+    expect(updates(fixture)).toEqual([["name"]]);
+  });
+
+  it("keeps a key answered by an earlier update when a later ack is bad", async () => {
+    // A bad ack makes the later update the run's `inputLeg`; `name` was still
+    // answered by the first one.
+    const fixture = await serve(
+      [
+        WORKING,
+        {
+          status: "input_required",
+          inputRequests: PARTIAL_INPUT_REQUESTS,
+          awaitInputKeys: ["name"],
+        },
+        {
+          status: "input_required",
+          inputRequests: {
+            city: PARTIAL_INPUT_REQUESTS.city,
+            zip: PARTIAL_INPUT_REQUESTS.city,
+          },
+          awaitInputKeys: ["zip"],
+        },
+        {
+          status: "input_required",
+          inputRequests: { city: PARTIAL_INPUT_REQUESTS.city },
+        },
+      ],
+      { misbehave: { updateAckExtras: { status: "working" } } }
+    );
+    const entry = await grade(fixture.url, {
+      inputResponses: { ...NAME, ...ZIP },
+    });
+    expect([entry.status, entry.error?.message]).toEqual(["passed", undefined]);
+    expect(entry.details).toMatchObject({
+      answered: ["name", "zip"],
+      unanswered: ["city"],
+      listed: ["city"],
+    });
+    expect(updates(fixture)).toEqual([["name"], ["zip"]]);
   });
 
   it("S1: skips a task that asks for one input only", async () => {
@@ -187,6 +281,42 @@ describe("tasks-partial-update-keeps-unanswered", () => {
     expect(entry.error?.message).toContain(
       "The server refused the partial tasks/update (-32602"
     );
+  });
+
+  it.each([
+    ["HTTP 500", "http-500", {}],
+    ["no answer at all", "no-answer", { timeout: 1_000 }],
+  ] as const)(
+    "could not run, and is no refusal, when tasks/update gets %s",
+    async (_label, failure, overrides) => {
+      // No JSON-RPC error came back, so the server did not refuse anything.
+      const fixture = await serve(asksTwo(), {
+        misbehave: { updateTransportFailure: failure },
+      });
+      const entry = await grade(fixture.url, overrides);
+      expect([entry.status, entry.skipReason]).toEqual([
+        "skipped",
+        "could-not-run",
+      ]);
+      expect(entry.error?.message).toContain(
+        "The partial tasks/update got no answer from the server"
+      );
+      expect(entry.error?.message).not.toContain("refused");
+      expect(updates(fixture)).toEqual([["name"]]);
+    }
+  );
+
+  it("could not run, and is no skip, when the first read of the task fails", async () => {
+    const fixture = await serve(asksTwo(), {
+      misbehave: { firstGetErrorCode: -32603 },
+    });
+    const entry = await grade(fixture.url);
+    expect([entry.status, entry.skipReason]).toEqual([
+      "skipped",
+      "could-not-run",
+    ]);
+    expect(entry.error?.message).toContain("polling task");
+    expect(entry.error?.message).not.toContain("never reported");
   });
 
   it("skips when the task stops waiting after the partial answer", async () => {

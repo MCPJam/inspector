@@ -278,6 +278,19 @@ describe("group report aggregation", () => {
       `Unknown MCP Tasks check: ${id}`
     );
   });
+  it("puts the partial-update check on the shared task when it has no answers", () => {
+    // With no answers it can only skip, so a task of its own would call the
+    // tool again for nothing.
+    const id = "tasks-partial-update-keeps-unanswered";
+    const groups = planTasksConformance({
+      newChecks: true,
+      toolName: "job",
+      checkIds: ["tasks-ttl-shape", "tasks-update-ack-shape", id],
+    });
+    expect(groups.map((group) => group.checkIds)).toEqual([
+      ["tasks-ttl-shape", "tasks-update-ack-shape", id],
+    ]);
+  });
   it("gives the listen check its own task", () => {
     const id = "tasks-listen-no-progress-or-log";
     const groups = planTasksConformance({

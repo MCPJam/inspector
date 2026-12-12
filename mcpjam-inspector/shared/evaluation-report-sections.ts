@@ -355,15 +355,25 @@ export function sessionFlow(report: EvaluationReport): ReportFlow {
 
 type Coverage = NonNullable<EvaluationReport["coverage"]>;
 
+// Existing snapshots can include the inventory editor's next step after the search result.
+const INVENTORY_REVIEW_PROMPTS = [
+  "Write the inventory by hand, with a source link for each feature.",
+  "Add any missing features by hand, with a source link for each.",
+];
+
 export function coverageProse(coverage: Coverage): string {
   const read = coverage.sources.filter((s) => s.status === "read").length;
   const mcp = coverage.features.filter((f) => f.surface === "mcp");
   const tested = mcp.filter((f) => f.tested).length;
+  const note = coverage.note?.trim() ?? "";
+  const prompt = INVENTORY_REVIEW_PROMPTS.find(
+    (value) => note === value || note.endsWith(` ${value}`),
+  );
   return [
     coverage.outcome === "by_hand"
-      ? "The coverage search couldn't run, so a reviewer wrote the inventory."
+      ? "A reviewer wrote the inventory by hand."
       : `The coverage search read ${read} of ${plural(coverage.sources.length, "page")}.`,
-    coverage.note?.trim() ?? "",
+    prompt ? note.slice(0, -prompt.length).trimEnd() : note,
     `The inventory lists ${plural(coverage.features.length, "feature")}, ${mcp.length} on the MCP server; the swarm tested ${tested} of those.`,
   ]
     .filter(Boolean)

@@ -1,6 +1,8 @@
 import { needsSetupDetails } from "../conformance-input.js";
 import type { TaskCheckContext } from "./check-context.js";
 import { TERMINAL_STATUSES } from "./evidence.js";
+import type { InputRequiredLeg } from "./evidence.js";
+import { followTask } from "./observed-task-states.js";
 import {
   couldNotRun,
   errorMessage,
@@ -10,11 +12,7 @@ import {
   passed,
 } from "./metadata.js";
 import { canonical } from "./plan.js";
-import {
-  taskCheckUsesInput,
-  type MCPTasksCheckId,
-  type MCPTasksCheckResult,
-} from "./types.js";
+import type { MCPTasksCheckId, MCPTasksCheckResult } from "./types.js";
 
 /**
  * The input request key checks (tasks.md, Task Update Requests): "Each request
@@ -47,6 +45,25 @@ export type InputKeyEvent =
   | { kind: "read"; status: unknown; requests: Record<string, unknown> }
   /** A `tasks/update` the server acknowledged, with the keys it answered. */
   | { kind: "answered"; keys: string[] };
+
+/**
+ * Whether two requests shown under one key are the same request. Key order
+ * does not count, and neither does `params._meta`: it is metadata about the
+ * message, not part of the question, and a server may stamp it fresh on every
+ * `tasks/get` (a new `traceparent`, say) while it asks the same thing. So a
+ * request with no `params` (they are optional on `roots/list`), with `{}` or
+ * with only `_meta` is one request.
+ */
+export function sameInputRequest(a: unknown, b: unknown): boolean {
+  return canonical(withoutRequestMeta(a)) === canonical(withoutRequestMeta(b));
+}
+
+function withoutRequestMeta(request: unknown): unknown {
+  if (!isRecord(request) || !isRecord(request.params)) return request;
+  const { _meta: _ignored, ...params } = request.params;
+  const { params: _params, ...rest } = request;
+  return Object.keys(params).length > 0 ? { ...rest, params } : rest;
+}
 
 /** The run's `tasks/get` answers and acknowledged answers for one task, in order. */
 export function readInputKeyTimeline(
@@ -100,6 +117,8 @@ export interface InputKeyFindings {
   deliveredKeys: string[];
   /** The last `tasks/get` answer showed a finished task. */
   ended: boolean;
+  /** The last `tasks/get` answer showed a task waiting for input (`input_required`). */
+  waiting: boolean;
   /** The first key that held two different requests. */
   swapped?: {
     key: string;
@@ -115,6 +134,11 @@ export interface InputKeyFindings {
     how: "came-back" | "new-request";
     request: unknown;
   };
+  /**
+   * Keys the last `tasks/get` answer was waiting on (`input_required`) that
+   * no answer was delivered for.
+   */
+  unansweredKeys: string[];
 }
 
 export function findInputKeyProblems(
@@ -130,11 +154,13 @@ export function findInputKeyProblems(
   const findings: InputKeyFindings = {
     reads: 0,
     keys: [],
+    unansweredKeys: [],
     comparedKeys: [],
     deliveredKeys: [],
     ended: false,
+    waiting: false,
   };
-  const same = (a: unknown, b: unknown) => canonical(a) === canonical(b);
+  const same = sameInputRequest;
   for (const event of events) {
     if (event.kind === "answered") {
       for (const key of event.keys) {
@@ -144,6 +170,7 @@ export function findInputKeyProblems(
     }
     findings.reads += 1;
     findings.ended = TERMINAL_STATUSES.has(String(event.status));
+    findings.waiting = event.status === "input_required";
     for (const [key, request] of Object.entries(event.requests)) {
       shownIn.set(key, (shownIn.get(key) ?? 0) + 1);
       if (!first.has(key)) first.set(key, request);
@@ -173,6 +200,12 @@ export function findInputKeyProblems(
     (key) => (shownIn.get(key) ?? 0) > 1
   );
   findings.deliveredKeys = [...delivered.keys()];
+  const lastRead = events.filter((event) => event.kind === "read").at(-1);
+  if (lastRead?.kind === "read" && lastRead.status === "input_required") {
+    findings.unansweredKeys = Object.keys(lastRead.requests).filter(
+      (key) => !delivered.has(key)
+    );
+  }
   return findings;
 }
 
@@ -190,22 +223,11 @@ interface InputKeyObservation {
 async function observeInputKeys(
   context: TaskCheckContext
 ): Promise<InputKeyObservation> {
-  const { operations, manager, serverId, wire, createdTaskId, selected } =
-    context;
+  const { wire, createdTaskId } = context;
   if (wire !== "extension" || !createdTaskId) {
     return { findings: findInputKeyProblems([]) };
   }
-  let pollError = context.pollError;
-  if (![...selected].some(taskCheckUsesInput)) {
-    const polled = await operations.pollToTerminal(
-      manager,
-      serverId,
-      wire,
-      createdTaskId,
-      { stopOnInputRequired: true }
-    );
-    pollError = polled.error;
-  }
+  const pollError = await followTask(context, createdTaskId);
   return {
     findings: findInputKeyProblems(
       readInputKeyTimeline(context.sent, context.received, createdTaskId)
@@ -244,7 +266,9 @@ function withoutInputRequests(
   if (!findings.ended) {
     return couldNotRun(
       id,
-      `task ${createdTaskId} neither finished nor asked for input within ${operations.config.pollTimeoutMs}ms, so there was no input request key to check`
+      findings.waiting
+        ? `task ${createdTaskId} is waiting for input (input_required), but no tasks/get answer showed an input request, so there was no input request key to check`
+        : `task ${createdTaskId} neither finished nor asked for input within ${operations.config.pollTimeoutMs}ms, so there was no input request key to check`
     );
   }
   return notApplicable(
@@ -254,6 +278,14 @@ function withoutInputRequests(
 }
 
 const quote = (key: string) => JSON.stringify(key);
+
+/** The setup to add when the task waits on keys this check has no answer for. */
+export function missingAnswerMessage(keys: string[]): string {
+  const one = keys.length === 1;
+  return `The task is waiting for input under ${keys.map(quote).join(", ")}, but this check has no answer for ${
+    one ? "that key" : "those keys"
+  }. Add ${one ? "an answer for it" : "answers for them"} in setup, then run again.`;
+}
 
 function swappedMessage(swapped: NonNullable<InputKeyFindings["swapped"]>) {
   return `key ${quote(swapped.key)} held two different requests: a later tasks/get showed another request under it ${
@@ -303,8 +335,38 @@ function reusedMessage(reused: NonNullable<InputKeyFindings["reused"]>) {
   }. A server must not reuse a key after the response for it was delivered`;
 }
 
-const ANSWERS_REJECTED_MESSAGE =
-  "The server rejected your input answers, so no answer was delivered. Fix the answers in setup, then run again.";
+/**
+ * A rejected `tasks/update`. Answers that cannot fit what the task asked for
+ * are the caller's setup to fix. `delivered` names the keys answered before
+ * it, when the rejection came later in the run.
+ */
+function answersRejected(
+  id: MCPTasksCheckId,
+  leg: InputRequiredLeg,
+  delivered: string[] = []
+): MCPTasksCheckResult {
+  const lost =
+    delivered.length > 0
+      ? `the answer to ${(leg.answered ?? []).map(quote).join(", ")} was not delivered`
+      : "no answer was delivered";
+  const details = { requested: leg.requested, answered: leg.answered };
+  if (leg.answersProblem) {
+    const message = `The server rejected your input answers, so ${lost}. Fix the answers in setup, then run again.`;
+    return couldNotRun(id, message, {
+      ...details,
+      answersProblem: leg.answersProblem,
+      ...needsSetupDetails("tasksProbe", message),
+    });
+  }
+  return couldNotRun(
+    id,
+    `tasks/update was rejected (${leg.code ?? "no code"}: ${
+      leg.message ?? "no message"
+    }), so ${lost}; check the configured inputResponses`,
+    details
+  );
+}
+
 const ANSWERS_UNMATCHED_MESSAGE =
   "The prefilled answers did not match any key the task requested.";
 const ANSWERS_MISSING_MESSAGE =
@@ -323,6 +385,24 @@ function answerNotFollowed(
   const { inputLeg, createdTaskId, operations } = context;
   if (findings.deliveredKeys.length > 0) {
     if (findings.ended) return undefined;
+    // A later answer the server rejected stopped the run, not a time limit.
+    if (context.rejectedInputLeg) {
+      return answersRejected(id, context.rejectedInputLeg, findings.deliveredKeys);
+    }
+    // The run stops at once when the task waits on a key it has no answer
+    // for, so no time limit was reached: the answer is the setup to add.
+    const configured = operations.config.inputResponses ?? {};
+    const waitingOn = findings.unansweredKeys.filter(
+      (key) => !Object.hasOwn(configured, key)
+    );
+    if (pollError === undefined && waitingOn.length > 0) {
+      const message = missingAnswerMessage(waitingOn);
+      return couldNotRun(id, message, {
+        answered: findings.deliveredKeys,
+        requested: waitingOn,
+        ...needsSetupDetails("tasksProbe", message),
+      });
+    }
     return couldNotRun(
       id,
       pollError === undefined
@@ -347,23 +427,8 @@ function answerNotFollowed(
   }
   const requested = inputLeg.requested;
   if (inputLeg.outcome === "update-rejected") {
-    // Answers that cannot fit what the task asked for are the caller's setup
-    // to fix; either way no response was delivered, so there is no key to
-    // watch afterwards.
-    return inputLeg.answersProblem
-      ? couldNotRun(id, ANSWERS_REJECTED_MESSAGE, {
-          requested,
-          answered: inputLeg.answered,
-          answersProblem: inputLeg.answersProblem,
-          ...needsSetupDetails("tasksProbe", ANSWERS_REJECTED_MESSAGE),
-        })
-      : couldNotRun(
-          id,
-          `tasks/update was rejected (${inputLeg.code ?? "no code"}: ${
-            inputLeg.message ?? "no message"
-          }), so no answer was delivered; check the configured inputResponses`,
-          { requested, answered: inputLeg.answered }
-        );
+    // No response was delivered, so there is no key to watch afterwards.
+    return answersRejected(id, inputLeg);
   }
   if (inputLeg.outcome === "updated") {
     return couldNotRun(
