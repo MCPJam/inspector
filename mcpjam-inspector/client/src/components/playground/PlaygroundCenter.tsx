@@ -92,6 +92,7 @@ export function PlaygroundCenter({
   return (
     <div className="relative flex h-full flex-col overflow-hidden">
       <PlaygroundMain
+        playgroundFormConsumer
         activeProjectId={activeProjectId}
         serverName={serverName || ""}
         syncConversationToUrl

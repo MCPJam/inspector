@@ -10,7 +10,11 @@ import {
   LOCAL_PLAYGROUND_MRTR_VERSION,
   type LocalPlaygroundElicitationEvent,
 } from "../../../shared/local-playground-elicitation.js";
-import { HOSTED_ELICITATION_VERSION } from "../../../shared/hosted-elicitation.js";
+import {
+  HOSTED_ELICITATION_VERSION,
+  HOSTED_HARNESS_INPUT_VERSION,
+  HOSTED_PLAYGROUND_FORM_CONSUMER_VERSION,
+} from "../../../shared/hosted-elicitation.js";
 import {
   HOSTED_MRTR_VERSION,
   parseMrtrChatResumeRequest,
@@ -20,6 +24,53 @@ import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
 import { hasServiceCredential } from "../service-credential.js";
 import type { TurnResources } from "./resources.js";
 import { collectManagedMrtrForms } from "./managed-mrtr-forms.js";
+import { HOSTED_MODE } from "../../config.js";
+import type { resolveManagedTurnSetup } from "./managed-setup.js";
+
+type ManagedSetup = Extract<
+  Awaited<ReturnType<typeof resolveManagedTurnSetup>>,
+  { value: unknown }
+>["value"];
+
+export function resolveManagedHarnessInputGate(
+  rawBody: Record<string, unknown>,
+  setup: Pick<
+    ManagedSetup,
+    | "executionTarget"
+    | "hostedBody"
+    | "isHostAuthoritative"
+    | "resolvedExecution"
+    | "surface"
+    | "turnMode"
+    | "turnRail"
+  >,
+  guest: boolean,
+) {
+  const hostedHarnessInput =
+    rawBody.hostedHarnessInputVersion === HOSTED_HARNESS_INPUT_VERSION &&
+    (setup.turnRail === "hosted" || setup.turnRail === "org");
+  const { agentLoop, harness } = setup.resolvedExecution;
+  const playgroundFormConsumer =
+    HOSTED_MODE &&
+    hostedHarnessInput &&
+    setup.turnMode === "interactive" &&
+    setup.surface === undefined &&
+    !guest &&
+    !!setup.hostedBody.projectId &&
+    !!setup.hostedBody.chatSessionId &&
+    !agentLoop &&
+    rawBody.hostedPlaygroundFormConsumerVersion ===
+      HOSTED_PLAYGROUND_FORM_CONSUMER_VERSION;
+  // Direct Compare panes share the request builder, not the saved client's capabilities.
+  const hostOwnsElicitation =
+    setup.isHostAuthoritative ||
+    (playgroundFormConsumer &&
+      setup.executionTarget.kind === "host" &&
+      (harness === "claude-code" ||
+        harness === "opencode" ||
+        harness === "codex"));
+  return { hostedHarnessInput, playgroundFormConsumer, hostOwnsElicitation };
+}
 
 type ManagedElicitationOptions = Omit<
   Parameters<typeof resolveManagedElicitation>[0],

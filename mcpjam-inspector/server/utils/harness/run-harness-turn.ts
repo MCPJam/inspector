@@ -50,7 +50,8 @@ import {
   type NativeResultPresentation,
 } from "./forwarding/native-transcript.js";
 import {
-  harnessConnectionProfile,
+  harnessProxyConnectionProfile,
+  supportsProxyPlaygroundForms,
   harnessConnectionFingerprint,
   enhancedConnectionProfiles,
 } from "./harness-connection-profile.js";
@@ -463,6 +464,7 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
   evidenceScope?: { iterationId: string; turnId: string };
   /** Interactive Playground chat session id for hosted proxy form elicitation. */
   chatSessionId?: string;
+  playgroundForms?: true;
 }) {
   const {
     manager,
@@ -493,6 +495,7 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
       caseToolScope: args.caseToolScope,
       toolCallTimeoutForServer: args.toolCallTimeoutForServer,
       refuseUnattendedTools: args.refuseUnattendedTools,
+      playgroundForms: args.playgroundForms,
       ...(args.fingerprintedSession ? { fingerprinted: true } : {}),
       ...(args.chatSessionId ? { chatSessionId: args.chatSessionId } : {}) });
     inputs.push(...sessionInputs.servers);
@@ -533,7 +536,7 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
         serverId: id,
         authHeader,
       });
-      const profile = harnessConnectionProfile(manager, id);
+      const profile = harnessProxyConnectionProfile(manager, id, args.playgroundForms);
       const policy = forwardingToolPolicy(toolPolicy?.[id]);
       inputs.push({
         name: id,
@@ -550,6 +553,7 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
           policy,
           profile,
           ...(args.chatSessionId ? { chatSessionId: args.chatSessionId } : {}),
+          ...(args.playgroundForms && supportsProxyPlaygroundForms(profile) ? { playgroundForms: true } : {}),
           swarmMcpTraffic: swarmMcpTrafficByManager.get(manager)?.get(id),
           expiresAtMs:
             args.toolPolicySealExpiresAtMs ??
@@ -1900,7 +1904,7 @@ export async function runHarnessTurn(
           : {}),
         ...(sourceType === "direct" && !evalIterationId && !journeyRunId && !scenarioId &&
           !options.harnessApiInput && streamSink === "ui" && chatSessionId
-          ? { chatSessionId }
+          ? { chatSessionId, ...(options.playgroundProxyForms ? { playgroundForms: true } : {}) }
           : {}),
       });
       const forwardingRuntime = qualifiedForwardingRuntime(harnessAdapter);

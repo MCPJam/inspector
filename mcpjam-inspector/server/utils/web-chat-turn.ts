@@ -616,6 +616,7 @@ export interface WebChatTurnRuntime {
    */
   elicitationBridge?: HostedElicitationBridge;
   harnessOwnedInput?: boolean;
+  playgroundProxyForms?: boolean;
   /**
    * Hosted MRTR (§12.5, PR5) bridge — attached to the stream writer so the
    * suspending collector can emit `data-mrtr-input-required` parts. Present only
@@ -2232,6 +2233,7 @@ export async function streamChatTurn(
       ? { onHarnessElicitation: runtime.elicitationBridge.callback }
       : {}),
     harnessOwnedInput: runtime.harnessOwnedInput,
+    playgroundProxyForms: runtime.playgroundProxyForms,
     harnessOwnedTasks: runtime.taskCreatedBridge?.canDeliverOwnedTasks === true,
     // Hosted MRTR (§12.5) resume: emulated engine only. On a fresh resume
     // request the engine drives one retry leg (reconstructing tool

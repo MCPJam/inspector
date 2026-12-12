@@ -51,6 +51,7 @@ export interface UrlElicitationConsentProps {
    * means (there, dismissal).
    */
   advisory?: boolean;
+  paneLabel?: string;
 }
 
 export function UrlElicitationConsent({
@@ -58,6 +59,7 @@ export function UrlElicitationConsent({
   onResponse,
   loading,
   advisory,
+  paneLabel,
 }: UrlElicitationConsentProps) {
   const [popupBlocked, setPopupBlocked] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -133,6 +135,7 @@ export function UrlElicitationConsent({
               <div className="font-mono text-[11px] text-muted-foreground">
                 {request.serverId}
               </div>
+              {paneLabel && <p className="text-sm text-muted-foreground">Pane: {paneLabel}</p>}
             </div>
           </DialogDescription>
         </DialogHeader>

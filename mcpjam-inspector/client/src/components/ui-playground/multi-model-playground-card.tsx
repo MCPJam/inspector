@@ -20,6 +20,7 @@ import { CompareLaneWorkspace } from "@/components/host-workspace/CompareLaneWor
 import { OwnedModelAppPortsProvider } from "@/components/host-workspace/OwnedModelApp";
 import { useCompareLaneModelApps } from "@/components/host-workspace/use-compare-lane-model-apps";
 import type { LocalPlaygroundElicitationEvent } from "@/shared/local-playground-elicitation";
+import { useCompareElicitationLane } from "./compare-elicitation-queue";
 import type { DisplayBehavior } from "@mcpjam/sdk/widget-runtime";
 import {
   useThreadAppWorkspace,
@@ -45,6 +46,7 @@ import {
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -221,6 +223,7 @@ interface MultiModelPlaygroundCardProps {
   /** Visible title rendered in the card header. */
   compareLabel: string;
   compareKind: "model" | "host";
+  playgroundFormConsumer?: boolean;
   /**
    * Secondary line under the title. In model mode this is undefined; in
    * host mode it's the resolved model name (so users see which model the
@@ -371,6 +374,7 @@ export function MultiModelPlaygroundCard({
   compareId,
   compareLabel,
   compareKind,
+  playgroundFormConsumer = false,
   compareSubLabel,
   model,
   selection,
@@ -483,8 +487,6 @@ export function MultiModelPlaygroundCard({
     claimBroadcastDeliveryRef.current = claimBroadcastDelivery;
     executionRequestIdRef.current = deterministicExecutionRequest?.id;
   }, [broadcastRequest, claimBroadcastDelivery, deterministicExecutionRequest?.id]);
-  const onSummaryChangeRef = useRef(onSummaryChange);
-  const onHasMessagesChangeRef = useRef(onHasMessagesChange);
   const lastAddColumnVersionRef = useRef(0);
   const lastCompareEnterVersionRef = useRef(0);
   const resolvedModelVisibleMcpToolResults = useMemo(
@@ -633,7 +635,10 @@ export function MultiModelPlaygroundCard({
     loadChatSession,
     selectedModel,
     consumeTurnAborted,
+    pendingElicitations,
+    respondToElicitation,
   } = useChatSession({
+    playgroundFormConsumer,
     onLocalElicitationEvent,
     pickedModelSelection: selection,
     inheritedEnvironmentModel,
@@ -679,6 +684,12 @@ export function MultiModelPlaygroundCard({
       setBroadcastId(undefined);
     },
   });
+
+  useCompareElicitationLane(chatSessionId, {
+    label: compareLabel,
+    requests: pendingElicitations,
+    respond: respondToElicitation,
+  }, playgroundFormConsumer);
 
   const paneHeader = renderPaneHeader?.({
     environmentId: hiddenEnvironmentActive
@@ -1104,20 +1115,15 @@ export function MultiModelPlaygroundCard({
     [compareKind, displayDeviceOverride, effectiveThreadTheme],
   );
 
-  useEffect(() => {
-    onSummaryChangeRef.current = onSummaryChange;
-  }, [onSummaryChange]);
+  const publishSummary = useEffectEvent(() => onSummaryChange(summary));
+  const publishHasMessages = useEffectEvent(() => onHasMessagesChange?.(compareId, !isThreadEmpty));
 
   useEffect(() => {
-    onHasMessagesChangeRef.current = onHasMessagesChange;
-  }, [onHasMessagesChange]);
-
-  useEffect(() => {
-    onSummaryChangeRef.current(summary);
+    publishSummary();
   }, [summary]);
 
   useEffect(() => {
-    onHasMessagesChangeRef.current?.(compareId, !isThreadEmpty);
+    publishHasMessages();
   }, [isThreadEmpty, compareId]);
 
   useEffect(() => {
