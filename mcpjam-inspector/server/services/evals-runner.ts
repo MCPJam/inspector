@@ -2067,6 +2067,11 @@ async function persistSetupFailedIteration(args: {
   setupAudit?: Record<string, unknown>;
   /** A refused setup step's code, for the run view (`{"code": …}`). */
   errorDetails?: string;
+  /**
+   * The refusal is the user's configuration working as designed. The
+   * backend's `eval_execution_stopped` event skips a row marked this way.
+   */
+  expectedRefusal?: boolean;
   recorder: SuiteRunRecorder | null;
   convexClient: ConvexHttpClient;
 }): Promise<void> {
@@ -2087,7 +2092,11 @@ async function persistSetupFailedIteration(args: {
     resultSource: "reported" as const,
     metadata: {
       ...args.iterationMetadataBase,
-      evalExecutionFailure: { phase: "setup", reason: "setup_failed" },
+      evalExecutionFailure: {
+        phase: "setup",
+        reason: "setup_failed",
+        ...(args.expectedRefusal ? { expectedRefusal: true } : {}),
+      },
       ...buildStageMetadata({
         ...(args.stageCase ? { stageCase: args.stageCase } : {}),
         // No real spans/prompts/messages: the analyzer reads that as
@@ -2150,6 +2159,9 @@ async function persistCaseRefusal(args: {
     args.refusal instanceof ModelResolutionRefusalError
       ? describeModelRefusalForIteration(args.refusal)
       : args.refusal.message;
+  const expectedRefusal =
+    args.refusal instanceof ModelResolutionRefusalError &&
+    isOrgConfigurationRefusal(args.refusal);
   await Promise.allSettled(
     pending.map((row) =>
       persistSetupFailedIteration({
@@ -2161,6 +2173,7 @@ async function persistCaseRefusal(args: {
               : undefined,
         runStartedAt: args.runStartedAt,
         errorMessage,
+        expectedRefusal,
         iterationMetadataBase: {},
         stageCase: buildStageAuthoredCase({
           test: args.test,
@@ -5018,8 +5031,8 @@ export const runEvalSuiteWithAiSdk = async ({
         ) {
           throw result.reason;
         }
-        // Test failed entirely - log error but continue. A refusal the
-        // organization fixes in its own settings is recorded, never paged.
+        // Test failed entirely - log error but continue. A refusal the user
+        // or organization fixes in its own settings is recorded, never paged.
         if (
           result.reason instanceof ModelResolutionRefusalError &&
           isOrgConfigurationRefusal(result.reason)
