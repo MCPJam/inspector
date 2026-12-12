@@ -285,6 +285,7 @@ import { usePublishNativeUiTools } from "./lib/webmcp/use-publish-native-ui-tool
 import { waitForUiCommit } from "./lib/wait-for-ui-commit";
 import { subscribeToOAuthDebuggerRequests } from "./lib/oauth/oauth-debugger-navigation";
 import {
+  AUTO_RELOAD_PAYMENT_PARAM,
   clearBillingSignInReturnPath,
   clearCheckoutIntentFromUrl,
   clearPersistedCheckoutIntent,
@@ -3249,6 +3250,7 @@ export default function App() {
   const locationContext = useContext(UNSAFE_LocationContext);
   const routeOrganizationId = currentOrgRoute?.orgId;
   const routeOrganizationSection = currentOrgRoute?.orgSection;
+  const autoReloadPayment = useCurrentSearchParam(AUTO_RELOAD_PAYMENT_PARAM);
   const { isEnsuringUser, isUserReady } = useDbUserBootstrapStatus();
   const { sortedOrganizations, isLoading: isLoadingOrganizations } =
     useOrganizationQueries({ isAuthenticated });
@@ -6992,7 +6994,12 @@ export default function App() {
             <AutoOAuthAuthorizationDialog />
             <LauncherProjectChoiceDialog />
             <UnavailableOrganizationDialog
-              isAuthenticated={isAuthenticated}
+              isAuthenticated={
+                !!workOsUser &&
+                isAuthenticated &&
+                !isWorkOsLoading &&
+                !isAuthLoading
+              }
               routeTab={activeTab}
               routeOrganizationId={routeOrganizationId}
               isLoadingOrganizations={isLoadingOrganizations}
@@ -7014,6 +7021,10 @@ export default function App() {
               isSeatPending={sortedOrganizations.some(
                 (org) => org._id === routeOrganizationId && org.seatPending,
               )}
+              isAutoTopupPaymentLink={
+                routeOrganizationSection === "billing" &&
+                autoReloadPayment !== null
+              }
               accountEmail={currentUser?.email || workOsUser?.email}
               onContinue={handleUnavailableOrganizationContinue}
             />

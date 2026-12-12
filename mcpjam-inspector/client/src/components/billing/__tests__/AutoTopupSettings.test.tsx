@@ -175,6 +175,20 @@ describe("AutoTopupSettings", () => {
       screen.queryByRole("button", { name: "Continue to card setup" }),
     ).not.toBeInTheDocument();
   });
+  it("sends the owner to Billing for the current status of a pending payment", () => {
+    render(
+      <AutoTopupSettings
+        view={view({
+          status: "payment_pending",
+          paymentIssue: "authentication_required",
+        })}
+        canManage
+      />,
+    );
+    expect(
+      screen.getByText("Open organization Billing to check this refill payment."),
+    ).toBeInTheDocument();
+  });
   it("shows unknown payment issues without offering a payment retry", () => {
     render(
       <AutoTopupSettings

@@ -1544,6 +1544,32 @@ describe("App hosted OAuth callback handling", () => {
     expect(setActiveOrganizationId).not.toHaveBeenCalled();
   });
 
+  it("keeps a Billing payment link open for a Convex-authenticated guest", async () => {
+    clearHostedOAuthPendingState();
+    clearScenarioSession();
+    const paymentPath =
+      "/organizations/org-3/billing?autoReloadPayment=attempt1";
+    window.history.replaceState({}, "", paymentPath);
+    mockUseQuery.mockImplementation((name: string) =>
+      name === "organizations:getMyOrganizations" ? [] : undefined,
+    );
+
+    const { rerender } = render(<App />);
+    await waitFor(() => expect(mockOrganizationsTab).toHaveBeenCalled());
+    expect(screen.queryByText("This organization isn't available")).toBeNull();
+    expect(window.location.pathname + window.location.search).toBe(paymentPath);
+
+    mockWorkOsAuthState.user = { id: "workos-member" };
+    rerender(<App />);
+    expect(
+      await screen.findByText("This organization isn't available"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Switch account" }),
+    ).toBeInTheDocument();
+    expect(window.location.pathname + window.location.search).toBe(paymentPath);
+  });
+
   it("passes the valid organization route into app state for project actions", async () => {
     clearHostedOAuthPendingState();
     clearScenarioSession();
@@ -3410,6 +3436,7 @@ describe("App hosted OAuth callback handling", () => {
   it("redirects Back to an org whose delete already landed", async () => {
     clearHostedOAuthPendingState();
     clearScenarioSession();
+    mockWorkOsAuthState.user = { id: "workos-owner" };
     window.history.replaceState({}, "", "/organizations/org-gone");
 
     mockUseAppState.mockImplementation(() => ({
