@@ -1539,6 +1539,7 @@ browser:REGISTRATION_STRATEGIES	not-applicable JavaScript runtime entry point
 browser:REMOVED_MCP_TASKS_CHECK_CATEGORIES	not-applicable JavaScript runtime entry point
 browser:REMOVED_MCP_TASKS_CHECK_IDS	not-applicable JavaScript runtime entry point
 browser:RENAMED_MCP_TASKS_CHECK_IDS	not-applicable JavaScript runtime entry point
+browser:RESOURCE_HTTP_SCHEME_LOG_ID	not-applicable JavaScript runtime entry point
 browser:RESOURCE_METADATA_NOT_IMPLEMENTED	not-applicable JavaScript runtime entry point
 browser:RETIRED_MCP_READINESS_IDS	not-applicable JavaScript runtime entry point
 browser:RETRYABLE_NODE_ERROR_CODES	not-applicable JavaScript runtime entry point
@@ -1817,6 +1818,8 @@ browser:modelRejectsTemperature	not-applicable JavaScript runtime entry point
 browser:museSubmissionProfileSchema	not-applicable JavaScript runtime entry point
 browser:nextStepFor	not-applicable JavaScript runtime entry point
 browser:noTaskCreatedMessage	not-applicable JavaScript runtime entry point
+browser:nonHttpsAuthorizationServerUrls	not-applicable JavaScript runtime entry point
+browser:nonHttpsResourceServerUrls	not-applicable JavaScript runtime entry point
 browser:normalizeAuthMethod	not-applicable JavaScript runtime entry point
 browser:normalizeCaptureContext	not-applicable JavaScript runtime entry point
 browser:normalizeCaptureTransport	not-applicable JavaScript runtime entry point

@@ -200,3 +200,37 @@ describe("OAuthFlowLogger request/response card split", () => {
     expect(copied).not.toContain("401 Unauthorized");
   });
 });
+
+describe("OAuthFlowLogger resource warnings", () => {
+  const httpOnly = {
+    id: "resource-http-scheme",
+    step: "received_resource_metadata" as const,
+    label: "Resource uses http",
+    data: {},
+    timestamp: 1,
+    level: "warning" as const,
+  };
+  const mismatch = {
+    id: "resource-identifier-mismatch",
+    step: "received_resource_metadata" as const,
+    label: "Resource identifier mismatch",
+    data: {},
+    timestamp: 2,
+    level: "warning" as const,
+  };
+
+  it("draws no row for an http-only resource but keeps other mismatches", async () => {
+    const user = userEvent.setup();
+    renderLogger({
+      currentStep: "received_resource_metadata",
+      infoLogs: [httpOnly, mismatch],
+    });
+
+    await user.click(screen.getByRole("tab", { name: "Raw" }));
+
+    expect(screen.queryByText("Resource uses http")).not.toBeInTheDocument();
+    expect(
+      screen.getByText("Resource identifier mismatch")
+    ).toBeInTheDocument();
+  });
+});

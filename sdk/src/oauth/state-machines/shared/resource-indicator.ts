@@ -1,6 +1,7 @@
 import type { InfoLogEntry, OAuthFlowState } from "../types.js";
 import {
   evaluateResourceIndicator,
+  isHttpOnlyGap,
   resolveResourceIndicatorValue,
   type ResourceIndicatorDecision,
 } from "../../resource-policy.js";
@@ -30,20 +31,6 @@ export function resolveFlowResourceValue(
     prmResource: flowState.resourceMetadata?.resource,
     resolved: flowState.resourceIndicator,
   });
-}
-
-/**
- * True when the decision is valid and strict-bound, and its one RFC 9728 gap
- * is the `http` scheme. Origin equality is part of `valid`, so the server URL
- * is `http` on the same origin too.
- */
-export function isHttpOnlyGap(decision: ResourceIndicatorDecision): boolean {
-  return (
-    decision.status === "valid" &&
-    decision.strictClientCompatible &&
-    URL.canParse(decision.value) &&
-    new URL(decision.value).protocol === "http:"
-  );
 }
 
 /**
