@@ -194,8 +194,27 @@ export function clientCompareFieldsWithData(
 export const CANIUSE_EXTENSIONS: ReadonlyArray<CaniuseCapability> =
   CANIUSE_EXTENSION_ROWS;
 
+/**
+ * Host-config rows that an extension probe row replaces on caniuse.dev, keyed
+ * by field id, valued by the probe row's slug. Listed beside the probe rows,
+ * each would be a second "Skills over MCP" or "Events" entry. The public pages
+ * leave them out, and their old links open the probe row instead. The
+ * signed-in client compare still shows them: there they are a client setting,
+ * not a published result.
+ */
+const CANIUSE_SUPERSEDED_FIELDS: Readonly<Record<string, string>> = {
+  "capabilities.skillsExtension": "skills-over-mcp",
+  eventsDeliveryModes: "mcp-events",
+};
+
+function isSupersededOnCaniuse(field: HostConfigFieldDef): boolean {
+  return Object.hasOwn(CANIUSE_SUPERSEDED_FIELDS, field.id);
+}
+
 export const CANIUSE_CAPABILITIES: ReadonlyArray<CaniuseCapability> = [
-  ...PUBLIC_CAN_I_USE_FIELDS.map((field) => ({
+  ...PUBLIC_CAN_I_USE_FIELDS.filter(
+    (field) => !isSupersededOnCaniuse(field),
+  ).map((field) => ({
     slug: slugForField(field),
     field,
   })),
@@ -215,17 +234,51 @@ for (const capability of CANIUSE_CAPABILITIES) {
   capabilitiesByFieldId.set(capability.field.id, capability);
 }
 
+// Old links (`/capabilities/event-delivery`, `/capabilities/skills-extension`)
+// keep working: they resolve to the probe row that replaced them.
+const supersededSlugs = new Map<string, string>();
+for (const field of PUBLIC_CAN_I_USE_FIELDS) {
+  const replacement = CANIUSE_SUPERSEDED_FIELDS[field.id];
+  if (!replacement) continue;
+  if (!capabilitiesBySlug.has(replacement)) {
+    throw new Error(
+      `Caniuse field ${field.id} is replaced by "${replacement}", which is not a capability`,
+    );
+  }
+  supersededSlugs.set(slugForField(field), replacement);
+  capabilitiesByFieldId.set(field.id, capabilitiesBySlug.get(replacement)!);
+}
+
 export function getCaniuseCapabilityBySlug(
   slug: string | null | undefined,
 ): CaniuseCapability | null {
   if (!slug) return null;
-  return capabilitiesBySlug.get(slug) ?? null;
+  return (
+    capabilitiesBySlug.get(slug) ??
+    capabilitiesBySlug.get(supersededSlugs.get(slug) ?? "") ??
+    null
+  );
 }
 
 export function getCaniuseCapabilityForField(
   field: HostConfigFieldDef,
 ): CaniuseCapability | null {
   return capabilitiesByFieldId.get(field.id) ?? null;
+}
+
+/**
+ * Every row the public caniuse.dev pages list: the measured host-config rows,
+ * minus those an extension probe row replaces, then the extension rows.
+ */
+export function caniuseFieldsWithData(
+  subjects: Record<string, HostComparisonSubject>,
+): ReadonlyArray<HostConfigFieldDef> {
+  return [
+    ...publicCaniuseFieldsWithData(subjects).filter(
+      (field) => !isSupersededOnCaniuse(field),
+    ),
+    ...CANIUSE_EXTENSIONS.map(({ field }) => field),
+  ];
 }
 
 export function buildCaniuseCapabilityPath(slug: string): string {

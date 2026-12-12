@@ -216,6 +216,24 @@ describe("caniuse capability catalog", () => {
     expect(compareIds).toEqual(expectedIds);
   });
 
+  it("replaces the advertised Skills and Event delivery rows with the probe rows", () => {
+    const labels = CANIUSE_CAPABILITIES.map(({ field }) => field.label);
+    expect(labels.filter((label) => label.startsWith("Skills over MCP"))).toEqual([
+      "Skills over MCP",
+    ]);
+    expect(labels).not.toContain("Event delivery");
+    expect(labels.some((label) => /advertised/i.test(label))).toBe(false);
+    for (const [slug, fieldId, replacement] of [
+      ["skills-extension", "capabilities.skillsExtension", "skills-over-mcp"],
+      ["event-delivery", "eventsDeliveryModes", "mcp-events"],
+    ]) {
+      expect(getCaniuseCapabilityBySlug(slug)?.slug).toBe(replacement);
+      expect(getCaniuseCapabilityForField(hostConfigField(fieldId))?.slug).toBe(
+        replacement
+      );
+    }
+  });
+
   it("keeps slugs unique and path-safe", () => {
     const slugs = CANIUSE_CAPABILITIES.map((capability) => capability.slug);
     expect(new Set(slugs).size).toBe(slugs.length);
