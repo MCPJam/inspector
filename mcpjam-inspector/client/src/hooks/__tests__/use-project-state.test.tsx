@@ -174,12 +174,14 @@ function renderUseProjectState({
 
   const result = renderHook(
     ({
+      appStateOverride,
       organizationId,
       hasOrganizationsOverride,
       isLoadingOrganizationsOverride,
       routeOrganizationIdOverride,
       validOrganizationIdsOverride,
     }: {
+      appStateOverride?: AppState;
       organizationId?: string;
       hasOrganizationsOverride?: boolean;
       isLoadingOrganizationsOverride?: boolean;
@@ -187,7 +189,7 @@ function renderUseProjectState({
       validOrganizationIdsOverride?: string[];
     }) =>
       useProjectState({
-        appState,
+        appState: appStateOverride ?? appState,
         dispatch,
         isAuthenticated,
         isAuthLoading: false,
@@ -1184,7 +1186,7 @@ describe("useProjectState automatic project creation", () => {
     expect(ensureDefaultProjectMock).not.toHaveBeenCalled();
   });
 
-  it("keeps unauthenticated local projects visible without org scoping", () => {
+  it("keeps unauthenticated local projects visible and current without org scoping", () => {
     const appState = createAppState({
       "local-unscoped": createLocalProject("local-unscoped"),
       "local-org-b": createLocalProject("local-org-b", {
@@ -1192,7 +1194,7 @@ describe("useProjectState automatic project creation", () => {
       }),
     });
 
-    const { result } = renderUseProjectState({
+    const { result, rerender } = renderUseProjectState({
       appState,
       isAuthenticated: false,
       activeOrganizationId: "org-a",
@@ -1205,6 +1207,17 @@ describe("useProjectState automatic project creation", () => {
     expect(result.current.effectiveActiveProjectId).toBe(
       appState.activeProjectId,
     );
+
+    const updatedProjects = {
+      ...appState.projects,
+      "local-created": createLocalProject("local-created"),
+    };
+    rerender({
+      appStateOverride: { ...appState, projects: updatedProjects },
+      organizationId: "org-a",
+    });
+
+    expect(result.current.effectiveProjects).toEqual(updatedProjects);
   });
 
   it("does not render local app-state projects for authenticated Convex orgs", () => {

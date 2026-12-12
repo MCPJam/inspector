@@ -546,6 +546,7 @@ export function useProjectState({
     }
     return appState.projects;
   }, [
+    appState.projects,
     isAuthenticated,
     remoteProjects,
     convexProjects,
