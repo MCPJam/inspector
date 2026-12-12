@@ -48,10 +48,12 @@ vi.mock("../suite-run-review", () => ({
   SuiteRunReview: ({
     onStart,
     suite,
+    cases,
     caseTitle,
     saveBeforeRun,
   }: SuiteRunReviewProps) => (
     <div role="dialog" aria-label={`Run ${caseTitle}`}>
+      <output data-testid="case-run-outcome">{cases[0]?.expectedOutput}</output>
       <button onClick={() => onStart(suite, { iterationOverride: 2 })}>
         Start
       </button>
@@ -68,6 +70,7 @@ const steps: TestStep[] = [
 const suite = {
   _id: "suite-1",
   name: "Asana basics",
+  judgeConfig: { goalCompletion: { autoRun: true } },
   defaultPredicates: [],
   environment: { servers: ["asana"] },
 } as unknown as EvalSuite;
@@ -236,6 +239,83 @@ describe("CaseStepsPage", () => {
       "case-1",
       expect.objectContaining({ skipJudge: true }),
     );
+  });
+
+  it.each([
+    ["", "The result is visible"],
+    ["The result is visible", ""],
+  ])("preflights the render case after editing outcome from %j to %j", async (
+    savedOutcome,
+    draftOutcome,
+  ) => {
+    state.cases = [
+      {
+        ...storedCase,
+        query: 'Tool call: echo on "Fixture"',
+        expectedOutput: savedOutcome,
+        steps: [
+          {
+            id: "call",
+            kind: "toolCall",
+            serverName: "Fixture",
+            toolName: "echo",
+            arguments: {},
+          },
+          {
+            id: "check",
+            kind: "assert",
+            assertion: { type: "noToolErrors" },
+          },
+        ],
+      },
+    ];
+    renderPage();
+    const user = userEvent.setup();
+    const outcome = await screen.findByRole("textbox", {
+      name: "Expected outcome",
+    });
+    if (savedOutcome) await user.clear(outcome);
+    if (draftOutcome) await user.type(outcome, draftOutcome);
+    if (draftOutcome) {
+      expect(
+        screen.getByText(/the judge grades it after the run/i),
+      ).toBeVisible();
+    } else {
+      expect(screen.getByText(/no AI grading/i)).toBeVisible();
+      expect(
+        screen.queryByText(/the judge grades it after the run/i),
+      ).toBeNull();
+    }
+    await user.click(screen.getByRole("button", { name: "Run" }));
+    expect(screen.getByTestId("case-run-outcome").textContent).toBe(
+      draftOutcome,
+    );
+    expect(state.update).not.toHaveBeenCalled();
+  });
+
+  it("grades a saved render case by its stored request, as Run Setup does", async () => {
+    state.cases = [
+      {
+        ...storedCase,
+        query: "Show the order dashboard",
+        expectedOutput: "",
+        steps: [
+          {
+            id: "call",
+            kind: "toolCall",
+            serverName: "Fixture",
+            toolName: "echo",
+            arguments: {},
+          },
+        ],
+      },
+    ];
+    renderPage();
+    await screen.findByRole("textbox", { name: "Expected outcome" });
+    expect(
+      screen.getByText(/the judge grades it after the run/i),
+    ).toBeVisible();
+    expect(screen.queryByText(/no AI grading/i)).toBeNull();
   });
 
   it.each([

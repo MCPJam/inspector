@@ -11,6 +11,7 @@ import { Textarea } from "@mcpjam/design-system/textarea";
 import {
   JUDGE_MODE_WORD,
   RUBRIC_SOURCE_HINT,
+  inactiveJudgeReason,
   withCaseJudgeSkipped,
   type CaseScorecard,
 } from "../case-scorecard/case-scorecard-model";
@@ -25,7 +26,7 @@ import type { CaseStepsDraft, DraftEdit } from "./case-step-edits";
 /** "<model> · threshold <t> · <n> suite criteria · <mode> · <role>", or null when off. */
 export function judgeFactsLine(card: CaseScorecard): string | null {
   const facts = card.judge.judge;
-  if (!facts || facts.suiteMode === "off") return null;
+  if (!facts?.runsForCase) return null;
   const criteria =
     facts.suiteCriteriaCount === 1
       ? "1 suite criterion"
@@ -60,12 +61,18 @@ export function CaseOutcome({
       id="case-steps-outcome"
       anchor="outcome"
       title="Expected outcome"
-      subtitle="One goal for the whole case. The judge grades it after the run."
+      subtitle={
+        facts?.runsForCase
+          ? "One goal for the whole case. The judge grades it after the run."
+          : "Describe what this case should accomplish."
+      }
     >
       <div className="space-y-2">
         <Textarea
           aria-label="Expected outcome"
-          aria-describedby={judgeOff ? undefined : "case-steps-rubric-hint"}
+          aria-describedby={
+            facts?.runsForCase ? "case-steps-rubric-hint" : undefined
+          }
           value={draft.expectedOutput}
           rows={2}
           readOnly={readOnly}
@@ -76,7 +83,7 @@ export function CaseOutcome({
           }}
           className="min-h-[64px] resize-y rounded-lg border-input bg-card px-3.5 py-3 font-mono text-sm leading-[22px] text-card-foreground md:text-sm"
         />
-        {judgeOff || !facts ? null : (
+        {facts?.runsForCase && (
           <p
             id="case-steps-rubric-hint"
             className="text-xs text-muted-foreground"
@@ -96,7 +103,7 @@ export function CaseOutcome({
           </span>
           <ScopeChip suite />
           <span className="min-w-0 text-xs text-muted-foreground">
-            {judgeOff ? "Judge is off for this suite." : judgeFactsLine(card)}
+            {facts && (inactiveJudgeReason(facts) ?? judgeFactsLine(card))}
           </span>
         </div>
         {judgeOff ? (

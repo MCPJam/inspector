@@ -27,6 +27,8 @@ import {
   type PreflightSelection,
 } from "./suite-run-preflight-org-keys";
 import { useOrgHarnessKeys } from "./use-org-harness-keys";
+import { caseJudgeInput } from "@/lib/evals/case-judge-input";
+import { caseStepsForRun } from "@/lib/evals/case-run-steps";
 import {
   runServerNames,
   useSuiteAccountPreflight,
@@ -78,6 +80,11 @@ export type RunPreflight = {
 } & AccountPreflight;
 
 export type RunPreflightState = RunPreflight & {
+  judgeRequirement?: {
+    input: NonNullable<ReturnType<typeof caseJudgeInput>>;
+    caseTitle: string;
+    skipsCaseGrading?: boolean;
+  };
   /** Every model the launch runs is out of MCPJam credits: why it cannot start. */
   outOfCreditsReason?: string | null;
   /** The same answer for only the environments picked in the sheet. */
@@ -447,6 +454,7 @@ export function useSuiteRunPreflight({
   projectId,
   suite,
   cases,
+  isCaseRun = false,
   environments = [],
   planned,
   editableModels,
@@ -455,6 +463,7 @@ export function useSuiteRunPreflight({
   projectId: string;
   suite: EvalSuite;
   cases: readonly EvalCase[];
+  isCaseRun?: boolean;
   environments?: readonly PreflightEnvironment[];
   editableModels?: boolean;
   hostSelections?: Readonly<Record<string, PreflightSelection>>;
@@ -522,6 +531,24 @@ export function useSuiteRunPreflight({
     ...loadedOrgConfig,
     harnessKeys,
   } : undefined;
+  const suiteJudge = preflightJudgeOf(suite);
+  let judgeRequirement: RunPreflightState["judgeRequirement"];
+  if (suiteJudge) {
+    for (const testCase of cases) {
+      const input = caseJudgeInput(suite, testCase, caseStepsForRun(testCase), {
+        suiteLaunch: !isCaseRun,
+      });
+      if (!input) continue;
+      judgeRequirement = {
+        input,
+        caseTitle: testCase.title?.trim() || "Untitled test case",
+        skipsCaseGrading:
+          testCase.judgeConfigOverride?.goalCompletion?.enabled === false,
+      };
+      break;
+    }
+  }
+  const judge = judgeRequirement ? suiteJudge : undefined;
   const targetAvailable = requiresOrgKeys &&
     selectableOrgEvalModelRows(availableModels).some((row) =>
       orgSelectionTarget(row, "evalTarget"),
@@ -547,7 +574,7 @@ export function useSuiteRunPreflight({
     judgePickerCanReplace,
     // Pending reads as loading: nothing is judged before the policy is known.
     orgConfig: visibleOrgConfig,
-    judge: preflightJudgeOf(suite),
+    judge,
   });
   // The models are locked in `availableModels` only while the org is out.
   const creditsReasonFor = (models: typeof targets.models) =>
@@ -571,6 +598,7 @@ export function useSuiteRunPreflight({
       : {};
   return {
     ...preflight,
+    judgeRequirement,
     orgModelsLoading,
     ...accounts,
     ...environmentServerNames,
@@ -586,7 +614,7 @@ export function useSuiteRunPreflight({
             orgConfigProblemsOf(
               visibleOrgConfig,
               modelsForEnvironments(environmentIds),
-              preflightJudgeOf(suite),
+              judge,
               { noOrgModels, judgePickerCanReplace },
             ),
         }),
