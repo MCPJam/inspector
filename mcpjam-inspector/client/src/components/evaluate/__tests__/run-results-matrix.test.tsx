@@ -65,6 +65,53 @@ const names = new Map([
 ]);
 
 describe("run results matrix", () => {
+  it("links review entries to the same scoped result as the filtered matrix", async () => {
+    const user = userEvent.setup();
+    const claude = run("one");
+    const cursor = run("two", { namedHostId: "cursor", effectiveModelId: "opus" });
+    const props = {
+      run: claude,
+      runs: [claude, cursor],
+      iterations: [
+        iteration("failed-claude", "one", { result: "failed" }),
+        iteration("failed-cursor", "two", {
+          result: "failed",
+          testCaseSnapshot: {
+            title: "Refund order",
+            model: "opus",
+            provider: "anthropic",
+            query: "Refund the order",
+            expectedToolCalls: [],
+          },
+        }),
+      ],
+      hostNamesById: names,
+      caseResultHref: (caseKey: string, target: { key: string } | null) =>
+        "/cases/" + caseKey + "?target=" + (target?.key ?? ""),
+      onOpenCaseResult: vi.fn(),
+    };
+    const { rerender } = render(<RunResultsMatrix {...props} />);
+    const review = screen.getByRole("complementary", { name: "Needs review" });
+    expect(
+      review.compareDocumentPosition(screen.getByRole("table")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(within(review).getByRole("heading", { name: "Refund order" })).toBeVisible();
+    expect(within(review).getAllByRole("link")).toHaveLength(2);
+    const entry = within(review).getByRole("link", { name: /Review Refund order on Claude/ });
+    const cell = screen.getByRole("link", { name: /Open Refund order on Claude/ });
+    expect(entry.getAttribute("href")).toBe(cell.getAttribute("href"));
+    await user.click(entry);
+    await user.click(cell);
+    expect(props.onOpenCaseResult).toHaveBeenCalledTimes(2);
+    expect(props.onOpenCaseResult.mock.calls[0]).toEqual(props.onOpenCaseResult.mock.calls[1]);
+
+    rerender(<RunResultsMatrix {...props} modelIds={["sonnet"]} />);
+    expect(within(review).getAllByRole("link")).toHaveLength(1);
+    await user.type(screen.getByLabelText("Find a test case"), "unknown");
+    expect(review).not.toBeInTheDocument();
+  });
+
   it.each([
     [[], null],
     [["passed", "passed"], "passed"],
@@ -147,7 +194,7 @@ describe("run results matrix", () => {
     ).toBeVisible();
   });
 
-  it("renders result fractions with the larger dark design treatment", () => {
+  it("shows the pass fraction alongside the outcome badge", () => {
     render(
       <RunResultsMatrix
         run={run("one")}
@@ -155,11 +202,8 @@ describe("run results matrix", () => {
         hostNamesById={names}
       />,
     );
-    expect(screen.getByLabelText("1 of 1 iterations passed")).toHaveClass(
-      "text-lg",
-      "font-semibold",
-      "text-card-foreground",
-    );
+    expect(screen.getByLabelText("1 of 1 iterations passed")).toHaveTextContent("1/1");
+    expect(screen.getByText("Passed", { exact: true })).toHaveAttribute("data-slot", "badge");
   });
 
   it("opens evaluator settings from the iteration scorecard", async () => {
@@ -470,11 +514,11 @@ describe("run results matrix", () => {
     ).toEqual(["50%", "50%"]);
     expect(cell.queryByText("50%")).toBeNull();
     expect(cell.getByText("1/2")).toBeVisible();
-    expect(cell.getByText("Fail", { exact: true })).toBeVisible();
+    expect(cell.getByText("Failed", { exact: true })).toBeVisible();
     expect(cell.queryByText("P50")).toBeNull();
     expect(screen.getByRole("radio", { name: "Results" })).toBeChecked();
     await user.click(screen.getByRole("radio", { name: "Metrics" }));
-    expect(cell.queryByText("Fail", { exact: true })).toBeNull();
+    expect(cell.queryByText("Failed", { exact: true })).toBeNull();
     expect(cell.queryByRole("img")).toBeNull();
     expect(cell.getByText("P50")).toBeVisible();
     expect(cell.getByText("P95")).toBeVisible();
@@ -499,8 +543,9 @@ describe("run results matrix", () => {
     ).toBeNull();
     expect(screen.queryByLabelText(/loaded iterations/)).toBeNull();
     expect(screen.queryByTestId("result-count-bar")).toBeNull();
-    expect(screen.queryByText("1 passed")).toBeNull();
-    expect(screen.queryByText("1 failed")).toBeNull();
+    const table = within(screen.getByRole("table"));
+    expect(table.queryByText("1 passed")).toBeNull();
+    expect(table.queryByText("1 failed")).toBeNull();
     expect(screen.queryByText("Failures first")).toBeNull();
     expect(
       screen.queryByText(/Showing recorded iterations from this run/),
@@ -613,12 +658,58 @@ describe("run results matrix", () => {
     await user.click(screen.getByRole("option", { name: "Passed" }));
     expect(screen.queryByText("Refund order")).toBeNull();
     expect(screen.getByText("Clean case")).toBeVisible();
+    expect(
+      screen.queryByRole("complementary", { name: "Needs review" }),
+    ).toBeNull();
     await user.click(
       screen.getByRole("combobox", { name: "Filter by status" }),
     );
     await user.click(screen.getByRole("option", { name: "Failures" }));
-    expect(screen.getByText("Refund order")).toBeVisible();
+    expect(
+      screen.getByRole("rowheader", { name: "Refund order" }),
+    ).toBeVisible();
+    expect(
+      within(
+        screen.getByRole("complementary", { name: "Needs review" }),
+      ).getAllByRole("button", { name: /Review Refund order/ }),
+    ).toHaveLength(2);
     expect(screen.queryByText("Clean case")).toBeNull();
+  });
+
+  it("filters review shortcuts by each model's status within the same case", async () => {
+    const user = userEvent.setup();
+    const passed = iteration("sonnet-pass", "one");
+    const failed = iteration("haiku-fail", "one", {
+      result: "failed",
+      testCaseSnapshot: {
+        ...passed.testCaseSnapshot!,
+        model: "haiku",
+      },
+    });
+    render(
+      <RunResultsMatrix
+        run={run("one", { effectiveModelId: undefined })}
+        iterations={[passed, failed]}
+        hostNamesById={names}
+      />,
+    );
+
+    const haikuShortcut = { name: "Review Refund order on Claude · haiku" };
+    const statusFilter = screen.getByRole("combobox", {
+      name: "Filter by status",
+    });
+    expect(screen.getByRole("button", haikuShortcut)).toBeVisible();
+
+    await user.click(statusFilter);
+    await user.click(screen.getByRole("option", { name: "Passed" }));
+    expect(screen.getByRole("rowheader", { name: "Refund order" })).toBeVisible();
+    expect(
+      screen.queryByRole("complementary", { name: "Needs review" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(statusFilter);
+    await user.click(screen.getByRole("option", { name: "Failures" }));
+    expect(screen.getByRole("button", haikuShortcut)).toBeVisible();
   });
 
   it("filters cases and opens the correct evidence when switching client/model in the drawer", async () => {
@@ -639,6 +730,14 @@ describe("run results matrix", () => {
       />,
     );
     expect(screen.getAllByRole("columnheader")).toHaveLength(3);
+    const cursorHeader = within(
+      screen.getByRole("columnheader", { name: /Cursor gpt/ }),
+    );
+    expect(cursorHeader.getByTitle("gpt")).toHaveAttribute(
+      "data-slot",
+      "badge",
+    );
+    expect(cursorHeader.getByText("gpt")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
     await user.type(
       screen.getByRole("textbox", { name: "Find a test case" }),
@@ -676,8 +775,11 @@ describe("run results matrix", () => {
       drawer.getByRole("button", { name: "Back to test case iterations" }),
     ).toHaveTextContent("Refund order › Run #3");
     expect(
-      drawer.getByRole("heading", { name: "#1 excalidraw" }),
+      drawer.getByRole("heading", { name: "Iteration #1 of excalidraw" }),
     ).toBeVisible();
+    expect(drawer.getByText("Cursor")).toBeVisible();
+    expect(drawer.getByTitle("gpt")).toHaveAttribute("data-slot", "badge");
+    expect(drawer.getByTitle("gpt")).toHaveTextContent("gpt");
     expect(drawer.getByText("Failed")).toBeVisible();
     expect(drawer.getByRole("button", { name: "Scorecard" })).toBeVisible();
   });

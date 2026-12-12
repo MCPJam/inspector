@@ -5,12 +5,13 @@ import type {
 import type { ReactNode } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import type { IterationTab } from "@/lib/eval-route-types";
-import { formatRelativeTime, formatRunId } from "../../evals/helpers";
 import type { EvalIteration } from "../../evals/types";
 import type { TrialChainDisplay } from "../case-scorecard/trial-chain-state";
+import { IterationHeaderFacts } from "./iteration-header-facts";
 import { IterationReport } from "./iteration-report";
 import { iterationOutcome } from "./outcome";
-import { IterationResultBadge, ResultPageTitle } from "./result-page-parts";
+import { ResultPageTitle } from "./result-page-parts";
+import { RunOutcomeBadge } from "./run-outcome-badge";
 import type { MatrixTarget } from "./result-page-links";
 
 export function IterationResultsPage({
@@ -52,16 +53,10 @@ export function IterationResultsPage({
     >
       <ResultPageTitle
         title={`Iteration #${iterationNumber}`}
-        badge={<IterationResultBadge result={iterationOutcome(iteration)} />}
-        meta={
-          <>
-            {target.client} · {target.model} ·{" "}
-            {formatRelativeTime(
-              iteration.createdAt ?? iteration.startedAt ?? iteration.updatedAt,
-            )}{" "}
-            · {formatRunId(iteration._id)}
-          </>
+        badge={
+          <RunOutcomeBadge result={iterationOutcome(iteration)} size="header" />
         }
+        meta={<IterationHeaderFacts iteration={iteration} target={target} />}
         actions={
           <>
             {pager}
@@ -72,7 +67,7 @@ export function IterationResultsPage({
           </>
         }
       />
-      <div className="flex min-h-0 flex-1 flex-col px-6 pb-4">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pb-4">
         <IterationReport
           fullIterationPage
           iteration={iteration}

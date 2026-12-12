@@ -1,0 +1,30 @@
+.run-pairing {
+  --run-pass: var(--run-pass-light);
+  --run-wash: color-mix(in oklab, var(--run-wash-light) 11%, var(--card));
+}
+
+.dark .run-pairing {
+  --run-pass: var(--run-pass-dark);
+  --run-wash: color-mix(in oklab, var(--run-wash-dark) 18%, var(--card));
+}
+
+.run-pairing-summary {
+  background-image: linear-gradient(116deg, var(--run-wash), var(--card) 67%);
+}
+
+.run-pairing-pass-fill {
+  background-image: linear-gradient(90deg in srgb, var(--run-pass));
+}
+
+/* Keep dark brand artwork readable in both themes. */
+.run-pairing-logo[data-light-tile],
+.run-pairing:is(
+    [data-host="cursor"],
+    [data-host="cursor-cli"],
+    [data-host="notion"],
+    [data-host="grokbot"],
+    [data-host="muse"]
+  )
+  .run-pairing-logo {
+  background-color: var(--run-logo-tile);
+}
