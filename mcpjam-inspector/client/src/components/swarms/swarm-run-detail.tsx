@@ -57,7 +57,8 @@ import {
   waveNarration,
 } from "@/components/swarms/findings/findings-headline";
 import { useInsightsEnvelope } from "@/components/shared/actionable-insights/use-insights-envelope";
-import { NewSwarmRunningStep } from "@/components/swarms/new-swarm-running-step";
+import { SwarmRunConversations } from "./swarm-run-conversations";
+import { SwarmRunningHero } from "./swarm-running-hero";
 import {
   DETAIL_TAB_OPTIONS,
   launchedRunsFromWave,
@@ -518,21 +519,24 @@ export function SwarmRunDetail({
 
       {live ? (
         <div
-          className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border/40 bg-primary/[0.04] px-8 py-2"
+          className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-3 py-2 sm:px-8"
           data-testid="swarm-run-detail-live"
           data-run-state="running"
           role="status"
         >
-          <span className="flex items-center gap-2 text-sm text-foreground">
-            <span className="size-1.5 animate-pulse rounded-full bg-primary" />
-            {settling ? "Finishing up" : "This swarm is still running"}
+          {tab === "run" && (
+            <SwarmRunningHero className="shrink-0 [&_img]:h-7 [&_img]:w-6" />
+          )}
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-sm text-foreground">
+            <span>{dataRunState === "launching"
+              ? "Starting swarm"
+              : settling ? "Finishing up" : "Swarm running"}</span>
             {live.total > 0 ? (
               <span className="text-muted-foreground">
-                {" "}
-                — {live.done} of {live.total} sessions
+                {live.done} of {live.total} sessions finished
               </span>
             ) : null}
-          </span>
+          </div>
           <div
             className="h-1.5 min-w-[6rem] flex-1 overflow-hidden rounded-full bg-muted"
             role="progressbar"
@@ -617,14 +621,14 @@ export function SwarmRunDetail({
         {(tab === "run" || tab === "findings") && scope.rowsMissing ? (
           <SwarmRunWindowNotice className="mx-3 mt-4 shrink-0 sm:mx-8" />
         ) : null}
-        {tab === "run" && projectId && !rowTabsEmpty ? (
-          <NewSwarmRunningStep
+        {tab === "run" && projectId && (!rowTabsEmpty || view.launch?.goals.length) ? (
+          <SwarmRunConversations
             organizationId={organizationId}
             projectId={projectId}
+            view={view}
+            personas={personas}
             runs={launchedRuns}
-            fallbackColumns={[]}
             hosts={hosts}
-            chrome="page"
             onLeave={handleOpenFindings}
             onOpenSession={handleOpenSession}
           />

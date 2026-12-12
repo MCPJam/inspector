@@ -57,7 +57,7 @@ export function sessionStatusPresentation(
   verdict?: SwarmSessionVerdict,
   errorCode?: string | null,
 ) {
-  const execution =
+  const execution: keyof typeof executionDisplay =
     isCanceledSwarmAttempt(errorCode)
       ? "canceled"
       : (outcome === "failed" && errorCode === "stale_runner") ||
@@ -67,9 +67,17 @@ export function sessionStatusPresentation(
           ? "pending"
           : outcome;
   const { label, Icon } = executionDisplay[execution];
-  if (execution === "pending" || execution === "running") return { label, Icon };
+  if (execution === "pending" || execution === "running") {
+    return { label, execution, executionLabel: label, grade: null, Icon };
+  }
   if (execution === "canceled") {
-    return { label: `${label} · Not graded`, Icon };
+    return {
+      label: `${label} · Not graded`,
+      execution,
+      executionLabel: label,
+      grade: "Not graded",
+      Icon,
+    };
   }
   let grade = "Not graded";
   if (verdict?.verdict === "passed") grade = "Goal met";
@@ -89,7 +97,13 @@ export function sessionStatusPresentation(
   ) {
     grade = "Grading";
   }
-  return { label: `${label} · ${grade}`, Icon };
+  return {
+    label: `${label} · ${grade}`,
+    execution,
+    executionLabel: label,
+    grade,
+    Icon,
+  };
 }
 export function verdictBadge(verdict?: SwarmSessionVerdict) {
   return {

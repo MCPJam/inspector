@@ -6,12 +6,11 @@
  */
 import { useQuery } from "convex/react";
 import { makeFunctionReference } from "convex/server";
+import { Badge } from "@mcpjam/design-system/badge";
 import type { LaunchTarget, ProposedPersona } from "./new-swarm-confirm-step";
-import type {
-  SwarmLaunchedRun,
-  SwarmRunningColumn,
-} from "./new-swarm-running-step";
-import { PersonaPixelAvatar } from "./persona-pixel-avatar";
+import type { SwarmLaunchedRun } from "./new-swarm-running-step";
+import { SwarmPersonaPill } from "./swarm-persona-pill";
+import { conversationRailClass, swarmRunStatusTone } from "./swarm-conversation-rail";
 import {
   alsoFailedNotice,
   fundingStoppedNotice,
@@ -65,7 +64,7 @@ export function swarmLaunchRows(
           personaName: persona.name,
           avatarShape: persona.avatarShape,
           avatarPalette: persona.avatarPalette,
-          goal: journey.name?.trim() || journey.goal.slice(0, 40),
+          goal: journey.name?.trim() || journey.goal.trim(),
           status: "queued" as const,
         })),
     ),
@@ -251,58 +250,45 @@ export function swarmLaunchNotice({
 }
 
 /** Planned goals have no run id yet, so they must never mount live queries. */
-export function SwarmPendingLaunchRows({
-  rows,
-  columns,
-}: {
-  rows: SwarmLaunchRow[];
-  columns: SwarmRunningColumn[];
-}) {
+export function SwarmPendingLaunchRow({ row }: { row: SwarmLaunchRow }) {
   const labels = {
     queued: "Queued",
     starting: "Starting",
-    failed: "Failed",
+    failed: "Couldn't start",
     not_started: "Not started",
   };
-  return rows
-    .filter((row) => !row.runId)
-    .map((row) => (
-      <tr
-        key={row.key}
-        data-testid="swarm-pending-launch-row"
-        className="border-b border-border/30 last:border-0"
-      >
-        {columns.map((column) => (
-          <td
-            key={column.key}
-            className="min-w-[7.5rem] px-2 py-2 align-middle"
-          >
-            <div
-              data-outcome={row.status}
-              aria-label={`${labels[row.status]} ${row.personaName} on ${column.label}`}
-              className={cn(
-                "flex items-center gap-1 rounded-lg border px-2.5 py-2",
-                row.status === "failed"
-                  ? "border-destructive/40 bg-destructive/10"
-                  : "border-border/60 bg-muted/10",
-              )}
-            >
-              <PersonaPixelAvatar
-                seed={row.personaId}
-                shapeIndex={row.avatarShape}
-                paletteIndex={row.avatarPalette}
-                size="sm"
-                state={row.status === "starting" ? "running" : "idle"}
-              />
-              <div className="min-w-0 flex-1 text-xs leading-tight text-foreground">
-                <p className="font-semibold">
-                  {labels[row.status]}: {row.goal}
-                </p>
-                {row.error ? <p className="mt-1">{row.error}</p> : null}
-              </div>
-            </div>
-          </td>
-        ))}
-      </tr>
-    ));
+  const tones = {
+    queued: swarmRunStatusTone.pending,
+    starting: swarmRunStatusTone.running,
+    failed: swarmRunStatusTone.failed,
+    not_started: swarmRunStatusTone.stopped,
+  };
+  return (
+    <div
+      data-testid="swarm-pending-launch-row"
+      data-outcome={row.status}
+      className={conversationRailClass}
+    >
+      <div className="flex min-w-0 flex-col items-start gap-1.5 text-xs">
+        {row.personaName && (
+          <SwarmPersonaPill
+            name={row.personaName}
+            persona={{
+              _id: row.personaId,
+              name: row.personaName,
+              avatarShape: row.avatarShape,
+              avatarPalette: row.avatarPalette,
+            }}
+          />
+        )}
+        <Badge variant="outline" className={cn("font-normal", tones[row.status])}>
+          {labels[row.status]}
+        </Badge>
+        {row.status === "failed" && !row.error && (
+          <p className="text-muted-foreground">Review the launch details before trying again.</p>
+        )}
+        {row.error && <p className="break-words text-muted-foreground">{row.error}</p>}
+      </div>
+    </div>
+  );
 }

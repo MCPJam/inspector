@@ -670,7 +670,7 @@ function ReusedPersonaJourneyLoader({
       targets: journeys.map((journey) => ({
         journeyId: journey._id,
         label: `${persona.name} · ${journeyLabel(journey)}`,
-        goalLabel: journeyLabel(journey),
+        goalLabel: journey.name?.trim() || journey.goal.trim(),
         personaId: persona._id,
         personaName: persona.name,
         personaRole: persona.role,

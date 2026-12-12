@@ -1,6 +1,4 @@
 import {
-  sessionChipTone,
-  sessionGoalResultAttr,
   slotView,
 } from "../new-swarm-running-step";
 import type { JourneySessionRow } from "@/lib/swarm-api";
@@ -111,11 +109,9 @@ it("keeps completed ungraded and broken passed create-flow cells distinct", () =
         outcome: "succeeded",
       } as JourneySessionRow,
       runStatus: "completed",
-      goal: "Find it",
     });
     expect(view.outcome).toBe(v.lifecycle === "broke" ? "failed" : "succeeded");
     expect(view.verdict).toBe(v);
-    expect(view.headline).toBe("Find it");
   }
   expect(verdictBadge().label).toBe("Unknown");
 });
@@ -133,20 +129,8 @@ it("does not print goal result or the value chain on the session report", () => 
 
 it("shows terminal attempt status alongside any recorded goal result", () => {
   const passedBroke = verdict(true);
-  expect(
-    sessionChipTone({ outcome: "failed", verdict: passedBroke }),
-  ).toContain("border-destructive");
-  expect(
-    sessionChipTone({
-      outcome: "succeeded",
-      verdict: { ...verdict(false), lifecycle: "ran", verdict: "failed" },
-    }),
-  ).toContain("border-success");
   expect(sessionStatusPresentation("failed", passedBroke).label)
     .toBe("Execution failed · Goal met");
   expect(sessionStatusPresentation("rate_limited").label)
     .toBe("Rate limited · Not graded");
-  expect(sessionChipTone({ outcome: "running" })).toContain("border-primary");
-  expect(sessionGoalResultAttr(passedBroke)).toBe("passed");
-  expect(sessionGoalResultAttr()).toBe("unknown");
 });
