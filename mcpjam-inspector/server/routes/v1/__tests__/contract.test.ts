@@ -100,6 +100,8 @@ describe("internal-code -> public-code mapping", () => {
     // Returned only by the hosted `/api/web/guest-session` route when the
     // deployment issues no guests; no `/api/v1` route mints guest sessions.
     "GUEST_ACCESS_DISABLED",
+    // Returned only by the hosted `/api/web/server-connections/authorize` route.
+    "OAUTH_REGISTRATION_REFUSED",
   ];
 
   it("has no UNDECIDED internal code silently collapsing to INTERNAL_ERROR", () => {
