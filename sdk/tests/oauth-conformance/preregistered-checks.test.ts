@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { scoreFromOAuthResult } from "../../src/conformance-score.js";
+import { gradeRecordedMetadata } from "../../src/oauth-conformance/recorded-metadata.js";
 import { OAuthConformanceTest } from "../../src/oauth-conformance/runner.js";
-import type { OAuthConformanceConfig } from "../../src/oauth-conformance/types.js";
+import type {
+  OAuthConformanceConfig,
+  StepResult,
+} from "../../src/oauth-conformance/types.js";
+import type { OAuthFlowState } from "../../src/oauth/state-machines/types.js";
 import { DEFAULT_MCPJAM_CLIENT_ID_METADATA_URL } from "../../src/oauth/client-identity.js";
 import { resolveInitializeProtocolVersion } from "../../src/oauth/state-machines/shared/initialize.js";
 
@@ -29,6 +34,7 @@ async function runFlow({
   advertiseRegistration = true,
   clientCredentialsOnlyMetadata = false,
   omitTokenEndpoint = false,
+  resolveAuthenticatedVersion,
 }: {
   protocolVersion?: OAuthConformanceConfig["protocolVersion"];
   registrationStrategy?: OAuthConformanceConfig["registrationStrategy"];
@@ -39,6 +45,9 @@ async function runFlow({
   advertiseRegistration?: boolean;
   clientCredentialsOnlyMetadata?: boolean;
   omitTokenEndpoint?: boolean;
+  resolveAuthenticatedVersion?: (
+    accessToken: string
+  ) => Promise<OAuthConformanceConfig["protocolVersion"] | undefined>;
 } = {}) {
   const authServerUrl = "https://auth.example.com";
   const serverUrl = `${authServerUrl}/mcp`;
@@ -175,7 +184,10 @@ async function runFlow({
       fetchFn,
       oauthConformanceChecks,
     },
-    { completeHeadlessAuthorization: async () => ({ code: "auth-code" }) }
+    {
+      completeHeadlessAuthorization: async () => ({ code: "auth-code" }),
+      ...(resolveAuthenticatedVersion ? { resolveAuthenticatedVersion } : {}),
+    }
   );
 
   return { result: await test.run(), registrationRequests };
@@ -361,5 +373,66 @@ describe("client_credentials-only authorization server metadata (#8794)", () => 
         (step) => step.step === "request_authorization_server_metadata"
       )?.error?.message
     ).toContain("token_endpoint");
+  });
+
+  it("keeps recorded metadata passing when renegotiating protocol version in client_credentials mode", async () => {
+    const { result } = await runFlow({
+      protocolVersion: "2026-07-28",
+      mode: "client_credentials",
+      clientCredentialsOnlyMetadata: true,
+      resolveAuthenticatedVersion: async () => "2025-11-25",
+    });
+
+    expect(result.outcome).toBe("passed");
+    expect(result.passed).toBe(true);
+    expect(
+      result.steps.find(
+        (step) => step.step === "received_authorization_server_metadata"
+      )
+    ).toMatchObject({ status: "passed" });
+  });
+
+  it("still enforces PKCE S256 in gradeRecordedMetadata for authorization-code modes and issuer matching in client_credentials mode", () => {
+    const makeStep = (): StepResult => ({
+      step: "received_authorization_server_metadata",
+      title: "Received Authorization Server Metadata",
+      status: "passed",
+      durationMs: 1,
+      logs: [],
+      httpAttempts: [],
+      teachableMoments: [],
+    });
+    const baseState = {
+      authorizationServerUrl: "https://auth.example.com",
+      authorizationServerMetadata: {
+        issuer: "https://auth.example.com",
+        token_endpoint: "https://auth.example.com/token",
+      },
+    } as unknown as OAuthFlowState;
+
+    const ccSteps = [makeStep()];
+    gradeRecordedMetadata(ccSteps, baseState, "2025-11-25", "client_credentials");
+    expect(ccSteps[0].status).toBe("passed");
+
+    const headlessSteps = [makeStep()];
+    gradeRecordedMetadata(headlessSteps, baseState, "2025-11-25", "headless");
+    expect(headlessSteps[0].status).toBe("failed");
+    expect(headlessSteps[0].error?.message).toContain("PKCE");
+
+    const badIssuerSteps = [makeStep()];
+    gradeRecordedMetadata(
+      badIssuerSteps,
+      {
+        ...baseState,
+        authorizationServerMetadata: {
+          ...baseState.authorizationServerMetadata,
+          issuer: "https://other.example.com",
+        },
+      } as unknown as OAuthFlowState,
+      "2026-07-28",
+      "client_credentials"
+    );
+    expect(badIssuerSteps[0].status).toBe("failed");
+    expect(badIssuerSteps[0].error?.message).toContain("issuer");
   });
 });
