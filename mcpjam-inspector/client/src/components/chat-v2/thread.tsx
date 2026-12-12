@@ -1,3 +1,7 @@
+import {
+  AppSessionScopeContext,
+  useAppSessionReopenKey,
+} from "./thread/app-session-scope";
 import type { HarnessStartupPhase } from "@/shared/harness-startup";
 import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
 // Inspector transcript renderer for Playground, Evals, and session review
@@ -60,6 +64,7 @@ export const TRANSCRIPT_COLUMN_CLASS = "min-w-0 w-full max-w-4xl mx-auto px-4";
 interface ThreadProps {
   harnessStartupPhase?: HarnessStartupPhase | null;
   chatSessionId?: string;
+  appSessionScopeId?: string;
   messages: UIMessage[];
   /** `app` names the App when its `ui/message` sent the text. */
   sendFollowUpMessage: (text: string, app?: AppMessageAtTurn) => void;
@@ -165,9 +170,16 @@ function getMessageToolCallIds(messages: UIMessage[]): Set<string> {
   return ids;
 }
 
-export function Thread({
+export function Thread(props: ThreadProps) {
+  const scope = props.appSessionScopeId ?? props.chatSessionId;
+  const key = useAppSessionReopenKey(props.chatSessionId, scope);
+  return <MountedThread key={key} {...props} />;
+}
+
+function MountedThread({
   harnessStartupPhase,
   chatSessionId,
+  appSessionScopeId = chatSessionId,
   messages,
   sendFollowUpMessage,
   model,
@@ -237,7 +249,7 @@ export function Thread({
 
   useEffect(() => {
     setAppToolInvocations([]);
-  }, [chatSessionId]);
+  }, [appSessionScopeId]);
 
   useEffect(() => {
     const liveToolCallIds = getMessageToolCallIds(messages);
@@ -379,7 +391,7 @@ export function Thread({
     ? getScenarioChatBackground(scenarioHostStyle, "dark")
     : undefined;
 
-  return (
+  const thread = (
     <WidgetSurfaceHostProvider>
       <div
         className={cn(
@@ -450,7 +462,7 @@ export function Thread({
         />
         {widgetPolicy !== "placeholder" && (
           <InspectorWidgetHostProvider>
-            <WidgetSurfaceHost chatSessionId={chatSessionId} />
+            <WidgetSurfaceHost chatSessionId={appSessionScopeId} />
           </InspectorWidgetHostProvider>
         )}
 
@@ -497,5 +509,10 @@ export function Thread({
         )}
       </div>
     </WidgetSurfaceHostProvider>
+  );
+  return (
+    <AppSessionScopeContext.Provider value={appSessionScopeId}>
+      {thread}
+    </AppSessionScopeContext.Provider>
   );
 }

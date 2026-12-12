@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
 import { StickToBottom } from "use-stick-to-bottom";
 import { ScrollToBottomButton } from "@/components/chat-v2/shared/scroll-to-bottom-button";
@@ -145,8 +152,6 @@ export function MultiModelChatCard({
   // it reports itself running rather than rank them under the new broadcast.
   const [awaitingBroadcastStream, setAwaitingBroadcastStream] =
     useState(false);
-  const onSummaryChangeRef = useRef(onSummaryChange);
-  const onHasMessagesChangeRef = useRef(onHasMessagesChange);
   const lastAddColumnVersionRef = useRef(0);
   const lastCompareEnterVersionRef = useRef(0);
   const effectiveMcpToolResultImageRendering = useMemo(
@@ -169,6 +174,7 @@ export function MultiModelChatCard({
     status,
     error,
     chatSessionId,
+    appSessionScopeId,
     toolsMetadata,
     toolServerMap,
     liveTraceEnvelope,
@@ -198,9 +204,11 @@ export function MultiModelChatCard({
     pinnedModelProvider: String(model.provider),
     reasoningEffortEnabled: true,
     fixedReasoningEffort: reasoningEffort ?? null,
-    onReset: () => {
-      setWidgetStateQueue([]);
-      setModelContextQueue([]);
+    onReset: (reason) => {
+      if (reason !== "conflict-fork") {
+        setWidgetStateQueue([]);
+        setModelContextQueue([]);
+      }
       setBroadcastId(undefined);
       setAwaitingBroadcastStream(false);
     },
@@ -276,20 +284,17 @@ export function MultiModelChatCard({
     ],
   );
 
-  useEffect(() => {
-    onSummaryChangeRef.current = onSummaryChange;
-  }, [onSummaryChange]);
+  const notifySummary = useEffectEvent(onSummaryChange);
+  const notifyHasMessages = useEffectEvent((id: string, hasMessages: boolean) =>
+    onHasMessagesChange?.(id, hasMessages),
+  );
 
   useEffect(() => {
-    onHasMessagesChangeRef.current = onHasMessagesChange;
-  }, [onHasMessagesChange]);
-
-  useEffect(() => {
-    onSummaryChangeRef.current(summary);
+    notifySummary(summary);
   }, [summary]);
 
   useEffect(() => {
-    onHasMessagesChangeRef.current?.(compareId, !isThreadEmpty);
+    notifyHasMessages(compareId, !isThreadEmpty);
   }, [compareId, isThreadEmpty]);
 
   useEffect(() => {
@@ -508,6 +513,7 @@ export function MultiModelChatCard({
                 <StickToBottom.Content className="flex min-h-0 flex-1 flex-col overflow-y-auto">
                   <TraceViewer
                     chatSessionId={chatSessionId}
+                    appSessionScopeId={appSessionScopeId}
                     trace={traceViewerTrace}
                     model={model}
                     toolsMetadata={toolsMetadata}
@@ -536,6 +542,7 @@ export function MultiModelChatCard({
               <div className="flex min-h-64 flex-1 flex-col overflow-hidden p-3">
                 <TraceViewer
                   chatSessionId={chatSessionId}
+                  appSessionScopeId={appSessionScopeId}
                   trace={traceViewerTrace}
                   model={model}
                   toolsMetadata={toolsMetadata}
@@ -572,6 +579,7 @@ export function MultiModelChatCard({
                 ) : (
                   <TraceViewer
                     chatSessionId={chatSessionId}
+                    appSessionScopeId={appSessionScopeId}
                     trace={traceViewerTrace}
                     model={model}
                     toolsMetadata={toolsMetadata}
@@ -607,6 +615,7 @@ export function MultiModelChatCard({
             <div className="relative flex-1 min-h-0">
               <StickToBottom.Content className="flex flex-col min-h-0">
                 <Thread
+                  appSessionScopeId={appSessionScopeId}
                   harnessStartupPhase={harnessStartupPhase}
                   chatSessionId={chatSessionId}
                   messages={messages}
