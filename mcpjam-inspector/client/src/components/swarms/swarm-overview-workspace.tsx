@@ -24,7 +24,8 @@ import { SWARM_QUERIES, type SwarmOverview } from "@/lib/swarm-api";
 import { cn } from "@/lib/utils";
 import { SwarmsEmptyHero } from "./swarms-empty-hero";
 import type { FindingsPersonaDoc } from "./findings/findings-derivation";
-import { PersonaPixelAvatar } from "./persona-pixel-avatar";
+import { SwarmPersonaPill } from "./swarm-persona-pill";
+import { SwarmFilters } from "./swarm-filters";
 import { SwarmOverviewReport } from "./swarm-overview-report";
 import { describeSwarmIdentity } from "./swarm-run-header";
 import { overviewWaves } from "./swarm-run-wave";
@@ -156,7 +157,7 @@ function OverviewFilter({
 }) {
   return (
     <Select value={value} onValueChange={onChange}>
-      <SelectTrigger aria-label={label} className="min-w-0 max-w-full bg-card">
+      <SelectTrigger aria-label={label} className="w-full min-w-0">
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -222,6 +223,7 @@ function RunWorkspace({
         a.localeCompare(b),
       ),
     }));
+  const availableFilters = filters.filter(({ names }) => names.length > 0);
   const query = search.trim().toLocaleLowerCase();
   const visible = rows.filter(
     (row) =>
@@ -301,8 +303,8 @@ function RunWorkspace({
       className="flex min-h-0 flex-1 flex-col gap-3 px-3 py-3 sm:px-6"
       data-testid="swarm-overview-runs"
     >
-      <div className="flex flex-col gap-2 sm:flex-row" data-testid="swarm-overview-filters">
-        <div className="relative min-w-0 flex-1">
+      <div className="flex flex-wrap items-center gap-2" data-testid="swarm-overview-filters">
+        <div className="relative min-w-40 flex-[1_1_16rem]">
           <Search
             aria-hidden
             className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
@@ -316,10 +318,9 @@ function RunWorkspace({
             className="h-9 bg-card pl-9"
           />
         </div>
-        <div className="flex min-w-0 flex-wrap gap-2 sm:max-w-[65%]">
-          {filters
-            .filter((filter) => filter.names.length > 0)
-            .map((filter) => (
+        {availableFilters.length > 0 && (
+          <SwarmFilters activeCount={availableFilters.filter(({ names, value }) => names.includes(value.slice(5))).length}>
+            {availableFilters.map((filter) => (
               <OverviewFilter
                 key={filter.field}
                 label={`All ${filter.field}`}
@@ -328,7 +329,8 @@ function RunWorkspace({
                 onChange={filter.onChange}
               />
             ))}
-        </div>
+          </SwarmFilters>
+        )}
         <Sheet open={historyOpen} onOpenChange={setHistoryOpen}>
           <SheetTrigger asChild>
             <Button size="sm" variant="outline" className="self-start lg:hidden">
@@ -398,7 +400,7 @@ function History({
             key={row.wave.waveId}
             className={cn(
               "flex items-center border-b pr-1",
-              row.id === activeId && "bg-muted",
+              row.id === activeId ? "bg-primary/10" : "hover:bg-muted/50",
             )}
           >
             <button
@@ -407,12 +409,7 @@ function History({
               onClick={() => onSelect(row.id)}
               data-testid="swarm-overview-run-row"
               data-wave-id={row.wave.waveId}
-              className={cn(
-                "flex w-full min-w-0 flex-col gap-2 border-l-2 px-3 py-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
-                row.id === activeId
-                  ? "border-l-primary bg-muted"
-                  : "border-l-transparent hover:bg-muted/50",
-              )}
+              className="flex w-full min-w-0 flex-col gap-2 px-3 py-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
             >
               <span className="flex w-full items-center gap-2">
                 <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -465,23 +462,7 @@ function PersonaPills({
     <span className="flex w-full min-w-0 items-center gap-1.5">
       {names.slice(0, 2).map((name) => {
         const persona = personas.find((item) => item.name === name);
-        return (
-          <Badge
-            key={name}
-            variant="outline"
-            title={name}
-            className="h-6 min-w-0 shrink justify-start gap-1 rounded-full bg-background py-0 pr-2 pl-1 font-normal"
-          >
-            <PersonaPixelAvatar
-              seed={persona?._id ?? name}
-              shapeIndex={persona?.avatarShape}
-              paletteIndex={persona?.avatarPalette}
-              size="sm"
-              className="size-5! animate-none [&>svg]:size-5"
-            />
-            <span className="min-w-0 truncate">{name}</span>
-          </Badge>
-        );
+        return <SwarmPersonaPill key={name} name={name} persona={persona} />;
       })}
       {hidden.length > 0 && (
         <Tooltip>
