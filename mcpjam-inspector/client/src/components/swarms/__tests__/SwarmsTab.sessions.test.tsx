@@ -443,7 +443,7 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
       .toBe(transcript.getByTestId("swarm-sessions-metric-shell"));
     expect(transcript.getByText("P50 latency")).toBeVisible();
     expect(within(conversations).queryByText("P50 latency")).toBeNull();
-    expect(within(panel).queryByRole("complementary", { name: "Run history" })).toBeNull();
+    expect(within(panel).queryByRole("complementary", { name: "Session history" })).toBeNull();
     fireEvent.click(transcript.getByRole("button", { name: "Show metric details" }));
     expect(transcript.getByText(/14 sessions in scope/i)).toBeInTheDocument();
     expect(within(panel).queryByText(/653 sessions in scope/i)).toBeNull();
@@ -569,20 +569,20 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
     fireEvent.click(within(panel).getByRole("button", { name: "Show metric details" }));
     expect(within(panel).getByText(/14 sessions in scope/i)).toBeInTheDocument();
     expect(within(panel).queryByText(/653 sessions in scope/i)).toBeNull();
-    const history = within(panel).getByRole("complementary", { name: "Run history" });
-    const conversations = () => within(panel).getByRole("region", { name: "Session history" });
+    const history = within(panel).getByRole("complementary", { name: "Session history" });
+    const conversations = () => within(panel).getByRole("region", { name: "Sessions in this run" });
     expect(within(history).getByRole("button", { name: /hello/i })).toHaveAttribute("aria-pressed", "true");
     expect(within(conversations()).getByText("hello")).toBeInTheDocument();
     expect(within(conversations()).queryByText("another opening message")).toBeNull();
 
-    const search = within(panel).getByRole("searchbox", { name: "Search run history" });
+    const search = within(panel).getByRole("searchbox", { name: "Search by run name" });
     fireEvent.change(search, { target: { value: "Review the other run" } });
     expect(within(history).queryByRole("button", { name: /hello/i })).toBeNull();
     expect(within(history).getByRole("button", { name: /Review the other run/ })).toHaveAttribute("aria-pressed", "true");
     expect(within(conversations()).getByText("another opening message")).toBeInTheDocument();
     fireEvent.change(search, { target: { value: "Nothing matches" } });
-    expect(within(panel).getByText("No matches in run history.")).toBeInTheDocument();
-    expect(within(panel).queryByRole("region", { name: "Session history" })).toBeNull();
+    expect(within(panel).getByText("No runs match your search.")).toBeInTheDocument();
+    expect(within(panel).queryByRole("region", { name: "Sessions in this run" })).toBeNull();
   });
 
   it("opens the specific run named in a run-only deep link", async () => {
@@ -773,7 +773,7 @@ describe("SwarmsTab — top-level Journeys view", () => {
     ).toHaveTextContent("All personas");
 
     // The opening message leads the conversation row.
-    fireEvent.click(within(within(panel).getByRole("region", { name: "Session history" })).getByText("hello"));
+    fireEvent.click(within(within(panel).getByRole("region", { name: "Sessions in this run" })).getByText("hello"));
 
     const viewer = await screen.findByTestId("viewer");
     expect(viewer.getAttribute("data-thread-id")).toBe("thread-xyz");
@@ -785,7 +785,7 @@ describe("SwarmsTab — top-level Journeys view", () => {
       "true",
     );
     fireEvent.click(screen.getByRole("button", { name: "Back to sessions" }));
-    expect(within(within(panel).getByRole("region", { name: "Session history" })).getByText("hello")).toBeInTheDocument();
+    expect(within(within(panel).getByRole("region", { name: "Sessions in this run" })).getByText("hello")).toBeInTheDocument();
     expect(screen.queryByTestId("viewer")).toBeNull();
   });
 
@@ -796,7 +796,7 @@ describe("SwarmsTab — top-level Journeys view", () => {
 
     // Both hosts' sessions are listed before filtering.
     const panel = await screen.findByTestId("swarms-sessions-panel");
-    const conversations = () => within(panel).getByRole("region", { name: "Session history" });
+    const conversations = () => within(panel).getByRole("region", { name: "Sessions in this run" });
     expect(within(conversations()).getByText("hello")).toBeInTheDocument();
     expect(within(conversations()).getByText("hola")).toBeInTheDocument();
 
@@ -808,10 +808,10 @@ describe("SwarmsTab — top-level Journeys view", () => {
       expect(within(conversations()).getByText("hola")).toBeInTheDocument();
     });
 
-    fireEvent.change(within(panel).getByRole("searchbox", { name: "Search run history" }), {
+    fireEvent.change(within(panel).getByRole("searchbox", { name: "Search by run name" }), {
       target: { value: "hello" },
     });
-    const history = within(panel).getByRole("complementary", { name: "Run history" });
+    const history = within(panel).getByRole("complementary", { name: "Session history" });
     expect(within(history).getByRole("button", { name: /hello/i })).toBeVisible();
     expect(within(conversations()).getByText("hola")).toBeVisible();
 
@@ -846,8 +846,8 @@ describe("SwarmsTab — top-level Journeys view", () => {
       expect(call!.args).toEqual({ personaRefId: "persona-1", includeConversation: true });
     });
 
-    const history = screen.getByRole("complementary", { name: "Run history" });
-    fireEvent.change(screen.getByRole("searchbox", { name: "Search run history" }), {
+    const history = screen.getByRole("complementary", { name: "Session history" });
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search by run name" }), {
       target: { value: "Order support" },
     });
     expect(within(history).getByRole("button", { name: /Order support/ })).toBeVisible();
@@ -882,7 +882,7 @@ describe("SwarmsTab — top-level Journeys view", () => {
       <SwarmsSessionsPanel projectId="proj-1" personas={[persona]} personaRefId={persona._id}
         initialThreadId={session.id} onPersonaRefIdChange={() => {}} />,
     );
-    const history = screen.getByRole("complementary", { name: "Run history" });
+    const history = screen.getByRole("complementary", { name: "Session history" });
     expect(within(history).getByRole("button", { name: /Newer run/ })).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByTestId("viewer")).toHaveAttribute("data-thread-id", session.id);
     expect(screen.getByText(/14 sessions in scope/i)).toBeInTheDocument();

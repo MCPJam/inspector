@@ -443,8 +443,8 @@ export function SwarmsSessionsPanel({
             />
             <Input
               type="search"
-              aria-label="Search run history"
-              placeholder="Search run history"
+              aria-label="Search by run name"
+              placeholder="Search by run name"
               value={runSearch}
               onChange={(event) => {
                 setRunSearch(event.target.value);
@@ -586,7 +586,7 @@ export function SwarmsSessionsPanel({
                 renderTranscript(selectedRow)
               ) : byRun && activeRun ? (
                 <ScrollArea className="lg:h-full">
-                  <section aria-label="Session history">
+                  <section aria-label="Sessions in this run">
                     {activeRun.rows.map(renderRow)}
                   </section>
                 </ScrollArea>
@@ -596,7 +596,7 @@ export function SwarmsSessionsPanel({
                     <MessageSquare className="mx-auto mb-2 h-8 w-8 text-muted-foreground/50" />
                     <p className="text-sm text-muted-foreground">
                       {byRun && search && rows.length > 0
-                        ? "No matches in run history."
+                        ? "No runs match your search."
                         : rows.length === 0
                           ? emptyListCopy
                           : "Select a session to view"}

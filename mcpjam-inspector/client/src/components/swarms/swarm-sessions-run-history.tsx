@@ -102,9 +102,9 @@ export function SwarmSessionsRunHistory({
   onSelect: (group: SwarmSessionRunGroup) => void;
 }) {
   return (
-    <aside aria-label="Run history" className="flex h-full min-h-0 flex-col bg-card">
+    <aside aria-label="Session history" className="flex h-full min-h-0 flex-col bg-card">
       <div className="border-b px-4 py-3">
-        <h2 className="text-sm font-semibold">Run history</h2>
+        <h2 className="text-sm font-semibold">Session history</h2>
       </div>
       <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:block!">
         {groups.map((group) => {
