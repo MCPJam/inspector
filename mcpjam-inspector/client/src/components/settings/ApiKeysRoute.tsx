@@ -2,13 +2,16 @@ import { SettingsPageDescription } from "@/components/settings/SettingsPageDescr
 import { useCallback, useEffect, useState } from "react";
 import { useConvexAuth } from "convex/react";
 import { useInspectorAuth } from "@/hooks/use-inspector-auth";
-import { AlertTriangle, Clock, Key, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, Plus } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@mcpjam/design-system/button";
-import { cn } from "@mcpjam/design-system/cn";
 import { SettingsSection } from "../setting/SettingsSection";
-import { CreateApiKeyDialog } from "./api-keys/CreateApiKeyDialog";
+import {
+  CreateApiKeyDialog,
+  type CreateApiKeyOrganization,
+} from "./api-keys/CreateApiKeyDialog";
 import { RevealOnceDialog } from "./api-keys/RevealOnceDialog";
+import { ApiKeyInventory, keyLabel } from "./api-keys/ApiKeyInventory";
 import { RevokeApiKeyDialog } from "./api-keys/RevokeApiKeyDialog";
 import { OrganizationApiKeyPolicyCard } from "../organization/OrganizationApiKeyPolicyCard";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
@@ -16,7 +19,6 @@ import { isConvexQueryUnavailable } from "@/lib/convex-error";
 import { useOrganizationQueries } from "@/hooks/useOrganizations";
 import { useApiKeys } from "@/hooks/useApiKeys";
 import { type ApiKey } from "@/lib/apis/web/api-keys";
-import { describeApiKeyExpiry } from "@/lib/api-key-expiry";
 import { writeApiKeysSignInReturnPath } from "@/lib/api-keys-signin-return-path";
 import { SettingsPageShell } from "./SettingsPageShell";
 import { SettingsStatePanel } from "./SettingsStatePanel";
@@ -30,65 +32,22 @@ import { SettingsStatePanel } from "./SettingsStatePanel";
  * `sk_…` key. That means visiting this page over a session JWT is the
  * only way to mint/revoke — there is no privilege escalation path here.
  *
- * With `organizationId` it is the organization inventory instead: every key
+ * With `organization` it is the organization inventory instead: every key
  * bound to that org, who minted it, when it expires, and — for owners and
  * admins, who are the only ones the server lets load it — a revoke action on
  * each, plus the org's setting for who may create keys.
  */
 interface ApiKeysRouteProps {
-  organizationId?: string;
-  /** Owner or admin of `organizationId`; enables the key creation setting. */
+  organization?: CreateApiKeyOrganization;
+  /** Owner or admin of the organization. */
   isAdmin?: boolean;
 }
 
-/** A key's display name; the id stands in when WorkOS could not be asked. */
-function keyLabel(key: ApiKey): string {
-  return key.name ?? key.id;
-}
-
-function ownerLabel(key: ApiKey): string {
-  return key.owner
-    ? `${key.owner.name} · ${key.owner.email}`
-    : "Unknown user (account removed)";
-}
-
-/**
- * When a key stops working. Anything other than a comfortably distant date is
- * flagged: expired, expiring within two weeks, or a key from before expiry
- * existed that never will unless someone revokes it.
- */
-function KeyExpiry({ expiresAt }: { expiresAt?: string | null }) {
-  const expiry = describeApiKeyExpiry(expiresAt);
-  const expired = expiry.state === "expired";
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1 text-xs",
-        expired ? "text-destructive" : "text-muted-foreground",
-      )}
-      data-testid="api-key-expiry"
-      data-expiry-state={expiry.state}
-    >
-      {expiry.state === "active" ? (
-        <Clock className="size-3 shrink-0" aria-hidden />
-      ) : (
-        <AlertTriangle
-          className={cn(
-            "size-3 shrink-0",
-            expired ? "text-destructive" : "text-warning",
-          )}
-          aria-hidden
-        />
-      )}
-      {expiry.label}
-    </span>
-  );
-}
-
 export function ApiKeysRoute({
-  organizationId,
+  organization,
   isAdmin = false,
 }: ApiKeysRouteProps = {}) {
+  const organizationId = organization?._id;
   const [createOpen, setCreateOpen] = useState(false);
   const [revealValue, setRevealValue] = useState<string | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<ApiKey | null>(null);
@@ -98,6 +57,8 @@ export function ApiKeysRoute({
   // user: the key-management API rejects guest sessions outright.
   const { user, signIn, isLoading: isAuthLoading } = useInspectorAuth();
   const isSignedIn = Boolean(user);
+  const currentUserName =
+    [user?.firstName, user?.lastName].filter(Boolean).join(" ") || user?.email;
   const { sortedOrganizations, isLoading: orgsLoading } =
     useOrganizationQueries({ isAuthenticated });
 
@@ -134,9 +95,11 @@ export function ApiKeysRoute({
       setCreateOpen(false);
       setRevealValue(created.value);
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : "Failed to create API key";
-      toast.error(message);
+      if (!organization) {
+        const message =
+          error instanceof Error ? error.message : "Failed to create API key";
+        toast.error(message);
+      }
       throw error;
     }
   };
@@ -241,6 +204,13 @@ export function ApiKeysRoute({
       )}
       <SettingsSection
         title={organizationId ? "Organization keys" : "Your keys"}
+        action={
+          organization && isAdmin ? (
+            <Button variant="contrast" onClick={() => setCreateOpen(true)}>
+              <Plus className="size-4" aria-hidden /> Create API key
+            </Button>
+          ) : null
+        }
       >
         {loading ? (
           <div className="flex items-center justify-center px-4 py-8 text-sm text-muted-foreground">
@@ -253,62 +223,30 @@ export function ApiKeysRoute({
               : "No API keys yet. Create one to start using the v1 API."}
           </div>
         ) : (
-          keys.map((key) => (
-            <div
-              key={key.id}
-              className="flex items-center justify-between px-4 py-3 rounded-md border border-border/40 bg-muted/20 transition-colors"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="size-8 rounded-md bg-primary/10 flex items-center justify-center shrink-0">
-                  <Key className="size-4 text-primary" aria-hidden />
-                </div>
-                <div className="flex flex-col min-w-0">
-                  <span className="text-sm font-medium truncate">
-                    {key.name ?? "Unnamed key"}
-                  </span>
-                  <span
-                    className={cn(
-                      "text-xs",
-                      organizationId && !key.owner
-                        ? "text-muted-foreground italic"
-                        : "text-foreground",
-                    )}
-                  >
-                    {organizationId
-                      ? ownerLabel(key)
-                      : (sortedOrganizations.find(
-                          (org) => org._id === key.organizationId,
-                        )?.name ??
-                        key.organizationId ??
-                        "Organization unavailable")}
-                  </span>
-                  <span className="text-xs text-muted-foreground font-mono truncate">
-                    {key.obfuscated_value ?? key.id}
-                  </span>
-                  <KeyExpiry expiresAt={key.expires_at} />
-                </div>
-              </div>
-              <div className="flex items-center gap-1">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-                  onClick={() => setRevokeTarget(key)}
-                  aria-label={`Revoke ${keyLabel(key)}`}
-                >
-                  <Trash2 className="size-3.5" />
-                </Button>
-              </div>
-            </div>
-          ))
+          <ApiKeyInventory
+            keys={keys}
+            organizationScope={Boolean(organizationId)}
+            organizationNames={
+              new Map(sortedOrganizations.map((org) => [org._id, org.name]))
+            }
+            onRevoke={setRevokeTarget}
+          />
         )}
       </SettingsSection>
 
       <CreateApiKeyDialog
-        open={createOpen}
+        open={createOpen && (!organization || isAdmin)}
         onOpenChange={setCreateOpen}
         isCreating={isCreating}
         organizations={sortedOrganizations}
+        reviewScope={
+          organization
+            ? {
+                organization,
+                owner: currentUserName ? `${currentUserName} (you)` : "You",
+              }
+            : undefined
+        }
         orgsLoading={orgsLoading}
         onCreate={handleCreate}
       />

@@ -1797,7 +1797,11 @@ function OrganizationPage({
 
       {children ??
         (activeSection === "api-keys" ? (
-          <ApiKeysRoute organizationId={organization._id} isAdmin={canEdit} />
+          <ApiKeysRoute
+            key={organization._id}
+            organization={organization}
+            isAdmin={canEdit}
+          />
         ) : activeSection === "models" ? (
           <OrganizationModelsSection
             organizationId={organization._id}
