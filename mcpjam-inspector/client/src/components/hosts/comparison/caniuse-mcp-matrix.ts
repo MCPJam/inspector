@@ -118,7 +118,7 @@ function getSupport(
   const entry = matrix.capabilities.find(({ slug }) => slug === capability);
   if (!entry)
     throw new CaniuseInputError(
-      `Couldn't find a capability named "${capability}". Search the capability list to find the right name.`,
+      `Couldn't find a capability with the slug "${capability}". Call search_capabilities to find its slug.`,
     );
   const { field } = entry;
   const availableSlices = capabilitySlices(field, matrix.subjects);
@@ -138,7 +138,7 @@ function getSupport(
         const subject = byId.get(id);
         if (!subject)
           throw new CaniuseInputError(
-            `Couldn't find a client named "${id}". Check the client list for the exact name.`,
+            `Couldn't find a client with the ID "${id}". Call list_clients to find its ID.`,
           );
         return subject;
       })
