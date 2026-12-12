@@ -8,6 +8,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { JsonEditor } from "@/components/ui/json-editor";
 import "./chat-motion.css";
 import "./reasoning-part.css";
 
@@ -88,37 +89,56 @@ function ToolMarks({ calls }: { calls: ToolCallGroupItem[] }) {
   return (
     <span className="flex shrink-0 items-center gap-0.5" aria-hidden>
       {marks.map((Icon, index) => (
-        <span
-          key={index}
-          className={cn(
-            "chat-row-enter chat-mark flex h-5 w-5 items-center justify-center rounded-md border border-primary/25",
-            live.has(Icon) && "chat-mark-live",
-          )}
-          style={{ animationDelay: `${index * 40}ms` }}
-        >
-          <Icon className="h-3 w-3 text-primary" />
-        </span>
+        <ToolMark key={index} icon={Icon} live={live.has(Icon)} index={index} />
       ))}
     </span>
   );
 }
 
-function Payload({ label, value }: { label: string; value: unknown }) {
-  const text =
-    typeof value === "string" ? value : JSON.stringify(value, null, 2);
+export function ToolMark({
+  icon: Icon,
+  live = false,
+  index = 0,
+}: {
+  icon: LucideIcon;
+  live?: boolean;
+  index?: number;
+}) {
+  return (
+    <span
+      className={cn(
+        "chat-row-enter chat-mark flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-primary/25",
+        live && "chat-mark-live",
+      )}
+      style={{ animationDelay: `${index * 40}ms` }}
+      aria-hidden
+    >
+      <Icon className="h-3 w-3 text-primary" />
+    </span>
+  );
+}
+
+export function Payload({ label, value }: { label: string; value: unknown }) {
   return (
     <div className="flex flex-col gap-1">
       <span className="text-[10px] font-semibold uppercase tracking-wide text-foreground/75">
         {label}
       </span>
-      <pre className="max-h-48 overflow-auto rounded-md bg-muted/40 px-2.5 py-2 font-mono text-[11px] leading-relaxed text-foreground/90">
-        {text}
-      </pre>
+      <div className="max-h-48 overflow-auto rounded-md border border-border/30 bg-muted/20">
+        <JsonEditor
+          height="100%"
+          value={value}
+          className="p-2 text-[11px]"
+          collapsible
+          defaultExpandDepth={2}
+          viewOnly
+        />
+      </div>
     </div>
   );
 }
 
-function Reveal({ open, children }: { open: boolean; children: React.ReactNode }) {
+export function Reveal({ open, children }: { open: boolean; children: React.ReactNode }) {
   return (
     <div
       className={cn(
@@ -158,7 +178,10 @@ function ToolCallRow({
         className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-muted/50 disabled:cursor-default disabled:hover:bg-transparent"
       >
         <StatusGlyph status={call.status} />
-        <span className="min-w-0 flex-1 truncate text-foreground">
+        <span
+          data-ph-no-capture
+          className="ph-no-capture min-w-0 flex-1 truncate text-foreground"
+        >
           {call.summary}
         </span>
         <span className="hidden shrink-0 font-mono text-[11px] text-foreground/75 sm:inline">
@@ -223,8 +246,9 @@ export function ToolCallGroup({
         <span className="min-w-0 flex-1 truncate">
           <span
             key={label}
+            data-ph-no-capture
             className={cn(
-              "chat-text-swap inline-block max-w-full truncate align-bottom text-foreground/75",
+              "ph-no-capture chat-text-swap inline-block max-w-full truncate align-bottom text-foreground/75",
               running && "reasoning-shimmer-text chat-shimmer-brand",
             )}
           >

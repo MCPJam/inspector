@@ -151,9 +151,11 @@ export function publicClientIdentity(subject: HostComparisonSubject) {
             : id;
   const cli = id.endsWith("-cli") || id === "claude-code" || id === "opencode";
   const desktop = id.includes("-desktop") || id === "goose";
+  const mobile = id.endsWith("-ios") || id.endsWith("-android");
   const web =
     !cli &&
     !desktop &&
+    !mobile &&
     ["claude", "claude-code", "chatgpt", "codex", "gemini", "mistral"].includes(
       family,
     );
@@ -162,11 +164,13 @@ export function publicClientIdentity(subject: HostComparisonSubject) {
     ? "CLI"
     : desktop
       ? "Desktop"
-      : web
-        ? "Web"
-        : ide
-          ? "IDE"
-          : "Apps & platforms";
+      : mobile
+        ? "Mobile"
+        : web
+          ? "Web"
+          : ide
+            ? "IDE"
+            : "Apps & platforms";
   const mode =
     family === "chatgpt"
       ? id.includes("-work")
@@ -181,7 +185,7 @@ export function publicClientIdentity(subject: HostComparisonSubject) {
 }
 
 export function orderPublicClients(subjects: readonly HostComparisonSubject[]) {
-  const order = ["Web", "Desktop", "IDE", "CLI", "Apps & platforms"];
+  const order = ["Web", "Desktop", "Mobile", "IDE", "CLI", "Apps & platforms"];
   return [...subjects].sort((a, b) => {
     const first = publicClientIdentity(a),
       second = publicClientIdentity(b);
