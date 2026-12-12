@@ -68,12 +68,23 @@ vi.mock("@/components/scenarios/session-readiness", () => ({
   SessionInsightBar: () => null,
 }));
 
-import {
-  isNotGradeableSwarmSessionError,
-  SwarmJudgeSection,
-} from "../ShareUsageThreadDetail";
+import { isNotGradeableSwarmSessionError } from "../ShareUsageThreadDetail";
+import { SwarmJudgeSection } from "../swarm-judge-section";
 
 describe("SwarmJudgeSection", () => {
+  it("summarizes a grade in the metric and opens the saved reason on demand", () => {
+    render(
+      <SwarmJudgeSection
+        threadId="session-1"
+        goalScore={{ status: "completed", score: 0.9, passed: true, reason: "Matched the expected output." }}
+        compact
+      />,
+    );
+    expect(screen.queryByText("Matched the expected output.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Judge \(advisory\).*90%.*Meets goal/i }));
+    expect(screen.getByText("Matched the expected output.")).toBeVisible();
+  });
+
   it("explains unmatched references for only the current attempt with no citations list", () => {
     checkRunsMock.mockReturnValue([
       {

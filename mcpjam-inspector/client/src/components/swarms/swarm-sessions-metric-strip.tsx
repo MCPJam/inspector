@@ -14,6 +14,7 @@
  * tab.
  */
 import { useQuery } from "convex/react";
+import type { ReactNode } from "react";
 import { SWARM_QUERIES, type SwarmSessionMetrics } from "@/lib/swarm-api";
 import { SessionMetricsStripView } from "@/components/shared/session-metric-strip";
 import {
@@ -27,6 +28,7 @@ export function SwarmSessionsMetricStrip({
   personaRefId,
   journeyRunIds,
   inline,
+  judge,
 }: {
   projectId: string;
   personaRefId: string | null;
@@ -37,6 +39,7 @@ export function SwarmSessionsMetricStrip({
    */
   journeyRunIds?: readonly string[];
   inline?: boolean;
+  judge?: ReactNode;
 }) {
   const metrics = useQuery(
     SWARM_QUERIES.getSwarmSessionMetrics as any,
@@ -48,7 +51,7 @@ export function SwarmSessionsMetricStrip({
         }
       : "skip") as any
   ) as SwarmSessionMetrics | undefined;
-  return <SwarmSessionsMetricStripView metrics={metrics} inline={inline} />;
+  return <SwarmSessionsMetricStripView metrics={metrics} inline={inline} judge={judge} />;
 }
 
 /**
@@ -58,31 +61,35 @@ export function SwarmSessionsMetricStrip({
 export function SwarmSessionsMetricStripView({
   metrics,
   inline = false,
+  judge,
 }: {
   metrics: SwarmSessionMetrics | null | undefined;
   inline?: boolean;
+  judge?: ReactNode;
 }) {
   const [expanded, setExpanded] = usePersistedBoolean(
     inline ? "swarm:scoped-session-metrics-expanded" : collapsibleSessionMetricsStorageKey(),
     !inline,
   );
 
-  if (!metrics || metrics.sessionCount === 0) return null;
+  const sessionMetrics = metrics?.sessionCount ? metrics : undefined;
+  if (!sessionMetrics && !judge) return null;
 
   return (
     <CollapsibleSessionMetricsShell
       expanded={expanded}
       onExpandedChange={setExpanded}
-      metrics={metrics}
+      metrics={sessionMetrics}
       testIdPrefix="swarm"
       inline={inline}
+      inlineExtra={judge}
     >
-      <SessionMetricsStripView
-        metrics={metrics}
+      {sessionMetrics && <SessionMetricsStripView
+        metrics={sessionMetrics}
         testIdPrefix="swarm"
         embedded
         inline={inline}
-      />
+      />}
     </CollapsibleSessionMetricsShell>
   );
 }

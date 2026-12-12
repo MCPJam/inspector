@@ -1,8 +1,10 @@
 import { Badge } from "@mcpjam/design-system/badge";
 import { ChevronRight } from "lucide-react";
+import { modelLabelForSession } from "@/components/connection/share-usage/session-client-model";
 import type { JourneySessionRow } from "@/lib/swarm-api";
 import { cn } from "@/lib/utils";
 import { JourneyHostLogoMark } from "./journey-host-logo";
+import { SwarmModelPill } from "./swarm-model-pill";
 import { SwarmPersonaPill, type SwarmPersonaIdentity } from "./swarm-persona-pill";
 
 const startTime = new Intl.DateTimeFormat(undefined, {
@@ -33,10 +35,11 @@ export function SwarmSessionConversationRow({
     openingMessagePreview(row) ||
     row.conversation?.goal.trim() ||
     goalLabel ||
-    "Swarm conversation";
+    "Swarm session";
   const personaName =
     persona?.name ?? row.personaLabel ?? row.visitorDisplayName ?? "Unknown persona";
   const clientName = row.conversation?.clientName || hostName || "Unknown client";
+  const modelLabel = modelLabelForSession(row.modelId || row.conversation?.modelId);
 
   return (
     <button
@@ -58,6 +61,7 @@ export function SwarmSessionConversationRow({
             <JourneyHostLogoMark label={clientName} hostStyle={row.conversation?.hostStyle} />
             <span className="min-w-0 truncate">{clientName}</span>
           </Badge>
+          {modelLabel && <SwarmModelPill label={modelLabel} />}
           <time
             className="text-xs text-muted-foreground"
             dateTime={new Date(row.startedAt).toISOString()}

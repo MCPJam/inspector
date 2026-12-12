@@ -15,9 +15,7 @@ import {
 import {
   AlertTriangle,
   Copy,
-  Gavel,
   Loader2,
-  RotateCcw,
   Share2,
   TestTube,
 } from "lucide-react";
@@ -62,14 +60,12 @@ import {
   useSessionBrowserArtifacts,
 } from "@/hooks/useSharedChatThreads";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
-import { ErrorCard } from "@/components/ui/error-card";
 import { SessionScoredTranscript } from "@/components/connection/share-usage/session-scored-transcript";
 import { SessionFeedbackMark } from "@/components/connection/share-usage/session-feedback-mark";
 import { SessionClientModelChip } from "@/components/connection/share-usage/session-client-model";
 import { SessionAnalyzeNowButton } from "@/components/connection/share-usage/session-analyze-now";
 import { ConvertPromotableSessionDialog } from "@/components/chat-v2/history/convert-promotable-session-dialog";
 import { navigateToPromotedTestCase } from "@/components/chat-v2/shared/promote-to-eval-navigation";
-import { JudgeVerdictCard } from "@/components/shared/session-quality/judge-presentation";
 import {
   SwarmSessionAttemptFailure,
   SwarmSessionNotRun,
@@ -82,165 +78,13 @@ import {
   useProjectLink,
   type ProjectLinkTarget,
 } from "@/components/sharing/project-link-share";
-import {
-  useSwarmJudgeAutomaticPolicy,
-  useSwarmJudgeRequest,
-} from "./use-swarm-judge";
-import {
-  SwarmJudgeFindings,
-  swarmJudgeFailureMessage,
-  useSwarmJudgeFindings,
-} from "./swarm-judge-findings";
+import { useSwarmJudgeAutomaticPolicy } from "./use-swarm-judge";
+import { SwarmJudgeSection } from "./swarm-judge-section";
 
 export { isNotGradeableSwarmSessionError } from "./use-swarm-judge";
 
 const EMPTY_SPANS: EvalTraceSpan[] = [];
 const DRAWER_COPY_TOAST_ID = "persona-session-copy";
-
-/**
- * Goal-completion judge section for SWARM sessions — auto-runs on open when
- * the saved run policy allows it and no verdict exists yet. States:
- * pending/running → judging placeholder;
- * completed → shared JudgeVerdictCard + Re-judge; failed → "Ungraded"
- * + Retry. A session that is not gradeable is a skip, not a failure: no toast,
- * no stuck spinner. Automatic grading uses the
- * non-forcing action; explicit Grade/Re-grade uses `requestSwarmSessionJudge`.
- * The reactive thread subscription refreshes the score.
- */
-export function SwarmJudgeSection({
-  threadId,
-  goalScore,
-  automatic,
-}: {
-  threadId: string;
-  goalScore?: SharedChatThread["goalScore"];
-  automatic?: boolean;
-}) {
-  const {
-    requesting,
-    manualRequestPending,
-    notGradeable,
-    requestError,
-    rerun,
-    retry,
-  } =
-    useSwarmJudgeRequest({ threadId, goalScore, automatic });
-
-  const partial = useSwarmJudgeFindings(
-    threadId,
-    goalScore?.status === "failed" ? goalScore.generationId : undefined,
-  );
-  const judging = goalScore?.status === "running" || (requesting && !goalScore);
-  const notGradeableNotice = (
-    <div
-      role="status"
-      className="flex items-center gap-2 rounded-lg border border-border/50 bg-muted/15 px-3 py-2 text-xs text-muted-foreground"
-    >
-      <Gavel className="size-3.5 shrink-0" aria-hidden />
-      <span className="min-w-0 flex-1">This session isn’t ready for grading.</span>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="ml-auto shrink-0 rounded-xl"
-        onClick={() => void retry()}
-      >
-        <RotateCcw className="mr-1.5 size-3.5" />
-        Retry
-      </Button>
-    </div>
-  );
-
-  return (
-    <div className="shrink-0 space-y-1.5 px-4 pt-2">
-      {judging ? (
-        <div className="flex items-center gap-2 rounded-lg border border-border/50 bg-muted/15 px-3 py-2 text-xs text-muted-foreground">
-          <Loader2 className="size-3.5 animate-spin" aria-hidden />
-          Judging against the journey goal…
-        </div>
-      ) : !goalScore && notGradeable ? (
-        notGradeableNotice
-      ) : !goalScore && requestError ? (
-        <ErrorCard error={requestError} onRetry={() => void retry()} />
-      ) : !goalScore && automatic !== true ? (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="rounded-xl"
-          onClick={() => void rerun()}
-        >
-          <Gavel className="mr-1.5 size-3.5" />
-          Grade
-        </Button>
-      ) : goalScore &&
-        goalScore.status === "completed" &&
-        typeof goalScore.score === "number" &&
-        Number.isFinite(goalScore.score) &&
-        typeof goalScore.passed === "boolean" ? (
-        // Both fields validated — a malformed `passed` must not render as
-        // "below threshold" (same guard as the list badge).
-        <div className="flex items-start gap-1.5">
-          <div className="min-w-0 flex-1">
-            <JudgeVerdictCard
-              verdict={{
-                score: goalScore.score,
-                passed: goalScore.passed,
-                reason: goalScore.reason,
-              }}
-            />
-          </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="shrink-0 rounded-xl"
-            onClick={() => void rerun()}
-            disabled={requesting || manualRequestPending}
-            title="Re-run the judge on this session"
-          >
-            <RotateCcw className="size-3.5" />
-          </Button>
-        </div>
-      ) : goalScore?.status === "failed" ? (
-        <div className="space-y-1 rounded-lg border border-border/50 bg-muted/15 px-3 py-2">
-          <div className="flex items-center gap-2 text-xs">
-            <Gavel
-              className="size-3.5 shrink-0 text-muted-foreground"
-              aria-hidden
-            />
-            <span className="font-medium">Ungraded</span>
-            <span className="min-w-0 flex-1 text-muted-foreground">
-              {swarmJudgeFailureMessage(partial?.reasonCodes)}
-            </span>
-            {!requestError && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => void rerun()}
-                disabled={manualRequestPending}
-              >
-                <RotateCcw className="mr-1.5 size-3.5" />
-                Retry
-              </Button>
-            )}
-          </div>
-          {partial && partial.findings.length > 0 && (
-            <SwarmJudgeFindings
-              findings={partial.findings}
-              key={goalScore.generationId}
-            />
-          )}
-        </div>
-      ) : null}
-      {goalScore && requestError ? (
-        <ErrorCard error={requestError} onRetry={() => void retry()} />
-      ) : null}
-      {goalScore && notGradeable ? notGradeableNotice : null}
-    </div>
-  );
-}
 
 function SessionDetailHeader({
   thread,
@@ -258,14 +102,18 @@ function SessionDetailHeader({
     )}>
       <div className={cn("flex min-w-0 items-center", title ? "flex-wrap gap-x-2 gap-y-1" : "gap-3")}>
         {title ? <h2 className="text-sm font-semibold">{title}</h2> : null}
-        <p className={cn("truncate", title ? "text-xs text-muted-foreground" : "text-sm font-semibold text-card-foreground")}>
-          {thread.visitorDisplayName}
-        </p>
-        <SessionClientModelChip
-          sessionId={thread._id}
-          modelId={thread.modelId}
-          modelSelection={thread.modelSelection}
-        />
+        {!title && (
+          <>
+            <p className="truncate text-sm font-semibold text-card-foreground">
+              {thread.visitorDisplayName}
+            </p>
+            <SessionClientModelChip
+              sessionId={thread._id}
+              modelId={thread.modelId}
+              modelSelection={thread.modelSelection}
+            />
+          </>
+        )}
         <SessionFeedbackMark thread={thread} variant="header" />
       </div>
       <div className="flex shrink-0 items-center gap-2">{children}</div>
@@ -320,7 +168,7 @@ interface ShareUsageThreadDetailProps {
    */
   hideHeader?: boolean;
   headerTitle?: string;
-  afterHeader?: ReactNode;
+  renderMetrics?: (judge: ReactNode) => ReactNode;
   actionMenuContainer?: HTMLElement | null;
   hideInternalScreenshotCalls?: boolean;
   /**
@@ -362,7 +210,7 @@ export function ShareUsageThreadDetail({
   fadeScrollEdges = false,
   hideHeader = false,
   headerTitle,
-  afterHeader,
+  renderMetrics,
   actionMenuContainer,
   hideInternalScreenshotCalls = false,
   fallbackHostStyle,
@@ -873,6 +721,16 @@ export function ShareUsageThreadDetail({
       </Button>
     );
 
+  const judge = thread.sourceType === "swarm" && !threadNeverRan(thread) ? (
+    <SwarmJudgeSection
+      threadId={threadId}
+      goalScore={thread.goalScore}
+      automatic={automaticJudge}
+      compact={Boolean(renderMetrics)}
+    />
+  ) : null;
+  const belowHeader = renderMetrics ? renderMetrics(judge) : judge;
+
   if (!adaptedTrace || adaptedTrace.messages.length === 0) {
     // A swarm session with no persisted transcript (a failed or empty attempt)
     // must still expose the on-demand judge entry point — the verdict grades
@@ -893,7 +751,7 @@ export function ShareUsageThreadDetail({
           <div className="flex h-full flex-col">
             {actionMenuPortal}
             {header}
-            {afterHeader}
+            {belowHeader}
             <div className="flex min-h-0 flex-1 items-center justify-center px-6">
               <SwarmSessionNotRun
                 status={thread.runAttemptStatus}
@@ -909,12 +767,7 @@ export function ShareUsageThreadDetail({
         <div className="flex h-full flex-col">
           {actionMenuPortal}
           {header}
-          {afterHeader}
-          <SwarmJudgeSection
-            threadId={threadId}
-            goalScore={thread.goalScore}
-            automatic={automaticJudge}
-          />
+          {belowHeader}
           <div className="flex flex-1 flex-col items-center justify-center gap-1.5 px-6 text-center">
             <TranscriptEmptyState kind="unrecorded" execution={(turnTraces?.length ?? 0) > 0 ? "observed" : "unknown"} />
             {/* This branch omits the disabled promote button and its hover
@@ -1020,7 +873,7 @@ export function ShareUsageThreadDetail({
           {sessionShare}
         </SessionDetailHeader>
       )}
-      {afterHeader}
+      {belowHeader}
 
       {thread.sourceType === "swarm" &&
       thread.runAttemptStatus === "failed" &&
@@ -1031,16 +884,6 @@ export function ShareUsageThreadDetail({
           modelId={thread.modelId}
         />
       ) : null}
-      {/* Swarm-only: render before the first score exists so deployments with
-          automatic judging disabled still expose the on-demand entry point. */}
-      {thread.sourceType === "swarm" ? (
-        <SwarmJudgeSection
-          threadId={threadId}
-          goalScore={thread.goalScore}
-          automatic={automaticJudge}
-        />
-      ) : null}
-
       {/* Trace / Chat / [Browser] / Raw tabs. The Browser tab appears when the
           session carries browser-rendered MCP App artifacts (synthetic runs);
           its active mode lives outside the shared TraceViewMode union. */}

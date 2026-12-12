@@ -22,7 +22,7 @@ import {
   SwarmSessionsGroupedList,
   SwarmSessionsGroupCount,
 } from "@/components/swarms/SwarmSessionsGroupedList";
-import { SwarmSessionsMetricStrip } from "@/components/swarms/swarm-sessions-metric-strip";
+import { SwarmSessionsMetricStrip, SwarmSessionsMetricStripView } from "@/components/swarms/swarm-sessions-metric-strip";
 import {
   SwarmSessionListSkeleton,
   SwarmSessionDetailSkeleton,
@@ -43,8 +43,6 @@ import {
   SwarmSessionConversationRow,
 } from "./swarm-session-conversation-row";
 import {
-  SwarmSessionRunSummary,
-  SwarmSessionRunTime,
   SwarmSessionsRunHistory,
   swarmSessionRunLabel,
 } from "./swarm-sessions-run-history";
@@ -314,17 +312,25 @@ export function SwarmsSessionsPanel({
       shareTarget={sessionTarget(row)}
       hideInternalScreenshotCalls
       promote={row.projectId ? { projectId: row.projectId, canPromote: true } : undefined}
-      headerTitle={runIdSet ? "Transcript" : undefined}
-      afterHeader={runIdSet && metricRunIds?.length ? (
-        <ErrorBoundary fallback={null}>
-          <SwarmSessionsMetricStrip
-            projectId={projectId}
-            personaRefId={personaRefId}
-            journeyRunIds={metricRunIds}
-            inline
-          />
-        </ErrorBoundary>
-      ) : undefined}
+      headerTitle="Transcript"
+      renderMetrics={(judge) => {
+        const runIds = runIdSet ? metricRunIds : activeRunMetricIds;
+        return (
+          <ErrorBoundary fallback={<SwarmSessionsMetricStripView metrics={null} inline judge={judge} />}>
+            {runIds?.length || !byRun ? (
+              <SwarmSessionsMetricStrip
+                projectId={projectId}
+                personaRefId={personaRefId}
+                journeyRunIds={runIds}
+                inline
+                judge={judge}
+              />
+            ) : (
+              <SwarmSessionsMetricStripView metrics={null} inline judge={judge} />
+            )}
+          </ErrorBoundary>
+        );
+      }}
     />
   );
 
@@ -338,7 +344,7 @@ export function SwarmsSessionsPanel({
 
   const listCountLabel =
     isLoadingSessions
-      ? <span role="status">Loading conversations…</span>
+      ? <span role="status">Loading sessions…</span>
       : groupBy === "run" || groupBy === "goal"
         ? null
         : sessionCountLabel(rows.length, { canLoadMore });
@@ -425,10 +431,10 @@ export function SwarmsSessionsPanel({
 
   return (
     <div
-      className="flex h-full min-h-0 flex-col"
+      className="flex h-full min-h-0 flex-col gap-3 px-3 py-3 sm:px-5"
       data-testid="swarms-sessions-panel"
     >
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-4 py-3 sm:px-5">
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
         {byRun ? (
           <div className="relative min-w-40 flex-[1_1_12rem]">
             <Search
@@ -502,9 +508,9 @@ export function SwarmsSessionsPanel({
         ) : null}
       </div>
       {byRun && isLoadingSessions && (
-        <span className="sr-only" role="status">Loading conversations…</span>
+        <span className="sr-only" role="status">Loading sessions…</span>
       )}
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border lg:flex-row">
         <div
           className={cn(
             "h-48 max-h-[40%] min-h-0 shrink-0 overflow-hidden border-b lg:h-auto lg:max-h-none lg:w-[clamp(14rem,30%,24rem)] lg:border-r lg:border-b-0",
@@ -543,36 +549,28 @@ export function SwarmsSessionsPanel({
             byRun && !selectedRow && "max-lg:overflow-y-auto",
           )}
         >
-          {byRun && activeRun && !isLoadingSessions && (
-            <header
-              className={cn(
-                "shrink-0 space-y-2 border-b px-4 py-3 sm:px-5",
-                selectedRow && "max-lg:hidden",
-              )}
-            >
-              <SwarmSessionRunTime timestamp={activeRun.latestActivityAt} />
+          {byRun && activeRun && !isLoadingSessions && !selectedRow && (
+            <header className="shrink-0 border-b px-4 py-3 sm:px-5">
               <h2 className="line-clamp-2 max-w-[68ch] break-words text-lg leading-snug font-semibold tracking-tight">
                 {labelForRun(activeRun)}
               </h2>
-              <SwarmSessionRunSummary group={activeRun} personas={personas} hostNames={hostNames} />
             </header>
           )}
-          {(!byRun || activeRun?.runId) && (
-            <div className={cn("shrink-0", selectedRow && "max-lg:hidden")}>
-              <ErrorBoundary fallback={null}>
-                <SwarmSessionsMetricStrip
-                  projectId={projectId}
-                  personaRefId={personaRefId}
-                  journeyRunIds={byRun ? activeRunMetricIds ?? metricRunIds : metricRunIds}
-                />
-              </ErrorBoundary>
-            </div>
+          {!selectedRow && (!byRun || activeRun?.runId) && (
+            <ErrorBoundary fallback={null}>
+              <SwarmSessionsMetricStrip
+                projectId={projectId}
+                personaRefId={personaRefId}
+                journeyRunIds={byRun ? activeRunMetricIds : undefined}
+                inline
+              />
+            </ErrorBoundary>
           )}
           {selectedRow && (
             <div className={cn("shrink-0 border-b px-3 py-1", !byRun && "lg:hidden")}>
               <Button type="button" variant="ghost" size="sm" onClick={() => setSelectedThreadId(null)}>
                 <ArrowLeft aria-hidden />
-                Back to conversations
+                Back to sessions
               </Button>
             </div>
           )}
@@ -588,7 +586,7 @@ export function SwarmsSessionsPanel({
                 renderTranscript(selectedRow)
               ) : byRun && activeRun ? (
                 <ScrollArea className="lg:h-full">
-                  <section aria-label="Conversations">
+                  <section aria-label="Session history">
                     {activeRun.rows.map(renderRow)}
                   </section>
                 </ScrollArea>
@@ -601,7 +599,7 @@ export function SwarmsSessionsPanel({
                         ? "No matches in run history."
                         : rows.length === 0
                           ? emptyListCopy
-                          : "Select a conversation to view"}
+                          : "Select a session to view"}
                     </p>
                     {!filtered && rows.length === 0 ? (
                       <p className="mt-1 text-xs text-muted-foreground/70">

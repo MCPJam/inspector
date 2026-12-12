@@ -67,31 +67,31 @@ export function ScopedSwarmSessions({
   const canGroupByGoal = new Set(rows.map((row) => row.journeyRefId)).size > 1;
   const selectedRow = visibleRows.find((row) => row.id === selectedThreadId);
   const countLabel = loading
-    ? "Loading conversations…"
+    ? "Loading sessions…"
     : sessionCountLabel(visibleRows.length, { canLoadMore });
   const emptyLabel =
-    search && rows.length ? "No loaded conversations match your search" : emptyCopy;
+    search && rows.length ? "No loaded sessions match your search" : emptyCopy;
 
   return (
-    <div className="flex h-full min-h-0 flex-col" data-testid="swarms-sessions-panel">
+    <div className="flex h-full min-h-0 flex-col gap-3 px-3 py-3 sm:px-5" data-testid="swarms-sessions-panel">
       <div className={cn(
-        "flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-3 py-3 sm:px-8",
+        "flex shrink-0 flex-wrap items-center gap-2",
         selectedRow && "max-lg:hidden",
       )}>
         <div className="relative min-w-40 flex-[1_1_16rem]">
           <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             type="search"
-            aria-label="Search conversations"
-            placeholder="Search conversations"
+            aria-label="Search sessions"
+            placeholder="Search sessions"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            className="h-9 pl-9"
+            className="h-9 bg-card pl-9"
           />
         </div>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button type="button" variant="ghost" size="sm" aria-label={sort === "newest" ? "Sort: Newest first" : "Sort: Oldest first"}>
+            <Button type="button" variant="outline" aria-label={sort === "newest" ? "Sort: Newest first" : "Sort: Oldest first"}>
               <ArrowDownUp aria-hidden />
               {sort === "newest" ? "Newest" : "Oldest"}
             </Button>
@@ -105,7 +105,7 @@ export function ScopedSwarmSessions({
         </DropdownMenu>
         <Popover>
           <PopoverTrigger asChild>
-            <Button type="button" variant="outline" size="sm" className="h-9 rounded-full">
+            <Button type="button" variant="outline">
               <ListFilter aria-hidden />
               Filters
               {activeFilterCount > 0 && (
@@ -113,22 +113,22 @@ export function ScopedSwarmSessions({
               )}
             </Button>
           </PopoverTrigger>
-          <PopoverContent align="end" className="grid w-64 gap-2 p-3 shadow-none">
+            <PopoverContent align="end" className="grid w-64 gap-2 bg-card p-3 text-card-foreground shadow-none">
             {filters}
           </PopoverContent>
         </Popover>
       </div>
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 overflow-hidden rounded-xl border">
         <section
-          aria-label="Conversations"
+          aria-label="Session history"
           className={cn(
-            "min-h-0 w-full min-w-0 overflow-y-auto lg:w-[clamp(23rem,40%,35rem)] lg:shrink-0 lg:border-r",
+            "min-h-0 w-full min-w-0 overflow-y-auto bg-card lg:w-[clamp(20rem,40%,35rem)] lg:shrink-0 lg:border-r",
             selectedRow && "max-lg:hidden",
           )}
         >
-          <header className="border-b px-3 pt-3 sm:px-8">
+          <header className="border-b px-4 pt-3">
             <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2">
-              <h2 className="text-sm font-semibold">Conversations</h2>
+              <h2 className="text-sm font-semibold">Session history</h2>
               <div className="flex items-center gap-2">
                 <span role={loading ? "status" : undefined} className="text-xs text-muted-foreground">
                   {countLabel}
@@ -150,7 +150,7 @@ export function ScopedSwarmSessions({
           {loading ? (
             <SwarmSessionListSkeleton grouped={false} />
           ) : visibleRows.length === 0 ? (
-            <p className="px-3 py-6 text-sm text-muted-foreground sm:px-8">
+            <p className="px-4 py-6 text-sm text-muted-foreground">
               {emptyLabel}
             </p>
           ) : goalGroups ? (
@@ -175,7 +175,7 @@ export function ScopedSwarmSessions({
             <div className="shrink-0 border-b px-3 py-1 lg:hidden">
               <Button type="button" variant="ghost" size="sm" onClick={onBack}>
                 <ArrowLeft aria-hidden />
-                Back to conversations
+                Back to sessions
               </Button>
             </div>
           )}
@@ -184,7 +184,7 @@ export function ScopedSwarmSessions({
           ) : selectedRow ? (
             renderTranscript(selectedRow)
           ) : (
-            <p className="m-auto p-4 text-sm text-muted-foreground">Select a conversation to view</p>
+            <p className="m-auto p-4 text-sm text-muted-foreground">Select a session to view</p>
           )}
         </div>
       </div>

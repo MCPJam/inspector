@@ -114,13 +114,15 @@ export function CollapsibleSessionMetricsShell({
   testIdPrefix,
   children,
   inline = false,
+  inlineExtra,
 }: {
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
-  metrics: SessionMetricsAggregate;
+  metrics?: SessionMetricsAggregate;
   testIdPrefix: string;
   children: ReactNode;
   inline?: boolean;
+  inlineExtra?: ReactNode;
 }) {
   const toggleLabel = expanded ? "Hide session metrics" : "Show session metrics";
   const panelId = `${testIdPrefix}-sessions-metric-panel`;
@@ -132,15 +134,18 @@ export function CollapsibleSessionMetricsShell({
         data-testid={`${testIdPrefix}-sessions-metric-shell`}
         data-expanded={expanded}
       >
-        <div className="flex min-h-11 items-center gap-1 px-5 py-1">
-          {expanded ? (
-            <span className="flex-1 text-xs text-muted-foreground">
-              {metrics.sessionCount} {metrics.sessionCount === 1 ? "session" : "sessions"} in scope
-            </span>
-          ) : (
-            <CollapsedMetricsSummary metrics={metrics} inline />
-          )}
-          <Button
+        <div className="flex min-h-11 flex-wrap items-center gap-1 px-3 py-1 sm:px-5">
+          <div className="min-w-0 flex flex-[1_1_12rem] items-center">
+            {metrics && (expanded ? (
+              <span className="text-xs text-muted-foreground">
+                {metrics.sessionCount} {metrics.sessionCount === 1 ? "session" : "sessions"} in scope
+              </span>
+            ) : (
+              <CollapsedMetricsSummary metrics={metrics} inline />
+            ))}
+          </div>
+          {inlineExtra}
+          {metrics && <Button
             type="button"
             variant="ghost"
             size="icon"
@@ -152,14 +157,16 @@ export function CollapsibleSessionMetricsShell({
             onClick={() => onExpandedChange(!expanded)}
           >
             {expanded ? <ChevronUp aria-hidden /> : <ChevronDown aria-hidden />}
-          </Button>
+          </Button>}
         </div>
-        <div id={panelId} hidden={!expanded}>
+        {metrics && <div id={panelId} hidden={!expanded}>
           {expanded && children}
-        </div>
+        </div>}
       </div>
     );
   }
+
+  if (!metrics) return null;
 
   return (
     <div

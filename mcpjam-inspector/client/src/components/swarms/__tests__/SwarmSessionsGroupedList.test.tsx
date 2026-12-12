@@ -178,7 +178,7 @@ describe("SwarmSessionsGroupedList", () => {
     );
 
     const section = screen.getByTestId("swarm-goal-group-ungrouped");
-    expect(within(section).getByText("Ungrouped conversations")).toBeInTheDocument();
+    expect(within(section).getByText("Ungrouped sessions")).toBeInTheDocument();
     expect(within(section).getByText("0 sessions")).toBeInTheDocument();
   });
 
