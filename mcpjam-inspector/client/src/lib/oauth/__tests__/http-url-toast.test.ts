@@ -3,7 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const toastWarning = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/toast", () => ({ toast: { warning: toastWarning } }));
 
-import { findHttpUrlGroups, showHttpUrlToast } from "../http-url-toast";
+import {
+  findHttpUrlGroups,
+  showHttpUrlToast,
+  showHttpUrlToastForFlow,
+} from "../http-url-toast";
 
 const HTTP_SERVER = {
   serverUrl: "http://localhost:3000/mcp",
@@ -61,6 +65,34 @@ describe("http URL toast", () => {
         authorizationServerMetadata: HTTP_AUTH_SERVER,
       }),
     ).toEqual(["authServer"]);
+  });
+
+  it("names the auth server when only its metadata URL uses http", () => {
+    // The issuer is the auth server's address, so it is http too. Every
+    // endpoint it lists is https.
+    const metadata = {
+      ...HTTPS_AUTH_SERVER,
+      issuer: "http://auth.example.com",
+      response_types_supported: ["code"],
+    };
+    expect(
+      findHttpUrlGroups({
+        ...HTTPS_SERVER,
+        authorizationServerMetadata: metadata,
+      }),
+    ).toEqual([]);
+
+    // Connect reads the address from its saved flow, as the Debugger does.
+    expect(
+      showHttpUrlToastForFlow(HTTPS_SERVER.serverUrl, {
+        resourceMetadata: { resource: HTTPS_SERVER.resource },
+        authorizationServerUrl: "http://auth.example.com",
+        authorizationServerMetadata: metadata,
+      }),
+    ).toBe(true);
+    expect(toastWarning.mock.calls[0]?.[1]).toMatchObject({
+      description: expect.stringMatching(/^The server's sign-in server/),
+    });
   });
 
   it("shows once per tab, not again for the same server", () => {

@@ -425,6 +425,7 @@ export const OAuthFlowTab = ({
             resource: oauthFlowState.resourceMetadata?.resource,
           }
         : {}),
+      authorizationServerUrl: oauthFlowState.authorizationServerUrl,
       authorizationServerMetadata: oauthFlowState.authorizationServerMetadata as
         | Record<string, unknown>
         | undefined,
@@ -434,6 +435,7 @@ export const OAuthFlowTab = ({
     oauthFlowState.serverUrl,
     oauthFlowState.resourceMetadataUrl,
     oauthFlowState.resourceMetadata,
+    oauthFlowState.authorizationServerUrl,
     oauthFlowState.authorizationServerMetadata,
   ]);
 

@@ -22,6 +22,11 @@ export interface HttpUrlSources {
   serverUrl?: string;
   resourceMetadataUrl?: string;
   resource?: unknown;
+  /**
+   * Every metadata URL the flow asks for is built on this address, so it has
+   * the same scheme. The redirect target, if any, is not kept.
+   */
+  authorizationServerUrl?: string;
   authorizationServerMetadata?: Record<string, unknown>;
 }
 
@@ -40,8 +45,10 @@ export function findHttpUrlGroups(sources: HttpUrlSources): HttpUrlGroup[] {
   }
   if (
     sources.authorizationServerMetadata &&
-    nonHttpsAuthorizationServerUrls(sources.authorizationServerMetadata).length >
-      0
+    nonHttpsAuthorizationServerUrls(
+      sources.authorizationServerMetadata,
+      sources.authorizationServerUrl ? [sources.authorizationServerUrl] : [],
+    ).length > 0
   ) {
     groups.push("authServer");
   }
@@ -107,7 +114,10 @@ export function showHttpUrlToastForFlow(
   state:
     | Pick<
         OAuthFlowState,
-        "resourceMetadataUrl" | "resourceMetadata" | "authorizationServerMetadata"
+        | "resourceMetadataUrl"
+        | "resourceMetadata"
+        | "authorizationServerUrl"
+        | "authorizationServerMetadata"
       >
     | undefined,
 ): boolean {
@@ -115,6 +125,7 @@ export function showHttpUrlToastForFlow(
     serverUrl,
     resourceMetadataUrl: state?.resourceMetadataUrl,
     resource: state?.resourceMetadata?.resource,
+    authorizationServerUrl: state?.authorizationServerUrl,
     authorizationServerMetadata: state?.authorizationServerMetadata as
       | Record<string, unknown>
       | undefined,
