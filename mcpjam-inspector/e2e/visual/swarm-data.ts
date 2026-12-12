@@ -3,6 +3,7 @@ import type {
   JourneySessionRow,
   SwarmOverview,
 } from "../../client/src/lib/swarm-api";
+import type { SessionHistoricalHostConfig } from "../../client/src/hooks/useSharedChatThreads";
 import type { UsageBreakdown } from "../../client/src/hooks/useUsageInsights";
 import { FIXED_TIME, PROJECT_ID } from "./app-data";
 import { memberFixture } from "./product-data";
@@ -108,6 +109,8 @@ const sessions: JourneySessionRow[] = [
     results: [{ criterionId: "city-check", passed: index !== 2 }],
   },
 }));
+const selectedSession = sessions[2];
+const transcriptPath = "/fixtures/swarm-weather-transcript";
 const usageBreakdown: UsageBreakdown = {
   themes: [],
   userBreakdown: [],
@@ -154,6 +157,10 @@ export const swarmFixture: AppFixture = {
   responses: {
     ...memberFixture.responses,
     "/api/web/flags": { flags: {} },
+    [transcriptPath]: [
+      { role: "user", content: selectedSession.firstMessagePreview },
+      { role: "assistant", content: "Which city should I look up?" },
+    ],
   },
   queries: {
     ...memberFixture.queries,
@@ -216,6 +223,45 @@ export const swarmFixture: AppFixture = {
     "chatSessionStageDerivation:getSwarmRunStageFunnel": null,
     "swarmWaveInsights:getJourneyRunInsightsEnvelope": null,
     "chatSessions:getSwarmUsageBreakdown": usageBreakdown,
+    "chatSessions:getSession": {
+      ...selectedSession,
+      _id: selectedSession.id,
+      sourceType: "swarm",
+      lastActivityAt: selectedSession.startedAt + 1000,
+      messageCount: 2,
+      messagesBlobUrl: transcriptPath,
+      runAttemptStatus: "succeeded",
+      goalScore: {
+        status: "completed",
+        score: 0.3,
+        passed: false,
+        reason: "The session ended before a weather recommendation was given.",
+      },
+    },
+    "chatSessions:getSessionHistoricalHostConfig": {
+      hostConfigId: "visual-weather-host-config",
+      hostStyle: "chatgpt",
+      modelId: "openai/gpt-4o-mini",
+      systemPrompt: "Help travelers check the weather.",
+      temperature: 0,
+      requireToolApproval: false,
+      serverIds: [],
+      optionalServerIds: [],
+      serverCount: 0,
+      currentHostName: "Weather assistant",
+    } satisfies SessionHistoricalHostConfig,
+    "chatSessions:getWidgetSnapshots": [],
+    "chatSessions:getSessionTurnTraces": [],
+    "sessionScores:listBySession": [],
+    "chatSessions:getBrowserArtifacts": {
+      widgetRenderObservations: [],
+      browserInteractionSteps: [],
+      videoUrl: null,
+    },
+    "swarmJudge:getSwarmSessionJudgeEligibility": {
+      eligible: false,
+      automaticPolicy: "disabled",
+    },
     "serverAttachments:listServerAttachments": [],
     "journeyRuns:listJourneyRuns": {
       page: [run],

@@ -14,6 +14,11 @@ for (const theme of ["light", "dark"] as const) {
       const failures = await prepareApp(context, theme, swarmFixture, baseURL);
       page.on("pageerror", (error) => failures.push(error.message));
       await page.clock.setFixedTime(FIXED_TIME);
+      if (screen === "swarm-sessions") {
+        await page.addInitScript(() => {
+          localStorage.setItem("mcpjam:conformance-spotlight:status", "dismissed");
+        });
+      }
       await page.goto(`/p/${PROJECT_ID}/swarms`);
       await expect(
         page
@@ -55,12 +60,18 @@ for (const theme of ["light", "dark"] as const) {
           .getByRole("button", { name: "Sessions", exact: true })
           .click();
         await expect(
-          page
-            .getByRole("region", { name: "Conversations" })
-            .getByText("What is the weather in an unknown city?", {
-              exact: true,
-            }),
+          page.getByRole("complementary", { name: "Session history" }),
         ).toBeVisible();
+        await page
+          .getByRole("region", { name: "Sessions in this run" })
+          .getByRole("button", {
+            name: /What is the weather in an unknown city\?/,
+          })
+          .click();
+        await expect(
+          page.getByText("Which city should I look up?", { exact: true }),
+        ).toBeVisible();
+        await page.getByRole("button", { name: "Show metric details" }).click();
         await expect(
           page.getByText("3 sessions in scope", { exact: true }),
         ).toBeVisible();
