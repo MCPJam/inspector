@@ -18,6 +18,8 @@ export interface ResourceServerUrls {
   serverUrl: string;
   /** The Protected Resource Metadata URL that was fetched, if any. */
   resourceMetadataUrl?: string;
+  /** The final URL when the metadata request followed a redirect. */
+  resourceMetadataLandingUrl?: string;
   /** The `resource` the Protected Resource Metadata advertised, if any. */
   resource?: unknown;
 }
@@ -33,8 +35,13 @@ function isHttps(value: string): boolean {
 export function nonHttpsResourceServerUrls(urls: ResourceServerUrls): string[] {
   const names: string[] = [];
   if (!isHttps(urls.serverUrl)) names.push("MCP server URL");
-  if (urls.resourceMetadataUrl !== undefined && !isHttps(urls.resourceMetadataUrl))
+  if (
+    [urls.resourceMetadataUrl, urls.resourceMetadataLandingUrl].some(
+      (url) => url !== undefined && !isHttps(url),
+    )
+  ) {
     names.push("protected resource metadata URL");
+  }
   if (
     typeof urls.resource === "string" &&
     urls.resource.trim() &&

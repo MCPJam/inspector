@@ -713,7 +713,8 @@ export class OAuthConformanceTest {
           };
           historyEntry.duration = Date.now() - historyEntry.timestamp;
           if (
-            historyEntry.step === "request_authorization_server_metadata" &&
+            (historyEntry.step === "request_authorization_server_metadata" ||
+              historyEntry.step === "request_resource_metadata") &&
             response.url &&
             response.url !== request.url
           ) {
@@ -1507,9 +1508,13 @@ export class OAuthConformanceTest {
         ));
       } else {
         const legacy = wireVersion === "2025-03-26";
+        const resourceMetadataUrl = legacy ? undefined : state.resourceMetadataUrl;
         const grade = gradeResourceServerUrls({
           serverUrl: this.config.serverUrl,
-          resourceMetadataUrl: legacy ? undefined : state.resourceMetadataUrl,
+          resourceMetadataUrl,
+          resourceMetadataLandingUrl: resourceMetadataUrl
+            ? metadataLandingUrls.get(resourceMetadataUrl)
+            : undefined,
           resource: legacy ? undefined : advertisedResource(state),
         });
         steps.push(

@@ -64,6 +64,27 @@ describe("oauth_resource_urls_https: MCP server URLs use HTTPS", () => {
     },
   );
 
+  it("fails when only the final resource metadata URL uses HTTP", async () => {
+    const certificate = mintTestCertificate();
+    const server = await startFakeOAuthMcpServer({ https: certificate });
+    const fetchFixture = trustingFetch(certificate);
+    const { step } = await runCheck(server, async (input, init) => {
+      const response = await fetchFixture(input, init);
+      if (!response.url.includes("/.well-known/oauth-protected-resource")) {
+        return response;
+      }
+      return Object.defineProperty(response, "url", {
+        value: response.url.replace("https:", "http:"),
+      });
+    });
+    expect(step).toMatchObject({
+      status: "failed",
+      error: {
+        message: "These MCP server URLs must use HTTPS: protected resource metadata URL.",
+      },
+    });
+  });
+
   it.each(MODERN_VERSIONS)(
     "fails an HTTP MCP server and still finishes sign-in (%s)",
     async (protocolVersion) => {
