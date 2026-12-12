@@ -1,6 +1,7 @@
 import { canCheckoutPlan } from "@/lib/pricing-catalog";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useAuth } from "@workos-inc/authkit-react";
+import { useBillingIntervalPreference } from "./use-billing-interval-preference";
 import {
   useOrganizationBilling,
   type BillingInterval,
@@ -273,22 +274,19 @@ export function useUpgradeCheckout({
   const annualSupported = supportedIntervals.includes("annual");
   const monthlySupported = supportedIntervals.includes("monthly");
 
-  // Annual leads: it's the cheaper per-seat figure and matches the pricing
-  // page. Both prices render at once, so nothing is hidden behind the choice.
-  const [interval, setInterval] = useState<BillingInterval>(
-    annualSupported ? "annual" : "monthly",
+  const isSidebar = origin === "sidebar";
+  const [localInterval, setInterval] = useState<BillingInterval>(
+    !isSidebar && annualSupported ? "annual" : "monthly",
   );
-
-  useEffect(() => {
-    const availableInterval = resolveUpgradeInterval(
-      interval,
-      annualSupported,
-      monthlySupported,
-    );
-    if (availableInterval && availableInterval !== interval) {
-      setInterval(availableInterval);
-    }
-  }, [annualSupported, interval, monthlySupported]);
+  const rememberInterval = isSidebar && !!userId && !!organizationId;
+  const [preferredInterval, setPreference] = useBillingIntervalPreference(
+    rememberInterval ? userId : null,
+    organizationId,
+  );
+  const selectedInterval = rememberInterval ? preferredInterval : localInterval;
+  const interval =
+    resolveUpgradeInterval(selectedInterval, annualSupported, monthlySupported) ??
+    selectedInterval;
 
   const annualPriceLabel = formatSeatMonthlyPrice(
     teamEntry?.prices.annual ?? null,
@@ -309,7 +307,8 @@ export function useUpgradeCheckout({
     (nextInterval: BillingInterval) => {
       // The product choice happens first; telemetry is best-effort and cannot
       // prevent the selection even if the analytics SDK is unavailable.
-      setInterval(nextInterval);
+      if (rememberInterval) setPreference(nextInterval);
+      else setInterval(nextInterval);
       track("plan_limit_interval_selected", {
         location: "plan_limit_dialog",
         organization_id: organizationId,
@@ -332,6 +331,8 @@ export function useUpgradeCheckout({
       monthlySupported,
       organizationId,
       origin,
+      rememberInterval,
+      setPreference,
       teamEntry?.prices,
     ],
   );

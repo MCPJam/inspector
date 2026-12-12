@@ -1830,6 +1830,7 @@ function OrganizationPage({
               activeSection === "plans" ? "plans_page" : "billing_page",
             )}
             <OrganizationBillingSection
+              key={organization._id}
               organizationId={organization._id}
               showCredits={activeSection === "billing"}
               showPlanComparison={activeSection === "plans"}
