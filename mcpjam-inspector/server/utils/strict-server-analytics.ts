@@ -1,8 +1,8 @@
-import { RUNTIME_COMPAT } from "../server/utils/harness/local/runtime-compat.js";
+import { RUNTIME_COMPAT } from "./harness/local/runtime-compat.js";
 import {
   ANALYTICS_EVENTS,
   type ServerAnalyticsEventName,
-} from "./analytics-events";
+} from "../../shared/analytics-events.js";
 import {
   MCP_CLIENT_FAMILIES,
   telemetryActorId,
@@ -14,9 +14,9 @@ import {
   HARNESS_TURN_FALLBACK_REASONS,
   HARNESS_TURN_KINDS,
   HARNESS_TURN_STARTS,
-} from "./harness-turn-event";
-import { isLogConvexIdShape } from "./strict-log";
-import { CHAT_SEND_VALIDATION_REASONS } from "./chat-send-validation-reasons";
+} from "../../shared/harness-turn-event.js";
+import { isLogConvexIdShape } from "../../shared/strict-log.js";
+import { CHAT_SEND_VALIDATION_REASONS } from "../../shared/chat-send-validation-reasons.js";
 
 /** Methods a v1 usage event records (`HEAD` is served by the `GET` route). */
 const OPERATION_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] as const;

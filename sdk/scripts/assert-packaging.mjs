@@ -312,6 +312,7 @@ for (const n of [
   "EVAL_RUN_TERMINAL_STATUSES",
   "EVAL_ITERATION_TERMINAL_STATUSES",
   "evalRunStatusSchema",
+  "judgeBacktestRequestSchema",
 ]) {
   if (contract[n] === undefined) {
     throw new Error("missing contract export: " + n);

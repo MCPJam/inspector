@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import v1Routes from "../index.js";
-import { rebuildServerAnalytics } from "../../../../shared/strict-server-analytics.js";
+import { rebuildServerAnalytics } from "../../../utils/strict-server-analytics.js";
 
 const ACTOR = "user_01J9ZXQ4M8V2N6P3R5T7W9Y1A3";
 const METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE"]);

@@ -777,11 +777,6 @@
       "count": 3
     }
   },
-  "server/routes/v1/eval-backtest.ts": {
-    "layers/no-cross-layer-imports": {
-      "count": 2
-    }
-  },
   "server/routes/v1/proposed-actions.ts": {
     "no-restricted-syntax": {
       "count": 4
@@ -912,11 +907,6 @@
       "count": 1
     }
   },
-  "server/services/evals/assertion-backtest.ts": {
-    "layers/no-cross-layer-imports": {
-      "count": 1
-    }
-  },
   "server/services/plugins/run-plugin-servers.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
@@ -977,13 +967,18 @@
       "count": 1
     }
   },
-  "shared/sentry-build-metadata.ts": {
-    "layers/no-cross-layer-imports": {
-      "count": 3
+  "shared/plugin-icons.ts": {
+    "layers/no-raw-mcp-sdk-imports": {
+      "count": 1
     }
   },
-  "shared/strict-server-analytics.ts": {
-    "layers/no-cross-layer-imports": {
+  "shared/plugin-model-context.ts": {
+    "layers/no-raw-mcp-sdk-imports": {
+      "count": 1
+    }
+  },
+  "shared/plugin-resource-link.ts": {
+    "layers/no-raw-mcp-sdk-imports": {
       "count": 1
     }
   }
