@@ -26,6 +26,7 @@ import { RealUiError } from "../../utils/harness/real-ui/page-module.js";
 import { createPlaywrightDriver } from "../../utils/harness/real-ui/playwright-driver.js";
 import { launchTurnBrowser } from "./local-browser-launch.js";
 import { localWebConnectors, type LocalConnectorRegistry } from "./local-connectors.js";
+import { localTurnGate, type LocalTurnGate } from "./local-turn-gate.js";
 import { pause } from "./run-web-client-turn.js";
 import type {
   WebClientEnvironment,
@@ -129,6 +130,8 @@ export function createLocalWebClientEnvironment(deps: {
   headless: boolean;
   registry?: LocalConnectorRegistry;
   launch?: LaunchLocalBrowser;
+  /** The member whose flag let the turn run; the connectors answer to it. */
+  flagSubject?: string;
   profileWaitMs?: number;
   profilePollMs?: number;
 }): WebClientEnvironment {
@@ -147,11 +150,14 @@ export function createLocalWebClientEnvironment(deps: {
       // Not keyed on the headers: a refreshed token updates the connector the
       // vendor's app saved, rather than adding one while the old one keeps
       // forwarding with the old token.
-      const key = JSON.stringify([deps.vendor, serverId, upstream.url]);
+      const key = JSON.stringify([deps.vendor, serverId, upstream.url, deps.flagSubject ?? null]);
       const kept = connectorsByUpstream.get(key);
       if (kept && registry.setHeaders(kept, upstream.headers))
         return { connectorId: kept, auth: "capability" };
-      const { connectorId } = registry.register({ upstreamUrl: upstream.url, headers: upstream.headers, serverId });
+      const { connectorId } = registry.register(
+        { upstreamUrl: upstream.url, headers: upstream.headers, serverId },
+        deps.flagSubject,
+      );
       connectorsByUpstream.set(key, connectorId);
       return { connectorId, auth: "capability" };
     },
@@ -219,17 +225,23 @@ export function createLocalWebClientEnvironment(deps: {
 }
 
 /**
- * The local Inspector's per-turn environment. The vendor's app reaches the
- * connectors only over public HTTPS, so a turn without a tunnel URL stops
- * before it opens a browser.
+ * The local Inspector's per-turn environment, for a member with the flag on.
+ * The vendor's app reaches the connectors only over public HTTPS, so a turn
+ * without a tunnel URL stops before it opens a browser.
  */
 export function createLocalWebClientEnvironmentFactory(
-  options: { env?: NodeJS.ProcessEnv; registry?: LocalConnectorRegistry; launch?: LaunchLocalBrowser } = {},
+  options: {
+    env?: NodeJS.ProcessEnv;
+    registry?: LocalConnectorRegistry;
+    launch?: LaunchLocalBrowser;
+    gate?: LocalTurnGate;
+  } = {},
 ): WebClientEnvironmentFactory {
   const env = options.env ?? process.env;
   return async (turn) => {
     const vendor = webClientVendorForRuntime(turn.runtimeId);
     if (!vendor) throw new Error(`Not a web client runtime: ${turn.runtimeId}`);
+    const flagSubject = await (options.gate ?? localTurnGate)(turn.bearer, vendor);
     const publicBaseUrl = configuredInspectorPublicUrl(env);
     if (!publicBaseUrl?.startsWith("https://")) {
       throw new Error(
@@ -242,6 +254,7 @@ export function createLocalWebClientEnvironmentFactory(
       ...(turn.mcpClientManager ? { servers: turn.mcpClientManager } : {}),
       profileDir: localWebClientProfileDir(vendor, env),
       headless: env.MCPJAM_WEB_CLIENTS_HEADLESS?.trim() === "true",
+      ...(flagSubject ? { flagSubject } : {}),
       ...(options.registry ? { registry: options.registry } : {}),
       ...(options.launch ? { launch: options.launch } : {}),
     });
