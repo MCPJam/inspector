@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { BarChart3, Info, Settings } from "lucide-react";
 import { CoinStackIcon } from "@/components/ui/coin-stack-icon";
+import { buildPlansEntryPath } from "@/lib/billing-entry-point";
 import { Card, CardContent } from "@mcpjam/design-system/card";
 import { Button } from "@mcpjam/design-system/button";
 import {
@@ -459,9 +460,10 @@ export function CreditBalanceCard({
               {organizationId ? (
                 <a
                   className="underline underline-offset-4"
-                  href={`/organizations/${encodeURIComponent(
-                    organizationId,
-                  )}/plans`}
+                  href={buildPlansEntryPath(
+                    encodeURIComponent(organizationId),
+                    "usage_credits",
+                  )}
                 >
                   Compare plans for more monthly credits and top-ups
                 </a>

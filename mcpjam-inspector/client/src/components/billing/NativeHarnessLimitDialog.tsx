@@ -18,6 +18,7 @@ const WALL = {
   wall_kind: "native_harness",
   limit_kind: "native_harness_turns",
   origin: "native_harness",
+  entry_point: "native_harness",
 } as const;
 
 /**

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { useConvexAuth, useQuery } from "convex/react";
 import { useDbUserReady } from "@/contexts/db-user-ready-context";
+import { buildPlansEntryPath } from "@/lib/billing-entry-point";
 import { Button } from "@mcpjam/design-system/button";
 import type { OrganizationBillingStatus } from "@/hooks/useOrganizationBilling";
 
@@ -110,9 +111,10 @@ function SharedSettingsAccess({
                     className="h-auto min-h-9 max-w-full whitespace-normal text-center"
                   >
                     <a
-                      href={`/organizations/${encodeURIComponent(
-                        organizationId,
-                      )}/plans`}
+                      href={buildPlansEntryPath(
+                        encodeURIComponent(organizationId),
+                        "shared_settings_gate",
+                      )}
                     >
                       Review Team upgrade
                     </a>

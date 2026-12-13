@@ -18,6 +18,7 @@ import {
 import { readStoredActiveOrganizationId } from "@/lib/active-organization-storage";
 import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
 import { useAppNavigate } from "@/lib/app-navigation";
+import { buildPlansEntryPath } from "@/lib/billing-entry-point";
 import { useUpgradeCheckout } from "@/hooks/use-upgrade-checkout";
 import { useUpgradeRequestRecipients } from "@/hooks/use-upgrade-request-recipients";
 import { CreditsLimitDialogView } from "@/components/billing/CreditsLimitDialogView";
@@ -347,6 +348,7 @@ export function MCPJamLimitDialog() {
     track("plan_limit_dialog_shown", {
       location: "plan_limit_dialog",
       wall_kind: "organization_credits",
+      entry_point: "credit_limit",
       organization_id: billingOrgId,
       organization_resolved: Boolean(billingOrgId),
       limit_kind: "credits",
@@ -369,7 +371,6 @@ export function MCPJamLimitDialog() {
       can_buy_credits: !isKnownNonManager && !isFreeEffectivePlan,
       request_action: creditsRequestAction,
       request_recipient_count: requestRecipients.length,
-      billing_interval: creditsUpgrade.interval,
       annual_supported: creditsUpgrade.annualSupported,
       monthly_supported: creditsUpgrade.monthlySupported,
     });
@@ -381,7 +382,6 @@ export function MCPJamLimitDialog() {
     creditsUpgrade.canManageBilling,
     creditsUpgrade.currentPlan,
     creditsUpgrade.effectivePlan,
-    creditsUpgrade.interval,
     creditsUpgrade.isLoadingBilling,
     creditsUpgrade.monthlySupported,
     isKnownNonManager,
@@ -422,7 +422,11 @@ export function MCPJamLimitDialog() {
     // Keep the wall open until there is an organization to navigate to.
     if (orgId) {
       dismiss();
-      appNavigate(`/organizations/${orgId}/${destination.path}`);
+      appNavigate(
+        action === "explore_plans"
+          ? buildPlansEntryPath(orgId, "credit_limit")
+          : `/organizations/${orgId}/${destination.path}`,
+      );
     }
     track(`plan_limit_${action}_clicked`, {
       ...creditEventContext,

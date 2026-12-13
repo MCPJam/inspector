@@ -391,7 +391,7 @@ describe("CreditBalanceCard", () => {
       screen.getByRole("link", {
         name: "Compare plans for more monthly credits and top-ups",
       }),
-    ).toHaveAttribute("href", "/organizations/org-1/plans");
+    ).toHaveAttribute("href", "/organizations/org-1/plans?billing_from=usage_credits");
     window.history.replaceState({}, "", "/");
   });
 

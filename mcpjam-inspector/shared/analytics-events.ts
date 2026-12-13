@@ -186,6 +186,8 @@ export const ANALYTICS_EVENTS = {
   // properties. Organization attribution belongs only in PostHog's native
   // `organization` group.
   billing_plans_viewed: { source: "client" },
+  billing_interval_shown: { source: "client" },
+  billing_interval_switched: { source: "client" },
   billing_flow_started: { source: "client" },
   // A handoff means Checkout or the Stripe portal opened; it does not mean
   // Stripe collected payment. Trusted payment outcomes come from the backend.
