@@ -31,6 +31,7 @@ export const CLIENT_FEATURE_FLAG_KEYS = [
   "evaluation-reports",
   "evaluator-library",
   "evals-start-recording",
+  "first-run-onboarding-vs-checklist",
   "guest-credit-wall-copy",
   "harness-box-preparation-enabled",
   "home-setup-checklist",
