@@ -450,10 +450,10 @@ export function RunResultsMatrix({
                   <RunModelBadge className="mt-1" model={target.model} />
                   <div className="mt-3 flex items-baseline gap-1">
                     <span className="text-lg font-semibold tabular-nums">
-                      {target.counts.passed}/{target.iterations.length}
+                      {target.counts.passed} of {target.iterations.length}
                     </span>
-                    <span className="text-[10px] text-muted-foreground">
-                      iters passed
+                    <span className="text-xs text-foreground/80">
+                      passed
                     </span>
                   </div>
                   <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-muted-foreground">

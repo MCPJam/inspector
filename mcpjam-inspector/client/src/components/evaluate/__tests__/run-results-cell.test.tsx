@@ -34,7 +34,10 @@ describe("CellResults", () => {
     expect(status).toHaveAttribute("data-slot", "badge");
     expect(status.querySelector("svg")).toHaveClass("lucide-clock-3");
     expect(screen.getByLabelText("0 of 2 iterations passed")).toHaveClass(
-      "text-muted-foreground",
+      "text-foreground/80",
+    );
+    expect(screen.getByLabelText("0 of 2 iterations passed")).toHaveTextContent(
+      "0 of 2 passed",
     );
     const bar = screen.getByRole("img", {
       name: "0 passed, 0 failed, 2 queued, 0 cancelled",
@@ -64,26 +67,30 @@ describe("CellResults", () => {
     ).toBeVisible();
   });
 
-  it("keeps a started case amber and Running", () => {
+  it("shows completed passes and failures while a case runs", () => {
     render(
       <CellResults
         items={[
           iteration("a", { status: "completed", result: "passed" }),
-          iteration("b"),
+          iteration("b", { status: "completed", result: "failed" }),
+          iteration("c"),
+          iteration("d"),
         ]}
       />,
     );
     const status = screen.getByText("Running");
     expect(status.querySelector("svg")).toHaveClass("lucide-loader-circle");
-    expect(screen.getByLabelText("1 of 2 iterations passed")).toHaveClass(
-      "text-card-foreground",
+    expect(status).toHaveClass("bg-info/10");
+    expect(screen.getByLabelText("1 of 4 iterations passed")).toHaveTextContent(
+      "1 of 4 passed",
     );
+    expect(screen.getByText("1 failed")).toBeVisible();
     const bar = screen.getByRole("img", {
-      name: "1 passed, 0 failed, 1 in progress, 0 cancelled",
+      name: "1 passed, 1 failed, 2 in progress, 0 cancelled",
     });
     expect(
-      [...bar.children].map((segment) => segment.className),
-    ).toEqual(["bg-muted-foreground/70", "bg-pending"]);
+      [...bar.children].map((segment) => segment.getAttribute("style")),
+    ).toEqual(["width: 25%;", "width: 25%;"]);
   });
 
   it("labels a cell that left the recording apart from a failure", () => {
@@ -102,8 +109,8 @@ describe("CellResults", () => {
       name: "1 passed, 0 failed, 0 in progress, 0 cancelled, 1 left the recording",
     });
     expect([...bar.children].map((segment) => segment.className)).toEqual([
-      "bg-muted-foreground/70",
-      "bg-warning",
+      expect.stringContaining("var(--success)"),
+      "bg-warning/45",
     ]);
   });
 

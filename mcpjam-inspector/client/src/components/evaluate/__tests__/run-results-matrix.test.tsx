@@ -202,7 +202,9 @@ describe("run results matrix", () => {
         hostNamesById={names}
       />,
     );
-    expect(screen.getByLabelText("1 of 1 iterations passed")).toHaveTextContent("1/1");
+    expect(screen.getByLabelText("1 of 1 iterations passed")).toHaveTextContent(
+      "1 of 1 passed",
+    );
     expect(screen.getByText("Passed", { exact: true })).toHaveAttribute("data-slot", "badge");
   });
 
@@ -504,7 +506,7 @@ describe("run results matrix", () => {
         name: "Inspect Refund order on Claude · sonnet",
       }),
     );
-    expect(cell.queryByText("1 failed")).toBeNull();
+    expect(cell.getByText("1 failed")).toBeVisible();
     const bar = cell.getByRole("img", {
       name: "1 passed, 1 failed, 0 in progress, 0 cancelled",
     });
@@ -513,7 +515,9 @@ describe("run results matrix", () => {
       [...bar.children].map((segment) => (segment as HTMLElement).style.width),
     ).toEqual(["50%", "50%"]);
     expect(cell.queryByText("50%")).toBeNull();
-    expect(cell.getByText("1/2")).toBeVisible();
+    expect(cell.getByLabelText("1 of 2 iterations passed")).toHaveTextContent(
+      "1 of 2 passed",
+    );
     expect(cell.getByText("Failed", { exact: true })).toBeVisible();
     expect(cell.queryByText("P50")).toBeNull();
     expect(screen.getByRole("radio", { name: "Results" })).toBeChecked();
@@ -566,7 +570,7 @@ describe("run results matrix", () => {
     expect(screen.queryByRole("button", { name: "In progress" })).toBeNull();
   });
 
-  it("keeps unfinished and cancelled iterations distinct in the result bar", () => {
+  it("fills the result bar for cancelled iterations and leaves running iterations on the track", () => {
     render(
       <RunResultsMatrix
         run={run("one")}
@@ -597,7 +601,7 @@ describe("run results matrix", () => {
     });
     expect(
       [...bar.children].map((segment) => (segment as HTMLElement).style.width),
-    ).toEqual(["25%", "25%", "25%", "25%"]);
+    ).toEqual(["25%", "25%", "25%"]);
   });
 
   it("does not treat a whitespace-only search as an active filter", async () => {

@@ -35,9 +35,11 @@ const appearance: Record<string, typeof inactive> = {
 export function RunOutcomeBadge({
   result,
   size = "compact",
+  className,
 }: {
   result: string;
   size?: "compact" | "header";
+  className?: string;
 }) {
   const { icon: Icon, tone } = appearance[result] ?? inactive;
   return (
@@ -46,6 +48,7 @@ export function RunOutcomeBadge({
       className={cn(
         tone,
         size === "header" && "gap-1.5 py-1 text-sm [&>svg]:size-3.5",
+        className,
       )}
       data-result={result}
     >
