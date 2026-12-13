@@ -36,6 +36,16 @@ async def test_report_eval_results_uploads_snake_case_results(api: Api, fixtures
     assert [result["caseTitle"] for result in report["body"]["results"]] == ["passes", "fails"]
 
 
+@pytest.mark.parametrize("method", ["report_eval_results", "report_eval_results_safely"])
+async def test_disabled_one_shot_reporting_never_uploads(api: Api, fixtures: dict[str, str], method: str) -> None:
+    before = len(fixture_calls(fixtures)["reports"])
+    output = await api.call(
+        getattr(api.ns, method), {"suite_name": "disabled", "results": RESULTS, "enabled": False, "strict": True}
+    )
+    assert reports_since(fixtures, before) == []
+    assert output is None
+
+
 async def test_safe_reporting_returns_none_and_strict_raises(api: Api, fixtures: dict[str, str]) -> None:
     fail_next(fixtures, 400)
     assert await api.call(api.ns.report_eval_results_safely, {"suite_name": "py", "results": RESULTS}) is None
