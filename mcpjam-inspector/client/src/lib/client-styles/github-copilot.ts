@@ -1,0 +1,61 @@
+import { getGithubCopilotStyleVariables } from "@mcpjam/sdk/host-config/templates";
+import githubCopilotLogoDark from "/github_copilot_logo_dark.png";
+import githubCopilotLogoLight from "/github_copilot_logo_light.png";
+import { UIType } from "@/lib/mcp-ui/mcp-apps-utils";
+import {
+  CHATGPT_FONT_CSS,
+  CHATGPT_PLATFORM,
+  getChatGPTStyleVariables,
+} from "@/config/chatgpt-client-context";
+import { HOST_STYLE_CAPABILITIES } from "@/shared/host-style-capabilities";
+import type { HostStyleDefinition } from "./types";
+
+export function githubCopilotStyles(
+  base: HostStyleDefinition["chatUi"],
+): HostStyleDefinition[] {
+  const chatUi = {
+    ...base,
+    logoSrc: githubCopilotLogoLight,
+    logoSrcByTheme: {
+      light: githubCopilotLogoLight,
+      dark: githubCopilotLogoDark,
+    },
+  };
+  return [
+    {
+      id: "github-copilot",
+      mcp: {
+        protocolOverride: UIType.MCP_APPS,
+        platform: "desktop",
+        fontCss: "",
+        ...HOST_STYLE_CAPABILITIES["github-copilot"],
+        // The bridge type requires a complete palette. Preserve the 69 keys
+        // Desktop supplied so apps still exercise their own fallback values.
+        resolveStyleVariables:
+          getGithubCopilotStyleVariables as HostStyleDefinition["mcp"]["resolveStyleVariables"],
+      },
+      chatUi: {
+        ...chatUi,
+        label: "GitHub Copilot Desktop",
+        shortLabel: "GitHub Copilot Desktop",
+        pickerDescription: "Inline and fullscreen MCP Apps on macOS",
+      },
+    },
+    {
+      id: "copilot-cli",
+      mcp: {
+        protocolOverride: UIType.MCP_APPS,
+        platform: CHATGPT_PLATFORM,
+        fontCss: CHATGPT_FONT_CSS,
+        ...HOST_STYLE_CAPABILITIES["copilot-cli"],
+        resolveStyleVariables: getChatGPTStyleVariables,
+      },
+      chatUi: {
+        ...chatUi,
+        label: "GitHub Copilot CLI",
+        shortLabel: "GitHub Copilot CLI",
+        pickerDescription: "GitHub Copilot CLI in a hosted sandbox",
+      },
+    },
+  ];
+}
