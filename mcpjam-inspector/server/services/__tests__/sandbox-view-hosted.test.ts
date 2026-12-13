@@ -187,3 +187,17 @@ describe("hosted App document lease client", () => {
     );
   });
 });
+
+it.each(["expired", "closed", "missing", "private text", undefined])(
+  "classifies an inactive renewal with lease state %s", async (leaseState) => {
+    vi.stubGlobal("fetch", async () => Response.json(
+      { code: "SANDBOX_VIEW_LEASE_UNAVAILABLE", leaseState }, { status: 409 },
+    ));
+    await expect(prepareHostedSandboxView({
+      ...input(), admissionId: input().viewInstanceId,
+    }, owner)).rejects.toMatchObject({
+      reason: "admission_inactive",
+      leaseState: leaseState === "private text" ? undefined : leaseState,
+    });
+  },
+);

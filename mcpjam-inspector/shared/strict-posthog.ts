@@ -1,3 +1,4 @@
+import { admissionReasons } from "./admission-reasons";
 import { version } from "../package.json";
 import { POSTHOG_PROJECT_KEY } from "./posthog-project";
 import { APP_LOAD_STALL_CODES } from "./app-load-stall";
@@ -29,6 +30,11 @@ const AUTO_OAUTH_PROMPT = {
 export const STRICT_COUNT_MAX = 1_000_000;
 
 const CATALOG: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
+  app_admission_failed: {
+    phase: ["open", "renew"],
+    status: "count",
+    reason: admissionReasons,
+  },
   extension_launch_completed: {
     location: ["host_workspace"],
     launch_kind: ["thread", "global", "file", "quick-action", "settings"],

@@ -29,6 +29,9 @@ export type Surface = "preview" | "share_link";
 export type ServerTransport = "stdio" | "http";
 
 interface CommonLogContext {
+  admissionReason?: import("../../shared/admission-reasons.js").AdmissionReason;
+  admissionPhase?: "open" | "renew" | "unknown";
+  leaseState?: "expired" | "closed" | "missing";
   event: LogEventName;
   timestamp: string;
   environment: Environment;
