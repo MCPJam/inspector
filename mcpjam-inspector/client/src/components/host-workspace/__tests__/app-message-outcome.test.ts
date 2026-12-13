@@ -114,7 +114,7 @@ describe("queued App sends", () => {
         scope: threadId,
         disabled: reply === "busy",
         liveBlocked: reply === "busy",
-        queue: { scope, reply, blocked: blocked ?? false, captureSource: () => origin },
+        queue: { scope, readReply: () => reply, blocked: blocked ?? false, captureSource: () => origin },
         gates: [gate],
         draft: placed,
         newDraftBlocked: reply === "busy",
@@ -265,7 +265,7 @@ describe("queued App sends", () => {
     expect(authFetch).not.toHaveBeenCalled();
     expect(begin).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalledExactlyOnceWith("Couldn't send your queued App message.");
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith("Couldn't send your queued App message. Try sending it again.");
     expect(outcomes()).toEqual([
       expect.objectContaining({ outcome: "failure", error_code: "refused" }),
     ]);

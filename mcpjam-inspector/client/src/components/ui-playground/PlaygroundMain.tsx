@@ -1577,7 +1577,7 @@ export function PlaygroundMain({
     detachToLocalFork,
     consumePersistReceipt,
     consumeTurnAborted,
-    appMessageReplyState,
+    readAppMessageReplyState,
     liveTraceEnvelope,
     requestPayloadHistory,
     hasTraceSnapshot,
@@ -5276,10 +5276,10 @@ export function PlaygroundMain({
         composerExecutionTarget,
         appMessagesUnavailable,
       ]),
-      reply:
-        appMessageReplyState === "ready" && isExecuting
-          ? "busy"
-          : appMessageReplyState,
+      readReply: () => {
+        const reply = readAppMessageReplyState();
+        return reply === "ready" && isExecuting ? "busy" : reply;
+      },
       blocked:
         appMessagesUnavailable ||
         pluginActionInteractivity.sendBlocked ||

@@ -21,7 +21,7 @@ export function usePluginMessage(
     threadId: string;
     queue?: {
       scope: string;
-      reply: AppMessageReplyState;
+      readReply: () => AppMessageReplyState;
       blocked: boolean;
       captureSource?: (signal?: AbortSignal) => () => boolean;
     };
@@ -35,11 +35,12 @@ export function usePluginMessage(
     accepts: () => true,
     onDispose: cancelPending,
   });
-  const queueScope = options.queue?.scope;
-  const queueReply = options.queue?.reply;
+  // Recovery can take or release its send lock without changing SDK status.
+  // Check after each commit so a queued send sees the live lock.
   useEffect(() => {
-    if (queueReply) flush(queueReply, action.dispatch);
-  }, [action.dispatch, flush, queueReply, queueScope]);
+    const queue = current.current.queue;
+    if (queue && hasPending()) flush(queue.readReply(), action.dispatch);
+  });
   const send = useCallback<AppMessageSender>(
     async (value, requireLive, signal) => {
       const mode = pluginMessageSendMode(parsePluginMessage(value.params));
@@ -60,7 +61,7 @@ export function usePluginMessage(
         );
       }
       const queue = current.current.queue;
-      if (mode.send && queue?.reply === "busy") {
+      if (mode.send && queue?.readReply() === "busy") {
         if (queue.blocked || (mode.target === "new" && !current.current.newChat))
           return false;
         const source = queue.captureSource?.(signal);

@@ -58,7 +58,7 @@ describe("owned app message dispatch", () => {
           ...f,
           queue: {
             scope: f.scope,
-            reply: state === "disabled" ? "ready" : "busy",
+            readReply: () => state === "disabled" ? "ready" : "busy",
             blocked: false,
           },
         }),

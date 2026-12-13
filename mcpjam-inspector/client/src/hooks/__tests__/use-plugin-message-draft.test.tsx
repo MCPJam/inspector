@@ -100,7 +100,7 @@ describe("owned App draft dispatch", () => {
     const view = renderHook(() =>
       usePluginMessage({
         ...f,
-        queue: { scope: f.scope, reply: "busy", blocked: true },
+        queue: { scope: f.scope, readReply: () => "busy", blocked: true },
       }),
     );
     await act(async () =>

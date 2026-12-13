@@ -323,9 +323,9 @@ describe("useChatSession fork preservation", () => {
         expect(mockState.status).toBe("ready");
         expect(mockState.sendMessage).toHaveBeenCalledTimes(1);
         rerender();
-        expect(result.current.appMessageReplyState).toBe("busy");
+        expect(result.current.readAppMessageReplyState()).toBe("busy");
         await act(async () => finish());
-        expect(result.current.appMessageReplyState).toBe("ready");
+        expect(result.current.readAppMessageReplyState()).toBe("ready");
         await act(async () => {
           expect(await result.current.sendMessage({ text: "next turn" })).toBe(true);
         });
@@ -489,7 +489,7 @@ describe("useChatSession fork preservation", () => {
       ).toBe(true);
       expect(result.current.autoResumeNotice).toBeNull();
       act(() => result.current.setMessages(settledClientToolTurn));
-      expect(result.current.appMessageReplyState).toBe("busy");
+      expect(result.current.readAppMessageReplyState()).toBe("busy");
     });
 
     it("holds queued messages until a browser tool or approval settles", () => {
@@ -513,7 +513,7 @@ describe("useChatSession fork preservation", () => {
             },
           ]);
         });
-        expect(result.current.appMessageReplyState).toBe("busy");
+        expect(result.current.readAppMessageReplyState()).toBe("busy");
       }
       const final = {
         ...assistant,
@@ -527,7 +527,7 @@ describe("useChatSession fork preservation", () => {
           finishReason: "stop",
         });
       });
-      expect(result.current.appMessageReplyState).toBe("ready");
+      expect(result.current.readAppMessageReplyState()).toBe("ready");
     });
 
     it.each(["isAbort", "isError", "isDisconnect"] as const)(
@@ -544,7 +544,7 @@ describe("useChatSession fork preservation", () => {
             message,
           });
         });
-        expect(result.current.appMessageReplyState).toBe("interrupted");
+        expect(result.current.readAppMessageReplyState()).toBe("interrupted");
         expect(result.current.consumeTurnAborted()).toBe(reason === "isAbort");
       },
     );

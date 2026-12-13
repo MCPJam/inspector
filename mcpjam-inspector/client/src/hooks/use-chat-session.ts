@@ -1173,7 +1173,7 @@ export interface UseChatSessionReturn {
   traceViewsSupported: boolean;
 
   // Computed state for UI
-  appMessageReplyState: AppMessageReplyState;
+  readAppMessageReplyState: () => AppMessageReplyState;
   isStreaming: boolean;
   canStopApproval: boolean;
   disableForAuthentication: boolean;
@@ -6010,6 +6010,7 @@ export function useChatSession(
       notifySendReleased((revision) => revision + 1);
   }, []);
   const canStartTurn = useCallback(() =>
+    !scopeStepUpResumeInFlightRef.current &&
     !activeSendSessions.current.has(chatSessionIdRef.current) &&
     statusRef.current !== "submitted" && statusRef.current !== "streaming",
   []);
@@ -7571,29 +7572,32 @@ export function useChatSession(
     stop();
   }, [stop, savedClientSendGuard, sendPreparationGuard, status, canStopApproval, stopApproval, stopActiveTurn, directHarnessOwner, recoverStoppedTurn, workOsUserId]);
 
-  const lastFinish = lastFinishRef.current;
-  const finishedHere = lastFinish?.chatSessionId === chatSessionId;
-  const replyInterrupted =
-    status === "error" ||
-    (!isStreaming && finishedHere && lastFinish.interrupted);
-  // The SDK can publish "ready" between linked tool requests. Keep queued
-  // input out of the approval pause and the automatic continuation.
-  const replyBusy =
-    isStreaming ||
-    activeSendSessions.current.has(chatSessionId) ||
-    canStopApproval ||
-    lastStepHasPendingApproval({ messages }) ||
-    (finishedHere &&
-      (scopeStepUpResumeInFlightRef.current ||
-        decideChatAutoResume(messages).resume ||
-        lastStepClientToolCalls(messages).some(
-          (part) => part.state === "input-available",
-        )));
-  const appMessageReplyState: AppMessageReplyState = replyInterrupted
-    ? "interrupted"
-    : replyBusy
+  const readAppMessageReplyState = (): AppMessageReplyState => {
+    // Auth recovery claims its turn in an effect, before the SDK can
+    // publish "submitted". Read its lock when dispatch checks readiness.
+    if (scopeStepUpResumeInFlightRef.current) return "busy";
+
+    const lastFinish = lastFinishRef.current;
+    const finishedHere = lastFinish?.chatSessionId === chatSessionId;
+    if (
+      status === "error" ||
+      (!isStreaming && finishedHere && lastFinish.interrupted)
+    ) {
+      return "interrupted";
+    }
+    // The SDK can publish "ready" between linked tool requests.
+    return isStreaming ||
+      activeSendSessions.current.has(chatSessionId) ||
+      canStopApproval ||
+      lastStepHasPendingApproval({ messages }) ||
+      (finishedHere &&
+        (decideChatAutoResume(messages).resume ||
+          lastStepClientToolCalls(messages).some(
+            (part) => part.state === "input-available",
+          )))
       ? "busy"
       : "ready";
+  };
 
   const submitBlocked =
     Boolean(stoppedTurnSendBlock) || stoppingHarness || stopFailed ||
@@ -7679,7 +7683,7 @@ export function useChatSession(
     sendMessage,
     stop: stopChat,
     canStopApproval,
-    appMessageReplyState,
+    readAppMessageReplyState,
     status,
     error,
     autoResumeNotice,

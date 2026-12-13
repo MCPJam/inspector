@@ -84,7 +84,9 @@ export function useQueuedPluginMessage() {
       if (reply !== "ready" || !take(item)) return;
 
       const failed = (error: unknown) => {
-        toast.error("Couldn't send your queued App message.");
+        toast.error(
+          "Couldn't send your queued App message. Try sending it again.",
+        );
         item.finish(error ?? { code: "refused" });
       };
       void dispatch(item.intent, item.target, item.isLive).then((sent) => {
