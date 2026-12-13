@@ -3,6 +3,7 @@ import {
   MCPTasksConformanceTest,
   MCP_TASKS_CHECK_IDS,
   decideOutcome,
+  failedTaskLacksStatusMessage,
   findDeclarationViolations,
   findRawTaskStates,
   sentRequestIds,
@@ -148,6 +149,21 @@ function extensionManager(overrides: Record<string, unknown> = {}) {
       if (taskId !== "task-1") throw rpcErrorValue(-32602, "unknown task");
       return { resultType: "complete" };
     },
+    // The 2025-11-25 reads, for tests that put the run on the legacy wire.
+    // There `-32602` for an unknown id is a MUST on all three
+    // (2025-11-25 tasks.mdx:766-768).
+    getTask: async (_serverId: string, taskId: string) => {
+      if (taskId !== "task-1") throw rpcErrorValue(-32602, "unknown task");
+      return { taskId, status: "completed", ttl: 60_000 };
+    },
+    getTaskResult: async (_serverId: string, taskId: string) => {
+      if (taskId !== "task-1") throw rpcErrorValue(-32602, "unknown task");
+      return { content: [] };
+    },
+    cancelTask: async (_serverId: string, taskId: string) => {
+      if (taskId !== "task-1") throw rpcErrorValue(-32602, "unknown task");
+      return { taskId, status: "cancelled", ttl: 60_000 };
+    },
     // A conformant server refuses EVERY undeclared task request with -32021
     // (ext-tasks tasks.md:797-799), including a task-filtered
     // subscriptions/listen.
@@ -162,6 +178,9 @@ function extensionManager(overrides: Record<string, unknown> = {}) {
         throw missingCapabilityError();
       },
     }),
+    // The listen check asks this before it opens a task stream. This fake
+    // has no stream to open.
+    supportsTaskDeclaredListen: () => false,
     ...overrides,
   } as Record<string, unknown>;
 }
@@ -390,12 +409,12 @@ describe("task status is judged, not coerced", () => {
   it("accepts every member of the enum", () => {
     for (const status of ["working", "cancelled"]) {
       expect(
-        validateTaskStatusPayload({ taskId: "t1", status }).violations,
+        validateTaskStatusPayload({ taskId: "t1", resultType: "complete", status }).violations,
       ).toEqual([]);
     }
     // The three with payload obligations still get them enforced.
     expect(
-      validateTaskStatusPayload({ taskId: "t1", status: "completed" })
+      validateTaskStatusPayload({ taskId: "t1", resultType: "complete", status: "completed" })
         .violations[0],
     ).toContain("`result`");
   });
@@ -474,6 +493,18 @@ describe("completion acknowledgements", () => {
 });
 
 describe("shape validators", () => {
+  it("reads a failed task without a readable statusMessage as lacking one", () => {
+    for (const statusMessage of [undefined, null, 42, "", "  "]) {
+      expect(
+        failedTaskLacksStatusMessage({ status: "failed", statusMessage })
+      ).toBe(true);
+    }
+    expect(
+      failedTaskLacksStatusMessage({ status: "failed", statusMessage: "boom" })
+    ).toBe(false);
+    expect(failedTaskLacksStatusMessage({ status: "completed" })).toBe(false);
+  });
+
   it("requires a flat CreateTaskResult; extra fields are not judged", () => {
     expect(
       validateCreateTaskShape({ resultType: "task", taskId: "t" })
@@ -503,7 +534,7 @@ describe("shape validators", () => {
     ).toEqual({ violations: [], warnings: [] });
   });
 
-  it("enforces era-native ttl fields; the other era's field is not judged", () => {
+  it("enforces era-native ttl fields; the other era's field neither fails nor stands in", () => {
     expect(validateTaskTtlShape("extension", { ttlMs: null })).toEqual({
       violations: [],
       warnings: [],
@@ -521,10 +552,25 @@ describe("shape validators", () => {
       violations: [],
       warnings: [],
     });
-    expect(validateTaskTtlShape("legacy", { ttlMs: 5 })).toEqual({
+    // 2025-11-25 `Task.ttl: number | null`: null is "unlimited" (schema.ts:1378).
+    expect(validateTaskTtlShape("legacy", { ttl: null })).toEqual({
       violations: [],
       warnings: [],
     });
+    for (const ttl of ["60000", true, {}]) {
+      expect(validateTaskTtlShape("legacy", { ttl }).violations).toEqual([
+        "legacy task ttl must be a number or null",
+      ]);
+    }
+    // `ttl` is required on the 2025-11-25 `Task` (schema.json lists it in
+    // `required`). A task without it fails; the other wire's `ttlMs` does not
+    // stand in for it, and is named so the report says what was sent instead.
+    expect(validateTaskTtlShape("legacy", {}).violations).toEqual([
+      "legacy task ttl is required (a number, or null for unlimited)",
+    ]);
+    expect(validateTaskTtlShape("legacy", { ttlMs: 5 }).violations).toEqual([
+      "legacy task ttl is required (a number, or null for unlimited); this task carries the extension wire's ttlMs instead",
+    ]);
   });
 });
 
@@ -580,6 +626,38 @@ describe("pickProbeTool", () => {
       expect(resolved.reason).toContain('"typo_task"');
       expect(resolved.reason).toContain("is not listed by this server");
       expect(resolved.reason).toContain("required_task");
+    });
+
+    it("blocks a named legacy tool with no taskSupport, naming the tools that can", () => {
+      const resolved = resolveProbeTool("legacy", tools, "plain");
+      expect(resolved.tool).toBeUndefined();
+      expect(resolved.blocking).toBe(true);
+      expect(resolved.reason).toContain('"plain"');
+      expect(resolved.reason).toContain("tasks.mdx:115");
+      expect(resolved.reason).toContain("optional_task, required_task");
+      expect(resolved.setupMessage).toBe(
+        '"plain" has no taskSupport, so it can\'t run as a task. Select a tool that can in setup (optional_task, required_task), then run again.'
+      );
+    });
+
+    it("blocks a named legacy tool whose taskSupport is forbidden", () => {
+      const forbidden = {
+        name: "no_tasks",
+        inputSchema: {},
+        execution: { taskSupport: "forbidden" },
+      } as never;
+      const resolved = resolveProbeTool("legacy", [forbidden], "no_tasks");
+      expect(resolved.tool).toBeUndefined();
+      expect(resolved.blocking).toBe(true);
+      expect(resolved.setupMessage).toBe(
+        '"no_tasks" has taskSupport "forbidden", so it can\'t run as a task, and no tool on this server can. Add taskSupport to a tool, then run again.'
+      );
+    });
+
+    it("still resolves a named tool on the extension wire, where taskSupport is stripped", () => {
+      expect(resolveProbeTool("extension", tools, "plain").tool?.name).toBe(
+        "plain"
+      );
     });
 
     it("is NOT blocking when there is no tasks wire at all", () => {
@@ -675,8 +753,6 @@ describe("MCPTasksConformanceTest", () => {
 
     expect(result.checks).toHaveLength(MCP_TASKS_CHECK_IDS.length);
     expect(statusMap(result)).toEqual({
-      "tasks-wire-resolvable": "passed",
-      "tasks-declaration-hygiene": "passed",
       "tasks-result-type-discipline": "passed",
       "tasks-undeclared-creation-refused": "passed",
       "tasks-undeclared-capability-rejected": "passed",
@@ -693,6 +769,18 @@ describe("MCPTasksConformanceTest", () => {
       "tasks-ttl-integer-shape": "passed",
       "tasks-undeclared-capability-names-requirements": "passed",
       "tasks-update-ack-shape": "skipped",
+      // Unscored by mcp-tasks. The task completes without asking for input,
+      // so the input checks have nothing to grade. The fake logs no frames of
+      // its own, so the tasks/get sent right after creation shows no answer,
+      // and it opens no listen stream.
+      "tasks-created-task-readable": "skipped",
+      "tasks-get-status-valid": "passed",
+      "tasks-input-request-key-not-reused": "skipped",
+      "tasks-input-request-key-one-request": "skipped",
+      "tasks-input-request-keys-unique": "skipped",
+      "tasks-input-requests-complete": "skipped",
+      "tasks-listen-no-progress-or-log": "skipped",
+      "tasks-partial-update-keeps-unanswered": "skipped",
     });
     expect(result.passed).toBe(true);
     expect(result.discovery).toMatchObject({
@@ -738,6 +826,33 @@ describe("MCPTasksConformanceTest", () => {
       "failed"
     );
     expect(result.passed).toBe(false);
+  });
+
+  it("grades the retried undeclared call even when tools/list replied first", async () => {
+    const task = { resultType: "task", taskId: "retried-task" };
+    const manager = extensionManager({
+      executeTool: async () => {
+        const log = (direction: string, message: unknown) =>
+          activeRpcLogger?.({ direction, message, serverId: "srv" });
+        log("send", { method: "tools/call", id: 1 });
+        log("receive", { id: 1, error: { code: -32000, message: "retry" } });
+        log("send", { method: "tools/list", id: 2 });
+        log("receive", { id: 2, result: { resultType: "complete", tools: [] } });
+        log("send", { method: "tools/call", id: 3 });
+        log("receive", { id: 3, result: task });
+        return {
+          content: [],
+          _meta: { "io.mcpjam/tasks/create-task-result": task },
+        };
+      },
+    });
+    const result = await runAgainst(manager, {
+      config: {
+        toolName: "long_job",
+        checkIds: ["tasks-undeclared-creation-refused"],
+      },
+    });
+    expect(statusMap(result)["tasks-undeclared-creation-refused"]).toBe("failed");
   });
 
   it("fails when an undeclared tools/call smuggles a task through the manager's _meta stash", async () => {
@@ -957,6 +1072,17 @@ describe("MCPTasksConformanceTest", () => {
         update: false,
         inlineResult: false,
       }),
+      // On 2025-11-25 a tool needs `taskSupport` to be called as a task
+      // (tasks.mdx:115), so the probe tool declares it.
+      listTools: async () => ({
+        tools: [
+          {
+            name: "long_job",
+            inputSchema: {},
+            execution: { taskSupport: "optional" },
+          },
+        ],
+      }),
       executeTool: async () => ({
         task: { taskId: "task-1", status: "working", ttl: 60_000 },
       }),
@@ -972,11 +1098,11 @@ describe("MCPTasksConformanceTest", () => {
       config: { toolName: "long_job", pollTimeoutMs: 500 },
     });
 
-    const wireCheck = result.checks.find(
-      (c) => c.id === "tasks-wire-resolvable"
-    );
-    expect(wireCheck?.status).toBe("passed");
-    expect(wireCheck?.warnings).toBeUndefined();
+    // Listing the extension on 2025-11-25 is not judged: nothing forbids it,
+    // and SEP-2663 only forbids USING it there. The run stays on the legacy
+    // wire and no check warns about the listing.
+    expect(result.discovery.wire).toBe("legacy");
+    expect(result.checks.filter((c) => c.warnings?.length)).toEqual([]);
     expect(statusMap(result)["tasks-inline-result"]).toBe("passed");
     // Extension-only checks do not apply to the legacy wire.
     expect(statusMap(result)["tasks-undeclared-capability-rejected"]).toBe(
@@ -1018,12 +1144,6 @@ describe("MCPTasksConformanceTest", () => {
       executeTool: async () => ({
         task: { taskId: "task-1", status: "working", ttl: 60_000 },
       }),
-      getTask: async () => ({
-        taskId: "task-1",
-        status: "completed",
-        ttl: 60_000,
-      }),
-      getTaskResult: async () => ({ content: [] }),
     });
 
     const result = await runAgainst(manager, {
@@ -1053,12 +1173,12 @@ describe("MCPTasksConformanceTest", () => {
       result.checks.filter(
         (c) => c.status === "skipped" && c.skipReason === "could-not-run"
       )
-      // Eleven, not six: the gap-program checks that also need a created task
-      // report the same honest gap. The SCORED tally is eight — the six plus
-      // `tasks-ttl-integer-shape` (since `mcp-tasks@2026-10-31.1`) and
-      // `tasks-update-ack-shape` (since `mcp-tasks@2026-11-01.1`) — and the
-      // rest are pending.
-    ).toHaveLength(11);
+      // Nineteen, not six: the gap-program checks and the eight unscored
+      // checks that also need a created task report the same honest gap. The
+      // SCORED tally is eight — the six plus `tasks-ttl-integer-shape` (since
+      // `mcp-tasks@2026-10-31.1`) and `tasks-update-ack-shape` (since
+      // `mcp-tasks@2026-11-01.1`) — and the rest are pending.
+    ).toHaveLength(19);
     expect(result.incompleteReason).toBeUndefined();
     const guidance = result.checks
       .filter(isMissingInputCheck)
@@ -1066,7 +1186,7 @@ describe("MCPTasksConformanceTest", () => {
       .join(" ");
     expect(guidance).toContain("--tool-name");
     expect(guidance).toContain("long_job");
-    expect(result.checks.filter(isMissingInputCheck)).toHaveLength(11);
+    expect(result.checks.filter(isMissingInputCheck)).toHaveLength(19);
     expect(scoreFromTasksResult(result)).toMatchObject({ score: 100, outcome: "passed", failed: 0 });
   });
 
@@ -1298,6 +1418,106 @@ describe("MCPTasksConformanceTest", () => {
     ).toBe(true);
   });
 
+  it("does not call a tool as a task when a 2025-11-25 server leaves out tasks.requests.tools.call", async () => {
+    // `tasks.cancel` alone puts the connection on the legacy wire, and the
+    // tool itself says `required`, but 2025-11-25 tasks.mdx:113 forbids the
+    // task call regardless of the tool's own `taskSupport`.
+    let toolCalls = 0;
+    const manager = extensionManager({
+      getNegotiatedProtocolVersion: () => "2025-11-25",
+      getServerCapabilities: () => ({ tools: {}, tasks: { cancel: {} } }),
+      getTasksSupport: () => ({
+        wire: "legacy",
+        toolCalls: false,
+        list: false,
+        cancel: true,
+        update: false,
+        inlineResult: false,
+      }),
+      listTools: async () => ({
+        tools: [
+          {
+            name: "long_job",
+            inputSchema: {},
+            execution: { taskSupport: "required" },
+          },
+        ],
+      }),
+      executeTool: async () => {
+        toolCalls += 1;
+        throw new Error("must not call a tool as a task");
+      },
+    });
+
+    const result = await runAgainst(manager, {
+      config: { toolName: "long_job" },
+    });
+
+    expect(toolCalls).toBe(0);
+    expect(result.passed).toBe(true);
+    for (const id of [
+      "tasks-result-type-discipline",
+      "tasks-ttl-shape",
+      "tasks-inline-result",
+    ]) {
+      const entry = result.checks.find((c) => c.id === id)!;
+      expect(entry.status).toBe("skipped");
+      expect(entry.skipReason).toBe("not-applicable");
+      expect(entry.error?.message).toContain("tasks.requests.tools.call");
+    }
+  });
+
+  it("does not call a named tool as a task when it has no taskSupport", async () => {
+    // 2025-11-25 tasks.mdx:115: a tool with no `taskSupport` MUST NOT be
+    // called as a task, even when the server accepts task tool calls.
+    let toolCalls = 0;
+    const manager = extensionManager({
+      getNegotiatedProtocolVersion: () => "2025-11-25",
+      getServerCapabilities: () => ({
+        tools: {},
+        tasks: { requests: { tools: { call: {} } } },
+      }),
+      getTasksSupport: () => ({
+        wire: "legacy",
+        toolCalls: true,
+        list: false,
+        cancel: false,
+        update: false,
+        inlineResult: false,
+      }),
+      listTools: async () => ({
+        tools: [
+          { name: "hello", inputSchema: {} },
+          {
+            name: "hello-task",
+            inputSchema: {},
+            execution: { taskSupport: "optional" },
+          },
+        ],
+      }),
+      executeTool: async () => {
+        toolCalls += 1;
+        throw new Error("must not call hello as a task");
+      },
+    });
+
+    const result = await runAgainst(manager, { config: { toolName: "hello" } });
+
+    expect(toolCalls).toBe(0);
+    for (const id of [
+      "tasks-result-type-discipline",
+      "tasks-ttl-shape",
+      "tasks-inline-result",
+    ]) {
+      const entry = result.checks.find((c) => c.id === id)!;
+      expect(entry.status).toBe("skipped");
+      expect(entry.skipReason).toBe("could-not-run");
+      expect(missingInputMessage(entry)).toBe(
+        '"hello" has no taskSupport, so it can\'t run as a task. Select a tool that can in setup (hello-task), then run again.'
+      );
+    }
+  });
+
   it("does not send the unknown-id mutations when their advice was not picked", async () => {
     const mutatedIds: string[] = [];
     const manager = extensionManager({
@@ -1323,14 +1543,49 @@ describe("MCPTasksConformanceTest", () => {
       "passed"
     );
     expect(mutatedIds).toEqual([]);
+    // Not asked, so neither warned about nor claimed as met.
+    expect(unpicked.passedAdvice).toBeUndefined();
 
-    await runAgainst(manager, {
+    const picked = await runAgainst(manager, {
       config: {
         ...config,
         readinessIds: ["tasks-readiness-unknown-task-id-mutations"],
       },
     });
     expect(mutatedIds).toHaveLength(2);
+    // Both mutations answered -32602, so the advice is met.
+    expect(picked.readiness).toBeUndefined();
+    expect(picked.passedAdvice).toEqual([
+      {
+        id: "tasks-readiness-unknown-task-id-mutations",
+        title: "Unknown Task Id On Update And Cancel",
+        specStrength: "SHOULD",
+      },
+    ]);
+  });
+
+  it("claims no unknown-id pass when one mutation never got an answer", async () => {
+    const manager = extensionManager({
+      updateTask: async () => {
+        throw rpcErrorValue(-32602, "unknown task");
+      },
+      cancelTaskExt: async () => {
+        // No JSON-RPC code: the call failed locally, so cancel judged nothing.
+        throw new Error("socket hang up");
+      },
+    });
+
+    const result = await runAgainst(manager, {
+      config: {
+        toolName: "long_job",
+        pollTimeoutMs: 1000,
+        checkIds: ["tasks-invalid-task-id-rejected"],
+        readinessIds: ["tasks-readiness-unknown-task-id-mutations"],
+      },
+    });
+
+    expect(result.readiness).toBeUndefined();
+    expect(result.passedAdvice).toBeUndefined();
   });
 
   it("reports a connection failure as a failed run", async () => {

@@ -102,6 +102,7 @@ type CreateSuitePageProps = {
    * Name-only prefills (the agent command) leave this unset on purpose.
    */
   initialServerId?: string | null;
+  recoveringCaseDraft?: boolean;
   /**
    * Suite names already in this project. Used only when `initialName` is
    * empty, to seed the next unused "Suite N".
@@ -116,6 +117,7 @@ export function CreateSuitePage({
   projectId = null,
   initialName = null,
   initialServerId = null,
+  recoveringCaseDraft = false,
   existingSuiteNames = [],
 }: CreateSuitePageProps) {
   const seededName = seedCreateSuiteName(initialName, existingSuiteNames);
@@ -453,13 +455,18 @@ export function CreateSuitePage({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto bg-background">
-        <div className="mx-auto flex max-w-2xl flex-col gap-8 px-6 py-8 sm:px-8">
+        <div
+          className="mx-auto flex max-w-2xl flex-col gap-8 px-6 py-8 sm:px-8"
+          data-tour-anchor="create-suite-form"
+        >
           <div className="space-y-2">
             <h1 className="text-2xl font-semibold tracking-[-0.02em] text-foreground">
               Create a new eval suite
             </h1>
             <p className="text-sm leading-relaxed text-muted-foreground">
-              Set up the client you will be evaluating.
+              {recoveringCaseDraft
+                ? "Couldn't reopen this case draft. Create a suite to generate new cases."
+                : "Set up the client you will be evaluating."}
             </p>
           </div>
 

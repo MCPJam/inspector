@@ -123,6 +123,8 @@ export interface BoxSkillsResult {
   /** Captured MCP-server skills the turn's skill tools served instead of the
    *  box (`harness-server-skills.ts`). Set by the turn, never by the writer. */
   servedByTools?: BoxSkillOutcome[];
+  /** Count-only delivery for server skills discovered after the box plan. */
+  liveDelivery?: { delivered: number; collisions: number; omittedFromCatalog: number };
 }
 
 /** The delivered skills' supporting files. A skill whose whole list `files`
@@ -180,6 +182,13 @@ export async function writeBoxSkills(args: {
   readFiles(): Promise<BoxSkillFiles>;
   /** The computer row whose upload quota downloads count against. */
   computerId?: string;
+  /**
+   * A hosted box, where a turn with no skills gives a missing adapter manifest
+   * its empty one in one command before the runtime starts, so the adapter's
+   * own write at dispatch only reads. A local session's command translator
+   * refuses the seed command.
+   */
+  hostedBox?: boolean;
   signal?: AbortSignal;
 }): Promise<BoxSkillsResult> {
   const { session, descriptor, plan, signal } = args;
@@ -202,7 +211,7 @@ export async function writeBoxSkills(args: {
   }
   const skillsBase = boxSkillsFolder(descriptor, args.home);
   if (plan.deliver.length === 0) {
-    await clearSkillsFolder(session, skillsBase, signal);
+    await clearSkillsFolder(session, skillsBase, signal, args.hostedBox === true);
     return result;
   }
   if (signal?.aborted) return result;
@@ -263,11 +272,13 @@ async function clearSkillsFolder(
   session: BoxSkillsSession,
   skillsBase: string,
   signal: AbortSignal | undefined,
+  seedIfMissing = false,
 ): Promise<void> {
   await reconcileSkillDirs({ session, skills: [], skillsHash: "", skillsBase });
   await clearAdapterSkills({
     session,
     skillsBase,
+    seedIfMissing,
     ...(signal ? { signal } : {}),
   });
 }

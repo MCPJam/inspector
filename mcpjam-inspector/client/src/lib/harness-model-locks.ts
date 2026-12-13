@@ -1,3 +1,4 @@
+import { claudeWebOrgKeysRefusal, isClaudeWebModelId } from "@/shared/claude-web-models";
 import { isRuntimeAccountModel } from "@/shared/model-provider";
 /**
  * Picker-side reading of the harness × model evidence table
@@ -23,7 +24,10 @@ import { isRuntimeAccountModel } from "@/shared/model-provider";
  */
 import type { ModelSelection } from "@mcpjam/sdk/browser";
 import type { Harness } from "@mcpjam/sdk/host-config/internal";
-import { HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
+import {
+  effectiveHarnessId,
+  HARNESS_DESCRIPTORS,
+} from "@/shared/harness-descriptors";
 import {
   harnessRunsOnConnection,
   harnessTakesOrgKeys,
@@ -57,6 +61,7 @@ import {
   ORG_KEYS_MODEL_REASON,
 } from "@/lib/org-keys-refusal";
 
+const CLAUDE_WEB_ONLY_REASON = "Choose a Claude web client to use this model.";
 export type { HarnessKeyPolicy };
 
 /** A host that runs a harness, and (optionally) the runtime version it runs.
@@ -65,6 +70,43 @@ export type HarnessModelTarget = {
   harnessId: string;
   runtimeVersion?: string | null;
 };
+
+/**
+ * The harness target a saved client runs, or `null` for an emulated client.
+ *
+ * Read it through here, never off `config.harness`: a client paired with a
+ * vendor runtime (Claude → Claude Code, ChatGPT → Codex) stores it in
+ * `agentLoop` and leaves `harness` empty, so reading `harness` alone treats it
+ * as emulated and its pickers lock nothing. The Playground reads
+ * `effectiveHarnessId` and every other picker must agree with it
+ * (`__tests__/harness-target-reads.test.ts` guards this).
+ */
+export function harnessTargetOfClient(
+  config:
+    | { agentLoop?: string | null; harness?: string | null }
+    | null
+    | undefined,
+): HarnessModelTarget | null {
+  const harnessId = effectiveHarnessId(config);
+  return harnessId ? { harnessId } : null;
+}
+
+/**
+ * The harness target of a client as the backend lists or returns it: its
+ * resolved `runtime` field, or, from a backend older than that field, its
+ * config's (or list row's) own `agentLoop` / `harness`.
+ */
+export function harnessTargetOfHost(host: {
+  runtime?: string | null;
+  config?: { agentLoop?: string | null; harness?: string | null } | null;
+  agentLoop?: string | null;
+  harness?: string | null;
+}): HarnessModelTarget | null {
+  if (host.runtime !== undefined) {
+    return host.runtime ? { harnessId: host.runtime } : null;
+  }
+  return harnessTargetOfClient(host.config ?? host);
+}
 
 function runtimeVersionOf(target: HarnessModelTarget): string | undefined {
   return target.runtimeVersion ?? harnessPinnedVersion(target.harnessId);
@@ -121,6 +163,12 @@ export function harnessRowModelId(
     return model.provider === "cursor" && isRuntimeAccountModel(String(model.id))
       ? { modelId: String(model.id), rail: "account" }
       : { refusal: "Choose a model from your organization's Cursor account." };
+  }
+  if (target.harnessId === "claude-web") {
+    if (!isClaudeWebModelId(String(model.id)))
+      return { refusal: "Choose one of claude.ai's models for this client." };
+    const refusal = claudeWebOrgKeysRefusal({ requireOrgKeys: policy.requireOrgKeys === true, harnessId: "claude-web" });
+    return refusal ? { refusal } : { modelId: String(model.id), rail: "account" };
   }
   if (!harnessTakesOrgKeys(target.harnessId)) {
     if (model.orgProvider) {
@@ -189,6 +237,8 @@ export function harnessRowRefusalReason(
 ): string | undefined {
   if (isRuntimeAccountModel(String(model.id)) && target?.harnessId !== "cursor")
     return "Choose a Cursor client to use this model.";
+  if (isClaudeWebModelId(String(model.id)) && target?.harnessId !== "claude-web")
+    return CLAUDE_WEB_ONLY_REASON;
   if (!target) return undefined;
   const row = harnessRowModelId(model, target, policy);
   if ("refusal" in row) return row.refusal;
@@ -216,6 +266,8 @@ export function harnessChoiceRefusalReason(
 ): string | undefined {
   if (isRuntimeAccountModel(choice.modelId) && target?.harnessId !== "cursor")
     return "Choose a Cursor client to use this model.";
+  if (isClaudeWebModelId(choice.modelId) && target?.harnessId !== "claude-web")
+    return CLAUDE_WEB_ONLY_REASON;
   if (!target) return undefined;
   const source = choice.selection?.source;
   if (source === "org" && isGatewayModelId(choice.modelId)) {
@@ -338,9 +390,12 @@ export function harnessPickerModels(
   target: HarnessModelTarget | null | undefined,
   policy: HarnessKeyPolicy = {},
 ): ModelDefinition[] {
-  // A Cursor account model runs only on Cursor, and Cursor runs nothing else.
+  // A Cursor account model runs only on Cursor, and Cursor runs nothing else;
+  // the same holds for claude.ai's models and Claude web.
   const general = models.filter(
-    (model) => !isRuntimeAccountModel(String(model.id)),
+    (model) =>
+      !isRuntimeAccountModel(String(model.id)) &&
+      !isClaudeWebModelId(String(model.id)),
   );
   if (!target) return general.length === models.length ? models : general;
   if (target.harnessId === "cursor") {
@@ -348,6 +403,13 @@ export function harnessPickerModels(
       (model) =>
         model.provider === "cursor" && isRuntimeAccountModel(String(model.id)),
     );
+  }
+  if (target.harnessId === "claude-web") {
+    // Under the key policy every row stays listed, refused with the reason.
+    const refusal = claudeWebOrgKeysRefusal({ requireOrgKeys: policy.requireOrgKeys === true, harnessId: "claude-web" });
+    return models
+      .filter((model) => isClaudeWebModelId(String(model.id)))
+      .map((model) => (refusal ? { ...model, disabled: true, disabledReason: refusal } : model));
   }
   let runnable = 0;
   const rows = general.map((model): ModelDefinition => {

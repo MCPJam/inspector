@@ -102,6 +102,7 @@ const ALL_DETECTORS: SwarmWaveDetectorId[] = [
   "token_outlier",
   "latency_outlier",
   "no_tools_used",
+  "approval_unanswered",
 ];
 
 describe("detector → stage map", () => {
@@ -697,4 +698,35 @@ it("keeps partial chain coverage explicit rather than claiming the whole run pas
   expect(evidence[0].meta).toContain("9 absent");
   expect(evidence[0].observation).toContain("1 measured sessions");
   expect(model.neverLaunched).toBe(false);
+});
+
+describe("a tool that needed an approver nobody gave", () => {
+  const blocked = () =>
+    derive({
+      signals: signals({
+        candidates: [
+          candidate({ detector: "approval_unanswered", affectedSessions: 1 }),
+        ],
+      }),
+    });
+
+  it("says approval was needed and what to do, not that the goal broke", () => {
+    const persona = blocked().personas[0]!;
+    expect(persona.goals[0]!.diagnosisStage).toBe("call");
+    expect(persona.goals[0]!.sentiment).toEqual({
+      label: "Needs approval",
+      tone: "fail",
+    });
+    expect(persona.issue).toBe(
+      '"Export the board" needed human approval, but no approver was present. Turn off Require tool approval for this client, or run it in the Playground.',
+    );
+    expect(persona.issue).not.toContain("broke at");
+  });
+
+  it("states the approval in the stage evidence", () => {
+    const [evidence] = blocked().personas[0]!.goals[0]!.stages.call.evidence;
+    expect(evidence!.observation).toBe(
+      '"Export the board" needed human approval in 1 of 4 sessions, but no approver was present',
+    );
+  });
 });

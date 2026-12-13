@@ -3,6 +3,8 @@ import { Loader2 } from "lucide-react";
 import type { ModelCostRollup } from "@mcpjam/sdk/browser";
 import type { ModelDefinition } from "@/shared/types";
 import { CompareCostRow } from "@/components/chat-v2/compare-cost-row";
+import { COMPARE_COST_SCOPE_LABEL } from "@/components/chat-v2/compare-cost";
+import { useTraceCostEnabled } from "@/hooks/useTraceCostEnabled";
 import {
   ChatTraceViewModeHeaderBar,
   TraceViewModeTabs,
@@ -67,6 +69,7 @@ export function ModelCompareCardHeader({
   showComparisonChrome = true,
   /** When true (default), hides the status dot and Tools row — latency/tokens only. Set false for full compare metrics. */
   compactCompareHeader = true,
+  metricsAreLatestTurn = false,
   showIdentityHeader = false,
   logoSrc = null,
   result,
@@ -112,6 +115,8 @@ export function ModelCompareCardHeader({
   /** When false, hides model title and Latency/Tokens/Tools rows (single-model-in-compare mode). */
   showComparisonChrome?: boolean;
   compactCompareHeader?: boolean;
+  /** Latency, tokens and cost describe the latest turn, so they get that heading. */
+  metricsAreLatestTurn?: boolean;
   /**
    * When true, shows a compact host identity row (logo + name) above the
    * Trace/Chat/Raw strip. Independent of `showComparisonChrome` so multi-host
@@ -159,6 +164,7 @@ export function ModelCompareCardHeader({
   identitySummary?: ReactNode;
   className?: string;
 }) {
+  const traceCostEnabled = useTraceCostEnabled();
   if (!showComparisonChrome && !showTraceTabs && !showIdentityHeader) {
     return null;
   }
@@ -217,6 +223,7 @@ export function ModelCompareCardHeader({
     currentToolCount > 0 &&
     currentToolCount === minToolCount;
   const isRunningSummary = summary?.status === "running";
+  const showLatestTurnHeading = traceCostEnabled && metricsAreLatestTurn;
 
   const durationBarPct =
     maxDuration > 0
@@ -394,6 +401,11 @@ export function ModelCompareCardHeader({
           </div>
 
           <div className="mt-2 space-y-1.5">
+            {showLatestTurnHeading ? (
+              <div className="text-[10px] font-medium text-muted-foreground">
+                {COMPARE_COST_SCOPE_LABEL}
+              </div>
+            ) : null}
             <div className="flex items-center gap-2">
               <span className="flex w-[52px] shrink-0 items-center gap-1 text-[10px] text-muted-foreground">
                 <span>Latency</span>

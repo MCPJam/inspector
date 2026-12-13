@@ -246,7 +246,8 @@ describe("managed setup local runtime policy", () => {
     expect(setup.value?.turnSkills.skills.agent).toEqual({
       kind: "environment",
     });
-    expect(setup.value?.turnSkills.live).toBe(false);
+    // A named environment captured its own server skills.
+    expect(setup.value?.turnSkills.skills.agent?.kind).not.toBe("live");
   });
 
   it("never gives a recorded scenario turn this machine's skills", async () => {
@@ -295,11 +296,9 @@ describe("managed setup local runtime policy", () => {
     expect(
       setup.value?.turnSkills.skills.delivered.map((ref) => ref.ref),
     ).toEqual(["onboarding"]);
-    expect(setup.value?.turnSkills.box?.skills.map((s) => s.name)).toEqual([
-      "onboarding",
-    ]);
-    // Its servers are connected now, on a harness too.
-    expect(setup.value?.turnSkills.live).toBe(true);
+    expect(setup.value?.turnSkills.environmentSkillCount).toBe(1);
+    // Its servers are connected now, so their own skills join.
+    expect(setup.value?.turnSkills.skills.agent).toEqual({ kind: "live" });
   });
 });
 
@@ -389,6 +388,7 @@ describe("request-scoped project access", () => {
     m.authorize.mockResolvedValue({
       chatEnvironments: true,
       chatPreparation: true,
+      organizationId: "org_a",
       projectAccess: { projectRole: "editor" },
     });
     m.hostedSetup.mockResolvedValue(hostedSetup("interactive"));
@@ -398,7 +398,8 @@ describe("request-scoped project access", () => {
       return { ids: [], dropped: [] };
     });
     await resolveSetup({});
-    expect(access).toEqual({ projectRole: "editor" });
+    // The organization rides along, so the turn's betas are read for it.
+    expect(access).toEqual({ projectRole: "editor", organizationId: "org_a" });
     expect(m.hostedSetup).toHaveBeenLastCalledWith(
       expect.objectContaining({ prepareChatTurn: true }),
     );

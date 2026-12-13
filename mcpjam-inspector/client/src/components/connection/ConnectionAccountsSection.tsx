@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { MoreHorizontal, Plus, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@mcpjam/design-system/button";
@@ -23,48 +23,105 @@ import { useHostedOAuthConnections } from "@/hooks/use-hosted-oauth-connections"
 import { updateOAuthConnection } from "@/lib/apis/web/oauth-connections";
 import { useSignInSharing } from "@/hooks/use-sign-in-sharing";
 import {
+  connectionLabel,
+  MAX_ACCOUNT_ROWS_PER_SERVER,
+  MAX_LIVE_ACCOUNTS_PER_SERVER,
   type ConnectionIntent,
   type OAuthConnection,
 } from "@/shared/oauth-connections";
 import { SignInSharingControl } from "./SignInSharingControl";
 import { LocalRunsControl } from "./LocalRunsControl";
+import {
+  EXPIRY_UNKNOWN,
+  formatAccountTime,
+} from "@/lib/evals/run-account-credentials";
 
 /**
- * The account a credential reaches, named the way the server named it, with
- * anything the user renamed it to underneath — two lines carrying two
- * different facts. They used to carry the same one: the row's editable field
- * fell back to the profile email and the line under it WAS the profile email,
- * so an unlabelled account printed its address twice.
+ * Who the server says the account is, for the line under its name: under a
+ * rename, the email or name the server shared, so a renamed account still
+ * shows which login it is; under an email, the profile name, which tells two
+ * accounts on one address apart. Nothing that would repeat the name.
  */
-function identityOf(connection: OAuthConnection, index: number): string {
+function serverIdentityOf(
+  connection: OAuthConnection,
+  name: string,
+): string | undefined {
   const profile = connection.profile;
-  return (
-    profile?.email ||
-    profile?.name ||
-    profile?.nickname ||
-    // No profile, as with a test user's uploaded token: its name is all that
-    // tells the accounts apart, and it is what suite settings call it.
-    connection.label ||
-    `Account ${index + 1}`
-  );
+  const detail = connection.label
+    ? profile?.email || profile?.name || profile?.nickname
+    : name === profile?.email
+      ? profile?.name || profile?.nickname
+      : undefined;
+  return detail && detail !== name ? detail : undefined;
 }
 
-/** The user's own words for this account, and whether chat uses it. */
+/**
+ * When a shared or uploaded account's token stops working. Nobody signs in
+ * to renew one, so its expiry is worth showing, and an opaque token uploaded
+ * without `expires_in` has none to show.
+ */
+function expiryOf(connection: OAuthConnection): string | undefined {
+  if (!connection.hostedOnly) return undefined;
+  const { expiresAt } = connection;
+  if (expiresAt === undefined) return EXPIRY_UNKNOWN;
+  return `${expiresAt <= Date.now() ? "Expired" : "Expires"} ${formatAccountTime(expiresAt)}`;
+}
+
+/** Who the account is on the server, whether it is the default, and its expiry. */
 function captionOf(
   connection: OAuthConnection,
-  identity: string,
+  name: string,
 ): string | undefined {
   if (connection.needsReauth) return undefined;
-  const named = connection.label || connection.profile?.name;
   return (
     [
-      named === identity ? undefined : named,
+      serverIdentityOf(connection, name),
       connection.isDefault ? "Default" : null,
+      expiryOf(connection),
     ]
       .filter(Boolean)
       .join(" · ") || undefined
   );
 }
+
+/** The words that differ between an MCP server's accounts and other kinds. */
+export interface AccountListTerms {
+  /** The row's note when the account can't be used until someone acts. */
+  needsReauth: string;
+  /** The row menu's way to fix it. Without one, the menu offers none. */
+  reauthenticate?: string;
+  /** What removing an account deletes. */
+  removeBody: string;
+}
+
+export const SERVER_ACCOUNT_TERMS: AccountListTerms = {
+  needsReauth: "Needs reconnect",
+  reauthenticate: "Reconnect",
+  removeBody: "MCPJam will remove this connection and its stored credentials.",
+};
+
+/** When a list stops taking accounts, and what it says then. */
+export interface AccountListLimit {
+  /** Accounts that hold a token. */
+  live: number;
+  /** Every row, counting the ones that need reconnecting. */
+  rows: number;
+  /**
+   * Why adding is off, by the limit the list hit. At the live limit, removing
+   * an account that needs reconnecting frees no room, so its note says which
+   * to remove. Without it, no note shows.
+   */
+  full?: { live: string; rows: string };
+}
+
+export const SERVER_ACCOUNT_LIMIT: AccountListLimit = {
+  live: MAX_LIVE_ACCOUNTS_PER_SERVER,
+  rows: MAX_ACCOUNT_ROWS_PER_SERVER,
+  full: {
+    live: `A server holds up to ${MAX_LIVE_ACCOUNTS_PER_SERVER} connected accounts, not counting ones that need reconnecting. Remove a connected account to connect another.`,
+    rows: `A server holds up to ${MAX_ACCOUNT_ROWS_PER_SERVER} accounts, counting ones that need reconnecting. Remove one to connect another.`,
+  },
+};
 
 export function ConnectionAccountsSection({
   projectId,
@@ -152,11 +209,6 @@ export function ConnectionAccountsSection({
  * project's accounts: admins manage them and connect more, and everyone else
  * sees them read-only, since the backend refuses their writes.
  */
-// The backend's caps (`lib/connectionProfile.ts`): 8 live accounts per
-// server, and 16 rows counting the ones that need reconnecting.
-const MAX_LIVE_ACCOUNTS = 8;
-const MAX_ACCOUNT_ROWS = 16;
-
 export function ConnectionAccountsList({
   connections,
   shared,
@@ -167,6 +219,8 @@ export function ConnectionAccountsList({
   localDeliveryAllowed,
   onAuthenticate,
   onUpdate,
+  terms = SERVER_ACCOUNT_TERMS,
+  limit = SERVER_ACCOUNT_LIMIT,
 }: {
   connections: OAuthConnection[];
   /** Undefined until the server's list answers. */
@@ -178,18 +232,28 @@ export function ConnectionAccountsList({
   onReload?: () => void;
   isAdmin: boolean;
   sharingControl?: ReactNode;
-  onAuthenticate: (intent: ConnectionIntent) => void | Promise<void>;
+  /** Adds an account or signs one in again. Without it the list offers neither. */
+  onAuthenticate?: (intent: ConnectionIntent) => void | Promise<void>;
   onUpdate: (
     connection: OAuthConnection,
     operation: "label" | "default" | "delete",
     label?: string,
   ) => Promise<void>;
+  terms?: AccountListTerms;
+  limit?: AccountListLimit;
 }) {
   const canManage = shared !== true || isAdmin;
-  // An account that needs reconnecting holds no token, so it doesn't count.
-  const atAccountLimit =
+  // An account that needs reconnecting holds no token, so it counts only
+  // toward the row limit.
+  const atLiveLimit =
     connections.filter((connection) => !connection.needsReauth).length >=
-      MAX_LIVE_ACCOUNTS || connections.length >= MAX_ACCOUNT_ROWS;
+    limit.live;
+  const atAccountLimit = atLiveLimit || connections.length >= limit.rows;
+  const fullNote =
+    atAccountLimit && limit.full
+      ? limit.full[atLiveLimit ? "live" : "rows"]
+      : undefined;
+  const limitNoteId = useId();
   const [busy, setBusy] = useState(false);
   const [renaming, setRenaming] = useState<string>();
   const renameRef = useRef<HTMLInputElement>(null);
@@ -256,7 +320,9 @@ export function ConnectionAccountsList({
 
       <div className="space-y-1">
         {connections.map((connection, index) => {
-          const identity = identityOf(connection, index);
+          // The user's name for the account, else the server's, else its
+          // stored number: one name per account, the same as chat's.
+          const identity = connectionLabel(connection, index);
           const caption = captionOf(connection, identity);
           return (
             <div
@@ -302,7 +368,7 @@ export function ConnectionAccountsList({
                     </p>
                     {connection.needsReauth ? (
                       <p className="truncate text-xs text-destructive">
-                        Needs reconnect
+                        {terms.needsReauth}
                       </p>
                     ) : (
                       caption && (
@@ -358,16 +424,18 @@ export function ConnectionAccountsList({
                         Set as default
                       </DropdownMenuItem>
                     )}
-                    <DropdownMenuItem
-                      onSelect={() =>
-                        void onAuthenticate({
-                          kind: "replace",
-                          credentialId: connection.connectionId,
-                        })
-                      }
-                    >
-                      Reconnect
-                    </DropdownMenuItem>
+                    {terms.reauthenticate && onAuthenticate ? (
+                      <DropdownMenuItem
+                        onSelect={() =>
+                          void onAuthenticate({
+                            kind: "replace",
+                            credentialId: connection.connectionId,
+                          })
+                        }
+                      >
+                        {terms.reauthenticate}
+                      </DropdownMenuItem>
+                    ) : null}
                     <DropdownMenuItem
                       className="text-destructive focus:text-destructive"
                       onSelect={() => setRemoving(connection)}
@@ -383,25 +451,33 @@ export function ConnectionAccountsList({
       </div>
 
       {/* Hidden until the list answers: adding depends on the server's mode. */}
-      {shared !== undefined && canManage && (
-        <button
-          type="button"
-          disabled={busy || atAccountLimit}
-          onClick={() => void onAuthenticate({ kind: "add" })}
-          className="flex w-full items-center gap-3 rounded-lg px-1 py-1.5 text-left hover:bg-accent disabled:pointer-events-none disabled:opacity-50"
-        >
-          <span
-            aria-hidden
-            className="flex size-8 shrink-0 items-center justify-center rounded-full border border-dashed border-border text-muted-foreground"
+      {shared !== undefined && canManage && onAuthenticate && (
+        <>
+          <button
+            type="button"
+            disabled={busy || atAccountLimit}
+            aria-describedby={fullNote ? limitNoteId : undefined}
+            onClick={() => void onAuthenticate({ kind: "add" })}
+            className="flex w-full items-center gap-3 rounded-lg px-1 py-1.5 text-left hover:bg-accent disabled:pointer-events-none disabled:opacity-50"
           >
-            <Plus className="size-4" />
-          </span>
-          <span className="text-sm text-foreground">
-            {connections.length
-              ? "Connect another account"
-              : "Connect an account"}
-          </span>
-        </button>
+            <span
+              aria-hidden
+              className="flex size-8 shrink-0 items-center justify-center rounded-full border border-dashed border-border text-muted-foreground"
+            >
+              <Plus className="size-4" />
+            </span>
+            <span className="text-sm text-foreground">
+              {connections.length
+                ? "Connect another account"
+                : "Connect an account"}
+            </span>
+          </button>
+          {fullNote ? (
+            <p id={limitNoteId} className="text-xs text-muted-foreground">
+              {fullNote}
+            </p>
+          ) : null}
+        </>
       )}
 
       <AlertDialog
@@ -413,9 +489,7 @@ export function ConnectionAccountsList({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Remove this account?</AlertDialogTitle>
-            <AlertDialogDescription>
-              MCPJam will remove this connection and its stored credentials.
-            </AlertDialogDescription>
+            <AlertDialogDescription>{terms.removeBody}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>

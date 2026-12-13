@@ -132,6 +132,8 @@ export function JudgeModelPicker({
       requireOrgKeys={requireOrgKeys}
       onManageOrgProviders={onManageOrgProviders}
       onAddProvider={onAddProvider}
+      // A judge grades outside the client, so no runtime applies.
+      harnessScope="not-client-run"
       analyticsLocation="eval_judge"
       rowTag={(model) =>
         currentIneligible &&
@@ -162,7 +164,7 @@ export function JudgeModelPicker({
             />
           ) : null}
           {isOrgKeysDisallowedRow(currentModel) ? (
-            <OrgKeysDisallowedTriggerLabel model={currentModel} />
+            <OrgKeysDisallowedTriggerLabel />
           ) : currentModel === NO_JUDGE_MODEL ? (
             <span
               className="min-w-0 truncate text-muted-foreground"

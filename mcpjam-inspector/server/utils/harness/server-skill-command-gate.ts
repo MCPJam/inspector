@@ -29,6 +29,7 @@ import {
   withNativeRequestDecisions,
   type NativeRequestCall,
   type NativeRequestDecision,
+  type OnClientDenial,
 } from "./auto-approve-harness.js";
 
 /**
@@ -57,6 +58,7 @@ export function commandGateAnswerer(turn: {
   return approvalAnswerOf(turn.approvalMode) === "deny" ||
     turn.sourceType === "eval" ||
     turn.sourceType === "swarm" ||
+    turn.sourceType === "event" ||
     !turn.resumable
     ? "nobody"
     : "member";
@@ -183,6 +185,7 @@ export function withServerSkillCommandGate<T extends HarnessV1>(
   harness: T,
   gate: TurnCommandGate & {
     pendingApprovals: ReadonlyArray<{ approvalId: string }>;
+    onClientDenial?: OnClientDenial;
     /** Logged with each answer; ids only, never a command. */
     log?: Record<string, unknown>;
   },
@@ -194,6 +197,7 @@ export function withServerSkillCommandGate<T extends HarnessV1>(
       pendingApprovalIds: new Set(
         gate.pendingApprovals.map(({ approvalId }) => approvalId),
       ),
+      onClientDenial: gate.onClientDenial,
       onAnswer: (approvalId, answer) =>
         logger.info("[harness] server-skill command gate answered", {
           ...gate.log,

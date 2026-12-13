@@ -8,6 +8,8 @@
  * without skills stayed green. Only the engine and the local run's preparation
  * are mocked; the runner, `prepareChatV2` and the trace persist are real.
  */
+import { runningEvalRow, mockEvalCheckpoints, mockLocalEvalInstallation } from "../../../test/support/native-eval-turn.js";
+import type { RunAssistantTurnOptions } from "../../../utils/assistant-turn.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelSelection } from "@mcpjam/sdk";
 
@@ -31,6 +33,7 @@ vi.mock("../../../utils/assistant-turn.js", () => ({
   runAssistantTurn: (...args: unknown[]) => assistantTurn(...args),
 }));
 
+import type { TurnSkills } from "../../environments/turn-skills";
 import { runEvalSuiteWithAiSdk } from "../../evals-runner";
 import { preparedRunSkills } from "../../../test/support/skill-delivery";
 
@@ -53,6 +56,9 @@ function manager() {
     listServers: vi.fn(() => ["srv-1"]),
     getAllToolsMetadata: vi.fn(() => ({})),
     hasServer: vi.fn(() => true),
+    getInitializationInfo: vi.fn(() => undefined),
+    setPerRequestLogLevel: vi.fn(),
+    onLogMessage: vi.fn(),
     getSkillsSupport: vi.fn(() => ({ active: false })),
     executeTool: vi.fn(),
   };
@@ -62,7 +68,7 @@ function manager() {
 function recordingClient() {
   const turns: Record<string, unknown>[] = [];
   const client = {
-    query: vi.fn(async () => ({ status: "running" })),
+    query: vi.fn(runningEvalRow),
     mutation: vi.fn(async () => ({ iterationId: "iter-1" })),
     action: vi.fn(
       async (name: string, args?: { turn?: Record<string, unknown> }) => {
@@ -78,7 +84,11 @@ function recordingClient() {
   return { client, turns };
 }
 
+let checkpoint: ReturnType<typeof mockEvalCheckpoints>;
+
 beforeEach(() => {
+  checkpoint = mockEvalCheckpoints();
+  mockLocalEvalInstallation("machine-1");
   vi.stubEnv("CONVEX_HTTP_URL", "https://example.convex.site");
   localVenue.prepare.mockReset();
   localVenue.prepare.mockResolvedValue({
@@ -86,12 +96,14 @@ beforeEach(() => {
       machineId: "machine-1",
       runtimeId: "runtime-1",
       targetId: "target-1",
+      workspaceGrantId: "grant-1",
       localSessionId: "local-run-1",
     },
     cleanup: vi.fn(async () => {}),
   });
   assistantTurn.mockReset();
-  assistantTurn.mockImplementation(async (opts: { messages: unknown[] }) => ({
+  assistantTurn.mockImplementation(async (opts: RunAssistantTurnOptions) => ({
+    ...checkpoint(opts),
     messages: [...opts.messages, { role: "assistant", content: "Done." }],
     turnTrace: { spans: [] },
     usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
@@ -99,6 +111,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
 
@@ -141,7 +154,6 @@ async function runEval(
     ...(frozen
       ? {
           pinnedSkillSource: frozen.pinnedSkillSource,
-          pinnedHarnessSkills: frozen.pinnedHarnessSkills,
         }
       : {}),
   } as Parameters<typeof runEvalSuiteWithAiSdk>[0]);
@@ -155,16 +167,33 @@ async function runWithSkills(suiteHostConfig: Record<string, unknown>) {
 
 describe("an eval run with frozen skills", () => {
   it("runs a harness iteration with its skills on the box and no skill tools", async () => {
-    const { run, turns } = await runWithSkills({ harness: "claude-code" });
+    const { turns } = await runWithSkills({ harness: "claude-code" });
 
     expect(assistantTurn).toHaveBeenCalledTimes(1);
     const options = assistantTurn.mock.calls[0]![0] as {
       harness?: string;
-      pinnedHarnessSkills?: unknown;
+      skillPlan?: TurnSkills;
       tools?: Record<string, unknown>;
     };
     expect(options.harness).toBe("claude-code");
-    expect(options.pinnedHarnessSkills).toBe(run.pinnedHarnessSkills);
+    // The turn carries its plan, which prepares the run's frozen copies for the
+    // box. Claude Code takes the captured server skill through MCPJam's tools,
+    // so only the other two are written to its box.
+    expect(options.skillPlan?.runtime).toEqual({
+      kind: "harness",
+      harnessId: "claude-code",
+    });
+    expect(options.skillPlan?.harness).toMatchObject({
+      mode: "pinned",
+      live: false,
+    });
+    expect(options.skillPlan?.harness?.skills?.map((skill) => skill.name)).toEqual([
+      "release-notes",
+      "summarize",
+    ]);
+    expect(options.skillPlan?.set.serverSkills.map((skill) => skill.ref)).toEqual([
+      "docs/search",
+    ]);
     expect(Object.keys(options.tools ?? {})).not.toContain("loadSkill");
     expect(
       (turns[0]!.skillsAtTurn as Array<{ name: string }>).map(

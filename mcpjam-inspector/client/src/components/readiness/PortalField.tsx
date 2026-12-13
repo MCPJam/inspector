@@ -3,6 +3,7 @@
  * portal's label, placeholder, counter, helper and error line, then MCPJam's
  * results for the checks that read it.
  */
+import { PreviewServerIcon } from "./PreviewServerIcon";
 import { useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import type {
@@ -26,10 +27,9 @@ import {
 import { Textarea } from "@mcpjam/design-system/textarea";
 import { McpjamChecks } from "./McpjamChecks";
 
-/** The portal's error red: `destructive` keeps MCPJam's for MCPJam's results. */
-const PORTAL_ERROR = "text-[var(--portal-destructive)]";
+const PORTAL_ERROR = "text-destructive";
 const INPUT =
-  "rounded-lg border-transparent bg-muted text-sm placeholder:text-muted-foreground/70 aria-invalid:border-[var(--portal-destructive)]";
+  "rounded-lg border-transparent bg-muted text-sm placeholder:text-muted-foreground/70 aria-invalid:border-destructive";
 /** Controls a `<label for>` can name; the rest are groups it labels by id. */
 const LABELLED = ["text", "textarea", "select", "secret"];
 
@@ -325,6 +325,7 @@ function Control(props: ControlProps) {
           aria-labelledby={`${id}-label`}
           className="flex items-center gap-4 rounded-xl bg-card px-4 py-3 text-sm"
         >
+          <PreviewServerIcon className="size-8 rounded-md" />
           <span className="min-w-0 flex-1 truncate">
             {serverName ? (
               <span className="block font-medium">{serverName}</span>

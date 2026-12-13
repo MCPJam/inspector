@@ -98,7 +98,7 @@ function HostCellEmpty({ trendsLayout = false }: { trendsLayout?: boolean }) {
           trendsLayout ? "py-5" : "py-4",
         )}
         role="status"
-        aria-label="Not run — this client has not run this case yet"
+        aria-label="This client has not run this case yet"
       >
         <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/75">
           Not run

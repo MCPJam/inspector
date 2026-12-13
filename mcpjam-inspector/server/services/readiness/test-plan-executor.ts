@@ -25,6 +25,7 @@ import {
   validateDirectoryTestPlan,
   type DirectoryTestCallRecord,
   type DirectoryTestCase,
+  type DirectoryTestClient,
   type DirectoryTestPlan,
   type DirectoryTestPlanTool,
   type DirectoryToolCallEvidence,
@@ -46,6 +47,7 @@ const LEDGER_DOWN =
   "MCPJam could not record a call in this run's ledger, so it stopped calling tools. Start a new run.";
 
 export interface TestPlanCallRequest {
+  testCase: DirectoryTestCase;
   tool: string;
   arguments: Record<string, unknown>;
   /** Dot paths to read from the result, for the fixtures the call creates. */
@@ -58,6 +60,7 @@ export interface ExecuteTestPlanInput {
   tools: readonly DirectoryTestPlanTool[];
   /** The run's ledger as this execution found it. */
   ledger: readonly DirectoryTestCallRecord[];
+  clientFor?: (testCase: DirectoryTestCase) => DirectoryTestClient;
   send(request: TestPlanCallRequest): Promise<DirectoryToolCallEvidence>;
   record(call: LedgerCallWrite): Promise<LedgerAnswer>;
   /** Aborted when the lease is lost or the run is cancelled. */
@@ -184,7 +187,7 @@ export async function executeDirectoryTestPlan(
       tool,
       effect: entry.effect,
       inputDigest: directoryTestCaseDigest(plan, testCase, listed.get(tool)),
-      ranBy: DIRECT_CALL,
+      ranBy: input.clientFor?.(testCase) ?? DIRECT_CALL,
       ...(input.account ? { account: input.account } : {}),
       ...(input.endpoint ? { endpoint: input.endpoint } : {}),
     };
@@ -193,7 +196,7 @@ export async function executeDirectoryTestPlan(
     checkpoint();
     const specs = captureSpecs(plan, testCase.creates);
     const capture = [...new Set(specs.map((spec) => spec.path))];
-    const evidence = await input.send({ tool, arguments: args, capture });
+    const evidence = await input.send({ testCase, tool, arguments: args, capture });
     const { phase, outcome } = classifyDirectoryTestCall(
       evidence,
       entry.effect,

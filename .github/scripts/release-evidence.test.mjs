@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  evidenceWaitMs,
   findReleaseEvidence,
+  GITHUB_MACOS_EVIDENCE_WAIT_MS,
   isTrustedEvidenceRun,
   releaseEvidenceName,
 } from "./release-evidence.mjs";
@@ -111,6 +113,26 @@ test("waits for the evidence run producing this commit's evidence, then uses it"
   assert.equal(found.runId, 20);
 });
 
+test("stops waiting as soon as the evidence run is cancelled, and lets the release run the gate", async () => {
+  const state = { markers: [], runs: {}, evidence: {}, active: [{ id: 22, status: "queued", head_sha: "abc" }] };
+  const lines = [];
+  const found = await findReleaseEvidence({
+    github: fakeGitHub(state),
+    owner: "MCPJam",
+    repo: "inspector",
+    name: NAME,
+    sha: "abc",
+    timeoutMs: 150 * 60 * 1000,
+    log: (line) => lines.push(line),
+    sleep: async () => {
+      state.active = [];
+    },
+  });
+  assert.equal(found.runId, null);
+  assert.match(found.reason, /none is producing it/);
+  assert.match(lines[0], /Cancel that run to run the gate in this release instead/);
+});
+
 test("stops waiting at the deadline and lets the release run the gate", async () => {
   const state = { markers: [], runs: {}, evidence: {}, active: [{ id: 21, status: "queued", head_sha: "abc" }] };
   let clock = 0;
@@ -129,4 +151,105 @@ test("stops waiting at the deadline and lets the release run the gate", async ()
   });
   assert.equal(found.runId, null);
   assert.match(found.reason, /still queued/);
+});
+
+test("waits for main's evidence run only when the release's macOS legs would share GitHub's macOS runners", () => {
+  assert.equal(evidenceWaitMs("macos-latest"), GITHUB_MACOS_EVIDENCE_WAIT_MS);
+  assert.equal(evidenceWaitMs("macos-15-xlarge"), GITHUB_MACOS_EVIDENCE_WAIT_MS);
+  // Empty is what the conformance workflow runs as `macos-latest`.
+  assert.equal(evidenceWaitMs(""), GITHUB_MACOS_EVIDENCE_WAIT_MS);
+  assert.equal(evidenceWaitMs(undefined), GITHUB_MACOS_EVIDENCE_WAIT_MS);
+  assert.equal(evidenceWaitMs("blacksmith-6vcpu-macos-latest"), 0);
+});
+
+test("with no wait, an evidence run in progress doesn't hold the release, and finished evidence is still reused", async () => {
+  const state = { markers: [], runs: {}, evidence: {}, active: [{ id: 22, status: "in_progress", head_sha: "abc" }] };
+  let slept = 0;
+  const lookup = () =>
+    findReleaseEvidence({
+      github: fakeGitHub(state),
+      owner: "MCPJam",
+      repo: "inspector",
+      name: NAME,
+      sha: "abc",
+      timeoutMs: evidenceWaitMs("blacksmith-6vcpu-macos-latest"),
+      sleep: async () => {
+        slept += 1;
+      },
+    });
+  const running = await lookup();
+  assert.equal(running.runId, null);
+  assert.match(running.reason, /still in_progress/);
+  assert.equal(slept, 0);
+
+  state.markers = [marker(22, "2026-12-08T00:00:00Z")];
+  state.runs = { 22: run(22) };
+  state.evidence = { 22: evidence() };
+  const finished = await lookup();
+  assert.equal(finished.runId, 22);
+  assert.equal(slept, 0);
+});
+
+test("cancels an evidence run that has not started and lets the release run the gate at once", async () => {
+  const state = { markers: [], runs: {}, evidence: {}, active: [{ id: 23, status: "pending", head_sha: "abc" }] };
+  const cancelled = [];
+  let slept = 0;
+  const found = await findReleaseEvidence({
+    github: fakeGitHub(state),
+    owner: "MCPJam",
+    repo: "inspector",
+    name: NAME,
+    sha: "abc",
+    timeoutMs: 150 * 60 * 1000,
+    cancelRun: async (id) => {
+      cancelled.push(id);
+    },
+    sleep: async () => {
+      slept += 1;
+    },
+  });
+  assert.equal(found.runId, null);
+  assert.deepEqual(cancelled, [23]);
+  assert.equal(slept, 0);
+  assert.match(found.reason, /has not started.*cancelled it and runs the gate here/);
+});
+
+test("still runs the gate at once when an unstarted run can't be cancelled", async () => {
+  const state = { markers: [], runs: {}, evidence: {}, active: [{ id: 24, status: "pending", head_sha: "abc" }] };
+  const found = await findReleaseEvidence({
+    github: fakeGitHub(state),
+    owner: "MCPJam",
+    repo: "inspector",
+    name: NAME,
+    sha: "abc",
+    timeoutMs: 150 * 60 * 1000,
+    cancelRun: async () => {
+      throw new Error("Resource not accessible by integration");
+    },
+  });
+  assert.equal(found.runId, null);
+  assert.match(found.reason, /could not cancel it \(Resource not accessible by integration\) and runs the gate here/);
+});
+
+test("takes evidence an unstarted run's commit already has instead of cancelling anything", async () => {
+  const state = {
+    markers: [marker(25, "2026-11-12T00:00:00Z")],
+    runs: { 25: run(25) },
+    evidence: { 25: evidence() },
+    active: [{ id: 26, status: "pending", head_sha: "abc" }],
+  };
+  const cancelled = [];
+  const found = await findReleaseEvidence({
+    github: fakeGitHub(state),
+    owner: "MCPJam",
+    repo: "inspector",
+    name: NAME,
+    sha: "abc",
+    timeoutMs: 60_000,
+    cancelRun: async (id) => {
+      cancelled.push(id);
+    },
+  });
+  assert.equal(found.runId, 25);
+  assert.deepEqual(cancelled, []);
 });

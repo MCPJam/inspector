@@ -168,6 +168,11 @@ describe("agent op registry", () => {
     expect([...WRITE_OPERATION_NAMES].sort()).toEqual(
       [
         "backtest_eval_run",
+        "export_report",
+        "generate_publishing_pack",
+        "update_publishing_pack",
+        "save_publishing_pack_revision",
+        "verify_publishing_pack_video",
         // Stops a run. Reversible in the only sense that matters — it destroys
         // no record and spends nothing — so it needs no approval. Cancelling a
         // connection request reads the same way, and frees the slot it holds.
@@ -200,6 +205,22 @@ describe("agent op registry", () => {
         createEvalCasesOperation.name,
         updateEvalCaseOperation.name,
         updateEvalSuiteOperation.name,
+        // A mock server and its versions: saved, free, and undone by saving
+        // the version before. The backend holds the tier and the flag.
+        "create_mock_server",
+        "update_mock_server",
+        "patch_mock_server",
+        "refresh_mock_server",
+        "open_mock_run",
+        "reset_mock_run",
+        "close_mock_run",
+        "expire_mock_sign_in",
+        // Review notes and findings, and a climb's start and stop: saved, free and reversible.
+        "add_session_note",
+        "update_session_note",
+        "propose_findings",
+        "start_climb",
+        "stop_climb",
         "create_persona",
         "update_persona",
         "create_goal",
@@ -212,6 +233,7 @@ describe("agent op registry", () => {
         "dismiss_study_finding",
         "undismiss_study_finding",
         "cancel_study_insights",
+        "cancel_eval_run_insights",
       ].sort(),
     );
   });
@@ -264,6 +286,111 @@ describe("agent op registry", () => {
         runId: "run_1",
       }),
     ).toBe("Cancel run run_1");
+    expect(
+      proposalMetaFor("request_eval_run_insights").description({
+        runId: "run_1",
+      }),
+    ).toBe("Analyze eval run run_1 with a model");
+    expect(
+      proposalMetaFor("request_eval_run_insights").description({
+        runId: "run_1",
+        force: true,
+      }),
+    ).toBe("Analyze eval run run_1 again with a model");
+    expect(
+      proposalMetaFor("build_eval_run_findings").description({
+        runId: "run_1",
+      }),
+    ).toBe("Build findings for eval run run_1");
+  });
+
+  it("names insights targets by the canonical selector, or the deprecated one", () => {
+    // Both spellings validate, so reading only the deprecated one rendered
+    // "(unnamed)" for every current caller.
+    const swarm = proposalMetaFor("request_swarm_run_insights").description;
+    expect(swarm({ swarmRun: "sr_1" })).toBe(
+      "Analyze swarm run sr_1 with a model",
+    );
+    expect(swarm({ wave: "sr_2" })).toBe("Analyze swarm run sr_2 with a model");
+    const study = proposalMetaFor("request_study_insights").description;
+    expect(study({ study: "st_1" })).toBe(
+      "Analyze user testing on st_1 with a model",
+    );
+    expect(study({ scenario: "st_2" })).toBe(
+      "Analyze user testing on st_2 with a model",
+    );
+  });
+
+  it("names what a swarm launch starts, never a count, and its swarm run", () => {
+    const launch = proposalMetaFor("launch_swarm_run");
+    expect(launch.description({ swarmRun: "sr_1" })).toBe(
+      "Launch swarm run sr_1 again",
+    );
+    expect(launch.description({ swarm: "swarm_1" })).toBe(
+      "Launch swarm swarm_1",
+    );
+    expect(
+      launch.description({ goals: [{ goalId: "g1" }, { goalId: "g2" }] }),
+    ).toBe("Launch 2 goals as a swarm run");
+    expect(launch.kind).toBe("start");
+    expect(proposalMetaFor("resume_swarm_run").kind).toBe("start");
+    expect(
+      proposalMetaFor("stop_swarm_run").description({ swarmRun: "sr_1" }),
+    ).toBe("Stop swarm run sr_1");
+    expect(proposalMetaFor("stop_swarm_run").kind).toBe("cancel");
+    const judge = proposalMetaFor("request_swarm_run_judge");
+    expect(judge.description({ swarmRun: "sr_1" })).toBe(
+      "Grade the sessions of swarm run sr_1 without a verdict",
+    );
+    expect(
+      judge.description({
+        swarmRun: "sr_1",
+        sessions: ["s1", "s2"],
+        model: "m",
+      }),
+    ).toBe(
+      "Grade the 2 named sessions of swarm run sr_1 that have no verdict, using m",
+    );
+    expect(judge.kind).toBe("generate");
+  });
+
+  it("names the report or server a report proposal acts on, and what the click does", () => {
+    const create = proposalMetaFor("create_report");
+    expect(
+      create.description({ server: "notes-mcp", productName: "Acme Notes" }),
+    ).toBe("Start an evaluation report of Acme Notes on server notes-mcp");
+    expect(create.severityFor({})).toBe("spend");
+    expect(create.targetFor({ server: "notes-mcp" })).toEqual({
+      type: "server",
+      selector: "notes-mcp",
+    });
+
+    const answer = proposalMetaFor("continue_report");
+    const at = (step: string, action: string) =>
+      answer.description({ report: "rep_1", step, action });
+    expect(at("inventory_review", "approve")).toBe(
+      "Approve the feature inventory of report rep_1",
+    );
+    expect(at("goals_review", "approve")).toBe(
+      "Approve the goals of report rep_1 and launch its swarm and conformance runs",
+    );
+    expect(at("report_review", "approve")).toBe(
+      "Approve and publish report rep_1",
+    );
+    expect(at("launching", "retry")).toBe(
+      "Launch the runs of report rep_1 again",
+    );
+    expect(at("report_review", "redraft")).toBe(
+      "Draft the next version of report rep_1",
+    );
+    expect(at("coverage", "cancel")).toBe("Cancel report rep_1");
+    // Cancelling spends nothing, so the approval must not warn that it does.
+    expect(answer.severityFor({ action: "cancel" })).toBe("none");
+    expect(answer.severityFor({ action: "approve" })).toBe("spend");
+    expect(answer.targetFor({ report: "rep_1" })).toEqual({
+      type: "report",
+      selector: "rep_1",
+    });
   });
 
   it("reads only the selector the operation's schema actually declares", () => {
@@ -1847,6 +1974,13 @@ describe("tier derives from operation.risk", () => {
         "approvable, even though cancellation kills in-flight sessions " +
         "irreversibly.",
     },
+    stop_swarm_run: {
+      tier: "gated",
+      reason:
+        "The same spend-stopper as cancel_goal_run, for a whole swarm run: " +
+        "the agent can propose launch_swarm_run, so it must be able to " +
+        "propose stopping what that launched.",
+    },
     publish_study: {
       tier: "excluded",
       reason:
@@ -1999,6 +2133,38 @@ describe("tier derives from operation.risk", () => {
         "and create_client covers the case where the agent genuinely needs " +
         "a new one. Available on REST, the CLI and MCP.",
     },
+    create_export_destination: {
+      tier: "excluded",
+      reason:
+        "Exposure would derive gated, but the bucket credentials are " +
+        "ARGUMENTS, so they reach model context and the turn transcript " +
+        "before an approval card could render: create_secret's argument, " +
+        "and its answer. Available on REST/SDK/CLI.",
+    },
+    update_export_destination: {
+      tier: "excluded",
+      reason:
+        "The same argument as create_export_destination: replacing the " +
+        "credentials carries them as arguments, with the same exposure.",
+    },
+    test_export_destination: {
+      tier: "excluded",
+      reason:
+        "risk is none (one marker object, no customer content), which " +
+        "derives direct, but the rest of the export-destination surface is " +
+        "excluded, and a turn that can write into a bucket it cannot see or " +
+        "configure has nothing to act on.",
+    },
+    request_session_export: {
+      tier: "excluded",
+      reason:
+        "risk is none (a private file, deleted after a day, no credits) so " +
+        "this would derive direct, but an export is whole transcripts in " +
+        "bulk: session listings and visitor transcripts are already off " +
+        "this surface for privacy, and a ready export's bearer links would " +
+        "sit in the chat transcript. Available on REST, the SDK, the CLI " +
+        "and MCP.",
+    },
     start_conformance_run: {
       tier: "gated",
       reason:
@@ -2112,6 +2278,20 @@ describe("tier derives from operation.risk", () => {
         "Platform-paid, so risk is none. Gated on the insightsPerDay " +
         "ledger, which is SHARED with user-testing and eval-run insights — " +
         "a request here takes one from there, across the whole organization.",
+    },
+    build_eval_run_findings: {
+      tier: "gated",
+      reason:
+        "No model call, so risk is none, but a finished build on a run never " +
+        "analyzed starts the automatic analysis, which takes a unit of the " +
+        "shared insightsPerDay ledger.",
+    },
+    request_eval_run_insights: {
+      tier: "gated",
+      reason:
+        "The same shared insightsPerDay ledger as request_swarm_run_insights: " +
+        "platform-paid, so risk is none, but one agent turn can take the " +
+        "slice a person was going to use.",
     },
     request_study_insights: {
       tier: "gated",
@@ -2374,6 +2554,7 @@ const EXPECTED_PROMPT_NOTES = [
   "- `get_client` is the first step of every client edit, not an optional one: `update_client` and `set_client_servers` require the `configId` it returns as `expectedConfigId`, and a rename requires the `name` it returns as `expectedName`.",
   "- To run an eval suite against a specific client/model/computer/skills combination, compose it with `ensure_adhoc_environment` (or `run_eval_suite`'s `compose`) rather than `create_project_environment`. A composed environment is unnamed and deduplicated by content, so repeating the same stack reuses one row instead of littering the project's environment list with throwaway entries. Promote one with `name_environment` only when the user asks to keep it.",
   "- `request_eval_run_judge` returns a pending receipt, not results. Read the grades from `get_eval_run`'s `judges.goalCompletion` once its `status` is `completed`; requesting again only spends again.",
+  "- `request_eval_run_insights` consumes no credits, but it counts against a daily insight QUOTA shared with goal, study and user-testing insights. Most finished runs are analyzed automatically: read `get_eval_run`'s `insights` first. The findings are `currentFindings`, and `unifiedFindings.snapshot.enrichment.status` says whether a model explained them. Request only when there is no explanation or it is `stale`, and never when `unifiedFindings.job.errorCode` is `org_model_unavailable`: that analysis cannot run until the organization's AI key policy changes.",
   "- `propose_eval_description_rewrite` returns a proposing receipt, not a finished rewrite. Poll `get_eval_description_experiment` until status is proposed (or failed). Requesting again runs another analysis against MCPJam's daily analysis budget.",
   "- `start_eval_description_experiment` launches TWO replayed runs (original + rewrite) and spends eval-iteration credits for both. Poll `get_eval_description_experiment`. Emulated engine only; a harness source is refused.",
   "- `connect_eval_github_repo` affects everyone who opens a pull request on that repository, and `outagePolicy: fail_closed` can block their merges. Ask which policy the user wants — never pick one for them — and check `list_eval_github_repos` first: a repository missing from `connectable` needs the MCPJam GitHub App installed on it, which no tool here can do. `connect_eval_check_repo` and `list_eval_check_repos` are the pre-rename spellings of the same two operations — a `check` there is a GITHUB check, never a case's grading check.",
@@ -2384,10 +2565,13 @@ const EXPECTED_PROMPT_NOTES = [
   "- Delivery mode matters when you reason about a workflow: a `brokered` secret is injected by the sandbox's egress proxy and is NOT an environment variable in the box (so `echo $NAME` will be empty and a CLI that reads env vars will not see it), while a `materialized` one is.",
   "- A goal run produces `targets x iterations` conversations, and that total is what spends. Read `get_goal` before proposing a launch so the number in your proposal is the real one.",
   "- After a launch is approved, poll `get_goal_run`. It leaves `running` once every attempt has settled; `canceled` and `stale` are separate booleans, so a deliberate stop and a runner that went silent do not both read as failure.",
+  "- `get_swarm_run` reads one swarm run, the goal runs launched together. Its `state` turns final before grading ends, so call its counts final only once `settled` is true. `sessions.errored` (execution broke) and `grading.failedTrials` (graded as failing) are separate numbers; never add them.",
   "- `get_swarms_overview` is the right first read for 'how are our swarms doing'. Every rate in it is over GRADED sessions, never attempted ones, and `passRate: null` means nothing has been graded yet — it does not mean everything failed.",
   "- To explain why a run failed, read `get_goal_run_scorecard` first. It is deterministic, free, and usually the whole answer. `failedGradingCount` is grading that BROKE — never add it to `failCount`, or you will report a crashed judge as a product regression.",
   "- Launching a goal fans out real model conversations and spends credits for every one. Calling `launch_goal_run` PROPOSES the launch; a person approves it. Say how many sessions it will produce in the message around the proposal — you can compute it from `get_goal`.",
-  "- `request_swarm_run_insights` consumes no credits, but it counts against a daily insight QUOTA shared with user-testing insights — a request here takes one from there. Read the run scorecards first; they cost no quota and usually explain the failure without a model pass.",
+  "- A swarm run launches many goals at once, and every session spends. Before proposing `launch_swarm_run`, call `plan_swarm_run` with the same request and state its goals x targets x iterations, the session total it returns, in the message around the proposal. A plan with `problems` cannot launch: say what they are instead of proposing.",
+  "- `request_swarm_run_judge` returns a pending receipt, not grades. Follow progress with `get_swarm_run`, whose grading counts are final once `settled` is true, and send the user to the swarm run page for each session's grade. It grades only sessions without a verdict: one still queued or running is not graded twice, but one whose grade failed is queued again, and billed again, if asked again.",
+  "- `request_swarm_run_insights` consumes no credits, but it counts against a daily insight QUOTA shared with study, user-testing and eval run insights — a request here takes one from there. Read the run scorecards first; they cost no quota and usually explain the failure without a model pass.",
   "- Included operations (generation and insights) can be refused with `RATE_LIMITED`. `canTopUp` is false on those refusals: tell the user when it lifts (`retryAfterSeconds`, or 00:00 UTC for a daily budget), and do not retry sooner, suggest topping up credits, or switch identities to get around it.",
   "- For user testing, read `get_study_metrics` and `list_study_findings` first. They answer how a study is going without pulling real visitors' conversations into the turn, which is both the privacy-preserving move and the cheaper one.",
   "- `get_study_usage` carries a `scan.truncated` flag. When it is true the rates were computed over the most recent sessions rather than all of them — say so if you quote them, or you turn a conditional number into a claim about the whole study.",

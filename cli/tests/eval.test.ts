@@ -431,6 +431,8 @@ interface EvalFixtureOptions {
    * (no `--api-key` flag) — see `evalArgvNoKey`.
    */
   deleteCredentialAfterLaunch?: boolean;
+  /** `accounts` on the `run-1` and `run-case` reads. */
+  runAccounts?: unknown[];
 }
 
 async function startEvalFixture(options: EvalFixtureOptions = {}): Promise<{
@@ -1088,6 +1090,7 @@ async function startEvalFixture(options: EvalFixtureOptions = {}): Promise<{
           notes: null,
           createdAt: 10,
           completedAt: 20,
+          ...(options.runAccounts ? { accounts: options.runAccounts } : {}),
           ...(policy2
             ? {
                 verdictPolicyVersion: 2,
@@ -1267,6 +1270,7 @@ async function startEvalFixture(options: EvalFixtureOptions = {}): Promise<{
           notes: null,
           createdAt: 1,
           completedAt: 2,
+          ...(options.runAccounts ? { accounts: options.runAccounts } : {}),
           ...(options.runOneImportEligibility
             ? { importEligibility: options.runOneImportEligibility }
             : {}),
@@ -2219,6 +2223,66 @@ test("eval cases run starts a persisted single-case run with caseIds", async () 
     // The run-create POST carried the single-case filter.
     const runBody = fixture.createBodies.at(-1) as { caseIds?: string[] };
     assert.deepEqual(runBody.caseIds, ["case-1"]);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("eval cases run --mode frozen starts a frozen run", async () => {
+  const fixture = await startEvalFixture();
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        [
+          ...evalArgv(
+            fixture.baseUrl,
+            "cases",
+            "run",
+            "--project",
+            "proj-alpha",
+            "--suite",
+            "suite-1",
+            "--case",
+            "case-1",
+            "--mode",
+            "frozen"
+          ),
+          "--format",
+          "json",
+        ],
+        { telemetry: telemetryDisabled }
+      )
+    );
+
+    assert.equal(run.result.exitCode, 0);
+    const runBody = fixture.createBodies.at(-1) as { mode?: string };
+    assert.equal(runBody.mode, "frozen");
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("eval run refuses a --mode other than live or frozen before launching", async () => {
+  const fixture = await startEvalFixture();
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        evalArgv(
+          fixture.baseUrl,
+          "run",
+          "--project",
+          "proj-alpha",
+          "--suite",
+          "suite-1",
+          "--mode",
+          "replay"
+        ),
+        { telemetry: telemetryDisabled }
+      )
+    );
+    assert.notEqual(run.result.exitCode, 0);
+    assert.match(run.stderr, /live, frozen/);
+    assert.equal(fixture.runBodies.length, 0);
   } finally {
     await fixture.close();
   }
@@ -5776,6 +5840,130 @@ test("eval status summarizes the judges that graded, and stays silent about the 
   }
 });
 
+// Fake values only. `srv-gone` is not among the project's servers, so its
+// line names the server by id.
+const RUN_ACCOUNTS = [
+  {
+    serverId: "srv-ready",
+    accountId: "conn-1",
+    name: "test-automation-1",
+    kind: "personal",
+    tokenUploaded: true,
+    tokenStoredAt: 1763372820000,
+    identity: {
+      source: "profile",
+      name: "Test Automation",
+      email: "test-automation-1@example.com",
+      emailSource: "profile",
+    },
+  },
+  { serverId: "srv-gone", name: "QA bot", kind: "project" },
+];
+
+test("eval status names the account each server used", async () => {
+  const fixture = await startEvalFixture({ runAccounts: RUN_ACCOUNTS });
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        [
+          ...evalArgv(
+            fixture.baseUrl,
+            "status",
+            "--project",
+            "proj-alpha",
+            "--run",
+            "run-1"
+          ),
+          "--format",
+          "human",
+        ],
+        { telemetry: telemetryDisabled }
+      )
+    );
+
+    assert.equal(run.result.exitCode, 0);
+    const lines = run.stdout.trimEnd().split("\n");
+    // After the payload, before the judge summary and the closing View link.
+    assert.deepEqual(lines.slice(-4, -2), [
+      "Account on Ready Server: test-automation-1 (personal, test-automation-1@example.com)",
+      "Account on srv-gone: QA bot (project)",
+    ]);
+    assert.match(lines.at(-2) ?? "", /^Judge goal completion: /);
+    assert.ok(fixture.requests.includes("/api/v1/projects/proj-alpha/servers"));
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("eval status --format json carries the accounts and no account lines", async () => {
+  const fixture = await startEvalFixture({ runAccounts: RUN_ACCOUNTS });
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        [
+          ...evalArgv(
+            fixture.baseUrl,
+            "status",
+            "--project",
+            "proj-alpha",
+            "--run",
+            "run-1"
+          ),
+          "--format",
+          "json",
+        ],
+        { telemetry: telemetryDisabled }
+      )
+    );
+
+    assert.equal(run.result.exitCode, 0);
+    // One document, so a pipeline can parse stdout whole.
+    const body = JSON.parse(run.stdout);
+    assert.deepEqual(body.run.accounts, RUN_ACCOUNTS);
+    assert.ok(!run.stdout.includes("Account on"));
+    // No server-name read for output nobody reads as prose.
+    assert.ok(!fixture.requests.includes("/api/v1/projects/proj-alpha/servers"));
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("eval run --wait names the account each server used", async () => {
+  const fixture = await startEvalFixture({ runAccounts: RUN_ACCOUNTS });
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        [
+          ...evalArgv(
+            fixture.baseUrl,
+            "run",
+            "--project",
+            "proj-alpha",
+            "--suite",
+            "suite-1",
+            "--wait"
+          ),
+          "--format",
+          "human",
+        ],
+        { telemetry: telemetryDisabled }
+      )
+    );
+
+    assert.equal(run.result.exitCode, 0, run.stderr);
+    const lines = run.stdout.split("\n");
+    assert.ok(
+      lines.includes(
+        "Account on Ready Server: test-automation-1 (personal, test-automation-1@example.com)"
+      ),
+      run.stdout
+    );
+    assert.ok(lines.includes("Account on srv-gone: QA bot (project)"));
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("eval update --min-iterations off sends an explicit null", async () => {
   const fixture = await startEvalFixture();
   try {
@@ -6050,8 +6238,9 @@ test("eval update refuses both iteration flags rather than preferring one", asyn
       run.stderr,
       /Use either --min-iterations or --iterations, not both/
     );
-    // A floor RAISES a case's own count and a default REPLACES it, so a case at
-    // 7 resolves to 7 under a floor of 3 and to 3 under a default of 3.
+    // A floor RAISES a case's own count and a case's own count overrides a
+    // default, so a case at 2 resolves to 3 under a floor of 3 and to 2 under a
+    // default of 3.
     assert.match(run.stderr, /raises a case's own count/);
     assert.equal(fixture.createBodies.length, 0);
   } finally {
@@ -6519,7 +6708,9 @@ test("eval run maps every knob flag onto the request body", async () => {
             "--match-options",
             '{"toolCallOrder":"exact"}',
             "--idempotency-key",
-            "key-1"
+            "key-1",
+            "--mode",
+            "frozen"
           ),
           "--format",
           "json",
@@ -6538,6 +6729,7 @@ test("eval run maps every knob flag onto the request body", async () => {
       notes: "nightly",
       passCriteria: { minimumPassRate: 80 },
       idempotencyKey: "key-1",
+      mode: "frozen",
     });
   } finally {
     await fixture.close();
@@ -7010,138 +7202,8 @@ test("eval run --compose-secret still needs --compose-client", async () => {
 });
 
 /**
- * The version-skew probe for credential grants.
- *
- * `secretSelection` is a field an older deployment has never heard of, and an
- * unknown argument dies in a Convex validator with a message that names
- * neither the field nor a remedy. `modelId` has had a capability probe since
- * it shipped; this is the same probe for the same reason, and the refusal is
- * the half worth pinning — it is the behaviour a user meets.
- */
-test("environments ensure-adhoc --secret refuses a deployment that cannot grant", async () => {
-  const fixture = await startEvalFixture();
-  try {
-    const run = await captureProcessOutput(() =>
-      main(
-        [
-          "node",
-          "mcpjam",
-          "cloud",
-          "environments",
-          "ensure-adhoc",
-          "--project",
-          "proj-alpha",
-          "--host",
-          "Claude Code",
-          "--secret",
-          "secret-vercel-token",
-          "--api-key",
-          "sk_test",
-          "--api-url",
-          fixture.baseUrl,
-        ],
-        { telemetry: telemetryDisabled }
-      )
-    );
-
-    assert.notEqual(run.result.exitCode, 0);
-    assert.match(run.stderr, /does not support environment secret grants/);
-    // Refused BEFORE the write: nothing was composed against a backend that
-    // would have dropped or rejected the grant.
-    assert.equal(fixture.composeBodies.length, 0);
-  } finally {
-    await fixture.close();
-  }
-});
-
-test("environments ensure-adhoc --secret sends the grant when the deployment publishes the flag", async () => {
-  const fixture = await startEvalFixture({ environmentSecretGrants: true });
-  try {
-    const run = await captureProcessOutput(() =>
-      main(
-        [
-          "node",
-          "mcpjam",
-          "cloud",
-          "environments",
-          "ensure-adhoc",
-          "--project",
-          "proj-alpha",
-          "--host",
-          "Claude Code",
-          "--secret",
-          "secret-vercel-token",
-          "--api-key",
-          "sk_test",
-          "--api-url",
-          fixture.baseUrl,
-          "--format",
-          "json",
-        ],
-        { telemetry: telemetryDisabled }
-      )
-    );
-
-    assert.equal(run.result.exitCode, 0);
-    assert.deepEqual(fixture.composeBodies.at(-1), {
-      hostId: "host-claude",
-      secretSelection: {
-        mode: "explicit",
-        secretIds: ["secret-vercel-token"],
-      },
-    });
-  } finally {
-    await fixture.close();
-  }
-});
-
-test("environments ensure-adhoc pays for no preflight when it sends no grant", async () => {
-  // The probe costs a round trip, so it must only be spent by the calls that
-  // need it — the same rule the model-override probe follows.
-  const fixture = await startEvalFixture();
-  try {
-    const run = await captureProcessOutput(() =>
-      main(
-        [
-          "node",
-          "mcpjam",
-          "cloud",
-          "environments",
-          "ensure-adhoc",
-          "--project",
-          "proj-alpha",
-          "--host",
-          "Claude Code",
-          "--api-key",
-          "sk_test",
-          "--api-url",
-          fixture.baseUrl,
-          "--format",
-          "json",
-        ],
-        { telemetry: telemetryDisabled }
-      )
-    );
-
-    assert.equal(run.result.exitCode, 0);
-    assert.equal(
-      fixture.requests.filter((path) => path.endsWith("/capabilities")).length,
-      0
-    );
-  } finally {
-    await fixture.close();
-  }
-});
-
-/**
- * The same version-skew probe, on the LAUNCH paths.
- *
- * These were left unprobed on the argument that a launch should not pay for a
- * preflight round-trip, matching `--compose-model`. Neither half holds:
- * `--compose-model` IS probed on this path (`composeLaunchPolicy`), and the
- * read it probes with — `probeComposeCapabilities` — is one the composed
- * launch already performs before it mints anything. `secretGrants` comes back
- * on that same response, so the check is a field read, not a request.
+ * Composed launches check secret-grant support using the same capability
+ * response they already read for model overrides.
  *
  * The failure it replaces is the worst kind: the backend's rejection of an
  * unknown `secretSelection` is a bare argument-validator error, NOT a

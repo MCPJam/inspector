@@ -12,6 +12,7 @@ import { PAPER_FIELD_STYLES } from "./paper-field-styles";
 
 import { useId } from "react";
 import {
+  Bot,
   CheckCircle2,
   Gavel,
   Loader2,
@@ -80,6 +81,11 @@ export const STEP_META: Record<
     Icon: MousePointerClick,
     tint: "text-amber-600 dark:text-amber-400",
   },
+  agent: {
+    label: "Agent",
+    Icon: Bot,
+    tint: "text-primary",
+  },
   assert: {
     // A neutral "ruling" icon — NOT a green check. The check shape + emerald
     // tint read as "passed", so a failing assertion looked passed regardless of
@@ -109,12 +115,11 @@ export function StepStatusBadge({ status }: { status: EvalStepStatus }) {
       />
     );
   }
-  if (status === "skipped") {
-    // Fail-fast never ran this step — greyed, distinct from fail (red).
+  if (status === "skipped" || status === "not_applicable") {
     return (
       <MinusCircle
         className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60"
-        aria-label="Step skipped"
+        aria-label={status === "skipped" ? "Step skipped" : "Step not applicable"}
       />
     );
   }
@@ -651,6 +656,8 @@ export function blankStepOfKind(
         toolName: "",
         action: { kind: "click", target: { testId: "" } },
       };
+    case "agent":
+      return { id: newStepId("agent"), kind: "agent", instruction: "" };
     case "assert":
       return {
         id: newStepId("assert"),

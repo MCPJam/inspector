@@ -16,9 +16,26 @@ for (const theme of ["light", "dark"] as const) {
       await page.clock.setFixedTime(FIXED_TIME);
       await page.goto(`/p/${PROJECT_ID}/swarms`);
       await expect(
-        page.getByRole("button", { name: /Plan a weather-safe walk/ }),
+        page
+          .getByRole("complementary", { name: "Run history" })
+          .getByTestId("swarm-overview-run-row")
+          .filter({ hasText: "Weather Tools" }),
       ).toBeVisible();
-      if (screen === "swarm-personas") {
+      await expect(
+        page.getByRole("heading", { name: "Weather Tools", exact: true }),
+      ).toBeVisible();
+      if (screen === "swarm-overview") {
+        const report = page.getByTestId("swarm-overview-report");
+        await expect(
+          report.getByText("3/3 completed", { exact: true }),
+        ).toBeVisible();
+        await expect(
+          report.getByText("2/3 passed", { exact: true }),
+        ).toBeVisible();
+        await expect(
+          page.getByText("3/3 sessions completed", { exact: true }),
+        ).toBeVisible();
+      } else if (screen === "swarm-personas") {
         await page
           .getByRole("button", { name: "Personas", exact: true })
           .click();
@@ -31,8 +48,8 @@ for (const theme of ["light", "dark"] as const) {
             .first(),
         ).toBeVisible();
         await expect(
-          page.getByRole("button", { name: /Open run completed/ }),
-        ).toBeVisible();
+          page.getByRole("tab", { name: "Configuration", exact: true }),
+        ).toHaveAttribute("aria-selected", "true");
       } else if (screen === "swarm-sessions") {
         await page
           .getByRole("button", { name: "Sessions", exact: true })

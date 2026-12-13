@@ -126,6 +126,15 @@ describe("which conformance legs run", () => {
     expect(plan).toMatchObject({ run_claude: "false", run_codex: "true", run_windows: "false", codex_pack_version: "1.0.0" });
   });
 
+  it.each(["claude_code", "opencode, claude_code"])("rejects an unknown harness in %s", (harnesses) => {
+    expect(() => planConformance({ event: "workflow_dispatch", record, harnesses })).toThrow(/Unknown harness "claude_code".*claude-code/);
+  });
+
+  it.each(["", "   "])("uses the full default plan for a blank harness selection (%j)", (harnesses) => {
+    const options = { event: "workflow_dispatch", record };
+    expect(planConformance({ ...options, harnesses })).toEqual(planConformance(options));
+  });
+
   it("refuses a version that is not a pack semver", () => {
     expect(() => planConformance({ event: "workflow_call", codexVersion: "1.0.0; rm -rf", record })).toThrow(/not a pack version/);
   });
@@ -168,6 +177,21 @@ describe("which conformance legs run", () => {
       const leg = JSON.parse(matrix).find((entry: { platform_key: string }) => entry.platform_key === "darwin-x64");
       expect(leg).toMatchObject({ runner: "macos-latest", node_arch: "x64", node_dist: "darwin-x64" });
     }
+  });
+
+  it("moves every macOS leg, and only those, to the runner a release names", () => {
+    const runnersByTarget = (plan: { posix_matrix: string; codex_matrix: string; runtime_matrix: string }) =>
+      [plan.posix_matrix, plan.codex_matrix, plan.runtime_matrix]
+        .flatMap((matrix) => JSON.parse(matrix) as Array<{ platform_key: string; runner: string }>)
+        .map(({ platform_key, runner }) => [platform_key, runner]);
+    const github = runnersByTarget(planConformance({ event: "push", record }));
+    const moved = runnersByTarget(planConformance({ event: "push", record, macosRunner: "blacksmith-6vcpu-macos-latest" }));
+    expect(moved.length).toBe(github.length);
+    expect(moved.some(([target]) => target.startsWith("darwin-"))).toBe(true);
+    moved.forEach(([target, runner], index) => {
+      expect(runner, target).toBe(target.startsWith("darwin-") ? "blacksmith-6vcpu-macos-latest" : github[index][1]);
+    });
+    expect(() => planConformance({ event: "push", record, macosRunner: "macos-latest\nrm -rf" })).toThrow(/not a runner label/);
   });
 
   describe("every other local runtime", () => {

@@ -327,12 +327,13 @@ describe("ServerDetailModal", () => {
     expect(footer.style.visibility).toBe("hidden");
   });
 
-  it("uses overflow-y-auto for non-configuration tabs", async () => {
-    const toolsData = {
+  it("bounds the Tools layout while keeping other overlay tabs scrollable", async () => {
+    const toolsData: ListToolsResultWithMetadata = {
       tools: [
         {
           name: "search",
           description: "Searches documents",
+          inputSchema: { type: "object" },
           _meta: { write: false, "ui.resourceUri": "ui://widget/search" },
         },
       ],
@@ -341,23 +342,22 @@ describe("ServerDetailModal", () => {
           "ui.resourceUri": "ui://widget/search",
         },
       },
-    } as unknown as ListToolsResultWithMetadata;
+    };
     mockListTools.mockResolvedValue(toolsData);
 
-    // Overview tab uses overflow-y-auto for scrolling
+    // Authorization keeps the shared overlay scrolling behavior.
     const { unmount } = render(
       <ServerDetailModal {...defaultProps} defaultTab="authorization" />
     );
 
-    const overviewPanel = document.querySelector(
+    const authorizationPanel = document.querySelector(
       '[role="tabpanel"][data-state="active"]'
     );
-    expect(overviewPanel).toBeInTheDocument();
-    expect(overviewPanel?.className).toContain("overflow-y-auto");
+    expect(authorizationPanel).toBeInTheDocument();
+    expect(authorizationPanel?.className).toContain("overflow-y-auto");
     unmount();
 
-    // Tools Metadata tab also uses overflow-y-auto
-    // In real usage the modal remounts via key prop, so we render fresh
+    // Tools owns its scroll containers so the catalog stays in view.
     render(<ServerDetailModal {...defaultProps} defaultTab="tools-metadata" />);
 
     await waitFor(() => {
@@ -365,12 +365,16 @@ describe("ServerDetailModal", () => {
         '[role="tabpanel"][data-state="active"]'
       );
       expect(toolsPanel).toBeInTheDocument();
-      expect(toolsPanel?.className).toContain("overflow-y-auto");
+      expect(toolsPanel?.className).toContain("overflow-hidden");
+      expect(toolsPanel?.className).not.toContain("overflow-y-auto");
     });
-    expect(await screen.findByText("search")).toBeInTheDocument();
+    expect(
+      await screen.findByRole("searchbox", { name: "Search tools" })
+    ).toBeInTheDocument();
   });
 
   it("shows tool metadata for connected non-app servers", async () => {
+    const user = userEvent.setup();
     mockListTools.mockResolvedValue({
       tools: [
         {
@@ -389,13 +393,17 @@ describe("ServerDetailModal", () => {
 
     render(<ServerDetailModal {...defaultProps} defaultTab="tools-metadata" />);
 
-    await waitFor(() => {
-      expect(screen.getByText("search")).toBeInTheDocument();
-    });
+    expect(
+      await screen.findByRole("heading", { name: "search" })
+    ).toBeInTheDocument();
     expect(
       screen.queryByText("Connect to view tools metadata")
     ).not.toBeInTheDocument();
-    expect(screen.getByText("Search tool")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Metadata" }));
+    expect(screen.getByTestId("metadata-value-title")).toHaveTextContent(
+      '"Search tool"',
+    );
+    expect(screen.getByTestId("metadata-value-write")).toHaveTextContent("false");
   });
 
   it("shows a connect prompt in overview when the server is disconnected", () => {
@@ -1071,6 +1079,108 @@ describe("ServerDetailModal", () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  it("keeps the draft when Connect points users to Save & Connect", async () => {
+    const user = userEvent.setup();
+    const onReconnect = vi.fn();
+    const onSubmit = vi.fn();
+    render(
+      <ServerDetailModal
+        {...defaultProps}
+        server={createServer({ connectionStatus: "disconnected" })}
+        onReconnect={onReconnect}
+        onSubmit={onSubmit}
+      />
+    );
+
+    const url = screen.getByDisplayValue("https://example.com/mcp");
+    fireEvent.change(url, { target: { value: "https://example.com/mcp/v2" } });
+    await user.click(screen.getByRole("switch", { name: "Server connection" }));
+
+    expect(url).toHaveValue("https://example.com/mcp/v2");
+    expect(screen.getByText("Save your changes to connect.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save & Connect" })).toHaveFocus();
+    expect(onReconnect).not.toHaveBeenCalled();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("focuses the save guidance when an invalid draft disables Save & Connect", async () => {
+    const user = userEvent.setup();
+    render(
+      <ServerDetailModal
+        {...defaultProps}
+        server={createServer({ connectionStatus: "disconnected" })}
+        existingServerNames={["another-server"]}
+      />
+    );
+
+    fireEvent.change(screen.getByDisplayValue("test-server"), {
+      target: { value: "another-server" },
+    });
+    const save = screen.getByRole("button", { name: "Save & Connect" });
+    expect(save).toBeDisabled();
+    await user.click(screen.getByRole("switch", { name: "Server connection" }));
+
+    expect(screen.getByDisplayValue("another-server")).toBeInTheDocument();
+    expect(screen.getByText("Save your changes to connect.")).toHaveFocus();
+  });
+
+  it("returns a draft to Config and moves focus only when the switch is used", async () => {
+    const user = userEvent.setup();
+    render(
+      <ServerDetailModal
+        {...defaultProps}
+        server={createServer({ connectionStatus: "disconnected" })}
+      />
+    );
+
+    fireEvent.change(screen.getByDisplayValue("https://example.com/mcp"), {
+      target: { value: "https://example.com/mcp/v2" },
+    });
+    const overview = screen.getByRole("tab", { name: "Overview" });
+    const config = screen.getByRole("tab", { name: "Configuration" });
+    await user.click(overview);
+    expect(overview).toHaveAttribute("aria-selected", "true");
+
+    await user.click(screen.getByRole("switch", { name: "Server connection" }));
+    expect(config).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: "Save & Connect" })).toHaveFocus();
+    expect(screen.getByDisplayValue("https://example.com/mcp/v2")).toBeVisible();
+
+    await user.click(overview);
+    await user.click(config);
+    expect(config).toHaveFocus();
+    expect(screen.getByText("Save your changes to connect.")).toBeVisible();
+  });
+
+  it("disconnects without saving or dropping a draft", async () => {
+    const user = userEvent.setup();
+    const onDisconnect = vi.fn();
+    const props = { ...defaultProps, onDisconnect };
+    const { rerender } = render(<ServerDetailModal {...props} />);
+    const url = screen.getByDisplayValue("https://example.com/mcp");
+    fireEvent.change(url, { target: { value: "https://example.com/mcp/v2" } });
+    const connection = screen.getByRole("switch", { name: "Server connection" });
+
+    await user.click(connection);
+    expect(onDisconnect).toHaveBeenCalledExactlyOnceWith("test-server");
+    expect(defaultProps.onSubmit).not.toHaveBeenCalled();
+
+    rerender(
+      <ServerDetailModal
+        {...props}
+        server={createServer({ connectionStatus: "disconnected" })}
+      />
+    );
+    expect(connection).not.toBeChecked();
+    expect(url).toHaveValue("https://example.com/mcp/v2");
+    expect(screen.getByRole("button", { name: "Save & Connect" })).toBeEnabled();
+
+    await user.click(connection);
+    expect(screen.getByText("Save your changes to connect.")).toBeVisible();
+    fireEvent.change(url, { target: { value: "https://example.com/mcp" } });
+    expect(screen.queryByText("Save your changes to connect.")).toBeNull();
+  });
+
   it("does not submit when Enter is pressed in tools metadata", async () => {
     const onSubmit = vi.fn().mockResolvedValue({
       ok: true,
@@ -1099,9 +1209,9 @@ describe("ServerDetailModal", () => {
       />
     );
 
-    await waitFor(() => {
-      expect(screen.getByText("search")).toBeInTheDocument();
-    });
+    expect(
+      await screen.findByRole("heading", { name: "search" })
+    ).toBeInTheDocument();
 
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Enter" });
 

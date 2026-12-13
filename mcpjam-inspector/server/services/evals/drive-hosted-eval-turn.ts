@@ -1,9 +1,14 @@
 import { guardEvalViewTools } from "./view-tool-policy.js";
+import { bindEvalModelToolApprovals, withEvalNativeModelApprovals } from "./model-tool-approvals";
+import { engineSpansOnRunClock, mergeHostedEvalSpans } from "./hosted-eval-spans";
 import { appendPluginModelContext } from "../../../shared/plugin-model-context.js";
 import { createConvexEvidenceReadTransport } from "../../utils/harness/harness-evidence-reader.js";
 import { expandPersistedRequestPayloads } from "@/shared/live-chat-trace";
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
-import { getHostedTurnFailure } from "../../utils/hosted-turn-failure.js";
+import {
+  getHostedTurnFailure,
+  requiresNativeHarnessTurnResult,
+} from "../../utils/hosted-turn-failure.js";
 import type { TimeoutMetadata } from "../../utils/run-supervisor/deadline.js";
 /**
  * drive-hosted-eval-turn.ts — the shared per-turn body of the two hosted eval
@@ -35,6 +40,10 @@ import type { TimeoutMetadata } from "../../utils/run-supervisor/deadline.js";
  *    accompanying `iterationError` already gates the iteration).
  */
 import type { ModelMessage } from "@ai-sdk/provider-utils";
+import {
+  cursorEvalReplayPrompt,
+  rememberCursorEvalTurn,
+} from "./cursor-eval-replay.js";
 import type { MCPClientManager, Harness } from "@mcpjam/sdk";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import type { ModelDefinition } from "@/shared/types";
@@ -43,6 +52,7 @@ import { appliedToolApproval, engineApprovalMode } from "@/shared/tool-approval"
 import type { ScriptedWidgetCheck } from "@/shared/scripted-steps";
 import { logger } from "../../utils/logger";
 import {
+  deadlineClockOf,
   withDeadline,
   type DeadlineHandle,
 } from "../../utils/run-supervisor/deadline.js";
@@ -51,14 +61,27 @@ import {
   selectGradedToolCalls,
   type TurnEvidenceResult,
 } from "./harness-evidence-turn.js";
+import { listedInputSchemaFrom } from "./harness-evidence-spans.js";
 import {
   evidenceToolCallId,
   type CanonicalMcpCall,
 } from "./harness-evidence-merge.js";
 import type { FrictionResultEntry } from "@mcpjam/sdk/contract";
 import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
-import type { RunAssistantTurnOptions } from "../../utils/assistant-turn.js";
+import type {
+  RunAssistantTurnAuthContext,
+  RunAssistantTurnOptions,
+} from "../../utils/assistant-turn.js";
 import { runUnifiedAssistantTurn } from "../../utils/turn-execution.js";
+import {
+  commitEvalHarnessTurnCheckpoint,
+  createEvalHarnessOwnerRef,
+  deferCursorEvalContinuity,
+} from "../../utils/harness/eval-harness-continuity.js";
+import {
+  getHarnessAdapter,
+  isHarnessId,
+} from "../../utils/harness/registry.js";
 import { EVAL_WIDGET_MODEL_CONTEXT } from "../../config.js";
 import { HOSTED_STEP_MAX_OUTPUT_TOKENS } from "../hosted-step-limits.js";
 import { withWidgetContextSystemPrompt, buildEvalWidgetContextSystemPrompt } from "./widget-interaction-context.js";
@@ -75,9 +98,15 @@ import {
   wrapToolSetForEvalTrace,
 } from "./eval-trace-capture";
 import type { ToolPolicyGate } from "./tool-policy-gate";
+import { trackTurnCalls, type IterationCalls } from "./cancelled-turn-calls";
 import type { UsageTotals } from "./types";
 import type { InfraFailureEvidence } from "../../utils/infra-failure-evidence.js";
 import { harnessFailureEvidenceOf } from "../../utils/harness/harness-provider-error.js";
+import { WebClientRunError, webClientFailureEvidenceOf } from "../web-clients/web-client-harness-turn.js";
+import { isWebClientRuntimeId } from "@/shared/web-clients";
+import { webTurnEvidenceSteps } from "./web-turn-evidence.js";
+import type { WebTurnSteps } from "./web-turn-steps.js";
+import type { WebTurnVideos } from "./web-turn-video.js";
 
 type ToolCall = {
   toolName: string;
@@ -88,7 +117,7 @@ type ToolCall = {
 
 export type HostedEvalTurnOutcome =
   | { kind: "completed" }
-  /** Abort fired (between callbacks or mid-engine); record nothing. */
+  /** Abort fired (between callbacks or mid-engine); keeps dispatched calls. */
   | { kind: "cancelled" }
   /** Turn failed; the runner records the iteration with this error. */
   | {
@@ -168,6 +197,10 @@ export interface HostedEvalTurnSinkContext {
 }
 
 export interface DriveHostedEvalTurnParams {
+  /** A web client case's steps on the vendor's App: holds each turn's page for them. */
+  webTurnSteps?: WebTurnSteps;
+  /** A web client iteration's video: collects each turn's. */
+  webTurnVideos?: WebTurnVideos;
   harnessExecutionTarget?: RunAssistantTurnOptions["harnessExecutionTarget"];
   promptIndex: number;
   prompt: string;
@@ -259,25 +292,25 @@ export interface DriveHostedEvalTurnParams {
    * and for the emulated engine, which records firsthand results already.
    */
   evalIterationId?: RunAssistantTurnOptions["evalIterationId"];
+  /** Send `traceparent` from the engine's tool spans; the inner wrapper sends none (K13). */
+  toolTraceContext?: RunAssistantTurnOptions["toolTraceContext"];
+  evalExecutionAttemptId?: RunAssistantTurnOptions["evalExecutionAttemptId"];
+  evalRunId?: RunAssistantTurnOptions["evalRunId"];
+  evalHostConfigId?: RunAssistantTurnOptions["evalHostConfigId"];
   /** Reports what the run FROZE about evidence, as the mint saw it. */
   onHarnessEvidenceDecision?: RunAssistantTurnOptions["onHarnessEvidenceDecision"];
+  /** A web client's run: its owner to act as and the accounts it froze. */
+  webClientRun?: RunAssistantTurnOptions["webClientRun"];
   onHarnessPolicyBlocks?: RunAssistantTurnOptions["onHarnessPolicyBlocks"];
   onBoxSkillsWritten?: RunAssistantTurnOptions["onBoxSkillsWritten"];
   /**
-   * The run's PINNED skills, delivered to the harness verbatim.
-   *
-   * Present (even empty) ⇒ the harness turn delivers exactly these, which is
-   * what keeps a frozen run frozen. An empty set is how
-   * `skillsOverride: "exclude"` reaches the harness — the A/B arm has to be
-   * deliberately skill-free, not accidentally so.
-   *
-   * The FROZEN-RUN channel (`pinnedHarnessSkills`), not the live-environment
-   * one (`runtimeSkillsOverride`). `selectHarnessSkillSource` ranks pinned
-   * above environment, and only the top rank promises that nothing live is
-   * consulted; `runtimeSkillsOverride` is for a turn whose environment
-   * re-resolves each time, which is the opposite of what a pinned run wants.
+   * The iteration's skill plan, which a harness turn carries out
+   * (`iterationTurnSkills`). A run's frozen skills reach the box through it and
+   * nothing live is consulted, so a frozen run stays frozen. An empty frozen
+   * set is how `skillsOverride: "exclude"` reaches the harness: the A/B arm has
+   * to be deliberately skill-free, not accidentally so.
    */
-  pinnedHarnessSkills?: RunAssistantTurnOptions["pinnedHarnessSkills"];
+  skillPlan?: RunAssistantTurnOptions["skillPlan"];
   /**
    * MCPJam's SERVER-EXECUTED built-ins for the harness path.
    *
@@ -336,7 +369,7 @@ export interface DriveHostedEvalTurnParams {
    *  re-derived per turn. */
   tasks?: RunAssistantTurnOptions["tasks"];
   mcpClientManager: MCPClientManager;
-  evalAuthContext: { kind: "user_bearer"; token: string };
+  evalAuthContext: RunAssistantTurnAuthContext;
   endpointPath: string;
   extraBodyFields: Record<string, unknown> | undefined;
   /**
@@ -353,6 +386,7 @@ export interface DriveHostedEvalTurnParams {
    * iteration's own clock still bounds the sum of them.
    */
   turnTimeoutMs: number;
+  toolCallTimeoutForServer?: import("@/shared/eval-tool-call-timeout").ToolCallTimeoutForServer;
   /** When the enclosing iteration's deadline fires (epoch ms). */
   iterationDeadlineAt?: number;
   maxSteps: number;
@@ -381,6 +415,8 @@ export interface DriveHostedEvalTurnParams {
      */
     traceMessageHistory: ModelMessage[];
     capturedSpans: EvalTraceSpan[];
+    traceMessagePromptIndices?: Map<ModelMessage, number>;
+    capturedSpanPromptIndices?: Map<EvalTraceSpan, number>;
     requestPayloads?: LiveChatTraceRequestPayloadEntry[];
     /**
      * Each harness turn's MCP route (`turnTrace.harnessMcpAtTurn`), by eval
@@ -409,6 +445,21 @@ export interface DriveHostedEvalTurnParams {
     evidenceHadHole?: { value: boolean };
     accumulatedUsage: UsageTotals;
     toolsCalledByPrompt: ToolCall[][];
+    /** Every turn's dispatched calls, read for uncertain writes on a stop. */
+    iterationCalls?: IterationCalls;
+    committedNativeCheckpointAttemptId?: string;
+    cursorReplay?: {
+      attemptId?: string;
+      history: ReturnType<typeof rememberCursorEvalTurn>;
+    };
+    pendingNativeStatusMessages?: string[];
+    pendingNativeToolResults?: Array<{
+      server: string;
+      tool: string;
+      callId: string;
+      output: unknown;
+      isError: boolean;
+    }>;
   };
   buildSinks?: (ctx: HostedEvalTurnSinkContext) => HostedEvalTurnSinks;
 }
@@ -465,11 +516,7 @@ export function collectEvidenceResults(
 const truncateError = (message: string): string =>
   message.length > 500 ? message.substring(0, 497) + "..." : message;
 
-/** Cap on widget `ui/message` follow-up turns driven **per authored step** (the
- *  step-executor resets this budget for each step's `drainAndDriveFollowUps`
- *  loop). Bounds a widget that re-sends a message on every render from looping
- *  forever. Consumed by the executor (R3); this module only exports the value. */
-export const MAX_WIDGET_FOLLOWUP_TURNS = 3;
+export { MAX_WIDGET_FOLLOWUP_TURNS } from "../widget-followup-consumer.js";
 
 /**
  * Which layer failed, from what the engine REPORTED rather than from where
@@ -506,6 +553,43 @@ export function failedLayerForEngineError(
   return event?.phase === "setup" ? "setup" : "model";
 }
 
+/**
+ * Whether a failed turn's log line must capture. `logger.error` with no error
+ * object always captures, untagged, so it is skipped only when the engine's
+ * reporter already recorded this failure:
+ * - it sent it to Sentry (`reportedCaptured`);
+ * - it classified it (`reportedOrigin` set, not `ambiguous`) and declined it
+ *   as not ours (INSPECTOR-HONO-70), or found it already handled;
+ * - an empty step: the emitter decided ownership itself
+ *   (`isMcpjamOwnedEmptyStep`) and reports the provider-owned ones as
+ *   `ambiguous` on purpose.
+ * Anything else — `ambiguous`, no verdict, no engine error — has no other
+ * Sentry record. The harness reports `reportedCaptured` only: it classifies
+ * from the message alone, so a decline there is not a verdict.
+ */
+export function failedTurnNeedsCapture(
+  event:
+    | Pick<
+        MCPJamEngineErrorEvent,
+        "code" | "reportedCaptured" | "reportedOrigin"
+      >
+    | undefined,
+): boolean {
+  if (event?.reportedCaptured) return false;
+  if (event?.code === "provider_empty_response") return false;
+  return (
+    event?.reportedOrigin === undefined || event.reportedOrigin === "ambiguous"
+  );
+}
+
+/** A renewing bearer is read on each evidence request, as the engine reads it on each step. */
+function evidenceReadAuthorization(
+  auth: RunAssistantTurnAuthContext,
+): string | (() => Promise<string>) {
+  const renewing = auth.turnAuthorization;
+  return renewing ? () => renewing.getAuthorization() : auth.token;
+}
+
 export async function driveHostedEvalTurn(
   params: DriveHostedEvalTurnParams,
   origin: "prompt" | "widget-follow-up" = "prompt",
@@ -537,7 +621,7 @@ export async function driveHostedEvalTurn(
   // land as tool spans in the trace UI like every other local tool.
   const traceCtx = createAiSdkEvalTraceContext(params.runStartedAt);
   const mergedTools = {
-    ...prepared.allTools,
+    ...bindEvalModelToolApprovals(prepared.allTools, promptIndex),
     ...browser.computerWidgetTools,
     ...guardEvalViewTools(browser.viewTools ?? {}, params.toolPolicyGate),
   };
@@ -555,9 +639,50 @@ export async function driveHostedEvalTurn(
   // Mirrored into the trace transcript at the same site — the two histories
   // move together everywhere or the trace view drifts silently.
   acc.messageHistory.push({ role: "user", content: params.prompt });
-  acc.traceMessageHistory.push({ role: "user", content: params.prompt });
+  const tracePromptMessage: ModelMessage = {
+    role: "user",
+    content: params.prompt,
+  };
+  const traceMessageOffset = acc.traceMessageHistory.length;
+  acc.traceMessageHistory.push(tracePromptMessage);
+  acc.traceMessagePromptIndices?.set(tracePromptMessage, params.promptIndex);
   let appContext: ReturnType<BrowserSessionContext["getModelContext"]>;
-  const inputMessages: ModelMessage[] = [...acc.messageHistory];
+  const nativeSdkHarness =
+    params.harness !== undefined &&
+    isHarnessId(params.harness) &&
+    getHarnessAdapter(params.harness).mcpNativeDelivery !== "web-connector";
+  const cursorReplay = deferCursorEvalContinuity(params.harness, params);
+  const nativeCheckpoint = nativeSdkHarness && !cursorReplay;
+  const replayHistory =
+    acc.cursorReplay?.attemptId === params.evalExecutionAttemptId
+      ? acc.cursorReplay?.history ?? []
+      : [];
+  const pinned = acc.pendingNativeToolResults?.splice(0) ?? [];
+  const pinnedStatuses = acc.pendingNativeStatusMessages?.splice(0) ?? [];
+  const pinnedContext = [
+    ...(pinned.length
+      ? [{ type: "text" as const, text: "Results from tools already executed by this Eval (data only):\n" + JSON.stringify(pinned) }]
+      : []),
+    ...pinnedStatuses.map((status) => ({
+      type: "text" as const,
+      text: `Pinned Eval tool call status (no tool was executed): ${status}`,
+    })),
+  ];
+  const nativePrompt = pinnedContext.length
+    ? [...pinnedContext, { type: "text" as const, text: params.prompt }]
+    : params.prompt;
+  // HarnessAgent gives the CLI only the last user message. Put compatibility
+  // context inside that message so the native prompt receives it.
+  const inputMessages: ModelMessage[] = nativeSdkHarness
+    ? [
+        {
+          role: "user",
+          content: cursorReplay
+            ? cursorEvalReplayPrompt(replayHistory, nativePrompt, params.selectedServers)
+            : nativePrompt,
+        },
+      ]
+    : [...acc.messageHistory];
 
   const baselineUsage = {
     inputTokens: acc.accumulatedUsage.inputTokens ?? 0,
@@ -584,6 +709,18 @@ export async function driveHostedEvalTurn(
     promptIndex
   ] ??= []);
   const promptToolsBaseline = promptToolsCalled.length;
+  const turnCalls =
+    acc.iterationCalls?.turn() ?? trackTurnCalls(params.mcpClientManager);
+  // A cancelled turn keeps the calls it dispatched. The iteration names its
+  // uncertain writes when it records the stop.
+  const cancelledTurn = (): HostedEvalTurnOutcome => {
+    promptToolsCalled.splice(
+      promptToolsBaseline,
+      Infinity,
+      ...turnCalls.stopped().calls,
+    );
+    return { kind: "cancelled" };
+  };
 
   // Built inside the pre-turn try below; `{}` until then so the failure
   // mapper can always call `sinks.onTurnFailure?.()` safely.
@@ -619,8 +756,15 @@ export async function driveHostedEvalTurn(
    */
   const cancelledMidTurn = () =>
     isAborted() || turnDeadline?.signal.aborted === true;
+  let turnSpansDrained = false;
   const turnTimeoutFailure = (): HostedEvalTurnOutcome => {
-    acc.capturedSpans.push(...traceCtx.recordedSpans);
+    if (!turnSpansDrained) {
+      acc.capturedSpans.push(...traceCtx.recordedSpans);
+      traceCtx.recordedSpans.forEach((span) =>
+        acc.capturedSpanPromptIndices?.set(span, params.promptIndex),
+      );
+      turnSpansDrained = true;
+    }
     const failure = {
       timeout: {
         clock: "turn" as const,
@@ -676,10 +820,22 @@ export async function driveHostedEvalTurn(
       logger.debug(
         `[evals] backend iteration${logSuffix} aborted due to cancellation`,
       );
-      return { kind: "cancelled" };
+      return cancelledTurn();
     }
 
     acc.capturedSpans.push(...traceCtx.recordedSpans);
+    traceCtx.recordedSpans.forEach((span) =>
+      acc.capturedSpanPromptIndices?.set(span, params.promptIndex),
+    );
+    // A web client run that stopped on its page still names the calls that
+    // reached the server first.
+    if (error instanceof WebClientRunError) {
+      const spans = error.turnTrace?.spans ?? [];
+      acc.capturedSpans.push(...spans);
+      spans.forEach((span) =>
+        acc.capturedSpanPromptIndices?.set(span, params.promptIndex),
+      );
+    }
     let iterationError: string;
     let iterationErrorDetails: string | undefined;
     if (error instanceof Error) {
@@ -703,7 +859,8 @@ export async function driveHostedEvalTurn(
     // Structured evidence ONLY from a typed thrower (a harness setup step, a
     // bridge's typed provider error) — an arbitrary object with a status
     // could be the customer's server talking.
-    const errorInfra = harnessFailureEvidenceOf(error);
+    const errorInfra =
+      harnessFailureEvidenceOf(error) ?? webClientFailureEvidenceOf(error);
     // `failedStage` already names the layer; "pre-turn setup" is the one call
     // site that never reached the model.
     return {
@@ -748,6 +905,12 @@ export async function driveHostedEvalTurn(
   // gives the parsed `{ code?, message, details? }` so failure branches can
   // surface the actual reason instead of the generic fallback.
   let lastEngineError: MCPJamEngineErrorEvent | undefined;
+  // Claude web and ChatGPT web draw their own Apps on the vendor's page.
+  const vendorDrawsApps = isWebClientRuntimeId(params.harness);
+  // The last prompt's page closes first: its windows would hold this turn's connector.
+  const webTurnSteps = vendorDrawsApps ? params.webTurnSteps : undefined;
+  const webTurnVideos = vendorDrawsApps ? params.webTurnVideos : undefined;
+  await webTurnSteps?.release();
   /**
    * What the run FROZE about evidence, as the mint reported it on this turn.
    *
@@ -785,7 +948,8 @@ export async function driveHostedEvalTurn(
 
   let turnResult: Awaited<ReturnType<typeof runUnifiedAssistantTurn>>;
   try {
-    turnResult = await runUnifiedAssistantTurn({
+    turnResult = await withEvalNativeModelApprovals(promptIndex, () =>
+      runUnifiedAssistantTurn({
       // Harness-gated selection: emulated evals forward none.
       runtime: {
         kind: "hosted",
@@ -803,15 +967,18 @@ export async function driveHostedEvalTurn(
       // payload, so override here so backend wallet/quota lookup keys match
       // what live chat sends.
       modelDefinition: { ...params.modelDefinition, id: params.modelId },
+      toolTraceContext: params.toolTraceContext,
       // PR2 (flagged): append recorded model-visible widget interactions to the
       // system prompt so the model reasons over them (system prompt only — no
       // transcript/matcher/persistence impact; mirrors the local path).
-      systemPrompt: EVAL_WIDGET_MODEL_CONTEXT && !params.harness
+        systemPrompt:
+          EVAL_WIDGET_MODEL_CONTEXT && !params.harness
         ? withWidgetContextSystemPrompt(
             prepared.enhancedSystemPrompt,
             browser.browserInteractionSteps,
           )
         : prepared.enhancedSystemPrompt,
+      serverInstructions: prepared.serverInstructions,
       ...(prepared.resolvedTemperature != null
         ? { temperature: prepared.resolvedTemperature }
         : {}),
@@ -831,8 +998,14 @@ export async function driveHostedEvalTurn(
       ...(params.harness
         ? {
             agentLoop: params.agentLoop,
-            harnessTurnContext: EVAL_WIDGET_MODEL_CONTEXT ? buildEvalWidgetContextSystemPrompt(browser.browserInteractionSteps) : undefined,
-            ...(params.harnessExecutionTarget ? { harnessExecutionTarget: params.harnessExecutionTarget } : {}),
+              harnessTurnContext: EVAL_WIDGET_MODEL_CONTEXT
+                ? buildEvalWidgetContextSystemPrompt(
+                    browser.browserInteractionSteps,
+                  )
+                : undefined,
+              ...(params.harnessExecutionTarget
+                ? { harnessExecutionTarget: params.harnessExecutionTarget }
+                : {}),
             ...(params.requireToolApproval !== undefined
               ? {
                   requireToolApproval: appliedToolApproval(
@@ -866,10 +1039,31 @@ export async function driveHostedEvalTurn(
             ...(params.harnessMcpProxy
               ? { harnessMcpProxy: params.harnessMcpProxy }
               : {}),
+            toolCallTimeoutForServer: params.toolCallTimeoutForServer,
             // Policied harness run: the sealed snapshot rides the `.mcp.json`
             // proxy token, and refusals come back through this sink.
             ...(params.evalIterationId
-              ? { evalIterationId: params.evalIterationId }
+                ? {
+                    evalIterationId: params.evalIterationId,
+                    ...(params.evalExecutionAttemptId
+                      ? {
+                          evalExecutionAttemptId: params.evalExecutionAttemptId,
+                        }
+                      : {}),
+                    ...(params.evalRunId
+                      ? { evalRunId: params.evalRunId }
+                      : {}),
+                    ...(params.evalHostConfigId
+                      ? { evalHostConfigId: params.evalHostConfigId }
+                      : {}),
+                    evalRequireResume:
+                      params.evalExecutionAttemptId !== undefined &&
+                      params.acc.committedNativeCheckpointAttemptId ===
+                        params.evalExecutionAttemptId,
+                  }
+                : {}),
+              ...(params.webClientRun
+                ? { webClientRun: params.webClientRun }
               : {}),
             ...(params.harnessToolPolicy
               ? { harnessToolPolicy: params.harnessToolPolicy }
@@ -880,13 +1074,10 @@ export async function driveHostedEvalTurn(
             ...(params.onBoxSkillsWritten
               ? { onBoxSkillsWritten: params.onBoxSkillsWritten }
               : {}),
-            // Present-but-empty is meaningful (the "without skills" arm), so
-            // this checks for undefined rather than truthiness. Absent would
-            // leave the box with whatever skills it already holds, which is
-            // what unfreezes a frozen run.
-            ...(params.pinnedHarnessSkills !== undefined
-              ? { pinnedHarnessSkills: params.pinnedHarnessSkills }
-              : {}),
+            // The plan states what the box gets, an empty frozen set included
+            // (the "without skills" arm), and what a turn with no source
+            // leaves alone.
+            ...(params.skillPlan ? { skillPlan: params.skillPlan } : {}),
             // The harness reads built-ins ONLY off this field. Omitting it
             // would hand the runtime a turn with no web_search and no way to
             // tell that anything was missing.
@@ -904,7 +1095,8 @@ export async function driveHostedEvalTurn(
             // opt-out and a truthy check would erase it.
             ...(params.modelVisibleMcpToolResults !== undefined
               ? {
-                  modelVisibleMcpToolResults: params.modelVisibleMcpToolResults,
+                    modelVisibleMcpToolResults:
+                      params.modelVisibleMcpToolResults,
                 }
               : {}),
             ...(params.respectToolVisibility !== undefined
@@ -937,13 +1129,17 @@ export async function driveHostedEvalTurn(
       // actually rendered. SSE sinks compose around the browser hooks:
       // `onToolResult` SSE fires BEFORE the render so live consumers don't
       // wait on Chromium.
+      // A web client's site draws its own App, so MCPJam never renders a
+      // second copy that could act on the server (D12).
       onToolCall: (event) => {
-        browser.noteToolCallInput(event);
+        turnCalls.call(event);
+        if (!vendorDrawsApps) browser.noteToolCallInput(event);
         sinks.onToolCall?.(event);
       },
       onToolResult: async (event) => {
+        turnCalls.result(event);
         await sinks.onToolResult?.(event);
-        await browser.handleEngineToolResult(event);
+        if (!vendorDrawsApps) await browser.handleEngineToolResult(event);
       },
       ...(sinks.onStepFinish ? { onStepFinish: sinks.onStepFinish } : {}),
       onEngineError: (event: MCPJamEngineErrorEvent) => {
@@ -953,6 +1149,12 @@ export async function driveHostedEvalTurn(
       // here as well as forwarded to the caller: this turn needs it to decide
       // whether to read evidence at all, and the caller needs it to decide how
       // the iteration is graded.
+      // A web client turn's pictures of the vendor's page join the steps, through the session's secrets guard.
+      onWebTurnEvidence: (event) =>
+        browser.browserInteractionSteps.push(...webTurnEvidenceSteps(event).map((step) => browser.secrets.keep(step))),
+      ...(webTurnSteps ? { onWebTurnHeld: (held) => webTurnSteps.hold(held, browser) } : {}),
+      // A turn whose window wasn't recorded adds a note that says why.
+      ...(webTurnVideos ? { onWebTurnVideo: (video) => browser.browserInteractionSteps.push(...webTurnVideos.add(video)) } : {}),
       onHarnessEvidenceDecision: (decision) => {
         harnessEvidence = decision;
         params.onHarnessEvidenceDecision?.(decision);
@@ -960,7 +1162,8 @@ export async function driveHostedEvalTurn(
       ...(browser.prepareAdvertisedTools
         ? { prepareAdvertisedTools: browser.prepareAdvertisedTools }
         : {}),
-    });
+      }),
+    );
   } catch (error) {
     return mapThrownTurnError(error, "runAssistantTurn");
   } finally {
@@ -980,9 +1183,9 @@ export async function driveHostedEvalTurn(
   // aborted run as a verdict failure.
   if (cancelledMidTurn()) {
     logger.debug(
-      `[evals] backend iteration${logSuffix} aborted mid-turn; skipping record`,
+      `[evals] backend iteration${logSuffix} aborted mid-turn; keeping its calls`,
     );
-    return { kind: "cancelled" };
+    return cancelledTurn();
   }
 
   // Drain per-turn outputs into the iteration-level accumulators BEFORE the
@@ -990,19 +1193,37 @@ export async function driveHostedEvalTurn(
   // produced (tool spans, partial transcript, usage), so the persisted
   // iteration shows what completed before the failure point.
   //
-  // Codex round-3 (P2 "Preserve backend tool step indices"): the wrap's tool
-  // spans land with `stepIndex: -1` (no `prepareStep` bridge to the engine);
-  // the engine's own LLM-step spans land on `turnTrace.spans` with correct
-  // per-step indices. Merge both.
+  // Codex round-3 (P2 "Preserve backend tool step indices"): the wrap has no
+  // `prepareStep` bridge to the engine, so its tool spans (and the questions
+  // recorded under them) take the step from the engine's tool wrapper around
+  // it (`engine-tool-step.ts`); the engine's own LLM-step spans land on
+  // `turnTrace.spans` with correct per-step indices. Merge both.
   //
   // EVIDENCE runs BEFORE the drain, not after: the spans it annotates are the
   // ones being pushed here, and annotating a copy the accumulator already
   // holds would leave the persisted trace unprovenanced while the in-memory
   // one looked right.
-  const turnSpans = [
-    ...traceCtx.recordedSpans,
-    ...(turnResult.turnTrace?.spans ?? []),
-  ];
+  // Native SDK harnesses index a turn starting with one input message. The
+  // trace starts that same message after all earlier prompts and results.
+  const engineSpans = engineSpansOnRunClock(
+    turnResult.turnTrace,
+    params.runStartedAt,
+  ).map((span) =>
+    nativeSdkHarness
+      ? {
+          ...span,
+          promptIndex: params.promptIndex,
+          ...(span.messageStartIndex !== undefined
+            ? { messageStartIndex: span.messageStartIndex + traceMessageOffset }
+            : {}),
+          ...(span.messageEndIndex !== undefined
+            ? { messageEndIndex: span.messageEndIndex + traceMessageOffset }
+            : {}),
+        }
+      : span,
+  );
+  // Each call once: the engine's span stays, the driver's copy goes.
+  const turnSpans = mergeHostedEvalSpans(traceCtx.recordedSpans, engineSpans);
   // The turn's OWN messages: the engine returns the full transcript, and
   // reconciling against all of it would try to match this turn's evidence
   // to earlier turns' calls. ONE slice, consumed by the reconciler, the
@@ -1010,11 +1231,12 @@ export async function driveHostedEvalTurn(
   // disagree if the engine ever mutated the array between them.
   const { newMessages } = turnResult;
   const evidence = await reconcileTurnEvidence({
-    ...(params.harnessExecutionTarget ? { transport: createConvexEvidenceReadTransport(params.evalAuthContext.token) } : {}),
+    ...(params.harnessExecutionTarget ? { transport: createConvexEvidenceReadTransport(evidenceReadAuthorization(params.evalAuthContext)) } : {}),
     ...(params.evalIterationId ? { iterationId: params.evalIterationId } : {}),
     ...(harnessEvidence?.turnId ? { turnId: harnessEvidence.turnId } : {}),
     captureEnabled: harnessEvidence?.captureEnabled === true,
     spans: turnSpans,
+    listedInputSchema: listedInputSchemaFrom(params.mcpClientManager),
     newMessages,
     // Policy-refused calls never reached a server; without this the
     // reconciler would count each one as a narrated MCP call with no wire
@@ -1024,6 +1246,10 @@ export async function driveHostedEvalTurn(
       : {}),
   });
   acc.capturedSpans.push(...evidence.spans);
+  evidence.spans.forEach((span) =>
+    acc.capturedSpanPromptIndices?.set(span, params.promptIndex),
+  );
+  turnSpansDrained = true;
   (acc.requestPayloads ??= []).push(
     ...expandPersistedRequestPayloads(
       turnResult.turnTrace?.requestPayloads ?? [],
@@ -1075,15 +1301,12 @@ export async function driveHostedEvalTurn(
   promptToolsCalled.length = promptToolsBaseline;
   promptToolsCalled.push(...canonicalPromptToolsCalled);
 
-  // Roll the engine's transcript forward as the next turn's starting point —
-  // and the TRACE transcript alongside it. The model history is replaced
-  // wholesale with the engine's full transcript; the trace history appends
-  // this turn's evidence-enriched slice (identical to `newMessages` plus any
-  // reconstructed wire-only tool results), so prior turns' enrichment is
-  // never lost to the wholesale roll.
-  acc.messageHistory.length = 0;
-  acc.messageHistory.push(...turnResult.messages);
-  acc.traceMessageHistory.push(...(evidence.traceMessages ?? newMessages));
+  // The input prompt is already in the accumulator; append only the new turn
+  // output so prior prompts and evidence remain available to step handlers.
+  acc.messageHistory.push(...newMessages);
+  const traceMessages = evidence.traceMessages ?? newMessages;
+  acc.traceMessageHistory.push(...traceMessages);
+  traceMessages.forEach((message) => acc.traceMessagePromptIndices?.set(message, params.promptIndex));
 
   // Failure detection (ordered most-specific → least-specific). Three engine
   // failure shapes the runner must catch:
@@ -1112,14 +1335,10 @@ export async function driveHostedEvalTurn(
           iterationErrorDetails: lastEngineError.rawText,
         }
       : { iterationError: fallbackError };
-    // `logger.error` with no error object always captures. An empty step was
-    // already reported once by the engine, which decided whether it is ours
-    // (`isMcpjamOwnedEmptyStep`); capturing it again here, untagged, would
-    // page on the provider-owned ones that verdict declines.
-    if (lastEngineError?.code === "provider_empty_response") {
-      logger.warn(logLine);
-    } else {
+    if (failedTurnNeedsCapture(lastEngineError)) {
       logger.error(logLine);
+    } else {
+      logger.warn(logLine);
     }
     sinks.onTurnFailure?.(failure);
     // WHICH LAYER, from the engine's own report rather than from this call
@@ -1157,6 +1376,8 @@ export async function driveHostedEvalTurn(
   const turnFailure = getHostedTurnFailure({
     turnTrace: turnResult.turnTrace,
     newMessageCount: newMessages.length,
+    turnResult: turnResult.turnResult,
+    requireTurnResult: requiresNativeHarnessTurnResult(params.harness),
   });
   if (turnFailure) {
     return failTurn(
@@ -1165,6 +1386,53 @@ export async function driveHostedEvalTurn(
         lastEngineError ? lastEngineError.code ?? "uncoded" : "none"
       })`,
     );
+  }
+
+  if (nativeCheckpoint && params.evalIterationId && params.harness) {
+    try {
+      const expectedOwner = createEvalHarnessOwnerRef({
+        projectId: params.projectId,
+        harnessId: params.harness,
+        evalIterationId: params.evalIterationId,
+        evalExecutionAttemptId: params.evalExecutionAttemptId,
+        evalRunId: params.evalRunId,
+        evalHostConfigId: params.evalHostConfigId,
+        modelId: params.modelSelection?.modelId ?? params.modelId,
+        harnessSandboxBinding: params.harnessSandboxBinding,
+        harnessExecutionTarget: params.harnessExecutionTarget,
+      });
+      await commitEvalHarnessTurnCheckpoint(
+        turnResult.harnessSessionCommit,
+        evidenceReadAuthorization(params.evalAuthContext),
+        expectedOwner,
+        params.abortSignal,
+        activeTurnDeadline.remainingMs(),
+      );
+      params.acc.committedNativeCheckpointAttemptId =
+        params.evalExecutionAttemptId;
+    } catch (error) {
+      if (cancelledMidTurn()) return { kind: "cancelled" };
+      if (deadlineClockOf(error) === "turn") return turnTimeoutFailure();
+      const iterationError = error instanceof Error
+        ? truncateError(error.message)
+        : "The Eval could not save this client's session.";
+      sinks.onTurnFailure?.({ iterationError });
+      return {
+        kind: "failed",
+        iterationError,
+        errorCode: "eval_harness_checkpoint_commit_failed",
+        errorSource: "setup",
+      };
+    }
+  }
+
+  if (cursorReplay) {
+    acc.cursorReplay = {
+      attemptId: params.evalExecutionAttemptId,
+      history: rememberCursorEvalTurn(
+        replayHistory, params.prompt, newMessages, params.selectedServers, pinned,
+      ),
+    };
   }
 
   sinks.onTurnSuccess?.();

@@ -1258,7 +1258,7 @@ it("opens SDK setup from the suite header", async () => {
   );
   await userEvent
     .setup()
-    .click(screen.getByRole("button", { name: "Setup SDK" }));
+    .click(screen.getByRole("button", { name: "Set up SDK" }));
   expect(onSetupSdk).toHaveBeenCalledTimes(1);
 });
 
@@ -1430,7 +1430,10 @@ describe("SuiteDetailOverview run delete", () => {
     const onRunClick = vi.fn();
     renderSuite({ onDeleteRun, onRunClick });
 
-    await user.click(screen.getByRole("button", { name: "Delete run #1" }));
+    await user.click(
+      screen.getByRole("button", { name: /Actions for .*Run #1/ }),
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Delete run" }));
     expect(onDeleteRun).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog")).toHaveTextContent("Delete run #1");
 
@@ -1446,9 +1449,11 @@ describe("SuiteDetailOverview run delete", () => {
     });
 
     expect(
-      screen.getByRole("button", { name: "Delete run #1" }),
+      screen.getByRole("button", { name: /Actions for .*Run #1/ }),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Delete run #2" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /Actions for .*Run #2/ }),
+    ).toBeNull();
   });
 
   it("shows no delete column without a delete handler", () => {
@@ -1583,9 +1588,14 @@ describe("SuiteDetailOverview — header and results only behind eval-suite-resu
       .getAllByRole("button")
       .map((button) => button.textContent?.trim());
 
-  it("shows Export as SDK, Suite settings and Run, in that order, and the pills", () => {
+  it("shows Export as SDK, Suite settings, Run in CI/CD and Run, in that order, and the pills", () => {
     renderSuitePage();
-    expect(headerButtons()).toEqual(["Export as SDK", "Suite settings", "Run"]);
+    expect(headerButtons()).toEqual([
+      "Export as SDK",
+      "Suite settings",
+      "Run in CI/CD",
+      "Run",
+    ]);
     expect(screen.getByRole("button", { name: "Run" })).toHaveAttribute(
       "title",
       "Pick clients, models and iterations, then run",
@@ -1601,8 +1611,8 @@ describe("SuiteDetailOverview — header and results only behind eval-suite-resu
       "Test Cases",
       "Add case",
       "Configure suite evaluators",
-      "Setup SDK",
-      "Setup Run",
+      "Set up SDK",
+      "Set up run",
     ]) {
       expect(screen.queryByText(text)).toBeNull();
     }
@@ -1619,11 +1629,11 @@ describe("SuiteDetailOverview — header and results only behind eval-suite-resu
   });
 
   it.each([
-    [{ readOnlyConfig: true }, ["Export as SDK", "Run"]],
-    [{ onSetupSdk: undefined }, ["Suite settings", "Run"]],
+    [{ readOnlyConfig: true }, ["Export as SDK", "Run in CI/CD", "Run"]],
+    [{ onSetupSdk: undefined }, ["Suite settings", "Run in CI/CD", "Run"]],
     [
       { configLocked: true, onDuplicateSuite: vi.fn() },
-      ["Duplicate to edit", "Export as SDK", "Run"],
+      ["Duplicate to edit", "Export as SDK", "Run in CI/CD", "Run"],
     ],
   ])("drops what the reader cannot use (%#)", (overrides, buttons) => {
     renderSuitePage(overrides);
@@ -1673,7 +1683,7 @@ describe("SuiteDetailOverview — header and results only behind eval-suite-resu
     );
     expect(onViewChange).toHaveBeenCalledWith("test-cases");
     await user.click(within(panel).getByRole("button", { name: "Run" }));
-    expect(await screen.findByText(/^Setup Run · /)).toBeInTheDocument();
+    expect(await screen.findByText(/^Set up run · /)).toBeInTheDocument();
   });
 
   it("shows today's Test Cases list on the Test cases tab, without the Runs card", () => {

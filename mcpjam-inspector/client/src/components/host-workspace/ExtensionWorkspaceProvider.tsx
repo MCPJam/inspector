@@ -641,7 +641,9 @@ const ChatOwner = memo(function ChatOwner({
     () => chatOwnerScope(identity, chatId),
     [identity, chatId],
   );
+  const shown = useStore(store, (state) => state.currentChatId === chatId);
   const workspace = useThreadAppWorkspace(scope, servers, {
+    ownerVisible: shown,
     discovery,
     capabilities,
     displayBehavior,
@@ -670,7 +672,6 @@ const ChatOwner = memo(function ChatOwner({
   });
   useOwnerPublication(store, "chat", chatId, workspace);
   const railSlot = useStore(store, (state) => state.railSlot);
-  const shown = useStore(store, (state) => state.currentChatId === chatId);
   const active = workspace.apps.some((row) => row.key === workspace.active);
   return (
     <>

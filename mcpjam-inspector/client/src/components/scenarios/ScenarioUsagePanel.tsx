@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MessageSquare } from "lucide-react";
+import { HistoryAccessNotice } from "@/components/billing/HistoryAccessNotice";
 import {
   Select,
   SelectContent,
@@ -237,7 +238,7 @@ export function ScenarioUsagePanel({
     ];
   }, [ratingStyle, hasNeutralHistory]);
   /**
-   * Where "Promote to test case" lands from User Testing: the SUITE, with its
+   * Where "Save as test case" lands from User Testing: the SUITE, with its
    * case list, rather than the new case's editor that the other promote
    * surfaces open. Deliberately User Testing only — Swarms, chat history and
    * the per-turn action keep the shared destination.
@@ -421,6 +422,12 @@ export function ScenarioUsagePanel({
                   </SelectContent>
                 </Select>
               </SessionListChrome>
+              <HistoryAccessNotice
+                variant="compact"
+                surface="user_testing"
+                context={sortedThreads?.length === 0 ? "empty" : "list"}
+                className="mx-3 my-3"
+              />
               <div className="min-h-0 flex-1 overflow-hidden">
                 {/* `filterState` reaches an already-filtered list, so it only
                     feeds the empty-state copy. It carries the rating selection

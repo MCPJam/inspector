@@ -169,6 +169,7 @@ interface RunDetailViewProps {
   runInsightsSelected?: boolean;
   /** Overrides default navigation to test-edit for iteration row edit actions. */
   onEditTestCase?: (testCaseId: string) => void;
+  onEditJudge?: () => void;
   /** When true, every iteration with testCaseId shows the external-edit icon. */
   alwaysShowEditIterationRows?: boolean;
   /**
@@ -200,6 +201,7 @@ interface RunDetailViewProps {
    * the row when sharing is available.
    */
   onShare?: () => void;
+  projectShare?: React.ReactNode;
   /**
    * Stops the run. Passed by every surface that can reach a run while it is
    * still going; without it the folded layout has no stop control at all,
@@ -474,6 +476,7 @@ export function RunDetailView({
   onOpenRunInsights,
   runInsightsSelected = false,
   onEditTestCase: onEditTestCaseProp,
+  onEditJudge,
   alwaysShowEditIterationRows = false,
   kpiPlacement = "body",
   compareBaseRun = null,
@@ -488,6 +491,7 @@ export function RunDetailView({
   hideAccuracyHero = false,
   onExportTraces,
   onShare,
+  projectShare,
   onCancelRun,
   cancellingRunId = null,
   decisionSummarySlot,
@@ -726,8 +730,19 @@ export function RunDetailView({
     // where the message is the only thing there is to say.
     runChain.serviceNote !== null;
 
+  // A findings analysis completes the run's analysis without writing the
+  // legacy per-tool result this card reads, so the card would wait forever,
+  // or show cancel's placeholder ("modelUsed: n/a") left by an earlier
+  // request. The actionable-findings panel above shows that analysis instead.
+  // An older real legacy result still shows: the run document carries no
+  // findings snapshot to tell which analysis is newer.
+  const findingsAnalysisOwnsRun =
+    selectedRunDetails.serverQualityStatus === "completed" &&
+    (!serverQualityResult || serverQualityResult.modelUsed === "n/a");
   const serverQualityTriage =
-    selectedRunDetails.status === "completed" && !serverQualityUnavailable ? (
+    selectedRunDetails.status === "completed" &&
+    !serverQualityUnavailable &&
+    !findingsAnalysisOwnsRun ? (
       <AiTriageCard
         run={selectedRunDetails}
         iterations={caseGroupsForSelectedRun}
@@ -765,6 +780,7 @@ export function RunDetailView({
         error={goalCompletionError}
         onRun={(args, force) => requestGoalCompletion(args, force)}
         currentSuiteJudgeConfig={currentSuiteJudgeConfig}
+        onEditJudge={onEditJudge}
         embedded={embeddedInResultsSplit}
         requireOrgKeys={requireOrgKeys}
         onManageOrgProviders={onManageOrgProviders}
@@ -888,10 +904,11 @@ export function RunDetailView({
       />
     ) : null;
 
-  // The same actionable findings the swarm and user-testing surfaces render,
-  // projected from THIS run's serverQuality by the backend. It sits above the
-  // existing triage card rather than replacing it: triage is per-tool
-  // reference, this is the ordered list of what to change.
+  // The same actionable findings the swarm and user-testing surfaces render:
+  // the backend lists this run's findings analysis, or its legacy
+  // serverQuality projected into findings, whichever owns the run's analysis.
+  // It sits above the triage card rather than replacing it: triage is
+  // per-tool reference, this is the ordered list of what to change.
   //
   // Rendered only for a COMPLETED run, and only when serverQuality is
   // available: on this surface `AiTriageCard` already owns the pending /
@@ -1254,6 +1271,7 @@ export function RunDetailView({
       {onExportTraces ||
       pluginSubmissionVersions.length > 0 ||
       onShare ||
+      projectShare ||
       canCancelRun ? (
         // Always-on run-level actions — placed here (not the accuracy hero) so
         // they survive the folded run-detail layout that hides the hero.
@@ -1277,6 +1295,7 @@ export function RunDetailView({
               Cancel run
             </Button>
           ) : null}
+          {projectShare}
           {onShare ? (
             <Button
               variant="outline"
@@ -1286,7 +1305,7 @@ export function RunDetailView({
               data-testid="run-detail-share"
             >
               <Share2 className="h-3.5 w-3.5" />
-              Share
+              Share report
             </Button>
           ) : null}
           {pluginSubmissionVersions.length > 0 ? (

@@ -142,6 +142,7 @@ export type CaseSpineProps = {
   evalValidationBorderClass?: string;
   autoFocusPrompt?: boolean;
   validationAttempted?: boolean;
+  assertionBlockReason?: string | null;
   recording?: boolean;
   onStartRecording?: () => void;
   onStopRecording?: () => void;
@@ -202,6 +203,7 @@ export function CaseSpine({
   evalValidationBorderClass,
   autoFocusPrompt,
   validationAttempted = false,
+  assertionBlockReason,
   trialIteration,
   trialChain,
   onPredicatesChange,
@@ -621,7 +623,7 @@ export function CaseSpine({
         >
           <EvalAddDrawer
             allowRouteChecks={card.route.route?.kind !== "locked"}
-            className={`${filled && !compact ? "h-12" : "h-9"} w-full rounded-none border-0 border-solid bg-card text-[13px] font-medium text-secondary-foreground shadow-none`}
+            className={`${filled && !compact ? "h-12" : "h-9"} w-full rounded-none border-0 border-solid bg-card text-[13px] font-medium text-card-foreground shadow-none`}
             triggerLabel="Add assertion or action"
             onPromptFocus={() => addedPromptRef.current?.focus()}
             authorableKinds={authorableKinds}
@@ -1125,6 +1127,9 @@ export function CaseSpine({
               renderAction(first!, following),
             )}
           </ul>
+          {assertionBlockReason && !readOnly ? (
+            <p className="text-sm text-destructive">{assertionBlockReason}</p>
+          ) : null}
 
           {/* One outcome for the whole case, not one per prompt. It sits AFTER
           the last action because the judge grades the end state of the run:
@@ -1149,7 +1154,7 @@ export function CaseSpine({
               id="spine-expected-outcome-help"
               className="text-sm leading-5 text-secondary-foreground dark:text-muted-foreground"
             >
-              Describe what success looks like. The LLM as a judge checks
+              Describe what success looks like. An AI judge checks
               whether this goal was met.
             </p>
             <Textarea

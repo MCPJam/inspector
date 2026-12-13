@@ -1,17 +1,20 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ALL_OPERATIONS,
+  PLATFORM_FEATURE_KEYS,
   expandComposeModelChoices,
+  generateGoalsOperation,
   getPluginVersionOperation,
   listProjectPluginsOperation,
   listProjectServersOperation,
   listProjectsOperation,
   listStudiesOperation,
+  proposeEvalCasesOperation,
   runEvalSuiteOperation,
   showServersOperation,
 } from "@mcpjam/sdk/platform";
+import { compactModelCatalogForModel } from "@mcpjam/sdk/internal/mcp-surface";
 import {
-  compactModelCatalogForModel,
   EXCLUDED_FROM_CATALOG,
   PLATFORM_CATALOG_OPERATIONS,
   PLATFORM_TOOL_WIDGET_VIEWS,
@@ -68,7 +71,7 @@ function fakeRegistrar(): {
       name: string,
       config: CapturedRegistration["config"],
       callback: CapturedRegistration["callback"],
-      ui?: CapturedRegistration["ui"]
+      ui?: CapturedRegistration["ui"],
     ) {
       registrations.push({ name, config, callback, ui });
       return {} as never;
@@ -93,6 +96,10 @@ function jsonBodyOf(result: ToolResult): Record<string, unknown> {
   return JSON.parse(separator === -1 ? text : text.slice(separator + 2));
 }
 
+const EVERY_FEATURE_ON: Record<string, boolean> = Object.fromEntries(
+  PLATFORM_FEATURE_KEYS.map((key) => [key, true]),
+);
+
 function fakeToolContext(
   overrides: {
     bearerToken?: string;
@@ -101,7 +108,8 @@ function fakeToolContext(
     appOrigin?: string;
     callerUserAgent?: string;
     isGuestSession?: boolean;
-  } = {}
+    features?: Record<string, boolean>;
+  } = {},
 ): PlatformToolContext {
   return {
     // runPlatformOperation resolves the bearer via getBearerToken() (async, so
@@ -124,6 +132,8 @@ function fakeToolContext(
     ...(overrides.isGuestSession !== undefined
       ? { isGuestSession: overrides.isGuestSession }
       : {}),
+    // Every feature on, so registration tests see the whole catalog.
+    features: overrides.features ?? EVERY_FEATURE_ON,
   };
 }
 
@@ -158,6 +168,31 @@ const PLAIN_TOOLS = [
   "list_server_revisions",
   "get_server_revision",
   "diff_server_revisions",
+  "create_mock_server",
+  "update_mock_server",
+  "get_mock_server",
+  "patch_mock_server",
+  "refresh_mock_server",
+  "get_mock_forwarding_policy",
+  "set_mock_forwarding_policy",
+  "get_review_queue",
+  "list_session_notes",
+  "add_session_note",
+  "update_session_note",
+  "remove_session_note",
+  "propose_findings",
+  "list_review_findings",
+  "start_climb",
+  "get_climb",
+  "get_climb_changes",
+  "list_climbs",
+  "submit_climb_round",
+  "stop_climb",
+  "create_report",
+  "get_report",
+  "list_reports",
+  "continue_report",
+  "export_report",
   // Server accounts: metadata reads and the delete, no widget view.
   "list_server_accounts",
   "get_server_account",
@@ -200,6 +235,15 @@ const PLAIN_TOOLS = [
   "delete_directory_submission",
   "start_directory_submission_run",
   "get_directory_submission_results",
+  // Drafts, checksums, revision diffs and export receipts have a dedicated Inspector workspace.
+  "get_publishing_pack",
+  "generate_publishing_pack",
+  "update_publishing_pack",
+  "verify_publishing_pack_video",
+  "save_publishing_pack_revision",
+  "list_publishing_pack_revisions",
+  "compare_publishing_pack",
+  "download_publishing_pack",
   // A submission's reviewer sign-in attempts: state and stages, read by agents.
   "create_reviewer_attempt",
   "list_reviewer_attempts",
@@ -279,6 +323,10 @@ const PLAIN_TOOLS = [
   "backtest_eval_run",
   "backtest_eval_run_judge",
   "request_eval_run_judge",
+  // The run page's Analyze button as three tools: receipts, no widget view.
+  "build_eval_run_findings",
+  "request_eval_run_insights",
+  "cancel_eval_run_insights",
   // The description-rewrite experiment: agent-oriented payloads (a diff and
   // two arm counts), no widget view.
   "propose_eval_description_rewrite",
@@ -299,6 +347,10 @@ const PLAIN_TOOLS = [
   "observe_chat_session_browser",
   "get_chat_session",
   "get_chat_session_trace",
+  // Session exports: status, counts and download links, as JSON.
+  "request_session_export",
+  "get_session_export",
+  "summarize_recorded_app_actions",
   // Swarms + user testing. No widget views yet: these are agent-oriented
   // payloads, and a half-designed panel is worse than the structured JSON.
   "get_capabilities",
@@ -322,6 +374,14 @@ const PLAIN_TOOLS = [
   "list_goal_run_sessions",
   "launch_goal_run",
   "cancel_goal_run",
+  "get_swarm_run",
+  "list_swarm_run_sessions",
+  "get_tool_errors",
+  "plan_swarm_run",
+  "launch_swarm_run",
+  "stop_swarm_run",
+  "resume_swarm_run",
+  "request_swarm_run_judge",
   "list_swarms",
   "get_swarm",
   "create_swarm",
@@ -383,7 +443,7 @@ function stubPlatformFetch(routes: Record<string, unknown>) {
         }
       }
       throw new Error(`Unexpected fetch: ${path}`);
-    })
+    }),
   );
 }
 
@@ -405,17 +465,17 @@ afterEach(() => {
 describe("platform tool registration", () => {
   it("partitions every SDK operation exactly once", () => {
     const exposed = new Set(
-      PLATFORM_CATALOG_OPERATIONS.map((operation) => operation.name)
+      PLATFORM_CATALOG_OPERATIONS.map((operation) => operation.name),
     );
     const excluded = new Set(Object.keys(EXCLUDED_FROM_CATALOG));
     const all = new Set(ALL_OPERATIONS.map((operation) => operation.name));
     expect(exposed.size + excluded.size).toBe(all.size);
     expect([...exposed].filter((name) => excluded.has(name))).toEqual([]);
     expect(
-      [...all].filter((name) => !exposed.has(name) && !excluded.has(name))
+      [...all].filter((name) => !exposed.has(name) && !excluded.has(name)),
     ).toEqual([]);
     expect([...exposed, ...excluded].filter((name) => !all.has(name))).toEqual(
-      []
+      [],
     );
     for (const reason of Object.values(EXCLUDED_FROM_CATALOG)) {
       expect(reason.trim().length).toBeGreaterThanOrEqual(20);
@@ -431,25 +491,25 @@ describe("platform tool registration", () => {
     const { registrar, registrations } = fakeRegistrar();
     registerPlatformCatalogTools(
       registrar,
-      fakeToolContext({ bearerToken: "jwt" })
+      fakeToolContext({ bearerToken: "jwt" }),
     );
     const byName = new Map(
-      registrations.map((registration) => [registration.name, registration])
+      registrations.map((registration) => [registration.name, registration]),
     );
     for (const operation of PLATFORM_CATALOG_OPERATIONS) {
       const description = String(
-        byName.get(operation.name)?.config.description
+        byName.get(operation.name)?.config.description,
       );
       expect(description.includes("COSTS MONEY")).toBe(
-        operation.risk === "spend"
+        operation.risk === "spend",
       );
     }
     // The two eval launches are the ones this exists for.
     expect(String(byName.get("run_eval_suite")?.config.description)).toContain(
-      "COSTS MONEY"
+      "COSTS MONEY",
     );
     expect(
-      String(byName.get("list_eval_suites")?.config.description)
+      String(byName.get("list_eval_suites")?.config.description),
     ).not.toContain("COSTS MONEY");
   });
 
@@ -465,7 +525,7 @@ describe("platform tool registration", () => {
     expect(registration.name).toBe("show_servers");
     expect(registration.config.annotations?.readOnlyHint).toBe(true);
     expect(registration.config.annotations?.title).toBe(
-      registration.config.title
+      registration.config.title,
     );
     if (PLATFORM_WIDGETS_ENABLED) {
       expect(registration.ui?.resourceUri).toBe(SHOW_SERVERS_RESOURCE_URI);
@@ -475,12 +535,33 @@ describe("platform tool registration", () => {
     }
   });
 
+  it("lists a beta only to a caller whose organization has it", () => {
+    const listed = (features: Record<string, boolean>) => {
+      const { registrar, registrations } = fakeRegistrar();
+      registerPlatformCatalogTools(
+        registrar,
+        fakeToolContext({ bearerToken: "jwt", features }),
+      );
+      return registrations.map((registration) => registration.name);
+    };
+    const released = listed({});
+    expect(released).toContain("list_projects");
+    expect(released).not.toContain("create_mock_server");
+    expect(released).not.toContain("list_directory_submissions");
+    expect(listed({ "mock-servers": true })).toEqual(
+      expect.arrayContaining(["create_mock_server", "close_mock_run"]),
+    );
+    expect(listed({ "mock-servers": true })).not.toContain(
+      "list_directory_submissions",
+    );
+  });
+
   it("registers the whole operation catalog in order", () => {
     const { registrar, registrations } = fakeRegistrar();
 
     registerPlatformCatalogTools(
       registrar,
-      fakeToolContext({ bearerToken: "jwt" })
+      fakeToolContext({ bearerToken: "jwt" }),
     );
 
     expect(registrations.map((registration) => registration.name)).toEqual([
@@ -503,6 +584,37 @@ describe("platform tool registration", () => {
       "list_server_revisions",
       "get_server_revision",
       "diff_server_revisions",
+      "create_mock_server",
+      "update_mock_server",
+      "get_mock_server",
+      "patch_mock_server",
+      "refresh_mock_server",
+      "open_mock_run",
+      "reset_mock_run",
+      "close_mock_run",
+      "list_mock_sign_ins",
+      "expire_mock_sign_in",
+      "end_mock_sign_in",
+      "get_mock_forwarding_policy",
+      "set_mock_forwarding_policy",
+      "get_review_queue",
+      "list_session_notes",
+      "add_session_note",
+      "update_session_note",
+      "remove_session_note",
+      "propose_findings",
+      "list_review_findings",
+      "start_climb",
+      "get_climb",
+      "get_climb_changes",
+      "list_climbs",
+      "submit_climb_round",
+      "stop_climb",
+      "create_report",
+      "get_report",
+      "list_reports",
+      "continue_report",
+      "export_report",
       "list_server_accounts",
       "get_server_account",
       "delete_server_account",
@@ -542,6 +654,14 @@ describe("platform tool registration", () => {
       "list_directory_submission_findings",
       "get_directory_submission_finding",
       "export_directory_submission",
+      "get_publishing_pack",
+      "generate_publishing_pack",
+      "update_publishing_pack",
+      "verify_publishing_pack_video",
+      "save_publishing_pack_revision",
+      "list_publishing_pack_revisions",
+      "compare_publishing_pack",
+      "download_publishing_pack",
       "list_directory_submission_events",
       "record_directory_submission_status",
       "record_directory_submission_snapshot",
@@ -569,6 +689,7 @@ describe("platform tool registration", () => {
       "update_eval_suite",
       "list_eval_suite_revisions",
       "delete_eval_suite",
+      "set_eval_suite_schedule",
       "set_eval_suite_environments",
       "list_eval_cases",
       "get_eval_case",
@@ -593,16 +714,44 @@ describe("platform tool registration", () => {
       "backtest_eval_run",
       "backtest_eval_run_judge",
       "request_eval_run_judge",
+      "build_eval_run_findings",
+      "request_eval_run_insights",
+      "cancel_eval_run_insights",
+      "propose_eval_description_rewrite",
+      "start_eval_description_experiment",
+      "get_eval_description_experiment",
+      "list_eval_github_repos",
+      "connect_eval_github_repo",
+      "list_eval_check_repos",
+      "connect_eval_check_repo",
       "list_project_environments",
       "get_project_environment",
       "resolve_project_environment",
       "ensure_adhoc_environment",
+      "list_sandbox_images",
+      "get_sandbox_image",
+      "list_project_plugins",
+      "get_plugin_version",
+      "list_project_skills",
+      "get_project_skill",
       "list_studies",
       "get_study",
       "list_chat_sessions",
+      "search_sessions",
       "send_chat_message",
+      "drive_chat_session_browser",
+      "observe_chat_session_browser",
       "get_chat_session",
       "get_chat_session_trace",
+      "request_session_export",
+      "get_session_export",
+      "list_export_destinations",
+      "get_export_destination",
+      "delete_export_destination",
+      "test_export_destination",
+      "summarize_recorded_app_actions",
+      "propose_eval_case",
+      "propose_eval_cases",
       "get_capabilities",
       "list_personas",
       "get_persona",
@@ -624,6 +773,14 @@ describe("platform tool registration", () => {
       "list_goal_run_sessions",
       "launch_goal_run",
       "cancel_goal_run",
+      "get_swarm_run",
+      "list_swarm_run_sessions",
+      "get_tool_errors",
+      "plan_swarm_run",
+      "launch_swarm_run",
+      "stop_swarm_run",
+      "resume_swarm_run",
+      "request_swarm_run_judge",
       "list_swarms",
       "get_swarm",
       "create_swarm",
@@ -662,8 +819,12 @@ describe("platform tool registration", () => {
       "update_client",
       "set_client_servers",
       "duplicate_client",
+      "search_registry_directory",
+      "get_registry_directory_server",
+      "list_registry_directory_sources",
       "list_registry_servers",
       "list_registry_connections",
+      "install_registry_directory_server",
       "install_registry_server",
       "uninstall_registry_server",
       "send_feedback",
@@ -679,7 +840,7 @@ describe("platform tool registration", () => {
 
     registerPlatformCatalogTools(
       registrar,
-      fakeToolContext({ bearerToken: "jwt" })
+      fakeToolContext({ bearerToken: "jwt" }),
     );
 
     for (const registration of registrations) {
@@ -691,7 +852,7 @@ describe("platform tool registration", () => {
         : undefined;
       if (view) {
         expect(registration.ui?.resourceUri).toBe(
-          PLATFORM_WIDGET_RESOURCE_URIS[view]
+          PLATFORM_WIDGET_RESOURCE_URIS[view],
         );
         expect(registration.ui?.html).toContain("<html");
         expect(registration.ui?.callback).toBeTypeOf("function");
@@ -703,7 +864,7 @@ describe("platform tool registration", () => {
       }
     }
     expect(Object.keys(PLATFORM_TOOL_WIDGET_VIEWS).sort()).toEqual(
-      Object.keys(WIDGET_TOOLS).sort()
+      Object.keys(WIDGET_TOOLS).sort(),
     );
   });
 
@@ -712,7 +873,7 @@ describe("platform tool registration", () => {
 
     registerPlatformCatalogTools(
       registrar,
-      fakeToolContext({ bearerToken: "jwt" })
+      fakeToolContext({ bearerToken: "jwt" }),
     );
 
     // Spelled out, not read from the worker's tables, so a name that drifts
@@ -745,6 +906,7 @@ describe("platform tool registration", () => {
       "record_directory_submission_snapshot",
       "import_directory_finding",
       "import_directory_submission_test_cases",
+      "request_session_export",
       "send_feedback",
     ]);
     // Writes whose identical repeat answers success on the state the first
@@ -769,9 +931,11 @@ describe("platform tool registration", () => {
       "save_directory_submission_test_plan",
       "import_directory_submission_test_cases",
     ]);
-    const names = new Set(registrations.map((registration) => registration.name));
+    const names = new Set(
+      registrations.map((registration) => registration.name),
+    );
     for (const name of [...ADDITIVE_WRITES, ...IDEMPOTENT_WRITES]) {
-      expect(names, `${name} is not a registered tool`).toContain(name);
+      expect(names.has(name), `${name} is not registered`).toBe(true);
     }
 
     // The ones the directory review named, and the ones the audit moved.
@@ -783,14 +947,20 @@ describe("platform tool registration", () => {
       "run_eval_suite",
       "run_eval_case",
       "launch_goal_run",
+      "launch_swarm_run",
+      "stop_swarm_run",
+      "resume_swarm_run",
       "send_chat_message",
       "update_project",
       "update_project_server",
       "connect_project_server",
       "install_registry_server",
       "request_eval_run_judge",
+      "request_eval_run_insights",
+      "build_eval_run_findings",
       "request_study_insights",
       "request_swarm_run_insights",
+      "cancel_eval_run_insights",
       "cancel_study_insights",
       "cancel_swarm_run_insights",
       "upsert_study_member",
@@ -814,10 +984,21 @@ describe("platform tool registration", () => {
       expect(annotationsOf(name)?.idempotentHint, name).toBe(false);
     }
 
-    for (const name of ["get_me", "list_projects", "get_eval_run", "update_eval_case"]) {
+    for (const name of [
+      "get_me",
+      "list_projects",
+      "get_eval_run",
+      "update_eval_case",
+    ]) {
       expect(annotationsOf(name)?.openWorldHint, name).toBe(false);
     }
-    for (const name of ["list_server_tools", "call_server_tool", "run_eval_case", "publish_study", "send_feedback"]) {
+    for (const name of [
+      "list_server_tools",
+      "call_server_tool",
+      "run_eval_case",
+      "publish_study",
+      "send_feedback",
+    ]) {
       expect(annotationsOf(name)?.openWorldHint, name).toBe(true);
     }
 
@@ -840,7 +1021,9 @@ describe("platform tool registration", () => {
       "update_server_account",
     ]) {
       expect(names.has(name), name).toBe(false);
-      expect(EXCLUDED_FROM_CATALOG[name], name).toMatch(/REST, the SDK and the CLI/);
+      expect(EXCLUDED_FROM_CATALOG[name], name).toMatch(
+        /REST, the SDK and the CLI/,
+      );
     }
 
     // A conformance start costs no MCPJam credits, but the server's saved
@@ -870,7 +1053,7 @@ describe("platform tool registration", () => {
       expect(title, registration.name).toBe(registration.config.title);
       expect(String(title).trim(), registration.name).not.toBe("");
       expect(registration.name.length, registration.name).toBeLessThanOrEqual(
-        64
+        64,
       );
 
       if (hints.readOnlyHint === true) {
@@ -920,7 +1103,7 @@ describe("widget payload tagging", () => {
     const plain = (await runPlatformOperation(
       context,
       listStudiesOperation,
-      {}
+      {},
     )) as ToolResult;
     expect(plain.isError).toBeUndefined();
     expect(plain.structuredContent).not.toHaveProperty("widget");
@@ -935,7 +1118,7 @@ describe("widget payload tagging", () => {
     const ui = platformWidgetUi(
       fakeToolContext({ bearerToken: "jwt" }),
       showServersOperation,
-      "servers"
+      "servers",
     );
 
     const result = (await ui.callback({})) as ToolResult;
@@ -970,7 +1153,7 @@ describe("plugin read tools", () => {
     const result = (await runPlatformOperation(
       fakeToolContext({ bearerToken: "user-jwt" }),
       listProjectPluginsOperation,
-      {}
+      {},
     )) as ToolResult;
 
     expect(result.isError).toBeUndefined();
@@ -1002,7 +1185,7 @@ describe("plugin read tools", () => {
     const result = (await runPlatformOperation(
       fakeToolContext({ bearerToken: "user-jwt" }),
       getPluginVersionOperation,
-      { pluginVersionId: "pv-1" }
+      { pluginVersionId: "pv-1" },
     )) as ToolResult;
 
     expect(result.isError).toBeUndefined();
@@ -1022,12 +1205,12 @@ describe("runPlatformOperation", () => {
     const result = (await runPlatformOperation(
       fakeToolContext({ bearerFailure: { reason: "rejected", status: 401 } }),
       listProjectsOperation,
-      {}
+      {},
     )) as ToolResult;
 
     expect(result.isError).toBe(true);
     expect(result.content[0]?.text).toContain(
-      "rejected this server's guest credentials"
+      "rejected this server's guest credentials",
     );
     expect(result.content[0]?.text).not.toContain("bearer token");
     expect(result.structuredContent).toMatchObject({
@@ -1058,13 +1241,13 @@ describe("runPlatformOperation", () => {
     };
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => Response.json(hugePage))
+      vi.fn(async () => Response.json(hugePage)),
     );
 
     const result = (await runPlatformOperation(
       fakeToolContext({ bearerToken: "user-jwt" }),
       listProjectsOperation,
-      {}
+      {},
     )) as ToolResult;
 
     expect(result.isError).toBeUndefined();
@@ -1074,7 +1257,7 @@ describe("runPlatformOperation", () => {
     // The complete payload survives for widgets/programmatic consumers.
     expect(
       (result.structuredContent as { items: Array<{ description: string }> })
-        .items[0]!.description
+        .items[0]!.description,
     ).toBe(hugeDescription);
   });
 
@@ -1085,7 +1268,7 @@ describe("runPlatformOperation", () => {
     const result = (await runPlatformOperation(
       fakeToolContext({ bearerToken: "user-jwt" }),
       listProjectsOperation,
-      {}
+      {},
     )) as {
       isError?: boolean;
       structuredContent: { items: Array<{ id: string }> };
@@ -1098,8 +1281,8 @@ describe("runPlatformOperation", () => {
     expect(String(target)).toBe("https://staging.example.com/api/v1/projects");
     expect(
       new Headers((init as RequestInit).headers as HeadersInit).get(
-        "authorization"
-      )
+        "authorization",
+      ),
     ).toBe("Bearer user-jwt");
   });
 
@@ -1107,14 +1290,17 @@ describe("runPlatformOperation", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
-        Response.json({ code: "FORBIDDEN", message: "Denied" }, { status: 403 })
-      )
+        Response.json(
+          { code: "FORBIDDEN", message: "Denied" },
+          { status: 403 },
+        ),
+      ),
     );
 
     const result = (await runPlatformOperation(
       fakeToolContext({ bearerToken: "user-jwt" }),
       listProjectsOperation,
-      {}
+      {},
     )) as ToolResult;
 
     expect(result.isError).toBe(true);
@@ -1140,15 +1326,15 @@ describe("runPlatformOperation", () => {
               internal: "not for agents",
             },
           },
-          { status: 403 }
-        )
-      )
+          { status: 403 },
+        ),
+      ),
     );
 
     const result = (await runPlatformOperation(
       fakeToolContext({ bearerToken: "user-jwt" }),
       listProjectsOperation,
-      {}
+      {},
     )) as ToolResult;
 
     expect(result.structuredContent?.error).toEqual({
@@ -1171,15 +1357,15 @@ describe("runPlatformOperation", () => {
               internal: "not for agents",
             },
           },
-          { status: 403 }
-        )
-      )
+          { status: 403 },
+        ),
+      ),
     );
 
     const result = (await runPlatformOperation(
       fakeToolContext({ bearerToken: "user-jwt" }),
       listProjectsOperation,
-      {}
+      {},
     )) as ToolResult;
 
     expect(result.structuredContent?.error).toEqual({
@@ -1198,20 +1384,20 @@ describe("runPlatformOperation", () => {
           {
             status: 500,
             headers: { "x-request-id": "req_0123456789abcdef" },
-          }
-        )
-      )
+          },
+        ),
+      ),
     );
 
     const result = (await runPlatformOperation(
       fakeToolContext({ bearerToken: "user-jwt" }),
       listProjectsOperation,
-      {}
+      {},
     )) as ToolResult;
 
     expect(result.isError).toBe(true);
     expect(result.content[0]?.text).toBe(
-      "INTERNAL_ERROR: Something broke (request id: req_0123456789abcdef)"
+      "INTERNAL_ERROR: Something broke (request id: req_0123456789abcdef)",
     );
     expect(result.structuredContent?.error).toEqual({
       code: "INTERNAL_ERROR",
@@ -1232,23 +1418,61 @@ describe("runPlatformOperation", () => {
               "Retry-After": "30",
               "x-request-id": "req_0123456789abcdef",
             },
-          }
-        )
-      )
+          },
+        ),
+      ),
     );
 
     const result = (await runPlatformOperation(
       fakeToolContext({ bearerToken: "user-jwt" }),
       listProjectsOperation,
-      {}
+      {},
     )) as ToolResult;
 
     expect(result.content[0]?.text).toBe(
-      "RATE_LIMITED: Slow down. (request id: req_0123456789abcdef) Retry after 30s, not sooner."
+      "RATE_LIMITED: Slow down. (request id: req_0123456789abcdef) Retry after 30s, not sooner.",
     );
     expect(
-      (result.structuredContent?.error as { requestId?: string }).requestId
+      (result.structuredContent?.error as { requestId?: string }).requestId,
     ).toBe("req_0123456789abcdef");
+  });
+
+  it("reports a guest mint failure, which never reaches the Platform API", async () => {
+    const onGuestMintFailed = vi.fn();
+    const result = (await runPlatformOperation(
+      { ...fakeToolContext(), onGuestMintFailed },
+      listProjectsOperation,
+      {},
+    )) as ToolResult;
+
+    expect(result.isError).toBe(true);
+    expect(onGuestMintFailed).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the agent by its clientInfo on what it launches, over its user agent", async () => {
+    const seen: Headers[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: unknown, init?: RequestInit) => {
+        seen.push(new Headers(init?.headers));
+        return Response.json({ data: [] });
+      }),
+    );
+    await runPlatformOperation(
+      {
+        ...fakeToolContext({
+          bearerToken: "user-jwt",
+          callerUserAgent: "node",
+        }),
+        callerClientName: "claude-code",
+      },
+      listProjectsOperation,
+      {},
+    );
+    expect(JSON.parse(seen[0]!.get("x-mcpjam-client") ?? "null")).toEqual({
+      kind: "mcp",
+      client: "claude-code",
+    });
   });
 
   it("tells the model when a usage-limit refusal lifts, in both channels", async () => {
@@ -1268,21 +1492,21 @@ describe("runPlatformOperation", () => {
               error: "not forwarded as a refusal field",
             },
           },
-          { status: 429, headers: { "Retry-After": "3600" } }
-        )
-      )
+          { status: 429, headers: { "Retry-After": "3600" } },
+        ),
+      ),
     );
 
     const result = (await runPlatformOperation(
       fakeToolContext({ bearerToken: "user-jwt" }),
       listProjectsOperation,
-      {}
+      {},
     )) as ToolResult;
 
     expect(result.isError).toBe(true);
     expect(result.content[0]?.text).toBe(
       "RATE_LIMITED: MCPJam's daily budget for this feature is used up. " +
-        "Retry after 3600s, not sooner. This is a usage limit: topping up credits does not lift it."
+        "Retry after 3600s, not sooner. This is a usage limit: topping up credits does not lift it.",
     );
     expect(result.structuredContent?.error).toEqual({
       code: "RATE_LIMITED",
@@ -1307,15 +1531,15 @@ describe("runPlatformOperation", () => {
             code: "NOT_FOUND",
             message: "No accessible MCPJam projects were found.",
           },
-          { status: 404 }
-        )
-      )
+          { status: 404 },
+        ),
+      ),
     );
 
     const result = (await runPlatformOperation(
       fakeToolContext({ bearerToken: "user-jwt" }),
       listProjectsOperation,
-      {}
+      {},
     )) as ToolResult;
 
     expect(result.isError).toBe(true);
@@ -1351,7 +1575,7 @@ describe("the permalink envelope", () => {
     const result = (await runPlatformOperation(
       fakeToolContext({ bearerToken: "jwt" }),
       listProjectServersOperation,
-      { project: "Demo" }
+      { project: "Demo" },
     )) as ToolResult;
 
     expect(result.isError).toBeUndefined();
@@ -1380,15 +1604,37 @@ describe("the permalink envelope", () => {
     const result = (await runPlatformOperation(
       fakeToolContext({ bearerToken: "jwt" }),
       listProjectServersOperation,
-      {}
+      {},
     )) as ToolResult;
 
     const text = (result.content?.[0] as { text: string }).text;
     // First, so truncation of a large list cannot cut it.
     expect(text.startsWith("Open Asana: ")).toBe(true);
     expect(text).toContain(
-      "https://staging.example.com/servers/srv_1?project=proj_demo"
+      "https://staging.example.com/servers/srv_1?project=proj_demo",
     );
+  });
+
+  it("keeps a propose_eval_cases page at its size budget under the text cap, links included", async () => {
+    const ids = Array.from({ length: 20 }, (_, i) => `s${i}`);
+    const routes: Record<string, unknown> = { "/projects": PROJECTS_PAGE, "/servers": { items: [] } };
+    for (const id of ids) {
+      const prompt = `${id} ${"x".repeat(3_000)}`;
+      routes[`/chat-sessions/${id}/trace`] = { sessionId: id, projectId: "project-1", turnCount: 1, turns: [], clientActions: [] };
+      routes[`/chat-sessions/${id}`] = {
+        sessionId: id, projectId: "project-1", goalRunId: null, messageCount: 1,
+        messages: [{ index: 0, role: "user", content: [{ type: "text", text: prompt }] }],
+      };
+    }
+    stubPlatformFetch(routes);
+    const result = (await runPlatformOperation(fakeToolContext({ bearerToken: "jwt" }), proposeEvalCasesOperation, { sessionIds: ids })) as ToolResult;
+    const page = result.structuredContent as { nextCursor?: string; cases: unknown[] };
+    expect(page.nextCursor).toBeDefined();
+    expect(page.cases.length).toBeGreaterThan(1);
+    const text = result.content[0]!.text;
+    expect(text.startsWith("Open session: ")).toBe(true);
+    expect(text).not.toContain("…[truncated");
+    expect(text.length).toBeLessThan(24_000);
   });
 
   it("honors a staging app origin rather than the hosted default", async () => {
@@ -1405,14 +1651,14 @@ describe("the permalink envelope", () => {
         appOrigin: "http://localhost:6274",
       }),
       listProjectServersOperation,
-      {}
+      {},
     )) as ToolResult;
 
     const permalinks = (
       result.structuredContent as { permalinks: Array<{ url: string }> }
     ).permalinks;
     expect(permalinks[0]!.url).toBe(
-      "http://localhost:6274/servers/srv_1?project=proj_demo"
+      "http://localhost:6274/servers/srv_1?project=proj_demo",
     );
   });
 });
@@ -1469,7 +1715,7 @@ describe("the worker's declared launcher", () => {
         callerUserAgent: "claude-code/1.2.3",
       }),
       runEvalSuiteOperation,
-      { project: "p1", suite: "s1" } as never
+      { project: "p1", suite: "s1" } as never,
     );
 
     const launch = launchHeaders();
@@ -1487,7 +1733,7 @@ describe("the worker's declared launcher", () => {
     await runPlatformOperation(
       fakeToolContext({ bearerToken: "user-jwt" }),
       runEvalSuiteOperation,
-      { project: "p1", suite: "s1" } as never
+      { project: "p1", suite: "s1" } as never,
     );
 
     const launch = launchHeaders();
@@ -1521,8 +1767,8 @@ describe("the worker's declared launcher", () => {
     expect(parsed.success).toBe(true);
     expect(
       expandComposeModelChoices(parsed.data!.compose!).map(
-        (choice) => choice.selection?.settings?.reasoningEffort
-      )
+        (choice) => choice.selection?.settings?.reasoningEffort,
+      ),
     ).toEqual(["low", "high"]);
   });
 
@@ -1551,15 +1797,15 @@ describe("tool errors carry no unsolicited send_feedback suggestion", () => {
   function failWith(
     status: number,
     body: unknown,
-    headers: Record<string, string> = {}
+    headers: Record<string, string> = {},
   ) {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
         body === undefined
           ? new Response("upstream exploded", { status, headers })
-          : Response.json(body, { status, headers })
-      )
+          : Response.json(body, { status, headers }),
+      ),
     );
   }
 
@@ -1567,7 +1813,7 @@ describe("tool errors carry no unsolicited send_feedback suggestion", () => {
     const result = (await runPlatformOperation(
       fakeToolContext({ bearerToken: "user-jwt" }),
       listProjectsOperation,
-      {}
+      {},
     )) as ToolResult;
     expect(result.isError).toBe(true);
     return result.content[0]!.text;
@@ -1577,10 +1823,10 @@ describe("tool errors carry no unsolicited send_feedback suggestion", () => {
     failWith(
       500,
       { code: "INTERNAL_ERROR", message: "Something broke" },
-      { "x-request-id": "req_0123456789abcdef" }
+      { "x-request-id": "req_0123456789abcdef" },
     );
     expect(await listProjectsText()).toBe(
-      "INTERNAL_ERROR: Something broke (request id: req_0123456789abcdef)"
+      "INTERNAL_ERROR: Something broke (request id: req_0123456789abcdef)",
     );
   });
 
@@ -1590,7 +1836,7 @@ describe("tool errors carry no unsolicited send_feedback suggestion", () => {
       message: "This server does not support tasks.",
     });
     expect(await listProjectsText()).toBe(
-      "FEATURE_NOT_SUPPORTED: This server does not support tasks."
+      "FEATURE_NOT_SUPPORTED: This server does not support tasks.",
     );
   });
 
@@ -1598,18 +1844,18 @@ describe("tool errors carry no unsolicited send_feedback suggestion", () => {
     const { registrar, registrations } = fakeRegistrar();
     registerPlatformCatalogTools(
       registrar,
-      fakeToolContext({ bearerToken: "jwt" })
+      fakeToolContext({ bearerToken: "jwt" }),
     );
     const description = String(
-      registrations.find((registration) => registration.name === "send_feedback")
-        ?.config.description
+      registrations.find(
+        (registration) => registration.name === "send_feedback",
+      )?.config.description,
     );
     expect(description).toContain("SENDS YOUR TEXT TO THE MCPJAM TEAM");
     expect(description).not.toContain("HINT:");
     expect(description).not.toContain("continue with the user's original task");
   });
 });
-
 
 describe("list_models on this surface", () => {
   it("keeps what choosing a model needs and names what it drops", () => {
@@ -1655,12 +1901,131 @@ describe("list_models on this surface", () => {
     ]);
     expect(compact.compacted.omittedFields).toContain("observations");
     expect(JSON.stringify(compact).length).toBeLessThan(
-      JSON.stringify(full).length / 2
+      JSON.stringify(full).length / 2,
     );
   });
 
   it("leaves a payload without items alone", () => {
     const payload = { error: "x" };
     expect(compactModelCatalogForModel(payload)).toBe(payload);
+  });
+});
+
+describe("swarm run launch tools", () => {
+  function registered(name: string): CapturedRegistration {
+    const { registrar, registrations } = fakeRegistrar();
+    registerPlatformCatalogTools(registrar, fakeToolContext());
+    const registration = registrations.find((entry) => entry.name === name);
+    if (!registration) throw new Error(`${name} is not registered`);
+    return registration;
+  }
+
+  type Schema = { safeParse(value: unknown): { success: boolean } };
+
+  it("lists launch_swarm_run with its idempotency key required", () => {
+    const input = registered("launch_swarm_run").config.inputSchema as Schema;
+    const request = { project: "p1", swarmRun: "sr_1" };
+    // A model retries a call it believes failed: without a key the retry
+    // would start a second swarm run.
+    expect(input.safeParse(request).success).toBe(false);
+    expect(input.safeParse({ ...request, idempotencyKey: "k1" }).success).toBe(
+      true,
+    );
+    // The SDK operation itself still takes a launch without one.
+    expect(
+      ALL_OPERATIONS.find(
+        (operation) => operation.name === "launch_swarm_run",
+      )?.inputSchema.safeParse(request).success,
+    ).toBe(true);
+  });
+
+  it("takes a run mode on the eval run tools, from their operations' own input", () => {
+    for (const [name, request] of [
+      ["run_eval_suite", { suite: "s1" }],
+      ["run_eval_case", { suite: "s1", case: "c1" }],
+    ] as const) {
+      const input = registered(name).config.inputSchema as Schema;
+      expect(input.safeParse({ ...request, mode: "frozen" }).success).toBe(
+        true,
+      );
+      expect(input.safeParse({ ...request, mode: "replay" }).success).toBe(
+        false,
+      );
+    }
+  });
+
+  it("lists plan_swarm_run as a closed-world read, and the writes with the spend notice", () => {
+    expect(registered("plan_swarm_run").config.annotations).toMatchObject({
+      readOnlyHint: true,
+      openWorldHint: false,
+    });
+    for (const name of [
+      "launch_swarm_run",
+      "resume_swarm_run",
+      "request_swarm_run_judge",
+    ]) {
+      expect(registered(name).config.description, name).toContain(
+        "COSTS MONEY",
+      );
+    }
+    expect(registered("stop_swarm_run").config.description).not.toContain(
+      "COSTS MONEY",
+    );
+  });
+});
+
+describe("generate_goals searches the product's docs", () => {
+  afterEach(() => vi.useRealTimers());
+
+  /** Generation that answers after `delayMs`, and stops when aborted. */
+  function slowGeneration(delayMs: number, bodies: unknown[]) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (target: unknown, init?: RequestInit) => {
+        if (new URL(String(target)).pathname.endsWith("/projects"))
+          return Response.json(PROJECTS_PAGE);
+        bodies.push(JSON.parse(String(init?.body)));
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(resolve, delayMs);
+          init?.signal?.addEventListener("abort", () => {
+            clearTimeout(timer);
+            reject(init.signal?.reason ?? new Error("aborted"));
+          });
+        });
+        return Response.json({ journeys: [{ goal: "Plan a trip" }] });
+      }),
+    );
+  }
+
+  const run = () =>
+    runPlatformOperation(
+      fakeToolContext({ bearerToken: "user-jwt" }),
+      generateGoalsOperation,
+      { environmentId: "env-1", persona: { name: "Ada", role: "buyer" } },
+    );
+
+  it("sends searchDocs: true and waits past the 30 s client default", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const bodies: unknown[] = [];
+    // The docs search makes generation slower than an ordinary read.
+    slowGeneration(190_000, bodies);
+
+    const pending = run();
+    await vi.advanceTimersByTimeAsync(191_000);
+    const result = (await pending) as ToolResult;
+
+    expect(bodies).toEqual([expect.objectContaining({ searchDocs: true })]);
+    expect(result.isError).toBeUndefined();
+  });
+
+  it("gives up at 200 s", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    slowGeneration(250_000, []);
+
+    const pending = run();
+    await vi.advanceTimersByTimeAsync(201_000);
+    const result = (await pending) as ToolResult;
+
+    expect(result.isError).toBe(true);
   });
 });

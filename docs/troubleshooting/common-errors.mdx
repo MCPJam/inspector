@@ -56,7 +56,9 @@ If all five check out and you still see a failure, copy the full error from the 
 
 The browser's Web Crypto API (`crypto.subtle`) is only available in **secure contexts**, which means HTTPS, or `http://localhost` / `http://127.0.0.1`. If you're hitting Inspector over a non-localhost HTTP URL (for example, a LAN IP like `http://192.168.1.10:6274`), the browser disables `crypto.subtle` and OAuth/PKCE flows fail.
 
-**Fix:** open Inspector at `http://localhost:6274` or `http://127.0.0.1:6274`, or put HTTPS in front of it. The hosted app and the desktop app are unaffected.
+Chrome reports the same failure as `Cannot read properties of undefined (reading 'digest')`.
+
+**Fix:** open Inspector at `http://localhost:6274` or `http://127.0.0.1:6274`; for a remote install, use SSH forwarding. HTTPS in front of Inspector also fixes MCP server OAuth, but not MCPJam account sign-in, which works only at those two addresses or on [app.mcpjam.com](https://app.mcpjam.com). See [Accessing over the network](/installation#accessing-over-the-network). The hosted app and the desktop app are unaffected.
 
 ### Server fails to start or connect
 
@@ -142,14 +144,14 @@ If you see this error and did not intentionally change the server's URL, check t
 
 If a connection fails with a message like:
 
-> "my-server" uses saved credentials that your organization keeps inside MCPJam-hosted connections. Connect it from MCPJam in the browser, or ask an organization admin to change the credential export policy.
+> "my-server" uses saved credentials that your organization keeps inside MCPJam-hosted connections. Connect it from MCPJam in the browser. Ask an organization admin to turn on Allow credential export in Organization settings under Security.
 
-This means your organization has a credential export policy that prevents saved credentials from being used outside MCPJam-hosted connections. Re-authorizing will not help; the policy applies to the credential itself, not to your session.
+This means your organization has turned off **Allow credential export**, so only MCPJam-hosted connections can use its saved credentials. Local apps, the CLI, sandboxes and browser reveals are refused. Re-authorizing will not help; the setting applies to the credential itself, not to your session. Refusals from other places are worded differently but end with the same sentence about **Allow credential export**.
 
 **Solutions:**
 
 - **Connect from MCPJam in the browser**: open the server from [app.mcpjam.com](https://app.mcpjam.com) instead of a local inspector or CLI.
-- **Ask an organization admin to change the policy**: an admin can update the credential export policy in the organization settings to allow credentials to be used from outside hosted connections.
+- **Ask an organization admin to turn on Allow credential export**: organization owners and admins change it under **Organization settings → Security**. Members can open that page to see how it is set.
 
 ### Getting 401 Unauthorized errors
 
@@ -209,9 +211,11 @@ The enable/connect toggle on a server card or detail modal reuses existing crede
 
 ### "MCPJam model limit reached" warning
 
-MCPJam provides free frontier models for chat. When you hit the daily usage limit, the chat surface shows a warning:
+MCPJam provides free frontier models for chat. When a guest (or caller without plan/org facts) hits the daily usage limit, the chat surface shows a warning with the retry window:
 
 > **MCPJam model limit reached.** Add your own API key under LLM Providers in Settings to continue now, or try again in _N_ minutes.
+
+Signed-in organizations instead see the concrete recovery step (for example, upgrading from Free to Pro or buying credits on a paid plan) without a retry window in the error prose; see [Out of MCPJam credits](/troubleshooting/error-codes#out-of-mcpjam-credits) for programmatic `recovery.resetAt` fields.
 
 This is an expected quota state, not an error with your MCP server.
 
@@ -221,7 +225,7 @@ This is an expected quota state, not an error with your MCP server.
 2. Add an API key for any supported provider (OpenAI, Anthropic, Gemini, etc.)
 3. Select that provider's model in the chat model picker
 
-**To wait for the limit to reset:** The warning includes the retry window. Free quota resets daily.
+**To wait for the limit to reset:** For guests, the warning includes the retry window (and `Retry-After` when known). For signed-in Free organizations, free quota resets daily.
 
 ## Desktop app startup failures
 

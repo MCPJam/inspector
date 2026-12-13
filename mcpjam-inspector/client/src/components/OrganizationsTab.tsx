@@ -93,6 +93,7 @@ import {
 } from "@/lib/billing-upsell";
 import { OrganizationAuditLog } from "./organization/OrganizationAuditLog";
 import { OrganizationSharingPolicyCard } from "./organization/OrganizationSharingPolicyCard";
+import { OrganizationSecuritySection } from "./organization/OrganizationSecuritySection";
 import { OrganizationBillingSection } from "./organization/OrganizationBillingSection";
 import { OrganizationCurrentPlanPanel } from "./organization/OrganizationCurrentPlanPanel";
 import { OrganizationMemberRow } from "./organization/OrganizationMemberRow";
@@ -119,6 +120,10 @@ import {
 } from "@/lib/app-navigation";
 import { captureAppSignInReturnPath } from "@/lib/app-signin-return-path";
 import { track } from "@/lib/analytics";
+import {
+  openBillingUrlInNewTab,
+  reserveBillingTab,
+} from "@/lib/billing-portal-tab";
 import {
   beginOrganizationDeletion,
   endOrganizationDeletion,
@@ -602,8 +607,18 @@ export function OrganizationsTab({
 
   const myRole = organization.myRole;
   const hasAccess = myRole === "owner" || myRole === "admin";
+  // Every member may read Security: a member refused under the credential
+  // export policy can see how it is set before asking an admin to change it.
+  const sectionChild =
+    children ??
+    (section === "security" ? (
+      <OrganizationSecuritySection
+        organizationId={organization._id}
+        isAdmin={hasAccess}
+      />
+    ) : undefined);
 
-  if (!hasAccess && !children) {
+  if (!hasAccess && !sectionChild) {
     return <OrganizationAccessRestricted organization={organization} />;
   }
 
@@ -611,7 +626,7 @@ export function OrganizationsTab({
     <OrganizationPage
       organization={organization}
       section={section}
-      children={children}
+      children={sectionChild}
       checkoutIntent={
         checkoutIntent?.organizationId === organization._id
           ? checkoutIntent
@@ -735,7 +750,8 @@ function OrganizationPage({
   const activeSection: OrganizationRouteSection =
     section === "api-keys" ||
     section === "plans" ||
-    section === "data-management"
+    section === "data-management" ||
+    section === "security"
       ? section
       : section === "models"
         ? "models"
@@ -1346,16 +1362,6 @@ function OrganizationPage({
   };
   const handleViewBilling = () => navigateToSection("billing");
 
-  const reserveBillingTab = useCallback((): Window | null => {
-    // Electron rejects blank popup reservations in its main-process window
-    // handler. The eventual Stripe URL is opened through the desktop bridge
-    // instead, after the async request returns.
-    if (window.isElectron) return null;
-    const reserved = window.open("", "_blank");
-    if (reserved) reserved.opener = null;
-    return reserved;
-  }, []);
-
   const openBillingUrl = useCallback(
     async (
       url: string,
@@ -1370,21 +1376,7 @@ function OrganizationPage({
         return true;
       }
 
-      if (window.isElectron) {
-        if (window.electronAPI?.app?.openExternal) {
-          await window.electronAPI.app.openExternal(url);
-        } else {
-          // Older desktop builds do not expose the bridge, but their
-          // main-process window handler still opens safe HTTP(S) URLs in the
-          // system browser.
-          window.open(url, "_blank", "noopener,noreferrer");
-        }
-        return true;
-      }
-
-      if (!reservedTab) return false;
-      reservedTab.location.href = url;
-      return true;
+      return openBillingUrlInNewTab(url, reservedTab);
     },
     [navigateBillingInSameTab],
   );

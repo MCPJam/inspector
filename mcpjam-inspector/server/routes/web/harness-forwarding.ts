@@ -256,6 +256,7 @@ export async function handleNativeForwarding(c: Context): Promise<Response> {
                   serverId,
                   message: forwarded.message,
                   signal,
+                  toolCallTimeoutMs: sealed.toolCallTimeoutMs,
                   respectVisibility:
                     sealed.profile?.respectToolVisibility !== false,
                   settle,
@@ -281,7 +282,14 @@ export async function handleNativeForwarding(c: Context): Promise<Response> {
                   url: String(config.url),
                   serverId,
                   request: c.req.raw,
-                  signal,
+                  signal:
+                    forwarded.message?.method === "tools/call" &&
+                    sealed.toolCallTimeoutMs !== undefined
+                      ? AbortSignal.any([
+                          signal,
+                          AbortSignal.timeout(Math.min(2_147_483_647, Math.ceil(sealed.toolCallTimeoutMs))),
+                        ])
+                      : signal,
                   ...forwarded,
                   trustedHeaders: config.requestInit?.headers,
                   fetch: config.baseFetch!,
@@ -322,8 +330,10 @@ export async function handleNativeForwarding(c: Context): Promise<Response> {
             control,
             operation: {
               invocationKey: randomUUID(),
-              // A session-stable runtime's requests name no tool call.
-              ...(message.method === "tools/call" && !context.session
+              // A session envelope's requests name their call only where the
+              // runtime stamps one (Cursor CLI's name none).
+              ...(message.method === "tools/call" &&
+              (!context.session || context.correlationKey)
                 ? { nativeToolCallId: nativeToolCallId(message.params, context.correlationKey) }
                 : {}),
               turnId: caller.turnId,
@@ -365,7 +375,8 @@ function reportNativeFailure(error: unknown) {
     reportRouteFailure(
       "Native MCP forwarding failed",
       new Error(
-        error instanceof ExecutionControlError ? error.code :
+        error instanceof ExecutionControlError
+          ? [error.code, error.reason].filter(Boolean).join(":") :
         error instanceof Error ? error.name : "Unknown forwarding failure",
       ),
       { source: "web.harness-forwarding", hop: "user_server_hop" },

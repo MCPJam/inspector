@@ -1,6 +1,9 @@
 import { recordDesktopActivity } from "@/lib/desktop-diagnostics";
 import { persistRequestedScopes } from "./requested-scopes";
-import { captureHostedOAuthConnection } from "@/lib/apis/web/oauth-connections";
+import {
+  captureHostedOAuthConnection,
+  notifyOAuthConnectionsChanged,
+} from "@/lib/apis/web/oauth-connections";
 /**
  * Production OAuth implementation using the SDK state-machine runner with trace support.
  */
@@ -40,6 +43,14 @@ import type {
 } from "@mcpjam/sdk/browser";
 import type { HttpServerConfig } from "@mcpjam/sdk/browser";
 import { generateRandomString } from "./pkce";
+import { buildOAuthFlowSummary, rememberOAuthFlowSummary } from "./flow-summary";
+import {
+  httpWarningsForFlow,
+  httpWarningsForResponse,
+  showHttpWarnings,
+  type HttpWarning,
+  type OAuthResponseObserver,
+} from "./http-url-toast";
 import {
   hasIssuerKeyedVersionMarker,
   isIssuerKeyedStore,
@@ -55,8 +66,13 @@ import {
   normalizeImportHostedOAuthTokens,
   type ImportHostedOAuthTokensRequest,
 } from "@/lib/apis/hosted-oauth-import-tokens-api";
-import { fetchOAuthClientSecret } from "@/lib/apis/hosted-oauth-client-secret-api";
 import { tryResolveProjectServer } from "@/lib/apis/web/context";
+import {
+  planTokenExchange,
+  readPinnedSavedSecretTarget,
+  readSavedClientSecret,
+  type TokenExchangePlan,
+} from "./token-exchange-route";
 import { captureServerDetailModalOAuthResume } from "@/lib/server-detail-modal-resume";
 import { captureCurrentReturnPath } from "@/lib/app-navigation";
 import {
@@ -205,6 +221,10 @@ interface OAuthRoutingConfig {
 
 interface StoredOAuthFlowSession {
   version: 1;
+  /** Keep only warning categories across navigation, never redirect URLs. */
+  httpWarnings?: HttpWarning[];
+  /** Set for a saved-secret flow: who redeems its code (never the secret). */
+  tokenExchange?: TokenExchangePlan;
   protocolVersion: OAuthProtocolVersion;
   registrationStrategy: OAuthRegistrationStrategy;
   /**
@@ -366,6 +386,17 @@ function serializeOAuthRequestBody(
   }
 
   return JSON.stringify(body);
+}
+
+function showHttpWarningsForSession(
+  serverUrl: string,
+  session?: StoredOAuthFlowSession
+) {
+  showHttpWarnings(
+    Array.isArray(session?.httpWarnings)
+      ? session.httpWarnings
+      : httpWarningsForFlow({ ...session?.state, serverUrl })
+  );
 }
 
 function saveOAuthFlowSession(
@@ -728,7 +759,11 @@ function assertFinalResponseUrlAllowed(
   }
 }
 
-function createOAuthRequestExecutor(fetchFn: typeof fetch, serverUrl?: string) {
+function createOAuthRequestExecutor(
+  fetchFn: typeof fetch,
+  serverUrl?: string,
+  onResponse?: OAuthResponseObserver
+) {
   return async (request: HttpHistoryEntry["request"]) => {
     let response:
       | {
@@ -765,6 +800,7 @@ function createOAuthRequestExecutor(fetchFn: typeof fetch, serverUrl?: string) {
         body: await parseOAuthResponseBody(directResponse),
         ok: directResponse.ok,
       };
+      onResponse?.(request.url, finalUrl, response.status, response.body);
     } catch (error) {
       if (!shouldRetryMcpRequestViaProxy(request, serverUrl)) {
         throw error;
@@ -1538,6 +1574,13 @@ export interface MCPOAuthOptions {
    * check rejects those servers here too. Off = strict exact issuer match.
    */
   allowPathScopedIssuer?: boolean;
+  /**
+   * Request every scope discovery finds in `scopes_supported` (the protected
+   * resource's, else the authorization server's), in place of a challenge's
+   * scope or `scopes`. Set only for a mock's sign-in, which must cover every
+   * scope the mock declares.
+   */
+  requestEverySupportedScope?: boolean;
   onTraceUpdate?: (trace: OAuthTrace) => void;
   /**
    * Called with the authorization request's `state` right before the browser
@@ -1799,26 +1842,16 @@ async function createHostedOAuthSessionIfNeeded(input: {
   configuredResourceUrl?: string;
   /** Concrete version resolved for this flow before leaving the page. */
   protocolVersion: OAuthProtocolVersion;
+  usesSavedClientSecret?: boolean;
   shouldContinue?: () => boolean;
 }): Promise<string | undefined> {
-  if (!HOSTED_MODE) {
-    return undefined;
-  }
-
+  if (input.usesSavedClientSecret) readPinnedSavedSecretTarget(input);
   const pendingMarker = readHostedOAuthPendingMarker();
   if (
     !pendingMarker?.projectId ||
     !pendingMarker.serverId ||
-    !matchesHostedOAuthServerIdentity(
-      {
-        serverName: pendingMarker.serverName,
-        serverUrl: pendingMarker.serverUrl,
-      },
-      {
-        serverName: input.serverName,
-        serverUrl: input.serverUrl,
-      }
-    )
+    (!input.usesSavedClientSecret &&
+      !matchesHostedOAuthServerIdentity(pendingMarker, input))
   ) {
     return undefined;
   }
@@ -1868,7 +1901,7 @@ async function createHostedOAuthSessionIfNeeded(input: {
       oauthResourceUrl,
       clientInformation: {
         clientId,
-        ...(input.state.clientSecret
+        ...(!input.usesSavedClientSecret && input.state.clientSecret
           ? { clientSecret: input.state.clientSecret }
           : {}),
       },
@@ -1898,7 +1931,8 @@ async function createHostedOAuthSessionIfNeeded(input: {
   if (
     !response.ok ||
     !result?.success ||
-    typeof result.sessionId !== "string"
+    typeof result.sessionId !== "string" ||
+    !result.sessionId
   ) {
     throw new Error(
       result?.error || `OAuth session failed (${response.status})`
@@ -1976,7 +2010,6 @@ export interface MCPOAuthProviderConvexBinding {
   serverId: string;
   oauthResourceUrl?: string;
   kind: "generic" | "registry";
-  hasClientSecret?: boolean;
   registryServerId?: string;
   useRegistryOAuthProxy?: boolean;
 }
@@ -1989,7 +2022,6 @@ export class MCPOAuthProvider implements OAuthClientProvider {
   private customClientSecret?: string;
   private convexBinding?: MCPOAuthProviderConvexBinding;
   private runtimeClientSecret?: string;
-  private storedClientSecretPromise?: Promise<string | undefined>;
 
   constructor(
     serverName: string,
@@ -2021,9 +2053,7 @@ export class MCPOAuthProvider implements OAuthClientProvider {
     // with a secret would tell the server to expect no creds at the token
     // endpoint and the SDK would honor that hint on later exchanges,
     // silently dropping the secret and producing `invalid_client`.
-    const hasSecret = Boolean(
-      this.customClientSecret || this.convexBinding?.hasClientSecret
-    );
+    const hasSecret = Boolean(this.customClientSecret);
     return {
       client_name: `MCPJam - ${this.serverName}`,
       client_uri: "https://github.com/mcpjam/inspector",
@@ -2080,33 +2110,9 @@ export class MCPOAuthProvider implements OAuthClientProvider {
     return value;
   }
 
-  private async loadStoredClientSecret(): Promise<string | undefined> {
-    if (this.customClientSecret) {
-      return this.customClientSecret;
-    }
-    if (this.runtimeClientSecret) {
-      return this.runtimeClientSecret;
-    }
-    if (!this.convexBinding?.hasClientSecret) {
-      return undefined;
-    }
-    if (!this.storedClientSecretPromise) {
-      this.storedClientSecretPromise = fetchOAuthClientSecret({
-        projectId: this.convexBinding.projectId,
-        serverId: this.convexBinding.serverId,
-      })
-        .then((result) => result.clientSecret)
-        .catch((error) => {
-          this.storedClientSecretPromise = undefined;
-          throw error;
-        });
-    }
-    return this.storedClientSecretPromise;
-  }
-
   async clientInformation() {
     const storedClientInformation = this.readStoredClientInformation();
-    const clientSecret = await this.loadStoredClientSecret();
+    const clientSecret = this.customClientSecret || this.runtimeClientSecret;
 
     // If custom client ID is provided, use it
     if (this.customClientId) {
@@ -2496,7 +2502,6 @@ const oauthBindingStorage = {
 function buildConvexBindingForServer(input: {
   serverName: string;
   oauthResourceUrl?: string;
-  hasClientSecret?: boolean;
   registryServerId?: string;
   useRegistryOAuthProxy?: boolean;
 }): MCPOAuthProviderConvexBinding | undefined {
@@ -2506,8 +2511,6 @@ function buildConvexBindingForServer(input: {
   if (resolved) {
     const isRegistry =
       !!input.registryServerId && input.useRegistryOAuthProxy === true;
-    const hasClientSecret =
-      input.hasClientSecret ?? previousBinding?.hasClientSecret;
     const binding: MCPOAuthProviderConvexBinding = {
       projectId: resolved.projectId,
       serverId: resolved.serverId,
@@ -2515,7 +2518,6 @@ function buildConvexBindingForServer(input: {
         ? { oauthResourceUrl: input.oauthResourceUrl }
         : {}),
       kind: isRegistry ? "registry" : "generic",
-      ...(hasClientSecret ? { hasClientSecret: true } : {}),
       ...(isRegistry
         ? {
             registryServerId: input.registryServerId,
@@ -2543,7 +2545,6 @@ function createMCPOAuthProvider(input: {
   serverUrl: string;
   clientId?: string;
   clientSecret?: string;
-  hasClientSecret?: boolean;
   oauthConfig: {
     resourceUrl?: string;
     registryServerId?: string;
@@ -2558,7 +2559,6 @@ function createMCPOAuthProvider(input: {
     buildConvexBindingForServer({
       serverName: input.serverName,
       oauthResourceUrl: input.oauthConfig.resourceUrl,
-      hasClientSecret: input.clientSecret ? true : input.hasClientSecret,
       registryServerId: input.oauthConfig.registryServerId,
       useRegistryOAuthProxy: input.oauthConfig.useRegistryOAuthProxy,
     }),
@@ -2772,12 +2772,21 @@ export async function initiateOAuth(
     );
 
   try {
+    // A local flow with an explicitly supplied secret and no project can
+    // still run locally. Saved project secrets never enter the provider.
+    const pendingProject = !HOSTED_MODE ? readHostedOAuthPendingMarker() : null;
+    const usesSavedClientSecret =
+      !HOSTED_MODE &&
+      options.hasClientSecret === true &&
+      (!options.clientSecret ||
+        (pendingProject?.surface === "project" &&
+          pendingProject.serverName === options.serverName &&
+          pendingProject.serverUrl === options.serverUrl));
     const provider = createMCPOAuthProvider({
       serverName: options.serverName,
       serverUrl: options.serverUrl,
       clientId: options.clientId,
-      clientSecret: options.clientSecret,
-      hasClientSecret: options.hasClientSecret,
+      clientSecret: usesSavedClientSecret ? undefined : options.clientSecret,
       oauthConfig: {
         resourceUrl: options.resourceUrl,
         registryServerId: options.registryServerId,
@@ -2809,10 +2818,36 @@ export async function initiateOAuth(
     }
     const protocolVersion = authorizationPlan.protocolVersion;
     const registrationStrategy = authorizationPlan.registrationStrategy;
+    // A full-page redirect would hide a toast. Collect discoveries until
+    // the callback returns, or show them here if the flow stays on this page.
+    const observed = new Set<HttpWarning>();
     const requestExecutor = createOAuthRequestExecutor(
       fetchFn,
-      options.serverUrl
+      options.serverUrl,
+      (url, finalUrl, status, body) => {
+        const warnings = httpWarningsForResponse(
+          getState().currentStep,
+          url,
+          finalUrl,
+          status,
+          body
+        );
+        for (const warning of warnings) observed.add(warning);
+      }
     );
+    const collectWarnings = (flow: OAuthFlowState) => {
+      const fallback = flow.infoLogs?.some(
+        (log) => log.id === "fallback-endpoints"
+      );
+      const warnings = httpWarningsForFlow({
+        ...flow,
+        serverUrl: options.serverUrl,
+        authorizationServerMetadata: fallback
+          ? undefined
+          : flow.authorizationServerMetadata,
+      });
+      return [...new Set([...warnings, ...observed])];
+    };
 
     // Store server URL for callback recovery
     localStorage.setItem(
@@ -2904,6 +2939,9 @@ export async function initiateOAuth(
       },
       clientIdMetadataUrl: DEFAULT_MCPJAM_CLIENT_ID_METADATA_URL,
       customScopes: requestedScope,
+      ...(options.requestEverySupportedScope
+        ? { emulation: { scopeRequest: { mode: "all-supported" } } }
+        : {}),
       customHeaders: options.customHeaders,
       // SEP-2350 step-up: honor a caller-supplied (same-origin validated)
       // protected-resource-metadata URL from the challenge instead of deriving
@@ -2954,21 +2992,36 @@ export async function initiateOAuth(
             | { issuer?: unknown }
             | undefined
         );
-        await createHostedOAuthSessionIfNeeded({
+        const tokenExchange = await planTokenExchange({
+          usesSavedSecret: usesSavedClientSecret,
           serverName: options.serverName,
           serverUrl: options.serverUrl,
-          redirectUrl: provider.redirectUrl,
-          state: getState(),
-          authorizationUrl: redirectedAuthorizationUrl,
-          configuredResourceUrl: oauthResourceUrl,
-          protocolVersion,
-          shouldContinue: control?.shouldContinue,
+          tokenEndpoint:
+            getState().authorizationServerMetadata?.token_endpoint ??
+            getState().authorizationServerUrl ??
+            options.serverUrl,
         });
+        assertCurrent();
+        if (tokenExchange.route === "backend") {
+          await createHostedOAuthSessionIfNeeded({
+            serverName: options.serverName,
+            serverUrl: options.serverUrl,
+            redirectUrl: provider.redirectUrl,
+            state: getState(),
+            authorizationUrl: redirectedAuthorizationUrl,
+            configuredResourceUrl: oauthResourceUrl,
+            protocolVersion,
+            usesSavedClientSecret,
+            shouldContinue: control?.shouldContinue,
+          });
+        }
         assertCurrent();
         await persistOAuthStateArtifacts(provider, getState());
         assertCurrent();
         saveOAuthFlowSession(options.serverName, {
           version: 1,
+          httpWarnings: collectWarnings(getState()),
+          ...(tokenExchange.savedSecretTarget ? { tokenExchange } : {}),
           protocolVersion,
           registrationStrategy,
           allowPathScopedIssuer: options.allowPathScopedIssuer,
@@ -2993,6 +3046,9 @@ export async function initiateOAuth(
     });
 
     const trace = emitTraceFromState(flowResult.state);
+    if (!flowResult.redirected && (control?.shouldContinue?.() ?? true)) {
+      showHttpWarnings(collectWarnings(flowResult.state));
+    }
 
     if (flowResult.error) {
       return {
@@ -3414,11 +3470,13 @@ export async function completeHostedOAuthCallback(
       : mergeHostedCallbackTrace(result.oauthTrace);
     publishOAuthTraceUpdate(serverName, mergedTrace, options.onTraceUpdate);
     clearOAuthFlowSession(serverName);
+    showHttpWarningsForSession(serverUrl, storedSession);
     const completedProtocolVersion =
       result.protocolVersion ??
       storedSession?.protocolVersion ??
       storedOAuthConfig.protocolVersion;
 
+    if (context.surface === "project") notifyOAuthConnectionsChanged();
     void captureHostedOAuthConnection(
       context.projectId,
       context.serverId,
@@ -3663,18 +3721,17 @@ export async function handleOAuthCallback(
     const storedClientInfo = readStoredClientInformation(serverName);
     const customClientId = storedClientInfo.client_id;
 
-    const provider = createMCPOAuthProvider({
-      serverName,
-      serverUrl,
-      clientId: customClientId,
-      oauthConfig,
-      assertProjectAccess: options.assertProjectAccess,
-    });
     const fetchFn = createOAuthFetchInterceptor(oauthConfig, undefined);
     const requestExecutor = createOAuthRequestExecutor(fetchFn, serverUrl);
     const storedSession = loadOAuthFlowSession(serverName);
     previousTrace = loadOAuthTraceFromSession(serverName);
     clearOAuthTraceSession(serverName);
+
+    if (storedSession?.tokenExchange?.route === "backend") {
+      throw new Error(
+        "Could not restore OAuth sign-in. Return to the server and reconnect."
+      );
+    }
 
     if (storedSession) {
       // 2R-iss: validate CSRF `state` + RFC 9207 `iss` before redeeming the
@@ -3696,6 +3753,20 @@ export async function handleOAuthCallback(
         localStorage.removeItem(OAUTH_PENDING_STORAGE_KEY);
         return { success: false, error: security.error, serverName };
       }
+      showHttpWarningsForSession(serverUrl, storedSession);
+      // A browser exchange with the project's saved secret reads it now, for
+      // this exchange only, after the callback has proven it is this flow's.
+      const savedSecretTarget = storedSession.tokenExchange?.savedSecretTarget;
+      const provider = createMCPOAuthProvider({
+        serverName,
+        serverUrl,
+        clientId: customClientId,
+        ...(savedSecretTarget
+          ? { clientSecret: await readSavedClientSecret(savedSecretTarget) }
+          : {}),
+        oauthConfig,
+        assertProjectAccess: options.assertProjectAccess,
+      });
       let state = cloneFlowState(storedSession.state);
       // Applied AFTER the trace merge below: the flow-state trace carries its
       // own `received_authorization_code` step, which would overwrite anything
@@ -3835,6 +3906,16 @@ export async function handleOAuthCallback(
       localStorage.removeItem(`mcp-verifier-${serverName}`);
       localStorage.removeItem(`mcp-oauth-issued-state-${serverName}`);
       localStorage.removeItem(OAUTH_PENDING_STORAGE_KEY);
+      // Sent with this server's next connect (`takeOAuthFlowSummary`).
+      rememberOAuthFlowSummary(
+        serverName,
+        buildOAuthFlowSummary({
+          state: flowResult.state,
+          protocolVersion: storedSession.protocolVersion,
+          registrationStrategy: storedSession.registrationStrategy,
+          callbackIss: options.callbackIss,
+        })
+      );
       return {
         success: true,
         serverConfig: createServerConfig(

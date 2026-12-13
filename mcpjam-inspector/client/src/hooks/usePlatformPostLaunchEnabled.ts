@@ -1,4 +1,4 @@
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 
 export const PLATFORM_POST_LAUNCH_FEATURE_FLAG = "platform-post-launch";
 

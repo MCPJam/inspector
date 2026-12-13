@@ -34,9 +34,7 @@ describe("SwarmsTabHeader", () => {
     expect(onViewModeChange).toHaveBeenCalledWith("journeys");
   });
 
-  // BB-236: the headline is one line for the whole surface, so it holds on
-  // Personas and Sessions too, not just the Overview it pitches.
-  it.each(VIEW_OPTIONS)("renders the headline on $label", ({ value }) => {
+  it.each(VIEW_OPTIONS)("keeps the divider and shows the tagline only on Overview ($label)", ({ value }) => {
     render(
       <SwarmsTabHeader
         projectId="proj-1"
@@ -48,10 +46,10 @@ describe("SwarmsTabHeader", () => {
     );
 
     const header = screen.getByTestId("swarms-tab-header-chrome");
-    expect(
-      within(header).getByText(
-        "No recruiting, no scheduling, no setup. Agents find what breaks in every client.",
-      ),
-    ).toBeTruthy();
+    const tagline = within(header).queryByText(
+      "Design synthetic testing agents with unique personas and goals, then run automated user journeys to see how users actually interact with your MCP server.",
+    );
+    expect(Boolean(tagline)).toBe(value === "overview");
+    expect(header).toHaveClass("border-b");
   });
 });

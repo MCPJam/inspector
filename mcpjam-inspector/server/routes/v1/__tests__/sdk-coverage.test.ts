@@ -101,6 +101,9 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
   "post /feedback": "sendFeedback",
   "get /models": "listModels",
   "get /organizations": "listOrganizations",
+  "get /me/features": "getMyFeatures",
+  "get /report-preferences": "getReportPreferences",
+  "patch /report-preferences": "updateReportPreferences",
   "get /chat-sessions": "listChatSessions",
 
   // Registry (directory + curated cards)
@@ -134,6 +137,34 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
   "get /projects/{projectId}/server-groups": "listServerGroups",
   "post /projects/{projectId}/server-groups": "createServerGroup",
   "get /projects/{projectId}/servers/{serverId}": "getProjectServer",
+  "post /projects/{projectId}/mock-servers": "createMockServer",
+  "post /projects/{projectId}/mock-servers/{mockId}/versions": "saveMockServerVersion",
+  "get /projects/{projectId}/mock-servers/{mockId}": "getMockServer",
+  "patch /projects/{projectId}/mock-servers/{mockId}": "patchMockServer",
+  "post /projects/{projectId}/mock-servers/{mockId}/refresh": "refreshMockServer",
+  "post /projects/{projectId}/mock-servers/{mockId}/runs": "openMockRun",
+  "post /projects/{projectId}/mock-servers/{mockId}/runs/{runId}/reset": "resetMockRun",
+  "post /projects/{projectId}/mock-servers/{mockId}/runs/{runId}/close": "closeMockRun",
+  "get /projects/{projectId}/mock-servers/{mockId}/sign-ins": "listMockSignIns",
+  "post /projects/{projectId}/mock-servers/{mockId}/sign-ins/{signInId}/expire": "expireMockSignIn",
+  "post /projects/{projectId}/mock-servers/{mockId}/sign-ins/{signInId}/end": "endMockSignIn",
+  "get /projects/{projectId}/mock-servers/{mockId}/forwarding-policy": "getMockForwardingPolicy",
+  "get /projects/{projectId}/mock-forwarding-policy": "getMockForwardingPolicy",
+  "put /projects/{projectId}/mock-forwarding-policy": "setMockForwardingPolicy",
+  "get /projects/{projectId}/eval-runs/{runId}/review-queue": "getReviewQueue",
+  "get /projects/{projectId}/session-notes": "listSessionNotes",
+  "post /projects/{projectId}/session-notes": "addSessionNote",
+  "patch /projects/{projectId}/session-notes/{noteId}": "updateSessionNote",
+  "delete /projects/{projectId}/session-notes/{noteId}": "removeSessionNote",
+  "post /projects/{projectId}/eval-runs/{runId}/review-findings": "proposeReviewFindings",
+  "get /projects/{projectId}/review-findings": "listReviewFindings",
+  "post /projects/{projectId}/climbs": "startClimb",
+  "get /projects/{projectId}/climbs": "listClimbs",
+  "get /projects/{projectId}/climbs/{climbId}": "getClimb",
+  "get /projects/{projectId}/climbs/{climbId}/changes": "getClimbChanges",
+  "post /projects/{projectId}/climbs/{climbId}/stop": "stopClimb",
+  "post /projects/{projectId}/climbs/{climbId}/rounds": "submitClimbRound",
+  "post /projects/{projectId}/reports/{reportId}/export": "exportReport",
   "get /projects/{projectId}/servers/{serverId}/revisions":
     "listServerRevisions",
   "get /projects/{projectId}/servers/{serverId}/revisions/{revisionNumber}":
@@ -244,6 +275,23 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
     "importDirectorySubmissionTestCases",
   "get /projects/{projectId}/directory-submissions/{submissionId}/evals/export":
     "exportDirectorySubmissionTestCases",
+
+  "get /projects/{projectId}/directory-submissions/{submissionId}/packs":
+    "getPublishingPack",
+  "post /projects/{projectId}/directory-submissions/{submissionId}/packs/generate":
+    "generatePublishingPack",
+  "patch /projects/{projectId}/directory-submissions/{submissionId}/packs":
+    "updatePublishingPack",
+  "post /projects/{projectId}/directory-submissions/{submissionId}/packs/verify-video":
+    "verifyPublishingPackVideo",
+  "post /projects/{projectId}/directory-submissions/{submissionId}/packs/revisions":
+    "savePublishingPackRevision",
+  "get /projects/{projectId}/directory-submissions/{submissionId}/packs/revisions":
+    "listPublishingPackRevisions",
+  "get /projects/{projectId}/directory-submissions/{submissionId}/packs/compare":
+    "comparePublishingPack",
+  "get /projects/{projectId}/directory-submissions/{submissionId}/packs/revisions/{number}/download":
+    "downloadPublishingPack",
 
   // Persisted conformance runs
   "post /projects/{projectId}/servers/{serverId}/conformance-runs":
@@ -485,8 +533,20 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
     "dismissSwarmFinding",
   "post /projects/{projectId}/journey-findings/{findingId}/undismiss":
     "undismissSwarmFinding",
+  // Evaluation reports (beta).
+  "get /report-event-status": "getReportEventStatus",
+  "post /projects/{projectId}/reports/{reportId}/event-subscriptions": "subscribeReportEvents",
+  "post /projects/{projectId}/reports/{reportId}/event-subscriptions/unsubscribe": "unsubscribeReportEvents",
+  "post /projects/{projectId}/reports": "createReport",
+  "get /projects/{projectId}/reports": "listReports",
+  "get /projects/{projectId}/reports/{reportId}": "getReport",
+  "post /projects/{projectId}/reports/{reportId}/continue": "continueReport",
   "post /projects/{projectId}/eval-runs/{runId}/insights":
     "requestEvalRunInsights",
+  "delete /projects/{projectId}/eval-runs/{runId}/insights":
+    "cancelEvalRunInsights",
+  "post /projects/{projectId}/eval-runs/{runId}/findings/build":
+    "buildEvalRunFindings",
   "post /projects/{projectId}/eval-runs/{runId}/backtest": "backtestEvalRun",
   "post /projects/{projectId}/eval-runs/{runId}/judge/backtest":
     "backtestEvalRunJudge",
@@ -500,6 +560,19 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
     "requestSwarmRunInsights",
   "delete /projects/{projectId}/swarm-runs/{swarmRunId}/insights":
     "cancelSwarmRunInsights",
+  // One swarm run, and its sessions across its goal runs.
+  "get /projects/{projectId}/swarm-runs/{swarmRunId}": "getSwarmRun",
+  "get /projects/{projectId}/swarm-runs/{swarmRunId}/sessions":
+    "listSwarmRunSessions",
+  "get /projects/{projectId}/tool-errors": "getToolErrors",
+  // Launching, planning, stopping and resuming a whole swarm run.
+  "post /projects/{projectId}/swarm-runs": "launchSwarmRun",
+  "post /projects/{projectId}/swarm-runs/plan": "planSwarmRun",
+  "post /projects/{projectId}/swarm-runs/{swarmRunId}/stop": "stopSwarmRun",
+  "post /projects/{projectId}/swarm-runs/{swarmRunId}/resume":
+    "resumeSwarmRun",
+  "post /projects/{projectId}/swarm-runs/{swarmRunId}/judge":
+    "requestSwarmRunJudge",
   // The DEPRECATED `/waves` aliases, each on its own client method calling
   // its own old route.
   "get /projects/{projectId}/waves/{waveId}/insights": "getWaveInsights",
@@ -573,8 +646,28 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
 
   // Agent Playground
   "post /chat-sessions/messages": "sendChatMessage",
+  "get /chat-sessions/turns/{turnId}/approvals": "getChatTurnApprovals",
+  "post /chat-sessions/turns/{turnId}/approvals": "respondToChatTurnApproval",
+  "get /chat-sessions/turns/{turnId}/inputs": "getChatTurnInputs",
+  "post /chat-sessions/turns/{turnId}/inputs": "respondToChatTurnInput",
   "get /chat-sessions/{sessionId}": "getChatSession",
   "get /chat-sessions/{sessionId}/trace": "getChatSessionTrace",
+  // Session exports
+  "post /projects/{projectId}/session-exports": "requestSessionExport",
+  "get /projects/{projectId}/session-exports/{exportId}": "getSessionExport",
+  // Export destinations: an organization's own bucket for session exports.
+  "get /organizations/{organizationId}/export-destinations":
+    "listExportDestinations",
+  "post /organizations/{organizationId}/export-destinations":
+    "createExportDestination",
+  "get /organizations/{organizationId}/export-destinations/{destinationId}":
+    "getExportDestination",
+  "patch /organizations/{organizationId}/export-destinations/{destinationId}":
+    "updateExportDestination",
+  "delete /organizations/{organizationId}/export-destinations/{destinationId}":
+    "deleteExportDestination",
+  "post /organizations/{organizationId}/export-destinations/{destinationId}/test":
+    "testExportDestination",
 
   // Tunnels
   "post /projects/{projectId}/tunnels": "createTunnel",
@@ -673,6 +766,22 @@ const EXCLUDED_FROM_SDK: Readonly<Record<string, string>> = {
     "Share member upsert stays REST-only for now.",
   "delete /projects/{projectId}/shares/{resourceType}/{resourceId}/members/{memberIdOrEmail}":
     "Share member removal stays REST-only for now.",
+  "post /projects/{projectId}/otlp/v1/traces":
+    "OTLP/HTTP trace receiver for an MCP server's OpenTelemetry exporter, authenticated by a producer credential rather than a user; exporters speak OTLP, not this client.",
+  "get /projects/{projectId}/production/counts":
+    "Production traffic review counts for the PT-1 pilot behind production-traffic-enabled; a client method follows the dashboard decision.",
+  "get /projects/{projectId}/production/calls":
+    "Production traffic call list with review reasons for the PT-1 pilot; its client method is designed with the dashboard and case creation.",
+  "get /projects/{projectId}/production/credentials":
+    "Lists a project's producer credentials for its admins during the PT-1 pilot; credential management stays REST-only until the settings UI.",
+  "post /projects/{projectId}/production/credentials":
+    "Issues a producer credential whose token is shown once; an admin action kept off the agent surfaces so no tool output ever carries the token.",
+  "post /projects/{projectId}/production/credentials/{credentialId}/rotate":
+    "Rotates a producer credential with an overlap window; like issuing, it returns a token once and stays an admin REST action.",
+  "delete /projects/{projectId}/production/credentials/{credentialId}":
+    "Revokes a producer credential so the next OTLP batch is refused; an exposure-reducing admin action with no SDK caller yet.",
+  "put /projects/{projectId}/production/ingest":
+    "Turns a project's production traffic ingest on or off for the PT-1 pilot; the project setting moves into the dashboard's settings later.",
 };
 
 describe("/api/v1 -> SDK coverage", () => {

@@ -1,6 +1,13 @@
 import type { AuthInfo } from "@modelcontextprotocol/server";
 import type { JWTPayload } from "jose";
+import { handleHostedReports, reportHost } from "./reports/hosted.js";
 import { handleMcpRequest } from "./server.js";
+import {
+  clientProperties,
+  createWorkerAnalytics,
+  readMcpRequestFacts,
+  recordMcpRequest,
+} from "./analytics.js";
 import {
   GUEST_ISSUER,
   OAUTH_DISCOVERY_HEADERS,
@@ -145,16 +152,23 @@ function warnGuestMintMisconfiguredOnce(): void {
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(
+    request: Request,
+    env: Env,
+    ctx: ExecutionContext
+  ): Promise<Response> {
     const url = new URL(request.url);
     const origin = url.origin;
+    const host = reportHost(origin, env.REPORTS_ORIGIN);
+    if (host === "disabled") return new Response("Reports is unavailable on this deployment.", { status: 404 });
+    const challenge = host === "reports" ? env.REPORTS_OPENAI_APPS_CHALLENGE : env.OPENAI_APPS_CHALLENGE;
 
     if (
       request.method === "GET" &&
       url.pathname === "/.well-known/openai-apps-challenge" &&
-      env.OPENAI_APPS_CHALLENGE
+      challenge
     ) {
-      return new Response(env.OPENAI_APPS_CHALLENGE, {
+      return new Response(challenge, {
         headers: { "content-type": "text/plain; charset=utf-8" },
       });
     }
@@ -234,7 +248,8 @@ export default {
         });
       }
 
-      const guestAccess = resolveGuestAccess(env.MCPJAM_GUEST_ACCESS);
+      const guestAccess = host === "reports" ? "off" : resolveGuestAccess(env.MCPJAM_GUEST_ACCESS);
+      const analytics = createWorkerAnalytics(env, ctx);
 
       // Guest tokens verify only under `mixed`, and only when a guest JWKS URL
       // is configured. Otherwise the guest issuer is absent from the
@@ -258,6 +273,9 @@ export default {
       // Pass-through auth: the v2 handler verifies nothing itself, so this
       // stays the single place a bearer is checked. `authInfo` left undefined
       // means anonymous, which only `servesAnonymous` allows.
+      // Read once, from a clone, before the response can leave: the Workers
+      // runtime refuses a body read after it has.
+      const facts = await readMcpRequestFacts(request);
       let authInfo: AuthInfo | undefined;
       if (request.headers.has("authorization") || !servesAnonymous) {
         // A presented bearer must verify (AuthKit, or guest under `mixed`); a
@@ -266,23 +284,52 @@ export default {
         // whose `WWW-Authenticate` points MCP clients at OAuth.
         const result = await verifyBearerToken(
           request,
-          { clientId, authkitDomain: env.AUTHKIT_DOMAIN, guest },
+          { clientId, authkitDomain: env.AUTHKIT_DOMAIN, guest, requireResourceAudience: host === "reports" },
           origin,
         );
-        if (!result.ok) return withMcpCors(result.response);
+        if (!result.ok) {
+          // A missing token is the OAuth challenge every new client gets, and
+          // an expired one is a routine refresh; neither is a failure. Only a
+          // presented token that did not verify for another reason counts.
+          if (request.headers.has("authorization") && !result.expired) {
+            analytics.capture("mcp_request_rejected", undefined, {
+              ...clientProperties(facts, request.headers.get("user-agent")),
+              reason: "invalid_token",
+            });
+          }
+          return withMcpCors(result.response);
+        }
         authInfo = toAuthInfo(result.verified, clientId);
       }
 
-      // No `parsedBody`: nothing above reads the request body, so there is no
-      // first read to hand the handler — let it read the raw request. The
+      const caller = recordMcpRequest(
+        analytics,
+        facts,
+        request,
+        authInfo?.extra?.claims as { sub?: unknown; iss?: unknown } | undefined,
+        GUEST_ISSUER
+      );
+
+      if (host === "reports") {
+        if (!authInfo) return new Response("Sign in to use Reports.", { status: 401 });
+        return withMcpCors(await handleHostedReports(request, env, authInfo, caller.clientName));
+      }
+
+      // No `parsedBody`: the analytics read above used a clone, so the handler
+      // still reads the raw request itself. The
       // handler does no path routing of its own, so `/mcp/...` is served too.
       return withMcpCors(
-        await handleMcpRequest(request, env, authInfo ? { authInfo } : undefined),
+        await handleMcpRequest(
+          request,
+          env,
+          authInfo ? { authInfo } : undefined,
+          caller
+        ),
       );
     }
 
     if (url.pathname === "/" && request.method === "GET") {
-      return new Response(LANDING_PAGE, {
+      return new Response(host === "reports" ? "<!doctype html><title>MCPJam Reports</title><h1>MCPJam Reports</h1><p>Connect your MCP client to <code>/mcp</code> and sign in to review your evaluations.</p>" : LANDING_PAGE, {
         headers: { "content-type": "text/html; charset=utf-8" },
       });
     }
