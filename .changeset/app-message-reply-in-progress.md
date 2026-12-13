@@ -2,4 +2,4 @@
 "@mcpjam/inspector": patch
 ---
 
-Queue App messages sent during a reply and send them automatically when the reply finishes.
+Queue App sends and new-chat drafts while a reply is in progress. When it finishes, send the queued message or open an editable draft in a new chat.

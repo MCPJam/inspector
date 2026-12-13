@@ -5,10 +5,16 @@ import type { PluginMessageIntent } from "@/shared/plugin-message";
 
 type Target = "active" | "new";
 
-type PendingMessage = {
+type Mode = "send" | "draft";
+
+type QueuedMessage = {
   intent: PluginMessageIntent;
   target: Target;
+  mode: Mode;
   isLive: () => boolean;
+};
+
+type PendingMessage = QueuedMessage & {
   dismiss: () => void;
   finish: (error?: unknown) => void;
 };
@@ -17,6 +23,7 @@ type Dispatch = (
   intent: PluginMessageIntent,
   target: Target,
   isLive: () => boolean,
+  mode: Mode,
 ) => Promise<boolean>;
 
 export function useQueuedPluginMessage() {
@@ -32,7 +39,11 @@ export function useQueuedPluginMessage() {
   const cancel = useCallback(
     (item: PendingMessage, code: string) => {
       if (!take(item)) return;
-      toast.info("Your queued App message was canceled.");
+      toast.info(
+        item.mode === "draft"
+          ? "Your queued App draft was canceled."
+          : "Your queued App message was canceled.",
+      );
       item.finish({ code });
     },
     [take],
@@ -43,21 +54,17 @@ export function useQueuedPluginMessage() {
   }, [cancel]);
 
   const enqueue = useCallback(
-    (
-      intent: PluginMessageIntent,
-      target: Target,
-      isLive: () => boolean,
-      signal?: AbortSignal,
-    ) => {
-      if (signal?.aborted || !isLive()) return false;
-      const id = toast.info("Your message will be sent after the current reply.", {
-        duration: Infinity,
-      });
+    (message: QueuedMessage, signal?: AbortSignal) => {
+      if (signal?.aborted || !message.isLive()) return false;
+      const id = toast.info(
+        message.mode === "draft"
+          ? "Your draft will open in a new chat after the current reply."
+          : "Your message will be sent after the current reply.",
+        { duration: Infinity },
+      );
       const applied = new Promise<unknown>((finish) => {
         const item: PendingMessage = {
-          intent,
-          target,
-          isLive,
+          ...message,
           dismiss: () => {
             signal?.removeEventListener("abort", onAbort);
             toast.dismiss(id);
@@ -85,12 +92,14 @@ export function useQueuedPluginMessage() {
 
       const failed = (error: unknown) => {
         toast.error(
-          "Couldn't send your queued App message. Try sending it again.",
+          item.mode === "draft"
+            ? "Couldn't open your queued App draft. Try opening it again."
+            : "Couldn't send your queued App message. Try sending it again.",
         );
         item.finish(error ?? { code: "refused" });
       };
-      void dispatch(item.intent, item.target, item.isLive).then((sent) => {
-        if (sent) item.finish();
+      void dispatch(item.intent, item.target, item.isLive, item.mode).then((applied) => {
+        if (applied) item.finish();
         else failed({ code: "refused" });
       }, failed);
     },

@@ -53,7 +53,9 @@ export function usePluginMessage(
       if (intent.preparationToken) return false;
       if (mode.send && mode.target === "new" && !current.current.prepareNew)
         return false;
-      if (mode.send && hasPending()) {
+      const canQueue = mode.send || mode.target === "new";
+      const dispatchMode = mode.send ? "send" : "draft";
+      if (canQueue && hasPending()) {
         if (signal?.aborted || !requireLive()) return false;
         throw Object.assign(
           new Error("An App message is already queued for this chat."),
@@ -61,17 +63,23 @@ export function usePluginMessage(
         );
       }
       const queue = current.current.queue;
-      if (mode.send && queue?.readReply() === "busy") {
-        if (queue.blocked || (mode.target === "new" && !current.current.newChat))
-          return false;
+      if (canQueue && queue?.readReply() === "busy") {
+        const start = current.current;
+        // Drafts need an editable composer. Send readiness is checked only
+        // for sends, and the new-chat draft's streaming block clears on drain.
+        const blocked = mode.send ? queue.blocked : start.draftBlocked || !start.draft;
+        if (blocked || (mode.target === "new" && !start.newChat)) return false;
         const source = queue.captureSource?.(signal);
         return enqueue(
-          intent,
-          mode.target,
-          () =>
-            current.current.queue?.scope === queue.scope &&
-            requireLive() &&
-            (source?.() ?? true),
+          {
+            intent,
+            target: mode.target,
+            mode: dispatchMode,
+            isLive: () =>
+              current.current.queue?.scope === queue.scope &&
+              requireLive() &&
+              (source?.() ?? true),
+          },
           signal,
         );
       }
@@ -79,7 +87,7 @@ export function usePluginMessage(
         intent,
         mode.target,
         requireLive,
-        mode.send ? "send" : "draft",
+        dispatchMode,
       );
     },
     [action.dispatch, enqueue, hasPending],

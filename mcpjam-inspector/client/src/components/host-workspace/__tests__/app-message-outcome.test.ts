@@ -88,17 +88,22 @@ describe("App message outcomes", () => {
   });
 });
 
-describe("queued App sends", () => {
+describe("queued App messages and drafts", () => {
   const scope = "original";
   type Chat = {
     reply: AppMessageReplyState;
     threadId: string;
     scope: string;
     blocked?: boolean;
+    draftBlocked?: boolean;
   };
   const busy: Chat = { reply: "busy", threadId: "thread", scope };
   const ready: Chat = { ...busy, reply: "ready" };
   const targetNew = { ...params, _meta: { "openai/message": { target: "new" } } };
+  const newDraft = {
+    ...params,
+    _meta: { "openai/message": { target: "new", send: false } },
+  };
 
   function setup(initialProps = busy) {
     const destination = Promise.withResolvers<string | null>();
@@ -107,8 +112,8 @@ describe("queued App sends", () => {
     const send = vi.fn(async (_id: string, _intent: PluginMessageIntent) => true);
     const source = new AbortController();
     const origin = vi.fn(() => true);
-    const placed = vi.fn(async () => true);
-    const view = renderHook(({ reply, threadId, scope, blocked }: Chat) =>
+    const placed = vi.fn(async (_id: string, _intent: PluginMessageIntent) => true);
+    const view = renderHook(({ reply, threadId, scope, blocked, draftBlocked }: Chat) =>
       usePluginMessage({
         threadId,
         scope: threadId,
@@ -116,8 +121,9 @@ describe("queued App sends", () => {
         liveBlocked: reply === "busy",
         queue: { scope, readReply: () => reply, blocked: blocked ?? false, captureSource: () => origin },
         gates: [gate],
-        draft: placed,
-        newDraftBlocked: reply === "busy",
+        draft: (intent) => placed(threadId, intent),
+        draftBlocked,
+        newDraftBlocked: draftBlocked || reply === "busy",
         prepareNew: (intent, isCurrent) =>
           prepareNewAppMessage(
             {
@@ -272,6 +278,98 @@ describe("queued App sends", () => {
     expect(JSON.stringify(track.mock.calls)).not.toContain("PRIVATE");
   });
 
+  it("opens a queued new-chat draft once even when sending is blocked", async () => {
+    const { view, source, destination, gate, begin, send, dispatch, sendMessage, placed } =
+      setup({ ...busy, blocked: true });
+    await expect(sendMessage(newDraft)).resolves.toEqual({});
+    expect(toast.info).toHaveBeenCalledExactlyOnceWith(
+      "Your draft will open in a new chat after the current reply.",
+      { duration: Infinity },
+    );
+    expect(outcomes()).toEqual([]);
+    await expect(sendMessage(params)).rejects.toThrow(
+      "An App message is already queued for this chat.",
+    );
+    expect(begin).not.toHaveBeenCalled();
+    expect(placed).not.toHaveBeenCalled();
+
+    await act(async () => view.rerender({ ...ready, blocked: true }));
+    expect(begin).toHaveBeenCalledOnce();
+    expect(placed).not.toHaveBeenCalled();
+
+    const next = { ...ready, threadId: "new-thread", scope: "destination", blocked: true };
+    view.rerender(next);
+    source.abort(); // Opening the new chat disposes the source App.
+    await act(async () => destination.resolve("new-thread"));
+    view.rerender({ ...next });
+
+    expect(placed).toHaveBeenCalledExactlyOnceWith(
+      "new-thread",
+      expect.objectContaining({
+        operationId: dispatch.mock.calls[0][0].operationId,
+        params: newDraft,
+      }),
+    );
+    expect(begin).toHaveBeenCalledOnce();
+    expect(gate).not.toHaveBeenCalled();
+    expect(authFetch).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(toast.dismiss).toHaveBeenCalledExactlyOnceWith("waiting-toast");
+    expect(outcomes().at(-1)).toMatchObject({ outcome: "success", error_code: "none" });
+  });
+
+  it.each(["stop", "reply error", "source closed", "scope changed"] as const)(
+    "cancels a queued new-chat draft when %s",
+    async (cause) => {
+      const { view, source, begin, send, sendMessage, placed } = setup();
+      await expect(sendMessage(newDraft)).resolves.toEqual({});
+      await act(async () => {
+        if (cause === "stop") view.result.current.cancelPending();
+        if (cause === "reply error") view.rerender({ ...busy, reply: "interrupted" });
+        if (cause === "source closed") source.abort();
+        if (cause === "scope changed") view.rerender({ ...busy, scope: "other" });
+      });
+      await act(async () => view.rerender(ready));
+
+      expect(begin).not.toHaveBeenCalled();
+      expect(placed).not.toHaveBeenCalled();
+      expect(authFetch).not.toHaveBeenCalled();
+      expect(send).not.toHaveBeenCalled();
+      expect(toast.info).toHaveBeenLastCalledWith("Your queued App draft was canceled.");
+      expect(outcomes()).toEqual([expect.objectContaining({ outcome: "cancelled" })]);
+    },
+  );
+
+  it("reports a refused new chat when the user keeps the existing draft", async () => {
+    const { view, destination, gate, begin, send, sendMessage, placed } = setup();
+    await expect(sendMessage(newDraft)).resolves.toEqual({});
+    await act(async () => view.rerender(ready));
+    expect(begin).toHaveBeenCalledOnce();
+
+    await act(async () => destination.resolve(null));
+
+    expect(placed).not.toHaveBeenCalled();
+    expect(gate).not.toHaveBeenCalled();
+    expect(authFetch).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+      "Couldn't open your queued App draft. Try opening it again.",
+    );
+    expect(outcomes()).toEqual([
+      expect.objectContaining({ outcome: "failure", error_code: "refused" }),
+    ]);
+  });
+
+  it("rechecks whether the composer is editable before opening the queued draft", async () => {
+    const { view, begin, send, sendMessage, placed } = setup();
+    await expect(sendMessage(newDraft)).resolves.toEqual({});
+    await act(async () => view.rerender({ ...ready, draftBlocked: true }));
+    expect(begin).not.toHaveBeenCalled();
+    expect(placed).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledOnce();
+  });
+
   it("lets current-chat drafts through the existing path even with a queued send", async () => {
     const { view, placed, begin, send, sendMessage } = setup();
     await sendMessage(params);
@@ -282,7 +380,7 @@ describe("queued App sends", () => {
     await act(async () => {
       await expect(sendMessage(draft("active"))).resolves.toEqual({});
       await expect(sendMessage(draft("new"))).rejects.toThrow(
-        "The draft could not be added to the composer.",
+        "An App message is already queued for this chat.",
       );
     });
     expect(placed).toHaveBeenCalledOnce();
