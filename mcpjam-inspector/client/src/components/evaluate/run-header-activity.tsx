@@ -51,11 +51,7 @@ export function RunActivity({
   const active =
     inFlight.find((target) => target.statusLabel === "Running") ??
     inFlight.find((target) => target.statusLabel === "Grading");
-  const labels = new Set(
-    targets.flatMap((target) =>
-      target.statusLabel ? [target.statusLabel] : [],
-    ),
-  );
+  const labels = new Set(targets.map((target) => target.statusLabel).filter(Boolean));
   const label =
     queueCountsLabel(queue) ??
     active?.statusLabel ??
