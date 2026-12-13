@@ -91,6 +91,10 @@ describe("CellResults", () => {
     expect(
       [...bar.children].map((segment) => segment.getAttribute("style")),
     ).toEqual(["width: 25%;", "width: 25%;"]);
+    expect([...bar.children].map((segment) => segment.className)).toEqual([
+      expect.stringContaining("var(--success)"),
+      expect.stringContaining("var(--destructive)"),
+    ]);
   });
 
   it("labels a cell that left the recording apart from a failure", () => {

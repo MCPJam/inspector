@@ -13,7 +13,6 @@ import { outcomeLabel } from "./outcome";
 const neutral = "border-border bg-muted/40";
 const failed =
   "border-destructive/35 bg-destructive/10 [&>svg]:text-destructive";
-const pending = "border-pending/35 bg-pending/10 [&>svg]:text-pending";
 const needsAttention = { icon: CircleAlert, tone: failed };
 const inactive = { icon: CircleMinus, tone: neutral };
 
@@ -26,7 +25,10 @@ const appearance: Record<string, typeof inactive> = {
     icon: LoaderCircle,
     tone: "border-info/25 bg-info/10 text-[color:color-mix(in_oklab,var(--info)_40%,var(--card-foreground))]",
   },
-  pending: { icon: LoaderCircle, tone: pending },
+  pending: {
+    icon: LoaderCircle,
+    tone: "border-pending/35 bg-pending/10 [&>svg]:text-pending",
+  },
   queued: { icon: Clock3, tone: neutral },
   left_recording: {
     icon: LogOut,
@@ -34,13 +36,12 @@ const appearance: Record<string, typeof inactive> = {
   },
 };
 
-export function RunOutcomeBadge({
-  result,
-  size = "compact",
-}: {
+type RunOutcomeBadgeProps = {
   result: string;
   size?: "compact" | "header";
-}) {
+};
+
+export function RunOutcomeBadge({ result, size }: RunOutcomeBadgeProps) {
   const { icon: Icon, tone } = appearance[result] ?? inactive;
   return (
     <Badge

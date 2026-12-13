@@ -40,15 +40,18 @@ export function CellResults({ items }: { items: EvalIteration[] }) {
         title={breakdown}
         className="flex h-1.5 w-full overflow-hidden rounded-full bg-muted"
       >
-        {resultFills.filter(([outcome]) => counts[outcome] > 0).map(
-          ([outcome, fill]) => (
-            <span
-              key={outcome}
-              aria-hidden="true"
-              className={fill}
-              style={{ width: `${(counts[outcome] / items.length) * 100}%` }}
-            />
-          ),
+        {resultFills.map(
+          ([outcome, fill]) =>
+            counts[outcome] > 0 && (
+              <span
+                key={outcome}
+                aria-hidden="true"
+                className={fill}
+                style={{
+                  width: `${(counts[outcome] / items.length) * 100}%`,
+                }}
+              />
+            ),
         )}
       </span>
     </span>
