@@ -203,6 +203,7 @@ describe("hosted verified plugin App document metadata", () => {
       (
         await prepare({
           scenarioId: "scenario",
+          accessScope: "chat_v2",
           accessVersion: 7,
           connectionId: "connection",
         })
@@ -211,9 +212,15 @@ describe("hosted verified plugin App document metadata", () => {
     for (const call of calls.slice(0, 2))
       expect(call.body).toMatchObject({
         scenarioId: "scenario",
+        accessScope: "chat_v2",
         accessVersion: 7,
         connectionId: "connection",
       });
+  });
+  it("forwards shared scenario scope to remote authorization", async () => {
+    remote = true;
+    expect((await prepare({ scenarioId: "scenario", accessScope: "chat_v2" })).status).toBe(200);
+    expect(calls[0].body).toMatchObject({ scenarioId: "scenario", accessScope: "chat_v2" });
   });
   it("leaves ordinary remote document authorization on its existing path", async () => {
     remote = true;

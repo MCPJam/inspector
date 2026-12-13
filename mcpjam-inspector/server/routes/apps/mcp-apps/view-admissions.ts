@@ -100,6 +100,7 @@ async function authorizePreparation(
           "The App source does not match this server.",
         );
       const options = {
+        ...(parsed.accessScope ? { accessScope: parsed.accessScope } : {}),
         ...(parsed.scenarioId ? { scenarioId: parsed.scenarioId } : {}),
         ...(parsed.accessVersion !== undefined
           ? { accessVersion: parsed.accessVersion }
