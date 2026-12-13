@@ -1,8 +1,9 @@
-import { beforeEach, describe, it, expect, vi } from "vitest";
+import { beforeEach, describe, it, expect, onTestFinished, vi } from "vitest";
 import { Hono } from "hono";
 import mcpAppsRoutes from "../mcp-apps";
 import { requestLogContextMiddleware } from "../../../middleware/request-log-context";
 import { generateSessionToken } from "../../../services/session-token.js";
+import * as sandboxSource from "../../../services/sandbox-view-source.js";
 
 const reportRouteFailureMock = vi.hoisted(() => vi.fn());
 
@@ -374,24 +375,22 @@ describe("/widget-content — SEP-1865 metadata precedence", () => {
 
   it("keeps genuine internal failures at 500", async () => {
     const sessionToken = generateSessionToken();
-    const manager = {
-      ...makeMockManager({}),
-      getServerConfig: vi.fn(() => {
-        throw new Error("internal config failure");
-      }),
-    };
+    const receipt = vi
+      .spyOn(sandboxSource, "sandboxSourceReceipt")
+      .mockRejectedValueOnce(new Error("internal receipt failure"));
+    onTestFinished(() => receipt.mockRestore());
 
     const res = await postWidgetContent(
-      buildApp(manager),
+      buildApp(makeMockManager({})),
       "widget-declared",
       sessionToken,
     );
 
     expect(res.status).toBe(500);
-    expect(await res.json()).toEqual({ error: "internal config failure" });
+    expect(await res.json()).toEqual({ error: "internal receipt failure" });
     expect(reportRouteFailureMock).toHaveBeenCalledWith(
       "[MCP Apps] Error fetching resource",
-      expect.objectContaining({ message: "internal config failure" }),
+      expect.objectContaining({ message: "internal receipt failure" }),
       expect.objectContaining({
         source: "apps.mcp-apps.widget-content",
         hop: "mcpjam_internal",
