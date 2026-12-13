@@ -1,4 +1,9 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
+import type {
+  AppMessageReplyState,
+  AppMessageSender,
+} from "@/lib/app-message-dispatch";
+import { useQueuedPluginMessage } from "./use-queued-plugin-message";
 import {
   parsePluginMessage,
   pluginMessageDraftIntentSchema,
@@ -14,13 +19,29 @@ import {
 export function usePluginMessage(
   options: Omit<OwnedChatActionOptions<PluginMessageIntent>, "accepts"> & {
     threadId: string;
+    queue?: {
+      scope: string;
+      reply: AppMessageReplyState;
+      blocked: boolean;
+      captureSource?: (signal?: AbortSignal) => () => boolean;
+    };
   },
 ) {
   const current = useRef(options);
   current.current = options;
-  const action = useOwnedChatAction({ ...options, accepts: () => true });
-  const send = useCallback(
-    async (value: PluginMessageIntent, requireLive: () => boolean) => {
+  const { enqueue, hasPending, cancelPending, flush } = useQueuedPluginMessage();
+  const action = useOwnedChatAction({
+    ...options,
+    accepts: () => true,
+    onDispose: cancelPending,
+  });
+  const queueScope = options.queue?.scope;
+  const queueReply = options.queue?.reply;
+  useEffect(() => {
+    if (queueReply) flush(queueReply, action.dispatch);
+  }, [action.dispatch, flush, queueReply, queueScope]);
+  const send = useCallback<AppMessageSender>(
+    async (value, requireLive, signal) => {
       const mode = pluginMessageSendMode(parsePluginMessage(value.params));
       // A draft is checked block by block here, before any chat changes.
       const intent = (
@@ -31,6 +52,28 @@ export function usePluginMessage(
       if (intent.preparationToken) return false;
       if (mode.send && mode.target === "new" && !current.current.prepareNew)
         return false;
+      if (mode.send && hasPending()) {
+        if (signal?.aborted || !requireLive()) return false;
+        throw Object.assign(
+          new Error("An App message is already queued for this chat."),
+          { code: "refused" },
+        );
+      }
+      const queue = current.current.queue;
+      if (mode.send && queue?.reply === "busy") {
+        if (queue.blocked || (mode.target === "new" && !current.current.newChat))
+          return false;
+        const source = queue.captureSource?.(signal);
+        return enqueue(
+          intent,
+          mode.target,
+          () =>
+            current.current.queue?.scope === queue.scope &&
+            requireLive() &&
+            (source?.() ?? true),
+          signal,
+        );
+      }
       return action.dispatch(
         intent,
         mode.target,
@@ -38,7 +81,7 @@ export function usePluginMessage(
         mode.send ? "send" : "draft",
       );
     },
-    [action.dispatch],
+    [action.dispatch, enqueue, hasPending],
   );
-  return { send, pending: action.pending };
+  return { send, pending: action.pending, cancelPending };
 }

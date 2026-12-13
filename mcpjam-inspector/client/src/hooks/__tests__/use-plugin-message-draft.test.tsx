@@ -97,7 +97,12 @@ describe("owned App draft dispatch", () => {
 
   it("refuses a draft in a new chat while a turn streams, but not in the active chat", async () => {
     const f = { ...fixture(), newDraftBlocked: true };
-    const view = renderHook(() => usePluginMessage(f));
+    const view = renderHook(() =>
+      usePluginMessage({
+        ...f,
+        queue: { scope: f.scope, reply: "busy", blocked: true },
+      }),
+    );
     await act(async () =>
       expect(
         await view.result.current.send(draftIntent("new"), () => true),
