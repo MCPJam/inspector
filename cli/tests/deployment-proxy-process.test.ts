@@ -208,7 +208,7 @@ test(`loopback and NO_PROXY connect directly on Node ${NODE_VERSION}`, { skip: !
     assert.equal(loopback.exitCode, 0, loopback.stderr);
     assert.deepEqual(
       local.requests.map((request) => request.path),
-      ["/api/v1/me", "/api/v1/organizations"],
+      ["/api/v1/me", "/api/v1/organizations", "/api/v1/me/features"],
     );
 
     const listed = await cli(
@@ -218,7 +218,7 @@ test(`loopback and NO_PROXY connect directly on Node ${NODE_VERSION}`, { skip: !
     assert.equal(listed.exitCode, 0, listed.stderr);
     assert.deepEqual(
       alias.requests.map((request) => request.path),
-      ["/api/v1/me", "/api/v1/organizations"],
+      ["/api/v1/me", "/api/v1/organizations", "/api/v1/me/features"],
     );
 
     assert.deepEqual(proxied, [], "a direct destination went through the proxy");

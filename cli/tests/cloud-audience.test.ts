@@ -286,6 +286,8 @@ test("announce: false is only used at the allowlisted Cloud call sites", () => {
   const allowlist = [
     "commands/auth.ts",
     "commands/cloud-link.ts",
+    // Capability preflights run silently before environment writes.
+    "commands/environments.ts",
     "commands/projects.ts",
     // The `readiness submission` commands that print more than one result
     // keep hosted readiness silent, as bindOperation does for the rest.

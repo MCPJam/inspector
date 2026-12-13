@@ -1,13 +1,21 @@
 import { afterEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, writeFileSync, mkdirSync } from "node:fs";
+import {
+  existsSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+  mkdirSync,
+} from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Command } from "commander";
 import { getAuthFilePath } from "../src/lib/auth-store.js";
+import { platformOptionsFromArgv } from "../src/lib/platform-command.js";
 import {
   featureCachePath,
+  readCachedFeatureContext,
   readCachedFeatures,
   syncFeatureCacheAfter,
 } from "../src/lib/feature-cache.js";
@@ -49,7 +57,9 @@ function cloudCommand(name: string, apiKey?: string): Command {
   const program = new Command().name("mcpjam");
   const cloud = program.command("cloud").option("--api-key <key>");
   if (apiKey) cloud.setOptionValue("apiKey", apiKey);
-  return cloud.command(name);
+  return name
+    .split(" ")
+    .reduce((parent, command) => parent.command(command), cloud);
 }
 
 const realFetch = globalThis.fetch;
@@ -57,13 +67,40 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
-function stubReport(enabled: string[]): string[] {
+function stubReport(
+  enabled: string[],
+): { requested: string[]; signals: AbortSignal[] } {
   const requested: string[] = [];
-  globalThis.fetch = (async (target: unknown) => {
-    requested.push(new URL(String(target)).pathname);
-    return Response.json({ enabled, organizations: [] });
+  const signals: AbortSignal[] = [];
+  globalThis.fetch = (async (target: unknown, init?: RequestInit) => {
+    const pathname = new URL(String(target)).pathname;
+    requested.push(pathname);
+    const signal =
+      init?.signal ??
+      (target instanceof Request ? target.signal : undefined);
+    if (signal) signals.push(signal);
+    if (pathname.endsWith("/projects")) {
+      return Response.json({
+        items: [
+          {
+            id: "project-1",
+            name: "Project",
+            description: null,
+            icon: null,
+            organizationId: "org-1",
+            visibility: null,
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ],
+      });
+    }
+    return Response.json({
+      enabled,
+      organizations: [{ organizationId: "org-1", enabled }],
+    });
   }) as typeof fetch;
-  return requested;
+  return { requested, signals };
 }
 
 describe("the features cache", () => {
@@ -71,8 +108,20 @@ describe("the features cache", () => {
     assert.deepEqual(readCachedFeatures(await isolatedEnv()), {});
   });
 
+  test("fails closed on first API-key help without a cache", async () => {
+    const env = await isolatedEnv();
+    env.MCPJAM_API_KEY = "sk_test_first_help";
+    env.MCPJAM_API_URL = API_URL;
+    assert.deepEqual(readCachedFeatureContext(env), {
+      features: {},
+      organizations: [],
+      projects: [],
+    });
+  });
+
   test("reads the cached features this CLI knows", async () => {
     const env = await isolatedEnv();
+    writeLogin(env);
     writeCache(env, {
       apiUrl: API_URL,
       savedAt: 1,
@@ -84,7 +133,7 @@ describe("the features cache", () => {
   test("is written after a cloud command, and not again within the hour", async () => {
     const env = await isolatedEnv();
     writeLogin(env);
-    const requested = stubReport(["mock-servers"]);
+    const { requested } = stubReport(["mock-servers"]);
     assert.equal(
       await syncFeatureCacheAfter(cloudCommand("whoami"), {
         env,
@@ -94,6 +143,14 @@ describe("the features cache", () => {
     );
     assert.deepEqual(requested, ["/api/v1/me/features"]);
     assert.deepEqual(readCachedFeatures(env), { "mock-servers": true });
+    if (process.platform !== "win32") {
+      assert.equal(statSync(featureCachePath(env)).mode & 0o077, 0);
+    }
+    assert.deepEqual(readCachedFeatureContext(env), {
+      features: { "mock-servers": true },
+      organizations: [{ organizationId: "org-1", enabled: ["mock-servers"] }],
+      projects: [],
+    });
 
     assert.equal(
       await syncFeatureCacheAfter(cloudCommand("whoami"), {
@@ -115,15 +172,129 @@ describe("the features cache", () => {
     assert.equal(requested.length, 2);
   });
 
-  test("is left alone for a command run with an API key", async () => {
+  test("skips refresh after offline Cloud status and eval validation", async () => {
     const env = await isolatedEnv();
-    const requested = stubReport(["mock-servers"]);
+    env.MCPJAM_API_KEY = "sk_test_offline_cloud";
+    env.MCPJAM_API_URL = API_URL;
+    const { requested } = stubReport([]);
+
     assert.equal(
-      await syncFeatureCacheAfter(cloudCommand("whoami", "sk_test"), { env }),
+      await syncFeatureCacheAfter(
+        cloudCommand("status", env.MCPJAM_API_KEY),
+        { env },
+      ),
+      "skipped",
+    );
+    assert.equal(
+      await syncFeatureCacheAfter(
+        cloudCommand("eval validate", env.MCPJAM_API_KEY),
+        { env },
+      ),
       "skipped",
     );
     assert.deepEqual(requested, []);
-    assert.equal(existsSync(featureCachePath(env)), false);
+
+    const liveValidation = cloudCommand(
+      "eval validate",
+      env.MCPJAM_API_KEY,
+    ).option("--project <id>");
+    liveValidation.setOptionValue("project", "project-1");
+    assert.equal(
+      await syncFeatureCacheAfter(liveValidation, { env }),
+      "written",
+    );
+    assert.deepEqual(requested, ["/api/v1/me/features"]);
+  });
+
+  test("refreshes a union-only cache with organization and project scope", async () => {
+    const env = await isolatedEnv();
+    writeLogin(env);
+    writeCache(env, {
+      apiUrl: API_URL,
+      savedAt: 1_000,
+      enabled: ["environments"],
+    });
+    const { requested } = stubReport(["environments"]);
+
+    assert.equal(
+      await syncFeatureCacheAfter(cloudCommand("whoami"), {
+        env,
+        now: () => 2_000,
+      }),
+      "written",
+    );
+    assert.equal(requested.length, 2);
+    assert.deepEqual(readCachedFeatureContext(env).organizations, [
+      { organizationId: "org-1", enabled: ["environments"] },
+    ]);
+  });
+
+  test("refreshes API-key cache by credential identity without storing the key", async () => {
+    const env = await isolatedEnv();
+    env.MCPJAM_API_URL = API_URL;
+    const firstKey = "sk_test_cache_identity_one";
+    const secondKey = "sk_test_cache_identity_two";
+    env.MCPJAM_API_KEY = firstKey;
+    const { requested, signals } = stubReport(["environments"]);
+    assert.equal(
+      await syncFeatureCacheAfter(cloudCommand("whoami"), {
+        env,
+        now: () => 1_000,
+      }),
+      "written",
+    );
+    assert.deepEqual(requested, ["/api/v1/me/features", "/api/v1/projects"]);
+    assert.notStrictEqual(signals[0], signals[1]);
+    assert.deepEqual(readCachedFeatureContext(env).features, {
+      environments: true,
+    });
+    const firstCache = readFileSync(featureCachePath(env), "utf8");
+    assert.ok(!firstCache.includes(firstKey));
+    assert.match(JSON.parse(firstCache).apiKeyHash, /^[0-9a-f]{64}$/);
+
+    env.MCPJAM_API_KEY = secondKey;
+    assert.deepEqual(readCachedFeatureContext(env).features, {});
+    assert.equal(
+      await syncFeatureCacheAfter(cloudCommand("whoami"), {
+        env,
+        now: () => 2_000,
+      }),
+      "written",
+    );
+    assert.deepEqual(requested, [
+      "/api/v1/me/features",
+      "/api/v1/projects",
+      "/api/v1/me/features",
+      "/api/v1/projects",
+    ]);
+    assert.notStrictEqual(signals[2], signals[3]);
+    assert.deepEqual(readCachedFeatureContext(env).features, {
+      environments: true,
+    });
+    assert.ok(
+      !readFileSync(featureCachePath(env), "utf8").includes(secondKey),
+    );
+
+    env.MCPJAM_API_KEY = firstKey;
+    assert.deepEqual(readCachedFeatureContext(env).features, {});
+  });
+
+  test("reads API-key cache options from cloud help argv", () => {
+    const apiKey = "sk_test_cli_help_identity";
+    assert.deepEqual(
+      platformOptionsFromArgv([
+        "node",
+        "mcpjam",
+        "cloud",
+        "projects",
+        "list",
+        "--api-key",
+        apiKey,
+        `--api-url=${API_URL}`,
+        "--help",
+      ]),
+      { apiKey, apiUrl: API_URL },
+    );
   });
 
   test("keeps the cache when the report can't be read", async () => {
@@ -145,7 +316,7 @@ describe("the features cache", () => {
   test("is removed on logout, and ignored outside cloud commands", async () => {
     const env = await isolatedEnv();
     writeCache(env, { apiUrl: API_URL, savedAt: 1, enabled: ["skills"] });
-    const requested = stubReport([]);
+    const { requested } = stubReport([]);
     assert.equal(
       await syncFeatureCacheAfter(
         new Command().name("mcpjam").command("server"),
