@@ -13,10 +13,15 @@ export function localSandboxSession(c: Context): string | undefined {
   const token = value?.startsWith("Bearer ") ? value.slice(7) : undefined;
   return token && validateToken(token) ? token : undefined;
 }
+export interface SandboxViewOwner {
+  ownerHash: string;
+  originOwner: string;
+}
+
 export async function sandboxViewOwner(
   c: Context,
   projectId?: string,
-): Promise<string> {
+): Promise<SandboxViewOwner> {
   const localToken = isSandboxWebRequest(c)
     ? undefined
     : localSandboxSession(c);
@@ -53,14 +58,19 @@ export async function sandboxViewOwner(
       ErrorCode.UNAUTHORIZED,
       "Sign in to prepare an App document.",
     );
-  return sandboxDigest(
-    JSON.stringify([
-      actor ?? "local",
-      session ?? null,
-      localToken ? sandboxDigest(localToken) : null,
-      projectId ?? null,
-    ]),
-  );
+  return {
+    ownerHash: sandboxDigest(
+      JSON.stringify([
+        actor ?? "local",
+        session ?? null,
+        localToken ? sandboxDigest(localToken) : null,
+        projectId ?? null,
+      ]),
+    ),
+    originOwner: sandboxDigest(
+      JSON.stringify(["app-origin-owner", actor ?? null, projectId ?? null]),
+    ),
+  };
 }
 export function validateSandboxHostOrigin(c: Context, origin: string): void {
   let parsed: URL;

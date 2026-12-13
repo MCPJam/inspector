@@ -31,6 +31,7 @@ import {
 } from "@mcpjam/design-system/dialog";
 import {
   pluginModelAppSchema,
+  type PluginModelApp,
   PLUGIN_MODEL_APP_META,
   withoutModelAppControl,
 } from "@/shared/plugin-model-app";
@@ -276,12 +277,22 @@ function without(tokens: ReadonlySet<string>, token: string) {
 export function OwnedModelApp({
   marker,
   renderProps,
+  replay,
 }: {
   marker: unknown;
   renderProps: MCPAppsRendererProps;
+  replay?: boolean;
 }) {
   const parsed = pluginModelAppSchema.safeParse(marker);
   if (!parsed.success) return <div role="alert">This App is unavailable.</div>;
+  if (replay && parsed.data.replay)
+    return (
+      <SavedModelApp
+        key={JSON.stringify([parsed.data.instanceToken, parsed.data.replay.signature])}
+        saved={parsed.data}
+        renderProps={renderProps}
+      />
+    );
   return (
     <ModelApp
       key={parsed.data.instanceToken}
@@ -290,6 +301,59 @@ export function OwnedModelApp({
     />
   );
 }
+
+/** Keep the saved transcript immutable. Only the fresh owner reaches the
+ * live renderer, including its context, messages and close request. */
+function SavedModelApp({
+  saved,
+  renderProps,
+}: {
+  saved: PluginModelApp;
+  renderProps: MCPAppsRendererProps;
+}) {
+  const [fresh, setFresh] = useState<PluginModelApp | null>();
+  const { projectId, workspaceId, hostId, serverId, replay } = saved;
+  const request = JSON.stringify({
+    projectId,
+    pluginWorkspace: { version: 1, workspaceId },
+    hostId,
+    serverId,
+    replay,
+  });
+  useEffect(() => {
+    const controller = new AbortController();
+    // StrictMode immediately tears down its first effect. Issue only once.
+    queueMicrotask(async () => {
+      if (controller.signal.aborted) return;
+      try {
+        const response = await authFetch("/api/web/apps/plugin-instances/model/replay", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: request,
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error("App unavailable");
+        const marker = pluginModelAppSchema.parse(await response.json());
+        if (
+          marker.instanceToken === saved.instanceToken ||
+          marker.projectId !== projectId ||
+          marker.workspaceId !== workspaceId ||
+          marker.hostId !== hostId ||
+          marker.serverId !== serverId
+        )
+          throw new Error("App unavailable");
+        if (!controller.signal.aborted) setFresh(marker);
+      } catch {
+        if (!controller.signal.aborted) setFresh(null);
+      }
+    });
+    return () => controller.abort();
+  }, [request, saved.instanceToken, projectId, workspaceId, hostId, serverId]);
+  if (fresh === undefined) return <div role="status">Opening App…</div>;
+  if (!fresh) return <div role="alert">This App is unavailable. Its server or permissions may have changed.</div>;
+  return <ModelApp key={fresh.instanceToken} marker={fresh} renderProps={renderProps} />;
+}
+
 function ModelApp({
   marker,
   renderProps,

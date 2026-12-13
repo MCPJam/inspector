@@ -18,6 +18,7 @@ import {
 import {
   isSandboxWebRequest,
   sandboxViewOwner,
+  type SandboxViewOwner,
   validateSandboxHostOrigin,
 } from "../../../services/sandbox-view-owner.js";
 import {
@@ -40,8 +41,8 @@ const admissionProjectSchema = projectServerSchema.extend({
 });
 
 /**
- * Whether App documents come from this process's own loopback listeners
- * (`http://<id>.localhost:<port>`, see sandbox-view-registry.ts) rather than
+ * Whether App documents come from the Inspector's loopback hostnames
+ * (`http://<label>.localhost:<port>`, see sandbox-view-registry.ts) rather than
  * hosted leases under the sandbox domain.
  *
  * Always in local mode. In hosted mode only for `npm run dev:hosted` on a
@@ -87,7 +88,7 @@ async function authorizePreparation(
   c: Context,
   input: SandboxViewInput,
   body: Record<string, unknown>,
-): Promise<string> {
+): Promise<SandboxViewOwner> {
   const source = input.source;
   if (isSandboxWebRequest(c)) {
     const bearer = assertBearerToken(c);
@@ -247,15 +248,15 @@ export function sandboxViewAdmissionRoutes(): Hono {
     try {
       const raw = await c.req.json<Record<string, unknown>>();
       sandboxViewSourceSchema.parse(raw.source);
-      const owner = await sandboxViewOwner(
+      const { ownerHash } = await sandboxViewOwner(
         c,
         isSandboxWebRequest(c)
           ? String(raw.projectId ?? "") || undefined
           : undefined,
       );
       if (servesLocalSandboxViews())
-        sandboxViews.dispose(c.req.param("admissionId"), owner);
-      else await releaseHostedSandboxView(c.req.param("admissionId"), owner);
+        sandboxViews.dispose(c.req.param("admissionId"), ownerHash);
+      else await releaseHostedSandboxView(c.req.param("admissionId"), ownerHash);
       return c.body(null, 204);
     } catch (error) {
       if (error instanceof WebRouteError) return webErrorFromRoute(c, error);

@@ -62,7 +62,13 @@ describe("sandbox view API routing", () => {
     expect(mocks.server).not.toHaveBeenCalled();
   });
 
-  it("accepts only the admission-bound isolated localhost origin", async () => {
+  it("accepts a stable localhost origin for a replay without a receipt", async () => {
+    const result = { ...prepared, proxyUrl: "http://0123456789abcdef.localhost:64001/admitted" };
+    mocks.fetch.mockResolvedValue({ ok: true, json: async () => result });
+    await expect(createSandboxViewServices(() => false).prepareSandboxView(request)).resolves.toEqual(result);
+  });
+
+  it("accepts an older admission-bound localhost origin", async () => {
     const admissionId = "f25fbd38-3b88-4602-b52c-845cad7677d0";
     const result = { ...prepared, admissionId, proxyUrl: `http://${admissionId}.localhost:64001/admitted` };
     mocks.fetch.mockResolvedValue({ ok: true, json: async () => result });
