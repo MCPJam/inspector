@@ -10,7 +10,9 @@ import { readResourceDisplayHints } from "@mcpjam/sdk/widget-runtime";
  * which handles JSON-RPC communication with the host.
  */
 
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
+import { bearerAuthMiddleware } from "../../../middleware/bearer-auth.js";
+import { sandboxProjectId } from "../../../services/sandbox-view-owner.js";
 import "../../../types/hono";
 import { logger } from "../../../utils/logger";
 import { getRequestLogger } from "../../../utils/request-logger";
@@ -27,6 +29,11 @@ import {
 } from "../../../utils/ui-resource-meta";
 
 const apps = new Hono();
+const localAppIdentity: MiddlewareHandler = (c, next) =>
+  c.req.header("Authorization") ? bearerAuthMiddleware(c, next) : next();
+apps.use("/widget-content", localAppIdentity);
+apps.use("/view-admissions", localAppIdentity);
+apps.use("/view-admissions/:admissionId", localAppIdentity);
 apps.route("/", sandboxViewAdmissionRoutes());
 
 /**
@@ -77,6 +84,7 @@ function isPolicyValidationError(error: unknown): error is WebRouteError {
 type CspMode = "permissive" | "widget-declared";
 
 interface WidgetContentRequest {
+  projectId?: string;
   serverId: string;
   resourceUri: string;
   toolInput: Record<string, unknown>;
@@ -169,6 +177,10 @@ apps.post("/widget-content", async (c) => {
       );
     }
 
+    const project = sandboxProjectId.optional().safeParse(body.projectId);
+    if (!project.success) return c.json({ error: "Invalid project" }, 400);
+    if (project.data && !c.get("workosUserId") && !c.get("guestId"))
+      return c.json({ error: "Sign in to open this App." }, 401);
     const resolvedResourceUri = templateUri || resourceUri;
 
     const effectiveCspMode = cspMode;
@@ -348,7 +360,7 @@ apps.post("/widget-content", async (c) => {
     );
     c.header("Cache-Control", "no-cache, no-store, must-revalidate");
     return c.json({
-      sourceReceipt: await sandboxSourceReceipt(c, { serverId, resourceUri: resolvedResourceUri, toolCallId: toolId }, html, csp),
+      sourceReceipt: await sandboxSourceReceipt(c, { serverId, resourceUri: resolvedResourceUri, toolCallId: toolId }, html, csp, project.data),
       html,
       // Always report what the resource declared. The request's `cspMode`
       // decides whether a CSP is *injected* (`permissive` below), never what

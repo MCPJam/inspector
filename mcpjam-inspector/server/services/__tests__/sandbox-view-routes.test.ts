@@ -2,15 +2,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { MCPClientManager } from "@mcpjam/sdk";
+import mcpApps from "../../routes/apps/mcp-apps/index.js";
+import { initGuestTokenSecret, issueGuestToken } from "../guest-token.js";
+import { openSandboxClaim } from "../sandbox-view-policy.js";
 import { generateSessionToken } from "../session-token.js";
 import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
 import { MCPJAM_PLATFORM_SERVER_ID } from "../../../shared/mcpjam-agent-widgets.js";
 import { SANDBOX_VIEW_REQUEST_MAX_BYTES } from "../../../shared/sandbox-view-limits.js";
+import { requestLogContextMiddleware } from "../../middleware/request-log-context.js";
 import { webBodyLimit } from "../../middleware/web-body-limit.js";
 import { bearerAuthMiddleware } from "../../middleware/bearer-auth.js";
 
 const calls = vi.hoisted(() => ({
   authorize: vi.fn(),
+  project: vi.fn(),
   authorizeLocal: vi.fn(),
   prepare: vi.fn(),
   dispose: vi.fn(),
@@ -33,6 +38,7 @@ vi.mock("../sandbox-view-hosted.js", async (importOriginal) => ({
 vi.mock("../../routes/web/auth.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../routes/web/auth.js")>()),
   authorizeServer: calls.authorize,
+  authorizeProject: calls.project,
   authorizeBatch: calls.authorizeLocal,
 }));
 import { sandboxViewAdmissionRoutes } from "../../routes/apps/mcp-apps/view-admissions.js";
@@ -79,6 +85,7 @@ beforeEach(() => {
   runtimeMode.hosted = false;
   token = generateSessionToken();
   actor = "fixture-user";
+  calls.project.mockReset().mockResolvedValue({});
   calls.authorize.mockReset().mockResolvedValue({ authorized: true });
   calls.authorizeLocal.mockReset().mockResolvedValue({ results: { server: { ok: true } } });
   calls.prepare.mockReset().mockResolvedValue({
@@ -280,21 +287,93 @@ describe("App document admission route authority", () => {
     expect(calls.prepare).not.toHaveBeenCalled();
   });
 
-  it("admits the synthetic platform resource only with a verified actor", async () => {
-    const response = await app(true).request(
-      "/api/web/apps/mcp-apps/view-admissions",
-      {
-        method: "POST",
-        headers: headers(),
-        body: JSON.stringify({
-          ...body(),
-          source: { ...body().source, serverId: MCPJAM_PLATFORM_SERVER_ID },
-        }),
-      },
-    );
-    expect(response.status).toBe(200);
+  it("isolates projectless local views and refuses a project with no authenticated actor", async () => {
+    actor = undefined;
+    const instance = app();
+    const prepare = (projectId?: string) => instance.request("/api/apps/mcp-apps/view-admissions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-MCP-Session-Auth": "Bearer " + token },
+      body: JSON.stringify({ ...body(), projectId }),
+    });
+    expect((await prepare("project")).status).toBe(401);
+    expect((await prepare()).status).toBe(200);
+    expect((await prepare()).status).toBe(200);
+    const [one, two] = calls.prepare.mock.calls;
+    expect(one[1].originOwner).not.toBe(two[1].originOwner);
+  });
+
+  it("scopes local reads, admissions and releases to the verified account and project", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("GUEST_JWT_PRIVATE_KEY", "");
+    vi.stubEnv("GUEST_JWT_PUBLIC_KEY", "");
+    initGuestTokenSecret();
+    vi.unstubAllEnvs();
+    const first = issueGuestToken();
+    const second = issueGuestToken();
+    const instance = new Hono();
+    const manager = new MCPClientManager({ server: { url: "https://server.example/mcp" } });
+    vi.spyOn(manager, "readResource").mockResolvedValue({
+      contents: [{ uri: "ui://view", mimeType: "text/html;profile=mcp-app", text: body().html }],
+    });
+    vi.spyOn(manager, "listResources").mockResolvedValue({ resources: [] });
+    instance.use("*", async (c, next) => {
+      c.mcpClientManager = manager;
+      await next();
+    });
+    const root = "/api/apps/mcp-apps";
+    instance.use("*", requestLogContextMiddleware);
+    instance.route(root, mcpApps);
+    async function prepare(guest: typeof first, projectId: string) {
+      const auth = { ...headers(), Authorization: "Bearer " + guest.token };
+      const read = await instance.request(root + "/widget-content", {
+        method: "POST", headers: auth,
+        body: JSON.stringify({ ...body().source, projectId, toolId: "call", toolName: "show", cspMode: "widget-declared" }),
+      });
+      expect(read.status).toBe(200);
+      const { sourceReceipt } = await read.json();
+      const response = await instance.request(root + "/view-admissions", {
+        method: "POST", headers: auth,
+        body: JSON.stringify({ ...body(), projectId, sourceReceipt }),
+      });
+      expect(response.status).toBe(200);
+      const owner = calls.prepare.mock.calls.at(-1)![1];
+      expect(owner.ownerHash).toBe(openSandboxClaim(sourceReceipt).owner);
+      const release = await instance.request(root + "/view-admissions/" + body().viewInstanceId, {
+        method: "DELETE", headers: auth, body: JSON.stringify({ source: body().source, projectId }),
+      });
+      expect(release.status).toBe(204);
+      expect(calls.dispose).toHaveBeenLastCalledWith(body().viewInstanceId, owner.ownerHash);
+      return owner.originOwner;
+    }
+    const origin = await prepare(first, "one");
+    expect(await prepare(first, "one")).toBe(origin);
+    expect(await prepare(second, "one")).not.toBe(origin);
+    expect(await prepare(first, "two")).not.toBe(origin);
+  });
+
+  it("binds the synthetic platform App to the authorized project through release", async () => {
+    const url = "/api/web/apps/mcp-apps/view-admissions";
+    const source = { ...body().source, serverId: MCPJAM_PLATFORM_SERVER_ID };
+    const instance = app(true);
+    const prepare = (projectId?: string) => instance.request(url, {
+      method: "POST", headers: headers(), body: JSON.stringify({ ...body(), source, projectId }),
+    });
+    expect((await prepare()).status).toBe(400);
+    calls.project.mockRejectedValueOnce(new WebRouteError(403, ErrorCode.FORBIDDEN, "Denied"));
+    expect((await prepare("denied")).status).toBe(403);
+    expect(calls.prepare).not.toHaveBeenCalled();
+    for (const projectId of ["one", "one", "two"]) {
+      expect((await prepare(projectId)).status).toBe(200);
+      expect(calls.project).toHaveBeenLastCalledWith(expect.anything(), "fixture-user-token", projectId);
+      await instance.request(url + "/" + body().viewInstanceId, {
+        method: "DELETE", headers: headers(), body: JSON.stringify({ source, projectId }),
+      });
+      expect(calls.dispose).toHaveBeenLastCalledWith(body().viewInstanceId, calls.prepare.mock.calls.at(-1)![1].ownerHash);
+    }
+    const origins = calls.prepare.mock.calls.map(([, owner]) => owner.originOwner);
+    expect(origins[0]).toBe(origins[1]);
+    expect(origins[0]).not.toBe(origins[2]);
     expect(calls.authorize).not.toHaveBeenCalled();
-    expect(calls.prepare).toHaveBeenCalledOnce();
   });
 
   it("refuses a synthetic platform caller without a verified actor", async () => {
@@ -306,6 +385,7 @@ describe("App document admission route authority", () => {
         headers: headers(),
         body: JSON.stringify({
           ...body(),
+          projectId: "project",
           source: { ...body().source, serverId: MCPJAM_PLATFORM_SERVER_ID },
         }),
       },
@@ -344,7 +424,7 @@ describe("App document admission route authority", () => {
       headers: headers(),
       body: JSON.stringify(body()),
     });
-    const preparedOwner = calls.prepare.mock.calls[0][1];
+    const preparedOwner = calls.prepare.mock.calls[0][1].ownerHash;
     actor = "different-user";
     const response = await instance.request(
       `/api/apps/mcp-apps/view-admissions/${body().viewInstanceId}`,

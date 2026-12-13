@@ -8,7 +8,7 @@ import type {
 import { authFetch } from "@/lib/session-token";
 import { HOSTED_MODE } from "@/lib/config";
 import { MCPJAM_PLATFORM_SERVER_ID } from "@/shared/mcpjam-agent-widgets.js";
-import { buildServerRequest } from "@/lib/apis/web/context";
+import { buildServerRequest, getCurrentProjectId, getHostedProjectId } from "@/lib/apis/web/context";
 
 const preparedViewSchema = z.object({
   admissionId: z.string().min(1).max(128),
@@ -30,7 +30,9 @@ export function createSandboxViewServices(
     const platform = request.source.serverId === MCPJAM_PLATFORM_SERVER_ID;
     const web = HOSTED_MODE || forceWeb() || platform;
     const endpoint = `/api/${web ? "web/apps" : "apps"}/mcp-apps/view-admissions`;
-    const server = web && !platform ? serverContext(request.source.serverId) : {};
+    const server: Record<string, unknown> = web && !platform
+      ? serverContext(request.source.serverId)
+      : { projectId: platform ? getHostedProjectId() : getCurrentProjectId() };
     const source = {
       ...request.source,
       serverId: typeof server.serverId === "string" ? server.serverId : request.source.serverId,

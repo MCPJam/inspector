@@ -1,9 +1,13 @@
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
 import type { Context } from "hono";
 import { verifyAuthKitToken } from "./authkit-jwt.js";
 import { validateToken } from "./session-token.js";
 import { sandboxDigest } from "./sandbox-view-policy.js";
 import { isAllowedRequestOrigin } from "../middleware/origin-validation.js";
 import { ErrorCode, WebRouteError } from "../routes/web/errors.js";
+
+export const sandboxProjectId = z.string().trim().min(1).max(256);
 
 export function isSandboxWebRequest(c: Context): boolean {
   return c.req.path.startsWith("/api/web/");
@@ -52,7 +56,7 @@ export async function sandboxViewOwner(
       );
     }
   }
-  if (!actor && !localToken)
+  if (!actor && (!localToken || projectId || c.req.header("Authorization")))
     throw new WebRouteError(
       401,
       ErrorCode.UNAUTHORIZED,
@@ -67,9 +71,10 @@ export async function sandboxViewOwner(
         projectId ?? null,
       ]),
     ),
-    originOwner: sandboxDigest(
-      JSON.stringify(["app-origin-owner", actor ?? null, projectId ?? null]),
-    ),
+    // Legacy local reads without an account or project must not share storage.
+    originOwner: actor && projectId
+      ? sandboxDigest(JSON.stringify(["app-origin-owner", actor, projectId]))
+      : randomUUID(),
   };
 }
 export function validateSandboxHostOrigin(c: Context, origin: string): void {

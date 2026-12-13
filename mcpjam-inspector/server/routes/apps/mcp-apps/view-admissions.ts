@@ -17,6 +17,7 @@ import {
 } from "../../../services/sandbox-view-policy.js";
 import {
   isSandboxWebRequest,
+  sandboxProjectId,
   sandboxViewOwner,
   type SandboxViewOwner,
   validateSandboxHostOrigin,
@@ -24,6 +25,7 @@ import {
 import {
   assertBearerToken,
   authorizeBatch,
+  authorizeProject,
   authorizeServer,
   callerContextFromHono,
   projectServerSchema,
@@ -169,9 +171,12 @@ async function authorizePreparation(
       }
       return sandboxViewOwner(c, parsed.projectId);
     }
-    return sandboxViewOwner(c);
+    const projectId = sandboxProjectId.parse(body.projectId);
+    const owner = await sandboxViewOwner(c, projectId);
+    await authorizeProject(callerContextFromHono(c), bearer, projectId);
+    return owner;
   }
-  const owner = await sandboxViewOwner(c);
+  const owner = await sandboxViewOwner(c, sandboxProjectId.optional().parse(body.projectId));
   // A saved App copy (eval run, saved view) has no receipt: its bytes come from
   // the saved run, not a live read, so drawing it needs no connected server.
   // Like hosted's already-read bytes above, it grants no server access. Live
@@ -250,9 +255,7 @@ export function sandboxViewAdmissionRoutes(): Hono {
       sandboxViewSourceSchema.parse(raw.source);
       const { ownerHash } = await sandboxViewOwner(
         c,
-        isSandboxWebRequest(c)
-          ? String(raw.projectId ?? "") || undefined
-          : undefined,
+        sandboxProjectId.optional().parse(raw.projectId),
       );
       if (servesLocalSandboxViews())
         sandboxViews.dispose(c.req.param("admissionId"), ownerHash);

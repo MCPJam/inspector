@@ -1,6 +1,6 @@
 import { authFetch } from "@/lib/session-token";
 import { HOSTED_MODE } from "@/lib/config";
-import { buildServerRequest } from "@/lib/apis/web/context";
+import { buildServerRequest, getCurrentProjectId, getHostedProjectId } from "@/lib/apis/web/context";
 import {
   MCPJAM_AGENT_WIDGET_CONTENT_PATH,
   MCPJAM_PLATFORM_SERVER_ID,
@@ -124,7 +124,7 @@ export async function fetchMcpAppsWidgetContent(
   const payload =
     useWebEndpoint && !isAgentPlatformServer
       ? { ...buildServerRequest(request.serverId) }
-      : { serverId: request.serverId };
+      : { serverId: request.serverId, projectId: isAgentPlatformServer ? getHostedProjectId() : getCurrentProjectId() };
 
   const response = await authFetch(endpoint, {
     method: "POST",

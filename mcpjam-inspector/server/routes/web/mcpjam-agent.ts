@@ -1,3 +1,4 @@
+import { sandboxProjectId } from "../../services/sandbox-view-owner.js";
 import { sandboxSourceReceipt } from "../../services/sandbox-view-source.js";
 import { EVAL_DESCRIBE_ONLY_AGENT, evalAgentScopeSchema, evalAgentSystemPrompt, EVAL_AGENT_TOOL_NAMES } from "../../../shared/eval-agent-scope.js";
 import {
@@ -633,6 +634,7 @@ const ACCEPTED_WIDGET_MIMETYPES = new Set<string>([
 // Mirrors the request contract of the general widget-content route so
 // `fetchMcpAppsWidgetContent` can post the identical payload to either.
 const widgetContentSchema = z.object({
+  projectId: sandboxProjectId,
   resourceUri: z.string().min(1),
   toolInput: z.record(z.string(), z.unknown()).default({}),
   toolOutput: z.unknown().optional(),
@@ -744,7 +746,7 @@ mcpjamAgent.post("/widget-content", async (c) => {
 
       return c.json({
         html,
-        sourceReceipt: await sandboxSourceReceipt(c, { serverId: PLATFORM_SERVER_ID, resourceUri: resolvedResourceUri, toolCallId: body.toolId }, html, uiMeta.csp),
+        sourceReceipt: await sandboxSourceReceipt(c, { serverId: PLATFORM_SERVER_ID, resourceUri: resolvedResourceUri, toolCallId: body.toolId }, html, uiMeta.csp, body.projectId),
         csp: effectiveCspMode === "permissive" ? undefined : uiMeta.csp,
         permissions: uiMeta.permissions,
         permissive: effectiveCspMode === "permissive",
