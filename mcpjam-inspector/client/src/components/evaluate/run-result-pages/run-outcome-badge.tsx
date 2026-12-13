@@ -14,7 +14,6 @@ const neutral = "border-border bg-muted/40";
 const failed =
   "border-destructive/35 bg-destructive/10 [&>svg]:text-destructive";
 const pending = "border-pending/35 bg-pending/10 [&>svg]:text-pending";
-const inProgress = { icon: LoaderCircle, tone: pending };
 const needsAttention = { icon: CircleAlert, tone: failed };
 const inactive = { icon: CircleMinus, tone: neutral };
 
@@ -23,8 +22,11 @@ const appearance: Record<string, typeof inactive> = {
   failed: needsAttention,
   timed_out: needsAttention,
   setup_failed: needsAttention,
-  running: inProgress,
-  pending: inProgress,
+  running: {
+    icon: LoaderCircle,
+    tone: "border-info/25 bg-info/10 text-[color:color-mix(in_oklab,var(--info)_40%,var(--card-foreground))]",
+  },
+  pending: { icon: LoaderCircle, tone: pending },
   queued: { icon: Clock3, tone: neutral },
   left_recording: {
     icon: LogOut,
@@ -35,11 +37,9 @@ const appearance: Record<string, typeof inactive> = {
 export function RunOutcomeBadge({
   result,
   size = "compact",
-  className,
 }: {
   result: string;
   size?: "compact" | "header";
-  className?: string;
 }) {
   const { icon: Icon, tone } = appearance[result] ?? inactive;
   return (
@@ -48,7 +48,6 @@ export function RunOutcomeBadge({
       className={cn(
         tone,
         size === "header" && "gap-1.5 py-1 text-sm [&>svg]:size-3.5",
-        className,
       )}
       data-result={result}
     >
