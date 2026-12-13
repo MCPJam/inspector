@@ -163,6 +163,24 @@ describe("local installs keep App controls in-process", () => {
     expect(opened.token).toBe(winner);
   });
 
+  it("opens afresh when the original disappears before replacement", async () => {
+    const actor = { ...identity, workspaceId: crypto.randomUUID() };
+    const port = createPluginInstanceControlPort(actor, { env: {}, hosted: false })!;
+    const registry = new PluginInstanceRegistry();
+    const original = await registry.openActivationPersistent(actor, binding, signal(), port);
+    const latest = { ...binding, hostRevision: "new" };
+    const modes: string[] = [];
+    const opened = await activationOpen(async (attempt) => {
+      modes.push(attempt.mode);
+      if (attempt.mode === "replace")
+        await registry.closePersistent(original.token, actor, signal(), port);
+      return registry.openActivationPersistent(actor, latest, signal(), port, attempt);
+    })();
+    expect(modes).toEqual(["open", "replace", "open"]);
+    expect(opened.token).not.toBe(original.token);
+    expect(opened.instance.hostRevision).toBe("new");
+  });
+
   it("leaves the winner live after a lost replacement response", async () => {
     const actor = { ...identity, workspaceId: crypto.randomUUID() };
     const port = createPluginInstanceControlPort(actor, { env: {}, hosted: false })!;

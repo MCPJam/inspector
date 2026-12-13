@@ -34,6 +34,14 @@ export function activationOpen<T>(open: (attempt: ActivationAttempt) => Promise<
       try {
         return await open({ mode: "replace", previous });
       } catch (race) {
+        // The original may expire between observing it and replacing it.
+        // Try once without permission to replace a newer winner.
+        if (
+          race instanceof PluginInvocationError &&
+          race.code === "INSTANCE_UNAVAILABLE" &&
+          !race.outcomeUnknown
+        )
+          return open({ mode: "open" });
         if (!(race instanceof ActivationConflict)) throw race;
         // A different binding won. Only resume it if fresh admission agrees.
         return open({ mode: "read", previous });
