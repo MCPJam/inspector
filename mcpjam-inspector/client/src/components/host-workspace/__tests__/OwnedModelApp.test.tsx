@@ -76,6 +76,16 @@ describe("owned model App boundary", () => {
     ...marker,
     replay: { toolName: "pickFile", revision: "v1", signature: "c".repeat(64) },
   };
+  it("keeps the live instance when its own chat hydrates", async () => {
+    const view = render(<OwnedModelApp marker={saved} renderProps={props} />);
+    const widget = await screen.findByText("Owned App ready");
+    view.rerender(<OwnedModelApp marker={{ ...saved }} renderProps={props} replay />);
+    await act(async () => {});
+    expect(screen.getByText("Owned App ready")).toBe(widget);
+    expect(mocks.fetch).toHaveBeenCalledOnce();
+    expect(mocks.close).not.toHaveBeenCalled();
+  });
+
   it("opens, invokes and closes only the fresh instance on chat replay", async () => {
     const fresh = { ...marker, instanceToken: "b".repeat(43) };
     mocks.fetch.mockImplementation(async (path: string) =>

@@ -285,12 +285,11 @@ export function OwnedModelApp({
 }) {
   const parsed = pluginModelAppSchema.safeParse(marker);
   if (!parsed.success) return <div role="alert">This App is unavailable.</div>;
-  const restore = !!(replay && parsed.data.replay);
   return (
     <ModelApp
-      key={restore ? JSON.stringify(parsed.data) : parsed.data.instanceToken}
+      key={parsed.data.instanceToken}
       initialMarker={parsed.data}
-      restore={restore}
+      restoreOnMount={!!(replay && parsed.data.replay)}
       renderProps={renderProps}
     />
   );
@@ -325,15 +324,16 @@ async function replayModelApp(saved: PluginModelApp, signal: AbortSignal) {
 
 function ModelApp({
   initialMarker,
-  restore,
+  restoreOnMount,
   renderProps,
 }: {
   initialMarker: PluginModelApp;
-  restore: boolean;
+  restoreOnMount: boolean;
   renderProps: MCPAppsRendererProps;
 }) {
-  // Equivalent transcript renders must not mint another instance.
-  const [initial] = useState(initialMarker);
+  // Same-chat hydration can mark an already live widget as restored.
+  // Only a new mount should decide whether to mint a replay instance.
+  const [{ initial, restore }] = useState({ initial: initialMarker, restore: restoreOnMount });
   const [opened, setOpened] = useState<{
     marker: PluginModelApp;
     handle: ThreadAppHandle;
