@@ -87,6 +87,16 @@ describe("owned model App boundary", () => {
       </StrictMode>,
     );
     await screen.findByText("Owned App ready");
+    view.rerender(
+      <StrictMode>
+        <OwnedModelApp
+          marker={{ ...saved }}
+          renderProps={{ ...props, chatSessionId: "saved-chat" }}
+          replay
+        />
+      </StrictMode>,
+    );
+    expect(mocks.fetch).toHaveBeenCalledTimes(2);
     expect(mocks.fetch.mock.calls.filter(([path]) => path.endsWith("/replay"))).toHaveLength(1);
     expect(mocks.fetch.mock.calls[0][0]).toMatch(/model\/replay$/);
     expect(JSON.parse(mocks.fetch.mock.calls[0][1].body)).toMatchObject({ replay: saved.replay });
@@ -104,6 +114,24 @@ describe("owned model App boundary", () => {
       expect.any(AbortSignal),
     );
   });
+  it("closes the fresh instance when unmounted during open", async () => {
+    const fresh = { ...marker, instanceToken: "b".repeat(43) };
+    mocks.fetch.mockResolvedValueOnce(Response.json(fresh)).mockReturnValueOnce(
+      new Promise<Response>(() => {}),
+    );
+    const view = render(<OwnedModelApp marker={saved} renderProps={props} replay />);
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(2));
+    const [, request] = mocks.fetch.mock.calls[1];
+    view.unmount();
+    await waitFor(() => expect(mocks.close).toHaveBeenCalledOnce());
+    expect(request.signal.aborted).toBe(true);
+    expect(mocks.close).toHaveBeenCalledWith(
+      expect.objectContaining({ instanceToken: fresh.instanceToken }),
+      expect.any(AbortSignal),
+    );
+    expect(mocks.renderer).not.toHaveBeenCalled();
+  });
+
   it("never opens the saved token after a refused replay", async () => {
     mocks.fetch.mockResolvedValue(new Response("denied", { status: 403 }));
     render(<OwnedModelApp marker={saved} renderProps={props} replay />);
