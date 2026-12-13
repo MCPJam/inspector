@@ -1,3 +1,4 @@
+import type { McpUiStyles } from "@modelcontextprotocol/ext-apps/app-bridge";
 import { getGithubCopilotStyleVariables } from "@mcpjam/sdk/host-config/templates";
 import githubCopilotLogoDark from "/github_copilot_logo_dark.png";
 import githubCopilotLogoLight from "/github_copilot_logo_light.png";
@@ -31,8 +32,10 @@ export function githubCopilotStyles(
         ...HOST_STYLE_CAPABILITIES["github-copilot"],
         // The bridge type requires a complete palette. Preserve the 69 keys
         // Desktop supplied so apps still exercise their own fallback values.
-        resolveStyleVariables:
-          getGithubCopilotStyleVariables as HostStyleDefinition["mcp"]["resolveStyleVariables"],
+        resolveStyleVariables: () => {
+          const captured: Partial<McpUiStyles> = getGithubCopilotStyleVariables();
+          return captured as McpUiStyles;
+        },
       },
       chatUi: {
         ...chatUi,
