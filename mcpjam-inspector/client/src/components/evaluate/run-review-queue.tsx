@@ -43,11 +43,8 @@ export function RunReviewQueue({
   });
   if (!cases.length) return null;
 
-  const failed = cases.reduce(
-    (total, entry) =>
-      total + entry.failures.reduce((sum, cell) => sum + cell.failed, 0),
-    0,
-  );
+  const failed = cases.flatMap((entry) => entry.failures)
+    .reduce((total, cell) => total + cell.failed, 0);
 
   return (
     <aside

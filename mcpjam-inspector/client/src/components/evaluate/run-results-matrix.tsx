@@ -405,7 +405,7 @@ export function RunResultsMatrix({
           )}
         </div>
       </div>
-      <div className="min-w-0 overflow-x-auto rounded-lg border border-border">
+      <div className="@container/results min-w-0 overflow-x-auto rounded-lg border border-border">
         <table
           className="w-full table-fixed border-collapse text-left text-xs"
           style={{ minWidth: 240 + data.targets.length * 220 }}
@@ -424,7 +424,7 @@ export function RunResultsMatrix({
             <tr className="border-b border-border bg-muted/30">
               <th
                 scope="col"
-                className="sticky left-0 z-10 bg-card p-4 align-bottom font-medium"
+                className="left-0 z-10 bg-card p-4 align-bottom font-medium @min-[30rem]/results:sticky"
               >
                 <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
                   Test case
@@ -487,7 +487,7 @@ export function RunResultsMatrix({
                 <th
                   scope="row"
                   className={cn(
-                    "sticky left-0 z-10 bg-card p-0 align-top font-medium",
+                    "left-0 z-10 bg-card p-0 align-top font-medium @min-[30rem]/results:sticky",
                     onEditCase && row.testCaseId && "hover:bg-muted/50",
                   )}
                 >
