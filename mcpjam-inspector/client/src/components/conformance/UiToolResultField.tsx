@@ -7,7 +7,7 @@
 import { useMemo } from "react";
 import type { ConformanceProbe } from "@/hooks/use-conformance-probes";
 import {
-  CheckToolField,
+  ConformanceProbeField,
   type ProbeCopy,
   type ProbeTools,
 } from "./ConformanceProbeField";
@@ -43,13 +43,17 @@ export function UiToolResultField({
     tools.tools.some((tool) => tool.name === probe.toolName && !tool.linksUi);
   return (
     <div className="space-y-2">
-      <CheckToolField
+      <ConformanceProbeField
         copy={COPY}
         tools={uiTools}
-        inherited={undefined}
-        override={probe}
-        checkTitle={checkTitle}
-        onOverrideChange={onChange}
+        probe={probe}
+        forCheck={checkTitle}
+        onChange={(next) => {
+          // Only its tool and arguments: no level or answers.
+          if (!next) return onChange(undefined);
+          const { level: _level, inputResponses: _answers, ...own } = next;
+          onChange(own);
+        }}
         onValidChange={onValidChange}
       />
       {lostUi ? (

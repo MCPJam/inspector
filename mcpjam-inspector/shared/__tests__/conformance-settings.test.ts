@@ -5,8 +5,10 @@ import {
   type MCPCheckId,
 } from "@mcpjam/sdk/browser";
 import {
+  checkToolProbe,
   conformanceSuiteConfigs,
   isSelected,
+  pickCheckTool,
   probeInputStatus,
   probesAfterRun,
   protocolProbeFields,
@@ -28,10 +30,9 @@ const echo = { toolName: "echo", arguments: { text: "hi" } };
 const createTask = { toolName: "create_task", arguments: { n: 1 } };
 
 describe("prompt selection input status", () => {
-  it("marks setup only when prompts are advertised and no selection exists", () => {
-    expect(promptSelectionInputStatus(false, undefined)).toBeUndefined();
-    expect(promptSelectionInputStatus(false, {})).toBe("missing");
-    expect(promptSelectionInputStatus(true, {})).toBeUndefined();
+  it("needs a prompt until one is picked", () => {
+    expect(promptSelectionInputStatus(false)).toBe("missing");
+    expect(promptSelectionInputStatus(true)).toBeUndefined();
   });
 });
 
@@ -1005,9 +1006,14 @@ describe("the missing Mcp-Name error code check's own tool", () => {
 
   it("saves the output tool in use when this check ran with it", () => {
     const draft = { toolCallProbe: { toolName: "echo" } };
+    // S129 and S124 did not run, so they keep the tool they called.
     expect(
       probesAfterRun({ toolCallProbe }, draft, { protocol: [S128] }, "2026-07-28"),
-    ).toEqual(draft);
+    ).toEqual({
+      ...draft,
+      missingNameHeaderStatusProbe: toolCallProbe,
+      paramHeaderMismatchRejectedProbe: toolCallProbe,
+    });
   });
 
   it("does not send its tool when it is not picked", () => {
@@ -1173,5 +1179,96 @@ describe("the mismatched Mcp-Param header check's own tool (S124)", () => {
     );
     expect(protocol).not.toHaveProperty("paramHeaderMismatchRejectedProbe");
     expect(protocol).not.toHaveProperty("fixtures");
+  });
+});
+
+describe("a tool per check", () => {
+  const LEAD = "progress-values-increase";
+  const TOKEN = "progress-token-from-active-request";
+  const WHILE = "progress-only-while-in-progress";
+  const slow = { toolName: "slow", arguments: { n: 3 } };
+  const fast = { toolName: "fast" };
+
+  it("shows the lead's tool on a check with no tool of its own", () => {
+    expect(checkToolProbe({ progressProbe: slow }, TOKEN)).toEqual(slow);
+    expect(
+      checkToolProbe({ progressProbe: slow, progressTokenFromActiveRequestProbe: null }, TOKEN),
+    ).toBeUndefined();
+  });
+
+  it("never changes the probes it is given", () => {
+    const probes = {};
+    expect(pickCheckTool(probes, LEAD, slow)).not.toBe(probes);
+    expect(probes).toEqual({});
+  });
+
+  it("fills the empty checks of the group with the first pick", () => {
+    expect(pickCheckTool({}, TOKEN, slow)).toEqual({
+      progressProbe: slow,
+      progressTokenFromActiveRequestProbe: slow,
+      progressOnlyWhileInProgressProbe: slow,
+    });
+  });
+
+  it("changes only the picked check once the others have a tool", () => {
+    const probes = pickCheckTool({}, TOKEN, slow);
+    expect(pickCheckTool(probes, WHILE, fast)).toEqual({
+      ...probes,
+      progressOnlyWhileInProgressProbe: fast,
+    });
+  });
+
+  it("keeps the others on the old tool when the lead changes on old saved data", () => {
+    expect(pickCheckTool({ progressProbe: slow }, LEAD, fast)).toEqual({
+      progressProbe: fast,
+      progressTokenFromActiveRequestProbe: slow,
+      progressOnlyWhileInProgressProbe: slow,
+    });
+  });
+
+  it("marks Not set on one check alone, so it needs input", () => {
+    const probes = pickCheckTool(pickCheckTool({}, LEAD, slow), TOKEN, undefined);
+    expect(probes.progressTokenFromActiveRequestProbe).toBeNull();
+    expect(probeInputStatus(TOKEN, probes)).toBe("missing");
+    expect(probeInputStatus(WHILE, probes)).toBe("set");
+    expect(probeInputStatus(LEAD, probes)).toBe("set");
+  });
+
+  it("fills an empty Not set check with the next pick", () => {
+    const probes = pickCheckTool({}, TOKEN, undefined);
+    expect(pickCheckTool(probes, WHILE, fast)).toMatchObject({
+      progressProbe: fast,
+      progressTokenFromActiveRequestProbe: fast,
+      progressOnlyWhileInProgressProbe: fast,
+    });
+  });
+
+  it("does not fill a check the tool does not fit", () => {
+    expect(
+      pickCheckTool({}, "modern-missing-name-header-status", fast, (id) =>
+        id !== "modern-tool-output-schema-conformant",
+      ),
+    ).not.toHaveProperty("toolCallProbe");
+  });
+
+  it("sends Not set as null, so the check does not use the lead's tool", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: { protocol: [LEAD, TOKEN], protocolAdvice: [] },
+        probes: { progressProbe: slow, progressTokenFromActiveRequestProbe: null },
+      },
+      "2026-07-28",
+    );
+    expect(protocol).toMatchObject({
+      progressProbe: slow,
+      progressTokenFromActiveRequestProbe: null,
+    });
+  });
+
+  it("saves Not set while the lead has a tool, and reads it back", () => {
+    const probes = { progressProbe: slow, progressTokenFromActiveRequestProbe: null };
+    const stored = encodeStoredProbes(probes);
+    expect(stored).toMatchObject({ progressTokenFromActiveRequestProbe: null });
+    expect(decodeStoredProbes(stored)).toMatchObject(probes);
   });
 });

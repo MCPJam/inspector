@@ -1,3 +1,4 @@
+import { admissionReasons } from "./admission-reasons.js";
 import { sha256Hex } from "@mcpjam/sdk/contract";
 import { INTERNAL_TO_V1_CODE, V1_ERROR_CODES } from "@mcpjam/sdk/public-api";
 import catalog from "./telemetry-catalog.generated.json";
@@ -21,6 +22,7 @@ const ERROR_CLASSES = [
   ...catalog.errors,
 ];
 const ENUMS: Record<string, readonly string[]> = {
+  admissionReason: admissionReasons,
   environment: ["prod", "staging", "preview", "dev", "local", "test"],
   authType: ["signedIn", "guest", "system", "unknown"],
   origin: ["mcpjam", "user_server", "user_config", "ambiguous"],

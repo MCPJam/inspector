@@ -10,7 +10,7 @@ function sse(body: BodyInit) {
   return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
 }
 
-async function run(version: Version, frames: (Frame | Frame[])[] | { jsonBatch: Frame[] } | "login" | "refused" | "polled" | "polled-error" | "polled-foreign-answer" | "polled-string-id" | "json-batch" | "slow" | "wait-too-long" | "null-id-refusal", checkTimeout?: number) {
+async function run(version: Version, frames: (Frame | Frame[])[] | { jsonBatch: Frame[] } | "login" | "refused" | "polled" | "polled-error" | "polled-foreign-answer" | "polled-string-id" | "json-batch" | "slow" | "wait-too-long" | "null-id-refusal", checkTimeout?: number, ownProbe?: { toolName: string } | null) {
   const calls: Array<{ headers: Headers; params: Record<string, unknown> }> = [];
   const methods: string[] = [];
   let gets = 0;
@@ -24,6 +24,7 @@ async function run(version: Version, frames: (Frame | Frame[])[] | { jsonBatch: 
     checkIds: [ID],
     readinessIds: [],
     progressProbe: { toolName: "work" },
+    ...(ownProbe === undefined ? {} : { progressOnlyWhileInProgressProbe: ownProbe }),
     __suppressTelemetry: true,
     ...(checkTimeout === undefined ? {} : { checkTimeout }),
     fetchFn: async (_input, init) => {
@@ -150,6 +151,22 @@ describe.each(VERSIONS)("audit-23b progress ordering (%s)", (version) => {
       expect(calls[0]?.headers.get("mcp-session-id")).toBe("session-1");
       expect(methods.lastIndexOf("notifications/initialized")).toBeLessThan(methods.indexOf("tools/call"));
     }
+  });
+
+  it("calls its own tool, not the shared progress tool", async () => {
+    const { check, calls } = await run(version, ["progress", "answer"], undefined, { toolName: "own" });
+    expect(check?.status).toBe("passed");
+    expect(calls.map((call) => call.params.name)).toEqual(["own"]);
+  });
+
+  it("is a gray setup gap when its own tool is Not set, even with a shared tool", async () => {
+    const { check, calls } = await run(version, ["progress", "answer"], undefined, null);
+    expect(check).toMatchObject({
+      status: "skipped",
+      skipReason: "could-not-run",
+      details: { missingInput: "progressProbe" },
+    });
+    expect(calls).toHaveLength(0);
   });
 
   it("F1: fails progress for the same token after the answer", async () => {
