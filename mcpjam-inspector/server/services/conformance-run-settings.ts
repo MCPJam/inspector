@@ -2,12 +2,12 @@
  * The saved settings a hosted conformance run starts with.
  *
  * A start on a saved server runs what the app runs for it: the checks and
- * advice its settings pick, and the tool inputs those checks call, at the
- * protocol version the run resolves to. `settings: "none"` opts out and runs
- * every check with no tool inputs. Both leave out the Tasks update check (see
- * `withoutTaskAnswersCheck`). Tool inputs kept only in a browser (the
- * per-check Tasks tools and the log level advice's own tool) have no hosted
- * equivalent and are not part of a hosted run.
+ * advice its settings pick, and the tool inputs those checks call (each Tasks
+ * check's own tool included), at the protocol version the run resolves to.
+ * `settings: "none"` opts out and runs every check with no tool inputs. Both
+ * leave out the Tasks update check (see `withoutTaskAnswersCheck`). The log
+ * level advice's own tool is kept only in a browser, so it has no hosted
+ * equivalent and is not part of a hosted run.
  */
 import type { ConvexHttpClient } from "convex/browser";
 import type { HttpServerConfig, McpProtocolVersion } from "@mcpjam/sdk";

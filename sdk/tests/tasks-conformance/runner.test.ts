@@ -178,6 +178,9 @@ function extensionManager(overrides: Record<string, unknown> = {}) {
         throw missingCapabilityError();
       },
     }),
+    // The listen check asks this before it opens a task stream. This fake
+    // has no stream to open.
+    supportsTaskDeclaredListen: () => false,
     ...overrides,
   } as Record<string, unknown>;
 }
@@ -766,6 +769,18 @@ describe("MCPTasksConformanceTest", () => {
       "tasks-ttl-integer-shape": "passed",
       "tasks-undeclared-capability-names-requirements": "passed",
       "tasks-update-ack-shape": "skipped",
+      // Unscored by mcp-tasks. The task completes without asking for input,
+      // so the input checks have nothing to grade. The fake logs no frames of
+      // its own, so the tasks/get sent right after creation shows no answer,
+      // and it opens no listen stream.
+      "tasks-created-task-readable": "skipped",
+      "tasks-get-status-valid": "passed",
+      "tasks-input-request-key-not-reused": "skipped",
+      "tasks-input-request-key-one-request": "skipped",
+      "tasks-input-request-keys-unique": "skipped",
+      "tasks-input-requests-complete": "skipped",
+      "tasks-listen-no-progress-or-log": "skipped",
+      "tasks-partial-update-keeps-unanswered": "skipped",
     });
     expect(result.passed).toBe(true);
     expect(result.discovery).toMatchObject({
@@ -1158,12 +1173,12 @@ describe("MCPTasksConformanceTest", () => {
       result.checks.filter(
         (c) => c.status === "skipped" && c.skipReason === "could-not-run"
       )
-      // Eleven, not six: the gap-program checks that also need a created task
-      // report the same honest gap. The SCORED tally is eight — the six plus
-      // `tasks-ttl-integer-shape` (since `mcp-tasks@2026-10-31.1`) and
-      // `tasks-update-ack-shape` (since `mcp-tasks@2026-11-01.1`) — and the
-      // rest are pending.
-    ).toHaveLength(11);
+      // Nineteen, not six: the gap-program checks and the eight unscored
+      // checks that also need a created task report the same honest gap. The
+      // SCORED tally is eight — the six plus `tasks-ttl-integer-shape` (since
+      // `mcp-tasks@2026-10-31.1`) and `tasks-update-ack-shape` (since
+      // `mcp-tasks@2026-11-01.1`) — and the rest are pending.
+    ).toHaveLength(19);
     expect(result.incompleteReason).toBeUndefined();
     const guidance = result.checks
       .filter(isMissingInputCheck)
@@ -1171,7 +1186,7 @@ describe("MCPTasksConformanceTest", () => {
       .join(" ");
     expect(guidance).toContain("--tool-name");
     expect(guidance).toContain("long_job");
-    expect(result.checks.filter(isMissingInputCheck)).toHaveLength(11);
+    expect(result.checks.filter(isMissingInputCheck)).toHaveLength(19);
     expect(scoreFromTasksResult(result)).toMatchObject({ score: 100, outcome: "passed", failed: 0 });
   });
 

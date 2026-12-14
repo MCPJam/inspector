@@ -13,6 +13,8 @@ import {
   LOGGING_CAPABILITY_CHECK,
   LOG_LEVEL_ADVICE,
   MISSING_NAME_HEADER_ERROR_CODE_CHECK,
+  MISSING_NAME_HEADER_STATUS_CHECK,
+  PARAM_HEADER_MISMATCH_REJECTED_CHECK,
   STREAM_NOTIFICATIONS_CHECK,
   probeInputStatus,
   promptSelectionInputStatus,
@@ -36,7 +38,7 @@ import {
   UI_TOOL_RESULT_CHECK,
   uiToolResultCheckRuns,
 } from "@/shared/conformance-apps-probe";
-import { oauthCatalog, useNewChecksEnabled } from "./conformance-catalogs";
+import { oauthCatalog } from "./conformance-catalogs";
 import { acceptsToolArguments } from "./conformance-tool-input";
 
 const OAUTH_CHECK_TITLE = oauthCatalog().find(
@@ -64,7 +66,6 @@ export function ConformanceChecksEditor({
   defaultsMode?: boolean;
 }) {
   const [probeValid, setProbeValid] = useState<Record<string, boolean>>({});
-  const newChecks = useNewChecksEnabled();
   const protocolProbes = Boolean(
     server && isHttpServer(server) && (defaultsMode || probesApply(versionPin)),
   );
@@ -105,7 +106,11 @@ export function ConformanceChecksEditor({
               ? usedProbes.inputRequestKeysProbe
               : checkId === MISSING_NAME_HEADER_ERROR_CODE_CHECK
                 ? usedProbes.missingNameHeaderErrorCodeProbe
-                : undefined;
+                : checkId === MISSING_NAME_HEADER_STATUS_CHECK
+                  ? usedProbes.missingNameHeaderStatusProbe
+                  : checkId === PARAM_HEADER_MISMATCH_REJECTED_CHECK
+                    ? usedProbes.paramHeaderMismatchRejectedProbe
+                    : undefined;
   const protocolPicked = (id: string) => {
     const { protocol, protocolAdvice } = selection;
     if (id !== LOG_LEVEL_ADVICE)
@@ -143,7 +148,7 @@ export function ConformanceChecksEditor({
       return uiToolResultCheckRuns(selection.apps) ? [report] : [];
     const at = report.indexOf("|");
     if (at < 0)
-      return taskProbePartIsSelected(report, probes, selection.tasks, newChecks)
+      return taskProbePartIsSelected(report, probes, selection.tasks)
         ? [report]
         : [];
     return protocolPicked(report.slice(0, at)) ? [report.slice(at + 1)] : [];
@@ -177,8 +182,8 @@ export function ConformanceChecksEditor({
   const checkNotApplicable = (suite: string, checkId: string) => {
     if (suite !== "protocol" || !protocolProbes || probeTools.status !== "ready" || probeTools.truncated) return;
     const key = probeKeyFor(checkId);
-    // S128 shares the output check's key but may call any tool.
-    if (key === "toolCallProbe" && checkId !== MISSING_NAME_HEADER_ERROR_CODE_CHECK && !probes.toolCallProbe && !probeTools.tools.some((tool) => tool.hasOutputSchema))
+    // S128, S129 and S124 share the output check's key but may call any tool.
+    if (key === "toolCallProbe" && checkId !== MISSING_NAME_HEADER_ERROR_CODE_CHECK && checkId !== MISSING_NAME_HEADER_STATUS_CHECK && checkId !== PARAM_HEADER_MISMATCH_REJECTED_CHECK && !probes.toolCallProbe && !probeTools.tools.some((tool) => tool.hasOutputSchema))
       return "No tool on this server declares an output schema, so this check does not apply.";
     if (key === "absentParamHeaderProbe" && !probeTools.differentHeaderCatalog && !probes.absentParamHeaderProbe && !hasHeaderTool)
       return "No tool on this server has an optional argument that maps to a header.";
@@ -400,7 +405,11 @@ export function ConformanceChecksEditor({
                   ? probes.inputRequestKeysProbe
                   : checkId === MISSING_NAME_HEADER_ERROR_CODE_CHECK
                     ? probes.missingNameHeaderErrorCodeProbe
-                    : undefined;
+                    : checkId === MISSING_NAME_HEADER_STATUS_CHECK
+                      ? probes.missingNameHeaderStatusProbe
+                      : checkId === PARAM_HEADER_MISMATCH_REJECTED_CHECK
+                        ? probes.paramHeaderMismatchRejectedProbe
+                        : undefined;
         return Boolean(own && !own.toolName.trim());
       }}
       inputsSettling={inputsSettling}

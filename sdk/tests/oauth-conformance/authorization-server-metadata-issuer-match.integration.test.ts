@@ -6,10 +6,7 @@ import {
   type FakeOAuthMcpServerOptions,
 } from "../../../mcpjam-inspector/e2e/fixtures/fake-oauth-mcp-server.js";
 import { toConformanceReport } from "../../src/conformance-reporting.js";
-import {
-  isAlwaysUnscoredOAuthStep,
-  scoreFromOAuthResult,
-} from "../../src/conformance-score.js";
+import { scoreFromOAuthResult } from "../../src/conformance-score.js";
 import {
   deriveOAuthRunOutcome,
   OAuthConformanceTest,
@@ -294,7 +291,7 @@ describe("oauth_as_metadata_issuer_match", () => {
     expect(stepStatus(result, REQUEST_METADATA)).toBe("failed");
   });
 
-  it("F1 is unscored: the row is pending and changes neither score nor outcome", async () => {
+  it("F1 counts as a failed metadata check", async () => {
     const passingServer = await startOAuth();
     const failingServer = await startOAuth({
       authorizationServerMetadata: { issuer: "https://other.example" },
@@ -304,37 +301,19 @@ describe("oauth_as_metadata_issuer_match", () => {
     expect(passing.row?.status).toBe("passed");
     expect(failing.row?.status).toBe("failed");
 
-    const counts = (score: ReturnType<typeof scoreFromOAuthResult>) => ({
-      passed: score.passed,
-      failed: score.failed,
-      couldNotRun: score.couldNotRun,
-      notApplicable: score.notApplicable,
-      pending: score.pending,
-      outcome: score.outcome,
-    });
     const passingScore = scoreFromOAuthResult(passing.result);
     const failingScore = scoreFromOAuthResult(failing.result);
-    expect(isAlwaysUnscoredOAuthStep(ID)).toBe(true);
-    // Each always-unscored row that graded (this one among them), plus audit-106.
-    expect(failingScore.pending).toBe(
-      failing.result.steps.filter(
-        ({ step, status }) =>
-          (isAlwaysUnscoredOAuthStep(step) && status !== "skipped") ||
-          step === "oauth_token_validated_before_processing"
-      ).length
-    );
-    expect(counts(failingScore)).toEqual(counts(passingScore));
-    expect(failing.result.outcome).toBe(passing.result.outcome);
-    expect(failing.result.passed).toBe(passing.result.passed);
-
+    expect(failingScore.failed).toBe(passingScore.failed + 1);
+    expect(failingScore.pending).toBe(0);
+    expect(failing.result.outcome).toBe("failed");
     const report = toConformanceReport(failing.result);
-    expect(report.outcome).toBe(toConformanceReport(passing.result).outcome);
+    expect(report.outcome).toBe("failed");
     expect(report.groups[0]?.cases).toContainEqual(
-      expect.objectContaining({ id: ID, status: "failed", pending: true })
+      expect.objectContaining({ id: ID, status: "failed" })
     );
   });
 
-  it("leaves the run outcome to the scored steps", () => {
+  it("fails an otherwise successful run", () => {
     const step = (id: string, status: "passed" | "failed") =>
       ({ step: id, status }) as Parameters<
         typeof deriveOAuthRunOutcome
@@ -344,7 +323,7 @@ describe("oauth_as_metadata_issuer_match", () => {
         steps: [step("complete", "passed"), step(ID, "failed")],
         flowComplete: true,
       })
-    ).toEqual({ outcome: "passed" });
+    ).toEqual({ outcome: "failed" });
   });
 
   it("S1: skips a plain MCP server without looking up authorization server metadata", async () => {

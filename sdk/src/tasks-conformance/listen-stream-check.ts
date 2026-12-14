@@ -15,6 +15,7 @@
  */
 import { setTimeout as delay } from "node:timers/promises";
 import { SUBSCRIPTION_ID_META_KEY } from "../mcp-client-manager/subscription-coordinator.js";
+import type { TasksWire } from "../mcp-client-manager/tasks-dispatch.js";
 import { parseSseEvents } from "../mcp-conformance/raw-capture.js";
 import type { TaskCheckContext } from "./check-context.js";
 import {
@@ -41,6 +42,13 @@ const ACKNOWLEDGED = "notifications/subscriptions/acknowledged";
 const FORBIDDEN = ["notifications/progress", "notifications/message"];
 /** How long a closed stream gets to hand over what it already sent. */
 const DRAIN_MS = 500;
+/**
+ * How long the check keeps the stream open after it stops watching the task.
+ * A task that is already done at the first read ends the watch a few
+ * milliseconds after the acknowledgment, before a notification the server
+ * sends right after it can arrive.
+ */
+const SETTLE_MS = 500;
 
 type Opened =
   | {
@@ -104,13 +112,22 @@ export function listenRefusalCode(
   }
 }
 
+/**
+ * Whether the check can open a task stream on this wire. Only the tasks
+ * extension has one: on any other wire the check is not applicable, so a run
+ * makes no task for it.
+ */
+export function listenCheckApplies(wire: TasksWire): boolean {
+  return wire === "extension";
+}
+
 export async function listenCarriesNoProgressOrLog(
   context: TaskCheckContext
 ): Promise<MCPTasksCheckResult> {
   const startedAt = Date.now();
   const { operations, manager, serverId, wire, createdTaskId } = context;
   const { signal, pollTimeoutMs, serverConfig } = operations.config;
-  if (wire !== "extension")
+  if (!listenCheckApplies(wire))
     return notApplicable(
       ID,
       "The server does not declare the tasks extension, so there is no task stream to open."
@@ -126,10 +143,11 @@ export async function listenCarriesNoProgressOrLog(
   const sentBefore = context.sent.length;
   const receivedBefore = context.received.length;
   let body: StreamBody | undefined;
-  // Only the first listen response is this stream: the check sends one.
+  // The check sends one listen, but the client sends it again after a 401
+  // or a scope step-up. The last response is the stream that opened.
   const stopObserving = operations.responseStatuses.onResponse(
     (method, response) => {
-      if (method === LISTEN) body ??= new StreamBody(response.clone());
+      if (method === LISTEN) body = new StreamBody(response.clone());
     }
   );
   /** A failed close is reported in the details, never as the verdict. */
@@ -205,6 +223,11 @@ export async function listenCarriesNoProgressOrLog(
           ),
         ]);
       }
+      if (!closed)
+        await Promise.race([
+          whenClosed,
+          delay(SETTLE_MS, undefined, { ref: false }),
+        ]);
       if (!closed) await close(handle);
     }
   } finally {

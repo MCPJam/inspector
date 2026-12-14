@@ -144,10 +144,11 @@ export interface ConformanceProfile {
  * v2026-12-08.4 adds the S120 Base64 Mcp-Param header check.
  * v2026-12-08.5 adds the S048 missing MCP-Protocol-Version header check.
  * v2026-12-09.1 adds the S128 missing Mcp-Name header error code check.
+ * v2026-12-10.1 adds the S124 mismatched Mcp-Param header check.
  */
 const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
   id: "mcp-protocol",
-  version: "2026-12-09.1",
+  version: "2026-12-10.1",
   scored: [
     "server-initialize",
     "ping",
@@ -194,6 +195,7 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "modern-param-header-mismatch",
     "modern-param-header-base64-decoded",
     "modern-param-header-missing-rejected",
+    "modern-param-header-mismatch-rejected",
     "modern-missing-name-header-error-code",
     "progress-values-increase",
     "modern-unsupported-version-error",

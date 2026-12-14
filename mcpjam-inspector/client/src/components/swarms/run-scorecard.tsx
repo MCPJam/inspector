@@ -12,6 +12,26 @@ import {
   type PredicateKind,
 } from "@/shared/predicate-kinds";
 
+/** Reads one run's scorecard and renders {@link RunScorecardView}. */
+export function RunScorecardSection({
+  runId,
+  goalScoreSummary,
+}: {
+  runId: string;
+  goalScoreSummary?: GoalScoreRollup;
+}) {
+  const scorecard = useQuery(
+    SWARM_QUERIES.getRunScorecard as never,
+    { runId } as never,
+  ) as RunScorecard | null | undefined;
+  return (
+    <RunScorecardView
+      scorecard={scorecard}
+      goalScoreSummary={goalScoreSummary}
+    />
+  );
+}
+
 /**
  * Deterministic rubric scorecard for one run, with the advisory
  * goal-completion judge as the final row.
@@ -26,18 +46,14 @@ import {
  * working, or one that died) or `grading failed` into the fail column would
  * make an infrastructure hiccup read as a product regression.
  */
-export function RunScorecardSection({
-  runId,
+export function RunScorecardView({
+  scorecard,
   goalScoreSummary,
 }: {
-  runId: string;
+  /** `undefined` while loading; a saved report passes the copy it froze. */
+  scorecard: RunScorecard | null | undefined;
   goalScoreSummary?: GoalScoreRollup;
 }) {
-  const scorecard = useQuery(
-    SWARM_QUERIES.getRunScorecard as never,
-    { runId } as never,
-  ) as RunScorecard | null | undefined;
-
   const hasJudge =
     goalScoreSummary !== undefined &&
     (goalScoreSummary.gradedCount > 0 ||

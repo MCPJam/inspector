@@ -1,6 +1,4 @@
 import { isAuthorizationRefusal } from "../conformance-authorization.js";
-import { NEW_MCP_TASKS_CHECK_IDS } from "../conformance-new-check-ids.js";
-import { isNewCheckId } from "../conformance-new-checks.js";
 import {
   TASKS_CHECK_SOURCES,
   type ConformanceCheckSource,
@@ -8,6 +6,7 @@ import {
 import type { MCPServerConfig } from "../mcp-client-manager/index.js";
 import { isTasksExtensionEra } from "../mcp-client-manager/tasks-dispatch.js";
 import { notApplicable } from "./metadata.js";
+import { PINNED_VERSION_SKIP_CHECK_IDS } from "./pinned-version-skip-check-ids.js";
 import type { MCPTasksCheckId, MCPTasksCheckResult } from "./types.js";
 
 /**
@@ -24,10 +23,10 @@ import type { MCPTasksCheckId, MCPTasksCheckResult } from "./types.js";
  * credentials (a refused connection, a timeout, a 403) says nothing about the
  * server's wire and stays the failure it is.
  *
- * Only the checks behind `conformance-new-checks` are judged here, and of
- * those only the ones whose source has no legacy link (see
- * `TASKS_CHECK_SOURCES`): the verdicts of the checks in the main list stay as
- * they are.
+ * Only the checks in {@link PINNED_VERSION_SKIP_CHECK_IDS} are judged here,
+ * and of those only the ones whose source has no legacy link (see
+ * `TASKS_CHECK_SOURCES`): the verdicts of the other Tasks checks stay as they
+ * are.
  */
 export function notApplicableOnPinnedVersion(
   id: MCPTasksCheckId,
@@ -35,7 +34,7 @@ export function notApplicableOnPinnedVersion(
   error: unknown
 ): MCPTasksCheckResult | undefined {
   if (!isAuthorizationRefusal(error)) return undefined;
-  if (!isNewCheckId(id, NEW_MCP_TASKS_CHECK_IDS)) return undefined;
+  if (!PINNED_VERSION_SKIP_CHECK_IDS.includes(id)) return undefined;
   const source: ConformanceCheckSource = TASKS_CHECK_SOURCES[id];
   if (source.legacy !== undefined) return undefined;
   const pinned =

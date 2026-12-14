@@ -146,8 +146,8 @@ export function buildCoreUiTools(): UiToolDefinition[] {
     {
       name: "ui_navigate",
       description:
-        `Navigate the MCPJam inspector to a page. The user sees the page change. Valid targets: ${listUiNavigationTargets().join(", ")}. ` +
-        "Deep paths like 'evals/suite/<suiteId>' are allowed.",
+        `Navigate the MCPJam inspector to a page; the user sees it change. Valid targets: ${listUiNavigationTargets().join(", ")}. ` +
+        "Deep paths like 'evals/suite/<id>' work too.",
       inputSchema: {
         type: "object",
         properties: {

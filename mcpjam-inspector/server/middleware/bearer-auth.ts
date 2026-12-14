@@ -1,3 +1,4 @@
+import { handleReportsBearer } from "./reports-bearer.js";
 import type { Context, Next } from "hono";
 import { ErrorCode, hostedOnlyResponse } from "../routes/web/errors.js";
 import { validateGuestTokenDetailedAsync } from "../services/guest-token.js";
@@ -404,6 +405,9 @@ export async function bearerAuthMiddleware(
 
     return next();
   }
+
+  const reports = await handleReportsBearer(c, next, token);
+  if (reports !== null) return reports;
 
   // Try validating as a guest token
   try {

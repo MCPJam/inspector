@@ -53,13 +53,11 @@ import { ConformanceDefaultsError } from "./ConformanceDefaultsError";
 import { ConformanceSettings } from "./ConformanceSettings";
 import { ConformanceSetup } from "./ConformanceSetup";
 import { useDropSetupParam } from "./use-drop-setup-param";
-import {
-  useNewChecksEnabled,
-  useTasksUpdateCheckEnabled,
-} from "./conformance-catalogs";
+import { useTasksUpdateCheckEnabled } from "./conformance-catalogs";
 import { track } from "@/lib/analytics";
 import { ConformanceRunRequestContext } from "./conformance-run-request";
 import {
+  dropStoredTasksOverrides,
   probesAfterRun,
   useConformanceProbeStore,
 } from "@/hooks/use-conformance-probes";
@@ -182,7 +180,6 @@ export function ConformanceTab({
     new URLSearchParams(location.search).has(CONFORMANCE_SETUP_PARAM) ? {} : null,
   );
   const tasksUpdateCheckEnabled = useTasksUpdateCheckEnabled();
-  const newChecks = useNewChecksEnabled();
   useDropSetupParam(location, navigate);
   const [start, setStart] = useState<{
     id: number;
@@ -204,7 +201,7 @@ export function ConformanceTab({
   // The tools each server's checks may call: set in step 2, and
   // used by every later run of that server, Run again included.
   const { probesFor: sessionProbesFor, setProbes } = useConformanceProbeStore();
-  const probesFor = useConformanceInputs(serverInputs, sessionProbesFor, newChecks);
+  const probesFor = useConformanceInputs(serverInputs, sessionProbesFor);
   // Defaults changed here while their save is in flight: Run again right
   // after a change in Settings must already run the new checks. Each entry
   // goes once its save settles, so the saved rows (a teammate's changes
@@ -289,8 +286,6 @@ export function ConformanceTab({
       ) => {
         if (inputs) setProbes(serverName, inputs);
         const { logLevelOverride: _localLogTool, ...sharedInputs } = inputs ?? {};
-        // Kept on this browser unless the flag is on.
-        if (!newChecks) delete sharedInputs.tasksOverrides;
         setChangedDefaults((prev) => ({ ...prev, [serverName]: selection }));
         const settle = () =>
           setChangedDefaults((prev) => {
@@ -306,7 +301,12 @@ export function ConformanceTab({
                 serverName,
                 selection,
                 inputs ? sharedInputs : undefined,
-              )
+              ).then(() => {
+                // Convex holds the Tasks picks now, so the ones an older
+                // build left in this browser can go. A failed save keeps them.
+                if (sharedInputs.tasksOverrides !== undefined)
+                  dropStoredTasksOverrides(serverName);
+              })
         ).then(settle, (error: unknown) => {
           settle();
           throw error;
@@ -370,11 +370,8 @@ export function ConformanceTab({
       const target = servers?.find((offered) => offered.name === serverName);
       const hasHttpSuites = !target || isHttpServer(target);
       const checks = runnableSelection(
-        tasksUpdateCheckEnabled
-          ? selection
-          : withoutTaskAnswersCheck(selection, newChecks),
+        tasksUpdateCheckEnabled ? selection : withoutTaskAnswersCheck(selection),
         resolvedProtocolVersion ?? versionPin,
-        newChecks,
       );
       if (
         checks &&
@@ -407,7 +404,7 @@ export function ConformanceTab({
     !(isSavedServer && !isSavedServer(name) && !projectServersLoading)
       ? onLoadServerDefaults(name).then((defaults) => ({
           ...defaults,
-          inputs: mergeConformanceInputs(defaults.inputs, sessionProbesFor(name), newChecks),
+          inputs: mergeConformanceInputs(defaults.inputs, sessionProbesFor(name)),
         }))
       : Promise.resolve({
           selection:
@@ -446,7 +443,6 @@ export function ConformanceTab({
           resolvedVersion,
           defaults.selection,
           defaults.inputs,
-          newChecks,
         )
       )
         setSetupTarget({ serverName: name, version: resolvedVersion, defaults });
@@ -590,7 +586,7 @@ export function ConformanceTab({
             (setupTarget.serverName === serverName ? setupTarget.defaults?.inputs : undefined) ??
               probesFor(serverName),
             probes,
-            runnableSelection(selection, effectiveVersion, newChecks),
+            runnableSelection(selection, effectiveVersion),
             effectiveVersion,
           );
           setProbes(serverName, savedInputs);
