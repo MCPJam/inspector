@@ -1,9 +1,13 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useQueries } from "convex/react";
 import { makeFunctionReference } from "convex/server";
-import { SWARM_QUERIES, type SwarmOverview } from "@/lib/swarm-api";
+import {
+  SWARM_QUERIES,
+  type SwarmOverview,
+  type SwarmOverviewCursor,
+} from "@/lib/swarm-api";
 
-type OverviewArgs = { projectId: string; before?: number };
+type OverviewArgs = { projectId: string; before?: SwarmOverviewCursor };
 
 const overviewQuery = makeFunctionReference<"query", OverviewArgs, SwarmOverview>(
   SWARM_QUERIES.getSwarmOverview,
@@ -28,7 +32,7 @@ export function useSwarmOverviewPages(
   seekSwarmRunId?: string,
 ): SwarmOverviewPages {
   const [pageCount, setPageCount] = useState(1);
-  const [cursors, setCursors] = useState<number[]>([]);
+  const [cursors, setCursors] = useState<SwarmOverviewCursor[]>([]);
   const [pagedProjectId, setPagedProjectId] = useState(projectId);
   if (pagedProjectId !== projectId) {
     setPagedProjectId(projectId);
@@ -55,23 +59,39 @@ export function useSwarmOverviewPages(
   // Each older page reads from the cursor the page before it answers now:
   // adjusted during render, React's pattern for state derived from props.
   const chain = cursorChain(pages, pageCount);
-  if (chain.join() !== cursors.join()) setCursors(chain);
+  if (JSON.stringify(chain) !== JSON.stringify(cursors)) setCursors(chain);
 
   const overview = useMemo(() => mergePages(pages), [pages]);
   const last = pages[pages.length - 1];
-  const loadingOlder = pageCount > pages.length;
-  const hasOlder = !loadingOlder && last?.continueBefore != null;
+  // Every requested page has answered: none is loading, or reloading after
+  // the cursor before it moved.
+  const complete = pages.length === chain.length + 1;
+  if (complete && pageCount > pages.length) setPageCount(pages.length);
+  // While a page reloads, keep the rows it showed so a selection on it holds.
+  const settled = useRef<{ projectId: string | null; overview: SwarmOverview } | null>(
+    null,
+  );
+  if (complete && overview) settled.current = { projectId, overview };
+  const shown =
+    !complete && settled.current?.projectId === projectId
+      ? settled.current.overview
+      : overview;
+  const loadingOlder = pages.length > 0 && !complete;
+  const hasOlder = complete && last?.continueBefore != null;
   const seeking =
     seekSwarmRunId !== undefined &&
     hasOlder &&
     !overview?.swarmRuns.some((run) => run.swarmRunId === seekSwarmRunId);
   if (seeking) setPageCount(pages.length + 1);
   const loadOlder = useCallback(() => setPageCount((count) => count + 1), []);
-  return { overview, hasOlder, loadingOlder, loadOlder };
+  return { overview: shown, hasOlder, loadingOlder, loadOlder };
 }
 
-function cursorChain(pages: readonly SwarmOverview[], pageCount: number): number[] {
-  const chain: number[] = [];
+function cursorChain(
+  pages: readonly SwarmOverview[],
+  pageCount: number,
+): SwarmOverviewCursor[] {
+  const chain: SwarmOverviewCursor[] = [];
   for (const page of pages.slice(0, pageCount - 1)) {
     if (page.continueBefore == null) break;
     chain.push(page.continueBefore);

@@ -492,6 +492,9 @@ export interface SwarmOverviewTrendPoint {
   passRate: number;
 }
 
+/** A run's place in the backend's page order; a page reads the runs after it. */
+export type SwarmOverviewCursor = { createdAt: number; creationTime: number };
+
 export interface SwarmOverview {
   runs: SwarmOverviewRun[];
   /**
@@ -505,7 +508,7 @@ export interface SwarmOverview {
    * `before` for the next, older page; null on the last page. Absent from a
    * backend that predates paging, which answers one page.
    */
-  continueBefore?: number | null;
+  continueBefore?: SwarmOverviewCursor | null;
   goalCompletion: {
     gradedCount: number;
     passedCount: number;

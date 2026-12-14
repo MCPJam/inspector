@@ -62,6 +62,7 @@ vi.mock("@/hooks/useProjectEnvironmentsEnabled", () => ({
 }));
 
 const NOW = Date.now();
+const OLDER_CURSOR = { createdAt: 123, creationTime: 123.5 };
 
 const persona = {
   _id: "persona-1",
@@ -280,6 +281,8 @@ let mutationResult: (name: string, args: unknown) => unknown = () => ({});
 let overviewData: OverviewFixture | undefined = overview;
 /** What the overview answers for an older page (`before` set). */
 let olderOverviewData: OverviewFixture | undefined;
+/** When set, the older page for `before`; undefined holds it loading. */
+let olderOverviewFor: ((before: unknown) => OverviewFixture | undefined) | undefined;
 /** The swarm run's launch, when a test gives it one. */
 let launchData: SwarmRunLaunch | null = null;
 /** The project's swarms, which name the swarm a swarm run was launched for. */
@@ -323,11 +326,13 @@ vi.mock("convex/react", () => {
         if (overviewThrows) {
           throw new Error("Could not find public function getSwarmOverview");
         }
-        if ((args as { before?: number }).before !== undefined) {
+        const { before } = args as { before?: unknown };
+        if (before !== undefined) {
+          const older = olderOverviewFor ? olderOverviewFor(before) : olderOverviewData;
           return (
-            olderOverviewData && {
-              swarmRuns: overviewSwarmRuns(olderOverviewData.runs),
-              ...olderOverviewData,
+            older && {
+              swarmRuns: overviewSwarmRuns(older.runs),
+              ...older,
             }
           );
         }
@@ -476,6 +481,7 @@ beforeEach(() => {
   paginatedCalls.length = 0;
   overviewData = overview;
   olderOverviewData = undefined;
+  olderOverviewFor = undefined;
   launchData = null;
   swarmRunOverride = undefined;
   personasData = [persona];
@@ -856,7 +862,7 @@ describe("Overview — history and report", () => {
 
   it("loads older swarm runs into Run history from the page cursor", async () => {
     const [first] = overview.runs;
-    overviewData = { ...overview, continueBefore: 123 };
+    overviewData = { ...overview, continueBefore: OLDER_CURSOR };
     olderOverviewData = {
       ...overview,
       runs: [withGroup({ ...first!, runId: "run-older", createdAt: 1 }, "wave-older")],
@@ -869,14 +875,14 @@ describe("Overview — history and report", () => {
     expect(waveRow("wave-older")).toBeTruthy();
     expect(queryCalls).toContainEqual({
       name: "journeyRuns:getSwarmOverview",
-      args: { projectId: "proj-1", before: 123 },
+      args: { projectId: "proj-1", before: OLDER_CURSOR },
     });
     expect(screen.queryByRole("button", { name: "Load older runs" })).toBeNull();
   });
 
   it("pages back to a selected older run when the overview mounts again", async () => {
     const [first] = overview.runs;
-    overviewData = { ...overview, continueBefore: 123 };
+    overviewData = { ...overview, continueBefore: OLDER_CURSOR };
     olderOverviewData = {
       ...overview,
       runs: [withGroup({ ...first!, runId: "run-older", createdAt: 1 }, "wave-older")],
@@ -893,6 +899,58 @@ describe("Overview — history and report", () => {
       />,
     );
     expect(await screen.findAllByTestId("swarm-overview-run-row")).toHaveLength(4);
+    expect(waveRow("wave-older")).toBeTruthy();
+  });
+
+  it("stops loading older runs when the history shrinks to one page", async () => {
+    const [first] = overview.runs;
+    overviewData = { ...overview, continueBefore: OLDER_CURSOR };
+    olderOverviewData = {
+      ...overview,
+      runs: [withGroup({ ...first!, runId: "run-older", createdAt: 1 }, "wave-older")],
+      continueBefore: null,
+    };
+    const { rerender } = renderTab();
+    fireEvent.click(await screen.findByRole("button", { name: "Load older runs" }));
+    expect(await screen.findAllByTestId("swarm-overview-run-row")).toHaveLength(4);
+
+    overviewData = { ...overview, continueBefore: null };
+    rerender(<SwarmsTab projectId="proj-1" isAuthenticated swarmId={null} />);
+
+    expect(await screen.findAllByTestId("swarm-overview-run-row")).toHaveLength(3);
+    expect(screen.queryByRole("button", { name: "Load older runs" })).toBeNull();
+  });
+
+  it("keeps an older page's rows while it reloads from a moved cursor", async () => {
+    const [first] = overview.runs;
+    const older: OverviewFixture = {
+      ...overview,
+      runs: [withGroup({ ...first!, runId: "run-older", createdAt: 1 }, "wave-older")],
+      continueBefore: null,
+    };
+    overviewData = { ...overview, continueBefore: OLDER_CURSOR };
+    olderOverviewFor = (before) =>
+      JSON.stringify(before) === JSON.stringify(OLDER_CURSOR) ? older : undefined;
+    const panel = (
+      <SwarmOverviewPanel
+        projectId="proj-1"
+        personas={[persona]}
+        selectedId="wave-older"
+        onSelectRun={vi.fn()}
+        onNewSwarm={vi.fn()}
+        onOpenSwarm={vi.fn()}
+      />
+    );
+    const { rerender } = render(panel);
+    expect(await screen.findAllByTestId("swarm-overview-run-row")).toHaveLength(4);
+
+    overviewData = {
+      ...overview,
+      continueBefore: { createdAt: 456, creationTime: 456.5 },
+    };
+    rerender(panel);
+
+    expect(screen.getAllByTestId("swarm-overview-run-row")).toHaveLength(4);
     expect(waveRow("wave-older")).toBeTruthy();
   });
 
@@ -1927,7 +1985,7 @@ describe("Swarm run page and Overview — read from the server", () => {
       { ...first!, runId: "run-older", createdAt: 1 },
       "wave-older",
     );
-    overviewData = { ...overview, continueBefore: 123 };
+    overviewData = { ...overview, continueBefore: OLDER_CURSOR };
     olderOverviewData = { ...overview, runs: [older], continueBefore: null };
     swarmRunOverride = (id) => swarmRunViewOf([older], id);
     renderTab("wave-older");
@@ -1935,7 +1993,7 @@ describe("Swarm run page and Overview — read from the server", () => {
     expect(await screen.findByTestId("swarm-run-detail")).toBeTruthy();
     expect(queryCalls).toContainEqual({
       name: "journeyRuns:getSwarmOverview",
-      args: { projectId: "proj-1", before: 123 },
+      args: { projectId: "proj-1", before: OLDER_CURSOR },
     });
     expect(screen.queryByTestId("swarm-run-window-notice")).toBeNull();
   });
