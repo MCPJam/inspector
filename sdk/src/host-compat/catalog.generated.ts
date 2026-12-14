@@ -447,6 +447,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             image: false,
           },
         },
+        structuredContent: "fallback",
       },
       mcpToolResultImageRendering: {
         placement: "inline",
@@ -2470,6 +2471,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             image: true,
           },
         },
+        structuredContent: "preferred",
       },
       mcpToolResultImageRendering: {
         placement: "inline",
@@ -6492,7 +6494,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       rendersMcpApps: false,
       supportedProtocolVersions: ["2026-07-28"],
       verifiedAt: 1796860800000,
-      modelVisibleMcpToolResults: {},
+      modelVisibleMcpToolResults: {
+        structuredContent: "fallback",
+      },
       mcpToolResultImageRendering: {},
       hostStyle: "opencode",
       modelId: "anthropic/claude-haiku-4.5",
@@ -8087,7 +8091,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       rendersMcpApps: true,
       supportedProtocolVersions: ["2025-11-25"],
       verifiedAt: 1794355200000,
-      modelVisibleMcpToolResults: {},
+      modelVisibleMcpToolResults: {
+        structuredContent: "both",
+      },
       mcpToolResultImageRendering: {},
       hostStyle: "grokbot",
       modelId: "anthropic/claude-haiku-5.5",

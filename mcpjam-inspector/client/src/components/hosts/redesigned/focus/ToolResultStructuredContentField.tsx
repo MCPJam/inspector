@@ -8,10 +8,8 @@ import type {
 } from "@mcpjam/sdk/host-config";
 import {
   getModelVisibleStructuredContent,
-  ruleForToolResultParts,
   setModelVisibleStructuredContent,
-  TOOL_RESULT_PARTS,
-  toolResultPartsForRule,
+  RESULT_RULES,
 } from "@/lib/model-visible-structured-content";
 import { TRI_SELECTOR_ACTIVE_CLASSES } from "./primitives";
 
@@ -22,7 +20,7 @@ const LABEL = "Tool results sent to the model";
 const DESCRIPTIONS: Record<ModelVisibleStructuredContent | "default", string> =
   {
     default:
-      "The model gets content, structuredContent and _meta as one escaped JSON string.",
+      "Use the runtime default. Plain tools and Apps can send different fields.",
     fallback:
       "The model gets content, or structuredContent when content is empty.",
     preferred:
@@ -46,38 +44,40 @@ export function ToolResultStructuredContentField({
 }) {
   const rule = getModelVisibleStructuredContent(policy);
   return (
-    <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-2.5">
-      <div className="min-w-0 flex-1">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-2.5">
+      <div className="min-w-40 flex-1">
         <span className="text-[12px] font-medium">{LABEL}</span>
         <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
           {DESCRIPTIONS[rule ?? "default"]}
         </p>
       </div>
       <ToggleGroup
-        type="multiple"
+        type="single"
         size="sm"
         variant="outline"
         className="shrink-0"
-        value={toolResultPartsForRule(rule)}
+        value={rule ?? "default"}
         onValueChange={(selected) => {
-          const next = ruleForToolResultParts(rule, selected);
-          if (next) {
-            onChange(setModelVisibleStructuredContent(policy, next.rule));
-          }
+          const choice = RESULT_RULES.find(({ value }) => value === selected);
+          if (choice)
+            onChange(
+              setModelVisibleStructuredContent(
+                policy,
+                choice.value === "default" ? undefined : choice.value,
+              ),
+            );
         }}
         disabled={disabled}
         aria-label={LABEL}
       >
-        {TOOL_RESULT_PARTS.map((part) => (
+        {RESULT_RULES.map(({ value, label }) => (
           <ToggleGroupItem
-            key={part}
-            value={part}
-            aria-label={part}
-            // flex-none: the labels differ in length, so each item takes its
-            // label's width instead of an equal share.
+            key={value}
+            value={value}
+            aria-label={label}
             className={`h-7 flex-none px-2.5 text-xs ${TRI_SELECTOR_ACTIVE_CLASSES}`}
           >
-            {part}
+            {label}
           </ToggleGroupItem>
         ))}
       </ToggleGroup>

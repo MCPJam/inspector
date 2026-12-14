@@ -21,6 +21,7 @@ import {
 import { CaniuseCompareIntro } from "./CaniuseCompareIntro";
 import { buildCaniuseMatrixFields } from "./caniuse-matrix-fields";
 import { buildCaniuseSummaries, caniuseAdoptionColumn } from "./caniuse-adoption-column";
+import { ToolResultEvidence } from "./ToolResultEvidence";
 import { CaniuseClientPicker } from "./CaniuseClientPicker";
 import { CaniuseSite } from "./CaniuseSite";
 import { HostConfigComparisonMatrix } from "./host-config-comparison-matrix";
@@ -32,6 +33,7 @@ import { drawCaniuseComparisonCard } from "./caniuse-comparison-card";
 const DEFAULT_CLIENTS = ["preset:claude", "preset:chatgpt", "preset:cursor"];
 
 export function CaniuseComparePage() {
+  const [showEvidence, setShowEvidence] = useState(false);
   const { catalog } = useHostCatalog();
   const source = catalog ?? bundledHostCompatCatalog();
   const { hosts, subjects } = useMemo(
@@ -109,6 +111,18 @@ export function CaniuseComparePage() {
             selected={selected}
             onChange={updateSelection}
           />
+          <details onToggle={(event) => setShowEvidence(event.currentTarget.open)} id="tool-result-evidence" className="my-4 rounded-xl border bg-card p-4">
+            <summary className="cursor-pointer text-sm font-medium">Model visibility and output limits</summary>
+            {showEvidence && <div className="mt-3">
+              <ToolResultEvidence clients={selected.map(({hostId, hostName}) => ({
+                id: hostId.replace(/^preset:/, ""), name: hostName,
+              }))} />
+              <details className="mt-4">
+                <summary className="cursor-pointer text-xs font-medium">Pi reference measurements (outside the catalog)</summary>
+                <ToolResultEvidence clients={[{ id: "pi", name: "Pi" }]} />
+              </details>
+            </div>}
+          </details>
           <CaniuseMatrixPanel
             fields={fields}
             matrixFields={matrixFields}
