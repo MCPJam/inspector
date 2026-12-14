@@ -120,6 +120,7 @@ export function createPersonaWidgetToolCallPolicy(options: {
   driver?: PersonaClientDriver;
   requireToolApproval: boolean;
   preapprovedToolsForServer?: (serverId: string) => readonly string[];
+  onPreapprovalRefused?: (tool: { serverId: string; toolName: string }) => void;
   turnSignal?: () => AbortSignal | undefined;
 }) {
   const selected = new Set(options.selectedServerIds);
@@ -146,6 +147,8 @@ export function createPersonaWidgetToolCallPolicy(options: {
 
     const preapproved = options.preapprovedToolsForServer?.(serverId);
     if (preapproved && !preapproved.includes(toolName)) {
+      if (isCurrentView && !isCurrentView()) return inactiveWidgetAction();
+      options.onPreapprovalRefused?.({ serverId, toolName });
       return widgetToolApprovalDenied();
     }
     const invocationId = crypto.randomUUID();

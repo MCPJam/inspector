@@ -604,7 +604,7 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     expect(context.dismissCarriedWidget).toHaveBeenCalledTimes(1);
   });
 
-  it("dispatches the mounted App's private tool from a real turn-two persona click", async () => {
+  it.each([true, false])("applies preapproval to a real turn-two App click (listed=%s)", async (listed) => {
     const { createBrowserSessionContext } = await vi.importActual<
       typeof import("../../browser-session-context.js")
     >("../../browser-session-context.js");
@@ -667,6 +667,10 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     }) as SyntheticHostSessionAdapter;
     adapter.maxTurns = 2;
     adapter.enablePersonaAppClicks = true;
+    adapter.preapprovedMcpTools = [
+      { serverId: "server-1", toolName: "open_app" },
+      { serverId: listed ? "server-1" : "server-2", toolName: "submit" },
+    ];
     adapter.managerFactory = async () => ({
       manager,
       connectedServerIds: ["server-2", "server-1"],
@@ -690,10 +694,24 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
       return runAssistant(options);
     });
 
-    expect(await runSyntheticHostSession(adapter)).toMatchObject({ outcome: "succeeded" });
+    const result = await runSyntheticHostSession(adapter);
     expect(adapter.nextPersonaTurn).toHaveBeenLastCalledWith(
       expect.any(Array), expect.arrayContaining(["button: Submit"]),
     );
+    if (!listed) {
+      expect(result).toMatchObject({ outcome: "failed", errorReason: "client_approval_required" });
+      expect(dispatch).not.toHaveBeenCalled();
+      expect(runAssistantTurnMock).toHaveBeenCalledTimes(1);
+      expect(persistChatSessionToConvexMock).toHaveBeenCalledWith(expect.objectContaining({
+        turnTrace: expect.objectContaining({
+          spans: expect.arrayContaining([
+            expect.objectContaining({ toolName: "submit", serverId: "server-1", clientDenial: "refused" }),
+          ]),
+        }),
+      }));
+      return;
+    }
+    expect(result).toMatchObject({ outcome: "succeeded" });
     expect(dispatch).toHaveBeenCalledExactlyOnceWith(
       "server-1", "submit", { marker: "click" }, { signal: expect.any(AbortSignal) },
     );
