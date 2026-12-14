@@ -19,7 +19,7 @@ import {
 } from "./harness-connection-profile.js";
 import { forwardingToolPolicy, nativePolicyDigest } from "./forwarding/native-policy.js";
 import { sealHarnessSessionEnvelope, type UnattendedToolRestriction } from "./harness-proxy-policy-seal.js";
-import type { CaseToolScope } from "./case-tool-decision.js";
+import { preapprovedToolDigest, type CaseToolScope } from "./case-tool-decision.js";
 import {
   resolveHarnessProxyUrl,
   type HarnessMcpProxyStrategy,
@@ -156,7 +156,9 @@ export async function sessionProxyInputs(args: {
     const toolCallTimeoutMs = args.toolCallTimeoutForServer?.(serverId);
     const swarmMcpTraffic = swarmMcpTrafficByManager.get(args.manager)?.get(serverId);
     const caseToolScope = args.caseToolScope?.(serverId);
-    const refuseUnattendedTools = args.preapprovedToolsForServer?.(serverId) ?? args.refuseUnattendedTools;
+    const refuseUnattendedTools =
+      args.preapprovedToolsForServer?.(serverId).map(preapprovedToolDigest) ??
+      args.refuseUnattendedTools;
     return {
       serverId,
       policy,

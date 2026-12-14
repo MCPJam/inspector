@@ -13,7 +13,7 @@ import {
 import { verifyHarnessProxyToken } from "../harness-proxy-token.js";
 import { harnessConnectionProfileSchema } from "../harness-connection-profile.js";
 import { sessionPolicyDigest } from "../session-mcp-config.js";
-import { proxyCaseToolApproval } from "../case-tool-decision.js";
+import { preapprovedToolDigest, proxyCaseToolApproval } from "../case-tool-decision.js";
 import { signTestProxyToken } from "./sign-test-token.js";
 import {
   evalCaseApprovalForTurn,
@@ -63,7 +63,10 @@ describe("harness proxy policy seal", () => {
       externalId: "external-user",
       orgId: "org",
     };
-    const allowed = ["read_thing"];
+    const longNames = Array.from({ length: 99 }, (_, i) =>
+      `tool-${i}-`.padEnd(256, "λ"),
+    );
+    const allowed = ["read_thing", ...longNames].map(preapprovedToolDigest);
     const session = sealHarnessSessionEnvelope({
       handle: "session",
       serverId: claims.serverId,
@@ -76,6 +79,7 @@ describe("harness proxy policy seal", () => {
       const decide = proxyCaseToolApproval(opened, claims, undefined);
       const call = { serverId: claims.serverId, toolName: "read_thing", invocationId: "call", input: {} };
       await expect(decide?.(call)).resolves.toBeUndefined();
+      await expect(decide?.({ ...call, toolName: longNames[98] })).resolves.toBeUndefined();
       await expect(decide?.({ ...call, toolName: "read_thing_elsewhere" })).resolves.toBe("refused");
       await expect(decide?.({ ...call, serverId: "srv-b" })).resolves.toBe("refused");
     }

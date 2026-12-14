@@ -205,7 +205,7 @@ import {
 import { mergeMcpToolOriginMetadata } from "@/shared/mcp-tool-origin-metadata";
 import { approvalAnswerOf, caseApprovalBlockedResult, clientDenialOf, type ClientDenial, needsApprovalFor, RECORDED_APPROVAL_DENIAL, refusedCallResult } from "@/shared/tool-approval";
 import { clientDenialResultOf, withoutClientDenial } from "./proxy-denial-receipt.js";
-import { caseToolInvocationId, consumeCaseToolDecision, type CaseToolScope } from "./case-tool-decision";
+import { caseToolInvocationId, consumeCaseToolDecision, preapprovedToolDigest, type CaseToolScope } from "./case-tool-decision";
 import { requiresServerVerifiedApproval } from "../tool-approval-token.js";
 import {
   pluginOriginByServerId,
@@ -544,7 +544,7 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
         sealedProxyToken: sealHarnessProxyToken({
           toolCallTimeoutMs: args.toolCallTimeoutForServer?.(id),
           caseToolScope: args.caseToolScope?.(id),
-          refuseUnattendedTools: args.preapprovedToolsForServer?.(id) ?? args.refuseUnattendedTools,
+          refuseUnattendedTools: args.preapprovedToolsForServer?.(id).map(preapprovedToolDigest) ?? args.refuseUnattendedTools,
           turn: args.proxyTurn,
           scopeTurn: scopeStepUpCorrelationId,
           token,

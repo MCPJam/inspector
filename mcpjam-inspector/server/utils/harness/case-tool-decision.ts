@@ -125,6 +125,11 @@ export async function consumeCaseToolDecision(args: ConsumeArgs) {
   }
 }
 
+/** Bound the proxy credential size without changing exact tool-name matching. */
+export function preapprovedToolDigest(toolName: string): string {
+  return createHash("sha256").update(toolName, "utf16le").digest("base64url");
+}
+
 export function proxyCaseToolApproval(
   sealed: SealedHarnessProxyPolicy | null,
   { userId, projectId, serverId }: HarnessMcpProxyClaims,
@@ -133,7 +138,8 @@ export function proxyCaseToolApproval(
   const restriction = sealed?.refuseUnattendedTools;
   if (restriction) {
     return async (call) =>
-      restriction === true || call.serverId !== serverId || !restriction.includes(call.toolName)
+      restriction === true || call.serverId !== serverId ||
+        !restriction.includes(preapprovedToolDigest(call.toolName))
         ? "refused"
         : undefined;
   }

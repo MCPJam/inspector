@@ -68,7 +68,7 @@ export const MAX_SEALED_DENIED_TOOL_NAMES = 500;
 
 /** The sealed plaintext. Short keys because it rides an HTTP header. */
 export type HarnessProxyTurn = { laneId: string; leaseId: string };
-/** Refuse every unattended call, or every call outside this server's exact names. */
+/** Refuse every unattended call, or every call outside this server's tool-name digests. */
 export type UnattendedToolRestriction = true | readonly string[];
 
 interface SealedPolicyEnvelope {
@@ -409,8 +409,8 @@ export function unsealHarnessProxyToken(
   if (refuseUnattendedTools !== undefined && refuseUnattendedTools !== true &&
       (envelope.caseToolScope !== undefined ||
         !Array.isArray(refuseUnattendedTools) || refuseUnattendedTools.length > 100 ||
-        refuseUnattendedTools.some((name: unknown) =>
-          typeof name !== "string" || !name || name.length > 256))) return null;
+        refuseUnattendedTools.some((digest: unknown) =>
+          typeof digest !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(digest)))) return null;
   const caseScope = requiresCaseScope && (!refuseUnattendedTools || envelope.caseToolScope !== undefined)
     ? caseToolScopeSchema.safeParse(envelope.caseToolScope) : undefined;
   if (caseScope && !caseScope.success) return null;
