@@ -333,6 +333,7 @@ project membership. Archiving needs project admin and is revisioned: pass the
 | `DELETE .../eval-runs/{runId}/gate-waivers/{waiverId}` | Revoke a waiver, putting the gate back. Idempotent; a second call reports the original revocation rather than restamping it |
 | `GET .../eval-runs/{runId}/iterations` | Per-iteration results: tool calls, token usage, latency (paginated) |
 | `GET .../eval-runs/{runId}/iterations/{iterationId}/trace` | Full trace: messages + expected-vs-actual analysis |
+| `GET .../eval-runs/{runId}/rerun-preview` | Preview which cases and trial reasons (`failed`, `evaluator_error`, `timed_out`, `execution_failed`, `setup_failed`, `pending`) qualify for `/rerun`, plus excluded counts |
 | `POST .../eval-runs/{runId}/rerun` | Replay a finished run's saved snapshot narrowed to cases with a trial that did not complete and pass (`failed`, `evaluator_error`, `timed_out`, `execution_failed`, `setup_failed`, `pending`); excludes `cancelled`/`skipped` trials and snapshot cases with no trial rows (responds `202`) |
 | `GET .../eval-suites/{suiteId}/runs` | Recent runs for a suite, newest first |
 
