@@ -3956,6 +3956,49 @@ describe("ConformanceTab", () => {
       expect(sent.readinessIds).not.toContain("readiness-session-termination");
     });
 
+    it("saves the advice's own log tool with the server from Settings, Not set included", async () => {
+      const user = userEvent.setup();
+      setupSuccessfulRunMocks();
+      const alpha = createHttpServer({ name: "alpha" });
+      const onSaveServerDefaults = vi.fn(async () => {});
+      render(
+        <ConformanceTab
+          server={alpha}
+          servers={[alpha]}
+          onSelectServer={vi.fn()}
+          onSaveServerDefaults={onSaveServerDefaults}
+        />,
+      );
+      await runToCompletion();
+      fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+      await waitFor(() => expect(screen.queryByText("Counting checks")).toBeNull());
+      await user.click(
+        await screen.findByRole("combobox", { name: "Tool that emits logs" }),
+      );
+      await user.click(
+        screen.getByRole("option", { name: toolOption("echo", "read-only") }),
+      );
+      await user.click(
+        screen.getByRole("combobox", {
+          name: "Tool that emits logs for Log Level Filtering",
+        }),
+      );
+      await user.click(screen.getByRole("option", { name: "Not set" }));
+
+      // Sent with the server's inputs, so it survives a reload and reaches
+      // runs started elsewhere, instead of falling back to the shared tool.
+      await waitFor(() =>
+        expect(onSaveServerDefaults).toHaveBeenLastCalledWith(
+          "alpha",
+          expect.anything(),
+          expect.objectContaining({
+            logProbe: { toolName: "echo" },
+            logLevelOverride: null,
+          }),
+        ),
+      );
+    });
+
     it("lets the advice pick its own log tool, and sends it with the run", async () => {
       const user = userEvent.setup();
       setupSuccessfulRunMocks();

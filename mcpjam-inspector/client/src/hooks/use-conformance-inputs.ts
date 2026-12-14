@@ -21,7 +21,8 @@ export function mergeConformanceInputs(
     ...(shared.tasksOverrides === undefined && local.tasksOverrides
       ? { tasksOverrides: local.tasksOverrides }
       : {}),
-    ...(shared.logLevelOverride === undefined && local.logLevelOverride
+    ...(shared.logLevelOverride === undefined &&
+    local.logLevelOverride !== undefined
       ? { logLevelOverride: local.logLevelOverride }
       : {}),
   };

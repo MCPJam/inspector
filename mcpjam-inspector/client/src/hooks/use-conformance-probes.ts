@@ -76,6 +76,15 @@ export type {
 
 const STORAGE_PREFIX = "mcpjam.conformance.probes.v1:";
 
+/** A pick with an empty tool name, which older builds saved for "Not set". */
+function isBlankPick(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.toolName === "string" &&
+    value.toolName.trim() === ""
+  );
+}
+
 function isProbe(value: unknown): value is ConformanceProbe {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const probe = value as { toolName?: unknown; arguments?: unknown };
@@ -128,10 +137,14 @@ export function readStoredProbes(serverName: string): ConformanceProbes {
         if (isTasksToolCheck(id) && isProbe(value))
           tasksOverrides[id] = withOwnExtras(value, "tasksProbe");
       }
-    // A blank pick from an older build means no tool of its own.
+    // The advice's own tool. `null` is "Not set", and so is a blank pick an
+    // older build saved: either way the advice has no tool and must not fall
+    // back to the shared log tool.
     const logLevelOverride = isProbe(parsed.logLevelOverride)
       ? withOwnExtras(parsed.logLevelOverride, "logProbe")
-      : undefined;
+      : parsed.logLevelOverride === null || isBlankPick(parsed.logLevelOverride)
+        ? null
+        : undefined;
     const loggingCapabilityProbe = isProbe(parsed.loggingCapabilityProbe)
       ? withOwnExtras(parsed.loggingCapabilityProbe, "loggingCapabilityProbe")
       : undefined;
@@ -143,7 +156,7 @@ export function readStoredProbes(serverName: string): ConformanceProbes {
         }),
       ),
       ...(Object.keys(tasksOverrides).length ? { tasksOverrides } : {}),
-      ...(logLevelOverride ? { logLevelOverride } : {}),
+      ...(logLevelOverride !== undefined ? { logLevelOverride } : {}),
       ...(loggingCapabilityProbe ? { loggingCapabilityProbe } : {}),
     } as ConformanceProbes;
   } catch {

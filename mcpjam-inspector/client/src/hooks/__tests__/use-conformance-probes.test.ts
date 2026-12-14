@@ -834,6 +834,22 @@ describe("the log level filtering advice's own tool", () => {
     act(() => store.result.current.setProbes("log-override-test", after));
     expect(readStoredProbes("log-override-test")).toEqual({ logLevelOverride });
   });
+
+  it("reads a stored Not set, and an older build's blank pick, as Not set", () => {
+    const key = (name: string) => `mcpjam.conformance.probes.v1:${name}`;
+    window.localStorage.setItem(
+      key("log-not-set"),
+      JSON.stringify({ logLevelOverride: null }),
+    );
+    expect(readStoredProbes("log-not-set")).toEqual({ logLevelOverride: null });
+    // Older builds saved "Not set" as a blank tool: still no tool, so the
+    // advice does not fall back to the shared log tool.
+    window.localStorage.setItem(
+      key("log-blank"),
+      JSON.stringify({ logLevelOverride: { toolName: " ", level: "error" } }),
+    );
+    expect(readStoredProbes("log-blank")).toEqual({ logLevelOverride: null });
+  });
 });
 
 describe("missing Mcp-Name header check input (S129)", () => {
