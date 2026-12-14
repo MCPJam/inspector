@@ -160,6 +160,10 @@ export function ToolList({
     (browserTools?.tools.length ?? 0) === 0 &&
     !browserTools?.localConsent &&
     !browserTools?.catalogError;
+  const searchEmptyMessage =
+    onSelectBuiltin && builtinTools.length > 0
+      ? "No server, app, or browser tools match your search."
+      : "No tools match your search";
 
   const connectServerAction = connectServerControl ?? (
     <Button
@@ -200,7 +204,7 @@ export function ToolList({
           <div className="text-center py-8 px-2 space-y-3">
             <p className="text-xs text-muted-foreground text-pretty">
               {!hasNoTools
-                ? "No tools match your search"
+                ? searchEmptyMessage
                 : hasConnectedServer
                   ? "No tools found. Try refreshing and make sure the server is running."
                   : NO_SERVER_COPY}

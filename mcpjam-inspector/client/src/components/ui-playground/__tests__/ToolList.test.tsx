@@ -718,29 +718,46 @@ it("shows the shared app section without a server and routes stable row keys", (
   expect(screen.queryByText("Servers")).toBeNull();
 });
 
-it("uses the search empty state when mounted app tools do not match", () => {
-  const instance = makeAppInstance();
-  const groups = deriveAppPaneTools({
-    offered: [
-      {
-        instance,
-        alias: "app_12345678",
-        bridgeId: instance.bridgeId,
-        rawName: "make_move",
-        readOnly: false,
-      },
-    ],
-    dropped: [],
-  });
-  render(
-    <ToolList
-      {...defaultProps}
-      appGroups={groups}
-      onSelectApp={vi.fn()}
-      searchQuery="unmatched"
-      hasConnectedServer={false}
-    />,
-  );
-  expect(screen.getByText("No tools match your search")).toBeInTheDocument();
-  expect(screen.queryByTestId("app-tools-section")).toBeNull();
-});
+it.each([false, true])(
+  "scopes the app tool search miss when a reference is present (%s)",
+  (hasReference) => {
+    const instance = makeAppInstance();
+    const groups = deriveAppPaneTools({
+      offered: [
+        {
+          instance,
+          alias: "app_12345678",
+          bridgeId: instance.bridgeId,
+          rawName: "make_move",
+          readOnly: false,
+        },
+      ],
+      dropped: [],
+    });
+    render(
+      <ToolList
+        {...defaultProps}
+        appGroups={groups}
+        onSelectApp={vi.fn()}
+        searchQuery="grep"
+        hasConnectedServer={false}
+        builtinTools={hasReference ? [{ key: "grep", name: "Grep" }] : []}
+        onSelectBuiltin={vi.fn()}
+      />,
+    );
+    if (hasReference) {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Agent tool reference" }),
+      );
+      expect(screen.getByRole("button", { name: "Grep" })).toBeVisible();
+    }
+    expect(
+      screen.getByText(
+        hasReference
+          ? "No server, app, or browser tools match your search."
+          : "No tools match your search",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByTestId("app-tools-section")).toBeNull();
+  },
+);

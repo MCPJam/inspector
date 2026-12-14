@@ -505,6 +505,10 @@ function FlatToolList({
     Boolean(browserTools?.localConsent || browserTools?.catalogError);
   const uniqueServerIds = [...new Set(entries.map((entry) => entry.serverId))];
   const showServerBadge = uniqueServerIds.length > 1;
+  const searchEmptyMessage =
+    builtinTools.length > 0
+      ? "No server, app, or browser tools match your search."
+      : "No tools match your search";
   const serversChip =
     uniqueServerIds.length === 1
       ? uniqueServerIds[0]
@@ -534,7 +538,7 @@ function FlatToolList({
             <p className="text-xs text-muted-foreground">
               {totalCount === 0
                 ? "No tools found. Try refreshing and make sure the server is running."
-                : "No tools match your search"}
+                : searchEmptyMessage}
             </p>
           </div>
         ) : (

@@ -182,3 +182,27 @@ it("keeps four selections exclusive and routes Run and Enter to the selected sou
   expect(mocks.execute).toHaveBeenCalledOnce();
   expect(screen.queryByTestId("detail")).toBeNull();
 });
+
+it("scopes the search miss to live tools when a reference entry matches", () => {
+  render(
+    <MultiServerToolsPaneInner
+      activeServerNames={["server"]}
+      builtinTools={[{ key: "grep", name: "Grep" }]}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Agent tool reference" }));
+  const search = screen.getByRole("searchbox", { name: "Search tools..." });
+
+  fireEvent.change(search, { target: { value: "grep" } });
+  expect(screen.getByRole("button", { name: "Grep" })).toBeVisible();
+  expect(screen.queryByText("server_tool")).toBeNull();
+  expect(
+    screen.getByText("No server, app, or browser tools match your search."),
+  ).toBeVisible();
+
+  fireEvent.change(search, { target: { value: "no-match" } });
+  expect(screen.queryByRole("button", { name: "Grep" })).toBeNull();
+  expect(
+    screen.getByText("No server, app, or browser tools match your search."),
+  ).toBeVisible();
+});
