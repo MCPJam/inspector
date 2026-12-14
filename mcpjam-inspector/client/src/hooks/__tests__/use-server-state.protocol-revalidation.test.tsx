@@ -788,6 +788,48 @@ describe("connecting as a lead client whose pin the server does not offer", () =
       expect.objectContaining({ type: "CONNECT_FAILURE" }),
     );
   });
+
+  it("negotiates when the project default client loads after its server connected", async () => {
+    reconnectServerMock
+      .mockResolvedValueOnce({ success: true, initInfo: null })
+      .mockResolvedValueOnce({ success: false, error: PIN_REFUSAL })
+      .mockResolvedValue({ success: true, initInfo: null });
+    const dispatch = vi.fn();
+    const projectDefault = { ...codexCli, hostId: undefined };
+    const { result, rerender } = renderRevalidationHook(
+      dispatch,
+      { ...projectDefault, profile: undefined, hostConfig: undefined },
+      buildDisconnectedAppState(),
+    );
+
+    await act(async () => {
+      await result.current.ensureServersReady(["demo-server"], {
+        automatic: true,
+      });
+    });
+    rerender({
+      profile: undefined,
+      hostConfig: undefined,
+      hostId: undefined,
+      appState: buildConnectedAppState(),
+    });
+    rerender(projectDefault);
+
+    await waitFor(() => {
+      expect(dispatch).toHaveBeenCalledWith({
+        type: "PROTOCOL_PIN_UNSUPPORTED",
+        name: "demo-server",
+        pin: "2025-06-18",
+      });
+    });
+    expect(
+      reconnectServerMock.mock.calls[1][2].connectionDefaults
+        .mcpProtocolVersion,
+    ).toBe("2025-06-18");
+    expect(dispatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "CONNECT_FAILURE" }),
+    );
+  });
 });
 
 describe("resolveEffectiveWireProtocolVersion", () => {

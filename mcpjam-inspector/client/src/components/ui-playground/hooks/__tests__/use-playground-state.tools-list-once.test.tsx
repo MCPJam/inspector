@@ -291,6 +291,31 @@ describe("usePlaygroundState — one tools/list per request it would send", () =
     );
   });
 
+  it("keeps a tool run's error that has the failed listing's text", async () => {
+    useUIPlaygroundStore.getState().setExecutionError(null);
+    const { result } = renderPlayground();
+    await waitFor(() => expect(listed).toHaveLength(1));
+    await act(async () => answers[0](new Error("Failed to fetch")));
+    await waitFor(() => expect(result.current.fetchingTools).toBe(false));
+    // A tool run clears the error when it starts and sets its own on failure.
+    act(() => {
+      useUIPlaygroundStore.getState().setExecutionError(null);
+      useUIPlaygroundStore.getState().setExecutionError("Failed to fetch");
+    });
+
+    act(() => {
+      setApiContext({ ...BASE_CONTEXT, getAccessToken: async () => "t" });
+    });
+    await waitFor(() => expect(listed).toHaveLength(2));
+    await act(async () => answers[1]("draw"));
+    await waitFor(() =>
+      expect(Object.keys(result.current.tools)).toEqual(["draw"]),
+    );
+    expect(useUIPlaygroundStore.getState().executionError).toBe(
+      "Failed to fetch",
+    );
+  });
+
   it("lists again after a refresh of a listed request fails", async () => {
     const { result } = renderPlayground();
     await waitFor(() => expect(listed).toHaveLength(1));

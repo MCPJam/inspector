@@ -3004,6 +3004,7 @@ export function useServerState({
   const lastRevalidatedHostPinRef = useRef<McpProtocolVersion | undefined>(
     undefined,
   );
+  const lastRevalidatedHostLoadedRef = useRef(false);
   useEffect(() => {
     const rawHostPin = activeMcpProfile?.mcpProtocolVersion;
     const hostPin: McpProtocolVersion | undefined =
@@ -3014,10 +3015,17 @@ export function useServerState({
     // the lead client's profile arriving after its server connected.
     const clientSwitched = lastRevalidatedHostIdRef.current !== activeHostId;
     lastRevalidatedHostIdRef.current = activeHostId;
+    // The project default client has no host id, so its config loading is
+    // told apart from an edit by the config appearing.
+    const hostLoaded = activeHostConfig != null;
+    const hostArrived = hostLoaded && !lastRevalidatedHostLoadedRef.current;
+    lastRevalidatedHostLoadedRef.current = hostLoaded;
     // A pin edit is a new selection, so a pin the server turned down earlier
     // no longer exempts it: picking that pin again must report the refusal.
     const pinEdited =
-      !clientSwitched && lastRevalidatedHostPinRef.current !== hostPin;
+      !clientSwitched &&
+      !hostArrived &&
+      lastRevalidatedHostPinRef.current !== hostPin;
     lastRevalidatedHostPinRef.current = hostPin;
     if (pinEdited) {
       for (const [name, server] of Object.entries(appState.servers)) {
