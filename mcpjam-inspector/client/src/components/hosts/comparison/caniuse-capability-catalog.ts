@@ -194,30 +194,20 @@ export function clientCompareFieldsWithData(
 export const CANIUSE_EXTENSIONS: ReadonlyArray<CaniuseCapability> =
   CANIUSE_EXTENSION_ROWS;
 
-/**
- * Host-config rows that an extension probe row replaces on caniuse.dev, keyed
- * by field id, valued by the probe row's slug. Listed beside the probe rows,
- * each would be a second "Skills over MCP" or "Events" entry. The public pages
- * leave them out, and their old links open the probe row instead. The
- * signed-in client compare still shows them: there they are a client setting,
- * not a published result.
- */
-const CANIUSE_SUPERSEDED_FIELDS: Readonly<Record<string, string>> = {
-  "capabilities.skillsExtension": "skills-over-mcp",
-  eventsDeliveryModes: "mcp-events",
-};
-
-function isSupersededOnCaniuse(field: HostConfigFieldDef): boolean {
-  return Object.hasOwn(CANIUSE_SUPERSEDED_FIELDS, field.id);
+// Only the public pages consolidate these rows. Signed-in Compare still
+// exposes the underlying client settings.
+const replacements = new Map<string, CaniuseCapability>();
+for (const row of CANIUSE_EXTENSION_ROWS) {
+  if (row.replacesFieldId) replacements.set(row.replacesFieldId, row);
 }
 
 export const CANIUSE_CAPABILITIES: ReadonlyArray<CaniuseCapability> = [
-  ...PUBLIC_CAN_I_USE_FIELDS.filter(
-    (field) => !isSupersededOnCaniuse(field),
-  ).map((field) => ({
-    slug: slugForField(field),
-    field,
-  })),
+  ...PUBLIC_CAN_I_USE_FIELDS.filter((field) => !replacements.has(field.id)).map(
+    (field) => ({
+      slug: slugForField(field),
+      field,
+    }),
+  ),
   ...CANIUSE_EXTENSIONS,
 ];
 
@@ -236,28 +226,18 @@ for (const capability of CANIUSE_CAPABILITIES) {
 
 // Old links (`/capabilities/event-delivery`, `/capabilities/skills-extension`)
 // keep working: they resolve to the probe row that replaced them.
-const supersededSlugs = new Map<string, string>();
 for (const field of PUBLIC_CAN_I_USE_FIELDS) {
-  const replacement = CANIUSE_SUPERSEDED_FIELDS[field.id];
+  const replacement = replacements.get(field.id);
   if (!replacement) continue;
-  if (!capabilitiesBySlug.has(replacement)) {
-    throw new Error(
-      `Caniuse field ${field.id} is replaced by "${replacement}", which is not a capability`,
-    );
-  }
-  supersededSlugs.set(slugForField(field), replacement);
-  capabilitiesByFieldId.set(field.id, capabilitiesBySlug.get(replacement)!);
+  const slug = slugForField(field);
+  if (!capabilitiesBySlug.has(slug)) capabilitiesBySlug.set(slug, replacement);
+  capabilitiesByFieldId.set(field.id, replacement);
 }
 
 export function getCaniuseCapabilityBySlug(
   slug: string | null | undefined,
 ): CaniuseCapability | null {
-  if (!slug) return null;
-  return (
-    capabilitiesBySlug.get(slug) ??
-    capabilitiesBySlug.get(supersededSlugs.get(slug) ?? "") ??
-    null
-  );
+  return slug ? capabilitiesBySlug.get(slug) ?? null : null;
 }
 
 export function getCaniuseCapabilityForField(
@@ -275,7 +255,7 @@ export function caniuseFieldsWithData(
 ): ReadonlyArray<HostConfigFieldDef> {
   return [
     ...publicCaniuseFieldsWithData(subjects).filter(
-      (field) => !isSupersededOnCaniuse(field),
+      (field) => !replacements.has(field.id),
     ),
     ...CANIUSE_EXTENSIONS.map(({ field }) => field),
   ];
