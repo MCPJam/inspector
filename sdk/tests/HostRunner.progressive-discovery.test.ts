@@ -258,6 +258,16 @@ describe("HostRunner progressive tool discovery", () => {
     expect(ran).toEqual(["ctrl_tool_7"]);
   });
 
+  it("reports a compatibility rename even when the model only returns text", async () => {
+    const { model } = scriptedModel([{ text: "done" }]);
+    const tools = { "files/read": makeTools(1).ctrl_tool_0 };
+    const result = await runner(false, tools, model).run("Say hi");
+    expect(result.toolsCalled()).toEqual([]);
+    expect(result.getSpans().find((span) => span.category === "llm")?.toolRenames).toEqual([
+      { originalName: "files/read", modelName: "files_read" },
+    ]);
+  });
+
   it("restores a deferred provider alias even when a safe tool owns the unsuffixed name", async () => {
     const ran: string[] = [];
     const handlers = makeTools(2, ran);

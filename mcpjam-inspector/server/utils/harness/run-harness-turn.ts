@@ -215,7 +215,7 @@ import {
   projectSelectedMcpServersAsHostTools,
   type HostExecutedMcpProjection,
 } from "./host-executed-mcp-tools.js";
-import { identifyHarnessTool } from "./harness-tool-names.js";
+import { identifyHarnessTool, publishedToolRenames } from "./harness-tool-names.js";
 import {
   logPluginSkillDelivery,
   pluginVersionsFingerprint,
@@ -4101,6 +4101,13 @@ export async function runHarnessTurn(
               finishReason: turnFinishReason,
               ...stepUsage,
             };
+            if (!firstModelSpan && hostExecutedMcp.toolRenames) {
+              span.toolRenames = publishedToolRenames(
+                harnessAdapter.id,
+                hostExecutedTools,
+                hostExecutedMcp.toolRenames,
+              );
+            }
             firstModelSpan ??= span;
             capturedSpans.push(span);
           }

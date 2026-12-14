@@ -3,6 +3,7 @@ import {
   findHarnessToolNameCollisions,
   HarnessToolNameCollisionError,
   identifyHarnessTool,
+  publishedToolRenames,
   registerHostToolNames,
 } from "../harness-tool-names";
 import { runtimeToolNameSegment } from "../mcp-config";
@@ -14,6 +15,23 @@ const BITS = [
   "settings.update",
   "ping",
 ];
+
+describe("publishedToolRenames", () => {
+  const renames = [{ originalName: "cart.add", modelName: "mcp__shop__cart_add" }];
+  const tools = { mcp__shop__cart_add: {} };
+
+  it.each(["codex", "copilot-cli"] as const)("uses the published %s alias and respects collisions", (harness) => {
+    expect(publishedToolRenames(harness, tools, renames)).toEqual([
+      { originalName: "cart.add", modelName: "shop__cart_add" },
+    ]);
+    expect(publishedToolRenames(harness, { ...tools, shop__cart_add: {} }, renames)).toEqual(renames);
+  });
+
+  it("ignores ordinary prefixes and keeps the registered name for other harnesses", () => {
+    expect(publishedToolRenames("codex", tools)).toBeUndefined();
+    expect(publishedToolRenames("claude-code", tools, renames)).toEqual(renames);
+  });
+});
 
 describe("runtimeToolNameSegment", () => {
   it("replaces each character Claude Code rejects with an underscore", () => {

@@ -216,6 +216,7 @@ import {
   MultiModelStartersEmptyLayout,
 } from "@/components/chat-v2/multi-model-starters-empty";
 import { TopupGatedErrorBox as ErrorBox } from "@/components/billing/TopupGatedErrorBox";
+import { ToolRenameNotice } from "@/components/chat-v2/tool-rename-notice";
 import { ConfirmChatResetDialog } from "@/components/chat-v2/chat-input/dialogs/confirm-chat-reset-dialog";
 import {
   DETACH_FORK_FAILED_MESSAGE,
@@ -7845,6 +7846,9 @@ export function PlaygroundMain({
           onConfirm={handleClearChat}
         />
 
+        {!tester && !isMultiModelLayoutMode && (
+          <ToolRenameNotice spans={effectiveLiveTraceEnvelope?.spans} />
+        )}
         <div className="flex-1 min-h-0 overflow-hidden">
           {isMultiModelLayoutMode ? (
             <PlaygroundCompareThemeScope

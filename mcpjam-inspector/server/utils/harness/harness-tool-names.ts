@@ -15,6 +15,7 @@
  * widgets, evals and tool policies find it. This module owns the rename rule,
  * the names MCPJam registers, and the way back.
  */
+import { buildHostToolAliases } from "./codex-appserver/shared/tool-names.js";
 import { createToolNameAliases } from "@mcpjam/sdk";
 import type { Harness } from "@mcpjam/sdk/host-config/internal";
 import { hostChannelToolName, runtimeToolNameSegment } from "./mcp-config.js";
@@ -120,6 +121,22 @@ export function registerHostToolNames(
     },
     registry,
   };
+}
+
+/** Record the name MCPJam publishes, before any runtime-owned namespacing. */
+export function publishedToolRenames(
+  harness: Harness,
+  tools: Record<string, unknown>,
+  renames?: Array<{ originalName: string; modelName: string }>,
+) {
+  if (!renames?.length) return;
+  if (harness !== "codex" && harness !== "copilot-cli") return renames;
+  // Both bridges strip the host prefix unless another tool owns the result.
+  const { canonicalToAlias } = buildHostToolAliases(Object.keys(tools));
+  return renames.map(({ originalName, modelName }) => ({
+    originalName,
+    modelName: canonicalToAlias.get(modelName) ?? modelName,
+  }));
 }
 
 function identityKey(serverId: string, toolName: string): string {

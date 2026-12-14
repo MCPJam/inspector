@@ -13,6 +13,9 @@ import { wrapLanguageModel, type LanguageModelMiddleware } from "ai";
 const PROVIDER_TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
 const MAX_TOOL_NAME_LENGTH = 64;
 
+type ToolRename = { originalName: string; modelName: string };
+type OnToolRenames = (renames: ToolRename[]) => void;
+
 type WrappableModel = Parameters<typeof wrapLanguageModel>[0]["model"];
 type CallOptions = Parameters<
   NonNullable<LanguageModelMiddleware["transformParams"]>
@@ -105,7 +108,8 @@ export function renameToolNamesInMessages<
 const aliasesByCall = new WeakMap<CallOptions, ToolNameAliases>();
 
 function providerSafeToolNamesMiddleware(
-  getShown?: () => readonly string[] | undefined
+  getShown?: () => readonly string[] | undefined,
+  onRenames?: OnToolRenames
 ): LanguageModelMiddleware {
   return {
     transformParams: async ({ params }) => {
@@ -114,13 +118,18 @@ function providerSafeToolNamesMiddleware(
       );
       const selected = getShown?.();
       const shown = selected && new Set(selected);
+      const renames: ToolRename[] = [];
       const tools = params.tools
         ?.filter((tool) => !shown || shown.has(tool.name))
-        .map((tool) =>
-          tool.type === "function" && !isProviderSafeToolName(tool.name)
-            ? { ...tool, name: aliases.toWire(tool.name) }
-            : tool
-        );
+        .map((tool) => {
+          if (tool.type !== "function" || isProviderSafeToolName(tool.name)) {
+            return tool;
+          }
+          const name = aliases.toWire(tool.name);
+          renames.push({ originalName: tool.name, modelName: name });
+          return { ...tool, name };
+        });
+      if (renames.length) onRenames?.(renames);
       const toolChoice = renameToolNamePart(params.toolChoice, aliases.toWire);
       const prompt = renameToolNamesInMessages(params.prompt, aliases.toWire);
       if (
@@ -171,10 +180,11 @@ function providerSafeToolNamesMiddleware(
  */
 export function withProviderSafeToolNames(
   model: WrappableModel,
-  getShown?: () => readonly string[] | undefined
+  getShown?: () => readonly string[] | undefined,
+  onRenames?: OnToolRenames
 ) {
   return wrapLanguageModel({
     model,
-    middleware: providerSafeToolNamesMiddleware(getShown),
+    middleware: providerSafeToolNamesMiddleware(getShown, onRenames),
   });
 }

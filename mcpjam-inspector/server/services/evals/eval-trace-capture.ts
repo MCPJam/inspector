@@ -64,6 +64,7 @@ type StepSpanMeta = {
   responseId?: string;
   responseTimestamp?: string;
   ttfcMs?: number;
+  toolRenames?: EvalTraceSpan["toolRenames"];
   /** The step's one provider call; applied to the llm span alone, never the step. */
   cost?: ModelCallCostEvidence;
 };
@@ -79,6 +80,7 @@ export type AiSdkEvalTraceContext = {
       spanId: string;
       startAt: number;
       firstToolStartAt?: number;
+      toolRenames?: EvalTraceSpan["toolRenames"];
       modelId?: string;
       promptIndex: number;
     }
@@ -173,6 +175,9 @@ function applyStepMeta(span: EvalTraceSpan, meta?: StepSpanMeta): void {
     meta.responseTimestamp.length > 0
   ) {
     span.responseTimestamp = meta.responseTimestamp;
+  }
+  if (span.category === "llm" && meta.toolRenames?.length) {
+    span.toolRenames = meta.toolRenames;
   }
   if (typeof meta.ttfcMs === "number") {
     span.ttfcMs = meta.ttfcMs;
@@ -509,6 +514,7 @@ export function emitAiSdkOnStepFinish(
     ...(spanMeta?.cost ? { cost: spanMeta.cost } : {}),
   };
   applyStepMeta(llmSpan, {
+    toolRenames: stepMeta.toolRenames,
     modelId: spanMeta?.modelId ?? stepMeta.modelId,
     inputTokens: spanMeta?.inputTokens,
     outputTokens: spanMeta?.outputTokens,
@@ -701,6 +707,7 @@ export function finalizeAiSdkTraceOnFailure(
         stepIndex: sn,
         status: "error",
         modelId: failModelId,
+        ...(meta.toolRenames ? { toolRenames: meta.toolRenames } : {}),
         ...createOffsetInterval(runStartedAt, meta.startAt, failAt),
       });
     } else {
@@ -713,6 +720,7 @@ export function finalizeAiSdkTraceOnFailure(
         stepIndex: sn,
         status: "ok",
         modelId: failModelId,
+        ...(meta.toolRenames ? { toolRenames: meta.toolRenames } : {}),
         ...createOffsetInterval(runStartedAt, meta.startAt, firstTool),
       });
     }
