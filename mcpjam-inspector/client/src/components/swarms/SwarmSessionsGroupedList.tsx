@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { useQuery } from "convex/react";
 import { makeFunctionReference } from "convex/server";
-import { ChevronDown } from "lucide-react";
 import {
   Collapsible,
   CollapsibleContent,
@@ -13,9 +13,9 @@ import {
 } from "@/components/connection/share-usage/ShareUsageThreadList";
 import { formatJourneyRelativeTime } from "@/components/swarms/journey-run-format";
 import type { SharedChatThread } from "@/hooks/useSharedChatThreads";
-import { SWARM_QUERIES } from "@/lib/swarm-api";
 import type { SwarmSessionRunGroup } from "@/lib/swarm-api";
 import { cn } from "@/lib/utils";
+import { SWARM_QUERIES } from "@/lib/swarm-api";
 
 interface SwarmSessionsGroupedListProps {
   groups: SwarmSessionRunGroup[];

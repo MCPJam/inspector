@@ -9,7 +9,7 @@ import type { SwarmSessionRunGroup } from "@/lib/swarm-api";
 vi.mock("convex/react", () => ({
   useQuery: (query: FunctionReference<"query">, args: unknown) =>
     getFunctionName(query) === "journeys:getJourney" &&
-    JSON.stringify(args) === JSON.stringify({ projectId: "p1", journeyRefId: "saved-goal" })
+    JSON.stringify(args) === JSON.stringify({ projectId: "p1", journeyRefId: "goal-b" })
       ? { name: "Ticket lookup", goal: "Look up ticket KB-101." }
       : undefined,
 }));
@@ -51,19 +51,6 @@ function group(
 }
 
 describe("SwarmSessionsGroupedList", () => {
-  it("looks up a saved goal name for a project session group without labels", () => {
-    render(
-      <SwarmSessionsGroupedList
-        groups={[group("saved-goal", "Persona A", ["s1"])]}
-        threadsById={new Map([["s1", thread("s1", "Persona A")]])}
-        onSelectThread={vi.fn()}
-        selectedThreadId={null}
-        groupUnit="goal"
-      />,
-    );
-    expect(screen.getByRole("button", { name: /Ticket lookup/ })).toBeVisible();
-  });
-
   it("expands only the first group by default", () => {
     const groups = [
       group("goal-a", "Goal A", ["s1"]),
@@ -291,6 +278,7 @@ describe("SwarmSessionsGroupedList", () => {
 
     const openTrigger = screen.getByTestId("swarm-goal-group-goal-a-trigger");
     const closedTrigger = screen.getByTestId("swarm-goal-group-goal-b-trigger");
+    expect(closedTrigger).toHaveAccessibleName(/Ticket lookup/);
     expect(openTrigger).toHaveClass("bg-muted", "py-1.5");
     expect(closedTrigger).toHaveClass("bg-muted", "py-1.5");
     expect(openTrigger).toHaveAttribute("data-state", "open");
