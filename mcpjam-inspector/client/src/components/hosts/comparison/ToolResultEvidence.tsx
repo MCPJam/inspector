@@ -26,7 +26,7 @@ export function ToolResultEvidence({ clients }: { clients: Client[] }) {
         <caption className="pb-3 text-left text-muted-foreground">
           Measured client behavior for successful text tools. Hover or focus a
           value for evidence. Missing follow-up codes cannot prove filtering.
-          Estimates use four ASCII bytes per token.
+          Estimates assume four bytes per token.
         </caption>
         <thead>
           <tr>

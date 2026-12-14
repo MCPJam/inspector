@@ -193,7 +193,7 @@ export function measurement(row: Metric, observation?: Observation) {
     return evidence(
       paired === "both" ? "Possible" : "Not observed",
       method +
-        " Inferred from distinct markers. Identical payload deduplication and billing were not tested.",
+        " Inferred from distinct markers. We did not test whether the client removes identical results or how much they cost.",
       "Limited",
     );
   }
@@ -240,9 +240,9 @@ export function measurement(row: Metric, observation?: Observation) {
       (size + 1).toLocaleString("en-US") +
       ".";
   const source = [
-    "Local provider capture, single-line ASCII.",
+    "We checked the request to a local model provider using one line of text with one byte per character.",
     tested,
-    code ? "Includes serialized result wrapper." : "",
+    code ? "Includes the JSON around the result." : "",
     limit.note,
   ]
     .filter(Boolean)
@@ -261,7 +261,7 @@ export function measurement(row: Metric, observation?: Observation) {
       return evidence(
         (lowerBound ? "≥" : "~") + Number((size / 4000).toFixed(1)) + "K",
         source +
-          " Approximation at four ASCII bytes per token. Payload and tokenizer change this.",
+          " Estimated at four bytes per token. Actual counts vary by text and model.",
         "Low",
       );
     case "Truncation strategy":
@@ -271,7 +271,8 @@ export function measurement(row: Metric, observation?: Observation) {
         ? unknown
         : evidence(
             recovery,
-            source + " Client provided a path. Agent read access untested.",
+            source +
+              " The client gave a file path. We did not test whether the agent could read the file.",
             "Moderate",
           );
     case "Configurable limit":
