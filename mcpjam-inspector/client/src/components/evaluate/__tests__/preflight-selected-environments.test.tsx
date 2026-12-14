@@ -212,7 +212,7 @@ it.each([
   { expectedOutput: "", skip: true, isCaseRun: false, blocked: false },
   { expectedOutput: "Returns a greeting.", skip: false, isCaseRun: false, blocked: true },
   { expectedOutput: "Returns a greeting.", skip: true, isCaseRun: false, blocked: true },
-  { expectedOutput: "Returns a greeting.", skip: true, isCaseRun: true, blocked: false },
+  { expectedOutput: "Returns a greeting.", skip: true, isCaseRun: true, blocked: true },
 ])("gates Run Setup for outcome $expectedOutput, Skip Judge $skip, case run $isCaseRun", async ({ expectedOutput, skip, isCaseRun, blocked }) => {
   hasOrgModels.current = false;
   orgConfig.current = { ...POLICY_ORG_CONFIG, providers: [] };
@@ -229,7 +229,6 @@ it.each([
       suite: runSuite,
       cases,
       environments,
-      isCaseRun,
     });
     return (
       <SuiteRunReviewContent
@@ -259,10 +258,8 @@ it.each([
     expect(start).toBeEnabled();
     expect(screen.queryByText(judgeNotice)).toBeNull();
   }
-  if (!isCaseRun) {
-    await userEvent.setup().click(start);
-    expect(onStart).toHaveBeenCalledTimes(blocked ? 0 : 1);
-  }
+  await userEvent.setup().click(start);
+  expect(onStart).toHaveBeenCalledTimes(blocked ? 0 : 1);
 });
 
 it.each([false, true])(
@@ -283,7 +280,6 @@ it.each([false, true])(
         suite: runSuite,
         cases,
         environments,
-        isCaseRun: true,
       });
       return (
         <SuiteRunReviewContent

@@ -454,7 +454,6 @@ export function useSuiteRunPreflight({
   projectId,
   suite,
   cases,
-  isCaseRun = false,
   environments = [],
   planned,
   editableModels,
@@ -463,7 +462,6 @@ export function useSuiteRunPreflight({
   projectId: string;
   suite: EvalSuite;
   cases: readonly EvalCase[];
-  isCaseRun?: boolean;
   environments?: readonly PreflightEnvironment[];
   editableModels?: boolean;
   hostSelections?: Readonly<Record<string, PreflightSelection>>;
@@ -535,9 +533,7 @@ export function useSuiteRunPreflight({
   let judgeRequirement: RunPreflightState["judgeRequirement"];
   if (suiteJudge) {
     for (const testCase of cases) {
-      const input = caseJudgeInput(suite, testCase, caseStepsForRun(testCase), {
-        suiteLaunch: !isCaseRun,
-      });
+      const input = caseJudgeInput(suite, testCase, caseStepsForRun(testCase));
       if (!input) continue;
       judgeRequirement = {
         input,

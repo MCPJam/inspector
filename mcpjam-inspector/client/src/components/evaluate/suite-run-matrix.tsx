@@ -622,7 +622,6 @@ export function ConfiguredSuiteRunReview(
     },
     preflight: useSuiteRunPreflight({
       ...reviewProps,
-      isCaseRun: reviewProps.caseTitle !== undefined,
       hostSelections: defaults.hostSelections,
       editableModels: capable && !useSavedSetup && !ownLaunch && !runInSaved,
       ...(!useSavedSetup && !withoutSetups
