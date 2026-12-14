@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import {
   bundledHostCompatCatalog,
   EXTENSION_SUPPORT_LEVELS,
@@ -264,6 +264,32 @@ describe("ExtensionProbeCell", () => {
     expect(
       screen.queryByRole("button", { name: /differs from the spec/ }),
     ).toBeNull();
+  });
+
+  it("opens the flag note on first tap and closes it on second tap", () => {
+    const subject = withResults(claude, [
+      result({ level: "beta", betaFlag: "Labs" }),
+    ]);
+    render(<ExtensionProbeCell field={TASKS} subject={subject} />);
+    const flag = screen.getByRole("button", { name: /supports this behind a flag/ });
+    function tap(focus = false) {
+      fireEvent.pointerDown(flag, { pointerType: "touch" });
+      fireEvent.pointerUp(flag, { pointerType: "touch" });
+      if (focus) fireEvent.focus(flag);
+      fireEvent(
+        flag,
+        new PointerEvent("click", {
+          bubbles: true,
+          cancelable: true,
+          pointerType: "touch",
+        }),
+      );
+    }
+
+    tap(true);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Labs turned on");
+    tap();
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
   });
 
   it("omits untested placeholders without a run", () => {

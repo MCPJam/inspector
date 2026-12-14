@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Flag } from "lucide-react";
 import { cn } from "@mcpjam/design-system/cn";
 import {
@@ -14,6 +14,7 @@ import {
   type CapabilityCoverage,
 } from "./caniuse-coverage";
 import { clientLogo } from "./CaniuseSite";
+import { useTouchTooltip } from "./use-touch-tooltip";
 
 export const RESULT_GROUPS = [
   {
@@ -70,7 +71,7 @@ export function clientBadges(
 
 export function ClientMap({ coverage }: { coverage: CapabilityCoverage }) {
   const [openClient, setOpenClient] = useState<string | null>(null);
-  const wasOpenAtTouchStart = useRef(false);
+  const touchTrigger = useTouchTooltip();
   const evidenceByHost = new Map(
     coverage.rows.map(({ subject, evidence }) => [subject.hostId, evidence]),
   );
@@ -128,25 +129,10 @@ export function ClientMap({ coverage }: { coverage: CapabilityCoverage }) {
                         <div
                           role="img"
                           tabIndex={0}
-                          onPointerDownCapture={(event) => {
-                            if (event.pointerType === "touch") {
-                              // Radix can close on pointer down and reopen on focus.
-                              wasOpenAtTouchStart.current =
-                                openClient === client.hostId;
-                            }
-                          }}
-                          onClick={(event) => {
-                            const pointer = event.nativeEvent;
-                            if (
-                              "pointerType" in pointer &&
-                              pointer.pointerType === "touch"
-                            ) {
-                              event.preventDefault();
-                              setOpenClient(
-                                wasOpenAtTouchStart.current ? null : client.hostId,
-                              );
-                            }
-                          }}
+                          {...touchTrigger(
+                            openClient === client.hostId,
+                            (open) => setOpenClient(open ? client.hostId : null),
+                          )}
                           aria-label={[
                             client.hostName,
                             evidence?.behindFlag ? "Behind a flag" : null,

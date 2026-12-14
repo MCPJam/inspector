@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { ArrowUpRight, Flag, Info } from "lucide-react";
 import {
   Tooltip,
@@ -18,6 +19,7 @@ import {
 import { readEventsHostSetting } from "@mcpjam/sdk/browser";
 import { getSupportLevel } from "./support-level";
 import { SupportChip } from "./support-chip";
+import { useTouchTooltip } from "./use-touch-tooltip";
 
 // Profile settings describe what a client accepts. Only the run grades support.
 function extensionDetail(fieldId: string, { config }: HostComparisonSubject) {
@@ -51,6 +53,8 @@ export function ExtensionProbeCell({
   field: HostConfigFieldDef;
   subject: HostComparisonSubject;
 }) {
+  const [open, setOpen] = useState(false);
+  const touchTrigger = useTouchTooltip();
   const level = getSupportLevel(field, subject.config) ?? "untested";
   const evidence = fieldExtensionEvidence(field, subject.config);
   const label =
@@ -71,10 +75,11 @@ export function ExtensionProbeCell({
       <span className="inline-flex items-center gap-1.5">
         <SupportChip level={level} label={label} />
         {evidence && evidence.notes.length > 0 && (
-          <Tooltip>
+          <Tooltip open={open} onOpenChange={setOpen}>
             <TooltipTrigger asChild>
               <button
                 type="button"
+                {...touchTrigger(open, setOpen)}
                 aria-label={
                   evidence.behindFlag
                     ? `${subject.hostName} supports this behind a flag`
