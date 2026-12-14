@@ -102,16 +102,24 @@ export function registerHostToolNames(
   registry: ReadonlyMap<string, HarnessToolIdentity>;
   renames: NonNullable<EvalTraceSpan["toolRenames"]>;
 } {
-  // Each server has its own routing prefix and collision domain. The bridge
-  // handles the prefix independently, without changing the user's name budget.
-  const names = new Map<string, string[]>();
-  for (const { serverId, toolName } of entries) {
-    const group = names.get(serverId) ?? [];
-    group.push(toolName);
+  // Claude Code adds a second prefix and drops names over 128 characters.
+  // Reserve both prefixes, but only report changes to the user's tool name.
+  const names = new Map<string, { tools: string[]; reservedPrefixLength: number }>();
+  for (const { serverId, toolName, baseName } of entries) {
+    const group = names.get(serverId) ?? {
+      tools: [],
+      reservedPrefixLength: target?.harness === "claude-code"
+        ? "mcp__harness-tools__".length + baseName.length - toolName.length
+        : 0,
+    };
+    group.tools.push(toolName);
     names.set(serverId, group);
   }
   const aliases = new Map(
-    [...names].map(([id, tools]) => [id, createToolNameAliases(tools, target)]),
+    [...names].map(([id, { tools, reservedPrefixLength }]) => [
+      id,
+      createToolNameAliases(tools, { ...target, reservedPrefixLength }),
+    ]),
   );
   const byIdentity = new Map<string, string>();
   const registry = new Map<string, HarnessToolIdentity>();

@@ -257,10 +257,11 @@ export async function projectSelectedMcpServersAsHostTools(args: {
     return { tools: {}, keyToServerId: {}, toolRegistry: new Map() };
   }
 
-  // Same sanitize + dedup + ordering as the `.mcp.json` keys, from the same
-  // helper — so the two delivery modes cannot drift into different tool names.
+  // Keep at least 37 characters for the tool after Claude Code's two
+  // prefixes, even when the server ID itself is unusually long.
   const keyToServerId = harnessServerKeyToName(
-    configured.map((id) => ({ name: id }))
+    configured.map((id) => ({ name: id })),
+    args.toolNameTarget?.harness === "claude-code" ? 64 : undefined
   );
   const serverIdToKey = new Map<string, string>();
   for (const [key, serverId] of Object.entries(keyToServerId)) {

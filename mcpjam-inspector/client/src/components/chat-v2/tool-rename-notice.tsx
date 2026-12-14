@@ -44,6 +44,8 @@ function explanation(reasons: string[] = []) {
     const provider = rules.has("rule-google") ? "Gemini" : source;
     why.push(`${provider} limits tool names to ${limit} characters`);
   }
+  if (rules.has("claude-code-qualified-length"))
+    why.push("Claude Code limits tool names to 128 characters including prefixes");
   if (rules.has("collision"))
     why.push("another tool already used the resulting name");
   if (!why.length) return "for compatibility with this environment.";

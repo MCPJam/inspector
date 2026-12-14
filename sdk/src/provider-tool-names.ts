@@ -4,6 +4,8 @@ import { wrapLanguageModel, type LanguageModelMiddleware } from "ai";
 type ToolNameTarget = {
   provider?: string;
   harness?: string;
+  /** Routing characters included in Claude Code's 128-character limit. */
+  reservedPrefixLength?: number;
 };
 
 type NameRules = {
@@ -68,6 +70,16 @@ export function createToolNameAliases(
       fromWire: (name) => name,
     };
   }
+  const available = 128 - (target.reservedPrefixLength ?? 0);
+  const qualifiedLimit =
+    target.harness === "claude-code" &&
+    available < 128 &&
+    available <= (rules.limit ?? 128);
+  if (qualifiedLimit) {
+    if (available < 1) throw new Error("Claude Code tool prefix is too long");
+    rules.limit = available;
+    rules.lengthSource = "claude-code";
+  }
   const invalid = rules.allowDotsAndColons
     ? /[^a-zA-Z0-9_.:-]/g
     : /[^a-zA-Z0-9_-]/g;
@@ -97,12 +109,13 @@ export function createToolNameAliases(
     if (replaced.delete("/")) reasons.push("slashes");
     if (replaced.size) reasons.push("characters");
     const tooLong = rules.limit && name.length > rules.limit;
-    if (tooLong) reasons.push(`length-${rules.limit}`);
+    if (tooLong)
+      reasons.push(qualifiedLimit ? "claude-code-qualified-length" : `length-${rules.limit}`);
     if (alias !== base) reasons.push("collision");
     if (!tooLong || !rules.lengthSource || matches) {
       reasons.push(`rule-${rules.source}`);
     }
-    if (tooLong && rules.lengthSource)
+    if (tooLong && rules.lengthSource && !reasons.includes(`rule-${rules.lengthSource}`))
       reasons.push(`rule-${rules.lengthSource}`);
     renames.set(name, { originalName: name, modelName: alias, reasons });
     fromWire.set(alias, name);

@@ -18,6 +18,18 @@ const span = {
 };
 
 describe("ToolRenameNotice", () => {
+  it("explains the full Claude Code name limit", () => {
+    const toolRenames = [{
+      originalName: "x".repeat(98),
+      modelName: "x".repeat(97),
+      reasons: ["claude-code-qualified-length", "rule-claude-code"],
+    }];
+    render(<ToolRenameNotice spans={[{ ...span, toolRenames }]} />);
+    expect(screen.getByRole("status").textContent).toContain(
+      "Claude Code limits tool names to 128 characters including prefixes",
+    );
+  });
+
   it("shows one notice after reload even when no tools were called", () => {
     const saved = JSON.stringify({
       traceVersion: 1,

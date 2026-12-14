@@ -16,6 +16,25 @@ const BITS = [
 ];
 
 describe("user tool names", () => {
+  it.each(["anthropic", "unknown"])("preserves Claude Code tools at and beyond the qualified limit with %s", (provider) => {
+    const fit = "x".repeat(97);
+    const tools = [fit, fit + "a", fit + "b"];
+    const names = registerHostToolNames(
+      tools.map((toolName) => ({ serverId: "shop", toolName, baseName: "mcp__shop__" + toolName })),
+      { harness: "claude-code", provider },
+    );
+    expect(names.wireName("shop", fit)).toBe("mcp__shop__" + fit);
+    expect(names.renames.map((r) => r.originalName)).toEqual(tools.slice(1));
+    expect(names.renames[0].reasons).toEqual([
+      "claude-code-qualified-length", "collision", "rule-claude-code",
+    ]);
+    for (const toolName of tools) {
+      const wire = names.wireName("shop", toolName);
+      expect(("mcp__harness-tools__" + wire).length).toBe(128);
+      expect(names.registry.get(wire)).toEqual({ serverId: "shop", toolName });
+    }
+  });
+
   it.each(["codex", "copilot-cli"] as const)("keeps %s routing prefixes out of warnings", (harness) => {
     const toolName = "a".repeat(64);
     const baseName = "mcp__shop__" + toolName;
