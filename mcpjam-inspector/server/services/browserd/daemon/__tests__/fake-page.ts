@@ -288,6 +288,7 @@ export function fakePage(init: {
     async typeText(text) { act(`type:${text}`); },
     async fillSelector(selector, text) { act(`fill:${selector}:${text}`); },
     async press(key) { act(`press:${key}`); },
+    async pressSelector(selector, key) { act(`press:${selector}:${key}`); },
     async scrollBy({ dx, dy }) { act(`scroll:${dx},${dy}`); },
     // Logged DIFFERENTLY from `scrollBy`, which is the whole assertion: a
     // `scroll` at a ref used to reach `scrollBy` and move the document behind

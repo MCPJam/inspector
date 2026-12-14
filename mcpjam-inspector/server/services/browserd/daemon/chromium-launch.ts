@@ -109,6 +109,7 @@ export type AnyPage = {
   };
   click(selector: string, options?: unknown): Promise<void>;
   hover(selector: string, options?: unknown): Promise<void>;
+  press(selector: string, key: string, options?: unknown): Promise<void>;
   fill(selector: string, value: string, options?: unknown): Promise<void>;
   selectOption(
     selector: string,
@@ -466,6 +467,8 @@ export function wrapPage(
     fillSelector: (selector, text) =>
       page.fill(selector, text, { timeout: ACT_TIMEOUT_MS }),
     press: (key) => page.keyboard.press(key),
+    pressSelector: (selector, key) =>
+      page.press(selector, key, { timeout: ACT_TIMEOUT_MS }),
     scrollBy: ({ dx, dy }) => page.mouse.wheel(dx, dy),
     // Move first: `mouse.wheel` delivers at the pointer's current position,
     // not at the element the caller named.

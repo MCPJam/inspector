@@ -516,6 +516,12 @@ export type BrowserAction =
        */
       rootSelector?: string;
       /**
+       * `text` only: a larger byte budget for a caller that parses the text
+       * rather than showing it to a model. Never below the daemon's own, never
+       * above `PAGE_TEXT_MAX_BYTES_CEILING`; an older daemon ignores it.
+       */
+      textBytes?: number;
+      /**
        * `a11y` only: scope the tree to a ref from THIS tab's last observation.
        *
        * The retrieval verb the L9 omission marker names. It used to name
