@@ -242,6 +242,18 @@ it("shows a failed judge separately from a failed outcome", () => {
   expect(requestGoalCompletion).toHaveBeenCalledOnce();
 });
 
+it("explains the judge limit instead of retrying the same model", () => {
+  const outcome = openReport(
+    false,
+    undefined,
+    judged({ status: "error", errorCode: "judge_job_cap_reached" }),
+  );
+  expect(
+    outcome.getByText(/judge spending limit.*smaller judge model/),
+  ).toBeVisible();
+  expect(outcome.queryByRole("button", { name: "Retry" })).toBeNull();
+});
+
 it("routes an organization-judge refusal to suite settings instead of retrying", () => {
   selected.run = {
     ...run,

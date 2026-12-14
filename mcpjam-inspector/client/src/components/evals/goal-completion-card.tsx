@@ -1,3 +1,4 @@
+import { JUDGE_JOB_CAP_MESSAGE } from "@/components/shared/session-quality/goal-judge-display";
 import { useId, useMemo, useState } from "react";
 import { Loader2, RotateCw } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
@@ -79,6 +80,13 @@ export interface GoalCompletionCardProps {
   onAddProvider: (() => void) | null;
 }
 
+function judgeJobCapReached(run: EvalSuiteRun) {
+  return (
+    run.goalCompletionStatus === "failed" &&
+    run.goalCompletionErrorCode === "judge_job_cap_reached"
+  );
+}
+
 export function SavedRunJudgeRecovery(
   props: Pick<
     GoalCompletionCardProps,
@@ -96,13 +104,10 @@ export function SavedRunJudgeRecovery(
   const [recovering, setRecovering] = useState(false);
   const live = useSelectedRun(props.run.suiteId, props.run._id);
   const run = live.run ?? props.run;
-  const needsOrgModel = goalJudgeNeedsOrgModel(run);
-  const request = useGoalCompletion(recovering || needsOrgModel ? run : null);
-  if (
-    request.unavailable ||
-    live.isUnavailable ||
-    (!recovering && !needsOrgModel)
-  ) {
+  const showRecovery =
+    recovering || goalJudgeNeedsOrgModel(run) || judgeJobCapReached(run);
+  const request = useGoalCompletion(showRecovery ? run : null);
+  if (request.unavailable || live.isUnavailable || !showRecovery) {
     return null;
   }
   return (
@@ -532,6 +537,10 @@ export function GoalCompletionCard({
             </div>
           ) : error ? (
             <div className="px-3 py-4 text-sm text-destructive">{error}</div>
+          ) : judgeJobCapReached(run) ? (
+            <div className="px-3 py-4 text-sm text-muted-foreground">
+              {JUDGE_JOB_CAP_MESSAGE}
+            </div>
           ) : isJudgeConfigured && needsOrgModel && requireOrgKeys ? (
             <div className="px-3 py-4 text-sm text-muted-foreground">
               {judgeUnset

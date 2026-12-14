@@ -2,13 +2,15 @@
  * What a screen shows for the platform's goal-judge result.
  *
  * The platform decides where an iteration stands with the goal judge; this
- * only maps that answer onto the answer row's existing states, so it adds no
- * copy. Both switches are exhaustive: a new status fails the build until it
- * has a display, and a status newer than this client shows nothing rather
- * than a guess.
+ * maps that answer onto the answer row's states. Both switches are exhaustive:
+ * a new status fails the build until it has a display, and a status newer
+ * than this client shows nothing rather than a guess.
  */
 
 import type { GoalJudgeResult } from "@mcpjam/sdk/contract";
+
+export const JUDGE_JOB_CAP_MESSAGE =
+  "This run reached its judge spending limit. Try again with a smaller judge model.";
 
 /** The answer row's states. */
 export type JudgeAnswerState =
@@ -21,6 +23,7 @@ export type JudgeAnswerState =
     }
   | { kind: "judging" }
   | { kind: "failed" }
+  | { kind: "jobCapReached" }
   | { kind: "needsOrgModel"; gating: boolean }
   | { kind: "notRun" }
   | { kind: "quickRun" }
@@ -75,6 +78,8 @@ export function goalJudgeDisplay(
         gating: overlay.gating,
       };
     case "error":
+      if (result.errorCode === "judge_job_cap_reached")
+        return { kind: "jobCapReached" };
       return result.errorCode === "org_keys_required"
         ? { kind: "needsOrgModel", gating: overlay.gating }
         : { kind: "failed" };

@@ -133,6 +133,29 @@ describe("GoalCompletionCard", () => {
     ).toBeVisible();
   });
 
+  it("shows the judge limit and model picker for a capped saved run", () => {
+    const run = makeRun({
+      goalCompletionStatus: "failed",
+      goalCompletionErrorCode: "judge_job_cap_reached",
+    });
+    selectedRun.mockReturnValue({ run });
+    render(
+      <SavedRunJudgeRecovery
+        run={run}
+        iterations={baseProps.iterations}
+        availableModels={[]}
+        onAddProvider={null}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "This run reached its judge spending limit. Try again with a smaller judge model.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Judge model" })).toBeVisible();
+    expect(screen.queryByText(/billing|credits/i)).toBeNull();
+  });
+
   it("offers a Run judge control before any run", () => {
     render(<GoalCompletionCard {...baseProps} onRun={vi.fn()} />);
     expect(screen.getByText("LLM as Judge")).toBeInTheDocument();

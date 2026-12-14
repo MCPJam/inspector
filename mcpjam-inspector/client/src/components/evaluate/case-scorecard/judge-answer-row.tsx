@@ -16,7 +16,10 @@ import { Gavel } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@/lib/utils";
 import { RoleChip } from "@/components/evals/scorer-role-control";
-import type { JudgeAnswerState } from "@/components/shared/session-quality/goal-judge-display";
+import {
+  JUDGE_JOB_CAP_MESSAGE,
+  type JudgeAnswerState,
+} from "@/components/shared/session-quality/goal-judge-display";
 
 /** The band a score falls in, in the words a reader would use. */
 function answerWord(passed: boolean, score: number, threshold: number): string {
@@ -144,6 +147,13 @@ function Body({
           </Button>
         ) : null}
       </>
+    );
+  }
+  if (state.kind === "jobCapReached") {
+    return (
+      <span className="text-xs text-muted-foreground">
+        {JUDGE_JOB_CAP_MESSAGE}
+      </span>
     );
   }
   if (state.kind === "failed") {
