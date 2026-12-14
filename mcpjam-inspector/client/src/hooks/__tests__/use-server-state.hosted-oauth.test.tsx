@@ -212,7 +212,6 @@ function renderHostedServerState(
       oauthProjectIds: new Set(["ws_1"]),
       isAuthLoading: false,
       isLoadingProjects: false,
-      useLocalFallback: false,
       effectiveProjects: {
         ws_1: {
           id: "ws_1",
@@ -750,7 +749,6 @@ describe("useServerState hosted OAuth callback guards", () => {
         oauthProjectIds: new Set(["ws_1"]),
         isAuthLoading: false,
         isLoadingProjects: false,
-        useLocalFallback: false,
         effectiveProjects: {
           ws_1: {
             id: "ws_1",
@@ -816,7 +814,6 @@ describe("useServerState hosted OAuth callback guards", () => {
         oauthProjectIds: new Set(["ws_1"]),
         isAuthLoading: false,
         isLoadingProjects: false,
-        useLocalFallback: false,
         effectiveProjects: {
           ws_1: {
             id: "ws_1",
@@ -897,7 +894,6 @@ describe("useServerState hosted OAuth callback guards", () => {
         oauthProjectIds: new Set(["ws_1"]),
         isAuthLoading: false,
         isLoadingProjects: false,
-        useLocalFallback: false,
         effectiveProjects: {
           ws_1: {
             id: "ws_1",
@@ -982,7 +978,6 @@ describe("useServerState hosted OAuth callback guards", () => {
           currentUserId: "user_1",
           isAuthLoading: false,
           isLoadingProjects: loading,
-          useLocalFallback: false,
           effectiveProjects: projects,
           effectiveActiveProjectId: "ws_1",
         }),
@@ -1031,7 +1026,6 @@ describe("useServerState hosted OAuth callback guards", () => {
         oauthProjectIds: new Set(["ws_1"]),
         isAuthLoading: false,
         isLoadingProjects: false,
-        useLocalFallback: false,
         effectiveProjects: {} as any,
         effectiveActiveProjectId: "ws_1",
         activeProjectServersFlat: [],
@@ -1152,7 +1146,6 @@ describe("useServerState hosted OAuth callback guards", () => {
           oauthProjectIds: new Set(reason === "membership" ? [] : ["ws_1"]),
           isAuthLoading: false,
           isLoadingProjects: false,
-          useLocalFallback: false,
           effectiveProjects: {},
           effectiveActiveProjectId: "ws_1",
           activeProjectServersFlat: [],
@@ -1218,7 +1211,6 @@ describe("useServerState hosted OAuth callback guards", () => {
           oauthProjectIds: new Set(["ws_1"]),
           isAuthLoading: loading,
           isLoadingProjects: false,
-          useLocalFallback: false,
           effectiveProjects: {},
           effectiveActiveProjectId: "ws_1",
           activeProjectServersFlat: [],
@@ -1283,7 +1275,6 @@ describe("useServerState hosted OAuth callback guards", () => {
         oauthProjectIds: new Set(["ws_1"]),
         isAuthLoading: false,
         isLoadingProjects: false,
-        useLocalFallback: false,
         effectiveProjects: {} as any,
         effectiveActiveProjectId: "ws_1",
         activeProjectServersFlat: [],

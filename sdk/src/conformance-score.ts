@@ -56,8 +56,6 @@ import type {
 } from "./tasks-conformance/types.js";
 import {
   CONFORMANCE_CHECK_METADATA,
-  OAUTH_PENDING_CHECK_IDS,
-  OAUTH_TOKEN_VALIDATION_CHECK_ID,
   type ConformanceResult as OAuthConformanceResult,
 } from "./oauth-conformance/types.js";
 
@@ -396,11 +394,6 @@ export function scorableOAuthIds(ids: readonly string[] | undefined): string[] {
   );
 }
 
-export function isAlwaysUnscoredOAuthStep(id: string): boolean {
-  const pendingIds: ReadonlySet<string> = OAUTH_PENDING_CHECK_IDS;
-  return pendingIds.has(id);
-}
-
 /**
  * OAuth is the outlier twice over.
  *
@@ -428,17 +421,7 @@ export function scoreFromOAuthResult(
     unscoredCheckIds?: readonly string[];
   }
 ): ConformanceScore {
-  const unscored = new Set(
-    scorableOAuthIds(options?.unscoredCheckIds).filter(
-      (id) => !isAlwaysUnscoredOAuthStep(id)
-    )
-  );
-  for (const step of result.steps) {
-    if (step.status !== "skipped" && isAlwaysUnscoredOAuthStep(step.step)) {
-      unscored.add(step.step);
-    }
-  }
-  unscored.add(OAUTH_TOKEN_VALIDATION_CHECK_ID);
+  const unscored = new Set(scorableOAuthIds(options?.unscoredCheckIds));
   if (result.outcome === "not-applicable") {
     // Unscored steps stay pending here too, so the score and a report that
     // marks them pending count them the same way.
@@ -459,14 +442,12 @@ export function scoreFromOAuthResult(
     );
   }
 
-  const checks: OutcomeCheckLike[] = result.steps
-    .map((step) => ({
-      id: step.step,
-      status: step.status,
-      ...(step.skipReason ? { skipReason: step.skipReason } : {}),
-      ...(step.error?.message ? { error: { message: step.error.message } } : {}),
-    }))
-    .filter((check) => !isUnrunCheck(check) || !isAlwaysUnscoredOAuthStep(check.id));
+  const checks: OutcomeCheckLike[] = result.steps.map((step) => ({
+    id: step.step,
+    status: step.status,
+    ...(step.skipReason ? { skipReason: step.skipReason } : {}),
+    ...(step.error?.message ? { error: { message: step.error.message } } : {}),
+  }));
   return computeConformanceScore(
     checks,
     // The typed advice channel, read like the protocol suite's readiness.

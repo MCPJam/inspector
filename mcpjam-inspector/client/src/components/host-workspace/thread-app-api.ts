@@ -1,3 +1,4 @@
+import { announceReplacement } from "./app-replacement";
 import { stopWithOutcome, watchOwnedLegacyInput } from "@/lib/owned-legacy-input";
 import { withPluginOperationAuthorization } from "@/lib/plugin-operation-authorization";
 import { readTransferredFile, writeTransferredFile } from "./file-transfer";
@@ -552,6 +553,7 @@ export function createThreadAppApi(
         .safeParse(value);
       if (!handle.success)
         throw new ThreadAppError("INSTANCE_RESPONSE_INVALID");
+      announceReplacement(value.replacedInstanceId);
       return { ...handle.data, serverId };
     },
     invoke: async (

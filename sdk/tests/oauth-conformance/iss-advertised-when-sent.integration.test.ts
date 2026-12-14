@@ -6,7 +6,6 @@ import {
 } from "../../../mcpjam-inspector/e2e/fixtures/fake-oauth-mcp-server.js";
 import { OAuthConformanceTest } from "../../src/oauth-conformance/index.js";
 import { toConformanceReport } from "../../src/conformance-reporting.js";
-import { isAlwaysUnscoredOAuthStep } from "../../src/conformance-score.js";
 import {
   MCP_PROTOCOL_VERSIONS,
   type McpProtocolVersion,
@@ -149,10 +148,6 @@ function gradeOf(step: { status: string; skipReason?: string } | undefined) {
 }
 
 describe("S306: iss in the authorization response is advertised in metadata", () => {
-  it("is unscored", () => {
-    expect(isAlwaysUnscoredOAuthStep(CHECK)).toBe(true);
-  });
-
   describe.each(MCP_PROTOCOL_VERSIONS)("%s", (protocolVersion) => {
     const isModern = protocolVersion === "2026-07-28";
 
@@ -201,15 +196,14 @@ describe("S306: iss in the authorization response is advertised in metadata", ()
         expect(token.length, trace).toBeGreaterThan(0);
       }
 
-      // Unscored: a graded row is pending and never changes the score.
       const reported = toConformanceReport(result).groups[0]?.cases.find(
         ({ id }) => id === CHECK
       );
-      const graded = isModern && (modern === "Pass" || modern === "Fail");
-      expect(reported?.pending).toBe(graded ? true : undefined);
+      expect(reported?.pending).toBeUndefined();
+      if (isModern && modern === "Fail") expect(result.outcome).toBe("failed");
     });
 
-    it("is in a default run and reported as pending, not left out", async () => {
+    it("scores the metadata requirement only on versions where it applies", async () => {
       const fake = await startServer(
         { authorizationResponseIss: true },
         protocolVersion
@@ -220,8 +214,8 @@ describe("S306: iss in the authorization response is advertised in metadata", ()
         ({ cases }) => cases.filter(({ id }) => id === CHECK)
       );
       expect(reported).toHaveLength(1);
-      // On 2026-07-28 the row fails, and stays pending; before it, it skips.
-      expect(reported[0]?.pending).toBe(isModern ? true : undefined);
+      expect(reported[0]?.status).toBe(isModern ? "failed" : "skipped");
+      expect(reported[0]?.pending).toBeUndefined();
     });
   });
 

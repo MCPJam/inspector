@@ -255,13 +255,16 @@ describe("Apps in the left rail and the global takeover", () => {
     ).toContain('"global"');
     expect(row).toHaveAttribute("aria-current", "page");
 
+    // Rechecking unchanged settings returns the same activation.
+    f.open.mockResolvedValue(await f.open.mock.results[0].value);
     // Back returns to the chat and keeps the App.
     fireEvent.click(within(takeover).getByRole("button", { name: "Exit fullscreen" }));
     await waitFor(() => expect(owners.global?.active).toBeNull());
     expect(owners.global?.apps).toHaveLength(1);
     fireEvent.click(row);
     await waitFor(() => expect(owners.global?.active).not.toBeNull());
-    expect(f.open).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(f.open).toHaveBeenCalledTimes(2));
+    expect(f.invoke).toHaveBeenCalledTimes(1);
 
     // Choosing another chat returns to it, too.
     rerender(view("chat-2"));

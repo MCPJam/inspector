@@ -4,7 +4,6 @@ import {
   OAuthStepRow,
   type CheckRowResult,
 } from "./ConformanceCheckRows";
-import { oauthUnscoredCatalog } from "./conformance-catalogs";
 
 /** A suite's result rows, one per check the run reported. */
 export function ShownCheckRows({
@@ -48,10 +47,7 @@ export function ShownOAuthStepRows({
         <OAuthStepRow
           key={`${runVersion}-${step.step}`}
           step={step}
-          pending={
-            unscored.includes(step.step) ||
-            oauthUnscoredCatalog().some(({ id }) => id === step.step)
-          }
+          pending={unscored.includes(step.step)}
         />
       ))}
     </>
