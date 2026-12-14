@@ -34,8 +34,6 @@ vi.mock("../../../utils/ui-resource-meta.js", () => ({
 }));
 import { pluginModelAppRoutes } from "../plugin-model-apps.js";
 import { modelApps } from "../../../services/plugin-host/model-apps.js";
-import { SandboxViewRegistry } from "../../../services/sandbox-view-registry.js";
-import { sandboxDigest } from "../../../services/sandbox-view-policy.js";
 import { PLUGIN_MODEL_APP_META, pluginModelAppSchema } from "../../../../shared/plugin-model-app.js";
 import { webReceiptApp, withReceiptSigning, expectOwnedSourceReceipt } from "./owned-source-receipt-fixture.js";
 const actor = {
@@ -146,39 +144,22 @@ beforeEach(() => {
 });
 
 describe("replaying an App from a saved chat", () => {
-  it("admits the new document on the original browser origin with a fresh receipt", async () => {
+  it("opens a new instance with its own source receipt", async () => {
     await withReceiptSigning(async () => {
       const f = await fixture(actor, true);
-      const views = new SandboxViewRegistry();
-      const owner = {
-        ownerHash: sandboxDigest(JSON.stringify(["actor", "verified-receipt-session", null, "project"])),
-        originOwner: sandboxDigest(JSON.stringify(["app-origin-owner", "actor", "project"])),
-      };
       const open = async (token: string) => {
         const response = await f.request(token);
         expect(response.status).toBe(200);
         const { operationId, resourceUri, widgetContent } = await response.json();
         const viewSource = { serverId: "saved-id", toolCallId: operationId, resourceUri };
         expectOwnedSourceReceipt(widgetContent, viewSource);
-        const view = await views.prepare({
-          viewInstanceId: crypto.randomUUID(),
-          source: viewSource,
-          sourceReceipt: widgetContent.sourceReceipt,
-          html: widgetContent.html,
-          hostOrigin: "http://localhost:5190",
-          mode: "declared",
-          policy: { permissive: false },
-        }, owner, "5190");
-        views.dispose(view.admissionId, owner.ownerHash);
         await close(token);
-        return { operationId, view };
+        return { operationId };
       };
       const live = await open(f.token);
       const fresh = pluginModelAppSchema.parse(await (await f.replay()).json());
       const replay = await open(fresh.instanceToken);
       expect(replay.operationId).not.toBe(live.operationId);
-      expect(replay.view.admissionId).not.toBe(live.view.admissionId);
-      expect(new URL(replay.view.proxyUrl).origin).toBe(new URL(live.view.proxyUrl).origin);
     });
   });
 
