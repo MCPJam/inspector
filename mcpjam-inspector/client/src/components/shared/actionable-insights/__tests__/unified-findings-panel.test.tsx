@@ -248,7 +248,9 @@ describe("walkthrough findings layout", () => {
     expect(list).toHaveTextContent("Iteration 9");
     expect(list).toHaveTextContent("Failed");
     // The id with no loaded row is listed, never silently dropped.
-    expect(list).toHaveTextContent("Iteration not loaded on this page");
+    expect(list).toHaveTextContent(
+      "This iteration isn't loaded on this page. Open it from the run list.",
+    );
     expect(list).toHaveTextContent("Not loaded");
     fireEvent.click(within(list).getByRole("button", { name: /^Open$/ }));
     expect(onOpenEvidence).toHaveBeenCalledWith({

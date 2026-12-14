@@ -43,8 +43,8 @@ export const unloadedRow = (
   iterationId,
   caseTitle:
     unit === "session"
-      ? "Session not loaded on this page"
-      : "Iteration not loaded on this page",
+      ? "This session isn't loaded on this page. Open it from the run list."
+      : "This iteration isn't loaded on this page. Open it from the run list.",
   iterationNumber: null,
   client: null,
   model: null,
