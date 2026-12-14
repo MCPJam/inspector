@@ -19,8 +19,7 @@ import { SupportChip } from "./support-chip";
 
 /**
  * One client's result for one MCP extension: the level chip, then the client
- * version and test date it was measured on, linked to the probe run. An
- * untested cell is the chip alone, since there is no run to describe.
+ * version and date when available. A run may have no extension verdict.
  */
 export function ExtensionProbeCell({
   field,
@@ -30,8 +29,11 @@ export function ExtensionProbeCell({
   subject: HostComparisonSubject;
 }) {
   const level = getSupportLevel(field, subject.config) ?? "untested";
-  const label = getCaniuseSupportLabel(level, field.id);
   const evidence = fieldExtensionEvidence(field, subject.config);
+  const label =
+    evidence?.level === "untested"
+      ? "No verdict"
+      : getCaniuseSupportLabel(level, field.id);
   if (!evidence) return <SupportChip level={level} label={label} />;
 
   const measured = [
@@ -87,11 +89,6 @@ export function ExtensionProbeCell({
   );
 }
 
-/**
- * The capability page's evidence for an extension: every tested client with
- * its level, version, test date and probe run. Untested clients are left out;
- * the map above already groups them under "No result".
- */
 export function ExtensionProbeRunList({
   coverage,
   fieldId,
@@ -104,7 +101,7 @@ export function ExtensionProbeRunList({
       evidence ? [[subject.hostId, evidence] as const] : [],
     ),
   );
-  const tested = orderPublicClients(
+  const runs = orderPublicClients(
     coverage.rows
       .map(({ subject }) => subject)
       .filter(({ hostId }) => evidenceByHost.has(hostId)),
@@ -112,7 +109,7 @@ export function ExtensionProbeRunList({
     const evidence = evidenceByHost.get(subject.hostId);
     return evidence ? [{ subject, evidence }] : [];
   });
-  if (tested.length === 0) {
+  if (runs.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">
         No probe runs yet.
@@ -121,7 +118,7 @@ export function ExtensionProbeRunList({
   }
   return (
     <ul className="divide-y divide-border rounded-lg border border-border bg-card text-card-foreground">
-      {tested.map(({ subject, evidence }) => (
+      {runs.map(({ subject, evidence }) => (
           <li
             key={subject.hostId}
             className="grid gap-1 px-4 py-3 text-sm sm:grid-cols-[10rem_auto_minmax(0,1fr)_auto] sm:items-center sm:gap-4"
@@ -129,7 +126,11 @@ export function ExtensionProbeRunList({
             <span className="font-medium">{subject.hostName}</span>
             <SupportChip
               level={evidence.level}
-              label={getCaniuseSupportLabel(evidence.level, fieldId)}
+              label={
+                evidence.level === "untested"
+                  ? "No verdict"
+                  : getCaniuseSupportLabel(evidence.level, fieldId)
+              }
               className="w-fit"
             />
             <span className="text-muted-foreground">
@@ -137,7 +138,7 @@ export function ExtensionProbeRunList({
                 evidence.clientVersion
                   ? `Version ${evidence.clientVersion}`
                   : "Version unknown",
-                `Tested ${evidence.testedOn}`,
+                evidence.dateLabel,
                 ...evidence.notes,
               ].join(" · ")}
             </span>

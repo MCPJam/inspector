@@ -30,7 +30,7 @@ import {
   rowPassesSupportFilter,
 } from "../support-level";
 import { capabilityCoverage } from "../caniuse-coverage";
-import { ExtensionProbeCell } from "../caniuse-extension-cell";
+import { ExtensionProbeCell, ExtensionProbeRunList } from "../caniuse-extension-cell";
 
 const [TASKS, SKILLS] = CANIUSE_EXTENSION_FIELDS;
 
@@ -222,8 +222,27 @@ describe("ExtensionProbeCell", () => {
     expect(screen.queryByRole("link")).toBeNull();
   });
 
-  it("has no evidence for an untested result record", () => {
-    expect(extensionProbeEvidence(result({ level: "untested" }))).toBeNull();
+  it("omits untested placeholders without a run", () => {
+    expect(
+      extensionProbeEvidence(result({ level: "untested", runUrl: null })),
+    ).toBeNull();
+  });
+
+  it("shows an Events run without counting it as a support verdict", () => {
+    const events = CANIUSE_EXTENSION_FIELDS[2];
+    const run = result({ extension: "events", level: "untested" });
+    const subject = withResults(claude, [run]);
+    const coverage = capabilityCoverage(events, [
+      subject,
+      presets.subjects["preset:cursor"],
+    ]);
+    expect(coverage.published).toBe(0);
+    expect(coverage.score).toBeNull();
+    render(<ExtensionProbeRunList coverage={coverage} fieldId={events.id} />);
+    expect(screen.getByText("No verdict")).toBeVisible();
+    expect(screen.getByText(/Version 0.1.0 · Run 2026-12-08/)).toBeVisible();
+    expect(screen.getByRole("link")).toHaveAttribute("href", run.runUrl);
+    expect(screen.queryByText("Cursor")).toBeNull();
   });
 
   it("drops the run link once the prober has expired the run", () => {
