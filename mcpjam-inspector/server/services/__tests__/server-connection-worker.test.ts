@@ -431,6 +431,9 @@ describe("validation outcomes", () => {
         const [url, init] = transport.streamingFetch.mock.calls[index];
         expect(url).toBe(serverUrl);
         expect(JSON.parse(init.body).method).toBe(method);
+        expect(init.headers.get("content-length")).toBe(
+          String(Buffer.byteLength(init.body))
+        );
         const headers = new Headers(init.headers);
         expect(headers.get("mcp-session-id")).toBe("fixture");
         expect(headers.get("mcp-protocol-version")).toBe("2025-11-25");

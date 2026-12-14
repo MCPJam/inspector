@@ -352,11 +352,14 @@ async function checkAnonymousTools(
     { method: "notifications/initialized" },
     { method: "tools/list", id: 2, params: {} },
   ]) {
+    const body = JSON.stringify({ jsonrpc: "2.0", ...message });
+    const requestHeaders = new Headers(headers);
+    requestHeaders.set("Content-Length", String(Buffer.byteLength(body)));
     const response = await fetchHeaders(probe.url, {
       signal,
       method: "POST",
-      headers,
-      body: JSON.stringify({ jsonrpc: "2.0", ...message }),
+      headers: requestHeaders,
+      body,
     });
     // Only the HTTP status and challenge matter, not the catalog.
     await response.body?.cancel();
