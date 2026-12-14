@@ -177,7 +177,7 @@ describe("goal judge", () => {
     expect(await res.json()).toMatchObject({
       judge: {
         enabled: true,
-        model: "openai/gpt-5.4-mini",
+        model: "anthropic/claude-haiku-5.5",
         autoRun: true,
         threshold: 0.7,
       },
