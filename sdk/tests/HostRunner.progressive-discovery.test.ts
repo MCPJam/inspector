@@ -264,7 +264,7 @@ describe("HostRunner progressive tool discovery", () => {
     const result = await runner(false, tools, model).run("Say hi");
     expect(result.toolsCalled()).toEqual([]);
     expect(result.getSpans().find((span) => span.category === "llm")?.toolRenames).toEqual([
-      { originalName: "files/read", modelName: "files_read" },
+      { originalName: "files/read", modelName: "files_read", reasons: ["slashes"] },
     ]);
   });
 

@@ -122,7 +122,7 @@ function withServerSource(tool: unknown, sourceName: string | undefined): unknow
 }
 
 export interface HostExecutedMcpProjection {
-  toolRenames?: Array<{ originalName: string; modelName: string }>;
+  toolRenames?: ReturnType<typeof registerHostToolNames>["renames"];
   /** Name-keyed AI SDK tools to merge into the agent's host-executed `tools`. */
   tools: Record<string, unknown>;
   /** Sanitized server key → serverId, the SAME map shape the `.mcp.json` path
@@ -395,11 +395,8 @@ export async function projectSelectedMcpServersAsHostTools(args: {
   const names = registerHostToolNames(projectedTools);
   const tools: Record<string, unknown> = {};
   const projectors = new Map<string, NonNullable<(typeof projectedTools)[number]["projectResult"]>>();
-  const toolRenames: NonNullable<HostExecutedMcpProjection["toolRenames"]> = [];
-  for (const { serverId, toolName, baseName, tool, projectResult } of projectedTools) {
+  for (const { serverId, toolName, tool, projectResult } of projectedTools) {
     const wireName = names.wireName(serverId, toolName);
-    // The normal server prefix alone is not a compatibility rename.
-    if (wireName !== baseName) toolRenames.push({ originalName: toolName, modelName: wireName });
     if (projectResult) projectors.set(wireName, projectResult);
     tools[wireName] = args.onMrtrSuspended
       ? withApiTurnMrtrSuspension({
@@ -411,7 +408,7 @@ export async function projectSelectedMcpServersAsHostTools(args: {
   }
   return {
     tools, keyToServerId, toolRegistry: names.registry,
-    ...(toolRenames.length ? { toolRenames } : {}),
+    ...(names.renames.length ? { toolRenames: names.renames } : {}),
     ...(args.projectSavedResult ? {
       projectResult: async (toolName, input) => {
         const project = projectors.get(toolName);

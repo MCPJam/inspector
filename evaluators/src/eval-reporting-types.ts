@@ -133,7 +133,11 @@ export type EvalTraceSpanInput = {
   responseTimestamp?: string;
   ttfcMs?: number;
   /** Compatibility renames for the tools offered on this model call. */
-  toolRenames?: Array<{ originalName: string; modelName: string }>;
+  toolRenames?: Array<{
+    originalName: string;
+    modelName: string;
+    reasons?: string[];
+  }>;
   // MCP server-contract metadata (tool spans). JSON-RPC error code from a
   // failed tools/call (OTel rpc.response.status_code).
   mcpErrorCode?: number;

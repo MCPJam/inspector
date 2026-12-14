@@ -71,7 +71,11 @@ export type EvalTraceSpan = {
   /** Time to first streamed chunk, ms. OTel `gen_ai.response.time_to_first_chunk` (seconds — export as ttfcMs/1000). Undefined on non-streaming paths; advisory only. */
   ttfcMs?: number;
   /** Compatibility renames for the tools offered on this model call. */
-  toolRenames?: Array<{ originalName: string; modelName: string }>;
+  toolRenames?: Array<{
+    originalName: string;
+    modelName: string;
+    reasons?: string[];
+  }>;
   // ── MCP error metadata (tool spans) ──
   /**
    * The JSON-RPC code a failed `tools/call` raised (negative integer), the
@@ -625,6 +629,7 @@ export const evalTraceSpanZ = z.object({
   toolRenames: z.array(z.object({
     originalName: z.string(),
     modelName: z.string(),
+    reasons: z.array(z.string()).optional(),
   })).optional(),
   // MCP server-contract metadata (tool spans).
   mcpErrorCode: z.number().optional(),

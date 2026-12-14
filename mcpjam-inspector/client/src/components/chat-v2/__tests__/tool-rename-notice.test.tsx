@@ -3,7 +3,11 @@ import { describe, expect, it } from "vitest";
 import { evalTraceBlobV1Z } from "@/shared/eval-trace";
 import { ToolRenameNotice } from "../tool-rename-notice";
 
-const rename = { originalName: "cart.add", modelName: "cart_add_2" };
+const rename = {
+  originalName: "cart.add",
+  modelName: "cart_add_2",
+  reasons: ["dots", "collision"],
+};
 const span = {
   id: "model",
   name: "LLM",
@@ -23,12 +27,16 @@ describe("ToolRenameNotice", () => {
     const trace = evalTraceBlobV1Z.parse(JSON.parse(saved));
     render(<ToolRenameNotice spans={trace.spans} />);
     expect(screen.getByRole("status").textContent).toBe(
-      "MCPJam renamed cart.add to cart_add_2 for compatibility with this environment.",
+      "MCPJam renamed cart.add to cart_add_2 because its provider compatibility rules disallow dots and another tool already used the resulting name.",
     );
   });
 
   it("groups distinct pairs and lets the user expand them", () => {
-    const other = { originalName: "files/read", modelName: "files_read" };
+    const other = {
+      originalName: "files/read",
+      modelName: "files_read",
+      reasons: ["slashes"],
+    };
     render(
       <ToolRenameNotice
         spans={[span, { ...span, toolRenames: [rename, other] }]}
@@ -38,7 +46,30 @@ describe("ToolRenameNotice", () => {
     fireEvent.click(summary);
     expect(
       screen.getAllByRole("listitem").map((item) => item.textContent),
-    ).toEqual(["cart.add to cart_add_2", "files/read to files_read"]);
+    ).toEqual([
+      "cart.add to cart_add_2 because its provider compatibility rules disallow dots and another tool already used the resulting name.",
+      "files/read to files_read because its provider compatibility rules disallow slashes.",
+    ]);
+  });
+
+  it("explains the Codex prefix rule without blaming the provider", () => {
+    const pair = {
+      originalName: "mcp__shop__cart_add",
+      modelName: "shop__cart_add",
+      reasons: ["codex-prefix"],
+    };
+    render(<ToolRenameNotice spans={[{ ...span, toolRenames: [pair] }]} />);
+    expect(screen.getByRole("status").textContent).toBe(
+      "MCPJam renamed mcp__shop__cart_add to shop__cart_add because Codex adds its own MCP prefix.",
+    );
+  });
+
+  it("keeps a neutral fallback for saved mappings with no recorded reason", () => {
+    const pair = { originalName: "cart.add", modelName: "cart_add" };
+    render(<ToolRenameNotice spans={[{ ...span, toolRenames: [pair] }]} />);
+    expect(screen.getByRole("status").textContent).toContain(
+      "for compatibility with this environment.",
+    );
   });
 
   it("stays hidden for old traces, invalid data and unchanged names", () => {

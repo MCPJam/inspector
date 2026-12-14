@@ -17,19 +17,29 @@ const BITS = [
 ];
 
 describe("publishedToolRenames", () => {
-  const renames = [{ originalName: "cart.add", modelName: "mcp__shop__cart_add" }];
-  const tools = { mcp__shop__cart_add: {} };
+  const wire = "mcp__shop__cart_add";
+  const tools = { [wire]: {}, app_123: {} };
+  const { registry, renames } = registerHostToolNames([
+    { serverId: "shop", toolName: "cart.add", baseName: "mcp__shop__cart.add" },
+  ]);
 
-  it.each(["codex", "copilot-cli"] as const)("uses the published %s alias and respects collisions", (harness) => {
-    expect(publishedToolRenames(harness, tools, renames)).toEqual([
-      { originalName: "cart.add", modelName: "shop__cart_add" },
+  it.each(["codex", "copilot-cli"] as const)("reports only actual %s prefix changes", (harness) => {
+    expect(publishedToolRenames(harness, tools, registry, renames)).toEqual([
+      { originalName: "cart.add", modelName: "shop__cart_add", reasons: ["dots", `${harness}-prefix`] },
     ]);
-    expect(publishedToolRenames(harness, { ...tools, shop__cart_add: {} }, renames)).toEqual(renames);
+    expect(publishedToolRenames(harness, { ...tools, shop__cart_add: {} }, registry, renames)).toEqual(renames);
   });
 
-  it("ignores ordinary prefixes and keeps the registered name for other harnesses", () => {
-    expect(publishedToolRenames("codex", tools)).toBeUndefined();
-    expect(publishedToolRenames("claude-code", tools, renames)).toEqual(renames);
+  it("records a prefix-only change for Codex and ignores ordinary namespacing", () => {
+    const plain = registerHostToolNames([
+      { serverId: "shop", toolName: "cart_add", baseName: wire },
+    ]);
+    expect(publishedToolRenames("codex", tools, plain.registry)).toEqual([
+      { originalName: wire, modelName: "shop__cart_add", reasons: ["codex-prefix"] },
+    ]);
+    expect(publishedToolRenames("codex", { ...tools, shop__cart_add: {} }, plain.registry)).toEqual([]);
+    expect(publishedToolRenames("claude-code", tools, plain.registry)).toEqual([]);
+    expect(publishedToolRenames("claude-code", tools, registry, renames)).toEqual(renames);
   });
 });
 

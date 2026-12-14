@@ -17,6 +17,7 @@
  */
 import { buildHostToolAliases } from "./codex-appserver/shared/tool-names.js";
 import { createToolNameAliases } from "@mcpjam/sdk";
+import type { EvalTraceSpan } from "@/shared/eval-trace";
 import type { Harness } from "@mcpjam/sdk/host-config/internal";
 import { hostChannelToolName, runtimeToolNameSegment } from "./mcp-config.js";
 
@@ -100,12 +101,16 @@ export function registerHostToolNames(
 ): {
   wireName(serverId: string, toolName: string): string;
   registry: ReadonlyMap<string, HarnessToolIdentity>;
+  renames: NonNullable<EvalTraceSpan["toolRenames"]>;
 } {
   const aliases = createToolNameAliases(entries.map((entry) => entry.baseName));
   const byIdentity = new Map<string, string>();
   const registry = new Map<string, HarnessToolIdentity>();
+  const renames: NonNullable<EvalTraceSpan["toolRenames"]> = [];
   for (const { serverId, toolName, baseName } of entries) {
     const wire = aliases.toWire(baseName);
+    const rename = aliases.renameFor(baseName);
+    if (rename) renames.push({ ...rename, originalName: toolName });
     byIdentity.set(identityKey(serverId, toolName), wire);
     registry.set(wire, { serverId, toolName });
   }
@@ -120,6 +125,7 @@ export function registerHostToolNames(
       return wire;
     },
     registry,
+    renames,
   };
 }
 
@@ -127,16 +133,29 @@ export function registerHostToolNames(
 export function publishedToolRenames(
   harness: Harness,
   tools: Record<string, unknown>,
-  renames?: Array<{ originalName: string; modelName: string }>,
-) {
-  if (!renames?.length) return;
+  registry: ReadonlyMap<string, HarnessToolIdentity>,
+  renames: EvalTraceSpan["toolRenames"] = [],
+): EvalTraceSpan["toolRenames"] {
   if (harness !== "codex" && harness !== "copilot-cli") return renames;
-  // Both bridges strip the host prefix unless another tool owns the result.
+  // Only projected MCP tools count. App aliases and built-ins share the catalog.
   const { canonicalToAlias } = buildHostToolAliases(Object.keys(tools));
-  return renames.map(({ originalName, modelName }) => ({
-    originalName,
-    modelName: canonicalToAlias.get(modelName) ?? modelName,
-  }));
+  const byWireName = new Map(renames.map((pair) => [pair.modelName, pair]));
+  const published: NonNullable<EvalTraceSpan["toolRenames"]> = [];
+  for (const wireName of registry.keys()) {
+    const modelName = canonicalToAlias.get(wireName);
+    if (!modelName) continue;
+    const rename = byWireName.get(wireName);
+    if (modelName === wireName) {
+      if (rename) published.push(rename);
+      continue;
+    }
+    published.push({
+      originalName: rename?.originalName ?? wireName,
+      modelName,
+      reasons: [...(rename?.reasons ?? []), `${harness}-prefix`],
+    });
+  }
+  return published;
 }
 
 function identityKey(serverId: string, toolName: string): string {

@@ -670,7 +670,7 @@ describe("mcpjam-stream-handler", () => {
     )?.data.snapshot;
     expect(snapshot?.spans).toContainEqual(expect.objectContaining({
       category: "llm",
-      toolRenames: [{ originalName: "cart.add", modelName: "cart_add_2" }],
+      toolRenames: [{ originalName: "cart.add", modelName: "cart_add_2", reasons: ["dots", "collision"] }],
     }));
   });
 

@@ -13,7 +13,11 @@ import { wrapLanguageModel, type LanguageModelMiddleware } from "ai";
 const PROVIDER_TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
 const MAX_TOOL_NAME_LENGTH = 64;
 
-type ToolRename = { originalName: string; modelName: string };
+type ToolRename = {
+  originalName: string;
+  modelName: string;
+  reasons: string[];
+};
 type OnToolRenames = (renames: ToolRename[]) => void;
 
 type WrappableModel = Parameters<typeof wrapLanguageModel>[0]["model"];
@@ -48,10 +52,10 @@ function sanitizeToolName(name: string): string {
  */
 export function createToolNameAliases(
   names: Iterable<string>
-): ToolNameAliases {
+): ToolNameAliases & { renameFor(name: string): ToolRename | undefined } {
   const unique = [...new Set(names)];
   const taken = new Set(unique.filter(isProviderSafeToolName));
-  const toWire = new Map<string, string>();
+  const renames = new Map<string, ToolRename>();
   const fromWire = new Map<string, string>();
   for (const name of unique.filter((n) => !isProviderSafeToolName(n)).sort()) {
     const base = sanitizeToolName(name);
@@ -61,12 +65,19 @@ export function createToolNameAliases(
       alias = base.slice(0, MAX_TOOL_NAME_LENGTH - suffix.length) + suffix;
     }
     taken.add(alias);
-    toWire.set(name, alias);
+    const reasons: string[] = [];
+    if (name.includes(".")) reasons.push("dots");
+    if (name.includes("/")) reasons.push("slashes");
+    if (/[^a-zA-Z0-9_./-]/.test(name)) reasons.push("characters");
+    if (name.length > MAX_TOOL_NAME_LENGTH) reasons.push("length");
+    if (alias !== base) reasons.push("collision");
+    renames.set(name, { originalName: name, modelName: alias, reasons });
     fromWire.set(alias, name);
   }
   return {
+    renameFor: (name) => renames.get(name),
     toWire: (name) =>
-      toWire.get(name) ??
+      renames.get(name)?.modelName ??
       (isProviderSafeToolName(name) ? name : sanitizeToolName(name)),
     fromWire: (name) => fromWire.get(name) ?? name,
   };
@@ -122,12 +133,10 @@ function providerSafeToolNamesMiddleware(
       const tools = params.tools
         ?.filter((tool) => !shown || shown.has(tool.name))
         .map((tool) => {
-          if (tool.type !== "function" || isProviderSafeToolName(tool.name)) {
-            return tool;
-          }
-          const name = aliases.toWire(tool.name);
-          renames.push({ originalName: tool.name, modelName: name });
-          return { ...tool, name };
+          const rename = aliases.renameFor(tool.name);
+          if (tool.type !== "function" || !rename) return tool;
+          renames.push(rename);
+          return { ...tool, name: rename.modelName };
         });
       if (renames.length) onRenames?.(renames);
       const toolChoice = renameToolNamePart(params.toolChoice, aliases.toWire);

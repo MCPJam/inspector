@@ -4232,9 +4232,9 @@ async function processOneStep(ctx: StepContext): Promise<{
   ]);
   const toolRenames: NonNullable<EvalTraceSpan["toolRenames"]> = [];
   const wireTools = activeToolDefs.map((def) => {
-    const name = wireToolNames.toWire(def.name);
-    if (name !== def.name) toolRenames.push({ originalName: def.name, modelName: name });
-    return { ...def, name };
+    const rename = wireToolNames.renameFor(def.name);
+    if (rename) toolRenames.push(rename);
+    return { ...def, name: wireToolNames.toWire(def.name) };
   });
   if (toolRenames.length) openStep.toolRenames = toolRenames;
   let res: Response;

@@ -87,11 +87,11 @@ describe("direct turn with MCP tool names Anthropic rejects", () => {
     expect(handle.traceContext.recordedSpans.filter((span) => span.toolRenames)).toEqual([
       expect.objectContaining({
         category: "llm",
-        toolRenames: [{ originalName: "cart.add", modelName: "cart_add" }],
+        toolRenames: [{ originalName: "cart.add", modelName: "cart_add", reasons: ["dots"] }],
       }),
       expect.objectContaining({
         category: "llm",
-        toolRenames: [{ originalName: "cart.add", modelName: "cart_add" }],
+        toolRenames: [{ originalName: "cart.add", modelName: "cart_add", reasons: ["dots"] }],
       }),
     ]);
     expect(bodies).toHaveLength(2);

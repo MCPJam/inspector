@@ -178,9 +178,9 @@ describe("withProviderSafeToolNames", () => {
       tools: [...shown, "cart_add", "hidden.tool"].map(fn),
     });
     expect(onRenames).toHaveBeenCalledExactlyOnceWith([
-      { originalName: "cart.add", modelName: "cart_add_2" },
-      { originalName: "cart/add", modelName: "cart_add_3" },
-      { originalName: long, modelName: long.slice(0, 64) },
+      { originalName: "cart.add", modelName: "cart_add_2", reasons: ["dots", "collision"] },
+      { originalName: "cart/add", modelName: "cart_add_3", reasons: ["slashes", "collision"] },
+      { originalName: long, modelName: long.slice(0, 64), reasons: ["length"] },
     ]);
   });
 

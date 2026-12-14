@@ -4101,12 +4101,14 @@ export async function runHarnessTurn(
               finishReason: turnFinishReason,
               ...stepUsage,
             };
-            if (!firstModelSpan && hostExecutedMcp.toolRenames) {
-              span.toolRenames = publishedToolRenames(
+            if (!firstModelSpan && hostExecutedMcp.toolRegistry.size) {
+              const renames = publishedToolRenames(
                 harnessAdapter.id,
                 hostExecutedTools,
+                hostExecutedMcp.toolRegistry,
                 hostExecutedMcp.toolRenames,
               );
+              if (renames?.length) span.toolRenames = renames;
             }
             firstModelSpan ??= span;
             capturedSpans.push(span);
