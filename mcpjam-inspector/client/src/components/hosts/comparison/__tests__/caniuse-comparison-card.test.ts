@@ -30,6 +30,18 @@ describe("comparison image rows", () => {
     expect(row.cells[2].status).toBe("untested");
   });
 
+  it("fits each measured call path on a separate line in the comparison image", () => {
+    const [row] = comparisonImageRows(
+      [hostConfigField("modelVisibility.content")],
+      [subjects["preset:codex"], subjects["preset:codex-cli"]],
+    );
+    const [desktop, cli] = row.cells.map(({ label }) => label.split("\n", 2));
+    expect(row.difference).toBe(2);
+    expect(desktop[0]).toBe(cli[0]);
+    expect(desktop[1]).toContain("Code (full value) · Captured");
+    expect(cli).toHaveLength(1);
+  });
+
   it("finds the late difference in the most similar CSS value", () => {
     const prefix = "color-mix(in srgb, rgb(64, 201, 119) 12%, rgb(";
     const value = prefix + "33, 33, 33))";

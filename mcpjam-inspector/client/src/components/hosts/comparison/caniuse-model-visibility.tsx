@@ -72,12 +72,13 @@ function runsFor(subject: HostComparisonSubject) {
 export function modelVisibilityShareLabel(subject: HostComparisonSubject, part: Part) {
   return runsFor(subject).map((run) => {
     const path = run.path === "direct" ? "Direct" : "Code (full value)";
+    const evidence = run.evidence === "captured-input" ? "Captured" : EVIDENCE[run.evidence];
     const readings = [...caseReadings(run, part)].map(([reading, cases]) =>
       part === "resultMeta"
         ? reading
-        : `${cases.map((name) => name[0]).join(", ")} ${reading}`,
+        : `${cases.map((name) => name[0]).join("")} ${reading}`,
     );
-    return `${path} · ${EVIDENCE[run.evidence]}\n${readings.join(" / ")}`;
+    return `${path} · ${evidence} · ${readings.join(" / ")}`;
   }).join("\n");
 }
 
