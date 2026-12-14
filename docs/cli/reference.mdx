@@ -387,7 +387,7 @@ For a cloud authorization server, expose the inspector origin through a tunnel a
 | Flag | Required | Default | Description |
 |------|----------|---------|-------------|
 | `--url <url>` | Yes | | MCP server URL |
-| `--protocol-version <v>` | Yes | | `2025-03-26`, `2025-06-18`, or `2025-11-25` |
+| `--protocol-version <v>` | Yes | | `2025-03-26`, `2025-06-18`, `2025-11-25`, or `2026-07-28` |
 | `--registration <s>` | Yes | | `cimd`, `dcr`, or `preregistered` |
 | `--auth-mode <m>` | No | `interactive` | `headless`, `interactive`, or `client_credentials` |
 | `--client-id <id>` | No | | OAuth client ID |
@@ -407,7 +407,7 @@ For a cloud authorization server, expose the inspector origin through a tunnel a
 | Flag | Required | Default | Description |
 |------|----------|---------|-------------|
 | `--url <url>` | Yes | | MCP server URL |
-| `--protocol-version <v>` | Yes | | `2025-03-26`, `2025-06-18`, or `2025-11-25` |
+| `--protocol-version <v>` | Yes | | `2025-03-26`, `2025-06-18`, `2025-11-25`, or `2026-07-28` |
 | `--registration <s>` | Yes | | `cimd`, `dcr`, or `preregistered` |
 | `--auth-mode <m>` | No | `interactive` | `headless`, `interactive`, or `client_credentials` |
 | `--client-id <id>` | No | | OAuth client ID |
@@ -419,7 +419,9 @@ For a cloud authorization server, expose the inspector origin through a tunnel a
 | `--step-timeout <ms>` | No | `30000` | Per-step timeout |
 | `--verify-tools` | No | | After OAuth, list tools |
 | `--verify-call-tool <name>` | No | | Also call the named tool |
-| `--conformance-checks` | No | | Deprecated. The negative OAuth checks (DCR redirect URI policy, redirect-mismatch probes and more) now always run; this flag is accepted and ignored |
+| `--insufficient-scope-tool <name>` | No | | Tool that requires `--insufficient-scope-drop`; with both set, `oauth_insufficient_scope_403` refreshes without that scope and asserts a 403 |
+| `--insufficient-scope-drop <scope>` | No | | Scope to omit when probing `--insufficient-scope-tool` for `oauth_insufficient_scope_403` |
+| `--conformance-checks` | No | | Deprecated. The post-flow OAuth conformance checks now always run; this flag is accepted and ignored |
 | `--advice-id <id>` | No | all | Restrict advice to one or more advice IDs. An unknown ID is an error that lists the valid ones |
 | `--credentials-out <path>` | No | | Write OAuth credentials to file (mode 0600); stdout has secrets redacted |
 | `--print-url` | No | | Print consent URL to stderr (interactive only) |
@@ -2860,7 +2862,7 @@ When `MCPJAM_API_KEY` is set to an active `sk_` key, `logout` prints a warning t
 | `0` | Success / all checks passed |
 | `1` | Command ran but reported a failure |
 | `2` | Invalid arguments or configuration. Also `events` commands against a server that did not declare `capabilities.events` (`EVENTS_NOT_DECLARED`, unless `--force`), and `events watch` when no delivery mode fits both the event and the profile |
-| `3` | `tasks conformance` and `events conformance`: the run was incomplete; applicable checks never ran, so it is neither a pass nor a spec violation |
+| `3` | `oauth conformance`, `oauth conformance-suite`, `tasks conformance`, and `events conformance`: the run was incomplete; nothing failed, but applicable checks could not run, so it is neither a pass nor a spec violation |
 | `6` | `tasks watch` only: the task needs input this run could not answer. Answer it with `tasks update`, or re-run with `--interactive` in a TTY |
 | `7` | `tasks watch` only: `--duration-ms` elapsed before the task reached a terminal status |
 | `130` | Interrupted by a signal (`tasks watch` aborted, or a second Ctrl-C during `tunnel` shutdown) |
