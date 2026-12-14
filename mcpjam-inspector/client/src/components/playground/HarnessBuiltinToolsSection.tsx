@@ -40,8 +40,7 @@ export function HarnessBuiltinToolsSection({
   return (
     <ToolSourceHeader title="Agent tool reference" defaultOpen={false}>
       <p className="px-3 py-1 text-xs text-muted-foreground">
-        Tool examples from the harness catalog. MCPJam can't verify which tools
-        the agent can use.
+        Tool examples. MCPJam can't verify which tools the agent can use.
       </p>
       <div className="space-y-0.5">
         {filtered.map((tool) => {
