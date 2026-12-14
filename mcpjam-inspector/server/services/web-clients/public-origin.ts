@@ -14,8 +14,9 @@
  *   - a dropped socket reconnects inside the relay client;
  *   - an expired or revoked grant (close codes 4000 and 4002) is minted again
  *     with the most recent bearer, and else by the next caller that brings one;
- *   - a replaced tunnel (4001) means another copy of this install holds the
- *     address, so it is reported rather than taken back.
+ *   - a replaced tunnel (4001), or one revoked within a minute of opening,
+ *     means another copy of this install holds the address, so it is reported
+ *     rather than taken back.
  */
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -24,7 +25,7 @@ import { dirname, join } from "node:path";
 import { configuredInspectorPublicUrl } from "../../utils/inspector-public-url.js";
 import { isPubliclyReachableUrl } from "../../utils/localhost-check.js";
 import { logger } from "../../utils/logger.js";
-import { CLOSE_REPLACED } from "../relay-client.js";
+import { CLOSE_CONTROL_PLANE, CLOSE_REPLACED } from "../relay-client.js";
 import { ensureScopedTunnel } from "../ensure-server-tunnel.js";
 import { tunnelManager } from "../tunnel-manager.js";
 
@@ -35,6 +36,15 @@ export type WebClientsRelayState =
   | "replaced";
 
 const SCOPE = "web-clients";
+
+/**
+ * How long a tunnel serves before a revoked grant (4002) is minted again.
+ * Every new grant for this install revokes the previous one at the edge with
+ * 4002, not 4001, so a tunnel revoked sooner was taken by another copy of
+ * this install. Minting again would revoke that copy's tunnel in turn, and
+ * the two would trade the address for as long as both run.
+ */
+const TAKEN_BY_ANOTHER_COPY_MS = 60_000;
 
 /** The configured origin, when the vendor's app can dial it. */
 function configuredOrigin(env: NodeJS.ProcessEnv): string | undefined {
@@ -99,6 +109,7 @@ export interface WebClientsRelayDeps {
     onEnded: (code: number) => void,
   ) => Promise<string>;
   isConnected?: (installId: string) => boolean;
+  now?: () => number;
 }
 
 export function createWebClientsRelay(
@@ -116,16 +127,22 @@ export function createWebClientsRelay(
       ensureScopedTunnel(id, SCOPE, bearer, { onEnded }));
   const isConnected =
     deps.isConnected ?? ((id) => tunnelManager.isTunnelConnected(id, SCOPE));
+  const now = deps.now ?? Date.now;
 
   let origin: string | undefined;
   let lastBearer: string | undefined;
   let replaced = false;
   let failed = false;
   let opening: Promise<string> | undefined;
+  let openedAt = 0;
 
   function onEnded(code: number) {
     origin = undefined;
-    if (code === CLOSE_REPLACED) {
+    if (
+      code === CLOSE_REPLACED ||
+      (code === CLOSE_CONTROL_PLANE &&
+        now() - openedAt < TAKEN_BY_ANOTHER_COPY_MS)
+    ) {
       replaced = true;
       logger.warn(
         "[web-clients] another MCPJam Inspector on this computer took the relay address",
@@ -143,6 +160,7 @@ export function createWebClientsRelay(
   }
 
   function open(bearer: string | undefined): Promise<string> {
+    if (!opening) openedAt = now();
     opening ??= ensureTunnel(install(), bearer, onEnded)
       .then((url) => {
         origin = new URL(url).origin;

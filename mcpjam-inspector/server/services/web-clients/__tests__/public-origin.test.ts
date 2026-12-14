@@ -18,17 +18,20 @@ function relayWith(
   env: NodeJS.ProcessEnv = {},
 ) {
   let connected = true;
+  let clock = 0;
   const relay = createWebClientsRelay({
     env,
     installId: () => "install-test",
     ensureTunnel,
     isConnected: () => connected,
+    now: () => clock,
   });
   return {
     relay,
     ensureTunnel,
     setConnected: (value: boolean) => (connected = value),
     endWith: (code: number) => ensureTunnel.mock.calls.at(-1)![2](code),
+    advance: (ms: number) => (clock += ms),
   };
 }
 
@@ -102,12 +105,13 @@ describe("web clients relay origin", () => {
         return "https://slug1.tunnels.mcpjam.com/?k=s";
       },
     );
-    const { relay, endWith } = relayWith(ensureTunnel);
+    const { relay, endWith, advance } = relayWith(ensureTunnel);
     await relay.ensureOrigin("Bearer stale").catch(() => undefined);
     expect(relay.state()).toBe("unreachable");
     await expect(relay.ensureOrigin("Bearer fresh")).resolves.toBe(
       "https://slug1.tunnels.mcpjam.com",
     );
+    advance(10 * 60_000);
     endWith(4002);
     await expect(relay.ensureOrigin("Bearer fresh")).resolves.toBe(
       "https://slug1.tunnels.mcpjam.com",
@@ -123,6 +127,50 @@ describe("web clients relay origin", () => {
       WebClientsRelayReplacedError,
     );
     expect(ensureTunnel).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't take back an address revoked right after it opened", async () => {
+    const { relay, ensureTunnel, endWith, advance } = relayWith();
+    await relay.ensureOrigin("Bearer t");
+    advance(2_000);
+    endWith(4002);
+    expect(relay.state()).toBe("replaced");
+    await expect(relay.ensureOrigin("Bearer t")).rejects.toBeInstanceOf(
+      WebClientsRelayReplacedError,
+    );
+    expect(ensureTunnel).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops two copies of this install from trading the address", async () => {
+    // Each grant revokes the tunnel holding the slug with 4002, as Convex does.
+    let holder: OnEnded | undefined;
+    const ensureTunnel = vi.fn(
+      async (_id: string, _bearer: string | undefined, onEnded: OnEnded) => {
+        const previous = holder;
+        holder = onEnded;
+        if (previous) setTimeout(() => previous(4002), 0);
+        return "https://slug1.tunnels.mcpjam.com/?k=s";
+      },
+    );
+    let clock = 0;
+    const copy = () =>
+      createWebClientsRelay({
+        installId: () => "install-test",
+        ensureTunnel,
+        isConnected: () => true,
+        now: () => clock,
+      });
+    const first = copy();
+    const second = copy();
+    await first.ensureOrigin("Bearer t");
+    clock += 10 * 60_000;
+    await second.ensureOrigin("Bearer t");
+    // The first copy had served a while, so it mints again once; the second
+    // copy's tunnel was revoked moments after it opened, so it stops there.
+    await vi.waitFor(() => expect(second.state()).toBe("replaced"));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(ensureTunnel).toHaveBeenCalledTimes(3);
+    expect(first.state()).toBe("ready");
   });
 
   it("keeps one install id per profile folder", () => {
