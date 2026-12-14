@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Blocks } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { pluginIconCandidates } from "@/shared/plugin-icons";
@@ -68,18 +68,25 @@ export function PluginServerIcon({
   );
 }
 
-function ServerIcon({
+/**
+ * A server's own MCP icon for the given theme, trying the next candidate when
+ * one fails to load. `fallback` replaces the generic mark for surfaces that
+ * already have their own.
+ */
+export function ServerIcon({
   serverName,
   icons,
   serverIcons,
   theme,
   className,
+  fallback,
 }: {
   serverName?: string;
   icons?: unknown;
   serverIcons?: readonly unknown[];
   theme: "light" | "dark";
   className?: string;
+  fallback?: ReactNode;
 }) {
   const appState = useOptionalSharedAppState();
   const initialized = serverName
@@ -104,9 +111,11 @@ function ServerIcon({
       onError={() => setFailed({ key, count: skip + 1 })}
     />
   ) : (
-    <Blocks
-      aria-hidden="true"
-      className={cn("size-4 shrink-0 text-muted-foreground", className)}
-    />
+    (fallback ?? (
+      <Blocks
+        aria-hidden="true"
+        className={cn("size-4 shrink-0 text-muted-foreground", className)}
+      />
+    ))
   );
 }

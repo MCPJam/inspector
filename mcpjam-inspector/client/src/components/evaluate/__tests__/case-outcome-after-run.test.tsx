@@ -398,6 +398,31 @@ describe("CaseAfterRun", () => {
       expect(onOpen).toHaveBeenCalledWith("case:0");
     });
 
+    it("hides route rules for model-free cases", async () => {
+      renderAfterRun(
+        draftOf({
+          steps: [
+            {
+              id: "call",
+              kind: "toolCall",
+              serverName: "stateless",
+              toolName: "echo",
+              arguments: {},
+            },
+          ],
+        }),
+      );
+      await user().click(
+        screen.getByRole("button", { name: "Add after-run assertion" }),
+      );
+      expect(
+        await screen.findByRole("button", { name: /^Token budget under N/ }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /^No tools should be called/ }),
+      ).not.toBeInTheDocument();
+    });
+
     it("Exact order on a case with no tools adds a blank tool assertion", async () => {
       const { onEdit, onOpen } = renderAfterRun(draftOf());
       await pick(/^Tools must be called in this exact order/);

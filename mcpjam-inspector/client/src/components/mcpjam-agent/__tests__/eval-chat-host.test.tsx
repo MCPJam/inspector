@@ -83,25 +83,6 @@ it("renders inside the dashboard under its header and preserves its resolved pro
   ).toHaveLength(1);
 });
 
-it.each(["evaluate"])(
-  "cannot open chat on %s without a mounted Describe editor",
-  (activeTab) => {
-    useDescribeSurface.setState({ scope: null });
-    render(
-      <AgentSidePanelMount
-        projectId="project"
-        organizationId={null}
-        activeTab={activeTab}
-      />,
-    );
-    fireEvent.keyDown(window, { key: "\\", metaKey: true });
-    expect(useAgentPanelStore.getState().isOpen).toBe(false);
-    expect(
-      screen.queryByRole("complementary", { name: "Ask MCPJam" }),
-    ).toBeNull();
-    expect(useAgentPanelStore.getState().isOpen).toBe(false);
-  },
-);
 it("hides a retained session when Describe unmounts", () => {
   openEvalChat({
     projectId: "resolved-project",
@@ -128,7 +109,7 @@ it("hides a retained session when Describe unmounts", () => {
   ).toBeNull();
 });
 
-it.each(["home", "servers", "chat", "settings", "tools", "evals"])(
+it.each(["home", "servers", "chat", "settings", "tools", "evals", "evaluate"])(
   "opens general chat on %s without Describe", (activeTab) => {
     useDescribeSurface.setState({ scope: null });
     render(<AgentSidePanelMount projectId="project" organizationId={null} activeTab={activeTab} />);

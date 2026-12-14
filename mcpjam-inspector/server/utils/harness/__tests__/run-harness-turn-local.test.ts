@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { createHash } from "node:crypto";
 import { MCPClientManager } from "@mcpjam/sdk";
+import { refusedCallResult } from "@/shared/tool-approval";
 import { withEvalNativeModelApprovals, withModelToolApprovals } from "../../../services/evals/model-tool-approvals.js";
 import { startLocalHarnessMcpPlane } from "../local/mcp-plane.js";
 import * as bearerAuth from "../../../middleware/bearer-auth.js";
@@ -513,11 +514,12 @@ describe("runHarnessTurn local continuity", () => {
     }), "none")));
 
     expect(onEngineError).not.toHaveBeenCalled();
+    const unsignedRefusal = { content: refusedCallResult().content, isError: true };
     expect(replies).toEqual([
       result,
-      expect.objectContaining({ mcpjamClientDenial: "refused" }),
+      unsignedRefusal,
       result,
-      expect.objectContaining({ mcpjamClientDenial: "refused" }),
+      unsignedRefusal,
     ]);
     expect(executeTool).toHaveBeenCalledTimes(2);
     expect(onDecision).toHaveBeenCalledTimes(2);
