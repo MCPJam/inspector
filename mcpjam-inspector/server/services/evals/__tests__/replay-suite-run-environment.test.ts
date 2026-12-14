@@ -10,8 +10,8 @@ import { ConvexError } from "convex/values";
 
 const runEvalSuiteWithAiSdkMock = vi.fn(async (_options: RunEvalSuiteOptions) => undefined);
 vi.mock("../../evals-runner.js", () => ({
-  runEvalSuiteWithAiSdk: (...args: unknown[]) =>
-    runEvalSuiteWithAiSdkMock(args[0] as Record<string, unknown>),
+  runEvalSuiteWithAiSdk: (options: RunEvalSuiteOptions) =>
+    runEvalSuiteWithAiSdkMock(options),
 }));
 
 const startSuiteRunWithRecorderMock = vi.fn(async () => ({
