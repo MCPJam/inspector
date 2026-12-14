@@ -53,6 +53,7 @@ console.log(result.steps);    // Step-by-step results with HTTP traces
 | `fetchFn` | `typeof fetch` | No | `fetch` | Custom fetch for recording/replay |
 | `stepTimeout` | `number` | No | `30000` | Per-step timeout in ms |
 | `oauthConformanceChecks` | `boolean` | No | `false` | Run the scored post-flow OAuth conformance checks |
+| `insufficientScopeProbe` | `OAuthInsufficientScopeProbe` | No | | Tool and scope for `oauth_insufficient_scope_403` (`{ toolName?, scope?, arguments? }`). Refreshes the token without `scope` and calls `toolName`; if either `toolName` or `scope` is missing, the check is skipped (`skipReason: "not-applicable"`). |
 
 ### OAuthConformanceAuthConfig
 
@@ -196,7 +197,9 @@ for (const flow of result.results) {
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `passed` | `boolean` | Whether the flow completed successfully |
+| `passed` | `boolean` | `true` only when `outcome` is `"passed"` |
+| `outcome` | `"passed" \| "failed" \| "incomplete" \| "not-applicable"` | Suite verdict (`"incomplete"` when an applicable step could not run; `"not-applicable"` when the server requires no authorization) |
+| `incompleteReason` | `string \| undefined` | Present when `outcome` is `"incomplete"`: which steps did not run and what to change |
 | `protocolVersion` | `string` | Protocol version tested |
 | `registrationStrategy` | `string` | Registration strategy tested |
 | `serverUrl` | `string` | Server URL tested |
@@ -213,6 +216,7 @@ for (const flow of result.results) {
 | `title` | `string` | Human-readable step name |
 | `summary` | `string` | Short result summary |
 | `status` | `"passed" \| "failed" \| "skipped"` | Step outcome |
+| `skipReason` | `"not-applicable" \| "could-not-run" \| undefined` | Always set when `status` is `"skipped"`. `"not-applicable"` means the requirement does not apply to this server/auth mode/protocol version (never counts against the score); `"could-not-run"` means the requirement applies but could not be exercised (makes `outcome: "incomplete"` and `passed: false`). |
 | `durationMs` | `number` | Step duration |
 | `logs` | `InfoLogEntry[]` | Structured log entries |
 | `http` | `HttpHistoryEntry` | Primary HTTP exchange (if any) |

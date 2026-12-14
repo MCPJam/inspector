@@ -781,7 +781,7 @@ Example `recovery` object for a Free organization owner/admin out of credits (fo
 
 **Swarm and Eval runs**
 
-Unfundable live eval launches are refused at launch before any run is created (`PLATFORM_FEE_REQUIRED` or `ORGANIZATION_SPEND_BUDGET_REACHED`, each with `recovery`); frozen runs replay recorded tool calls and skip the model-credit check. When credits run out mid-run during a Swarm or Eval run, blocked work stops and you receive one credit-exhaustion prompt per run, or one per swarm when a swarm launches several runs at once. Completed results are preserved. Buying credits does not automatically restart a stopped run: start a new run once credits are available (or, for a swarm run whose launch stopped mid-fan-out, call `resume_swarm_run` to start the goals that were not launched yet).
+Unfundable live eval launches are refused at launch before any run is created (`PLATFORM_FEE_REQUIRED` or `ORGANIZATION_SPEND_BUDGET_REACHED`, each with `recovery`); frozen runs replay recorded tool calls and skip the model-credit check. When credits run out mid-run during a Swarm or Eval run, blocked work stops and you receive one credit-exhaustion prompt per run, or one per swarm when a swarm launches several runs at once. Completed results are preserved. Buying credits does not automatically restart a stopped run: once credits are available, start a new eval run via `POST /projects/{projectId}/eval-runs` (the backend `startTestSuiteRun` mutation also supports `resumeFromRunId` to re-run only unfinished cases, though `POST /api/v1/projects/{projectId}/eval-runs` does not expose `resumeFromRunId` yet and rejects unknown body keys with `400`; for a swarm run whose launch stopped mid-fan-out, call `POST /projects/{projectId}/swarm-runs/{swarmRunId}/resume` / `resume_swarm_run` to start the goals that were not launched yet).
 
 <Warning>
   Bring-your-own-key covers chat. Swarm persona generation and persona-driver
@@ -849,6 +849,23 @@ This request is larger than MCPJam allows for guests, so it was not sent to the 
 - Sign in to remove the guest limit.
 - Have the tool return less, or disconnect servers this request doesn't need.
 - In chat, start a new chat or shorten the conversation.
+
+### History access limited
+
+`HISTORY_ACCESS_LIMITED` (HTTP `403`)
+
+A Free organization or guest attempted to read or export Playground, Evaluate, Swarm, User Testing, Conformance, or Sessions history older than the rolling 7-day access window.
+
+**What happens to older records**
+- Older records stay retained and are never deleted.
+- Upgrading to a paid plan (or starting a trial) unlocks full history immediately.
+- Downgrading back to Free reapplies the 7-day window without deleting data.
+
+**Next steps**
+- **Free plan (owner)**: Upgrade to a paid plan (or start a trial) under **Organization → Plans** to unlock full retained history immediately.
+- **Free plan (admin or member)**: Ask an organization owner to upgrade (in the web UI, admins and members see **Request upgrade**, which emails an owner).
+- **Guest**: Sign in and use a paid or trial organization to access history older than 7 days.
+- **Public API (`/api/v1`)**: Narrow reads or exports to records within the last 7 days, or upgrade the organization (guests cannot call `/api/v1`).
 
 ### Server rate limited
 
