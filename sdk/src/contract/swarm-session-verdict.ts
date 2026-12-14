@@ -317,9 +317,12 @@ export function swarmAttemptLifecycle(
     ).includes(attempt.errorCode)
   )
     return "withdrawn";
-  if (attempt.errorCode === "client_approval_required" ||
-      attempt.errorCode === "persona_approval_unavailable" ||
-      (attempt.status === "rate_limited" && !hasTranscript)) return "limited";
+  if (
+    attempt.errorCode === "client_approval_required" ||
+    attempt.errorCode === "persona_approval_unavailable" ||
+    (attempt.status === "rate_limited" && !hasTranscript)
+  )
+    return "limited";
   return attempt.status === "succeeded" ? "ran" : "broke";
 }
 
