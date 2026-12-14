@@ -257,11 +257,21 @@ describe("SwarmSessionsGroupedList", () => {
     expect(screen.getByText("Run 123456")).toBeInTheDocument();
   });
 
-  it("tints group headers so they sit above session rows", () => {
+  it("keeps goal headings and their metadata readable above the session rows", async ({ onTestFinished }) => {
+    const name = "Echo support ticket reference KB-101 and return it unchanged";
+    const height = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get");
+    onTestFinished(() => {
+      height.mockRestore();
+    });
+    height.mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("line-clamp-2") && this.textContent === name
+        ? 60
+        : 0;
+    });
     render(
       <SwarmSessionsGroupedList
         groups={[
-          group("goal-a", "Goal A", ["s1"]),
+          group("goal-a", "Goal A", ["s1", "s3"]),
           group("goal-b", "Goal B", ["s2"]),
         ]}
         threadsById={
@@ -273,6 +283,7 @@ describe("SwarmSessionsGroupedList", () => {
         selectedThreadId={null}
         onSelectThread={() => {}}
         groupUnit="goal"
+        runLabels={new Map([["goal-a", name]])}
       />,
     );
 
@@ -281,44 +292,18 @@ describe("SwarmSessionsGroupedList", () => {
     expect(closedTrigger).toHaveAccessibleName(/Ticket lookup/);
     expect(openTrigger.closest("header")).toHaveClass("bg-muted");
     expect(closedTrigger.closest("header")).toHaveClass("bg-muted");
-    expect(screen.queryByRole("button", { name: "View full goal" })).toBeNull();
+    expect(openTrigger).toHaveAccessibleName(`${name} 2 sessions · just now`);
+    expect(within(openTrigger).getByText(name)).toHaveClass("line-clamp-2");
     expect(openTrigger).toHaveAttribute("data-state", "open");
     expect(closedTrigger).toHaveAttribute("data-state", "closed");
-    // Paper shows through between muted bars so collapsed groups don't fuse.
-    expect(screen.getByTestId("swarm-sessions-grouped-list")).toHaveClass(
-      "gap-1",
-    );
-  });
+    expect(screen.getByTestId("swarm-sessions-grouped-list")).toHaveClass("gap-1");
 
-  it("opens a clamped goal without toggling the group and keeps metadata below the action", async () => {
-    const name = "Echo support ticket reference KB-101 and return it unchanged";
-    const height = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get");
-    height.mockImplementation(function (this: HTMLElement) {
-      return this.classList.contains("line-clamp-2") ? 60 : 0;
-    });
-    try {
-      render(
-        <SwarmSessionsGroupedList
-          groups={[group("goal-a", name, ["s1", "s2"])]}
-          threadsById={new Map()}
-          selectedThreadId={null}
-          onSelectThread={() => {}}
-          runLabels={new Map([["goal-a", name]])}
-          groupUnit="goal"
-        />,
-      );
-    } finally {
-      height.mockRestore();
-    }
-    const trigger = screen.getByTestId("swarm-goal-group-goal-a-trigger");
-    expect(trigger).toHaveAccessibleName(`${name} 2 sessions · just now`);
-    expect(within(trigger).getByText(name)).toHaveClass("line-clamp-2");
     const viewGoal = screen.getByRole("button", { name: "View full goal" });
     expect(viewGoal.nextElementSibling).toHaveTextContent("2 sessions · just now");
     const user = userEvent.setup();
     await user.click(viewGoal);
     expect(screen.getByRole("dialog", { name: "Goal" })).toHaveTextContent(name);
-    expect(trigger).toHaveAttribute("data-state", "open");
+    expect(openTrigger).toHaveAttribute("data-state", "open");
     await user.keyboard("{Escape}");
     expect(viewGoal).toHaveFocus();
   });
