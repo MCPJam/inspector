@@ -13,8 +13,8 @@ vi.mock("@/lib/analytics", () => ({
 }));
 
 const mockSignIn = vi.fn();
-vi.mock("@workos-inc/authkit-react", () => ({
-  useAuth: () => ({ user: { id: "user-1" }, signIn: mockSignIn }),
+vi.mock("@/hooks/use-inspector-auth", () => ({
+  useInspectorAuth: () => ({ user: { id: "user-1" }, signIn: mockSignIn }),
 }));
 
 let routeContext: Record<string, unknown>;
