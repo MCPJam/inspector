@@ -192,6 +192,7 @@ evals.post("/run", async (c) =>
             createConvexClient(bearer),
             {
               serverSource: EVAL_LAUNCH_SERVER_SOURCE,
+              suiteServerSkills: true,
               ...((await anyUnattendedLocalHarness(c.req.header("authorization"), typeof rawBody.projectId === "string" ? rawBody.projectId : undefined)) ? { runtimeVenue: "local" as const } : {}),
               projectId: rawBody.projectId,
               environmentId: rawBody.environmentId,
@@ -274,10 +275,10 @@ evals.post("/run", async (c) =>
         await (groups ? groups.close() : manager.disconnectAllServers());
       };
       let prepared: PreparedEvalRun;
-
       try {
         prepared = await prepareEvalRun(manager, {
           ...body,
+          suiteServerSkills: true,
           ...(groups && plan ? {
             evalAccounts: { plan, requested: parsed.runAccounts, managerForCase: groups.forCase },
           } : {}),
@@ -753,6 +754,7 @@ evals.post("/replay-run", async (c) =>
           convexClient,
           convexAuthToken,
           sourceRunId: body.runId,
+          suiteServerSkills: true,
           modelApiKeys: body.modelApiKeys,
           notes: body.notes,
           passCriteria: body.passCriteria,
@@ -760,7 +762,6 @@ evals.post("/replay-run", async (c) =>
             ? projectReplayServers(c, convexAuthToken)(target)
             : undefined,
         });
-
         detachPreparedEvalRun({
           prepared,
           convexAuthToken,

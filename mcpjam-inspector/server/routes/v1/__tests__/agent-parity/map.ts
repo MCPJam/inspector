@@ -73,6 +73,8 @@ export const COVERED: Readonly<Record<string, string>> = {
  * module → a one-line reason.
  */
 export const NOT_EXPOSED: Readonly<Record<string, string>> = {
+  "serverSkills:listEvalServerSkillVersions":
+    "Shows exact versions in the signed-in Evaluate Skills picker; shared server skill confirmation requires a user session.",
   "climbRounds:setDecision": "Only a member overrules a round.",
   "reviewFindings:decide": "Only a member decides which findings are real.",
   "reviewFindings:undo": "Only a member decides which findings are real.",

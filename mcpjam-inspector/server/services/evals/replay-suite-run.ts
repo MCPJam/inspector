@@ -33,13 +33,14 @@ import { recoverToolPolicyFromSourceRun } from "./replay-tool-policy.js";
 import { resolveFrozenRunGradingMode } from "./grading-mode.js";
 import { prepareClientKeyRun } from "./org-policy-client-keys.js";
 import {
-  fetchRunPinnedSkillsWithRetry,
+  fetchRunSkillSnapshot,
   shouldSkipExecution,
 } from "../../routes/shared/evals.js";
 import {
   buildPinnedSkillSource,
   type BuiltPinnedSkillSource,
 } from "./pinned-skill-source.js";
+import { assertLazyEvalSkillsSupported, type EvalSkillAccess } from "./server-skill-artifacts.js";
 import type { RunPinnedPluginVersion } from "./run-plugin-snapshot.js";
 import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
 import { loadEvalRunAccountPlan, type EvalAccountPlan } from "./suite-account-choices.js";
@@ -48,6 +49,7 @@ export type ExecuteSuiteReplayFromRunParams = {
   convexClient: ConvexHttpClient;
   convexAuthToken: string;
   sourceRunId: string;
+  suiteServerSkills?: boolean;
   modelApiKeys?: Record<string, string>;
   orgModelConfig?: ResolvedOrgModelConfig;
   notes?: string;
@@ -217,6 +219,7 @@ export async function prepareSuiteReplayFromRun(
       passCriteria,
       serverIds: replayServerIds,
       replayedFromRunId: sourceRunId,
+      suiteServerSkills: params.suiteServerSkills,
       runtimeVenue,
       ...(replayLocalHarness ? { localHarnessIds: [replayLocalHarness] } : {}),
       useCurrentSuiteConfig,
@@ -278,6 +281,9 @@ export async function prepareSuiteReplayFromRun(
         runId,
         pluginVersions: runPluginVersions,
         serverIds: replayServerIds,
+        ...(params.suiteServerSkills && replayMetadata.projectId && !localExecution && !harnessAdmission.harness
+          ? { access: { runId, projectId: replayMetadata.projectId, bearer: convexAuthToken } }
+          : {}),
       });
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
@@ -398,17 +404,22 @@ export async function prepareSuiteReplayFromRun(
  * pinned none gets an empty set, never the project's skills as they are now.
  */
 export async function replayRunSkills(args: {
-  convexClient: Parameters<typeof fetchRunPinnedSkillsWithRetry>[0];
+  convexClient: Parameters<typeof fetchRunSkillSnapshot>[0];
   runId: string;
   pluginVersions: readonly RunPinnedPluginVersion[];
   serverIds: readonly string[];
+  access?: EvalSkillAccess;
 }): Promise<BuiltPinnedSkillSource> {
-  const pins = await fetchRunPinnedSkillsWithRetry(
+  const { pinnedSkills, evalServerSkills } = await fetchRunSkillSnapshot(
     args.convexClient,
     args.runId,
   );
+  assertLazyEvalSkillsSupported(evalServerSkills, Boolean(args.access));
   return buildPinnedSkillSource({
-    pins: pins ?? [],
+    pins: pinnedSkills,
+    ...(args.access && evalServerSkills.length
+      ? { evalServerSkills: { pins: evalServerSkills, access: args.access } }
+      : {}),
     pluginVersions: args.pluginVersions,
     // A replay connects the servers its source run stored, not plugin
     // servers; a plugin skill's ref comes from the versions alone.

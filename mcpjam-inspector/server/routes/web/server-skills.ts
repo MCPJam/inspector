@@ -17,7 +17,12 @@
  */
 
 import { Hono } from "hono";
+import { z } from "zod";
 import {
+  assertBearerToken,
+  handleRoute,
+  parseWithSchema,
+  readJsonBody,
   serverSkillsGetSchema,
   serverSkillsListSchema,
   serverSkillsReadFileSchema,
@@ -28,8 +33,19 @@ import {
   listServerSkillsCore,
   readServerSkillFileCore,
 } from "../../utils/server-skill-route-core.js";
+import { confirmSharedEvalSkill, listSharedEvalSkills } from "../../services/evals/server-skill-picker.js";
 
 const serverSkills = new Hono();
+const sharedOrigin = z.object({ projectId: z.string().min(1), serverId: z.string().min(1) });
+const sharedSkill = sharedOrigin.extend({ uri: z.string().min(1).max(2048) });
+
+serverSkills.post("/eval-list", (c) => handleRoute(c, async () =>
+  listSharedEvalSkills(assertBearerToken(c), parseWithSchema(sharedOrigin, await readJsonBody(c))),
+));
+
+serverSkills.post("/eval-confirm", (c) => handleRoute(c, async () =>
+  confirmSharedEvalSkill(assertBearerToken(c), parseWithSchema(sharedSkill, await readJsonBody(c))),
+));
 
 serverSkills.post("/list", async (c) =>
   withEphemeralConnection(
