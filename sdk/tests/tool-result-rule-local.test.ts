@@ -59,6 +59,7 @@ describe("local runs take the catalog row's client rule (KES-1007)", () => {
       "claude-code": "claude-code",
       codex: "preferred",
       "codex-cli": "preferred",
+      "github-copilot": "both",
       opencode: "opencode",
     });
     const local = withCatalogStructuredContentRule(
