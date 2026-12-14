@@ -333,7 +333,7 @@ project membership. Archiving needs project admin and is revisioned: pass the
 | `DELETE .../eval-runs/{runId}/gate-waivers/{waiverId}` | Revoke a waiver, putting the gate back. Idempotent; a second call reports the original revocation rather than restamping it |
 | `GET .../eval-runs/{runId}/iterations` | Per-iteration results: tool calls, token usage, latency (paginated) |
 | `GET .../eval-runs/{runId}/iterations/{iterationId}/trace` | Full trace: messages + expected-vs-actual analysis |
-| `POST .../eval-runs/{runId}/rerun` | Replay a finished run's saved snapshot narrowed to cases whose trials did not pass (excludes cancelled and skipped trials; responds `202`) |
+| `POST .../eval-runs/{runId}/rerun` | Replay a finished run's saved snapshot narrowed to cases with a trial that did not complete and pass (`failed`, `evaluator_error`, `timed_out`, `execution_failed`, `setup_failed`, `pending`); excludes `cancelled`/`skipped` trials and snapshot cases with no trial rows (responds `202`) |
 | `GET .../eval-suites/{suiteId}/runs` | Recent runs for a suite, newest first |
 
 **Eval result ingestion** (`/projects/{projectId}/eval-ingest/...`): how `@mcpjam/sdk` saves results from eval runs executed outside the platform (local dev, CI). The `{projectId}` segment accepts the literal `default` for the key org's Default project. Most users never call these directly; set `MCPJAM_API_KEY` and the [SDK reporter](/sdk/concepts/saving-results) does:
