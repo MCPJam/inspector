@@ -73,7 +73,7 @@ it("freezes Latest from the live server, not its existing capture", async () => 
     listTtlMs: 0,
     getCacheScope: "public",
     getTtlMs: 0,
-    readTtlMs: 0,
+    resourceTtlMs: 0,
     readCacheScope: (uri) =>
       privateRead && uri === FILE ? "private" : "public",
   });
