@@ -185,9 +185,11 @@ import {
 } from "./browserd/hosted-recording.js";
 import { seedEvalCaseAttachments } from "../utils/computers/eval-attachments-seed.js";
 import { logger } from "../utils/logger";
+import { isUserServerHopFault } from "../utils/route-error-report.js";
 import { admitNativeEvalIteration } from "./evals/native-iteration-admission.js";
 import { getHarnessAdapter, isHarnessId } from "../utils/harness/registry.js";
 import {
+  describeError,
   platformExecutionBudgetCeilings,
   platformExecutionBudgetDefaults,
   resolveExecutionBudgets,
@@ -7698,11 +7700,20 @@ const runHostedIterationWithBrowser = async (
     const setupCode = harnessFailureEvidenceOf(error)?.code;
     // A used-up trial is the plan's answer, not a fault: it stays out of Sentry.
     const trialRefused = setupCode === NATIVE_HARNESS_TRIAL_EXHAUSTED_CODE;
+    // A failure on the hop into the user's servers (`prepareChatV2` marks its
+    // tool listing) fails every iteration of the run. That is theirs to fix and
+    // must not page once per iteration; the row is written `setup_failed`
+    // either way. The mark, not the catalog origin, decides: a refused
+    // connection from our own control plane classifies as user_config too.
     if (trialRefused) {
       logger.info(
         "[evals] iteration setup refused: native harness trial used up",
         { code: setupCode },
       );
+    } else if (isUserServerHopFault(error)) {
+      logger.warn("[evals] iteration setup failed (prepareChatV2)", {
+        slug: describeError(error).slug,
+      });
     } else {
       logger.error("[evals] iteration setup failed (prepareChatV2)", error);
     }

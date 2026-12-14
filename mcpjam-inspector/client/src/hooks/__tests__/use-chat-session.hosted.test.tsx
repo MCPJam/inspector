@@ -1504,9 +1504,7 @@ describe("useChatSession hosted mode", () => {
     });
 
     expect(toastError).toHaveBeenCalledWith(
-      expect.stringContaining(
-        "isn't allowed here. Choose an organization model.",
-      ),
+      "Choose a model from an organization provider.",
     );
     await expect(sent).resolves.toBe(false);
     expect(mockState.authFetch).not.toHaveBeenCalled();

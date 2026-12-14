@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { authoringRequest } from "@/lib/apis/eval-authoring-api";
+import {
+  AuthoringRequestError,
+  authoringRequest,
+} from "@/lib/apis/eval-authoring-api";
+import {
+  clearImportDialogResume,
+  saveImportDialogResume,
+  type ImportDialogResume,
+} from "@/lib/import-dialog-resume";
+import type { ConnectionStatus } from "@/state/app-types";
 import { followAuthoringJob } from "@/lib/mcpjam-agent/eval-workspace";
 import { describeMCPJamLimitMessage } from "@/lib/mcpjam-limit";
 import { Button } from "@mcpjam/design-system/button";
@@ -13,6 +22,7 @@ import {
 import { MAX_MARKDOWN_BYTES } from "@/shared/markdown-case-import";
 import type { EvalSuiteEnvironmentTarget } from "../evals/types";
 import { EnvironmentTargetPicker } from "../evals/environment-target-picker";
+import { ImportDialogSignIn } from "./import-dialog-sign-in";
 
 interface ImportDatasetDialogProps {
   open: boolean;
@@ -29,7 +39,26 @@ interface ImportDatasetDialogProps {
    * only runnable one, or any of several that connect the same servers.
    */
   environmentId?: string;
+  /** The project's servers, to name the one whose sign-in is gone. */
+  servers?: ReadonlyArray<{ _id: string; name: string }>;
+  serverStatus?: (serverName: string) => ConnectionStatus | undefined;
+  /** Starts the server's sign-in; resolves `reauth` when it leaves the page. */
+  onReconnectServer?: (
+    serverName: string,
+  ) => Promise<{ status: string; error?: string }>;
+  /** Set when the dialog reopens after the user left to sign in. */
+  returnedFrom?: ImportDialogResume | null;
 }
+
+function signInServerIdOf(error: unknown): string | null {
+  const details =
+    error instanceof AuthoringRequestError ? error.details : undefined;
+  return details?.oauthRequired === true &&
+    typeof details.serverId === "string"
+    ? details.serverId
+    : null;
+}
+
 export function ImportDatasetDialog({
   open,
   onOpenChange,
@@ -37,9 +66,15 @@ export function ImportDatasetDialog({
   suiteId,
   environmentChoices,
   environmentId: defaultEnvironmentId,
+  servers,
+  serverStatus,
+  onReconnectServer,
+  returnedFrom,
 }: ImportDatasetDialogProps) {
   const [file, setFile] = useState<File | null>(null);
-  const [environmentId, setEnvironmentId] = useState<string>();
+  const [environmentId, setEnvironmentId] = useState(
+    () => returnedFrom?.environmentId,
+  );
   const needsEnvironment = Boolean(environmentChoices?.length);
   const pickedEnvironmentId = environmentChoices?.some(
     (target) => target.environmentId === environmentId,
@@ -48,7 +83,14 @@ export function ImportDatasetDialog({
     : undefined;
   const startEnvironmentId = pickedEnvironmentId ?? defaultEnvironmentId;
   const [error, setError] = useState<string | null>(null);
-  const [phase, setPhase] = useState<"idle" | "extracting">("idle");
+  const [phase, setPhase] = useState<"idle" | "extracting" | "reconnecting">(
+    "idle",
+  );
+  const [signInServerId, setSignInServerId] = useState<string | null>(null);
+  const activeSignInServerId = signInServerId ?? returnedFrom?.serverId;
+  const signInServerName = servers?.find(
+    (server) => server._id === activeSignInServerId,
+  )?.name;
   // The limit dialog already opened on the refusal; the inline line only has
   // to say why the import stopped. The wire sentence ("… Use BYOK or try
   // again tomorrow.") is authored by a Convex backend outside this repo, so
@@ -67,16 +109,22 @@ export function ImportDatasetDialog({
     busy.current = false;
     setFile(null);
     setError(null);
+    setSignInServerId(null);
     setPhase("idle");
+    // Opened from the record: it has done its job.
+    if (open && returnedFrom) clearImportDialogResume();
     return () => {
       generation.current++;
       controller.current?.abort();
     };
-  }, [open, projectId, suiteId]);
+  }, [open, projectId, suiteId, returnedFrom]);
 
   const close = () => {
     generation.current++;
     controller.current?.abort();
+    // Closing drops a pending reopen: a reconnect still in flight would
+    // otherwise leave the record behind and reopen the dialog unasked.
+    clearImportDialogResume();
     onOpenChange(false);
   };
   const selectFile = (files: FileList | null) => {
@@ -108,6 +156,7 @@ export function ImportDatasetDialog({
     busy.current = true;
     setPhase("extracting");
     setError(null);
+    setSignInServerId(null);
     const current = ++generation.current;
     const abort = new AbortController();
     controller.current = abort;
@@ -157,17 +206,52 @@ export function ImportDatasetDialog({
       });
       onOpenChange(false);
     } catch (e) {
-      if (current === generation.current)
+      if (current === generation.current) {
         setError(
           e instanceof Error
             ? e.message
             : "Could not read or extract this file.",
         );
+        setSignInServerId(signInServerIdOf(e));
+      }
     } finally {
       if (current === generation.current) {
         busy.current = false;
         setPhase("idle");
       }
+    }
+  };
+  const reconnect = async () => {
+    if (!onReconnectServer || !signInServerName || !activeSignInServerId)
+      return;
+    if (busy.current) return;
+    busy.current = true;
+    saveImportDialogResume({
+      suiteId,
+      serverId: activeSignInServerId,
+      ...(file ? { fileName: file.name } : returnedFrom?.fileName ? { fileName: returnedFrom.fileName } : {}),
+      ...(startEnvironmentId ? { environmentId: startEnvironmentId } : {}),
+    });
+    setPhase("reconnecting");
+    const current = generation.current;
+    const result = await onReconnectServer(signInServerName).catch(
+      (e: unknown) => ({
+        status: "failed",
+        error: e instanceof Error ? e.message : undefined,
+      }),
+    );
+    // `reauth` means the page is leaving for sign-in: keep the record.
+    if (result.status === "reauth" || current !== generation.current) return;
+    clearImportDialogResume();
+    busy.current = false;
+    setPhase("idle");
+    if (result.status === "connected") {
+      setError(null);
+      setSignInServerId(null);
+    } else {
+      setError(
+        result.error ?? `Could not reconnect "${signInServerName}". Try again.`,
+      );
     }
   };
   return (
@@ -263,6 +347,23 @@ export function ImportDatasetDialog({
           >
             {errorText}
           </p>
+        )}
+        {signInServerName && (
+          <ImportDialogSignIn
+            serverName={signInServerName}
+            status={serverStatus?.(signInServerName)}
+            returnedFileName={
+              !signInServerId && returnedFrom
+                ? (returnedFrom.fileName ?? "")
+                : undefined
+            }
+            reconnecting={phase === "reconnecting"}
+            onReconnect={
+              onReconnectServer && phase === "idle"
+                ? () => void reconnect()
+                : undefined
+            }
+          />
         )}
         {phase === "extracting" && <p role="status">Extracting cases…</p>}
         <div className="flex flex-wrap justify-end gap-2">

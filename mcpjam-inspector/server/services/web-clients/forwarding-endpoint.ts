@@ -29,7 +29,7 @@ import {
   nativeRequestHeaders,
   nativeResponseHeaders,
 } from "../../utils/harness/forwarding/native-wire.js";
-import { configuredInspectorPublicUrl } from "../../utils/inspector-public-url.js";
+import { webClientsRelay } from "./public-origin.js";
 import { logger } from "../../utils/logger.js";
 import { reportRouteFailure } from "../../utils/route-error-report.js";
 import type {
@@ -168,12 +168,12 @@ function observe(action: () => void): void {
   }
 }
 
-/** Connector URLs' origin as configured, never the Host header: the caller picks that. */
+/**
+ * Connector URLs' origin as configured, else this Inspector's relay
+ * address; never the Host header: the caller picks that.
+ */
 function publicOrigin(): string | undefined {
-  const configured = configuredInspectorPublicUrl();
-  if (!configured || !URL.canParse(configured)) return undefined;
-  const url = new URL(configured);
-  return /^https?:$/.test(url.protocol) ? url.origin : undefined;
+  return webClientsRelay.origin();
 }
 
 function bearerToken(header: string | undefined): string | undefined {

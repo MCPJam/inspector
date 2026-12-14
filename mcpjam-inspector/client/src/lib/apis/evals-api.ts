@@ -10,6 +10,7 @@ import {
 import { listHostedTools } from "@/lib/apis/web/tools-api";
 import { authFetch } from "@/lib/session-token";
 import { notifyMCPJamLimitError } from "@/lib/mcpjam-limit";
+import { EvalServerConnectionError } from "@/lib/eval-launch-reason";
 import {
   aiLaunchProblemsOf,
   type AiLaunchProblem,
@@ -375,6 +376,13 @@ async function postEvalRequest<TResponse>(
           message?: unknown;
           error?: unknown;
           code?: unknown;
+          details?: {
+            reason?: unknown;
+            rule?: unknown;
+            serverId?: unknown;
+            serverName?: unknown;
+            cause?: unknown;
+          };
         }
       | null
       | undefined;
@@ -403,7 +411,16 @@ async function postEvalRequest<TResponse>(
     // rejected by the environment-drift 409
     // (ENVIRONMENT_REVISION_CONFLICT) is indistinguishable from any other
     // failure. Purely additive: `message` is unchanged.
-    const error = new Error(message);
+    const details = errorBody?.details;
+    const failedServer = details?.serverName ?? details?.serverId;
+    const error =
+      errorBody?.code === "SERVER_UNREACHABLE" && typeof failedServer === "string"
+        ? new EvalServerConnectionError(
+            message,
+            [failedServer],
+            typeof details?.cause === "string" ? details.cause : undefined,
+          )
+        : new Error(message);
     if (typeof errorBody?.code === "string") {
       (error as Error & { code?: string }).code = errorBody.code;
     }
@@ -416,7 +433,6 @@ async function postEvalRequest<TResponse>(
     }
     // Why the route refused, and by which rule, so the run sheet can offer
     // that reason's fix.
-    const details = (errorBody as { details?: { reason?: unknown; rule?: unknown } } | null | undefined)?.details;
     if (typeof details?.reason === "string") {
       (error as Error & { reason?: string }).reason = details.reason;
     }

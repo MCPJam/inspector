@@ -74,7 +74,7 @@ export function SwarmLaunchNotice({
       className={cn("min-w-0", className)}
     >
       <PreflightNotice
-        className="text-sm"
+        tone={resumeError ? "error" : "warning"}
         action={
           resumable && launch.canResume ? (
             <Button
@@ -98,17 +98,9 @@ export function SwarmLaunchNotice({
           {notStarted} of {total} {total === 1 ? "goal" : "goals"} did not
           start
         </p>
-        {reason ? <p className="text-foreground/80">{reason}</p> : null}
-        {/* The reading foreground, not muted: muted text on the warning tint
-            falls below AA, and this line is why there is no button. */}
-        {resumable && !launch.canResume ? (
-          <p className="text-foreground/80">{NOT_LAUNCHER_LINE}</p>
-        ) : null}
-        {resumeError ? (
-          <p role="alert" className="text-destructive">
-            {resumeError}
-          </p>
-        ) : null}
+        {reason ? <p>{reason}</p> : null}
+        {resumable && !launch.canResume ? <p>{NOT_LAUNCHER_LINE}</p> : null}
+        {resumeError ? <p role="alert">{resumeError}</p> : null}
       </PreflightNotice>
     </div>
   );
