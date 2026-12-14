@@ -197,6 +197,13 @@ export function useWidgetHost(): WidgetHostImpl {
   const services = useMemo<WidgetHostServices>(
     () => ({
       ...createSandboxViewServices(() => webManagedServersRef.current),
+      showRecoveryToast: (message, retry) => {
+        const id = toast.error(message, {
+          duration: Infinity,
+          action: { label: "Try again", onClick: retry },
+        });
+        return () => { toast.dismiss(id); };
+      },
       fetchWidgetContent: fetchMcpAppsWidgetContent,
       readResource,
       listResources,

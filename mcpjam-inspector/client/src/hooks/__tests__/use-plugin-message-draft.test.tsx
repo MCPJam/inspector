@@ -95,34 +95,32 @@ describe("owned App draft dispatch", () => {
     },
   );
 
-  it("refuses a draft in a new chat while a turn streams, but not in the active chat", async () => {
-    const f = { ...fixture(), newDraftBlocked: true };
-    const view = renderHook(() => usePluginMessage(f));
-    await act(async () =>
-      expect(
-        await view.result.current.send(draftIntent("new"), () => true),
-      ).toBe(false),
+  it("refuses a queued draft in a read-only chat", async () => {
+    const f = { ...fixture(), draftBlocked: true, newDraftBlocked: true };
+    const view = renderHook(() =>
+      usePluginMessage({
+        ...f,
+        queue: { scope: f.scope, readReply: () => "busy", blocked: true },
+      }),
     );
+    await expect(view.result.current.send(draftIntent("new"), () => true)).resolves.toBe(false);
     expect(f.newChat.begin).not.toHaveBeenCalled();
-    await act(async () =>
-      expect(await view.result.current.send(draftIntent(), () => true)).toBe(
-        true,
-      ),
-    );
+    expect(f.draft).not.toHaveBeenCalled();
   });
 
-  it("rejects an invalid draft before the chat changes", async () => {
+  it("rejects an invalid draft before it enters the queue or changes the chat", async () => {
     const f = fixture();
-    const view = renderHook(() => usePluginMessage(f));
+    const view = renderHook(() =>
+      usePluginMessage({
+        ...f,
+        queue: { scope: f.scope, readReply: () => "busy", blocked: false },
+      }),
+    );
     const input = draftIntent("new", [
       { type: "text", text: "kept?" },
       { type: "audio", mimeType: "audio/wav", data: "AQID" },
     ]);
-    await act(async () => {
-      await expect(
-        view.result.current.send(input, () => true),
-      ).rejects.toThrow();
-    });
+    await expect(view.result.current.send(input, () => true)).rejects.toThrow();
     expect(f.newChat.begin).not.toHaveBeenCalled();
     expect(f.draft).not.toHaveBeenCalled();
   });

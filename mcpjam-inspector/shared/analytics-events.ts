@@ -26,6 +26,8 @@
 
 export const ANALYTICS_EVENTS = {
   // One outcome per logical plugin App launch (closed vocabulary, no content).
+  app_admission_recovery: { source: "client" },
+  app_admission_failed: { source: "client" },
   extension_launch_completed: { source: "client" },
   // One outcome per form response, Settings save or App message
   // (closed vocabulary, no content; shared/extension-operation-event.ts).
@@ -187,6 +189,13 @@ export const ANALYTICS_EVENTS = {
   // `organization` group.
   billing_plans_viewed: { source: "client" },
   billing_flow_started: { source: "client" },
+  // The `/upgrade` page: plan, interval, org_state and `source`, categorical.
+  upgrade_page_viewed: { source: "client" },
+  upgrade_interval_changed: { source: "client" },
+  upgrade_payment_submitted: { source: "client" },
+  upgrade_payment_failed: { source: "client" },
+  upgrade_completed: { source: "client" },
+  upgrade_page_left: { source: "client" },
   // A handoff means Checkout or the Stripe portal opened; it does not mean
   // Stripe collected payment. Trusted payment outcomes come from the backend.
   billing_handoff_succeeded: { source: "client" },
@@ -511,7 +520,6 @@ export const ANALYTICS_EVENTS = {
   plan_limit_interval_selected: { source: "client" },
   plan_limit_upgrade_clicked: { source: "client" },
   plan_limit_upgrade_failed: { source: "client" },
-  plan_limit_upgrade_resolved: { source: "client" },
   plan_limit_upgrade_returned: { source: "client" },
   plan_limit_dialog_dismissed: { source: "client" },
   plan_limit_enterprise_cta_clicked: { source: "client" },

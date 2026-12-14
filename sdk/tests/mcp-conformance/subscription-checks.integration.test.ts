@@ -173,7 +173,8 @@ describe("subscription checks against a conforming listen stream", () => {
     expect(result.passedAdvice).toMatchObject([
       { id: CLOSE_ADVICE, specStrength: "SHOULD" },
     ]);
-    expect(scoreFromProtocolResult(result).applicable).toBe(2);
+    // Each of the three checks counts; the advice adds no points.
+    expect(scoreFromProtocolResult(result).applicable).toBe(3);
     expect(result.passed).toBe(true);
   });
 });
@@ -288,8 +289,8 @@ describe("subscription checks and advice against misbehaving streams", () => {
     ]);
     expect(result.passed).toBe(true);
     expect(scoreFromProtocolResult(result)).toMatchObject({
-      passed: 2,
-      applicable: 2,
+      passed: 3,
+      applicable: 3,
       failed: 0,
       advicePointsLost: 0,
       advisories: [{ id: CLOSE_ADVICE, tier: "should" }],

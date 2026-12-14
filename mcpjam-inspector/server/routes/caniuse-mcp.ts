@@ -158,6 +158,14 @@ const handler = createMcpHandler(
 );
 
 export function mountCaniuseMcp(app: Hono) {
+  app.get("/.well-known/openai-apps-challenge", (c, next) => {
+    // This public ownership proof belongs only to the caniuse.dev listing.
+    // Other domains on the same hosted Inspector must not present it.
+    const host = c.req.header("Host")?.toLowerCase().replace(/:\d+$/, "");
+    if (host !== "caniuse.dev" || !CANIUSE_LANDING_HOSTS.has(host)) return next();
+    return c.text("gpCsffamNH8v_tRt_aVatU9BEMG28U4rMu5wxQB1-xE");
+  });
+
   app.all("/mcp", async (c, next) => {
     const host = c.req.header("Host")?.toLowerCase().replace(/:\d+$/, "");
     if (!host || !CANIUSE_LANDING_HOSTS.has(host)) return next();

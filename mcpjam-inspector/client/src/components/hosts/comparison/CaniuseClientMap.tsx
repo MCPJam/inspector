@@ -107,7 +107,7 @@ export function ClientMap({ coverage }: { coverage: CapabilityCoverage }) {
                       evidence.clientVersion
                         ? `Version ${evidence.clientVersion}`
                         : null,
-                      `Tested ${evidence.testedOn}`,
+                      evidence.dateLabel,
                     ]
                       .filter(Boolean)
                       .join(" · ")
