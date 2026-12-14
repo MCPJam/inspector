@@ -116,6 +116,9 @@ export interface SkillsFixtureOptions {
   directoryRead?: boolean;
   /** Advertised protocol versions. Default `["2026-07-28"]`. */
   supportedVersions?: string[];
+  getTtlMs?: number;
+  getCacheScope?: string;
+  readCacheScope?: (uri: string) => string;
   /** SEP-2549 attributes emitted on `skills/list`. */
   listTtlMs?: number;
   listCacheScope?: string;
@@ -375,8 +378,8 @@ export async function startSkillsFixture(
     return {
       resultType: "complete",
       skill: entryOf(skill),
-      ttlMs: LIST_RESULT_TTL_MS,
-      cacheScope: LIST_RESULT_CACHE_SCOPE,
+      ttlMs: options.getTtlMs ?? LIST_RESULT_TTL_MS,
+      cacheScope: options.getCacheScope ?? LIST_RESULT_CACHE_SCOPE,
     };
   }
 
@@ -392,6 +395,10 @@ export async function startSkillsFixture(
       ttlMs: options.resourceTtlMs ?? LIST_RESULT_TTL_MS,
       cacheScope: LIST_RESULT_CACHE_SCOPE,
     };
+    const resourceCache = {
+      ...cacheable,
+      cacheScope: options.readCacheScope?.(uri) ?? cacheable.cacheScope,
+    };
 
     const unlisted = misbehavior.serveUnlistedFile;
     if (unlisted) {
@@ -399,7 +406,7 @@ export async function startSkillsFixture(
       if (skill && uri === fileUriFor(skill, unlisted.path)) {
         return {
           resultType: "complete",
-          ...cacheable,
+          ...resourceCache,
           contents: [{ uri, mimeType: "text/plain", text: unlisted.content }],
         };
       }
@@ -409,7 +416,7 @@ export async function startSkillsFixture(
       if (uri === uriFor(skill)) {
         return {
           resultType: "complete",
-          ...cacheable,
+          ...resourceCache,
           contents: [
             {
               uri,
@@ -423,7 +430,7 @@ export async function startSkillsFixture(
         if (uri === fileUriFor(skill, file.path)) {
           return {
             resultType: "complete",
-            ...cacheable,
+            ...resourceCache,
             contents: [
               {
                 uri,
