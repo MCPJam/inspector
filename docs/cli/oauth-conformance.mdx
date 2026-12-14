@@ -51,15 +51,12 @@ Each conformance run walks through:
 6. **Authenticated request**: retries the MCP request with the token
 7. **Post-auth verification** (optional): connects via MCP and lists tools / calls a tool
 
-Once the flow completes without failures, six negative checks run. A check is skipped when it does not apply: the DCR check for pre-registered clients, and both redirect checks for `client_credentials`.
-- **DCR redirect URI policy**: attempts dynamic client registration with a non-loopback `http://` redirect URI and expects rejection under the MCP authorization profile
-- **Invalid client**: confirms the auth server rejects an unknown client ID
-- **Invalid redirect at the authorization endpoint**: sends an authorization request with a mismatched `redirect_uri` and looks for rejection before the server redirects back to it
-- **Invalid token**: confirms the MCP server rejects an obviously invalid bearer token with HTTP 401
-- **Invalid redirect**: attempts a token request with a mismatched redirect URI to look for exact-match enforcement; this check may be skipped if the request is rejected for a different reason first
-- **Token format**: validates the token response has the expected fields
-
-Three server checks run at the same point: the unauthenticated challenge, the resource metadata challenge, and stale-session rejection.
+Once the flow completes (and for URL/metadata checks, even if sign-in fails later), the full scored set of post-flow OAuth conformance checks runs. All required OAuth checks count toward the run's score and verdict by default. Non-applicable checks are reported as `skipped` (`not-applicable`) and do not count against the score (for example, DCR checks on pre-registered clients, redirect/callback checks for `client_credentials`, and version-gated checks on older protocol revisions):
+- **HTTPS transport URLs**: `oauth_resource_urls_https` (MCP server URL, Protected Resource Metadata URL, and advertised `resource` use HTTPS) and `oauth_as_endpoints_https` (authorization server metadata URL and all advertised endpoints use HTTPS)
+- **Authorization server metadata**: `oauth_as_metadata_status` (HTTP 200), `oauth_as_metadata_json_object` (JSON object body), `oauth_as_metadata_content_type` (`application/json`), `oauth_as_metadata_issuer_match` (exact `issuer` match), and `oauth_iss_advertised_when_sent` (when the callback carries `iss`, metadata sets `authorization_response_iss_parameter_supported: true`, from `2026-07-28`)
+- **Negative client & redirect checks**: `oauth_dcr_http_redirect_uri` (DCR rejects non-loopback `http://` redirect URIs), `oauth_invalid_client` (unknown client ID rejected), `oauth_invalid_authorize_redirect` (mismatched `redirect_uri` rejected at authorization endpoint), and `oauth_invalid_redirect` (mismatched `redirect_uri` rejected at token endpoint)
+- **Callback & token checks**: `oauth_authorization_response_single_code` (no repeated `code`), `oauth_authorization_response_single_state` (no repeated `state`), `oauth_token_format` (expected token response fields), `oauth_token_response_no_store` (`Cache-Control: no-store`), `oauth_invalid_token` (invalid bearer token returns HTTP 401 with Bearer challenge), `oauth_token_validated_before_processing` (invalid token rejected before processing), `oauth_refresh_token_rotation` (public clients receive a new refresh token on refresh, from `2025-06-18`), `oauth_token_audience_rejected` (rejects access token issued for another server, from `2025-06-18`), and `oauth_insufficient_scope_403` (returns 403 Forbidden when a valid token lacks a required scope, when a scope probe is configured)
+- **Server obligation checks**: `oauth_unauthenticated_challenge` (unauthenticated request returns 401 with Bearer challenge, never 500), `oauth_resource_metadata_challenge` (Bearer challenge advertises an absolute `resource_metadata` URL), and `oauth_stale_session_rejection` (unknown `Mcp-Session-Id` returns 4xx, never 500)
 
 ## Servers that allow anonymous access
 
@@ -187,7 +184,7 @@ mcpjam oauth conformance \
 
 `--print-url` writes the consent URL to stderr (`OAUTH_CONSENT_URL: https://...`) instead of launching a browser. The local callback listener still runs; your Playwright script opens the URL, drives consent, and the CLI catches the redirect.
 
-### Run the OAuth negative checks
+### Run the OAuth conformance checks
 
 ```bash
 mcpjam oauth conformance \
@@ -197,7 +194,7 @@ mcpjam oauth conformance \
   --verify-tools
 ```
 
-These 6 checks run after the main flow by default, as they do in the Inspector UI: DCR redirect URI policy, invalid client rejection, invalid redirect enforcement at the authorization endpoint, invalid bearer token rejection at the MCP server, invalid redirect enforcement at the token endpoint, and token format validation.
+All scored post-flow OAuth conformance checks run by default, matching the Inspector UI: HTTPS URL checks (`oauth_resource_urls_https`, `oauth_as_endpoints_https`), authorization server metadata checks (including `oauth_iss_advertised_when_sent`), negative client/redirect checks, callback and token checks (including `oauth_refresh_token_rotation`, `oauth_token_audience_rejected`, and `oauth_insufficient_scope_403`), and server obligation checks. Non-applicable checks are `skipped` (`not-applicable`) and do not count against the score.
 
 ## Registration strategies
 
@@ -337,7 +334,7 @@ oauth-conformance:
 | `--step-timeout <ms>` | No | `30000` | Per-step timeout |
 | `--verify-tools` | No | | After OAuth, connect and list tools |
 | `--verify-call-tool <name>` | No | | Also call the named tool (implies `--verify-tools`) |
-| `--conformance-checks` | No | | Deprecated. The negative OAuth checks now always run; this flag is accepted and ignored |
+| `--conformance-checks` | No | | Deprecated. The post-flow OAuth conformance checks now always run; this flag is accepted and ignored |
 | `--advice-id <id>` | No | all | Restrict advice to one or more advice IDs. An unknown ID is an error that lists the valid ones |
 | `--credentials-out <path>` | No | | Write OAuth credentials to file (mode 0600); stdout has secrets redacted |
 | `--print-url` | No | | Print consent URL to stderr instead of launching a browser |

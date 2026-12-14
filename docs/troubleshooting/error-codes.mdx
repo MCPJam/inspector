@@ -753,7 +753,7 @@ Two HTTP envelopes return `recovery` depending on which surface refused the requ
 `recovery` has shape `{ version: 1, reason, action, actor, url?, plan?, resetAt? }`:
 - **Detecting callers who cannot self-serve:** Branch on `recovery.actor === "owner_or_admin"` (not `recovery.action === "ask_admin"`). Free members receive `action: "upgrade_plan"` with `actor: "owner_or_admin"`, paid members receive `action: "buy_credits"` with `actor: "owner_or_admin"`, and invoiced/custom-plan members receive `action: "ask_admin"` with `actor: "owner_or_admin"`. In all three cases, forward `recovery.url` (when present) to an organization owner or billing admin (in the web UI, **Request upgrade** / **Request credits** emails an owner).
 - **API `actor` vs. UI dialog on Free plans:** At the API layer, `canManageBilling` grants `actor: "caller"` to both owners and admins (and `"owner_or_admin"` to regular members), while the web UI restricts the self-serve **Upgrade** button on Free plans to owners and shows **Request upgrade** to admins and members.
-- **`resetAt` (optional Unix epoch milliseconds):** Present when the refusal has a known allowance reset window (such as Free daily or paid monthly allowance exhaustion) and omitted when no reset applies or the reset time is unknown (for example `budget_reached`, `wallet_locked`, or `auto_topup_declined`).
+- **`resetAt` (optional Unix epoch milliseconds):** Present when the refusal has a known allowance reset window (such as Free daily or paid monthly allowance exhaustion) and omitted when no reset applies, the reset time is unknown (for example `budget_reached`, `wallet_locked`, or `auto_topup_declined`), or the refilled allotment (plus existing paid credits) or remaining spend budget at the reset boundary still could not cover the request.
 
 Example `recovery` object for a Free organization owner/admin out of credits (for a regular member, `actor` is `"owner_or_admin"` instead of `"caller"`, meaning forward `url` to an owner or admin; `upgrade_plan` links to `/organizations/<orgId>/plans`, `buy_credits` links to `/organizations/<orgId>/billing?topup=open`, and `raise_budget` links to `/organizations/<orgId>/budget`):
 
@@ -781,7 +781,7 @@ Example `recovery` object for a Free organization owner/admin out of credits (fo
 
 **Swarm and Eval runs**
 
-When credits run out during a Swarm or Eval run, blocked work stops and you receive one credit-exhaustion prompt per run, or one per swarm when a swarm launches several runs at once. Completed results are preserved. Buying credits does not automatically restart a stopped run: start a new run once credits are available (or, for a swarm run whose launch stopped mid-fan-out, call `resume_swarm_run` to start the goals that were not launched yet).
+Unfundable live eval launches are refused at launch before any run is created (`PLATFORM_FEE_REQUIRED` or `ORGANIZATION_SPEND_BUDGET_REACHED`, each with `recovery`); frozen runs replay recorded tool calls and skip the model-credit check. When credits run out mid-run during a Swarm or Eval run, blocked work stops and you receive one credit-exhaustion prompt per run, or one per swarm when a swarm launches several runs at once. Completed results are preserved. Buying credits does not automatically restart a stopped run: start a new run once credits are available (or, for a swarm run whose launch stopped mid-fan-out, call `resume_swarm_run` to start the goals that were not launched yet).
 
 <Warning>
   Bring-your-own-key covers chat. Swarm persona generation and persona-driver
@@ -894,16 +894,19 @@ local models are disabled for it, and nothing falls back to them: a feature
 without a compatible provider is unavailable instead. Only direct cloud
 providers count; OpenRouter and local-runtime connections do not.
 
-- **Model pickers** list only the organization's eligible models. A suite's
-  judge must be chosen from an organization provider; there is no default
-  judge, and a suite without one can't run.
+- **Model pickers** list only the organization's eligible models. An explicitly
+  picked hosted judge is still refused with `org/keys_required` and is never
+  replaced by the default model. If no judge is picked, grading runs on the
+  organization's default AI model (or refuses with `org/model_unconfigured` if
+  no default model is set).
 - **Default AI model.** Work nobody picks a model for (insights and findings,
-  generation, typed decisions, and the simulated user
-  in Swarm and User Testing) runs on the organization's default AI model. An
-  admin chooses it under **Organization → AI providers → Default AI model**,
-  and can test it there. MCPJam may suggest one but never sets it. Until it is
-  set, that work is unavailable. Model pickers never use it, and it is never
-  a suite's judge.
+  generation, typed decisions, the simulated user in Swarm and User Testing,
+  and unpicked judges across suites, single-case runs, custom judges,
+  backtests, chat sessions, and swarms) runs on the organization's default AI
+  model. An admin chooses it under **Organization → AI providers → Default AI
+  model**, and can test it there. MCPJam may suggest one but never sets it.
+  Until it is set, that work is unavailable (`org/model_unconfigured`). Model
+  pickers never use it.
 - **Feature coverage** on the settings page shows which features are ready,
   and which wait for the default AI model. Features that can't run on
   organization providers yet show **Not supported yet** and are unavailable
@@ -945,7 +948,7 @@ not run on an eligible organization connection:
 - A personal or local key model.
 - A model saved without an organization provider connection (a legacy bare model ID).
 - A model on an organization connection that is missing or not eligible to run it.
-- The suite requires a judge, but none was chosen or its model is not on an eligible organization connection.
+- An explicitly chosen judge model is not on an eligible organization connection (for example, a hosted model). Unpicked judges run on the organization's default AI model instead, or refuse with `org/model_unconfigured` when none is set.
 
 The **Set up run** sheet lists these problems and blocks Start until every
 required dependency can run. Organization admins can use **Manage AI
@@ -963,9 +966,10 @@ require organization admin rights.
 `org/model_unconfigured`
 
 The feature runs on the organization's default AI model, and none is set.
-Work nobody picks a model for, such as insights, findings, generation and
-the simulated user, runs on that model while the organization uses its own
-keys for all AI features.
+Work nobody picks a model for — insights, findings, generation, the simulated
+user, and unpicked eval or swarm judges (suite, single-case, custom judge,
+backtest, chat-session judge, or swarm judge) — runs on that model while the
+organization uses its own keys for all AI features.
 
 The feature coverage card on **Organization → AI providers** also explains related
 configuration failures:
@@ -982,7 +986,10 @@ configuration failures:
 **Next steps**
 - Organization admins can set or change the default model under
   **Organization → AI providers → Default AI model**.
-- Members: ask an organization admin to configure one.
+- For an unpicked eval judge, you can also choose a judge model from an
+  organization provider in **Suite settings** (no organization admin rights
+  required).
+- Members: ask an organization admin to configure a default AI model.
 
 ### Organization runtime unsupported
 
