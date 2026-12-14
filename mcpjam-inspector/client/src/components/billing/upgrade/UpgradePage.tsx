@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { useAuth } from "@workos-inc/authkit-react";
+import { useInspectorAuth } from "@/hooks/use-inspector-auth";
 import { Button } from "@mcpjam/design-system/button";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
 import { useAppRouteContext } from "@/lib/app-route-context";
@@ -99,7 +99,7 @@ export function UpgradePage() {
   );
   const isMember =
     !organizationId || isLoadingOrganizations || organization !== undefined;
-  const { user, signIn, isLoading: isWorkOsLoading } = useAuth();
+  const { user, signIn, isLoading: isWorkOsLoading } = useInspectorAuth();
   const userId = user?.id ?? null;
   // A return marker only counts when this tab started the payment for this
   // org/plan. A card paid in place keeps its form up, busy, until it switches.
