@@ -100,7 +100,7 @@ beta; they are listed [after the table](#held-tools).
 | `list_eval_suite_stage_analytics` | List a suite's chain funnels newest-first, one document per run — a trend series, never an aggregate. Partition on the parity fields before claiming a trend; runs that do not share them are separate observations. | — |
 | `compare_eval_run` | Compare an eval run against a baseline run: per-case status (regressed, fixed, new, removed, changed), per-scorer pass-rate and mean deltas from the evaluation contract, and whether the evaluation config changed. | — |
 | `get_eval_gate_waiver` | Read the audited override in force over an eval run's release gate — who granted it, why, and until when — or null. Available to anyone who can view the run. | — |
-| `list_eval_run_iterations` | List per-iteration results for an eval run: pass/fail, expected vs actual tool calls, token usage, and latency. | ✅ |
+| `list_eval_run_iterations` | List per-iteration results for an eval run: pass/fail, expected vs actual tool calls, token usage, latency, and where each iteration stands with the goal judge (`judges.goalCompletion`). | ✅ |
 | `get_eval_iteration_trace` | Fetch the full trace for one eval iteration: the complete message history plus expected-vs-actual tool-call analysis. | — |
 | `get_eval_run_steps` | Fetch one row per authored test step for an eval iteration, in order: each step's status (ok / fail / skipped / pending), the reason, and evidence (screenshot/video URLs, widget tool calls). | — |
 | `cancel_eval_run` | Cancel an in-flight eval run. | — |
@@ -123,6 +123,7 @@ beta; they are listed [after the table](#held-tools).
 | `get_session_export` | Read an export's status and counts. Once ready, each read returns fresh part links that work without credentials for about an hour. | — |
 | `summarize_recorded_app_actions` | Count the app actions and client decisions recorded in goal-run sessions. | — |
 | `propose_eval_case` | Turn a Playground chat or goal-run session into a proposed eval case: prompts, replies, capped approvals, app clicks and proposed checks. Save it with `create_eval_case`. | — |
+| `propose_eval_cases` | Turn a settled swarm run, a finished goal run, or up to 20 sessions, into proposed eval cases. A goal's case replays its passing session with the fewest tool calls and expects the goal as the run launched it. Pages after 3 goals (`limit`), 25 seconds or 20,000 characters. | — |
 | `get_capabilities` | Your role, which betas this organization has, your plan's limits, and a `can` block of booleans. Ask this before planning work that authors, launches or publishes — the tool list is the same for every caller and cannot tell you a beta is off. | — |
 | `list_personas` | List the project's reusable synthetic characters — the cast Swarms goals run as. | — |
 | `get_persona` | Get one persona in full, including its behavioural notes. | — |
@@ -146,10 +147,12 @@ beta; they are listed [after the table](#held-tools).
 | `cancel_goal_run` | Stop a running goal run, settling its in-flight and pending sessions. | — |
 | `get_swarm_run` | Get one swarm run: its state, session and grading counts per goal run, and the launch that started it. Counts are final once `settled` is true. | — |
 | `list_swarm_run_sessions` | List the sessions of every goal run in a swarm run, oldest first. The list is complete once the swarm run is settled. | — |
+| `get_tool_errors` | Group the failed tool calls of a swarm run or an eval run by client, server, tool, where the call stopped and its cause, with one example call, the schema the tool advertised and how often the agent recovered. One page of up to 200 sessions; the counts cover that page, and `nextCursor` reads the next. | — |
 | `plan_swarm_run` | Work out what a swarm run launch would start, with nothing launched: each goal's targets, iterations and sessions, any problem that would refuse it, and its funding. | — |
 | `launch_swarm_run` | Launch every goal of a swarm run, of a swarm, or of a list in one call, returning once the first goal starts. Spends credits on every session; requires an idempotency key, so a retry answers with the same launch. | — |
 | `stop_swarm_run` | Stop a swarm run: its launch starts no more goals and every goal run still running stops. Results already collected are kept. | — |
 | `resume_swarm_run` | Start the goals a stopped or interrupted launch did not start, so none starts twice. Spends credits on their sessions. | — |
+| `request_swarm_run_judge` | Grade a swarm run's sessions that have no verdict again, or only the ones named, optionally on another judge. Spends credits on each grade; returns once the grades are queued. | — |
 | `list_swarms` | List swarm containers — the groups goals are authored under, holding their shared execution config. | — |
 | `get_swarm` | Get one swarm container: its name, defaults and fan-out. | — |
 | `create_swarm` | Create a container to author goals under. Runs nothing. | — |

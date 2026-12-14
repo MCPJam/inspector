@@ -143,7 +143,7 @@ function NativeHarnessUpgradeDialog({
       organizationId={organizationId}
       organizationName={upgrade.organizationName}
       teamName={upgrade.teamName}
-      isUpgrading={upgrade.isStarting || upgrade.isLoadingPrices}
+      isUpgrading={upgrade.isLoadingPrices}
       switchCount={harnessSwitch.switchCount}
       isSwitching={harnessSwitch.isSwitching}
       onUpgrade={() => void startUpgrade()}

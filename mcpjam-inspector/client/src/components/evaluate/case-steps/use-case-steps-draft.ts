@@ -30,7 +30,9 @@ import type { EvalCase, EvalSuite } from "@/components/evals/types";
 import { isModelFree } from "@/shared/steps";
 import {
   caseHasOwnAssertion,
+  isNegativeCase,
   isToolCalledWithAssert,
+  modelFreeAssertionBlockReason,
   resolveToolsQuestion,
   UNSET_TOOLS_BLOCK_REASON,
 } from "../simple-case/simple-case-model";
@@ -152,6 +154,12 @@ export function useCaseStepsDraft({
     [draft, suite, capabilities],
   );
 
+  const stepsBlockReason = draft ? getStepsBlockReason(draft.steps) : null;
+  const isNegativeTest =
+    draft !== null && isNegativeCase(draft.steps, draft.toolsChoice);
+  const assertionBlockReason =
+    draft && !stepsBlockReason ? modelFreeAssertionBlockReason(draft) : null;
+
   const saveDraft = async (quiet: boolean): Promise<SaveResult> => {
     if (!draft || readOnly) return { ok: false };
     if (invalidField) {
@@ -159,7 +167,8 @@ export function useCaseStepsDraft({
       return { ok: false };
     }
     const blocked =
-      getStepsBlockReason(draft.steps) ??
+      stepsBlockReason ??
+      assertionBlockReason ??
       (testCaseId === null ? newCaseBlockReason(draft) : null);
     if (blocked) {
       refuseInvalidCaseSave(blocked, quiet);
@@ -168,7 +177,7 @@ export function useCaseStepsDraft({
     if (testCaseId === null) return create(draft, quiet);
     if (!testCase) return { ok: false };
     const payload = buildCaseUpdatePayload(draft, {
-      isNegativeTest: draft.toolsChoice === "noTool",
+      isNegativeTest,
       storedAdvancedConfig: testCase.advancedConfig,
     });
     try {
@@ -208,9 +217,7 @@ export function useCaseStepsDraft({
         models,
         caseId: mintCaseId(),
         requireUniqueTitle: true,
-        ...buildCaseSavePayload(form, {
-          isNegativeTest: form.toolsChoice === "noTool",
-        }),
+        ...buildCaseSavePayload(form, { isNegativeTest }),
       });
       track("eval_test_case_created", {
         location: LOCATION,
@@ -258,6 +265,7 @@ export function useCaseStepsDraft({
     capabilities,
     save,
     saving,
+    assertionBlockReason,
     invalidField,
     setInvalidField,
   };

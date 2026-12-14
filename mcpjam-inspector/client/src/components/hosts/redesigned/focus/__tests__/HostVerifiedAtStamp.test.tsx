@@ -64,20 +64,17 @@ function renderAt(now: number, hostStyle = "cursor") {
 }
 
 describe("HostVerifiedAtStamp", () => {
-  it("prints the verification date while it is fresh", () => {
-    renderAt(CATALOG_VERIFIED_AT + 5 * 24 * 60 * 60 * 1000);
-    expect(screen.getByTestId("host-verified-at-stamp")).toHaveTextContent(
-      "Verified 2026-09-02",
-    );
-  });
-
-  it("swaps the date for the compare matrix's staleness wording past 30 days", () => {
-    renderAt(CATALOG_VERIFIED_AT + 31 * 24 * 60 * 60 * 1000);
-    const stamp = screen.getByTestId("host-verified-at-stamp");
-    expect(stamp).toHaveTextContent("Last checked over 30 days ago");
-    // The exact date stays reachable on hover.
-    expect(stamp).toHaveAttribute("title", "Last checked 2026-09-02");
-  });
+  it.each([5, 31])(
+    "shows the green Verified pill when the date is %i days old",
+    (days) => {
+      renderAt(CATALOG_VERIFIED_AT + days * 24 * 60 * 60 * 1000);
+      const stamp = screen.getByTestId("host-verified-at-stamp");
+      expect(stamp).toHaveTextContent(/^Verified 2026-09-02$/);
+      expect(stamp).toHaveAttribute("title", "Last checked 2026-09-02");
+      expect(stamp).toHaveClass("text-emerald-700", "dark:text-emerald-400");
+      expect(stamp.querySelector("svg.lucide-check")).toBeInTheDocument();
+    },
+  );
 
   it("renders nothing for a catalog host we have never verified", () => {
     renderAt(CATALOG_VERIFIED_AT, "unverified");

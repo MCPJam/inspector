@@ -23,6 +23,68 @@ vi.mock("@/components/ui/json-editor", () => ({
 }));
 
 describe("ToolCallsPayloadInspector", () => {
+  it.each([null, 0])("shows incomplete call evidence with cap %s", (cap) => {
+    const argumentsCopy = { _truncated: true };
+    render(
+      <ToolCallsPayloadInspector
+        expected={[{ toolName: "read", arguments: { path: "notes" } }]}
+        actual={[
+          { toolName: "read", toolCallId: "call-1", arguments: argumentsCopy },
+        ]}
+        traceMessages={[
+          {
+            role: "assistant",
+            content: [
+              {
+                type: "tool-call",
+                toolName: "read",
+                toolCallId: "call-1",
+                input: argumentsCopy,
+                providerOptions: { mcpjam: { inexactArguments: true } },
+              },
+            ],
+          },
+          {
+            role: "tool",
+            content: [
+              {
+                type: "tool-result",
+                toolName: "read",
+                toolCallId: "call-1",
+                output: { type: "json", value: "contents" },
+              },
+            ],
+          },
+        ]}
+        comparisonOptions={{ argumentMatching: "exact", maxExtraToolCalls: cap }}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", {
+        name: /1 read Couldn’t verify the expected arguments/,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("list", { name: "Tool call list" })).getAllByRole(
+        "button",
+      ),
+    ).toHaveLength(1);
+    expect(
+      screen.getByRole("region", { name: "Expected arguments" }),
+    ).toHaveTextContent('{"path":"notes"}');
+    expect(
+      screen.getByRole("region", { name: "Observed arguments" }),
+    ).toHaveTextContent(JSON.stringify(argumentsCopy));
+    expect(screen.getByRole("region", { name: "Tool result" })).toHaveTextContent(
+      "contents",
+    );
+    const capWarning = screen.queryByText(
+      /The iteration exceeded the allowed number of extra calls/,
+    );
+    expect(capWarning !== null).toBe(cap === 0);
+  });
+
   it("joins duplicate-name outputs by stored call identity", () => {
     render(
       <ToolCallsPayloadInspector
@@ -73,34 +135,18 @@ describe("ToolCallsPayloadInspector", () => {
       />,
     );
 
-    const cards = screen.getAllByTestId("tool-call-payload-card");
-    expect(cards).toHaveLength(2);
-    const rail = within(cards[0]).getByRole("tablist", { name: "Evidence for call 1" });
-    expect(rail.parentElement).toHaveClass("sm:grid", "sm:grid-cols-[minmax(105px,.38fr)_minmax(0,1fr)]");
-    expect(rail).not.toHaveClass("sm:w-56");
-    expect(within(cards[0]).getByTestId("json-editor")).toHaveAttribute(
-      "data-line-numbers",
-      "true",
-    );
-    expect(within(cards[0]).getByTestId("json-editor")).toHaveAttribute(
-      "data-collapsible",
-      "false",
-    );
-
-    expect(within(cards[0]).getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-      "Expected arguments ",
-      "Actual arguments ",
-      "Tool result ",
-    ]);
-    expect(within(cards[0]).getAllByRole("tab")[0]).toHaveClass("h-8", "flex-none");
-    fireEvent.mouseDown(within(cards[0]).getByRole("tab", { name: "Expected arguments" }));
-    expect(within(cards[0]).getByText("Expected arguments · read")).toBeInTheDocument();
-    expect(within(cards[0]).getByTestId("json-editor")).toHaveAttribute(
-      "data-line-numbers",
-      "true",
-    );
-    fireEvent.mouseDown(within(cards[0]).getByRole("tab", { name: "Tool result" }));
-    const outputPane = within(cards[0]).getByTestId("tool-call-output-pane");
+    const card = screen.getByTestId("tool-call-payload-card");
+    expect(within(card).getByText("Expected arguments")).toBeInTheDocument();
+    expect(within(card).getByText("Observed arguments")).toBeInTheDocument();
+    const editors = within(card).getAllByTestId("json-editor");
+    expect(editors).toHaveLength(3);
+    expect(editors[0]).toHaveTextContent('{"expected":"first"}');
+    expect(editors[1]).toHaveTextContent('{"notOutput":"first args"}');
+    for (const editor of editors) {
+      expect(editor).toHaveAttribute("data-line-numbers", "true");
+      expect(editor).toHaveAttribute("data-collapsible", "false");
+    }
+    const outputPane = within(card).getByTestId("tool-call-output-pane");
     expect(within(outputPane).getAllByTestId("json-editor")).toHaveLength(1);
     expect(within(outputPane).getByTestId("json-editor")).toHaveAttribute(
       "data-line-numbers",
@@ -123,8 +169,8 @@ describe("ToolCallsPayloadInspector", () => {
     expect(within(outputPane).getAllByTestId("json-editor")).toHaveLength(1);
     expect(within(outputPane).getByTestId("json-editor")).toHaveTextContent('"type":"tool-result"');
 
-    fireEvent.mouseDown(within(cards[1]).getByRole("tab", { name: "Tool result" }));
-    const secondOutputPane = within(cards[1]).getByTestId("tool-call-output-pane");
+    fireEvent.click(screen.getByRole("button", { name: /^2 read/ }));
+    const secondOutputPane = screen.getByTestId("tool-call-output-pane");
     expect(within(secondOutputPane).getByRole("button", { name: "Full payload" }))
       .toHaveAttribute("aria-pressed", "false");
     expect(within(secondOutputPane).getByTestId("json-editor")).toHaveTextContent(
@@ -161,7 +207,6 @@ describe("ToolCallsPayloadInspector", () => {
     );
 
     const card = screen.getByTestId("tool-call-payload-card");
-    fireEvent.mouseDown(within(card).getByRole("tab", { name: "Tool result" }));
     const outputPane = within(card).getByTestId("tool-call-output-pane");
     const fullRecord = within(outputPane).getByRole("button", { name: "Full payload" });
     const editor = within(outputPane).getByTestId("json-editor");
@@ -202,8 +247,33 @@ describe("ToolCallsPayloadInspector", () => {
     );
 
     const card = screen.getByTestId("tool-call-payload-card");
-    fireEvent.mouseDown(within(card).getByRole("tab", { name: "Tool result" }));
     expect(within(card).getByTestId("tool-call-output-pane")).toHaveTextContent("ordinal output");
+  });
+
+  it("does not reuse a trace call already matched by ID for an ID-less row", () => {
+    render(
+      <ToolCallsPayloadInspector
+        expected={[]}
+        actual={[
+          { toolName: "read", arguments: { file: "second" }, toolCallId: "second" },
+          { toolName: "read", arguments: { file: "first" } },
+        ]}
+        traceMessages={[
+          { role: "assistant", content: [
+            { type: "tool-call", toolName: "read", input: { file: "first" } },
+            { type: "tool-call", toolName: "read", toolCallId: "second", input: { file: "second" } },
+          ] },
+          { role: "tool", content: [
+            { type: "tool-result", toolCallId: "second", output: "second output" },
+          ] },
+        ]}
+      />,
+    );
+
+    expect(screen.getByTestId("tool-call-output-pane")).toHaveTextContent("second output");
+    fireEvent.click(screen.getByRole("button", { name: /^2 read/ }));
+    expect(screen.getByTestId("tool-call-output-pane")).toHaveTextContent("No output recorded");
+    expect(screen.getByRole("region", { name: "Observed arguments" })).toHaveTextContent('{"file":"first"}');
   });
 
   it("shows missing output rather than reusing actual-call arguments", () => {
@@ -230,14 +300,11 @@ describe("ToolCallsPayloadInspector", () => {
     );
 
     const card = screen.getByTestId("tool-call-payload-card");
-    fireEvent.mouseDown(within(card).getByRole("tab", { name: "Tool result" }));
     const outputPane = within(card).getByTestId("tool-call-output-pane");
     expect(within(outputPane).getByText("No output recorded for this call.")).toBeInTheDocument();
     expect(within(outputPane).queryByTestId("json-editor")).toBeNull();
     expect(within(outputPane).queryByRole("button", { name: "Full payload" })).toBeNull();
-    expect(screen.getByTestId("tool-call-payload-summary")).toHaveTextContent(
-      "Execution status unavailable",
-    );
+    expect(card).toHaveTextContent("Execution status unavailable");
   });
 
   it("keeps error and failed result payloads visible", () => {
@@ -282,10 +349,7 @@ describe("ToolCallsPayloadInspector", () => {
     );
 
     const card = screen.getByTestId("tool-call-payload-card");
-    expect(screen.getByTestId("tool-call-payload-summary")).toHaveTextContent(
-      "Execution failed",
-    );
-    fireEvent.mouseDown(within(card).getByRole("tab", { name: "Tool result" }));
+    expect(card).toHaveTextContent("Execution failed");
     const outputPane = within(card).getByTestId("tool-call-output-pane");
     const fullRecord = within(outputPane).getByRole("button", { name: "Full payload" });
     const editor = within(outputPane).getByTestId("json-editor");
@@ -294,36 +358,106 @@ describe("ToolCallsPayloadInspector", () => {
     expect(editor).toHaveTextContent("stored server error");
   });
 
-  it("shows expected and actual names and makes an unrecorded expected call explicit", () => {
+  it("marks only the mismatching duplicate call red even when execution succeeds", () => {
     render(
       <ToolCallsPayloadInspector
         expected={[
-          { toolName: "expected-search", arguments: { query: "one" } },
-          { toolName: "expected-repeat", arguments: { query: "two" } },
+          { toolName: "echo", arguments: { query: "one" } },
+          { toolName: "echo", arguments: { query: "two" } },
         ]}
-        actual={[{ toolName: "actual-search", arguments: { query: "wrong" }, toolCallId: "actual-1" }]}
+        actual={[
+          { toolName: "echo", arguments: { query: "wrong" }, toolCallId: "bad" },
+          { toolName: "echo", arguments: { query: "one" }, toolCallId: "good" },
+        ]}
         traceMessages={[
-          { role: "assistant", content: [{ type: "tool-call", toolCallId: "actual-1", toolName: "actual-search", input: { query: "wrong" } }] },
-          { role: "tool", content: [{ type: "tool-result", toolCallId: "actual-1", output: { ok: true } }] },
+          { role: "tool", content: [{ type: "tool-result", toolCallId: "bad", output: { ok: true } }] },
         ]}
-        argumentCheckPassed={false}
       />,
     );
 
-    const cards = screen.getAllByTestId("tool-call-payload-card");
-    expect(cards).toHaveLength(2);
-    expect(within(cards[0]).getByText("expected-search → actual-search")).toBeInTheDocument();
-    expect(screen.getAllByTestId("tool-call-payload-summary")).toHaveLength(1);
-    expect(screen.getByTestId("tool-call-payload-summary")).toHaveTextContent("Execution status unavailable");
-    expect(screen.getByLabelText("Overall argument check: Failed")).toBeInTheDocument();
-    expect(screen.getByTestId("tool-call-payload-summary")).toHaveTextContent("Mismatch");
-    expect(within(cards[0]).getByText("Execution succeeded")).toBeInTheDocument();
-    expect(within(cards[0]).queryByText("Mismatch")).toBeNull();
-    fireEvent.mouseDown(within(cards[0]).getByRole("tab", { name: "Expected arguments" }));
-    expect(within(cards[0]).getByText("Expected arguments · expected-search")).toBeInTheDocument();
-    expect(within(cards[1]).queryByText("Failed")).toBeNull();
-    fireEvent.mouseDown(within(cards[1]).getByRole("tab", { name: "Expected arguments" }));
-    expect(within(cards[1]).getByText("Expected arguments · expected-repeat")).toBeInTheDocument();
+    const failing = screen.getByRole("button", { name: /^1 echo Arguments didn’t match/ });
+    const passing = screen.getByRole("button", { name: "2 echo Matched expectation" });
+    expect(failing.firstElementChild).toHaveClass("bg-destructive");
+    expect(passing.firstElementChild).toHaveClass("bg-success");
+    expect(failing).toHaveAttribute("aria-pressed", "true");
+    const card = screen.getByTestId("tool-call-payload-card");
+    expect(within(card).getByText("Execution succeeded")).toBeInTheDocument();
+    expect(within(card).getByText("Arguments didn’t match the expectation.")).toBeInTheDocument();
+    expect(within(card).getAllByTestId("json-editor")[0]).toHaveTextContent('{"query":"two"}');
+    fireEvent.click(passing);
+    expect(screen.getByTestId("tool-call-payload-card")).not.toHaveTextContent("Arguments didn’t match");
+  });
+
+  it("keeps only recorded calls in the list when comparison is off", () => {
+    const echo = { toolName: "echo", arguments: { message: "expected" } };
+    render(
+      <ToolCallsPayloadInspector
+        expected={[echo]}
+        actual={[echo]}
+        traceMessages={[]}
+        comparisonOptions={null}
+      />,
+    );
+
+    expect(within(screen.getByRole("list", { name: "Tool call list" })).getAllByRole("button")).toHaveLength(1);
+    expect(screen.queryByText("Expected call was not recorded.")).not.toBeInTheDocument();
+  });
+
+  it("shows the arguments used to find a mismatch when the trace request differs", () => {
+    render(
+      <ToolCallsPayloadInspector
+        expected={[{ toolName: "echo", arguments: { message: "ready" } }]}
+        actual={[{ toolName: "echo", arguments: { message: "late" }, toolCallId: "call-1" }]}
+        traceMessages={[
+          { role: "assistant", content: [
+            { type: "tool-call", toolName: "echo", toolCallId: "call-1", input: { message: "ready" } },
+          ] },
+        ]}
+      />,
+    );
+
+    expect(screen.getByText("Arguments didn’t match the expectation.")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Observed arguments" })).toHaveTextContent('{"message":"late"}');
+  });
+
+  it.each([
+    { kind: "string", args: "recorded input" },
+    { kind: "array", args: ["recorded input"] },
+    { kind: "empty string", args: "" },
+  ])("reports an exact mismatch for a recorded $kind", ({ args }) => {
+    render(
+      <ToolCallsPayloadInspector
+        expected={[{ toolName: "echo", arguments: {} }]}
+        actual={[{ toolName: "echo", arguments: args }]}
+        traceMessages={[]}
+        comparisonOptions={{ argumentMatching: "exact" }}
+      />,
+    );
+
+    expect(
+      screen.getByText("Arguments didn’t match the expectation."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "Observed arguments" }),
+    ).toHaveTextContent(JSON.stringify(args));
+  });
+
+  it.each([
+    { kind: "string", args: "abc" },
+    { kind: "array", args: [1, 2, 3] },
+  ])("does not match a named argument against a $kind property", ({ args }) => {
+    render(
+      <ToolCallsPayloadInspector
+        expected={[{ toolName: "echo", arguments: { length: 3 } }]}
+        actual={[{ toolName: "echo", arguments: args }]}
+        traceMessages={[]}
+        comparisonOptions={{ argumentMatching: "partial" }}
+      />,
+    );
+
+    expect(
+      screen.getByText("Arguments didn’t match the expectation."),
+    ).toBeInTheDocument();
   });
 
   it("shows extra actual calls without an expectation", () => {
@@ -341,12 +475,175 @@ describe("ToolCallsPayloadInspector", () => {
       />,
     );
 
-    const cards = screen.getAllByTestId("tool-call-payload-card");
-    expect(cards).toHaveLength(2);
-    expect(within(cards[1]).getByText("search")).toBeInTheDocument();
-    fireEvent.mouseDown(within(cards[1]).getByRole("tab", { name: "Expected arguments" }));
-    expect(within(cards[1]).getByText("Expected arguments · No expectation")).toBeInTheDocument();
-    expect(within(cards[1]).getByText("No expectation recorded for this call.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "2 search" }));
+    expect(screen.getByTestId("tool-call-payload-card")).toHaveTextContent(
+      "No expectation recorded for this call.",
+    );
+  });
+
+  it.each([
+    {
+      label: "an exempt skill call in a negative test",
+      origin: "builtin",
+      comparisonOptions: { isNegativeTest: true },
+      status: "Execution succeeded",
+      color: "bg-success",
+    },
+    {
+      label: "an exempt skill call with no extras allowed",
+      origin: "builtin",
+      comparisonOptions: { maxExtraToolCalls: 0 },
+      status: "Execution succeeded",
+      color: "bg-success",
+    },
+    {
+      label: "an MCP tool named loadSkill",
+      origin: "mcp",
+      comparisonOptions: { maxExtraToolCalls: 0 },
+      status: "The iteration exceeded the allowed number of extra calls.",
+      color: "bg-destructive",
+    },
+    {
+      label: "a tool with no recorded origin",
+      origin: undefined,
+      comparisonOptions: { maxExtraToolCalls: 0 },
+      status: "Execution succeeded",
+      color: "bg-success",
+    },
+  ] as const)(
+    "uses the recorded origin for $label",
+    ({ origin, comparisonOptions, status, color }) => {
+      render(
+        <ToolCallsPayloadInspector
+          expected={[]}
+          actual={[{ toolName: "loadSkill", arguments: {}, toolCallId: "skill" }]}
+          traceMessages={[
+            {
+              role: "tool",
+              content: [
+                { type: "tool-result", toolCallId: "skill", output: { ok: true } },
+              ],
+            },
+          ]}
+          traceSpans={[
+            {
+              id: "skill-span",
+              name: "loadSkill",
+              category: "tool",
+              startMs: 0,
+              endMs: 1,
+              toolCallId: "skill",
+              toolName: "loadSkill",
+              toolOrigin: origin,
+            },
+          ]}
+          comparisonOptions={comparisonOptions}
+        />,
+      );
+
+      const row = screen.getByRole("button", { name: `1 loadSkill ${status}` });
+      expect(row.firstElementChild).toHaveClass(color);
+    },
+  );
+
+  it("compares an account-aliased loadSkill alongside the built-in loadSkill", () => {
+    render(
+      <ToolCallsPayloadInspector
+        expected={[{ toolName: "echo", arguments: { message: "expected" } }]}
+        actual={[
+          { toolName: "loadSkill", arguments: {}, toolCallId: "builtin-call" },
+          { toolName: "loadSkill", arguments: {}, toolCallId: "account-call" },
+          { toolName: "echo", arguments: { message: "observed" } },
+        ]}
+        traceMessages={[]}
+        traceSpans={[
+          {
+            id: "builtin-span",
+            name: "loadSkill",
+            category: "tool",
+            startMs: 0,
+            endMs: 1,
+            toolCallId: "builtin-call",
+            toolName: "loadSkill",
+            toolOrigin: "builtin",
+          },
+          {
+            id: "account-span",
+            name: "fixture_loadSkill",
+            category: "tool",
+            startMs: 0,
+            endMs: 1,
+            toolCallId: "account-call",
+            toolName: "fixture_loadSkill",
+            toolOrigin: "mcp",
+          },
+        ]}
+        comparisonOptions={{ toolCallOrder: "ignore", maxExtraToolCalls: 0 }}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", {
+        name: "2 loadSkill The iteration exceeded the allowed number of extra calls.",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "3 echo Arguments didn’t match the expectation.",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "1 loadSkill" })).toBeInTheDocument();
+  });
+
+  it("compares an explicitly expected skill call after skipping an exempt one", () => {
+    const expectedCalls = [
+      { toolName: "loadSkill", arguments: { name: "pdf" } },
+      { toolName: "echo", arguments: { message: "hello" } },
+    ];
+    render(
+      <ToolCallsPayloadInspector
+        expected={expectedCalls}
+        actual={[{ toolName: "listSkillFiles", arguments: {} }, ...expectedCalls]}
+        traceMessages={[]}
+        traceSpans={[
+          {
+            id: "list-skill-files",
+            name: "listSkillFiles",
+            category: "tool",
+            startMs: 0,
+            endMs: 1,
+            toolName: "listSkillFiles",
+            toolOrigin: "builtin",
+          },
+        ]}
+        comparisonOptions={{ toolCallOrder: "strict", maxExtraToolCalls: 0 }}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "1 listSkillFiles" })).toBeInTheDocument();
+    for (const name of ["2 loadSkill", "3 echo"]) {
+      expect(
+        screen.getByRole("button", { name: `${name} Matched expectation` })
+          .firstElementChild,
+      ).toHaveClass("bg-success");
+    }
+  });
+
+  it.each([
+    { mode: "exact" as const, color: "bg-destructive" },
+    { mode: "partial" as const, color: "bg-success" },
+    { mode: "ignore" as const, color: "bg-success" },
+  ])("uses $mode argument matching for the dot", ({ mode, color }) => {
+    render(
+      <ToolCallsPayloadInspector
+        expected={[{ toolName: "echo", arguments: {} }]}
+        actual={[{ toolName: "echo", arguments: { message: "extra" } }]}
+        traceMessages={[]}
+        comparisonOptions={{ argumentMatching: mode }}
+      />,
+    );
+    const row = screen.getByRole("button", { name: /^1 echo/ });
+    expect(row.firstElementChild).toHaveClass(color);
   });
 
   it("keeps retries paired and preserves unmatched expected calls", () => {
@@ -373,13 +670,11 @@ describe("ToolCallsPayloadInspector", () => {
       />,
     );
 
-    const cards = screen.getAllByTestId("tool-call-payload-card");
-    expect(cards).toHaveLength(4);
-    expect(cards[0]).toHaveAttribute("aria-label", "Call 1: expected foo, actual foo");
-    expect(cards[1]).toHaveAttribute("aria-label", "Call 2: expected foo, actual foo");
-    expect(cards[2]).toHaveAttribute("aria-label", "Call 3: expected bar, actual bar");
-    expect(cards[3]).toHaveAttribute("aria-label", "Call 4: expected baz, actual Not recorded");
-    expect(within(cards[3]).getByText("Expected call was not recorded.")).toBeInTheDocument();
+    expect(screen.getByTestId("tool-call-payload-card")).toHaveAttribute("aria-label", "Call 1: expected foo, actual foo");
+    fireEvent.click(screen.getByRole("button", { name: /^2 foo/ }));
+    expect(screen.getByTestId("tool-call-payload-card")).toHaveAttribute("aria-label", "Call 2: expected foo, actual foo");
+    fireEvent.click(screen.getByRole("button", { name: /^4 baz/ }));
+    expect(screen.getByTestId("tool-call-payload-card")).toHaveTextContent("Expected call was not recorded.");
   });
 
   it("does not reuse an expectation for an unmatched actual retry", () => {
@@ -395,24 +690,9 @@ describe("ToolCallsPayloadInspector", () => {
       />,
     );
 
-    const cards = screen.getAllByTestId("tool-call-payload-card");
-    expect(cards).toHaveLength(3);
-    expect(cards[0]).toHaveAttribute("aria-label", "Call 1: expected foo, actual foo");
-    expect(cards[1]).toHaveAttribute("aria-label", "Call 2: expected No expectation, actual bar");
-    expect(cards[2]).toHaveAttribute("aria-label", "Call 3: expected No expectation, actual bar");
-  });
-
-  it("wraps the evidence tab strip on narrow screens instead of requiring horizontal scroll", () => {
-    render(
-      <ToolCallsPayloadInspector
-        expected={[{ toolName: "echo", arguments: { message: "orbit-ready" } }]}
-        actual={[{ toolName: "echo", arguments: { message: "orbit-ready" }, toolCallId: "call-1" }]}
-        traceMessages={[]}
-      />,
-    );
-
-    const tablist = screen.getByRole("tablist", { name: "Evidence for call 1" });
-    expect(tablist).toHaveClass("flex-wrap", "w-full");
-    expect(tablist).not.toHaveClass("overflow-x-auto");
+    fireEvent.click(screen.getByRole("button", { name: /^2 bar/ }));
+    expect(screen.getByTestId("tool-call-payload-card")).toHaveAttribute("aria-label", "Call 2: expected No expectation, actual bar");
+    fireEvent.click(screen.getByRole("button", { name: /^3 bar/ }));
+    expect(screen.getByTestId("tool-call-payload-card")).toHaveAttribute("aria-label", "Call 3: expected No expectation, actual bar");
   });
 });
