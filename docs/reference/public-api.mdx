@@ -251,10 +251,12 @@ Spend and credit refusals on `/api/v1` use the canonical `{ code, message, detai
   (`buy_credits`, `upgrade_plan`, `ask_admin`, `contact_support`, or `wait`
   for `holds_committed` with `recovery.resetAt` 15 seconds ahead).
   `Retry-After` is omitted on `/api/v1` `403` responses (for
-  `holds_committed`, wait until `recovery.resetAt`). Eval runs that fail
-  before starting with `platform_fee_required` are skipped by both explicit
-  `idempotencyKey` and 30-second keyless dedupe lookup, so retrying with the
-  same key after funding starts a fresh run (`deduped` omitted).
+  `holds_committed`, wait until `recovery.resetAt`). Most unfundable launches
+  are refused before a run exists; the `platform_fee_required` runs skipped by
+  both explicit `idempotencyKey` and 30-second keyless dedupe lookup come from
+  the precreate backstop (when a run row was created before the fee charge
+  failed and rolled back its iterations), so retrying with the same key after
+  funding starts a fresh run (`deduped` omitted).
 
 Hosted model and stream endpoints (outside `/api/v1`, and the only endpoints
 guests can hit) use a separate `429` envelope. See
@@ -334,7 +336,7 @@ project membership. Archiving needs project admin and is revisioned: pass the
 | `GET .../eval-runs/{runId}/iterations` | Per-iteration results: tool calls, token usage, latency (paginated) |
 | `GET .../eval-runs/{runId}/iterations/{iterationId}/trace` | Full trace: messages + expected-vs-actual analysis |
 | `GET .../eval-runs/{runId}/rerun-preview` | Preview which cases and trial reasons (`failed`, `evaluator_error`, `timed_out`, `execution_failed`, `setup_failed`, `pending`) qualify for `/rerun`, plus excluded counts |
-| `POST .../eval-runs/{runId}/rerun` | Replay a finished run's saved snapshot narrowed to cases with a trial that did not complete and pass (`failed`, `evaluator_error`, `timed_out`, `execution_failed`, `setup_failed`, `pending`); excludes `cancelled`/`skipped` trials and snapshot cases with no trial rows (responds `202`) |
+| `POST .../eval-runs/{runId}/rerun` | Replay a finished run's saved snapshot narrowed to cases with a trial that did not complete and pass (`failed`, `evaluator_error`, `timed_out`, `execution_failed`, `setup_failed`, `pending`); excludes `cancelled`/`skipped` trials (including unstarted trials cancelled by a mid-run fee refund) and snapshot cases with no trial rows (responds `202`) |
 | `GET .../eval-suites/{suiteId}/runs` | Recent runs for a suite, newest first |
 
 **Eval result ingestion** (`/projects/{projectId}/eval-ingest/...`): how `@mcpjam/sdk` saves results from eval runs executed outside the platform (local dev, CI). The `{projectId}` segment accepts the literal `default` for the key org's Default project. Most users never call these directly; set `MCPJAM_API_KEY` and the [SDK reporter](/sdk/concepts/saving-results) does:

@@ -137,7 +137,7 @@ const test = new OAuthConformanceTest({
 
 ### Post-flow conformance checks (`oauthConformanceChecks`)
 
-When enabled, the full scored set of post-flow OAuth conformance checks runs. All required checks count toward the run's score and verdict by default; checks that do not apply to the server, auth mode, or protocol version are reported as `skipped` (`skipReason: "not-applicable"`):
+When enabled, the full scored set of post-flow OAuth conformance checks runs. All required checks count toward the run's score and verdict by default; checks that do not apply to the server, auth mode (for `client_credentials`: `oauth_authorization_response_single_code`, `oauth_authorization_response_single_state`, `oauth_iss_advertised_when_sent`, `oauth_invalid_authorize_redirect`, `oauth_invalid_redirect`, and `oauth_refresh_token_rotation`), or protocol version are reported as `skipped` (`skipReason: "not-applicable"`):
 
 - **HTTPS URLs**: `oauth_resource_urls_https` (MCP server URL, Protected Resource Metadata URL, and advertised `resource` use HTTPS; graded even if sign-in fails later; OAuth 2.1 §1.5 exempts only loopback client redirect URIs, not `http://localhost` server or metadata URLs) and `oauth_as_endpoints_https` (authorization server metadata URL and advertised endpoints use HTTPS).
 - **Authorization server metadata**: `oauth_as_metadata_status` (HTTP 200), `oauth_as_metadata_json_object` (JSON object), `oauth_as_metadata_content_type` (`application/json`), `oauth_as_metadata_issuer_match` (exact `issuer` match), and `oauth_iss_advertised_when_sent` (when the authorization response carries `iss`, metadata sets `authorization_response_iss_parameter_supported: true`, from `2026-07-28`).
@@ -215,7 +215,7 @@ for (const flow of result.results) {
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `step` | `string` | Step identifier (e.g. `"discovery"`, `"token_request"`, `"verify_list_tools"`) |
+| `step` | `string` | Step or conformance check identifier (e.g. `"discovery"`, `"token_request"`, `"verify_list_tools"`, or a post-flow check id such as `"oauth_resource_urls_https"`) |
 | `title` | `string` | Human-readable step name |
 | `summary` | `string` | Short result summary |
 | `status` | `"passed" \| "failed" \| "skipped"` | Step outcome |
