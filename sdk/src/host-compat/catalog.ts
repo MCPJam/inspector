@@ -145,6 +145,7 @@ export function hydrateHostCompatCatalog(
   catalog: HostCompatCatalog
 ): HostCompatCatalog {
   return {
+    ...catalog,
     hostsById: Object.fromEntries(
       Object.entries(catalog.hostsById).map(([id, host]) => [
         id,
