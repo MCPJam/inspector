@@ -111,7 +111,7 @@ export function useSandboxView(admission?: SandboxViewAdmission) {
       const timeout = () => {
         if (!active || owned.disposed || !owned.recovering) return;
         report?.("timeout");
-        close("The permission check timed out.");
+        close("This app took too long to respond.");
       };
       owned.expiryTimer = setTimeout(timeout, 15_000);
       owned.pending = owned.prepare({ ...owned.request, admissionId: prior.admissionId, recover: true }, owned.controller.signal);
@@ -131,7 +131,7 @@ export function useSandboxView(admission?: SandboxViewAdmission) {
         if (!active || owned.disposed) return;
         const denied = error instanceof SandboxViewAdmissionError && !error.retryable;
         report?.(denied ? "denied" : "unavailable");
-        close(denied ? "This app couldn’t stay open." : "Could not check permission.");
+        close("This app couldn’t stay open.");
       });
     };
     const checkExpiry = () => {

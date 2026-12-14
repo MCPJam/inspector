@@ -104,17 +104,22 @@ describe("admitted sandbox lifecycle", () => {
     expect(dismiss).toHaveBeenCalledOnce();
   });
 
-  it.each(["timeout", "denied"])("closes on %s and offers a fresh attempt", async reason => {
+  it.each(["timeout", "denied", "unavailable"])("closes on %s and offers a fresh attempt", async reason => {
     vi.useFakeTimers();
     const {prepare, admission} = setup();
     const retry = vi.fn();
     prepare.mockResolvedValueOnce({...first, recoverable:true, expiresAt: Date.now()+500});
     if (reason === "timeout") prepare.mockReturnValueOnce(deferred<PreparedSandboxView>().promise);
-    else prepare.mockRejectedValueOnce(new SandboxViewAdmissionError(false,403));
+    else prepare.mockRejectedValueOnce(reason === "denied"
+      ? new SandboxViewAdmissionError(false, 403)
+      : new SandboxViewAdmissionError(true, 503));
     const {container} = render(<SandboxedIframe html="app" viewAdmission={admission} onRetryAdmission={retry} onMessage={() => {}} />);
     await act(async () => {});
     await act(async () => { await vi.advanceTimersByTimeAsync(15500); });
     expect(container.querySelector("iframe")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toContain(
+      reason === "timeout" ? "This app took too long to respond." : "This app couldn’t stay open.",
+    );
     screen.getByRole("button", {name:"Try again"}).click();
     expect(retry).toHaveBeenCalledOnce();
   });
