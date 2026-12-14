@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkPluginLaunch } from "../launch-guards.js";
 
 const posixOnly = process.platform === "win32" ? it.skip : it;
@@ -150,6 +150,36 @@ describe("checkPluginLaunch", () => {
           { remote: false, declaredCommand: "path-key-runtime" },
         ),
       ).toBeNull();
+    },
+  );
+
+  // cross-spawn's `which` treats an empty PATH or PATHEXT as unset.
+  it.skipIf(process.platform !== "win32")(
+    "searches this process's PATH and PATHEXT when the server's are empty",
+    async () => {
+      const shims = path.join(base, "shims");
+      await mkdir(shims);
+      await writeFile(
+        path.join(shims, "empty-path-runtime.cmd"),
+        "@echo off\r\n",
+      );
+      vi.stubEnv("PATH", shims);
+      vi.stubEnv("PATHEXT", "");
+      try {
+        expect(
+          await checkPluginLaunch(
+            {
+              command: "empty-path-runtime",
+              env: { Path: "" },
+              workingDirectory: root,
+            },
+            { root, dataDir },
+            { remote: false, declaredCommand: "empty-path-runtime" },
+          ),
+        ).toBeNull();
+      } finally {
+        vi.unstubAllEnvs();
+      }
     },
   );
 

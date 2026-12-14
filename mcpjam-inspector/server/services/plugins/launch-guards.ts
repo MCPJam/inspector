@@ -108,8 +108,10 @@ export async function checkPluginLaunch(
         .reverse()
         .find((key) => key.toUpperCase() === "PATH")
     : "PATH";
+  const declaredPath = pathKey === undefined ? undefined : launch.env[pathKey];
+  // `which` treats an empty PATH as unset and searches this process's PATH.
   const searchPath =
-    (pathKey === undefined ? undefined : launch.env[pathKey]) ??
+    (windows && declaredPath === "" ? undefined : declaredPath) ??
     process.env.PATH;
   if (searchPath === undefined) return null;
   let dirs = searchPath.split(path.delimiter);
@@ -124,7 +126,7 @@ export async function checkPluginLaunch(
       real,
       ...dirs.map((dir) => (/^".*"$/.test(dir) ? dir.slice(1, -1) : dir)),
     ];
-    const suffixes = (process.env.PATHEXT ?? ".EXE;.CMD;.BAT;.COM").split(";");
+    const suffixes = (process.env.PATHEXT || ".EXE;.CMD;.BAT;.COM").split(";");
     names = [...suffixes.map((suffix) => command + suffix), command];
   }
   for (const dir of dirs) {
