@@ -26,7 +26,6 @@ import { claudeWebPageModule } from "../../utils/harness/real-ui/claude-web.js";
 import type { PageDriver } from "../../utils/harness/real-ui/page-driver.js";
 import { RealUiError, type RealUiPageModule } from "../../utils/harness/real-ui/page-module.js";
 import { createPlaywrightDriver } from "../../utils/harness/real-ui/playwright-driver.js";
-import { configuredInspectorPublicUrl } from "../../utils/inspector-public-url.js";
 import { logger } from "../../utils/logger.js";
 import { webClientsEnabledFor } from "./endpoint-auth.js";
 import {
@@ -42,6 +41,7 @@ import {
   localWebClientProfileDir,
   releaseLocalProfile,
 } from "./local-web-client-environment.js";
+import { webClientsRelay, type WebClientsRelay } from "./public-origin.js";
 
 export type LocalSignInState = "checking" | "signed_in" | "signed_out" | "in_use" | "browser_missing";
 export type LocalBrowserState = { state: "ready" | "installing" | "missing" | "failed"; percent?: number };
@@ -66,7 +66,8 @@ export type LocalSignInDeps = {
   openWindow?: (options: { profileDir: string; url: string }) => Promise<SignInWindow>;
   raiseWindow?: (options: { profileDir: string; url: string; executablePath: string }) => Promise<void>;
   browserState?: () => Promise<LocalBrowserState>;
-  relayState?: () => Promise<LocalRelayState>;
+  /** The relay's state, opening it with the member's bearer when it isn't up. */
+  relayState?: (bearer: string | undefined) => Promise<LocalRelayState>;
   now?: () => number;
 };
 
@@ -84,15 +85,30 @@ export async function localBrowserState(): Promise<LocalBrowserState> {
 }
 
 /**
- * Until the relay lands, a vendor's app reaches this Inspector only through
- * the person's own tunnel, so a configured public URL is the whole answer.
+ * Whether the vendor's app can reach this Inspector through MCPJam's relay.
+ * A status check opens the tunnel when it isn't up, so it is usually ready
+ * before the first send. A tunnel another copy of this install holds reads
+ * as unreachable; a send then says to close that copy.
  */
-export async function localRelayState(env: NodeJS.ProcessEnv = process.env): Promise<LocalRelayState> {
-  return configuredInspectorPublicUrl(env) ? "ready" : "unreachable";
+export function localRelayState(relay: WebClientsRelay = webClientsRelay) {
+  const local = (state: ReturnType<WebClientsRelay["state"]>): LocalRelayState =>
+    state === "replaced" ? "unreachable" : state;
+  return async (bearer: string | undefined): Promise<LocalRelayState> => {
+    const state = relay.state();
+    if (state === "ready" || state === "replaced" || relay.origin()) return local(state);
+    relay.ensureOrigin(bearer).catch((error: unknown) => {
+      logger.warn("[web-clients] the relay tunnel could not open", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    });
+    return local(relay.state());
+  };
 }
 
+const bearerOf = (c: Context) => /^Bearer\s+(\S+)/i.exec(c.req.header("authorization") ?? "")?.[1];
+
 async function memberFlagOn(c: Context): Promise<boolean> {
-  const token = /^Bearer\s+(\S+)/i.exec(c.req.header("authorization") ?? "")?.[1];
+  const token = bearerOf(c);
   const identity = token ? await verifiedFlagSubject(token) : undefined;
   return webClientsEnabledFor(identity?.kind === "id" ? identity.distinctId : undefined);
 }
@@ -123,7 +139,7 @@ export function createLocalSignInRoutes(deps: LocalSignInDeps = {}): Hono {
   const openWindow = deps.openWindow ?? openSignInWindow;
   const raiseWindow = deps.raiseWindow ?? raiseSignInWindow;
   const browserState = deps.browserState ?? localBrowserState;
-  const relayState = deps.relayState ?? (() => localRelayState());
+  const relayState = deps.relayState ?? localRelayState();
   const now = deps.now ?? Date.now;
 
   const checked = new Map<WebClientVendor, CheckResult & { at: number }>();
@@ -165,8 +181,8 @@ export function createLocalSignInRoutes(deps: LocalSignInDeps = {}): Hono {
     return started;
   }
 
-  async function statusOf(vendor: WebClientVendor, wait: boolean): Promise<LocalWebClientStatus> {
-    const [browser, relay] = await Promise.all([browserState(), relayState()]);
+  async function statusOf(vendor: WebClientVendor, wait: boolean, bearer: string | undefined): Promise<LocalWebClientStatus> {
+    const [browser, relay] = await Promise.all([browserState(), relayState(bearer)]);
     const base = { browser, relay };
     if (browser.state !== "ready") return { ...base, signIn: "browser_missing" };
     if (windows.has(vendor)) return { ...base, signIn: "in_use" };
@@ -216,7 +232,7 @@ export function createLocalSignInRoutes(deps: LocalSignInDeps = {}): Hono {
     const vendor = vendorOf(c);
     if (!vendor) return unknownVendor(c);
     try {
-      return c.json(await statusOf(vendor, false));
+      return c.json(await statusOf(vendor, false, bearerOf(c)));
     } catch (error) {
       return checkFailed(c, vendor, error);
     }
@@ -226,7 +242,7 @@ export function createLocalSignInRoutes(deps: LocalSignInDeps = {}): Hono {
     const vendor = vendorOf(c);
     if (!vendor) return unknownVendor(c);
     const name = WEB_CLIENT_DISPLAY_NAMES[vendor];
-    const [browser, relay] = await Promise.all([browserState(), relayState()]);
+    const [browser, relay] = await Promise.all([browserState(), relayState(bearerOf(c))]);
     if (browser.state !== "ready") {
       return c.json(
         {
@@ -273,7 +289,7 @@ export function createLocalSignInRoutes(deps: LocalSignInDeps = {}): Hono {
       releaseLocalProfile(profileDir);
     }
     try {
-      return c.json(await statusOf(vendor, true));
+      return c.json(await statusOf(vendor, true, bearerOf(c)));
     } catch (error) {
       return checkFailed(c, vendor, error);
     }

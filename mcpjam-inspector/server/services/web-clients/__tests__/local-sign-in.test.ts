@@ -7,7 +7,13 @@ import { describe, expect, it, vi } from "vitest";
 import type { PageDriver } from "../../../utils/harness/real-ui/page-driver.js";
 import { needsSignIn, pageChanged, type RealUiPageModule } from "../../../utils/harness/real-ui/page-module.js";
 import { claimLocalProfile, releaseLocalProfile } from "../local-web-client-environment.js";
-import { createLocalSignInRoutes, SIGN_IN_CHECK_TTL_MS, type LocalSignInDeps } from "../local-sign-in.js";
+import {
+  createLocalSignInRoutes,
+  localRelayState,
+  SIGN_IN_CHECK_TTL_MS,
+  type LocalSignInDeps,
+} from "../local-sign-in.js";
+import type { WebClientsRelay, WebClientsRelayState } from "../public-origin.js";
 
 type SignedIn = RealUiPageModule["signedIn"];
 
@@ -121,9 +127,12 @@ describe("GET /:vendor/status", () => {
     expect(t.openDriver).not.toHaveBeenCalled();
   });
 
-  it("reports the relay seam's answer", async () => {
-    const t = setup({ relayState: async () => "ready" });
-    expect((await t.status()).body.relay).toBe("ready");
+  it("reports the relay's state, opened with the member's bearer", async () => {
+    const relayState = vi.fn(async () => "ready" as const);
+    const t = setup({ relayState });
+    const response = await t.app.request("/claude/status", { headers: { authorization: "Bearer member-token" } });
+    expect(((await response.json()) as Record<string, unknown>).relay).toBe("ready");
+    expect(relayState).toHaveBeenCalledWith("member-token");
   });
 
   it("says once that a check failed for a reason other than sign-in, then checks again", async () => {
@@ -231,5 +240,41 @@ describe("the web-clients-enabled flag", () => {
     }
     expect(t.openDriver).not.toHaveBeenCalled();
     expect(t.openWindow).not.toHaveBeenCalled();
+  });
+});
+
+describe("localRelayState", () => {
+  function fakeRelay(state: WebClientsRelayState, origin?: string) {
+    let current = state;
+    const relay: WebClientsRelay = {
+      origin: () => origin,
+      state: () => current,
+      ensureOrigin: vi.fn(async () => {
+        current = "connecting";
+        return "https://qa-abc.tunnels.mcpjam.com";
+      }),
+    };
+    return relay;
+  }
+
+  it("opens the tunnel with the bearer when it isn't up", async () => {
+    const relay = fakeRelay("unreachable");
+    expect(await localRelayState(relay)("member-token")).toBe("connecting");
+    expect(relay.ensureOrigin).toHaveBeenCalledWith("member-token");
+  });
+
+  it.each([
+    ["ready", "ready"],
+    ["replaced", "unreachable"],
+  ] as const)("reads %s as %s without opening it again", async (state, expected) => {
+    const relay = fakeRelay(state, "https://qa-abc.tunnels.mcpjam.com");
+    expect(await localRelayState(relay)("member-token")).toBe(expected);
+    expect(relay.ensureOrigin).not.toHaveBeenCalled();
+  });
+
+  it("leaves a tunnel that is reconnecting to the relay client", async () => {
+    const relay = fakeRelay("connecting", "https://qa-abc.tunnels.mcpjam.com");
+    expect(await localRelayState(relay)("member-token")).toBe("connecting");
+    expect(relay.ensureOrigin).not.toHaveBeenCalled();
   });
 });
