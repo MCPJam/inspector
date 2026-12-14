@@ -1,14 +1,9 @@
 import { act, renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-const { enabledFlags } = vi.hoisted(() => ({
-  enabledFlags: new Set<string>(),
-}));
-vi.mock("posthog-js/react", () => ({
-  useFeatureFlagEnabled: (key: string) => enabledFlags.has(key),
-}));
+import { beforeEach, describe, expect, it } from "vitest";
 import { MCP_TASKS_CHECK_IDS } from "@mcpjam/sdk/browser";
 import {
   LOG_LEVEL_ADVICE,
+  dropStoredTasksOverrides,
   readStoredProbes,
   probeInputStatus,
   probeKeyFor,
@@ -102,9 +97,10 @@ describe("probesForRun", () => {
 
   it("routes the capability check's tool separately from modern logging", () => {
     const probes = { logProbe, loggingCapabilityProbe };
+    // With its own tool, the check does not call the shared one.
     expect(
       probesForRun(probes, ["logging-capability-declared"], "2025-03-26"),
-    ).toEqual(probes);
+    ).toEqual({ loggingCapabilityProbe });
     expect(
       probesForRun(probes, ["modern-logs-require-log-level"], "2026-07-28"),
     ).toEqual({ logProbe });
@@ -580,6 +576,14 @@ describe("Tasks probe", () => {
       "tasks-update-ack-shape",
       "tasks-ttl-integer-shape",
       "tasks-undeclared-capability-names-requirements",
+      "tasks-created-task-readable",
+      "tasks-get-status-valid",
+      "tasks-input-request-key-not-reused",
+      "tasks-input-request-key-one-request",
+      "tasks-input-request-keys-unique",
+      "tasks-input-requests-complete",
+      "tasks-listen-no-progress-or-log",
+      "tasks-partial-update-keeps-unanswered",
     ];
     // Probes an unknown task id.
     const noTool = ["tasks-invalid-task-id-rejected"];
@@ -625,10 +629,7 @@ describe("Tasks probe", () => {
 });
 
 describe("Tasks per-check settings", () => {
-  beforeEach(() => {
-    window.localStorage.clear();
-    enabledFlags.clear();
-  });
+  beforeEach(() => window.localStorage.clear());
   it("sends only selected overrides and uses the update override answers", () => {
     const probes = {
       tasksProbe,
@@ -670,38 +671,7 @@ describe("Tasks per-check settings", () => {
       ).inputResponses,
     ).toBeUndefined();
   });
-  it("without the new checks flag, keeps unselected overrides through storage and across a reload", () => {
-    const probes = {
-      tasksProbe,
-      tasksOverrides: {
-        "tasks-inline-result": { toolName: "finish" },
-        "tasks-update-ack-shape": { toolName: "" },
-      },
-    };
-    const store = renderHook(() => useConformanceProbeStore());
-    act(() =>
-      store.result.current.setProbes(
-        "overrides-test",
-        probesAfterRun(
-          {},
-          probes,
-          { tasks: ["tasks-invalid-task-id-rejected"] },
-          "auto",
-        ),
-      ),
-    );
-    expect(readStoredProbes("overrides-test").tasksOverrides).toEqual(
-      probes.tasksOverrides,
-    );
-    // A reload: a new store reads the picks back from the browser.
-    store.unmount();
-    const reloaded = renderHook(() => useConformanceProbeStore());
-    expect(
-      reloaded.result.current.probesFor("overrides-test").tasksOverrides,
-    ).toEqual(probes.tasksOverrides);
-  });
-  it("with the new checks flag, keeps unselected overrides for this session, never writes them to storage, and reads old defaults with their answers", () => {
-    enabledFlags.add("conformance-new-checks");
+  it("keeps unselected overrides for this session, never writes them to storage, and reads old defaults with their answers", () => {
     const probes = {
       tasksProbe,
       tasksOverrides: {
@@ -735,18 +705,73 @@ describe("Tasks per-check settings", () => {
       window.localStorage.getItem("mcpjam.conformance.probes.v1:default-test"),
     ).toBe(JSON.stringify({ tasksProbe }));
     // An entry an older build wrote is still read, to move it to the server.
+    // A blank pick means no tool of its own: the check calls the suite tool.
     window.localStorage.setItem(
       "mcpjam.conformance.probes.v1:legacy-test",
       JSON.stringify({ tasksProbe, tasksOverrides: probes.tasksOverrides }),
     );
-    expect(readStoredProbes("legacy-test").tasksOverrides).toEqual(
-      probes.tasksOverrides,
-    );
+    expect(readStoredProbes("legacy-test").tasksOverrides).toEqual({
+      "tasks-inline-result": { toolName: "finish" },
+    });
     window.localStorage.setItem(
       "mcpjam.conformance.probes.v1:old-test",
       JSON.stringify({ tasksProbe }),
     );
     expect(readStoredProbes("old-test")).toEqual({ tasksProbe });
+  });
+  it("keeps the picks an older build stored when it rewrites the entry, so a failed save loses none", () => {
+    const key = "mcpjam.conformance.probes.v1:legacy-test";
+    const old = { "tasks-inline-result": { toolName: "old" } };
+    const changed = { "tasks-ttl-shape": { toolName: "new" } };
+    window.localStorage.setItem(
+      key,
+      JSON.stringify({ tasksProbe, tasksOverrides: old }),
+    );
+    const store = renderHook(() => useConformanceProbeStore());
+    // No suite default is left, but the old picks keep the entry.
+    act(() =>
+      store.result.current.setProbes("legacy-test", {
+        tasksOverrides: changed,
+      }),
+    );
+    expect(JSON.parse(window.localStorage.getItem(key)!)).toEqual({
+      tasksOverrides: old,
+    });
+    expect(
+      store.result.current.probesFor("legacy-test").tasksOverrides,
+    ).toEqual(changed);
+    // A reload still finds the old picks, to move them on the next save.
+    store.unmount();
+    const reloaded = renderHook(() => useConformanceProbeStore());
+    expect(
+      reloaded.result.current.probesFor("legacy-test").tasksOverrides,
+    ).toEqual(old);
+  });
+  it("drops the old picks once a save has moved them, and the entry when nothing else is left", () => {
+    const old = { "tasks-inline-result": { toolName: "old" } };
+    window.localStorage.setItem(
+      "mcpjam.conformance.probes.v1:with-default",
+      JSON.stringify({ tasksProbe, tasksOverrides: old }),
+    );
+    window.localStorage.setItem(
+      "mcpjam.conformance.probes.v1:only-picks",
+      JSON.stringify({ tasksOverrides: old }),
+    );
+    dropStoredTasksOverrides("with-default");
+    dropStoredTasksOverrides("only-picks");
+    dropStoredTasksOverrides("never-saved");
+    expect(
+      JSON.parse(
+        window.localStorage.getItem(
+          "mcpjam.conformance.probes.v1:with-default",
+        )!,
+      ),
+    ).toEqual({ tasksProbe });
+    expect(readStoredProbes("with-default")).toEqual({ tasksProbe });
+    expect(
+      window.localStorage.getItem("mcpjam.conformance.probes.v1:only-picks"),
+    ).toBeNull();
+    expect(window.localStorage.length).toBe(1);
   });
 });
 
@@ -775,38 +800,55 @@ describe("the log level filtering advice's own tool", () => {
     ).toEqual({ logProbe });
   });
 
-  it("is ignored while the logging check is left out: the advice uses the shared tool", () => {
+  it("is used while the logging checks are left out, and the shared tool is not sent", () => {
     const probes = { logProbe, logLevelOverride };
     expect(
       protocolRunOptions(probes, pick(["tools-list"]), "2026-07-28").probes,
-    ).toEqual({ logProbe });
-    expect(protocolProbesFor(probes, ["tools-list"])).toEqual({ logProbe });
+    ).toEqual({ logLevelOverride });
+    expect(protocolProbesFor(probes, ["tools-list"])).toEqual(probes);
     expect(
       probeInputStatus(
         LOG_LEVEL_ADVICE,
         protocolProbesFor({ logLevelOverride }, ["tools-list"]),
       ),
-    ).toBe("missing");
+    ).toBe("set");
   });
 
-  it("keeps the advice out of the run while its own tool is not chosen", () => {
-    const probes = { logProbe, logLevelOverride: { toolName: "" } };
+  it("sends Not set as null, so the advice asks for its tool instead of using the shared one", () => {
+    const probes = { logProbe, logLevelOverride: null };
     const options = protocolRunOptions(probes, undefined, "2026-07-28");
-    expect(options.probes).toEqual({ logProbe });
-    expect(options.readinessIds).toBeDefined();
-    expect(options.readinessIds).not.toContain(LOG_LEVEL_ADVICE);
-    expect(options.readinessIds).toContain(
-      "readiness-tool-order-deterministic",
-    );
+    expect(options.probes).toEqual({ logProbe, logLevelOverride: null });
+    expect(options.readinessIds).toBeUndefined();
     expect(probeInputStatus(LOG_LEVEL_ADVICE, probes)).toBe("missing");
   });
 
   it("is kept after a run and through storage, with its level", () => {
-    const after = probesAfterRun({}, { logLevelOverride }, undefined, "auto");
+    const after = probesAfterRun(
+      {},
+      { logLevelOverride },
+      undefined,
+      "2026-07-28",
+    );
     expect(after).toEqual({ logLevelOverride });
     const store = renderHook(() => useConformanceProbeStore());
     act(() => store.result.current.setProbes("log-override-test", after));
     expect(readStoredProbes("log-override-test")).toEqual({ logLevelOverride });
+  });
+
+  it("reads a stored Not set, and an older build's blank pick, as Not set", () => {
+    const key = (name: string) => `mcpjam.conformance.probes.v1:${name}`;
+    window.localStorage.setItem(
+      key("log-not-set"),
+      JSON.stringify({ logLevelOverride: null }),
+    );
+    expect(readStoredProbes("log-not-set")).toEqual({ logLevelOverride: null });
+    // Older builds saved "Not set" as a blank tool: still no tool, so the
+    // advice does not fall back to the shared log tool.
+    window.localStorage.setItem(
+      key("log-blank"),
+      JSON.stringify({ logLevelOverride: { toolName: " ", level: "error" } }),
+    );
+    expect(readStoredProbes("log-blank")).toEqual({ logLevelOverride: null });
   });
 });
 

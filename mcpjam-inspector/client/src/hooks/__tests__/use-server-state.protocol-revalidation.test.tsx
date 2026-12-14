@@ -199,7 +199,6 @@ function renderRevalidationHook(
       hasSignedInUser: false,
       isAuthLoading: false,
       isLoadingProjects: false,
-      useLocalFallback: true,
       effectiveProjects: state.appState.projects,
       effectiveActiveProjectId: state.appState.activeProjectId,
       activeProjectServersFlat: undefined,

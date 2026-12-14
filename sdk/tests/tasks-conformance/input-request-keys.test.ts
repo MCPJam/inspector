@@ -1,7 +1,7 @@
 /**
- * The input request key checks, behind the `conformance-new-checks` flag.
- * Each rubric row runs end to end against the extension fixture over a real
- * socket; the record the checks read is also tested on its own.
+ * The input request key checks. Each rubric row runs end to end against the
+ * extension fixture over a real socket; the record the checks read is also
+ * tested on its own.
  */
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -142,7 +142,6 @@ async function run(
     toolName: TASK_TOOL_NAME,
     pollTimeoutMs: 1_500,
     checkIds,
-    __newChecks: true,
     ...config,
   } as never).run();
   return new Map(result.checks.map((entry) => [entry.id, entry]));
@@ -384,7 +383,6 @@ describe("tasks-input-request-key-one-request", () => {
         timeout: 10_000,
         pollTimeoutMs: 1_500,
         checkIds: [ONE_REQUEST, CANCEL],
-        __newChecks: true,
       } as never),
       toolName: TASK_TOOL_NAME,
     }).run();
@@ -432,7 +430,6 @@ describe.each(INPUT_KEY_CHECKS)("%s: the rows every input key check shares", (id
       timeout: 5_000,
       toolName: TASK_TOOL_NAME,
       checkIds: [id],
-      __newChecks: true,
     } as never).run();
     expect(result.checks.map((entry) => [entry.id, grade(entry)])).toEqual([[id, "could-not-run"]]);
     expect(result.checks[0]?.details).toMatchObject({ missingInput: "login" });
@@ -446,7 +443,6 @@ describe.each(INPUT_KEY_CHECKS)("%s: the rows every input key check shares", (id
         timeout: 5_000,
         toolName: TASK_TOOL_NAME,
         checkIds: [id, "tasks-ttl-shape"],
-        __newChecks: true,
       } as never).run();
       const grades = Object.fromEntries(result.checks.map((entry) => [entry.id, grade(entry)]));
       // The older checks keep the suite's login verdict.
@@ -476,21 +472,6 @@ describe.each(INPUT_KEY_CHECKS)("%s: the rows every input key check shares", (id
       } as unknown as TaskCheckContext);
       expect(checks.map(grade), wire).toEqual(["not-applicable"]);
     }
-  });
-
-  it("is left out of a default run and refused by id unless the flag is on", async () => {
-    const fixture = await serveExtensionTasksFixture({});
-    closers.push(fixture.close);
-    const config = { url: fixture.url, mcpProtocolVersion: EXTENSION_PROTOCOL_VERSION, timeout: 10_000, pollTimeoutMs: 1_500 };
-    const byDefault = await new MCPTasksConformanceTest({
-      ...config,
-      toolName: SYNC_TOOL_NAME,
-    } as never).run();
-    expect(byDefault.checks.length).toBeGreaterThan(0);
-    expect(byDefault.checks.map((entry) => entry.id)).not.toContain(id);
-    expect(
-      () => new MCPTasksConformanceTest({ ...config, checkIds: [id] } as never)
-    ).toThrow(`Unknown MCP Tasks conformance check id: ${id}`);
   });
 });
 

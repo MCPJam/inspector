@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, Route, Routes, useParams } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import { CaniuseCapabilityPage } from "../CaniuseCapabilityPage";
 import { caniuseComparePath } from "../CaniuseSite";
@@ -13,6 +13,10 @@ vi.mock("../caniuse-report-card", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../caniuse-report-card")>()),
   drawCaniuseReportCard: vi.fn().mockResolvedValue(undefined),
 }));
+
+function RoutedCapability() {
+  return <CaniuseCapabilityPage capabilitySlug={useParams().slug} />;
+}
 
 function renderCapability(slug: string, search = "") {
   return render(
@@ -41,47 +45,52 @@ describe("CaniuseCapabilityPage", () => {
     );
   });
 
-  it("shows Events support and published results among probed clients", () => {
-    renderCapability("event-delivery");
-    expect(screen.getByRole("link", { name: "Test this capability" })).toHaveAttribute(
-      "href",
-      "https://app.mcpjam.com/events?fallback=playground",
+  it("lists one Skills over MCP and one Events entry, none of them advertised", () => {
+    renderCapability("mcp-events");
+    const nav = within(screen.getByRole("navigation", { name: "Browse capabilities" }));
+    expect(nav.getAllByRole("link", { name: "Skills over MCP" })).toHaveLength(1);
+    expect(nav.getAllByRole("link", { name: "Events" })).toHaveLength(1);
+    expect(nav.queryByText(/advertised/i)).not.toBeInTheDocument();
+    expect(nav.queryByText("Event delivery")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["event-delivery", "/capabilities/mcp-events", "Events"],
+    ["skills-extension", "/capabilities/skills-over-mcp", "Skills over MCP"],
+  ])("sends the old %s link to %s", async (slug, path, title) => {
+    render(
+      <MemoryRouter initialEntries={[`/capabilities/${slug}`]}>
+        <Routes>
+          <Route path="/capabilities/:slug" element={<RoutedCapability />} />
+        </Routes>
+      </MemoryRouter>,
     );
-    const score = within(
-      screen.getByRole("region", { name: "Support among probed clients" }),
-    );
-    expect(
-      score.getByText(/probed clients have confirmed support for at least one delivery mode/),
-    ).toBeVisible();
-    expect(
-      score.getByText("Published results"),
-    ).toBeVisible();
-    expect(score.queryByText(/with no published result/)).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("region", { name: "Supports at least one delivery mode" }),
-    ).toBeVisible();
+    expect(await screen.findByRole("heading", { name: title })).toBeInTheDocument();
+    const nav = within(screen.getByRole("navigation", { name: "Browse capabilities" }));
+    expect(nav.getByRole("link", { name: title })).toHaveAttribute("href", path);
+    expect(nav.getByRole("link", { name: title })).toHaveAttribute("aria-current", "page");
   });
 
   it("filters the sidebar and exposes matches from collapsed groups", () => {
-    renderCapability("event-delivery");
+    renderCapability("mcp-events");
     const nav = within(screen.getByRole("navigation", { name: "Browse capabilities" }));
     const search = nav.getByRole("searchbox", { name: "Search capabilities" });
-    expect(nav.getByRole("link", { name: "Event delivery" })).toHaveAttribute("aria-current", "page");
+    expect(nav.getByRole("link", { name: "Events" })).toHaveAttribute("aria-current", "page");
     fireEvent.change(search, { target: { value: "Sampling" } });
     expect(nav.getByRole("link", { name: "Sampling" })).toHaveAttribute("href", "/capabilities/sampling");
-    expect(nav.queryByText("Event delivery")).not.toBeInTheDocument();
+    expect(nav.queryByText("Events")).not.toBeInTheDocument();
     const sampling = nav.getByRole("link", { name: "Sampling" });
     sampling.focus();
     fireEvent.click(sampling);
     expect(sampling).toHaveFocus();
     expect(search).toHaveValue("Sampling");
     fireEvent.click(nav.getByRole("button", { name: "Clear search" }));
-    expect(nav.getByRole("link", { name: "Event delivery" })).toHaveAttribute("aria-current", "page");
+    expect(nav.getByRole("link", { name: "Events" })).toHaveAttribute("aria-current", "page");
   });
 
   it("restores a mode from the URL, shares the same mode and prepares the PNG", async () => {
-    renderCapability("event-delivery", "?slice=poll&view=reference");
-    expect(screen.getByRole("button", { name: /poll/i })).toHaveAttribute(
+    renderCapability("supported-protocol-versions", "?slice=2026-07-28&view=reference");
+    expect(screen.getByRole("button", { name: "2026-07-28" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
@@ -90,15 +99,12 @@ describe("CaniuseCapabilityPage", () => {
     const download = await screen.findByRole("button", { name: "Download image" });
     await vi.waitFor(() => expect(download).toBeEnabled());
 
-    const url = "https://caniuse.dev/capabilities/event-delivery?slice=poll";
+    const url = "https://caniuse.dev/capabilities/supported-protocol-versions?slice=2026-07-28";
     for (const name of ["Post to X", "Post to LinkedIn"]) {
       const href = screen.getByRole<HTMLAnchorElement>("link", { name }).href;
       expect(new URL(href).searchParams.get("url")).toBe(url);
     }
-    const x = screen.getByRole<HTMLAnchorElement>("link", { name: "Post to X" });
-    expect(new URL(x.href).searchParams.get("text")).toMatch(
-      /probed clients have confirmed support for poll delivery/,
-    );
+    expect(screen.getByRole("img", { name: /Protocol versions · 2026-07-28/ })).toBeVisible();
   });
 
   it("uses the protocol version from a matrix link to scope the Client map", () => {
@@ -157,7 +163,7 @@ describe("CaniuseCapabilityPage", () => {
   });
 
   it("opens verification details on the first tap and dismisses them on the second", async () => {
-    renderCapability("event-delivery", "?slice=poll");
+    renderCapability("supported-protocol-versions", "?slice=2026-07-28");
     const tile = screen.getByRole("img", { name: /^ChatGPT\. Last checked/ });
     function tap(focus = false) {
       fireEvent.pointerDown(tile, { pointerType: "touch" });
