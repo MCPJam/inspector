@@ -260,6 +260,33 @@ describe("events keeper", () => {
     });
   });
 
+  it("connects as the owner with the claim's job token, and mints a bearer only without one", async () => {
+    for (const [credentials, expected] of [
+      [
+        { bearer: "job-token", bearerExpiresAt: Date.now() + 60_000 },
+        "job-token",
+      ],
+      [undefined, "delegated-jwt"],
+    ] as const) {
+      const { deps, backend } = await setup(row({ mode: "poll" }));
+      backend.claimSubscriptions.mockResolvedValueOnce([
+        {
+          ...claim(row({ mode: "poll" })),
+          ...(credentials ? { credentials } : {}),
+        },
+      ]);
+      delete deps.connect;
+      authorizeMock.createAuthorizedManager.mockReset();
+      authorizeMock.createAuthorizedManager.mockRejectedValueOnce(
+        new Error("stop here"),
+      );
+      await runKeeperTick(deps, "inspector-test");
+      expect(authorizeMock.createAuthorizedManager.mock.calls[0]![1]).toBe(
+        expected,
+      );
+    }
+  });
+
   it("builds the commit body: defined fields patched, undefined ones cleared", () => {
     const request = commitRequestFromOutcome(
       claim(row()),
