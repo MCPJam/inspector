@@ -26,7 +26,8 @@ export const MOCK_RUN_SIGN_IN_REFUSALS: readonly string[] = [
 type Mock = { id: string; name: string };
 type RoundIds = { projectId: string; climbId: string; mockId: string };
 
-function climbRefusal(
+/** A refusal callers tell apart by `details.code`, as the platform's own. */
+export function climbRefusal(
   code: string,
   message: string,
   details: Record<string, unknown>

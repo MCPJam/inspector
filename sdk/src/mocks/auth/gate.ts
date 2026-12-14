@@ -10,6 +10,8 @@ import {
   unauthorizedChallenge,
 } from "./challenge.js";
 import type { MockHttpChallenge } from "./challenge.js";
+import { mockAuthFaultOn } from "./fault-effects.js";
+import { mockChallengeMetadataUrl } from "./metadata.js";
 import { missingMockScopes, mockToolRule } from "./read-auth.js";
 import type { MockAuthSettings } from "./read-auth.js";
 
@@ -127,6 +129,17 @@ function requirement(
   return input.settings.baseScopes;
 }
 
+/** The scopes in `needed` the caller lacks. `no-implied-scopes` counts only scopes granted by name. */
+function missingScopes(
+  settings: MockAuthSettings,
+  needed: readonly string[],
+  granted: readonly string[]
+): string[] {
+  return mockAuthFaultOn(settings.faults, "no-implied-scopes")
+    ? needed.filter((scope) => !granted.includes(scope))
+    : missingMockScopes(settings, needed, granted);
+}
+
 function what(message: Obj): string {
   const name = isObj(message.params) ? message.params.name : undefined;
   if (message.method === "tools/call" && typeof name === "string")
@@ -140,7 +153,15 @@ function decideMessage(
   input: Omit<MockAuthGateInput, "body">,
   message: unknown
 ): MockAuthDecision {
-  const { settings, caller, resourceMetadata } = input;
+  const { settings, caller } = input;
+  const { faults } = settings;
+  const resourceMetadata = mockChallengeMetadataUrl(
+    settings,
+    input.resourceMetadata
+  );
+  // `one-scope-at-a-time` asks for the first missing scope only; the next
+  // retry is challenged for the next one.
+  const oneAtATime = mockAuthFaultOn(faults, "one-scope-at-a-time");
   if (!isObj(message)) {
     // Not JSON-RPC: the handler refuses it, unless the mock asks before anything.
     return caller || settings.ask === "when-needed"
@@ -150,6 +171,7 @@ function decideMessage(
           challenge: unauthorizedChallenge({
             resourceMetadata,
             scopes: settings.baseScopes,
+            faults,
           }),
         };
   }
@@ -168,44 +190,30 @@ function decideMessage(
     }
     if (needs === "open" && settings.ask === "when-needed")
       return { kind: "pass" };
-    const scopes = needs === "open" ? settings.baseScopes : needs;
+    const all = needs === "open" ? settings.baseScopes : needs;
+    const scopes = oneAtATime ? all.slice(0, 1) : all;
     const description = `Sign in to ${what(message)}, then try again.`;
+    const challenge = { resourceMetadata, scopes, description, faults };
     if (byToolResult && settings.ask === "when-needed") {
-      return {
-        kind: "tool-result",
-        result: toolResultChallenge({ resourceMetadata, scopes, description }),
-      };
+      return { kind: "tool-result", result: toolResultChallenge(challenge) };
     }
-    return {
-      kind: "http",
-      challenge: unauthorizedChallenge({
-        resourceMetadata,
-        scopes,
-        description,
-      }),
-    };
+    return { kind: "http", challenge: unauthorizedChallenge(challenge) };
   }
   if (needs === "open") return { kind: "pass" };
-  const missing = missingMockScopes(settings, needs, caller.scopes);
+  const missing = missingScopes(settings, needs, caller.scopes);
   if (missing.length === 0) return { kind: "pass" };
+  const asked = oneAtATime ? missing.slice(0, 1) : missing;
   // 2026-07-28 asks for every scope the call needs in one challenge. The
   // granted ones are added so a new sign-in keeps what works now.
-  const scopes = [...new Set([...needs, ...caller.scopes])];
-  const description = `To ${what(message)}, your sign-in also needs ${missing.join(", ")}. Sign in again and grant ${missing.length === 1 ? "it" : "them"}, then try again.`;
+  const scopes = [
+    ...new Set([...(oneAtATime ? asked : needs), ...caller.scopes]),
+  ];
+  const description = `To ${what(message)}, your sign-in also needs ${asked.join(", ")}. Sign in again and grant ${asked.length === 1 ? "it" : "them"}, then try again.`;
+  const challenge = { resourceMetadata, scopes, description, faults };
   if (byToolResult) {
-    return {
-      kind: "tool-result",
-      result: toolResultChallenge({ resourceMetadata, scopes, description }),
-    };
+    return { kind: "tool-result", result: toolResultChallenge(challenge) };
   }
-  return {
-    kind: "http",
-    challenge: insufficientScopeChallenge({
-      resourceMetadata,
-      scopes,
-      description,
-    }),
-  };
+  return { kind: "http", challenge: insufficientScopeChallenge(challenge) };
 }
 
 /**
@@ -256,7 +264,9 @@ export function mockAuthResponse(
     const { status, wwwAuthenticate, body } = decision.challenge;
     return Response.json(body, {
       status,
-      headers: { "WWW-Authenticate": wwwAuthenticate },
+      ...(wwwAuthenticate && {
+        headers: { "WWW-Authenticate": wwwAuthenticate },
+      }),
     });
   }
   // No challenge here: a 2025-03-26 client would look for its authorization

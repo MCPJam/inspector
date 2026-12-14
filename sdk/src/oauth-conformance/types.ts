@@ -22,6 +22,9 @@ import type { OAuthStepInfo } from "../oauth/state-machines/shared/step-metadata
 // (the interactive debugger state machine never enters these states).
 
 export const OAUTH_TOKEN_VALIDATION_CHECK_ID = "oauth_token_validated_before_processing";
+export const OAUTH_AS_METADATA_JSON_OBJECT_CHECK_ID = "oauth_as_metadata_json_object";
+export const OAUTH_AS_METADATA_CONTENT_TYPE_CHECK_ID = "oauth_as_metadata_content_type";
+export const OAUTH_AS_METADATA_ISSUER_MATCH_CHECK_ID = "oauth_as_metadata_issuer_match";
 
 export type OAuthConformanceCheckId =
   | "verify_profile_shape"
@@ -36,20 +39,30 @@ export type OAuthConformanceCheckId =
   | typeof OAUTH_TOKEN_VALIDATION_CHECK_ID
   | "oauth_invalid_redirect"
   | "oauth_token_format"
+  | "oauth_token_response_no_store"
+  | "oauth_authorization_response_single_code"
+  | "oauth_authorization_response_single_state"
   // Server-side spec obligations (HP-17 findings 3/4/5).
   | "oauth_unauthenticated_challenge"
   | "oauth_resource_metadata_challenge"
+  | "oauth_as_metadata_status"
   | "oauth_as_endpoints_https"
+  | "oauth_resource_urls_https"
+  | typeof OAUTH_AS_METADATA_JSON_OBJECT_CHECK_ID
+  | typeof OAUTH_AS_METADATA_CONTENT_TYPE_CHECK_ID
+  | typeof OAUTH_AS_METADATA_ISSUER_MATCH_CHECK_ID
+  | "oauth_iss_advertised_when_sent"
   | "oauth_stale_session_rejection"
   | "oauth_insufficient_scope_403"
-  | "oauth_refresh_token_rotation";
+  | "oauth_refresh_token_rotation"
+  | "oauth_token_audience_rejected";
 
 /** A step in a conformance result: either a real flow step or a post-flow check. */
 export type ConformanceStepId = OAuthFlowStep | OAuthConformanceCheckId;
 
 export const CONFORMANCE_CHECK_METADATA: Record<
   OAuthConformanceCheckId,
-  OAuthStepInfo & { alwaysUnscored?: true }
+  OAuthStepInfo
 > = {
   verify_profile_shape: {
     title: "Profile response",
@@ -132,6 +145,24 @@ export const CONFORMANCE_CHECK_METADATA: Record<
       "Token responses should include a usable bearer token, token type, and expiration metadata.",
     ],
   },
+  oauth_authorization_response_single_code: {
+    title: "OAuth Check: One Authorization Code",
+    summary: "Check that the OAuth callback does not repeat the code parameter.",
+    teachableMoments: [],
+  },
+  oauth_authorization_response_single_state: {
+    title: "OAuth Check: One State Parameter",
+    summary:
+      "Check that the OAuth callback does not repeat the state parameter.",
+    teachableMoments: [],
+  },
+  oauth_token_response_no_store: {
+    title: "OAuth Check: Token Response Cache-Control",
+    summary: "Check that a successful OAuth token response includes the Cache-Control: no-store directive.",
+    teachableMoments: [
+      "OAuth 2.1 §3.2.3 requires no-store so HTTP caches do not store responses that contain tokens.",
+    ],
+  },
   oauth_unauthenticated_challenge: {
     title: "OAuth Check: Unauthenticated Request Challenge",
     summary:
@@ -148,13 +179,57 @@ export const CONFORMANCE_CHECK_METADATA: Record<
       "RFC 9728 §5.1 requires the Bearer challenge to carry an absolute resource_metadata URL; a relative or missing value breaks discovery.",
     ],
   },
+  oauth_as_metadata_status: {
+    title: "Authorization Server Metadata Status",
+    summary: "Check that the authorization server returns HTTP 200 with its discovery metadata.",
+    teachableMoments: [],
+  },
   oauth_as_endpoints_https: {
     title: "OAuth Check: Authorization Server Endpoints Use HTTPS",
-    alwaysUnscored: true,
     summary:
       "Check that the authorization server metadata URL and every endpoint it advertises use HTTPS.",
     teachableMoments: [
       "Serve authorization server metadata and all advertised authorization server endpoints over HTTPS.",
+    ],
+  },
+  oauth_resource_urls_https: {
+    title: "OAuth Check: MCP Server URLs Use HTTPS",
+    summary:
+      "Check that the MCP server URL, its protected resource metadata URL and the resource it advertises use HTTPS.",
+    teachableMoments: [
+      "Serve the MCP server and its protected resource metadata over HTTPS, and advertise an https resource.",
+    ],
+  },
+  [OAUTH_AS_METADATA_JSON_OBJECT_CHECK_ID]: {
+    title: "Authorization Server Metadata JSON Object",
+    summary:
+      "Check that the authorization server returns its RFC 8414 metadata as a JSON object.",
+    teachableMoments: [
+      "RFC 8414 §3.2 requires a successful metadata response to be a JSON object. A JSON array, an empty body or text that is not JSON leaves clients without metadata.",
+    ],
+  },
+  [OAUTH_AS_METADATA_CONTENT_TYPE_CHECK_ID]: {
+    title: "Authorization Server Metadata Content Type",
+    summary:
+      "Check that the authorization server returns its RFC 8414 metadata with Content-Type: application/json.",
+    teachableMoments: [
+      "RFC 8414 §3.2 requires the metadata response to use the application/json content type. Parameters such as charset are allowed.",
+    ],
+  },
+  [OAUTH_AS_METADATA_ISSUER_MATCH_CHECK_ID]: {
+    title: "Authorization Server Metadata Issuer Match",
+    summary:
+      "Check that the issuer in the authorization server's RFC 8414 or OpenID Connect Discovery metadata is exactly the issuer the metadata URL was built from.",
+    teachableMoments: [
+      "RFC 8414 §3.3, and OpenID Connect Discovery §4.3 for /.well-known/openid-configuration, require the metadata issuer to be identical to the issuer identifier used to build the well-known URL, compared as exact strings. A trailing slash or a different host is a mismatch, and clients must not use that metadata.",
+    ],
+  },
+  oauth_iss_advertised_when_sent: {
+    title: "OAuth Check: Metadata Advertises iss in Authorization Responses",
+    summary:
+      "When the authorization response carries iss, the authorization server metadata sets authorization_response_iss_parameter_supported to true.",
+    teachableMoments: [
+      "An authorization server that sends iss in the authorization response must set authorization_response_iss_parameter_supported to true in its metadata (RFC 9207 §2.3).",
     ],
   },
   oauth_stale_session_rejection: {
@@ -182,14 +257,16 @@ export const CONFORMANCE_CHECK_METADATA: Record<
       "MCPJam checks that a new refresh token comes back. It doesn't test that the old one stops working, because reusing it can make the server cancel the new one too.",
     ],
   },
+  oauth_token_audience_rejected: {
+    title: "OAuth Check: Token For Another Server",
+    summary:
+      "Your server rejects an access token that was issued for another server.",
+    teachableMoments: [
+      "MCP servers must check that a token was issued for them. A server that accepts any valid token lets one server replay its users' tokens against another.",
+      "MCPJam refreshes the token with the resource set to another server, reads the token's audience, and sends it to your server. The other server is never contacted.",
+    ],
+  },
 };
-
-export const OAUTH_PENDING_CHECK_IDS: ReadonlySet<OAuthConformanceCheckId> =
-  new Set(
-    (Object.keys(CONFORMANCE_CHECK_METADATA) as OAuthConformanceCheckId[]).filter(
-      (id) => CONFORMANCE_CHECK_METADATA[id].alwaysUnscored,
-    ),
-  );
 
 /**
  * The tool and scope for `oauth_insufficient_scope_403`. The check refreshes

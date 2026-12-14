@@ -28,6 +28,7 @@ export const CLIENT_FEATURE_FLAG_KEYS = [
   "eval-test-case-steps-editor",
   "evaluate-observe-first",
   "evaluate-run-result-pages",
+  "evaluation-reports",
   "evaluator-library",
   "evals-start-recording",
   "guest-credit-wall-copy",
@@ -72,6 +73,7 @@ export const CLIENT_FEATURE_FLAG_KEYS = [
   "trace-destinations",
   "unified-sessions-enabled",
   "unified-share-evals",
+  "upgrade-page-enabled",
   "web-clients-enabled",
 ] as const;
 

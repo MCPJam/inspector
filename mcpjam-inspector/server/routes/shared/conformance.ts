@@ -262,9 +262,10 @@ function pinSuiteVersion<T extends MCPServerConfig>(
 export async function runAppsConformance({
   protocolVersion,
   ...serverConfig
-}: MCPAppsConformanceConfig & ConformanceDeadlineInput & {
-  protocolVersion?: McpProtocolVersion;
-}): Promise<{ result: MCPAppsConformanceResult }> {
+}: MCPAppsConformanceConfig &
+  ConformanceDeadlineInput & {
+    protocolVersion?: McpProtocolVersion;
+  }): Promise<{ result: MCPAppsConformanceResult }> {
   return runWithinConformanceDeadline(serverConfig, async (signal) => {
     const test = new MCPAppsConformanceTest({
       ...pinSuiteVersion(serverConfig, protocolVersion),
@@ -503,6 +504,8 @@ export function cancelOAuthConformance(input: { sessionId: string; owner?: strin
 export interface SubmitOAuthConformanceCodeInput {
   sessionId: string;
   code: string;
+  codeParameterCount?: number;
+  stateParameterCount?: number;
   state?: string;
   /** RFC 9207 `iss` from the callback, for the runner's issuer check. */
   iss?: string;
@@ -520,6 +523,8 @@ export function submitOAuthConformanceCode(
     input.state,
     input.owner,
     input.iss,
+    input.codeParameterCount,
+    input.stateParameterCount,
   );
 }
 

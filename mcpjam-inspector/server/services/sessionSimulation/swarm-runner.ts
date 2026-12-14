@@ -483,10 +483,6 @@ function runsLocally(
   return isLocalHarnessVenue(harness, "unattended");
 }
 
-function personaClientActionsEnabled(): boolean {
-  return process.env.MCPJAM_SWARM_PERSONA_CLIENT_ACTIONS?.trim().toLowerCase() === "true";
-}
-
 export async function startJourneyRun(
   opts: StartJourneyRunOptions,
 ): Promise<void> {
@@ -982,7 +978,10 @@ async function runJourneyFanOut(
       const modelDefinition = swarmTargetModelDefinition(target);
       const modelSelection = swarmTargetBackendSelection(target);
       const targetSettings = swarmTargetSettings(target, modelDefinition);
-      const personaClientActions = personaClientActionsEnabled();
+      // The persona answers the client's approvals and clicks its Apps only
+      // where the shared client interface is rolled out to the launcher. The
+      // PostHog flag is the one switch; there is no deployment env var.
+      const personaClientActions = await sharedInterfaceEnabled(`Bearer ${bearer}`);
       let requiresPersonaApprovals = false;
 
       // B-isolation F4/phase 6 — a harness target runs on ITS OWN disposable box
@@ -1172,12 +1171,11 @@ async function runJourneyFanOut(
       if (
         requiresPersonaApprovals &&
         !harnessTargetBlockedReason &&
-        (!personaClientActions ||
-          !(await sharedInterfaceEnabled(`Bearer ${bearer}`)))
+        !personaClientActions
       ) {
         const errorCode = "persona_approval_unavailable";
         const errorMessage =
-          "This client requires tool approval, but persona approvals are unavailable. Ask your administrator to enable persona approvals for Swarms.";
+          "Swarms can't answer this client's tool approval prompts for your account yet. Turn off Require tool approval for this client, then run the swarm again.";
         if (targetId) {
           await finalizeTargetAttempts(
             { convexHttpUrl, bearer, projectId, runId, target },

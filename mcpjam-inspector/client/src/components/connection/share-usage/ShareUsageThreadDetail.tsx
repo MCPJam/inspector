@@ -86,6 +86,7 @@ import {
   useSwarmJudgeAutomaticPolicy,
   useSwarmJudgeRequest,
 } from "./use-swarm-judge";
+import { swarmJudgeDisplayReason } from "./swarm-judge-display-reason";
 import {
   SwarmJudgeFindings,
   swarmJudgeFailureMessage,
@@ -186,7 +187,7 @@ export function SwarmJudgeSection({
               verdict={{
                 score: goalScore.score,
                 passed: goalScore.passed,
-                reason: goalScore.reason,
+                reason: swarmJudgeDisplayReason(goalScore.reason),
               }}
             />
           </div>

@@ -18,13 +18,32 @@ export type ClimbTarget = {
   caseKeys?: string[];
 };
 
+/** An accepted finding a climb started with no named targets did not take. */
+export type LeftOutFinding = { findingId: string; title: string; reason: string };
+
+/** The client and models of the baseline run. Every round runs with them. */
+export type RunContext = {
+  hostConfigId?: string;
+  clientName?: string;
+  models?: string[];
+  // How the client gives the model the tools: `off` sends every tool's
+  // definition on every step, `native` is a real client's runtime. Absent
+  // when the run pinned no client config.
+  progressiveTools?: "on" | "off" | "auto" | "native";
+};
+
 export type ClimbDoc = {
   _id: string;
   projectId: string;
   suiteId: string;
   baselineRunId: string;
   serverId: string;
+  // Climbs started before the backend recorded it have none.
+  runContext?: RunContext;
   targets: ClimbTarget[];
+  // Only on the climb itself, and only when it was started with no targets
+  // named; the list leaves it out.
+  leftOutFindings?: LeftOutFinding[];
   state: "ready" | "running" | "stopped";
   bestRunId: string;
   bestRound?: number;
@@ -41,10 +60,24 @@ export type Move = {
   key: string;
   before?: number;
   after?: number;
-  // Iterations counted in the run before and after; they differ when a run
-  // loses iterations to errors.
+  // Iterations counted in the run before and after; they differ when MCPJam
+  // lost some of a run's iterations, or some were cancelled or skipped.
   beforeTotal?: number;
   afterTotal?: number;
+  change: "better" | "worse" | "same" | "not_compared";
+};
+
+/**
+ * A case whose passed iterations, out of those the pass rate counts, changed
+ * between the run a round was compared with and its own run.
+ */
+export type CaseMove = {
+  caseKey: string;
+  title?: string;
+  before: number;
+  beforeTotal: number;
+  after: number;
+  afterTotal: number;
   change: "better" | "worse" | "same" | "not_compared";
 };
 
@@ -54,12 +87,23 @@ export type Round = {
   kind: "baseline" | "change";
   summary: string;
   aimKey?: string;
+  // The mock and version the round ran, and the run it was compared with.
+  mockServerId: string;
+  mockVersion: number;
   runId: string;
+  againstRunId: string;
   status: "running" | "settled" | "failed";
   verdict?: "kept" | "reverted" | "not_decided";
   reasons: string[];
   moves: Move[];
+  // The cases whose numbers changed, once settled. Older rounds have none.
+  cases?: CaseMove[];
   decidedBy?: "rule" | "member";
+  // Set by a member's decision, so the page can name them.
+  decidedByUserId?: string;
+  // A member's reason for their keep or revert, and when the verdict was set.
+  decisionReason?: string;
+  decidedAt?: number;
 };
 
 export type TargetNumber = { value?: number; total?: number };
@@ -103,11 +147,36 @@ export const stopClimb = makeFunctionReference<
   null
 >("climbs:stop");
 
+/** A member's keep or revert. A keep needs `reason`, 1 to 500 characters. */
 export const setRoundDecision = makeFunctionReference<
   "mutation",
-  { climbId: string; number: number; verdict: "kept" | "reverted" },
+  {
+    climbId: string;
+    number: number;
+    verdict: "kept" | "reverted";
+    reason?: string;
+  },
   null
 >("climbRounds:setDecision");
+
+/**
+ * One saved version of a mock: its definition, and the real server's listing
+ * saved with it, null when another member saved it with their own credentials.
+ */
+export type MockVersionRow = {
+  mockId: string;
+  name: string;
+  version: number;
+  definitionJson: string;
+  discovery: { visibility: "project" | "caller"; listingJson: string } | null;
+  hasDiscovery: boolean;
+};
+
+export const getMockVersion = makeFunctionReference<
+  "query",
+  { mockId: string; version: number },
+  MockVersionRow
+>("mockServers:getMock");
 
 /** The query the Servers list reads, so the two share one subscription. */
 export const getProjectServers = makeFunctionReference<
