@@ -2,4 +2,4 @@
 "@mcpjam/inspector": patch
 ---
 
-Stop showing the harness tool catalog as available tools in the Host editor and Playground.
+Separate agent tool examples from available tools, and remove the static tool list from Playground Raw.

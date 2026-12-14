@@ -84,13 +84,11 @@ export function useHarnessBuiltinToolCatalog(harnessId: string | null): {
 
 /**
  * For the given previewed host, when it runs a harness (e.g. Claude Code),
- * fetches that harness's static tool reference for the Tools panel and Raw tab.
+ * fetches that harness's static reference for the Tools panel.
  * Returns an empty list for non-harness (emulated) hosts or a null host.
  *
- * Takes the resolved `previewedHostId` from the caller (PlaygroundTab /
- * PlaygroundMain already compute it via `usePreviewedHostId` with the correct
- * `sharedProjectId ?? activeProjectId` key) rather than re-deriving it, so the
- * lookup can't drift from the rest of the playground.
+ * Uses the caller's resolved previewed host ID to stay aligned with the rest
+ * of Playground.
  */
 export function useHarnessBuiltinTools(hostId: string | null): {
   harnessId: string | null;
