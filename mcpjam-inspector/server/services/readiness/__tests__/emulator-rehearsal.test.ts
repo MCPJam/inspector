@@ -66,6 +66,7 @@ describe("reviewer emulator checks", () => {
     ).toBe("Known");
     expect(
       visibleReviewerText({
+        content: [{ type: "text", text: "Green" }],
         structuredContent: { reviewer: "Blue" },
         _meta: { secret: "hidden" },
       }),
@@ -142,8 +143,8 @@ describe("reviewer emulator checks", () => {
         const result =
           method === "tools/call"
             ? {
-                content: [{ type: "text", text: "Blue" }],
-                structuredContent: { count: repaired ? 1 : "bad" },
+                content: [{ type: "text", text: "Green" }],
+                structuredContent: { color: "Blue", count: repaired ? 1 : "bad" },
                 _meta: { local: 5 },
               }
             : {
