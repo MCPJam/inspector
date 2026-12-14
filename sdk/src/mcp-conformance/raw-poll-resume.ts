@@ -1,4 +1,11 @@
-import { drainFrames, parseSseEvents, sseRetryMs, type RawSseEvent } from "./raw-capture.js";
+import {
+  drainFrames,
+  parseSseEvents,
+  sseMessagePayloads,
+  sseRetryMs,
+  validateStream,
+  type RawSseEvent,
+} from "./raw-capture.js";
 import { baseHeaders, type RawHttpResult } from "./raw-http.js";
 import type { RawHttpCheckContext } from "./types.js";
 
@@ -12,6 +19,8 @@ export interface PolledStreamResume {
   gotResponse: boolean;
   /** The probe deadline interrupted a call-back GET. */
   timedOut?: boolean;
+  /** Why the final reconnect attempt failed. */
+  reconnectError?: string;
   /** A resumed body failed while the stream grader was reading it. */
   bodyError?: string;
   /**
@@ -54,14 +63,18 @@ export function pollingOutcome(
   unreadStreams: number[];
   resumedDetail: { resumedStreams?: number[] };
 } {
-  const unread = streams.filter(({ response }) =>
-    unreadPolledAnswerMessage(response.resumed)
-  );
+  const unread = streams.flatMap(({ index, response }) => {
+    const resumed = response.resumed;
+    const message = resumed?.reconnectError !== undefined
+      ? `Could not reconnect to the SSE stream: ${resumed.reconnectError}`
+      : unreadPolledAnswerMessage(resumed);
+    return message === undefined ? [] : [{ index, message }];
+  });
   const resumedStreams = streams
     .filter(({ response }) => response.resumed?.gotResponse)
     .map(({ index }) => index);
   return {
-    unreadMessage: unreadPolledAnswerMessage(unread[0]?.response.resumed),
+    unreadMessage: unread[0]?.message,
     unreadStreams: unread.map(({ index }) => index),
     resumedDetail: resumedStreams.length > 0 ? { resumedStreams } : {},
   };
@@ -138,6 +151,7 @@ function errorText(error: unknown): string {
 }
 
 interface CallBack {
+  requestError?: string;
   status: number | string;
   events: RawSseEvent[];
   text: string;
@@ -153,6 +167,7 @@ interface CallBack {
 async function readCallBack(
   ctx: RawHttpCheckContext,
   headers: Headers,
+  requestMethod: string,
   deadline: number,
   isAnswer: (event: RawSseEvent) => boolean,
   inspectAllMessages: boolean
@@ -188,7 +203,9 @@ async function readCallBack(
     if (!response.body) {
       return { status: response.status, events, text, sessionId };
     }
+    const utf8 = { invalid: false };
     const reader = response.body
+      .pipeThrough(validateStream(utf8))
       .pipeThrough(new TextDecoderStream(), { signal })
       .getReader();
     let buffer = "";
@@ -223,11 +240,17 @@ async function readCallBack(
     }
     const timedOut = controller.signal.aborted;
     if (inspectAllMessages && !timedOut) events.push(...parseSseEvents(buffer));
+    ctx.recorder?.recordEncoding(requestMethod, {
+      status: response.status,
+      sse: events,
+      utf8,
+    });
     return { status, events, text, sessionId, timedOut, bodyError };
   } catch (error) {
     ctx.config.signal?.throwIfAborted();
     return {
       status: `request error: ${errorText(error)}`,
+      requestError: controller.signal.aborted ? undefined : errorText(error),
       events,
       text,
       timedOut: controller.signal.aborted,
@@ -271,8 +294,12 @@ export async function resumePolledStream(
   options: {
     sessionId?: string;
     protocolVersion?: string;
+    /** Recognize batched replies in the March 2025 protocol. */
+    acceptBatchedReplies?: boolean;
     /** Keep other requests' responses and handle March 2025 batches for the stream grader. */
     inspectAllMessages?: boolean;
+    /** Only an exact request ID can complete the call, even on the initial stream. */
+    requireMatchingResponseId?: boolean;
   } = {}
 ): Promise<RawHttpResult> {
   if (ctx.config.era === "modern") return result;
@@ -280,9 +307,17 @@ export async function resumePolledStream(
   const requestId = request?.id;
   const requestMethod =
     typeof request?.method === "string" ? request.method : undefined;
-  const allowBatch = options.inspectAllMessages && options.protocolVersion === "2025-03-26";
   const messagesIn = (event: RawSseEvent): readonly unknown[] =>
-    allowBatch && Array.isArray(event.json) ? event.json : [event.json];
+    options.inspectAllMessages || options.acceptBatchedReplies
+      ? sseMessagePayloads(event, options.protocolVersion)
+      : [event.json];
+  const isAnswer = (event: RawSseEvent) =>
+    event.terminated &&
+    messagesIn(event).some((message) =>
+      options.requireMatchingResponseId
+        ? isJsonRpcResponse(message) && asRecord(message)?.id === requestId
+        : answersRequest(message, requestId)
+    );
   if (
     requestMethod === undefined ||
     requestId === undefined ||
@@ -290,20 +325,23 @@ export async function resumePolledStream(
     result.status < 200 ||
     result.status >= 300 ||
     !result.sse ||
-    result.sse.some((event) => messagesIn(event).some(isJsonRpcResponse))
+    result.sse.some(
+      options.requireMatchingResponseId
+        ? isAnswer
+        : (event) => messagesIn(event).some(isJsonRpcResponse)
+    )
   ) {
     return result;
   }
   let lastEventId = lastEventIdOf(result.sse);
   if (lastEventId === undefined) return result;
   let retryMs = sseRetryMs(result.bodyText);
-  const isAnswer = (event: RawSseEvent) =>
-    event.terminated && messagesIn(event).some((message) => answersRequest(message, requestId));
 
   const deadline = Date.now() + ctx.config.checkTimeout;
   const attempts: Array<number | string> = [];
   const resumedEvents: RawSseEvent[] = [];
   let timedOut = false;
+  let reconnectError: string | undefined;
   let bodyError: string | undefined;
   let failures = 0;
   let answer: CallBack | undefined;
@@ -350,10 +388,12 @@ export async function resumePolledStream(
     const callBack = await readCallBack(
       ctx,
       headers,
+      requestMethod,
       deadline,
       isAnswer,
       options.inspectAllMessages === true
     );
+    reconnectError = callBack.requestError;
     attempts.push(callBack.status);
     resumedEvents.push(...callBack.events);
     bodyError ??= callBack.bodyError;
@@ -382,6 +422,7 @@ export async function resumePolledStream(
       failures = 0;
       continue;
     }
+    if (typeof callBack.status === "number") reconnectError = `HTTP ${callBack.status}`;
     failures += 1;
     if (failures >= RESUME_MAX_FAILED_ATTEMPTS) break;
   }
@@ -401,10 +442,13 @@ export async function resumePolledStream(
   // must not be graded as this one's answer.
   const answerEvents = options.inspectAllMessages
     ? resumedEvents
-    : resumedEvents.filter(
-        (event) =>
-          !isJsonRpcResponse(event.json) || answersRequest(event.json, requestId)
-      );
+    : resumedEvents.filter((event) => {
+        const messages = messagesIn(event);
+        return (
+          !messages.some(isJsonRpcResponse) ||
+          messages.some((message) => answersRequest(message, requestId))
+        );
+      });
   return {
     ...result,
     sse: [...result.sse, ...answerEvents],
@@ -413,6 +457,7 @@ export async function resumePolledStream(
       lastEventId,
       gotResponse: answer !== undefined,
       ...(timedOut ? { timedOut } : {}),
+      ...(reconnectError !== undefined ? { reconnectError } : {}),
       ...(bodyError !== undefined ? { bodyError } : {}),
       ...(answer?.sessionId ? { sessionId: answer.sessionId } : {}),
     },

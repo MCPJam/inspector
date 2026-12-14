@@ -5,7 +5,12 @@ import { HostRunner } from "../../HostRunner.js";
 import type { MCPClientManager } from "../../mcp-client-manager/MCPClientManager.js";
 import type { Tool } from "../../mcp-client-manager/types.js";
 import { PromptResult } from "../../PromptResult.js";
-import type { DriverContext, MethodHandlers } from "../context.js";
+import type { EvalResultInput } from "../../eval-reporting-types.js";
+import type {
+  DriverContext,
+  MethodHandlers,
+  MethodParams,
+} from "../context.js";
 import type { HandleRef } from "../protocol/common.js";
 import type { hostRunnerMethods } from "../protocol/host-runner.js";
 import { promptResultData } from "../wire.js";
@@ -26,6 +31,23 @@ function runnerObjects<T extends { mcpClientManager?: HandleRef }>(
   };
 }
 
+type WireOverrides = MethodParams<"PromptResult.toEvalResult">["options"];
+
+/**
+ * Prompt overrides as `toEvalResult` and the reporter's prompt calls take
+ * them; only the open widget-snapshot objects are narrowed.
+ */
+export function promptOverrides(values: WireOverrides) {
+  if (!values) return undefined;
+  const { widgetSnapshots, ...rest } = values;
+  return {
+    ...rest,
+    ...(widgetSnapshots && {
+      widgetSnapshots: widgetSnapshots as EvalResultInput["widgetSnapshots"],
+    }),
+  };
+}
+
 /** Handle kinds that answer `HostExecutor.run`. */
 export const EXECUTOR_KINDS = ["HostRunner", "HostExecutor"] as const;
 
@@ -40,7 +62,7 @@ export const hostRunnerHandlers: MethodHandlers<
     });
     return { handle: ctx.handles.put("HostRunner", runner) };
   },
-  async "HostExecutor.run"({ self, message, options }, ctx) {
+  async "HostExecutor.run"({ self, message, options }, ctx, abortSignal) {
     const executor = ctx.get<HostExecutor>(self, ...EXECUTOR_KINDS);
     const { context: refs, stopWhen, ...rest } = options ?? {};
     const context = refs
@@ -57,9 +79,11 @@ export const hostRunnerHandlers: MethodHandlers<
       : undefined;
     const result = await executor.run(message, {
       ...rest,
+      abortSignal,
       ...(context ? { context } : {}),
       ...(conditions ? { stopWhen: conditions } : {}),
     });
+    abortSignal.throwIfAborted();
     return {
       handle: ctx.handles.put("PromptResult", result),
       data: promptResultData(result),
@@ -83,6 +107,6 @@ export const hostRunnerHandlers: MethodHandlers<
   async "PromptResult.toEvalResult"({ self, options }, ctx) {
     return ctx
       .get<PromptResult>(self, "PromptResult")
-      .toEvalResult(options as Parameters<PromptResult["toEvalResult"]>[0]);
+      .toEvalResult(promptOverrides(options));
   },
 };

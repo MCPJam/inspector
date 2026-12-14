@@ -292,11 +292,14 @@ export async function openLocalEvalRun(
     suiteId?: string;
     /** A quick run names only its case. */
     testCaseId?: string;
+    /** A quick run's unsaved edits to its case. */
+    testCaseOverrides?: unknown;
     caseIds?: string[];
     runAccounts?: EvalAccountSelection[];
     serverIds?: string[];
     storageServerIds?: string[];
     environmentId?: string;
+    retryTarget?: { venue: "hosted" | "local" };
     namedHostId?: string;
     /** A suite run connects as its suite's host even when it names none. */
     suiteHost?: boolean;
@@ -312,13 +315,14 @@ export async function openLocalEvalRun(
   const projectId = await runProjectId(convex, target);
   let resolved: ResolvedEnvironmentForLaunch | undefined;
   if (target.environmentId && projectId) {
-    const local = await anyUnattendedLocalHarness(
-      target.convexAuthToken,
-      projectId,
-    );
+    const runtimeVenue =
+      target.retryTarget?.venue ??
+      ((await anyUnattendedLocalHarness(target.convexAuthToken, projectId))
+        ? "local"
+        : undefined);
     resolved = await resolveEnvironmentForLaunch(convex, {
       serverSource: EVAL_LAUNCH_SERVER_SOURCE,
-      ...(local ? { runtimeVenue: "local" as const } : {}),
+      ...(runtimeVenue ? { runtimeVenue } : {}),
       projectId,
       environmentId: target.environmentId,
     }).catch((error) => {

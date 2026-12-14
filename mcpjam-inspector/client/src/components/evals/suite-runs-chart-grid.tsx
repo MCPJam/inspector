@@ -381,7 +381,7 @@ function SuiteAccuracyPlaceholder({ metricLabel }: { metricLabel: string }) {
     >
       <div className="flex shrink-0 flex-col justify-center">
         <span className="text-3xl font-semibold tabular-nums tracking-tight text-muted-foreground/60">
-          —%
+          —
         </span>
         <span className="mt-0.5 text-xs text-muted-foreground">
           Latest {metricLabel.toLowerCase()}

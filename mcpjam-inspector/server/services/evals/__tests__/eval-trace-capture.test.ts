@@ -790,10 +790,12 @@ describe("eval-trace-capture", () => {
         promptIndex: 0,
         authChallenge: { source: "http_401", requiredScope: "orders:read" },
       });
-      // The persisted span shape is unchanged: the backend validator is closed.
-      expect(Object.keys(JSON.parse(JSON.stringify(tool)))).not.toContain(
-        "authChallenge",
-      );
+      // Persisted, the span carries only the challenge's kind and status; the
+      // challenge itself stays in the in-memory annotation.
+      expect(JSON.parse(JSON.stringify(tool)).authChallenge).toEqual({
+        kind: "http_401",
+        status: 401,
+      });
       // The error span stays a plain error span.
       const err = ctx.recordedSpans.find((s) => s.id === "tool-err-tc401");
       expect(toolAuthChallengeOf(err)).toBeUndefined();

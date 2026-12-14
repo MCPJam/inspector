@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Browser, BrowserContext, Frame, Page } from "playwright";
 import {
+  DEFAULT_HARNESS_BUDGETS,
   McpAppBrowserHarness,
   type McpAppBrowserHarnessOptions,
+  type WidgetToolCall,
 } from "../mcp-app-browser-harness";
+import { VIEW_ACTION_TIMEOUT_MS } from "../webmcp-view/action-queue";
+import type { AppCallCollector } from "../browser-harness/app-call-collector";
 
 const harnesses: McpAppBrowserHarness[] = [];
 afterEach(async () => {
@@ -21,7 +25,11 @@ async function fixture(options: Partial<McpAppBrowserHarnessOptions> = {}) {
     setContent: vi.fn(async () => {}),
     addScriptTag: vi.fn(),
     mainFrame: () => frame,
-  } as Pick<Page, "on" | "exposeBinding" | "goto" | "setContent" | "addScriptTag" | "mainFrame">;
+    // What a scripted `wait` step and its tool-call wait use of the page.
+    waitForTimeout: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+    waitForLoadState: vi.fn(async () => {}),
+    screenshot: vi.fn(async () => { throw new Error("no screenshots here"); }),
+  } as Pick<Page, "on" | "exposeBinding" | "goto" | "setContent" | "addScriptTag" | "mainFrame" | "waitForTimeout" | "waitForLoadState" | "screenshot">;
   const context = {
     route: vi.fn(),
     newPage: vi.fn(async () => page as Page),
@@ -66,6 +74,12 @@ async function fixture(options: Partial<McpAppBrowserHarnessOptions> = {}) {
   };
 }
 
+/** The app calls a harness recorded, as the next action would collect them. */
+function recordedCalls(calls: AppCallCollector<WidgetToolCall>) {
+  calls.begin("view");
+  return calls.collect().records;
+}
+
 describe("headless App server-tool admission", () => {
   it("refuses bindings if the main frame has left the trusted workspace", async () => {
     const f = await fixture();
@@ -103,9 +117,31 @@ describe("headless App server-tool admission", () => {
         resolveToolVisibility: () => visibility ? [...visibility] : undefined,
       });
       expect(await f.invoke()).toEqual({ result: { content: [] } });
-      expect(f.callTool).toHaveBeenCalledWith("saved", "refresh", { value: 1 });
+      expect(f.callTool).toHaveBeenCalledWith("saved", "refresh", { value: 1 }, expect.any(Function));
     },
   );
+
+  it("passes a live current-view predicate to app actions", async () => {
+    let isCurrentView!: () => boolean;
+    const callTool = vi.fn(async (
+      _serverId: string,
+      _name: string,
+      _args: Record<string, unknown>,
+      currentView?: () => boolean,
+    ) => {
+      if (!currentView) throw new Error("Expected current-view predicate");
+      isCurrentView = currentView;
+      return { content: [] };
+    });
+    const f = await fixture({ callTool });
+
+    await f.invoke();
+    expect(isCurrentView()).toBe(true);
+
+    f.harness["mounted"].set("other", { serverId: "other", title: "Other", actionCount: 0 });
+    f.harness["activeWidgetId"] = "other";
+    expect(isCurrentView()).toBe(false);
+  });
 
   it("checks current metadata on every call", async () => {
     let visibility: Array<"model" | "app"> = ["app"];
@@ -136,17 +172,19 @@ describe("headless App server-tool admission", () => {
     expect(f.callTool).not.toHaveBeenCalled();
   });
 
-  it("records a slow visibility lookup in the buffer that admitted the call", async () => {
+  it("counts a slow visibility lookup as running for the action that admitted the call, and keeps its record", async () => {
     let release!: (visibility: Array<"model" | "app">) => void;
     const pending = new Promise<Array<"model" | "app">>((resolve) => { release = resolve; });
     const f = await fixture({ enableViewTools: true, resolveToolVisibility: () => pending });
-    const original = f.harness["toolCallBuffer"];
+    const calls = f.harness["appCalls"];
+    calls.begin("view");
     const request = f.invoke();
-    f.harness["toolCallBuffer"] = [];
+    expect(calls.runningNow()).toEqual([{ name: "refresh", elapsedMs: expect.any(Number) }]);
+    calls.begin("view");
+    expect(calls.runningNow()).toEqual([]);
     release(["app"]);
     await request;
-    expect(original).toHaveLength(1);
-    expect(f.harness["toolCallBuffer"]).toEqual([]);
+    expect(calls.collect()).toEqual({ records: [expect.objectContaining({ name: "refresh", ok: true })], earlier: 1 });
   });
 
   it("refuses dispatch when current metadata cannot be read", async () => {
@@ -174,6 +212,43 @@ describe("headless App server-tool admission", () => {
     expect(f.harness["followUpBuffer"]).toEqual([]);
   });
 
+  it("records an isError result as failed and still returns it to the App", async () => {
+    const result = {
+      isError: true,
+      content: [{ type: "text", text: "Item is out of stock" }],
+    };
+    const f = await fixture({ callTool: vi.fn(async () => result) });
+
+    expect(await f.invoke()).toEqual({ result });
+    const recorded = recordedCalls(f.harness["appCalls"]);
+    expect(recorded).toEqual([
+      expect.objectContaining({ name: "refresh", ok: false, result }),
+    ]);
+    expect(recorded[0]).not.toHaveProperty("error");
+  });
+
+  it("records a normal result as ok", async () => {
+    const f = await fixture();
+    await f.invoke();
+    expect(recordedCalls(f.harness["appCalls"])).toEqual([
+      expect.objectContaining({ ok: true, result: { content: [] } }),
+    ]);
+  });
+
+  it("records a call that threw as failed, with its error and no result", async () => {
+    const callTool = vi.fn(async () => {
+      throw new Error("connection closed");
+    });
+    const f = await fixture({ callTool });
+
+    expect(await f.invoke()).toEqual({ error: "connection closed" });
+    const recorded = recordedCalls(f.harness["appCalls"]);
+    expect(recorded).toEqual([
+      expect.objectContaining({ ok: false, error: "connection closed" }),
+    ]);
+    expect(recorded[0]).not.toHaveProperty("result");
+  });
+
   it.each(["frame", "page"] as const)("refuses calls from a different %s", async (field) => {
     const f = await fixture();
     const source = { ...f.source, [field]: {} };
@@ -191,5 +266,62 @@ describe("headless App server-tool admission", () => {
       widgetId: "view", text: "hello",
     });
     expect(f.harness["followUpBuffer"]).toEqual([]);
+  });
+});
+
+describe("app tool calls a scripted step started", () => {
+  const wait = { kind: "wait", ms: 10 } as const;
+  const slowCall = (ms: number) => vi.fn(() => new Promise((resolve) => setTimeout(() => resolve({ content: [] }), ms)));
+
+  it("waits past the settle budget for a call the step started, and returns it with the step", async () => {
+    const f = await fixture({ budgets: { settleTimeoutMs: 100 }, callTool: slowCall(400) });
+    const step = f.harness.runScriptedStep({ toolCallId: "view", step: wait });
+    const call = f.invoke("hold_seat");
+    const result = await step;
+    expect(result.widgetToolCalls).toEqual([expect.objectContaining({ name: "hold_seat", ok: true })]);
+    expect(result.appCallsRunning).toBeUndefined();
+    expect(result.appCallWaitMs).toBeGreaterThanOrEqual(300);
+    await call;
+  });
+
+  it("reports a call still running at the cap, and the next step returns it once it ends", async () => {
+    const f = await fixture({ budgets: { settleTimeoutMs: 50, appCallTimeoutMs: 200 }, callTool: slowCall(500) });
+    const first = f.harness.runScriptedStep({ toolCallId: "view", step: wait });
+    const call = f.invoke("hold_seat");
+    const running = await first;
+    expect(running.widgetToolCalls).toEqual([]);
+    expect(running.appCallsRunning).toEqual([{ name: "hold_seat", elapsedMs: expect.any(Number) }]);
+    expect(running.appCallsRunning![0]!.elapsedMs).toBeGreaterThanOrEqual(150);
+
+    // The next step does not wait on the earlier step's call past its settle budget.
+    const second = await f.harness.runScriptedStep({ toolCallId: "view", step: wait });
+    expect(second.appCallWaitMs).toBeLessThan(200);
+    expect(second.appCallsRunning).toBeUndefined();
+    await call;
+    const third = await f.harness.runScriptedStep({ toolCallId: "view", step: wait });
+    expect(third.widgetToolCalls).toEqual([expect.objectContaining({ name: "hold_seat", ok: true })]);
+    expect(third.earlierAppCalls).toBe(1);
+  });
+
+  it("stops waiting at the step's signal, reporting the call still running", async () => {
+    const f = await fixture({ budgets: { settleTimeoutMs: 50 }, callTool: slowCall(1_000) });
+    const step = f.harness.runScriptedStep({ toolCallId: "view", step: wait, signal: AbortSignal.timeout(150) });
+    const call = f.invoke("hold_seat");
+    const result = await step;
+    expect(result.appCallsRunning).toEqual([{ name: "hold_seat", elapsedMs: expect.any(Number) }]);
+    expect(result.appCallWaitMs).toBeLessThan(600);
+    await call;
+  });
+
+  it("stops waiting for a call well before a view action is cut off and its App dismissed", () => {
+    expect(DEFAULT_HARNESS_BUDGETS.appCallTimeoutMs).toBeGreaterThan(DEFAULT_HARNESS_BUDGETS.settleTimeoutMs);
+    expect(VIEW_ACTION_TIMEOUT_MS - DEFAULT_HARNESS_BUDGETS.appCallTimeoutMs).toBeGreaterThanOrEqual(5_000);
+  });
+
+  it("waits no longer than the settle budget's quiet interval when the step starts no call", async () => {
+    const f = await fixture({ budgets: { settleTimeoutMs: 2_000, appCallTimeoutMs: 30_000 } });
+    const result = await f.harness.runScriptedStep({ toolCallId: "view", step: wait });
+    expect(result).toMatchObject({ ok: true, widgetToolCalls: [] });
+    expect(result.appCallWaitMs).toBeLessThan(500);
   });
 });

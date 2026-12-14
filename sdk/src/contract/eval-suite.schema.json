@@ -422,7 +422,25 @@
                   "properties": {
                     "id": { "type": "string" },
                     "kind": { "type": "string", "const": "prompt" },
-                    "prompt": { "type": "string" }
+                    "prompt": { "type": "string" },
+                    "recordedToolCalls": {
+                      "maxItems": 20,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "serverName": { "type": "string", "minLength": 1 },
+                          "toolName": { "type": "string", "minLength": 1 },
+                          "arguments": {
+                            "type": "object",
+                            "propertyNames": { "type": "string" },
+                            "additionalProperties": {}
+                          }
+                        },
+                        "required": ["serverName", "toolName", "arguments"],
+                        "additionalProperties": false
+                      }
+                    }
                   },
                   "required": ["id", "kind", "prompt"],
                   "additionalProperties": false
@@ -604,6 +622,32 @@
                     }
                   },
                   "required": ["id", "kind", "toolName", "action"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "string" },
+                    "kind": { "type": "string", "const": "agent" },
+                    "instruction": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    },
+                    "toolName": { "type": "string", "minLength": 1 },
+                    "maxActions": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 20
+                    },
+                    "timeoutMs": {
+                      "type": "integer",
+                      "minimum": 1000,
+                      "maximum": 180000
+                    },
+                    "canApprove": { "type": "boolean" }
+                  },
+                  "required": ["id", "kind", "instruction"],
                   "additionalProperties": false
                 },
                 {
@@ -1569,6 +1613,103 @@
                                 }
                               },
                               "required": ["type"]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": { "not": {} },
+                                "type": {
+                                  "type": "string",
+                                  "const": "serverAsked"
+                                },
+                                "server": { "type": "string", "minLength": 1 },
+                                "messageContains": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 500
+                                },
+                                "minCount": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "role": {
+                                  "type": "string",
+                                  "enum": ["gating", "advisory", "required"]
+                                },
+                                "severity": {
+                                  "type": "string",
+                                  "const": "warn"
+                                },
+                                "evaluator": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 64
+                                    },
+                                    "version": {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": ["id", "version"],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "required": ["type", "messageContains"]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": { "not": {} },
+                                "type": {
+                                  "type": "string",
+                                  "const": "approvalDecided"
+                                },
+                                "server": { "type": "string", "minLength": 1 },
+                                "toolName": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "decision": {
+                                  "type": "string",
+                                  "enum": ["approved", "denied"]
+                                },
+                                "minCount": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "role": {
+                                  "type": "string",
+                                  "enum": ["gating", "advisory", "required"]
+                                },
+                                "severity": {
+                                  "type": "string",
+                                  "const": "warn"
+                                },
+                                "evaluator": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 64
+                                    },
+                                    "version": {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": ["id", "version"],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "required": ["type", "toolName", "decision"]
                             },
                             {
                               "type": "object",
@@ -3020,6 +3161,86 @@
                 {
                   "type": "object",
                   "properties": {
+                    "type": { "type": "string", "const": "serverAsked" },
+                    "server": { "type": "string", "minLength": 1 },
+                    "messageContains": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    },
+                    "minCount": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": ["gating", "advisory", "required"]
+                    },
+                    "severity": { "type": "string", "const": "warn" },
+                    "evaluator": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "version": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": ["id", "version"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["type", "messageContains"]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": { "type": "string", "const": "approvalDecided" },
+                    "server": { "type": "string", "minLength": 1 },
+                    "toolName": { "type": "string", "minLength": 1 },
+                    "decision": {
+                      "type": "string",
+                      "enum": ["approved", "denied"]
+                    },
+                    "minCount": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": ["gating", "advisory", "required"]
+                    },
+                    "severity": { "type": "string", "const": "warn" },
+                    "evaluator": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "version": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": ["id", "version"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["type", "toolName", "decision"]
+                },
+                {
+                  "type": "object",
+                  "properties": {
                     "type": {
                       "type": "string",
                       "const": "widgetRenderLatencyUnder"
@@ -4326,6 +4547,86 @@
                 {
                   "type": "object",
                   "properties": {
+                    "type": { "type": "string", "const": "serverAsked" },
+                    "server": { "type": "string", "minLength": 1 },
+                    "messageContains": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    },
+                    "minCount": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": ["gating", "advisory", "required"]
+                    },
+                    "severity": { "type": "string", "const": "warn" },
+                    "evaluator": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "version": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": ["id", "version"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["type", "messageContains"]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": { "type": "string", "const": "approvalDecided" },
+                    "server": { "type": "string", "minLength": 1 },
+                    "toolName": { "type": "string", "minLength": 1 },
+                    "decision": {
+                      "type": "string",
+                      "enum": ["approved", "denied"]
+                    },
+                    "minCount": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": ["gating", "advisory", "required"]
+                    },
+                    "severity": { "type": "string", "const": "warn" },
+                    "evaluator": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "version": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": ["id", "version"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["type", "toolName", "decision"]
+                },
+                {
+                  "type": "object",
+                  "properties": {
                     "type": {
                       "type": "string",
                       "const": "widgetRenderLatencyUnder"
@@ -5037,6 +5338,30 @@
                 }
               },
               "required": ["action"],
+              "additionalProperties": false
+            }
+          },
+          "toolApprovals": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "server": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "tool": { "type": "string", "minLength": 1, "maxLength": 256 },
+                "arguments": {
+                  "type": "object",
+                  "propertyNames": { "type": "string" },
+                  "additionalProperties": {}
+                },
+                "action": { "type": "string", "enum": ["approve", "deny"] },
+                "times": { "type": "integer", "minimum": 1, "maximum": 100 }
+              },
+              "required": ["tool", "action"],
               "additionalProperties": false
             }
           },

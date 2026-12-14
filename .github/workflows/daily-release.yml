@@ -56,7 +56,7 @@ jobs:
             const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
             const decision = dailyReleaseDecision({
               activeRun,
-              unpublished: unpublishedVersions((path) => readJson(`${workspace}/${path}`)),
+              unpublished: unpublishedVersions((path) => readJson(`${workspace}/${path}`), undefined, { python: true }),
               releases: readJson(`${process.env.RUNNER_TEMP}/daily-release-plan.json`).releases,
             });
             core.info(decision.reason);

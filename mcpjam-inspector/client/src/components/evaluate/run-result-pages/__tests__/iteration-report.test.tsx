@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import type { EvalIteration, EvalSuiteRun } from "../../../evals/types";
 import { buildRunResultsMatrix } from "../../run-results-matrix-model";
 import { IterationReport } from "../iteration-report";
@@ -13,9 +14,47 @@ vi.mock("../../../evals/use-selected-run", () => ({
   }),
 }));
 // The full report is covered elsewhere; here it only shows that it rendered.
+type ScorecardMockContext = {
+  envelope: null;
+  trace: null;
+  envelopeLoading: boolean;
+  reviewActive: boolean;
+  judgeHidden: boolean;
+  onJudgeVisibilityChange: (hidden: boolean) => void;
+  scoresSection: null;
+};
+
 vi.mock("../../../evals/iteration-details", () => ({
-  IterationDetails: (props: { trialVerdictWord?: string }) => (
-    <div data-testid="iteration-details">{props.trialVerdictWord}</div>
+  IterationDetails: (props: {
+    trialVerdictWord?: string;
+    traceTabAppearance?: string;
+    hostSnapshot?: { hostStyle: string } | null;
+    scorecard?: { render: (context: ScorecardMockContext) => ReactNode };
+  }) => (
+    <div
+      data-testid="iteration-details"
+      data-tab-appearance={props.traceTabAppearance}
+      data-host-style={props.hostSnapshot?.hostStyle ?? "none"}
+    >
+      {props.trialVerdictWord}
+      {props.scorecard?.render({
+        envelope: null,
+        trace: null,
+        envelopeLoading: false,
+        reviewActive: false,
+        judgeHidden: false,
+        onJudgeVisibilityChange: () => {},
+        scoresSection: null,
+      })}
+    </div>
+  ),
+}));
+vi.mock("../../case-scorecard/iteration-report-subscriber", () => ({
+  IterationReportScorecard: (props: { presentation?: string }) => (
+    <div
+      data-testid="iteration-report-scorecard"
+      data-presentation={props.presentation}
+    />
   ),
 }));
 
@@ -43,10 +82,10 @@ function iteration(patch: Partial<EvalIteration>): EvalIteration {
   };
 }
 
-function targetFor(row: EvalIteration) {
+function targetFor(row: EvalIteration, forRun: EvalSuiteRun = run) {
   return buildRunResultsMatrix({
-    run,
-    runs: [run],
+    run: forRun,
+    runs: [forRun],
     iterations: [row],
     hostNamesById: new Map(),
   }).targets[0];
@@ -91,7 +130,7 @@ describe("IterationReport", () => {
     render(<IterationReport iteration={row} target={targetFor(row)} />);
     expect(
       screen.getByText(
-        "The Before the run script stopped with an error, so no iteration started.",
+        "The “Prepare the run” script stopped with an error, so no iteration started.",
       ),
     ).toBeVisible();
     expect(screen.queryByTestId("iteration-details")).toBeNull();
@@ -106,6 +145,79 @@ describe("IterationReport", () => {
     render(<IterationReport iteration={row} target={targetFor(row)} />);
     expect(screen.getByTestId("iteration-details")).toHaveTextContent(
       "Setup failed",
+    );
+  });
+
+  it("opts into the inspector and larger tabs only on the full iteration page", () => {
+    const row = iteration({});
+    const { rerender } = render(
+      <IterationReport
+        iteration={row}
+        target={targetFor(row)}
+        fullIterationPage
+      />,
+    );
+    expect(screen.getByTestId("iteration-details")).toHaveAttribute(
+      "data-tab-appearance",
+      "result",
+    );
+    expect(screen.getByTestId("iteration-report-scorecard")).toHaveAttribute(
+      "data-presentation",
+      "inspector",
+    );
+
+    rerender(<IterationReport iteration={row} target={targetFor(row)} />);
+    expect(screen.getByTestId("iteration-details")).toHaveAttribute(
+      "data-tab-appearance",
+      "segment",
+    );
+    expect(screen.getByTestId("iteration-report-scorecard")).toHaveAttribute(
+      "data-presentation",
+      "legacy",
+    );
+  });
+
+  it("renders a Claude web run's chat in Claude's host", () => {
+    const webRun = {
+      ...run,
+      client: {
+        name: "Claude web",
+        hostStyle: "web-claude",
+        modelId: "claude-web/default",
+        source: "attached_host",
+      },
+    } as EvalSuiteRun;
+    const row = iteration({});
+    render(<IterationReport iteration={row} target={targetFor(row, webRun)} />);
+    expect(screen.getByTestId("iteration-details")).toHaveAttribute(
+      "data-host-style",
+      "claude",
+    );
+  });
+
+  it("falls back to the vendor's chat for a web run with no client style", () => {
+    const row = iteration({
+      testCaseSnapshot: {
+        title: "t",
+        query: "q",
+        provider: "claude-web",
+        model: "claude-web/default",
+        expectedToolCalls: [],
+      },
+    });
+    render(<IterationReport iteration={row} target={targetFor(row)} />);
+    expect(screen.getByTestId("iteration-details")).toHaveAttribute(
+      "data-host-style",
+      "claude",
+    );
+  });
+
+  it("keeps a model client's run without a known style unresolved", () => {
+    const row = iteration({});
+    render(<IterationReport iteration={row} target={targetFor(row)} />);
+    expect(screen.getByTestId("iteration-details")).toHaveAttribute(
+      "data-host-style",
+      "none",
     );
   });
 });

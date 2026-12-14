@@ -20,7 +20,7 @@ type RunOptionParams = {
 };
 
 /** Turns the run options' callbacks into hooks the engine doesn't wait on. */
-function runOptions<T extends RunOptionParams>(
+export function runOptions<T extends RunOptionParams>(
   ctx: DriverContext,
   { onProgress, onFailure, ...rest }: T
 ) {
@@ -91,7 +91,7 @@ export const evalHandlers: MethodHandlers<keyof typeof evalMethods> = {
     });
     return { handle: ctx.handles.put("EvalSuite", created) };
   },
-  async "EvalSuite.add"({ self, test: added }, ctx) {
+  async "EvalSuite._add"({ self, test: added }, ctx) {
     suite(ctx, self).add(test(ctx, added));
     return null;
   },

@@ -102,3 +102,37 @@ export function deferredSummary(deferred: readonly string[]): string {
     "",
   ].join("\n");
 }
+
+type MemberTables = Record<
+  string,
+  { instance: Record<string, string>; static: Record<string, string> }
+>;
+
+/**
+ * Every `deferred` export and member, as `name (classification)`. The CI
+ * summary lists them, and the release preflight holds a Python minor or
+ * major while any remain (plan v0.4, step 19).
+ */
+export function deferredItems(
+  list: ExportsList,
+  members: MemberTables
+): string[] {
+  const deferred = (value: string) => value.startsWith("deferred ");
+  return [
+    ...[...list.entries]
+      .filter(([, value]) => deferred(value))
+      .map(([key, value]) => `${key} (${value})`),
+    ...Object.entries(members).flatMap(([name, table]) =>
+      [
+        ...Object.entries(table.instance).map(
+          ([member, value]) => [`${name}#${member}`, value] as const
+        ),
+        ...Object.entries(table.static).map(
+          ([member, value]) => [`${name}.${member}`, value] as const
+        ),
+      ]
+        .filter(([, value]) => deferred(value))
+        .map(([member, value]) => `${member} (${value})`)
+    ),
+  ];
+}

@@ -10,6 +10,7 @@ import {
   environmentImageSaveBlock,
   initSuiteSettingsDraft,
   normalizeSuiteSettingsValues,
+  outOfRangeBudgetKeys,
   readSuiteSettingsValues,
   suiteImageSetting,
   SUITE_SETTINGS_KEYS,
@@ -52,6 +53,7 @@ const BASE: SuiteSettingsValues = {
   iterationTimeoutMs: undefined,
   runTimeoutMs: undefined,
   turnRetries: undefined,
+  maxConcurrentCases: undefined,
 };
 
 const SUITE_ID = "suite-a";
@@ -880,6 +882,94 @@ describe("execution budgets save as one object", () => {
   });
 });
 
+describe("max concurrent cases", () => {
+  // Saved inside `executionBudgets` like the clocks, so it inherits their
+  // whole-object rule, but it is not a clock: blank means no limit, not a
+  // platform default.
+  test("an edit to the limit keeps every authored clock beside it", () => {
+    const draft = edit(
+      draftOf({ runTimeoutMs: 2_400_000, turnRetries: 0 }),
+      "maxConcurrentCases",
+      2,
+    );
+    expect(toUpdateArgs(draft, SUITE_ID).executionBudgets).toEqual({
+      runTimeoutMs: 2_400_000,
+      turnRetries: 0,
+      maxConcurrentCases: 2,
+    });
+  });
+
+  test("an edit to a clock keeps the limit", () => {
+    const draft = edit(
+      draftOf({ maxConcurrentCases: 3 }),
+      "turnTimeoutMs",
+      300_000,
+    );
+    expect(toUpdateArgs(draft, SUITE_ID).executionBudgets).toEqual({
+      turnTimeoutMs: 300_000,
+      maxConcurrentCases: 3,
+    });
+  });
+
+  test("clearing the only authored budget sends null", () => {
+    const draft = edit(
+      draftOf({ maxConcurrentCases: 3 }),
+      "maxConcurrentCases",
+      undefined,
+    );
+    expect(toUpdateArgs(draft, SUITE_ID).executionBudgets).toBeNull();
+  });
+
+  test("reads the stored limit and leaves an absent one blank", () => {
+    expect(
+      readSuiteSettingsValues({
+        name: "Checkout suite",
+        executionBudgets: { maxConcurrentCases: 4 },
+      }).maxConcurrentCases,
+    ).toBe(4);
+    expect(
+      readSuiteSettingsValues({
+        name: "Checkout suite",
+        executionBudgets: { turnRetries: 1 },
+      }).maxConcurrentCases,
+    ).toBeUndefined();
+  });
+
+  test.each([0, -1, 101, 1.5])("refuses %s at the save button", (value) => {
+    const draft = edit(draftOf(), "maxConcurrentCases", value);
+    expect(outOfRangeBudgetKeys(draft.current)).toEqual([
+      "maxConcurrentCases",
+    ]);
+    expect(canCommit(draft, alwaysValid)).toBe(false);
+  });
+
+  test.each([1, 100])("saves %s, a bound of its range", (value) => {
+    const draft = edit(draftOf(), "maxConcurrentCases", value);
+    expect(outOfRangeBudgetKeys(draft.current)).toEqual([]);
+    expect(canCommit(draft, alwaysValid)).toBe(true);
+  });
+
+  test("takes its bounds from the contract", () => {
+    expect(EXECUTION_BUDGET_DRAFT_BOUNDS.maxConcurrentCases).toEqual({
+      min: 1,
+      max: 100,
+    });
+  });
+
+  test("reviews a blank limit as no limit, not as a platform default", () => {
+    expect(
+      describeChange("maxConcurrentCases", BASE, {
+        ...BASE,
+        maxConcurrentCases: 2,
+      }),
+    ).toMatchObject({
+      label: "Max concurrent cases",
+      before: "No limit",
+      after: "2",
+    });
+  });
+});
+
 describe("setup and cleanup scripts and grading settings", () => {
   test("a script edit sends the whole object; removing the last sends null", () => {
     let draft = draftOf({ scripts: { runSetup: "seed", runCleanup: "rm" } });
@@ -950,9 +1040,9 @@ describe("setup and cleanup scripts and grading settings", () => {
       }),
     ).toEqual({
       key: "scripts",
-      label: "Setup and cleanup",
+      label: "Setup and cleanup scripts",
       before: "None",
-      after: "After each iteration",
+      after: "Clean up each iteration",
     });
     expect(
       describeChange("grading", BASE, { ...BASE, grading: { network: "web" } }),
@@ -983,6 +1073,77 @@ describe("code evaluators", () => {
       codeEvaluators: [totals, report],
     });
     draft = edit(draft, "codeEvaluators", []);
+    expect(toUpdateArgs(draft, SUITE_ID)).toEqual({
+      suiteId: SUITE_ID,
+      codeEvaluators: null,
+    });
+  });
+
+  test("adding the first evaluator carries the existing v2 policy pair", () => {
+    const defaults = { repetitions: 1, passThreshold: 1 };
+    const draft = edit(
+      draftOf({
+        codeEvaluators: [],
+        verdictPolicyVersion: 2,
+        verdictPolicyDefaults: defaults,
+      }),
+      "codeEvaluators",
+      [totals],
+    );
+
+    expect(toUpdateArgs(draft, SUITE_ID)).toEqual({
+      suiteId: SUITE_ID,
+      codeEvaluators: [totals],
+      verdictPolicyVersion: 2,
+      verdictPolicyDefaults: defaults,
+    });
+  });
+
+  test("partially removing evaluators does not initialize v2 policy", () => {
+    const draft = edit(
+      draftOf({
+        codeEvaluators: [totals, report],
+        verdictPolicyVersion: 2,
+        verdictPolicyDefaults: { repetitions: 1, passThreshold: 1 },
+      }),
+      "codeEvaluators",
+      [totals],
+    );
+
+    expect(toUpdateArgs(draft, SUITE_ID)).toEqual({
+      suiteId: SUITE_ID,
+      codeEvaluators: [totals],
+    });
+  });
+
+  test("empty evaluator settings do not initialize v2 policy on other saves", () => {
+    const draft = edit(
+      draftOf({
+        codeEvaluators: [],
+        verdictPolicyVersion: 2,
+        verdictPolicyDefaults: { repetitions: 1, passThreshold: 1 },
+      }),
+      "name",
+      "Renamed",
+    );
+
+    expect(toUpdateArgs(draft, SUITE_ID)).toEqual({
+      suiteId: SUITE_ID,
+      name: "Renamed",
+    });
+  });
+
+  test("clearing all evaluators does not initialize v2 policy", () => {
+    const draft = edit(
+      draftOf({
+        codeEvaluators: [totals],
+        verdictPolicyVersion: 2,
+        verdictPolicyDefaults: { repetitions: 1, passThreshold: 1 },
+      }),
+      "codeEvaluators",
+      [],
+    );
+
     expect(toUpdateArgs(draft, SUITE_ID)).toEqual({
       suiteId: SUITE_ID,
       codeEvaluators: null,

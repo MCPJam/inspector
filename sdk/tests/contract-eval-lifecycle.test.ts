@@ -87,6 +87,7 @@ describe("isEvalIterationTerminalStatus", () => {
       "cancelled",
       "completed",
       "failed",
+      "left_recording",
       "setup_failed",
       "skipped",
       "timed_out",

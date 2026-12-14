@@ -351,6 +351,16 @@ export class WireSchemaValidator {
     );
   }
 
+  /**
+   * Whether `value` conforms to one of the core revision's definitions, such
+   * as `ContentBlock` or `Error`: for a check that grades a member nested in
+   * a payload rather than a whole message.
+   */
+  conformsTo(definition: string, value: unknown): boolean {
+    const ref = `${CORE_SCHEMA_ID}#/${this.defsKey}/${definition}`;
+    return this.compileRef([ref], `definition:${definition}`)(value) === true;
+  }
+
   private compileRef(refs: string[], cacheKey: string): ValidateFn {
     const cached = this.compiled.get(cacheKey);
     if (cached) return cached;

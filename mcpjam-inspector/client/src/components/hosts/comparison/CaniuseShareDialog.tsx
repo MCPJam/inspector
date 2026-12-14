@@ -11,6 +11,7 @@ import {
 import { Input } from "@mcpjam/design-system/input";
 import { buildCaniuseCapabilityPath } from "./caniuse-capability-catalog";
 import {
+  capabilityClientAction,
   eventsSupportSummary,
   sliceLabel,
   type CapabilityCoverage,
@@ -39,7 +40,7 @@ export function CaniuseShareDialog({
   coverage: CapabilityCoverage;
 }) {
   const url = buildCapabilityShareUrl(slug, slice);
-  const label = sliceLabel(coverage.eventsMode ?? slice);
+  const label = sliceLabel(coverage.eventsMode ?? slice) || (coverage.protocolVersion === "" ? "All versions" : "");
   const post = [
     title,
     label,
@@ -47,7 +48,7 @@ export function CaniuseShareDialog({
       ? "No published client results yet"
       : coverage.eventsMode
         ? eventsSupportSummary(coverage)
-        : `${coverage.full} of ${coverage.probed} probed clients ${coverage.reporting ? "report a value" : "fully support this capability"}`,
+        : `${coverage.full} of ${coverage.probed} probed clients ${capabilityClientAction(coverage)}`,
   ]
     .filter(Boolean)
     .join(" · ");

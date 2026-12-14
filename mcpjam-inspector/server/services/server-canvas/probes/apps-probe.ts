@@ -49,9 +49,15 @@ export const UI_RESOURCE_READ_TIMEOUT_MS = 2_500;
 /** Checks that grade `resources/read` results. */
 const READ_CHECKS: readonly MCPAppsCheckId[] = [
   "ui-resources-readable",
+  "ui-resource-mime-type-valid",
   "ui-resource-contents-valid",
   "ui-resource-meta-valid",
 ];
+
+const HTML_CONTENT_CHECKS: ReadonlySet<MCPAppsCheckId> = new Set([
+  "ui-resource-mime-type-valid",
+  "ui-resource-contents-valid",
+]);
 
 type ListedTool = Parameters<typeof planMCPAppsResourceReads>[0][number];
 type ListedResource = Parameters<typeof planMCPAppsResourceReads>[1][number];
@@ -206,8 +212,9 @@ export async function runAppsProbe(
     if (check.status === "passed" || check.status === "failed") {
       checks[ref] = check.status;
     }
-    if (check.id === "ui-resource-contents-valid" && check.status !== "skipped") {
-      htmlProfileOk = check.status === "passed";
+    // The HTML content feature needs both the MIME type and the payload.
+    if (HTML_CONTENT_CHECKS.has(check.id) && check.status !== "skipped") {
+      htmlProfileOk = (htmlProfileOk ?? true) && check.status === "passed";
     }
   }
 

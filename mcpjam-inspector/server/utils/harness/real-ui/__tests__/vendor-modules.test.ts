@@ -66,24 +66,57 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-type ConnectorRow = { name: string; url: string; connected: boolean };
+/** `unreachable`: claude.ai shows it "Can't connect" (its server didn't answer). */
+type ConnectorRow = { name: string; url: string; connected: boolean; unreachable?: boolean };
+
+const PANE = ".dframe-pane-primary";
+const CONNECT = `${PANE} >> role=button[name="Connect"s] >> nth=-1`;
 
 /**
- * claude.ai's connector settings as the module drives them: a View and a More
- * options button per connector, named after it; the open connector's name,
- * address and Disconnect in the pane; and the add dialog `dialog` shows, by
- * the connectors there and how many times it was read.
+ * claude.ai's connector pages (/plugins/yours) as the module drives them.
+ * The list renders `listDelay` reads after each visit, with a View and a
+ * "More actions for" button per connector. A connector's page shows its
+ * name, address and "Connected" or "Not connected", with a Connect button.
+ * The add dialog shows `dialog`, by the connectors there and how many times
+ * it was read. With `steps: 1`, Continue adds the connector and closes the
+ * dialog; otherwise its second step's Add does, `closeDelay` reads later.
+ * Leaving the page before the dialog closes drops the add. Every added
+ * connector starts "Not connected". With `handoff`, Continue (or Connect,
+ * with `handoffAt: "connect"`) hands the account to a person instead: a
+ * consent redirect off the page, or a password form in the dialog. The
+ * dialog asks for the name and URL together (`layout: "combined"`, found by
+ * placeholder), or for the URL first and the name, prefilled, on its second
+ * step (`layout: "split"`, found by label), as claude.ai has shown both.
  */
 function claudeConnectors(
   rows: ConnectorRow[],
   dialog: (rows: ConnectorRow[], reads: number) => string | undefined,
+  options: {
+    listDelay?: number;
+    steps?: 1 | 2;
+    closeDelay?: number;
+    handoff?: "consent" | "password";
+    handoffAt?: "continue" | "connect";
+    layout?: "combined" | "split";
+  } = {},
 ): PageDriver {
+  let url = "https://claude.ai/new";
+  let password = false;
+  let page: "list" | "connector" | "other" = "other";
+  let listReads = 0;
   let open: ConnectorRow | undefined;
   let removing: ConnectorRow | undefined;
+  let dialogState: "closed" | "form" | "step2" | "closing" = "closed";
+  let closingReads = 0;
   let dialogReads = 0;
   const form = { name: "", url: "" };
+  const split = options.layout === "split";
+  const field = (selector: string, label: string, placeholder: string) =>
+    selector === `role=dialog >> role=textbox[name="${label}"s]` ? split : selector === `role=dialog >> [placeholder="${placeholder}"]` && !split;
+  const listed = () => page === "list" && listReads > (options.listDelay ?? 0);
   /** The connector whose `${action} <name>` button the selector names, exactly or by pattern. */
   const rowFor = (selector: string, action: string) => {
+    if (!listed()) return undefined;
     const named = /^\.dframe-pane-primary >> role=button\[name=(?:"(.*)"|\/(.*)\/)\]$/.exec(selector);
     if (!named) return undefined;
     const label = (row: ConnectorRow) => `${action} ${row.name}`;
@@ -91,40 +124,100 @@ function claudeConnectors(
       named[1] !== undefined ? named[1] === label(row) : new RegExp(named[2]).test(label(row)),
     );
   };
+  const add = () => {
+    dialogState = "closed";
+    rows.push({ ...form, connected: false });
+  };
+  /** The dialog, while open; an add that is closing it lands on the last read. */
+  const dialogShown = () => {
+    if (dialogState === "closing" && closingReads-- <= 0) add();
+    if (dialogState === "closed") return undefined;
+    return dialog(rows, dialogReads++) ?? (dialogState === "form" ? undefined : "Add custom connector");
+  };
   return {
-    ...cannedDriver({ url: "https://claude.ai/new" }),
+    ...cannedDriver({ url }),
+    async url() {
+      return url;
+    },
+    navigate: vi.fn(async (next: string) => {
+      url = next;
+      password = false;
+      // The old address redirects to /plugins/yours.
+      page = /^https:\/\/claude\.ai\/(plugins|customize\/connectors)\/yours$/.test(next) ? "list" : "other";
+      listReads = 0;
+      open = undefined;
+      dialogState = "closed";
+    }),
     async readText(selector) {
       switch (selector) {
-        case '.dframe-pane-primary [placeholder="Search"]':
-          return "";
-        case ".dframe-pane-primary":
+        case `${PANE} [data-testid="plugins-tabbed-list-mine"]`:
+          listReads += page === "list" ? 1 : 0;
+          return listed() ? "" : undefined;
+        case PANE:
           return open && `${open.name} ${open.url}`;
-        case '.dframe-pane-primary >> role=button[name="Disconnect"]':
-          return open?.connected ? "Disconnect" : undefined;
+        case `${PANE} >> text="Connected"`:
+          return open?.connected ? "Connected" : undefined;
+        case `${PANE} >> text="Not connected"`:
+          return open && !open.connected && !open.unreachable ? "Not connected" : undefined;
+        case `${PANE} >> text=/^Can.t connect$/`:
+          return open?.unreachable ? "Can’t connect" : undefined;
         case "role=dialog":
-          return dialog(rows, dialogReads++);
-        case "role=dialog >> text=Step 2 of 2":
-          return "Step 2 of 2";
-        case 'role=dialog >> role=button[name="Add"]':
-          return "Add";
+          return dialogShown();
+        case 'input[type="password"]':
+          return password ? "" : undefined;
+        case "role=dialog >> text=/Step 2 of/":
+        case 'role=dialog >> role=button[name="Add"s]':
+          return dialogState === "step2" ? "Step 2 of 2" : undefined;
+        case 'role=dialog >> role=button[name="Continue"s]':
+          return dialogState === "form" ? "Continue" : undefined;
       }
+      if (field(selector, "Name", "Name")) return (split ? dialogState === "step2" : dialogState === "form") ? form.name : undefined;
+      if (field(selector, "Server URL", "MCP server URL")) return dialogState === "form" ? form.url : undefined;
       const row = rowFor(selector, "View");
       return row && `View ${row.name}`;
     },
     type: vi.fn(async (selector: string, value: string) => {
-      if (selector.endsWith('[placeholder="Name"]')) form.name = value;
-      if (selector.endsWith('[placeholder="MCP server URL"]')) form.url = value;
+      if (field(selector, "Name", "Name")) form.name = value;
+      if (field(selector, "Server URL", "MCP server URL")) form.url = value;
     }),
     click: vi.fn(async (selector: string) => {
-      open = rowFor(selector, "View") ?? open;
-      removing = rowFor(selector, "More options for") ?? removing;
-      if (selector === "role=dialog >> role=button[name=/^(Remove|Delete)$/]" && removing) {
+      const handsOff =
+        options.handoff !== undefined &&
+        selector === ((options.handoffAt ?? "continue") === "continue" ? 'role=dialog >> role=button[name="Continue"s]' : CONNECT);
+      if (handsOff && options.handoff === "consent") {
+        url = "https://claude.ai/oauth/authorize?client_id=connector";
+        page = "other";
+        open = undefined;
+        dialogState = "closed";
+        return;
+      }
+      if (handsOff) {
+        password = true;
+        return;
+      }
+      const viewed = rowFor(selector, "View");
+      if (viewed) {
+        open = viewed;
+        page = "connector";
+      }
+      removing = rowFor(selector, "More actions for") ?? removing;
+      if (selector === ":is([role=dialog], [role=alertdialog]) >> role=button[name=/^(Remove|Delete)$/]" && removing) {
         rows.splice(rows.indexOf(removing), 1);
       }
-      if (selector === 'role=dialog >> role=button[name="Add"]') {
-        open = { ...form, connected: true };
-        rows.push(open);
+      if (selector === `${PANE} >> role=button[name=/^Add( connector)?$/]` && listed()) dialogState = "form";
+      if (selector === 'role=dialog >> role=button[name="Continue"s]') {
+        if (options.steps === 1 && !split) add();
+        else {
+          dialogState = "step2";
+          // The new form fills the name in from the server.
+          if (split) form.name = "Excalidraw";
+        }
       }
+      if (selector === 'role=dialog >> role=button[name="Add"s]') {
+        dialogState = "closing";
+        closingReads = options.closeDelay ?? 0;
+      }
+      if (selector === CONNECT && open) open.connected = true;
     }),
   };
 }
@@ -155,7 +248,7 @@ describe("claude.ai", () => {
               sender: "assistant",
               created_at: "2026-11-20T08:00:01Z",
               content: [
-                { type: "tool_use", id: "toolu_01", name: "echo", input: { message: "hello" } },
+                { type: "tool_use", id: "toolu_01", name: "mcp__MCPJam_orders_1a2b3c4d__echo", input: { message: "hello" } },
                 { type: "tool_result", tool_use_id: "toolu_01", content: [] },
                 { type: "text", text: "It said hello." },
               ],
@@ -173,6 +266,35 @@ describe("claude.ai", () => {
       replyText: "It said hello.",
       toolCalls: [{ toolName: "echo", toolUseId: "toolu_01", at: "2026-11-20T08:00:01Z" }],
     });
+  });
+
+  it("names a tool on MCPJam's connector by the server's own name, and labels claude.ai's own tools as the client's", async () => {
+    const driver = cannedDriver({
+      url: `https://claude.ai/chat/${id}`,
+      json: {
+        "/api/organizations/org-1/chat_conversations/": {
+          chat_messages: [
+            {
+              sender: "assistant",
+              created_at: "2026-11-30T08:00:01Z",
+              content: [
+                { type: "tool_use", id: "toolu_01", name: "ToolSearch", input: { query: "select:read_me" } },
+                { type: "tool_use", id: "toolu_02", name: "mcp__MCPJam_wd71p6x3f8nbehe_5482e249__read_me", input: {} },
+                { type: "tool_use", id: "toolu_03", name: "mcp__Asana__list_tasks", input: {} },
+                { type: "text", text: "Done." },
+              ],
+            },
+          ],
+        },
+        "/api/organizations": [{ uuid: "org-1", name: "Team", capabilities: ["chat"] }],
+      },
+    });
+    const saved = await claudeWebPageModule.readConversation(driver, `https://claude.ai/chat/${id}`, { timeoutMs: 1_000 });
+    expect(saved.toolCalls.map(({ toolName, clientTool }) => [toolName, clientTool])).toEqual([
+      ["ToolSearch", true],
+      ["read_me", undefined],
+      ["mcp__Asana__list_tasks", true],
+    ]);
   });
 
   it("finds its own chat after a restart, and never one created before the send began", async () => {
@@ -210,15 +332,92 @@ describe("claude.ai", () => {
     });
     const walled = cannedDriver({
       url: "https://claude.ai/chat/x",
-      texts: { body: "", ".dframe-pane-primary": "You've reached your usage limit until 3 PM" },
+      texts: { body: "", '[role="alert"] >> nth=0': "You've reached your usage limit until 3 PM" },
     });
     expect(await claudeWebPageModule.blocker(walled)).toMatchObject({ kind: "plan_limit" });
+    const interstitial = cannedDriver({
+      url: "https://claude.ai/new",
+      texts: { body: "claude.ai Just a moment… Verify you are human" },
+    });
+    expect(await claudeWebPageModule.blocker(interstitial)).toMatchObject({
+      kind: "needs_sign_in",
+      reason: "human_check",
+    });
+  });
+
+  it("finds a plan wall behind an unrelated alert the site shows first", async () => {
+    const walled = cannedDriver({
+      url: "https://claude.ai/chat/x",
+      texts: {
+        body: "",
+        '[role="alert"] >> nth=0': "Copied to clipboard",
+        '[role="alert"] >> nth=1': "You've reached your usage limit until 3 PM",
+      },
+    });
+    expect(await claudeWebPageModule.blocker(walled)).toMatchObject({ kind: "plan_limit" });
+    const unrelated = cannedDriver({
+      url: "https://claude.ai/chat/x",
+      texts: { body: "", '[role="alert"] >> nth=0': "Copied to clipboard" },
+    });
+    expect(await claudeWebPageModule.blocker(unrelated)).toBeUndefined();
+  });
+
+  it("never reads a tool result or reply in the chat as a human check or a plan wall", async () => {
+    const quoted = "Just a moment… Verify you are human. You've reached your usage limit until 3 PM";
+    const chat = cannedDriver({
+      url: "https://claude.ai/chat/x",
+      texts: {
+        body: quoted,
+        ".dframe-pane-primary": quoted,
+        '[data-testid="chat-input"]': "",
+      },
+    });
+    expect(await claudeWebPageModule.blocker(chat)).toBeUndefined();
   });
 
   it("stops waiting for a control at a password prompt, as the account's sign-in, not a changed page", async () => {
     const driver = cannedDriver({ url: "https://claude.ai/new", texts: { 'input[type="password"]': "" } });
     await expect(claudeWebPageModule.openNewChat(driver, { timeoutMs: 1_000 })).rejects.toMatchObject({
       failure: { kind: "needs_sign_in", reason: "password", step: "new_chat" },
+    });
+  });
+
+  it("switches the connector on inside the Plugins menu's Connectors submenu", async () => {
+    const name = "MCPJam fixture 0a1b2c3d";
+    const toggle = `role=menuitemcheckbox[name="${name}"]`;
+    const connectors = "role=menuitem[name=/^Connectors/]";
+    let nestedOpen = false;
+    let checked = false;
+    const driver = {
+      ...cannedDriver({ url: "https://claude.ai/new" }),
+      press: vi.fn(async (_key: string, selector?: string) => {
+        if (selector === connectors) nestedOpen = true;
+      }),
+      click: vi.fn(async (selector: string) => {
+        if (selector === toggle) checked = true;
+      }),
+      async readText(selector: string) {
+        if (selector === connectors) return "Connectors";
+        if (selector === toggle) return nestedOpen ? name : undefined;
+        if (selector === `${toggle}[checked=true]`) return checked ? name : undefined;
+        return undefined;
+      },
+    };
+    await claudeWebPageModule.enableConnector(driver, name, { timeoutMs: 1_000 });
+    expect(driver.press).toHaveBeenCalledWith("ArrowRight", connectors);
+    expect(driver.click).toHaveBeenCalledWith(toggle);
+    expect(driver.press.mock.calls.filter(([key]) => key === "Escape")).toHaveLength(3);
+  });
+
+  it("stops at a human check that shows up instead of the chat menu, as the account's sign-in", async () => {
+    const driver = cannedDriver({
+      url: "https://claude.ai/new",
+      texts: { 'iframe[src*="challenges.cloudflare.com"]': "" },
+    });
+    await expect(
+      claudeWebPageModule.enableConnector(driver, "MCPJam fixture 0a1b2c3d", { timeoutMs: 1_000 }),
+    ).rejects.toMatchObject({
+      failure: { kind: "needs_sign_in", reason: "human_check", step: "enable_connector" },
     });
   });
 
@@ -290,15 +489,15 @@ describe("claude.ai", () => {
     const streaming = cannedDriver({
       url: "https://claude.ai/chat/x",
       texts: {
-        '.dframe-pane-primary [data-is-streaming="true"]': "...",
-        ".dframe-pane-primary [data-is-streaming]": "...",
+        '[data-is-streaming="true"]': "...",
+        "[data-is-streaming]": "...",
         '[data-testid="chat-input"]': "",
       },
     });
     expect((await claudeWebPageModule.replySignals(streaming)).finished).toBe(false);
     const done = cannedDriver({
       url: "https://claude.ai/chat/x",
-      texts: { ".dframe-pane-primary [data-is-streaming]": "Hi", '[data-testid="chat-input"]': "" },
+      texts: { "[data-is-streaming]": "Hi", '[data-testid="chat-input"]': "" },
     });
     expect(await claudeWebPageModule.replySignals(done)).toEqual({
       finished: true,
@@ -319,7 +518,7 @@ describe("claude.ai", () => {
         failure: { kind: "plan_limit", step: "connector", message: expect.stringContaining("each server this run uses") },
       });
       expect(rows.map((row) => row.name)).toEqual(["MCPJam orders 1a2b3c4d"]);
-      expect(driver.click).not.toHaveBeenCalledWith(expect.stringContaining("More options"));
+      expect(driver.click).not.toHaveBeenCalledWith(expect.stringContaining("More actions"));
     });
 
     it("still makes room by removing one another run added", async () => {
@@ -349,7 +548,7 @@ describe("claude.ai", () => {
         failure: { kind: "plan_limit", step: "connector" },
       });
       expect(rows.map((row) => row.name)).toEqual(["MCPJam"]);
-      expect(driver.click).not.toHaveBeenCalledWith(expect.stringContaining("More options"));
+      expect(driver.click).not.toHaveBeenCalledWith(expect.stringContaining("More actions"));
     });
 
     it("keeps a connector under MCPJam's name whose address isn't this run's forwarding endpoint", async () => {
@@ -368,8 +567,8 @@ describe("claude.ai", () => {
         failure: { kind: "connector_failed", step: "connector" },
       });
       expect([...rows, ...taken]).toHaveLength(3);
-      expect(full.click).not.toHaveBeenCalledWith(expect.stringContaining("More options"));
-      expect(same.click).not.toHaveBeenCalledWith(expect.stringContaining("More options"));
+      expect(full.click).not.toHaveBeenCalledWith(expect.stringContaining("More actions"));
+      expect(same.click).not.toHaveBeenCalledWith(expect.stringContaining("More actions"));
     });
 
     it("makes room by removing one MCPJam added on this run's endpoint, then adds the run's", async () => {
@@ -390,6 +589,118 @@ describe("claude.ai", () => {
       await claudeWebPageModule.ensureConnector(upsell, connector, ctx);
       expect(rows.map((row) => row.name)).toEqual(["Drive", connector.name]);
     });
+
+    it("waits for the connector list, so it keeps a connector already there", async () => {
+      const rows = [{ ...connector, connected: true }];
+      const driver = claudeConnectors(rows, () => ADD_FORM, { listDelay: 2 });
+      // Three list reads at the poll's backoff take longer than `ctx` allows.
+      await claudeWebPageModule.ensureConnector(driver, connector, { timeoutMs: 1_500 });
+      expect(rows).toEqual([{ ...connector, connected: true }]);
+      expect(driver.click).not.toHaveBeenCalledWith(expect.stringContaining("Add"));
+    });
+
+    it("replaces its own connector that claude.ai shows as unable to connect", async () => {
+      const rows: ConnectorRow[] = [{ ...connector, connected: false, unreachable: true }];
+      const driver = claudeConnectors(rows, () => ADD_FORM);
+      await claudeWebPageModule.ensureConnector(driver, connector, ctx);
+      expect(rows).toEqual([{ ...connector, connected: true }]);
+    });
+
+    it("connects a connector claude.ai added as not connected", async () => {
+      const rows: ConnectorRow[] = [];
+      const driver = claudeConnectors(rows, () => ADD_FORM);
+      await claudeWebPageModule.ensureConnector(driver, connector, ctx);
+      expect(driver.click).toHaveBeenCalledWith(CONNECT);
+      expect(rows).toEqual([{ ...connector, connected: true }]);
+    });
+
+    it("leaves the page only once the add dialog has closed, which would drop the add", async () => {
+      const rows: ConnectorRow[] = [];
+      const driver = claudeConnectors(rows, () => ADD_FORM, { closeDelay: 2 });
+      await claudeWebPageModule.ensureConnector(driver, connector, { timeoutMs: 1_500 });
+      expect(rows).toEqual([{ ...connector, connected: true }]);
+    });
+
+    it("adds a connector that needs no sign-in on Continue, with no second step", async () => {
+      const rows: ConnectorRow[] = [];
+      const driver = claudeConnectors(rows, () => ADD_FORM, { steps: 1 });
+      await claudeWebPageModule.ensureConnector(driver, connector, ctx);
+      expect(driver.click).not.toHaveBeenCalledWith('role=dialog >> role=button[name="Add"s]');
+      expect(rows).toEqual([{ ...connector, connected: true }]);
+    });
+
+    it("adds through the form that asks for the URL first and fills the name in itself, under MCPJam's name", async () => {
+      const rows: ConnectorRow[] = [];
+      const driver = claudeConnectors(rows, () => "Add custom connector Step 1 of 2. Server URL.", { layout: "split" });
+      await claudeWebPageModule.ensureConnector(driver, connector, ctx);
+      // claude.ai's own name for the server ("Excalidraw") is replaced: the turn finds its connector by name.
+      expect(rows).toEqual([{ ...connector, connected: true }]);
+      expect(driver.type).toHaveBeenCalledWith('role=dialog >> role=textbox[name="Name"s]', connector.name);
+      // "Add" by its exact name, never "Add extra header".
+      expect(driver.click).toHaveBeenCalledWith('role=dialog >> role=button[name="Add"s]');
+    });
+
+    it("waits for the form claude.ai draws after the add dialog's Loading state", async () => {
+      const rows: ConnectorRow[] = [];
+      const driver = claudeConnectors(rows, () => ADD_FORM);
+      const readText = driver.readText.bind(driver);
+      // The dialog is up, but its fields come a moment later.
+      let loadingUntil = 0;
+      driver.readText = async (selector) => {
+        const field = selector.startsWith("role=dialog >> ") && /textbox|placeholder/.test(selector);
+        if (field && !loadingUntil) loadingUntil = Date.now() + 300;
+        if (field && Date.now() < loadingUntil) return undefined;
+        return readText(selector);
+      };
+      await claudeWebPageModule.ensureConnector(driver, connector, { timeoutMs: 3_000 });
+      expect(rows).toEqual([{ ...connector, connected: true }]);
+    });
+
+    it("stops as a changed page when the add form has no server URL field", async () => {
+      const driver = claudeConnectors([], () => "Add custom connector", { layout: "split" });
+      const readText = driver.readText.bind(driver);
+      driver.readText = async (selector) =>
+        /Server URL|MCP server URL|placeholder\^="https/.test(selector) ? undefined : readText(selector);
+      await expect(claudeWebPageModule.ensureConnector(driver, connector, ctx)).rejects.toMatchObject({
+        failure: { kind: "page_changed", step: "connector" },
+      });
+    });
+
+    it("never clicks Add on a form with no Name field, so nothing lands under claude.ai's name", async () => {
+      const ADD = 'role=dialog >> role=button[name="Add"s]';
+      const NAME = /textbox\[name="Name"s\]|placeholder="Name"/;
+      // The split form, whose second step draws no Name field.
+      const split = claudeConnectors([], () => "Add custom connector Step 1 of 2. Server URL.", { layout: "split" });
+      const readSplit = split.readText.bind(split);
+      split.readText = async (selector) => (NAME.test(selector) ? undefined : readSplit(selector));
+      // A one-step form: Add straight away, and no Name field.
+      const oneStep = claudeConnectors([], () => ADD_FORM);
+      const readOneStep = oneStep.readText.bind(oneStep);
+      oneStep.readText = async (selector) => {
+        if (NAME.test(selector) || selector.endsWith('role=button[name="Continue"s]')) return undefined;
+        return selector === ADD ? "Add" : readOneStep(selector);
+      };
+      for (const driver of [split, oneStep]) {
+        await expect(claudeWebPageModule.ensureConnector(driver, connector, ctx)).rejects.toMatchObject({
+          failure: { kind: "page_changed", step: "connector", message: expect.stringContaining("no Name field") },
+        });
+        expect(driver.click).not.toHaveBeenCalledWith(ADD);
+      }
+    });
+
+    it("stops as needs_sign_in when adding or connecting hands the account to a person", async () => {
+      for (const [handoffAt, steps] of [["continue", 2], ["continue", 1], ["connect", 1]] as const) {
+        for (const handoff of ["consent", "password"] as const) {
+          const rows: ConnectorRow[] = [];
+          const driver = claudeConnectors(rows, () => ADD_FORM, { steps, handoff, handoffAt });
+          await expect(claudeWebPageModule.ensureConnector(driver, connector, ctx)).rejects.toMatchObject({
+            failure: { kind: "needs_sign_in", reason: handoff, step: "connector" },
+          });
+          // It stays on the consent page or password prompt for the person.
+          expect(driver.navigate).toHaveBeenCalledTimes(handoffAt === "connect" ? 2 : 1);
+        }
+      }
+    });
   });
 });
 
@@ -403,9 +714,16 @@ describe("chatgpt.com", () => {
         [`/backend-api/conversation/${id}`]: {
           mapping: {
             a: { message: { author: { role: "user" }, content: { content_type: "text", parts: ["say hello"] }, create_time: 1 } },
-            b: { message: { author: { role: "assistant" }, recipient: "fixture.echo", content: { parts: [""] }, create_time: 2 } },
+            b: {
+              message: {
+                author: { role: "assistant" },
+                recipient: "api_tool.call_tool",
+                content: { content_type: "code", text: JSON.stringify({ path: "/MCPJam orders 1a2b3c4d/link_1/echo", args: {} }) },
+                create_time: 2,
+              },
+            },
             c: { message: { author: { role: "tool" }, content: { parts: ["echo: hello"] }, create_time: 3 } },
-            d: { message: { author: { role: "assistant" }, recipient: "all", content: { parts: ["It said hello."] }, create_time: 4 } },
+            d: { message: { author: { role: "assistant" }, recipient: "all", content: { content_type: "text", parts: ["It said hello."] }, create_time: 4 } },
           },
         },
       },
@@ -426,9 +744,9 @@ describe("chatgpt.com", () => {
         url: `https://chatgpt.com/c/${id}`,
         // The hosted browser reads an element's text, as the Playwright one does.
         texts: {
-          '[data-message-author-role="user"]': "say hello",
-          '[data-message-author-role="assistant"]': "Calling echo",
-          '[data-message-author-role="assistant"] >> nth=-1': 'It said "hello".',
+          '[data-message-author-role="user"], [data-user-message-bubble="true"]': "say hello",
+          '[data-message-author-role="assistant"], [data-chatgpt-assistant-response]': "Calling echo",
+          '[data-message-author-role="assistant"], [data-chatgpt-assistant-response] >> nth=-1': 'It said "hello".',
         },
       }),
       kind: "hosted",
@@ -459,7 +777,7 @@ describe("chatgpt.com", () => {
       kind: "hosted",
       canEvaluate: false,
       async readText(selector) {
-        if (selector === '[data-message-author-role="assistant"] >> nth=-1') {
+        if (selector === '[data-message-author-role="assistant"], [data-chatgpt-assistant-response] >> nth=-1') {
           await base.navigate(`https://chatgpt.com/c/${other}`);
           return "the other chat's reply";
         }
@@ -546,6 +864,26 @@ describe("chatgpt.com", () => {
     expect(own.click).toHaveBeenCalledWith(`${dialog} >> role=button[name="Confirm"]`);
   });
 
+  it("reads a plan wall and a human check only from ChatGPT's own page, never from the chat", async () => {
+    const quoted = "Just a moment… You've reached the Free plan limit for GPT-5";
+    const chat = cannedDriver({
+      url: "https://chatgpt.com/c/x",
+      texts: { body: quoted, main: quoted, '[contenteditable="true"][aria-label="Ask ChatGPT"]': "" },
+    });
+    expect(await chatgptWebPageModule.blocker(chat)).toBeUndefined();
+    const walled = cannedDriver({
+      url: "https://chatgpt.com/c/x",
+      texts: {
+        body: "",
+        '[role="dialog"] >> nth=0': "Search chats",
+        '[role="dialog"] >> nth=1': "You've reached the Free plan limit for GPT-5",
+      },
+    });
+    expect(await chatgptWebPageModule.blocker(walled)).toMatchObject({ kind: "plan_limit" });
+    const interstitial = cannedDriver({ url: "https://chatgpt.com/", texts: { body: "Just a moment..." } });
+    expect(await chatgptWebPageModule.blocker(interstitial)).toMatchObject({ reason: "human_check" });
+  });
+
   it("stops waiting for a control at a human check, as the account's sign-in, not a changed page", async () => {
     const driver = cannedDriver({ url: "https://chatgpt.com/", texts: { 'iframe[src*="arkoselabs"], iframe[src*="challenges.cloudflare.com"]': "" } });
     await expect(chatgptWebPageModule.openNewChat(driver, { timeoutMs: 1_000 })).rejects.toMatchObject({
@@ -558,12 +896,6 @@ describe("chatgpt.com's connector step", () => {
   const connector = { name: "MCPJam orders", url: "https://inspector.example/mcp/abc" };
   const composer = '[contenteditable="true"][aria-label="Ask ChatGPT"]';
   const current = { [composer]: "" };
-  const installed = 'role=link[name="MCPJam orders"s]';
-  const pluginSettings = {
-    ...current, [installed]: connector.name,
-    'role=button[name="Add"s]': "Add", 'role=link[name="Settings"s]': "Settings",
-    'role=link[name="View details"s]': "View details",
-  };
 
   it("reads the hosted account email from Settings with the sidebar collapsed", async () => {
     const email = "review@example.org";
@@ -586,63 +918,43 @@ describe("chatgpt.com's connector step", () => {
     expect(await driver.url()).toBe("https://chatgpt.com/");
   });
 
-  it("checks the installed plugin address in Settings before reusing it", async () => {
-    const shown = `main >> text="${connector.url}"`;
-    const driver = cannedDriver({ url: "https://chatgpt.com/", texts: { ...pluginSettings, [shown]: connector.url } });
-    await chatgptWebPageModule.ensureConnector(driver, connector, { timeoutMs: 500 });
-    expect(driver.click).toHaveBeenCalledWith('role=link[name="Settings"s]');
-    expect(driver.type).not.toHaveBeenCalled();
-    const other = cannedDriver({ url: "https://chatgpt.com/", texts: pluginSettings });
-    await expect(chatgptWebPageModule.ensureConnector(other, connector, { timeoutMs: 500 }))
-      .rejects.toMatchObject({ failure: { kind: "connector_failed" } });
-  });
-
-  it("leaves ChatGPT's trust checkbox for the person setting up the server", async () => {
-    const driver = cannedDriver({ url: "https://chatgpt.com/", texts: {
-      ...current, 'role=button[name="Add"s]': "Add",
-      'role=menuitem[name="Add custom MCP server"s]': "Add custom MCP server",
-      'role=dialog >> role=textbox[name="Name"s]': "",
-      'role=dialog >> role=checkbox[name="I understand and want to continue"s][checked=false]': "",
-    } });
-    await expect(chatgptWebPageModule.ensureConnector(driver, connector, { timeoutMs: 500 }))
-      .rejects.toMatchObject({ failure: { kind: "needs_sign_in", reason: "consent" } });
-    expect(driver.type).toHaveBeenLastCalledWith('role=dialog >> role=textbox[name="Server URL"s]', connector.url);
-    expect(driver.click).toHaveBeenCalledTimes(2);
-  });
-
-  it("selects the named plugin in the current composer", async () => {
+  it("mentions the named plugin in the current composer, and stops when no mention shows", async () => {
     const item = 'role=button[name="MCPJam orders MCPJam orders"s]';
-    const driver = cannedDriver({ url: "https://chatgpt.com/", texts: { ...current, [item]: connector.name } });
+    const mention = `${composer} [app-mention-display-name="MCPJam orders"]`;
+    const driver = cannedDriver({ url: "https://chatgpt.com/", texts: { ...current, [item]: connector.name, [mention]: connector.name } });
     await chatgptWebPageModule.enableConnector(driver, connector.name, { timeoutMs: 500 });
     expect(vi.mocked(driver.click).mock.calls).toEqual([['role=button[name="Add files and more"s]'], [item]]);
+    const unmentioned = cannedDriver({ url: "https://chatgpt.com/", texts: { ...current, [item]: connector.name } });
+    // A timed-out wait, which the turn reports as a changed page.
+    await expect(chatgptWebPageModule.enableConnector(unmentioned, connector.name, { timeoutMs: 300 })).rejects.toThrow(
+      /the plugin's mention in the composer/,
+    );
   });
 
-  it("adds one through Plugins, then Add custom MCP server, and waits for it to install", async () => {
-    const installed = 'role=link[name="MCPJam orders"s]';
-    const create = 'role=dialog >> role=button[name="Create as a plugin"s]';
-    const fixture = cannedDriver({ url: "https://chatgpt.com/", texts: {
-      ...current, 'role=button[name="Add"s]': "Add",
-      'role=menuitem[name="Add custom MCP server"s]': "Add custom MCP server",
-      'role=dialog >> role=textbox[name="Name"s]': "",
-    } });
-    let created = false;
-    const driver: PageDriver = {
-      ...fixture,
-      click: vi.fn(async (target: string) => {
-        if (target === create) created = true;
-      }),
-      readText: async (target) => (created && target === installed ? connector.name : fixture.readText(target)),
-    };
-    await chatgptWebPageModule.ensureConnector(driver, connector, { timeoutMs: 1_000 });
-    expect(vi.mocked(driver.click).mock.calls.map(([selector]) => selector)).toEqual([
-      'role=button[name="Add"s]',
-      'role=menuitem[name="Add custom MCP server"s]',
-      create,
-    ]);
-    expect(vi.mocked(fixture.type).mock.calls).toEqual([
-      ['role=dialog >> role=textbox[name="Name"s]', connector.name],
-      ['role=dialog >> role=textbox[name="Server URL"s]', connector.url],
-    ]);
+  it("refuses a browser that can only replace a field, before any plugin on the account changes", async () => {
+    const driver = cannedDriver({ url: "https://chatgpt.com/", texts: current });
+    await expect(chatgptWebPageModule.ensureConnector(driver, connector, { timeoutMs: 500 })).rejects.toMatchObject({
+      failure: { kind: "driver", step: "connector" },
+    });
+    expect(await driver.url()).toBe("https://chatgpt.com/");
+    expect(driver.click).not.toHaveBeenCalled();
+  });
+
+  it("types the prompt after the plugins' mentions, and checks the composer ends with it", async () => {
+    const fixture = cannedDriver({ url: "https://chatgpt.com/", texts: { [composer]: "@\nMCPJam orders say hello" } });
+    const typeAtEnd = vi.fn(async () => undefined);
+    const driver: PageDriver = { ...fixture, typeAtEnd, url: async () => "https://chatgpt.com/c/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" };
+    const userMessage = '[data-message-author-role="user"], [data-user-message-bubble="true"]';
+    const sent: PageDriver = { ...driver, readText: async (target) => (target === userMessage ? "MCPJam orders say hello" : fixture.readText(target)) };
+    await chatgptWebPageModule.send(sent, "say hello", { timeoutMs: 1_000 });
+    expect(typeAtEnd).toHaveBeenCalledWith(composer, "say hello");
+    expect(fixture.type).not.toHaveBeenCalled();
+    // "hello" alone ends the same text but isn't the whole prompt.
+    const partial = cannedDriver({ url: "https://chatgpt.com/", texts: { [composer]: "MCPJam orders xsay hello" } });
+    await expect(chatgptWebPageModule.send({ ...partial, typeAtEnd }, "say hello", { timeoutMs: 500 })).rejects.toMatchObject({
+      failure: { kind: "page_changed", step: "send" },
+    });
+    expect(partial.click).not.toHaveBeenCalled();
   });
 
   it("sends with the composer's Send button and waits for the chat to open", async () => {
@@ -656,13 +968,27 @@ describe("chatgpt.com's connector step", () => {
       }),
       url: async () => (sent ? chat : "https://chatgpt.com/"),
       readText: async (target) =>
-        sent && target === '[data-message-author-role="user"]' ? "say hello" : fixture.readText(target),
+        (sent && target === '[data-message-author-role="user"], [data-user-message-bubble="true"]') ||
+        target === composer
+          ? "say hello"
+          : fixture.readText(target),
     };
     await expect(chatgptWebPageModule.send(driver, "say hello", { timeoutMs: 1_000 })).resolves.toEqual({
       conversationUrl: chat,
     });
     expect(fixture.type).toHaveBeenCalledWith(composer, "say hello");
-    expect(vi.mocked(driver.click).mock.calls).toEqual([['role=button[name="Send"s]']]);
+    // The live composer's button is aria-label "Send".
+    expect(vi.mocked(driver.click).mock.calls).toEqual([
+      ['[data-testid="send-button"], button[aria-label="Send prompt"], button[aria-label="Send"]'],
+    ]);
+  });
+
+  it("sends nothing when the composer didn't take the exact prompt", async () => {
+    const fixture = cannedDriver({ url: "https://chatgpt.com/", texts: { [composer]: "say hel" } });
+    await expect(chatgptWebPageModule.send(fixture, "say hello", { timeoutMs: 1_000 })).rejects.toMatchObject({
+      failure: { kind: "page_changed", step: "send" },
+    });
+    expect(fixture.click).not.toHaveBeenCalled();
   });
 });
 

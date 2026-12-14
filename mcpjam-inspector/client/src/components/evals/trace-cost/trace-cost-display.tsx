@@ -68,18 +68,23 @@ export function CostAmount({
   );
 }
 
+/** Where an amount came from, as the same outline pill everywhere. */
+function CostSourcePill({ label }: { label: string }) {
+  return (
+    <Badge
+      variant="outline"
+      className="px-1.5 py-0 text-[10px] font-normal text-muted-foreground"
+    >
+      {label}
+    </Badge>
+  );
+}
+
 /** Source, state, coverage and reason as a row of small facts. */
 function CostFacts({ view }: { view: CostView }) {
   return (
     <>
-      {view.sourceLabel ? (
-        <Badge
-          variant="outline"
-          className="px-1.5 py-0 text-[10px] text-muted-foreground"
-        >
-          {view.sourceLabel}
-        </Badge>
-      ) : null}
+      {view.sourceLabel ? <CostSourcePill label={view.sourceLabel} /> : null}
       {view.completeness !== "complete" ? (
         <Badge
           variant="outline"
@@ -145,21 +150,26 @@ export function TraceCostHoverBlock({ cost }: { cost: RowCost | undefined }) {
   if (!view) return null;
   return (
     <div data-testid="trace-row-hover-cost" className="space-y-1.5">
-      <div className="text-[10px] font-semibold uppercase tracking-wide text-popover-foreground/65">
-        Cost
-      </div>
+      <div className="text-xs font-semibold text-popover-foreground">Cost</div>
       <div className="space-y-1 text-xs">
-        <HoverRow label={cost?.kind === "rollup" ? "Total" : "Amount"}>
-          {view.amountUsd === undefined ? (
-            "Unavailable"
-          ) : (
+        {view.amountUsd === undefined ? (
+          <div data-testid="trace-row-hover-cost-unavailable">
+            <div className="font-medium text-popover-foreground">
+              Unavailable
+            </div>
+            {view.note ? (
+              <div className="text-popover-foreground/70">{view.note}</div>
+            ) : null}
+          </div>
+        ) : (
+          <HoverRow label={cost?.kind === "rollup" ? "Total" : "Amount"}>
             <CostAmount
               amountUsd={view.amountUsd}
               estimated={view.estimated}
               slot
             />
-          )}
-        </HoverRow>
+          </HoverRow>
+        )}
         {view.parts.map((part) => (
           <HoverRow key={part.label} label={part.label}>
             <CostAmount
@@ -170,7 +180,9 @@ export function TraceCostHoverBlock({ cost }: { cost: RowCost | undefined }) {
           </HoverRow>
         ))}
         {view.sourceLabel ? (
-          <HoverRow label="Source">{view.sourceLabel}</HoverRow>
+          <HoverRow label="Source">
+            <CostSourcePill label={view.sourceLabel} />
+          </HoverRow>
         ) : null}
         {view.completeness === "partial" ? (
           <HoverRow label="Status">{COMPLETENESS_LABEL.partial}</HoverRow>
@@ -178,7 +190,7 @@ export function TraceCostHoverBlock({ cost }: { cost: RowCost | undefined }) {
         {view.coverage ? (
           <HoverRow label="Coverage">{view.coverage}</HoverRow>
         ) : null}
-        {view.note ? (
+        {view.note && view.amountUsd !== undefined ? (
           <p className="text-popover-foreground/70">{view.note}</p>
         ) : null}
       </div>
@@ -258,6 +270,7 @@ type SummaryProps = {
   /** Set for an eval iteration: its stored total and whether a harness ran it. */
   iteration?: IterationCostContext;
   unmatched?: UnmatchedModelCall[];
+  className?: string;
 };
 
 /** The whole trace's total, above the timeline. */
@@ -265,6 +278,7 @@ export function TraceCostSummary({
   spans,
   iteration,
   unmatched = NO_UNMATCHED_CALLS,
+  className,
 }: SummaryProps) {
   const enabled = useTraceCostEnabled();
   // The iteration's stored total already counts every call it recorded,
@@ -285,14 +299,15 @@ export function TraceCostSummary({
   return (
     <div
       data-testid="trace-cost-summary"
-      className="shrink-0 space-y-2 rounded-lg border border-border/50 bg-background px-3 py-2 text-xs text-muted-foreground"
+      className={cn(
+        "shrink-0 space-y-2 border-b border-border/50 px-4 py-2 text-xs text-muted-foreground",
+        className,
+      )}
     >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="text-[10px] font-semibold uppercase tracking-wide">
-          Trace cost
-        </span>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="font-semibold text-foreground">Cost</span>
         {view.amountUsd !== undefined ? (
-          <span className="text-sm font-semibold text-foreground">
+          <span className="font-medium text-foreground">
             <CostAmount amountUsd={view.amountUsd} estimated={view.estimated} />
           </span>
         ) : null}
@@ -337,7 +352,9 @@ function UnmatchedCalls({ calls }: { calls: UnmatchedModelCall[] }) {
                   "Cost unavailable"
                 )}
               </span>
-              {view?.sourceLabel ? <span>{view.sourceLabel}</span> : null}
+              {view?.sourceLabel ? (
+                <CostSourcePill label={view.sourceLabel} />
+              ) : null}
             </li>
           );
         })}

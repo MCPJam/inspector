@@ -2228,6 +2228,66 @@ test("eval cases run starts a persisted single-case run with caseIds", async () 
   }
 });
 
+test("eval cases run --mode frozen starts a frozen run", async () => {
+  const fixture = await startEvalFixture();
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        [
+          ...evalArgv(
+            fixture.baseUrl,
+            "cases",
+            "run",
+            "--project",
+            "proj-alpha",
+            "--suite",
+            "suite-1",
+            "--case",
+            "case-1",
+            "--mode",
+            "frozen"
+          ),
+          "--format",
+          "json",
+        ],
+        { telemetry: telemetryDisabled }
+      )
+    );
+
+    assert.equal(run.result.exitCode, 0);
+    const runBody = fixture.createBodies.at(-1) as { mode?: string };
+    assert.equal(runBody.mode, "frozen");
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("eval run refuses a --mode other than live or frozen before launching", async () => {
+  const fixture = await startEvalFixture();
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        evalArgv(
+          fixture.baseUrl,
+          "run",
+          "--project",
+          "proj-alpha",
+          "--suite",
+          "suite-1",
+          "--mode",
+          "replay"
+        ),
+        { telemetry: telemetryDisabled }
+      )
+    );
+    assert.notEqual(run.result.exitCode, 0);
+    assert.match(run.stderr, /live, frozen/);
+    assert.equal(fixture.runBodies.length, 0);
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("eval run --environment resolves the name and reports the pinned revision", async () => {
   // ATTACHED to the suite, because the op checks attachment client-side now:
   // a fan-out issues one launch per target, so an unattached one has to fail
@@ -6648,7 +6708,9 @@ test("eval run maps every knob flag onto the request body", async () => {
             "--match-options",
             '{"toolCallOrder":"exact"}',
             "--idempotency-key",
-            "key-1"
+            "key-1",
+            "--mode",
+            "frozen"
           ),
           "--format",
           "json",
@@ -6667,6 +6729,7 @@ test("eval run maps every knob flag onto the request body", async () => {
       notes: "nightly",
       passCriteria: { minimumPassRate: 80 },
       idempotencyKey: "key-1",
+      mode: "frozen",
     });
   } finally {
     await fixture.close();

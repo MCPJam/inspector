@@ -5,6 +5,7 @@ import {
   OAuthConformanceTest,
   RENAMED_MCP_TASKS_CHECK_IDS,
   RETIRED_MCP_CHECK_IDS,
+  RETIRED_MCP_READINESS_IDS,
   type RunConformanceOAuthConfig,
 } from "@mcpjam/sdk";
 import { Command } from "commander";
@@ -327,7 +328,7 @@ test("conformance run sends each --check-id and --advice-id to the suite that ow
   const input = runInput([
     ...["--suite", "protocol", "--suite", "apps"],
     ...["--suite", "tasks", "--suite", "oauth"],
-    ...["--check-id", "ping", "--check-id", "ui-tools-present"],
+    ...["--check-id", "ping", "--check-id", "ui-tool-metadata-valid"],
     ...["--check-id", "tasks-ttl-shape"],
     ...["--advice-id", "readiness-session-termination"],
     ...["--advice-id", "tasks-readiness-failed-status-message"],
@@ -338,7 +339,7 @@ test("conformance run sends each --check-id and --advice-id to the suite that ow
   assert.deepEqual(input.protocol?.readinessIds, [
     "readiness-session-termination",
   ]);
-  assert.deepEqual(input.apps, { checkIds: ["ui-tools-present"] });
+  assert.deepEqual(input.apps, { checkIds: ["ui-tool-metadata-valid"] });
   assert.deepEqual(input.tasks?.checkIds, ["tasks-ttl-shape"]);
   assert.deepEqual(input.tasks?.readinessIds, [
     "tasks-readiness-failed-status-message",
@@ -379,12 +380,21 @@ test("conformance run sends retired and renamed ids to their suite", () => {
   assert.deepEqual(input.tasks?.checkIds, [renamed[1]]);
 });
 
+test("conformance run sends a retired advice id to the protocol suite", () => {
+  const [retired] = Object.keys(RETIRED_MCP_READINESS_IDS);
+  assert.ok(retired);
+
+  const input = runInput(["--advice-id", retired]);
+
+  assert.deepEqual(input.protocol?.readinessIds, [retired]);
+});
+
 test("conformance run drops a removed id next to other protocol checks", () => {
   const input = runInput([
     ...["--suite", "protocol", "--suite", "apps"],
     ...["--check-id", "ping"],
     ...["--check-id", "server-accepts-multiple-post-streams"],
-    ...["--check-id", "ui-tools-present"],
+    ...["--check-id", "ui-tool-metadata-valid"],
   ]);
 
   // The SDK drops the removed id and runs ping; apps runs as asked.
@@ -392,7 +402,7 @@ test("conformance run drops a removed id next to other protocol checks", () => {
     "ping",
     "server-accepts-multiple-post-streams",
   ]);
-  assert.deepEqual(input.apps?.checkIds, ["ui-tools-present"]);
+  assert.deepEqual(input.apps?.checkIds, ["ui-tool-metadata-valid"]);
 });
 
 test("conformance run refuses a protocol selection of removed ids only, before any suite runs", () => {
@@ -403,7 +413,7 @@ test("conformance run refuses a protocol selection of removed ids only, before a
       runInput([
         ...["--suite", "protocol", "--suite", "apps"],
         ...["--check-id", "server-accepts-multiple-post-streams"],
-        ...["--check-id", "ui-tools-present"],
+        ...["--check-id", "ui-tool-metadata-valid"],
       ]),
     isUsageError(
       "Check server-accepts-multiple-post-streams was removed and nothing runs in its place.",

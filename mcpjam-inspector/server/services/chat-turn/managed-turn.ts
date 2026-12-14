@@ -20,7 +20,9 @@ import { HOSTED_MODE } from "../../config.js";
 import { advertisedPageToolsOnly } from "../../utils/chat-v2-orchestration.js";
 import { eventToolsFromBody } from "./event-tools-body.js";
 import { eventAtTurnFromBody } from "./event-at-turn-body.js";
+import { appMessageAtTurnFromBody } from "./app-message-at-turn-body.js";
 import { buildDirectHostConfig } from "../../utils/chat-ingestion.js";
+import { resolveHostTraceContext } from "@mcpjam/sdk";
 import { streamWebChatTurn } from "../../utils/web-chat-turn.js";
 import { captureServerEvent } from "../../utils/analytics.js";
 import {
@@ -174,6 +176,7 @@ export async function handleManagedChatTurn(
     timing.mark("turnAuthorization");
     const connections = await prepareManagedConnections({
       c,
+      localIngress,
       rawBody,
       bearerToken,
       rpcCollector,
@@ -192,6 +195,7 @@ export async function handleManagedChatTurn(
       convexBearer,
       mrtrAuthPrincipal,
       elicitationBridge,
+      localElicitationBridge,
       mrtrBridge,
       taskCreatedBridge,
       modelPluginAdmission,
@@ -265,6 +269,7 @@ export async function handleManagedChatTurn(
       const isDirectChat = turnMode === "interactive";
       // The Playground's own conversation only, like `eventTools`.
       const eventAtTurn = isDirectChat ? eventAtTurnFromBody(body.eventAtTurn) : undefined;
+      const appMessageAtTurn = isDirectChat ? appMessageAtTurnFromBody(body.appMessageAtTurn) : undefined;
       // The turn's servers minus the ones a plugin contributed, for the
       // trace's host config (see where it is built below).
       const pluginServerIdSet = new Set(
@@ -458,6 +463,10 @@ export async function handleManagedChatTurn(
                   ) ?? {},
               }
             : {}),
+          // Server-resolved, never from the body, and always set: whether
+          // this client sends trace context. No host resolved is MCPJam's own.
+          traceContextHostSends:
+            resolveHostTraceContext(hostRuntimeConfig).toolCalls,
           customProviders: body.customProviders,
           ...(localIngress &&
           (turnRail === "local" ||
@@ -566,6 +575,7 @@ export async function handleManagedChatTurn(
             ? { turnProvenance: turnSkills.turnProvenance }
             : {}),
           ...(eventAtTurn ? { eventAtTurn } : {}),
+          ...(appMessageAtTurn ? { appMessageAtTurn } : {}),
           ...(environmentSpec ? { setupEnvironment: environmentSpec } : {}),
           // A study whose Library could not be read ran with unknown skills.
           setupSkillProvenanceIncomplete:
@@ -684,6 +694,8 @@ export async function handleManagedChatTurn(
         runtime: {
           turnAuthorization,
           turnTiming: timing,
+          isGuest: Boolean(c.get("guestId")),
+          hostedMode: HOSTED_MODE,
           ...(executionBinding ? { executionBinding } : {}),
           authHeader: c.req.header("authorization"),
           clientIp: getSpendClientIp(c),
@@ -727,7 +739,10 @@ export async function handleManagedChatTurn(
               }
             : {}),
           c,
-          onStreamWriterReady: localMachine?.emitBrowserReadiness,
+          onStreamWriterReady: (writer) => {
+            localElicitationBridge?.attachStreamWriter(writer);
+            localMachine?.emitBrowserReadiness?.(writer);
+          },
           dispose: () => resources.dispose(),
         },
       });

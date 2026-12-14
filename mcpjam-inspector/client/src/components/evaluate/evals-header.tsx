@@ -23,7 +23,7 @@ import {
 } from "@mcpjam/design-system/dropdown-menu";
 
 const EVALUATE_HEADER_DESCRIPTION =
-  "Build a durable test suite from the prompts you already run by hand and automatically measure performance over time.";
+  "Build durable test cases into evaluation suites to measure MCP server performance over time.";
 
 export const EVAL_LANDING_VIEW_OPTIONS = [
   { value: "runs", label: "Overview" },

@@ -7,8 +7,8 @@
  * something credential-shaped, is refused without quoting it back.
  *
  * Starting and resuming each start the readiness run that works on the
- * attempt. The worker gets the attempt in memory: the backend run takes no
- * attempt id, and a resumed run finds its attempt by the run it names.
+ * attempt. Convex commits the attempt and the run lease together. The
+ * Inspector worker receives the attempt ID and executes a new lease.
  */
 import { refuseMockServer } from "../../utils/mock-servers.js";
 
@@ -28,6 +28,8 @@ import { captureServerEvent } from "../../utils/analytics.js";
 import { REVIEWER_SECRET_PREFIX } from "../../utils/secrets/reviewer-secrets.js";
 import {
   startHostedReadinessRun,
+  hostedReadinessTarget,
+  type HostedReadinessLease,
   type AuthorizedReadinessServer,
 } from "../shared/readiness-runs.js";
 import {
@@ -91,6 +93,7 @@ function refuseCredentialValues(body: Record<string, unknown>): void {
 
 /** The attempt's refusals a caller acts on, by status. */
 const ATTEMPT_REFUSALS: Readonly<Record<string, 400 | 409>> = {
+  too_many_concurrent_runs: 400,
   secret_not_found: 400,
   secret_not_materialized: 400,
   secret_ambiguous: 400,
@@ -147,7 +150,7 @@ function gradedPackage(row: Submission) {
     throw new WebRouteError(
       400,
       ErrorCode.VALIDATION_ERROR,
-      "This ChatGPT plugin submission has no plugin version saved, so its run has nothing to grade. Choose the plugin version on the submission, then start the sign-in again.",
+      "This ChatGPT plugin submission has no plugin version saved, so its run has nothing to grade. Open the submission’s publishing pack in Inspector and start reviewer sign-in there to bind its exact ZIP. You can then resume by submission ID, or select an existing imported plugin version.",
     );
   }
   return {
@@ -159,7 +162,7 @@ function gradedPackage(row: Submission) {
 /**
  * Start the run that works on the attempt. Its key comes from the attempt, so
  * a replayed start finds the run the first one started instead of signing in
- * twice. A start that fails leaves the attempt open, and names it.
+ * twice. The backend admits the attempt and its lease in one transaction.
  */
 async function startAttemptRun(
   c: Context,
@@ -167,7 +170,7 @@ async function startAttemptRun(
   row: Submission,
   attempt: Attempt,
   authorized: AuthorizedReadinessServer,
-  runKey: string,
+  runLease: HostedReadinessLease,
   token: string,
 ) {
   const flow = flowOf(row);
@@ -181,7 +184,7 @@ async function startAttemptRun(
       projectId: row.projectId,
       serverId: savedServerOf(row),
       publisher: flow.directory,
-      idempotencyKey: runKey,
+      runLease,
       includeLlmObservations: false,
       submissionId: row.id,
       ...graded,
@@ -217,25 +220,26 @@ reviewerAttempts.post(BASE, async (c) => {
   const row = await readSubmission(convex, projectId, submissionId);
   // Before anything is written: a server the caller cannot use, or a plugin
   // with no version to grade, leaves no attempt.
-  gradedPackage(row);
+  const graded = gradedPackage(row);
   const authorized = await authorizeServer(c, token, projectId, savedServerOf(row));
   refuseMockServer(authorized, "Reviewer attempts do not take mock servers. A mock is served only to you, so a reviewer cannot reach it. Run them on the server the mock is based on.");
-  let created: Attempt & { replayed?: true };
+  const runTarget = { ...hostedReadinessTarget(authorized), pluginVersionId: graded.pluginVersionId };
+  let created: Attempt & { replayed?: true; runLease?: HostedReadinessLease };
   try {
     created = await convex.mutation(fn.create, {
       submissionId,
+      runTarget,
       ...names,
       ...(idempotencyKey ? { idempotencyKey } : {}),
     });
   } catch (error) {
     throw attemptWriteError(error);
   }
-  const { replayed, ...attempt } = created;
+  const { replayed, runLease, ...attempt } = created;
   // A replay of an attempt that has since ended starts nothing.
-  const run =
-    attempt.state === "running"
-      ? await startAttemptRun(c, convex, row, attempt, authorized, `reviewer-attempt:${attempt.id}`, token)
-      : null;
+  const run = runLease
+    ? await startAttemptRun(c, convex, row, attempt, authorized, runLease, token)
+    : null;
   return v1Resource(c, { attempt, run, ...(replayed ? { replayed } : {}) }, 201);
 });
 
@@ -271,17 +275,21 @@ reviewerAttempts.post(`${ONE}/resume`, async (c) => {
   const convex = createConvexClient(token);
   const row = await readSubmission(convex, scope.projectId, scope.submissionId);
   await readReviewerAttempt(convex, scope, attemptId, translateRead);
-  gradedPackage(row);
+  const graded = gradedPackage(row);
   const authorized = await authorizeServer(c, token, scope.projectId, savedServerOf(row));
   refuseMockServer(authorized, "Reviewer attempts do not take mock servers. A mock is served only to you, so a reviewer cannot reach it. Run them on the server the mock is based on.");
-  let attempt: Attempt;
+  const runTarget = { ...hostedReadinessTarget(authorized), pluginVersionId: graded.pluginVersionId };
+  let resumed: Attempt & { runLease: HostedReadinessLease };
   try {
-    attempt = await convex.mutation(fn.resume, { attemptId });
+    resumed = await convex.mutation(fn.resume, {
+      attemptId,
+      runTarget,
+    });
   } catch (error) {
     throw attemptWriteError(error);
   }
-  const runKey = `reviewer-attempt:${attempt.id}:${attempt.resumedAt ?? attempt.updatedAt}`;
-  const run = await startAttemptRun(c, convex, row, attempt, authorized, runKey, token);
+  const { runLease, ...attempt } = resumed;
+  const run = await startAttemptRun(c, convex, row, attempt, authorized, runLease, token);
   return v1Resource(c, { attempt, run }, 202);
 });
 

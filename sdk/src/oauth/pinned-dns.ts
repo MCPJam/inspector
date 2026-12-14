@@ -320,17 +320,26 @@ export async function resolvePinnedAddresses(
  * Node ≥20 default) the socket passes `all: true` and expects an ARRAY of
  * `{address, family}` entries; answering with a bare string there makes Node
  * throw `ERR_INVALID_IP_ADDRESS`.
+ *
+ * The answer is deferred a tick, as `dns.lookup` always is. Answering
+ * synchronously lets a connect that fails at once destroy the socket while
+ * `https.request` is still building it, before the request listens for socket
+ * errors, so the failure escapes as an uncaught exception instead of reaching
+ * the caller's `error` handler.
  */
 export function createPinnedLookup(addresses: PinnedAddress[]): LookupFunction {
   return (_hostname, options, callback) => {
-    if (typeof options === "object" && options?.all) {
-      return (
-        callback as unknown as (
-          err: NodeJS.ErrnoException | null,
-          resolved: PinnedAddress[],
-        ) => void
-      )(null, addresses);
-    }
-    callback(null, addresses[0].address, addresses[0].family);
+    process.nextTick(() => {
+      if (typeof options === "object" && options?.all) {
+        (
+          callback as unknown as (
+            err: NodeJS.ErrnoException | null,
+            resolved: PinnedAddress[],
+          ) => void
+        )(null, addresses);
+        return;
+      }
+      callback(null, addresses[0].address, addresses[0].family);
+    });
   };
 }

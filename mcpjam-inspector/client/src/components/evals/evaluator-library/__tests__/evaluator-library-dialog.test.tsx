@@ -49,6 +49,44 @@ function open(onAdd = vi.fn(), predicates = []) {
 }
 
 describe("EvaluatorLibraryButton", () => {
+  it("keeps the same dialog frame when browsing, previewing, and editing", () => {
+    renderWithProviders(
+      <EvaluatorLibraryButton
+        suite={{ predicates: [] }}
+        support={{ canAskYesNo: true }}
+        onAdd={() => undefined}
+        judgeLimit={5}
+        pause={{}}
+        authoring={{
+          methods: { ...libraryProps.authoring.methods, assertions: null },
+          render: () => <p>Assertion editor</p>,
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "From library" }));
+    const dialog = screen.getByRole("dialog", { name: "Evaluator library" });
+    const frame = dialog.className;
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Valid Tool Arguments" }),
+    );
+    expect(screen.getByRole("dialog", { name: "Valid Tool Arguments" })).toBe(
+      dialog,
+    );
+    expect(dialog.className).toBe(frame);
+
+    fireEvent.click(screen.getByRole("button", { name: "Back to library" }));
+    fireEvent.click(screen.getByRole("button", { name: "Assertions" }));
+    expect(screen.getByText("Assertion editor")).toBeInTheDocument();
+    expect(dialog.className).toBe(frame);
+
+    fireEvent.click(screen.getByRole("button", { name: "Back to library" }));
+    expect(screen.getByRole("dialog", { name: "Evaluator library" })).toBe(
+      dialog,
+    );
+    expect(dialog.className).toBe(frame);
+  });
+
   it("renders nothing while the flag is off or loading", () => {
     flag.on = undefined;
     renderWithProviders(

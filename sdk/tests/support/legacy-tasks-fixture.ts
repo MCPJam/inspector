@@ -28,6 +28,8 @@ import type { AddressInfo } from "node:net";
 export const LEGACY_TASK_TOOL_NAME = "long_running";
 export const LEGACY_TASK_ID = "legacy-task-1";
 
+export const RELATED_TASK_META_KEY = "io.modelcontextprotocol/related-task";
+
 /** `-32602`. The code a 2025-11-25 server returns for a task it does not know. */
 export const LEGACY_UNKNOWN_TASK_CODE = -32602;
 
@@ -73,9 +75,10 @@ export interface LegacyTasksFixtureOptions {
    * reaches the legacy wire WITHOUT a given operation — a server that declares
    * only `cancel` still resolves to `wire: "legacy"`, which is exactly the case
    * where a client must not assume `tasks/list` or task-augmented `tools/call`
-   * are available.
+   * are available. `null` leaves `capabilities.tasks` out entirely: the case
+   * where the spec says a peer SHOULD NOT attempt to create tasks at all.
    */
-  tasksCapability?: Record<string, unknown>;
+  tasksCapability?: Record<string, unknown> | null;
   /**
    * Answer a task-augmented `tools/call` with a `CreateTaskResult` that carries
    * `taskId` but no `status`.
@@ -109,6 +112,27 @@ export interface LegacyTasksFixtureOptions {
    * `execution` out, the case where a client must not call the tool as a task.
    */
   toolTaskSupport?: string | null;
+  /**
+   * Leave the `io.modelcontextprotocol/related-task` key out of the
+   * `tasks/result` answer. tasks.mdx:755: "The `tasks/result` operation
+   * MUST include this metadata in its response".
+   */
+  omitRelatedTaskMeta?: boolean;
+  /**
+   * Answer `tasks/result` with exactly this object instead of the task's
+   * result, with no related-task key added: a missing payload, or a task
+   * object where the tool's result belongs.
+   */
+  tasksResultAnswer?: Record<string, unknown>;
+  /**
+   * Fields laid over the `Task` the server sends: on the `CreateTaskResult`
+   * of `tools/call`, and on every `tasks/get` answer. A fractional `ttl`, a
+   * `ttl` sent as a string, a `null` `pollInterval`.
+   */
+  taskFields?: {
+    creation?: Record<string, unknown>;
+    get?: Record<string, unknown>;
+  };
 }
 
 export interface ReceivedRequest {
@@ -148,13 +172,13 @@ const DEFAULT_TASKS_CAPABILITY: Record<string, unknown> = {
 };
 
 function initialize(
-  tasksCapability: Record<string, unknown> = DEFAULT_TASKS_CAPABILITY
+  tasksCapability: Record<string, unknown> | null = DEFAULT_TASKS_CAPABILITY
 ): Record<string, unknown> {
   return {
     protocolVersion: "2025-11-25",
     capabilities: {
       tools: { listChanged: false },
-      tasks: tasksCapability,
+      ...(tasksCapability === null ? {} : { tasks: tasksCapability }),
     },
     serverInfo: { name: "legacy-tasks-fixture", version: "1.0.0" },
   };
@@ -255,6 +279,7 @@ export async function serveLegacyTasksFixture(
           const task: Record<string, unknown> = {
             ...taskFields(phases ? currentPhase().status : "working"),
             ttl: (params.task as { ttl?: number }).ttl ?? 60_000,
+            ...options.taskFields?.creation,
           };
           if (options.createTaskWithoutStatus) delete task.status;
           else if (options.createTaskStatus !== undefined) {
@@ -267,10 +292,21 @@ export async function serveLegacyTasksFixture(
         if (state.cancelled) return taskFields("cancelled");
         advanceIfDue();
         state.pollsOnPhase += 1;
-        return taskFields(currentPhase().status);
+        return {
+          ...taskFields(currentPhase().status),
+          ...options.taskFields?.get,
+        };
       }
-      case "tasks/result":
-        return currentPhase().result ?? DEFAULT_RESULT;
+      case "tasks/result": {
+        if (options.tasksResultAnswer) return options.tasksResultAnswer;
+        const result: Record<string, unknown> = currentPhase().result ?? DEFAULT_RESULT;
+        if (options.omitRelatedTaskMeta) return result;
+        const meta = typeof result._meta === "object" && result._meta !== null ? result._meta : {};
+        return {
+          ...result,
+          _meta: { ...meta, [RELATED_TASK_META_KEY]: { taskId: LEGACY_TASK_ID } },
+        };
+      }
       case "tasks/cancel":
         state.cancelled = true;
         return taskFields("cancelled");

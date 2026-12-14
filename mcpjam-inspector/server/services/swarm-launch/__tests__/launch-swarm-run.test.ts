@@ -152,6 +152,17 @@ describe("a swarm launch", () => {
     }
   });
 
+  it("keeps a Reports evaluation in the cloud without probing the user's machine", async () => {
+    const fakes = createSwarmFakes();
+    const bindJourneyBearer = vi.fn(async () => fakes.deps.getRunBearer);
+    await launchSwarmRun(input({ iterations: 1 }), { ...fakes.deps, bindJourneyBearer }, fakes.ports);
+    await fakes.settle();
+    expect(fakes.ports.resolveLocalHarness).not.toHaveBeenCalled();
+    expect(vi.mocked(fakes.ports.launchGoal).mock.calls[0]?.[0]).toMatchObject({
+      localHarness: { eligibleHarnessIds: [] }, bindJourneyBearer,
+    });
+  });
+
   it("stops on a 401 mid-launch as AUTH_EXPIRED", async () => {
     const { fakes } = await launch({ outcomes: { g2: [refusals.expired()] } });
     expect(fakes.lastFinish()).toMatchObject({
@@ -199,6 +210,23 @@ describe("refusals before anything is written", () => {
       },
     });
     expect(fakes.calls).toEqual([]);
+  });
+
+  it("refuses request limits this Inspector cannot enforce without asking the backend", async () => {
+    vi.stubEnv("CONVEX_HTTP_URL", "");
+    try {
+      const { fakes, result } = await launch(
+        {},
+        { mcpTraffic: { requestsPerMinute: 60 } },
+      );
+      expect(refusalOf(result)).toMatchObject({
+        status: 400,
+        body: { error: { code: "VALIDATION_ERROR" } },
+      });
+      expect(fakes.calls).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("refuses a plan with problems, with the per-goal list", async () => {
@@ -394,7 +422,17 @@ describe("replays and resuming", () => {
   });
 
   it("resumes the caller's own launch by its swarm run id", async () => {
-    const fakes = createSwarmFakes({ backend: { resume: () => reclaimed } });
+    const fakes = createSwarmFakes({
+      backend: {
+        resume: () => ({
+          ...reclaimed,
+          record: {
+            ...reclaimed.record,
+            mcpTraffic: { requestsPerMinute: 30, backoff: true },
+          },
+        }),
+      },
+    });
     const result = await resumeSwarmRun(
       { projectId: "project-1", swarmRunId: "sr_new" },
       fakes.deps,
@@ -406,6 +444,10 @@ describe("replays and resuming", () => {
       runGroupId: "sr_new",
     });
     expect(fakes.launcher.keys()).toEqual(["g2", "g3"]);
+    expect(fakes.inputs().map((input) => input.swarmMcpTraffic)).toEqual([
+      { swarmRunId: "sr_new", swarmGeneration: 2, requestsPerMinute: 30 },
+      { swarmRunId: "sr_new", swarmGeneration: 2, requestsPerMinute: 30 },
+    ]);
     expect(result).toMatchObject({
       status: 202,
       body: {
@@ -440,8 +482,52 @@ describe("planSwarmRun", () => {
         dryRun: true,
         plan,
         funding: { supported: true, sponsored: 1, credits: 5 },
+        // The fakes price no judge line for any goal.
+        judgeSpendEstimate: {
+          credits: 0,
+          lowerBoundCredits: 0,
+          sessions: 0,
+          unpricedGoals: 0,
+        },
       },
     });
-    expect(fakes.calls.map((c) => c.fn)).toEqual(["plan", "preview"]);
+    expect(fakes.calls.map((c) => c.fn)).toEqual([
+      "plan",
+      "preview",
+      ...GOALS.map(() => "estimate"),
+    ]);
+  });
+
+  it("prices each planned goal's judge with the request bearer and sums it", async () => {
+    const fakes = createSwarmFakes({ plan: planOf(GOALS) });
+    vi.mocked(fakes.ports.estimateGoal).mockImplementation(
+      async (_bearer, args) => ({
+        lines: [
+          { units: 4, credits: 20 },
+          { kind: "judge", units: 2, credits: args.journeyId === "g2" ? 3 : 1 },
+        ],
+      }),
+    );
+
+    const result = await planSwarmRun(input(), fakes.deps, fakes.ports);
+
+    expect(result).toMatchObject({
+      status: 200,
+      body: {
+        judgeSpendEstimate: {
+          credits: 5,
+          lowerBoundCredits: 5,
+          sessions: 6,
+          unpricedGoals: 0,
+        },
+      },
+    });
+    for (const goalId of GOALS) {
+      expect(fakes.ports.estimateGoal).toHaveBeenCalledWith(
+        fakes.deps.bearerToken,
+        expect.objectContaining({ journeyId: goalId, kind: "swarm" }),
+        expect.any(AbortSignal),
+      );
+    }
   });
 });

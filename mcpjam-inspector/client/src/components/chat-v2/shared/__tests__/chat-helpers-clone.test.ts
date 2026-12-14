@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { UIMessage } from "ai";
 import { cloneUiMessages, formatErrorMessage } from "../chat-helpers";
+import { ContinuationChangedError } from "@/lib/continuation-changed";
 
 describe("cloneUiMessages", () => {
   it("deep-clones so mutations do not affect the source", () => {
@@ -21,6 +22,14 @@ describe("cloneUiMessages", () => {
 });
 
 describe("formatErrorMessage", () => {
+  it("offers a resend for a turn its changed client can't continue", () => {
+    expect(formatErrorMessage(new ContinuationChangedError())).toEqual({
+      code: "continuation_changed",
+      message: "The client or its settings changed, so this turn can't continue. Send your message again.",
+      isRetryable: true,
+    });
+  });
+
   it("turns MCPJam model-limit JSON into actionable quota copy", () => {
     const result = formatErrorMessage(
       JSON.stringify({

@@ -31,7 +31,8 @@
 //
 // ── What comes out ───────────────────────────────────────────────────────
 //   <stem>.tar.gz, <stem>.tar.gz.sha256, <stem>.manifest.json (+ .sig),
-//   <stem>.sbom.json — where <stem> is `packAssetStem(harness, target, ver)`:
+//   <stem>.sbom.json (+ one <stem>.<install-root>.sbom.json per extra tree),
+//   or <stem>.licenses.json — where <stem> is `packAssetStem(harness, target, ver)`:
 //   `local-harness-pack-<target>-<ver>` for Claude Code (its original names)
 //   and `local-harness-pack-<harness>-<target>-<ver>` for every other harness.
 //   The archive's single top-level directory is the harness id.
@@ -491,8 +492,9 @@ async function main() {
   //    harness's frozen dependency graph installed into it. Hoisted: the
   //    verified tree refuses pnpm's default symlink layout.
   let bridgeDigest;
+  let additionalInventoryRoots;
   try {
-    ({ bridgeDigest } = await recipe.stageRecipe(packRoot, () => {
+    ({ bridgeDigest, additionalInventoryRoots = [] } = await recipe.stageRecipe(packRoot, () => {
       assertPnpmVersion();
       process.stdout.write(`[pack] installing the ${harnessId} recipe's frozen dependency graph…\n`);
       runPnpm(
@@ -727,58 +729,57 @@ async function main() {
   // that wrote into the pack fails the build instead of shipping. (It used to
   // run inside the pack before the digest, where anything it changed would
   // have been covered by the digest and the signature.)
-  let sbom = null;
+  const sboms = new Map();
+  const inventoryRoots = ["", ...additionalInventoryRoots];
   if (args["skip-archive"] !== true) {
-    const scratch = mkdtempSync(join(outRoot, ".sbom-"));
-    try {
-      const { bootstrapDir, files: recipeFiles } = await recipe.loadRecipe();
-      for (const file of recipeFiles) {
-        const name = file.path.slice(bootstrapDir.length + 1);
-        if (name === "package.json" || name.endsWith(".yaml") || name.endsWith(".json")) {
-          mkdirSync(dirname(join(scratch, name)), { recursive: true });
-          writeFileSync(join(scratch, name), file.content);
+    for (const root of inventoryRoots) {
+      const scratch = mkdtempSync(join(outRoot, ".sbom-"));
+      try {
+        if (root) {
+          for (const name of ["package.json", "package-lock.json"]) {
+            copyFileSync(join(packRoot, root, name), join(scratch, name));
+          }
+        } else {
+          const { bootstrapDir, files: recipeFiles } = await recipe.loadRecipe();
+          for (const file of recipeFiles) {
+            const name = file.path.slice(bootstrapDir.length + 1);
+            if (name === "package.json" || name.endsWith(".yaml") || name.endsWith(".json")) {
+              mkdirSync(dirname(join(scratch, name)), { recursive: true });
+              writeFileSync(join(scratch, name), file.content);
+            }
+          }
         }
+        symlinkSync(join(packRoot, root, "node_modules"), join(scratch, "node_modules"), "junction");
+        const sbom = execFileSync(
+          "npx",
+          ["--yes", CYCLONEDX_NPM, "--output-format", "JSON", "--output-file", "-"],
+          {
+            cwd: scratch,
+            encoding: "utf8",
+            maxBuffer: 64 * 1024 * 1024,
+            stdio: ["ignore", "pipe", "ignore"],
+            env: Object.fromEntries(Object.entries(process.env).filter(([name]) => !/SIGNING_KEY|TOKEN|SECRET/i.test(name))),
+          },
+        );
+        sboms.set(root ? `${stem}.${root}.sbom.json` : `${stem}.sbom.json`, sbom);
+      } catch {
+        sboms.clear();
+        break;
+      } finally {
+        rmSync(scratch, { recursive: true, force: true });
       }
-      symlinkSync(join(packRoot, "node_modules"), join(scratch, "node_modules"), "junction");
-      sbom = execFileSync(
-        "npx",
-        ["--yes", CYCLONEDX_NPM, "--output-format", "JSON", "--output-file", "-"],
-        {
-          cwd: scratch,
-          encoding: "utf8",
-          maxBuffer: 64 * 1024 * 1024,
-          stdio: ["ignore", "pipe", "ignore"],
-          env: Object.fromEntries(Object.entries(process.env).filter(([name]) => !/SIGNING_KEY|TOKEN|SECRET/i.test(name))),
-        },
-      );
-    } catch {
-      sbom = null;
-    } finally {
-      rmSync(scratch, { recursive: true, force: true });
     }
     if (computeTreeDigest(packRoot).digest !== digest) {
       fail("the pack tree changed while its SBOM was generated; refusing to ship it");
     }
   }
   try {
-    if (sbom === null) throw new Error("no SBOM");
-    writeFileSync(join(outRoot, `${stem}.sbom.json`), sbom);
+    if (sboms.size === 0) throw new Error("no SBOM");
+    for (const [name, sbom] of sboms) writeFileSync(join(outRoot, name), sbom);
   } catch {
     // A missing SBOM must not fail the build; the license listing below is the
     // fallback that always works because it reads the tree we just built.
-    const licenses = {};
-    const scan = (dir) => {
-      for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        if (!entry.isDirectory()) continue;
-        const pkgPath = join(dir, entry.name, "package.json");
-        if (existsSync(pkgPath)) {
-          const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
-          if (pkg.name) licenses[`${pkg.name}@${pkg.version}`] = pkg.license ?? "UNKNOWN";
-        }
-        if (entry.name.startsWith("@")) scan(join(dir, entry.name));
-      }
-    };
-    scan(join(packRoot, "node_modules"));
+    const licenses = collectPackLicenses(packRoot, inventoryRoots);
     writeFileSync(
       join(outRoot, `${stem}.licenses.json`),
       `${JSON.stringify(licenses, null, 2)}\n`,
@@ -792,6 +793,28 @@ async function main() {
   );
   // The one line CI reads to update `pack-digests.generated.ts`.
   console.log(`::pack-digest::${platformKey} ${packVersion} ${digest}`);
+}
+
+export function collectPackLicenses(packRoot, inventoryRoots) {
+  const licenses = {};
+  const scan = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const pkgDir = join(dir, entry.name);
+      if (entry.name.startsWith("@")) {
+        scan(pkgDir);
+        continue;
+      }
+      const pkgPath = join(pkgDir, "package.json");
+      if (!existsSync(pkgPath)) continue;
+      const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
+      if (pkg.name) licenses[`${pkg.name}@${pkg.version}`] = pkg.license ?? "UNKNOWN";
+      const nested = join(pkgDir, "node_modules");
+      if (existsSync(nested)) scan(nested);
+    }
+  };
+  for (const root of inventoryRoots) scan(join(packRoot, root, "node_modules"));
+  return licenses;
 }
 
 // Only build when run as the entry point, so a test can import the digest

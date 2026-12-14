@@ -11,12 +11,11 @@
 import { aiLaunchRefusalSentence } from "@/lib/ai-launch-problems";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@workos-inc/authkit-react";
-import { useConvex, useConvexAuth, useQuery } from "convex/react";
+import { useConvex, useConvexAuth } from "convex/react";
 import { Button } from "@mcpjam/design-system/button";
 import { ChevronLeft, Loader2 } from "lucide-react";
 import { NewSwarmDescribeStep } from "./new-swarm-describe-step";
 import { ProgressStepper } from "@/components/shared/progress-stepper";
-import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { SWARM_DESCRIPTION_MAX_CHARS } from "@/shared/swarm-description";
 import {
   appendToDraft,
@@ -53,6 +52,8 @@ import {
   type ProposedPersona,
   type ReusedPersona,
 } from "@/components/swarms/new-swarm-confirm-step";
+import type { SwarmMcpTrafficDraft } from "./swarm-mcp-traffic-settings";
+import { useSwarmClock } from "./use-swarm-clock";
 import {
   NewSwarmRunningStep,
   type SwarmLaunchedRun,
@@ -60,7 +61,10 @@ import {
 import {
   buildEnvironmentSelectionKey,
   clearNewSwarmFlowDraft,
+  readLastSwarmDescribeSetup,
   readNewSwarmFlowDraft,
+  restoreLastSwarmTarget,
+  saveLastSwarmDescribeSetup,
   saveNewSwarmFlowDraft,
 } from "@/components/swarms/new-swarm-flow-draft";
 import {
@@ -71,7 +75,6 @@ import {
   SWARM_INTENSITY_PRESETS,
 } from "@/components/swarms/swarm-intensity";
 import {
-  SWARM_QUERIES,
   LaunchJourneyRunError,
   SwarmGenerateError,
   generateSwarmPersonaBatch,
@@ -98,7 +101,7 @@ import {
 } from "@/shared/journey-rubric";
 import type { ProjectEnvironmentView } from "@/hooks/useProjectEnvironments";
 import { useSandboxImagesEnabled } from "@/hooks/useSandboxImagesEnabled";
-import { useProjectEnvironmentsEnabled } from "@/hooks/useProjectEnvironmentsEnabled";
+import { useProjectEnvironmentsEnabledState } from "@/hooks/useProjectEnvironmentsEnabled";
 import { useProjectEnvironments } from "@/hooks/useProjectEnvironments";
 import { useSkillsEnabled } from "@/hooks/useSkillsEnabled";
 import { useHostList } from "@/hooks/useClients";
@@ -216,19 +219,6 @@ export function generationProgressLine(args: {
   return `${what}${elapsed}.${patience}`;
 }
 
-/** Whole seconds since `since`, ticking while it is set. */
-function useElapsedSeconds(since: number | null): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (since === null) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [since]);
-  if (since === null) return 0;
-  return Math.max(0, Math.floor((now - since) / 1000));
-}
-
 export type CreateSwarmDraft = {
   name: string;
   description?: string;
@@ -271,44 +261,6 @@ export type CreateJourneyDraft = {
 
 type FlowPersona = ReusedPersona;
 
-/**
- * Tool-count hint for the grounding line, isolated so an older backend without
- * the query (or an unresolvable environment) can't break the form — the parent
- * wraps this in an ErrorBoundary and simply renders no hint.
- */
-function EnvironmentGroundingHint({
-  projectId,
-  environmentId,
-}: {
-  projectId: string;
-  environmentId: string;
-}) {
-  const inventory = useQuery(
-    SWARM_QUERIES.getEnvironmentToolInventory as any,
-    { projectId, environmentId } as any,
-  ) as
-    | {
-        environmentName: string;
-        serverCount: number;
-        toolCount: number;
-        capturedAt: number | null;
-      }
-    | null
-    | undefined;
-
-  // Absent, unresolvable, or nothing captured: say nothing. A "0 tools" line
-  // reads as a failure the user has to act on, when the real answer is that
-  // generation will fall back to describing the surface by name.
-  if (!inventory || inventory.toolCount === 0) return null;
-  return (
-    <p className="text-sm leading-relaxed text-muted-foreground">
-      Grounded on {inventory.toolCount}{" "}
-      {inventory.toolCount === 1 ? "tool" : "tools"} from{" "}
-      {inventory.environmentName}.
-    </p>
-  );
-}
-
 function errorMessageOf(err: unknown, fallback: string): string {
   // The org's AI key policy refused it: name every dependency that can't run
   // on the organization's providers, not only the first. A refusal with no
@@ -320,22 +272,7 @@ function errorMessageOf(err: unknown, fallback: string): string {
   return fallback;
 }
 
-export function NewSwarmCreateFlow({
-  organizationId,
-  projectId,
-  environments,
-  hostNameById,
-  createEnvironment,
-  personas,
-  onCreateSwarm,
-  onCreatePersona,
-  onCreateJourney,
-  onUpdateJourney,
-  onCancel,
-  onDone,
-  onOpenSession,
-  onSaveExistingPersona,
-}: {
+interface NewSwarmCreateFlowProps {
   projectId: string;
   organizationId?: string;
   environments: ProjectEnvironmentView[] | undefined;
@@ -404,11 +341,38 @@ export function NewSwarmCreateFlow({
    * a surface on an older backend renders the flow unchanged rather than
    * offering a control whose mutation would be rejected.
    */
-}) {
+}
+
+export function NewSwarmCreateFlow(props: NewSwarmCreateFlowProps) {
+  const { user } = useAuth();
+  // Initialize the whole wizard from one identity's stored snapshot.
+  return (
+    <NewSwarmCreateFlowSession key={user?.id} {...props} userId={user?.id} />
+  );
+}
+
+function NewSwarmCreateFlowSession({
+  organizationId,
+  projectId,
+  environments,
+  hostNameById,
+  createEnvironment,
+  personas,
+  onCreateSwarm,
+  onCreatePersona,
+  onCreateJourney,
+  onUpdateJourney,
+  onCancel,
+  onDone,
+  onOpenSession,
+  onSaveExistingPersona,
+  userId,
+}: NewSwarmCreateFlowProps & { userId: string | undefined }) {
   const skillsEnabled = useSkillsEnabled();
   // Materialized targets carry an image pin only under its own flag.
   const sandboxImagesEnabled = useSandboxImagesEnabled();
-  const environmentsEnabled = useProjectEnvironmentsEnabled();
+  const environmentsFlag = useProjectEnvironmentsEnabledState();
+  const environmentsEnabled = environmentsFlag === true;
   // Ad-hoc AND archived, because this is the lookup Confirm uses to say where a
   // reused goal is set up to run, and both kinds are exactly what a journey
   // ends up pointing at. It never feeds a list anyone picks from.
@@ -424,12 +388,11 @@ export function NewSwarmCreateFlow({
     requireServerAttachment: true,
     allowEmptyServerSelection: false,
   });
-  const { user: workOsUser } = useAuth();
   const { isAuthenticated } = useConvexAuth();
   const isUserReady = useDbUserReady();
   const { isEnsuringUser } = useDbUserBootstrapStatus();
   /** MCPJam-model generation requires a WorkOS session + a settled users row. */
-  const authReadyForGeneration = !!workOsUser && isUserReady;
+  const authReadyForGeneration = !!userId && isUserReady;
   const hostsQueryEnabled = isAuthenticated && shouldQueryProjectId(projectId);
   const attachmentsQueryEnabled =
     isAuthenticated && isUserReady && shouldQueryProjectId(projectId);
@@ -451,11 +414,18 @@ export function NewSwarmCreateFlow({
    * membership query re-resolve — and a remount used to throw away a whole
    * generated slate. See `new-swarm-flow-draft.ts`.
    */
-  const [restoredDraft] = useState(() => readNewSwarmFlowDraft(projectId));
+  const [restoredDraft] = useState(() =>
+    userId ? readNewSwarmFlowDraft(projectId, userId) : null,
+  );
+  const [lastSetup, setLastSetup] = useState(() =>
+    readLastSwarmDescribeSetup(projectId, userId),
+  );
   const [step, setStep] = useState<"describe" | "confirm" | "running">(
     restoredDraft?.step ?? "describe",
   );
-  const [draft, setDraft] = useState(restoredDraft?.description ?? "");
+  const [draft, setDraft] = useState(
+    restoredDraft?.description ?? lastSetup?.description ?? "",
+  );
   // A file whose read a remount cut short. Kept, and re-persisted, until a
   // file is attached successfully: its text is still missing from the draft
   // however many remounts later. It does not hold Continue — only a live read
@@ -515,8 +485,13 @@ export function NewSwarmCreateFlow({
   const [targetState, setTargetState] = useState<EnvironmentComposerState>(
     () => restoredDraft?.targetState ?? emptyComposerState(),
   );
-  /** One-shot auto-seed — never overwrite after the user clears or edits. */
-  const targetSeededRef = useRef(false);
+  const targetSeed = useRef<"pending" | "fallback" | "ready">(
+    restoredDraft?.targetInitialized ? "ready" : "pending",
+  );
+  const handleTargetChange = (next: EnvironmentComposerState) => {
+    targetSeed.current = "ready";
+    setTargetState(next);
+  };
   /** Env ids after materialize (compose path). Cleared when the composer changes. */
   const [resolvedEnvironmentIds, setResolvedEnvironmentIds] = useState<
     string[] | null
@@ -540,6 +515,9 @@ export function NewSwarmCreateFlow({
   const [iterationsByPersona, setIterationsByPersona] = useState<
     Record<string, number>
   >(restoredDraft?.iterationsByPersona ?? {});
+  const [mcpTraffic, setMcpTraffic] = useState<SwarmMcpTrafficDraft | null>(
+    restoredDraft?.mcpTraffic ?? null,
+  );
   // The judge picked on Confirm. Not part of the resumable draft: a reload
   // falls back to the managed default, which is what an untouched row means.
   const [judgeConfig, setJudgeConfig] = useState<GoalJudgeConfig | undefined>(
@@ -567,7 +545,7 @@ export function NewSwarmCreateFlow({
     [],
   );
   const [reusedIds, setReusedIds] = useState<string[]>(
-    restoredDraft?.reusedIds ?? [],
+    restoredDraft?.reusedIds ?? lastSetup?.reusedIds ?? [],
   );
   const [proposed, setProposed] = useState<ProposedPersona[]>(
     restoredDraft?.proposed ?? [],
@@ -580,7 +558,11 @@ export function NewSwarmCreateFlow({
   const [generating, setGenerating] = useState(false);
   /** When the in-flight generation started — drives the progress line. */
   const [generatingSince, setGeneratingSince] = useState<number | null>(null);
-  const generationElapsedSeconds = useElapsedSeconds(generatingSince);
+  const generationNow = useSwarmClock(generatingSince === null ? 0 : Infinity);
+  const generationElapsedSeconds =
+    generatingSince === null
+      ? 0
+      : Math.max(0, Math.floor((generationNow - generatingSince) / 1000));
   const [launching, setLaunching] = useState(false);
   // One row per planned goal from Start swarm on. Once the server replies,
   // each row reads its goal from the launch (`withLaunchProgress` below).
@@ -597,7 +579,7 @@ export function NewSwarmCreateFlow({
   // restoring a Describe step that looks like the user never pressed Continue.
   const [describeStepError, setDescribeStepError] = useState<unknown | null>(
     restoredDraft?.generatingSince != null
-      ? "Persona generation was interrupted when this view reloaded. Nothing was saved — press Continue to generate again."
+      ? "Persona generation was interrupted when this view reloaded. Nothing was saved. Select Continue to generate again."
       : null,
   );
   // Interrupted before the server replied: the launch may have begun, and
@@ -723,7 +705,14 @@ export function NewSwarmCreateFlow({
   const envList = useMemo(() => environments ?? [], [environments]);
 
   useEffect(() => {
-    if (targetSeededRef.current) return;
+    if (targetSeed.current === "ready") return;
+    const savedTarget = lastSetup?.targetState;
+    const hasSavedTarget =
+      savedTarget &&
+      (savedTarget.customized || savedTarget.environmentIds.length > 0);
+    // A new default depends on the flag. A saved stack can be used immediately.
+    if (environmentsFlag === undefined && !hasSavedTarget) return;
+    if (targetSeed.current === "fallback" && !environmentsEnabled) return;
     // Wait until the queries that feed the seed have settled — but only when
     // those queries are actually enabled. A skipped host/attachment query
     // reports loading forever (`undefined`), which used to block seeding for
@@ -739,35 +728,48 @@ export function NewSwarmCreateFlow({
     // Any non-empty stack or customized flag means the user already touched
     // the composer; do not overwrite a slot-only edit that landed before seed.
     if (
-      targetState.customized ||
-      targetState.environmentIds.length > 0 ||
-      targetState.stack.hostIds.length > 0 ||
-      targetState.stack.serverAttachmentId != null ||
-      targetState.stack.skillSelection != null ||
-      targetState.stack.computerEnvironmentId != null
+      targetSeed.current === "pending" &&
+      (targetState.customized ||
+        targetState.environmentIds.length > 0 ||
+        targetState.stack.hostIds.length > 0 ||
+        targetState.stack.serverAttachmentId != null ||
+        targetState.stack.skillSelection != null ||
+        targetState.stack.computerEnvironmentId != null)
     ) {
-      targetSeededRef.current = true;
+      targetSeed.current = "ready";
       return;
     }
-    // If flag toggles off, don't carry forward stale environments from the prior state.
     const effectiveEnvList = environmentsEnabled ? envList : [];
-    const next = defaultComposerState({
-      environments: effectiveEnvList,
-      hosts,
-      preferredHostId: previewedHostId,
-      preferredEnvironmentId: previewedEnvironmentId,
-      serverAttachments: serverAttachments.filter(
-        (group) => group.serverIds.length > 0,
-      ),
-      environmentsEnabled,
-    });
+    const offerableAttachments = serverAttachments.filter(
+      (group) => group.serverIds.length > 0,
+    );
+    const next = hasSavedTarget
+      ? restoreLastSwarmTarget(
+          savedTarget,
+          effectiveEnvList,
+          hosts,
+          offerableAttachments,
+        )
+      : defaultComposerState({
+          environments: effectiveEnvList,
+          hosts,
+          preferredHostId: previewedHostId,
+          preferredEnvironmentId: previewedEnvironmentId,
+          serverAttachments: offerableAttachments,
+          environmentsEnabled,
+        });
     // Latch only once something was actually seeded. Latching first meant a
     // mount where hosts and environments were both momentarily empty — `next`
     // is null then — latched forever and never re-seeded when the queries
     // landed, leaving the composer blank for the rest of the flow.
     // `use-swarm-default-target.ts` has always done it in this order.
     if (!next) return;
-    targetSeededRef.current = true;
+    // Keep the editable stack usable while named Environments are unavailable.
+    // If the flag arrives later, replace the automatic fallback exactly once.
+    targetSeed.current =
+      !environmentsEnabled && lastSetup?.targetState.environmentIds.length
+        ? "fallback"
+        : "ready";
     setTargetState(next);
   }, [
     attachmentsLoading,
@@ -775,11 +777,13 @@ export function NewSwarmCreateFlow({
     envList,
     environments,
     environmentsEnabled,
+    environmentsFlag,
     hosts,
     hostsLoading,
     hostsQueryEnabled,
     isAuthenticated,
     isUserReady,
+    lastSetup,
     previewedEnvironmentId,
     previewedHostId,
     projectId,
@@ -945,9 +949,9 @@ export function NewSwarmCreateFlow({
       ? false
       : wantsGenerate
       ? canGenerate
-      : reusedIds.length > 0;
+      : reusedPersonas.length > 0;
 
-  /** Why the primary button is disabled, or a short summary when it isn't. */
+  /** Why Continue is disabled, or the count when using only saved personas. */
   const continueHint = (() => {
     if (generating || materializing) return null;
     if (!canContinue) {
@@ -961,43 +965,29 @@ export function NewSwarmCreateFlow({
         return `Shorten the description to ${SWARM_DESCRIPTION_MAX_CHARS.toLocaleString()} characters to continue.`;
       }
       if (wantsGenerate) {
-        if (!workOsUser) {
+        if (!userId) {
           return "Sign in to generate personas with MCPJam models.";
         }
         if (!isUserReady) {
           return isEnsuringUser
             ? "Finishing account setup…"
-            : "Account setup did not finish — refresh and try again.";
+            : "Account setup did not finish. Refresh and try again.";
         }
-        return environmentsEnabled
-          ? "Pick an environment or clients to generate against."
-          : "Pick clients to generate against.";
+        return "Pick clients to generate against.";
       }
       if (personaList.length > 0) {
         return "Describe your users, or pick a persona you already have.";
       }
       return "Describe your users to continue.";
     }
-    const reused = reusedIds.length;
-    const fresh = preset.personaCount;
-    if (wantsGenerate && reused > 0) {
-      return `${reused} existing · ${fresh} new on next step`;
-    }
-    if (wantsGenerate) {
-      return `${fresh} new ${
-        fresh === 1 ? "persona" : "personas"
-      } on next step`;
-    }
+    if (wantsGenerate) return null;
+    const reused = reusedPersonas.length;
     return `${reused} ${reused === 1 ? "persona" : "personas"} selected`;
   })();
 
   const materializeArgs = useCallback(
     () => ({
       projectId,
-      // The same source `SwarmTargetComposer` gets as `draftNameHint`. Built
-      // from the description, one setup landed under two different names
-      // depending on whether the user saved a draft or let launch materialize
-      // it — and a prose paragraph is a poor environment name either way.
       stackName: swarmName.trim() || draft.trim() || "Swarm setup",
       legos: targetState.stack,
       hostName: hostNameById,
@@ -1148,6 +1138,32 @@ export function NewSwarmCreateFlow({
     targetState,
   ]);
 
+  // Continue freezes the composer for this run. Keep a remembered target for
+  // the next visit if the current composer still depends on loading data.
+  const shouldKeepSavedTarget =
+    targetSeed.current === "pending" ||
+    (targetSeed.current === "fallback" && environmentsFlag !== false);
+  const continueToConfirm = useCallback(() => {
+    const setup = {
+      description: draft,
+      targetState: shouldKeepSavedTarget
+        ? (lastSetup?.targetState ?? targetState)
+        : targetState,
+      reusedIds: reusedPersonas.map((persona) => persona._id),
+    };
+    saveLastSwarmDescribeSetup(projectId, userId, setup);
+    setLastSetup(setup);
+    setStep("confirm");
+  }, [
+    draft,
+    lastSetup,
+    projectId,
+    reusedPersonas,
+    shouldKeepSavedTarget,
+    targetState,
+    userId,
+  ]);
+
   const handleGenerate = useCallback(async () => {
     if (!canGenerate || inFlightRef.current) return;
     inFlightRef.current = true;
@@ -1162,7 +1178,7 @@ export function NewSwarmCreateFlow({
       location: "swarms",
       intensity: pushIntensity,
       personaCount: preset.personaCount,
-      reusedPersonas: reusedIds.length,
+      reusedPersonas: reusedPersonas.length,
     });
     try {
       setMaterializing(true);
@@ -1228,7 +1244,7 @@ export function NewSwarmCreateFlow({
         personasRequested: preset.personaCount,
         personasReturned: result.personas.length,
       });
-      setStep("confirm");
+      continueToConfirm();
     } catch (err) {
       setMaterializing(false);
       // A model limit is owned by its dialog, which carries the same sentence
@@ -1264,12 +1280,12 @@ export function NewSwarmCreateFlow({
   }, [
     canGenerate,
     composeMode,
+    continueToConfirm,
     draft,
     preset,
     projectId,
     pushIntensity,
     resolveTargets,
-    reusedIds.length,
     reusedPersonas,
   ]);
 
@@ -1326,11 +1342,12 @@ export function NewSwarmCreateFlow({
     persistedSwarmIdRef.current = null;
     flowIdRef.current = null;
     setProposed([]);
-    setStep("confirm");
-  }, [resolveTargets]);
+    continueToConfirm();
+  }, [continueToConfirm, resolveTargets]);
 
   const handleContinue = useCallback(() => {
     if (!canContinue) return;
+    targetSeed.current = "ready";
     if (wantsGenerate) {
       void handleGenerate();
       return;
@@ -1693,6 +1710,12 @@ export function NewSwarmCreateFlow({
             targets,
             environmentIds: envPayload?.environmentIds ?? null,
             shownSponsored: payload.funding.shownSponsored,
+            ...(mcpTraffic ? {
+              mcpTraffic: {
+                ...(mcpTraffic.rate ? { requestsPerMinute: Number(mcpTraffic.rate) } : {}),
+                backoff: mcpTraffic.backoff,
+              },
+            } : {}),
           });
           try {
             reply = await launchSwarmRun({
@@ -1779,7 +1802,7 @@ export function NewSwarmCreateFlow({
           (created > 0
             ? ` The ${
                 created === 1 ? "goal was" : `${created} goals were`
-              } created — retrying only launches ${
+              } created. Retrying launches only ${
                 created === 1 ? "it" : "them"
               }.`
             : ""),
@@ -1792,6 +1815,7 @@ export function NewSwarmCreateFlow({
       onCreatePersona,
       onUpdateJourney,
       iterationsByPersona,
+      mcpTraffic,
       personaList.length,
       preset,
       projectId,
@@ -1802,21 +1826,23 @@ export function NewSwarmCreateFlow({
     ],
   );
 
-  /**
-   * Nothing resumable yet: an untouched Describe step must not leave a draft
-   * behind, and must clear a previous one — otherwise the next remount would
-   * resurrect a flow the user has since abandoned in place.
-   */
+  const hasModifiedUserInput =
+    draft.trim() !== (lastSetup?.description.trim() ?? "") ||
+    personaList.some(
+      (persona) =>
+        reusedIds.includes(persona._id) !==
+        (lastSetup?.reusedIds.includes(persona._id) ?? false),
+    );
   const hasResumableWork =
     step !== "describe" ||
     nameEdited ||
-    draft.trim().length > 0 ||
-    reusedIds.length > 0 ||
+    hasModifiedUserInput ||
     proposed.length > 0 ||
     launchedRuns.length > 0 ||
     generatingSince !== null ||
     attachingFile !== null ||
     interruptedFile !== null ||
+    targetSeed.current === "ready" ||
     targetState.environmentIds.length > 0 ||
     targetState.stack.hostIds.length > 0;
 
@@ -1830,8 +1856,7 @@ export function NewSwarmCreateFlow({
   const hasUserDraft =
     step !== "describe" ||
     nameEdited ||
-    draft.trim().length > 0 ||
-    reusedIds.length > 0 ||
+    hasModifiedUserInput ||
     proposed.length > 0 ||
     launchedRuns.length > 0 ||
     generatingSince !== null;
@@ -1847,22 +1872,26 @@ export function NewSwarmCreateFlow({
    * write always sees the current values.
    */
   useEffect(() => {
+    if (!userId) return;
     if (!hasResumableWork) {
-      clearNewSwarmFlowDraft();
+      clearNewSwarmFlowDraft(projectId, userId);
       return;
     }
-    saveNewSwarmFlowDraft(projectId, {
+    const nextDraft = {
       // Until the server answers there is no swarm run to come back to.
       step: launching && !serverLaunch ? "confirm" : step,
       name: swarmName,
       nameEdited,
       description: draft,
-      targetState,
+      targetState:
+        targetSeed.current === "fallback" ? emptyComposerState() : targetState,
+      targetInitialized: targetSeed.current === "ready",
       resolvedEnvironmentIds,
       resolvedEnvironments,
       createdEnvOverlay,
       pushIntensity,
       iterationsByPersona,
+      ...(mcpTraffic ? { mcpTraffic } : {}),
       reusedIds,
       proposed,
       launchedRuns,
@@ -1878,7 +1907,8 @@ export function NewSwarmCreateFlow({
         targets: persistedTargetsRef.current,
         environmentKey: persistedEnvironmentKeyRef.current,
       },
-    });
+    };
+    saveNewSwarmFlowDraft(projectId, nextDraft, userId);
   }, [
     attachingFile,
     interruptedFile,
@@ -1888,6 +1918,7 @@ export function NewSwarmCreateFlow({
     generatingSince,
     hasResumableWork,
     iterationsByPersona,
+    mcpTraffic,
     nameEdited,
     launchedRuns,
     launching,
@@ -1902,6 +1933,7 @@ export function NewSwarmCreateFlow({
     step,
     swarmName,
     targetState,
+    userId,
   ]);
 
   /** Leaving the flow ends it — the draft is for remounts, not for history. */
@@ -1918,7 +1950,7 @@ export function NewSwarmCreateFlow({
     // Read the "is there anything to discard" signal BEFORE clearing the draft.
     const hadDraft = hasUserDraft;
     const keptGoals = (persistedTargetsRef.current?.length ?? 0) > 0;
-    clearNewSwarmFlowDraft();
+    clearNewSwarmFlowDraft(projectId, userId);
     // Only announce a discard when there was actually a draft to discard.
     // Opening the flow and leaving it untouched discards nothing, and a notice
     // for that is just noise — the sibling discard toast one component over
@@ -1929,12 +1961,20 @@ export function NewSwarmCreateFlow({
     if (hadDraft) {
       toast.info(
         keptGoals
-          ? "New swarm draft discarded — created goals were kept"
+          ? "Swarm draft discarded. Goals you created were kept."
           : "New swarm draft discarded",
       );
     }
     onCancel();
-  }, [launching, generating, materializing, hasUserDraft, onCancel]);
+  }, [
+    launching,
+    generating,
+    materializing,
+    hasUserDraft,
+    onCancel,
+    projectId,
+    userId,
+  ]);
 
   /**
    * Set once the launched runs all reach a terminal state, so the rail can
@@ -1948,9 +1988,9 @@ export function NewSwarmCreateFlow({
   const swarmRunId = serverLaunch?.swarmRunId ?? null;
   const leaveRunning = useCallback(() => {
     if (inFlightRef.current) return;
-    clearNewSwarmFlowDraft();
+    clearNewSwarmFlowDraft(projectId, userId);
     onDone(runLabels, swarmRunId);
-  }, [onDone, runLabels, swarmRunId]);
+  }, [onDone, projectId, runLabels, swarmRunId, userId]);
 
   // Labels ride along exactly as they do on `leaveRunning`: this is a leave
   // too, so the Sessions grouping must still be able to name the runs.
@@ -2084,9 +2124,6 @@ export function NewSwarmCreateFlow({
     return out;
   }, [allEnvironments, envListForPayload, hostNameById]);
 
-  const groundingEnvironmentId =
-    environmentIds[0] ?? targetState.environmentIds[0] ?? null;
-
   return (
     <div
       className="flex h-full min-h-0 flex-col"
@@ -2144,6 +2181,7 @@ export function NewSwarmCreateFlow({
             onOpenSession={openRunningSession}
             onRunsComplete={() => setRunsComplete(true)}
             swarmRunId={serverLaunch?.swarmRunId ?? null}
+            mcpTrafficServers={launchRecord?.mcpTrafficServers}
           />
         ) : step === "confirm" ? (
           <NewSwarmConfirmStep
@@ -2154,6 +2192,8 @@ export function NewSwarmCreateFlow({
               setReusedIds((ids) => ids.filter((id) => id !== personaId))
             }
             iterationsByPersona={iterationsByPersona}
+            mcpTraffic={mcpTraffic}
+            onMcpTrafficChange={setMcpTraffic}
             onIterationsChange={handleIterationsChange}
             environmentCount={environmentIds.length}
             environmentIds={environmentIds}
@@ -2206,28 +2246,17 @@ export function NewSwarmCreateFlow({
             attachDisabled={attachDisabled}
             attachError={attachError}
             onAttach={attachFile}
-            targets={
-              <>
-                <SwarmTargetComposer
-                  projectId={projectId}
-                  environments={envList}
-                  environmentsLoading={environments === undefined}
-                  value={targetState}
-                  onChange={setTargetState}
-                  draftNameHint={swarmName.trim() || undefined}
-                  disabled={generating || materializing}
-                  serverBlock={serverBlock}
-                  required
-                />
-                {groundingEnvironmentId ? (
-                  <ErrorBoundary fallback={null}>
-                    <EnvironmentGroundingHint
-                      projectId={projectId}
-                      environmentId={groundingEnvironmentId}
-                    />
-                  </ErrorBoundary>
-                ) : null}
-              </>
+            environment={
+              <SwarmTargetComposer
+                projectId={projectId}
+                environments={envList}
+                environmentsLoading={environments === undefined}
+                value={targetState}
+                onChange={handleTargetChange}
+                disabled={generating || materializing}
+                serverBlock={serverBlock}
+                required
+              />
             }
           >
             {/* `errorMessage` is a bare string from a dozen call sites, most of
@@ -2256,7 +2285,7 @@ export function NewSwarmCreateFlow({
               </Button>
             ) : null}
 
-            <div className="flex flex-wrap items-center justify-end gap-3 pt-4">
+            <div className="flex flex-wrap items-center justify-end gap-3">
               {generating || materializing ? (
                 <p
                   id="new-swarm-generate-progress"

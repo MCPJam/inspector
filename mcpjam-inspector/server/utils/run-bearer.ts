@@ -36,6 +36,17 @@ export function bearerNow(bearer: RunBearer): string {
 }
 
 /**
+ * A bearer, or a function that resolves one at each use, for work kept past
+ * the request whose token can run out first (`utils/exchanged-bearer.ts`).
+ */
+export type BearerSource = RunBearer | (() => Promise<string>);
+
+/** The token to send now, resolving it if need be. */
+export async function bearerAt(source: BearerSource): Promise<string> {
+  return typeof source === "function" ? source() : bearerNow(source);
+}
+
+/**
  * The token for the writes that end a run, which must land after a refused
  * renewal so the run's end is recorded with the reason it stopped. See
  * {@link RenewingBearer.last}.
@@ -75,5 +86,60 @@ export function bearerTurnAuthorization(
     getAuthorization: async () => `Bearer ${bearer.current()}`,
     getCleanupAuthorization: async () => `Bearer ${bearer.last()}`,
     dispose: () => {},
+  };
+}
+
+/** How often a refreshing bearer asks for a fresh token. */
+export const REFRESH_BEARER_EVERY_MS = 60_000;
+
+/**
+ * A bearer for detached work that outlives the request it started in. It
+ * begins with the request's own token and swaps in `refresh()`'s answer at
+ * once and then every minute. A hosted browser's access token lives a few
+ * minutes, so a run that kept it would lose its heartbeat and writes partway
+ * through ("Worker heartbeat lost"). A failed refresh keeps the current token
+ * and tries again next time. Call `stop()` when the work is over.
+ */
+export function startRefreshingBearer(options: {
+  initial: string;
+  refresh: () => Promise<string>;
+  everyMs?: number;
+  onError?: (error: unknown) => void;
+}): RenewingBearer & { stop(): void } {
+  const everyMs = options.everyMs ?? REFRESH_BEARER_EVERY_MS;
+  let token = options.initial;
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const listeners: Array<(token: string) => void> = [];
+
+  const schedule = (delayMs: number) => {
+    if (stopped) return;
+    timer = setTimeout(() => void refreshNow(), delayMs);
+    timer.unref?.();
+  };
+  const refreshNow = async () => {
+    try {
+      const next = await options.refresh();
+      if (!stopped && next && next !== token) {
+        token = next;
+        for (const listener of listeners) listener(token);
+      }
+    } catch (error) {
+      if (!stopped) options.onError?.(error);
+    }
+    schedule(everyMs);
+  };
+
+  schedule(0);
+  return {
+    current: () => token,
+    last: () => token,
+    onRenew(listener) {
+      listeners.push(listener);
+    },
+    stop() {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    },
   };
 }

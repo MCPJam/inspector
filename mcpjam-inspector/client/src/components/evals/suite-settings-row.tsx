@@ -52,6 +52,9 @@ export type SuiteSettingsRowProps = {
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
   actionLabel?: { open: string; closed: string };
+  description?: string;
+  /** Replaces the description and visible hint in the stacked layout only. */
+  stackedDescription?: string;
   hint?: ReactNode;
   disabledReason?: string;
   accessory?: ReactNode;
@@ -65,6 +68,17 @@ export type SuiteSettingsRowProps = {
 } & Omit<HTMLAttributes<HTMLDivElement>, "children">;
 
 const DEFAULT_ACTION = { open: "Close", closed: "Edit" } as const;
+
+export function SuiteSettingsUnsavedBadge({ id }: { id?: string }) {
+  return (
+    <span
+      id={id}
+      className="rounded-md border border-border px-1.5 py-px text-[11px] text-muted-foreground"
+    >
+      Unsaved
+    </span>
+  );
+}
 
 const MANIFEST_LABEL: Record<EvalSuiteSettingKey, string> = Object.fromEntries(
   EVAL_SUITE_SETTINGS_MANIFEST.map((row) => [row.key, row.label]),
@@ -87,6 +101,8 @@ function firstFocusable(
 
 function SectionHeader({
   title,
+  description,
+  stackedDescription,
   hint,
   accessory,
   summary,
@@ -98,6 +114,8 @@ function SectionHeader({
   onFixError,
 }: {
   title: string;
+  description?: string;
+  stackedDescription?: string;
   hint?: ReactNode;
   accessory?: ReactNode;
   summary?: ReactNode;
@@ -137,7 +155,23 @@ function SectionHeader({
             ) : null}
             {accessory}
           </div>
-          {hint ? (
+          {stackedDescription ? (
+            <p className="text-pretty text-sm leading-relaxed text-muted-foreground group-data-[settings-layout=inline]/settings:hidden">
+              {stackedDescription}
+            </p>
+          ) : null}
+          {description ? (
+            <p
+              className={cn(
+                "max-w-2xl text-sm leading-relaxed text-muted-foreground",
+                stackedDescription &&
+                  "hidden group-data-[settings-layout=inline]/settings:block",
+              )}
+            >
+              {description}
+            </p>
+          ) : null}
+          {hint && !stackedDescription ? (
             <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground group-data-[settings-layout=inline]/settings:hidden">
               {hint}
             </p>
@@ -196,6 +230,8 @@ export function SuiteSettingsRow({
   defaultOpen = false,
   onOpenChange,
   actionLabel = DEFAULT_ACTION,
+  description,
+  stackedDescription,
   hint,
   disabledReason,
   accessory,
@@ -262,6 +298,8 @@ export function SuiteSettingsRow({
   const header = (
     <SectionHeader
       title={resolvedLabel}
+      description={description}
+      stackedDescription={stackedDescription}
       hint={hint}
       accessory={accessory}
       summary={summary}

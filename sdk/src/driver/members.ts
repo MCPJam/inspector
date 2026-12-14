@@ -5,11 +5,24 @@
  * that is; `npm run exports:check` checks that each `python` class has a
  * table. Values use the same vocabulary as `exports.list`.
  */
+import type { EvalReportingError } from "../errors.js";
+import type { SuiteFileRunError } from "../suite-file-run/errors.js";
 import type { EvalSuite } from "../EvalSuite.js";
 import type { EvalTest } from "../EvalTest.js";
 import type { HostRunner } from "../HostRunner.js";
 import type { MCPClientManager } from "../mcp-client-manager/MCPClientManager.js";
 import type { PromptResult } from "../PromptResult.js";
+import type { MCPConformanceTest } from "../mcp-conformance/runner.js";
+import type { MCPConformanceSuite } from "../mcp-conformance/suite.js";
+import type { OAuthConformanceTest } from "../oauth-conformance/runner.js";
+import type { OAuthConformanceSuite } from "../oauth-conformance/suite.js";
+import type { MCPAppsConformanceTest } from "../apps-conformance/runner.js";
+import type { MCPAppsConformanceSuite } from "../apps-conformance/suite.js";
+import type { MCPTasksConformanceTest } from "../tasks-conformance/runner.js";
+import type { EventsCoordinator } from "../events/coordinator.js";
+import type { MemoryEventInbox } from "../events/memory-inbox.js";
+import type { EventsPushRuntime } from "../events/push.js";
+import type { MCPEventsWireError } from "../mcp-client-manager/events-ext-guards.js";
 
 export type Classification =
   "python" | "app-internal" | `deferred ${string}` | `not-applicable ${string}`;
@@ -22,7 +35,130 @@ const DEFERRED = "deferred PS-1";
 const UNDOCUMENTED = "not-applicable undocumented";
 const AI_SDK = "not-applicable Vercel AI SDK tool objects";
 
+const JS_ERROR = "not-applicable JavaScript Error internals";
+const ENGINE_CODE =
+  "not-applicable shadowed by DriverError.code; read engine_code";
+
 export const memberClassifications = {
+  MCPConformanceTest: {
+    instance: { run: PYTHON } satisfies Classified<MCPConformanceTest>,
+    static: {} satisfies Statics<typeof MCPConformanceTest>,
+  },
+  MCPConformanceSuite: {
+    instance: { run: PYTHON } satisfies Classified<MCPConformanceSuite>,
+    static: {} satisfies Statics<typeof MCPConformanceSuite>,
+  },
+  OAuthConformanceTest: {
+    instance: { run: PYTHON } satisfies Classified<OAuthConformanceTest>,
+    static: {} satisfies Statics<typeof OAuthConformanceTest>,
+  },
+  OAuthConformanceSuite: {
+    instance: { run: PYTHON } satisfies Classified<OAuthConformanceSuite>,
+    static: {} satisfies Statics<typeof OAuthConformanceSuite>,
+  },
+  MCPAppsConformanceTest: {
+    instance: { run: PYTHON } satisfies Classified<MCPAppsConformanceTest>,
+    static: {} satisfies Statics<typeof MCPAppsConformanceTest>,
+  },
+  MCPAppsConformanceSuite: {
+    instance: { run: PYTHON } satisfies Classified<MCPAppsConformanceSuite>,
+    static: {} satisfies Statics<typeof MCPAppsConformanceSuite>,
+  },
+  MCPTasksConformanceTest: {
+    instance: { run: PYTHON } satisfies Classified<MCPTasksConformanceTest>,
+    static: {} satisfies Statics<typeof MCPTasksConformanceTest>,
+  },
+  EventsCoordinator: {
+    instance: { step: PYTHON } satisfies Classified<EventsCoordinator>,
+    static: {} satisfies Statics<typeof EventsCoordinator>,
+  },
+  EventsPushRuntime: {
+    instance: {
+      close: PYTHON,
+      openStreamCount: PYTHON,
+      start: PYTHON,
+    } satisfies Classified<EventsPushRuntime>,
+    static: {} satisfies Statics<typeof EventsPushRuntime>,
+  },
+  // The docs show `read`; the rest is the coordinator's and receiver's port.
+  MemoryEventInbox: {
+    instance: {
+      ackDispatch: UNDOCUMENTED,
+      allocateSlot: UNDOCUMENTED,
+      append: UNDOCUMENTED,
+      callbackUrlFor: UNDOCUMENTED,
+      findAllocation: UNDOCUMENTED,
+      getSecret: UNDOCUMENTED,
+      inboxId: UNDOCUMENTED,
+      pendingDispatch: UNDOCUMENTED,
+      read: PYTHON,
+      receive: UNDOCUMENTED,
+      reconcile: UNDOCUMENTED,
+      rejections: UNDOCUMENTED,
+      remove: UNDOCUMENTED,
+      retirePrevious: UNDOCUMENTED,
+      rotate: UNDOCUMENTED,
+      slotState: UNDOCUMENTED,
+      subscribe: UNDOCUMENTED,
+      unbind: UNDOCUMENTED,
+    } satisfies Classified<MemoryEventInbox>,
+    static: {} satisfies Statics<typeof MemoryEventInbox>,
+  },
+  MCPEventsWireError: {
+    instance: {
+      cause: JS_ERROR,
+      handshakeObserved: PYTHON,
+      message: PYTHON,
+      method: PYTHON,
+      name: PYTHON,
+      serverId: PYTHON,
+      stack: JS_ERROR,
+    } satisfies Classified<MCPEventsWireError>,
+    static: {
+      captureStackTrace: JS_ERROR,
+      prepareStackTrace: JS_ERROR,
+      stackTraceLimit: JS_ERROR,
+    } satisfies Statics<typeof MCPEventsWireError>,
+  },
+  SuiteFileRunError: {
+    instance: {
+      category: PYTHON,
+      cause: JS_ERROR,
+      code: ENGINE_CODE,
+      details: PYTHON,
+      message: PYTHON,
+      name: PYTHON,
+      partialResult: PYTHON,
+      phase: PYTHON,
+      stack: JS_ERROR,
+    } satisfies Classified<SuiteFileRunError>,
+    static: {
+      captureStackTrace: JS_ERROR,
+      prepareStackTrace: JS_ERROR,
+      stackTraceLimit: JS_ERROR,
+    } satisfies Statics<typeof SuiteFileRunError>,
+  },
+  EvalReportingError: {
+    instance: {
+      attemptCount: PYTHON,
+      cause: JS_ERROR,
+      // Python's DriverError.code is the driver protocol's code; the engine's
+      // code arrives in `.data["code"]`.
+      code: ENGINE_CODE,
+      endpoint: PYTHON,
+      isBillingLimitReached: PYTHON,
+      isReportingBackendIncompatible: PYTHON,
+      message: PYTHON,
+      name: PYTHON,
+      stack: JS_ERROR,
+      statusCode: PYTHON,
+    } satisfies Classified<EvalReportingError>,
+    static: {
+      captureStackTrace: JS_ERROR,
+      prepareStackTrace: JS_ERROR,
+      stackTraceLimit: JS_ERROR,
+    } satisfies Statics<typeof EvalReportingError>,
+  },
   EvalSuite: {
     instance: {
       accuracy: PYTHON,
@@ -39,7 +175,7 @@ export const memberClassifications = {
       precision: PYTHON,
       recall: PYTHON,
       run: PYTHON,
-      runWithClient: DEFERRED,
+      runWithClient: PYTHON,
       size: PYTHON,
       subset: UNDOCUMENTED,
       truePositiveRate: PYTHON,
@@ -78,6 +214,7 @@ export const memberClassifications = {
     instance: {
       getApiKey: UNDOCUMENTED,
       getHostPolicy: UNDOCUMENTED,
+      // A driver-built runner has no `host` until Host crosses the driver.
       getHostSnapshot: DEFERRED,
       getLastResult: UNDOCUMENTED,
       getMaxSteps: UNDOCUMENTED,
@@ -86,7 +223,7 @@ export const memberClassifications = {
       getParsedProvider: UNDOCUMENTED,
       getPromptHistory: UNDOCUMENTED,
       getReasoningEffort: PYTHON,
-      getServerReplayConfigs: DEFERRED,
+      getServerReplayConfigs: PYTHON,
       getSystemPrompt: UNDOCUMENTED,
       getTemperature: UNDOCUMENTED,
       getTools: UNDOCUMENTED,
@@ -111,9 +248,10 @@ export const memberClassifications = {
       clearElicitationHandler: UNDOCUMENTED,
       clearMrtrInputCollector: PYTHON,
       connectToServer: PYTHON,
+      describeMcpCallTarget: "app-internal",
       disconnectAllServers: PYTHON,
       disconnectServer: PYTHON,
-      ensureEventsSupport: DEFERRED,
+      ensureEventsSupport: PYTHON,
       ensureManagedClient: UNDOCUMENTED,
       ensureSkillsSupport: UNDOCUMENTED,
       ensureTasksSupport: UNDOCUMENTED,
@@ -134,7 +272,7 @@ export const memberClassifications = {
       getPrompt: PYTHON,
       getServerCapabilities: UNDOCUMENTED,
       getServerConfig: UNDOCUMENTED,
-      getServerReplayConfigs: DEFERRED,
+      getServerReplayConfigs: PYTHON,
       getServerSkill: UNDOCUMENTED,
       getServerSkillResult: UNDOCUMENTED,
       getServerSummaries: UNDOCUMENTED,
@@ -155,7 +293,7 @@ export const memberClassifications = {
       listPrompts: PYTHON,
       listResourceTemplates: UNDOCUMENTED,
       listResources: PYTHON,
-      listServerEvents: DEFERRED,
+      listServerEvents: PYTHON,
       listServerSkills: UNDOCUMENTED,
       listServers: PYTHON,
       listTasks: UNDOCUMENTED,
@@ -170,7 +308,7 @@ export const memberClassifications = {
       onTaskStatusChanged: UNDOCUMENTED,
       openEventsStream: UNDOCUMENTED,
       pingServer: PYTHON,
-      pollServerEvents: DEFERRED,
+      pollServerEvents: PYTHON,
       readResource: PYTHON,
       readServerResourceDirectory: UNDOCUMENTED,
       removeNotificationHandler: UNDOCUMENTED,
@@ -182,13 +320,13 @@ export const memberClassifications = {
       setMrtrInputCollector: PYTHON,
       setPerRequestLogLevel: UNDOCUMENTED,
       subscribeResource: UNDOCUMENTED,
-      subscribeServerEvents: DEFERRED,
+      subscribeServerEvents: PYTHON,
       supportsTaskDeclaredListen: UNDOCUMENTED,
       supportsTasksCancel: UNDOCUMENTED,
       supportsTasksForToolCalls: UNDOCUMENTED,
       supportsTasksList: UNDOCUMENTED,
       unsubscribeResource: UNDOCUMENTED,
-      unsubscribeServerEvents: DEFERRED,
+      unsubscribeServerEvents: PYTHON,
       updateTask: UNDOCUMENTED,
       watchEventsCatalog: UNDOCUMENTED,
     } satisfies Classified<MCPClientManager>,

@@ -8,7 +8,10 @@ import { withChosenIterations } from "../swarm-funding-plan";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearNewSwarmFlowDraft,
+  readLastSwarmDescribeSetup,
   readNewSwarmFlowDraft,
+  restoreLastSwarmTarget,
+  saveLastSwarmDescribeSetup,
   saveNewSwarmFlowDraft,
   type NewSwarmFlowDraft,
 } from "../new-swarm-flow-draft";
@@ -66,10 +69,52 @@ function draft(overrides: Partial<NewSwarmFlowDraft> = {}): NewSwarmFlowDraft {
 
 beforeEach(() => {
   sessionStorage.clear();
+  localStorage.clear();
 });
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+it("remembers the whole custom stack for the same user and project", () => {
+  const source = draft();
+  const setup = {
+    description: source.description,
+    reusedIds: ["persona-1"],
+    targetState: {
+      environmentIds: [],
+      customized: true,
+      stack: {
+        ...source.targetState.stack,
+        hostIds: ["host-2", "host-1"],
+        serverAttachmentId: "servers-1",
+        skillSelection: {
+          skillIds: ["skill-1"],
+          versionPins: [{ skillId: "skill-1", versionId: "version-3" }],
+        },
+        computerEnvironmentId: "sandbox-1",
+        modelSelection: {
+          includeClientDefaults: false,
+          explicitTargets: [{ modelId: "openai/gpt-4o-mini" }],
+        },
+      },
+    },
+  };
+  saveLastSwarmDescribeSetup("proj-1", "user-1", setup);
+  expect(readLastSwarmDescribeSetup("proj-2", "user-1")).toBeNull();
+  expect(readLastSwarmDescribeSetup("proj-1", "user-2")).toBeNull();
+  const restored = readLastSwarmDescribeSetup("proj-1", "user-1");
+  expect(restored).toEqual(setup);
+  expect(
+    restoreLastSwarmTarget(restored!.targetState, [], [{ hostId: "host-1" }], []),
+  ).toEqual({
+    ...setup.targetState,
+    stack: {
+      ...setup.targetState.stack,
+      hostIds: ["host-1"],
+      serverAttachmentId: null,
+    },
+  });
 });
 
 describe("new swarm flow draft", () => {
@@ -295,11 +340,15 @@ describe("new swarm flow draft", () => {
     expect(readNewSwarmFlowDraft("proj-1")).toBeNull();
   });
 
-  it("clear removes the draft", () => {
-    saveNewSwarmFlowDraft("proj-1", draft());
-    clearNewSwarmFlowDraft();
+  it("clears the draft only for its project and signed-in user", () => {
+    saveNewSwarmFlowDraft("proj-1", draft(), "user-1");
+    clearNewSwarmFlowDraft("proj-1", undefined);
+    clearNewSwarmFlowDraft("proj-1", "user-2");
+    clearNewSwarmFlowDraft("proj-2", "user-1");
+    expect(readNewSwarmFlowDraft("proj-1", "user-1")).not.toBeNull();
 
-    expect(readNewSwarmFlowDraft("proj-1")).toBeNull();
+    clearNewSwarmFlowDraft("proj-1", "user-1");
+    expect(readNewSwarmFlowDraft("proj-1", "user-1")).toBeNull();
   });
 });
 

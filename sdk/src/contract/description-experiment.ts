@@ -538,6 +538,7 @@ const NOT_TERMINAL_STATUSES = new Set([
   "skipped",
   "cancelled",
   "setup_failed",
+  "left_recording",
 ]);
 
 /**

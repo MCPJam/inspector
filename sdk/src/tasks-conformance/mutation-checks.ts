@@ -2,6 +2,7 @@ import { namesTasksExtension } from "./metadata.js";
 import { TASKS_READINESS_CATALOG } from "../conformance-catalog.js";
 
 import { MCP_TASKS_EXTENSION_ID } from "../mcp-client-manager/tasks-dispatch.js";
+import { isInvalidTaskExtPayloadError } from "../mcp-client-manager/tasks-ext-guards.js";
 
 import {
   CHECK_METADATA,
@@ -17,9 +18,12 @@ import {
   TERMINAL_STATUSES,
   UndeclaredProbe,
   describeUndeclaredProbe,
+  rejectedOnWrongStatus,
 } from "./evidence.js";
 import type { TaskCheckContext } from "./check-context.js";
 import { blockedByDetails, blockedByMessage } from "../conformance-blocked.js";
+import { partialUpdateKeepsUnanswered } from "./partial-update-check.js";
+import { listenCarriesNoProgressOrLog } from "./listen-stream-check.js";
 export async function runMutationChecks(context: TaskCheckContext) {
   const {
     operations,
@@ -36,6 +40,11 @@ export async function runMutationChecks(context: TaskCheckContext) {
     readiness,
     passedAdvice,
   } = context;
+  // First, while the task this group made is still running.
+  if (selected.has("tasks-listen-no-progress-or-log"))
+    checks.push(await listenCarriesNoProgressOrLog(context));
+  if (selected.has("tasks-partial-update-keeps-unanswered"))
+    checks.push(partialUpdateKeepsUnanswered(context));
   if (selected.has("tasks-invalid-task-id-rejected")) {
     const stepStartedAt = Date.now();
     if (wire === "legacy") {
@@ -161,8 +170,14 @@ export async function runMutationChecks(context: TaskCheckContext) {
       );
       const mcpName = observed.headers?.["mcp-name"];
       const mcpMethod = observed.headers?.["mcp-method"];
+      // A task payload the client refuses (a malformed status or ttlMs)
+      // means the server served the routed tasks/get: the payload is the
+      // shape checks' to grade (T6, T10), not a routing failure.
+      const served =
+        observed.error === undefined ||
+        isInvalidTaskExtPayloadError(observed.error);
       checks.push(
-        observed.error !== undefined
+        !served
           ? failed(
               "tasks-mcp-name-routing",
               Date.now() - stepStartedAt,
@@ -235,7 +250,8 @@ export async function runMutationChecks(context: TaskCheckContext) {
         // (an answer, or another error code) is a violation.
         const offenders = probes.filter(
           (probe) =>
-            probe.outcome !== "rejected" && probe.outcome !== "unsupported"
+            (probe.outcome !== "rejected" && probe.outcome !== "unsupported") ||
+            (probe.outcome === "rejected" && rejectedOnWrongStatus(probe))
         );
         const warnings = probes
           .filter((probe) => probe.outcome === "unsupported")
@@ -256,7 +272,7 @@ export async function runMutationChecks(context: TaskCheckContext) {
                 Date.now() - stepStartedAt,
                 `${
                   offenders.length
-                } undeclared request(s) were not rejected with -32021 (Missing Required Client Capability): ${offenders
+                } undeclared request(s) were not rejected with -32021 (Missing Required Client Capability) on HTTP 400: ${offenders
                   .map(describeUndeclaredProbe)
                   .join("; ")}`,
                 { taskId: createdTaskId, probes }

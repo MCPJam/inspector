@@ -42,11 +42,9 @@ function Editor() {
     </>
   );
 }
-it("sends newly entered answers after resetting and reconfiguring the update override", async () => {
+it("sends newly entered answers after clearing and reconfiguring the update override", async () => {
   const user = userEvent.setup();
   render(<Editor />);
-  const inherit = screen.getByRole("checkbox", { name: "Use suite default" });
-  await user.click(inherit);
   await user.click(screen.getByRole("combobox"));
   await user.click(screen.getByRole("option", { name: toolOption("ask", "read-only") }));
   fireEvent.change(
@@ -55,8 +53,9 @@ it("sends newly entered answers after resetting and reconfiguring the update ove
     }),
     { target: { value: '{"name":"old"}' } },
   );
-  await user.click(inherit);
-  await user.click(inherit);
+  // A row has no "Not set" while the suite tool is set: another tool clears it.
+  await user.click(screen.getByRole("combobox"));
+  await user.click(screen.getByRole("option", { name: toolOption("finish", "read-only") }));
   await user.click(screen.getByRole("combobox"));
   await user.click(screen.getByRole("option", { name: toolOption("ask", "read-only") }));
   const answers = screen.getByRole("textbox", {

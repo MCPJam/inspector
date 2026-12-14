@@ -16,9 +16,11 @@
  *              of the SDK, chat-ui, widget-react); a test that reaches one
  *              through its built `dist` is left to Main Tests. docs: only
  *              docs moved, so it runs the test files that mention `docs/`.
- *   inspector_shards  6 | 3 | 1 | 0    how many Inspector Tests shards run
- *   rest       full | checks    the other workspaces' suites, or only the
- *                                repo guards when nothing else changed
+ *   inspector_shards  6 | 1 | 0    how many Inspector Tests shards run
+ *   rest       full | checks | docs    the other workspaces' suites, only
+ *                                the repo guards when nothing else changed,
+ *                                or only their tests that mention docs/
+ *                                when nothing but docs changed
  *   python     true | false      the Python SDK job: python/ or what it
  *                                depends on (the SDK and evaluators) moved
  *   code       true | false      false when every file is documentation
@@ -42,12 +44,11 @@ const INSPECTOR_FULL_RUN = [
   /^mcpjam-inspector\/client\/src\/test\//,
   /^mcpjam-inspector\/server\/test\//,
 ];
-// Inspector Tests shards. Each one spends ~2 min on setup before its tests.
-// A change inside the Inspector reaches few test files, so three shards finish
-// about as fast as six. A dependency such as the SDK can reach most of the
-// suite, so it keeps all six.
+// Inspector Tests shards. Any code change runs all six: the slowest shard is
+// what a PR waits for, and with three each shard carried twice the tests
+// (3.6-5.5 min of tests per shard). A shard's setup is under a minute now
+// that it builds the SDK without declarations, so the extra shards cost little.
 const ALL_SHARDS = 6;
-const CHANGED_SHARDS = 3;
 
 /** Every workspace each workspace depends on, directly or not. */
 export function dependencyClosure(workspaces) {
@@ -109,11 +110,11 @@ export function ciScope({ isPullRequest, files, workspaces }) {
 
   if (changed.size === 0) {
     // Documentation only. Tests read some docs files (the OpenAPI spec, the
-    // docs nav), so the suites that can read them still run.
+    // docs nav), so the test files that mention docs/ still run.
     return {
       inspector: "docs",
       inspector_shards: 1,
-      rest: "full",
+      rest: "docs",
       python: false,
       code: false,
       build: buildCheckedDocs,
@@ -131,9 +132,7 @@ export function ciScope({ isPullRequest, files, workspaces }) {
       : docs
         ? "docs"
         : "skip";
-  const inspector_shards = inspectorDepsChanged
-    ? ALL_SHARDS
-    : { changed: CHANGED_SHARDS, docs: 1, skip: 0 }[inspector];
+  const inspector_shards = { changed: ALL_SHARDS, docs: 1, skip: 0 }[inspector];
   const rest = [...dirs].some((d) => d !== INSPECTOR && affects(d))
     ? "full"
     : "checks";

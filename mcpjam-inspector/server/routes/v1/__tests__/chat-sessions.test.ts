@@ -179,6 +179,60 @@ describe("GET /v1/chat-sessions/:id", () => {
     expect((await response.json()).code).toBe("NOT_FOUND");
   });
 
+  it("names the goal run and goal behind a swarm session, and null for any other", async () => {
+    queryMock.mockResolvedValue(
+      sessionRow({ journeyRunId: "run_1", journeyRefId: "goal_1" }),
+    );
+    serveBlobs({ "https://blob.test/messages": [] });
+    const swarm = await (
+      await call("GET", `/api/v1/chat-sessions/${SESSION}`)
+    ).json();
+    expect(swarm).toMatchObject({ goalRunId: "run_1", goalId: "goal_1" });
+
+    queryMock.mockResolvedValue(sessionRow());
+    const playground = await (
+      await call("GET", `/api/v1/chat-sessions/${SESSION}`)
+    ).json();
+    expect(playground).toMatchObject({ goalRunId: null, goalId: null });
+  });
+
+  it("reads the goal from the run for a swarm session stored without it", async () => {
+    queryMock.mockImplementation(async (name: string, args: { runId?: string }) => {
+      if (name === "chatSessions:getSession") {
+        return sessionRow({ journeyRunId: "run_1" });
+      }
+      if (name === "journeyRuns:getJourneyRun" && args.runId === "run_1") {
+        return { _id: "run_1", journeyRefId: "goal_1" };
+      }
+      return null;
+    });
+    serveBlobs({ "https://blob.test/messages": [] });
+    const body = await (
+      await call("GET", `/api/v1/chat-sessions/${SESSION}`)
+    ).json();
+    expect(body).toMatchObject({ goalRunId: "run_1", goalId: "goal_1" });
+  });
+
+  it("returns the session with goalId null when its run can't be read", async () => {
+    // A workspace member outside the project can read the session, but the
+    // run read checks project membership and production redacts the refusal.
+    queryMock.mockImplementation(async (name: string) => {
+      if (name === "chatSessions:getSession") {
+        return sessionRow({ journeyRunId: "run_1" });
+      }
+      if (name === "journeyRuns:getJourneyRun") throw new Error("Server Error");
+      return null;
+    });
+    serveBlobs({ "https://blob.test/messages": [] });
+    const response = await call("GET", `/api/v1/chat-sessions/${SESSION}`);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      goalRunId: "run_1",
+      goalId: null,
+      messages: [],
+    });
+  });
+
   it("reports an unreadable transcript rather than an empty conversation", async () => {
     queryMock.mockResolvedValue(sessionRow());
     serveBlobs({ "https://blob.test/messages": "ERROR" });
@@ -269,6 +323,34 @@ describe("GET /v1/chat-sessions/:id/trace", () => {
       truncated: false,
     });
     expect(JSON.stringify(payload)).not.toContain("A widget message");
+  });
+
+  it("returns a Playground chat's person steps with their app, locator and typing", async () => {
+    const step = {
+      toolCallId: "call-1", toolName: "book_flight", promptIndex: 1, ts: 100, actor: "person",
+      locator: { role: { role: "textbox", name: "Card" } },
+    };
+    queryMock.mockImplementation(async (name: string) => {
+      if (name === "chatSessions:getSession") return sessionRow({ origin: "playground" });
+      if (name === "chatSessions:getSessionTurnTraces") return [traceRow(0), traceRow(1)];
+      return {
+        widgetRenderObservations: [],
+        browserInteractionSteps: [
+          { ...step, stepIndex: 0, elapsedMs: 900, action: "left_click" },
+          { ...step, stepIndex: 1, elapsedMs: 300, action: "type", text: "{{secret:?}}" },
+        ],
+      };
+    });
+    const response = await call(
+      "GET",
+      `/api/v1/chat-sessions/${SESSION}/trace?includeSpans=false&includeAppRecording=true`,
+    );
+    const { appRecording } = await response.json();
+    expect(appRecording.actions).toEqual([
+      expect.objectContaining({ actor: "person", action: "left_click", toolName: "book_flight", locator: step.locator }),
+      expect.objectContaining({ actor: "person", action: "type", stepIndex: 1, locator: step.locator, text: "{{secret:?}}" }),
+    ]);
+    expect(appRecording.summary).toEqual({ attempted: 0, succeeded: 0, elapsedMs: 0 });
   });
 
   it("returns the LATEST turn by default, not the whole session", async () => {
