@@ -1,7 +1,37 @@
 import { useCallback } from "react";
+import { convexErrorCode, describeConvexFailure } from "@/lib/convex-error";
 import { useInsight } from "./use-insight";
 import type { ModelSelection } from "@mcpjam/sdk/browser";
 import type { EvalSuiteRun } from "./types";
+
+const REQUEST_FAILURE = "Couldn't request grading. Try again.";
+
+function goalCompletionRequestFailure(error: unknown): string | null {
+  const failure = describeConvexFailure(error, REQUEST_FAILURE);
+  if (!failure.refusal) return REQUEST_FAILURE;
+  const code = convexErrorCode(error);
+
+  if (
+    code === "CONFLICT" &&
+    failure.message === "Goal completion are already being generated"
+  ) {
+    return null; // The live run reports the other request's progress.
+  }
+  if (
+    code === "ORGANIZATION_SPEND_BUDGET_REACHED" ||
+    code === "JUDGE_GATE_VERDICT_FINAL" ||
+    code === "JUDGE_RETRY_SETTINGS_CHANGED"
+  ) {
+    return failure.message;
+  }
+  // The eligibility check prefixes its actionable reason with a config path.
+  const reason = /^runOverride\.judge(?:Model|Selection):\s+(.+)$/.exec(
+    failure.message,
+  )?.[1];
+  return reason
+    ? reason.replace(/^[a-z]/, (letter) => letter.toUpperCase())
+    : REQUEST_FAILURE;
+}
 
 export interface GoalCompletionRunOverride {
   /** Per-run model override from the "⚙ Override for this run" disclosure. */
@@ -51,6 +81,7 @@ export function useGoalCompletion(run: EvalSuiteRun | null) {
       getResult: (r) => r.goalCompletion,
       requestMutation: "goalCompletion:requestGoalCompletion",
       cancelMutation: "goalCompletion:cancelGoalCompletion",
+      requestFailureMessage: goalCompletionRequestFailure,
     },
     { autoRequest: false },
   );
