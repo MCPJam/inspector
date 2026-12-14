@@ -20,7 +20,7 @@ export function CellResults({ items }: { items: EvalIteration[] }) {
   const breakdown = `${counts.passed} passed, ${counts.failed} failed, ${counts.pending} ${queued ? "queued" : "in progress"}, ${counts.cancelled} cancelled${left}`;
   return (
     <span className="w-full space-y-2">
-      <span className="grid grid-cols-[1fr_auto_1fr] items-center justify-items-start gap-x-2 tabular-nums">
+      <span className="grid grid-cols-[auto_1fr_auto] items-center justify-items-start gap-x-1 tabular-nums">
         <RunOutcomeBadge result={status} />
         {counts.failed > 0 && (
           <span className="col-start-2 justify-self-center text-center text-xs font-medium text-[color:color-mix(in_oklab,var(--destructive)_52%,var(--card-foreground))]">
