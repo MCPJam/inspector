@@ -216,12 +216,12 @@ export function sandboxViewAdmissionRoutes(): Hono {
     await next();
   });
   routes.post("/view-admissions", async (c) => {
-    let admissionPhase: "open" | "renew" | "unknown" = "unknown";
+    let admissionPhase: "recover" | "open" | "renew" | "unknown" = "unknown";
     let stage: AdmissionReason = "invalid_request";
     try {
       const raw = await c.req.json<Record<string, unknown>>();
       const input = prepareSandboxViewSchema.parse(raw);
-      admissionPhase = input.admissionId ? "renew" : "open";
+      admissionPhase = input.recover ? "recover" : input.admissionId ? "renew" : "open";
       stage = "invalid_origin";
       validateSandboxHostOrigin(c, input.hostOrigin);
       const local = servesLocalSandboxViews();

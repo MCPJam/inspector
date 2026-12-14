@@ -118,6 +118,7 @@ export const sandboxViewPolicySchema = z
   .strict();
 export const prepareSandboxViewSchema = z.object({
   viewInstanceId: z.string().uuid(),
+  recover: z.literal(true).optional(),
   admissionId: z.string().uuid().optional(),
   source: sandboxViewSourceSchema,
   sourceReceipt: z.string().max(MAX_TOKEN_BYTES).optional(),

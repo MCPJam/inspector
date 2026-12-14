@@ -8,7 +8,9 @@ import type { WidgetHostServices } from "./widget-host";
 import { SandboxViewAdmissionError } from "./sandbox-view-error";
 
 export interface SandboxViewAdmission {
-  services: Pick<WidgetHostServices, "prepareSandboxView" | "releaseSandboxView">;
+  retrying?: boolean;
+  reportRecovery?: (outcome: "attempt" | "approved" | "denied" | "timeout" | "retry" | "unavailable") => void;
+  services: Pick<WidgetHostServices, "prepareSandboxView" | "releaseSandboxView" | "showRecoveryToast">;
   request: Omit<PrepareSandboxViewRequest, "viewInstanceId" | "admissionId" | "hostOrigin">;
 }
 
@@ -19,6 +21,7 @@ interface AdmissionEntry {
   request: PrepareSandboxViewRequest;
   controller: AbortController;
   result?: PreparedSandboxView;
+  recovering?: boolean;
   users: number;
   disposed: boolean;
   timer?: ReturnType<typeof setTimeout>;
@@ -61,6 +64,8 @@ export function useSandboxView(admission?: SandboxViewAdmission) {
   const [state, setState] = useState<{
     key: string;
     result?: PreparedSandboxView;
+    recovering?: boolean;
+    canRetry?: boolean;
     error?: string;
   } | null>(null);
   const prepare = admission?.services.prepareSandboxView;
@@ -86,26 +91,82 @@ export function useSandboxView(admission?: SandboxViewAdmission) {
     const owned = entry;
     owned.users++;
     let active = true;
+    const close = (message: string) => {
+      releaseEntry(owned);
+      setState({ key, error: message, canRetry: Boolean(owned.result?.recoverable || (!owned.result && latest.current?.retrying)) });
+    };
+    const recover = () => {
+      const prior = owned.result;
+      if (!active || owned.disposed || owned.recovering || !prior) return;
+      if (!prior.recoverable) return close(new SandboxViewAdmissionError().message);
+      owned.recovering = true;
+      clearTimeout(owned.timer);
+      clearTimeout(owned.expiryTimer);
+      owned.controller.abort();
+      owned.controller = new AbortController();
+      setState({ key, result: prior, recovering: true });
+      const report = latest.current?.reportRecovery;
+      report?.("attempt");
+      const deadline = Date.now() + 15_000;
+      const timeout = () => {
+        if (!active || owned.disposed || !owned.recovering) return;
+        report?.("timeout");
+        close("The permission check timed out.");
+      };
+      owned.expiryTimer = setTimeout(timeout, 15_000);
+      owned.pending = owned.prepare({ ...owned.request, admissionId: prior.admissionId, recover: true }, owned.controller.signal);
+      void owned.pending.then(next => {
+        if (!active || owned.disposed) return;
+        if (Date.now() >= deadline) return timeout();
+        if (next.admissionId !== prior.admissionId || next.htmlSha256 !== prior.htmlSha256 ||
+            new URL(next.proxyUrl).origin !== new URL(prior.proxyUrl).origin || next.expiresAt <= Date.now()) {
+          report?.("denied");
+          return close("This App has changed.");
+        }
+        owned.recovering = false;
+        report?.("approved");
+        // Updating src would navigate the live frame and erase unsaved state.
+        accept({ ...next, proxyUrl: prior.proxyUrl });
+      }, error => {
+        if (!active || owned.disposed) return;
+        const denied = error instanceof SandboxViewAdmissionError && !error.retryable;
+        report?.(denied ? "denied" : "unavailable");
+        close(denied ? "This app couldn’t stay open." : "Could not check permission.");
+      });
+    };
+    const checkExpiry = () => {
+      if (owned.result && Date.now() >= owned.result.expiresAt) recover();
+    };
     const renew = () => {
+      checkExpiry();
+      if (owned.recovering) return;
       if (owned.disposed || !owned.result) return;
       owned.pending = owned.prepare(
         { ...owned.request, admissionId: owned.result.admissionId },
         owned.controller.signal,
       );
-      void owned.pending.then(accept, fail);
+      const signal = owned.controller.signal;
+      void owned.pending.then(result => { if (!signal.aborted) accept(result); },
+        error => { if (!signal.aborted) fail(error); });
     };
     const fail = (error: unknown) => {
       if (active && !owned.disposed) {
         const remaining = (owned.result?.expiresAt ?? 0) - Date.now();
+        if (owned.result?.recoverable && (remaining <= 0 ||
+            (error instanceof SandboxViewAdmissionError && error.reason === "admission_inactive"))) return recover();
         if (remaining > 0 && !(error instanceof SandboxViewAdmissionError && !error.retryable)) {
           owned.timer = setTimeout(renew, Math.min(30_000, remaining));
           return;
         }
-        releaseEntry(owned);
-        setState({ key, error: new SandboxViewAdmissionError().message });
+        close(new SandboxViewAdmissionError().message);
       }
     };
     const accept = (result: PreparedSandboxView) => {
+      if (owned.result && owned.result.admissionId === result.admissionId &&
+          owned.result.htmlSha256 === result.htmlSha256 &&
+          new URL(owned.result.proxyUrl).origin === new URL(result.proxyUrl).origin) {
+        result = { ...result, proxyUrl: owned.result.proxyUrl };
+      }
       owned.result = result;
       if (owned.disposed) {
         owned.controller.abort();
@@ -118,11 +179,15 @@ export function useSandboxView(admission?: SandboxViewAdmission) {
       setState({ key, result });
       clearTimeout(owned.timer);
       clearTimeout(owned.expiryTimer);
-      owned.expiryTimer = setTimeout(() => fail(new SandboxViewAdmissionError()), Math.max(1, result.expiresAt - Date.now()));
+      owned.expiryTimer = setTimeout(recover, Math.max(1, result.expiresAt - Date.now()));
       owned.timer = setTimeout(renew, Math.max(1_000, Math.min(30 * 60_000, result.expiresAt - Date.now() - 60_000)));
     };
     void owned.pending.then(accept, fail);
+    window.addEventListener("pageshow", checkExpiry);
+    document.addEventListener("visibilitychange", checkExpiry);
     return () => {
+      window.removeEventListener("pageshow", checkExpiry);
+      document.removeEventListener("visibilitychange", checkExpiry);
       active = false;
       owned.users--;
       // React's effect rehearsal reattaches the same owner synchronously.
@@ -131,6 +196,12 @@ export function useSandboxView(admission?: SandboxViewAdmission) {
   }, [key, prepare, release]);
 
   return {
+    recovering: state?.key === key && state.recovering,
+    canRetry: state?.key === key && state.canRetry,
+    blocked: () => {
+      const entry = entryRef.current;
+      return Boolean(entry && (entry.disposed || entry.recovering || (entry.result && entry.result.expiresAt <= Date.now())));
+    },
     required: Boolean(admission),
     result: state?.key === key ? state.result : undefined,
     error: state?.key === key ? state.error : undefined,

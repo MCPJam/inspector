@@ -44,6 +44,25 @@ afterEach(() => {
 });
 
 describe("hosted App document lease client", () => {
+  it.each(["expired", "missing", "closed"])("checks %s before recovery", async leaseState => {
+    const transport = vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith("/read")) return Response.json(
+        {code: "SANDBOX_VIEW_LEASE_UNAVAILABLE", leaseState}, {status: 409});
+      const fields = {...JSON.parse(String(init.body)), generation: "recovered"};
+      return Response.json({lease: {...fields, identityHash: sandboxViewIdentity(fields), expiresAt: Date.now()+7200000}});
+    });
+    vi.stubGlobal("fetch", transport);
+    const request = input();
+    const result = prepareHostedSandboxView({...request, admissionId: request.viewInstanceId, recover: true}, owner);
+    if (leaseState === "expired") {
+      await expect(result).resolves.toMatchObject({recoverable: true});
+      expect(transport.mock.calls[1][0]).toMatch(/\/recover$/);
+    } else {
+      await expect(result).rejects.toThrow("no longer active");
+      expect(transport).toHaveBeenCalledOnce();
+    }
+  });
+
   it("keeps the capability URL stable across authenticated lease renewal", async () => {
     let lease: SandboxViewLease | undefined;
     const transport = vi.fn(async (url: string, init: RequestInit) => {

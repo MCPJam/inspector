@@ -36,7 +36,7 @@ function unavailable(error: unknown): never {
   );
 }
 async function service(
-  operation: "create" | "read" | "renew" | "release",
+  operation: "recover" | "create" | "read" | "renew" | "release",
   body: unknown,
   onMiss?: (state: LeaseState) => void,
 ): Promise<unknown> {
@@ -134,6 +134,7 @@ function response(
   );
   return {
     admissionId: input.viewInstanceId,
+    recoverable: true,
     proxyUrl: `${lease.viewOrigin}/api/web/apps/mcp-apps/sandbox-proxy?view_token=${claim}`,
     htmlSha256: lease.htmlHash,
     expiresAt: lease.expiresAt,
@@ -149,10 +150,13 @@ export async function prepareHostedSandboxView(
   let leaseState: LeaseState | undefined;
   const found = await service("read", { keyHash, ownerHash }, (state) => { leaseState = state; });
   const existing = found ? unpack(found) : undefined;
-  if (!existing && input.admissionId)
+  if (input.recover && input.admissionId !== input.viewInstanceId)
+    throw new AdmissionFailure("invalid_request", "Invalid recovery request");
+  const recovering = input.recover && leaseState === "expired";
+  if (!existing && input.admissionId && !recovering)
     throw new AdmissionFailure("admission_inactive", "App admission is no longer active; reopen the App", leaseState);
   const policy = checkedSandboxPolicy(
-    `${resolveSandboxViewPolicy(input, ownerHash, existing !== undefined)}, frame-ancestors 'self' ${input.hostOrigin}`,
+    `${resolveSandboxViewPolicy(input, ownerHash, existing !== undefined || recovering)}, frame-ancestors 'self' ${input.hostOrigin}`,
   );
   const expected: SandboxViewLeaseInput = {
     keyHash,
@@ -181,7 +185,7 @@ export async function prepareHostedSandboxView(
       throw new AdmissionFailure("admission_changed", "App admission identity changed while renewing");
     return response(input, renewed);
   }
-  const created = unpack(await service("create", expected));
+  const created = unpack(await service(recovering ? "recover" : "create", expected));
   for (const key of Object.keys(expected) as Array<keyof SandboxViewLeaseInput>)
     if (created[key] !== expected[key])
       throw new AdmissionFailure("invalid_lease", "Hosted App document lease differs from its admission");

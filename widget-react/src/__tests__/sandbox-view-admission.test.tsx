@@ -1,3 +1,4 @@
+import { AdmissionTransport } from "../admission-transport";
 import { createRef, StrictMode } from "react";
 import { act, cleanup, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -32,6 +33,92 @@ function setup() {
 afterEach(async () => { cleanup(); await Promise.resolve(); vi.useRealTimers(); });
 
 describe("admitted sandbox lifecycle", () => {
+  it("blocks bridge messages in both directions during recovery", async () => {
+    let blocked = true;
+    const transport = new AdmissionTransport(() => blocked, window);
+    const receive = vi.fn();
+    transport.onmessage = receive;
+    await transport.start();
+    try {
+      const data = {jsonrpc: "2.0" as const, method: "ping", id: 1};
+      await expect(transport.send(data)).rejects.toThrow("permission");
+      window.dispatchEvent(new MessageEvent("message", {source: window, data}));
+      expect(receive).not.toHaveBeenCalled();
+      blocked = false;
+      window.dispatchEvent(new MessageEvent("message", {source: window, data}));
+      expect(receive).toHaveBeenCalledOnce();
+    } finally {
+      await transport.close();
+    }
+  });
+
+  it("recovers once on wake and retains unsaved state across the next renewal", async () => {
+    vi.useFakeTimers();
+    const {prepare, admission} = setup();
+    const pending = deferred<PreparedSandboxView>();
+    const initial = {...first, recoverable: true, expiresAt: Date.now()+7200000};
+    prepare.mockResolvedValueOnce(initial).mockReturnValueOnce(pending.promise);
+    const {container} = render(<SandboxedIframe html="app" viewAdmission={admission} onMessage={() => {}} />);
+    await act(async () => {});
+    const frame = container.querySelector("iframe")!;
+    const draft = document.createElement("input");
+    draft.value = "unsaved";
+    frame.contentDocument!.appendChild(draft);
+    vi.setSystemTime(initial.expiresAt + 1);
+    await act(async () => {
+      window.dispatchEvent(new Event("pageshow"));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(prepare).toHaveBeenCalledTimes(2);
+    expect(prepare.mock.calls[1][0].recover).toBe(true);
+    expect(frame.style.visibility).toBe("hidden");
+    const next = {...initial, proxyUrl: first.proxyUrl+"?new", expiresAt: Date.now()+7200000};
+    prepare.mockResolvedValue(next);
+    await act(async () => pending.resolve(next));
+    await act(async () => { await vi.advanceTimersByTimeAsync(1800000); });
+    expect(prepare).toHaveBeenCalledTimes(3);
+    expect(container.querySelector("iframe")).toBe(frame);
+    expect(frame.src).toBe(first.proxyUrl);
+    expect(frame.contentDocument!.querySelector("input")?.value).toBe("unsaved");
+    expect(frame.style.visibility).toBe("");
+  });
+
+  it("offers retry through the host toast and dismisses it on unmount", async () => {
+    vi.useFakeTimers();
+    const {prepare, admission} = setup();
+    const dismiss = vi.fn();
+    const showToast = vi.fn((_message: string, _retry: () => void) => dismiss);
+    admission.services.showRecoveryToast = showToast;
+    const retry = vi.fn();
+    prepare.mockResolvedValueOnce({...first, recoverable: true, expiresAt: Date.now() + 500})
+      .mockRejectedValueOnce(new SandboxViewAdmissionError(false, 403));
+    const view = render(<SandboxedIframe html="app" viewAdmission={admission} onRetryAdmission={retry} onMessage={() => {}} />);
+    await act(async () => {});
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    expect(view.container.childElementCount).toBe(0);
+    expect(showToast).toHaveBeenCalledOnce();
+    expect(showToast.mock.calls[0][0]).toBe("This app couldn’t stay open.");
+    showToast.mock.calls[0][1]();
+    expect(retry).toHaveBeenCalledOnce();
+    view.unmount();
+    expect(dismiss).toHaveBeenCalledOnce();
+  });
+
+  it.each(["timeout", "denied"])("closes on %s and offers a fresh attempt", async reason => {
+    vi.useFakeTimers();
+    const {prepare, admission} = setup();
+    const retry = vi.fn();
+    prepare.mockResolvedValueOnce({...first, recoverable:true, expiresAt: Date.now()+500});
+    if (reason === "timeout") prepare.mockReturnValueOnce(deferred<PreparedSandboxView>().promise);
+    else prepare.mockRejectedValueOnce(new SandboxViewAdmissionError(false,403));
+    const {container} = render(<SandboxedIframe html="app" viewAdmission={admission} onRetryAdmission={retry} onMessage={() => {}} />);
+    await act(async () => {});
+    await act(async () => { await vi.advanceTimersByTimeAsync(15500); });
+    expect(container.querySelector("iframe")).toBeNull();
+    screen.getByRole("button", {name:"Try again"}).click();
+    expect(retry).toHaveBeenCalledOnce();
+  });
+
   it("keeps the frame blank until admitted, independently of bridge HTML readiness", async () => {
     const { prepare, admission } = setup();
     const pending = deferred<PreparedSandboxView>();

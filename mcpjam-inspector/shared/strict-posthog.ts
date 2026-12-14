@@ -30,8 +30,11 @@ const AUTO_OAUTH_PROMPT = {
 export const STRICT_COUNT_MAX = 1_000_000;
 
 const CATALOG: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
+  app_admission_recovery: {
+    outcome: ["attempt", "approved", "denied", "timeout", "retry", "unavailable"],
+  },
   app_admission_failed: {
-    phase: ["open", "renew"],
+    phase: ["open", "renew", "recover"],
     status: "count",
     reason: admissionReasons,
   },

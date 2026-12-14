@@ -26,6 +26,7 @@
 
 export const ANALYTICS_EVENTS = {
   // One outcome per logical plugin App launch (closed vocabulary, no content).
+  app_admission_recovery: { source: "client" },
   app_admission_failed: { source: "client" },
   extension_launch_completed: { source: "client" },
   // One outcome per form response, Settings save or App message

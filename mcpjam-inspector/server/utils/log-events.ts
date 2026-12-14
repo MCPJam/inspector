@@ -30,7 +30,7 @@ export type ServerTransport = "stdio" | "http";
 
 interface CommonLogContext {
   admissionReason?: import("../../shared/admission-reasons.js").AdmissionReason;
-  admissionPhase?: "open" | "renew" | "unknown";
+  admissionPhase?: "recover" | "open" | "renew" | "unknown";
   leaseState?: "expired" | "closed" | "missing";
   event: LogEventName;
   timestamp: string;

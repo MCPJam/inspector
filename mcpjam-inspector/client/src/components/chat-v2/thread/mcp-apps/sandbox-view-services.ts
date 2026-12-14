@@ -14,6 +14,7 @@ import { buildServerRequest } from "@/lib/apis/web/context";
 
 const preparedViewSchema = z.object({
   admissionId: z.string().min(1).max(128),
+  recoverable: z.boolean().optional(),
   proxyUrl: z.string().url(),
   htmlSha256: z.string().regex(/^[a-f0-9]{64}$/),
   expiresAt: z.number().finite().positive(),
@@ -40,7 +41,7 @@ export function createSandboxViewServices(
     const context = { source, ...server };
     const failure = (status: number | undefined, reason: AdmissionReason) => {
       if (!signal?.aborted) track("app_admission_failed", {
-        phase: request.admissionId ? "renew" : "open",
+        phase: request.recover ? "recover" : request.admissionId ? "renew" : "open",
         status: status ?? 0,
         reason,
       });
@@ -111,5 +112,7 @@ export function createSandboxViewServices(
       endpoints.delete(admissionId);
     }
   };
-  return { prepareSandboxView, releaseSandboxView };
+  const reportRecovery = (outcome: "attempt" | "approved" | "denied" | "timeout" | "retry" | "unavailable") =>
+    track("app_admission_recovery", { outcome });
+  return { prepareSandboxView, releaseSandboxView, reportRecovery };
 }
