@@ -4,6 +4,7 @@ import { useAuth } from "@workos-inc/authkit-react";
 import {
   useOrganizationBilling,
   type BillingInterval,
+  type OrganizationPlan,
 } from "@/hooks/useOrganizationBilling";
 import { getAnnualDiscountPercent } from "@/lib/billing-entitlements";
 import { buildUpgradeHref } from "@/components/billing/upgrade/upgrade-params";
@@ -64,17 +65,31 @@ export interface UpgradeReturnTicket {
   fromPlan: string;
 }
 
+const STORED_PLANS: readonly OrganizationPlan[] = [
+  "free",
+  "pro",
+  "team",
+  "enterprise",
+];
+
 export function stashUpgradeReturnToken(
   organizationId: string,
   origin: UpgradeOrigin,
   userId: string,
-  fromPlan: string,
+  fromPlan: OrganizationPlan,
 ): void {
   if (typeof window === "undefined") return;
+  // Stores a catalog constant, not the billing value itself.
+  const storedPlan = STORED_PLANS.find((plan) => plan === fromPlan) ?? "free";
   try {
     window.sessionStorage.setItem(
       upgradeReturnTokenKey(userId),
-      JSON.stringify({ organizationId, origin, fromPlan, issuedAt: Date.now() }),
+      JSON.stringify({
+        organizationId,
+        origin,
+        fromPlan: storedPlan,
+        issuedAt: Date.now(),
+      }),
     );
   } catch {
     // Storage can be unavailable (private mode, blocked cookies). Checkout
