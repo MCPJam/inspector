@@ -1699,8 +1699,8 @@ describe("a failed turn's log line captures only what the engine's reporter did 
     // only inside `infra`.
     runAssistantTurnMock.mockImplementationOnce((async (opts: any) => {
       opts.onEngineError?.({
-        message: "No zero data retention provider for this model",
-        rawText: "No zero data retention provider for this model",
+        message: "This model has no provider with zero data retention. Choose a different model.",
+        rawText: "This model has no provider with zero data retention. Choose a different model.",
         promptIndex: 0,
         phase: "setup",
         infra: {

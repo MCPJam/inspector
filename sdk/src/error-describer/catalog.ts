@@ -895,7 +895,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
   // say which, so the copy lists both.
   "provider/no_zdr_endpoint": entry(
     "provider/no_zdr_endpoint",
-    "No zero data retention provider for this model",
+    "This model has no provider with zero data retention. Choose a different model.",
     "None of this model's providers offers zero data retention and no training on your prompts, which this request requires. Choose a model from another provider.",
     [
       "MCPJam runs hosted models only with zero data retention and no training. Choose a model from another provider, or use your own key in Playground chat.",
@@ -907,7 +907,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "In Playground chat, add your own key for a provider other than OpenRouter under Settings → LLM Providers.",
       "Ask an organization admin which models your organization's data policy allows.",
     ],
-    "no-zero-data-retention-provider-for-this-model",
+    "this-model-has-no-provider-with-zero-data-retention",
     "warning",
   ),
   // The backend's `context_length_exceeded` code, and the same refusal read
