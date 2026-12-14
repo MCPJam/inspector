@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { jsonSchema, type ToolSet } from "ai";
 import { personaDeniedCallResult } from "@/shared/tool-approval";
+import { evalTraceSpanZ, type EvalTraceSpan } from "@/shared/eval-trace";
+import { wrapBackendToolsForTrace } from "../../evals/eval-trace-capture.js";
 import {
   createPersonaWidgetToolCallPolicy,
   createPersonaClientDriver,
@@ -19,6 +21,32 @@ const question = {
 } as const;
 
 describe("goal-run client actions", () => {
+  it.each([
+    { response: '{"action":"deny"}', expected: { clientRefused: true }, absent: "clientDenial" },
+    { response: "{}", expected: { clientDenial: "refused" }, absent: "clientRefused" },
+  ])("records trusted refusal attribution when the persona answers $response", async ({
+    response, expected, absent,
+  }) => {
+    const execute = vi.fn();
+    const signal = new AbortController().signal;
+    const driver = createPersonaClientDriver({ choose: async () => response, turnSignal: () => signal });
+    const tools = withPersonaToolApprovals({
+      work: { inputSchema: jsonSchema({ type: "object" }), _serverId: "fixture",
+        needsApproval: true, execute },
+    } satisfies ToolSet, ["fixture"], driver);
+    const spans: EvalTraceSpan[] = [];
+    const traced = wrapBackendToolsForTrace(tools, {
+      runStartedAt: Date.now(), promptIndex: 0, stepIndex: 0, spans,
+    });
+    await traced.work.execute?.({}, { toolCallId: "blocked", messages: [] });
+
+    expect(execute).not.toHaveBeenCalled();
+    const span = spans.find((span) => span.category === "tool");
+    expect(span).toMatchObject({ status: "error", toolCallId: "blocked", ...expected });
+    expect(span).not.toHaveProperty(absent);
+    expect(evalTraceSpanZ.parse(span)).toMatchObject(expected);
+  });
+
   it("validates form answers and records ordered receipts without the values", async () => {
     const signal = new AbortController().signal;
     const choose = vi

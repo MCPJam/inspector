@@ -2,11 +2,11 @@
  * OpenCode in a terminal, on the real OpenCode runtime. MCPJam's client runs
  * its MCP tools, as it does Codex's.
  *
- * No handshake of OpenCode's own has been measured, so this pins none: no
- * identity, no protocol, and an empty capability set rather than the SDK
- * default, which would claim MCP Apps. Nothing is advertised to a View
- * either. The other defaults follow the Claude Code and Codex CLI templates.
- * Kept in lockstep with the backend template.
+ * The identity and pagination come from run 96WD-3TDA on OpenCode 2.5.1.
+ * Capabilities stay an empty set rather than the SDK default, which would
+ * claim MCP Apps, and nothing is advertised to a View. The other defaults
+ * follow the Claude Code and Codex CLI templates. Kept in lockstep with the
+ * backend template.
  */
 import { emptyHostConfigInputV2 } from "./empty-input.js";
 import type { HostTemplate } from "./seed-host-template.js";
@@ -33,7 +33,12 @@ export const OPENCODE_TEMPLATE: HostTemplate = {
     });
     base.clientCapabilities = {};
     base.hostCapabilitiesOverride = {};
-    base.mcpProfile = { profileVersion: 1 };
+    base.mcpProfile = {
+      profileVersion: 1,
+      // It walked every tools/list page.
+      paginationTraversal: "full",
+      initialize: { clientInfo: { name: "opencode", version: "2.5.1" } },
+    };
     return base;
   },
 };

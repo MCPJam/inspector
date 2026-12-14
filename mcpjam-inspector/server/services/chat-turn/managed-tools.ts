@@ -461,11 +461,6 @@ export async function prepareManagedTools(args: {
           chatSessionId: hostedBody.chatSessionId,
         });
     if (!acquired.ok) {
-      logger.warn("[chat-v2] playground harness box provision failed", {
-        reason: playgroundBoxReason,
-        status: acquired.refusal.status,
-        error: acquired.refusal.error,
-      });
       const described = describePlaygroundBoxRefusal(
         resolvedExecution.harness,
         playgroundBoxReason,

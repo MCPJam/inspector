@@ -48,10 +48,16 @@ vi.mock("../logger.js", () => ({
 import { requestLogContextMiddleware } from "../../middleware/request-log-context.js";
 import { v1Error, v1OnError } from "../../routes/v1/envelope.js";
 import { resolveSurface } from "../v1-usage-event.js";
+import { z } from "zod";
 import {
   markChatSendCompleted,
+  markChatSendRejected,
+  markChatSendSchemaRejected,
   recordChatSendIntent,
+  recordUnreadableChatSend,
 } from "../chat-send-telemetry.js";
+import { readJsonObjectBody } from "../../routes/v1/adapter.js";
+import { parseWithSchema } from "../../routes/web/errors.js";
 import {
   expectTelemetryFields,
   explainTelemetry,
@@ -68,6 +74,17 @@ type Auth = Partial<{
   guestId: string;
   mcpjamOrganizationId: string;
 }>;
+
+const strictSend = z
+  .strictObject({
+    strict: z.literal(true),
+    sessionId: z.string().optional(),
+    idempotencyKey: z.string(),
+    message: z.string().min(1),
+    environmentId: z.string().optional(),
+    serverIds: z.array(z.string()).optional(),
+  })
+  .refine((value) => !(value.environmentId && value.serverIds));
 
 function createApp(auth: Auth) {
   const app = new Hono();
@@ -96,8 +113,26 @@ function createApp(auth: Auth) {
     c.body("data: hi\n\n", 200, { "content-type": "text/event-stream" }),
   );
   v1.post("/chat-sessions/messages", async (c) => {
-    const input = await c.req.json();
+    let input: Record<string, unknown>;
+    try {
+      input = await readJsonObjectBody(c);
+    } catch (error) {
+      recordUnreadableChatSend(c);
+      throw error;
+    }
     recordChatSendIntent(c, input);
+    if (input.strict) {
+      try {
+        parseWithSchema(strictSend, input);
+      } catch (error) {
+        markChatSendSchemaRejected(c, strictSend, input);
+        throw error;
+      }
+    }
+    if (input.hostId === "unpinned") {
+      markChatSendRejected(c, "host_target_required");
+      return v1Error(c, "VALIDATION_ERROR", "Re-send the hostId");
+    }
     if (!input.message)
       return v1Error(c, "VALIDATION_ERROR", "Message required");
     if (input.hostId === "needs-input") return c.json({ status: "input" }, 202);
@@ -397,6 +432,75 @@ describe("chat-send impact telemetry", () => {
     const invalidSession = await send({ sessionId: "invalid-id", idempotencyKey });
     expect(invalidSession.props).not.toHaveProperty("chat_session_ref");
     expect(invalidSession.props).not.toHaveProperty("chat_turn_ref");
+  });
+
+  it("names the refused rule without the caller's text", async () => {
+    const strict = { strict: true, sessionId, idempotencyKey };
+    const field = await send({ ...strict, message: "" });
+    expect(field.response.status).toBe(400);
+    expect(field.props).toMatchObject({
+      chat_turn_phase: "continuation",
+      chat_validation_reason: "invalid_field",
+      chat_validation_field: "message",
+    });
+
+    const unknown = await send({ ...strict, message: "hi", callerPrivateKey: 1 });
+    expect(unknown.props.chat_validation_reason).toBe("unknown_field");
+    expect(unknown.props).not.toHaveProperty("chat_validation_field");
+    expect(JSON.stringify(unknown.sample.properties)).not.toContain("callerPrivateKey");
+
+    const conflict = await send({
+      ...strict,
+      message: "hi",
+      environmentId: "env",
+      serverIds: ["srv"],
+    });
+    expect(conflict.props.chat_validation_reason).toBe("conflicting_fields");
+
+    const rule = await send({ sessionId, idempotencyKey, message: "hi", hostId: "unpinned" });
+    expect(rule.props.chat_validation_reason).toBe("host_target_required");
+
+    const completed = await send({ sessionId, idempotencyKey, message: "hi" });
+    expect(completed.props).not.toHaveProperty("chat_validation_reason");
+  });
+
+  it("counts a body that never parsed, with no phase", async () => {
+    captureMock.mockClear();
+    const response = await createApp(auth).request(
+      "/api/v1/chat-sessions/messages",
+      { method: "POST", body: "{caller-private" },
+    );
+    expect(response.status).toBe(400);
+    const event = captured();
+    const props = explainTelemetry({
+      analytics: event.event,
+      actorId: event.distinctId,
+      properties: event.properties,
+    }).forwarded;
+    expect(props.chat_validation_reason).toBe("invalid_body");
+    expect(props).not.toHaveProperty("chat_turn_phase");
+    expect(JSON.stringify(event.properties)).not.toContain("caller-private");
+  });
+
+  it("forwards only known reasons, on refusals, with schema-shaped fields", async () => {
+    const { sample } = await send({ sessionId, idempotencyKey, hostId: "unpinned" });
+    const forward = (properties: Record<string, unknown>) =>
+      explainTelemetry({
+        ...sample,
+        properties: { ...sample.properties, ...properties },
+      }).forwarded;
+    expect(forward({ chat_validation_reason: "made_up" })).not.toHaveProperty(
+      "chat_validation_reason",
+    );
+    expect(
+      forward({ http_status: 200, chat_validation_reason: "invalid_field" }),
+    ).not.toHaveProperty("chat_validation_reason");
+    expect(
+      forward({
+        chat_validation_reason: "invalid_field",
+        chat_validation_field: "caller text",
+      }),
+    ).not.toHaveProperty("chat_validation_field");
   });
 
   it("drops chat fields on other operations and rejects raw IDs and false completions", async () => {

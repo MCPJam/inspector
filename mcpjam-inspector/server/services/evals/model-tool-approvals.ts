@@ -10,6 +10,7 @@ import type { BrowserSessionContext } from "../browser-session-context";
 import type { ApprovalOffRecording, ClientDecisionLog } from "./client-decisions";
 import { activeAgentStepDecider } from "./agent-step/decisions";
 import type { CaseToolScope } from "../../utils/harness/case-tool-decision";
+import { emulatedCaseApprovalResult } from "../../utils/emulated-approval-trace";
 
 type ApprovalDriver = {
   serverIds: ReadonlySet<string>;
@@ -72,6 +73,7 @@ export function withEvalCaseHostToolApproval(
   approval: EvalCaseApprovalForTurn,
   serverId: string,
   toolName: string,
+  onClientDenial?: (toolCallId: string, decision: ClientDenial) => void,
 ): unknown {
   if (!tool || typeof tool !== "object" || !("execute" in tool)) return tool;
   const { execute } = tool;
@@ -85,7 +87,10 @@ export function withEvalCaseHostToolApproval(
       const answer = await approval.decide({
         serverId, toolName, input, invocationId: options.toolCallId, signal: options.abortSignal,
       });
-      if (answer !== "approved") return caseApprovalBlockedResult(answer);
+      if (answer !== "approved") {
+        onClientDenial?.(options.toolCallId, answer);
+        return caseApprovalBlockedResult(answer);
+      }
       options.abortSignal?.throwIfAborted();
       return execute.call(tool, input, options);
     },
@@ -298,7 +303,7 @@ export function bindEvalModelToolApprovals(tools: ToolSet, promptIndex: number):
         const answer = await driver.ask({ serverId, toolName, invocationId: execution.toolCallId, input, signal, promptIndex });
         if (answer !== "approved") {
           denials.set(execution.toolCallId, answer);
-          return caseApprovalBlockedResult(answer);
+          return emulatedCaseApprovalResult(answer);
         }
         signal?.throwIfAborted();
         return execute(input, execution);
