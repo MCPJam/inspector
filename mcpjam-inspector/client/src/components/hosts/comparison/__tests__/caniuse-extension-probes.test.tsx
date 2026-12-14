@@ -30,9 +30,13 @@ import {
   rowPassesSupportFilter,
 } from "../support-level";
 import { capabilityCoverage } from "../caniuse-coverage";
-import { ExtensionProbeCell, ExtensionProbeRunList } from "../caniuse-extension-cell";
+import {
+  ExtensionProbeCell,
+  ExtensionProbeRunList,
+} from "../caniuse-extension-cell";
+import { createCaniuseQueries } from "../caniuse-mcp-matrix";
 
-const [TASKS, SKILLS] = CANIUSE_EXTENSION_FIELDS;
+const [TASKS, SKILLS, EVENTS] = CANIUSE_EXTENSION_FIELDS;
 
 function result(overrides: Partial<ExtensionProbeResult>): ExtensionProbeResult {
   return {
@@ -195,6 +199,28 @@ describe("ExtensionProbeCell", () => {
     expect(screen.queryByRole("link")).toBeNull();
   });
 
+  it.each(["mcp-events", "skills-over-mcp"])("lists %s once in MCP search", (slug) => {
+    const queries = createCaniuseQueries(bundledHostCompatCatalog());
+    expect(queries.searchCapabilities({ query: slug }).total).toBe(1);
+  });
+
+  it("shows the Skills declaration separately from the measured verdict", () => {
+    const subject = withResults(claude, [
+      result({ extension: "skills", advertised: false, level: "unsupported" }),
+    ]);
+    render(<ExtensionProbeCell field={SKILLS} subject={subject} />);
+    expect(screen.getByText("Not advertised")).toBeVisible();
+    expect(screen.getByText("Not supported")).toBeVisible();
+  });
+
+  it("shows configured delivery even before an Events run", () => {
+    const work = presets.subjects["preset:chatgpt-work"];
+    render(<ExtensionProbeCell field={EVENTS} subject={work} />);
+    expect(screen.getByText("Configured for webhook delivery")).toBeVisible();
+    expect(screen.getByText("Not yet tested")).toBeVisible();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
   it("shows version and test date linked to the probe run", () => {
     const subject = withResults(claude, [
       result({ level: "partial", deviations: ["No tasks/cancel."] }),
@@ -229,18 +255,18 @@ describe("ExtensionProbeCell", () => {
   });
 
   it("shows an Events run without counting it as a support verdict", () => {
-    const events = CANIUSE_EXTENSION_FIELDS[2];
     const run = result({ extension: "events", level: "untested" });
-    const subject = withResults(claude, [run]);
-    const coverage = capabilityCoverage(events, [
+    const subject = withResults(presets.subjects["preset:chatgpt-work"], [run]);
+    const coverage = capabilityCoverage(EVENTS, [
       subject,
       presets.subjects["preset:cursor"],
     ]);
     expect(coverage.published).toBe(0);
     expect(coverage.score).toBeNull();
-    render(<ExtensionProbeRunList coverage={coverage} fieldId={events.id} />);
+    render(<ExtensionProbeRunList coverage={coverage} fieldId={EVENTS.id} />);
     expect(screen.getByText("No verdict")).toBeVisible();
     expect(screen.getByText(/Version 0.1.0 · Run 2026-12-08/)).toBeVisible();
+    expect(screen.getByText(/Configured for webhook delivery/)).toBeVisible();
     expect(screen.getByRole("link")).toHaveAttribute("href", run.runUrl);
     expect(screen.queryByText("Cursor")).toBeNull();
   });

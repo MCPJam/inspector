@@ -4,18 +4,45 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@mcpjam/design-system/tooltip";
-import type {
-  HostComparisonSubject,
-  HostConfigFieldDef,
+import {
+  hostConfigField,
+  type HostComparisonSubject,
+  type HostConfigFieldDef,
 } from "@/lib/host-config-field-schema";
 import { getCaniuseSupportLabel } from "./caniuse-capability-catalog";
-import { fieldExtensionEvidence } from "./caniuse-extension-probes";
+import {
+  extensionFieldId,
+  fieldExtensionEvidence,
+  readExtensionProbe,
+} from "./caniuse-extension-probes";
+import { readEventsHostSetting } from "@mcpjam/sdk/browser";
 import {
   orderPublicClients,
   type CapabilityCoverage,
 } from "./caniuse-coverage";
 import { getSupportLevel } from "./support-level";
 import { SupportChip } from "./support-chip";
+
+// Profile settings describe what a client accepts. Only the run grades support.
+function extensionDetail(fieldId: string, { config }: HostComparisonSubject) {
+  if (fieldId === extensionFieldId("skills")) {
+    const advertised = readExtensionProbe(config, "skills")?.advertised;
+    if (advertised != null) {
+      return advertised ? "Advertised" : "Not advertised";
+    }
+    return hostConfigField("capabilities.skillsExtension").read(config)
+      ? "Advertised in profile"
+      : null;
+  }
+  if (fieldId === extensionFieldId("events")) {
+    const setting = readEventsHostSetting(config);
+    if (setting.kind !== "valid") return null;
+    return setting.modes.length
+      ? `Configured for ${setting.modes.join(", ")} delivery`
+      : "No delivery configured";
+  }
+  return null;
+}
 
 /**
  * One client's result for one MCP extension: the level chip, then the client
@@ -34,17 +61,20 @@ export function ExtensionProbeCell({
     evidence?.level === "untested"
       ? "No verdict"
       : getCaniuseSupportLabel(level, field.id);
-  if (!evidence) return <SupportChip level={level} label={label} />;
+  const detail = extensionDetail(field.id, subject);
+  if (!evidence && !detail) return <SupportChip level={level} label={label} />;
 
-  const measured = [
-    evidence.clientVersion ? `v${evidence.clientVersion}` : "Version unknown",
-    evidence.testedOn,
-  ].join(" · ");
+  const measured = evidence
+    ? [
+        evidence.clientVersion ? `v${evidence.clientVersion}` : "Version unknown",
+        evidence.testedOn,
+      ].join(" · ")
+    : null;
   return (
     <span className="inline-flex flex-col items-center gap-1">
       <span className="inline-flex items-center gap-1.5">
         <SupportChip level={level} label={label} />
-        {evidence.notes.length > 0 && (
+        {evidence && evidence.notes.length > 0 && (
           <Tooltip>
             <TooltipTrigger asChild>
               <button
@@ -70,7 +100,7 @@ export function ExtensionProbeCell({
         )}
       </span>
       <span className="text-[11px] leading-tight text-muted-foreground tabular-nums">
-        {evidence.runUrl ? (
+        {evidence?.runUrl ? (
           <a
             href={evidence.runUrl}
             target="_blank"
@@ -84,6 +114,7 @@ export function ExtensionProbeCell({
         ) : (
           measured
         )}
+        {detail && <span className="block">{detail}</span>}
       </span>
     </span>
   );
@@ -139,8 +170,9 @@ export function ExtensionProbeRunList({
                   ? `Version ${evidence.clientVersion}`
                   : "Version unknown",
                 evidence.dateLabel,
+                extensionDetail(fieldId, subject),
                 ...evidence.notes,
-              ].join(" · ")}
+              ].filter(Boolean).join(" · ")}
             </span>
             {evidence.runUrl ? (
               <a
