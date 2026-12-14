@@ -23,7 +23,7 @@ const codex: Limit = {
   strategy: "Middle removed",
   recovery: "Unverified",
   setting: "tool_output_token_limit (history budget)",
-  note: "The wall-time wrapper consumes part of the budget.",
+  note: "The time label takes up some of the space available for the result.",
 };
 
 const codexCode: Limit = { ...codex, size: 11952 };

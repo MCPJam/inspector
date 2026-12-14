@@ -58,6 +58,11 @@ describe("local runs take the catalog row's client rule (KES-1007)", () => {
       "claude-desktop": "fallback",
       "claude-code": "preferred",
       "codex-cli": "preferred",
+      "github-copilot": "both",
+      chatgpt: "preferred",
+      claude: "fallback",
+      grokbot: "both",
+      opencode: "fallback",
     });
     const local = withCatalogStructuredContentRule(
       "claude-desktop",
