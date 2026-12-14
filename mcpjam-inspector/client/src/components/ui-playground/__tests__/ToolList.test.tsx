@@ -69,6 +69,28 @@ describe("ToolList", () => {
     navigate.mockClear();
   });
 
+  it("keeps the reference collapsed without hiding the empty server state", () => {
+    const onSelectBuiltin = vi.fn();
+    render(
+      <ToolList
+        {...defaultProps}
+        hasConnectedServer={false}
+        builtinTools={[{ key: "artifact", name: "Artifact" }]}
+        onSelectBuiltin={onSelectBuiltin}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Connect a server" }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Artifact" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Agent tool reference" }));
+    fireEvent.click(screen.getByRole("button", { name: "Artifact" }));
+    expect(onSelectBuiltin).toHaveBeenCalledWith("artifact");
+  });
+
   // ── Selection behavior ──
 
   it("allows selecting a non-UI tool", () => {
@@ -408,7 +430,7 @@ describe("ToolList", () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it("offers to connect a server above a harness's built-ins when none is connected", () => {
+  it("offers to connect a server above the harness reference", () => {
     const onAddServerRequested = vi.fn();
     render(
       <ToolList
@@ -424,20 +446,15 @@ describe("ToolList", () => {
       "No server connected yet. Connect one to load its tools and use them in chat.",
     );
     expect(
-      prompt.compareDocumentPosition(screen.getByText("Bash")) &
+      prompt.compareDocumentPosition(screen.getByText("Agent tool reference")) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /connect a server/i }));
     expect(onAddServerRequested).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByRole("button", { name: /^servers$/i }));
-    expect(
-      screen.queryByRole("button", { name: /connect a server/i }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByText("Bash")).toBeInTheDocument();
   });
 
-  it("does not offer to connect above built-ins once a server is connected", () => {
+  it("does not offer to connect above the reference once a server is connected", () => {
     render(
       <ToolList
         {...defaultProps}
@@ -446,13 +463,13 @@ describe("ToolList", () => {
       />,
     );
 
-    expect(screen.getByText("Bash")).toBeInTheDocument();
+    expect(screen.getByText("Agent tool reference")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /connect a server/i }),
     ).not.toBeInTheDocument();
   });
 
-  it("prefers the search-miss message when a search hides a harness's built-ins", () => {
+  it("still offers to connect when a search hides the reference and there is no server", () => {
     render(
       <ToolList
         {...defaultProps}
@@ -466,9 +483,11 @@ describe("ToolList", () => {
       />,
     );
 
-    expect(screen.getByText("No tools match your search")).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: /connect a server/i }),
+      screen.getByRole("button", { name: /connect a server/i }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Agent tool reference" }),
     ).not.toBeInTheDocument();
   });
 
@@ -544,7 +563,7 @@ describe("ToolList", () => {
     expect(onSearchQueryChange).toHaveBeenCalledWith("read");
   });
 
-  // ── Harness built-in tools (selectable, like server tools) ──
+  // ── Harness tool reference ──
 
   const makeBuiltin = (key: string, name: string) => ({
     key,
@@ -558,7 +577,7 @@ describe("ToolList", () => {
     } as Record<string, unknown>,
   });
 
-  it("renders the built-in section instead of 'No tools found' for a harness host with no server tools", () => {
+  it("shows the server's empty state separately from the harness reference", () => {
     render(
       <ToolList
         {...defaultProps}
@@ -569,14 +588,12 @@ describe("ToolList", () => {
       />,
     );
 
-    expect(screen.getByText("Built-in tools")).toBeInTheDocument();
-    expect(screen.getByText("runs in sandbox")).toBeInTheDocument();
-    expect(screen.getByText("Bash")).toBeInTheDocument();
+    expect(screen.getByText("Agent tool reference")).toBeInTheDocument();
     expect(
-      screen.queryByText(
+      screen.getByText(
         "No tools found. Try refreshing and make sure the server is running.",
       ),
-    ).not.toBeInTheDocument();
+    ).toBeVisible();
   });
 
   it("does not render the built-in section for an emulated host (no built-in tools)", () => {
@@ -588,7 +605,7 @@ describe("ToolList", () => {
         filteredToolNames={["read_me"]}
       />,
     );
-    expect(screen.queryByText("Built-in tools")).not.toBeInTheDocument();
+    expect(screen.queryByText("Agent tool reference")).not.toBeInTheDocument();
     expect(screen.getByText("Servers")).toBeInTheDocument();
   });
 
@@ -603,7 +620,7 @@ describe("ToolList", () => {
       />,
     );
     expect(screen.queryByText("Servers")).not.toBeInTheDocument();
-    expect(screen.getByText("Built-in tools")).toBeInTheDocument();
+    expect(screen.getByText("Agent tool reference")).toBeInTheDocument();
   });
 
   it("clicking a built-in row selects it via onSelectBuiltin (not onSelectTool)", () => {
@@ -620,6 +637,7 @@ describe("ToolList", () => {
       />,
     );
 
+    fireEvent.click(screen.getByRole("button", { name: "Agent tool reference" }));
     fireEvent.click(screen.getByRole("button", { name: /Bash/i }));
     expect(onSelectBuiltin).toHaveBeenCalledWith("bash");
     expect(onSelectTool).not.toHaveBeenCalled();
@@ -640,6 +658,7 @@ describe("ToolList", () => {
       />,
     );
 
+    fireEvent.click(screen.getByRole("button", { name: "Agent tool reference" }));
     expect(screen.getByText("Grep")).toBeInTheDocument();
     expect(screen.queryByText("Bash")).not.toBeInTheDocument();
   });

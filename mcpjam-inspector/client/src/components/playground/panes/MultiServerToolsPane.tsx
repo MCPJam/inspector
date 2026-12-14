@@ -59,10 +59,8 @@ import { cn } from "@/lib/utils";
 
 interface InnerProps {
   activeServerNames: string[];
-  /** Harness native built-in tools (display-only). Present for harness hosts. */
+  /** Static harness tool reference. Present for harness hosts. */
   builtinTools?: HarnessBuiltinToolInfo[];
-  /** True when the previewed host runs its harness on THIS machine. */
-  builtinToolsRunLocally?: boolean;
   /**
    * The agent browser's tools, when the previewed host attaches one. Omitted
    * by callers that don't resolve a host (the Evals embedded chat), which just
@@ -82,7 +80,6 @@ interface Selection {
 export function MultiServerToolsPaneInner({
   activeServerNames,
   builtinTools = [],
-  builtinToolsRunLocally = false,
   browserTools,
   previewedHarnessId,
   serverConnectionControl,
@@ -365,7 +362,6 @@ export function MultiServerToolsPaneInner({
             searchQuery={searchQuery}
             onSearchQueryChange={setSearchQuery}
             builtinTools={builtinTools}
-            builtinToolsRunLocally={builtinToolsRunLocally}
             {...(browserTools ? { browserTools } : {})}
             selectedBuiltinKey={isListExpanded ? null : builtin.selectedKey}
             onSelectBuiltin={handleSelectBuiltin}
@@ -468,7 +464,6 @@ interface FlatToolListProps {
   searchQuery: string;
   onSearchQueryChange: (q: string) => void;
   builtinTools: HarnessBuiltinToolInfo[];
-  builtinToolsRunLocally: boolean;
   browserTools?: BrowserToolsState;
   selectedBuiltinKey: string | null;
   onSelectBuiltin: (key: string) => void;
@@ -492,7 +487,6 @@ function FlatToolList({
   searchQuery,
   onSearchQueryChange,
   builtinTools,
-  builtinToolsRunLocally,
   browserTools,
   selectedBuiltinKey,
   onSelectBuiltin,
@@ -501,17 +495,12 @@ function FlatToolList({
   selected,
   onToggleSelected,
 }: FlatToolListProps) {
-  // A harness host has native built-in tools even with zero MCP-server tools,
-  // and a browser host has the six `browser_*` ones — so the "no tools" empty
-  // state must account for both, or it reports the wrong reason for a list
-  // that is not actually empty.
   const hasAppTools = appGroups.some((group) => group.tools.length > 0);
   const hasServerStatus =
     Boolean(serverConnectionControl) || failedServerNames.length > 0;
   const hasOtherContent =
     hasServerStatus ||
     hasAppTools ||
-    builtinTools.length > 0 ||
     (browserTools?.tools.length ?? 0) > 0 ||
     Boolean(browserTools?.localConsent || browserTools?.catalogError);
   const uniqueServerIds = [...new Set(entries.map((entry) => entry.serverId))];
@@ -532,7 +521,7 @@ function FlatToolList({
         />
       </div>
 
-      <div className="flex-1 min-h-0 overflow-auto px-2 pb-2">
+      <div className="flex-1 min-h-0 space-y-3 overflow-auto px-2 pb-2">
         {loading && entries.length === 0 && !hasOtherContent ? (
           <div className="flex flex-col items-center justify-center py-8 text-center">
             <RefreshCw className="h-5 w-5 text-muted-foreground animate-spin mb-2" />
@@ -693,15 +682,14 @@ function FlatToolList({
                 </div>
               </ToolSourceHeader>
             ) : null}
-            <HarnessBuiltinToolsSection
-              tools={builtinTools}
-              searchQuery={searchQuery}
-              selectedKey={selectedBuiltinKey}
-              onSelect={onSelectBuiltin}
-              localExecution={builtinToolsRunLocally}
-            />
           </div>
         )}
+        <HarnessBuiltinToolsSection
+          tools={builtinTools}
+          searchQuery={searchQuery}
+          selectedKey={selectedBuiltinKey}
+          onSelect={onSelectBuiltin}
+        />
       </div>
     </div>
   );

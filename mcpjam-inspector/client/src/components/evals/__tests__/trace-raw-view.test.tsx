@@ -200,12 +200,14 @@ describe("TraceRawView", () => {
     );
   });
 
-  it("annotates the request with the harness's built-in tools when provided", () => {
+  it("labels adapter metadata separately from the recorded request tools", () => {
+    const entry = makeEntry(0, "System 1");
+    entry.payload.tools = { mcp_echo: { description: "Echoes input" } };
     renderWithProviders(
       <TraceRawView
         trace={null}
         requestPayloadHistory={{
-          entries: [makeEntry(0, "System 1")],
+          entries: [entry],
           hasUiMessages: true,
         }}
         harnessBuiltinTools={[
@@ -215,7 +217,13 @@ describe("TraceRawView", () => {
       />,
     );
 
-    expect(screen.getByText(/inside the sandbox/i)).toBeInTheDocument();
+    const json = screen.getByTestId("json-editor");
+    expect(json).toHaveTextContent("mcp_echo");
+    expect(json).not.toHaveTextContent("Bash");
+    expect(
+      screen.getByText(/not the list of tools sent with this request/i),
+    ).toBeVisible();
+    expect(screen.queryByText(/above are empty/i)).not.toBeInTheDocument();
     expect(screen.getByText("Bash")).toBeInTheDocument();
     expect(screen.getByText("Read")).toBeInTheDocument();
   });
@@ -231,7 +239,7 @@ describe("TraceRawView", () => {
       />,
     );
 
-    expect(screen.queryByText(/inside the sandbox/i)).toBeNull();
+    expect(screen.queryByText(/adapter reference/i)).toBeNull();
   });
 
   it("falls back to the trace blob when request payload history is empty (e.g. rehydrated session)", () => {

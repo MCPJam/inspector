@@ -61,10 +61,8 @@ interface PlaygroundLeftProps {
    * `false` because the logger lives in the right rail.
    */
   showLogger?: boolean;
-  /** Harness native built-in tools (display-only). Present for harness hosts. */
+  /** Static harness tool reference. Present for harness hosts. */
   builtinTools?: HarnessBuiltinToolInfo[];
-  /** True when the previewed host runs its harness on THIS machine. */
-  builtinToolsRunLocally?: boolean;
   /**
    * The agent browser's tools, when the previewed host attaches one. This is
    * the pane a browser-only host lands in — no MCP servers, so without it the
@@ -100,7 +98,6 @@ export function PlaygroundLeft({
   onClose,
   showLogger = true,
   builtinTools = [],
-  builtinToolsRunLocally = false,
   browserTools,
   previewedHarnessId,
   hasConnectedServer = true,
@@ -278,7 +275,6 @@ export function PlaygroundLeft({
           onSelectTool={handleToolListSelect}
           onCollapseList={() => setIsListExpanded(false)}
           builtinTools={builtinTools}
-          builtinToolsRunLocally={builtinToolsRunLocally}
           {...(browserTools ? { browserTools } : {})}
           selectedBuiltinKey={isListExpanded ? null : builtin.selectedKey}
           onSelectBuiltin={handleSelectBuiltin}

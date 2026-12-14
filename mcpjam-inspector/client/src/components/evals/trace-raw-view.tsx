@@ -151,11 +151,7 @@ export function TraceRawView({
    */
   fadeScrollEdges?: boolean;
   /**
-   * Harness native built-in tools. When set (a harness host), Raw annotates the
-   * request: the harness builds its OWN model request inside the sandbox, so the
-   * shown `tools` are empty — these run there instead. Only the playground Raw
-   * surface (which knows the previewed host) passes this; it stays undefined for
-   * chat / multi-model / eval-trace reuse.
+   * Static adapter metadata passed by Playground Raw, not captured request data.
    */
   harnessBuiltinTools?: HarnessBuiltinToolInfo[];
 }) {
@@ -169,18 +165,12 @@ export function TraceRawView({
   const orderedEntries = requestPayloadEntries;
   const latestEntry = orderedEntries.at(-1) ?? null;
 
-  // Compact, display-only note shown under the request JSON for harness hosts.
-  // These execute inside the sandbox — schemas live in the Tools panel.
   const harnessAnnotation =
     harnessBuiltinTools && harnessBuiltinTools.length > 0 ? (
       <div className="mt-2 rounded-lg border border-border bg-muted/20 p-3">
         <p className="text-[11px] leading-relaxed text-muted-foreground">
-          The harness builds its model request{" "}
-          <span className="font-medium text-foreground">
-            inside the sandbox
-          </span>
-          , so the <code className="font-mono">tools</code> above are empty
-          here. Its native built-in tools (see the Trace tab for live calls):
+          <span className="font-medium text-foreground">Adapter reference.</span>{" "}
+          This is not the list of tools sent with this request.
         </p>
         <ul className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1">
           {harnessBuiltinTools.map((t) => (
