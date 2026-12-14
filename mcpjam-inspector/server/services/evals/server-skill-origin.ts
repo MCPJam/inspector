@@ -1,5 +1,5 @@
 import {
-  MCPClientManager,
+  type MCPClientManager,
   getDefaultClientCapabilities,
   withSkillsExtensionCapability,
 } from "@mcpjam/sdk";
@@ -20,7 +20,7 @@ import {
   hasServiceCredential,
   serviceCredentialHeaders,
 } from "../service-credential.js";
-import { requireConvexHttpUrl } from "./route-helpers.js";
+import { buildEvalRunManager, requireConvexHttpUrl } from "./route-helpers.js";
 import {
   makeEvalSkillManifest,
   type EvalSkillPreflight,
@@ -176,7 +176,7 @@ export async function withEvalSkillOrigin<T>(
     }
     return response;
   };
-  const manager = new MCPClientManager();
+  const manager = buildEvalRunManager({});
   try {
     await manager.connectToServer(serverId, {
       url: origin.url,
