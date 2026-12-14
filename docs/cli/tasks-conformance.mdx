@@ -145,16 +145,6 @@ A run reports one of three outcomes, and `passed` is `true` only for the first:
 | `failed` | `1` | At least one check found a violation. |
 | `incomplete` | `3` | Nothing failed, but at least one selected check could not be run, so the run does not establish conformance. |
 
-<Note>
-  Eight checks are unscored: `tasks-created-task-readable`,
-  `tasks-get-status-valid`, `tasks-input-requests-complete`,
-  `tasks-input-request-key-not-reused`, `tasks-input-request-key-one-request`,
-  `tasks-input-request-keys-unique`, `tasks-partial-update-keeps-unanswered`
-  and `tasks-listen-no-progress-or-log`. They run and show their grades, but
-  their grades do not set the run's `outcome` or exit code. A run that selects
-  only unscored checks is `incomplete` (exit code `3`).
-</Note>
-
 Every skipped check says which kind of skip it is in `skipReason`:
 
 - `not-applicable`: the check cannot apply here (an extension-only check on a legacy connection, `Mcp-Name` routing over stdio, any task check on a connection with no tasks wire). These never hold a run back.

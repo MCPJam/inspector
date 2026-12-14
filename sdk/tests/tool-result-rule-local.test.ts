@@ -55,11 +55,14 @@ describe("local runs take the catalog row's client rule (KES-1007)", () => {
       ])
       .filter(([, rule]) => rule !== undefined);
     expect(Object.fromEntries(rules)).toEqual({
+      chatgpt: "preferred",
+      claude: "fallback",
       "claude-desktop": "fallback",
       "claude-code": "claude-code",
       codex: "preferred",
       "codex-cli": "preferred",
       "github-copilot": "both",
+      grokbot: "both",
       opencode: "opencode",
     });
     const local = withCatalogStructuredContentRule(
