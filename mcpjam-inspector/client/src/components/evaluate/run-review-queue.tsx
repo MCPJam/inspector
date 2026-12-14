@@ -72,7 +72,18 @@ export function RunReviewQueue({
                 const hostStyle = runClientIdentity(target.run).hostStyle;
                 const logo = resolveHostLogo({ name: target.client, hostStyle }, theme);
                 const link = caseLinkProps?.(row.key, target);
-                const Element = link ? "a" : "button";
+                const content = (
+                  <>
+                    <img src={logo} alt="" className="size-4 shrink-0 object-contain" />
+                    <span className="min-w-0 truncate" title={label}>
+                      {label}
+                    </span>
+                    <span className="shrink-0 border-l pl-1.5 tabular-nums">
+                      {failed} failed
+                    </span>
+                    <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                  </>
+                );
                 return (
                   <li key={target.key} className="max-w-full">
                     <Button
@@ -82,19 +93,13 @@ export function RunReviewQueue({
                       aria-label={`Review ${row.title} on ${label}, ${failed} failed`}
                       asChild
                     >
-                      <Element {...(link ?? {
-                        type: "button",
-                        onClick: () => onInspectCase(row.key, target),
-                      })}>
-                        <img src={logo} alt="" className="size-4 shrink-0 object-contain" />
-                        <span className="min-w-0 truncate" title={label}>
-                          {label}
-                        </span>
-                        <span className="shrink-0 border-l pl-1.5 tabular-nums">
-                          {failed} failed
-                        </span>
-                        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-                      </Element>
+                      {link ? (
+                        <a {...link}>{content}</a>
+                      ) : (
+                        <button type="button" onClick={() => onInspectCase(row.key, target)}>
+                          {content}
+                        </button>
+                      )}
                     </Button>
                   </li>
                 );
