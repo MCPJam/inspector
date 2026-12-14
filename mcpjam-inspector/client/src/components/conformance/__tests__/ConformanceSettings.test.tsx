@@ -421,8 +421,14 @@ describe("Settings inputs", () => {
         onConnectServer={connect}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+    // Look inside the connect box only: the page holds a closed field for
+    // every check, and a page-wide button search is too slow.
+    const box = within(
+      screen.getByText("Connect this server to list its tools.")
+        .parentElement as HTMLElement,
+    );
+    fireEvent.click(box.getByRole("button", { name: "Connect" }));
+    fireEvent.click(await box.findByRole("button", { name: "Sign in" }));
     await waitFor(() =>
       expect(connect).toHaveBeenLastCalledWith("alpha", { signIn: true }),
     );

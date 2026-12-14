@@ -144,7 +144,9 @@ export function decodeStoredProbes(
     for (const [checkId, probe] of Object.entries(
       stored.tasksOverrides ?? {},
     )) {
-      // A blank pick (older builds) reads as the suite tool, as it ran.
+      // A blank pick an older build saved reads as the suite tool: a Tasks
+      // row has no "Not set" while the suite tool is set. (Older builds
+      // reported it as needing input.)
       if (!probe.toolName.trim()) continue;
       tasksOverrides[checkId] = {
         toolName: probe.toolName,
