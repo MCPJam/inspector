@@ -9,7 +9,7 @@ export function buildCaniuseSummaries(
   clients: readonly HostComparisonSubject[],
 ) {
   return new Map(
-    fields.map((field) => [field.id, {
+    fields.filter(({ kind }) => kind.kind !== "model-visibility").map((field) => [field.id, {
       overall: capabilityCoverage(field, clients),
       slices: capabilitySlices(field, clients)
         .filter((slice) => slice !== "any")
@@ -47,6 +47,9 @@ export function caniuseAdoptionColumn(
       );
     },
     render: (field: HostConfigFieldDef) => {
+      if (field.kind.kind === "model-visibility") {
+        return <span className="text-xs text-muted-foreground">Not applicable</span>;
+      }
       const version = versionScores.get(field.id);
       const path = fieldDestination(field);
       if (!path) return null;
