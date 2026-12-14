@@ -2,8 +2,8 @@ import { Button } from "@mcpjam/design-system/button";
 import { ChevronRight, CircleAlert } from "lucide-react";
 import type { ComponentProps } from "react";
 import type { HostThemeMode } from "@/lib/client-styles";
-import { resolveHostLogoByName } from "@/lib/host-logo";
-import { runClientLogo } from "../evals/helpers";
+import { resolveHostLogo } from "@/lib/host-logo";
+import { runClientIdentity } from "../evals/helpers";
 import type { EvalIteration } from "../evals/types";
 import {
   resultCounts,
@@ -32,19 +32,18 @@ export function RunReviewQueue({
   theme: HostThemeMode;
 }) {
   // A row can match the status filter through only one of its targets.
+  let totalFailed = 0;
   const cases = rows.flatMap((row) => {
     const failures = targets.flatMap((target) => {
       const items = target.cells.get(row.key);
       if (!items || !matchesCellStatus(items)) return [];
       const failed = resultCounts(items).failed;
+      totalFailed += failed;
       return failed ? [{ target, failed }] : [];
     });
     return failures.length ? [{ row, failures }] : [];
   });
   if (!cases.length) return null;
-
-  const failed = cases.flatMap((entry) => entry.failures)
-    .reduce((total, cell) => total + cell.failed, 0);
 
   return (
     <aside
@@ -55,7 +54,7 @@ export function RunReviewQueue({
         <CircleAlert className="size-4 shrink-0 text-destructive" aria-hidden />
         <h3 className="text-sm font-semibold">Needs review</h3>
         <p className="text-xs tabular-nums text-foreground">
-          {failed} failed {failed === 1 ? "iteration" : "iterations"}
+          {totalFailed} failed {totalFailed === 1 ? "iteration" : "iterations"}
         </p>
       </div>
       <ul className="max-h-40 divide-y overflow-y-auto px-3">
@@ -70,28 +69,10 @@ export function RunReviewQueue({
             <ul className="flex min-w-0 max-w-full flex-wrap gap-1.5">
               {failures.map(({ target, failed }) => {
                 const label = `${target.client} · ${target.model}`;
-                const content = (
-                  <>
-                    <img
-                      src={
-                        runClientLogo(target.run, theme) ??
-                        resolveHostLogoByName(target.client, theme)
-                      }
-                      alt=""
-                      className="size-4 shrink-0 object-contain"
-                    />
-                    <span className="min-w-0 truncate" title={label}>
-                      {label}
-                    </span>
-                    <span className="shrink-0 border-l pl-1.5 tabular-nums">
-                      {failed} failed
-                    </span>
-                    <ChevronRight
-                      className="size-3.5 shrink-0 text-muted-foreground"
-                      aria-hidden
-                    />
-                  </>
-                );
+                const hostStyle = runClientIdentity(target.run).hostStyle;
+                const logo = resolveHostLogo({ name: target.client, hostStyle }, theme);
+                const link = caseLinkProps?.(row.key, target);
+                const Element = link ? "a" : "button";
                 return (
                   <li key={target.key} className="max-w-full">
                     <Button
@@ -99,15 +80,21 @@ export function RunReviewQueue({
                       size="sm"
                       className="max-w-full justify-start shadow-none focus-visible:ring-inset"
                       aria-label={`Review ${row.title} on ${label}, ${failed} failed`}
-                      asChild={Boolean(caseLinkProps)}
-                      type={caseLinkProps ? undefined : "button"}
-                      onClick={caseLinkProps ? undefined : () => onInspectCase(row.key, target)}
+                      asChild
                     >
-                      {caseLinkProps ? (
-                        <a {...caseLinkProps(row.key, target)}>{content}</a>
-                      ) : (
-                        content
-                      )}
+                      <Element {...(link ?? {
+                        type: "button",
+                        onClick: () => onInspectCase(row.key, target),
+                      })}>
+                        <img src={logo} alt="" className="size-4 shrink-0 object-contain" />
+                        <span className="min-w-0 truncate" title={label}>
+                          {label}
+                        </span>
+                        <span className="shrink-0 border-l pl-1.5 tabular-nums">
+                          {failed} failed
+                        </span>
+                        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                      </Element>
                     </Button>
                   </li>
                 );

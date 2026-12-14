@@ -67,7 +67,7 @@ function PairingStat({
   delta,
 }: {
   label: string;
-  value: string;
+  value: string | null;
   delta?: HeroStatDelta | null;
 }) {
   return (
@@ -76,9 +76,9 @@ function PairingStat({
       <dd className="mt-0.5 flex flex-wrap items-baseline gap-x-1">
         <span
           className="text-base font-semibold tabular-nums"
-          aria-label={value === "—" ? label + " not recorded" : undefined}
+          aria-label={value == null ? label + " not recorded" : undefined}
         >
-          {value}
+          {value ?? "—"}
         </span>
         {delta ? <StatDelta delta={delta} /> : null}
       </dd>
@@ -107,7 +107,18 @@ function PairingPassList({
         );
         const logo = resolveHostLogo(host, theme);
         const compare = showDeltas && pairing.pending === 0;
-        const showPending = !pairing.activity && pairing.pending > 0;
+        const { latencyP50Ms, latencyP95Ms, tokens, toolCalls } = pairing.stats;
+        const pendingCounts = [
+          ["Pending", pairing.activity ? 0 : pairing.pending],
+          ["Cancelled", pairing.cancelled],
+          ["Left the recording", pairing.leftRecording],
+        ] as const;
+        const measurements = [
+          ["P50", latencyP50Ms, formatRunCaseLatencyMs, pairing.statDeltas.latencyP50],
+          ["P95", latencyP95Ms, formatRunCaseLatencyMs, pairing.statDeltas.latencyP95],
+          ["Tokens", tokens, formatHeroCount],
+          ["Calls", toolCalls, formatHeroCount],
+        ] as const;
         return (
           <li
             key={pairing.key}
@@ -182,46 +193,24 @@ function PairingPassList({
                   {pairing.activity}
                 </p>
               ) : null}
-              {showPending || pairing.cancelled > 0 || pairing.leftRecording > 0 ? (
+              {pendingCounts.some(([, count]) => count > 0) ? (
                 <dl className="flex flex-wrap gap-x-4 gap-y-1">
-                  {showPending ? (
-                    <PairingStat label="Pending" value={String(pairing.pending)} />
-                  ) : null}
-                  {pairing.cancelled > 0 ? (
-                    <PairingStat
-                      label="Cancelled"
-                      value={String(pairing.cancelled)}
-                    />
-                  ) : null}
-                  {pairing.leftRecording > 0 ? (
-                    <PairingStat
-                      label="Left the recording"
-                      value={String(pairing.leftRecording)}
-                    />
-                  ) : null}
+                  {pendingCounts.map(([label, count]) => count > 0 && (
+                    <PairingStat key={label} label={label} value={String(count)} />
+                  ))}
                 </dl>
               ) : null}
             </div>
 
             <dl className="grid grid-cols-2 gap-x-3 gap-y-2 px-4 py-3 sm:grid-cols-4">
-              <PairingStat
-                label="P50"
-                value={formatRunCaseLatencyMs(pairing.stats.latencyP50Ms)}
-                delta={compare ? pairing.statDeltas.latencyP50 : null}
-              />
-              <PairingStat
-                label="P95"
-                value={formatRunCaseLatencyMs(pairing.stats.latencyP95Ms)}
-                delta={compare ? pairing.statDeltas.latencyP95 : null}
-              />
-              <PairingStat
-                label="Tokens"
-                value={pairing.stats.tokens == null ? "—" : formatHeroCount(pairing.stats.tokens)}
-              />
-              <PairingStat
-                label="Calls"
-                value={pairing.stats.toolCalls == null ? "—" : formatHeroCount(pairing.stats.toolCalls)}
-              />
+              {measurements.map(([label, value, format, delta]) => (
+                <PairingStat
+                  key={label}
+                  label={label}
+                  value={value == null ? null : format(value)}
+                  delta={compare ? delta : null}
+                />
+              ))}
             </dl>
           </li>
         );

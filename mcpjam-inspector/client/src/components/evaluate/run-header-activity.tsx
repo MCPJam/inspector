@@ -10,7 +10,7 @@ import {
 } from "./run-queue-model";
 import { IN_FLIGHT_BADGE_TONE } from "./run-result-pages/run-outcome-badge";
 
-const STATUS_LABELS: Partial<Record<string, string>> = {
+const STATUS_LABELS: Record<string, string | undefined> = {
   cancelled: "Cancelled",
   inconclusive: "Inconclusive",
   completed: "Completed",
@@ -33,16 +33,7 @@ function summarizeRunActivity(
       queued: false,
     };
   }
-  const rowsByRun = new Map<string, EvalIteration[]>();
-  for (const row of iterations) {
-    if (!row.suiteRunId) continue;
-    const rows = rowsByRun.get(row.suiteRunId);
-    if (rows) rows.push(row);
-    else rowsByRun.set(row.suiteRunId, [row]);
-  }
-  const queue = sumQueueCounts(
-    active.map((run) => runQueueCounts(run, rowsByRun.get(run._id) ?? [])),
-  );
+  const queue = sumQueueCounts(active.map((run) => runQueueCounts(run, iterations)));
   const running = active.some((run) => run.status === "running");
   const grading = active.some((run) => run.status === "grading");
   const working =

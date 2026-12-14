@@ -116,10 +116,11 @@ export function resultsTargetKey(
   );
 }
 
-function groupRunIterationsByTarget(
-  run: EvalSuiteRunListItem,
+export function describeRunTargets<TRun extends EvalSuiteRunListItem>(
+  run: TRun,
   iterations: readonly EvalIteration[],
   snapshotTests: EvalSuiteRun["configSnapshot"]["tests"],
+  hostNamesById?: ReadonlyMap<string, string | null>,
 ) {
   const models = new Map<string, EvalIteration[]>();
   for (const iteration of iterations) {
@@ -128,48 +129,27 @@ function groupRunIterationsByTarget(
     if (bucket) bucket.push(iteration);
     else models.set(key, [iteration]);
   }
-  if (models.size) return models;
-
-  const runTarget = runTargetKey(run);
-  if (run.effectiveModelId && runTarget) {
-    models.set(runTarget, []);
-    return models;
-  }
   // Only seed from the snapshot until the run starts recording iterations.
-  for (const test of snapshotTests) {
-    const entries = snapshotTestModels(test);
-    if (entries.length === 0) models.set(resultsTargetKey(run), []);
-    for (const entry of entries) {
-      models.set(
-        iterationTargetKey({ testCaseSnapshot: entry }) ?? entry.model,
-        [],
-      );
+  if (!models.size && !run.effectiveModelId) {
+    for (const test of snapshotTests) {
+      const entries = snapshotTestModels(test);
+      if (!entries.length) models.set(resultsTargetKey(run), []);
+      for (const entry of entries) {
+        models.set(iterationTargetKey({ testCaseSnapshot: entry }) ?? entry.model, []);
+      }
     }
   }
   if (!models.size) models.set(resultsTargetKey(run), []);
-  return models;
-}
 
-export function describeRunTargets<TRun extends EvalSuiteRunListItem>(
-  run: TRun,
-  iterations: readonly EvalIteration[],
-  snapshotTests: EvalSuiteRun["configSnapshot"]["tests"],
-  hostNamesById?: ReadonlyMap<string, string | null>,
-) {
   const client = runClientIdentity(run, hostNamesById).name;
-  return [...groupRunIterationsByTarget(run, iterations, snapshotTests)].map(
-    ([targetKey, rows]) => ({
-      key: JSON.stringify([run._id, targetKey]),
-      run,
-      client,
-      targetKey,
-      modelId:
-        targetKey === CLIENT_DEFAULT_TARGET
-          ? undefined
-          : modelIdFromTargetKey(targetKey),
-      iterations: rows,
-    }),
-  );
+  return [...models].map(([targetKey, rows]) => ({
+    key: JSON.stringify([run._id, targetKey]),
+    run,
+    client,
+    targetKey,
+    modelId: targetKey === CLIENT_DEFAULT_TARGET ? undefined : modelIdFromTargetKey(targetKey),
+    iterations: rows,
+  }));
 }
 
 export function labelRunTargets<T extends { targetKey: string }>(targets: T[]) {

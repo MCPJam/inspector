@@ -371,17 +371,10 @@ function previousRowsFor(
           iterationPairingKey(run, iteration) === key,
       );
     const twin = previousLaunch.find((run) => pairingKey(run) === key);
-    const twinRows = twin ? matchingRows(twin) : [];
-    if (twinRows.length > 0) return twinRows;
-    for (const run of previousLaunch) {
-      if (
-        run === twin ||
-        run.effectiveModelId ||
-        pairingKey(run, targetKey) !== key
-      )
-        continue;
+    for (const run of new Set([twin, ...previousLaunch])) {
+      if (!run || (run !== twin && run.effectiveModelId)) continue;
       const rows = matchingRows(run);
-      if (rows.length > 0) return rows;
+      if (rows.length) return rows;
     }
     return null;
   }
@@ -471,18 +464,13 @@ export function previousHeroIterations({
     }),
   );
   const rows = allIterations.filter((iteration) => {
-    if (iteration.suiteRunId == null) return false;
-    if (!launch) {
-      return (
-        iteration.suiteRunId === previousRunId &&
-        (!wanted ||
-          wanted.has(iterationTargetKey(iteration) ?? CLIENT_DEFAULT_TARGET))
-      );
-    }
-    const run = previousRuns.get(iteration.suiteRunId);
+    const id = iteration.suiteRunId;
+    if (id == null) return false;
+    const run = previousRuns.get(id);
+    if (run) return !wanted || wanted.has(iterationPairingKey(run, iteration));
     return (
-      run != null &&
-      (!wanted || wanted.has(iterationPairingKey(run, iteration)))
+      !launch && id === previousRunId &&
+      (!wanted || wanted.has(iterationTargetKey(iteration) ?? CLIENT_DEFAULT_TARGET))
     );
   });
   return rows.length > 0 ? rows : null;
