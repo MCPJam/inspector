@@ -122,15 +122,15 @@ const session: SessionCaseDraft = {
   },
 };
 
-function renderDraft() {
+function renderDraft(suiteId = "suite-1") {
   const navigation = {
     toSuiteOverview: vi.fn(),
     toTestEdit: vi.fn(),
     toSuiteEdit: vi.fn(),
   };
-  renderWithProviders(
+  const { unmount } = renderWithProviders(
     <CaseStepsPage
-      suiteId="suite-1"
+      suiteId={suiteId}
       testCaseId="draft:session"
       projectId="project-1"
       readOnly={false}
@@ -138,7 +138,7 @@ function renderDraft() {
       navigation={navigation}
     />,
   );
-  return navigation;
+  return { ...navigation, unmount };
 }
 
 beforeEach(() => {
@@ -181,21 +181,46 @@ describe("CaseStepsPage for a case proposed from a session", () => {
       inputAnswers: session.draft.inputAnswers,
       toolApprovals: [],
     });
+    expect(body.source).toStrictEqual({ chatSessionId: "cs_1" });
     expect(body.steps.map((step: { id: string }) => step.id)).toEqual(["p1", "check-1"]);
     expect(navigation.toTestEdit).toHaveBeenCalledWith("suite-1", "case-new", { replace: true });
     expect(storedDraft()).toBeNull();
   });
 
-  it("carries the draft, edits included, to another suite", async () => {
+  it("saves the selected source and edited steps after moving the draft to another suite", async () => {
+    act(() => setSessionCaseDraft({ ...session, origin: "session", promptIndex: 0 }));
     const navigation = renderDraft();
     const user = userEvent.setup();
     await screen.findByTestId("case-steps-editor");
     await user.click(screen.getAllByRole("button", { name: /Remove proposed check/ })[0]);
     await user.click(screen.getByRole("button", { name: "Smoke tests" }));
     expect(navigation.toTestEdit).toHaveBeenCalledWith("suite-2", "draft:session", { replace: true });
-    const moved = storedDraft();
-    expect(moved?.suiteId).toBe("suite-2");
-    expect(moved?.draft.steps.map((step) => step.id)).toEqual(["p1", "check-2"]);
+    navigation.unmount();
+    renderDraft("suite-2");
+    await user.click(await screen.findByRole("button", { name: "Save case" }));
+    await waitFor(() => expect(state.create).toHaveBeenCalledOnce());
+    const body = state.create.mock.lastCall![0];
+    expect(body.suiteId).toBe("suite-2");
+    expect(body.source).toEqual({ chatSessionId: "cs_1", promptIndex: 0 });
+    expect(body.steps.map((step: { id: string }) => step.id)).toEqual(["p1", "check-2"]);
+  });
+
+  it("keeps the draft open when the backend refuses its source", async () => {
+    state.create.mockRejectedValue(
+      Object.assign(new Error("Server Error"), {
+        data: { message: "ChatSession not found or unauthorized" },
+      }),
+    );
+    const navigation = renderDraft();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Save case" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save case" })).toBeEnabled());
+
+    expect(state.create).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ source: { chatSessionId: "cs_1" } }),
+    );
+    expect(navigation.toTestEdit).not.toHaveBeenCalled();
+    expect(storedDraft()?.sessionId).toBe("cs_1");
   });
 
   it("keeps the edits when the author leaves for suite settings", async () => {

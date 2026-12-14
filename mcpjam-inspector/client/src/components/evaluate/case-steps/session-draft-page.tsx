@@ -78,7 +78,15 @@ function SessionDraftEditor({
   navigation,
   session,
 }: Props & { session: SessionCaseDraft }) {
-  const data = useCaseStepsDraft({ suiteId, testCaseId: session.testCaseId ?? null, seed: session.draft });
+  const data = useCaseStepsDraft({
+    suiteId,
+    testCaseId: session.testCaseId ?? null,
+    seed: session.draft,
+    source: {
+      chatSessionId: session.sessionId,
+      ...(session.promptIndex !== undefined ? { promptIndex: session.promptIndex } : {}),
+    },
+  });
   const tools = useCaseTools(projectId, data.suite);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const overview = useQuery(

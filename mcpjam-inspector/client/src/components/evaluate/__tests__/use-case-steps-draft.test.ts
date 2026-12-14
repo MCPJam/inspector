@@ -203,6 +203,7 @@ describe("useCaseStepsDraft", () => {
     expect(state.create).toHaveBeenCalledWith(
       expect.objectContaining({ isNegativeTest: false }),
     );
+    expect(state.create.mock.lastCall?.[0]).not.toHaveProperty("source");
   });
 
   it("runs one save at a time and reports it while it runs", async () => {

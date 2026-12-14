@@ -18,6 +18,7 @@ import type { Recording } from "./use-case-recording";
 export type SessionCaseDraft = {
   /** The stored session (`chatSessions` id) it was proposed from. */
   sessionId: string;
+  promptIndex?: number;
   projectId: string;
   suiteId: string;
   /** Servers the session ran against. */
