@@ -898,7 +898,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
     "No zero data retention provider for this model",
     "None of this model's providers offers zero data retention and no training on your prompts, which this request requires. Choose another model.",
     [
-      "MCPJam runs hosted models, the ones it pays for, only with zero data retention and no training.",
+      "MCPJam runs hosted models only with zero data retention and no training. Choose a different model or add your own provider key.",
       "Your organization's model data policy requires zero data retention or no training.",
     ],
     [

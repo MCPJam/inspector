@@ -697,7 +697,7 @@ None of this model's providers offers zero data retention and no training on you
 The error's details carry the backend's reason, which ends "…the required zero-retention / no-training policy." It names the Gateway or OpenRouter, depending on where the request was refused.
 
 **Likely causes**
-- MCPJam runs hosted models, the ones it pays for, only with zero data retention and no training.
+- MCPJam runs hosted models only with zero data retention and no training. Choose a different model or add your own provider key.
 - Your organization's model data policy requires zero data retention or no training.
 
 If your organization has no model data policy, the rule is MCPJam's.
