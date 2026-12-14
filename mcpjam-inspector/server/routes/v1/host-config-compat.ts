@@ -76,6 +76,7 @@ export function keepHiddenToolResultRules<T extends Record<string, unknown>>(
   const stored = current.modelVisibleMcpToolResults;
   if (!isRecord(stored)) return next;
   const incoming = next.modelVisibleMcpToolResults;
+  if (incoming === null) return next;
   const policy = isRecord(incoming) ? incoming : {};
   const hidden = {
     ...(!acceptsModelVisibleStructuredContent(c) &&

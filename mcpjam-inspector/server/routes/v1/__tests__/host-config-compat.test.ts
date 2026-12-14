@@ -50,6 +50,13 @@ describe("host config feature negotiation", () => {
   const app = new Hono().get("/", (c) =>
     c.json({ read: hostConfigForCaller(c, stored), write: keepHiddenToolResultRules(c, stored, update) }),
   );
+  it("honors an explicit clear from a caller without either feature", async () => {
+    const clear = { modelVisibleMcpToolResults: null };
+    const clearingApp = new Hono().get("/", (c) =>
+      c.json(keepHiddenToolResultRules(c, stored, clear)),
+    );
+    expect(await (await clearingApp.request("/")).json()).toEqual(clear);
+  });
   it.each([
     ["", {}, { structuredContent: "both", directCall: "opencode" }],
     ["model-visible-structured-content", { structuredContent: "both" }, { directCall: "opencode" }],
