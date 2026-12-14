@@ -72,6 +72,17 @@ describe("reviewer emulator checks", () => {
     ).toBe("Blue");
   });
 
+  it("uses the selected client preference for conflicting answers without a widget", () => {
+    const result = {
+      content: [{ type: "text", text: "Blue" }],
+      structuredContent: { color: "Green" },
+      _meta: { color: "Private" },
+    };
+    expect(visibleReviewerText(result, "openai")).toBe("Green");
+    expect(visibleReviewerText(result, "claude")).toBe("Blue");
+    expect(visibleReviewerText({ content: result.content }, "openai")).toBe("Blue");
+  });
+
   it("keeps origins and checks the applicable CSP directive", () => {
     const monitor = new WidgetNetworkObservation();
     monitor.begin();
@@ -143,7 +154,7 @@ describe("reviewer emulator checks", () => {
           method === "tools/call"
             ? {
                 content: [{ type: "text", text: "Blue" }],
-                structuredContent: { count: repaired ? 1 : "bad" },
+                structuredContent: repaired ? { count: 1, color: "Blue" } : { count: "bad" },
                 _meta: { local: 5 },
               }
             : {
@@ -209,7 +220,8 @@ describe("reviewer emulator checks", () => {
       expect(collection.widgets[0]?.renderStatus).toBe("rendered");
       expect(collection.widgets[0]).toMatchObject({
         outputSchema: "failed",
-        withoutWidget: "passed",
+        // ChatGPT selects the JSON, which lacks the expected color until repaired.
+        withoutWidget: "failed",
         network: {
           violations: [
             { directive: "connect", origin: "https://127.0.0.1:43140" },
