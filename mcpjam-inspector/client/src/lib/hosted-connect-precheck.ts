@@ -5,9 +5,10 @@ import { isPrivateNetworkUrl } from "@/shared/private-address";
  *
  * The hosted backend runs in the cloud: it cannot start a local command and
  * cannot reach this computer's loopback, so those inputs are refused here with
- * a way forward instead of failing a connect. Private network addresses only
- * warn, because a self-hosted install can allowlist them
- * (`MCPJAM_PRIVATE_EGRESS_ALLOWLIST`).
+ * a way forward instead of failing a connect. Private network addresses over
+ * HTTPS only warn, because a self-hosted install can allowlist them
+ * (`MCPJAM_PRIVATE_EGRESS_ALLOWLIST`). Over plain HTTP they are left to the
+ * form validator, which rejects any non-HTTPS URL in hosted mode.
  */
 export type HostedInputCheck =
   | { kind: "ok" }
@@ -66,7 +67,7 @@ export function checkHostedServerInput(
   if (transport === "stdio") {
     return { kind: "blocked", reason: "stdio", copyCommand: value };
   }
-  const url = HAS_SCHEME.test(value) ? value : `http://${value}`;
+  const url = withDefaultUrlScheme(value);
   if (isLoopbackUrl(url)) {
     return {
       kind: "blocked",
@@ -74,7 +75,9 @@ export function checkHostedServerInput(
       copyCommand: LOCAL_INSPECTOR_COMMAND,
     };
   }
-  if (isPrivateNetworkUrl(url)) return { kind: "private_network" };
+  if (/^https:\/\//i.test(url) && isPrivateNetworkUrl(url)) {
+    return { kind: "private_network" };
+  }
   return { kind: "ok" };
 }
 

@@ -206,13 +206,13 @@ describe("hosted input check", () => {
   it("warns once about a private address, then connects", () => {
     hostedState.hosted = true;
     const { submit, onConnectOwnServer } = renderOverlay();
-    submit("http://192.168.1.20:8080/mcp");
+    submit("https://192.168.1.20:8080/mcp");
     expect(screen.getByRole("alert")).toHaveTextContent(
       "works only on a self-hosted MCPJam",
     );
     expect(onConnectOwnServer).not.toHaveBeenCalled();
 
-    submit("http://192.168.1.20:8080/mcp");
+    submit("https://192.168.1.20:8080/mcp");
     expect(onConnectOwnServer).toHaveBeenCalledWith(
       expect.objectContaining({ transport: "http" }),
     );

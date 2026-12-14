@@ -568,7 +568,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
   ),
   "transport/spawn_failed": entry(
     "transport/spawn_failed",
-    "Command could not start",
+    "Couldn't start the server command",
     "MCPJam could not start the server command, so nothing ran.",
     [
       "The program isn't installed, or MCPJam can't find it on this computer.",

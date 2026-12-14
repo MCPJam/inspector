@@ -12,7 +12,12 @@ export function describeConnectFailure(
   error: string | undefined,
   normalized?: NormalizedError,
 ): NormalizedError {
-  if (normalized && normalized.slug !== "internal/unknown") return normalized;
+  if (
+    typeof normalized?.slug === "string" &&
+    normalized.slug !== "internal/unknown"
+  ) {
+    return normalized;
+  }
   const described = describeError(normalized?.rawMessage || error || "", {
     phase: "connect",
   });

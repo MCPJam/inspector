@@ -33,7 +33,7 @@ describe("checkHostedServerInput", () => {
     });
   });
 
-  it.each(["http://192.168.1.20/mcp", "https://10.0.0.5/mcp"])(
+  it.each(["https://10.0.0.5/mcp", "192.168.1.20/mcp"])(
     "only warns about private %s",
     (input) => {
       expect(checkHostedServerInput(input, "http")).toEqual({
@@ -42,12 +42,14 @@ describe("checkHostedServerInput", () => {
     },
   );
 
-  it.each(["https://mcp.example.com/mcp", "http://mcp.example.com/mcp", ""])(
-    "leaves %s to the form validator",
-    (input) => {
-      expect(checkHostedServerInput(input, "http")).toEqual({ kind: "ok" });
-    },
-  );
+  it.each([
+    "https://mcp.example.com/mcp",
+    "http://mcp.example.com/mcp",
+    "http://192.168.1.20/mcp",
+    "",
+  ])("leaves %s to the form validator", (input) => {
+    expect(checkHostedServerInput(input, "http")).toEqual({ kind: "ok" });
+  });
 });
 
 describe("inferFirstRunTransport", () => {

@@ -98,6 +98,18 @@ describe("connect outcome telemetry", () => {
     });
   });
 
+  it("refiles a server block that has no slug", () => {
+    const { dispatch } = setup();
+    dispatch({ type: "RECONNECT_REQUEST", name: "srv", config });
+    dispatch({
+      type: "CONNECT_FAILURE",
+      name: "srv",
+      error: "x",
+      normalized: { rawMessage: "x" } as never,
+    });
+    expect(lastProps()).toMatchObject({ error_slug: "connect/unclassified" });
+  });
+
   it.each([
     [
       "the client deadline",

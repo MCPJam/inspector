@@ -4411,6 +4411,34 @@ describe("App hosted OAuth callback handling", () => {
     );
   });
 
+  it("rejects a private HTTP URL before connecting a first-run guest", async () => {
+    clearHostedOAuthPendingState();
+    clearScenarioSession();
+    mockUnseenOnboardingState();
+    window.history.replaceState({}, "", "/servers");
+    mockConvexAuthState.isAuthenticated = true;
+    mockWorkOsAuthState.user = null;
+    mockHostedShellGateState.value = "ready";
+    mockFreshGuestUser();
+    const appState = createAppStateMock();
+    mockUseAppState.mockReturnValue(appState);
+
+    render(<App />);
+    await screen.findByRole("heading", { name: "Welcome to MCPJam" });
+    fireEvent.click(screen.getByRole("button", { name: "Get started" }));
+    fireEvent.change(screen.getByLabelText("Server URL"), {
+      target: { value: "http://192.168.1.20:8080/mcp" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "requires an HTTPS server URL",
+      );
+    });
+    expect(appState.handleConnect).not.toHaveBeenCalled();
+  });
+
   it("asks for OAuth authorization inside onboarding and resumes on approval", async () => {
     clearHostedOAuthPendingState();
     clearScenarioSession();
