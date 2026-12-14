@@ -296,8 +296,9 @@ export function buildResumeArgv(
   if (options.minPassRate !== undefined)
     push("--min-pass-rate", String(options.minPassRate));
 
-  // A resume inherits only its target and case list from the source run, so
-  // dropping a grading flag would grade the rerun cases differently.
+  // A resume inherits grading settings from the source run, and a flag passed
+  // explicitly wins over the inherited one. Replaying the launch's grading
+  // flags grades the rerun cases the way the launch asked.
   if (options.excludeSkills) push("--exclude-skills");
   if (options.refreshSnapshot && !resumesSource) push("--refresh-snapshot");
   if (options.matchOptions !== undefined)
