@@ -896,6 +896,7 @@ export function ToolsTab({
       // is reported here or not at all.
       trackToolCallCompleted({
         source: "tools_tab",
+        toolCallId: options?.executionContext?.executionId,
         isError:
           "error" in response ||
           ("result" in response &&
@@ -947,6 +948,7 @@ export function ToolsTab({
       trackToolCallCompleted({
         source: "tools_tab",
         isError: callResult.isError === true,
+        toolCallId: options?.executionContext?.executionId,
       });
 
       // A result carrying a sign-in challenge is a refusal, not a success:
@@ -1023,7 +1025,11 @@ export function ToolsTab({
     // Handle task creation response (MCP Tasks spec 2025-11-25)
     if ("status" in response && response.status === "task_created") {
       const { task, modelImmediateResponse } = response;
-      trackToolCallCompleted({ source: "tools_tab", isError: false });
+      trackToolCallCompleted({
+        source: "tools_tab",
+        isError: false,
+        toolCallId: options?.executionContext?.executionId,
+      });
 
       // A task-augmented tool that succeeds lands here, not in the `completed`
       // branch — reset the step-up counter on this success path too so a stale
@@ -1058,7 +1064,11 @@ export function ToolsTab({
     }
 
     if ("error" in response && response.error) {
-      trackToolCallCompleted({ source: "tools_tab", isError: true });
+      trackToolCallCompleted({
+        source: "tools_tab",
+        isError: true,
+        toolCallId: options?.executionContext?.executionId,
+      });
       setResponseDurationMs(durationMs);
       setError(response.error as string);
       // Preserve the rich describer block when the response carried one

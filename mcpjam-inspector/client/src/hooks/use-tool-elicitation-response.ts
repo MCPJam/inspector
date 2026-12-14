@@ -123,7 +123,11 @@ export function useToolElicitationResponse({
           (response.status === 404 || response.status === 410)
         ) {
           responded = true;
-          trackToolCallCompleted({ source: "tools_tab", isError: true });
+          trackToolCallCompleted({
+            source: "tools_tab",
+            isError: true,
+            toolCallId: elicitation.executionId,
+          });
           setExpired(true);
           return;
         }
@@ -147,7 +151,11 @@ export function useToolElicitationResponse({
           error: message,
         });
         if (!responded) {
-          trackToolCallCompleted({ source: "tools_tab", isError: true });
+          trackToolCallCompleted({
+            source: "tools_tab",
+            isError: true,
+            toolCallId: elicitation.executionId,
+          });
         }
         if (isCurrentElicitation() && !hasRecoveredTerminalResult()) {
           setError(message);

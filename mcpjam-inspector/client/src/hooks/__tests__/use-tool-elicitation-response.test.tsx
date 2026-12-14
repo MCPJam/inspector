@@ -79,6 +79,7 @@ describe("useToolElicitationResponse", () => {
     expect(trackToolCallCompleted).toHaveBeenCalledExactlyOnceWith({
       source: "tools_tab",
       isError: true,
+      toolCallId: "execution-1",
     });
   });
 

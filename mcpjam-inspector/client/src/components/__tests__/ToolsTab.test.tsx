@@ -3379,8 +3379,8 @@ describe("ToolsTab", () => {
     it("reports one failed event when answering the elicitation rejects", async () => {
       mockExecuteToolApi.mockResolvedValue({
         status: "elicitation_required",
-        executionId: "exec-1",
-        requestId: "req-1",
+        executionId: "exec-elicitation-rejects",
+        requestId: "req-elicitation-rejects",
         request: { message: "Need input" },
         timestamp: "2026-01-01T00:00:00Z",
       });
@@ -3392,6 +3392,68 @@ describe("ToolsTab", () => {
       await waitFor(() => {
         expect(screen.getByText("resume boom")).toBeInTheDocument();
       });
+      expect(completedEvents()).toHaveLength(1);
+      expect(completedEvents()[0][1]).toMatchObject({ is_error: true });
+    });
+
+    it("reports one event when an expired answer is followed by the recovered result", async () => {
+      const eventSources: MockEventSource[] = [];
+      class MockEventSource {
+        onopen: ((event: Event) => void) | null = null;
+        onerror: ((event: Event) => void) | null = null;
+        onmessage: ((event: MessageEvent) => void) | null = null;
+        close = vi.fn();
+
+        constructor(_url: string) {
+          eventSources.push(this);
+        }
+      }
+      vi.stubGlobal("EventSource", MockEventSource);
+      mockExecuteToolApi.mockResolvedValue({
+        status: "elicitation_required",
+        executionId: "exec-expired-then-recovered",
+        requestId: "req-expired-then-recovered",
+        request: { message: "Need input" },
+        timestamp: "2026-01-01T00:00:00Z",
+      });
+      mockGetToolElicitationStatusApi.mockResolvedValue({ pending: true });
+      mockGetToolExecutionResultApi
+        .mockResolvedValueOnce({ status: "pending" })
+        .mockResolvedValueOnce({
+          status: "completed",
+          result: { content: [{ type: "text", text: "Recovered after expiry" }] },
+        });
+      mockRespondToElicitationApi.mockResolvedValue({
+        error: "The request ended",
+        status: 404,
+      });
+
+      await runTool("ask-tool");
+      await screen.findByTestId("elicitation-accept");
+      await waitFor(() => expect(eventSources).toHaveLength(1));
+      act(() => eventSources[0].onopen?.(new Event("open")));
+      await waitFor(() =>
+        expect(mockGetToolExecutionResultApi).toHaveBeenCalledTimes(1),
+      );
+
+      fireEvent.click(screen.getByTestId("elicitation-accept"));
+      await waitFor(() => expect(completedEvents()).toHaveLength(1));
+
+      act(() =>
+        eventSources[0].onmessage?.(
+          new MessageEvent("message", {
+            data: JSON.stringify({
+              type: "tool_execution_finished",
+              executionId: "exec-expired-then-recovered",
+            }),
+          }),
+        ),
+      );
+      await waitFor(() =>
+        expect(mockGetToolExecutionResultApi).toHaveBeenCalledTimes(2),
+      );
+      await userEvent.setup().click(screen.getByRole("tab", { name: "Results" }));
+      expect(await screen.findByText(/Recovered after expiry/)).toBeVisible();
       expect(completedEvents()).toHaveLength(1);
       expect(completedEvents()[0][1]).toMatchObject({ is_error: true });
     });
