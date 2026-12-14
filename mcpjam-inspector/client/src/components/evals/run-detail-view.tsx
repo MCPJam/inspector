@@ -169,6 +169,7 @@ interface RunDetailViewProps {
   runInsightsSelected?: boolean;
   /** Overrides default navigation to test-edit for iteration row edit actions. */
   onEditTestCase?: (testCaseId: string) => void;
+  onEditJudge?: () => void;
   /** When true, every iteration with testCaseId shows the external-edit icon. */
   alwaysShowEditIterationRows?: boolean;
   /**
@@ -475,6 +476,7 @@ export function RunDetailView({
   onOpenRunInsights,
   runInsightsSelected = false,
   onEditTestCase: onEditTestCaseProp,
+  onEditJudge,
   alwaysShowEditIterationRows = false,
   kpiPlacement = "body",
   compareBaseRun = null,
@@ -778,6 +780,7 @@ export function RunDetailView({
         error={goalCompletionError}
         onRun={(args, force) => requestGoalCompletion(args, force)}
         currentSuiteJudgeConfig={currentSuiteJudgeConfig}
+        onEditJudge={onEditJudge}
         embedded={embeddedInResultsSplit}
         requireOrgKeys={requireOrgKeys}
         onManageOrgProviders={onManageOrgProviders}

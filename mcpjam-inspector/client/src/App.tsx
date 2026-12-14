@@ -6,6 +6,10 @@ import { serverHasSignIn } from "./components/connection/server-auth";
 import { projectTransitionRecovery } from "./lib/auth/project-transition-recovery";
 import { useProjectTransitionRecovery } from "./hooks/use-project-transition-recovery";
 import { PricingFeatureSignInGate } from "./components/billing/PricingFeatureSignInGate";
+import {
+  isFreeHistoryAccessLimited,
+  setFreeHistoryAccessState,
+} from "./components/billing/HistoryAccessNotice";
 import { useCurrentPathname } from "./lib/app-navigation";
 import { isCaniuseLandingHost } from "./lib/vanity-landing-hosts";
 import { SettingsDraftProvider } from "./components/settings/SettingsDraftProvider";
@@ -77,6 +81,7 @@ import {
 import { ProjectEnvironmentsRoute } from "./components/project-environments/ProjectEnvironmentsRoute";
 import { SessionsPanel } from "./components/sessions/SessionsPanel";
 import { ClimbsRoute } from "./components/climbs/ClimbsRoute";
+import { ReportsRoute } from "./components/reports/ReportsRoute";
 import { SettingsTab } from "./components/SettingsTab";
 import { ApiKeysRoute } from "./components/settings/ApiKeysRoute";
 import { GithubChecksRoute } from "./components/settings/GithubChecksRoute";
@@ -132,6 +137,8 @@ import { parseCommandInput } from "@/lib/command-input";
 import { listTools } from "@/lib/apis/mcp-tools-api";
 import { ProfileTab } from "./components/ProfileTab";
 import { BillingUpsellGate } from "./components/billing/BillingUpsellGate";
+import { buildUpgradeHref } from "./components/billing/upgrade/upgrade-params";
+import { openUpgradePage } from "./components/billing/upgrade/open-upgrade-page";
 import { OrganizationsTab } from "./components/OrganizationsTab";
 import { SupportTab } from "./components/SupportTab";
 import { RegistryTab } from "./components/RegistryTab";
@@ -769,6 +776,8 @@ function NoRouterRouteBody({ activeTab }: { activeTab: string }) {
       return <SessionsRoute />;
     case "climbs":
       return <ClimbsRoute />;
+    case "reports":
+      return <ReportsRoute />;
     case "playground":
       return <PlaygroundRoute />;
     case "support":
@@ -819,9 +828,22 @@ function ActiveBillingUpsellGate() {
       upgradePlan={upgradePlanForActiveTab}
       canManageBilling={shellBillingStatus?.canManageBilling ?? false}
       onNavigateToBilling={() => {
-        if (billingOrganizationId) {
+        if (!billingOrganizationId) return;
+        if (
+          upgradePlanForActiveTab !== "pro" &&
+          upgradePlanForActiveTab !== "team"
+        ) {
           navigateToTarget(`organizations/${billingOrganizationId}/billing`);
+          return;
         }
+        openUpgradePage(
+          buildUpgradeHref({
+            tier: upgradePlanForActiveTab,
+            source: "upsell_gate",
+            organizationId: billingOrganizationId,
+            returnTo: window.location.pathname,
+          }),
+        );
       }}
     />
   );
@@ -2303,7 +2325,7 @@ export function SessionsRoute() {
   if (unifiedSessionsEnabled === false && !permalinkSessionId) {
     return <ScopedNavigate to={routePaths.servers} replace />;
   }
-  if (unifiedSessionsEnabled === undefined) {
+  if (unifiedSessionsEnabled === undefined && !permalinkSessionId) {
     return null;
   }
 
@@ -2978,9 +3000,7 @@ export function ServersRedirectRoute() {
 
 export function HomeRoute() {
   const {
-    activeProject,
     activeProjectId,
-    convexProjectId,
     homeOrganizationId,
     isHomeContextResolving,
   } = useAppRouteContext();
@@ -2991,13 +3011,6 @@ export function HomeRoute() {
       // App). Null → the welcome "Get started" state.
       organizationId={homeOrganizationId ?? null}
       projectId={activeProjectId ?? null}
-      shareTarget={
-        activeProject && {
-          projectId: convexProjectId,
-          resourceName: activeProject.name,
-          path: routePaths.home,
-        }
-      }
       isContextLoading={isHomeContextResolving}
     />
   );
@@ -3218,6 +3231,7 @@ export default function App() {
     isCaniuseSite ||
     barePathname === routePaths.embedHostCompare ||
     barePathname === routePaths.embedScore ||
+    barePathname === routePaths.upgrade ||
     barePathname === routePaths.embedBench ||
     // `/embed/bench/<runId>` is the same chrome-less screen resumed, so the
     // deep link has to clear the shell and the NUX redirect too — otherwise
@@ -3742,6 +3756,7 @@ export default function App() {
     reconnectServerWithResult,
     reconnectServerForClientSwitch,
     ensureServersReady,
+    signInToMock,
     ensureHostedServerIdsForNames,
     isConnectionPreflightPending,
     syncAgentStatus,
@@ -4045,6 +4060,15 @@ export default function App() {
   // banner behind a spinner that never ends.
   const isSettledSignedOut =
     !isWorkOsLoading && !workOsUser && !isAuthLoading && !isAuthenticated;
+  // A signed-in user whose org list loaded empty (e.g. they deleted their only
+  // org) never gets a project: the project state pins the id to "none". Home
+  // shows its "Get started" state for them, so there is nothing to wait for.
+  // Guests are excluded: they have no orgs by design and do get a project.
+  const isSignedInWithoutOrganization =
+    !!workOsUser &&
+    isAuthenticated &&
+    !isLoadingOrganizations &&
+    selectableOrganizations.length === 0;
   const shouldHoldHostedHomeRouteForAppReady =
     HOSTED_MODE &&
     !skipsAppStartup &&
@@ -4055,8 +4079,8 @@ export default function App() {
       !isAuthenticated ||
       isLoadingRemoteProjects ||
       !areServersHydrated ||
-      !activeProjectId ||
-      activeProjectId === "none");
+      ((!activeProjectId || activeProjectId === "none") &&
+        !isSignedInWithoutOrganization));
   const openFirstRunServerConnection = useCallback(
     async (draft: FirstRunServerDraft) => {
       // A token retry or edited submission replaces any OAuth authorization
@@ -4981,6 +5005,10 @@ export default function App() {
     isOpeningPortal: isOpeningShellBillingPortal,
   } = useOrganizationBilling(isAuthenticated ? billingOrganizationId : null, {
     projectId: billingProjectId,
+  });
+  setFreeHistoryAccessState({
+    organizationId: billingOrganizationId ?? null,
+    isLimited: isFreeHistoryAccessLimited(organizationPremiumness),
   });
   // Resolve every visible context using this actor's access. Unverified
   // contexts stay strict and id-only; the most restrictive answer wins.
@@ -6214,9 +6242,8 @@ export default function App() {
    * `activeProjectId` is derived from the organization-FILTERED project map,
    * which does not contain a project in the org being moved to.
    *
-   * Local fallback is the exception, and the only reason the switch is not
-   * purely a navigation: a local id is a UUID, which `buildProjectPath` refuses
-   * to put in the canonical position, so no URL can name the project and state
+   * Local project creation is the exception: a local id is a UUID, which
+   * `buildProjectPath` refuses to put in the canonical position, so state
    * is the only thing that can select it. That selection has to happen INSIDE
    * `handleCreateProject`, atomically with the create — calling
    * `handleSwitchProject` afterwards does not work, because it validates the id
@@ -6788,40 +6815,44 @@ export default function App() {
               activeServerSelectorProps={activeServerSelectorProps}
               clientBootstrapProps={clientBootstrapProps}
             />
-            <AppChromePanel
-              settings={settingsShellActive}
-              headerHidden={appChromeHeaderHidden || settingsShellActive}
-            >
-              <PendingOrganizationDeletions />
-              {announcementsEnabled && showTrialDecisionNotice ? (
-                <div className="border-b border-border/60 px-4 py-3">
-                  <Alert>
-                    <AlertTriangle className="h-4 w-4" />
-                    <AlertTitle>Billing decision required</AlertTitle>
-                    <AlertDescription>
-                      This organization&apos;s trial has ended. An owner must
-                      upgrade or choose the free plan to restore full access.
-                    </AlertDescription>
-                  </Alert>
-                </div>
-              ) : null}
-              <AppRouteReactContext.Provider value={routeContext}>
-                {locationContext ? (
-                  <Outlet context={routeContext} />
-                ) : (
-                  <NoRouterRouteBody activeTab={activeTab} />
-                )}
-              </AppRouteReactContext.Provider>
-            </AppChromePanel>
+            {/* The header spans the working panel and the Ask dock, so its
+              actions stay in the top-right corner while chat is open. */}
+            <div className="relative flex min-h-0 min-w-0 flex-1 flex-row">
+              <AppChromePanel
+                settings={settingsShellActive}
+                headerHidden={appChromeHeaderHidden || settingsShellActive}
+              >
+                <PendingOrganizationDeletions />
+                {announcementsEnabled && showTrialDecisionNotice ? (
+                  <div className="border-b border-border/60 px-4 py-3">
+                    <Alert>
+                      <AlertTriangle className="h-4 w-4" />
+                      <AlertTitle>Billing decision required</AlertTitle>
+                      <AlertDescription>
+                        This organization&apos;s trial has ended. An owner must
+                        upgrade or choose the free plan to restore full access.
+                      </AlertDescription>
+                    </Alert>
+                  </div>
+                ) : null}
+                <AppRouteReactContext.Provider value={routeContext}>
+                  {locationContext ? (
+                    <Outlet context={routeContext} />
+                  ) : (
+                    <NoRouterRouteBody activeTab={activeTab} />
+                  )}
+                </AppRouteReactContext.Provider>
+              </AppChromePanel>
+              <div className={settingsShellActive ? "hidden" : "contents"}>
+                <AgentSidePanelMount
+                  hidden={settingsShellActive}
+                  projectId={activeProjectId ?? null}
+                  organizationId={activeOrganizationId ?? null}
+                  activeTab={activeTab}
+                />
+              </div>
+            </div>
           </SidebarInset>
-          <div className={settingsShellActive ? "hidden" : "contents"}>
-            <AgentSidePanelMount
-              hidden={settingsShellActive}
-              projectId={activeProjectId ?? null}
-              organizationId={activeOrganizationId ?? null}
-              activeTab={activeTab}
-            />
-          </div>
         </div>
         <TrialDecisionDialog
           eligible={announcementsEnabled && showTrialDecisionModal}
@@ -6861,8 +6892,13 @@ export default function App() {
               onClick={() => {
                 setTrialModalDismissedForOrg(billingOrganizationId ?? null);
                 if (billingOrganizationId) {
-                  navigateToTarget(
-                    `organizations/${billingOrganizationId}/billing`,
+                  openUpgradePage(
+                    buildUpgradeHref({
+                      tier: "team",
+                      source: "trial_ended",
+                      organizationId: billingOrganizationId,
+                      returnTo: window.location.pathname,
+                    }),
                   );
                 }
               }}
@@ -6945,6 +6981,7 @@ export default function App() {
         <ServerActionsProvider
           actions={{
             ensureServersReady,
+            signInToMock,
             ensureHostedServerIdsForNames,
             runtimeDisconnectServer: handleRuntimeDisconnect,
             reconnectServer: reconnectServerForClientSwitch,
@@ -6969,7 +7006,8 @@ export default function App() {
             <Toaster />
             <DarkDefaultNudge enabled={announcementsEnabled} />
             <MCPJamLimitDialog />
-            <PlanLimitDialog />
+            {/* /upgrade is where the ticket's payment happens, not where it returns. */}
+            {barePathname !== routePaths.upgrade && <PlanLimitDialog />}
             <AccountCreatedToast />
             <StdioCommandApprovalDialog />
             <AutoOAuthAuthorizationDialog />

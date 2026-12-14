@@ -56,6 +56,7 @@ import {
   type ClaimRefusalDetails,
 } from "@/shared/server-connection-claim-refusal";
 import { useInspectorAuth } from "@/hooks/use-inspector-auth";
+import { useOnceAuthSettled } from "@/hooks/use-once-auth-settled";
 import { ClaimRefusal } from "./ClaimRefusal";
 import { ConnectionDetails, ConnectionIdentity } from "./ConnectionIdentity";
 import { HandoffPrimaryButton } from "./HandoffPrimaryButton";
@@ -116,7 +117,6 @@ export function ServerConnectionHandoff() {
   // A claim that failed without an answer about the link (see
   // `isTransientCallFailure`), kept for an in-page retry from `claimLinkRef`.
   const [retryableClaim, setRetryableClaim] = useState(false);
-  const claimed = useRef(false);
   // The link as it was opened, held in memory only. A claim that does not
   // succeed takes the token out of the address bar (below), but the two
   // recoveries for a refusal about WHO is asking — sign in, switch account —
@@ -259,11 +259,7 @@ export function ServerConnectionHandoff() {
   // stripped after a claim succeeds), the page cold-mounts, hydration races the
   // claim again, and the same screen comes back. Every cold load of a handoff
   // link is exactly the case that loses this race.
-  useEffect(() => {
-    if (isAuthLoading) return;
-    if (claimed.current) return;
-    claimed.current = true;
-
+  useOnceAuthSettled(isAuthLoading, () => {
     void (async () => {
       const route = matchHandoffRoute(window.location.pathname);
       // The callback's answer from the inbox `main.tsx` moved it into before
@@ -314,7 +310,7 @@ export function ServerConnectionHandoff() {
       }
       await refresh();
     })();
-  }, [isAuthLoading, refresh, claimHandoff, settleFailedClaim]);
+  });
 
   /** Retry a claim that failed without an answer, from the link in memory. */
   const retryClaim = useCallback(async () => {

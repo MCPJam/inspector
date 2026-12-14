@@ -119,6 +119,7 @@ import {
   traceResumedCall,
 } from "./resumed-call-span.js";
 import { pendingApprovalSpan } from "./pending-approval-span.js";
+import { emulatedAutoDeniedToolSpan } from "./emulated-approval-trace.js";
 import {
   approvalStartedResumedCall,
   approvalWaitsForItsOwnResume,
@@ -522,6 +523,7 @@ export interface MCPJamToolResultEvent {
   rawResult?: unknown;
   /** `true` when the tool execution returned an error result (vs. an OK output). */
   isError: boolean;
+  refusalSpan?: EvalTraceSpan;
   /** Synthetic denial or rejected input for a call known not to have run. */
   notDispatched?: true;
   stepIndex: number;
@@ -750,6 +752,14 @@ const FALLBACK_PROHIBITED_CODE = "fallback_prohibited";
 const MODEL_RETIRED_CODE = "model_retired";
 
 /**
+ * Backend refusal code (convex `lib/modelResolution.ts`, `stream/routes.ts`
+ * `categorizeError`): the request needs a zero-retention, no-training endpoint
+ * and the model has none, or its provider refused those flags. Arrives as
+ * HTTP 422.
+ */
+const NO_ZDR_ENDPOINT_CODE = "policy_no_zdr_endpoint";
+
+/**
  * Backend refusal code (convex `lib/contextLengthError.ts`): the provider
  * refused a chat too long for the model's context window. Arrives as 400.
  */
@@ -833,6 +843,10 @@ export function describeBackendStreamFailure(
   // only exempts a 200, so the 413 reached `internal/unknown` and paged.
   if (code === GUEST_INPUT_TOO_LARGE_CODE)
     return describeAsSlug("account/guest_input_too_large", detail);
+  // And at 422: the model has no provider that meets the privacy rule, so
+  // choosing another model is the fix.
+  if (code === NO_ZDR_ENDPOINT_CODE)
+    return describeAsSlug("provider/no_zdr_endpoint", detail);
 
   if (status !== undefined && status >= 500) {
     return { ...backendFailureSlug(status, detail), origin: "mcpjam" };
@@ -887,6 +901,10 @@ export function describeStreamErrorChunkFailure(
     return describeAsSlug("provider/not_allowlisted", detail);
   if (code === FALLBACK_PROHIBITED_CODE)
     return describeAsSlug("provider/fallback_prohibited", detail);
+  // The provider refused the privacy flags after the 200. Read by status alone
+  // the 422 is `internal/unknown`; the fix is the same as on the HTTP path.
+  if (code === NO_ZDR_ENDPOINT_CODE)
+    return describeAsSlug("provider/no_zdr_endpoint", detail);
   if (code === CONTEXT_LENGTH_EXCEEDED_CODE)
     return describeAsSlug("provider/context_length_exceeded", detail);
   if (isMcpjamOwnedFailureCode(code)) {
@@ -1244,6 +1262,7 @@ export interface MCPJamHandlerOptions
    * Absent ⇒ today's unpoliced bare-token path, byte-identical.
    */
   harnessToolPolicy?: Record<string, ToolPolicySnapshot>;
+  toolCallTimeoutForServer?: import("@/shared/eval-tool-call-timeout").ToolCallTimeoutForServer;
   /**
    * HOST-EXECUTED harness delivery only (Codex): the same per-call executor an
    * emulated Playground turn wraps its MCP tools with (OpenAI plugin forms on
@@ -3231,6 +3250,12 @@ async function emitToolResults(
             // the AI SDK's error-text output discriminator (same shape
             // PR 5a's adapter uses for its `tool_result` SSE event).
             if (onToolResult) {
+              const refusalSpan = traceTurn.turnSpans.find((span) =>
+                span.category === "tool" &&
+                span.toolCallId === part.toolCallId &&
+                span.stepIndex === stepIndex &&
+                (span.clientRefused === true || span.clientDenial === "refused"),
+              );
               try {
                 await onToolResult({
                   toolCallId: part.toolCallId,
@@ -3241,6 +3266,7 @@ async function emitToolResults(
                   // `result:` UI-hydration extra.
                   rawResult: (part as { result?: unknown }).result,
                   isError: part.output?.type === "error-text" || part.output?.type === "error-json",
+                  ...(refusalSpan && { refusalSpan }),
                   ...(notDispatched && { notDispatched }),
                   stepIndex,
                   promptIndex: traceTurn.promptIndex,
@@ -4780,6 +4806,14 @@ async function processOneStep(ctx: StepContext): Promise<{
           const bucket = deniedByAssistantIdx.get(i) ?? [];
           bucket.push(denial);
           deniedByAssistantIdx.set(i, bucket);
+          traceTurn.turnSpans.push(emulatedAutoDeniedToolSpan({
+            parentId: formatBackendStepSpanId(traceTurn.promptIndex, stepIndex),
+            promptIndex: traceTurn.promptIndex,
+            stepIndex,
+            toolCallId: part.toolCallId,
+            toolName: part.toolName,
+            offsetMs: turnMs(Date.now()),
+          }));
         }
       }
       if (deniedByAssistantIdx.size > 0) {

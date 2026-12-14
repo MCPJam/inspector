@@ -12,6 +12,10 @@
   "access": "public",
   "baseBranch": "main",
   "updateInternalDependencies": "patch",
+  "privatePackages": {
+    "version": true,
+    "tag": false
+  },
   "ignore": [
     "@mcpjam/soundcheck",
     "@mcpjam/mcp",
