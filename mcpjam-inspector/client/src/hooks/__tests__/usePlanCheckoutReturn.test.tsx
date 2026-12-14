@@ -5,7 +5,9 @@ const { toastSuccessMock, toastInfoMock, billing } = vi.hoisted(() => ({
   toastSuccessMock: vi.fn(),
   toastInfoMock: vi.fn(),
   billing: {
-    status: undefined as { plan: string } | undefined,
+    status: undefined as
+      | { plan: string; billingInterval?: string | null }
+      | undefined,
     byOrg: {} as Record<string, { plan: string }>,
   },
 }));
@@ -75,6 +77,40 @@ describe("usePlanCheckoutReturn", () => {
     billing.byOrg.org_a = { plan: "pro" };
     rerender({ organizationId: "org_b" });
     expect(toastSuccessMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for a paid organization's plan to change before confirming", () => {
+    visit("?plan_checkout=success");
+    billing.status = { plan: "pro", billingInterval: "monthly" };
+    const { rerender } = renderHook(() => usePlanCheckoutReturn("org_1"));
+    rerender();
+    expect(toastInfoMock).toHaveBeenCalledTimes(1);
+    expect(toastSuccessMock).not.toHaveBeenCalled();
+
+    billing.status = { plan: "team", billingInterval: "monthly" };
+    rerender();
+    expect(toastSuccessMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("confirms a billing interval change on the same plan", () => {
+    visit("?plan_checkout=success");
+    billing.status = { plan: "pro", billingInterval: "monthly" };
+    const { rerender } = renderHook(() => usePlanCheckoutReturn("org_1"));
+    rerender();
+    expect(toastSuccessMock).not.toHaveBeenCalled();
+
+    billing.status = { plan: "pro", billingInterval: "annual" };
+    rerender();
+    expect(toastSuccessMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the marker to the page outside an organization", () => {
+    window.history.replaceState(null, "", "/upgrade?plan_checkout=success");
+    billing.status = { plan: "pro" };
+    renderHook(() => usePlanCheckoutReturn(null));
+    expect(toastInfoMock).not.toHaveBeenCalled();
+    expect(toastSuccessMock).not.toHaveBeenCalled();
+    expect(window.location.search).toBe("?plan_checkout=success");
   });
 
   it("leaves a limit-wall upgrade to its own confirmation", () => {

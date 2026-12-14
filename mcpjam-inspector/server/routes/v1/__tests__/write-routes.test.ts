@@ -1195,6 +1195,48 @@ describe("v1 write routes", () => {
           });
         });
 
+        it("connects the server ids a public launch left in the snapshot", async () => {
+          // POST /eval-suites with serverIds and no serverNames writes the ids
+          // into environment.servers with no bindings, so the suite has no
+          // saved selection and the run's snapshot carries only those ids.
+          mockHappyCreate();
+          mockConvexQueries({
+            "testSuites:getTestSuiteRun": () => ({
+              ...RUN_DOC,
+              _id: SOURCE_RUN_ID,
+              status: "cancelled",
+              configSnapshot: {
+                environment: { servers: ["kd7echoxxxxxxxxxxxxxxxxxxxxxxxxx"] },
+              },
+            }),
+            "testSuites:getSuiteRunServerSelection": () => ({
+              serverIds: [],
+              serverNames: [],
+              source: "none",
+            }),
+            "hosts:getHost": () => ({ config: { hostStyle: "mcpjam" } }),
+          });
+
+          const res = await request(
+            makeApp(),
+            "POST",
+            "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
+            {
+              suiteId: "suite1xxxxxxxxxxxxxxxxxxxxxxxxxx",
+              resumeFromRunId: SOURCE_RUN_ID,
+            },
+          );
+
+          expect(res.status).toBe(202);
+          expect(prepareEvalRunMock.mock.calls[0][1]).toMatchObject({
+            serverIds: ["kd7echoxxxxxxxxxxxxxxxxxxxxxxxxx"],
+          });
+          expect(convexQueryMock).not.toHaveBeenCalledWith(
+            "testSuites:getSuiteRunServerSelection",
+            expect.anything(),
+          );
+        });
+
         it("plans accounts for only the cases the resume runs", async () => {
           mockHappyCreate();
           mockConvexQueries({
@@ -1236,23 +1278,42 @@ describe("v1 write routes", () => {
           });
         });
 
-        it("returns a keyed retry's run even after its source is deleted", async () => {
-          mockHappyCreate();
+        const KEYED_RUN_ID = "runkeyedxxxxxxxxxxxxxxxxxxxxxxxx";
+        function mockKeyedRetry(
+          suite: Record<string, unknown>,
+          keyedRun: Record<string, unknown>,
+        ): void {
           mockConvexQueries({
-            "testSuites:getTestSuiteRun": () => {
-              throw new Error("Test suite run not found or unauthorized");
+            "testSuites:getTestSuite": () => suite,
+            // The source is gone; the run the key started is still there.
+            "testSuites:getTestSuiteRun": ({ runId }: { runId: string }) => {
+              if (runId !== KEYED_RUN_ID) {
+                throw new Error("Test suite run not found or unauthorized");
+              }
+              return { ...RUN_DOC, _id: KEYED_RUN_ID, ...keyedRun };
             },
             "testSuites:findSuiteRunByIdempotencyKey": () => ({
-              runId: "run1xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              runId: KEYED_RUN_ID,
             }),
             "testSuites:getSuiteRunServerSelection": () => ({
-              serverIds: ["s_alpha"],
-              serverNames: ["alpha"],
+              serverIds: [],
+              serverNames: [],
+              source: "none",
             }),
+            "projectEnvironments:getEnvironment": () => ({
+              environmentId: "env1xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              projectId: "proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              name: "Staging",
+            }),
+            "projectEnvironments:listEnvironments": () => PROJECT_ENVIRONMENTS,
+            "projectEnvironments:resolveEnvironmentForLaunch": () =>
+              RESOLVED_ENVIRONMENT,
             "hosts:getHost": () => ({ config: { hostStyle: "mcpjam" } }),
           });
+        }
 
-          const res = await request(
+        async function postKeyedRetry() {
+          return request(
             makeApp(),
             "POST",
             "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs",
@@ -1262,10 +1323,57 @@ describe("v1 write routes", () => {
               idempotencyKey: "resume-retry-1",
             },
           );
+        }
+
+        it("returns a keyed retry's run on a suite with no saved selection after its source is deleted", async () => {
+          mockHappyCreate();
+          mockKeyedRetry(SUITE_DOC, {
+            status: "running",
+            configSnapshot: {
+              environment: {
+                servers: ["echo"],
+                serverBindings: [
+                  { serverName: "echo", projectServerId: "s_echo" },
+                ],
+              },
+            },
+          });
+
+          const res = await postKeyedRetry();
 
           expect(res.status).toBe(202);
           expect(prepareEvalRunMock.mock.calls[0][1]).toMatchObject({
             resumeFromRunId: SOURCE_RUN_ID,
+            idempotencyKey: "resume-retry-1",
+            serverIds: ["s_echo"],
+          });
+        });
+
+        it("returns a keyed retry's run on a multi-environment suite after its source is deleted", async () => {
+          mockHappyCreate();
+          mockKeyedRetry(
+            {
+              ...SUITE_DOC,
+              environmentIds: [
+                "env1xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+                "env2xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              ],
+            },
+            {
+              status: "running",
+              configSnapshot: {
+                environmentRef: {
+                  environmentId: "env1xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+                },
+              },
+            },
+          );
+
+          const res = await postKeyedRetry();
+
+          expect(res.status).toBe(202);
+          expect(prepareEvalRunMock.mock.calls[0][1]).toMatchObject({
+            environmentId: "env1xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
             idempotencyKey: "resume-retry-1",
           });
         });

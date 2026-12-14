@@ -45,8 +45,6 @@ import {
  */
 import { createHash, randomUUID } from "node:crypto";
 import { Hono } from "hono";
-import type { ConvexHttpClient } from "convex/browser";
-import { makeFunctionReference } from "convex/server";
 import type { Context } from "hono";
 import { z } from "zod";
 import {
@@ -83,10 +81,7 @@ import {
   type RunCompareBaseline,
 } from "./eval-compare-projection.js";
 import { isRequiredRole } from "@mcpjam/sdk/predicates";
-import {
-  parseResumeSelection,
-  type RequestedModelSelection,
-} from "@mcpjam/sdk";
+import { type RequestedModelSelection } from "@mcpjam/sdk";
 import {
   ADVANCED_CONFIG_REASONING_EFFORT_MESSAGE,
   computedModelId,
@@ -185,6 +180,14 @@ import { loadSuiteHostConfig } from "../../services/evals/compat-runtime.js";
 import { rerunPreviewRefusal } from "../../services/evals/rerun-refusal.js";
 import { resumeSourceNotFoundError } from "../../services/evals/resume-refusal.js";
 import {
+  readResumeSource,
+  resumeKeyStartedRunId,
+} from "../../services/evals/resume-source.js";
+import {
+  readRunResumeSelection,
+  resumeTargetFor,
+} from "./eval-resume.js";
+import {
   applyHostConformanceKnobs,
   applyHostParamMirroring,
   conformanceKnobsFromMcpProfile,
@@ -214,9 +217,7 @@ import {
   authorEvalSuite,
   createConvexClients,
   evalLaunchWritesSuite,
-  readResumeSource,
   resolveServerIdsOrThrow,
-  resumeKeyAlreadyStarted,
   type PreparedEvalRun,
   type RunEvalsRequest,
 } from "../shared/evals.js";
@@ -1702,37 +1703,8 @@ export async function fetchSuiteRunServerSelection(
 
 // ── DTO mapping ──────────────────────────────────────────────────────
 
-type RunDoc = Record<string, any>;
+export type RunDoc = Record<string, any>;
 type IterationDoc = Record<string, any>;
-
-const runResumeSelectionQuery = makeFunctionReference<
-  "query",
-  { runId: string },
-  unknown
->("testSuites:getTestSuiteRunResumeSelection");
-
-/**
- * The resume selection of a run the caller has already read, or undefined
- * when there is none or the read fails. It has its own query because it reads
- * every selected case and can exceed Convex's read limit on a huge run, and
- * that failure should omit this field while the run still returns.
- */
-async function readRunResumeSelection(
-  convex: ConvexHttpClient,
-  runId: string,
-): Promise<ReturnType<typeof parseResumeSelection>> {
-  try {
-    return parseResumeSelection(
-      await convex.query(runResumeSelectionQuery, { runId }),
-    );
-  } catch (error) {
-    logger.warn("[v1.evals] run resume selection unavailable", {
-      scope: "v1.evals",
-      detail: redactForLog(error),
-    });
-    return undefined;
-  }
-}
 
 /** A run in the path's project, read with the caller's token. */
 async function readSourceRun(
@@ -1776,103 +1748,6 @@ async function readResumeSourceRun(
   );
   if (String(sourceRun.suiteId) !== suiteId) throw resumeSourceNotFoundError();
   return sourceRun;
-}
-
-/**
- * The servers a run connected, read from its frozen snapshot, or none when the
- * snapshot binds no server ids.
- */
-function snapshotServerSelection(run: RunDoc): {
-  serverIds?: string[];
-  serverNames?: string[];
-} {
-  const bindings = run.configSnapshot?.environment?.serverBindings;
-  const resolved = (Array.isArray(bindings) ? bindings : []).flatMap(
-    (binding: {
-      serverName?: unknown;
-      projectServerId?: unknown;
-      workspaceServerId?: unknown;
-    }) => {
-      const id = binding?.projectServerId ?? binding?.workspaceServerId;
-      return typeof id === "string" && typeof binding.serverName === "string"
-        ? [{ id, name: binding.serverName }]
-        : [];
-    },
-  );
-  return resolved.length > 0
-    ? {
-        serverIds: resolved.map(({ id }) => id),
-        serverNames: resolved.map(({ name }) => name),
-      }
-    : {};
-}
-
-/**
- * The target a resume that names none runs on, picked the way the backend's
- * `resumeTargetOf` picks it: the source run's environment, launched like an
- * ephemeral one when the suite no longer lists it, or the source run's host
- * while it is one of several still attached or the source launch named it.
- * A host run whose host the suite no longer runs on is refused. This route
- * connects the run's servers before the backend sees the launch, so it has to
- * agree. A default-host resume connects the servers the source run connected,
- * which the suite's saved selection may no longer name.
- */
-function resumeTargetFor(
-  suite: SuiteDoc,
-  sourceRun: RunDoc,
-): {
-  environmentId?: string;
-  ephemeralEnvironment?: true;
-  namedHostId?: string;
-  serverIds?: string[];
-  serverNames?: string[];
-} {
-  const environmentId = sourceRun.configSnapshot?.environmentRef?.environmentId;
-  if (environmentId) {
-    return suiteEnvironmentIds(suite).includes(String(environmentId))
-      ? { environmentId: String(environmentId) }
-      : { environmentId: String(environmentId), ephemeralEnvironment: true };
-  }
-  const hostId = sourceRun.namedHostId;
-  const environmentIds = suiteEnvironmentIds(suite);
-  if (!hostId) {
-    // A legacy or default-host run. Ordinary selection would pick an
-    // environment attached since the stop, the same move the host branch
-    // below refuses.
-    if (environmentIds.length > 0) {
-      throw new WebRouteError(
-        400,
-        ErrorCode.VALIDATION_ERROR,
-        `Run ${sourceRun._id} ran on the suite's default host, and this suite now runs on its environments. Detach the suite's environments to resume there, or name environmentId or namedHostId to resume on another target.`,
-        { reason: "RESUME_HOST_UNAVAILABLE", environmentIds },
-      );
-    }
-    return snapshotServerSelection(sourceRun);
-  }
-  const hostIds: string[] = Array.isArray(suite.hostAttachments)
-    ? suite.hostAttachments.map((host: { namedHostId: unknown }) =>
-        String(host.namedHostId),
-      )
-    : [];
-  // With its host detached, or an environment attached since the stop, the
-  // fallback below would launch on another host's or environment's servers.
-  // Refuse before anything is prepared rather than continue the run elsewhere.
-  if (!hostIds.includes(String(hostId)) || environmentIds.length > 0) {
-    throw new WebRouteError(
-      400,
-      ErrorCode.VALIDATION_ERROR,
-      `Run ${sourceRun._id} ran on host ${hostId}, which this suite no longer runs on. Reattach that host (and detach the suite's environments) to resume there, or name environmentId or namedHostId to resume on another target.`,
-      {
-        reason: "RESUME_HOST_UNAVAILABLE",
-        namedHostId: String(hostId),
-        hostIds,
-        environmentIds,
-      },
-    );
-  }
-  return hostIds.length > 1 || sourceRun.namedHostRequested === true
-    ? { namedHostId: String(hostId) }
-    : {};
 }
 
 /**
@@ -2671,7 +2546,7 @@ function toCaseDto(testCase: CaseDoc, vocabulary: EvalVocabulary = 1) {
 
 // ── Suite-detail DTO ─────────────────────────────────────────────────
 
-type SuiteDoc = Record<string, any>;
+export type SuiteDoc = Record<string, any>;
 
 /**
  * Judge slots a suite can store that this API does not write. A PATCH carries
@@ -5059,21 +4934,26 @@ evals.post("/projects/:projectId/eval-runs", async (c) => {
       body.resumeFromRunId,
     ).catch(async (error: unknown) => {
       // The backend returns a keyed retry's run before it reads the source,
-      // so a source deleted since the first launch must not refuse it here.
+      // so a source deleted since the first launch must not refuse it here:
+      // the retry takes the target of the run its key already started.
       if (
-        error instanceof WebRouteError &&
-        error.details?.reason === "RESUME_SOURCE_NOT_FOUND" &&
-        (await resumeKeyAlreadyStarted(
-          createConvexClient(convexAuthToken),
-          body.idempotencyKey,
-          suiteId,
-        ))
+        !(error instanceof WebRouteError) ||
+        error.details?.reason !== "RESUME_SOURCE_NOT_FOUND"
       ) {
-        return undefined;
+        throw error;
       }
-      throw error;
+      const startedRunId = await resumeKeyStartedRunId(
+        createConvexClient(convexAuthToken),
+        body.idempotencyKey,
+        suiteId,
+      );
+      if (!startedRunId) throw error;
+      return readSourceRun(convexAuthToken, projectId, startedRunId);
     });
-    if (sourceRun) Object.assign(body, resumeTargetFor(suite, sourceRun));
+    Object.assign(
+      body,
+      resumeTargetFor(suite, sourceRun, suiteEnvironmentIds(suite)),
+    );
   }
 
   const { suite, environmentId, environmentLaunch, serverIds, serverNames } =
