@@ -421,3 +421,13 @@ describe("strict app launches", () => {
     expect(JSON.stringify(result)).not.toContain("SENTINEL");
   });
 });
+
+it("keeps only bounded App admission failure fields", () => {
+  const properties = { reason: "receipt_expired", phase: "open", status: 400 };
+  const event = "app_admission_failed";
+  const row = rebuildStrictPostHogEvent({ event, properties: { ...properties, message: secret } });
+  expect(row?.properties).toMatchObject(properties);
+  expect(JSON.stringify(row)).not.toContain(secret);
+  expect(rebuildStrictPostHogEvent({ event, properties: { ...properties, reason: secret } })?.properties)
+    .not.toHaveProperty("reason");
+});

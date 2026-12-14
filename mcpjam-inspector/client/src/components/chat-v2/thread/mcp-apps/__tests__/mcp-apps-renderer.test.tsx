@@ -1641,6 +1641,11 @@ describe("MCPAppsRenderer tool input streaming", () => {
                     }}
                     displayMode={mode}
                     onDisplayModeChange={setMode}
+                    fullscreenWidgetId={owner}
+                    onRequestFullscreen={setOwner}
+                    onExitFullscreen={(id) =>
+                      setOwner((current) => (current === id ? null : current))
+                    }
                     appSupportedDisplayModes={modes}
                     minimalMode
                   />
@@ -1795,6 +1800,45 @@ describe("MCPAppsRenderer tool input streaming", () => {
           await Promise.resolve();
         });
       };
+
+      it.each([
+        { modes: ["fullscreen"], inline: false },
+        { modes: ["inline", "fullscreen"], inline: true },
+      ])(
+        "reopens a closed model App from the row's Fullscreen button with $modes",
+        async ({ modes, inline }) => {
+          mockPreferencesState.hostStyle = "chatgpt";
+          mockPlaygroundStoreState.isPlaygroundActive = true;
+          declare({
+            preferredDisplayMode: "fullscreen",
+            availableDisplayModes: modes,
+          });
+          const { container, entered } = mountChat("model", OPENAI_RULES, true);
+          await initialize(modes);
+          const frame = screen.getByTestId("sandboxed-iframe");
+          const requests = vi.mocked(authFetch).mock.calls.length;
+
+          for (let cycle = 0; cycle < 2; cycle++) {
+            expect(entered.current?.label).toBe(baseProps.serverName);
+            act(() => entered.current!.exit());
+            expect(entered.current).toBeNull();
+            expect(placedApp(container)).toBeNull();
+            if (inline) expect(frame).toBeVisible();
+            else expect(frame).not.toBeVisible();
+
+            fireEvent.click(screen.getByRole("button", { name: "Fullscreen" }));
+            expect(placedApp(container)).toContainElement(frame);
+            expect(frame).toBeVisible();
+            expect(entered.current?.label).toBe(baseProps.serverName);
+            expect(
+              screen.queryByRole("button", { name: "Open App" }),
+            ).toBeNull();
+          }
+          expect(sandboxedIframeMountsRef.current).toBe(1);
+          expect(mockBridge.connect).toHaveBeenCalledTimes(1);
+          expect(authFetch).toHaveBeenCalledTimes(requests);
+        },
+      );
 
       it("starts a model App fullscreen when its resource declares both modes", async () => {
         declare({ availableDisplayModes: ["inline", "fullscreen"] });
