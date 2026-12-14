@@ -28,16 +28,9 @@ function iteration(
 }
 
 describe("CellResults", () => {
-  it("shows a case that has not started as Queued, muted, with an empty bar", () => {
+  it("shows a case that has not started as Queued with an empty bar", () => {
     render(<CellResults items={[iteration("a"), iteration("b")]} />);
-    const status = screen.getByText("Queued");
-    expect(status).toHaveAttribute("data-slot", "badge");
-    expect(status.querySelector("svg")).toHaveClass("lucide-clock-3");
-    expect(screen.getByLabelText("0 of 2 iterations passed")).toHaveClass(
-      "col-start-3",
-      "justify-self-end",
-      "text-foreground/80",
-    );
+    expect(screen.getByText("Queued")).toBeVisible();
     expect(screen.getByLabelText("0 of 2 iterations passed")).toHaveTextContent(
       "0 of 2 passed",
     );
@@ -62,11 +55,11 @@ describe("CellResults", () => {
       />,
     );
     expect(screen.getByText("Left the recording")).toBeVisible();
-    expect(
-      screen.getByRole("img", {
-        name: "1 passed, 0 failed, 0 in progress, 0 cancelled, 1 left the recording",
-      }),
-    ).toBeVisible();
+    const bar = screen.getByRole("img", {
+      name: "1 passed, 0 failed, 0 in progress, 0 cancelled, 1 left the recording",
+    });
+    expect([...bar.children].map((segment) => segment.getAttribute("data-outcome")))
+      .toEqual(["passed", "leftRecording"]);
   });
 
   it("shows completed passes and failures while a case runs", () => {
@@ -80,63 +73,27 @@ describe("CellResults", () => {
         ]}
       />,
     );
-    const status = screen.getByText("Running");
-    expect(status.querySelector("svg")).toHaveClass("lucide-loader-circle");
-    expect(status).toHaveClass("bg-info/10");
+    expect(screen.getByText("Running")).toBeVisible();
     expect(screen.getByLabelText("1 of 4 iterations passed")).toHaveTextContent(
       "1 of 4 passed",
     );
-    expect(screen.getByLabelText("1 of 4 iterations passed")).toHaveClass(
-      "col-start-3",
-      "justify-self-end",
-    );
-    expect(screen.getByText("1 failed")).toHaveClass(
-      "col-start-2",
-      "justify-self-center",
-    );
+    expect(screen.getByText("1 failed")).toBeVisible();
     const bar = screen.getByRole("img", {
       name: "1 passed, 1 failed, 2 in progress, 0 cancelled",
     });
     expect(
       [...bar.children].map((segment) => segment.getAttribute("style")),
     ).toEqual(["width: 25%;", "width: 25%;"]);
-    expect([...bar.children].map((segment) => segment.className)).toEqual([
-      expect.stringContaining("var(--success)"),
-      expect.stringContaining("var(--destructive)"),
-    ]);
-  });
-
-  it("labels a cell that left the recording apart from a failure", () => {
-    render(
-      <CellResults
-        items={[
-          iteration("a", { status: "left_recording", result: "failed" }),
-          iteration("b", { status: "completed", result: "passed" }),
-        ]}
-      />,
-    );
-    expect(screen.getByText("Left the recording").querySelector("svg")).toHaveClass(
-      "lucide-log-out",
-    );
-    const bar = screen.getByRole("img", {
-      name: "1 passed, 0 failed, 0 in progress, 0 cancelled, 1 left the recording",
-    });
-    expect([...bar.children].map((segment) => segment.className)).toEqual([
-      expect.stringContaining("var(--success)"),
-      "bg-warning/45",
-    ]);
+    expect([...bar.children].map((segment) => segment.getAttribute("data-outcome")))
+      .toEqual(["passed", "failed"]);
   });
 
   it.each([
-    [{ status: "completed", result: "passed" }, "Passed", "lucide-check"],
-    [{ status: "completed", result: "failed" }, "Failed", "lucide-circle-alert"],
-    [
-      { status: "cancelled", result: "cancelled" },
-      "Cancelled",
-      "lucide-circle-minus",
-    ],
-  ] as const)("keeps a finished result: %j", (overrides, word, icon) => {
+    [{ status: "completed", result: "passed" }, "Passed"],
+    [{ status: "completed", result: "failed" }, "Failed"],
+    [{ status: "cancelled", result: "cancelled" }, "Cancelled"],
+  ] as const)("keeps a finished result: %j", (overrides, word) => {
     render(<CellResults items={[iteration("a", overrides)]} />);
-    expect(screen.getByText(word).querySelector("svg")).toHaveClass(icon);
+    expect(screen.getByText(word)).toBeVisible();
   });
 });

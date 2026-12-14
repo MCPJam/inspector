@@ -45,6 +45,7 @@ export function CellResults({ items }: { items: EvalIteration[] }) {
             counts[outcome] > 0 && (
               <span
                 key={outcome}
+                data-outcome={outcome}
                 aria-hidden="true"
                 className={fill}
                 style={{
