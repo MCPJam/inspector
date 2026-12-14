@@ -14,6 +14,7 @@ import {
   SelectValue,
 } from "@mcpjam/design-system/select";
 import { copyToClipboard } from "@/lib/clipboard";
+import { cn } from "@/lib/utils";
 import type {
   FindingOption,
   FindingProblem,
@@ -133,7 +134,29 @@ export function CopyOptionPrompt({
         ) : (
           <Copy className="size-3.5" />
         )}
-        {status === "copied" ? "Copied" : optionPromptLabel(option)}
+        {/* Both labels share one grid cell so the button keeps its width:
+            a shrinking button fires mouseleave under a still pointer, which
+            would reset "Copied" before it is seen. */}
+        <span className="grid">
+          <span
+            aria-hidden={status === "copied"}
+            className={cn(
+              "col-start-1 row-start-1",
+              status === "copied" && "invisible",
+            )}
+          >
+            {optionPromptLabel(option)}
+          </span>
+          <span
+            aria-hidden={status !== "copied"}
+            className={cn(
+              "col-start-1 row-start-1",
+              status !== "copied" && "invisible",
+            )}
+          >
+            Copied
+          </span>
+        </span>
       </Button>
       {status === "unavailable" ? (
         <>

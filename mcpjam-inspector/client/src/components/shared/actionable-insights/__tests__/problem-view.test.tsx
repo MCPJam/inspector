@@ -3,7 +3,13 @@
  * recommended option, and details whose scope, verification and copied prompt
  * all follow the option the reader selects.
  */
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { UnifiedFindingsPanel } from "../unified-findings-panel";
@@ -529,6 +535,33 @@ describe("problem details", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "clipboard is unavailable",
     );
+  });
+
+  it("renders both copy labels so the button keeps its width", async () => {
+    const user = userEvent.setup();
+    render(<ProblemDetailsContent problem={problem()} />);
+    const button = screen.getByTestId("problem-copy-prompt");
+    const idle = within(button).getByText("Copy experiment prompt");
+    const copied = within(button).getByText("Copied");
+    expect(copied).toHaveAttribute("aria-hidden", "true");
+    expect(button).toHaveAccessibleName("Copy experiment prompt");
+    await user.click(button);
+    await waitFor(() => expect(button).toHaveAccessibleName("Copied"));
+    expect(idle).toHaveAttribute("aria-hidden", "true");
+    expect(within(button).getByText("Copy experiment prompt")).toBe(idle);
+  });
+
+  it.each([
+    ["mouseLeave", fireEvent.mouseLeave],
+    ["blur", fireEvent.blur],
+  ])("returns to the idle label on %s after copying", async (_, leave) => {
+    const user = userEvent.setup();
+    render(<ProblemDetailsContent problem={problem()} />);
+    const button = screen.getByTestId("problem-copy-prompt");
+    await user.click(button);
+    await waitFor(() => expect(button).toHaveAccessibleName("Copied"));
+    leave(button);
+    expect(button).toHaveAccessibleName("Copy experiment prompt");
   });
 
   it("also exposes the prompt when copying from the panel header fails", async () => {
