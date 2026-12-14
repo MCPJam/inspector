@@ -170,6 +170,7 @@ export type GoalJudgeRunOverride = {
     /** The judge's selection for this run (effort included). */
     judgeSelection?: ModelSelection;
     threshold?: number;
+    role?: "advisory";
   };
 };
 

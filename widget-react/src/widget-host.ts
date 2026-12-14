@@ -775,6 +775,8 @@ export type ListResourcesResult = {
  * HOSTED_MODE / web-managed guard before calling the raw api.
  */
 export interface WidgetHostServices {
+  showRecoveryToast?: (message: string, retry: () => void) => () => void;
+  reportRecovery?: (outcome: "attempt" | "approved" | "denied" | "timeout" | "retry" | "unavailable") => void;
   prepareSandboxView?: (request: PrepareSandboxViewRequest, signal?: AbortSignal) => Promise<PreparedSandboxView>;
   releaseSandboxView?: (request: ReleaseSandboxViewRequest) => Promise<void>;
   /** Host-admitted plugin navigation, never arbitrary external navigation. */

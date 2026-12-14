@@ -36,6 +36,7 @@ import { findPrecreatedIterationByCase } from "./precreated-iteration.js";
 import { retrySuiteStartOnConflict } from "./suite-start-retry.js";
 import { rerunRefusalError } from "./rerun-refusal.js";
 import { resumeRefusalError } from "./resume-refusal.js";
+import { mockSignInRefusalError } from "./mock-sign-in-refusal.js";
 import { platformFeeRefusalError } from "./platform-fee-refusal.js";
 import { localHarnessCapabilities, runnerCapabilities } from "./runner-capabilities.js";
 import type { RunCiMetadata, RunLauncher } from "../../utils/launch-context.js";
@@ -1094,7 +1095,12 @@ export const startSuiteRunWithRecorder = async ({
     if (resumeRefusal) {
       throw resumeRefusal;
     }
-    throw codeEvaluatorRunRefusalError(error) ?? error;
+    // A mock whose sign-in the person must fix: which one, and what to fix.
+    throw (
+      mockSignInRefusalError(error) ??
+      codeEvaluatorRunRefusalError(error) ??
+      error
+    );
   }
 
   const runId = response?.runId as string;

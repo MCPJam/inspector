@@ -22,6 +22,7 @@ export const MCP_APPS_CHECK_IDS = [
   "ui-resource-mime-type-valid",
   "ui-resource-contents-valid",
   "ui-resource-meta-valid",
+  "ui-tool-result-content-present",
 ] as const;
 
 /** Saved selections can still name the retired presence check. */
@@ -92,7 +93,23 @@ export type MCPAppsConformanceConfig = MCPServerConfig & {
    */
   __suppressTelemetry?: boolean;
   checkIds?: (typeof MCP_APPS_SELECTABLE_CHECK_IDS)[number][];
+  /**
+   * Tools the operator says are safe to call. A check that needs a real
+   * `tools/call` result calls them; without this no tool is ever called.
+   */
+  fixtures?: MCPAppsConformanceFixtures;
 };
+
+/** @see {@link MCPAppsConformanceConfig.fixtures} */
+export interface MCPAppsConformanceFixtures {
+  /** `tools/call` targets the operator declares safe to execute. */
+  toolCalls?: MCPAppsToolCallFixture[];
+}
+
+export interface MCPAppsToolCallFixture {
+  toolName: string;
+  arguments?: Record<string, unknown>;
+}
 
 export type MCPAppsConformanceSuiteDefaults = Partial<
   Omit<MCPAppsConformanceConfig, keyof MCPServerConfig>
@@ -110,6 +127,8 @@ export interface NormalizedMCPAppsConformanceConfig {
   target: string;
   timeout: number;
   checkIds?: MCPAppsCheckId[];
+  /** Always present, so a check reads `fixtures.toolCalls` directly. */
+  fixtures: Required<MCPAppsConformanceFixtures>;
 }
 
 export interface MCPAppsResourceReadOutcome {
@@ -146,6 +165,13 @@ export interface MCPAppsConformanceResult {
   /** Advice the run checked and found nothing to change. Absent when none. */
   passedAdvice?: MCPAppsPassedAdvice[];
   summary: string;
+  /**
+   * Present only when an unscored check (`UNSCORED_MCP_APPS_CHECK_IDS`) ran:
+   * the ids this run reports but does not score. Named like the protocol and
+   * Tasks stamp so the score, the report and the Inspector read all three the
+   * same way.
+   */
+  profile?: { pendingCheckIds: string[] };
   durationMs: number;
   categorySummary: Record<
     MCPAppsCheckCategory,
