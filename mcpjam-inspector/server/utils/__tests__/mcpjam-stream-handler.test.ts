@@ -926,12 +926,12 @@ describe("mcpjam-stream-handler", () => {
         : new Response(body, { status: 400 }),
     );
     await handleMCPJamFreeChatModel({
-      messages: [{ role: "user", content: "hello" }] as any,
+      messages: [{ role: "user", content: "hello" }],
       modelId: "google/test",
       provider: "google",
       systemPrompt: "",
       tools: {},
-      mcpClientManager: { getAllToolsMetadata: vi.fn().mockReturnValue({}) } as any,
+      mcpClientManager: new MCPClientManager(),
     });
     await lastExecution;
     expect(vi.mocked(captureToolNameRejection).mock.calls).toEqual([[{
