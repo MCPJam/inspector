@@ -150,6 +150,14 @@ export interface StepExecutionState {
    * later checks are absent; surfaced as "Skipped" in the step UI.
    */
   skippedSteps: SkippedStep[];
+  /**
+   * The step whose engine call, follow-up turn or saved approval failed and
+   * halted the run.
+   * Kept on the step, not only as the iteration error, so the persisted step
+   * rows show which step failed and why instead of an `ok` row followed by
+   * skipped ones.
+   */
+  failedStep?: FailedEngineStep;
   /** Accumulated usage across `prompt` steps. */
   usage: UsageSummary;
   /**
@@ -163,6 +171,15 @@ export interface StepExecutionState {
   connectionKeys?: ReadonlyMap<string, string>;
   /** The decisions channel so far (live); absent where the runner can't see it. */
   clientDecisionLog?: ClientDecisionLog;
+}
+
+/** A step whose engine call, follow-up turn or saved approval failed and halted the run. */
+export interface FailedEngineStep {
+  stepId: string;
+  stepIndex: number;
+  error: string;
+  source?: "model" | "setup";
+  code?: string;
 }
 
 /** A step that fail-fast skipped (an earlier step failed). */
@@ -551,6 +568,22 @@ async function runAssertStep(
   });
 }
 
+function recordFailedStep(
+  state: StepExecutionState,
+  step: TestStep,
+  stepIndex: number,
+  error: string,
+  outcome: Pick<StepEngineOutcome, "errorSource" | "errorCode"> = {},
+): void {
+  state.failedStep = {
+    stepId: step.id,
+    stepIndex,
+    error,
+    ...(outcome.errorSource ? { source: outcome.errorSource } : {}),
+    ...(outcome.errorCode ? { code: outcome.errorCode } : {}),
+  };
+}
+
 /** Record `steps[fromIndex…]` as fail-fast-skipped (an earlier step failed). */
 function recordSkippedSteps(
   state: StepExecutionState,
@@ -707,6 +740,9 @@ async function runSteps(
     );
     if (!failed) return undefined;
     emitStatus(sIdx, "fail");
+    if (!failed.cancelled && failed.iterationError) {
+      recordFailedStep(state, steps[sIdx]!, sIdx, failed.iterationError, failed);
+    }
     recordSkippedSteps(
       state,
       steps,
@@ -769,6 +805,13 @@ async function runSteps(
         return { state, cancelled: true, setupFailure: false };
       if (outcome.iterationError) {
         emitStatus(stepIndex, "fail");
+        recordFailedStep(
+          state,
+          step,
+          stepIndex,
+          outcome.iterationError,
+          outcome,
+        );
         recordSkippedSteps(
           state,
           steps,
@@ -811,6 +854,7 @@ async function runSteps(
           if (isAborted?.()) return { state, cancelled: true, setupFailure: false };
           const iterationError = `Could not present the saved approval for "${step.toolName}".`;
           emitStatus(stepIndex, "fail");
+          recordFailedStep(state, step, stepIndex, iterationError);
           recordSkippedSteps(state, steps, stepIndex + 1, iterationError);
           emitSkipped(stepIndex + 1);
           return { state, iterationError, setupFailure: false };
@@ -823,6 +867,7 @@ async function runSteps(
         )) {
           const iterationError = `Cannot replay a denial for "${step.toolName}" because the selected server does not declare it.`;
           emitStatus(stepIndex, "fail");
+          recordFailedStep(state, step, stepIndex, iterationError);
           recordSkippedSteps(state, steps, stepIndex + 1, iterationError);
           emitSkipped(stepIndex + 1);
           return { state, iterationError, setupFailure: false };
@@ -863,6 +908,13 @@ async function runSteps(
         return { state, cancelled: true, setupFailure: false };
       if (outcome.iterationError) {
         emitStatus(stepIndex, "fail");
+        recordFailedStep(
+          state,
+          step,
+          stepIndex,
+          outcome.iterationError,
+          outcome,
+        );
         recordSkippedSteps(
           state,
           steps,
@@ -968,7 +1020,9 @@ async function runSteps(
       recordSkippedSteps(state, steps, stepIndex + 1, `agent step failed (step ${stepIndex}): ${failure}`);
       emitSkipped(stepIndex + 1);
       if (agent.modelError) {
-        return { state, iterationError: `The agent step's model call failed: ${failure}`, errorSource: "model", setupFailure: false, ...(agent.errorInfra && { errorInfra: agent.errorInfra }) };
+        const iterationError = `The agent step's model call failed: ${failure}`;
+        recordFailedStep(state, step, stepIndex, iterationError, { errorSource: "model" });
+        return { state, iterationError, errorSource: "model", setupFailure: false, ...(agent.errorInfra && { errorInfra: agent.errorInfra }) };
       }
       // Fail closed: an instruction nobody carried out never reads as passed.
       state.interactionFailures.push({ stepId: step.id, stepIndex, toolName: step.toolName ?? "agent step", reason: failure });
