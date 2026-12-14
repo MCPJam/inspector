@@ -1856,7 +1856,8 @@ export async function runSyntheticHostSession(
         getSignal: () => turnDeadline?.signal,
         isAborted: () => turnDeadline?.signal.aborted ?? true,
         onFollowUp: async (text) => {
-          if (failedTurn) return { failed: true, aborted: false };
+          if (preapprovedToolsForServer) await Promise.allSettled(pendingWidgetCalls);
+          if (failedTurn || refusedAppTool) return { failed: true, aborted: false };
 
           messageHistory = [...messageHistory, recordInput(text, "mcp_app")];
           lastTranscript.push({ role: "user", content: text });
@@ -1942,6 +1943,7 @@ export async function runSyntheticHostSession(
               lastPersistedTurnTraceReceipt = outcome.turnTraceReceipt;
             }
           }
+          if (refusedAppTool) return { failed: true, aborted: false };
           recursiveFollowUpAdmission = true;
           try {
             internalComputerScreenshotToolCallIds.clear();
@@ -1960,7 +1962,7 @@ export async function runSyntheticHostSession(
             content: extractAssistantText(messageHistory),
           });
           return {
-            failed: failedTurn !== undefined,
+            failed: failedTurn !== undefined || refusedAppTool !== undefined,
             aborted: turnDeadline!.signal.aborted,
           };
         },

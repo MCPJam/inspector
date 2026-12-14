@@ -823,6 +823,46 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     expect(adapter.nextPersonaTurn).toHaveBeenCalledOnce();
   });
 
+  it("keeps an App refusal on the originating turn and drops its queued follow-up", async () => {
+    const browser = buildFakeBrowserContext({ computerUse: true });
+    createBrowserSessionContextMock.mockReturnValue(browser);
+    const manager = new MCPClientManager();
+    vi.spyOn(manager, "listTools").mockResolvedValue({
+      tools: [{ name: "submit", inputSchema: { type: "object" } }],
+    });
+    const dispatch = vi.spyOn(manager, "executeTool");
+    browser.drainFollowUps.mockImplementationOnce(async () => {
+      const params = createBrowserSessionContextMock.mock.calls[0]![0];
+      void params.callWidgetTool("server-1", "submit", {});
+      return ["The App queued this after trying to submit"];
+    });
+    const adapter: SyntheticHostSessionAdapter = baseAdapter({
+      runtime: { harness: "claude-code" },
+    });
+    adapter.preapprovedMcpTools = [{ serverId: "server-1", toolName: "open_app" }];
+    adapter.managerFactory = async () => ({
+      manager,
+      connectedServerIds: ["server-1"],
+      connectedServerNames: ["Fixture"],
+      dispose: async () => {},
+    });
+
+    await expect(runSyntheticHostSession(adapter)).resolves.toMatchObject({
+      outcome: "failed",
+      errorReason: "client_approval_required",
+    });
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(runAssistantTurnMock).toHaveBeenCalledOnce();
+    expect(persistChatSessionToConvexMock).toHaveBeenCalledWith(expect.objectContaining({
+      turnTrace: expect.objectContaining({
+        turnId: TURN_TRACE.turnId,
+        spans: expect.arrayContaining([
+          expect.objectContaining({ toolName: "submit", serverId: "server-1", clientDenial: "refused" }),
+        ]),
+      }),
+    }));
+  });
+
   it("keeps the session going after an ordinary tool error", async () => {
     createBrowserSessionContextMock.mockReturnValue(buildFakeBrowserContext({ computerUse: false }));
     runAssistantTurnMock.mockImplementation(async (opts: any) => ({
