@@ -1088,12 +1088,15 @@ export function OrganizationBillingSection({
     : undefined;
 
   // Upgrades are bought on /upgrade; renewal-time changes and per-seat plans
-  // (set up by support there) keep this page's confirmation.
+  // (set up by support there) keep this page's confirmation. So does buying
+  // over a staff plan: only that confirmation says the staff plan and its
+  // unused credits end.
   const opensUpgradePage = (
     plan: "pro" | "team",
     targetBillingInterval: BillingInterval,
   ) =>
     upgradePageEnabled &&
+    !staffPlanCheckout &&
     planCatalog?.plans[plan]?.billingModel !== "per_seat" &&
     (billingStatus?.source !== "subscription" ||
       isInstantUpgrade(
