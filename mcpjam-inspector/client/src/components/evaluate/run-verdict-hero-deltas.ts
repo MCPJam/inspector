@@ -469,7 +469,8 @@ export function previousHeroIterations({
     const run = previousRuns.get(id);
     if (run) return !wanted || wanted.has(iterationPairingKey(run, iteration));
     return (
-      !launch && id === previousRunId &&
+      !launch &&
+      id === previousRunId &&
       (!wanted || wanted.has(iterationTargetKey(iteration) ?? CLIENT_DEFAULT_TARGET))
     );
   });

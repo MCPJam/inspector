@@ -154,15 +154,11 @@ export function SingleRunContent({
   }, [allIterations, previousLaunch]);
 
   const pairings = useMemo(() => {
-    const targets = describeRunTargets(
-      run,
-      iterations,
-      run.configSnapshot?.tests ?? [],
-      hostNamesById,
-    );
+    const tests = run.configSnapshot?.tests ?? [];
+    const targets = describeRunTargets(run, iterations, tests, hostNamesById);
     return buildHeroPairings({
       targets: labelRunTargets(targets),
-      previousLaunch: previousLaunch.length > 0 ? previousLaunch : null,
+      previousLaunch,
       previousIterations,
     });
   }, [run, iterations, hostNamesById, previousLaunch, previousIterations]);

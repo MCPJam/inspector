@@ -1,13 +1,6 @@
 import { Badge } from "@mcpjam/design-system/badge";
 import { cn } from "@mcpjam/design-system/cn";
-import {
-  Check,
-  CircleAlert,
-  CircleMinus,
-  Clock3,
-  LoaderCircle,
-  LogOut,
-} from "lucide-react";
+import { Check, CircleAlert, CircleMinus, Clock3, LoaderCircle, LogOut } from "lucide-react";
 import { outcomeLabel } from "./outcome";
 
 const neutral = "border-border bg-muted/40";
@@ -33,12 +26,7 @@ const appearance: Record<string, typeof inactive> = {
   },
 };
 
-type RunOutcomeBadgeProps = {
-  result: string;
-  size?: "compact" | "header";
-};
-
-export function RunOutcomeBadge({ result, size }: RunOutcomeBadgeProps) {
+export function RunOutcomeBadge({ result, size }: { result: string; size?: "header" }) {
   const { icon: Icon, tone } = appearance[result] ?? inactive;
   return (
     <Badge

@@ -212,12 +212,7 @@ export function buildRunResultsMatrix<TRun extends EvalSuiteRunListItem>({
       if (!cases.has(key))
         cases.set(key, { key, title: test.title, testCaseId: test.testCaseId });
     }
-    const descriptors = describeRunTargets(
-      targetRun,
-      targetIterations,
-      snapshotTests,
-      hostNamesById,
-    );
+    const descriptors = describeRunTargets(targetRun, targetIterations, snapshotTests, hostNamesById);
     return descriptors.map((target) => ({
       ...target,
       counts: resultCounts(target.iterations),
