@@ -23,9 +23,10 @@ describe("public model-visibility evidence", () => {
   );
 
   it("keeps reply evidence and direct versus code captures distinct", () => {
-    for (const id of ["chatgpt", "claude", "copilot"]) {
+    for (const id of ["chatgpt", "claude", "github-copilot"]) {
       expect(catalog.hostsById[id].modelVisibility?.map((run) => run.evidence)).toEqual(["reply"]);
     }
+    expect(catalog.hostsById.copilot.modelVisibility).toBeUndefined();
     expect(catalog.hostsById.codex.modelVisibility?.map((run) => run.path)).toEqual(["direct", "code-full-value"]);
     expect(catalog.piModelVisibility?.map((run) => run.path)).toEqual(["direct", "code-full-value"]);
   });
