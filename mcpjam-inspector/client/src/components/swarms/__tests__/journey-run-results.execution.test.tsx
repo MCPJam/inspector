@@ -93,6 +93,7 @@ const execution = {
 
 describe("swarm session execution provenance", () => {
   beforeEach(() => {
+    viewer.mockClear();
     sessionHost.mockReturnValue({
       status: "ready",
       snapshot: { hostStyle: "claude" },
@@ -120,5 +121,16 @@ describe("swarm session execution provenance", () => {
     expect(
       screen.queryByTestId("swarm-live-pane-execution-provenance"),
     ).not.toBeInTheDocument();
+  });
+
+  it("enables internal screenshot filtering in Persona-run Chat", () => {
+    render(<SwarmLiveStreamPane {...props} />);
+
+    expect(viewer).toHaveBeenCalledWith(
+      expect.objectContaining({
+        forcedViewMode: "chat",
+        hideInternalScreenshotCalls: true,
+      }),
+    );
   });
 });

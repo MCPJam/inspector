@@ -19,6 +19,7 @@ describe("missing conformance inputs", () => {
     "logProbe",
     "inputRequiredProbe",
     "toolCallProbe",
+    "promptSelection",
     "login",
   ])(
     "recognizes a structured %s gap in raw and saved checks",
@@ -53,6 +54,12 @@ describe("missing conformance inputs", () => {
     expect(
       missingInputMessage({ ...skipped, details: needsSetupDetails("login") })
     ).toBe("This server needs a login. Log in, then run again.");
+    expect(
+      missingInputMessage({
+        ...skipped,
+        details: needsSetupDetails("promptSelection"),
+      })
+    ).toBe("Select a prompt for this check, then run again.");
   });
 
   it("recognizes an older Tasks report and replaces its raw diagnostic", () => {

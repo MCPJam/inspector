@@ -1,8 +1,10 @@
+import { activationOpen } from "../../services/plugin-host/activation-replacement.js";
 import { pluginRuntimeProfile } from "@/shared/plugin-runtime-profile";
 import { pluginOperationRequest, pluginOperationAuthorization } from "../../../shared/plugin-operation-authorization.js";
 import { sandboxSourceReceipt } from "../../services/sandbox-view-source.js";
 import { preparePluginOperation, bindPluginOperation, cancelPluginOperation, receiptOnlyPorts, rootPluginOperation } from "../../services/plugin-host/operation-authorization.js";
-import { discoveryIcons, openOwnedLocalFile } from "../../services/plugin-host/open-local-file.js";
+import { discoverAppEntrypoints, discoveryIcons } from "../../services/plugin-host/discover-entrypoints.js";
+import { openOwnedLocalFile } from "../../services/plugin-host/open-local-file.js";
 import { fileReadResponse, readFileWriteBody } from "../../services/plugin-host/file-transfer.js";
 import { PLUGIN_FILE_MAX_BYTES, PLUGIN_FILE_MEDIA_TYPE } from "../../../shared/plugin-file-transfer.js";
 import { pluginModelAppRoutes } from "./plugin-model-apps.js";
@@ -114,9 +116,7 @@ import {
   resolvePluginActivation,
 } from "../../services/plugin-host/activation.js";
 import {
-  entrypointIssues,
   hiddenEntrypointDiagnostics,
-  quickActionsShown,
 } from "../../../shared/plugin-entry-checks.js";
 import {
   pluginBindingDigest,
@@ -439,58 +439,12 @@ instances.post("/discover", (c) =>
     const runtime = createPluginRequestRuntime(c, admission, bearer, body);
     try {
       const catalog = await runtime.catalog(c.req.raw.signal);
-      const icons = discoveryIcons(
-        catalog.manager?.getInitializationInfo?.(body.serverId)?.serverVersion
-          ?.icons,
+      const { entries, hidden, serverIcons } = discoverAppEntrypoints(
+        catalog.tools,
+        catalog.behavior,
+        (kind) => catalog.extensions?.capabilities[PLUGIN_ENTRYPOINT_EXTENSIONS[kind]] !== false,
+        catalog.manager?.getInitializationInfo?.(body.serverId)?.serverVersion?.icons,
       );
-      // Launchers exist only for extensions this client has turned on.
-      const allowed = (kind: keyof typeof PLUGIN_ENTRYPOINT_EXTENSIONS) =>
-        catalog.extensions?.capabilities[PLUGIN_ENTRYPOINT_EXTENSIONS[kind]] !==
-        false;
-      // The client's entry-point rules: some tools aren't listed, and a
-      // listed one may be flagged as refused on open.
-      const hidden: string[] = [];
-      const entries = catalog.tools.flatMap((tool) => {
-        const kinds = pluginEntrypointKinds(tool).filter(
-          (kind) => (kind === "thread" || kind === "global") && allowed(kind),
-        );
-        if (!kinds.length) return [];
-        try {
-          pluginResourceUri(tool._meta);
-        } catch {
-          return [];
-        }
-        const issues = entrypointIssues(tool, catalog.behavior);
-        if (issues.hidden) {
-          hidden.push(tool.name);
-          return [];
-        }
-        const action = quickActionsShown(catalog.behavior)
-          ? pluginQuickAction(tool)
-          : undefined;
-        const toolIcons = icons.toolIcons(
-          (tool as { icons?: unknown }).icons,
-        );
-        return [
-          ...kinds.map((kind) => ({
-            toolName: tool.name,
-            title: pluginEntrypointTitle(tool),
-            kind,
-            ...(issues.unopenable ? { unopenable: issues.unopenable } : {}),
-            ...(toolIcons.length ? { toolIcons } : {}),
-          })),
-          ...(action && allowed("quick-action")
-            ? [
-                {
-                  toolName: tool.name,
-                  title: action.title,
-                  kind: "quick-action" as const,
-                  ...(toolIcons.length ? { toolIcons } : {}),
-                },
-              ]
-            : []),
-        ];
-      });
       // Whether this server offers @ mention search, so the composer need
       // not probe every server for a mention tool.
       const mention =
@@ -512,7 +466,7 @@ instances.post("/discover", (c) =>
       return c.json({
         entries,
         ...(diagnostics.length ? { diagnostics } : {}),
-        ...(icons.serverIcons.length ? { serverIcons: icons.serverIcons } : {}),
+        ...(serverIcons.length ? { serverIcons } : {}),
         ...(pluginId ? { pluginId } : {}),
         mentions: mention.tool
           ? {
@@ -1000,7 +954,7 @@ export function pluginAppToolsMetadata(
 }
 
 instances.post("/activation/open", (c) =>
-  route(c, async () => {
+  route(c, activationOpen(async (attempt) => {
     const body = openSchema.parse(await c.req.json());
     const { admission, bearer, actor } = await admitted(c, body);
     const runtime = createPluginRequestRuntime(c, admission, bearer, body);
@@ -1134,6 +1088,8 @@ instances.post("/activation/open", (c) =>
         Buffer.byteLength(widgetContent.html) > PLUGIN_APP_UI_MAX_BYTES
       )
         throw new PluginInvocationError("INSTANCE_UI_UNAVAILABLE");
+      if (attempt.mode === "replace")
+        await runtime.verifyCurrent(c.req.raw.signal);
       const opened = await pluginInstances.openActivationPersistent(
         actor,
         {
@@ -1161,6 +1117,8 @@ instances.post("/activation/open", (c) =>
           },
         },
         c.req.raw.signal,
+        undefined,
+        attempt,
       );
       const toolsMetadata = pluginAppToolsMetadata(catalog.tools);
       // Final fence: ONE batched read proves the actor is still admitted and
@@ -1194,6 +1152,7 @@ instances.post("/activation/open", (c) =>
             }
           : {}),
 
+        ...(opened.replacedInstanceId ? { replacedInstanceId: opened.replacedInstanceId } : {}),
         instanceToken: opened.token,
         instanceId: opened.instance.owner.instanceId,
         generation: opened.instance.owner.generation,
@@ -1262,7 +1221,7 @@ instances.post("/activation/open", (c) =>
     } finally {
       await runtime.release();
     }
-  }),
+  })),
 );
 
 async function invoke(

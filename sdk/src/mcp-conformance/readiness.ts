@@ -31,6 +31,11 @@ import {
   legacyInitialize,
 } from "./legacy-handshake.js";
 import {
+  SERVER_INFO_META_KEY,
+  isWellFormedIdentity,
+  readServerIdentityStamp,
+} from "./server-identity.js";
+import {
   DEFAULT_LEGACY_PROTOCOL_VERSION,
   jsonRpcError,
   jsonRpcResult,
@@ -124,7 +129,7 @@ export function splitReadinessOutcomes(
 }
 
 /** Whether the run asked for this advice: all of it, unless `readinessIds` narrows it. */
-function adviceSelected(
+export function adviceSelected(
   config: { readinessIds?: readonly MCPReadinessId[] },
   id: MCPReadinessId
 ): boolean {
@@ -487,69 +492,63 @@ async function sessionTerminationAdvice(
  * advisory, so a probe that throws contributes nothing and never fails a run.
  */
 /**
- * SEP-2243 makes `MCP-Protocol-Version` REQUIRED on every POST and lists a
- * missing standard header among the conditions a server "**MUST** reject …
- * with `400 Bad Request`". It is nonetheless ADVICE and not a check, because
- * the same section grants an explicit escape hatch:
+ * What the Server Identity advice says about one `server/discover` result.
  *
- *   "A server that supports clients implementing protocol versions earlier
- *    than 2025-06-18 … MAY treat a request that omits the header as protocol
- *    version 2025-03-26. A server that does not support such clients MUST
- *    reject a request without the header."
- *
- * Nothing on the wire says which kind of server this is, so a check that
- * demanded rejection would fail conforming legacy-tolerant servers — including
- * the official server SDK, which answers such a request normally. That is
- * exactly the over-strict false positive this program exists to remove, so the
- * observation is reported and never scored.
- *
- * The sibling `modern-missing-method-header-rejected` IS a check: `Mcp-Method`
- * has no carve-out, and the reference implementation rejects without it.
+ * `undefined` when it has nothing to say: an identity that is there but
+ * malformed is a defect Server Discover fails, so advising on it as well
+ * would report one thing twice.
  */
-async function protocolVersionHeaderAdvice(
+export function serverIdentityOutcome(
+  payload: Record<string, unknown>
+): MCPReadinessOutcome | undefined {
+  const identity = readServerIdentityStamp(payload);
+  if (identity === undefined) {
+    return warning(
+      "readiness-server-identity",
+      "SHOULD",
+      `The server did not say who it is: its server/discover result has no ${SERVER_INFO_META_KEY} in _meta. The spec says servers SHOULD include it in every result's _meta, unless configured not to, so a client can show and log which server answered`,
+      { metaKey: SERVER_INFO_META_KEY }
+    );
+  }
+  return isWellFormedIdentity(identity)
+    ? passed("readiness-server-identity", "SHOULD")
+    : undefined;
+}
+
+/**
+ * "Servers SHOULD include [`io.modelcontextprotocol/serverInfo`] in every
+ * result's `_meta`, unless specifically configured not to do so"
+ * (2026-07-28 basic/index.mdx:397-403). One result is read, the
+ * `server/discover` one: it is read-only, and it is the first thing a client
+ * sees of the server.
+ */
+async function serverIdentityAdvice(
   ctx: RawHttpCheckContext
 ): Promise<MCPReadinessOutcome | undefined> {
   if (ctx.config.era !== "modern") {
-    // The header does not exist before 2026-07-28; advising about its absence
-    // on a 2025 wire would invent a requirement.
+    // The 2025 revisions name the server in `InitializeResult.serverInfo`,
+    // which is required there. Nothing to advise.
     return undefined;
   }
-
   const version = ctx.config.protocolVersion ?? "2026-07-28";
-  const result = await rawRequest(ctx, {
-    // Deliberately NO `MCP-Protocol-Version`, everything else well-formed —
-    // `server/discover` is read-only, so a server that processes it anyway has
-    // executed nothing.
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json, text/event-stream",
-      "Mcp-Method": "server/discover",
-    },
-    body: modernRequestBody({
-      id: 9401,
-      method: "server/discover",
-      protocolVersion: version,
-    }),
-    timeoutMs: Math.min(ctx.config.checkTimeout, 5_000),
-  });
-
-  if (result.status === 400) {
-    // Rejected with the 400 Bad Request SEP-2243 names: the strict reading,
-    // and unobjectionable.
-    return passed("readiness-protocol-version-header-required", "SHOULD");
-  }
-  if (result.status >= 400 || jsonRpcError(result)) {
-    // Some other failure (auth, upstream, an unrelated JSON-RPC error) says
-    // nothing about the missing header either way.
-    return undefined;
-  }
-
-  return informational(
-    "readiness-protocol-version-header-required",
-    "SHOULD",
-    `The server answered a POST carrying no MCP-Protocol-Version header with HTTP ${result.status} and no error. SEP-2243 makes the header REQUIRED on every POST; tolerating its absence is permitted only for servers that still support pre-2025-06-18 clients, and it denies intermediaries the routing signal the header exists to provide`,
-    { status: result.status }
-  );
+  // The runner already asked on a raw-only pin; otherwise ask once here.
+  const result =
+    ctx.discover ??
+    (await rawRequest(ctx, {
+      headers: modernHeaders({
+        protocolVersion: version,
+        method: "server/discover",
+      }),
+      body: modernRequestBody({
+        id: 9402,
+        method: "server/discover",
+        protocolVersion: version,
+      }),
+      timeoutMs: Math.min(ctx.config.checkTimeout, 5_000),
+    }));
+  const payload = jsonRpcResult(result);
+  // No result to read (auth, an error, a refused pin) says nothing either way.
+  return payload === undefined ? undefined : serverIdentityOutcome(payload);
 }
 
 /** The `inputSchema` `toolName` declares in a `tools/list` read right now. */
@@ -683,10 +682,7 @@ export async function collectRawAdvice(
     [MCPReadinessId, () => Promise<MCPReadinessOutcome | undefined>]
   > = [
     ["readiness-session-termination", () => sessionTerminationAdvice(ctx)],
-    [
-      "readiness-protocol-version-header-required",
-      () => protocolVersionHeaderAdvice(ctx),
-    ],
+    ["readiness-server-identity", () => serverIdentityAdvice(ctx)],
     ["readiness-log-level-filtering", () => logLevelFilteringAdvice(ctx)],
   ];
   // An advice left out never sends its probe, not just its result.

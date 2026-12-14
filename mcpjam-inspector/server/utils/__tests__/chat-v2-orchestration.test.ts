@@ -63,6 +63,10 @@ function mockManager(
     getAllToolsMetadata: vi.fn().mockReturnValue({}),
     listServers: vi.fn().mockReturnValue([]),
     hasServer: vi.fn().mockReturnValue(true),
+    getInitializationInfo: vi.fn().mockReturnValue(undefined),
+    // The turn asks each server for its log records, so a running tool call can show them.
+    setPerRequestLogLevel: vi.fn(),
+    onLogMessage: vi.fn(),
   } as any;
 }
 

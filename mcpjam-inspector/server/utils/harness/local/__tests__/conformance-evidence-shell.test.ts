@@ -14,11 +14,14 @@ describe("conformance evidence shell arguments", () => {
       if (!script) throw new Error(`Missing evidence step for ${job}`);
       const output = execFileSync("/bin/bash", ["-c", 'node() { printf "%s\\n" "$@"; };\n' + script.replace(/\$\{\{ matrix.platform_key \}\}/g, "darwin-arm64")], {
         encoding: "utf8",
-        env: { ...process.env, PACK_VERSION: version, CONFORMANCE_ROOT: "/fixture with spaces", HARNESS: "copilot-cli", TARGET: "darwin-arm64" },
+        env: { ...process.env, PACK_VERSION: version, CONFORMANCE_ROOT: "/fixture with spaces", HARNESS: "copilot-cli", TARGET: "darwin-arm64", START_RETRIES: "1" },
       }).trim().split("\n");
       expect(output).toContain("/fixture with spaces/evidence");
       expect(output.includes("--published")).toBe(Boolean(version));
       if (version) expect(output).toContain("/fixture with spaces/published-conformance-input.json");
+      // Only the runtime legs retry a harness that never started.
+      if (job === "runtime-scenarios") expect(output.slice(output.indexOf("--start-retries"))).toEqual(["--start-retries", "1"]);
+      else expect(output).not.toContain("--start-retries");
     });
   }
 });

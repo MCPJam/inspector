@@ -5,14 +5,16 @@ import { resolveHostedChatSetup } from "./resolve-hosted-chat-setup.js";
 import { buildHostConnectionPins } from "../host-connection-pins.js";
 import { WEB_STREAM_TIMEOUT_MS } from "../../config.js";
 import {
+  isLocalHarnessVenue,
   localHarnessIdOf,
   shouldUseLocalHarness,
 } from "../../utils/harness/local/run-resources.js";
 import {
   ensureLocalHarnessTarget,
   LocalAutoApproveConsentRequiredError,
+  LocalFolderConsentRevokedError,
+  localFolderConsentWasRevoked,
 } from "../../utils/harness/local/readiness.js";
-import { DEFAULT_LOCAL_HARNESS_ID } from "../../utils/harness/local/runtimes/index.js";
 import { harnessDisplayName } from "@/shared/harness-model-support";
 import type { LocalHarnessExecutionTarget } from "../../utils/harness/local/local-turn.js";
 import { readWebConversationState } from "../../routes/web/web-conversation-state.js";
@@ -81,6 +83,7 @@ import { resolveTurnSkills, turnRuntime } from "../environments/turn-skills.js";
 import { resolveExecutionContext } from "../../utils/host-execution-context.js";
 import { HOSTED_APP_HANDLERS, qualifyHarnessHostCapabilities } from "../../../shared/harness-host-capabilities.js";
 import { resolveTurnBuiltInToolIds } from "../../utils/built-in-tools/built-in-tool-policy.js";
+import { organizationFeatureAvailability } from "../../utils/feature-report.js";
 import { logger } from "../../utils/logger.js";
 import { listLocalRuntimeSkills } from "../../utils/skill-tools.js";
 import { readLocalBrowserSetting } from "../../utils/computers/local-browser-settings.js";
@@ -365,13 +368,23 @@ export async function resolveManagedTurnSetup(args: {
     workspaceToolsBarred,
     requestedToolApproval: requireToolApproval,
     loadProjectAccess: async () =>
-      authorized?.projectAccess ??
-      ((await createConvexClient(await getConvexBearerForRequest(c)).query(
-        "projects:getProjectCapabilities" as never,
-        { projectId: hostedBody.projectId } as never,
-      )) as {
-        projectRole?: string | null;
-      } | null),
+      authorized?.projectAccess
+        ? {
+            ...authorized.projectAccess,
+            organizationId: authorized.organizationId ?? null,
+          }
+        : ((await createConvexClient(await getConvexBearerForRequest(c)).query(
+            "projects:getProjectCapabilities" as never,
+            { projectId: hostedBody.projectId } as never,
+          )) as {
+            projectRole?: string | null;
+            organizationId?: string | null;
+          } | null),
+    loadOrganizationFeatures: async (organizationId) =>
+      organizationFeatureAvailability(
+        createConvexClient(await getConvexBearerForRequest(c)),
+        organizationId,
+      ),
   });
   if (builtInToolPolicy.dropped.length > 0) {
     getRequestLogger(c, "routes.web.chat-v2").event(
@@ -524,18 +537,17 @@ export async function resolveManagedTurnSetup(args: {
     ? withoutStructuredContentRule(resolvedExecution.hostPolicy.modelVisibleMcpToolResults)
     : resolvedExecution.hostPolicy.modelVisibleMcpToolResults;
   let harnessExecutionTarget: LocalHarnessExecutionTarget | undefined;
+  const localHarnessId = localHarnessIdOf(resolvedExecution.harness);
+  const attendedLocalHarness = localHarnessId && !c.get("guestId") && turnMode === "interactive" ? localHarnessId : null;
   if (
+    attendedLocalHarness &&
     (await shouldUseLocalHarness(
       resolvedExecution.harness,
       bearerToken,
       hostedBody.projectId,
-    )) &&
-    !c.get("guestId") &&
-    turnMode === "interactive"
+    ))
   ) {
-    const localHarnessId =
-      localHarnessIdOf(resolvedExecution.harness) ?? DEFAULT_LOCAL_HARNESS_ID;
-    const localHarnessName = harnessDisplayName(localHarnessId);
+    const localHarnessName = harnessDisplayName(attendedLocalHarness);
     if (!hostedBody.projectId)
       return {
         response: c.json(
@@ -549,7 +561,7 @@ export async function resolveManagedTurnSetup(args: {
           bearer: bearerToken,
           projectId: hostedBody.projectId,
           scope: "attended",
-          harnessId: localHarnessId,
+          harnessId: attendedLocalHarness,
           requireToolApproval,
           reuseCredentials: true,
         })
@@ -566,12 +578,18 @@ export async function resolveManagedTurnSetup(args: {
             ...(error instanceof LocalAutoApproveConsentRequiredError
               ? { status: error.status }
               : {}),
+            ...(error instanceof LocalFolderConsentRevokedError ? { code: error.code } : {}),
           },
           409,
         ),
       };
     }
   } else {
+    if (attendedLocalHarness && hostedBody.projectId && bearerToken && isLocalHarnessVenue(attendedLocalHarness) &&
+        await localFolderConsentWasRevoked(bearerToken, hostedBody.projectId, attendedLocalHarness)) {
+      const error = new LocalFolderConsentRevokedError();
+      return { response: c.json({ error: error.message, code: error.code }, 409) };
+    }
     const parsed = parseHarnessExecutionTarget({
       body: body as {
         harnessTarget?: RawHarnessTargetInput;

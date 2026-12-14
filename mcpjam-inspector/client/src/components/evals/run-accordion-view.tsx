@@ -8,6 +8,7 @@ import {
   AvatarImage,
 } from "@mcpjam/design-system/avatar";
 import { getInitials } from "@/lib/utils";
+import { iterationDurationMs } from "@/shared/eval-iteration-times";
 import {
   Tooltip,
   TooltipContent,
@@ -40,7 +41,8 @@ interface RunTestCase {
     | "cancelled"
     | "timed_out"
     | "setup_failed"
-    | "skipped";
+    | "skipped"
+    | "left_recording";
   duration: number;
   model?: string;
 }
@@ -97,10 +99,7 @@ export function RunAccordionView({
         testCaseId: iter.testCaseId ?? "",
         title: iter.testCaseSnapshot?.title || "Untitled test",
         result: computeIterationResult(iter),
-        duration:
-          iter.startedAt && iter.updatedAt
-            ? iter.updatedAt - iter.startedAt
-            : 0,
+        duration: iterationDurationMs(iter) ?? 0,
         model: iter.testCaseSnapshot?.model,
       }));
       // Sort: failed first, then passed, then pending
@@ -114,6 +113,7 @@ export function RunAccordionView({
           // passes but below real failures, which are what needs triage.
           setup_failed: 2,
           skipped: 2,
+          left_recording: 2,
           passed: 3,
         };
         return (order[a.result] ?? 4) - (order[b.result] ?? 4);

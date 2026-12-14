@@ -15,6 +15,7 @@
 import { randomUUID } from "node:crypto";
 import { logger } from "../logger.js";
 import {
+  keepRpcEnvelope,
   probeSerializedSize,
   truncateRpcPayload,
   type TruncatedRpcPayload,
@@ -86,7 +87,11 @@ export function isRpcLogSinkConfigured(): boolean {
 function capMessage(message: unknown): unknown {
   try {
     if (probeSerializedSize(message, MESSAGE_CAP_BYTES).exceeded) {
-      return truncateRpcPayload(message, MESSAGE_CAP_BYTES);
+      return keepRpcEnvelope(
+        message,
+        truncateRpcPayload(message, MESSAGE_CAP_BYTES),
+        MESSAGE_CAP_BYTES
+      );
     }
     return message;
   } catch {

@@ -48,33 +48,39 @@ vi.mock("@ai-sdk/harness/agent", () => ({
   collectHarnessAgentToolApprovalContinuations: vi.fn(() => []),
 }));
 
-vi.mock("../../../utils/harness/registry.js", () => ({
-  buildBrokerDummyAuth: vi.fn(() => ({
-    anthropic: {
-      apiKey: "",
-      authToken: "mcpjam-broker-dummy",
-      baseUrl: "https://broker.example",
-    },
-  })),
-  getHarnessAdapter: vi.fn(() => ({
-    id: "codex",
-    displayName: "Codex",
-    defaultPermissionMode: "allow-all",
-    supportsSkills: false,
-    supportsNativeToolApproval: false,
-    supportsHostExecutedToolApproval: false,
-    supportsMcpToolApproval: false,
-    // The delivery mode under test: no `.mcp.json`, so MCPJam builds the
-    // model-facing MCP tools itself instead of consuming `tools`.
-    mcpDelivery: "mcpjam",
-    supportsModel: vi.fn(() => true),
-    // The dispatch reads the evidence-table verdict; this mock's model is one
-    // the (mocked) runtime runs.
-    modelSupport: vi.fn(() => ({ status: "supported", reason: "test" })),
-    createHarness: vi.fn(() => ({ harnessId: "codex" })),
-    parseToolName: vi.fn((toolName: string) => ({ toolName })),
-  })),
-}));
+vi.mock("../../../utils/harness/registry.js", async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import("../../../utils/harness/registry.js")
+  >();
+  return {
+    ...actual,
+    buildBrokerDummyAuth: vi.fn(() => ({
+      anthropic: {
+        apiKey: "",
+        authToken: "mcpjam-broker-dummy",
+        baseUrl: "https://broker.example",
+      },
+    })),
+    getHarnessAdapter: vi.fn(() => ({
+      id: "codex",
+      displayName: "Codex",
+      defaultPermissionMode: "allow-all",
+      supportsSkills: false,
+      supportsNativeToolApproval: false,
+      supportsHostExecutedToolApproval: false,
+      supportsMcpToolApproval: false,
+      // The delivery mode under test: no `.mcp.json`, so MCPJam builds the
+      // model-facing MCP tools itself instead of consuming `tools`.
+      mcpDelivery: "mcpjam",
+      supportsModel: vi.fn(() => true),
+      // The dispatch reads the evidence-table verdict; this mock's model is one
+      // the (mocked) runtime runs.
+      modelSupport: vi.fn(() => ({ status: "supported", reason: "test" })),
+      createHarness: vi.fn(() => ({ harnessId: "codex" })),
+      parseToolName: vi.fn((toolName: string) => ({ toolName })),
+    })),
+  };
+});
 
 vi.mock("../../../utils/harness/resolve-sandbox.js", () => ({
   resolveHarnessSandbox: vi.fn(async () => ({
@@ -189,6 +195,9 @@ function baseParams(
     isAborted: () => false,
     extractToolCalls: () => [],
     projectId: "project-1",
+    evalIterationId: "iteration-1",
+    evalExecutionAttemptId: "attempt-1",
+    evalHostConfigId: "host-config-1",
     harnessSandboxBinding: {
       sandboxRowId: "row-1",
       sandboxId: "sbx-1",

@@ -9,12 +9,50 @@ import {
   CONFORMANCE_CHECKER_VERSION,
   type ConformanceProfile,
 } from "../src/conformance-profile.js";
-import { computeConformanceScore } from "../src/conformance-score.js";
+import { computeConformanceScore, scoreFromOAuthResult } from "../src/conformance-score.js";
+import { toConformanceReport } from "../src/conformance-reporting.js";
+import { deriveOAuthRunOutcome } from "../src/oauth-conformance/runner.js";
+import {
+  CONFORMANCE_CHECK_METADATA,
+  type ConformanceResult,
+} from "../src/oauth-conformance/types.js";
 import { MCP_CHECK_IDS } from "../src/mcp-conformance/types.js";
 import { MCP_TASKS_CHECK_IDS } from "../src/tasks-conformance/types.js";
 import type { OutcomeCheckLike } from "../src/conformance-outcome.js";
 
 const PROFILE = conformanceProfile("mcp-protocol");
+
+it.each(
+  Object.keys(CONFORMANCE_CHECK_METADATA) as (keyof typeof CONFORMANCE_CHECK_METADATA)[],
+)("scores a failed %s by default and respects explicit exclusions", (checkId) => {
+  const evidence = { title: "", summary: "", durationMs: 0, logs: [], httpAttempts: [] };
+  const steps: ConformanceResult["steps"] = [
+    { ...evidence, step: "request_without_token", status: "passed" },
+    { ...evidence, step: checkId, status: "failed" },
+  ];
+  const verdict = deriveOAuthRunOutcome({ steps, flowComplete: true });
+  const result: ConformanceResult = {
+    ...evidence,
+    ...verdict,
+    passed: verdict.outcome === "passed",
+    serverUrl: "https://mcp.example.com",
+    protocolVersion: "2025-11-25",
+    registrationStrategy: "preregistered",
+    steps,
+  };
+  const counts = { score: 50, failed: 1, passed: 1, pending: 0, outcome: "failed" };
+  expect(verdict.outcome).toBe("failed");
+  expect(scoreFromOAuthResult(result)).toMatchObject(counts);
+  const report = toConformanceReport(result);
+  expect(report.outcome).toBe("failed");
+  expect(report.score).toMatchObject(counts);
+  expect(report.groups[0]?.cases[1]?.pending).toBeUndefined();
+
+  const excluded = toConformanceReport(result, { oauthUnscoredCheckIds: [checkId] });
+  expect(excluded.outcome).toBe("passed");
+  expect(excluded.score).toMatchObject({ score: 100, failed: 0, passed: 1, pending: 1 });
+  expect(excluded.groups[0]?.cases[1]?.pending).toBe(true);
+});
 
 function passed(id: string): OutcomeCheckLike {
   return { id, status: "passed" };
@@ -32,13 +70,64 @@ describe("conformance profile manifest", () => {
     expect(unknown).toEqual([]);
   });
 
-  it("scores exactly the 43 checks of v2026-11-25.1", () => {
-    // The pre-gap-program pool of 36, less Multiple POST Streams, plus the
-    // eight gap-program checks the revision states as requirements. Adding a check without a profile bump
-    // keeps this green (the check lands pending, which is the intent);
-    // silently PROMOTING one moves the count and fails.
-    expect(PROFILE.version).toBe("2026-11-25.1");
-    expect(PROFILE.scored).toHaveLength(43);
+  it("scores exactly the 67 checks of v2026-12-10.1", () => {
+    // v2026-12-03.1 promotes the S005 logging capability declaration check;
+    // v2026-12-03.2 the S007 declared list answered check; v2026-12-04.1 the
+    // S041 known result types check; v2026-12-04.2 the embedded prompt
+    // resource URI check; v2026-12-04.3 the embedded prompt resource MIME
+    // type check; v2026-12-04.4 the embedded prompt resource text-or-blob
+    // check; v2026-12-06.1 the RFC 3986 resource URI scheme check;
+    // v2026-12-06.2 the listed resource URI check; v2026-12-06.3 the S132
+    // input request kinds check; v2026-12-06.4 the Audit-29 prompt image
+    // Base64 check; v2026-12-06.5 the Audit-30 prompt image MIME type check;
+    // v2026-12-06.6 the Audit-31 prompt audio Base64 check; v2026-12-06.7 the
+    // Audit-32 prompt audio MIME type check; v2026-12-06.8 the S231 error
+    // response id check; v2026-12-06.9 the S126 missing Mcp-Param header check;
+    // v2026-12-06.10 the S147 input required only on supported requests check;
+    // v2026-12-06.11 the S494 stream notifications belong to the request check.
+    // v2026-12-07.1 the S304 progress values increase check.
+    // v2026-12-07.2 the Audit-4 metadata key prefix format check.
+    // v2026-12-07.3 the Audit-5 metadata prefix label check.
+    // v2026-12-08.1 the Audit-7 metadata key name check.
+    // v2026-12-08.2 the S500 input request keys are unique check.
+    // v2026-12-08.3 the S123 Mcp-Param header mismatch check.
+    // v2026-12-08.4 the S120 Base64 Mcp-Param header check.
+    // v2026-12-08.5 the S048 missing MCP-Protocol-Version header check.
+    // v2026-12-09.1 the S128 missing Mcp-Name header error code check.
+    // v2026-12-10.1 the S124 mismatched Mcp-Param header check.
+    expect(PROFILE.version).toBe("2026-12-10.1");
+    expect(PROFILE.scored).toHaveLength(67);
+    expect(PROFILE.scored).toContain("modern-param-header-mismatch-rejected");
+    expect(PROFILE.scored).toContain("modern-param-header-mismatch");
+    expect(PROFILE.scored).toContain("modern-param-header-base64-decoded");
+    expect(PROFILE.scored).toContain("modern-missing-version-header-rejected");
+    expect(PROFILE.scored).toContain("modern-missing-name-header-error-code");
+    expect(PROFILE.scored).toContain("progress-values-increase");
+    expect(PROFILE.scored).toContain("meta-key-prefix-format");
+    expect(PROFILE.scored).toContain("meta-key-prefix-label-edges");
+    expect(PROFILE.scored).toContain("meta-key-name-edges");
+    expect(PROFILE.scored).toContain(
+      "modern-stream-notifications-relate-to-request"
+    );
+    expect(PROFILE.scored).toContain("modern-input-request-keys-unique");
+    expect(PROFILE.scored).toContain("prompt-audio-mime-type-valid");
+    expect(PROFILE.scored).toContain("prompt-audio-data-base64");
+    expect(PROFILE.scored).toContain("error-response-echoes-request-id");
+    expect(PROFILE.scored).toContain("modern-param-header-missing-rejected");
+    expect(PROFILE.scored).toContain(
+      "modern-input-required-only-on-mrtr-methods"
+    );
+    expect(PROFILE.scored).toContain("modern-input-requests-known-kinds");
+    expect(PROFILE.scored).toContain("prompt-image-data-base64");
+    expect(PROFILE.scored).toContain("prompt-image-mime-type-valid");
+    expect(PROFILE.scored).toContain("logging-capability-declared");
+    expect(PROFILE.scored).toContain("modern-declared-list-answered");
+    expect(PROFILE.scored).toContain("modern-result-type-known");
+    expect(PROFILE.scored).toContain("prompt-embedded-resource-uri-valid");
+    expect(PROFILE.scored).toContain("prompt-embedded-resource-mime-type");
+    expect(PROFILE.scored).toContain("prompt-embedded-resource-text-or-blob");
+    expect(PROFILE.scored).toContain("resource-uri-valid");
+    expect(PROFILE.scored).toContain("resource-custom-uri-scheme-rfc3986");
   });
 
   it("no longer scores the check that graded a client rule", () => {
@@ -50,10 +139,26 @@ describe("conformance profile manifest", () => {
   });
 
   it("states exactly which shipped checks it leaves unscored", () => {
-    // The reviewable record. Every id here ran against real servers and
-    // reported a real verdict this profile version chose not to grade yet;
-    // promoting one is a version bump, and this list is where that shows up.
-    expect([...unscoredCheckIds(PROFILE)].sort()).toEqual([]);
+    // New checks stay pending until a deliberate profile version promotes them.
+    expect([...unscoredCheckIds(PROFILE)].sort()).toEqual([
+      "completions-capability-declared",
+      "late-cancellation-tolerated",
+      "messages-utf8-encoded",
+      "meta-key-prefix-label-chars",
+      "modern-missing-client-capabilities-rejected",
+      "modern-missing-envelope-status-400",
+      "modern-missing-meta-rejected",
+      "modern-missing-name-header-status",
+      "modern-missing-protocol-version-rejected",
+      "modern-no-requests-on-listen-stream",
+      "modern-no-server-requests-on-stream",
+      "modern-param-header-not-expected-when-absent",
+      "modern-server-requests-use-mrtr",
+      "notification-refusal-http-error",
+      "progress-only-while-in-progress",
+      "progress-token-from-active-request",
+      "protocol-version-header-invalid-rejected",
+    ]);
   });
 
   it("has no duplicate entries", () => {
@@ -87,6 +192,18 @@ describe("conformance profile manifest", () => {
 
 describe("the mcp-tasks profile", () => {
   const TASKS = conformanceProfile("mcp-tasks");
+  // Shipped Tasks checks this profile does not score: they stay pending until
+  // a profile version promotes them.
+  const PENDING_TASKS_CHECKS: string[] = [
+    "tasks-created-task-readable",
+    "tasks-get-status-valid",
+    "tasks-input-request-key-not-reused",
+    "tasks-input-request-key-one-request",
+    "tasks-input-request-keys-unique",
+    "tasks-input-requests-complete",
+    "tasks-listen-no-progress-or-log",
+    "tasks-partial-update-keeps-unanswered",
+  ];
 
   it("is a separate profile, not a section of mcp-protocol", () => {
     // The design decision this encodes: folding tasks into the protocol
@@ -106,7 +223,7 @@ describe("the mcp-tasks profile", () => {
   });
 
   it("states exactly which shipped tasks checks it leaves unscored", () => {
-    expect([...unscoredCheckIds(TASKS)].sort()).toEqual([]);
+    expect([...unscoredCheckIds(TASKS)].sort()).toEqual(PENDING_TASKS_CHECKS);
   });
 
   it("scores the integer TTL check from v2026-10-31.1", () => {
@@ -120,11 +237,15 @@ describe("the mcp-tasks profile", () => {
     expect(TASKS.scored).toContain("tasks-update-ack-shape");
   });
 
-  it("scores every shipped tasks check from v2026-11-01.2", () => {
+  it("scores every other shipped tasks check from v2026-11-01.2", () => {
     // Each of the last four states a MUST: -32602 for an unknown id on
     // tasks/get, the per-status payload, the empty cancel ack, and
     // data.requiredCapabilities on -32021.
-    expect([...TASKS.scored].sort()).toEqual([...MCP_TASKS_CHECK_IDS].sort());
+    expect([...TASKS.scored].sort()).toEqual(
+      MCP_TASKS_CHECK_IDS.filter(
+        (id) => !PENDING_TASKS_CHECKS.includes(id),
+      ).sort(),
+    );
   });
 
   it("bumps to v2026-11-26.1 and scores 12 checks without the two client checks", () => {

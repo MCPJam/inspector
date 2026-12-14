@@ -21,6 +21,7 @@ import { useClientConfigStore } from "@/stores/client-config-store";
 import { useHostContextStore } from "@/stores/client-context-store";
 import { authFetch } from "@/lib/session-token";
 import { readCliSignInReturnPath } from "@/lib/cli-signin-return-path";
+import { useAutoOAuthAuthorizationStore } from "@/lib/oauth/auto-oauth-escalation";
 import { injectHostedServerMapping } from "@/lib/apis/web/context";
 import {
   captureOAuthCallbackFromUrl,
@@ -290,7 +291,6 @@ function renderUseServerState(
     hasSignedInUser?: boolean;
     isAuthenticated?: boolean;
     isUserReady?: boolean;
-    useLocalFallback?: boolean;
     activeOrganizationId?: string;
     restoreActiveOrganizationId?: (organizationId: string) => void;
     effectiveProjects?: AppState["projects"];
@@ -317,7 +317,6 @@ function renderUseServerState(
       oauthProjectIds: new Set(["project-1", "project_pinned"]),
       isAuthLoading: false,
       isLoadingProjects: false,
-      useLocalFallback: options?.useLocalFallback ?? true,
       activeOrganizationId: options?.activeOrganizationId,
       restoreActiveOrganizationId: options?.restoreActiveOrganizationId,
       effectiveProjects: options?.effectiveProjects ?? appState.projects,
@@ -388,7 +387,7 @@ it("uses hydrated servers when a child requests readiness in its first effect", 
     const state = useServerState({
       appState, dispatch: vi.fn(), isLoading: false, isAuthenticated: false,
       hasSignedInUser: false, currentUserId: null, oauthProjectIds: new Set<string>(),
-      isAuthLoading: false, isLoadingProjects: false, useLocalFallback: true,
+      isAuthLoading: false, isLoadingProjects: false,
       effectiveProjects: appState.projects, effectiveActiveProjectId: "default",
       logger: createTestLogger(),
     });
@@ -425,7 +424,6 @@ describe("ensureHostedServerIdsForNames (hosted harness preflight)", () => {
     const { result } = renderUseServerState(vi.fn(), appState, {
       isAuthenticated: true,
       hasSignedInUser: true,
-      useLocalFallback: false,
     });
 
     let resolved: Array<{ serverName: string; serverId: string }> = [];
@@ -449,7 +447,6 @@ describe("ensureHostedServerIdsForNames (hosted harness preflight)", () => {
     const { result } = renderUseServerState(vi.fn(), appState, {
       isAuthenticated: true,
       hasSignedInUser: true,
-      useLocalFallback: false,
     });
 
     await expect(
@@ -503,7 +500,6 @@ describe("useServerState CLI config import", () => {
         hasSignedInUser: true,
         isAuthLoading: false,
         isLoadingProjects: false,
-        useLocalFallback: false,
         effectiveProjects: appState.projects,
         effectiveActiveProjectId: "proj_cloud",
         activeProjectServersFlat: [],
@@ -529,7 +525,6 @@ describe("useServerState CLI config import", () => {
     renderUseServerState(vi.fn(), createCloudCliAppState(), {
       isAuthenticated: true,
       hasSignedInUser: false,
-      useLocalFallback: false,
       effectiveProjects: createCloudCliAppState().projects,
       effectiveActiveProjectId: "proj_cloud",
       activeProjectServersFlat: [],
@@ -576,7 +571,6 @@ describe("useServerState CLI config import", () => {
           hasSignedInUser: props.hasSignedInUser,
           isAuthLoading: false,
           isLoadingProjects: false,
-          useLocalFallback: false,
           effectiveProjects: appState.projects,
           effectiveActiveProjectId: "proj_cloud",
           activeProjectServersFlat: [],
@@ -660,7 +654,6 @@ describe("useServerState CLI config import", () => {
         hasSignedInUser: true,
         isAuthLoading: false,
         isLoadingProjects: false,
-        useLocalFallback: false,
         effectiveProjects: appState.projects,
         effectiveActiveProjectId: "proj_cloud",
         activeProjectServersFlat: [],
@@ -775,7 +768,6 @@ describe("useServerState CLI config import", () => {
             hasSignedInUser: true,
             isAuthLoading: false,
             isLoadingProjects: false,
-            useLocalFallback: false,
             effectiveProjects: appState.projects,
             effectiveActiveProjectId: "proj_cloud",
             activeProjectServersFlat: snapshotHasTwin ? [siblingRow] : [],
@@ -852,7 +844,6 @@ describe("useServerState CLI config import", () => {
         hasSignedInUser: true,
         isAuthLoading: false,
         isLoadingProjects: false,
-        useLocalFallback: false,
         effectiveProjects: appState.projects,
         effectiveActiveProjectId: "proj_cloud",
         activeProjectServersFlat: [],
@@ -916,7 +907,6 @@ describe("useServerState CLI config import", () => {
         hasSignedInUser: true,
         isAuthLoading: false,
         isLoadingProjects: false,
-        useLocalFallback: false,
         effectiveProjects: appState.projects,
         effectiveActiveProjectId: "proj_cloud",
         activeProjectServersFlat: [],
@@ -980,7 +970,6 @@ describe("useServerState CLI config import", () => {
         hasSignedInUser: true,
         isAuthLoading: false,
         isLoadingProjects: false,
-        useLocalFallback: false,
         effectiveProjects: appState.projects,
         effectiveActiveProjectId: "proj_cloud",
         activeProjectServersFlat: [],
@@ -1041,7 +1030,6 @@ describe("useServerState CLI config import", () => {
         hasSignedInUser: true,
         isAuthLoading: false,
         isLoadingProjects: false,
-        useLocalFallback: false,
         effectiveProjects: appState.projects,
         effectiveActiveProjectId: "proj_cloud",
         activeProjectServersFlat: [],
@@ -1118,7 +1106,6 @@ describe("useServerState CLI config import", () => {
         hasSignedInUser: true,
         isAuthLoading: false,
         isLoadingProjects: false,
-        useLocalFallback: false,
         effectiveProjects: appState.projects,
         effectiveActiveProjectId: "proj_cloud",
         activeProjectServersFlat: [],
@@ -1170,7 +1157,6 @@ describe("useServerState CLI config import", () => {
         hasSignedInUser: true,
         isAuthLoading: false,
         isLoadingProjects: false,
-        useLocalFallback: false,
         effectiveProjects: appState.projects,
         effectiveActiveProjectId: "proj_cloud",
         activeProjectServersFlat: [
@@ -1330,7 +1316,6 @@ describe("useServerState effective server projection", () => {
     const { result } = renderUseServerState(dispatch, appState, {
       isAuthenticated: true,
       hasSignedInUser: true,
-      useLocalFallback: false,
       effectiveProjects: appState.projects,
       effectiveActiveProjectId: "default",
       activeProjectServersFlat: [{ _id: "srv_1", name: "persisted-server" }],
@@ -1399,7 +1384,6 @@ describe("useServerState effective server projection", () => {
     const { result } = renderUseServerState(dispatch, appState, {
       isAuthenticated: true,
       hasSignedInUser: true,
-      useLocalFallback: false,
       effectiveProjects: appState.projects,
       effectiveActiveProjectId: "default",
       activeProjectServersFlat: [{ _id: "srv_1", name: "test-bad-url" }],
@@ -1449,7 +1433,6 @@ describe("useServerState effective server projection", () => {
     const { result } = renderUseServerState(dispatch, appState, {
       isAuthenticated: true,
       hasSignedInUser: true,
-      useLocalFallback: false,
       effectiveProjects: appState.projects,
       effectiveActiveProjectId: "default",
       activeProjectServersFlat: [{ _id: "srv_1", name: "test-bad-url" }],
@@ -1498,7 +1481,6 @@ describe("useServerState effective server projection", () => {
     const { result } = renderUseServerState(dispatch, appState, {
       isAuthenticated: true,
       hasSignedInUser: true,
-      useLocalFallback: false,
       effectiveProjects: appState.projects,
       effectiveActiveProjectId: "default",
       activeProjectServersFlat: [
@@ -2621,7 +2603,6 @@ describe("useServerState OAuth callback failures", () => {
       isAuthenticated: true,
       hasSignedInUser: true,
       isUserReady: true,
-      useLocalFallback: false,
       activeOrganizationId: "org_fallback",
       restoreActiveOrganizationId,
       effectiveProjects: appState.projects,
@@ -2704,7 +2685,6 @@ describe("useServerState OAuth callback failures", () => {
       isAuthenticated: true,
       hasSignedInUser: true,
       isUserReady: true,
-      useLocalFallback: false,
       activeOrganizationId: "org_fallback",
       effectiveProjects: appState.projects,
       effectiveActiveProjectId: "project_ambient",
@@ -2768,7 +2748,6 @@ describe("useServerState OAuth callback failures", () => {
       isAuthenticated: true,
       hasSignedInUser: true,
       isUserReady: true,
-      useLocalFallback: false,
       activeOrganizationId: "org_fallback",
       restoreActiveOrganizationId,
       effectiveProjects: appState.projects,
@@ -3033,7 +3012,6 @@ describe("useServerState OAuth callback failures", () => {
     const dispatch = vi.fn();
     const { result } = renderUseServerState(dispatch, createAppState(), {
       isAuthenticated: true,
-      useLocalFallback: false,
     });
 
     await act(async () => {
@@ -3064,7 +3042,6 @@ describe("useServerState OAuth callback failures", () => {
     const dispatch = vi.fn();
     const { result } = renderUseServerState(dispatch, appState, {
       isAuthenticated: true,
-      useLocalFallback: false,
       effectiveProjects: appState.projects,
     });
 
@@ -3096,7 +3073,6 @@ describe("useServerState OAuth callback failures", () => {
     const { result } = renderUseServerState(dispatch, appState, {
       isAuthenticated: true,
       hasSignedInUser: true,
-      useLocalFallback: false,
       effectiveProjects: appState.projects,
       effectiveActiveProjectId: "proj_cloud",
       activeProjectServersFlat: [],
@@ -3140,7 +3116,6 @@ describe("useServerState OAuth callback failures", () => {
     const { result } = renderUseServerState(dispatch, appState, {
       isAuthenticated: true,
       hasSignedInUser: true,
-      useLocalFallback: false,
       effectiveProjects: appState.projects,
       effectiveActiveProjectId: "proj_cloud",
       activeProjectServersFlat: [],
@@ -3191,7 +3166,6 @@ describe("useServerState OAuth callback failures", () => {
       return renderUseServerState(vi.fn(), appState, {
         isAuthenticated: true,
         hasSignedInUser: true,
-        useLocalFallback: false,
         effectiveProjects: appState.projects,
         effectiveActiveProjectId: "proj_cloud",
         activeProjectServersFlat: [],
@@ -3887,6 +3861,33 @@ describe("useServerState OAuth callback failures", () => {
     );
   });
 
+  it("stops Connect when a saved secret has no project binding", async () => {
+    testConnectionMock.mockResolvedValueOnce({
+      success: false,
+      error: "Requires OAuth authentication",
+    });
+    const dispatch = vi.fn();
+    const { result } = renderUseServerState(dispatch);
+
+    await act(async () => {
+      await result.current.handleConnect({
+        name: "Saved OAuth Server",
+        type: "http",
+        url: "https://oauth.example.com/mcp",
+        useOAuth: true,
+        hasClientSecret: true,
+      });
+    });
+
+    expect(initiateOAuthMock).not.toHaveBeenCalled();
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "CONNECT_FAILURE",
+        error: "Could not load the saved OAuth settings. Reopen the project and try again.",
+      }),
+    );
+  });
+
   it("keeps Linear registry OAuth on the generic path when no preregistered client ID is returned", async () => {
     testConnectionMock.mockResolvedValueOnce({
       success: false,
@@ -4272,6 +4273,199 @@ describe("useServerState auth mode regressions", () => {
     unmount();
   });
 
+  it("cancels a pending Auto authorization when the server disconnects", async () => {
+    const { deleteServer } = await import("@/state/mcp-api");
+    vi.mocked(deleteServer).mockResolvedValue({ success: true });
+    testConnectionMock.mockResolvedValueOnce({
+      success: false,
+      error: "Authorization required",
+      oauthRequired: true,
+    });
+    const dispatch = vi.fn();
+    const { result } = renderUseServerState(dispatch);
+    let connect: Promise<void> | undefined;
+    act(() => {
+      connect = result.current.handleConnect({
+        name: "auto-server",
+        type: "http",
+        url: "https://auto.example.com/mcp",
+        useOAuth: true,
+        authMethod: "auto",
+      });
+    });
+    await waitFor(() => {
+      expect(useAutoOAuthAuthorizationStore.getState().queue).toHaveLength(1);
+    });
+
+    await act(async () => {
+      await result.current.handleDisconnect("auto-server");
+      await connect;
+    });
+
+    expect(useAutoOAuthAuthorizationStore.getState().queue).toHaveLength(0);
+    expect(initiateOAuthMock).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "CONNECT_FAILURE" }),
+    );
+  });
+
+  it("cancels Auto authorization across tabs only for the disconnected saved server", async () => {
+    const { deleteServer } = await import("@/state/mcp-api");
+    vi.mocked(deleteServer).mockResolvedValue({ success: true });
+    reconnectServerMock.mockResolvedValue({
+      success: false,
+      error: "Authorization required",
+      oauthRequired: true,
+    });
+    const appState = createAppState();
+    appState.projects.default.sharedProjectId = "project_default";
+    appState.projects.default.servers["demo-server"].authMethod = "auto";
+    const server = {
+      _id: "srv_demo",
+      name: "demo-server",
+      projectId: "project_default",
+    };
+    const sibling = { ...server, _id: "srv_sibling", projectId: "project_sibling" };
+    const siblingState = createAppState();
+    siblingState.projects.default.sharedProjectId = sibling.projectId;
+    siblingState.projects.default.servers["demo-server"].authMethod = "auto";
+    const options = { activeProjectServersFlat: [sibling, server] };
+    const dispatchA = vi.fn();
+    const tabA = renderUseServerState(dispatchA, appState, options);
+    const tabB = renderUseServerState(vi.fn(), appState, options);
+    const siblingTab = renderUseServerState(vi.fn(), siblingState, options);
+
+    let reconnect!: ReturnType<
+      typeof tabA.result.current.reconnectServerWithResult
+    >;
+    act(() => {
+      reconnect = tabA.result.current.reconnectServerWithResult("demo-server");
+    });
+    await waitFor(() => {
+      expect(useAutoOAuthAuthorizationStore.getState().queue).toHaveLength(1);
+    });
+    act(() => {
+      void siblingTab.result.current.reconnectServerWithResult("demo-server");
+    });
+    await waitFor(() => {
+      expect(useAutoOAuthAuthorizationStore.getState().queue).toHaveLength(2);
+    });
+    const siblingPrompt = useAutoOAuthAuthorizationStore.getState().queue[1];
+
+    const publish = vi.spyOn(BroadcastChannel.prototype, "postMessage");
+    await act(async () => {
+      await tabB.result.current.handleDisconnect("demo-server");
+    });
+    const localDisconnectMessages = publish.mock.calls.length;
+    publish.mockRestore();
+    expect(localDisconnectMessages).toBe(0);
+
+    await act(async () => {
+      await tabB.result.current.handleDisconnect("demo-server", {
+        notifyOtherTabs: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(useAutoOAuthAuthorizationStore.getState().queue).toEqual([
+        siblingPrompt,
+      ]);
+    });
+    await expect(reconnect).resolves.toMatchObject({ status: "superseded" });
+    expect(dispatchA).toHaveBeenCalledWith({
+      type: "DISCONNECT",
+      name: "demo-server",
+    });
+    expect(initiateOAuthMock).not.toHaveBeenCalled();
+    expect(deleteServer).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not ask for Auto authorization when a probe finishes after unmount", async () => {
+    type ProbeResult = {
+      success: false;
+      error: string;
+      oauthRequired: true;
+    };
+    let resolveProbe!: (result: ProbeResult) => void;
+    reconnectServerMock.mockReturnValueOnce(
+      new Promise<ProbeResult>((resolve) => {
+        resolveProbe = resolve;
+      }),
+    );
+    const appState = createAppState();
+    appState.projects.default.servers["demo-server"].authMethod = "auto";
+    const { result, unmount } = renderUseServerState(vi.fn(), appState);
+
+    let reconnect:
+      | ReturnType<typeof result.current.reconnectServerWithResult>
+      | undefined;
+    act(() => {
+      reconnect = result.current.reconnectServerWithResult("demo-server");
+    });
+    await waitFor(() => expect(reconnectServerMock).toHaveBeenCalledOnce());
+
+    unmount();
+    await act(async () => {
+      resolveProbe({
+        success: false,
+        error: "Authorization required",
+        oauthRequired: true,
+      });
+    });
+
+    expect(useAutoOAuthAuthorizationStore.getState().queue).toHaveLength(0);
+    await expect(reconnect).resolves.toMatchObject({ status: "superseded" });
+    expect(initiateOAuthMock).not.toHaveBeenCalled();
+  });
+
+  it("cancels Auto authorization only when the displayed server disappears from the catalog", async () => {
+    reconnectServerMock.mockResolvedValueOnce({
+      success: false,
+      error: "Authorization required",
+      oauthRequired: true,
+    });
+    const appState = createAppState();
+    appState.projects.default.sharedProjectId = "project_default";
+    appState.projects.default.servers["demo-server"].authMethod = "auto";
+    const server = {
+      _id: "srv_demo",
+      name: "demo-server",
+      projectId: "project_default",
+    };
+    const sibling = { ...server, _id: "srv_sibling", projectId: "project_sibling" };
+    const options = {
+      activeProjectServersFlat: [sibling, server],
+    };
+    const dispatch = vi.fn();
+    const { result, rerender } = renderUseServerState(
+      dispatch,
+      appState,
+      options,
+    );
+    let reconnect:
+      | ReturnType<typeof result.current.reconnectServerWithResult>
+      | undefined;
+    act(() => {
+      reconnect = result.current.reconnectServerWithResult("demo-server");
+    });
+    await waitFor(() => {
+      expect(useAutoOAuthAuthorizationStore.getState().queue).toHaveLength(1);
+    });
+
+    options.activeProjectServersFlat = [server];
+    rerender();
+    expect(useAutoOAuthAuthorizationStore.getState().queue).toHaveLength(1);
+
+    options.activeProjectServersFlat = [sibling, server];
+    rerender();
+    options.activeProjectServersFlat = [sibling];
+    rerender();
+
+    expect(useAutoOAuthAuthorizationStore.getState().queue).toHaveLength(0);
+    await expect(reconnect).resolves.toMatchObject({ status: "superseded" });
+    expect(initiateOAuthMock).not.toHaveBeenCalled();
+  });
+
   it("lets an inline surface own Auto's OAuth authorization prompt", async () => {
     testConnectionMock.mockResolvedValueOnce({
       success: false,
@@ -4585,11 +4779,10 @@ describe("useServerState authenticated fallback persistence", () => {
     mockConvexQuery.mockResolvedValue(null);
   });
 
-  it("persists saved server configs into the local project in authenticated fallback mode", async () => {
+  it("persists saved server configs into the local project while signed out", async () => {
     const dispatch = vi.fn();
     const { result } = renderUseServerState(dispatch, createAppState(), {
-      isAuthenticated: true,
-      useLocalFallback: true,
+      isAuthenticated: false,
     });
 
     dispatch.mockClear();
@@ -4635,8 +4828,7 @@ describe("useServerState authenticated fallback persistence", () => {
 
     const dispatch = vi.fn();
     const { result } = renderUseServerState(dispatch, createAppState(), {
-      isAuthenticated: true,
-      useLocalFallback: true,
+      isAuthenticated: false,
     });
 
     await act(async () => {
@@ -4654,11 +4846,10 @@ describe("useServerState authenticated fallback persistence", () => {
     expect(stored.customHeaders).toEqual({ "X-MCPJam": "yes" });
   });
 
-  it("persists renamed servers into the local project in authenticated fallback mode", async () => {
+  it("persists renamed servers into the local project while signed out", async () => {
     const dispatch = vi.fn();
     const { result } = renderUseServerState(dispatch, createAppState(), {
-      isAuthenticated: true,
-      useLocalFallback: true,
+      isAuthenticated: false,
     });
 
     dispatch.mockClear();
@@ -4882,7 +5073,6 @@ describe("syncServerToConvex name-collision recovery", () => {
       const { result } = renderUseServerState(vi.fn(), appState, {
         isAuthenticated: true,
         hasSignedInUser: true,
-        useLocalFallback: false,
         activeProjectServersFlat: [
           siblingRow,
           { ...siblingRow, _id: "srv_demo", projectId: "project_default" },
@@ -4930,7 +5120,6 @@ describe("syncServerToConvex name-collision recovery", () => {
     const { result } = renderUseServerState(vi.fn(), appState, {
       isAuthenticated: true,
       hasSignedInUser: true,
-      useLocalFallback: false,
       activeProjectServersFlat: [siblingRow],
     });
 
@@ -4957,7 +5146,7 @@ describe("syncServerToConvex name-collision recovery", () => {
     mockUpdateServer.mockRejectedValueOnce(new Error("Save rejected"));
     const dispatch = vi.fn();
     const { result } = renderUseServerState(dispatch, appState, {
-      isAuthenticated: true, hasSignedInUser: true, useLocalFallback: false,
+      isAuthenticated: true, hasSignedInUser: true,
       activeProjectServersFlat: [row],
     });
     let outcome: ServerUpdateResult | undefined;
@@ -4984,7 +5173,7 @@ describe("syncServerToConvex name-collision recovery", () => {
     testConnectionMock.mockResolvedValueOnce({ success: false, error: "MCP unavailable" });
     const dispatch = vi.fn();
     const { result } = renderUseServerState(dispatch, appState, {
-      isAuthenticated: true, hasSignedInUser: true, useLocalFallback: false,
+      isAuthenticated: true, hasSignedInUser: true,
       activeProjectServersFlat: [{ ...siblingRow, _id: "srv_demo", projectId: "project_default" }],
     });
     let outcome: ServerUpdateResult | undefined;
@@ -5011,7 +5200,7 @@ describe("syncServerToConvex name-collision recovery", () => {
     const appState = createAppState();
     appState.projects.default.sharedProjectId = "project_default";
     mockCreateServerIfMissing.mockRejectedValueOnce(new Error("Save rejected"));
-    const hosted = renderUseServerState(vi.fn(), appState, { isAuthenticated: true, hasSignedInUser: true, useLocalFallback: false });
+    const hosted = renderUseServerState(vi.fn(), appState, { isAuthenticated: true, hasSignedInUser: true });
     onConfigSaved.mockClear();
     await act(async () => {
       await hosted.result.current.handleConnect({ name: "Imported", type: "http", url: "https://example.com/mcp", useOAuth: false }, { onConfigSaved });
@@ -5051,7 +5240,6 @@ describe("syncServerToConvex name-collision recovery", () => {
       isAuthenticated: true,
       hasSignedInUser: true,
       isUserReady: true,
-      useLocalFallback: false,
       effectiveProjects: appState.projects,
       activeProjectServersFlat: [siblingRow],
     });
@@ -5103,7 +5291,6 @@ describe("syncServerToConvex name-collision recovery", () => {
       isAuthenticated: true,
       hasSignedInUser: true,
       isUserReady: true,
-      useLocalFallback: false,
       effectiveProjects: appState.projects,
       activeProjectServersFlat: [siblingRow],
     });
@@ -5127,7 +5314,6 @@ describe("syncServerToConvex name-collision recovery", () => {
     const { result } = renderUseServerState(dispatch, appState, {
       isAuthenticated: true,
       hasSignedInUser: true,
-      useLocalFallback: false,
       effectiveProjects: appState.projects,
       activeProjectServersFlat: undefined,
     });
@@ -5160,7 +5346,6 @@ describe("syncServerToConvex name-collision recovery", () => {
     const { result } = renderUseServerState(dispatch, appState, {
       isAuthenticated: true,
       hasSignedInUser: true,
-      useLocalFallback: false,
       effectiveProjects: appState.projects,
       activeProjectServersFlat: undefined,
     });
@@ -5202,7 +5387,6 @@ describe("syncServerToConvex name-collision recovery", () => {
     const { result } = renderUseServerState(dispatch, appState, {
       isAuthenticated: true,
       hasSignedInUser: true,
-      useLocalFallback: false,
       effectiveProjects: appState.projects,
       activeProjectServersFlat: undefined,
     });
@@ -5252,7 +5436,6 @@ describe("syncServerToConvex name-collision recovery", () => {
       const rendered = renderUseServerState(dispatch, appState, {
         isAuthenticated: true,
         hasSignedInUser: true,
-        useLocalFallback: false,
         effectiveProjects: appState.projects,
         activeProjectServersFlat: [siblingRow, savedRow],
       });
@@ -5347,7 +5530,6 @@ describe("syncServerToConvex name-collision recovery", () => {
     const { result } = renderUseServerState(dispatch, appState, {
       isAuthenticated: true,
       hasSignedInUser: true,
-      useLocalFallback: false,
       effectiveProjects: appState.projects,
       activeProjectServersFlat: undefined,
     });
@@ -5381,7 +5563,6 @@ describe("syncServerToConvex name-collision recovery", () => {
       isAuthenticated: true,
       isUserReady: false,
       hasSignedInUser: true,
-      useLocalFallback: false,
       effectiveProjects: appState.projects,
       activeProjectServersFlat: undefined,
     });
@@ -5411,7 +5592,6 @@ describe("syncServerToConvex name-collision recovery", () => {
     const { result } = renderUseServerState(dispatch, appState, {
       isAuthenticated: true,
       hasSignedInUser: true,
-      useLocalFallback: false,
       effectiveProjects: appState.projects,
       activeProjectServersFlat: [],
     });
@@ -5447,7 +5627,6 @@ describe("syncServerToConvex name-collision recovery", () => {
     const { result } = renderUseServerState(dispatch, appState, {
       isAuthenticated: true,
       hasSignedInUser: true,
-      useLocalFallback: false,
       effectiveProjects: appState.projects,
       activeProjectServersFlat: [],
     });
@@ -5509,7 +5688,6 @@ describe("syncServerToConvex name-collision recovery", () => {
     const { result } = renderUseServerState(dispatch, appState, {
       isAuthenticated: true,
       hasSignedInUser: true,
-      useLocalFallback: false,
       effectiveProjects: appState.projects,
       activeProjectServersFlat: [],
     });
@@ -5558,7 +5736,6 @@ describe("syncServerToConvex name-collision recovery", () => {
     const { result } = renderUseServerState(dispatch, appState, {
       isAuthenticated: true,
       hasSignedInUser: true,
-      useLocalFallback: false,
       effectiveProjects: appState.projects,
       activeProjectServersFlat: [
         {
@@ -5615,7 +5792,6 @@ describe("syncServerToConvex name-collision recovery", () => {
     const { result } = renderUseServerState(dispatch, appState, {
       isAuthenticated: true,
       hasSignedInUser: true,
-      useLocalFallback: false,
       effectiveProjects: appState.projects,
       activeProjectServersFlat: [],
     });
@@ -5661,7 +5837,6 @@ describe("syncServerToConvex name-collision recovery", () => {
     const { result } = renderUseServerState(dispatch, appState, {
       isAuthenticated: true,
       hasSignedInUser: true,
-      useLocalFallback: false,
       effectiveProjects: appState.projects,
       activeProjectServersFlat: [],
     });
@@ -5707,7 +5882,6 @@ describe("syncServerToConvex name-collision recovery", () => {
     const { result } = renderUseServerState(dispatch, appState, {
       isAuthenticated: true,
       hasSignedInUser: true,
-      useLocalFallback: false,
       effectiveProjects: appState.projects,
       activeProjectServersFlat: [
         {
@@ -5755,7 +5929,6 @@ describe("syncServerToConvex name-collision recovery", () => {
     const { result } = renderUseServerState(dispatch, appState, {
       isAuthenticated: true,
       hasSignedInUser: true,
-      useLocalFallback: false,
       effectiveProjects: appState.projects,
       activeProjectServersFlat: [],
       logger,
@@ -5807,7 +5980,6 @@ describe("syncServerToConvex name-collision recovery", () => {
     const { result } = renderUseServerState(dispatch, appState, {
       isAuthenticated: true,
       hasSignedInUser: true,
-      useLocalFallback: false,
       activeOrganizationId: "org_b",
       effectiveProjects: appState.projects,
       activeProjectServersFlat: [],
@@ -5844,7 +6016,6 @@ describe("syncServerToConvex name-collision recovery", () => {
     const { result } = renderUseServerState(dispatch, appState, {
       isAuthenticated: true,
       hasSignedInUser: true,
-      useLocalFallback: false,
       activeOrganizationId: "org_b",
       effectiveProjects: appState.projects,
       activeProjectServersFlat: [],
@@ -5881,7 +6052,6 @@ describe("syncServerToConvex name-collision recovery", () => {
     const { result } = renderUseServerState(dispatch, appState, {
       isAuthenticated: true,
       hasSignedInUser: true,
-      useLocalFallback: false,
       effectiveProjects: appState.projects,
       activeProjectServersFlat: [],
     });
@@ -5918,7 +6088,6 @@ describe("syncServerToConvex name-collision recovery", () => {
     const { result } = renderUseServerState(dispatch, appState, {
       isAuthenticated: true,
       hasSignedInUser: true,
-      useLocalFallback: false,
       effectiveProjects: appState.projects,
       activeProjectServersFlat: undefined,
     });
@@ -5954,7 +6123,6 @@ describe("syncServerToConvex name-collision recovery", () => {
     const { result } = renderUseServerState(dispatch, appState, {
       isAuthenticated: true,
       hasSignedInUser: true,
-      useLocalFallback: false,
       effectiveProjects: appState.projects,
       activeProjectServersFlat: undefined,
     });
@@ -5991,7 +6159,6 @@ describe("syncServerToConvex name-collision recovery", () => {
     const { result } = renderUseServerState(dispatch, appState, {
       isAuthenticated: true,
       hasSignedInUser: true,
-      useLocalFallback: false,
       effectiveProjects: appState.projects,
       activeProjectServersFlat: undefined,
     });
@@ -6384,7 +6551,6 @@ describe("persistRuntimeServerToProjectIfNeeded", () => {
         hasSignedInUser: true,
         isAuthLoading: false,
         isLoadingProjects: false,
-        useLocalFallback: false,
         effectiveProjects: appState.projects,
         effectiveActiveProjectId: "proj_cloud",
         activeProjectServersFlat: flatRef.current,
@@ -6423,7 +6589,6 @@ describe("persistRuntimeServerToProjectIfNeeded", () => {
     const { result } = renderUseServerState(dispatch, appState, {
       hasSignedInUser: false,
       isAuthenticated: true,
-      useLocalFallback: false,
       effectiveProjects: appState.projects,
       effectiveActiveProjectId: "proj_cloud",
       activeProjectServersFlat: [],
@@ -6438,7 +6603,6 @@ describe("persistRuntimeServerToProjectIfNeeded", () => {
     const { result: r2 } = renderUseServerState(dispatch, appState, {
       hasSignedInUser: true,
       isAuthenticated: false,
-      useLocalFallback: false,
       effectiveProjects: appState.projects,
       effectiveActiveProjectId: "proj_cloud",
       activeProjectServersFlat: [],
@@ -6446,20 +6610,6 @@ describe("persistRuntimeServerToProjectIfNeeded", () => {
     await act(async () => {
       expect(
         await r2.current.persistRuntimeServerToProjectIfNeeded("rt-server")
-      ).toBe("noop");
-    });
-
-    const { result: r3 } = renderUseServerState(dispatch, appState, {
-      hasSignedInUser: true,
-      isAuthenticated: true,
-      useLocalFallback: true,
-      effectiveProjects: appState.projects,
-      effectiveActiveProjectId: "proj_cloud",
-      activeProjectServersFlat: [],
-    });
-    await act(async () => {
-      expect(
-        await r3.current.persistRuntimeServerToProjectIfNeeded("rt-server")
       ).toBe("noop");
     });
 
@@ -6473,7 +6623,6 @@ describe("persistRuntimeServerToProjectIfNeeded", () => {
     const { result } = renderUseServerState(dispatch, appState, {
       hasSignedInUser: true,
       isAuthenticated: true,
-      useLocalFallback: false,
       effectiveProjects: appState.projects,
       effectiveActiveProjectId: "proj_cloud",
       activeProjectServersFlat: [],
@@ -6490,7 +6639,6 @@ describe("persistRuntimeServerToProjectIfNeeded", () => {
       const { result: r } = renderUseServerState(dispatch, st, {
         hasSignedInUser: true,
         isAuthenticated: true,
-        useLocalFallback: false,
         effectiveProjects: st.projects,
         effectiveActiveProjectId: "proj_cloud",
         activeProjectServersFlat: [],
@@ -6506,7 +6654,6 @@ describe("persistRuntimeServerToProjectIfNeeded", () => {
     const { result: rm } = renderUseServerState(dispatch, missing, {
       hasSignedInUser: true,
       isAuthenticated: true,
-      useLocalFallback: false,
       effectiveProjects: missing.projects,
       effectiveActiveProjectId: "proj_cloud",
       activeProjectServersFlat: [],
@@ -6544,7 +6691,6 @@ describe("persistRuntimeServerToProjectIfNeeded", () => {
         hasSignedInUser: true,
         isAuthLoading: false,
         isLoadingProjects: false,
-        useLocalFallback: false,
         effectiveProjects: appState.projects,
         effectiveActiveProjectId: "proj_cloud",
         activeProjectServersFlat: flatRef.current,
@@ -6589,7 +6735,6 @@ describe("persistRuntimeServerToProjectIfNeeded", () => {
         hasSignedInUser: true,
         isAuthLoading: false,
         isLoadingProjects: false,
-        useLocalFallback: false,
         effectiveProjects: appState.projects,
         effectiveActiveProjectId: "proj_cloud",
         activeProjectServersFlat: flatRef.current,
@@ -6636,7 +6781,6 @@ describe("persistRuntimeServerToProjectIfNeeded", () => {
         hasSignedInUser: true,
         isAuthLoading: false,
         isLoadingProjects: false,
-        useLocalFallback: false,
         effectiveProjects: appState.projects,
         effectiveActiveProjectId: "proj_cloud",
         activeProjectServersFlat: flatRef.current,
@@ -6689,7 +6833,6 @@ describe("persistRuntimeServerToProjectIfNeeded", () => {
         hasSignedInUser: true,
         isAuthLoading: false,
         isLoadingProjects: false,
-        useLocalFallback: false,
         effectiveProjects: appState.projects,
         effectiveActiveProjectId: "proj_cloud",
         activeProjectServersFlat: flatRef.current,
@@ -6746,7 +6889,6 @@ describe("persistRuntimeServerToProjectIfNeeded", () => {
         hasSignedInUser: true,
         isAuthLoading: false,
         isLoadingProjects: false,
-        useLocalFallback: false,
         effectiveProjects: appState.projects,
         effectiveActiveProjectId: "proj_cloud",
         activeProjectServersFlat: flatRef.current,
@@ -6806,7 +6948,6 @@ describe("persistRuntimeServerToProjectIfNeeded", () => {
       hasSignedInUser: true,
       isAuthLoading: true,
       isLoadingProjects: true,
-      useLocalFallback: false,
       effectiveActiveProjectId: "none",
     };
     mockUseDbUserReady.mockImplementation(() => readiness.isAuthenticated);
@@ -6820,7 +6961,6 @@ describe("persistRuntimeServerToProjectIfNeeded", () => {
         hasSignedInUser: readiness.hasSignedInUser,
         isAuthLoading: readiness.isAuthLoading,
         isLoadingProjects: readiness.isLoadingProjects,
-        useLocalFallback: readiness.useLocalFallback,
         effectiveProjects: appState.projects,
         effectiveActiveProjectId: readiness.effectiveActiveProjectId,
         activeProjectServersFlat: flatRef.current,
@@ -6868,4 +7008,3 @@ describe("persistRuntimeServerToProjectIfNeeded", () => {
     expect(mockCreateServerIfMissing).toHaveBeenCalledTimes(1);
   });
 });
-

@@ -8,7 +8,7 @@ import { GuestCreditWallView } from "@/components/billing/GuestCreditWallView";
 import { permalinkSignInOptions } from "@/lib/permalink-signin-return";
 import { useInspectorAuth } from "@/hooks/use-inspector-auth";
 import { useConvexAuth } from "convex/react";
-import { useFeatureFlagVariantKey } from "posthog-js/react";
+import { useFeatureFlagVariantKey } from "@/lib/feature-flags";
 import { useLockedFlagVariant } from "@/hooks/use-locked-flag-variant";
 import { useEffect, useRef } from "react";
 import {

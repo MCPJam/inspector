@@ -7,6 +7,7 @@
  * browser's command API. Keep it small: every method here is one more thing
  * both drivers must do the same way.
  */
+import type { ScreenRecording, ScreenRecordingOptions } from "./screen-recording.js";
 
 export type PageDriverErrorCode =
   /** This driver cannot do it at all (the hosted driver has no `evaluate`). */
@@ -43,6 +44,20 @@ export type WaitOptions = {
   what: string;
 };
 
+/** A picture of the page as a person sees it now. */
+export type PageScreenshot = { mediaType: "image/jpeg" | "image/png"; data: Uint8Array };
+
+/**
+ * Where a pointer acts: page coordinates in CSS pixels from the top left, or
+ * a ref from this browser's last accessibility tree (`accessibilityTree`, or
+ * the hosted browser's own observation).
+ */
+export type PointerTarget = { x: number; y: number } | { ref: string };
+
+export type PointerAction =
+  | { verb: "click" | "hover"; target: PointerTarget }
+  | { verb: "scroll"; target: PointerTarget; deltaY: number };
+
 /** What `evaluate` hands the page: plain JSON, nothing of the server's. */
 export type EvaluateArg = Record<string, string | Record<string, string>>;
 
@@ -68,6 +83,11 @@ export interface PageDriver {
   click(selector: string): Promise<void>;
   /** Replaces the field's text with `text`. */
   type(selector: string, text: string): Promise<void>;
+  /**
+   * Adds `text` after what the field already holds, such as a mention the
+   * site put there. Absent where this browser can only replace a field.
+   */
+  typeAtEnd?(selector: string, text: string): Promise<void>;
   press(key: string, selector?: string): Promise<void>;
   /** The first match's text, or `undefined` when nothing matches. */
   readText(selector: string): Promise<string | undefined>;
@@ -77,6 +97,27 @@ export interface PageDriver {
    * is the page's accessibility tree, which a JSON page doesn't survive.
    */
   pageText?(): Promise<string>;
+  /** The page as it shows now. Absent where this browser can't capture one. */
+  screenshot?(): Promise<PageScreenshot>;
+  /** A mouse action on the page. Absent where this browser has no pointer. */
+  pointer?(action: PointerAction): Promise<void>;
+  /**
+   * The page's accessibility tree as indented text (`a11y-tree.ts`), child
+   * frames spliced in, each act-able node with a ref. Absent where this
+   * browser can't read one that reaches into frames.
+   */
+  accessibilityTree?(): Promise<string>;
+  /** Presses `key` on the element a ref from `accessibilityTree` names, focusing it first. */
+  pressRef?(ref: string, key: string): Promise<void>;
+  /** Replaces the text of the field a ref from `accessibilityTree` names. */
+  fillRef?(ref: string, text: string): Promise<void>;
+  /**
+   * Starts a video of the page, keeping only frames `keepFrame` allows.
+   * Absent where this browser can't record its own page.
+   */
+  recordScreen?(options: ScreenRecordingOptions): ScreenRecording;
+  /** Picks the option labeled `label` in a select or listbox. Absent where this browser can't. */
+  choose?(selector: string, label: string): Promise<void>;
 }
 
 /** Polls `condition` until it holds; the shared `waitFor` both drivers use. */
