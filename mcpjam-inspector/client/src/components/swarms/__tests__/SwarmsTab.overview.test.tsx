@@ -747,6 +747,9 @@ describe("Overview — history and report", () => {
     expect(
       report.getByRole("group", { name: /Session flow from goal/ }),
     ).toBeInTheDocument();
+    expect(
+      report.queryByRole("button", { name: "About the session flow" }),
+    ).not.toBeInTheDocument();
     expect(report.getByTestId("scenario-insights-sankey")).not.toHaveAttribute(
       "data-fill-remaining",
     );
