@@ -1175,7 +1175,7 @@ function addUsage(total, usage) {
       }));
     });
 
-    it("enables threshold-based native search for forwarding or a qualified request", () => {
+    it("enables threshold-based native search for attached servers or a qualified request", () => {
       const adapter = getHarnessAdapter("claude-code");
       adapter.createHarness({ modelId: "anthropic/claude-haiku-4.5", auth: {}, mcpJson, forwardingMcpJson: mcpJson });
       expect(createClaudeCodeHarness).toHaveBeenLastCalledWith(expect.objectContaining({
@@ -1183,6 +1183,10 @@ function addUsage(total, usage) {
       }));
       expect(adapter.forwardingRuntime?.configurationVersion).toBe("tool-search-auto-v1");
       adapter.createHarness({ modelId: "anthropic/claude-haiku-4.5", auth: {}, mcpJson });
+      expect(createClaudeCodeHarness).toHaveBeenLastCalledWith(expect.objectContaining({
+        env: expect.objectContaining({ ENABLE_TOOL_SEARCH: "auto" }),
+      }));
+      adapter.createHarness({ modelId: "anthropic/claude-haiku-4.5", auth: {}, mcpJson: { mcpServers: {} } });
       expect(createClaudeCodeHarness).not.toHaveBeenLastCalledWith(expect.objectContaining({
         env: expect.objectContaining({ ENABLE_TOOL_SEARCH: expect.anything() }),
       }));

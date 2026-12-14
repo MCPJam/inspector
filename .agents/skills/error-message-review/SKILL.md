@@ -35,7 +35,9 @@ deciding the surface, and grep sibling messages when checking E4's one-name-per-
 thing rule. Neither judgment is safe from the changed line alone.
 
 Use [Storybook's error surface guide](../../../mcpjam-inspector/stories/error-patterns/ErrorPatterns.mdx#pick-the-surface)
-to see the component patterns. For a changed error path, check that a test sends
+to see the component patterns. Apply the
+[whole-screen checklist](../../../DESIGN.md#review-the-whole-screen) to the
+rendered state before reviewing individual strings. For a changed error path, check that a test sends
 a representative failure through the affected screen and verifies the message,
 recovery, and collapsed placement of any raw diagnostics.
 

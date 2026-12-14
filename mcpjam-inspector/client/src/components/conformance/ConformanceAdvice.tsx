@@ -7,6 +7,7 @@
  */
 import { useState } from "react";
 import { Check, ChevronRight, Info } from "lucide-react";
+import { StatusPill } from "@mcpjam/design-system/status-pill";
 import {
   APPS_READINESS_CATALOG,
   OAUTH_READINESS_CATALOG,
@@ -256,7 +257,7 @@ export function ConformanceAdvice({ groups }: { groups: AdviceGroup[] }) {
         type="button"
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
-        className="flex w-full items-center gap-3 px-4 pt-4 pb-1 text-left transition-colors hover:bg-muted/30"
+        className="flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 px-4 pt-4 pb-1 text-left transition-colors hover:bg-muted/30"
       >
         <ChevronRight
           aria-hidden="true"
@@ -266,15 +267,17 @@ export function ConformanceAdvice({ groups }: { groups: AdviceGroup[] }) {
           )}
         />
         <span className="text-sm font-semibold">Additional enhancements</span>
-        {items.length > 0 ? (
-          <span className="rounded-full bg-info/10 px-1.5 py-px text-xs font-medium tabular-nums text-info">
-            {items.length}
-          </span>
-        ) : null}
-        {passed.length > 0 ? (
-          <span className="-ml-1.5 inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-1.5 py-px text-xs font-medium tabular-nums text-emerald-700 dark:text-emerald-400">
-            <Check aria-hidden="true" className="size-3" strokeWidth={3} />
-            {passed.length} passed
+        {items.length > 0 || passed.length > 0 ? (
+          <span className="flex flex-wrap items-center gap-1.5">
+            {items.length > 0 ? (
+              <StatusPill tone="info">{items.length} suggested</StatusPill>
+            ) : null}
+            {passed.length > 0 ? (
+              <StatusPill tone="success">
+                <Check aria-hidden="true" strokeWidth={3} />
+                {passed.length} passed
+              </StatusPill>
+            ) : null}
           </span>
         ) : null}
       </button>

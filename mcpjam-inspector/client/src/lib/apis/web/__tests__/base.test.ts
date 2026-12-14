@@ -12,7 +12,43 @@ vi.mock("@/lib/session-token", () => ({
 }));
 
 import { webPost, WebApiError } from "../base";
+import { subscribeServerOAuthRequired } from "@/lib/server-oauth-required";
 import { useTrafficLogStore } from "@/stores/traffic-log-store";
+
+describe("web/base lost sign-in", () => {
+  beforeEach(() => authFetchMock.mockReset());
+
+  it("reports a 401 that names a server whose sign-in is gone", async () => {
+    const listener = vi.fn();
+    const unsubscribe = subscribeServerOAuthRequired(listener);
+    authFetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          code: "UNAUTHORIZED",
+          message: "The server rejected MCPJam's saved sign-in.",
+          details: {
+            oauthRequired: true,
+            oauthUnavailableReason: "refresh_token_invalid",
+            serverId: "srv_1",
+          },
+        }),
+        { status: 401, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    await expect(webPost("/api/web/tools/list", {})).rejects.toBeInstanceOf(
+      WebApiError,
+    );
+    unsubscribe();
+
+    expect(listener).toHaveBeenCalledWith(
+      expect.objectContaining({
+        serverId: "srv_1",
+        reason: "refresh_token_invalid",
+      }),
+    );
+  });
+});
 
 describe("web/base hosted rpc logs", () => {
   beforeEach(() => {

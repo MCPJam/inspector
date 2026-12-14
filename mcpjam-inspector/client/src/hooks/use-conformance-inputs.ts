@@ -2,8 +2,14 @@ import { useMemo } from "react";
 import type { ConformanceProbes } from "./use-conformance-probes";
 
 /**
- * Protocol inputs are shared; local Tasks settings and the log level
- * filtering advice's own tool take precedence.
+ * Saved inputs are shared. The local Tasks suite default takes precedence.
+ *
+ * Each Tasks check's own tool is saved with the server. A saved map wins, even
+ * an empty one: `{}` means the picks were cleared. Local picks are used only
+ * while the server has no map saved, which carries over picks an older build
+ * kept in browser storage until a save moves them to the server. The log level
+ * filtering advice's own tool works the same way: a saved one wins, even
+ * "Not set" (`null`), and an older build's local one is used until then.
  */
 export function mergeConformanceInputs(
   shared: ConformanceProbes,
@@ -12,8 +18,11 @@ export function mergeConformanceInputs(
   return {
     ...shared,
     ...(local.tasksProbe ? { tasksProbe: local.tasksProbe } : {}),
-    ...(local.tasksOverrides ? { tasksOverrides: local.tasksOverrides } : {}),
-    ...(local.logLevelOverride
+    ...(shared.tasksOverrides === undefined && local.tasksOverrides
+      ? { tasksOverrides: local.tasksOverrides }
+      : {}),
+    ...(shared.logLevelOverride === undefined &&
+    local.logLevelOverride !== undefined
       ? { logLevelOverride: local.logLevelOverride }
       : {}),
   };

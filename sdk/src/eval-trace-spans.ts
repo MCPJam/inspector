@@ -81,6 +81,8 @@ export type EvalToolCallOutcome = {
   toolCallId: string;
   /** Epoch ms the call started. */
   startedAt: number;
+  /** The arguments the model sent, for the argument check on a failure. */
+  arguments?: unknown;
   result?: unknown;
   error?: unknown;
 };
@@ -293,7 +295,13 @@ export function createEvalSpanIntegration(options: {
           : { error: event.toolOutput.error };
       sink.onToolEnd(toolCallId, {
         status: succeeded ? "ok" : "error",
-        fields: describeCall?.({ toolName, toolCallId, startedAt, ...outcome }),
+        fields: describeCall?.({
+          toolName,
+          toolCallId,
+          startedAt,
+          arguments: event.toolCall.input,
+          ...outcome,
+        }),
       });
     },
 
