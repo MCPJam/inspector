@@ -6,4 +6,4 @@ Make Evaluate runs easier to scan with clearer client and model summary cards, v
 
 Show the run number in a badge before the suite title.
 
-Show pass counts clearly and use a muted Running badge in the results table.
+Align pass counts across rows and use a muted Running badge in the results table.

@@ -34,6 +34,8 @@ describe("CellResults", () => {
     expect(status).toHaveAttribute("data-slot", "badge");
     expect(status.querySelector("svg")).toHaveClass("lucide-clock-3");
     expect(screen.getByLabelText("0 of 2 iterations passed")).toHaveClass(
+      "col-start-3",
+      "justify-self-end",
       "text-foreground/80",
     );
     expect(screen.getByLabelText("0 of 2 iterations passed")).toHaveTextContent(
@@ -84,7 +86,14 @@ describe("CellResults", () => {
     expect(screen.getByLabelText("1 of 4 iterations passed")).toHaveTextContent(
       "1 of 4 passed",
     );
-    expect(screen.getByText("1 failed")).toBeVisible();
+    expect(screen.getByLabelText("1 of 4 iterations passed")).toHaveClass(
+      "col-start-3",
+      "justify-self-end",
+    );
+    expect(screen.getByText("1 failed")).toHaveClass(
+      "col-start-2",
+      "justify-self-center",
+    );
     const bar = screen.getByRole("img", {
       name: "1 passed, 1 failed, 2 in progress, 0 cancelled",
     });
