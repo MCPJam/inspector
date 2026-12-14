@@ -18,6 +18,7 @@ import { formatVerifiedAt } from "../verified-at";
  */
 
 interface ExtensionRow {
+  replacesFieldId?: string;
   extension: ExtensionKey;
   /** Public URL. Tasks keeps the slug it shipped with. */
   slug: string;
@@ -34,12 +35,14 @@ const EXTENSION_ROWS: ReadonlyArray<ExtensionRow> = [
   },
   {
     extension: "skills",
+    replacesFieldId: "capabilities.skillsExtension",
     slug: "skills-over-mcp",
     label: "Skills over MCP",
     description: "Load and use the Agent Skills a server serves.",
   },
   {
     extension: "events",
+    replacesFieldId: "eventsDeliveryModes",
     slug: "mcp-events",
     label: "Events",
     description: "Subscribe to events a server publishes and act on them.",
@@ -79,19 +82,23 @@ export function readExtensionProbe(
 export const CANIUSE_EXTENSION_ROWS: ReadonlyArray<{
   slug: string;
   field: HostConfigFieldDef;
-}> = EXTENSION_ROWS.map(({ extension, slug, label, description }) => ({
-  slug,
-  field: {
-    id: extensionFieldId(extension),
-    section: "protocol",
-    subsection: "Extensions",
-    label,
-    path: `extensionProbeResults[${extension}]`,
-    description,
-    kind: { kind: "extension-probe", extension },
-    read: (cfg) => readExtensionProbe(cfg, extension),
-  },
-}));
+  replacesFieldId?: string;
+}> = EXTENSION_ROWS.map(
+  ({ extension, slug, label, description, replacesFieldId }) => ({
+    replacesFieldId,
+    slug,
+    field: {
+      id: extensionFieldId(extension),
+      section: "protocol",
+      subsection: "Extensions",
+      label,
+      path: `extensionProbeResults[${extension}]`,
+      description,
+      kind: { kind: "extension-probe", extension },
+      read: (cfg) => readExtensionProbe(cfg, extension),
+    },
+  }),
+);
 
 export const CANIUSE_EXTENSION_FIELDS: ReadonlyArray<HostConfigFieldDef> =
   CANIUSE_EXTENSION_ROWS.map(({ field }) => field);
@@ -137,6 +144,7 @@ export interface ExtensionProbeEvidence {
   clientVersion: string | null;
   /** Formatted test date. */
   testedOn: string;
+  dateLabel: string;
   runUrl: string | null;
   notes: string[];
 }
@@ -149,20 +157,24 @@ export interface ExtensionProbeEvidence {
 export const PROBE_RUN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
- * What a tested cell shows beside its chip. `null` for an untested cell:
- * there is no version or date to show without a run.
+ * A host run can finish without exercising this extension. Keep its evidence
+ * even after the link expires, but omit untested placeholders without a run.
  */
 export function extensionProbeEvidence(
   result: ExtensionProbeResult | undefined,
   now = Date.now(),
 ): ExtensionProbeEvidence | null {
-  if (!result || result.level === "untested") return null;
+  if (!result || (result.level === "untested" && !result.runUrl)) return null;
   const testedAt = Date.parse(result.testedAt);
   const runLive = Number.isFinite(testedAt) && now - testedAt < PROBE_RUN_TTL_MS;
+  const testedOn = formatVerifiedAt(
+    Number.isFinite(testedAt) ? testedAt : undefined,
+  );
   return {
     level: extensionSupportLevel(result),
     clientVersion: result.client?.version || null,
-    testedOn: formatVerifiedAt(Number.isFinite(testedAt) ? testedAt : undefined),
+    testedOn,
+    dateLabel: result.level === "untested" ? `Run ${testedOn}` : `Tested ${testedOn}`,
     runUrl: runLive ? result.runUrl : null,
     notes: extensionProbeNotes(result),
   };

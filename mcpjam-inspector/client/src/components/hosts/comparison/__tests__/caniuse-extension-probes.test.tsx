@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import {
   bundledHostCompatCatalog,
   EXTENSION_SUPPORT_LEVELS,
@@ -30,9 +30,13 @@ import {
   rowPassesSupportFilter,
 } from "../support-level";
 import { capabilityCoverage } from "../caniuse-coverage";
-import { ExtensionProbeCell } from "../caniuse-extension-cell";
+import {
+  ExtensionProbeCell,
+  ExtensionProbeRunList,
+} from "../caniuse-extension-cell";
+import { createCaniuseQueries } from "../caniuse-mcp-matrix";
 
-const [TASKS, SKILLS] = CANIUSE_EXTENSION_FIELDS;
+const [TASKS, SKILLS, EVENTS] = CANIUSE_EXTENSION_FIELDS;
 
 function result(overrides: Partial<ExtensionProbeResult>): ExtensionProbeResult {
   return {
@@ -195,6 +199,28 @@ describe("ExtensionProbeCell", () => {
     expect(screen.queryByRole("link")).toBeNull();
   });
 
+  it.each(["mcp-events", "skills-over-mcp"])("lists %s once in MCP search", (slug) => {
+    const queries = createCaniuseQueries(bundledHostCompatCatalog());
+    expect(queries.searchCapabilities({ query: slug }).total).toBe(1);
+  });
+
+  it("shows the Skills declaration separately from the measured verdict", () => {
+    const subject = withResults(claude, [
+      result({ extension: "skills", advertised: false, level: "unsupported" }),
+    ]);
+    render(<ExtensionProbeCell field={SKILLS} subject={subject} />);
+    expect(screen.getByText("Not advertised")).toBeVisible();
+    expect(screen.getByText("Not supported")).toBeVisible();
+  });
+
+  it("shows configured delivery even before an Events run", () => {
+    const work = presets.subjects["preset:chatgpt-work"];
+    render(<ExtensionProbeCell field={EVENTS} subject={work} />);
+    expect(screen.getByText("Configured for webhook delivery")).toBeVisible();
+    expect(screen.getByText("Not yet tested")).toBeVisible();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
   it("shows version and test date linked to the probe run", () => {
     const subject = withResults(claude, [
       result({ level: "partial", deviations: ["No tasks/cancel."] }),
@@ -222,8 +248,55 @@ describe("ExtensionProbeCell", () => {
     expect(screen.queryByRole("link")).toBeNull();
   });
 
-  it("has no evidence for an untested result record", () => {
-    expect(extensionProbeEvidence(result({ level: "untested" }))).toBeNull();
+  it("omits untested placeholders without a run", () => {
+    expect(
+      extensionProbeEvidence(result({ level: "untested", runUrl: null })),
+    ).toBeNull();
+  });
+
+  it("shows an Events run without counting it as a support verdict", () => {
+    const run = result({ extension: "events", level: "untested" });
+    const subject = withResults(presets.subjects["preset:chatgpt-work"], [run]);
+    const coverage = capabilityCoverage(EVENTS, [
+      subject,
+      presets.subjects["preset:cursor"],
+    ]);
+    expect(coverage.published).toBe(0);
+    expect(coverage.score).toBeNull();
+    render(<ExtensionProbeRunList coverage={coverage} fieldId={EVENTS.id} />);
+    expect(screen.getByText("No verdict")).toBeVisible();
+    const details = screen.getByRole("button", { name: /ChatGPT Work.*Details/ });
+    expect(details).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.queryByText(/Configured for webhook delivery/)).toBeNull();
+    fireEvent.click(details);
+    expect(details).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText(/Version 0.1.0 · Run 2026-12-08/)).toBeVisible();
+    expect(screen.getByText(/Configured for webhook delivery/)).toBeVisible();
+    expect(screen.getByRole("link")).toHaveAttribute("href", run.runUrl);
+    expect(screen.queryByText("Cursor")).toBeNull();
+  });
+
+  it("expands only the selected client's Skills notes", () => {
+    const subjects = [claude, presets.subjects["preset:cursor"]].map((host) =>
+      withResults(host, [
+        result({ extension: "skills", level: "beta", betaFlag: "Labs", advertised: false }),
+      ]),
+    );
+    render(
+      <ExtensionProbeRunList
+        coverage={capabilityCoverage(SKILLS, subjects)}
+        fieldId={SKILLS.id}
+      />,
+    );
+    expect(screen.getAllByText("Beta")).toHaveLength(2);
+    expect(screen.queryByText(/Needs Labs/)).toBeNull();
+    const details = screen.getByRole("button", { name: /Cursor.*Details/ });
+    fireEvent.click(details);
+    expect(screen.getByText(/Needs Labs/)).toBeVisible();
+    expect(screen.getByText("Not advertised", { exact: false })).toBeVisible();
+    fireEvent.click(details);
+    expect(screen.queryByText(/Needs Labs/)).toBeNull();
   });
 
   it("drops the run link once the prober has expired the run", () => {
