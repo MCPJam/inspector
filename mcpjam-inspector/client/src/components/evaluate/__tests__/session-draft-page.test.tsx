@@ -73,7 +73,8 @@ vi.mock("@mcpjam/design-system/select", async () => {
 const suite = {
   _id: "suite-1",
   name: "Flights booking",
-  defaultPredicates: [],
+  defaultPredicates: [{ type: "noToolErrors" }],
+  judgeConfig: { goalCompletion: { enabled: false } },
   environment: { servers: ["flights"] },
   updatedAt: 1,
 } as unknown as EvalSuite;
@@ -253,7 +254,37 @@ describe("CaseStepsPage for a case proposed from a session", () => {
     expect(screen.getByTestId("recorded-session")).toHaveTextContent("cs_2");
   });
 
-  it("keeps the draft open when the backend refuses its source", async () => {
+  it.each(["Suite settings", "Edit in suite settings", "Open suite settings"])(
+    "does not leave a second draft when %s is clicked during a save",
+    async (name) => {
+      act(() => setSessionCaseDraft({ ...session, serverNames: ["flights", "trips"] }));
+      const { promise, resolve } = Promise.withResolvers<string>();
+      state.create.mockReturnValueOnce(promise);
+      const navigation = renderDraft();
+      const user = userEvent.setup();
+      if (name === "Open suite settings") {
+        await user.click(await screen.findByRole("button", { name: /^No tool errors/ }));
+      }
+      const settings = await screen.findByRole("button", { name });
+      expect(settings).toBeEnabled();
+
+      await user.click(screen.getByRole("button", { name: "Save case" }));
+      expect(state.create).toHaveBeenCalledOnce();
+      const disabledWhileSaving = settings.matches(":disabled");
+      await user.click(settings);
+      await act(async () => resolve("case-new"));
+
+      expect(navigation.toSuiteEdit).not.toHaveBeenCalled();
+      expect(navigation.toTestEdit).toHaveBeenCalledExactlyOnceWith(
+        "suite-1", "case-new", { replace: true },
+      );
+      expect(storedDraft()).toBeNull();
+      expect(disabledWhileSaving).toBe(true);
+    },
+  );
+
+  it("keeps the draft open and restores settings navigation when the backend refuses its source", async () => {
+    act(() => setSessionCaseDraft({ ...session, serverNames: ["flights", "trips"] }));
     state.create.mockRejectedValue(
       Object.assign(new Error("Server Error"), {
         data: { message: "ChatSession not found or unauthorized" },
@@ -269,6 +300,11 @@ describe("CaseStepsPage for a case proposed from a session", () => {
     );
     expect(navigation.toTestEdit).not.toHaveBeenCalled();
     expect(storedDraft()?.sessionId).toBe("cs_1");
+    expect(screen.getByRole("button", { name: "Suite settings" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Edit in suite settings" }));
+    expect(navigation.toSuiteEdit).toHaveBeenCalledExactlyOnceWith(
+      "suite-1", undefined, "evaluators",
+    );
   });
 
   it("keeps the edits when the author leaves for suite settings", async () => {

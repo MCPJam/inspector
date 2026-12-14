@@ -133,6 +133,7 @@ function SessionDraftEditor({
   // Leaving for suite settings unmounts the editor, so the edits are stored
   // first and the draft opens with them on the way back.
   const toSuiteSettings = (tab?: "evaluators") => {
+    if (data.isSaveInFlight()) return;
     setSessionCaseDraft({ ...session, draft });
     navigation.toSuiteEdit(suiteId, undefined, tab);
   };
@@ -202,6 +203,7 @@ function SessionDraftEditor({
                     variant="outline"
                     size="sm"
                     className="h-7 bg-background text-xs"
+                    disabled={data.saving}
                     onClick={() => toSuiteSettings()}
                   >
                     Suite settings
@@ -224,6 +226,7 @@ function SessionDraftEditor({
               openKey={openKey}
               onOpenKeyChange={setOpenKey}
               onOpenSuiteSettings={() => toSuiteSettings("evaluators")}
+              suiteSettingsDisabled={data.saving}
               onDraftValidityChange={data.setInvalidField}
               proposed={proposed}
             />

@@ -268,6 +268,7 @@ export function useCaseStepsDraft({
     capabilities,
     save,
     saving,
+    isSaveInFlight: () => inFlight.current,
     assertionBlockReason,
     invalidField,
     setInvalidField,
