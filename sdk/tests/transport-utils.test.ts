@@ -16,7 +16,7 @@ describe("buildRequestInit (#3453)", () => {
 
     const transport = new StreamableHTTPClientTransport(
       new URL("https://example.com/mcp"),
-      { requestInit },
+      { requestInit }
     );
     (transport as unknown as { _protocolVersion: string })._protocolVersion =
       "2025-11-25";
@@ -47,7 +47,7 @@ describe("buildRequestInit (#3453)", () => {
     // Verify against the transport we actually ship, not the v1 SDK.
     const transport = new StreamableHTTPClientTransport(
       new URL("https://example.com/mcp"),
-      { requestInit },
+      { requestInit }
     );
     const commonHeaders = await (
       transport as unknown as { _commonHeaders: () => Promise<Headers> }
