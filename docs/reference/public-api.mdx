@@ -154,7 +154,7 @@ parameters.
 | --- | --- |
 | Single resource | The resource object directly |
 | Collection | `{ "items": [...], "nextCursor": "..." }`; `nextCursor` omitted on the last page |
-| Error | `{ "code": "...", "message": "...", "details": {...} }` with a matching HTTP status |
+| Error | `{ "code": "...", "message": "...", "details": {...}, "recovery": {...} }` with a matching HTTP status (`details` and `recovery` optional; `recovery` is present on spend, credit, and platform-fee refusals) |
 
 **Pagination.** Collections are cursor-based. Pass the previous response's
 `nextCursor` as `cursor` in the next request (body field on `POST` lists,
@@ -176,9 +176,10 @@ acts as.
 
 ## Errors
 
-Errors always use the canonical body `{ code, message, details? }`. The `code`
+Errors always use the canonical body `{ code, message, details?, recovery? }`. The `code`
 is stable and machine-readable; `message` is human-readable and may change;
-`details` is an optional, unstructured bag.
+`details` is an optional, unstructured bag; `recovery` is present on spend,
+credit, and platform-fee refusals (see [Rate limits](#rate-limits)).
 
 | Code | HTTP | Meaning |
 | --- | --- | --- |
@@ -186,7 +187,7 @@ is stable and machine-readable; `message` is human-readable and may change;
 | `OAUTH_REQUIRED` | 401 | The **target MCP server** needs an OAuth grant; distinct from a bad key |
 | `AUTH_REQUIRED` | 403 | The **target MCP server** allowed the connection and asked for sign-in on this call. `details.authChallenge` carries the parsed challenge. Your key is fine; see [Sign-in challenges](#sign-in-challenges) |
 | `FORBIDDEN` | 403 | Key is valid but not allowed to do this, the **target MCP server** rejected MCPJam's credentials (reconnect or re-authorize the server), or the organization could not cover a required platform fee (`details.reason: "PLATFORM_FEE_REQUIRED"` with `recovery`; see [Rate limits](#rate-limits)) |
-| `HISTORY_ACCESS_LIMITED` | 403 | Free-plan read or export targeting records older than the rolling 7-day history window. Older records remain retained and unlock on upgrade or active trial |
+| `HISTORY_ACCESS_LIMITED` | 403 | Free-plan direct read or export targeting records older than the rolling 7-day history window (`{ code: "HISTORY_ACCESS_LIMITED", message: "Last 7 days. Upgrade to access full history." }`, no `details` or `recovery`). List endpoints (`GET /chat-sessions`, `GET .../eval-suites/{suiteId}/runs`, `GET .../goals/{goalId}/runs`, `GET .../studies/{studyId}/sessions`) filter results to the last 7 days; direct reads (`GET /chat-sessions/{sessionId}`, `GET .../eval-runs/{runId}`, `.../iterations`, `.../trace`) and exports (`POST .../session-exports`, `GET /trace-exports/otlp`) fail synchronously with `403`. Older records remain retained and unlock on upgrade or active trial; see [History access limited](/troubleshooting/error-codes#history-access-limited) |
 | `VALIDATION_ERROR` | 400 | Malformed body or parameters |
 | `NOT_FOUND` | 404 | Unknown project, server, or resource |
 | `CONFLICT` | 409 | The resource isn't in a state that accepts this write, such as a stale `expectedRevision`, a duplicate name, or an environment that can't currently be launched. Re-read and retry |
@@ -332,6 +333,7 @@ project membership. Archiving needs project admin and is revisioned: pass the
 | `DELETE .../eval-runs/{runId}/gate-waivers/{waiverId}` | Revoke a waiver, putting the gate back. Idempotent; a second call reports the original revocation rather than restamping it |
 | `GET .../eval-runs/{runId}/iterations` | Per-iteration results: tool calls, token usage, latency (paginated) |
 | `GET .../eval-runs/{runId}/iterations/{iterationId}/trace` | Full trace: messages + expected-vs-actual analysis |
+| `POST .../eval-runs/{runId}/rerun` | Replay a finished run's saved snapshot narrowed to cases whose trials did not pass (excludes cancelled and skipped trials; responds `202`) |
 | `GET .../eval-suites/{suiteId}/runs` | Recent runs for a suite, newest first |
 
 **Eval result ingestion** (`/projects/{projectId}/eval-ingest/...`): how `@mcpjam/sdk` saves results from eval runs executed outside the platform (local dev, CI). The `{projectId}` segment accepts the literal `default` for the key org's Default project. Most users never call these directly; set `MCPJAM_API_KEY` and the [SDK reporter](/sdk/concepts/saving-results) does:
@@ -396,7 +398,10 @@ different drafts.
 
 <Warning>
   The generation routes consume **no customer credits** (the model cost is on
-  MCPJam). They are still subject to usage limits, and each limit means a
+  MCPJam; under an organization's AI key policy, generation runs on the
+  organization's default AI model and its providers bill the tokens — see
+  [Organization AI key policy](/troubleshooting/error-codes#organization-ai-key-policy)).
+  They are still subject to usage limits, and each limit means a
   different wait: a per-minute burst brake (`429`, retry in seconds), your
   organization's daily generation quota (`429`, resets at UTC midnight), and
   MCPJam's own daily budget for the feature (`429` with
@@ -407,7 +412,7 @@ different drafts.
 </Warning>
 
 **Swarms, runs** (`/projects/{projectId}/goals/{goalId}/runs`,
-`.../goal-runs/...`): launching a goal and reading what it produced:
+`.../goal-runs/...`, `.../swarm-runs/...`): launching a goal or swarm and reading what it produced:
 
 | Endpoint | What it does |
 | --- | --- |
@@ -416,6 +421,7 @@ different drafts.
 | `GET .../goal-runs/{runId}` | The full run: counts, per-target breakdown, per-session `attempts` |
 | `GET .../goal-runs/{runId}/sessions` | The chat sessions the run produced (summaries, not transcripts) |
 | `POST .../goal-runs/{runId}/cancel` | Stop a run. Idempotent; a second cancel is `200` with `alreadyCanceled: true`, not a `409` |
+| `POST .../swarm-runs/{swarmRunId}/resume` | Resume a swarm run whose launch stopped mid-fan-out, starting the goals that were not launched yet |
 
 Three things worth knowing before you write the client:
 
@@ -470,7 +476,10 @@ and dismissed, and hiding one never claims it stopped happening.
 
 <Warning>
   Requesting swarm run insights consumes **no credits**; the model cost is on
-  MCPJam. It still counts against the `insightsPerDay` ledger, which counts
+  MCPJam (under an organization's AI key policy, insights run on the
+  organization's default AI model and its providers bill the tokens — see
+  [Organization AI key policy](/troubleshooting/error-codes#organization-ai-key-policy)).
+  It still counts against the `insightsPerDay` ledger, which counts
   REQUESTS and is **shared** with eval-run and user-testing insights, so a
   request here takes one from there too. Poll the `GET` rather than
   re-requesting; `force: true` deliberately takes a second slice.
@@ -555,7 +564,10 @@ The five analytics shapes above are **open objects** and gain fields over time.
 Read what you recognize; ignore the rest.
 
 <Warning>
-  Requesting insights consumes **no credits**; the model cost is on MCPJam.
+  Requesting insights consumes **no credits**; the model cost is on MCPJam
+  (under an organization's AI key policy, insights run on the organization's
+  default AI model and its providers bill the tokens — see
+  [Organization AI key policy](/troubleshooting/error-codes#organization-ai-key-policy)).
   It still draws on the same `insightsPerDay` ledger as eval-run and swarm run
   insights: one REQUEST quota, three producers. Poll the window read rather
   than re-requesting; `force: true` deliberately takes a second slice, which is
@@ -808,7 +820,11 @@ to read the full trace.
 `model` takes an id from the hosted catalog (`provider/name` form, e.g.
 `anthropic/claude-haiku-4.5`) and runs on your organization's credits.
 Provider-native ids (e.g. `claude-sonnet-4-5`) are bring-your-own-key: pass
-the key in `modelApiKeys`. A model the API can't execute is rejected at
+the key in `modelApiKeys`. Under an organization's *Use your keys for all AI
+features* policy, hosted catalog IDs and personal `modelApiKeys` are refused
+with `org/keys_required` (use an organization-configured provider model instead;
+see [Organization AI key policy](/troubleshooting/error-codes#organization-ai-key-policy)).
+A model the API can't execute is rejected at
 create time with `VALIDATION_ERROR`; `details.hostedModels` lists the valid
 hosted ids for that provider.
 

@@ -11,7 +11,7 @@ The OAuth conformance module runs real OAuth handshakes against your MCP server 
 - **Each MCP client exercises OAuth slightly differently.** Passing conformance means your server works for all of them.
 - **OAuth bugs are silent.** A valid-looking token can be rejected by MCP authentication downstream. Users see "failed to connect" with no context. `--verify-tools` catches this.
 - **3 registration strategies x 4 protocol versions x 3 auth modes** = 36 possible flow combinations. The suite runner covers the matrix in one invocation.
-- **CI-ready output.** `--reporter junit-xml` for dashboards. Exit 0/1/2 for scripts.
+- **CI-ready output.** `--reporter junit-xml` for dashboards. Exit 0/1/2/3 for scripts.
 
 ## Quick start
 
@@ -52,10 +52,10 @@ Each conformance run walks through:
 7. **Post-auth verification** (optional): connects via MCP and lists tools / calls a tool
 
 Once the flow completes (and for URL/metadata checks, even if sign-in fails later), the full scored set of post-flow OAuth conformance checks runs. All required OAuth checks count toward the run's score and verdict by default. Non-applicable checks are reported as `skipped` (`not-applicable`) and do not count against the score (for example, DCR checks on pre-registered clients, redirect/callback checks for `client_credentials`, and version-gated checks on older protocol revisions):
-- **HTTPS transport URLs**: `oauth_resource_urls_https` (MCP server URL, Protected Resource Metadata URL, and advertised `resource` use HTTPS) and `oauth_as_endpoints_https` (authorization server metadata URL and all advertised endpoints use HTTPS)
+- **HTTPS transport URLs**: `oauth_resource_urls_https` (MCP server URL, Protected Resource Metadata URL, and advertised `resource` use HTTPS; OAuth 2.1 §1.5 exempts only loopback client redirect URIs, not `http://localhost` server or metadata URLs) and `oauth_as_endpoints_https` (authorization server metadata URL and all advertised endpoints use HTTPS)
 - **Authorization server metadata**: `oauth_as_metadata_status` (HTTP 200), `oauth_as_metadata_json_object` (JSON object body), `oauth_as_metadata_content_type` (`application/json`), `oauth_as_metadata_issuer_match` (exact `issuer` match), and `oauth_iss_advertised_when_sent` (when the callback carries `iss`, metadata sets `authorization_response_iss_parameter_supported: true`, from `2026-07-28`)
 - **Negative client & redirect checks**: `oauth_dcr_http_redirect_uri` (DCR rejects non-loopback `http://` redirect URIs), `oauth_invalid_client` (unknown client ID rejected), `oauth_invalid_authorize_redirect` (mismatched `redirect_uri` rejected at authorization endpoint), and `oauth_invalid_redirect` (mismatched `redirect_uri` rejected at token endpoint)
-- **Callback & token checks**: `oauth_authorization_response_single_code` (no repeated `code`), `oauth_authorization_response_single_state` (no repeated `state`), `oauth_token_format` (expected token response fields), `oauth_token_response_no_store` (`Cache-Control: no-store`), `oauth_invalid_token` (invalid bearer token returns HTTP 401 with Bearer challenge), `oauth_token_validated_before_processing` (invalid token rejected before processing), `oauth_refresh_token_rotation` (public clients receive a new refresh token on refresh, from `2025-06-18`), `oauth_token_audience_rejected` (rejects access token issued for another server, from `2025-06-18`), and `oauth_insufficient_scope_403` (returns 403 Forbidden when a valid token lacks a required scope, when a scope probe is configured)
+- **Callback & token checks**: `oauth_authorization_response_single_code` (no repeated `code`), `oauth_authorization_response_single_state` (no repeated `state`), `oauth_token_format` (expected token response fields), `oauth_token_response_no_store` (`Cache-Control: no-store`), `oauth_invalid_token` (invalid bearer token returns HTTP 401 with Bearer challenge), `oauth_token_validated_before_processing` (invalid token rejected before processing), `oauth_refresh_token_rotation` (public clients receive a new refresh token on refresh, from `2025-06-18`), `oauth_token_audience_rejected` (rejects access token issued for another server, from `2025-06-18`), and `oauth_insufficient_scope_403` (returns 403 Forbidden when a valid token lacks a required scope; enabled when both `--insufficient-scope-tool` and `--insufficient-scope-drop` are passed, otherwise skipped as `not-applicable`)
 - **Server obligation checks**: `oauth_unauthenticated_challenge` (unauthenticated request returns 401 with Bearer challenge, never 500), `oauth_resource_metadata_challenge` (Bearer challenge advertises an absolute `resource_metadata` URL), and `oauth_stale_session_rejection` (unknown `Mcp-Session-Id` returns 4xx, never 500)
 
 ## Servers that allow anonymous access
@@ -85,6 +85,13 @@ mcpjam oauth conformance \
   --registration dcr \
   --verify-tools
 ```
+
+<Note>
+  Local `http://localhost` targets run the full handshake for local debugging,
+  but `oauth_resource_urls_https` still fails on `http://` URLs: OAuth 2.1 §1.5
+  exempts only loopback client redirect URIs, not the MCP server or authorization
+  server URLs. Use an HTTPS URL (or tunnel) to pass `oauth_resource_urls_https`.
+</Note>
 
 ### CI conformance testing without a browser
 
@@ -274,7 +281,7 @@ supported way to persist live tokens.
 | `request_without_token` returned 200 and the run continued | The server allows anonymous access and publishes Protected Resource Metadata (lazy authentication) | Expected. Discovery and the flow are graded from the published metadata |
 | `request_resource_metadata` 404 | `/.well-known/oauth-protected-resource` missing or wrong Content-Type | Ensure the endpoint exists and returns `application/json` |
 | `received_resource_metadata`: resource validation failed | Protected Resource Metadata is missing its required `resource` field, or advertises a resource on a different origin or path than the server URL | Ensure your PRM document includes a `resource` field on the same origin as the MCP server (RFC 9728 §2) |
-| `oauth_resource_urls_https` failed | The MCP server URL, its Protected Resource Metadata URL, or the `resource` it advertises uses `http`. The run still signs in and grades the other checks | Serve the MCP server and its metadata over HTTPS (MCP Communication Security, OAuth 2.1 §1.5) |
+| `oauth_resource_urls_https` failed | The MCP server URL, its Protected Resource Metadata URL, or the `resource` it advertises uses `http` (including `http://localhost`, since OAuth 2.1 §1.5 exempts only loopback client redirect URIs). The run still signs in and grades the other checks | Serve the MCP server and its metadata over HTTPS (MCP Communication Security, OAuth 2.1 §1.5) |
 | `received_resource_metadata`: AS URL mismatch | `authorization_servers` points to a URL without AS metadata | Verify the AS URL has `/.well-known/oauth-authorization-server` |
 | `request_client_registration` 400 | DCR endpoint rejected the registration metadata | Check required fields; use SDK `dynamicRegistration` overrides for custom metadata |
 | `received_authorization_code`: HTML login page | Auth server requires interactive login but you used `--auth-mode headless` | Switch to `--auth-mode interactive` |
@@ -283,6 +290,20 @@ supported way to persist live tokens.
 | `authenticated_mcp_request` 401 | Token `aud` doesn't match MCP resource URL | Ensure your auth server sets `aud` correctly |
 | `verify_list_tools` auth error | Token works for OAuth but MCP layer rejects it: scope issue | Check that the token's scope matches what tool handlers require |
 | DCR + `client_credentials`: "Dynamic registration produced a public client" | DCR returned `token_endpoint_auth_method: "none"` | Use `--registration preregistered` with explicit credentials instead |
+
+## Outcomes and exit codes
+
+Each run reports an `outcome` (`passed`, `failed`, `incomplete`, or `not-applicable`):
+
+| `outcome` | Exit code | Meaning |
+|---|---|---|
+| `passed` | `0` | All applicable steps and scored checks passed |
+| `not-applicable` | `0` | The server requires no authorization (anonymous `200` with no Protected Resource Metadata) |
+| `failed` | `1` | One or more required steps or scored checks failed |
+| — | `2` | CLI usage or configuration error |
+| `incomplete` | `3` | Nothing failed, but an applicable step or check could not run (`skipReason: "could-not-run"`) — e.g. a configured check skipped because an earlier step failed or prerequisites were missing. `incompleteReason` explains what to change |
+
+For `oauth conformance-suite`, exit code `1` takes precedence over `3` if flows have mixed failures and incomplete outcomes.
 
 ## CI/CD integration
 
@@ -334,6 +355,8 @@ oauth-conformance:
 | `--step-timeout <ms>` | No | `30000` | Per-step timeout |
 | `--verify-tools` | No | | After OAuth, connect and list tools |
 | `--verify-call-tool <name>` | No | | Also call the named tool (implies `--verify-tools`) |
+| `--insufficient-scope-tool <name>` | No | | Tool that requires `--insufficient-scope-drop`; with both set, `oauth_insufficient_scope_403` refreshes without that scope and asserts a 403 |
+| `--insufficient-scope-drop <scope>` | No | | Scope to omit when probing `--insufficient-scope-tool` for `oauth_insufficient_scope_403` |
 | `--conformance-checks` | No | | Deprecated. The post-flow OAuth conformance checks now always run; this flag is accepted and ignored |
 | `--advice-id <id>` | No | all | Restrict advice to one or more advice IDs. An unknown ID is an error that lists the valid ones |
 | `--credentials-out <path>` | No | | Write OAuth credentials to file (mode 0600); stdout has secrets redacted |
