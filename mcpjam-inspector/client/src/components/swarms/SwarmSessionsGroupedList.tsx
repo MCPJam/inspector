@@ -108,7 +108,7 @@ function SwarmSessionGroupSection({
       >
         <CollapsibleTrigger
           className={cn(
-            "group/trigger flex w-full items-center gap-2 border-b border-transparent px-3 py-1.5 text-left transition-colors",
+            "group/trigger flex w-full items-start gap-2 border-b border-transparent px-3 py-1.5 text-left transition-colors",
             "bg-muted hover:bg-accent",
             "data-[state=open]:border-border",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset",
@@ -117,18 +117,21 @@ function SwarmSessionGroupSection({
         >
           <ChevronDown
             aria-hidden
-            className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[state=closed]/trigger:-rotate-90"
+            className="mt-0.5 size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[state=closed]/trigger:-rotate-90"
           />
-          <p className="min-w-0 flex-1 truncate text-[13px] font-semibold leading-5 text-card-foreground">
-            {groupLabel(group, runLabels, groupUnit, goal?.name?.trim() || goal?.goal.trim())}
-          </p>
-          <p className="shrink-0 text-[10px] leading-none text-muted-foreground">
-            <span>{sessionLabel}</span>
-            <span>
-              {" · "}
-              {formatJourneyRelativeTime(group.latestActivityAt)}
+          <span className="min-w-0 flex-1">
+            <span className="block whitespace-normal wrap-anywhere text-[13px] font-semibold leading-5 text-card-foreground">
+              {groupLabel(group, runLabels, groupUnit, goal?.name?.trim() || goal?.goal.trim())}
             </span>
-          </p>
+            {" "}
+            <span className="block whitespace-normal text-[10px] leading-4 text-muted-foreground">
+              <span>{sessionLabel}</span>
+              {" · "}
+              <time dateTime={new Date(group.latestActivityAt).toISOString()}>
+                {formatJourneyRelativeTime(group.latestActivityAt)}
+              </time>
+            </span>
+          </span>
         </CollapsibleTrigger>
         <CollapsibleContent
           className={cn(
@@ -165,7 +168,7 @@ export function SwarmSessionsGroupedList({
   groupUnit = "run",
 }: SwarmSessionsGroupedListProps) {
   return (
-    <ScrollArea className="h-full">
+    <ScrollArea className="h-full [&_[data-slot=scroll-area-viewport]>div]:block!">
       <div
         className="flex flex-col gap-1"
         data-testid="swarm-sessions-grouped-list"

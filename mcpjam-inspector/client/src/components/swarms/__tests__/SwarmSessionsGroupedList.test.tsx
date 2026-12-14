@@ -288,4 +288,21 @@ describe("SwarmSessionsGroupedList", () => {
       "gap-1",
     );
   });
+
+  it("keeps a long saved name, session count, and latest activity in the heading", () => {
+    const name = "Echo support ticket reference KB-101 and return it unchanged";
+    render(
+      <SwarmSessionsGroupedList
+        groups={[group("goal-a", name, ["s1", "s2"])]}
+        threadsById={new Map()}
+        selectedThreadId={null}
+        onSelectThread={() => {}}
+        runLabels={new Map([["goal-a", name]])}
+        groupUnit="goal"
+      />,
+    );
+    const trigger = screen.getByTestId("swarm-goal-group-goal-a-trigger");
+    expect(trigger).toHaveAccessibleName(`${name} 2 sessions · just now`);
+    expect(within(trigger).getByText(name)).toHaveClass("whitespace-normal");
+  });
 });
