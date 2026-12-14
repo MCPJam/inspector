@@ -118,6 +118,10 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
     "Automatic grading is a persisted run-policy side effect, not an operation agents initiate from a session view",
   "swarmJudge:requestSwarmSessionJudge":
     "Re-grades a session that already has a verdict, which stays in the app for now; agents grade sessions without one with request_swarm_run_judge",
+  "billing:createOrganizationCheckoutSession":
+    "Opens the card form a person pays through on the upgrade page; paying for a plan stays a person's action in the app",
+  "billing/planChange:previewOrganizationPlanChange":
+    "Shows the person the prorated charge before they confirm on Stripe; plan changes stay a person's action in the app",
   "swarmJudge:getSwarmSessionJudgeEligibility":
     "Feeds the Inspector session grading controls; the agent interface has no per-session grading UI",
 };
