@@ -20,10 +20,11 @@ import { cn } from "@/lib/utils";
 import {
   resolveHostLogo,
   resolveHostStyleByName,
+  resolveWebHostAlias,
   UNKNOWN_HOST_LOGO,
 } from "@/lib/host-logo";
+import { getHostCardAppearance } from "@/lib/host-ui-metadata";
 import { usePreferencesStoreWithDefaults } from "@/stores/preferences/preferences-provider";
-import "./run-verdict-hero.css";
 
 import { formatRunCaseLatencyMs } from "../evals/run-case-groups";
 import { RunModelBadge } from "./run-model-badge";
@@ -100,33 +101,31 @@ function PairingPassList({
     >
       {pairings.map((pairing) => {
         const host = { name: pairing.client, hostStyle: pairing.hostStyle };
-        const hostId =
-          pairing.hostStyle ?? resolveHostStyleByName(pairing.client);
-        // Web captures use the same artwork as the corresponding hosted client.
-        const webStyle =
-          hostId === "web-claude"
-            ? "claude"
-            : hostId === "web-chatgpt"
-              ? "chatgpt"
-              : null;
-        const logo = resolveHostLogo(
-          webStyle ? { ...host, hostStyle: webStyle } : host,
+        const appearance = getHostCardAppearance(
+          resolveWebHostAlias(pairing.hostStyle ?? resolveHostStyleByName(pairing.client)),
           theme,
         );
+        const logo = resolveHostLogo(host, theme);
         const compare = showDeltas && pairing.pending === 0;
         const showPending = !pairing.activity && pairing.pending > 0;
         return (
           <li
             key={pairing.key}
-            className="run-pairing min-w-0 overflow-hidden rounded-lg border bg-card text-card-foreground"
-            data-host={hostId ?? undefined}
+            className="min-w-0 overflow-hidden rounded-lg border bg-card text-card-foreground"
             data-testid="run-verdict-pairing"
           >
-            <div className="run-pairing-summary space-y-2 border-b border-border/60 px-4 py-3">
+            <div
+              className="space-y-2 border-b border-border/60 px-4 py-3"
+              style={{ backgroundImage: appearance.summaryImage }}
+            >
               <div className="flex min-w-0 items-center gap-2">
                 <span
-                  className="run-pairing-logo grid size-8 shrink-0 place-items-center rounded-md border bg-card"
-                  data-light-tile={logo === UNKNOWN_HOST_LOGO ? "" : undefined}
+                  className={cn(
+                    "grid size-8 shrink-0 place-items-center rounded-md border",
+                    appearance.needsLightTile || logo === UNKNOWN_HOST_LOGO
+                      ? "bg-white"
+                      : "bg-card",
+                  )}
                 >
                   <img src={logo} alt="" className="size-5 object-contain" />
                 </span>
@@ -159,8 +158,11 @@ function PairingPassList({
                   className="h-2.5 overflow-hidden rounded-sm bg-[color-mix(in_oklab,var(--card-foreground)_10%,var(--card))]"
                 >
                   <div
-                    className="run-pairing-pass-fill h-full"
-                    style={{ width: pairing.passRate + "%" }}
+                    className="h-full"
+                    style={{
+                      width: pairing.passRate + "%",
+                      backgroundImage: appearance.passImage,
+                    }}
                   />
                 </div>
               ) : null}

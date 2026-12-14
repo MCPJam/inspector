@@ -713,7 +713,7 @@ function IterationDrawer({
       {/* `fill` keeps IterationDetails / TraceViewer in a definite flex
           height so the Trace tab paints instead of collapsing to the resize
           handle. */}
-      <EvalInspectBody fill className="overflow-y-auto">
+      <EvalInspectBody fill>
         <IterationReport
           iteration={iteration}
           target={target}

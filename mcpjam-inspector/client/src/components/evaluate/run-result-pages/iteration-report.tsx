@@ -73,10 +73,12 @@ export function IterationReport({
   const setupFailures = setupScriptFailures(iteration, fullRun);
   if (setupFailures.length > 0) {
     return (
-      <SetupFailedIteration
-        failures={setupFailures}
-        onEditScripts={onEditScripts}
-      />
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <SetupFailedIteration
+          failures={setupFailures}
+          onEditScripts={onEditScripts}
+        />
+      </div>
     );
   }
   const authored = authoredForTrial({

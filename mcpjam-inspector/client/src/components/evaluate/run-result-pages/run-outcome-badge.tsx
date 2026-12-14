@@ -15,20 +15,17 @@ const failed =
   "border-destructive/35 bg-destructive/10 [&>svg]:text-destructive";
 const needsAttention = { icon: CircleAlert, tone: failed };
 const inactive = { icon: CircleMinus, tone: neutral };
+export const IN_FLIGHT_BADGE_TONE =
+  "border-info/25 bg-info/10 text-[color:color-mix(in_oklab,var(--info)_40%,var(--card-foreground))] motion-safe:[&>svg]:animate-spin";
+const inFlight = { icon: LoaderCircle, tone: IN_FLIGHT_BADGE_TONE };
 
 const appearance: Record<string, typeof inactive> = {
   passed: { icon: Check, tone: neutral },
   failed: needsAttention,
   timed_out: needsAttention,
   setup_failed: needsAttention,
-  running: {
-    icon: LoaderCircle,
-    tone: "border-info/25 bg-info/10 text-[color:color-mix(in_oklab,var(--info)_40%,var(--card-foreground))]",
-  },
-  pending: {
-    icon: LoaderCircle,
-    tone: "border-pending/35 bg-pending/10 [&>svg]:text-pending",
-  },
+  running: inFlight,
+  pending: inFlight,
   queued: { icon: Clock3, tone: neutral },
   left_recording: {
     icon: LogOut,

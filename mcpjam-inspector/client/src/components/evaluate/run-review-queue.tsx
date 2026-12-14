@@ -98,7 +98,7 @@ export function RunReviewQueue({
                       variant="outline"
                       size="sm"
                       className="max-w-full justify-start shadow-none focus-visible:ring-inset"
-                      aria-label={`Review ${row.title} on ${label}`}
+                      aria-label={`Review ${row.title} on ${label}, ${failed} failed`}
                       asChild={Boolean(caseLinkProps)}
                       type={caseLinkProps ? undefined : "button"}
                       onClick={caseLinkProps ? undefined : () => onInspectCase(row.key, target)}

@@ -326,6 +326,18 @@ describe("run results matrix", () => {
     });
     expect(queued.targets.map((target) => target.modelId)).toEqual(["sonnet"]);
   });
+  it("uses a display label without inventing a model ID for the client default", () => {
+    const matrix = buildRunResultsMatrix({
+      run: run("one", { effectiveModelId: undefined }),
+      runs: [],
+      iterations: [iteration("i", "one", { testCaseSnapshot: undefined })],
+      hostNamesById: names,
+    });
+    expect(matrix.targets).toHaveLength(1);
+    expect(matrix.targets[0].model).toBe("Client default");
+    expect(matrix.targets[0].modelId).toBeUndefined();
+  });
+
   it("scopes columns to one launch and keeps multiple models on one client separate", () => {
     const current = run("one");
     const sibling = run("two", { effectiveModelId: "opus" });
@@ -698,7 +710,7 @@ describe("run results matrix", () => {
       />,
     );
 
-    const haikuShortcut = { name: "Review Refund order on Claude · haiku" };
+    const haikuShortcut = { name: "Review Refund order on Claude · haiku, 1 failed" };
     const statusFilter = screen.getByRole("combobox", {
       name: "Filter by status",
     });

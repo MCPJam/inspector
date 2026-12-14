@@ -14,7 +14,7 @@ import {
 import { formatRunCaseLatencyMs } from "../evals/run-case-groups";
 import type { EvalIteration, EvalSuiteRunListItem } from "../evals/types";
 import {
-  runIterationTargetKey,
+  iterationTargetKey,
   runTargetKey,
   sameRunTarget,
 } from "@/lib/eval-target-key";
@@ -22,6 +22,7 @@ import type { HeroStats } from "./run-verdict-hero-model";
 import {
   CLIENT_DEFAULT_TARGET,
   measuredResultCounts,
+  resultsTargetKey,
 } from "./run-results-matrix-model";
 import { isActiveRun } from "../evals/run-metrics";
 import { queueCountsLabel, runQueueCounts } from "./run-queue-model";
@@ -60,8 +61,6 @@ export type HeroPairingStats = {
 export type HeroPairingStatDeltas = {
   latencyP50: HeroStatDelta | null;
   latencyP95: HeroStatDelta | null;
-  tokens: HeroStatDelta | null;
-  toolCalls: HeroStatDelta | null;
 };
 
 /** One client/model pairing's pass/fail counts, for the hero list above the insights. */
@@ -79,7 +78,6 @@ export type HeroPairingPass = {
   /** Ended as "Left the recording": reported apart, outside the pass rate. */
   leftRecording: number;
   total: number;
-  delta: HeroStatDelta | null;
   /**
    * Passed as a share of the iterations that DECIDED — pending and cancelled
    * rows are not failures, and counting them as such would report a defect the
@@ -96,7 +94,7 @@ export type HeroPairingSource = {
   key: string;
   run: EvalSuiteRunListItem;
   client: string;
-  modelId: string;
+  modelId?: string;
   /** What this pairing ran: `comparisonKey` of its selection (`modelId` when default). */
   targetKey?: string;
   model: string;
@@ -213,7 +211,9 @@ export function previousCompletedRunOf(
           // Same TARGET, not just the same model id: Sonnet at High is not
           // the baseline for Sonnet at Low. Falls back to the model id when
           // either run predates `targetKey`.
-          sameRunTarget(run, current) &&
+          (run.effectiveModelId && current.effectiveModelId
+            ? sameRunTarget(run, current)
+            : pairingKey(run) === pairingKey(current)) &&
           (!current.runGroupId || run.runGroupId !== current.runGroupId) &&
           compareRunsBySequence(run, current) < 0,
       )
@@ -239,18 +239,7 @@ function iterationPairingKey(
   run: EvalSuiteRunListItem,
   iteration: EvalIteration,
 ): string {
-  return pairingKey(
-    run,
-    runIterationTargetKey(run, iteration) ?? CLIENT_DEFAULT_TARGET,
-  );
-}
-
-/** Passed polarity: more is progress, fewer is regression. No fake zeros. */
-export function buildPassedDelta(
-  current: number,
-  previous: number | null,
-): HeroStatDelta | null {
-  return deltaOf(current, previous, String, false);
+  return pairingKey(run, resultsTargetKey(run, iteration));
 }
 
 /** Latency, tokens, and tool calls over one pairing's rows. Absent stays absent. */
@@ -338,7 +327,6 @@ export function buildHeroPairings({
       cancelled: counts.cancelled,
       leftRecording: counts.leftRecording,
       total: target.iterations.length,
-      delta: buildPassedDelta(counts.passed, previousCounts?.passed ?? null),
       passRate,
       passRateDelta: deltaOf(
         passRate,
@@ -360,18 +348,6 @@ export function buildHeroPairings({
           (ms) => formatRunCaseLatencyMs(ms).replace("—", ""),
           true,
         ),
-        tokens: deltaOf(
-          stats.tokens,
-          previousStats?.tokens ?? null,
-          formatHeroCount,
-          true,
-        ),
-        toolCalls: deltaOf(
-          stats.toolCalls,
-          previousStats?.toolCalls ?? null,
-          formatHeroCount,
-          true,
-        ),
       },
     };
   });
@@ -386,7 +362,7 @@ function previousRowsFor(
 ): EvalIteration[] | null {
   if (!previousIterations || previousIterations.length === 0) return null;
   if (previousLaunch && previousLaunch.length > 0) {
-    const targetKey = target.targetKey ?? target.modelId;
+    const targetKey = target.targetKey ?? target.modelId ?? resultsTargetKey(target.run);
     const key = pairingKey(target.run, targetKey);
     const matchingRows = (run: EvalSuiteRunListItem) =>
       previousIterations.filter(
@@ -434,11 +410,9 @@ export function previousLaunchRuns(
     compareRunsBySequence(b, a),
   )[0];
 
-  let anchor =
-    (previousRunId
-      ? (suiteRuns.find((run) => run._id === previousRunId) ?? null)
-      : null) ??
-    [...suiteRuns]
+  const anchor = previousRunId
+    ? suiteRuns.find((run) => run._id === previousRunId)
+    : [...suiteRuns]
       .filter(
         (run) =>
           run.status === "completed" &&
@@ -448,8 +422,7 @@ export function previousLaunchRuns(
           (!newest.runGroupId || run.runGroupId !== newest.runGroupId) &&
           compareRunsBySequence(run, newest) < 0,
       )
-      .sort((a, b) => compareRunsBySequence(b, a))[0] ??
-    null;
+      .sort((a, b) => compareRunsBySequence(b, a))[0];
 
   if (!anchor) return null;
   if (anchor.runGroupId) {
@@ -491,16 +464,21 @@ export function previousHeroIterations({
 
   const launch = previousLaunchRuns(selectedRuns, suiteRuns, previousRunId);
   const previousRuns = new Map(launch?.map((run) => [run._id, run]));
-  const wanted =
-    selectedPairings &&
-    new Set(
-      selectedPairings.map((target) =>
-        pairingKey(target.run, target.targetKey ?? target.modelId),
-      ),
-    );
+  const wanted = selectedPairings && new Set(
+    selectedPairings.map(({ run, targetKey, modelId }) => {
+      const key = targetKey ?? modelId ?? resultsTargetKey(run);
+      return launch ? pairingKey(run, key) : key;
+    }),
+  );
   const rows = allIterations.filter((iteration) => {
     if (iteration.suiteRunId == null) return false;
-    if (!launch) return iteration.suiteRunId === previousRunId;
+    if (!launch) {
+      return (
+        iteration.suiteRunId === previousRunId &&
+        (!wanted ||
+          wanted.has(iterationTargetKey(iteration) ?? CLIENT_DEFAULT_TARGET))
+      );
+    }
     const run = previousRuns.get(iteration.suiteRunId);
     return (
       run != null &&

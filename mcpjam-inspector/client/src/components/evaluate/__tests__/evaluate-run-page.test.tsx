@@ -181,6 +181,28 @@ describe("EvaluateRunPage", () => {
     },
   );
 
+  it.each([
+    ["passed", "cancelled"],
+    ["failed", "inconclusive"],
+  ] as const)("omits a launch-wide status for %s and %s", (result, siblingResult) => {
+    render(
+      <EvaluateRunPage
+        run={makeRun({ _id: "current", runGroupId: "launch", result })}
+        hostNamesById={hostNamesById}
+        otherRuns={[
+          makeRun({ _id: "sibling", runGroupId: "launch", result: siblingResult }),
+        ]}
+        defaultCompareRunId={null}
+        onCompareWithRun={vi.fn()}
+      >
+        body
+      </EvaluateRunPage>,
+    );
+    expect(
+      within(screen.getByTestId("evaluate-run-header")).queryByRole("status"),
+    ).not.toBeInTheDocument();
+  });
+
   it("keeps a stable run title without repeating grouped models in the header", () => {
     render(
       <EvaluateRunPage
@@ -205,11 +227,13 @@ describe("EvaluateRunPage", () => {
         ]}
         defaultCompareRunId={null}
         onCompareWithRun={vi.fn()}
+        suiteName="   "
       >
         body
       </EvaluateRunPage>,
     );
     expect(screen.getByRole("heading", { name: "Run #1" })).toBeVisible();
+    expect(screen.getByTestId("evaluate-run-header")).not.toHaveAttribute("tabindex");
     expect(screen.queryByText(/client\/model pairing/)).toBeNull();
     expect(screen.queryByText("HOLD")).toBeNull();
     expect(screen.queryByText("SHIP")).toBeNull();

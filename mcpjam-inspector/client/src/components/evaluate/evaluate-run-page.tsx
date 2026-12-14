@@ -183,6 +183,7 @@ export function EvaluateRunPage({
   const runLabel = targets[0].runNumber
     ? `Run #${targets[0].runNumber}`
     : `Run ${formatRunId(targets[0]._id)}`;
+  const suiteTitle = suiteName?.trim();
   const scope = runScopeSummary(targets, iterations);
   const targetIds = new Set<string>(targets.map((target) => target._id));
   const uncertainWrites = uncertainWriteToolNames(
@@ -213,14 +214,13 @@ export function EvaluateRunPage({
         >
           <header
             aria-label="Run details"
-            tabIndex={0}
-            className="flex max-h-[50%] shrink-0 flex-wrap content-start items-start gap-x-6 gap-y-3 overflow-y-auto px-5 py-4 focus-visible:outline focus-visible:outline-ring focus-visible:-outline-offset-2"
+            className="flex max-h-[50%] shrink-0 flex-wrap content-start items-start gap-x-6 gap-y-3 overflow-y-auto px-5 py-4"
             data-testid="evaluate-run-header"
           >
             <div className="flex min-w-0 flex-[1_1_20rem] flex-col gap-1.5">
               <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                 <div className="flex min-w-0 max-w-full items-center gap-2">
-                  {suiteName && (
+                  {suiteTitle && (
                     <Badge
                       variant="outline"
                       className="shrink-0 bg-card text-card-foreground"
@@ -230,9 +230,9 @@ export function EvaluateRunPage({
                   )}
                   <h2
                     className="min-w-0 truncate text-2xl font-bold leading-8 tracking-tight text-foreground"
-                    title={suiteName || undefined}
+                    title={suiteTitle || undefined}
                   >
-                    {suiteName || runLabel}
+                    {suiteTitle || runLabel}
                   </h2>
                 </div>
                 <RunActivity runs={targets} iterations={iterations} />
@@ -305,7 +305,7 @@ export function EvaluateRunPage({
                   projectId: run.projectId ?? launchReview?.projectId,
                   resourceType: "eval run",
                   resourceName: [
-                    suiteName,
+                    suiteTitle,
                     run.runNumber
                       ? `Run #${run.runNumber}`
                       : `Run ${formatRunId(run._id)}`,

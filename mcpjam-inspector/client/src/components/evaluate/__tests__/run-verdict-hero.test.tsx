@@ -18,7 +18,6 @@ function pairing(overrides: Partial<HeroPairingPass> = {}): HeroPairingPass {
     cancelled: 0,
     leftRecording: 0,
     total: 24,
-    delta: null,
     passRate: 87.5,
     passRateDelta: null,
     stats: {
@@ -30,8 +29,6 @@ function pairing(overrides: Partial<HeroPairingPass> = {}): HeroPairingPass {
     statDeltas: {
       latencyP50: null,
       latencyP95: null,
-      tokens: null,
-      toolCalls: null,
     },
     ...overrides,
   };
@@ -68,13 +65,10 @@ describe("RunVerdictHero", () => {
     (state) => {
       const delta = { label: "+12", direction: "up", tone: "progress" } as const;
       const row = pairing({
-        delta,
         passRateDelta: delta,
         statDeltas: {
           latencyP50: delta,
           latencyP95: delta,
-          tokens: delta,
-          toolCalls: delta,
         },
       });
       const { rerender } = render(
@@ -241,16 +235,6 @@ describe("RunVerdictHero", () => {
                   direction: "up",
                   tone: "regression",
                 },
-                tokens: {
-                  label: "−12k",
-                  direction: "down",
-                  tone: "progress",
-                },
-                toolCalls: {
-                  label: "+4",
-                  direction: "up",
-                  tone: "regression",
-                },
               },
             }),
           ],
@@ -274,8 +258,6 @@ describe("RunVerdictHero", () => {
               statDeltas: {
                 latencyP50: { label: "=", direction: "same", tone: "same" },
                 latencyP95: { label: "=", direction: "same", tone: "same" },
-                tokens: { label: "=", direction: "same", tone: "same" },
-                toolCalls: { label: "=", direction: "same", tone: "same" },
               },
             }),
           ],

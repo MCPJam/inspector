@@ -16,12 +16,10 @@ import type { EvalSuiteRunListItem } from "../evals/types";
  */
 import { useCallback, useMemo, type ReactNode } from "react";
 import { Copy } from "lucide-react";
-import { runClientIdentity } from "../evals/helpers";
 import { toast } from "sonner";
 import { Button } from "@mcpjam/design-system/button";
 import { SHOW_RUN_REPORT_FINDINGS } from "@/components/shared/actionable-insights/run-report-findings-visibility";
 
-import { modelIdFromTargetKey, targetKeyLabels } from "@/lib/eval-target-key";
 import { copyToClipboard } from "@/lib/clipboard";
 import { useEvalRunDecisionDetail } from "@/hooks/use-eval-run-decision-summary";
 import { useEvalRunIterationChains } from "@/hooks/use-eval-run-iteration-chains";
@@ -54,7 +52,8 @@ import {
 } from "./run-verdict-hero-deltas";
 import { CombinedRunContent } from "./combined-run-content";
 import {
-  groupRunIterationsByTarget,
+  describeRunTargets,
+  labelRunTargets,
   launchRuns,
 } from "./run-results-matrix-model";
 import { useRunErrorBreakdownToast } from "./run-error-breakdown";
@@ -155,23 +154,14 @@ export function SingleRunContent({
   }, [allIterations, previousLaunch]);
 
   const pairings = useMemo(() => {
-    const groups = groupRunIterationsByTarget(
+    const targets = describeRunTargets(
       run,
       iterations,
       run.configSnapshot?.tests ?? [],
+      hostNamesById,
     );
-    const labels = targetKeyLabels(groups.keys());
-    const client = runClientIdentity(run, hostNamesById).name;
     return buildHeroPairings({
-      targets: [...groups].map(([targetKey, rows]) => ({
-        key: targetKey,
-        run,
-        client,
-        modelId: modelIdFromTargetKey(targetKey),
-        targetKey,
-        model: labels.get(targetKey) ?? targetKey,
-        iterations: rows,
-      })),
+      targets: labelRunTargets(targets),
       previousLaunch: previousLaunch.length > 0 ? previousLaunch : null,
       previousIterations,
     });

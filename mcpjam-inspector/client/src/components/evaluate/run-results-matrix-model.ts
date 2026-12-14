@@ -1,4 +1,3 @@
-import { compactModelIdTail } from "@/lib/environment-label";
 import {
   computeIterationResult,
   computeMeasuredIterationResult,
@@ -105,14 +104,26 @@ export function matrixCaseKey(iteration: EvalIteration): string {
 
 export const CLIENT_DEFAULT_TARGET = "Client default";
 
-export function groupRunIterationsByTarget(
+export function resultsTargetKey(
+  run: EvalSuiteRunListItem,
+  iteration?: EvalIteration,
+) {
+  return (
+    runIterationTargetKey(run, iteration) ??
+    runTargetKey(run) ??
+    run.client?.modelId ??
+    CLIENT_DEFAULT_TARGET
+  );
+}
+
+function groupRunIterationsByTarget(
   run: EvalSuiteRunListItem,
   iterations: readonly EvalIteration[],
   snapshotTests: EvalSuiteRun["configSnapshot"]["tests"],
 ) {
   const models = new Map<string, EvalIteration[]>();
   for (const iteration of iterations) {
-    const key = runIterationTargetKey(run, iteration) ?? CLIENT_DEFAULT_TARGET;
+    const key = resultsTargetKey(run, iteration);
     const bucket = models.get(key);
     if (bucket) bucket.push(iteration);
     else models.set(key, [iteration]);
@@ -127,7 +138,7 @@ export function groupRunIterationsByTarget(
   // Only seed from the snapshot until the run starts recording iterations.
   for (const test of snapshotTests) {
     const entries = snapshotTestModels(test);
-    if (entries.length === 0) models.set(CLIENT_DEFAULT_TARGET, []);
+    if (entries.length === 0) models.set(resultsTargetKey(run), []);
     for (const entry of entries) {
       models.set(
         iterationTargetKey({ testCaseSnapshot: entry }) ?? entry.model,
@@ -135,8 +146,42 @@ export function groupRunIterationsByTarget(
       );
     }
   }
-  if (!models.size) models.set(runTarget ?? CLIENT_DEFAULT_TARGET, []);
+  if (!models.size) models.set(resultsTargetKey(run), []);
   return models;
+}
+
+export function describeRunTargets<TRun extends EvalSuiteRunListItem>(
+  run: TRun,
+  iterations: readonly EvalIteration[],
+  snapshotTests: EvalSuiteRun["configSnapshot"]["tests"],
+  hostNamesById?: ReadonlyMap<string, string | null>,
+) {
+  const client = runClientIdentity(run, hostNamesById).name;
+  return [...groupRunIterationsByTarget(run, iterations, snapshotTests)].map(
+    ([targetKey, rows]) => ({
+      key: JSON.stringify([run._id, targetKey]),
+      run,
+      client,
+      targetKey,
+      modelId:
+        targetKey === CLIENT_DEFAULT_TARGET
+          ? undefined
+          : modelIdFromTargetKey(targetKey),
+      iterations: rows,
+    }),
+  );
+}
+
+export function labelRunTargets<T extends { targetKey: string }>(targets: T[]) {
+  const labels = targetKeyLabels(
+    targets
+      .map(({ targetKey }) => targetKey)
+      .filter((key) => key !== CLIENT_DEFAULT_TARGET),
+  );
+  return targets.map((target) => ({
+    ...target,
+    model: labels.get(target.targetKey) ?? CLIENT_DEFAULT_TARGET,
+  }));
 }
 
 export function buildRunResultsMatrix<TRun extends EvalSuiteRunListItem>({
@@ -187,41 +232,25 @@ export function buildRunResultsMatrix<TRun extends EvalSuiteRunListItem>({
       if (!cases.has(key))
         cases.set(key, { key, title: test.title, testCaseId: test.testCaseId });
     }
-    const models = groupRunIterationsByTarget(
+    const descriptors = describeRunTargets(
       targetRun,
       targetIterations,
       snapshotTests,
+      hostNamesById,
     );
-    return [...models].map(([model, items]) => ({
-      key: JSON.stringify([targetRun._id, model]),
-      run: targetRun,
-      client: runClientIdentity(targetRun, hostNamesById).name,
-      /** The model id this target ran (the target key without its selection). */
-      modelId: modelIdFromTargetKey(model),
-      /** `comparisonKey` of the selection; the bare model id when default. */
-      targetKey: model,
-      // Relabelled below once every target is known (only what differs).
-      model: compactModelIdTail(model),
-      iterations: items,
-      counts: resultCounts(items),
-      p95Ms: iterationLatencyP95(items),
-      cost: sumIterationCost(items),
+    return descriptors.map((target) => ({
+      ...target,
+      counts: resultCounts(target.iterations),
+      p95Ms: iterationLatencyP95(target.iterations),
+      cost: sumIterationCost(target.iterations),
       cells: new Map(
         [...cases.keys()].map((key) => [
           key,
-          items.filter((item) => matrixCaseKey(item) === key),
+          target.iterations.filter((item) => matrixCaseKey(item) === key),
         ]),
       ),
     }));
   });
-  const labels = targetKeyLabels(
-    targets
-      .map((target) => target.targetKey)
-      .filter((key) => key !== CLIENT_DEFAULT_TARGET),
-  );
-  for (const target of targets) {
-    target.model = labels.get(target.targetKey) ?? target.model;
-  }
   const rows = [...cases.values()].sort((a, b) => {
     const failures = (key: string) =>
       targets.reduce(
@@ -230,6 +259,6 @@ export function buildRunResultsMatrix<TRun extends EvalSuiteRunListItem>({
       );
     return failures(b.key) - failures(a.key) || a.title.localeCompare(b.title);
   });
-  return { targets, rows };
+  return { targets: labelRunTargets(targets), rows };
 }
 export type RunResultsMatrixData = ReturnType<typeof buildRunResultsMatrix>;
