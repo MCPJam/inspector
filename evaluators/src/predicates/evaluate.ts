@@ -285,8 +285,11 @@ function resolveTotalTokens(
  * predicate shapes are either pure scalars (`tokens`, `caseSensitive`),
  * author-chosen literals where redaction would destroy the predicate's meaning
  * (`needle`, `pattern`), or carry no payload at all.
+ *
+ * Exported for a check that never ran: its row must carry the same predicate
+ * as an evaluated one, or the two hash to different scorers.
  */
-function sanitizePredicate(predicate: Predicate): Predicate {
+export function sanitizePredicate(predicate: Predicate): Predicate {
   if (predicate.type === "toolCalledWith") {
     return {
       ...predicate,
@@ -533,9 +536,10 @@ function inventoryEntry(
  * STRINGS skips a hash per call while staying key-order- and
  * whitespace-insensitive. A value that will not canonicalize compares as
  * unequal to everything, including itself — an unreadable argument blob is
- * not evidence of a repeat.
+ * not evidence of a repeat. So do arguments that were not read whole.
  */
 function canonicalArgs(call: TranscriptToolCall, index: number): string {
+  if (call.inexactArguments === true) return `«inexact:${index}»`;
   try {
     return canonicalJson(call.arguments ?? {});
   } catch {
@@ -866,7 +870,7 @@ export function evaluatePredicate(
       }
       const calls = callsTo(transcript, predicate.toolName);
       const matching = calls.filter((c) =>
-        argMatch(predicate.args, c.arguments ?? {})
+        argMatch(predicate.args, c.arguments ?? {}, c.inexactArguments)
       );
       const mode = predicate.args.argumentMatching ?? "partial";
       if (matching.length >= minCount) {
@@ -874,6 +878,16 @@ export function evaluatePredicate(
           predicate,
           `tool "${predicate.toolName}" called with matching args ` +
             `(${matching.length}/${minCount} required; ${mode} match)`
+        );
+      }
+      // Calls whose arguments were not read whole could make up the count,
+      // so the shortfall is unknown, not a failure.
+      const inexact = calls.filter((c) => c.inexactArguments === true).length;
+      if (matching.length + inexact >= minCount) {
+        return evidenceError(
+          predicate,
+          `${inexact} call(s) to "${predicate.toolName}" have arguments ` +
+            `that were not read whole, so whether ${minCount} match is unknown`
         );
       }
       if (calls.length === 0) {
@@ -1691,7 +1705,16 @@ export function evaluatePredicate(
     }
 
     case "argumentsMatchToolSchema": {
-      const calls = callScope(transcript, predicate.toolName);
+      const scoped = callScope(transcript, predicate.toolName);
+      // Arguments that were not read whole are not the ones the tool got.
+      const calls = scoped.filter((c) => c.inexactArguments !== true);
+      if (calls.length === 0 && scoped.length > 0) {
+        return evidenceError(
+          predicate,
+          `the arguments of ${scoped.length} call(s) to ` +
+            `${scopeLabel(predicate.toolName)} were not read whole`
+        );
+      }
       if (captureState(transcript, "toolInventory") !== "complete") {
         return evidenceError(
           predicate,
@@ -2192,6 +2215,11 @@ export function evaluatePredicate(
       // Every call is read, so every count in the reason is exact.
       const unmatched: TranscriptToolCall[] = [];
       for (const call of calls) {
+        // Arguments not read whole could match or not: unreadable.
+        if (call.inexactArguments === true) {
+          tally.unreadable += 1;
+          continue;
+        }
         const subject = encodeCallSubject(call.arguments, key);
         if (subject.kind === "missing") {
           tally.missing += 1;

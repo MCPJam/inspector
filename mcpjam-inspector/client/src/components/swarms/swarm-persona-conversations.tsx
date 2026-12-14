@@ -245,6 +245,7 @@ export function SwarmPersonaConversations({
                   selected.row.journeyRunId
                     ? {
                         projectId: selected.row.projectId,
+                        resourceType: "swarm session",
                         resourceName: `${personaName} session`,
                         path: buildSwarmPath(selected.row.journeyRunId, {
                           tab: "sessions",

@@ -90,6 +90,11 @@ on:
         value: ${{ jobs.codex-summarize.outputs.conformance_version }}
   workflow_dispatch:
     inputs:
+      harnesses:
+        description: Comma-separated harnesses to test (empty runs all).
+        required: false
+        type: string
+        default: ""
       published_pack_version:
         description: Pinned published version to verify (empty builds source).
         required: false
@@ -1216,7 +1221,11 @@ jobs:
       - name: Unpack the adapter build
         run: tar -xzf - < "$RUNNER_TEMP/adapter-build/adapter-build.tgz"
 
+      # One more run only when the harness never started (exit 75): no
+      # scenario ran, so nothing was asserted. Any other failure fails the leg
+      # here, and the evidence below records a retry.
       - name: Runtime conformance
+        id: runtime_conformance
         working-directory: mcpjam-inspector
         env:
           HOME: ${{ runner.temp }}/conformance/home
@@ -1224,7 +1233,14 @@ jobs:
           MCPJAM_LOCAL_HARNESS_CONFORMANCE_VERSION: ${{ github.sha }}
         run: |
           mkdir -p "$HOME"
-          npx tsx server/utils/harness/local/conformance/run-runtime-conformance.ts "$HARNESS"
+          for attempt in 1 2; do
+            status=0
+            npx tsx server/utils/harness/local/conformance/run-runtime-conformance.ts "$HARNESS" || status=$?
+            if [ "$status" -ne 75 ] || [ "$attempt" -eq 2 ]; then exit "$status"; fi
+            echo "::warning::$HARNESS $TARGET never started, so its conformance ran once more. The evidence records the retry."
+            echo "start_retries=1" >> "$GITHUB_OUTPUT"
+            rm -rf "$CONFORMANCE_ROOT/workspace-$HARNESS"
+          done
 
       - name: No supervised process survived the run
         if: always() && runner.os != 'Windows'
@@ -1267,6 +1283,7 @@ jobs:
         working-directory: mcpjam-inspector
         env:
           CONFORMANCE_ROOT: ${{ runner.temp }}/conformance
+          START_RETRIES: ${{ steps.runtime_conformance.outputs.start_retries || '0' }}
         run: |
           set -euo pipefail
           set --
@@ -1277,7 +1294,8 @@ jobs:
             --harness "$HARNESS" --target "$TARGET" \
             --runtime "$CONFORMANCE_ROOT/runtime/$HARNESS" \
             --out "$CONFORMANCE_ROOT/evidence" "$@" \
-            --scenarios gateway-turn
+            --scenarios gateway-turn \
+            --start-retries "$START_RETRIES"
 
       - name: Upload conformance evidence
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

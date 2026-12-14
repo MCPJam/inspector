@@ -19,6 +19,7 @@ import { Copy } from "lucide-react";
 import { runClientIdentity } from "../evals/helpers";
 import { toast } from "sonner";
 import { Button } from "@mcpjam/design-system/button";
+import { SHOW_RUN_REPORT_FINDINGS } from "@/components/shared/actionable-insights/run-report-findings-visibility";
 
 import { compactModelIdTail } from "@/lib/environment-label";
 import { runTargetKey, targetKeySuffix } from "@/lib/eval-target-key";
@@ -108,6 +109,8 @@ export function SingleRunContent({
   onEditCase,
   onEditEvaluator,
   onEditScripts,
+  onEditJudge,
+  renderJudgeRecovery,
 }: {
   projectId: string | null | undefined;
   run: EvalSuiteRun;
@@ -128,6 +131,12 @@ export function SingleRunContent({
   onEditEvaluator?: (testCaseId: string) => void;
   /** Opens suite settings from a failed run setup or cleanup script's card. */
   onEditScripts?: () => void;
+  onEditJudge?: () => void;
+  renderJudgeRecovery?: (
+    run: EvalSuiteRun,
+    iterations: readonly EvalIteration[],
+    label?: string,
+  ) => ReactNode;
   fallbackBody?: ReactNode;
 }) {
   // Terminal only, matching `RunDecisionSummarySection`: a running row has no
@@ -417,23 +426,25 @@ export function SingleRunContent({
       <RunVerdictHero
         view={view}
         explanation={
-          <UnifiedFindingsSection
-            suiteRunId={String(run._id)}
-            iterations={iterations}
-            clientLabel={view.pairings?.[0]?.client ?? null}
-            fallback={<HeroExplanation view={view} />}
-            generation={{
-              pending: serverQuality.pending,
-              failedGeneration: serverQuality.failedGeneration,
-              error: serverQuality.error,
-              unavailable: serverQuality.unavailable,
-              canRequest: serverQuality.canRequest,
-              requestInsight: serverQuality.requestServerQuality,
-            }}
-            {...(onOpenIteration
-              ? { onOpenIteration: openEvidenceIteration }
-              : {})}
-          />
+          SHOW_RUN_REPORT_FINDINGS ? (
+            <UnifiedFindingsSection
+              suiteRunId={String(run._id)}
+              iterations={iterations}
+              clientLabel={view.pairings?.[0]?.client ?? null}
+              fallback={<HeroExplanation view={view} />}
+              generation={{
+                pending: serverQuality.pending,
+                failedGeneration: serverQuality.failedGeneration,
+                error: serverQuality.error,
+                unavailable: serverQuality.unavailable,
+                canRequest: serverQuality.canRequest,
+                requestInsight: serverQuality.requestServerQuality,
+              }}
+              {...(onOpenIteration
+                ? { onOpenIteration: openEvidenceIteration }
+                : {})}
+            />
+          ) : null
         }
         {...(!inRunPageHeader && canOpenFailingTrace
           ? { onOpenFailingTrace: openFailingTrace }
@@ -454,6 +465,7 @@ export function SingleRunContent({
         }
       />
       <RunScriptNotices run={run} onEditScripts={onEditScripts} />
+      {renderJudgeRecovery?.(run, iterations)}
 
       {changeSummary ? (
         <p
@@ -470,6 +482,7 @@ export function SingleRunContent({
         <RunResultsMatrix
           onEditCase={onEditCase}
           onEditEvaluator={onEditEvaluator}
+          onEditJudge={onEditJudge}
           {...caseResultLinks}
           key={run._id}
           run={run}

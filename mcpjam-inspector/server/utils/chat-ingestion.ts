@@ -36,6 +36,8 @@ import type { SecretScrubber } from "./secrets/secret-scrubber";
 import type { LiveChatTraceUsage } from "@/shared/live-chat-trace";
 import type { ChatOrigin } from "./chat-origin.js";
 import type { EventAtTurn } from "@/shared/event-at-turn";
+import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
+import { serviceCredentialHeaders } from "../services/service-credential.js";
 
 const DEFAULT_INGEST_TIMEOUT_MS = 5_000;
 /**
@@ -351,11 +353,17 @@ export interface PersistedTurnTrace {
    * the backend drops a record it cannot parse and keeps the trace.
    */
   eventAtTurn?: EventAtTurn;
+  /** The App whose `ui/message` started this turn, carried the same way. */
+  appMessageAtTurn?: AppMessageAtTurn;
+  /** How the turn ended, set only by the chat screen's engines (`mcpjam.turn.outcome`). */
+  outcome?: "completed" | "failed";
 }
 
 // Its own import-free module so `log-events.ts`, which the client typecheck
 // reaches, can name it without pulling in this file's server imports.
 export type { ChatOrigin };
+
+export type SwarmInputOrigin = "mcp_app" | "persona_typed";
 
 interface PersistChatSessionOptions {
   interruptedLease?: InterruptedTurnLease;
@@ -391,6 +399,8 @@ interface PersistChatSessionOptions {
   serverId?: string;
   visitorDisplayName?: string;
   sessionMessages?: unknown[];
+  /** Host-only annotations keyed to positions in this exact transcript. */
+  swarmInputOrigins?: { messageIndex: number; origin: SwarmInputOrigin }[];
   messages?: unknown[];
   /**
    * The system prompt as SENT — turn-injected sections included.
@@ -649,6 +659,9 @@ function buildIngestBody(
       : {}),
     ...(options.sessionMessages
       ? { sessionMessages: options.sessionMessages }
+      : {}),
+    ...(options.swarmInputOrigins?.length
+      ? { swarmInputOrigins: options.swarmInputOrigins }
       : {}),
     ...(options.messages ? { messages: options.messages } : {}),
     ...(options.systemPrompt ? { systemPrompt: options.systemPrompt } : {}),
@@ -925,6 +938,7 @@ async function ingestChatSession(options: PersistChatSessionOptions, c?: Context
     "content-type": "application/json",
     ...(options.authHeader ? { authorization: options.authHeader } : {}),
     ...options.forwardHeaders,
+    ...(options.swarmInputOrigins?.length ? serviceCredentialHeaders() : {}),
   };
   const turnTraceUpdateId =
     options.requireTraceReceipt && options.turnTrace

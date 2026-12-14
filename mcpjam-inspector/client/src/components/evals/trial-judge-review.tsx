@@ -51,7 +51,7 @@ export function reviewErrorMessage(error: unknown): string {
     return "Only iterations from a suite run can be labelled.";
   }
   if (message.includes("EVAL_JUDGE_REVIEW_NOTE_TOO_LONG")) {
-    return "That note is too long — 500 characters at most.";
+    return "Keep the note to 500 characters or fewer.";
   }
   return message || "Could not record the label.";
 }
@@ -139,8 +139,8 @@ export function TrialJudgeReviewPanel({
         setRefreshKey((n) => n + 1);
         toast.success(
           options.blind
-            ? "Label recorded — it counts toward calibration"
-            : "Label recorded — not blind, so it does not calibrate",
+            ? "Label recorded for calibration"
+            : "Label recorded but excluded from calibration because the review was not blind",
         );
       } catch (error) {
         toast.error(reviewErrorMessage(error));

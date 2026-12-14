@@ -2,7 +2,9 @@ import type { UIMessage } from "@ai-sdk/react";
 import { DbUserReadyProvider } from "@/contexts/db-user-ready-context";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { getFunctionName, type FunctionReference } from "convex/server";
 import { useChatSession } from "../use-chat-session";
+import { ContinuationChangedError } from "@/lib/continuation-changed";
 import { invalidateChatHistoryPrefetch } from "@/components/chat-v2/history/chat-history-prefetch";
 
 const mockState = vi.hoisted(() => ({
@@ -139,7 +141,13 @@ vi.mock("convex/react", async () =>
   (await import("@/test/mocks/convex-use-queries")).withUseQueries({
   // useChatSession resolves the Convex client to submit elicitation answers
   // straight to the rendezvous table (the blocked replica isn't addressable).
-  useConvex: () => ({ mutation: vi.fn().mockResolvedValue({ ok: true }), query: mockState.readBranchOwner }),
+  useConvex: () => ({
+    mutation: vi.fn().mockResolvedValue({ ok: true }),
+    query: (ref: FunctionReference<"query">, args: unknown) =>
+      getFunctionName(ref) === "harnessApprovalCancellation:stoppedTurnInOtherChat"
+        ? Promise.resolve(false)
+        : mockState.readBranchOwner(ref, args),
+  }),
   useConvexAuth: () => ({
     isAuthenticated: true,
     isLoading: false,
@@ -147,7 +155,8 @@ vi.mock("convex/react", async () =>
   // useChatSession reads the credit balance (to lock free models at 0
   // credits); no balance in these tests → outOfCredits resolves false.
   useQuery: (name: string) => name === "users:getCurrentUser" ? { isAnonymous: false } :
-    name === "harnessApprovalCancellation:stoppedTurnBlocksSend" ? mockState.stoppedOwnerCheck : undefined,
+    name === "harnessApprovalCancellation:stoppedTurnBlocksSend" ? mockState.stoppedOwnerCheck :
+    name === "harnessApprovalCancellation:stoppedTurnInOtherChat" ? false : undefined,
 }));
 
 vi.mock("@ai-sdk/react", async () => {
@@ -303,7 +312,7 @@ describe("useChatSession fork preservation", () => {
         mockState.sendMessage.mockReturnValueOnce(new Promise<void>((resolve) => {
           finish = resolve;
         }));
-        const { result } = renderHook(() => useChatSession(options));
+        const { result, rerender } = renderHook(() => useChatSession(options));
         await act(async () => {
           expect(await result.current.sendMessage({ text: first })).toBe(true);
           expect(await result.current.sendMessage({
@@ -313,7 +322,10 @@ describe("useChatSession fork preservation", () => {
         });
         expect(mockState.status).toBe("ready");
         expect(mockState.sendMessage).toHaveBeenCalledTimes(1);
+        rerender();
+        expect(result.current.readAppMessageReplyState()).toBe("busy");
         await act(async () => finish());
+        expect(result.current.readAppMessageReplyState()).toBe("ready");
         await act(async () => {
           expect(await result.current.sendMessage({ text: "next turn" })).toBe(true);
         });
@@ -365,6 +377,72 @@ describe("useChatSession fork preservation", () => {
       });
       expect(mockState.sendMessage).toHaveBeenCalledTimes(2);
     });
+
+    it("lets a chat's pending approval continue after visiting another chat", async () => {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response("[]", {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })));
+      const { result } = renderHook(() => useChatSession(options));
+      await act(async () => {
+        expect(await result.current.sendMessage({ text: "stage a write" })).toBe(true);
+      });
+      const staged = result.current.chatSessionId;
+      for (const chatSessionId of ["other-chat", staged]) {
+        act(() => {
+          void result.current.loadChatSession({ chatSessionId, messagesBlobUrl: null, version: 1 });
+        });
+        await waitFor(() => expect(result.current.chatSessionId).toBe(chatSessionId));
+      }
+      expect(() => mockState.lastTransportOptions.body()).not.toThrow();
+      act(() => result.current.stop());
+      expect(() => mockState.lastTransportOptions.body()).toThrow("settings changed");
+    });
+
+    it("refuses a pending approval after the chat switches to another client", async () => {
+      const { result, rerender } = renderHook(
+        ({ hostId }: { hostId: string }) => useChatSession({
+          ...options,
+          hostedContext: { ...options.hostedContext, executionTarget: { kind: "host" as const, hostId } },
+        }),
+        { initialProps: { hostId: "codex-host" } },
+      );
+      await act(async () => {
+        expect(await result.current.sendMessage({ text: "stage a write" })).toBe(true);
+      });
+      const staged = result.current.chatSessionId;
+      rerender({ hostId: "opencode-host" });
+      expect(result.current.chatSessionId).toBe(staged);
+      expect(() => mockState.lastTransportOptions.body()).toThrow(ContinuationChangedError);
+    });
+
+    it("refuses a reopened chat's pending approval when it comes back on another client", async () => {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response("[]", {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })));
+      const { result, rerender } = renderHook(
+        ({ hostId }: { hostId: string }) => useChatSession({
+          ...options,
+          hostedContext: { ...options.hostedContext, executionTarget: { kind: "host" as const, hostId } },
+        }),
+        { initialProps: { hostId: "codex-host" } },
+      );
+      await act(async () => {
+        expect(await result.current.sendMessage({ text: "stage a write" })).toBe(true);
+      });
+      const staged = result.current.chatSessionId;
+      act(() => {
+        void result.current.loadChatSession({ chatSessionId: "other-chat", messagesBlobUrl: null, version: 1 });
+      });
+      await waitFor(() => expect(result.current.chatSessionId).toBe("other-chat"));
+      rerender({ hostId: "opencode-host" });
+      act(() => {
+        void result.current.loadChatSession({ chatSessionId: staged, messagesBlobUrl: null, version: 1 });
+      });
+      await waitFor(() => expect(result.current.chatSessionId).toBe(staged));
+      expect(() => mockState.lastTransportOptions.body()).toThrow(ContinuationChangedError);
+    });
   });
 
   describe("bounded auto-resume", () => {
@@ -410,7 +488,66 @@ describe("useChatSession fork preservation", () => {
         mockState.sendAutomaticallyWhen?.({ messages: settledClientToolTurn }),
       ).toBe(true);
       expect(result.current.autoResumeNotice).toBeNull();
+      act(() => result.current.setMessages(settledClientToolTurn));
+      expect(result.current.readAppMessageReplyState()).toBe("busy");
     });
+
+    it("holds queued messages until a browser tool or approval settles", () => {
+      const { result } = renderSession();
+      const [prompt, assistant] = settledClientToolTurn;
+      const [, tool] = assistant.parts;
+      act(() => {
+        mockState.onFinish?.({
+          isAbort: false,
+          message: assistant,
+          finishReason: "tool-calls",
+        });
+      });
+      for (const state of ["approval-requested", "input-available"]) {
+        act(() => {
+          result.current.setMessages([
+            prompt,
+            {
+              ...assistant,
+              parts: [{ type: "step-start" }, { ...tool, state }],
+            },
+          ]);
+        });
+        expect(result.current.readAppMessageReplyState()).toBe("busy");
+      }
+      const final = {
+        ...assistant,
+        parts: [{ type: "text" as const, text: "Done" }],
+      };
+      act(() => {
+        result.current.setMessages([prompt, final]);
+        mockState.onFinish?.({
+          isAbort: false,
+          message: final,
+          finishReason: "stop",
+        });
+      });
+      expect(result.current.readAppMessageReplyState()).toBe("ready");
+    });
+
+    it.each(["isAbort", "isError", "isDisconnect"] as const)(
+      "marks a ready turn with %s as interrupted without consuming its history outcome",
+      (reason) => {
+        const { result } = renderSession();
+        const message = settledClientToolTurn[1];
+        act(() => {
+          mockState.onFinish?.({
+            isAbort: false,
+            isError: false,
+            isDisconnect: false,
+            [reason]: true,
+            message,
+          });
+        });
+        expect(result.current.readAppMessageReplyState()).toBe("interrupted");
+        expect(result.current.consumeTurnAborted()).toBe(reason === "isAbort");
+      },
+    );
 
     it("holds back after a cut-off reply and says so", async () => {
       const { result } = renderSession();

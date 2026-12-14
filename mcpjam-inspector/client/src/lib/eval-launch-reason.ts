@@ -9,27 +9,41 @@ import {
   CODE_EVALUATORS_UNAVAILABLE,
   CODE_EVALUATOR_RULES_FOR_MCPJAM,
 } from "@/shared/local-eval-venue";
+import type { MockRunSignInRefusal } from "@/shared/mock-sign-in-refusal";
 
 type WithReason = Error & {
   reason?: string;
   rule?: string;
   recovery?: unknown;
+  mockSignIn?: MockRunSignInRefusal;
 };
-type LaunchReason = { reason?: string; rule?: string; recovery?: unknown };
+
+export class EvalServerConnectionError extends Error {
+  constructor(
+    message: string,
+    readonly serverRefs: readonly string[],
+    readonly detail?: string,
+  ) {
+    super(message);
+  }
+}
 
 /** The same origin the server relays to; staging and self-hosted set both. */
 const MCPJAM_ORIGIN =
   (import.meta.env.VITE_MCPJAM_HOSTED_ORIGIN as string | undefined)?.replace(/\/+$/, "") ||
   MCPJAM_HOSTED_APP_ORIGIN;
 
-export function launchReasonOf(error: unknown): LaunchReason {
+export function launchReasonOf(
+  error: unknown,
+): Pick<WithReason, "reason" | "rule" | "recovery" | "mockSignIn"> {
   if (!(error instanceof Error)) return {};
-  const { reason, rule, recovery } = error as WithReason;
+  const { reason, rule, recovery, mockSignIn } = error as WithReason;
   return {
     ...(typeof reason === "string" ? { reason } : {}),
     ...(typeof rule === "string" ? { rule } : {}),
     // A credit refusal's next step, parsed where it is shown.
     ...(recovery !== undefined ? { recovery } : {}),
+    ...(mockSignIn ? { mockSignIn } : {}),
   };
 }
 

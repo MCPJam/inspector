@@ -3744,6 +3744,40 @@ describe("v1 write routes", () => {
       });
     });
 
+    it("times an iteration to finishedAt after a judge write moves updatedAt", async () => {
+      convexQueryMock.mockResolvedValueOnce(RUN_DOC).mockResolvedValueOnce({
+        page: [
+          {
+            _id: "iter1xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            suiteRunId: "run1xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            iterationNumber: 1,
+            status: "completed",
+            result: "passed",
+            startedAt: 100,
+            finishedAt: 5330,
+            updatedAt: 90_000,
+            testCaseSnapshot: {
+              title: "case",
+              model: "m",
+              provider: "anthropic",
+            },
+          },
+        ],
+        isDone: true,
+        continueCursor: "",
+      });
+      const res = await request(
+        makeApp(),
+        "GET",
+        "/api/v1/projects/proj1xxxxxxxxxxxxxxxxxxxxxxxxxxx/eval-runs/run1xxxxxxxxxxxxxxxxxxxxxxxxxxxx/iterations",
+      );
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as {
+        items: Array<Record<string, unknown>>;
+      };
+      expect(body.items[0]?.durationMs).toBe(5230);
+    });
+
     it.each([
       [undefined, {}],
       [{ runUnloadedToolCalls: false, engineVersion: "3.24.1", privateNote: "internal" },

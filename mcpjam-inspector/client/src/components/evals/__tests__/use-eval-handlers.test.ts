@@ -1506,7 +1506,7 @@ describe("useEvalHandlers", () => {
             ? createFetchResponse(
                 {
                   code: "ENVIRONMENT_REVISION_CONFLICT",
-                  message: "Environment changed — retry the run.",
+                  message: "The environment changed. Retry the run.",
                 },
                 409,
               )
@@ -1548,7 +1548,7 @@ describe("useEvalHandlers", () => {
         .mocked(toast.error)
         .mock.calls.map((call) => String(call[0]))
         .join(" | ");
-      expect(errorToasts).toContain("Environment changed — retry the run.");
+      expect(errorToasts).toContain("The environment changed. Retry the run.");
       expect(errorToasts).not.toContain("Upstream exploded");
     });
 

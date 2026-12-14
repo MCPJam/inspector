@@ -9,31 +9,31 @@ import {
   requirePersistedHarnessTurn,
 } from "./harness-persistence.js";
 
+type IngestOptions = Parameters<typeof persistChatSessionToConvex>[0];
 type PersistOptions = Omit<
-  Parameters<typeof persistChatSessionToConvex>[0],
-  "harnessSessionCommit" | "sessionMessages" | "turnTrace"
+  IngestOptions,
+  "harnessSessionCommit" | "sessionMessages" | "swarmInputOrigins" | "turnTrace"
 >;
 
-type SessionMessages = NonNullable<
-  Parameters<typeof persistChatSessionToConvex>[0]["sessionMessages"]
->;
-
-export async function persistNativeTurnCheckpoint(args: {
-  options: PersistOptions;
-  sessionMessages: SessionMessages;
-  turnTrace: PersistedTurnTrace;
-  commit: HarnessSessionCommitPayload;
-  requestId?: string;
-  projectId: string;
-  journeyRunId?: string;
-  hostId?: string;
-  bearer: string;
-}): Promise<PersistChatOutcome> {
+export async function persistNativeTurnCheckpoint(
+  args: Pick<IngestOptions, "swarmInputOrigins"> & {
+    options: PersistOptions;
+    sessionMessages: NonNullable<IngestOptions["sessionMessages"]>;
+    turnTrace: PersistedTurnTrace;
+    commit: HarnessSessionCommitPayload;
+    requestId?: string;
+    projectId: string;
+    journeyRunId?: string;
+    hostId?: string;
+    bearer: string;
+  },
+): Promise<PersistChatOutcome> {
   const { options, sessionMessages, turnTrace, commit } = args;
   const outcome = await persistChatSessionToConvex({
     ...options,
     requireTraceReceipt: true,
     sessionMessages,
+    swarmInputOrigins: args.swarmInputOrigins,
     turnTrace,
     harnessSessionCommit: commit,
   }).catch(failedHarnessPersist(commit));

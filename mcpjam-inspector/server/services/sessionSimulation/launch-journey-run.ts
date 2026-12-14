@@ -29,6 +29,7 @@ import {
  * re-resolved per unit of work rather than per outbound call — see
  * `swarm-runner.ts`.
  */
+import { acceptedRunBearer, type JourneyBearerFactory } from "./accepted-run-bearer.js";
 import { environmentModelRequiredError } from "../environments/resolve.js";
 import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
 import { aiRefusalRouteError } from "../../utils/ai-refusal-route-error.js";
@@ -61,6 +62,7 @@ import {
   SWARM_FUNDING_CHANGED_CODE,
   type SwarmFundingSummary,
 } from "../../../shared/swarm-sponsorship.js";
+import { isWebClientRuntimeId } from "../../../shared/web-clients.js";
 
 const BROWSER_TOOL_ID = "browser";
 
@@ -108,6 +110,8 @@ export interface LaunchJourneyRunDeps {
    * string: the run outlives the token.
    */
   getRunBearer: () => Promise<string>;
+  /** Bind background execution to the newly accepted run when using Reports OAuth. */
+  bindJourneyBearer?: JourneyBearerFactory;
   /**
    * MCPJam test-IdP issuer, resolved from the live request (it reads
    * `x-forwarded-proto`). `createAuthorizedManager` fails closed for a
@@ -141,6 +145,11 @@ export interface LaunchJourneyRunInput {
   launchKey: string;
   /** Opaque id linking the sibling runs of one co-launched batch. */
   waveId?: string;
+  swarmMcpTraffic?: {
+    swarmRunId: string;
+    swarmGeneration: number;
+    requestsPerMinute?: number;
+  };
   /** Per-run environment fan-out; the backend does the real validation. */
   environmentIds?: string[];
   /** Iterations for THIS run; leaves the journey's own config untouched. */
@@ -357,8 +366,9 @@ async function createAndStartJourneyRun(
   // background credential. Membership and rollout are rechecked per session.
   // The harnesses the wave's targets use, so the launch can declare which of
   // them this runner will execute locally.
+  const localHarness = deps.bindJourneyBearer ? { eligibleHarnessIds: [] } : deps.localHarness;
   let waveHarnesses: Array<string | undefined> = [];
-  if (input.waveId) {
+  if (input.waveId && localHarness?.eligibleHarnessIds.length !== 0) {
     const client = createConvexClient(deps.bearerToken);
     const journey = await client.query("journeys:getJourney" as never, {
       projectId: input.projectId, journeyRefId: input.journeyRefId,
@@ -382,7 +392,7 @@ async function createAndStartJourneyRun(
       bearer: deps.bearerToken,
       projectId: input.projectId,
       harnesses: waveHarnesses,
-      preResolved: deps.localHarness,
+      preResolved: localHarness,
     });
   const localEnabled = localHarnessIds.length > 0;
 
@@ -529,6 +539,8 @@ async function createAndStartJourneyRun(
     };
   }
 
+  const getRunBearer = await acceptedRunBearer(deps, convexHttpUrl, { projectId, runId });
+
   if (!Array.isArray(snapshot.hosts) || snapshot.hosts.length === 0) {
     throw new WebRouteError(
       400,
@@ -552,7 +564,7 @@ async function createAndStartJourneyRun(
     // The bearer is minted inside the guard too: closing the run is best
     // effort, and nothing that fails here may replace the refusal.
     try {
-      await finalizePendingAttempts(convexHttpUrl, await deps.getRunBearer(), {
+      await finalizePendingAttempts(convexHttpUrl, await getRunBearer(), {
         projectId,
         runId,
         terminalStatus: "failed",
@@ -580,7 +592,7 @@ async function createAndStartJourneyRun(
   // durable run row with no runner. A journey that pins no plugins never calls
   // this at all.
   const getPluginRegateClient = async () =>
-    createConvexClient(await deps.getRunBearer());
+    createConvexClient(await getRunBearer());
 
   // Registered before the launch settles and released when the runner does,
   // so the drain holds the run with no gap between setup and the runner.
@@ -596,7 +608,7 @@ async function createAndStartJourneyRun(
     const runHosts = await withoutBrowserOutsideRollout(hosts, async () => {
       let bearer: string;
       try {
-        bearer = await deps.getRunBearer();
+        bearer = await getRunBearer();
       } catch (error) {
         logger.warn(
           "[journeys] no run bearer for the hosted-browser check; launching without browser",
@@ -629,12 +641,22 @@ async function createAndStartJourneyRun(
         ((snapshot.standardCheckProfile?.criteria ?? snapshot.rubric)?.length ??
           0) > 0,
       convexHttpUrl,
-      getBearer: deps.getRunBearer,
+      getBearer: getRunBearer,
       localHarnessActor,
       ...(localEnabled ? { localHarnessIds } : {}),
       // Host-aware: each host connects ONLY its own pinned required servers
       // (optionalServerIds stay off, matching a real no-opt-in visitor).
       managerFactory: async (host, hooks) => {
+        if (
+          input.swarmMcpTraffic &&
+          isWebClientRuntimeId(host.agentLoop ?? host.harness)
+        ) {
+          throw new WebRouteError(
+            400,
+            ErrorCode.VALIDATION_ERROR,
+            "MCP request limits are unavailable for web clients. Choose another client or clear the request limits.",
+          );
+        }
         // Decision D2 — re-gate the target's pinned plugin servers against
         // the LIVE plugin, here at connect time, rather than trusting the
         // snapshot's `pluginServerIds`. That stored list records what was
@@ -678,7 +700,7 @@ async function createAndStartJourneyRun(
           // Per-SESSION: `managerFactory` runs once per session attempt,
           // and the authorize batch it drives resolves live credentials —
           // so it must not carry a bearer minted at launch.
-          await deps.getRunBearer(),
+          await getRunBearer(),
           projectId,
           serverIds,
           connection.timeoutMs,
@@ -690,6 +712,7 @@ async function createAndStartJourneyRun(
           host.clientCapabilities,
           {
             accessScope: "project_member",
+            swarmMcpTraffic: input.swarmMcpTraffic,
             ...(hooks?.clientDriver
               ? {
                   elicitationCallback: hooks.clientDriver.elicitationCallback,

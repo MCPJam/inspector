@@ -1,7 +1,7 @@
 /**
  * Viewer tokens for the hosted events feed (contract C7).
  *
- * The inspector checks that the caller is a project member NOW, then issues a
+ * The inspector checks the caller's current Events scope, then issues a
  * short-lived token the browser presents to the inbox Worker's
  * `GET /i/{inboxId}/deliveries` and `/stream`. The Worker never sees a user
  * session: this token is its whole authorization, so it is scoped to one
@@ -15,7 +15,8 @@
  *   - `b64url` is RFC 4648 §5 base64url WITHOUT padding;
  *   - `key` is the UTF-8 bytes of `EVENTS_INBOX_VIEWER_KEY`, used as-is;
  *   - payload `{inboxId, projectId, userId, epoch, exp, scope: "feed:read"}`,
- *     serialized in exactly that key order, `exp` in Unix SECONDS.
+ *     with `exp` in Unix seconds. Own-scope tokens use `feed:read:own` and
+ *     append a signed `logicalSubscriptionIds` allowlist.
  *
  * `epoch` is the inbox's current viewer epoch, read from the admin API
  * (`GET /admin/i/{inboxId}/viewer-epoch`; epochs start at 1). Bumping it
@@ -24,24 +25,33 @@
  */
 
 import { createHmac } from "node:crypto";
+import type { EventsAccess } from "@/shared/events-api";
 import { getEventsInboxViewerKey } from "./config.js";
 
 export const VIEWER_TOKEN_VERSION = "v1";
 export const VIEWER_TOKEN_SCOPE = "feed:read";
+export const OWN_VIEWER_TOKEN_SCOPE = "feed:read:own";
+const MAX_OWN_SUBSCRIPTIONS = 100;
+const LOGICAL_SUBSCRIPTION_ID = /^esub_[a-z2-7]{26}$/;
 /** C7: `exp ≤ 10 min` ahead of issue. */
 export const MAX_VIEWER_TOKEN_TTL_SECONDS = 10 * 60;
 /** Same floor as the Worker: a shorter key is treated as unconfigured. */
 export const MIN_VIEWER_KEY_LENGTH = 32;
 
-export interface ViewerTokenClaims {
+interface ViewerTokenIdentity {
   inboxId: string;
   projectId: string;
   userId: string;
   epoch: number;
   /** Expiry, Unix SECONDS. */
   exp: number;
-  scope: typeof VIEWER_TOKEN_SCOPE;
 }
+
+type ViewerTokenScope =
+  | { scope: typeof VIEWER_TOKEN_SCOPE; logicalSubscriptionIds?: never }
+  | { scope: typeof OWN_VIEWER_TOKEN_SCOPE; logicalSubscriptionIds: string[] };
+
+export type ViewerTokenClaims = ViewerTokenIdentity & ViewerTokenScope;
 
 export class ViewerTokenConfigError extends Error {
   constructor(message: string) {
@@ -75,8 +85,19 @@ export function signViewerToken(claims: ViewerTokenClaims, key: string): string 
   if (!Number.isSafeInteger(claims.epoch) || !Number.isSafeInteger(claims.exp)) {
     throw new TypeError("Viewer token epoch and exp must be integers.");
   }
-  if (claims.scope !== VIEWER_TOKEN_SCOPE) {
-    throw new TypeError(`Viewer token scope must be "${VIEWER_TOKEN_SCOPE}".`);
+  if (claims.scope === OWN_VIEWER_TOKEN_SCOPE) {
+    const ids = claims.logicalSubscriptionIds;
+    if (
+      !Array.isArray(ids) ||
+      ids.length > MAX_OWN_SUBSCRIPTIONS ||
+      Array.from(ids).some(
+        (id) => typeof id !== "string" || !LOGICAL_SUBSCRIPTION_ID.test(id),
+      )
+    ) {
+      throw new TypeError("Invalid viewer token subscription allowlist.");
+    }
+  } else if (claims.scope !== VIEWER_TOKEN_SCOPE || "logicalSubscriptionIds" in claims) {
+    throw new TypeError("Invalid viewer token scope.");
   }
   // Explicit key order: the MAC covers the transmitted bytes, so the order is
   // not load-bearing for verification — but a deterministic token is what
@@ -90,6 +111,9 @@ export function signViewerToken(claims: ViewerTokenClaims, key: string): string 
         epoch: claims.epoch,
         exp: claims.exp,
         scope: claims.scope,
+        ...(claims.scope === OWN_VIEWER_TOKEN_SCOPE
+          ? { logicalSubscriptionIds: claims.logicalSubscriptionIds }
+          : {}),
       }),
       "utf8",
     ),
@@ -102,7 +126,7 @@ export function signViewerToken(claims: ViewerTokenClaims, key: string): string 
 }
 
 /**
- * Issue a token for a member who was just checked. `ttlSeconds` above the C7
+ * Issue a token for an authorized viewer. `ttlSeconds` above the C7
  * ceiling is refused here rather than silently clamped: a caller asking for a
  * longer token has misunderstood the contract.
  */
@@ -114,6 +138,7 @@ export function issueViewerToken(args: {
   ttlSeconds?: number;
   nowMs?: number;
   key?: string;
+  access: EventsAccess;
 }): { token: string; expiresAt: number; claims: ViewerTokenClaims } {
   const ttlSeconds = args.ttlSeconds ?? MAX_VIEWER_TOKEN_TTL_SECONDS;
   if (!Number.isInteger(ttlSeconds) || ttlSeconds <= 0) {
@@ -129,13 +154,21 @@ export function issueViewerToken(args: {
     throw new ViewerTokenConfigError("EVENTS_INBOX_VIEWER_KEY is not configured.");
   }
   const nowSeconds = Math.floor((args.nowMs ?? Date.now()) / 1000);
+  if (args.access.scope !== "own" && args.access.scope !== "project") {
+    throw new TypeError("Invalid Events access scope.");
+  }
   const claims: ViewerTokenClaims = {
     inboxId: args.inboxId,
     projectId: args.projectId,
     userId: args.userId,
     epoch: args.epoch,
     exp: nowSeconds + ttlSeconds,
-    scope: VIEWER_TOKEN_SCOPE,
+    ...(args.access.scope === "own"
+      ? {
+          scope: OWN_VIEWER_TOKEN_SCOPE,
+          logicalSubscriptionIds: args.access.logicalSubscriptionIds,
+        }
+      : { scope: VIEWER_TOKEN_SCOPE }),
   };
   return {
     token: signViewerToken(claims, key),

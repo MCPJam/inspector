@@ -166,7 +166,8 @@ export async function startHostToolRelay(
         rejectInFlight = reject;
         inFlight.add(reject);
       });
-      Promise.race([handlers.callTool(invocation), cancellation])
+      const call = Promise.resolve().then(() => handlers.callTool(invocation));
+      Promise.race([call, cancellation])
         .then(
           (result) => reply(200, { ok: true, result }),
           (error: unknown) =>

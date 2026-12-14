@@ -1306,6 +1306,9 @@ const OUTAGE_POLICY_BY_FLAG = new Map([
 ]);
 
 /** Merge a --file/--json case body with the selectors (+ optional --title). */
+const FAIL_ON_TOOL_ERROR_OPT =
+  "Whether a tool call that returns an error fails the case (true or false; default true)";
+
 function buildCaseInput(
   options: Record<string, any>,
   opts: { requireCase: boolean }
@@ -1317,6 +1320,15 @@ function buildCaseInput(
   if (options.title !== undefined) input.title = options.title;
   if (options.inputAnswers !== undefined) {
     input.inputAnswers = parseInputAnswersOption(options.inputAnswers);
+  }
+  if (options.failOnToolError !== undefined) {
+    if (
+      options.failOnToolError !== "true" &&
+      options.failOnToolError !== "false"
+    ) {
+      throw usageError("--fail-on-tool-error takes true or false.");
+    }
+    input.failOnToolError = options.failOnToolError === "true";
   }
   return input;
 }
@@ -6519,6 +6531,7 @@ export function registerEvalCommands(program: Command): void {
       "--input-answers <json>",
       'What the run answers when a server asks a question: a JSON array of replies, e.g. \'[{"action":"accept","content":{"name":"Ada"}}]\''
     )
+    .option("--fail-on-tool-error <bool>", FAIL_ON_TOOL_ERROR_OPT)
     .action(async (options: PlatformOptions & Record<string, any>, command) => {
       const input = validateOpInput(
         createEvalCaseOperation,
@@ -6540,6 +6553,7 @@ export function registerEvalCommands(program: Command): void {
       "--input-answers <json>",
       "Replace the replies the run gives a server's question: a JSON array of replies, or null to clear them"
     )
+    .option("--fail-on-tool-error <bool>", FAIL_ON_TOOL_ERROR_OPT)
     .action(async (options: PlatformOptions & Record<string, any>, command) => {
       const input = validateOpInput(
         updateEvalCaseOperation,

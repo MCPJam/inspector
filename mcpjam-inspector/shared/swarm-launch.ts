@@ -17,6 +17,18 @@ import type {
 
 export type { LaunchError, LaunchState };
 
+export interface SwarmMcpTraffic {
+  requestsPerMinute?: number;
+  backoff: boolean;
+}
+
+export interface SwarmMcpTrafficServer {
+  serverId: string;
+  serverName: string;
+  resumeAt: number;
+  paymentRequired: boolean;
+}
+
 /** One goal's progress through a launch. */
 export type LaunchGoalStatus = LaunchItemStatus;
 
@@ -45,6 +57,8 @@ export interface LaunchRecordView {
   finishedAt?: number;
   stopReason?: LaunchError;
   retryAfterAt?: number;
+  mcpTraffic?: SwarmMcpTraffic;
+  mcpTrafficServers?: SwarmMcpTrafficServer[];
   goals: LaunchRecordGoal[];
 }
 
@@ -57,6 +71,7 @@ export interface LaunchProblem {
     | "not_found"
     | "environment"
     | "model_policy"
+    | "mcp_traffic"
     | "bounds"
     | "empty";
   message: string;
@@ -87,6 +102,7 @@ export interface PlanSwarmLaunchResult {
   goals: PlannedGoal[];
   problems: LaunchProblem[];
   sessionTotal: number;
+  mcpTraffic?: SwarmMcpTraffic;
 }
 
 /** How the launch's conversations are funded, when the preview could say. */
@@ -112,9 +128,26 @@ export interface SwarmLaunchReply {
   funding?: SwarmLaunchFunding;
 }
 
+/** What the goal-completion judge would spend grading a launch's sessions. */
+export interface JudgeSpendEstimate {
+  /** Null when a goal could not be priced: then read `lowerBoundCredits`. */
+  credits: number | null;
+  /** The sum over the goals that could be priced. */
+  lowerBoundCredits: number;
+  /**
+   * Sessions the judge would grade; goals with their judge off add none.
+   * Counts only goals whose estimate answered, so it is a lower bound when
+   * `unpricedGoals` is above 0.
+   */
+  sessions: number;
+  /** Goals whose judge spend could not be priced. */
+  unpricedGoals: number;
+}
+
 /** A launch's plan and funding, worked out with nothing written. */
 export interface SwarmLaunchPlanReply {
   dryRun: true;
   plan: PlanSwarmLaunchResult;
   funding?: SwarmLaunchFunding;
+  judgeSpendEstimate?: JudgeSpendEstimate;
 }

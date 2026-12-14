@@ -19,7 +19,11 @@ import {
   ResizablePanelGroup,
 } from "@/components/ui/resizable";
 import { useHost, useHostMutations } from "@/hooks/useClients";
-import { useProjectServers, useServerMutations } from "@/hooks/useProjects";
+import {
+  useCanManageProjectClients,
+  useProjectServers,
+  useServerMutations,
+} from "@/hooks/useProjects";
 import { useAutoConnectProjectServers } from "@/hooks/useAutoConnectProjectServers";
 import { useSharedAppState } from "@/state/app-state-context";
 import { AddServerModal } from "@/components/connection/AddServerModal";
@@ -27,6 +31,7 @@ import { ViewModeSelector } from "@/components/shared/view-mode-selector";
 import { HostSectionTabs } from "@/components/hosts/HostSectionTabs";
 import type { ServerFormData } from "@/shared/types";
 import { getBillingErrorMessage } from "@/lib/billing-entitlements";
+import { convexErrorCode } from "@/lib/convex-error";
 import {
   emptyHostConfigInputV2,
   hostConfigDtoToInput,
@@ -118,6 +123,8 @@ const CLOSED_FOCUS: HostFocusState = {
   selectedServerId: null,
 };
 
+const CLIENT_EDIT_ADMIN_ONLY = "Only project admins can edit this client.";
+
 export function HostBuilderViewRedesigned({
   hostId,
   projectId,
@@ -126,6 +133,8 @@ export function HostBuilderViewRedesigned({
   const navigate = useAppNavigate();
   const location = useLocation();
   const { isAuthenticated } = useConvexAuth();
+  const { canManage: canEditClient, isLoading: permissionsLoading } =
+    useCanManageProjectClients({ isAuthenticated, projectId });
   const { host } = useHost({
     isAuthenticated,
     hostId,
@@ -449,6 +458,7 @@ export function HostBuilderViewRedesigned({
       config: HostConfigInputV2,
       showSuccessToast: boolean,
     ): Promise<boolean> => {
+      if (!canEditClient) return false;
       if (!host || host.hostId !== hostId || saveInFlightRef.current) {
         return false;
       }
@@ -515,7 +525,9 @@ export function HostBuilderViewRedesigned({
         return true;
       } catch (err) {
         toast.error(
-          err instanceof Error ? err.message : "Failed to save client",
+          convexErrorCode(err) === "FORBIDDEN"
+            ? `Couldn't save the client. ${CLIENT_EDIT_ADMIN_ONLY}`
+            : getBillingErrorMessage(err, "Couldn't save the client. Try again."),
         );
         return false;
       } finally {
@@ -523,7 +535,7 @@ export function HostBuilderViewRedesigned({
         setIsSaving(false);
       }
     },
-    [hostId, savedConfig, host, updateHost, onReconnect],
+    [canEditClient, hostId, savedConfig, host, updateHost, onReconnect],
   );
 
   const handleSave = useCallback(async () => {
@@ -584,10 +596,6 @@ export function HostBuilderViewRedesigned({
     );
   }
 
-  // Block save on any blocking-level validation error. The user still sees
-  // attention badges on the offending sub-nodes/tabs; without this gate the
-  // Save button would happily submit (e.g. empty host name, blank model id,
-  // non-positive timeout) and the write would only fail at the backend.
   const canSave = isDirty && !isSaving && !hasBlockingErrors(attention);
 
   // Explain WHY the button is greyed out. A silently-disabled Save is what
@@ -666,37 +674,43 @@ export function HostBuilderViewRedesigned({
                 if (next === "compare") navigate("/host-compare");
               }}
             />
-            <Tooltip>
-              <TooltipTrigger asChild>
-                {/* Span wrapper: a disabled <button> swallows pointer events,
-                    so the tooltip must hang off an always-interactive parent. */}
-                <span className="inline-flex shrink-0">
-                  <Button
-                    size="sm"
-                    onClick={() => void handleSave()}
-                    disabled={!canSave}
-                    variant={isDirty ? "default" : "ghost"}
-                    className={
-                      isDirty
-                        ? "shrink-0"
-                        : "shrink-0 text-muted-foreground hover:text-foreground disabled:opacity-40"
-                    }
-                  >
-                    {isSaving ? (
-                      <Loader2 className="size-4 animate-spin" />
-                    ) : (
-                      <Save className="size-4" />
-                    )}
-                    {isDirty ? "Save client" : "Saved"}
-                  </Button>
-                </span>
-              </TooltipTrigger>
-              {saveDisabledReason ? (
-                <TooltipContent side="bottom" variant="muted">
-                  {saveDisabledReason}
-                </TooltipContent>
-              ) : null}
-            </Tooltip>
+            {canEditClient ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  {/* Span wrapper: a disabled <button> swallows pointer events,
+                      so the tooltip must hang off an always-interactive parent. */}
+                  <span className="inline-flex shrink-0">
+                    <Button
+                      size="sm"
+                      onClick={() => void handleSave()}
+                      disabled={!canSave}
+                      variant={isDirty ? "default" : "ghost"}
+                      className={
+                        isDirty
+                          ? "shrink-0"
+                          : "shrink-0 text-muted-foreground hover:text-foreground disabled:opacity-40"
+                      }
+                    >
+                      {isSaving ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        <Save className="size-4" />
+                      )}
+                      {isDirty ? "Save client" : "Saved"}
+                    </Button>
+                  </span>
+                </TooltipTrigger>
+                {saveDisabledReason ? (
+                  <TooltipContent side="bottom" variant="muted">
+                    {saveDisabledReason}
+                  </TooltipContent>
+                ) : null}
+              </Tooltip>
+            ) : permissionsLoading ? null : (
+              <p className="text-xs text-muted-foreground">
+                {CLIENT_EDIT_ADMIN_ONLY}
+              </p>
+            )}
           </div>
         </div>
       </div>
@@ -762,6 +776,7 @@ export function HostBuilderViewRedesigned({
                     onSaveLatest={handleSaveLatest}
                     hostLoaded={host !== null}
                     saveInFlight={isSaving}
+                    readOnly={!canEditClient}
                     attention={attention}
                     onClose={closeFocus}
                   />

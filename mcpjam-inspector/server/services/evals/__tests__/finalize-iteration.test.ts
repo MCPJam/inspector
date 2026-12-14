@@ -182,6 +182,30 @@ describe("finalizeEvalIteration", () => {
     expect(calls).toHaveLength(0);
   });
 
+  test("writes each call as the iteration row accepts it, leaving grading-only fields out", async () => {
+    const { client, calls } = makeClient({});
+    // A web client call read back from the log sink, as the grader sees it.
+    const sinkCopy = {
+      toolName: "draw",
+      arguments: { _truncated: true },
+      toolCallId: "e1",
+      inexactArguments: true,
+    };
+    await finalizeEvalIteration({
+      convexClient: client,
+      iterationId: "iter1",
+      passed: true,
+      toolsCalled: [sinkCopy, { toolName: "read_me", arguments: {} }],
+      usage: usageZero,
+      messages,
+    });
+    const update = calls.find((call) => call.ref === "testSuites:updateTestIteration");
+    expect(update?.args.actualToolCalls).toEqual([
+      { toolName: "draw", arguments: { _truncated: true }, toolCallId: "e1" },
+      { toolName: "read_me", arguments: {} },
+    ]);
+  });
+
   test("skips update when the iteration is already cancelled", async () => {
     const { client, calls } = makeClient({ iterationStatus: "cancelled" });
     await finalizeEvalIteration({

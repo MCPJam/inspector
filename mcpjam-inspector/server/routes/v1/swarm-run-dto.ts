@@ -102,6 +102,8 @@ export function toSwarmRunLaunchDto(row: LaunchRecordRow) {
     finishedAt: row.finishedAt,
     stopReason: row.stopReason,
     retryAfterAt: row.retryAfterAt,
+    ...(row.mcpTraffic ? { mcpTraffic: row.mcpTraffic } : {}),
+    ...(row.mcpTrafficServers ? { mcpTrafficServers: row.mcpTrafficServers } : {}),
     goals: row.goals.map(toLaunchGoalDto),
   };
 }
@@ -165,6 +167,7 @@ export function toSwarmLaunchReplyDto(
 export function toSwarmRunPlanDto({
   plan,
   funding,
+  judgeSpendEstimate,
 }: SwarmLaunchPlanReply): PlatformSwarmRunPlan {
   return {
     swarmId: plan.swarmId,
@@ -185,6 +188,8 @@ export function toSwarmRunPlanDto({
       message: problem.message,
     })),
     sessionTotal: plan.sessionTotal,
+    ...(plan.mcpTraffic ? { mcpTraffic: plan.mcpTraffic } : {}),
     funding,
+    judgeSpendEstimate,
   };
 }

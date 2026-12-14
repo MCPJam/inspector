@@ -18,6 +18,7 @@ import { useComparePaneStore } from "@/stores/compare-pane-store";
 import { createServer } from "@/test/factories";
 import type { ServerWithName } from "@/state/app-types";
 import type { EnsureServersReadyResult } from "@/hooks/use-app-state";
+import { getFunctionName, type FunctionReference } from "convex/server";
 
 /**
  * Zero-server Tools rail: connecting a server must happen in place. The empty
@@ -34,9 +35,52 @@ const playgroundState = vi.hoisted(() => ({
   servers: {} as Record<string, ServerWithName>,
   areServersHydrated: true,
   ensureServersReady: vi.fn(),
+  eventsUnavailable: false,
+  accessScope: undefined as "project" | "own" | undefined,
+  triggerQueries: vi.fn(),
+  triggerListError: undefined as Error | undefined,
 }));
 
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
+
+vi.mock("../events/PlaygroundEventsProvider", () => ({
+  usePlaygroundEvents: () =>
+    playgroundState.eventsUnavailable || playgroundState.accessScope
+      ? {
+          bindings: [],
+          feed: { error: null },
+          enabled: !playgroundState.eventsUnavailable,
+          hosted: true,
+          accessScope: playgroundState.accessScope,
+          projectId: "project",
+          subscriptionStatusUnavailable: playgroundState.eventsUnavailable,
+        }
+      : null,
+}));
+
+vi.mock("@workos-inc/authkit-react", () => ({
+  useAuth: () => ({ user: { email: "guest@example.com" } }),
+}));
+
+vi.mock("convex/react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("convex/react")>()),
+  useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
+  useQuery: (ref: FunctionReference<"query">, args: unknown) => {
+    if (
+      args !== "skip" &&
+      getFunctionName(ref) === "eventTriggers:list" &&
+      playgroundState.triggerListError
+    ) {
+      throw playgroundState.triggerListError;
+    }
+  },
+  useQueries: (queries: { result?: { query: FunctionReference<"query"> } }) => {
+    if (!queries.result || getFunctionName(queries.result.query) !== "eventTriggers:list")
+      return {};
+    playgroundState.triggerQueries();
+    return { result: playgroundState.triggerListError ?? [{ _id: "trigger" }] };
+  },
+}));
 
 vi.mock("@/components/chat-v2/history/ChatHistoryRail", () => ({
   ChatHistoryRail: () => <div data-testid="chat-history-rail" />,
@@ -172,8 +216,45 @@ describe("PlaygroundLeftRail — zero-server Tools body", () => {
     playgroundState.servers = {};
     playgroundState.areServersHydrated = true;
     playgroundState.ensureServersReady.mockReset();
+    playgroundState.eventsUnavailable = false;
+    playgroundState.accessScope = undefined;
+    playgroundState.triggerQueries.mockClear();
+    playgroundState.triggerListError = undefined;
     useComparePaneStore.setState({ panes: [], selectedPaneId: null });
     vi.mocked(track).mockClear();
+  });
+
+  it("keeps the Events pane open when a member's triggers read fails", () => {
+    playgroundState.eventsUnavailable = true;
+    playgroundState.accessScope = "project";
+    playgroundState.triggerListError = new Error("Project access denied");
+    render(<PlaygroundLeftRail />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Events" }));
+
+    expect(screen.getByRole("button", { name: "Connect event" })).toBeDisabled();
+    expect(screen.getByText(/couldn't load event subscriptions/i)).toBeVisible();
+    expect(playgroundState.triggerQueries).toHaveBeenCalled();
+    expect(
+      screen.queryByRole("button", { name: /background triggers/i }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Tools" }));
+    expect(screen.getByRole("button", { name: "Tools" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it.each([
+    ["own", false],
+    ["project", true],
+  ] as const)("only reads and shows background triggers with project scope (%s)", (scope, visible) => {
+    playgroundState.accessScope = scope;
+    render(<PlaygroundLeftRail />);
+    fireEvent.click(screen.getByRole("button", { name: "Events" }));
+    expect(screen.getByRole("button", { name: "Connect event" })).toBeEnabled();
+    expect(!!screen.queryByRole("button", { name: /background triggers/i })).toBe(visible);
+    expect(playgroundState.triggerQueries.mock.calls.length > 0).toBe(visible);
   });
 
   it("connects from the empty state without leaving the Playground", () => {

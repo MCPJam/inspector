@@ -26,6 +26,7 @@ import { AgentStep } from "./AgentStep";
 import { ChecklistStepRow } from "./ChecklistStepRow";
 import { ConnectStep } from "./ConnectStep";
 import { useProgressFromLastVisit } from "./checklist-motion";
+import { useChecklistChromeRef } from "./checklist-chrome-store";
 import {
   checklistProgressKey,
   useChecklistProgress,
@@ -137,6 +138,7 @@ export function HomeChecklist({
   const hidden = handedBack || (loaded && Boolean(doneOnArrival.current));
   // Keeps the last frame on screen while Home collapses it after handing back.
   const present = useIsPresent();
+  const chromeRef = useChecklistChromeRef();
   const wasShown = useRef(false);
   if (loaded && !hidden) wasShown.current = true;
   const saveShown = useCallback((shown: number) => update({ shown }), [update]);
@@ -303,7 +305,7 @@ export function HomeChecklist({
     },
     onboard_agent: {
       title: "Add MCPJam to your coding agent",
-      surface: "Claude Code, Cursor, ChatGPT and more",
+      surface: "Claude, ChatGPT, Cursor and more",
       summary: progress.agent
         ? "Added to your agent"
         : progress.skippedAgent
@@ -434,7 +436,11 @@ export function HomeChecklist({
   const shownIndex = STEP_ORDER.indexOf(shownStep);
 
   return (
-    <section aria-labelledby="home-checklist-title" className="space-y-4">
+    <section
+      ref={chromeRef}
+      aria-labelledby="home-checklist-title"
+      className="space-y-4"
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
         {allDone ? (
           <p className="flex items-center gap-2 text-sm font-medium text-foreground">

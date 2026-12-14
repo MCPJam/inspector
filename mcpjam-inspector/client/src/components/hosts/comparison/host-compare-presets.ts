@@ -77,6 +77,8 @@ export function buildPresetCompareEntries(
       // Both style themes for hosts that resolve their tokens per theme;
       // hostContext.styles can only carry the one the host announces.
       styleVariablesByTheme: host.styleVariablesByTheme,
+      // MCP extension probe results; absent means every extension is untested.
+      extensionProbeResults: host.extensionProbeResults,
     } as HostConfigDtoWithCatalogFacts;
 
     hosts.push({

@@ -11,6 +11,7 @@ vi.mock("@/lib/session-token", () => ({
 
 import { runEvals } from "../evals-api";
 import {
+  EvalServerConnectionError,
   launchReasonOf,
   runsOnMcpjamInstead,
   withLaunchReason,
@@ -89,5 +90,39 @@ describe("a refused eval launch", () => {
 
     expect(launchReasonOf(failure)).toEqual({});
     expect(runsOnMcpjamInstead(failure)).toBe(false);
+  });
+  it("keeps the failed server and cause for a connection retry", async () => {
+    authFetchMock.mockResolvedValue(
+      createFetchResponse({
+        code: "SERVER_UNREACHABLE",
+        error: "Could not start the run.",
+        details: { serverId: "srv_a", serverName: "crm", cause: "The server timed out." },
+      }, 409),
+    );
+    const result = runEvals({ projectId: "project-1", serverIds: ["srv_a"], tests: [] });
+    await expect(result).rejects.toBeInstanceOf(EvalServerConnectionError);
+    await expect(result).rejects.toMatchObject({
+      serverRefs: ["crm"],
+      detail: "The server timed out.",
+    });
+  });
+
+  it("keeps a mock sign-in refusal's mock and fix, through the rethrown error", async () => {
+    const failure = await refusedLaunch({
+      code: "MOCK_SIGN_IN_SCOPES_MISSING",
+      mockId: "m1",
+      mockName: "Acme Orders mock",
+      missing: ["orders:write"],
+    });
+    const mockSignIn = {
+      code: "MOCK_SIGN_IN_SCOPES_MISSING",
+      mockId: "m1",
+      mockName: "Acme Orders mock",
+      missing: ["orders:write"],
+    };
+    expect(launchReasonOf(failure)).toEqual({ mockSignIn });
+    expect(launchReasonOf(withLaunchReason(new Error("x"), failure))).toEqual({
+      mockSignIn,
+    });
   });
 });

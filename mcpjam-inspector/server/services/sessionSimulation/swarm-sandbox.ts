@@ -30,7 +30,10 @@ import type { PinnedHostExecutionSpec } from "../swarm-agent.js";
 import type { TrustedSandboxBinding } from "../../utils/built-in-tools/registry.js";
 import { BASH_TOOL_NAME } from "../../utils/built-in-tools/bash.js";
 import { parseBrowserToolPolicy } from "../evals/browser-tool-policy.js";
-import { accountLimitCode } from "../../../shared/swarm-attempt-error.js";
+import {
+  accountLimitCode,
+  humanizeSwarmAttemptError,
+} from "../../../shared/swarm-attempt-error.js";
 
 /** The catalog id for the browser tool set (mirrors the backend catalog). */
 const BROWSER_TOOL_ID = "browser";
@@ -49,6 +52,10 @@ const DESKTOP_REFUSAL_CODES = new Set([
   "runtime_kind_mismatch",
 ]);
 
+function isCapacityRefusal(refusal: { status: number; code?: string }) {
+  return refusal.status === 503 && refusal.code === "at_capacity";
+}
+
 export function describeAttemptSandboxRefusal(refusal: {
   status: number;
   error: string;
@@ -58,23 +65,17 @@ export function describeAttemptSandboxRefusal(refusal: {
   if (refusal.code && DESKTOP_REFUSAL_CODES.has(refusal.code)) {
     return refusal.error;
   }
-  if (refusal.status === 503 && refusal.resource === "desktop") {
-    // The backend's own sentence already names the budget and its ceiling, so
-    // this adds only what IT cannot know: which resource ran out, and what
-    // actually happens next. Deliberately no numbers of our own — the target
-    // fan-out width and the per-org desktop ceiling are owned elsewhere (the
-    // runner's `MAX_CONCURRENT_TARGETS`, and the control plane), and a copy of
-    // either here would drift into a confident lie. Deliberately not "waits
-    // for one to finish" either: provisioning retries for about two minutes
-    // and then fails the attempt.
+  if (!isCapacityRefusal(refusal)) {
+    return refusal.error;
+  }
+  if (refusal.resource === "desktop") {
+    // Keep the backend's budget and ceiling rather than duplicating them here.
     return (
       "Ran out of desktop (browser) capacity for this organization: " +
-      `${refusal.error} Browser sessions each hold a desktop box for their ` +
-      "whole attempt, so concurrent browser runs compete for that budget; " +
-      "this attempt retried and then gave up."
+      `${refusal.error} Try the run again when other browser sessions finish.`
     );
   }
-  return refusal.error;
+  return humanizeSwarmAttemptError(null, "sandbox_at_capacity").message;
 }
 
 /**
@@ -262,10 +263,9 @@ const RELEASE_REQUEST_TIMEOUT_MS = 15_000;
 /**
  * Provision the attempt's sandbox, retrying only what retrying can fix.
  *
- * 503 (at capacity) is transient — back off until this call's capacity budget
- * expires (ten minutes by default). Everything else (409 no_pin /
- * attempt_not_running / image_unavailable, 403, 404) is terminal: the answer
- * will not change by asking again.
+ * Typed capacity refusals back off for at most ten minutes. Other 503s and
+ * transport failures have a shorter attempt cap; non-transient refusals are
+ * terminal.
  */
 export async function provisionAttemptSandbox(
   args: AttemptSandboxArgs,
@@ -411,7 +411,7 @@ async function provisionAttemptBox(
       const status = result.ok ? 0 : result.status;
       const retryable = status === 503 || status === 0;
       const upstreamCode = result.ok ? undefined : result.code;
-      const capacityRefusal = status === 503 && upstreamCode === "at_capacity";
+      const capacityRefusal = !result.ok && isCapacityRefusal(result);
       // The organization's own limit (the native harness trial) keeps its
       // code: the runner stops the whole run on it, not just this session.
       const accountLimit = result.ok
@@ -437,8 +437,10 @@ async function provisionAttemptBox(
     },
     {
       ...SWARM_SANDBOX_CAPACITY_POLICY,
-      totalBudgetMs:
-        args.timeoutMs ?? SWARM_SANDBOX_CAPACITY_POLICY.totalBudgetMs,
+      totalBudgetMs: Math.min(
+        args.timeoutMs ?? Infinity,
+        SWARM_SANDBOX_CAPACITY_POLICY.totalBudgetMs,
+      ),
       signal: args.signal,
       retryAfterMsOf: (result) => result.retryAfterMs,
       onWait: ({ attempt, result }) =>

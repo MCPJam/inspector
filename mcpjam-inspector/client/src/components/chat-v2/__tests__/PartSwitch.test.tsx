@@ -272,6 +272,32 @@ describe("PartSwitch", () => {
     expect(callTool).not.toHaveBeenCalled();
   });
 
+  it("names the App when its ui/message sends a follow-up", () => {
+    mockDetectUIType.mockReturnValue("mcp-apps");
+    const onSendFollowUp = vi.fn();
+    render(
+      <PartSwitch
+        {...defaultProps}
+        onSendFollowUp={onSendFollowUp}
+        part={{
+          type: "dynamic-tool",
+          toolName: "create_view",
+          toolCallId: "toolu_open",
+          state: "output-available",
+          input: {},
+          output: { content: [] },
+          callProviderMetadata: { mcpjam: { serverId: "srv_1" } },
+        }}
+      />,
+    );
+    mockWidgetReplay.mock.calls.at(-1)?.[0].onSendFollowUp("Explain this");
+    expect(onSendFollowUp).toHaveBeenCalledWith("Explain this", {
+      toolCallId: "toolu_open",
+      toolName: "create_view",
+      serverId: "srv_1",
+    });
+  });
+
   it("opens an attributed App result without a current catalog entry", () => {
     mockDetectUIType.mockReturnValue(null);
     const marker = {
