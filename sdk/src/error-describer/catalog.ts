@@ -903,8 +903,8 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
     ],
     [
       "Choose a model from another provider in the model picker.",
-      "In Playground chat, add your own key for the model's provider under Settings → LLM Providers. An OpenRouter key doesn't avoid your organization's policy.",
-      "If your organization set this policy, ask an organization admin which models are allowed.",
+      "In Playground chat, add your own key for the model's provider under Settings → LLM Providers.",
+      "Ask an organization admin which models your organization's data policy allows.",
     ],
     "no-zero-data-retention-provider-for-this-model",
     "warning",
