@@ -34,7 +34,6 @@ import {
 } from "../shared/conformance";
 import { appsRunSelection } from "../shared/conformance-apps-tool-call";
 import { oauthInsufficientScopeProbeSchema } from "../shared/conformance-probes";
-import { requestNewChecks } from "../shared/conformance-new-checks";
 import {
   appsSchema,
   protocolSchema,
@@ -394,8 +393,7 @@ conformanceWeb.post("/protocol", async (c) =>
     const resolved = await resolveHostedHttpConfig(c, bearerToken, body, {
       withLogin: true,
     });
-    const newChecks = await requestNewChecks(c);
-    const parsed = parseWithSchema(protocolSchema(newChecks), body);
+    const parsed = parseWithSchema(protocolSchema, body);
 
     const controller = new AbortController();
     try {
@@ -408,7 +406,6 @@ conformanceWeb.post("/protocol", async (c) =>
           signal: AbortSignal.any([controller.signal, c.req.raw.signal]),
           protocolVersion: parsed.protocolVersion,
           checkIds: parsed.checkIds,
-          newChecks,
           readinessIds: parsed.readinessIds,
           promptOverrides: parsed.promptOverrides,
           logProbe: parsed.logProbe,
@@ -447,8 +444,7 @@ conformanceWeb.post("/apps", async (c) =>
     const requestStartedAt = Date.now();
     const body = await readJsonBody<Record<string, unknown>>(c);
     const config = await resolveHostedServerConfig(c, bearerToken, body);
-    const newChecks = await requestNewChecks(c);
-    const parsed = parseWithSchema(appsSchema(newChecks), body);
+    const parsed = parseWithSchema(appsSchema, body);
 
     const controller = new AbortController();
     try {
@@ -461,7 +457,6 @@ conformanceWeb.post("/apps", async (c) =>
           protocolVersion: parsed.protocolVersion,
           signal: AbortSignal.any([controller.signal, c.req.raw.signal]),
           ...appsRunSelection(parsed),
-          newChecks,
         }),
         HOSTED_SUITE_DEADLINE_MS,
         suiteDeadlineMessage("Apps"),
@@ -508,8 +503,7 @@ conformanceWeb.post("/tasks", async (c) =>
     const requestStartedAt = Date.now();
     const body = await readJsonBody<Record<string, unknown>>(c);
     const config = await resolveHostedServerConfig(c, bearerToken, body);
-    const newChecks = await requestNewChecks(c);
-    const parsed = parseWithSchema(tasksSchema(newChecks), body);
+    const parsed = parseWithSchema(tasksSchema, body);
 
     try {
       const result = await withTasksDeadline(
@@ -523,7 +517,6 @@ conformanceWeb.post("/tasks", async (c) =>
             protocolVersion: parsed.protocolVersion,
             timeout: HOSTED_TASKS_CALL_TIMEOUT_MS,
             ...tasksSdkFields(parsed),
-            newChecks,
             pollTimeoutMs: Math.min(
               parsed.pollTimeoutMs ?? HOSTED_TASKS_POLL_TIMEOUT_MS,
               HOSTED_TASKS_POLL_TIMEOUT_MS,
@@ -606,7 +599,6 @@ conformanceWeb.post("/oauth/start", async (c) =>
         readinessIds: parsed.readinessIds,
         insufficientScopeProbe: parsed.insufficientScopeProbe,
         owner: principalKey(c),
-        newChecks: await requestNewChecks(c),
         ...(convexBearer
           ? {
               onAuthorizationNeeded: async (session) => {

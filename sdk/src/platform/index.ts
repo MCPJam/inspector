@@ -211,6 +211,7 @@ export * from "./climb-operations.js";
 export type * from "./climb-types.js";
 export * from "./report-operations.js";
 export type * from "./report-types.js";
+export type * from "./report-event-types.js";
 export type * from "./mock-types.js";
 export * from "./swarm-run-read-operations.js";
 export type * from "./swarm-run-read-types.js";

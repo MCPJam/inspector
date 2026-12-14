@@ -1,6 +1,7 @@
 import type { InfoLogEntry, OAuthFlowState } from "../types.js";
 import {
   evaluateResourceIndicator,
+  isHttpOnlyGap,
   resolveResourceIndicatorValue,
   type ResourceIndicatorDecision,
 } from "../../resource-policy.js";
@@ -35,7 +36,8 @@ export function resolveFlowResourceValue(
 /**
  * The discovery-step half of the policy: evaluate the advertised resource
  * ONCE, enforce per the surface's mode (`reject` rejects unsafe values;
- * `reject-rfc9728` also rejects noncompliant interoperability exceptions), and
+ * `reject-rfc9728` also rejects noncompliant interoperability exceptions other
+ * than a plain-http scheme, which conformance grades as a check), and
  * append the mismatch warning. The returned decision is what the machine
  * persists as `state.resourceIndicator`.
  */
@@ -88,9 +90,13 @@ export function resolveDiscoveryResourceIndicator(input: {
 
   const rejectUnusable =
     input.enforcement !== "warn" && resourceIndicator.status !== "valid";
+  // A plain-http resource whose only RFC 9728 gap is the scheme does not stop
+  // the flow: conformance grades https as its own check
+  // (`oauth_resource_urls_https`), so the rest of the suite still runs.
   const rejectNoncompliant =
     input.enforcement === "reject-rfc9728" &&
-    !resourceIndicator.rfc9728Compliant;
+    !resourceIndicator.rfc9728Compliant &&
+    !isHttpOnlyGap(resourceIndicator);
 
   if (
     resourceIndicator.source === "prm" &&

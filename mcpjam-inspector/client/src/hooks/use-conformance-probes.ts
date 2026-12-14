@@ -19,20 +19,17 @@
  *
  * Protocol defaults for saved servers live in Convex; their drafts stay in
  * session. The Tasks suite default and the advice's own log tool also persist
- * in browser storage. So does each Tasks check's own tool, unless this user
- * has the `conformance-new-checks` flag: then it is saved in Convex instead.
+ * in browser storage. Each Tasks check's own tool is saved with the server in
+ * Convex. Older builds kept those picks in browser storage: they are still
+ * read, and removed only once a save has moved them to Convex.
  */
 import { useCallback, useRef, useState } from "react";
 import {
   taskCheckUsesInput,
   MCP_LOG_LEVELS,
+  MCP_TASKS_TOOL_CHECK_IDS,
   isTasksToolCheck,
 } from "@mcpjam/sdk/browser";
-import { useNewChecksEnabled } from "@/components/conformance/conformance-catalogs";
-import {
-  isHiddenCheckId,
-  shownTasksToolCheckIds,
-} from "@/shared/conformance-new-checks";
 import {
   PROBE_KEYS,
   type ConformanceProbe,
@@ -124,8 +121,8 @@ export function readStoredProbes(serverName: string): ConformanceProbes {
     const raw = window.localStorage.getItem(STORAGE_PREFIX + serverName);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as Record<string, unknown>;
-    // With `conformance-new-checks` these are read only: the next save moves
-    // them to the server and this entry is written without them.
+    // Picks an older build kept here. Read only, so the next save moves them
+    // to Convex; `dropStoredTasksOverrides` removes them once it succeeds.
     const tasksOverrides: NonNullable<ConformanceProbes["tasksOverrides"]> = {};
     if (isRecord(parsed.tasksOverrides))
       for (const [id, value] of Object.entries(parsed.tasksOverrides)) {
@@ -158,18 +155,38 @@ export function readStoredProbes(serverName: string): ConformanceProbes {
   }
 }
 
-function writeStoredProbes(
-  serverName: string,
-  probes: ConformanceProbes,
-  newChecks: boolean,
-) {
+/** The Tasks picks an older build left in this entry, if it holds any. */
+function oldStoredTasksOverrides(
+  key: string,
+): Record<string, unknown> | undefined {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return undefined;
+    const parsed: unknown = JSON.parse(raw);
+    return isRecord(parsed) &&
+      isRecord(parsed.tasksOverrides) &&
+      Object.keys(parsed.tasksOverrides).length > 0
+      ? parsed.tasksOverrides
+      : undefined;
+  } catch {
+    // A corrupt entry holds nothing to keep.
+    return undefined;
+  }
+}
+
+/**
+ * Each Tasks check's own tool is saved with the server in Convex, so the
+ * picks in `probes` are never written here. Picks an older build left here
+ * stay until a save moves them to Convex (`dropStoredTasksOverrides`), so a
+ * save that fails loses none.
+ */
+function writeStoredProbes(serverName: string, probes: ConformanceProbes) {
   try {
     const key = STORAGE_PREFIX + serverName;
-    // Saved with the server instead when the flag is on.
-    const tasksOverrides = newChecks ? undefined : probes.tasksOverrides;
+    const tasksOverrides = oldStoredTasksOverrides(key);
     if (
       PROBE_KEYS.every((name) => !probes[name]) &&
-      !Object.keys(tasksOverrides ?? {}).length &&
+      tasksOverrides === undefined &&
       !probes.logLevelOverride &&
       !probes.loggingCapabilityProbe
     ) {
@@ -191,6 +208,28 @@ function writeStoredProbes(
 }
 
 /**
+ * Removes the Tasks picks an older build left for `serverName`, once a save
+ * has moved them to Convex. The entry goes too when nothing else is left.
+ * Returns false when storage could not be read or written: the picks then
+ * stay and are read as before, which is harmless, since Convex holds them.
+ */
+export function dropStoredTasksOverrides(serverName: string): boolean {
+  try {
+    const key = STORAGE_PREFIX + serverName;
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return true;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed) || !Object.hasOwn(parsed, "tasksOverrides")) return true;
+    const { tasksOverrides: _moved, ...rest } = parsed;
+    if (Object.keys(rest).length === 0) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, JSON.stringify(rest));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Every server's probes, for one page: the setup steps, Settings and the run
  * view read and write the same choice, so Run again uses what was just set.
  */
@@ -205,7 +244,6 @@ export function useConformanceProbeStore(): {
   // Read from storage once per server: the tab asks on every render, and a
   // fresh object each time would also look like a change to its readers.
   const loaded = useRef(new Map<string, ConformanceProbes>());
-  const newChecks = useNewChecksEnabled();
   const probesFor = useCallback(
     (serverName: string) => {
       const set = changed.get(serverName);
@@ -222,25 +260,21 @@ export function useConformanceProbeStore(): {
   const setProbes = useCallback(
     (serverName: string, probes: ConformanceProbes) => {
       setChanged((prev) => new Map(prev).set(serverName, probes));
-      writeStoredProbes(serverName, probes, newChecks);
+      writeStoredProbes(serverName, probes);
     },
-    [newChecks],
+    [],
   );
   return { probesFor, setProbes };
 }
 
-/**
- * Only selected inputs can block Run, including a default used by at least one check.
- * A check behind `conformance-new-checks` counts only when `newChecks` is true.
- */
+/** Only selected inputs can block Run, including a default used by at least one check. */
 export function taskProbePartIsSelected(
   part: string,
   probes: ConformanceProbes,
   selected?: readonly string[],
-  newChecks = false,
 ): boolean {
   if (part === "tasksProbe" || part === "tasksProbeAnswers") {
-    return shownTasksToolCheckIds(newChecks).some(
+    return MCP_TASKS_TOOL_CHECK_IDS.some(
       (id) =>
         (!selected || selected.includes(id)) &&
         !probes.tasksOverrides?.[id] &&
@@ -248,6 +282,5 @@ export function taskProbePartIsSelected(
     );
   }
   const check = part.replace(/:answers$/, "");
-  if (isHiddenCheckId(check, newChecks)) return false;
   return !isTasksToolCheck(check) || !selected || selected.includes(check);
 }

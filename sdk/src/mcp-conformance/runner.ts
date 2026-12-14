@@ -100,10 +100,6 @@ import {
 } from "./session-id-advice.js";
 import { createCapturingFetch } from "./raw-capture.js";
 import {
-  NEW_MCP_CHECK_IDS,
-  withoutHiddenCheckIds,
-} from "../conformance-new-checks.js";
-import {
   createNegotiationProbeHold,
   pinnedDiscoveryFailure,
   type NegotiationProbeHold,
@@ -163,14 +159,9 @@ function buildCheckSelection(
   }
 
   return new Set([
-    // A default run leaves out the checks behind the flag while it is off.
-    ...withoutHiddenCheckIds(
-      [...CHECK_CATEGORY_BY_ID.entries()]
-        .filter(([, category]) => config.categories.includes(category))
-        .map(([checkId]) => checkId),
-      NEW_MCP_CHECK_IDS,
-      config.newChecks
-    ),
+    ...[...CHECK_CATEGORY_BY_ID.entries()]
+      .filter(([, category]) => config.categories.includes(category))
+      .map(([checkId]) => checkId),
     ...retiredAdvice,
   ]);
 }

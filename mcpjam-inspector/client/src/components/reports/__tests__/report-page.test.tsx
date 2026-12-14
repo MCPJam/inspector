@@ -169,18 +169,37 @@ describe("steps without a checkpoint", () => {
     ).toBeInTheDocument();
   });
 
-  it.each([
-    ["running", []],
-    ["drafting", []],
-    ["report_review", []],
-    ["published", ["reader", "history"]],
-  ] as const)("leaves %s's views to their slots", (step, slots) => {
-    show(at.later(step));
+  it("opens the published reader and its version history", () => {
+    show(at.later("published"));
     expect(
-      [...document.querySelectorAll("[data-report-slot]")].map((slot) =>
-        slot.getAttribute("data-report-slot"),
-      ),
-    ).toEqual(slots);
+      screen.getByRole("region", { name: "Version history" }),
+    ).toBeVisible();
+    expect(screen.getByText("Loading the report.")).toBeVisible();
+  });
+
+  it("starts a new draft from the reviewed version without starting new runs", async () => {
+    data["reports:listVersions"] = [
+      {
+        reportId: "rep_1",
+        version: 2,
+        status: "published",
+        publishedAt: AT,
+        createdAt: AT,
+        documentUrl: null,
+        pdfUrl: null,
+        sha256: null,
+      },
+    ];
+    state.authFetch.mockResolvedValue(answer(at.later("drafting")));
+    show(at.later("published", { latestVersion: 2 }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Re-draft report" }),
+    );
+    expect(postedBody(state.authFetch.mock.calls)).toEqual({
+      step: "published",
+      action: "redraft",
+      version: 2,
+    });
   });
 
   it("says why a report stopped, without a cancel button", () => {

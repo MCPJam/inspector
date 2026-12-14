@@ -15,6 +15,7 @@ import {
   inventoryApproved,
 } from "./InventoryCheckpoint";
 import { ReportFrame, type ReportPageProps } from "./ReportFrame";
+import { ReportReader } from "./ReportReader";
 import { ReportRuns } from "./ReportRuns";
 import { ReviewCheckpoint } from "./ReviewCheckpoint";
 import { SearchProgress } from "./SearchProgress";
@@ -24,7 +25,7 @@ import {
   useReportPeople,
   type ReportView,
 } from "./report-api";
-import { Prose, ReportSlot, SectionHeading } from "./report-parts";
+import { Prose, SectionHeading } from "./report-parts";
 import { NowCard } from "./report-rails";
 import { PERSONAS_SECTION } from "./report-status";
 
@@ -62,11 +63,12 @@ function StepCenter({
     case "drafting":
       return <ReportRuns report={report} projectId={projectId} />;
     case "published":
-      // Slot: I5 puts the reader here: the version picker and <ReportSections>.
       return (
-        <ReportSlot slot="reader" title="The published report">
-          Read the published report with the get_report tool.
-        </ReportSlot>
+        <ReportReader
+          key={report.reportId}
+          reportId={report.reportId}
+          projectId={projectId}
+        />
       );
     default:
       return inventoryApproved(report) ? (

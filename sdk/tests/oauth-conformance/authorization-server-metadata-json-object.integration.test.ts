@@ -246,7 +246,7 @@ describe("oauth_as_metadata_json_object", () => {
     expect(row?.status).toBe("passed");
   });
 
-  it("F1 is unscored: the row is pending and changes neither score nor outcome", async () => {
+  it("F1 counts as a failed metadata check", async () => {
     // A non-object answer also stops discovery, so compare two runs whose
     // flows stop at the same place: `{}` is a JSON object discovery cannot
     // use, `[]` is not a JSON object.
@@ -265,28 +265,19 @@ describe("oauth_as_metadata_json_object", () => {
     expect(passing.row?.status).toBe("passed");
     expect(failing.row?.status).toBe("failed");
 
-    const counts = (score: ReturnType<typeof scoreFromOAuthResult>) => ({
-      passed: score.passed,
-      failed: score.failed,
-      couldNotRun: score.couldNotRun,
-      notApplicable: score.notApplicable,
-      pending: score.pending,
-      outcome: score.outcome,
-    });
     const passingScore = scoreFromOAuthResult(passing.result);
     const failingScore = scoreFromOAuthResult(failing.result);
-    expect(counts(failingScore)).toEqual(counts(passingScore));
-    expect(failing.result.outcome).toBe(passing.result.outcome);
-    expect(failing.result.passed).toBe(passing.result.passed);
-
+    expect(failingScore.failed).toBe(passingScore.failed + 1);
+    expect(failingScore.pending).toBe(0);
+    expect(failing.result.outcome).toBe("failed");
     const report = toConformanceReport(failing.result);
-    expect(report.outcome).toBe(toConformanceReport(passing.result).outcome);
+    expect(report.outcome).toBe("failed");
     expect(report.groups[0]?.cases).toContainEqual(
-      expect.objectContaining({ id: ID, status: "failed", pending: true })
+      expect.objectContaining({ id: ID, status: "failed" })
     );
   });
 
-  it("leaves the run outcome to the scored steps", () => {
+  it("fails an otherwise successful run", () => {
     const step = (id: string, status: "passed" | "failed") =>
       ({ step: id, status }) as Parameters<
         typeof deriveOAuthRunOutcome
@@ -296,7 +287,7 @@ describe("oauth_as_metadata_json_object", () => {
         steps: [step("complete", "passed"), step(ID, "failed")],
         flowComplete: true,
       })
-    ).toEqual({ outcome: "passed" });
+    ).toEqual({ outcome: "failed" });
   });
 
   it("S1: skips a plain MCP server without looking up authorization server metadata", async () => {

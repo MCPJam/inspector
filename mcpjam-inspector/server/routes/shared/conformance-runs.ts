@@ -80,6 +80,9 @@ export interface AuthorizedConformanceServer {
 }
 
 export interface StartHostedConformanceRunInput {
+  bindRunBearer?: (runId: string) => Promise<string>;
+  /** A workflow may bound its own run when the saved server settings omit a deadline. */
+  defaultRunTimeoutSeconds?: number;
   convexToken: string;
   projectId: string;
   serverId: string;
@@ -300,6 +303,7 @@ export async function startHostedConformanceRun(
     let settled = false;
     void executePersistedConformanceRun({
       convexToken: input.convexToken,
+      ...(input.bindRunBearer ? { bindRunBearer: input.bindRunBearer } : {}),
       projectId: input.projectId,
       server,
       suites: requestedSuites,
@@ -311,7 +315,7 @@ export async function startHostedConformanceRun(
       settings,
       suiteConfigs,
       ...(input.launcher ? { launcher: input.launcher } : {}),
-      runTimeoutSeconds: settings.runTimeoutSeconds,
+      runTimeoutSeconds: settings.runTimeoutSeconds ?? input.defaultRunTimeoutSeconds,
       externalRunId,
       onRunStarted: async (runId, meta) => {
         if (settled) return;

@@ -16,7 +16,7 @@ import {
 import { toConformanceReport } from "../src/conformance-reporting.js";
 import { deriveOAuthRunOutcome } from "../src/oauth-conformance/runner.js";
 import {
-  OAUTH_PENDING_CHECK_IDS,
+  CONFORMANCE_CHECK_METADATA,
   type ConformanceResult,
 } from "../src/oauth-conformance/types.js";
 import { MCP_CHECK_IDS } from "../src/mcp-conformance/types.js";
@@ -25,32 +25,13 @@ import type { OutcomeCheckLike } from "../src/conformance-outcome.js";
 
 const PROFILE = conformanceProfile("mcp-protocol");
 
-it("keeps newly shipped OAuth checks out of the score", () => {
-  expect([...OAUTH_PENDING_CHECK_IDS]).toEqual(
-    expect.arrayContaining([
-      "oauth_authorization_response_single_code",
-      "oauth_token_response_no_store",
-    ])
-  );
-});
-
-it.each([
-  ...(
-    [
-      "oauth_authorization_response_single_code",
-      "oauth_authorization_response_single_state",
-    ] as const
-  ).flatMap(
-    (checkId) =>
-      [
-        { checkId, status: "failed", pending: true },
-        { checkId, status: "passed", pending: true },
-        { checkId, status: "skipped", pending: undefined },
-      ] as const
-  ),
-])(
-  "keeps $checkId ($status) out of the OAuth score and verdict",
-  ({ checkId, status, pending }) => {
+it.each(
+  Object.keys(
+    CONFORMANCE_CHECK_METADATA
+  ) as (keyof typeof CONFORMANCE_CHECK_METADATA)[]
+)(
+  "scores a failed %s by default and respects explicit exclusions",
+  (checkId) => {
     const evidence = {
       title: "",
       summary: "",
@@ -60,14 +41,7 @@ it.each([
     };
     const steps: ConformanceResult["steps"] = [
       { ...evidence, step: "request_without_token", status: "passed" },
-      {
-        ...evidence,
-        step: checkId,
-        status,
-        ...(status === "skipped"
-          ? { skipReason: "could-not-run" as const }
-          : {}),
-      },
+      { ...evidence, step: checkId, status: "failed" },
     ];
     const verdict = deriveOAuthRunOutcome({ steps, flowComplete: true });
     const result: ConformanceResult = {
@@ -79,17 +53,31 @@ it.each([
       registrationStrategy: "preregistered",
       steps,
     };
-    // Always unscored: a graded row is pending, a skipped one is left out.
-    const counts = { failed: 0, couldNotRun: 0, pending: pending ? 1 : 0 };
-    expect(verdict.outcome).toBe("passed");
-    expect(scoreFromOAuthResult(result)).toMatchObject({
-      ...counts,
-      outcome: "passed",
-    });
+    const counts = {
+      score: 50,
+      failed: 1,
+      passed: 1,
+      pending: 0,
+      outcome: "failed",
+    };
+    expect(verdict.outcome).toBe("failed");
+    expect(scoreFromOAuthResult(result)).toMatchObject(counts);
     const report = toConformanceReport(result);
-    expect(report.outcome).toBe("passed");
+    expect(report.outcome).toBe("failed");
     expect(report.score).toMatchObject(counts);
-    expect(report.groups[0]?.cases[1]?.pending).toBe(pending);
+    expect(report.groups[0]?.cases[1]?.pending).toBeUndefined();
+
+    const excluded = toConformanceReport(result, {
+      oauthUnscoredCheckIds: [checkId],
+    });
+    expect(excluded.outcome).toBe("passed");
+    expect(excluded.score).toMatchObject({
+      score: 100,
+      failed: 0,
+      passed: 1,
+      pending: 1,
+    });
+    expect(excluded.groups[0]?.cases[1]?.pending).toBe(true);
   }
 );
 
@@ -186,13 +174,19 @@ describe("conformance profile manifest", () => {
       "late-cancellation-tolerated",
       "messages-utf8-encoded",
       "meta-key-prefix-label-chars",
+      "modern-missing-client-capabilities-rejected",
+      "modern-missing-envelope-status-400",
+      "modern-missing-meta-rejected",
       "modern-missing-name-header-status",
+      "modern-missing-protocol-version-rejected",
       "modern-no-requests-on-listen-stream",
       "modern-no-server-requests-on-stream",
       "modern-param-header-not-expected-when-absent",
       "modern-server-requests-use-mrtr",
+      "notification-refusal-http-error",
       "progress-only-while-in-progress",
       "progress-token-from-active-request",
+      "protocol-version-header-invalid-rejected",
     ]);
   });
 
@@ -227,6 +221,18 @@ describe("conformance profile manifest", () => {
 
 describe("the mcp-tasks profile", () => {
   const TASKS = conformanceProfile("mcp-tasks");
+  // Shipped Tasks checks this profile does not score: they stay pending until
+  // a profile version promotes them.
+  const PENDING_TASKS_CHECKS: string[] = [
+    "tasks-created-task-readable",
+    "tasks-get-status-valid",
+    "tasks-input-request-key-not-reused",
+    "tasks-input-request-key-one-request",
+    "tasks-input-request-keys-unique",
+    "tasks-input-requests-complete",
+    "tasks-listen-no-progress-or-log",
+    "tasks-partial-update-keeps-unanswered",
+  ];
 
   it("is a separate profile, not a section of mcp-protocol", () => {
     // The design decision this encodes: folding tasks into the protocol
@@ -246,7 +252,7 @@ describe("the mcp-tasks profile", () => {
   });
 
   it("states exactly which shipped tasks checks it leaves unscored", () => {
-    expect([...unscoredCheckIds(TASKS)].sort()).toEqual([]);
+    expect([...unscoredCheckIds(TASKS)].sort()).toEqual(PENDING_TASKS_CHECKS);
   });
 
   it("scores the integer TTL check from v2026-10-31.1", () => {
@@ -260,11 +266,15 @@ describe("the mcp-tasks profile", () => {
     expect(TASKS.scored).toContain("tasks-update-ack-shape");
   });
 
-  it("scores every shipped tasks check from v2026-11-01.2", () => {
+  it("scores every other shipped tasks check from v2026-11-01.2", () => {
     // Each of the last four states a MUST: -32602 for an unknown id on
     // tasks/get, the per-status payload, the empty cancel ack, and
     // data.requiredCapabilities on -32021.
-    expect([...TASKS.scored].sort()).toEqual([...MCP_TASKS_CHECK_IDS].sort());
+    expect([...TASKS.scored].sort()).toEqual(
+      MCP_TASKS_CHECK_IDS.filter(
+        (id) => !PENDING_TASKS_CHECKS.includes(id)
+      ).sort()
+    );
   });
 
   it("bumps to v2026-11-26.1 and scores 12 checks without the two client checks", () => {

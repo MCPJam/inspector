@@ -192,6 +192,7 @@ const PLAIN_TOOLS = [
   "get_report",
   "list_reports",
   "continue_report",
+  "export_report",
   // Server accounts: metadata reads and the delete, no widget view.
   "list_server_accounts",
   "get_server_account",
@@ -613,6 +614,7 @@ describe("platform tool registration", () => {
       "get_report",
       "list_reports",
       "continue_report",
+      "export_report",
       "list_server_accounts",
       "get_server_account",
       "delete_server_account",

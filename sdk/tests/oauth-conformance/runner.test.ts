@@ -928,15 +928,19 @@ describe("OAuthConformanceTest", () => {
             return jsonResponse({ error: "invalid_grant" }, 400);
           }
 
-          return jsonResponse({
-            access_token: "access-token",
-            // A public client's refresh gets a new refresh token (rotation).
-            refresh_token: body.includes("grant_type=refresh_token")
-              ? "refresh-token-2"
-              : "refresh-token",
-            token_type: "Bearer",
-            expires_in: 3600,
-          });
+          return jsonResponse(
+            {
+              access_token: "access-token",
+              // A public client's refresh gets a new refresh token (rotation).
+              refresh_token: body.includes("grant_type=refresh_token")
+                ? "refresh-token-2"
+                : "refresh-token",
+              token_type: "Bearer",
+              expires_in: 3600,
+            },
+            200,
+            { "Cache-Control": "no-store" }
+          );
         }
 
         if (
@@ -969,9 +973,11 @@ describe("OAuthConformanceTest", () => {
           oauthConformanceChecks: true,
         },
         {
-          completeHeadlessAuthorization: jest.fn(async () => ({
-            code: "auth-code",
-          })),
+          completeHeadlessAuthorization: async (input) => {
+            input.recordCallbackCodeCount?.(1);
+            input.recordCallbackStateCount?.(1);
+            return { code: "auth-code" };
+          },
         }
       );
 

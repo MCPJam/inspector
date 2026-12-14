@@ -41,6 +41,7 @@ export const EVALUATION_REPORT_ACTIONS = [
   "retry",
   "redraft",
   "cancel",
+  "save",
 ] as const;
 /** What a running report waits for before drafting. */
 export const EVALUATION_REPORT_WAITING_FOR = [
@@ -241,6 +242,8 @@ export function evaluationReportActionAllowed(
       return step === "report_review" || step === "published";
     case "cancel":
       return step !== "published";
+    case "save":
+      return step === "inventory_review" || step === "goals_review";
   }
 }
 

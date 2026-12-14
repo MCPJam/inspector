@@ -6,7 +6,7 @@
  *     `reports:create`. 201 with the report at `coverage`. The
  *     `Idempotency-Key` header wins over a key in the body.
  *   GET  /projects/:projectId/reports
- *     `reports:list`, newest first: `{ items }`.
+ *     `reports:listPage`, newest first, with an optional continuation.
  *   GET  /projects/:projectId/reports/:reportId
  *     The report and its frozen document: `?version=N` or the latest version.
  *   POST /projects/:projectId/reports/:reportId/continue
@@ -31,9 +31,10 @@ import {
   EVALUATION_REPORT_STEPS,
   EVALUATION_REPORT_SURFACES,
 } from "@mcpjam/sdk/contract";
-import type {
-  PlatformReport,
-  PlatformReportSummary,
+import {
+  reportPlanningInputSchema,
+  type PlatformReport,
+  type PlatformReportSummary,
 } from "@mcpjam/sdk/platform";
 import {
   authorizeServer,
@@ -47,6 +48,7 @@ import { WEB_CONNECT_TIMEOUT_MS } from "../../config.js";
 import { assertAdmitting } from "../../services/lifecycle/admission.js";
 import { serverDrain } from "../../services/lifecycle/drain.js";
 import { recordConnectInspectionRevision } from "../../services/server-canvas/connect-hook.js";
+import { reportConformanceTokenForRequest } from "../../services/report-run-lease.js";
 import { launchSwarmRun } from "../../services/swarm-launch/launch-swarm-run.js";
 import { readAnyIdempotencyKey } from "../../utils/idempotency.js";
 import { readLaunchContext } from "../../utils/launch-context.js";
@@ -104,6 +106,17 @@ const listReports = makeFunctionReference<
   { projectId: string; serverId?: string; limit?: number },
   PlatformReportSummary[]
 >("reports:list");
+const listReportPage = makeFunctionReference<
+  "query",
+  {
+    projectId: string;
+    serverId?: string;
+    limit?: number;
+    cursor?: string;
+    query?: string;
+  },
+  { items: PlatformReportSummary[]; nextCursor: string | null }
+>("reports:listPage");
 const continueReportMutation = makeFunctionReference<
   "mutation",
   ContinueReportArgs,
@@ -232,6 +245,9 @@ const reviewSchema = z.strictObject({
 const continueSchema = z.strictObject({
   step: z.enum(EVALUATION_REPORT_STEPS),
   action: z.enum(EVALUATION_REPORT_ACTIONS),
+  expectedPlanningRevision: z.number().int().nonnegative().optional(),
+  planning: reportPlanningInputSchema.optional(),
+  testAccount: z.boolean().optional(),
   version: z.number().int().positive().optional(),
   inventory: inventorySchema.optional(),
   goals: goalsSchema.optional(),
@@ -318,21 +334,68 @@ reports.get("/projects/:projectId/reports", async (c) => {
       `limit must be an integer between 1 and ${LIST_MAX_LIMIT}.`,
     );
   }
+  const query = c.req.query("query")?.trim();
+  const cursor = c.req.query("cursor");
+  if (
+    (query?.length ?? 0) > 120 ||
+    (cursor !== undefined && (!cursor.length || cursor.length > 8192))
+  ) {
+    throw new WebRouteError(
+      400,
+      ErrorCode.VALIDATION_ERROR,
+      "Start the report search again using up to 120 characters.",
+    );
+  }
   const convex = createConvexClient(await getConvexBearerForRequest(c));
-  let rows: PlatformReportSummary[];
+  const scope = {
+    projectId,
+    ...(serverId !== undefined ? { serverId } : {}),
+    ...(limit !== undefined ? { limit } : {}),
+  };
   try {
-    rows = await convex.query(listReports, {
-      projectId,
-      ...(serverId !== undefined ? { serverId } : {}),
-      ...(limit !== undefined ? { limit } : {}),
-    });
+    let page;
+    try {
+      page = await convex.query(listReportPage, {
+        ...scope,
+        ...(query ? { query } : {}),
+        ...(cursor !== undefined ? { cursor } : {}),
+      });
+    } catch (error) {
+      // Only an undeployed function permits a legacy read. An access refusal
+      // or an interrupted paged query must reach the caller unchanged.
+      if (
+        !/Could not find public function[^\n]*reports:listPage/i.test(
+          String(error),
+        )
+      )
+        throw error;
+      if (cursor !== undefined) {
+        throw new WebRouteError(
+          400,
+          ErrorCode.VALIDATION_ERROR,
+          "This report page is unavailable. Start the search again.",
+        );
+      }
+      const rows = await convex.query(listReports, scope);
+      const text = query?.toLowerCase();
+      page = {
+        items: rows.filter(
+          (row) =>
+            !text ||
+            row.productName.toLowerCase().includes(text) ||
+            row.reportId === query,
+        ),
+        nextCursor: null,
+      };
+    }
+    return v1PageJson(c, page.items, page.nextCursor ?? undefined);
   } catch (error) {
+    if (error instanceof WebRouteError) throw error;
     throw (
       redactedReadRefusalError(error, "Project not found") ??
       translateReportWrite(error)
     );
   }
-  return v1PageJson(c, rows);
 });
 
 // GET /v1/projects/:projectId/reports/:reportId
@@ -375,7 +438,27 @@ reports.post("/projects/:projectId/reports/:reportId/continue", async (c) => {
   const convex = createConvexClient(convexToken);
   // Read first: a report in another project is a 404, and nothing changes.
   const report = await readReportForProject(convex, projectId, reportId);
-  const { step, action } = answer;
+  const { step, action, expectedPlanningRevision, planning, testAccount } = answer;
+  const planningStep = step === "goals_review" || step === "inventory_review";
+  const planningApproval = planningStep && action === "approve" && expectedPlanningRevision !== undefined;
+  if (action === "save") {
+    const matches = planningStep && planning && (step === "inventory_review"
+      ? "inventory" in planning : "goals" in planning);
+    if (!matches || expectedPlanningRevision === undefined || goals || answer.inventory || testAccount !== undefined)
+      throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, "Send the planning edits and revision for the checkpoint you read.");
+  } else if (planning || (expectedPlanningRevision !== undefined && !planningApproval) ||
+      (testAccount !== undefined) !== (planningApproval && step === "goals_review")) {
+    throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, "Send a revision to approve the saved plan and answer the test-account question for saved goals.");
+  }
+  if (action === "approve" && planningStep && report.planning && expectedPlanningRevision === undefined) {
+    throw new WebRouteError(409, ErrorCode.CONFLICT, "This report has saved planning edits. Reopen them and approve the revision you reviewed.");
+  }
+  if (expectedPlanningRevision !== undefined && (report.step !== step || report.planningRevision !== expectedPlanningRevision)) {
+    throw new WebRouteError(409, ErrorCode.CONFLICT, "The report's planning revision changed. Reopen the checkpoint and review the new plan.");
+  }
+  if (planningApproval && (goals || answer.inventory)) {
+    throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, "Approve the saved revision with its revision number. Save any new edits first.");
+  }
   if (
     (step === "report_review" &&
       (action === "approve" || action === "redraft")) ||
@@ -416,6 +499,7 @@ reports.post("/projects/:projectId/reports/:reportId/continue", async (c) => {
   // A launch this process started while draining could be cut off half done.
   if (launching) assertAdmitting();
   let args: ContinueReportArgs = { reportId, ...answer };
+  if (action === "save" || planningApproval) args.projectId = projectId;
   if (goals) {
     const { hostIds, environmentIds, ...settings } = goals;
     // Hosts become clients only for an approval the report can take now;
@@ -499,7 +583,10 @@ function launchPorts(caller: Caller): ReportLaunchPorts {
         projectId,
         serverId,
       );
+      const bindRunBearer = reportConformanceTokenForRequest(c, projectId);
       const receipt = await startHostedConformanceRun({
+        defaultRunTimeoutSeconds: 300,
+        ...(bindRunBearer ? { bindRunBearer } : {}),
         convexToken,
         projectId,
         serverId,

@@ -4,6 +4,7 @@ import {
   coverageByFeature,
   goalsBlockers,
   goalsBody,
+  planningGoalsBody,
   draftPersonaKey,
   initialGoalsDraft,
   personasInPlay,
@@ -289,5 +290,20 @@ describe("goalsBody", () => {
       sessionsPerGoal: 2,
       testAccount: true,
     });
+  });
+});
+
+
+it("resumes only the saved goals and preserves environment choices without a test-account answer", () => {
+  const goals = { personaIds: ["per_riley"], goalIds: ["goal_find"], drafts: [], environmentIds: ["env_worker"], sessionsPerGoal: 3 };
+  const report = { ...at.goalsReview(), planningRevision: 2,
+    planning: { step: "goals_review" as const, goals, editedAt: 10, editedBy: "user_riley" } };
+  const draft = initialGoalsDraft(report);
+  const personas = proposedPersonas(report, PROJECT_PERSONAS, PROJECT_GOALS);
+  const summary = summarizeGoals(personas, draft);
+  expect(draft.testAccount).toBeUndefined();
+  expect(summary.sessions).toBe(3);
+  expect(planningGoalsBody(summary, draft)).toEqual({
+    personaIds: ["per_riley"], goalIds: ["goal_find"], environmentIds: ["env_worker"], sessionsPerGoal: 3,
   });
 });

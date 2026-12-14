@@ -283,6 +283,8 @@ export const OAUTH_CHECK_INTRUSIVENESS = {
   oauth_resource_metadata_challenge: "read-only",
   oauth_as_metadata_status: "read-only",
   oauth_as_endpoints_https: "read-only",
+  // Reads the URLs discovery already used.
+  oauth_resource_urls_https: "read-only",
   // Reads the metadata responses discovery already fetched.
   oauth_as_metadata_json_object: "read-only",
   // Reads the metadata response discovery already fetched.

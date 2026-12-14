@@ -303,6 +303,7 @@ describe("workspace tool catalog", () => {
       "get_report",
       "list_reports",
       "continue_report",
+      "export_report",
     ]);
     for (const id of MCPJAM_TOOL_IDS) expect(isMcpjamToolId(id)).toBe(true);
     expect(isMcpjamToolId("web_search")).toBe(false);

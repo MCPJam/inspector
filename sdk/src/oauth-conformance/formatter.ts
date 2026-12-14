@@ -1,5 +1,4 @@
 import {
-  OAUTH_PENDING_CHECK_IDS,
   type ConformanceResult,
   type OAuthConformanceSuiteResult,
   type StepResult,
@@ -8,8 +7,6 @@ import {
 const BODY_SNIPPET_LIMIT = 140;
 const SENSITIVE_OAUTH_KEYS =
   "access_token|refresh_token|client_secret|id_token|code|code_verifier|accessToken|refreshToken|clientSecret|idToken|codeVerifier";
-const PENDING_CHECK_IDS: ReadonlySet<StepResult["step"]> =
-  OAUTH_PENDING_CHECK_IDS;
 
 type BodySummary =
   | {
@@ -158,26 +155,6 @@ function summarizeBody(
   return { kind: "text", snippet: truncate(String(body)) };
 }
 
-function findFailureStep(result: ConformanceResult): StepResult | undefined {
-  return result.steps.find(
-    (step) => step.status === "failed" && !PENDING_CHECK_IDS.has(step.step)
-  );
-}
-
-function formatPendingFailures(
-  result: ConformanceResult,
-  prefix = ""
-): string[] {
-  return result.steps
-    .filter(
-      (step) => step.status === "failed" && PENDING_CHECK_IDS.has(step.step)
-    )
-    .map(
-      (step) =>
-        `${prefix}${step.title}${step.error?.message ? `: ${step.error.message}` : ""}`
-    );
-}
-
 function deriveHint(
   step: StepResult,
   contentType: string | undefined,
@@ -209,11 +186,7 @@ function extractEvidence(details: unknown): string | undefined {
 
 function countStatuses(result: ConformanceResult): string {
   const passed = result.steps.filter((step) => step.status === "passed").length;
-  const failures = result.steps.filter((step) => step.status === "failed");
-  const unscored = failures.filter((step) =>
-    PENDING_CHECK_IDS.has(step.step)
-  ).length;
-  const failed = failures.length - unscored;
+  const failed = result.steps.filter((step) => step.status === "failed").length;
   const skipped = result.steps.filter(
     (step) => step.status === "skipped"
   ).length;
@@ -222,14 +195,11 @@ function countStatuses(result: ConformanceResult): string {
     pluralize(passed, "passed step", "passed steps"),
     pluralize(failed, "failed step", "failed steps"),
     pluralize(skipped, "skipped step", "skipped steps"),
-    ...(unscored > 0
-      ? [pluralize(unscored, "unscored failure", "unscored failures")]
-      : []),
   ].join(", ");
 }
 
 function formatFailureLines(result: ConformanceResult): string[] {
-  const failure = findFailureStep(result);
+  const failure = result.steps.find((step) => step.status === "failed");
   if (!failure) {
     return [];
   }
@@ -325,11 +295,6 @@ export function formatOAuthConformanceHuman(result: ConformanceResult): string {
     lines.push("", "Verification", ...verificationLines);
   }
 
-  const pendingFailures = formatPendingFailures(result);
-  if (pendingFailures.length > 0) {
-    lines.push("", "Unscored failures", ...pendingFailures);
-  }
-
   return lines.join("\n");
 }
 
@@ -382,13 +347,6 @@ export function formatOAuthConformanceSuiteHuman(
               : [`Summary: ${failure.summary}`];
       lines.push("", `[${failure.label}]`, ...detailLines);
     }
-  }
-
-  const pendingFailures = result.results.flatMap((flow) =>
-    formatPendingFailures(flow, `[${flow.label}] `)
-  );
-  if (pendingFailures.length > 0) {
-    lines.push("", "Unscored failures", ...pendingFailures);
   }
 
   return lines.join("\n");

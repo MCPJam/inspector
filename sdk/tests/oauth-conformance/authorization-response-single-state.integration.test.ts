@@ -1,6 +1,5 @@
 import { OAuthConformanceTest } from "../../src/oauth-conformance/runner.js";
 import { toConformanceReport } from "../../src/conformance-reporting.js";
-import { isAlwaysUnscoredOAuthStep } from "../../src/conformance-score.js";
 import { startOAuthFixture } from "../driver/fixtures/oauth-server.js";
 
 const checkId = "oauth_authorization_response_single_state";
@@ -66,7 +65,6 @@ describe("S092: at most one state in the OAuth authorization response", () => {
       }).run();
       const checks = result.steps.filter((step) => step.step === checkId);
       expect(checks).toHaveLength(1);
-      expect(isAlwaysUnscoredOAuthStep(checkId)).toBe(true);
       expect(checks[0]?.status).toBe(status);
       expect(checks[0]?.skipReason).toBe(skipReason);
       if (
@@ -87,17 +85,9 @@ describe("S092: at most one state in the OAuth authorization response", () => {
         (entry) => entry.id === checkId
       );
       expect(reportCase?.status).toBe(status);
-      // Always unscored: pending once it grades; a skipped row is left out.
-      expect(reportCase?.pending).toBe(status === "skipped" ? undefined : true);
-      // Each always-unscored row that graded (S091, S092 among them), plus audit-106.
-      expect(report.score?.pending).toBe(
-        result.steps.filter(
-          (step) =>
-            (isAlwaysUnscoredOAuthStep(step.step) &&
-              step.status !== "skipped") ||
-            step.step === "oauth_token_validated_before_processing"
-        ).length
-      );
+      expect(reportCase?.pending).toBeUndefined();
+      expect(report.score?.pending).toBe(0);
+      if (status === "failed") expect(report.outcome).toBe("failed");
       expect(wire[0]).toMatchObject({
         path: "/mcp",
         method: "POST",

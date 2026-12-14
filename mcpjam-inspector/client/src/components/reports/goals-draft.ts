@@ -7,6 +7,7 @@
  * matched to features, and drafts for the rest) and from project personas
  * the person adds.
  */
+import type { PlatformReportPlanningGoals } from "@mcpjam/sdk/platform";
 import type { EvaluationReportTestAccountAnswer } from "@mcpjam/sdk/contract";
 import type { GoalJudgeConfig } from "@/components/shared/session-quality/judge-config";
 import {
@@ -62,19 +63,29 @@ export type GoalsDraft = {
   addedPersonaIds: string[];
   /** The clients picked, as hosts. */
   hostIds: string[];
+  /** Preserves an environment selection made from the CLI or the App until clients are changed. */
+  environmentIds?: string[];
   /** As typed, so a half-typed count stays on screen; see `sessionsPerGoalCount`. */
   sessionsPerGoal: string;
   /** Undefined keeps each goal's own judge. */
   judge?: GoalJudgeConfig;
 };
 
-export const initialGoalsDraft = (): GoalsDraft => ({
-  goalDecisions: {},
-  removedPersonas: [],
-  addedPersonaIds: [],
-  hostIds: [],
-  sessionsPerGoal: String(DEFAULT_SESSIONS_PER_GOAL),
-});
+export const initialGoalsDraft = (report?: Pick<ReportView, "planning">): GoalsDraft => {
+  const saved = report?.planning?.step === "goals_review" ? report.planning.goals : undefined;
+  return {
+    goalDecisions: Object.fromEntries((saved?.drafts ?? []).map((draft) => [`draft:${draft.draftId}`, "keep"])),
+    removedPersonas: [],
+    addedPersonaIds: [],
+    hostIds: saved?.hostIds ?? [],
+    environmentIds: saved?.environmentIds,
+    sessionsPerGoal: String(saved?.sessionsPerGoal ?? DEFAULT_SESSIONS_PER_GOAL),
+    judge: saved?.judgeModel ? { goalCompletion: { judgeModel: saved.judgeModel } } : undefined,
+  };
+};
+
+export const reportClientCount = (draft: GoalsDraft) =>
+  (draft.environmentIds ?? draft.hostIds).length;
 
 function personaFrom(persona: ProjectPersona): ReportPersona {
   return {
@@ -108,7 +119,7 @@ export const draftPersonaKey = (persona: {
 
 /** The personas the generation step proposed, with their goals. */
 export function proposedPersonas(
-  report: Pick<ReportView, "proposals">,
+  report: Pick<ReportView, "proposals" | "planning">,
   projectPersonas: readonly ProjectPersona[] = [],
   projectGoals: readonly ProjectGoal[] = [],
 ): ReportPersona[] {
@@ -136,7 +147,14 @@ export function proposedPersonas(
     if (created) personas.set(key, created);
     return created;
   };
-  for (const proposal of report.proposals?.goals ?? []) {
+  const saved = report.planning?.step === "goals_review" ? report.planning.goals : undefined;
+  const proposedGoals = report.proposals?.goals ?? [];
+  for (const personaId of saved?.personaIds ?? []) personaFor({ personaId });
+  const goals = saved ? saved.goalIds.map((goalId) => ({
+    goalId,
+    featureIds: proposedGoals.find((item) => item.goalId === goalId)?.featureIds ?? [],
+  })) : proposedGoals;
+  for (const proposal of goals) {
     const goal = projectGoals.find(
       (candidate) => candidate._id === proposal.goalId,
     );
@@ -145,7 +163,8 @@ export function proposedPersonas(
       savedGoal(goal, proposal.featureIds),
     );
   }
-  for (const { noMcpTool, ...draft } of report.proposals?.drafts ?? []) {
+  const drafts = saved ? saved.drafts ?? [] : report.proposals?.drafts ?? [];
+  for (const { noMcpTool, ...draft } of drafts) {
     personaFor(draft.persona)?.goals.push({
       key: `draft:${draft.draftId}`,
       draft,
@@ -260,7 +279,7 @@ export function summarizeGoals(
         .length,
     sessions:
       runnable.length *
-      draft.hostIds.length *
+      reportClientCount(draft) *
       (sessionsPerGoalCount(draft) ?? 0),
   };
 }
@@ -319,7 +338,7 @@ export function goalsBlockers(
     );
   }
   if (summary.runnable.length === 0) blockers.push("Choose at least one goal.");
-  if (draft.hostIds.length === 0) blockers.push("Choose at least one client.");
+  if (reportClientCount(draft) === 0) blockers.push("Choose at least one client.");
   if (sessionsPerGoalCount(draft) === undefined) {
     blockers.push(
       `Set sessions per goal from ${MIN_SWARM_ITERATIONS} to ${MAX_SWARM_ITERATIONS}.`,
@@ -328,27 +347,36 @@ export function goalsBlockers(
   return blockers;
 }
 
-/** The checkpoint 2 approval, once the test-account question has an answer. */
-export function goalsBody(
-  summary: GoalsSummary,
-  draft: GoalsDraft & { testAccount: TestAccountAnswer },
-): GoalsBody {
-  const personaIds = new Set<string>();
+export function planningGoalsBody(summary: GoalsSummary, draft: GoalsDraft): PlatformReportPlanningGoals {
+  const personaIds = new Set(summary.personas.flatMap((persona) => persona.personaId ? [persona.personaId] : []));
   const goalIds: string[] = [];
-  const drafts: ReportDraft[] = [];
+  const drafts: NonNullable<PlatformReportPlanningGoals["drafts"]> = [];
   for (const { persona, goal } of summary.runnable) {
     if (persona.personaId) personaIds.add(persona.personaId);
     if (goal.goalId) goalIds.push(goal.goalId);
-    else if (goal.draft) drafts.push(goal.draft);
+    else if (goal.draft) drafts.push({ ...goal.draft, ...(goal.noMcpTool === undefined ? {} : { noMcpTool: goal.noMcpTool }) });
   }
   const judgeModel = draft.judge?.goalCompletion?.judgeModel;
   return {
     personaIds: [...personaIds],
     goalIds,
     ...(drafts.length > 0 ? { drafts } : {}),
-    hostIds: draft.hostIds,
+    ...(draft.environmentIds ? { environmentIds: draft.environmentIds } : { hostIds: draft.hostIds }),
     sessionsPerGoal: sessionsPerGoalCount(draft) ?? DEFAULT_SESSIONS_PER_GOAL,
     ...(judgeModel ? { judgeModel } : {}),
+  };
+}
+
+/** Legacy untouched checkpoints take the selection with the fresh answer. */
+export function goalsBody(
+  summary: GoalsSummary,
+  draft: GoalsDraft & { testAccount: TestAccountAnswer },
+): GoalsBody {
+  const { environmentIds: _environments, drafts, ...scope } = planningGoalsBody(summary, draft);
+  const personaIds = [...new Set(summary.runnable.flatMap(({ persona }) => persona.personaId ? [persona.personaId] : []))];
+  return {
+    ...scope, personaIds, hostIds: draft.hostIds,
+    ...(drafts ? { drafts: drafts.map(({ noMcpTool: _gap, ...entry }) => entry) } : {}),
     testAccount: draft.testAccount === "yes",
   };
 }

@@ -7,6 +7,7 @@ import type {
 } from "./chat-turn-approval-types.js";
 import { MCPJAM_CLOUD_API_URL } from "../deployment/address.js";
 import { widgetSessionPath } from "./widget-session-types.js";
+import { getAuthBeforeDeadline } from "./request-auth.js";
 import { ReportClient } from "./report-client.js";
 import type { PlatformFeatureReport } from "./features.js";
 import type {
@@ -6758,6 +6759,7 @@ export class PlatformApiClient extends ReportClient {
     options?: RequestOptions
   ): Promise<T> {
     const timeoutMs = Math.max(this.timeoutMs, init.minTimeoutMs ?? 0);
+    const timeout = { ms: timeoutMs, at: Date.now() + timeoutMs };
     const url = resolvePlatformRequestUrl(`${this.baseUrl}${path}`);
     for (const [name, value] of Object.entries(init.query ?? {})) {
       if (value !== undefined) {
@@ -6769,7 +6771,7 @@ export class PlatformApiClient extends ReportClient {
     // owns, and each must survive whatever the caller supplied.
     const headers: Record<string, string> = {
       ...(this.extraHeaders ?? {}),
-      authorization: `Bearer ${await this.getAuth()}`,
+      authorization: `Bearer ${await getAuthBeforeDeadline(this.getAuth, path, timeout, options?.signal)}`,
     };
     if (init.body !== undefined) {
       headers["content-type"] = "application/json";
@@ -6817,7 +6819,6 @@ export class PlatformApiClient extends ReportClient {
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
       onStatus: init.onStatus,
     };
-    const timeout = { ms: timeoutMs, at: Date.now() + timeoutMs };
     for (let retriesLeft = this.rateLimitRetries; ; retriesLeft -= 1) {
       try {
         return await this.send<T>(
@@ -6883,6 +6884,16 @@ export class PlatformApiClient extends ReportClient {
     let response: Response;
     let raw: string;
     try {
+      externalSignal?.throwIfAborted();
+      // Synchronous work, including serialization, can exhaust the budget
+      // before the timer can run. A timed-out write must never be dispatched.
+      if (Date.now() >= timeout.at) {
+        throw new PlatformApiError(
+          `Request to ${path} timed out after ${timeoutMs}ms`,
+          "TIMEOUT",
+          { status: 0, endpoint: path }
+        );
+      }
       try {
         response = await this.fetchFn(url, {
           method,

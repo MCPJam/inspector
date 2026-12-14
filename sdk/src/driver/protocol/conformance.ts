@@ -142,7 +142,6 @@ type JsOnly =
   | "signal"
   | "fetchFn"
   | "__suppressTelemetry"
-  | "__newChecks"
   | "loggingCapabilityProbe"
   | "streamNotificationsProbe"
   | "serverRequestsProbe"
@@ -181,7 +180,7 @@ type _McpSuiteKeys = Expect<
   KeysCovered<
     z.infer<typeof mcpConformanceSuiteConfig>,
     MCPConformanceSuiteConfig,
-    "__suppressTelemetry" | "__newChecks"
+    "__suppressTelemetry"
   >
 >;
 
@@ -306,7 +305,7 @@ type _OAuthSuiteKeys = Expect<
   KeysCovered<
     z.infer<typeof oauthConformanceSuiteConfig>,
     OAuthConformanceSuiteConfig,
-    "__suppressTelemetry" | "__newChecks"
+    "__suppressTelemetry"
   >
 >;
 
@@ -365,24 +364,19 @@ type _RunKeys = Expect<
   KeysCovered<
     z.infer<typeof runConformanceConfig>,
     RunConformanceConfig,
-    | "signal"
-    | "login"
-    | "__suppressTelemetry"
-    | "__newChecks"
-    | "__telemetryRunSource"
+    "signal" | "login" | "__suppressTelemetry" | "__telemetryRunSource"
   >
 >;
 
 /** The apps and tasks options cover the engine's, less the server's own. */
 type SuiteOmitted =
-  "signal" | "__suppressTelemetry" | "__newChecks" | BaseOmitted | HttpOmitted;
+  "signal" | "__suppressTelemetry" | BaseOmitted | HttpOmitted;
 type _RunSuiteKeys = [
   Expect<
     KeysCovered<
       NonNullable<z.infer<typeof runConformanceConfig>["apps"]>,
       NonNullable<RunConformanceConfig["apps"]>,
-      // Not carried while its only check is behind the new-checks flag.
-      SuiteOmitted | "fixtures"
+      SuiteOmitted
     >
   >,
   Expect<

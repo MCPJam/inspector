@@ -242,6 +242,8 @@ describe("seed templates", () => {
         "codex",
         "chatgpt",
         "chatgpt-desktop",
+        "chatgpt-ios",
+        "chatgpt-android",
         "chatgpt-work",
         "chatgpt-work-desktop",
       ].includes(template.id);

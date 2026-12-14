@@ -33,7 +33,8 @@ import {
   type ReportView,
 } from "./report-api";
 import { reportWriteFailure, type ReportWriteFailure } from "./report-errors";
-import { sectionAnchor, ReportSlot } from "./report-parts";
+import { PublishedHistory } from "./PublishedHistory";
+import { sectionAnchor } from "./report-parts";
 import {
   reachedStep,
   reportStepRows,
@@ -340,12 +341,7 @@ export function NowCard({
         <Busy>Writing the draft. Checkpoint 3 opens when it's ready.</Busy>
       );
     case "published":
-      // Slot: I5 puts the history rail (versions and exports) here.
-      return (
-        <ReportSlot slot="history" title="History">
-          Versions and exports aren't listed on this page yet.
-        </ReportSlot>
-      );
+      return <PublishedHistory report={report} projectId={projectId} />;
     case "failed":
       return (
         <Alert layout="detailed" tone="error" data-testid="now-card">

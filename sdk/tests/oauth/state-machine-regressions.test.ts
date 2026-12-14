@@ -1,6 +1,7 @@
 import { createOAuthStateMachine } from "../../src/oauth/state-machines/factory.js";
 import { EMPTY_OAUTH_FLOW_STATE } from "../../src/oauth/state-machines/types.js";
 import type { OAuthProtocolVersion } from "../../src/oauth/state-machines/types.js";
+import { RESOURCE_HTTP_SCHEME_LOG_ID } from "../../src/oauth/state-machines/shared/logging.js";
 
 const REDIRECT_URI = "http://127.0.0.1:3333/callback";
 const SERVER_URL = "https://mcp.example.com/mcp";
@@ -814,36 +815,96 @@ describe("OAuth state machine regressions", () => {
     }
   );
 
-  it.each<OAuthProtocolVersion>(["2025-06-18", "2025-11-25"])(
-    "rejects same-origin HTTP metadata under RFC 9728 enforcement in %s",
+  const runHttpResourceStep = async (
+    protocolVersion: OAuthProtocolVersion,
+    resource: string,
+    enforcement: "warn" | "reject-rfc9728" = "reject-rfc9728"
+  ) => {
+    let state: any = {
+      ...seedResourceMetadataFetch(),
+      serverUrl: "http://localhost:8000/mcp",
+    };
+
+    const machine = createOAuthStateMachine({
+      protocolVersion,
+      registrationStrategy: "preregistered" as any,
+      state,
+      getState: () => state,
+      updateState: (updates) => {
+        state = { ...state, ...updates };
+      },
+      serverUrl: state.serverUrl,
+      serverName: "Test Server",
+      redirectUrl: REDIRECT_URI,
+      requestExecutor: prmExecutor(resource),
+      resourceIndicatorEnforcement: enforcement,
+      // A loopback origin; opt into loopback so the SSRF guard (which blocks
+      // loopback by default) doesn't intercept before the step under test.
+      allowLoopbackMetadataFetch: true,
+    });
+
+    await machine.proceedToNextStep();
+    return state;
+  };
+
+  it.each<OAuthProtocolVersion>(["2025-06-18", "2025-11-25", "2026-07-28"])(
+    "lets same-origin HTTP metadata through under RFC 9728 enforcement in %s",
     async (protocolVersion) => {
-      let state: any = {
-        ...seedResourceMetadataFetch(),
-        serverUrl: "http://localhost:8000/mcp",
-      };
-
-      const machine = createOAuthStateMachine({
+      // Conformance grades https as its own check (oauth_resource_urls_https),
+      // so the scheme alone no longer stops the flow.
+      const state = await runHttpResourceStep(
         protocolVersion,
-        registrationStrategy: "preregistered" as any,
-        state,
-        getState: () => state,
-        updateState: (updates) => {
-          state = { ...state, ...updates };
-        },
-        serverUrl: state.serverUrl,
-        serverName: "Test Server",
-        redirectUrl: REDIRECT_URI,
-        requestExecutor: prmExecutor("http://localhost:8000/mcp"),
-        resourceIndicatorEnforcement: "reject-rfc9728",
-        // This case isolates RFC 9728 https-scheme enforcement using a loopback
-        // origin; opt into loopback so the SSRF guard (which now blocks loopback
-        // by default) doesn't intercept before the scheme check under test.
-        allowLoopbackMetadataFetch: true,
+        "http://localhost:8000/mcp"
+      );
+
+      expect(state.error).toBeUndefined();
+      expect(state.currentStep).toBe("received_resource_metadata");
+      expect(state.resourceIndicator).toMatchObject({
+        value: "http://localhost:8000/mcp",
+        rfc9728Compliant: false,
       });
+    }
+  );
 
-      await machine.proceedToNextStep();
+  it.each<OAuthProtocolVersion>(["2025-06-18", "2025-11-25", "2026-07-28"])(
+    "logs an http-only resource under its own id in the debugger in %s",
+    async (protocolVersion) => {
+      const state = await runHttpResourceStep(
+        protocolVersion,
+        "http://localhost:8000/mcp",
+        "warn"
+      );
+      const ids = (state.infoLogs ?? []).map((log: any) => log.id);
 
-      expect(state.error).toMatch(/https scheme/);
+      expect(ids).toContain(RESOURCE_HTTP_SCHEME_LOG_ID);
+      expect(ids).not.toContain("resource-identifier-mismatch");
+    }
+  );
+
+  it.each<OAuthProtocolVersion>(["2025-06-18", "2025-11-25", "2026-07-28"])(
+    "keeps the mismatch warning for an http resource on another path in %s",
+    async (protocolVersion) => {
+      const state = await runHttpResourceStep(
+        protocolVersion,
+        "http://localhost:8000/v2/other",
+        "warn"
+      );
+      const ids = (state.infoLogs ?? []).map((log: any) => log.id);
+
+      expect(ids).toContain("resource-identifier-mismatch");
+      expect(ids).not.toContain(RESOURCE_HTTP_SCHEME_LOG_ID);
+    }
+  );
+
+  it.each<OAuthProtocolVersion>(["2025-06-18", "2025-11-25", "2026-07-28"])(
+    "still rejects an HTTP resource with a path-binding gap under RFC 9728 enforcement in %s",
+    async (protocolVersion) => {
+      const state = await runHttpResourceStep(
+        protocolVersion,
+        "http://localhost:8000/v2/other"
+      );
+
+      expect(state.error).toBeDefined();
       expect(state.currentStep).not.toBe("received_resource_metadata");
     }
   );

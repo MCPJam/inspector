@@ -47,6 +47,7 @@
   "get_report",
   "list_reports",
   "continue_report",
+  "export_report",
   "list_server_accounts",
   "get_server_account",
   "upload_server_account_tokens",

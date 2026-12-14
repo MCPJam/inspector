@@ -6,7 +6,17 @@ import type {
   OAuthFlowState,
   OAuthFlowStep,
 } from "../types.js";
-import type { ResourceIndicatorDecision } from "../../resource-policy.js";
+import {
+  isHttpOnlyGap,
+  type ResourceIndicatorDecision,
+} from "../../resource-policy.js";
+
+/**
+ * The info-log id for a resource whose only problem is the `http` scheme. It
+ * has its own id so a UI can say it another way (the Inspector shows a toast)
+ * while other address mismatches keep the warning row.
+ */
+export const RESOURCE_HTTP_SCHEME_LOG_ID = "resource-http-scheme";
 
 export interface AddInfoLogOptions {
   level?: InfoLogLevel;
@@ -55,11 +65,12 @@ export function addResourceMismatchWarning(
     return infoLogs;
   }
 
+  const httpOnly = isHttpOnlyGap(decision);
   return addInfoLog(
     { ...state, infoLogs },
     "received_resource_metadata",
-    "resource-identifier-mismatch",
-    "Resource identifier mismatch",
+    httpOnly ? RESOURCE_HTTP_SCHEME_LOG_ID : "resource-identifier-mismatch",
+    httpOnly ? "Resource uses http" : "Resource identifier mismatch",
     {
       "Advertised resource": decision.value,
       "Server URL": serverUrl,
@@ -69,8 +80,9 @@ export function addResourceMismatchWarning(
       ...(decision.rfc9728Reason
         ? { "RFC 9728 reason": decision.rfc9728Reason }
         : {}),
-      Note:
-        decision.status === "valid"
+      Note: httpOnly
+        ? "MCP requires https for OAuth URLs. The flow continues with this resource, and OAuth conformance fails its https check."
+        : decision.status === "valid"
           ? "The flow will send this interoperability-safe resource, but it is not RFC 9728 compliant and strict conformance surfaces will reject it."
           : "The debugger will send the advertised resource as-is so you can observe real behavior, but MCP clients — including MCPJam's Quick OAuth and the official MCP SDK — validate it against the server URL and will refuse to connect.",
     },

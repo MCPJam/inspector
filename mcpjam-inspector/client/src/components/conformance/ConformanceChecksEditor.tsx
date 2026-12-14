@@ -38,7 +38,7 @@ import {
   UI_TOOL_RESULT_CHECK,
   uiToolResultCheckRuns,
 } from "@/shared/conformance-apps-probe";
-import { oauthCatalog, useNewChecksEnabled } from "./conformance-catalogs";
+import { oauthCatalog } from "./conformance-catalogs";
 import { acceptsToolArguments } from "./conformance-tool-input";
 
 const OAUTH_CHECK_TITLE = oauthCatalog().find(
@@ -66,7 +66,6 @@ export function ConformanceChecksEditor({
   defaultsMode?: boolean;
 }) {
   const [probeValid, setProbeValid] = useState<Record<string, boolean>>({});
-  const newChecks = useNewChecksEnabled();
   const protocolProbes = Boolean(
     server && isHttpServer(server) && (defaultsMode || probesApply(versionPin)),
   );
@@ -149,7 +148,7 @@ export function ConformanceChecksEditor({
       return uiToolResultCheckRuns(selection.apps) ? [report] : [];
     const at = report.indexOf("|");
     if (at < 0)
-      return taskProbePartIsSelected(report, probes, selection.tasks, newChecks)
+      return taskProbePartIsSelected(report, probes, selection.tasks)
         ? [report]
         : [];
     return protocolPicked(report.slice(0, at)) ? [report.slice(at + 1)] : [];

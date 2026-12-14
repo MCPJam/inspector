@@ -175,6 +175,7 @@ import {
   getReportOperation,
   listReportsOperation,
   continueReportOperation,
+  exportReportOperation,
   listServerAccountsOperation,
   getServerAccountOperation,
   deleteServerAccountOperation,
@@ -376,11 +377,13 @@ export const PLATFORM_CATALOG_OPERATIONS: ReadonlyArray<
   submitClimbRoundOperation,
   stopClimbOperation,
   // EVALUATION REPORTS (beta). Starting a report runs a search, and approving
-  // goals_review launches a swarm run and a conformance run.
+  // goals_review launches a swarm run and a conformance run. Exporting a
+  // published version prints it once and returns a link to the PDF.
   createReportOperation,
   getReportOperation,
   listReportsOperation,
   continueReportOperation,
+  exportReportOperation,
   // SERVER ACCOUNTS — the reads plus the delete. The upload and the update
   // are in EXCLUDED_FROM_CATALOG; deleting the default while other accounts
   // exist is refused, so the delete never moves runs onto another account.

@@ -37,6 +37,7 @@ function view(overrides: Partial<ReportView> = {}): ReportView {
     stepStartedAt: 1,
     stepAttempt: 0,
     failure: null,
+    latestVersion: null,
     createdBy: "usr_1",
     createdAt: 1,
     updatedAt: 1,
@@ -45,6 +46,9 @@ function view(overrides: Partial<ReportView> = {}): ReportView {
     approvals: [],
     cancellation: null,
     inventory: null,
+    coverageSpend: null,
+    waitingFor: null,
+    runsSettledAt: null,
     selection: {
       personaIds: [],
       goalIds: ["goal_1", "goal_2"],

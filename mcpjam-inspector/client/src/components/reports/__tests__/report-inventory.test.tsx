@@ -56,6 +56,41 @@ beforeEach(() => {
 });
 
 describe("checkpoint 1", () => {
+  it("preserves local edits while the reviewer compares a newer saved plan", async () => {
+    const initial = { ...at.inventoryReview(), planningRevision: 0, planning: null };
+    const { rerender } = show(initial);
+    await userEvent.click(within(screen.getByTestId("decide-feat_export_api")).getByRole("radio", { name: "Keep" }));
+    expect(screen.getByText("Unsaved edits")).toBeInTheDocument();
+    const inventory = { features: [{ id: "remote-feature", name: "Cloud sync", surface: "ui", sources: [{ url: "https://example.org/sync" }] }] };
+    const remote = { ...initial, planningRevision: 1, planning: { step: "inventory_review", inventory, editedBy: "user_ada", editedAt: AT } };
+    data["reports:get"] = remote;
+    rerender(<ReportPage reportId="rep_1" projectId={PROJECT_ID} />);
+    expect(screen.getByTestId("approve-checkpoint-1")).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Review the saved changes" }));
+    expect(screen.getByTestId("inventory-row-remote-feature")).toHaveTextContent("Cloud sync");
+    await userEvent.click(screen.getByRole("button", { name: "Keep my edits" }));
+    expect(screen.getByTestId("decide-feat_export_api")).toBeInTheDocument();
+    state.authFetch.mockImplementation(async () => answer({ ...remote, planningRevision: 2 }));
+    await userEvent.click(screen.getByRole("button", { name: "Save planning edits" }));
+    await waitFor(() => expect(postedBody(state.authFetch.mock.calls)).toMatchObject({
+      action: "save", expectedPlanningRevision: 1, planning: { inventory: { features: expect.arrayContaining([
+        expect.objectContaining({ id: "feat_export_api" }),
+      ]) } },
+    }));
+  });
+
+  it("keeps unsaved edits visible after a save fails and lets the reviewer retry", async () => {
+    show({ ...at.inventoryReview(), planningRevision: 0, planning: null });
+    await userEvent.click(within(screen.getByTestId("decide-feat_export_api")).getByRole("radio", { name: "Keep" }));
+    state.authFetch.mockRejectedValueOnce(new Error("request failed"));
+    await userEvent.click(screen.getByRole("button", { name: "Save planning edits" }));
+    expect(await screen.findByText("Couldn't save your planning edits. Review them and try again.")).toBeInTheDocument();
+    expect(screen.getByText("Your edits are still on this page.")).toBeInTheDocument();
+    expect(screen.getByText("Unsaved edits")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save planning edits" })).toBeEnabled();
+    expect(screen.queryByText(/Reload the report to see its latest changes/)).not.toBeInTheDocument();
+  });
+
   const approve = () => screen.getByTestId("approve-checkpoint-1");
 
   it("says the search stopped and asks about features only unread pages describe", async () => {

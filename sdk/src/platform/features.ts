@@ -254,6 +254,7 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   get_report: "evaluation-reports",
   list_reports: "evaluation-reports",
   continue_report: "evaluation-reports",
+  export_report: "evaluation-reports",
   // Released: no feature, or only some inputs need one (see the comment at
   // the top). Swarms, studies, conformance and readiness runs have no rollout
   // gate.

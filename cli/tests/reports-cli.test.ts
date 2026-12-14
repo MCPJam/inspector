@@ -3,8 +3,9 @@
  *
  * What these pin: `create` sends the server it resolves by name, `get
  * --report-version` reads that version, `continue` sends the step, the action
- * and the edit it is given, and a malformed edit or an edit the step doesn't
- * take fails before any request. Help lists the group only with the beta.
+ * and the edit it is given, a malformed edit or an edit the step doesn't take
+ * fails before any request, and `export` asks for the version it names. Help
+ * lists the group only with the beta.
  */
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
@@ -65,6 +66,14 @@ const REPORT = {
   document: null,
 };
 
+const PDF = {
+  reportId: "report-1",
+  version: 2,
+  fileName: "evaluation-report-v2.pdf",
+  url: "https://files.test/report-1-v2.pdf",
+  reused: true,
+};
+
 type Request = { key: string; body?: unknown };
 
 function stubFetch(): Request[] {
@@ -82,6 +91,8 @@ function stubFetch(): Request[] {
     if (key === `GET ${BASE}/reports/report-1`) return Response.json(REPORT);
     if (key === `POST ${BASE}/reports/report-1/continue`)
       return Response.json(REPORT);
+    if (key === `POST ${BASE}/reports/report-1/export`)
+      return Response.json(PDF);
     throw new Error(`unexpected ${key}`);
   }) as typeof fetch;
   return requests;
@@ -173,6 +184,16 @@ test("continue approves goals_review with the goals it is given", async () => {
   });
 });
 
+test("continue saves a selection and approves the named planning revision", async () => {
+  const requests = stubFetch();
+  const scope = { goals: { personaIds: [], goalIds: [], hostIds: [], sessionsPerGoal: 1 } };
+  const args = ["--report", "report-1", "--step", "goals_review"];
+  await run("continue", [...args, "--action", "save", "--planning-revision", "0", "--planning", JSON.stringify(scope)]);
+  assert.deepEqual(requests.at(-1)?.body, { step: "goals_review", action: "save", expectedPlanningRevision: 0, planning: scope });
+  await run("continue", [...args, "--action", "approve", "--planning-revision", "1", "--test-account", "no"]);
+  assert.deepEqual(requests.at(-1)?.body, { step: "goals_review", action: "approve", expectedPlanningRevision: 1, testAccount: false });
+});
+
 test("continue refuses a malformed edit and one its step doesn't take, before any request", async () => {
   const requests = stubFetch();
   const goals = {
@@ -208,6 +229,29 @@ test("continue refuses a malformed edit and one its step doesn't take, before an
     /`goals` doesn't go with retry at launching/,
   );
   assert.deepEqual(requests, []);
+});
+
+test("export asks for the version it names, or else the newest published one", async () => {
+  const requests = stubFetch();
+  const printed = await run("export", [
+    "--report",
+    "report-1",
+    "--report-version",
+    "2",
+  ]);
+  assert.deepEqual(printed.pdf, PDF);
+  await run("export", ["--report", "report-1"]);
+  assert.deepEqual(
+    requests.filter((request) => request.key.endsWith("/export")),
+    [
+      { key: `POST ${BASE}/reports/report-1/export`, body: { version: 2 } },
+      { key: `POST ${BASE}/reports/report-1/export`, body: {} },
+    ],
+  );
+  await assert.rejects(
+    run("export", ["--report", "report-1", "--report-version", "0"]),
+    /--report-version/,
+  );
 });
 
 test("help lists the reports group only with the beta", () => {

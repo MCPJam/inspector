@@ -61,6 +61,7 @@ function draftVersion(): ReportVersion {
     createdAt: after(700),
     publishedAt: null,
     sha256: null,
+    pdfUrl: null,
     documentUrl: `https://files.example/draft-${drafts}.json`,
   };
 }
