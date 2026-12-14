@@ -276,11 +276,20 @@ export async function prepareSuiteReplayFromRun(
     // here, before its first model call, rather than run without it.
     let frozenSkills: BuiltPinnedSkillSource;
     try {
+      const frozenServerNames = new Map(
+        config.environment.serverBindings?.flatMap(
+          ({ projectServerId, serverName }) =>
+            projectServerId ? [[projectServerId, serverName] as const] : [],
+        ),
+      );
       frozenSkills = await replayRunSkills({
         convexClient,
         runId,
         pluginVersions: runPluginVersions,
         serverIds: replayServerIds,
+        serverNames: replayServerIds.map(
+          (id) => frozenServerNames.get(id) ?? id,
+        ),
         ...(params.sharedSkillBearer && replayMetadata.projectId && !localExecution && !harnessAdmission.harness
           ? { access: { runId, projectId: replayMetadata.projectId, bearer: params.sharedSkillBearer } }
           : {}),
@@ -408,6 +417,7 @@ export async function replayRunSkills(args: {
   runId: string;
   pluginVersions: readonly RunPinnedPluginVersion[];
   serverIds: readonly string[];
+  serverNames?: readonly string[];
   access?: EvalSkillAccess;
 }): Promise<BuiltPinnedSkillSource> {
   const { pinnedSkills, evalServerSkills } = await fetchRunSkillSnapshot(
@@ -425,6 +435,7 @@ export async function replayRunSkills(args: {
     // servers; a plugin skill's ref comes from the versions alone.
     pluginServers: [],
     effectiveServerIds: args.serverIds,
+    ...(evalServerSkills.length ? { serverNames: args.serverNames } : {}),
   });
 }
 
