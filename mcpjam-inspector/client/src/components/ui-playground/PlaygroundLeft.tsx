@@ -230,9 +230,8 @@ export function PlaygroundLeft({
     if (e.key !== "Enter" || e.metaKey || e.ctrlKey || e.altKey) return;
     const target = e.target as HTMLElement | null;
     if (!target) return;
-    const tag = target.tagName;
-    // Avoid firing while typing in multiline fields
-    if (tag === "TEXTAREA") return;
+    // Buttons and multiline fields keep their native Enter action.
+    if (target.closest("button, textarea")) return;
     if (
       !hasSelection ||
       isExecuting ||
