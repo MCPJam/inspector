@@ -5,8 +5,8 @@ name: PR Evidence
 # evidence, when an image is hosted where a reviewer cannot rely on it, or
 # when the evidence names a commit that does not contain the head. The rules
 # live in .github/scripts/pr-evidence.mjs with their tests. It never fails and
-# is never a required check: it stays advisory until its false-positive rate,
-# known misses, owner and retirement condition are recorded.
+# is never a required check. Making it one would be a separate PR, and only for
+# a rule whose hand-labelled false-positive rate is under 20%.
 #
 # Same trigger and fork trade as pr-links.yml: `pull_request`, so a fork or
 # Dependabot run gets a read-only token, and the job skips both rather than
