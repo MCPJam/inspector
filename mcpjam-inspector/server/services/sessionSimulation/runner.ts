@@ -1510,6 +1510,7 @@ export async function runSyntheticHostSession(
           selectedServerIds,
           driver: clientDriver,
           requireToolApproval,
+          preapprovedToolsForServer,
           turnSignal: () => turnDeadline?.signal,
         });
       }

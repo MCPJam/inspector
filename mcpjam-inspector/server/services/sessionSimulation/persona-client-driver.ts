@@ -119,6 +119,7 @@ export function createPersonaWidgetToolCallPolicy(options: {
   selectedServerIds: readonly string[];
   driver?: PersonaClientDriver;
   requireToolApproval: boolean;
+  preapprovedToolsForServer?: (serverId: string) => readonly string[];
   turnSignal?: () => AbortSignal | undefined;
 }) {
   const selected = new Set(options.selectedServerIds);
@@ -143,8 +144,13 @@ export function createPersonaWidgetToolCallPolicy(options: {
     });
     if (!tool || isVisibleToModelOnly(tool._meta)) return unavailableWidgetTool();
 
+    const preapproved = options.preapprovedToolsForServer?.(serverId);
+    if (preapproved && !preapproved.includes(toolName)) {
+      return widgetToolApprovalDenied();
+    }
     const invocationId = crypto.randomUUID();
     if (
+      !preapproved &&
       options.requireToolApproval &&
       (!options.driver ||
         !(await options.driver.approve(

@@ -254,6 +254,25 @@ describe("goal-run client actions", () => {
     expect(dispatch).toHaveBeenCalledTimes(1);
   });
 
+  it.each([true, false])("limits App tool dispatch to exact preapprovals with approval %s", async (requireToolApproval) => {
+    const policy = createPersonaWidgetToolCallPolicy({
+      manager: {
+        listTools: async () => ({
+          tools: ["read", "write"].map((name) => ({ name, inputSchema: { type: "object" } })),
+        }),
+      },
+      selectedServerIds: ["fixture", "other"],
+      requireToolApproval,
+      preapprovedToolsForServer: (serverId) => serverId === "fixture" ? ["read"] : [],
+    });
+    const result = { content: [{ type: "text", text: "done" }] };
+    const dispatch = vi.fn(async () => result);
+    await expect(policy("fixture", "read", {}, dispatch)).resolves.toEqual(result);
+    await expect(policy("fixture", "write", {}, dispatch)).resolves.toMatchObject({ isError: true });
+    await expect(policy("other", "read", {}, dispatch)).resolves.toMatchObject({ isError: true });
+    expect(dispatch).toHaveBeenCalledTimes(1);
+  });
+
   it("does not dispatch a mounted action if its view changes while approval is pending", async () => {
     const manager = {
       listTools: vi.fn(async () => ({
