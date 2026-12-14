@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { useQuery } from "convex/react";
+import { makeFunctionReference } from "convex/server";
 import { ChevronDown } from "lucide-react";
 import {
   Collapsible,
@@ -11,6 +13,7 @@ import {
 } from "@/components/connection/share-usage/ShareUsageThreadList";
 import { formatJourneyRelativeTime } from "@/components/swarms/journey-run-format";
 import type { SharedChatThread } from "@/hooks/useSharedChatThreads";
+import { SWARM_QUERIES } from "@/lib/swarm-api";
 import type { SwarmSessionRunGroup } from "@/lib/swarm-api";
 import { cn } from "@/lib/utils";
 
@@ -28,16 +31,23 @@ interface SwarmSessionsGroupedListProps {
   groupUnit?: "run" | "goal";
 }
 
+const savedGoalQuery = makeFunctionReference<
+  "query",
+  { projectId: string; journeyRefId: string },
+  { name?: string; goal: string } | null
+>(SWARM_QUERIES.getJourney);
+
 function groupLabel(
   group: SwarmSessionRunGroup,
   runLabels: ReadonlyMap<string, string> | undefined,
   groupUnit: "run" | "goal",
+  savedGoal?: string,
 ): string {
   if (!group.runId) return "Ungrouped sessions";
   const known = runLabels?.get(group.runId);
   if (known) return known;
-  const prefix = groupUnit === "goal" ? "Goal" : "Run";
-  return `${prefix} ${group.runId.slice(-6)}`;
+  if (groupUnit === "goal") return savedGoal || "Goal";
+  return `Run ${group.runId.slice(-6)}`;
 }
 
 function groupTestId(
@@ -70,6 +80,14 @@ function SwarmSessionGroupSection({
     group.rows.length === 1 ? "" : "s"
   }`;
   const sectionTestId = groupTestId(group, groupUnit);
+  const projectId = group.rows[0]?.projectId;
+  const savedLabel = group.runId ? runLabels?.get(group.runId) : undefined;
+  const goal = useQuery(
+    savedGoalQuery,
+    groupUnit === "goal" && !savedLabel && projectId && group.runId
+      ? { projectId, journeyRefId: group.runId }
+      : "skip",
+  );
   const holdsSelection =
     selectedThreadId !== null &&
     group.rows.some((row) => row.id === selectedThreadId);
@@ -102,7 +120,7 @@ function SwarmSessionGroupSection({
             className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[state=closed]/trigger:-rotate-90"
           />
           <p className="min-w-0 flex-1 truncate text-[13px] font-semibold leading-5 text-card-foreground">
-            {groupLabel(group, runLabels, groupUnit)}
+            {groupLabel(group, runLabels, groupUnit, goal?.name?.trim() || goal?.goal.trim())}
           </p>
           <p className="shrink-0 text-[10px] leading-none text-muted-foreground">
             <span>{sessionLabel}</span>

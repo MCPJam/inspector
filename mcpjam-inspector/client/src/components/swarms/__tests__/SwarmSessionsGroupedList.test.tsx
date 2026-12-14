@@ -1,9 +1,18 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { getFunctionName, type FunctionReference } from "convex/server";
 import { describe, expect, it, vi } from "vitest";
 import { SwarmSessionsGroupedList } from "../SwarmSessionsGroupedList";
 import type { SharedChatThread } from "@/hooks/useSharedChatThreads";
 import type { SwarmSessionRunGroup } from "@/lib/swarm-api";
+
+vi.mock("convex/react", () => ({
+  useQuery: (query: FunctionReference<"query">, args: unknown) =>
+    getFunctionName(query) === "journeys:getJourney" &&
+    JSON.stringify(args) === JSON.stringify({ projectId: "p1", journeyRefId: "saved-goal" })
+      ? { name: "Ticket lookup", goal: "Look up ticket KB-101." }
+      : undefined,
+}));
 
 vi.mock("@mcpjam/design-system/scroll-area", () => ({
   ScrollArea: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -42,6 +51,19 @@ function group(
 }
 
 describe("SwarmSessionsGroupedList", () => {
+  it("looks up a saved goal name for a project session group without labels", () => {
+    render(
+      <SwarmSessionsGroupedList
+        groups={[group("saved-goal", "Persona A", ["s1"])]}
+        threadsById={new Map([["s1", thread("s1", "Persona A")]])}
+        onSelectThread={vi.fn()}
+        selectedThreadId={null}
+        groupUnit="goal"
+      />,
+    );
+    expect(screen.getByRole("button", { name: /Ticket lookup/ })).toBeVisible();
+  });
+
   it("expands only the first group by default", () => {
     const groups = [
       group("goal-a", "Goal A", ["s1"]),
