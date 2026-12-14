@@ -351,7 +351,7 @@ it("freezes Latest from the live server, not its existing capture", async () => 
       convexClient: new ConvexHttpClient("http://127.0.0.1:1"),
       convexAuthToken: "test-bearer",
       sourceRunId: sourceA.runId,
-      suiteServerSkills: true,
+      sharedSkillBearer: "test-bearer",
       openReplayServers: async () => ({
         manager,
         serverIds: [SERVER],

@@ -753,7 +753,7 @@ evals.post("/replay-run", async (c) =>
           convexClient,
           convexAuthToken,
           sourceRunId: body.runId,
-          suiteServerSkills: Boolean(evalSkillSessionBearer(c)),
+          sharedSkillBearer: evalSkillSessionBearer(c),
           modelApiKeys: body.modelApiKeys,
           notes: body.notes,
           passCriteria: body.passCriteria,

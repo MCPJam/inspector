@@ -49,7 +49,7 @@ export type ExecuteSuiteReplayFromRunParams = {
   convexClient: ConvexHttpClient;
   convexAuthToken: string;
   sourceRunId: string;
-  suiteServerSkills?: boolean;
+  sharedSkillBearer?: string;
   modelApiKeys?: Record<string, string>;
   orgModelConfig?: ResolvedOrgModelConfig;
   notes?: string;
@@ -219,7 +219,7 @@ export async function prepareSuiteReplayFromRun(
       passCriteria,
       serverIds: replayServerIds,
       replayedFromRunId: sourceRunId,
-      suiteServerSkills: params.suiteServerSkills,
+      suiteServerSkills: Boolean(params.sharedSkillBearer),
       runtimeVenue,
       ...(replayLocalHarness ? { localHarnessIds: [replayLocalHarness] } : {}),
       useCurrentSuiteConfig,
@@ -281,8 +281,8 @@ export async function prepareSuiteReplayFromRun(
         runId,
         pluginVersions: runPluginVersions,
         serverIds: replayServerIds,
-        ...(params.suiteServerSkills && replayMetadata.projectId && !localExecution && !harnessAdmission.harness
-          ? { access: { runId, projectId: replayMetadata.projectId, bearer: convexAuthToken } }
+        ...(params.sharedSkillBearer && replayMetadata.projectId && !localExecution && !harnessAdmission.harness
+          ? { access: { runId, projectId: replayMetadata.projectId, bearer: params.sharedSkillBearer } }
           : {}),
       });
     } catch (error) {

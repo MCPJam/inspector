@@ -5,6 +5,7 @@ import {
 } from "@mcpjam/sdk";
 import { z } from "zod";
 import type { Context } from "hono";
+import { assertSessionServable } from "../../middleware/session-revocation.js";
 import {
   assertBearerToken,
   ErrorCode,
@@ -16,6 +17,7 @@ import {
   managerAccountsAtRun,
 } from "../../utils/mcp-connections.js";
 import { bearerNow, type RunBearer } from "../../utils/run-bearer.js";
+import { classifyAuthKitBearer } from "../authkit-jwt.js";
 import {
   hasServiceCredential,
   serviceCredentialHeaders,
@@ -34,6 +36,16 @@ export function evalSkillSessionBearer(c: Context): string | undefined {
   return c.get("authMethod") === "authkit_jwt"
     ? assertBearerToken(c)
     : undefined;
+}
+
+export async function localEvalSkillSessionBearer(token: string) {
+  if (!hasServiceCredential()) return undefined;
+  // Desktop eval requests carry their Convex bearer in the body, not through
+  // the web gateway. Verify that same identity before opting into shared skills.
+  const verdict = await classifyAuthKitBearer(token);
+  if (verdict.kind !== "verified" || verdict.agent) return undefined;
+  assertSessionServable(verdict.sid, { requireFresh: false });
+  return token;
 }
 
 export async function callEvalSkillBackend<T>(
