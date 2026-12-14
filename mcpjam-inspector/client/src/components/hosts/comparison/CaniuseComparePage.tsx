@@ -118,7 +118,7 @@ export function CaniuseComparePage() {
                 id: hostId.replace(/^preset:/, ""), name: hostName,
               }))} />
               <details className="mt-4">
-                <summary className="cursor-pointer text-xs font-medium">Pi reference measurements (outside the catalog)</summary>
+                <summary className="cursor-pointer text-xs font-medium">Pi measurements for direct and code modes</summary>
                 <ToolResultEvidence clients={[{ id: "pi", name: "Pi" }]} />
               </details>
             </div>}
