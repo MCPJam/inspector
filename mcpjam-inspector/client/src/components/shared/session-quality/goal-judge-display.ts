@@ -12,6 +12,20 @@ import type { GoalJudgeResult } from "@mcpjam/sdk/contract";
 export const JUDGE_JOB_CAP_MESSAGE =
   "This run reached its judge spending limit. Try again with a smaller judge model.";
 
+export function requiredJudgeRecoveryMessage(
+  capped: boolean,
+  canEdit: boolean,
+): string {
+  if (!capped) {
+    return canEdit
+      ? "Grading needs an organization judge model. Choose one in suite settings, then start a new run."
+      : "Grading needs an organization judge model. Ask a suite editor to choose one before starting a new run.";
+  }
+  return canEdit
+    ? "This run reached its judge spending limit. Choose a smaller judge model in suite settings, then start a new run."
+    : "This run reached its judge spending limit. Ask a suite editor to choose a smaller judge model in suite settings before starting a new run.";
+}
+
 /** The answer row's states. */
 export type JudgeAnswerState =
   | {
@@ -23,7 +37,7 @@ export type JudgeAnswerState =
     }
   | { kind: "judging" }
   | { kind: "failed" }
-  | { kind: "jobCapReached" }
+  | { kind: "jobCapReached"; gating: boolean }
   | { kind: "needsOrgModel"; gating: boolean }
   | { kind: "notRun" }
   | { kind: "quickRun" }
@@ -79,7 +93,7 @@ export function goalJudgeDisplay(
       };
     case "error":
       if (result.errorCode === "judge_job_cap_reached")
-        return { kind: "jobCapReached" };
+        return { kind: "jobCapReached", gating: overlay.gating };
       return result.errorCode === "org_keys_required"
         ? { kind: "needsOrgModel", gating: overlay.gating }
         : { kind: "failed" };

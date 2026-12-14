@@ -769,31 +769,37 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
     expect(screen.queryByText(/Grading needs an organization judge model/)).toBeNull();
   });
 
-  it("requires a new run rather than offering to regrade a finalized required judge", () => {
-    const onEditJudge = vi.fn();
-    render(
-      <GoalCompletionCard
-        {...baseProps}
-        requireOrgKeys
-        failedGeneration
-        onEditJudge={onEditJudge}
-        run={makeRun({
-          goalCompletionStatus: "failed",
-          goalCompletionErrorCode: "org_keys_required",
-          configSnapshot: {
-            tests: [],
-            environment: { servers: [] },
-            judgeConfig: { goalCompletion: { role: "required" } },
-          },
-        })}
-      />,
-    );
-    expect(screen.getByText(/then start a new run/)).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Judge model" })).toBeNull();
-    screen.getByRole("button", { name: "Open suite settings" }).click();
-    expect(onEditJudge).toHaveBeenCalledOnce();
-  });
+  it.each(["org_keys_required", "judge_job_cap_reached"])(
+    "requires a new run for a finalized required judge: %s",
+    (errorCode) => {
+      const onEditJudge = vi.fn();
+      render(
+        <GoalCompletionCard
+          {...baseProps}
+          requireOrgKeys
+          failedGeneration
+          onEditJudge={onEditJudge}
+          run={makeRun({
+            goalCompletionStatus: "failed",
+            goalCompletionErrorCode: errorCode,
+            configSnapshot: {
+              tests: [],
+              environment: { servers: [] },
+              judgeConfig: { goalCompletion: { role: "required" } },
+            },
+          })}
+        />,
+      );
+      expect(screen.getByText(/then start a new run/)).toBeVisible();
+      if (errorCode === "judge_job_cap_reached") {
+        expect(screen.getByText(/smaller judge model in suite settings/)).toBeVisible();
+      }
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Judge model" })).toBeNull();
+      screen.getByRole("button", { name: "Open suite settings" }).click();
+      expect(onEditJudge).toHaveBeenCalledOnce();
+    },
+  );
 
   it("shows the suite judge's effort; running it unchanged sends no override", async () => {
     const judge: ModelDefinition = {

@@ -1,4 +1,7 @@
-import { JUDGE_JOB_CAP_MESSAGE } from "@/components/shared/session-quality/goal-judge-display";
+import {
+  JUDGE_JOB_CAP_MESSAGE,
+  requiredJudgeRecoveryMessage,
+} from "@/components/shared/session-quality/goal-judge-display";
 import { useId, useMemo, useState } from "react";
 import { Loader2, RotateCw } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
@@ -275,7 +278,8 @@ export function GoalCompletionCard({
       judgeOptions.currentIneligible ||
       judgeOptions.current.disabled === true);
   const needsOrgModel = goalJudgeNeedsOrgModel(run);
-  const requiresNewRun = needsOrgModel && goalJudgeIsRequired(run);
+  const capped = judgeJobCapReached(run);
+  const requiresNewRun = (needsOrgModel || capped) && goalJudgeIsRequired(run);
 
   const handleRun = (force: boolean) => {
     // A saved refusal needs an explicit replacement selection even when it
@@ -531,13 +535,11 @@ export function GoalCompletionCard({
             </div>
           ) : requiresNewRun ? (
             <div className="px-3 py-4 text-sm text-muted-foreground">
-              {onEditJudge
-                ? "Grading needs an organization judge model. Choose one in suite settings, then start a new run."
-                : "Grading needs an organization judge model. Ask a suite editor to choose one before starting a new run."}
+              {requiredJudgeRecoveryMessage(capped, Boolean(onEditJudge))}
             </div>
           ) : error ? (
             <div className="px-3 py-4 text-sm text-destructive">{error}</div>
-          ) : judgeJobCapReached(run) ? (
+          ) : capped ? (
             <div className="px-3 py-4 text-sm text-muted-foreground">
               {JUDGE_JOB_CAP_MESSAGE}
             </div>

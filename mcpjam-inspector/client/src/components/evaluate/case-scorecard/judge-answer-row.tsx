@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { RoleChip } from "@/components/evals/scorer-role-control";
 import {
   JUDGE_JOB_CAP_MESSAGE,
+  requiredJudgeRecoveryMessage,
   type JudgeAnswerState,
 } from "@/components/shared/session-quality/goal-judge-display";
 
@@ -125,16 +126,16 @@ function Body({
   if (state.kind === "judging") {
     return <span className="text-xs text-muted-foreground">Judging…</span>;
   }
-  if (state.kind === "needsOrgModel") {
+  if (state.kind === "needsOrgModel" || state.kind === "jobCapReached") {
+    const capped = state.kind === "jobCapReached";
+    const message = state.gating
+      ? requiredJudgeRecoveryMessage(capped, Boolean(onOpenSuiteSettings))
+      : capped
+        ? JUDGE_JOB_CAP_MESSAGE
+        : "Grading needs an organization judge model. Choose one on the run results to grade this run.";
     return (
       <>
-        <span className="text-xs text-muted-foreground">
-          {!state.gating
-            ? "Grading needs an organization judge model. Choose one on the run results to grade this run."
-            : onOpenSuiteSettings
-              ? "Grading needs an organization judge model. Choose one in suite settings, then start a new run."
-              : "Grading needs an organization judge model. Ask a suite editor to choose one before starting a new run."}
-        </span>
+        <span className="text-xs text-muted-foreground">{message}</span>
         {state.gating && onOpenSuiteSettings ? (
           <Button
             type="button"
@@ -147,13 +148,6 @@ function Body({
           </Button>
         ) : null}
       </>
-    );
-  }
-  if (state.kind === "jobCapReached") {
-    return (
-      <span className="text-xs text-muted-foreground">
-        {JUDGE_JOB_CAP_MESSAGE}
-      </span>
     );
   }
   if (state.kind === "failed") {
