@@ -21,6 +21,7 @@ import { singleCaseHarnessBoxRefusal } from "../../services/evals/needs-ephemera
 import { hostedBrowserAdvertisable } from "../../utils/computers/runtime-config.js";
 import { listBaseServers, managerAccountsAtRun } from "../../utils/mcp-connections.js";
 import { suppressedSuiteStandardCheckIdsSchema } from "@mcpjam/sdk/contract";
+import type { CaseCreateSource } from "@mcpjam/sdk/contract";
 import { githubExecutionPolicy } from "../../services/github-checks/credential-policy.js";
 import { ConvexHttpClient } from "convex/browser";
 import { ConvexError } from "convex/values";
@@ -1455,6 +1456,10 @@ export function resolveServerIdsOrThrow(
   return resolved;
 }
 
+function sourceKey(source: CaseCreateSource | undefined): string {
+  return source === undefined ? "" : JSON.stringify(normalizeForComparison(source));
+}
+
 function normalizeForComparison(obj: any): any {
   if (obj === null || obj === undefined) return null;
   if (typeof obj !== "object") return obj;
@@ -1684,6 +1689,7 @@ function toCaseBatchItem(
     matchOptions?: import("@/shared/eval-matching").MatchOptionsDTO;
     predicates?: import("@/shared/eval-matching").CasePredicates;
     suppressedSuiteStandardCheckIds?: string[];
+    source?: CaseCreateSource;
   },
   opts: { idempotencyKey?: string },
 ): EvalCaseBatchItem {
@@ -1716,6 +1722,9 @@ function toCaseBatchItem(
           suppressedSuiteStandardCheckIds:
             testCaseData.suppressedSuiteStandardCheckIds,
         }
+      : {}),
+    ...(testCaseData.source !== undefined
+      ? { source: testCaseData.source }
       : {}),
     ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
   };
@@ -1969,7 +1978,12 @@ export async function authorEvalSuite(args: {
     selectedServerIds?: string[];
   }>;
   convexClient: ReturnType<typeof createConvexClients>["convexClient"];
-  tests: RunEvalsRequest["tests"];
+  /**
+   * `source` is server-internal, like a run's origin: the suite-create route
+   * sets it from its own validated body, and `RunEvalsRequestSchema` names
+   * none, so `POST /eval-runs` cannot send one.
+   */
+  tests: Array<RunEvalsRequest["tests"][number] & { source?: CaseCreateSource }>;
   resolvedServerIds: string[];
   persistedServerRefs: string[];
   serverNames: string[] | undefined;
@@ -2053,13 +2067,26 @@ export async function authorEvalSuite(args: {
       matchOptions?: import("@/shared/eval-matching").MatchOptionsDTO;
       predicates?: import("@/shared/eval-matching").CasePredicates;
       suppressedSuiteStandardCheckIds?: string[];
+      source?: CaseCreateSource;
     }
   >();
 
   for (const test of tests) {
     const authoringSteps = resolveAuthoringSteps(test);
     const key = buildUpsertCaseKey(test);
-    if (!testCaseMap.has(key)) {
+    const merged = testCaseMap.get(key);
+    // Tests that share a key merge into one case, which keeps one source. A
+    // different source (one omitted included) would drop the session's save
+    // check, so it is refused before anything is written.
+    if (merged && sourceKey(merged.source) !== sourceKey(test.source)) {
+      throw new WebRouteError(
+        400,
+        ErrorCode.VALIDATION_ERROR,
+        `Tests titled "${test.title}" have the same steps but different sources, so they can't be saved as one case. Give them the same source, or different titles.`,
+        { title: test.title },
+      );
+    }
+    if (!merged) {
       testCaseMap.set(key, {
         title: test.title,
         query: test.query,
@@ -2077,6 +2104,7 @@ export async function authorEvalSuite(args: {
         matchOptions: test.matchOptions,
         predicates: test.predicates,
         suppressedSuiteStandardCheckIds: test.suppressedSuiteStandardCheckIds,
+        ...(test.source !== undefined ? { source: test.source } : {}),
       });
     }
     // Probe entries carry display-only model sentinels — never collect them

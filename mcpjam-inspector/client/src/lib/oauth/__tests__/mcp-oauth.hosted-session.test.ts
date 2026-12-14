@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { OAUTH_CONNECTIONS_CHANGED } from "@/lib/apis/web/oauth-connections";
 
 const { authFetchMock, getConvexSiteUrlMock } = vi.hoisted(() => ({
   authFetchMock: vi.fn(),
@@ -84,27 +85,35 @@ describe("mcp-oauth hosted callback sessions", () => {
     });
 
     const { completeHostedOAuthCallback } = await import("../mcp-oauth");
-    const result = await completeHostedOAuthCallback(
-      {
-        surface: "project",
-        projectId: "ws_1",
-        serverId: "srv_asana",
-        serverName: "asana",
-        serverUrl: "https://mcp.asana.com/sse",
-        sessionId: "hosted-session-1",
-        accessScope: "project_member",
-        scenarioId: null,
-        returnPath: "#servers",
-        startedAt: Date.now(),
-      },
-      "oauth-code",
-      {
-        callbackState: "oauth-state-1",
-        callbackIss: "https://auth.asana.com",
-      }
-    );
+    const accountsChanged = vi.fn();
+    window.addEventListener(OAUTH_CONNECTIONS_CHANGED, accountsChanged);
+    let result: Awaited<ReturnType<typeof completeHostedOAuthCallback>>;
+    try {
+      result = await completeHostedOAuthCallback(
+        {
+          surface: "project",
+          projectId: "ws_1",
+          serverId: "srv_asana",
+          serverName: "asana",
+          serverUrl: "https://mcp.asana.com/sse",
+          sessionId: "hosted-session-1",
+          accessScope: "project_member",
+          scenarioId: null,
+          returnPath: "#servers",
+          startedAt: Date.now(),
+        },
+        "oauth-code",
+        {
+          callbackState: "oauth-state-1",
+          callbackIss: "https://auth.asana.com",
+        }
+      );
+      expect(result.success).toBe(true);
+      expect(accountsChanged).toHaveBeenCalledOnce();
+    } finally {
+      window.removeEventListener(OAUTH_CONNECTIONS_CHANGED, accountsChanged);
+    }
 
-    expect(result.success).toBe(true);
     expect(result.expiresAt).toBe(123);
     expect(result.serverConfig?.mcpProtocolVersion).toBe("2026-07-28");
     expect(authFetchMock).toHaveBeenCalledWith(

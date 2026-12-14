@@ -300,6 +300,7 @@ export function useMcpjamAgentSession(
   const [hydrating, setHydrating] = useState<boolean>(
     Boolean(providedSessionId),
   );
+  const [rehydrateCount, setRehydrateCount] = useState(0);
 
   useEffect(() => {
     if (!providedSessionId) {
@@ -308,7 +309,20 @@ export function useMcpjamAgentSession(
       return;
     }
     let cancelled = false;
-    setHydrating(true);
+    // A retry keeps the empty thread on screen rather than a loading state.
+    if (rehydrateCount === 0) setHydrating(true);
+    // A chat started in another tab has no saved transcript until its first
+    // turn is stored, so an empty thread looks again when this tab comes back.
+    const retry = () => {
+      if (document.visibilityState !== "visible") return;
+      const { chat: current, config: currentConfig } =
+        getOrCreateAgentChat(providedSessionId);
+      if (currentConfig.seeded || current.messages.length > 0) return;
+      if (current.status !== "ready") return;
+      setRehydrateCount((count) => count + 1);
+    };
+    document.addEventListener("visibilitychange", retry);
+    window.addEventListener("focus", retry);
     (async () => {
       try {
         const detail = await getChatHistoryDetail({
@@ -350,8 +364,10 @@ export function useMcpjamAgentSession(
     })();
     return () => {
       cancelled = true;
+      document.removeEventListener("visibilitychange", retry);
+      window.removeEventListener("focus", retry);
     };
-  }, [providedSessionId, projectId]);
+  }, [providedSessionId, projectId, rehydrateCount]);
 
   // Transport, `onToolCall` (WebMCP UI tool fulfillment), and
   // `sendAutomaticallyWhen` are wired at instance creation in
