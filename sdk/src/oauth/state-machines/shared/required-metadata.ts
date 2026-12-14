@@ -94,25 +94,6 @@ export function requiresAdvertisedS256(protocolVersion: string): boolean {
 }
 
 /**
- * Non-conformance message for the advertised PKCE methods, or `undefined` when
- * they satisfy the era's profile.
- *
- * Advertising `plain` ALONGSIDE S256 is not a failure — the client picks S256.
- * Only the absence of S256 is.
- *
- * The message is deliberately phrased as MCPJam's policy rather than a spec
- * verdict for the "advertised, but no S256" case. The spec requires the client
- * to VERIFY PKCE support and to use S256 when technically capable; it states a
- * MUST-refuse only for metadata that omits `code_challenge_methods_supported`
- * altogether. Refusing a `plain`-only server is the right call, but it is a
- * downgrade refusal, not a conformance failure we can cite.
- *
- * Era scoping is THIS function's, not the caller's: it returns `undefined` for
- * an era that never required S256, so every machine can call it and get its own
- * era's policy. A caller-scoped gate is what lets a new era's machine silently
- * omit the check.
- */
-/**
  * Validates required authorization-server endpoint metadata per RFC 8414.
  *
  * The `client_credentials` grant has no user-agent authorization leg, so
@@ -147,6 +128,25 @@ export function validateAuthorizationServerEndpoints(
   }
 }
 
+/**
+ * Non-conformance message for the advertised PKCE methods, or `undefined` when
+ * they satisfy the era's profile.
+ *
+ * Advertising `plain` ALONGSIDE S256 is not a failure — the client picks S256.
+ * Only the absence of S256 is.
+ *
+ * The message is deliberately phrased as MCPJam's policy rather than a spec
+ * verdict for the "advertised, but no S256" case. The spec requires the client
+ * to VERIFY PKCE support and to use S256 when technically capable; it states a
+ * MUST-refuse only for metadata that omits `code_challenge_methods_supported`
+ * altogether. Refusing a `plain`-only server is the right call, but it is a
+ * downgrade refusal, not a conformance failure we can cite.
+ *
+ * Era scoping is THIS function's, not the caller's: it returns `undefined` for
+ * an era that never required S256, so every machine can call it and get its own
+ * era's policy. A caller-scoped gate is what lets a new era's machine silently
+ * omit the check.
+ */
 export function describePkceMetadataNonConformance(
   supportedMethods: readonly string[] | undefined,
   protocolVersion: string,
