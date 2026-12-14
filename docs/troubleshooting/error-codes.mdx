@@ -738,7 +738,10 @@ not.
 - **Free plan (admin or member)**: The dialog shows a **Request upgrade** link to email an organization owner.
 - **Paid plan (owner or admin)**: The dialog shows **Buy credits** to add shared credits to your organization.
 - **Paid plan (member)**: The dialog shows a **Request credits** link to email an organization owner.
-- Add your own API key under **Settings → LLM Providers** for Playground chat (personal BYOK covers Playground chat; for Evals, use an organization-configured provider key or run locally with your own key; MCPJam-billed platform fees and Swarm require MCPJam credits).
+- **Organization spend budget reached (`budget_reached`)**: Owners and admins open **Organization → Budget** to raise the cap; members ask an owner or admin to raise it.
+- **Invoiced / custom plan**: Owners and admins contact support to arrange additional credits; members ask an owner or admin.
+- **Locked wallet (`wallet_locked`)**: Shows a disputed-payment notice and directs you to contact support (no top-up button is offered).
+- Add your own API key under **Settings → LLM Providers** for Playground chat (UI personal BYOK covers Playground chat; for hosted Evals, use an organization-configured provider key, pass per-request `modelApiKeys` on `/api/v1` when the org AI key policy is off, or run locally with your own key; MCPJam-billed platform fees and Swarm require MCPJam credits).
 - If your organization uses its own keys for all AI features, model tokens are billed by its providers instead; see [Organization AI key policy](#organization-ai-key-policy).
 
 **Programmatic `recovery` contract (hosted model/stream vs. `/api/v1`)**
@@ -746,14 +749,16 @@ not.
 Two HTTP envelopes return `recovery` depending on which surface refused the request:
 
 1. **Hosted model & stream endpoints (`429`)**: top-level `{ ok: false, code, error, details, isRetryable, retryAfter, refusalReason?, recovery }`. `retryAfter` is a number in **milliseconds** (`0` whenever `recovery.action !== "wait"`); the HTTP `Retry-After` header (in seconds) is sent **only** when `retryAfter > 0`.
-2. **Public API (`/api/v1`) spend and fee refusals**: canonical `{ code, message, details, recovery? }` envelope — **no** top-level `isRetryable`, `retryAfter`, or `refusalReason` (branch on `recovery.action` instead):
+2. **Public API (`/api/v1`) spend and fee refusals**: canonical `{ code, message, details?, recovery? }` envelope (`details` is always present with `reason` on spend and fee refusals) — **no** top-level `isRetryable`, `retryAfter`, or `refusalReason` (branch on `recovery.action` instead):
    - `429 RATE_LIMITED` with `details: { reason: "ORGANIZATION_SPEND_BUDGET_REACHED" }` and `recovery` (`action: "raise_budget"`, `Retry-After` omitted).
    - `403 FORBIDDEN` with `details: { reason: "PLATFORM_FEE_REQUIRED" }` and `recovery` (covers out-of-credits `buy_credits`/`upgrade_plan`/`ask_admin`, locked wallet `contact_support`, and transient `holds_committed` with `recovery.action: "wait"` and `recovery.resetAt` 15 seconds ahead).
 
 `recovery` has shape `{ version: 1, reason, action, actor, url?, plan?, resetAt? }`:
 - **Detecting callers who cannot self-serve:** Branch on `recovery.actor === "owner_or_admin"` (not `recovery.action === "ask_admin"`). Free members receive `action: "upgrade_plan"` with `actor: "owner_or_admin"`, paid members receive `action: "buy_credits"` with `actor: "owner_or_admin"`, and invoiced/custom-plan members receive `action: "ask_admin"` with `actor: "owner_or_admin"`. In all three cases, forward `recovery.url` (when present) to an organization owner or billing admin (in the web UI, **Request upgrade** / **Request credits** emails an owner).
-- **API `actor` vs. UI dialog on Free plans:** At the API layer, `canManageBilling` grants `actor: "caller"` to both owners and admins (and `"owner_or_admin"` to regular members), while the web UI restricts the self-serve **Upgrade** button on Free plans to owners and shows **Request upgrade** to admins and members.
-- **`resetAt` (optional Unix epoch milliseconds):** Present when the refusal has a known allowance reset window (such as Free daily or paid monthly allowance exhaustion) and omitted when no reset applies or the reset time is unknown (for example `budget_reached`, `wallet_locked`, or `auto_topup_declined`).
+- **API `actor` vs. UI dialog on Free plans:** At the API layer, `canManageBilling` grants `actor: "caller"` to both owners and admins (and `"owner_or_admin"` to regular members), while the web UI restricts the self-serve **Compare plans** button on Free plans to owners and shows **Request upgrade** to admins and members. If a Free admin opens `recovery.url` (`/organizations/<orgId>/plans`), they can review plan details there, but only an organization owner can complete the upgrade.
+- **`plan` (optional string):** Recommended target plan tier (for example `"pro"`). Present only when `action === "upgrade_plan"`.
+- **`url` (optional string):** Absolute app URL present for `upgrade_plan` (`https://app.mcpjam.com/organizations/<orgId>/plans`), `buy_credits` (`https://app.mcpjam.com/organizations/<orgId>/billing?topup=open`), and `raise_budget` (`https://app.mcpjam.com/organizations/<orgId>/budget`) when Stripe billing is configured; omitted for `contact_support`, `ask_admin`, and `wait`.
+- **`resetAt` (optional Unix epoch milliseconds):** Present when the refusal has a known allowance reset window (such as Free daily or paid monthly allowance exhaustion) and omitted when no reset applies, the reset time is unknown (for example `budget_reached`, `wallet_locked`, or `auto_topup_declined`), or the refilled allotment (plus existing paid credits) or remaining spend budget at the reset boundary still could not cover the request.
 
 Example `recovery` object for a Free organization owner/admin out of credits (for a regular member, `actor` is `"owner_or_admin"` instead of `"caller"`, meaning forward `url` to an owner or admin; `upgrade_plan` links to `/organizations/<orgId>/plans`, `buy_credits` links to `/organizations/<orgId>/billing?topup=open`, and `raise_budget` links to `/organizations/<orgId>/budget`):
 
@@ -773,6 +778,7 @@ Example `recovery` object for a Free organization owner/admin out of credits (fo
 |---|---|---|---|---|---|---|
 | Free plan (cannot buy credits directly) | `429` hosted, `403` `/api/v1` (`PLATFORM_FEE_REQUIRED`) | `allowance_exhausted` / `insufficient_for_request` | `upgrade_plan` | `caller` (owner or admin at API layer) or `owner_or_admin` (member) | `false` | `Retry-After` omitted (`retryAfter: 0`); reset time omitted from error prose, available in `recovery.resetAt` when known |
 | Paid plan out of credits | `429` hosted, `403` `/api/v1` (`PLATFORM_FEE_REQUIRED`) | `allowance_exhausted` / `insufficient_for_request` | `buy_credits` | `caller` (owner/admin) or `owner_or_admin` (member) | `false` | `Retry-After` omitted (`retryAfter: 0`); reset time omitted from error prose, available in `recovery.resetAt` |
+| Auto-reload card declined (paid plan) | `429` hosted (`code: "user_rate_limit"`) | `auto_topup_declined` | `buy_credits` | `caller` (owner/admin) or `owner_or_admin` (member) | `false` | `Retry-After` omitted (`retryAfter: 0`); `recovery.resetAt` omitted (auto-reload is paused until payment method is updated or credits are topped up) |
 | Organization spend budget reached | `429` hosted, `429` `/api/v1` (`ORGANIZATION_SPEND_BUDGET_REACHED`) | `budget_reached` | `raise_budget` | `caller` (owner/admin) or `owner_or_admin` (member) | `false` | `Retry-After` omitted (`retryAfter: 0`); no reset time |
 | Invoiced / custom plan (no self-serve top-up or upgrade) | `429` hosted, `403` `/api/v1` (`PLATFORM_FEE_REQUIRED`) | `allowance_exhausted` / `insufficient_for_request` | `contact_support` (owner/admin) or `ask_admin` (member) | `support` or `owner_or_admin` | `false` | `Retry-After` omitted (`retryAfter: 0`); any reset time in `recovery.resetAt` |
 | Locked wallet (disputed payment) | `429` hosted, `403` `/api/v1` (`PLATFORM_FEE_REQUIRED`) | `wallet_locked` | `contact_support` | `support` | `false` | `Retry-After` omitted (`retryAfter: 0`); no reset time |
@@ -781,14 +787,16 @@ Example `recovery` object for a Free organization owner/admin out of credits (fo
 
 **Swarm and Eval runs**
 
-When credits run out during a Swarm or Eval run, blocked work stops and you receive one credit-exhaustion prompt per run, or one per swarm when a swarm launches several runs at once. Completed results are preserved. Buying credits does not automatically restart a stopped run: start a new run once credits are available (or, for a swarm run whose launch stopped mid-fan-out, call `resume_swarm_run` to start the goals that were not launched yet).
+Most unfundable live eval launches are refused at launch before any run is created (`PLATFORM_FEE_REQUIRED` or `ORGANIZATION_SPEND_BUDGET_REACHED`, each with `recovery`); the `platform_fee_required` runs noted under idempotency come from the precreate backstop (when a run row was created before the fee charge failed and rolled back its iterations). Frozen runs replay recorded tool calls with no model and skip the **model-credit check**, while platform-fee (`PLATFORM_FEE_REQUIRED`) and spend-budget (`ORGANIZATION_SPEND_BUDGET_REACHED`) checks still apply when rate-card fees are enforced and starter quota is spent. When credits run out mid-run during a Swarm or Eval run, blocked work stops and you receive one credit-exhaustion prompt per run, or one per swarm when a swarm launches several runs at once. Completed results are preserved. Buying credits does not automatically restart a stopped run: once credits are available, start a new eval run via `POST /projects/{projectId}/eval-runs` (optionally narrowed with `caseIds`; note that `POST .../eval-runs/{runId}/rerun` replays every snapshot case with a trial that did not complete and pass — `failed`, `evaluator_error`, `timed_out`, `execution_failed`, `setup_failed`, or `pending` — while excluding `cancelled` and `skipped` trials and snapshot cases with no trial rows created; on a fee-charged or starter-drawn run stopped mid-run for credits, the fee refund patches remaining `pending`/`running` trials to `cancelled`, so `/rerun` includes the trial that hit the limit (recorded `failed`) but excludes those refund-cancelled trials — call `GET .../eval-runs/{runId}/rerun-preview` to inspect the selection, or pass `caseIds` to `POST /projects/{projectId}/eval-runs` to run excluded/unstarted cases; the backend `startTestSuiteRun` mutation also supports `resumeFromRunId` to re-run only unfinished cases, though `POST /api/v1/projects/{projectId}/eval-runs` does not expose `resumeFromRunId` yet and rejects unknown body keys with `400`; for a swarm run whose launch stopped mid-fan-out, call `POST /projects/{projectId}/swarm-runs/{swarmRunId}/resume` / `resume_swarm_run` to start the goals that were not launched yet).
 
 <Warning>
-  Bring-your-own-key covers chat. Swarm persona generation and persona-driver
-  turns are billed to MCPJam and have no personal BYOK path, so adding a key
-  does not lift this limit for a swarm. An organization that uses its own keys
-  for all AI features runs those turns on its default AI model instead, and its
-  providers bill their tokens; see
+  Personal BYOK covers Playground chat. Swarm persona-driver turns consume
+  MCPJam credits and have no personal BYOK path, so adding a personal key does
+  not lift a credit limit for a swarm (swarm persona generation and insights
+  normally consume no customer credits — MCPJam pays the model cost). An
+  organization that uses its own keys for all AI features runs persona
+  generation, persona-driver turns, and insights on its default AI model
+  instead, and its providers bill their tokens; see
   [Organization AI key policy](#organization-ai-key-policy).
 </Warning>
 
@@ -850,6 +858,23 @@ This request is larger than MCPJam allows for guests, so it was not sent to the 
 - Have the tool return less, or disconnect servers this request doesn't need.
 - In chat, start a new chat or shorten the conversation.
 
+### History access limited
+
+`HISTORY_ACCESS_LIMITED` (HTTP `403`)
+
+A Free organization or guest attempted to read or export Playground, Evaluate, Swarm, User Testing, Conformance, or Sessions history older than the rolling 7-day access window.
+
+**What happens to older records**
+- Older records stay retained and are never deleted.
+- Upgrading to a paid plan (or starting a trial) unlocks full history immediately.
+- Downgrading back to Free reapplies the 7-day window without deleting data.
+
+**Next steps**
+- **Free plan (owner)**: Click **Upgrade** on the history notice or expired-link screen (or open **Organization → Plans**) to upgrade to a paid plan or start a trial and unlock full retained history immediately.
+- **Free plan (admin or member)**: Clicking **Upgrade** on the history notice opens **Organization → Plans** (admins can review plan details, but only an organization owner can upgrade; in credit-limit dialogs, admins and members see **Request upgrade**, which emails an owner). Ask an organization owner to upgrade.
+- **Guest**: Sign in and use a paid or trial organization to access history older than 7 days.
+- **Public API (`/api/v1`)**: Across Free-plan history surfaces (Playground chat sessions, Evaluate runs/iterations/traces, Swarm/goal runs, User Testing sessions, Conformance runs, and exports), list endpoints (such as `GET /chat-sessions`, `GET .../eval-suites/{suiteId}/runs`, `GET .../goals/{goalId}/runs`, `GET .../studies/{studyId}/sessions`, `GET .../conformance-runs`) filter results to the rolling 7-day window by creation time. Direct reads (such as `GET /chat-sessions/{sessionId}` and `/trace`, `GET .../eval-runs/{runId}` and its `/iterations`, `/iterations/{iterationId}/steps`, `/iterations/{iterationId}/trace` sub-resources, `GET .../goal-runs/{runId}` and `/sessions`, `GET .../swarm-runs/{swarmRunId}`, `GET .../studies/{studyId}/sessions/{sessionId}`, `GET .../conformance-runs/{runId}` and `/report` / `/checks/{checkId}`) and exports (`POST .../session-exports`, `GET .../session-exports/{exportId}`, `GET /trace-exports/otlp`) targeting older records fail synchronously with HTTP `403` and `{ code: "HISTORY_ACCESS_LIMITED", message: "Last 7 days. Upgrade to access full history." }` (no `details` or `recovery` object). Narrow reads or exports to records within the last 7 days, or upgrade the organization (guests cannot call `/api/v1`).
+
 ### Server rate limited
 
 `server/rate_limited`
@@ -894,16 +919,19 @@ local models are disabled for it, and nothing falls back to them: a feature
 without a compatible provider is unavailable instead. Only direct cloud
 providers count; OpenRouter and local-runtime connections do not.
 
-- **Model pickers** list only the organization's eligible models. A suite's
-  judge must be chosen from an organization provider; there is no default
-  judge, and a suite without one can't run.
+- **Model pickers** list only the organization's eligible models. An explicitly
+  picked hosted judge is still refused with `org/keys_required` and is never
+  replaced by the default model. If no judge is picked, grading runs on the
+  organization's default AI model (or refuses with `org/model_unconfigured` if
+  no default model is set).
 - **Default AI model.** Work nobody picks a model for (insights and findings,
-  generation, typed decisions, and the simulated user
-  in Swarm and User Testing) runs on the organization's default AI model. An
-  admin chooses it under **Organization → AI providers → Default AI model**,
-  and can test it there. MCPJam may suggest one but never sets it. Until it is
-  set, that work is unavailable. Model pickers never use it, and it is never
-  a suite's judge.
+  generation, typed decisions, the simulated user in Swarm and User Testing,
+  and unpicked judges across suites, single-case runs, custom judges,
+  backtests, chat sessions, and swarms) runs on the organization's default AI
+  model. An admin chooses it under **Organization → AI providers → Default AI
+  model**, and can test it there. MCPJam may suggest one but never sets it.
+  Until it is set, that work is unavailable (`org/model_unconfigured`). Model
+  pickers never use it.
 - **Feature coverage** on the settings page shows which features are ready,
   and which wait for the default AI model. Features that can't run on
   organization providers yet show **Not supported yet** and are unavailable
@@ -945,7 +973,7 @@ not run on an eligible organization connection:
 - A personal or local key model.
 - A model saved without an organization provider connection (a legacy bare model ID).
 - A model on an organization connection that is missing or not eligible to run it.
-- The suite requires a judge, but none was chosen or its model is not on an eligible organization connection.
+- An explicitly chosen judge model is not on an eligible organization connection (for example, a hosted model). Unpicked judges run on the organization's default AI model instead, or refuse with `org/model_unconfigured` when none is set.
 
 The **Set up run** sheet lists these problems and blocks Start until every
 required dependency can run. Organization admins can use **Manage AI
@@ -963,9 +991,10 @@ require organization admin rights.
 `org/model_unconfigured`
 
 The feature runs on the organization's default AI model, and none is set.
-Work nobody picks a model for, such as insights, findings, generation and
-the simulated user, runs on that model while the organization uses its own
-keys for all AI features.
+Work nobody picks a model for — insights, findings, generation, the simulated
+user, and unpicked eval or swarm judges (suite, single-case, custom judge,
+backtest, chat-session judge, or swarm judge) — runs on that model while the
+organization uses its own keys for all AI features.
 
 The feature coverage card on **Organization → AI providers** also explains related
 configuration failures:
@@ -982,7 +1011,10 @@ configuration failures:
 **Next steps**
 - Organization admins can set or change the default model under
   **Organization → AI providers → Default AI model**.
-- Members: ask an organization admin to configure one.
+- For an unpicked eval judge, you can also choose a judge model from an
+  organization provider in **Suite settings** (no organization admin rights
+  required).
+- Members: ask an organization admin to configure a default AI model.
 
 ### Organization runtime unsupported
 
