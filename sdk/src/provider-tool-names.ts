@@ -83,8 +83,19 @@ export function createToolNameAliases(
   const invalid = rules.allowDotsAndColons
     ? /[^a-zA-Z0-9_.:-]/g
     : /[^a-zA-Z0-9_-]/g;
-  const sanitize = (name: string) =>
-    name.replace(invalid, "_").slice(0, rules.limit) || "tool";
+  // Gemini checks the first character and rejects even separated colons
+  // (a:b:c). Replace both parts of a namespace separator like srv::tool.
+  const invalidStart = /^[0-9.:-]/;
+  const multipleColons = (name: string) =>
+    name.indexOf(":") !== name.lastIndexOf(":");
+  const sanitize = (name: string) => {
+    let alias = name.replace(invalid, "_");
+    if (rules.allowDotsAndColons) {
+      if (multipleColons(alias)) alias = alias.replace(/:/g, "_");
+      alias = alias.replace(invalidStart, "_");
+    }
+    return alias.slice(0, rules.limit) || "tool";
+  };
   const taken = new Set<string>();
   const unsafe: string[] = [];
   for (const name of new Set(names)) {
@@ -108,6 +119,10 @@ export function createToolNameAliases(
     if (replaced.delete(".")) reasons.push("dots");
     if (replaced.delete("/")) reasons.push("slashes");
     if (replaced.size) reasons.push("characters");
+    if (rules.allowDotsAndColons) {
+      if (invalidStart.test(name)) reasons.push("google-first-character");
+      if (multipleColons(name)) reasons.push("google-multiple-colons");
+    }
     const tooLong = rules.limit && name.length > rules.limit;
     if (tooLong)
       reasons.push(qualifiedLimit ? "claude-code-qualified-length" : `length-${rules.limit}`);

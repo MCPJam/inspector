@@ -18,6 +18,17 @@ const span = {
 };
 
 describe("ToolRenameNotice", () => {
+  it.each([
+    ["1cart", "_cart", "google-first-character", "Gemini requires tool names to start with a letter or underscore"],
+    ["a::b", "a__b", "google-multiple-colons", "Gemini allows at most one colon in a tool name"],
+  ])("explains the Gemini restriction for %s", (originalName, modelName, reason, why) => {
+    const toolRenames = [{ originalName, modelName, reasons: [reason, "rule-google"] }];
+    render(<ToolRenameNotice spans={[{ ...span, toolRenames }]} />);
+    expect(screen.getByRole("status").textContent).toBe(
+      `MCPJam renamed ${originalName} to ${modelName} because ${why}.`,
+    );
+  });
+
   it("explains the full Claude Code name limit", () => {
     const toolRenames = [{
       originalName: "x".repeat(98),

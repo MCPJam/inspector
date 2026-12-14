@@ -25,6 +25,15 @@ describe("createToolNameAliases", () => {
 
   it.each([
     ["google", "cart.add:now", "cart.add:now"],
+    ["google", "_a.1-b:", "_a.1-b:"],
+    ["google", "srv123::read_me", "srv123__read_me"],
+    ["google", "a:b:c", "a_b_c"],
+    ["google", "-cart", "_cart"],
+    ["google", ".cart", "_cart"],
+    ["google", ":cart", "_cart"],
+    ["google", "1cart", "_cart"],
+    ["openai", "1cart", "1cart"],
+    ["local", "srv123::read_me", "srv123::read_me"],
     ["google", "cart.add/read", "cart.add_read"],
     ["anthropic", "cart.add", "cart_add"],
     ["deepseek", "cart.add", "cart_add"],
@@ -61,6 +70,24 @@ describe("createToolNameAliases", () => {
       expect(aliases.renameFor(long)?.reasons).toContain("length-" + limit);
     }
   );
+
+  it("preserves valid Gemini names and resolves collisions after repair", () => {
+    const aliases = createToolNameAliases(
+      ["1cart", "_cart", "a:b:c", "a_b_c", "a:b"],
+      { provider: "google" }
+    );
+    expect(aliases.renameFor("1cart")).toEqual({
+      originalName: "1cart",
+      modelName: "_cart_2",
+      reasons: ["google-first-character", "collision", "rule-google"],
+    });
+    expect(aliases.renameFor("a:b:c")?.reasons).toEqual([
+      "google-multiple-colons", "collision", "rule-google",
+    ]);
+    expect(aliases.fromWire("a_b_c_2")).toBe("a:b:c");
+    expect(aliases.renameFor("a:b")).toBeUndefined();
+    expect(aliases.toWire("srv123::read_me")).toBe("srv123__read_me");
+  });
 
   it("attributes harness character and provider length limits independently", () => {
     const long = "a".repeat(129);

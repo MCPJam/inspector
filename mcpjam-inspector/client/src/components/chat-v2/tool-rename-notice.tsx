@@ -20,6 +20,10 @@ function explanation(reasons: string[] = []) {
   const source =
     reasons.map((reason) => ruleLabels.get(reason)).find(Boolean) ?? "MCPJam";
   const why: string[] = [];
+  if (rules.has("google-first-character"))
+    why.push("Gemini requires tool names to start with a letter or underscore");
+  if (rules.has("google-multiple-colons"))
+    why.push("Gemini allows at most one colon in a tool name");
   if (rules.has("characters")) {
     const allowed =
       source === "Gemini"
