@@ -60,7 +60,7 @@ async function request<T>(
     body: JSON.stringify(body),
     signal,
   });
-  if (!response.ok) throw new Error("The server skill could not be confirmed.");
+  if (!response.ok) throw new Error(`Server skill ${action}: ${response.status}`);
   return schema.parse(await response.json());
 }
 
@@ -132,14 +132,18 @@ export function EvalServerSkillRows({
       ...choice.across.partialIds,
     ]),
   ];
-  const history = useQueries(
-    Object.fromEntries(
-      selected.map((selectionId) => [
-        selectionId,
-        { query: versionsQuery, args: { projectId, selectionId } },
-      ]),
-    ),
+  const selectionKey = JSON.stringify([...selected].sort());
+  const versionQueries = useMemo(
+    () =>
+      Object.fromEntries(
+        z.array(z.string()).parse(JSON.parse(selectionKey)).map((selectionId) => [
+          selectionId,
+          { query: versionsQuery, args: { projectId, selectionId } },
+        ]),
+      ),
+    [projectId, selectionKey],
   );
+  const history = useQueries(versionQueries);
   const versionsOf = (id: string): Version[] | undefined =>
     versionsSchema.safeParse(history[id]).data;
   const candidates = choice.offerNew
@@ -212,7 +216,7 @@ export function EvalServerSkillRows({
                     },
                     () =>
                       setError(
-                        "Couldn’t confirm the server skill. Check the connection and try again.",
+                        "Couldn’t confirm the server skill. Check the server and try again.",
                       ),
                   )
                   .finally(() => setPending(undefined));
@@ -231,7 +235,7 @@ export function EvalServerSkillRows({
       {error || current?.failed ? (
         <p className="px-2 text-xs text-muted-foreground" role="status">
           {error ??
-            "Couldn’t list every server’s skills. Check the connections and reopen the picker."}
+            "Couldn’t list every server’s skills. Check the servers and reopen the picker."}
         </p>
       ) : null}
     </>
