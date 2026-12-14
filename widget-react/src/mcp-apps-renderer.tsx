@@ -1979,7 +1979,6 @@ export function MCPAppsRendererSurface({
       liveRenderIdentityRef.current = null;
       setWidgetHtml(html);
       setSourceReceipt(undefined);
-      setSandboxSource({ serverId, resourceUri, toolCallId: toolCallIdRef.current });
       setWidgetCsp(undefined);
       // Same reasoning as the live commit below: new bytes, so a violation
       // held from the previous resource no longer describes the screen.

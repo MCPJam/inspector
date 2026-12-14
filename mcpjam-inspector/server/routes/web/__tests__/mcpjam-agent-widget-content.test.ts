@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 import { Hono } from "hono";
-import { openSandboxClaim, sandboxDigest } from "../../../services/sandbox-view-policy.js";
 
 // The heavy chat-turn machinery is stubbed: the companion endpoint never
 // touches it, and the main-route test below only asserts what the route
@@ -94,7 +93,6 @@ function makeApp() {
 }
 
 const VALID_BODY = {
-  projectId: "project",
   resourceUri: SHOW_SERVERS_URI,
   toolId: "call_1",
   toolName: "show_servers",
@@ -248,9 +246,6 @@ describe("POST /api/web/mcpjam-agent/widget-content", () => {
 
     expect(response.status).toBe(200);
     const body = (await response.json()) as Record<string, unknown>;
-    expect(openSandboxClaim(String(body.sourceReceipt)).owner).toBe(
-      sandboxDigest(JSON.stringify(["fixture-user", "fixture-session", null, "project"])),
-    );
     expect(body.html).toBe("<html>WIDGET</html>");
     expect(body.prefersBorder).toBe(true);
     expect(body.mimeType).toBe("text/html;profile=mcp-app");

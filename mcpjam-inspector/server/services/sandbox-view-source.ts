@@ -17,7 +17,7 @@ export async function sandboxSourceReceipt(
 ): Promise<string | undefined> {
   if (!isSandboxWebRequest(c) && !localSandboxSession(c)) return undefined;
   return issueSandboxSourceReceipt(
-    (await sandboxViewOwner(c, projectId)).ownerHash,
+    await sandboxViewOwner(c, projectId),
     source,
     html,
     csp,

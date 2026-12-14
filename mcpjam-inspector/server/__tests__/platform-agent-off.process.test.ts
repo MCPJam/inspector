@@ -53,7 +53,6 @@ async function callAgent(server: GuardedServer) {
       projectId: "project-1",
     }),
     widget: await post("/mcpjam-agent/widget-content", {
-      projectId: "project-1",
       resourceUri: "ui://widget/agent.html",
       toolId: "call-1",
       toolName: "show_projects",

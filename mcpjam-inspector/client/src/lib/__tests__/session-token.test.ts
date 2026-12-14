@@ -421,25 +421,6 @@ describe("session-token module", () => {
       });
     });
 
-    it("sends both identities for local App reads, admission and release only", async () => {
-      const context = await import("../apis/web/context");
-      const bearer = vi.spyOn(context, "getApiAuthorizationHeader").mockResolvedValue("Bearer user");
-      try {
-        const root = "/api/apps/mcp-apps";
-        for (const path of ["widget-content", "view-admissions", "view-admissions/lease"]) {
-          await sessionToken.authFetch(root + "/" + path);
-          expect(global.fetch).toHaveBeenLastCalledWith(root + "/" + path, {
-            headers: { Authorization: "Bearer user", "X-MCP-Session-Auth": "Bearer fetch-token" },
-          });
-        }
-        await sessionToken.authFetch(root + "/sandbox-proxy");
-        await sessionToken.authFetch("https://example.org" + root + "/widget-content");
-        expect(bearer).toHaveBeenCalledTimes(3);
-      } finally {
-        bearer.mockRestore();
-      }
-    });
-
     it("merges auth header with existing headers", async () => {
       await sessionToken.authFetch("/api/test", {
         headers: {

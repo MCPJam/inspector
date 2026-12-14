@@ -1,4 +1,3 @@
-import { sandboxProjectId } from "../../services/sandbox-view-owner.js";
 import { sandboxSourceReceipt } from "../../services/sandbox-view-source.js";
 import { EVAL_DESCRIBE_ONLY_AGENT, evalAgentScopeSchema, evalAgentSystemPrompt, EVAL_AGENT_TOOL_NAMES } from "../../../shared/eval-agent-scope.js";
 import {
@@ -98,6 +97,7 @@ import { resolveHostTools } from "../../utils/built-in-tools/registry.js";
 import { resolveAgentModel } from "../../utils/agent-model.js";
 import { injectOpenAICompat } from "../../utils/widget-helpers.js";
 import { resolveUiResourceMeta } from "../../utils/ui-resource-meta.js";
+import { viewOriginLabel } from "../../utils/view-origin-label.js";
 import { logger } from "../../utils/logger.js";
 import { resolvePlatformMcpUrl } from "../../utils/platform-mcp-url.js";
 import { MCPJAM_PLATFORM_SERVER_ID } from "../../../shared/mcpjam-agent-widgets";
@@ -634,7 +634,6 @@ const ACCEPTED_WIDGET_MIMETYPES = new Set<string>([
 // Mirrors the request contract of the general widget-content route so
 // `fetchMcpAppsWidgetContent` can post the identical payload to either.
 const widgetContentSchema = z.object({
-  projectId: sandboxProjectId,
   resourceUri: z.string().min(1),
   toolInput: z.record(z.string(), z.unknown()).default({}),
   toolOutput: z.unknown().optional(),
@@ -746,7 +745,7 @@ mcpjamAgent.post("/widget-content", async (c) => {
 
       return c.json({
         html,
-        sourceReceipt: await sandboxSourceReceipt(c, { serverId: PLATFORM_SERVER_ID, resourceUri: resolvedResourceUri, toolCallId: body.toolId }, html, uiMeta.csp, body.projectId),
+        sourceReceipt: await sandboxSourceReceipt(c, { serverId: PLATFORM_SERVER_ID, resourceUri: resolvedResourceUri, toolCallId: body.toolId }, html, uiMeta.csp),
         csp: effectiveCspMode === "permissive" ? undefined : uiMeta.csp,
         permissions: uiMeta.permissions,
         permissive: effectiveCspMode === "permissive",
@@ -756,6 +755,7 @@ mcpjamAgent.post("/widget-content", async (c) => {
         // A fixed label of its own rather than none: with per-app origins on,
         // "no label" means the bare sandbox origin, and MCPJam's own widgets
         // should not be the one thing still rendering there.
+        viewOriginLabel: viewOriginLabel("mcpjam:platform"),
         injectedOpenAiCompat: body.injectOpenAiCompat === true,
         injectedOpenAiCompatCapabilities:
           body.injectOpenAiCompat === true &&

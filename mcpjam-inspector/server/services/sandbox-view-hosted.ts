@@ -1,5 +1,3 @@
-import type { SandboxViewOwner } from "./sandbox-view-owner.js";
-import { sandboxViewOriginLabel } from "./sandbox-view-origin.js";
 import { ErrorCode, WebRouteError } from "../routes/web/errors.js";
 import { reportRouteFailure } from "../utils/route-error-report.js";
 import type { PreparedSandboxView } from "@mcpjam/sdk/widget-runtime";
@@ -88,7 +86,7 @@ export function configuredSandboxOrigin(): string | undefined {
     process.env.VITE_MCPJAM_SANDBOX_ORIGIN
   );
 }
-function viewOrigin(label: string): string {
+function viewOrigin(keyHash: string): string {
   const configured = configuredSandboxOrigin();
   if (!configured)
     throw new Error(
@@ -101,7 +99,7 @@ function viewOrigin(label: string): string {
     !SANDBOX_HOSTS.has(base.hostname)
   )
     throw new Error("The hosted App sandbox origin is not allowed");
-  return `https://v-${label}.${base.hostname}`;
+  return `https://v-${keyHash.slice(0, 16)}.${base.hostname}`;
 }
 function response(
   input: SandboxViewInput,
@@ -121,7 +119,7 @@ function response(
 }
 export async function prepareHostedSandboxView(
   input: SandboxViewInput,
-  { ownerHash, originOwner }: SandboxViewOwner,
+  ownerHash: string,
 ): Promise<PreparedSandboxView> {
   const keyHash = sandboxDigest(
     JSON.stringify([ownerHash, input.viewInstanceId]),
@@ -140,10 +138,7 @@ export async function prepareHostedSandboxView(
     htmlHash: sandboxDigest(input.html),
     policyHash: sandboxDigest(policy),
     hostOrigin: input.hostOrigin,
-    // Leases created before stable origins keep their original document URL.
-    viewOrigin:
-      existing?.viewOrigin ??
-      viewOrigin(sandboxViewOriginLabel(originOwner, input.source.serverId)),
+    viewOrigin: viewOrigin(keyHash),
     policy,
   };
   if (existing) {

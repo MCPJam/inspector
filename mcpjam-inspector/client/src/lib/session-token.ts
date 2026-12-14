@@ -485,8 +485,6 @@ function isHostedAuthAllowedOrigin(parsed: URL): boolean {
  * with an extra path component can slip through.
  */
 const HOSTED_AUTH_PATH_PATTERNS = [
-  // Local App storage needs the account as well as the Inspector session.
-  /^\/api\/apps\/mcp-apps\/(?:widget-content|view-admissions(?:\/[^/]+)?)$/,
   /^\/api\/mcp\/(chat-persistence|turn-authorization)\/?$/,
   // Reading command terms re-authorizes the server under the signed-in member.
   /^\/api\/mcp\/servers\/command-approval\/?$/,

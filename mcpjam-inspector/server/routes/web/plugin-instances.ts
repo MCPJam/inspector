@@ -142,6 +142,7 @@ import {
   canSkipListingLookup,
   findListingMetaForUri,
 } from "../../utils/ui-resource-meta.js";
+import { viewOriginLabelForConfig } from "../../utils/view-origin-label.js";
 import { handleRoute } from "./auth.js";
 import {
   describePluginError,
@@ -1212,6 +1213,9 @@ instances.post("/activation/open", (c) =>
           ),
           permissive: false,
           injectedOpenAiCompat: false,
+          viewOriginLabel: viewOriginLabelForConfig(
+            current.manager.getServerConfig(body.serverId),
+          ),
         },
       });
     } finally {
