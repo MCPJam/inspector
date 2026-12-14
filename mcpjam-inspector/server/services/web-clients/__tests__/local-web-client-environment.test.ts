@@ -1,7 +1,7 @@
 /**
  * A local Inspector's web client environment: a capability connector per
  * server in this process's registry, one browser per profile at a time, a
- * tunnel URL the vendor's app can reach, and startup only with the flag on.
+ * tunnel URL the vendor's app can reach, and startup outside the desktop app.
  * Evidence: fixture (no browser is launched).
  */
 import { join } from "node:path";
@@ -388,6 +388,9 @@ describe("the local Inspector's startup", () => {
   const turn = { runtimeId: "chatgpt-web" as const, projectId: "p", runId: "r" };
 
   it("sets the environment with no flag file, except in the desktop app", async () => {
+    // No flag answers from the shell this runs in, so the gate refuses.
+    vi.stubEnv("MCPJAM_FEATURE_FLAGS_FILE", "");
+    vi.stubEnv("MCPJAM_FEATURE_FLAGS", "");
     mountWebClientRuntime(new Hono(), { hosted: false, electron: true });
     expect(await webClientEnvironmentFor(turn)).toBeUndefined();
     mountWebClientRuntime(new Hono(), { hosted: false, electron: false });
