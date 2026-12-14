@@ -1,4 +1,9 @@
-import { ArrowUpRight, Info } from "lucide-react";
+import { ArrowUpRight, ChevronDown, Info } from "lucide-react";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@mcpjam/design-system/collapsible";
 import {
   Tooltip,
   TooltipContent,
@@ -150,41 +155,54 @@ export function ExtensionProbeRunList({
   return (
     <ul className="divide-y divide-border rounded-lg border border-border bg-card text-card-foreground">
       {runs.map(({ subject, evidence }) => (
-          <li
-            key={subject.hostId}
-            className="grid gap-1 px-4 py-3 text-sm sm:grid-cols-[10rem_auto_minmax(0,1fr)_auto] sm:items-center sm:gap-4"
-          >
-            <span className="font-medium">{subject.hostName}</span>
-            <SupportChip
-              level={evidence.level}
-              label={
-                evidence.level === "untested"
-                  ? "No verdict"
-                  : getCaniuseSupportLabel(evidence.level, fieldId)
-              }
-              className="w-fit"
-            />
-            <span className="text-muted-foreground">
-              {[
-                evidence.clientVersion
-                  ? `Version ${evidence.clientVersion}`
-                  : "Version unknown",
-                evidence.dateLabel,
-                extensionDetail(fieldId, subject),
-                ...evidence.notes,
-              ].filter(Boolean).join(" · ")}
-            </span>
-            {evidence.runUrl ? (
-              <a
-                href={evidence.runUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 font-medium underline decoration-primary/70 underline-offset-4"
-              >
-                Probe run <ArrowUpRight aria-hidden className="size-3" />
-              </a>
-            ) : null}
+        <Collapsible key={subject.hostId} asChild>
+          <li className="text-sm">
+            <CollapsibleTrigger className="group grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 rounded-md px-4 py-3 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring sm:grid-cols-[12rem_auto_1fr]">
+              <span className="font-medium">{subject.hostName}</span>
+              <SupportChip
+                level={evidence.level}
+                label={
+                  evidence.level === "untested"
+                    ? "No verdict"
+                    : getCaniuseSupportLabel(evidence.level, fieldId)
+                }
+              />
+              <span className="inline-flex items-center justify-self-end gap-1 text-muted-foreground group-hover:text-foreground">
+                <span className="sr-only sm:not-sr-only">Details</span>
+                <ChevronDown
+                  aria-hidden
+                  className="size-4 group-data-[state=open]:rotate-180"
+                />
+              </span>
+            </CollapsibleTrigger>
+            <CollapsibleContent className="space-y-1.5 px-4 pb-4 text-muted-foreground">
+              <p className="break-words">
+                {[
+                  evidence.clientVersion && `Version ${evidence.clientVersion}`,
+                  evidence.dateLabel,
+                  extensionDetail(fieldId, subject),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+              {evidence.notes.map((note) => (
+                <p key={note} className="max-w-prose break-words">
+                  {note}
+                </p>
+              ))}
+              {evidence.runUrl && (
+                <a
+                  href={evidence.runUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 font-medium text-foreground underline decoration-primary/70 underline-offset-4"
+                >
+                  Probe run <ArrowUpRight aria-hidden className="size-3" />
+                </a>
+              )}
+            </CollapsibleContent>
           </li>
+        </Collapsible>
       ))}
     </ul>
   );

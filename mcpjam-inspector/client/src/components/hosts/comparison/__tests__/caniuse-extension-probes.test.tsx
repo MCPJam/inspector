@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import {
   bundledHostCompatCatalog,
   EXTENSION_SUPPORT_LEVELS,
@@ -265,10 +265,38 @@ describe("ExtensionProbeCell", () => {
     expect(coverage.score).toBeNull();
     render(<ExtensionProbeRunList coverage={coverage} fieldId={EVENTS.id} />);
     expect(screen.getByText("No verdict")).toBeVisible();
+    const details = screen.getByRole("button", { name: /ChatGPT Work.*Details/ });
+    expect(details).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.queryByText(/Configured for webhook delivery/)).toBeNull();
+    fireEvent.click(details);
+    expect(details).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText(/Version 0.1.0 · Run 2026-12-08/)).toBeVisible();
     expect(screen.getByText(/Configured for webhook delivery/)).toBeVisible();
     expect(screen.getByRole("link")).toHaveAttribute("href", run.runUrl);
     expect(screen.queryByText("Cursor")).toBeNull();
+  });
+
+  it("expands only the selected client's Skills notes", () => {
+    const subjects = [claude, presets.subjects["preset:cursor"]].map((host) =>
+      withResults(host, [
+        result({ extension: "skills", level: "beta", betaFlag: "Labs", advertised: false }),
+      ]),
+    );
+    render(
+      <ExtensionProbeRunList
+        coverage={capabilityCoverage(SKILLS, subjects)}
+        fieldId={SKILLS.id}
+      />,
+    );
+    expect(screen.getAllByText("Beta")).toHaveLength(2);
+    expect(screen.queryByText(/Needs Labs/)).toBeNull();
+    const details = screen.getByRole("button", { name: /Cursor.*Details/ });
+    fireEvent.click(details);
+    expect(screen.getByText(/Needs Labs/)).toBeVisible();
+    expect(screen.getByText("Not advertised", { exact: false })).toBeVisible();
+    fireEvent.click(details);
+    expect(screen.queryByText(/Needs Labs/)).toBeNull();
   });
 
   it("drops the run link once the prober has expired the run", () => {
