@@ -1576,7 +1576,7 @@ describe("swarm runner — harness preflight parity with interactive chat", () =
     expect(terminalReports()[0]).toMatchObject({ status: "succeeded" });
   });
 
-  it("runs Claude Code with exact launch approvals and no persona approver", async () => {
+  it.each([true, false])("keeps Claude Code approval %s with exact launch approvals", async (requireToolApproval) => {
     sharedInterfaceEnabledMock.mockResolvedValue(false);
     personaDrivesOneTurn();
     const assistantTurn = runAssistantTurnMock.getMockImplementation()!;
@@ -1594,11 +1594,11 @@ describe("swarm runner — harness preflight parity with interactive chat", () =
       return assistantTurn(options);
     });
     await startJourneyRun({
-      ...baseOpts({ harness: "claude-code", requireToolApproval: true }),
+      ...baseOpts({ harness: "claude-code", requireToolApproval }),
       preapprovedMcpTools: [{ serverId: "server-1", toolName: "list_items" }],
     });
 
-    expect(turnOptions()).toMatchObject({ requireToolApproval: true, approvalMode: "auto-deny" });
+    expect(turnOptions()).toMatchObject({ requireToolApproval, approvalMode: "auto-deny" });
     expect(decisions).toEqual([true, false, false]);
     expect(terminalReports()[0]).toMatchObject({ status: "succeeded" });
   });

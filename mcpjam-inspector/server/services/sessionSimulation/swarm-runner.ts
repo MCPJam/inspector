@@ -1073,7 +1073,7 @@ async function runJourneyFanOut(
                 harnessId: dispatch.harnessId!,
                 surface: "swarms",
                 localExecution: localHarness,
-                requireToolApproval: !!preapprovedMcpTools || appliedToolApproval(
+                requireToolApproval: appliedToolApproval(
                   "synthetic",
                   target.requireToolApproval,
                 ),

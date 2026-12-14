@@ -648,7 +648,7 @@ export async function runSyntheticHostSession(
     reasoningEffort,
   } = runtime;
   const preapprovedMcpTools = persist.sourceType === "swarm" ? adapter.preapprovedMcpTools : undefined;
-  const requireToolApproval = !!preapprovedMcpTools || appliedToolApproval(
+  const requireToolApproval = appliedToolApproval(
     "synthetic",
     runtime.requireToolApproval,
   );
@@ -1788,7 +1788,7 @@ export async function runSyntheticHostSession(
       const { history: updatedHistory } = latestTurn;
       let turnTrace = latestTurn.turnTrace;
       // App follow-ups replace the trace, so a refusal in any of them counts.
-      let approverMissing = hasRefusedCall(turnTrace);
+      let refusedCall = findRefusedCall(turnTrace);
       let hasAssistantTrace = turnTrace !== undefined;
       let turnModelSource = latestTurn.modelSource;
       let harnessSessionCommit = latestTurn.harnessSessionCommit;
@@ -1907,7 +1907,7 @@ export async function runSyntheticHostSession(
           }
           messageHistory = latestTurn.history;
           turnTrace = latestTurn.turnTrace;
-          approverMissing ||= hasRefusedCall(turnTrace);
+          refusedCall ??= findRefusedCall(turnTrace);
           hasAssistantTrace ||= turnTrace !== undefined;
           turnModelSource = latestTurn.modelSource;
           harnessSessionCommit = latestTurn.harnessSessionCommit;
@@ -2128,16 +2128,16 @@ export async function runSyntheticHostSession(
       }
       // Nobody here can approve the call this turn needed. Another persona
       // turn ("approve") would only meet the same refusal, so the session ends.
-      if (approverMissing && persist.sourceType === "swarm") {
+      if (refusedCall && persist.sourceType === "swarm") {
         logger.info("[sessionSimulation.runner] session ended: a call needed an approver", { runId, chatSessionId, promptIndex: turn });
-        const errorMessage = harness === "claude-code"
+        const errorMessage = harness === "claude-code" && refusedCall.serverId
           ? "A Claude Code tool call needed approval. Preapprove the tool for this server and run the Swarm again."
           : SYNTHETIC_SESSION_APPROVAL_DENIAL;
         emit?.({ type: "session_complete", status: "failed", errorMessage });
         return { outcome: "failed", errorReason: "client_approval_required", errorMessage };
       }
       if (failedTurn) throw failedTurn;
-      if (approverMissing) break;
+      if (refusedCall) break;
     }
 
     // The success path must have exercised the assistant. In particular, an
@@ -3116,8 +3116,8 @@ export async function drainAssistantTurn(
 }
 
 /** A call in this trace needed an approver nobody could be. */
-function hasRefusedCall(trace: PersistedTurnTrace | undefined): boolean {
-  return trace?.spans.some((span) => span.clientDenial === "refused") ?? false;
+function findRefusedCall(trace: PersistedTurnTrace | undefined) {
+  return trace?.spans.find((span) => span.clientDenial === "refused");
 }
 
 function extractAssistantText(history: ModelMessage[]): string {
