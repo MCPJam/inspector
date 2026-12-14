@@ -3192,6 +3192,7 @@ internal/telemetry:rebuildSentryEvent	app-internal
 internal/telemetry:rebuildSentryFrameLocations	app-internal
 internal/telemetry:rebuildSentrySpan	app-internal
 internal/telemetry:rebuildSentryTransaction	app-internal
+internal/telemetry:reportToolNameRejection	app-internal
 internal/telemetry:restrictSentryEnvelope	app-internal
 internal/telemetry:sentryDropCategory	app-internal
 internal/telemetry:sentryEnvelopeHeaders	app-internal
@@ -3199,6 +3200,7 @@ internal/telemetry:sentryEventId	app-internal
 internal/telemetry:sentryInjectedDebugId	app-internal
 internal/telemetry:telemetryActorId	app-internal
 internal/telemetry:telemetryRecord	app-internal
+internal/telemetry:toolNameRejectionTags	app-internal
 internal/telemetry:withSentryBoundary	app-internal
 matchers:MATCH_OPTIONS_DEFAULTS	app-internal
 matchers:assertValidMatchOptions	not-applicable undocumented
