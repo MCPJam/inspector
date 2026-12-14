@@ -143,9 +143,25 @@ function getSupport(
         return subject;
       })
     : matrix.subjects;
-  const { rows, reporting } = capabilityCoverage(field, subjects, slice);
   const description = describe(entry);
   if (slice) description.url += "?slice=" + encodeURIComponent(slice);
+  if (field.kind.kind === "model-visibility") {
+    return {
+      capability: { ...description, measurement: "model visibility evidence" },
+      slice: null,
+      availableSlices,
+      clients: subjects.map((subject) => {
+        const { modelVisibility = [] } = subject.config as HostConfigDtoWithCatalogFacts;
+        return {
+          id: clientId(subject),
+          name: subject.hostName,
+          status: modelVisibility.length ? "observed" : "untested",
+          observations: modelVisibility,
+        };
+      }),
+    };
+  }
+  const { rows, reporting } = capabilityCoverage(field, subjects, slice);
   return {
     capability: {
       ...description,

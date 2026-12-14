@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { bundledHostCompatCatalog } from "@mcpjam/sdk/host-compat";
 import { describe, expect, it } from "vitest";
 import { getCaniuseCapabilityBySlug } from "../caniuse-capability-catalog";
+import { createCaniuseQueries } from "../caniuse-mcp-matrix";
 import { ModelVisibilityCell, visibilityStatus } from "../caniuse-model-visibility";
 import { buildPresetCompareEntries } from "../host-compare-presets";
 
@@ -27,6 +28,23 @@ describe("public model-visibility evidence", () => {
     }
     expect(catalog.hostsById.codex.modelVisibility?.map((run) => run.path)).toEqual(["direct", "code-full-value"]);
     expect(catalog.piModelVisibility?.map((run) => run.path)).toEqual(["direct", "code-full-value"]);
+  });
+
+  it("reports observations without a support verdict in the public MCP lookup", () => {
+    const result = createCaniuseQueries(catalog).getSupport({
+      capability: "model-visibility-for-content",
+      clients: ["codex", "muse"],
+    });
+    expect(result).toMatchObject({
+      capability: { measurement: "model visibility evidence" },
+      clients: [
+        { id: "codex", status: "observed", observations: [
+          { path: "direct", evidence: "captured-input" },
+          { path: "code-full-value", evidence: "captured-input" },
+        ] },
+        { id: "muse", status: "untested", observations: [] },
+      ],
+    });
   });
 
   it("shows untested clients and distinguishes missing-signal states", () => {
