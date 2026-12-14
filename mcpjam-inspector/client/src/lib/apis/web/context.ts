@@ -333,6 +333,11 @@ export function injectHostedServerMapping(
   notifyApiContextChanged();
 }
 
+/** A local runtime-only server can be open before any project is selected. */
+export function getCurrentProjectId(): string | undefined {
+  return apiContext.projectId ?? undefined;
+}
+
 export function getHostedProjectId(): string {
   // Context-gated, not mode-gated: local builds populate the same API
   // context (unified bootstrap, scenario runtime), and the null check below

@@ -20,18 +20,16 @@ import {
   sealSandboxViewCapability,
   type SandboxViewInput,
 } from "./sandbox-view-policy.js";
+import type { SandboxViewOwner } from "./sandbox-view-owner.js";
+import { sandboxViewOriginLabel } from "./sandbox-view-origin.js";
 
 export const SANDBOX_VIEW_PATH = "/api/apps/mcp-apps/sandbox-proxy";
 const MAX_VIEWS = 32;
 const MAX_OWNER_VIEWS = 16;
 
-/**
- * A single UUID label under `localhost`, the only hostname shape the registry
- * mints. Every such host belongs to the App partition: an admitted one serves
- * its document and the rest 404. Other names fall through to the Inspector.
- */
+// Keep former UUID hosts partitioned so stale App URLs cannot serve Inspector routes.
 const APP_HOST =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.localhost\.?(?::\d*)?$/;
+  /^(?:[0-9a-f]{16}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.localhost\.?(?::\d*)?$/;
 
 interface Entry {
   id: string;
@@ -61,8 +59,8 @@ function notFound(): Response {
 }
 
 /**
- * Owns local App document leases; never stores App HTML. Each admission gets
- * its own `<uuid>.localhost` origin on the port the browser already uses to
+ * Owns local App document leases and routes them by signed capability. An
+ * App reuses its scoped localhost hostname on the port the browser uses to
  * reach the Inspector, so the document loads wherever that port is forwarded
  * (Docker, SSH tunnels, devcontainers) and needs no listener of its own.
  */
@@ -87,11 +85,12 @@ export class SandboxViewRegistry {
    */
   async prepare(
     input: SandboxViewInput,
-    ownerHash: string,
+    owner: SandboxViewOwner,
     port: string,
     signal?: AbortSignal,
   ): Promise<PreparedSandboxView> {
     signal?.throwIfAborted();
+    const { ownerHash, originOwner } = owner;
     const keyHash = sandboxDigest(
       JSON.stringify([ownerHash, input.viewInstanceId]),
     );
@@ -107,7 +106,8 @@ export class SandboxViewRegistry {
       this.arm(old);
       return this.response(old);
     }
-    return this.create(input, ownerHash, keyHash, fingerprint, port);
+    const label = sandboxViewOriginLabel(originOwner, input.source.serverId);
+    return this.create(input, ownerHash, keyHash, fingerprint, port, label);
   }
 
   private create(
@@ -116,6 +116,7 @@ export class SandboxViewRegistry {
     keyHash: string,
     fingerprint: string,
     port: string,
+    label: string,
   ): PreparedSandboxView {
     if (input.admissionId)
       throw new AdmissionFailure("admission_inactive", "App admission is no longer active; reopen the App");
@@ -140,9 +141,7 @@ export class SandboxViewRegistry {
       htmlHash: sandboxDigest(input.html),
       policyHash: sandboxDigest(policy),
       hostOrigin: input.hostOrigin,
-      // A fresh loopback hostname gives every admission its own browser
-      // origin on the shared port. `respond` rejects any other Host.
-      viewOrigin: `http://${id}.localhost${port ? `:${port}` : ""}`,
+      viewOrigin: `http://${label}.localhost${port ? `:${port}` : ""}`,
       policy,
     };
     const lease: SandboxViewLease = {
@@ -175,29 +174,23 @@ export class SandboxViewRegistry {
   respond(request: Request): Response | null {
     const host = (request.headers.get("host") ?? "").toLowerCase();
     if (!APP_HOST.test(host)) return null;
-    const entry = this.entries.get(host.slice(0, host.indexOf(".")));
-    if (
-      !entry ||
-      entry.lease.expiresAt <= this.now() ||
-      request.method !== "GET" ||
-      `http://${host}` !== entry.lease.viewOrigin
-    )
-      return notFound();
-    let url: URL;
+    if (request.method !== "GET") return notFound();
+    const origin = `http://${host}`;
+    let entry: Entry | undefined;
     try {
-      url = new URL(request.url);
-    } catch {
-      return notFound();
-    }
-    if (url.pathname !== SANDBOX_VIEW_PATH) return notFound();
-    try {
+      const url = new URL(request.url);
+      if (url.pathname !== SANDBOX_VIEW_PATH) return notFound();
       const claim = openSandboxViewCapability(
         url.searchParams.get("view_token") ?? "",
-        entry.lease.viewOrigin,
+        origin,
       );
+      const id = this.viewKeys.get(claim.keyHash);
+      entry = id ? this.entries.get(id) : undefined;
       if (
-        claim.keyHash !== entry.lease.keyHash ||
-        claim.identityHash !== entry.lease.identityHash
+        !entry ||
+        entry.lease.expiresAt <= this.now() ||
+        entry.lease.viewOrigin !== origin ||
+        entry.lease.identityHash !== claim.identityHash
       )
         return notFound();
     } catch {

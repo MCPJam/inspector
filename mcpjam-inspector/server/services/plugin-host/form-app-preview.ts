@@ -13,7 +13,6 @@ import {
   canSkipListingLookup,
   findListingMetaForUri,
 } from "../../utils/ui-resource-meta.js";
-import { viewOriginLabelForConfig } from "../../utils/view-origin-label.js";
 import { PLUGIN_APP_UI_MAX_BYTES } from "../../../shared/plugin-app-ui-limits.js";
 import type { PluginInstanceIdentity } from "./instances.js";
 import {
@@ -125,9 +124,6 @@ export async function openPluginFormAppPreview(
       ...widgetResourceContent(content, listingMeta),
       permissive: false,
       injectedOpenAiCompat: false,
-      viewOriginLabel: viewOriginLabelForConfig(
-        resolved.manager.getServerConfig(service.source.owner.serverId),
-      ),
     };
     if (
       !widgetContent.mimeTypeValid ||

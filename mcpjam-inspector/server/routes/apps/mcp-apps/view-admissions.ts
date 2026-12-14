@@ -20,12 +20,15 @@ import {
 } from "../../../services/sandbox-view-policy.js";
 import {
   isSandboxWebRequest,
+  sandboxProjectId,
   sandboxViewOwner,
+  type SandboxViewOwner,
   validateSandboxHostOrigin,
 } from "../../../services/sandbox-view-owner.js";
 import {
   assertBearerToken,
   authorizeBatch,
+  authorizeProject,
   authorizeServer,
   callerContextFromHono,
   projectServerSchema,
@@ -43,8 +46,8 @@ const admissionProjectSchema = projectServerSchema.extend({
 });
 
 /**
- * Whether App documents come from this process's own loopback listeners
- * (`http://<id>.localhost:<port>`, see sandbox-view-registry.ts) rather than
+ * Whether App documents come from the Inspector's loopback hostnames
+ * (`http://<label>.localhost:<port>`, see sandbox-view-registry.ts) rather than
  * hosted leases under the sandbox domain.
  *
  * Always in local mode. In hosted mode only for `npm run dev:hosted` on a
@@ -90,7 +93,7 @@ async function authorizePreparation(
   c: Context,
   input: SandboxViewInput,
   body: Record<string, unknown>,
-): Promise<string> {
+): Promise<SandboxViewOwner> {
   const source = input.source;
   if (isSandboxWebRequest(c)) {
     const bearer = assertBearerToken(c);
@@ -172,9 +175,12 @@ async function authorizePreparation(
       }
       return sandboxViewOwner(c, parsed.projectId);
     }
-    return sandboxViewOwner(c);
+    const projectId = sandboxProjectId.parse(body.projectId);
+    const owner = await sandboxViewOwner(c, projectId);
+    await authorizeProject(callerContextFromHono(c), bearer, projectId);
+    return owner;
   }
-  const owner = await sandboxViewOwner(c);
+  const owner = await sandboxViewOwner(c, sandboxProjectId.optional().parse(body.projectId));
   // A saved App copy (eval run, saved view) has no receipt: its bytes come from
   // the saved run, not a live read, so drawing it needs no connected server.
   // Like hosted's already-read bytes above, it grants no server access. Live
@@ -262,15 +268,13 @@ export function sandboxViewAdmissionRoutes(): Hono {
     try {
       const raw = await c.req.json<Record<string, unknown>>();
       sandboxViewSourceSchema.parse(raw.source);
-      const owner = await sandboxViewOwner(
+      const { ownerHash } = await sandboxViewOwner(
         c,
-        isSandboxWebRequest(c)
-          ? String(raw.projectId ?? "") || undefined
-          : undefined,
+        sandboxProjectId.optional().parse(raw.projectId),
       );
       if (servesLocalSandboxViews())
-        sandboxViews.dispose(c.req.param("admissionId"), owner);
-      else await releaseHostedSandboxView(c.req.param("admissionId"), owner);
+        sandboxViews.dispose(c.req.param("admissionId"), ownerHash);
+      else await releaseHostedSandboxView(c.req.param("admissionId"), ownerHash);
       return c.body(null, 204);
     } catch (error) {
       if (error instanceof WebRouteError) return webErrorFromRoute(c, error);

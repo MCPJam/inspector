@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PrepareSandboxViewRequest } from "@mcpjam/sdk/widget-runtime";
-const mocks = vi.hoisted(() => ({ track: vi.fn(), fetch: vi.fn(), server: vi.fn() }));
+const mocks = vi.hoisted(() => ({ track: vi.fn(), project: vi.fn(), fetch: vi.fn(), server: vi.fn() }));
 vi.mock("@/lib/analytics", () => ({ track: mocks.track }));
 vi.mock("@/lib/session-token", () => ({ authFetch: mocks.fetch }));
 vi.mock("@/lib/config", () => ({ HOSTED_MODE: false }));
-vi.mock("@/lib/apis/web/context", () => ({ buildServerRequest: mocks.server }));
+vi.mock("@/lib/apis/web/context", () => ({ buildServerRequest: mocks.server, getHostedProjectId: mocks.project, getCurrentProjectId: mocks.project }));
 import { MCPJAM_PLATFORM_SERVER_ID } from "@/shared/mcpjam-agent-widgets.js";
+import { fetchMcpAppsWidgetContent } from "../fetch-widget-content";
 import { createSandboxViewServices } from "../sandbox-view-services";
 
 const request: PrepareSandboxViewRequest = {
@@ -18,6 +19,7 @@ const prepared = {
 };
 beforeEach(() => {
   mocks.track.mockReset();
+  mocks.project.mockReset().mockReturnValue("project");
   mocks.fetch.mockReset().mockResolvedValue({ ok: true, json: async () => prepared });
   mocks.server.mockReset().mockReturnValue({ projectId: "project", serverId: "server" });
 });
@@ -42,8 +44,14 @@ describe("sandbox view API routing", () => {
     const signal = new AbortController().signal;
     await createSandboxViewServices(() => false).prepareSandboxView(request, signal);
     expect(mocks.fetch).toHaveBeenCalledWith("/api/apps/mcp-apps/view-admissions", expect.objectContaining({ method: "POST", signal }));
-    expect(JSON.parse(mocks.fetch.mock.calls[0][1].body)).toEqual(request);
+    expect(JSON.parse(mocks.fetch.mock.calls[0][1].body)).toEqual({ ...request, projectId: "project" });
     expect(mocks.server).not.toHaveBeenCalled();
+  });
+
+  it("can still open a local runtime-only app without a project", async () => {
+    mocks.project.mockReturnValue(undefined);
+    await createSandboxViewServices(() => false).prepareSandboxView(request);
+    expect(JSON.parse(mocks.fetch.mock.calls[0][1].body)).toEqual(request);
   });
 
   it("adds authorized web context and releases through the original endpoint", async () => {
@@ -73,13 +81,33 @@ describe("sandbox view API routing", () => {
     });
   });
 
-  it("uses the platform web route without resolving a synthetic saved server", async () => {
-    await createSandboxViewServices(() => false).prepareSandboxView({ ...request, source: { ...request.source, serverId: MCPJAM_PLATFORM_SERVER_ID } });
-    expect(mocks.fetch.mock.calls[0][0]).toBe("/api/web/apps/mcp-apps/view-admissions");
+  it.each([
+    ["server", "/api/apps/mcp-apps/widget-content", "/api/apps/mcp-apps/view-admissions"],
+    [MCPJAM_PLATFORM_SERVER_ID, "/api/web/mcpjam-agent/widget-content", "/api/web/apps/mcp-apps/view-admissions"],
+  ])("binds the read, preparation and release for %s to one project", async (serverId, read, prepare) => {
+    const service = createSandboxViewServices(() => false);
+    const source = { ...request.source, serverId };
+    await fetchMcpAppsWidgetContent({
+      serverId, resourceUri: source.resourceUri, toolId: source.toolCallId,
+      toolName: "show", toolInput: {}, toolOutput: {}, theme: "dark",
+      cspMode: "widget-declared", injectOpenAiCompat: false,
+    });
+    await service.prepareSandboxView({ ...request, source });
+    mocks.project.mockReturnValue("other");
+    await service.releaseSandboxView({ admissionId: prepared.admissionId });
+    expect(mocks.fetch.mock.calls.map(([url]) => url)).toEqual([read, prepare, prepare + "/admission"]);
+    for (const [, init] of mocks.fetch.mock.calls)
+      expect(JSON.parse(init.body).projectId).toBe("project");
     expect(mocks.server).not.toHaveBeenCalled();
   });
 
-  it("accepts only the admission-bound isolated localhost origin", async () => {
+  it("accepts a stable localhost origin for a replay without a receipt", async () => {
+    const result = { ...prepared, proxyUrl: "http://0123456789abcdef.localhost:64001/admitted" };
+    mocks.fetch.mockResolvedValue({ ok: true, json: async () => result });
+    await expect(createSandboxViewServices(() => false).prepareSandboxView(request)).resolves.toEqual(result);
+  });
+
+  it("accepts an older admission-bound localhost origin", async () => {
     const admissionId = "f25fbd38-3b88-4602-b52c-845cad7677d0";
     const result = { ...prepared, admissionId, proxyUrl: `http://${admissionId}.localhost:64001/admitted` };
     mocks.fetch.mockResolvedValue({ ok: true, json: async () => result });

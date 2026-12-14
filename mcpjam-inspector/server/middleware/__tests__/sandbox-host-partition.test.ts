@@ -84,9 +84,7 @@ describe("sandbox host", () => {
   });
 });
 
-describe("per-server view host", () => {
-  // `<label>.<sandbox host>` is minted per MCP server so one server's views
-  // get their own origin — cookie and storage isolation between apps.
+describe("App sandbox hosts", () => {
   const LABEL_HOST = `0123456789abcdef.${SANDBOX_HOST}`;
   let app: Hono;
 
@@ -96,8 +94,8 @@ describe("per-server view host", () => {
   });
   afterAll(() => vi.unstubAllEnvs());
 
-  it("serves the sandbox proxy", async () => {
-    expect(await status(app, PROXY_PATH, LABEL_HOST)).toBe(200);
+  it("keeps the retired sandbox host partitioned", async () => {
+    expect(await status(app, PROXY_PATH, LABEL_HOST)).toBe(404);
   });
 
   it("does not serve /health", async () => {
