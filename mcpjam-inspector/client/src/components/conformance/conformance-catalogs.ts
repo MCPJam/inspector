@@ -121,18 +121,7 @@ export function oauthCatalog() {
     id,
     title: CONFORMANCE_CHECK_METADATA[id].title,
     description: CONFORMANCE_CHECK_METADATA[id].summary,
-    alwaysUnscored: CONFORMANCE_CHECK_METADATA[id].alwaysUnscored,
   }));
-}
-
-/** The OAuth checks a user can count toward the score. */
-export const OAUTH_SCORABLE_CATALOG = oauthCatalog().filter(
-  (entry) => !entry.alwaysUnscored,
-);
-
-/** The OAuth checks that run with the flow and never count. */
-export function oauthUnscoredCatalog() {
-  return oauthCatalog().filter((entry) => entry.alwaysUnscored);
 }
 
 /** A saved run does not record its pin, so its protocol list is the "auto" one. */

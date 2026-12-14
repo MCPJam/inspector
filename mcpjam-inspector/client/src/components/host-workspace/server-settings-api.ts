@@ -1,3 +1,4 @@
+import { announceReplacement } from "./app-replacement";
 import type { FetchWidgetContentResponse } from "@mcpjam/widget-react";
 import { PLUGIN_APP_REPLY_MAX_BYTES } from "@/shared/plugin-app-ui-limits";
 import { z } from "zod";
@@ -99,14 +100,20 @@ export function createServerSettingsApi(
         ),
       ).settings !== null,
     open: async (signal: AbortSignal) => {
-      const opened = accepted(
-        await post(
-          "open",
-          { ...owner, hostId: scope.hostId, serverId },
-          signal,
-        ),
-      );
-      const instanceToken = z.string().min(1).parse(opened.instanceToken);
+      const openControl = async (active: AbortSignal) => {
+        const value = accepted(
+          await post("open", { ...owner, hostId: scope.hostId, serverId }, active),
+        );
+        const instanceToken = z.string().min(1).parse(value.instanceToken);
+        announceReplacement(value.replacedInstanceId);
+        return {
+          instanceToken,
+          instanceId: value.instanceId,
+          generation: value.generation,
+        };
+      };
+      const opened = await openControl(signal);
+      const { instanceToken } = opened;
       const instanceId =
         typeof opened.instanceId === "string" ? opened.instanceId : undefined;
       const generation =
@@ -232,6 +239,9 @@ export function createServerSettingsApi(
         return {
           controller,
           actions,
+          instanceId,
+          isCurrent: async (active: AbortSignal) =>
+            (await openControl(active)).instanceToken === instanceToken,
           openApp: async (name: string, active: AbortSignal) => {
             const openedApp = accepted(
               await post(

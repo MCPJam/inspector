@@ -9,7 +9,6 @@ import {
 } from "../ConformanceCheckPicker";
 import {
   OAUTH_ADVICE_CATALOG,
-  OAUTH_SCORABLE_CATALOG,
   TASKS_ADVICE_CATALOG,
   oauthCatalog,
   protocolAdviceCatalog,
@@ -258,24 +257,13 @@ describe("runnableSelection", () => {
   });
 });
 
-describe("OAuth checks that do not count", () => {
-  const ids = OAUTH_SCORABLE_CATALOG.map((entry) => entry.id);
+describe("OAuth check scoring", () => {
+  const ids = oauthCatalog().map((entry) => entry.id);
 
-  it("does not enable OAuth when asked to score an always-unscored check", () => {
-    const selection = { oauth: false };
-    expect(withOAuthStep(selection, "oauth_as_endpoints_https", true)).toBe(
-      selection,
-    );
-  });
-
-  it.each([
-    "oauth_authorization_response_single_code",
-    "oauth_authorization_response_single_state",
-    "oauth_token_response_no_store",
-  ])("cannot make always-unscored %s count toward the score", (pendingId) => {
-    expect(withOAuthStep({ oauth: false }, pendingId, true)).toEqual({ oauth: false });
-    expect(oauthCatalog().some((entry) => entry.id === pendingId)).toBe(true);
-    expect(ids).not.toContain(pendingId);
+  it.each(ids)("can score %s on its own", (id) => {
+    const next = withOAuthStep({ oauth: false }, id, true);
+    expect(next.oauth).toBe(true);
+    expect(next.oauthUnscored).toEqual(ids.filter((other) => other !== id));
   });
 
   it("records an unchecked OAuth check as unscored, and the flow still runs", () => {
@@ -288,14 +276,6 @@ describe("OAuth checks that do not count", () => {
     let selection = {};
     for (const id of ids) selection = withOAuthStep(selection, id, false);
     expect(selection).toEqual({ oauth: false });
-  });
-
-  it("turns the flow on with only the checked one counting", () => {
-    const next = withOAuthStep({ oauth: false }, ids[1]!, true);
-    expect(next.oauth).toBe(true);
-    expect(next.oauthUnscored).toHaveLength(ids.length - 1);
-    expect(next.oauthUnscored).not.toContain(ids[1]);
-    expect(next.oauthUnscored).not.toContain("oauth_as_endpoints_https");
   });
 
   it("puts every check back with the suite's box", () => {

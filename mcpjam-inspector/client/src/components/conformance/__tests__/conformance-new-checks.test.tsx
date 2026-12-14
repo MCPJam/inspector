@@ -31,10 +31,9 @@ import {
 } from "../ConformanceCheckPicker";
 import { SuiteReportCases } from "../ConformanceSavedChecks";
 import {
-  OAUTH_SCORABLE_CATALOG,
+  OAUTH_ADVICE_CATALOG,
   appsCatalog,
   oauthCatalog,
-  oauthUnscoredCatalog,
   protocolCatalog,
   shownTasksCatalog,
   suiteCatalog,
@@ -64,13 +63,13 @@ describe("catalogs", () => {
     expect(ids(appsCatalog())).toContain(APPS);
     expect(ids(shownTasksCatalog(false))).toContain(TASKS);
     expect(ids(oauthCatalog())).toContain(OAUTH);
-    expect(ids(oauthUnscoredCatalog())).toContain(OAUTH);
     expect(ids(suiteCatalog("oauth"))).toContain(OAUTH);
     expect(ids(suiteCatalog("tasks"))).toContain(TASKS);
   });
 
-  it("never offers the iss OAuth check as one that counts toward the score", () => {
-    expect(ids(OAUTH_SCORABLE_CATALOG)).not.toContain(OAUTH);
+  it("keeps the optional iss tip separate from the required metadata check", () => {
+    expect(ids(OAUTH_ADVICE_CATALOG)).toEqual(["readiness-oauth-iss-advertised"]);
+    expect(ids(oauthCatalog())).not.toContain("readiness-oauth-iss-advertised");
   });
 });
 

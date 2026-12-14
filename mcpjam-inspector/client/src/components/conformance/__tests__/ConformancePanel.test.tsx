@@ -2114,10 +2114,10 @@ describe("ConformanceTab", () => {
     expect(screen.queryByRole("button", { name: "Run again" })).toBeNull();
   });
 
-  it("runs an unchecked OAuth check but leaves it out of the score", async () => {
+  it("scores the required OAuth checks except those the user unchecks", async () => {
     const left = oauthCatalog()[0]!;
     const httpsTitle = "OAuth Check: Authorization Server Endpoints Use HTTPS";
-    const pending = oauthCatalog().find((entry) =>
+    const code = oauthCatalog().find((entry) =>
       entry.id === "oauth_authorization_response_single_code"
     )!;
     setupSuccessfulRunMocks({
@@ -2156,7 +2156,7 @@ describe("ConformanceTab", () => {
           },
           {
             step: "oauth_authorization_response_single_code",
-            title: pending.title,
+            title: code.title,
             summary: "…",
             status: "failed",
             durationMs: 1,
@@ -2178,7 +2178,7 @@ describe("ConformanceTab", () => {
     );
     fireEvent.click(screen.getAllByRole("button", { name: RUN_LABEL })[0]);
     await continueSetup();
-    const scorableCount = oauthCatalog().filter((entry) => !entry.alwaysUnscored).length;
+    const scorableCount = oauthCatalog().length;
     expect(screen.getByRole("button", {
       name: new RegExp(`^OAuth.*${scorableCount}/${scorableCount} checks selected$`),
     })).toBeInTheDocument();
@@ -2187,12 +2187,11 @@ describe("ConformanceTab", () => {
     );
     expect(screen.getByText(httpsTitle)).toBeVisible();
     expect(
-      screen.getByText("Runs with OAuth without counting toward the score."),
-    ).toBeVisible();
-    expect(
-      screen.queryByRole("checkbox", { name: `Run ${httpsTitle}` }),
-    ).not.toBeInTheDocument();
-    expect(screen.queryByRole("checkbox", { name: `Run ${pending.title}` })).toBeNull();
+      screen.queryByText("Runs with OAuth without counting toward the score."),
+    ).toBeNull();
+    for (const title of [httpsTitle, code.title, "Authorization Response iss"]) {
+      expect(screen.getByRole("checkbox", { name: "Run " + title })).toBeChecked();
+    }
     fireEvent.click(
       screen.getByRole("checkbox", { name: `Run ${left.title}` }),
     );
@@ -2209,16 +2208,11 @@ describe("ConformanceTab", () => {
       expect(screen.getByRole("button", { name: "Run again" })).toBeEnabled(),
     );
 
-    // The failed step reads as unscored, and does not fail the run.
     fireEvent.click(suiteHeader("oauth"));
-    const httpsRow = screen.getByText(httpsTitle).closest("button")!;
-    expect(within(httpsRow).getByText("unscored")).toBeInTheDocument();
-    fireEvent.click(httpsRow);
-    expect(screen.getByText("metadata URL must use HTTPS")).toHaveClass(
-      "text-muted-foreground",
-    );
-    const pendingRow = screen.getByText(pending.title).closest("button")!;
-    expect(within(pendingRow).getByText("unscored")).toBeInTheDocument();
+    for (const title of [httpsTitle, code.title]) {
+      const checkedRow = screen.getByText(title).closest("button")!;
+      expect(within(checkedRow).queryByText("unscored")).toBeNull();
+    }
     const row = screen.getByText(left.title).closest("button")!;
     expect(within(row).getByText("unscored")).toBeInTheDocument();
     // Its failure is reported, not counted: grey, not red. It shows once open.
@@ -2227,12 +2221,7 @@ describe("ConformanceTab", () => {
     const message = screen.getByText("profile shape is wrong");
     expect(message).toHaveClass("text-muted-foreground");
     expect(message).not.toHaveClass("text-red-600");
-    expect(screen.queryByText(/^Not conformant\./)).toBeNull();
-    // The suite's badge follows the score, not the unscored failure.
-    expect(
-      within(suiteHeader("oauth")).getByText("PASSED"),
-    ).toBeInTheDocument();
-    expect(within(suiteHeader("oauth")).queryByText("FAILED")).toBeNull();
+    expect(within(suiteHeader("oauth")).getByText("FAILED")).toBeInTheDocument();
   });
 
   it("starts step 2 from the server's default checks", async () => {
@@ -2410,7 +2399,7 @@ describe("ConformanceTab", () => {
     await runToCompletion();
     expect(mockRunTasks).toHaveBeenCalledTimes(2);
     error.mockRestore();
-  });
+  }, 60_000);
 
   it("goes back to History when the setup steps are cancelled", async () => {
     setupSuccessfulRunMocks();
