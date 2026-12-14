@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState } from "react";
+import * as React from "react";
 import { ChevronDown } from "lucide-react";
 import { useQuery } from "convex/react";
 import { makeFunctionReference } from "convex/server";
@@ -100,11 +100,11 @@ function SwarmSessionGroupSection({
     groupUnit,
     goal?.name?.trim() || goal?.goal.trim(),
   );
-  const titleId = useId();
-  const metadataId = useId();
-  const [titleOverflows, setTitleOverflows] = useState(false);
-  const [open, setOpen] = useState(defaultOpen || holdsSelection);
-  const observeTitle = useCallback((title: HTMLSpanElement | null) => {
+  const titleId = React.useId();
+  const metadataId = React.useId();
+  const [titleOverflows, setTitleOverflows] = React.useState(false);
+  const [open, setOpen] = React.useState(defaultOpen || holdsSelection);
+  const observeTitle = React.useCallback((title: HTMLSpanElement | null) => {
     if (!title) return;
     const measure = () =>
       setTitleOverflows(title.scrollHeight > title.clientHeight);
@@ -117,7 +117,7 @@ function SwarmSessionGroupSection({
   // A deep-linked session can live in any group, and its row may only arrive
   // with a later page — open the group that holds the selection whenever that
   // becomes true, so the list never hides the session the detail pane shows.
-  useEffect(() => {
+  React.useEffect(() => {
     if (holdsSelection) setOpen(true);
   }, [holdsSelection]);
 
