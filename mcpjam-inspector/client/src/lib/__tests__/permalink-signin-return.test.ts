@@ -111,13 +111,16 @@ describe("what it refuses", () => {
 });
 
 describe("permalinkSignInOptions", () => {
-  it("carries a nonce under the state key for a real page", () => {
-    window.history.replaceState({}, "", `/servers/s1?project=${PROJECT}`);
+  it.each([
+    `/servers/s1?project=${PROJECT}`,
+    "/organizations/org_1/billing?autoReloadPayment=attempt1",
+  ])("preserves %s through the sign-in state nonce", (path) => {
+    window.history.replaceState({}, "", path);
     const options = permalinkSignInOptions();
     const nonce = options.state?.[PERMALINK_SIGN_IN_STATE_KEY];
     expect(nonce).toBeTruthy();
     expect(takePermalinkSignInReturn(nonce, window.location.origin)).toBe(
-      `/servers/s1?project=${PROJECT}`,
+      path,
     );
   });
 

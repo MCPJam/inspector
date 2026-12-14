@@ -1,5 +1,7 @@
 import type { BillingInterval } from "@/hooks/useOrganizationBilling";
 
+export const AUTO_RELOAD_PAYMENT_PARAM = "autoReloadPayment";
+
 export type CheckoutPlanTier = "pro" | "team";
 
 export interface CheckoutIntent {

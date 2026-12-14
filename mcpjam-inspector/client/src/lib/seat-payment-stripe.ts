@@ -24,6 +24,9 @@ type StripeClient = {
   confirmCardPayment: (
     clientSecret: string,
   ) => Promise<StripeConfirmCardPaymentResult>;
+  handleNextAction?: (input: {
+    clientSecret: string;
+  }) => Promise<StripeConfirmCardPaymentResult>;
 };
 
 declare global {

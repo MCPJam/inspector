@@ -34,10 +34,10 @@ export function useAuthExitCleanup(cleanup: AuthExitCleanup): void {
  * before the session is cleared. Sign-out proceeds whether it returns, throws
  * or rejects: a failed cleanup must not leave the user signed in.
  */
-export function useSignOut() {
+export function useSignOut({ returnToCurrentPage = false } = {}) {
   const { signOut, getAccessToken } = useAuth();
 
-  const signOutOfWorkOs = () => {
+  const signOutOfWorkOs = (destination: string) => {
     const returnTo = window.location.origin;
     // Keep our branded screen visible while WorkOS clears its cookies.
     // Bound the request so a failed or missing token cannot strand this tab.
@@ -54,11 +54,11 @@ export function useSignOut() {
       })
       .finally(() => {
         clearTimeout(timeout);
-        window.location.assign(returnTo);
+        window.location.assign(destination);
       });
   };
 
-  const finishSignOut = () => {
+  const finishSignOut = (destination: string) => {
     // Before `signOut()`, never after: authkit's refresh timer can fire on the
     // next tick, and an unlatched failure would redirect this tab to the login
     // page on top of the logout navigation below. See `sign-out-latch`.
@@ -70,11 +70,16 @@ export function useSignOut() {
     // Revoke the session server-side with the token about to be discarded,
     // so it stops working everywhere now rather than when it expires. Bounded
     // and never rejects; see `revoke-session`.
-    const leave = () => signOutOfWorkOs();
+    const leave = () => signOutOfWorkOs(destination);
     void startSessionRevocation(getAccessToken).then(leave, leave);
   };
 
   return () => {
+    // WorkOS only allows registered logout redirects. This tab can return to
+    // the current deep link after WorkOS clears the session.
+    const destination = returnToCurrentPage
+      ? window.location.href
+      : window.location.origin;
     showSignOutScreen();
 
     let cleanupResult: void | Promise<void>;
@@ -83,7 +88,7 @@ export function useSignOut() {
     } catch (error) {
       // Cleanup is best effort; signing out matters more than its failure.
       console.debug("[sign-out] cleanup before sign-out failed", error);
-      finishSignOut();
+      finishSignOut(destination);
       return;
     }
 
@@ -96,10 +101,10 @@ export function useSignOut() {
         .catch((error: unknown) => {
           console.debug("[sign-out] cleanup before sign-out failed", error);
         })
-        .finally(finishSignOut);
+        .finally(() => finishSignOut(destination));
       return;
     }
 
-    finishSignOut();
+    finishSignOut(destination);
   };
 }

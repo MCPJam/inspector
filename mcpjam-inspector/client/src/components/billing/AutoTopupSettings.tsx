@@ -169,6 +169,12 @@ export function AutoTopupSettings({
         <p className="text-sm">
           {view.paymentIssue === "payment_failed"
             ? "The card payment failed. Review your card and authorize again."
+            : view.paymentIssue === "authentication_required"
+              ? "Open organization Billing to check this refill payment."
+            : view.paymentIssue === "authentication_expired"
+              ? "The payment confirmation window expired. Authorize auto-reload again to resume."
+            : view.paymentIssue === "authentication_failed"
+              ? "The payment did not complete. Review your card and authorize auto-reload again."
             : view.paymentIssue === "balance_still_low"
               ? "The refill settled existing debt and the balance is still low. Review usage before authorizing again."
               : "Contact support to review the payment. Pending payments are not retried from this screen."}

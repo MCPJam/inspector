@@ -28,6 +28,7 @@ export interface AutoTopupView {
     | "payment_pending"
     | "needs_attention";
   paymentIssue: string | null;
+  paymentRecoveryAvailable?: boolean;
   card: { brand: string; last4: string } | null;
   monthlySpend: { month: string; chargedCents: number; reservedCents: number };
 }
