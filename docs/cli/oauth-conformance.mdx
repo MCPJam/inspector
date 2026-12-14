@@ -301,7 +301,7 @@ Each run reports an `outcome` (`passed`, `failed`, `incomplete`, or `not-applica
 | `not-applicable` | `0` | The server requires no authorization (anonymous `200` with no Protected Resource Metadata) |
 | `failed` | `1` | One or more required steps or scored checks failed |
 | — | `2` | CLI usage or configuration error |
-| `incomplete` | `3` | Nothing failed, but an applicable step or check could not run (`skipReason: "could-not-run"`) — e.g. a configured check skipped because an earlier step failed or prerequisites were missing. `incompleteReason` explains what to change |
+| `incomplete` | `3` | Nothing failed, but an applicable step or check could not run (`skipReason: "could-not-run"`), e.g. missing prerequisites. (If any required step or scored check failed, `outcome` is `failed` with exit code `1` instead.) `incompleteReason` explains what to change |
 
 For `oauth conformance-suite`, exit code `1` takes precedence over `3` if flows have mixed failures and incomplete outcomes.
 

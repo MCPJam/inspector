@@ -166,16 +166,19 @@ const result = await test.run();
 
 ## Suite
 
+`OAuthConformanceSuite` takes `OAuthConformanceSuiteConfig`: `serverUrl`, optional `name`, optional `defaults` (any `OAuthConformanceConfig` property except `serverUrl`, including `oauthConformanceChecks` — still `false` by default — and `insufficientScopeProbe`), and `flows` (each entry accepts any `OAuthConformanceConfig` property except `serverUrl` to override `defaults`, plus an optional `label`).
+
 ```typescript
 const suite = new OAuthConformanceSuite({
   name: "My Server",
   serverUrl: "https://your-server.com/mcp",
   defaults: {
     auth: { mode: "headless" },
+    oauthConformanceChecks: true,
     verification: { listTools: true },
   },
   flows: [
-    { protocolVersion: "2025-11-25", registrationStrategy: "cimd" },
+    { protocolVersion: "2026-07-28", registrationStrategy: "cimd" },
     { protocolVersion: "2025-11-25", registrationStrategy: "dcr" },
   ],
 });
@@ -185,7 +188,7 @@ const result = await suite.run();
 console.log(result.passed);   // true
 console.log(result.summary);  // "All 2 flows passed for ..."
 for (const flow of result.results) {
-  console.log(`${flow.passed ? "PASS" : "FAIL"} ${flow.label}`);
+  console.log(`${flow.outcome.toUpperCase()} ${flow.label}`);
 }
 ```
 
@@ -198,7 +201,7 @@ for (const flow of result.results) {
 | Property | Type | Description |
 |----------|------|-------------|
 | `passed` | `boolean` | `true` only when `outcome` is `"passed"` |
-| `outcome` | `"passed" \| "failed" \| "incomplete" \| "not-applicable"` | Run verdict (`"incomplete"` when an applicable step could not run; `"not-applicable"` when the server requires no authorization) |
+| `outcome` | `"passed" \| "failed" \| "incomplete" \| "not-applicable"` | Run verdict (`"failed"` takes precedence over `"incomplete"` whenever any required step or scored check failed; `"incomplete"` when nothing failed but an applicable step could not run; `"not-applicable"` when the server requires no authorization) |
 | `incompleteReason` | `string \| undefined` | Present when `outcome` is `"incomplete"`: which steps did not run and what to change |
 | `protocolVersion` | `string` | Protocol version tested |
 | `registrationStrategy` | `string` | Registration strategy tested |
