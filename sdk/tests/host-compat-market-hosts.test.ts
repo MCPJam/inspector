@@ -9,8 +9,8 @@ import {
   type HostCompatToolsInput,
 } from "../src/host-compat/index";
 import {
+  HOST_TEMPLATE_IDS,
   seedHostTemplate,
-  type HostTemplateId,
 } from "../src/host-config/templates/seed-host-template";
 
 const toolsWith = (
@@ -132,6 +132,10 @@ describe("buildMarketHostProfiles", () => {
       "2025-11-25",
       "2026-07-28",
     ]);
+    expect(profileFor("github-copilot")?.supportedProtocolVersions).toEqual([
+      "2025-11-25",
+      "2026-07-28",
+    ]);
     // MCPJam is the one template that deliberately advertises nothing: it is
     // the inspector itself rather than an emulated third-party client, so it
     // stays able to speak every revision (and its protocol check is skipped).
@@ -145,7 +149,9 @@ describe("buildMarketHostProfiles", () => {
     // with no version list of its own, so the catalog's version is what the
     // probe observed.
     for (const profile of buildMarketHostProfiles()) {
-      const seeded = seedHostTemplate(profile.id as HostTemplateId);
+      const templateId = HOST_TEMPLATE_IDS.find((id) => id === profile.id);
+      if (!templateId) continue;
+      const seeded = seedHostTemplate(templateId);
       const initialize = seeded.mcpProfile?.initialize as
         | { supportedProtocolVersions?: string[] }
         | undefined;
