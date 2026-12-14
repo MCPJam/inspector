@@ -45,6 +45,9 @@ vi.mock("../ConformanceCheckPicker", () => ({
           >
             Toggle prompt check
           </button>
+          <output aria-label={`${id} input`}>
+            {props.checkInputStatus?.("protocol", id) ?? "none"}
+          </output>
           {props.renderCheckExtra?.(
             "protocol",
             id,
@@ -68,19 +71,34 @@ vi.mock("@/lib/apis/mcp-prompts-api", () => ({
     .mockResolvedValue([{ name: "hello-prompt" }]),
 }));
 
-function Editor({ stdio = false }: { stdio?: boolean }) {
+function Editor({
+  stdio = false,
+  noPick = false,
+  capabilities,
+}: {
+  stdio?: boolean;
+  /** Start with no prompt picked. */
+  noPick?: boolean;
+  /** The capabilities the connected server declared. */
+  capabilities?: Record<string, unknown>;
+}) {
   const [server, setServer] = useState(() =>
     createConnectedServer({
       name: "server",
       config: stdio
         ? createServerConfig()
         : createHttpServerConfig("http://localhost:8787/mcp"),
+      ...(capabilities
+        ? { initializationInfo: { serverCapabilities: capabilities } as never }
+        : {}),
     }),
   );
   const [selection, setSelection] = useState<ConformanceSelection>({});
-  const [probes, setProbes] = useState<ConformanceProbes>({
-    promptOverrides: { [URI_CHECK]: { promptName: "hello-prompt" } },
-  });
+  const [probes, setProbes] = useState<ConformanceProbes>(
+    noPick
+      ? {}
+      : { promptOverrides: { [URI_CHECK]: { promptName: "hello-prompt" } } },
+  );
   const [valid, setValid] = useState(true);
 
   return (
@@ -165,4 +183,18 @@ it("shows no prompt picker for a stdio server, where the Protocol suite never ru
 
   const row = within(screen.getByRole("region", { name: URI_CHECK }));
   expect(row.queryByRole("combobox", { name: "Prompt" })).toBeNull();
+});
+
+it.each([
+  { case: "the server has prompts", capabilities: { prompts: {} }, status: "missing" },
+  { case: "it is not known yet whether the server has prompts", capabilities: undefined, status: "missing" },
+  { case: "the server has no prompts", capabilities: { tools: {} }, status: "missing" },
+])("needs a prompt picked when $case", ({ capabilities, status }) => {
+  render(<Editor noPick capabilities={capabilities} />);
+  expect(screen.getByRole("status", { name: `${URI_CHECK} input` })).toHaveTextContent(status);
+});
+
+it("needs no prompt once one is picked", () => {
+  render(<Editor capabilities={{ prompts: {} }} />);
+  expect(screen.getByRole("status", { name: `${URI_CHECK} input` })).toHaveTextContent("none");
 });

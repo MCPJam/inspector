@@ -131,9 +131,11 @@ const mcpOptions = {
  * Not carried: `signal` and `fetchFn` can't cross a process boundary;
  * `__suppressTelemetry` is set by hosts that count the run themselves;
  * `loggingCapabilityProbe`, `streamNotificationsProbe`, `serverRequestsProbe`,
- * `inputRequestKeysProbe`, `absentParamHeaderProbe`,
- * `missingNameHeaderErrorCodeProbe`, `missingNameHeaderStatusProbe`, and
- * `paramHeaderMismatchRejectedProbe` are Inspector inputs.
+ * `inputRequestKeysProbe`, `inputRequestKindsProbe`,
+ * `progressTokenFromActiveRequestProbe`, `progressOnlyWhileInProgressProbe`,
+ * `absentParamHeaderProbe`, `missingNameHeaderErrorCodeProbe`,
+ * `missingNameHeaderStatusProbe`, and `paramHeaderMismatchRejectedProbe` are
+ * Inspector inputs.
  */
 type JsOnly =
   | "signal"
@@ -143,6 +145,9 @@ type JsOnly =
   | "streamNotificationsProbe"
   | "serverRequestsProbe"
   | "inputRequestKeysProbe"
+  | "inputRequestKindsProbe"
+  | "progressTokenFromActiveRequestProbe"
+  | "progressOnlyWhileInProgressProbe"
   | "absentParamHeaderProbe"
   | "missingNameHeaderErrorCodeProbe"
   | "missingNameHeaderStatusProbe"

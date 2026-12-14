@@ -50,10 +50,12 @@ export {
   PARAM_HEADER_MISMATCH_REJECTED_CHECK,
   PROBE_CHECKS,
   PROBE_KEYS,
+  OWN_INPUT_PROBES,
   SERVER_REQUESTS_CHECK,
   STREAM_NOTIFICATIONS_CHECK,
   TASK_ANSWERS_CHECK,
-  logLevelOverrideApplies,
+  checkToolProbe,
+  pickCheckTool,
   probeInputStatus,
   promptSelectionInputStatus,
   probeKeyFor,
@@ -74,15 +76,21 @@ export type {
 
 const STORAGE_PREFIX = "mcpjam.conformance.probes.v1:";
 
-function isProbe(
-  value: unknown,
-  allowEmptyTool = false,
-): value is ConformanceProbe {
+/** A pick with an empty tool name, which older builds saved for "Not set". */
+function isBlankPick(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.toolName === "string" &&
+    value.toolName.trim() === ""
+  );
+}
+
+function isProbe(value: unknown): value is ConformanceProbe {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const probe = value as { toolName?: unknown; arguments?: unknown };
   return (
     typeof probe.toolName === "string" &&
-    (allowEmptyTool || probe.toolName.trim() !== "") &&
+    probe.toolName.trim() !== "" &&
     (probe.arguments === undefined ||
       (typeof probe.arguments === "object" &&
         probe.arguments !== null &&
@@ -126,16 +134,18 @@ export function readStoredProbes(serverName: string): ConformanceProbes {
     const tasksOverrides: NonNullable<ConformanceProbes["tasksOverrides"]> = {};
     if (isRecord(parsed.tasksOverrides))
       for (const [id, value] of Object.entries(parsed.tasksOverrides)) {
-        if (isTasksToolCheck(id) && isProbe(value, true))
+        if (isTasksToolCheck(id) && isProbe(value))
           tasksOverrides[id] = withOwnExtras(value, "tasksProbe");
       }
-    const logLevelOverride = isProbe(parsed.logLevelOverride, true)
+    // The advice's own tool. `null` is "Not set", and so is a blank pick an
+    // older build saved: either way the advice has no tool and must not fall
+    // back to the shared log tool.
+    const logLevelOverride = isProbe(parsed.logLevelOverride)
       ? withOwnExtras(parsed.logLevelOverride, "logProbe")
-      : undefined;
-    const loggingCapabilityProbe = isProbe(
-      parsed.loggingCapabilityProbe,
-      true,
-    )
+      : parsed.logLevelOverride === null || isBlankPick(parsed.logLevelOverride)
+        ? null
+        : undefined;
+    const loggingCapabilityProbe = isProbe(parsed.loggingCapabilityProbe)
       ? withOwnExtras(parsed.loggingCapabilityProbe, "loggingCapabilityProbe")
       : undefined;
     return {
@@ -146,7 +156,7 @@ export function readStoredProbes(serverName: string): ConformanceProbes {
         }),
       ),
       ...(Object.keys(tasksOverrides).length ? { tasksOverrides } : {}),
-      ...(logLevelOverride ? { logLevelOverride } : {}),
+      ...(logLevelOverride !== undefined ? { logLevelOverride } : {}),
       ...(loggingCapabilityProbe ? { loggingCapabilityProbe } : {}),
     } as ConformanceProbes;
   } catch {
