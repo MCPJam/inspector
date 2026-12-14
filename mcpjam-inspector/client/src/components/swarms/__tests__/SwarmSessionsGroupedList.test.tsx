@@ -279,8 +279,9 @@ describe("SwarmSessionsGroupedList", () => {
     const openTrigger = screen.getByTestId("swarm-goal-group-goal-a-trigger");
     const closedTrigger = screen.getByTestId("swarm-goal-group-goal-b-trigger");
     expect(closedTrigger).toHaveAccessibleName(/Ticket lookup/);
-    expect(openTrigger).toHaveClass("bg-muted", "py-1.5");
-    expect(closedTrigger).toHaveClass("bg-muted", "py-1.5");
+    expect(openTrigger.closest("header")).toHaveClass("bg-muted");
+    expect(closedTrigger.closest("header")).toHaveClass("bg-muted");
+    expect(screen.queryByRole("button", { name: "View full goal" })).toBeNull();
     expect(openTrigger).toHaveAttribute("data-state", "open");
     expect(closedTrigger).toHaveAttribute("data-state", "closed");
     // Paper shows through between muted bars so collapsed groups don't fuse.
@@ -289,20 +290,36 @@ describe("SwarmSessionsGroupedList", () => {
     );
   });
 
-  it("keeps a long saved name, session count, and latest activity in the heading", () => {
+  it("opens a clamped goal without toggling the group and keeps metadata below the action", async () => {
     const name = "Echo support ticket reference KB-101 and return it unchanged";
-    render(
-      <SwarmSessionsGroupedList
-        groups={[group("goal-a", name, ["s1", "s2"])]}
-        threadsById={new Map()}
-        selectedThreadId={null}
-        onSelectThread={() => {}}
-        runLabels={new Map([["goal-a", name]])}
-        groupUnit="goal"
-      />,
-    );
+    const height = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get");
+    height.mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("line-clamp-2") ? 60 : 0;
+    });
+    try {
+      render(
+        <SwarmSessionsGroupedList
+          groups={[group("goal-a", name, ["s1", "s2"])]}
+          threadsById={new Map()}
+          selectedThreadId={null}
+          onSelectThread={() => {}}
+          runLabels={new Map([["goal-a", name]])}
+          groupUnit="goal"
+        />,
+      );
+    } finally {
+      height.mockRestore();
+    }
     const trigger = screen.getByTestId("swarm-goal-group-goal-a-trigger");
     expect(trigger).toHaveAccessibleName(`${name} 2 sessions · just now`);
-    expect(within(trigger).getByText(name)).toHaveClass("whitespace-normal");
+    expect(within(trigger).getByText(name)).toHaveClass("line-clamp-2");
+    const viewGoal = screen.getByRole("button", { name: "View full goal" });
+    expect(viewGoal.nextElementSibling).toHaveTextContent("2 sessions · just now");
+    const user = userEvent.setup();
+    await user.click(viewGoal);
+    expect(screen.getByRole("dialog", { name: "Goal" })).toHaveTextContent(name);
+    expect(trigger).toHaveAttribute("data-state", "open");
+    await user.keyboard("{Escape}");
+    expect(viewGoal).toHaveFocus();
   });
 });

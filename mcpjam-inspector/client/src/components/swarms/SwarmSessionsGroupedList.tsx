@@ -1,12 +1,14 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { useQuery } from "convex/react";
 import { makeFunctionReference } from "convex/server";
+import { Button } from "@mcpjam/design-system/button";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@mcpjam/design-system/collapsible";
+import { Popover, PopoverContent, PopoverTrigger } from "@mcpjam/design-system/popover";
 import { ScrollArea } from "@mcpjam/design-system/scroll-area";
 import {
   ThreadCard,
@@ -92,7 +94,26 @@ function SwarmSessionGroupSection({
     selectedThreadId !== null &&
     group.rows.some((row) => row.id === selectedThreadId);
 
+  const label = groupLabel(
+    group,
+    runLabels,
+    groupUnit,
+    goal?.name?.trim() || goal?.goal.trim(),
+  );
+  const titleId = useId();
+  const metadataId = useId();
+  const [titleOverflows, setTitleOverflows] = useState(false);
   const [open, setOpen] = useState(defaultOpen || holdsSelection);
+  const observeTitle = useCallback((title: HTMLSpanElement | null) => {
+    if (!title) return;
+    const measure = () =>
+      setTitleOverflows(title.scrollHeight > title.clientHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(title);
+    return () => observer.disconnect();
+  }, []);
+
   // A deep-linked session can live in any group, and its row may only arrive
   // with a later page — open the group that holds the selection whenever that
   // becomes true, so the list never hides the session the detail pane shows.
@@ -106,33 +127,57 @@ function SwarmSessionGroupSection({
         className="overflow-hidden"
         data-testid={sectionTestId}
       >
-        <CollapsibleTrigger
+        <header
           className={cn(
-            "group/trigger flex w-full items-start gap-2 border-b border-transparent px-3 py-1.5 text-left transition-colors",
-            "bg-muted hover:bg-accent",
-            "data-[state=open]:border-border",
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset",
+            "relative bg-muted has-[[data-slot=collapsible-trigger]:hover]:bg-accent",
+            open && "border-b border-border",
           )}
-          data-testid={`${sectionTestId}-trigger`}
         >
-          <ChevronDown
-            aria-hidden
-            className="mt-0.5 size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[state=closed]/trigger:-rotate-90"
-          />
-          <span className="min-w-0 flex-1">
-            <span className="block whitespace-normal wrap-anywhere text-[13px] font-semibold leading-5 text-card-foreground">
-              {groupLabel(group, runLabels, groupUnit, goal?.name?.trim() || goal?.goal.trim())}
+          <CollapsibleTrigger
+            aria-labelledby={`${titleId} ${metadataId}`}
+            className="group/trigger flex w-full items-start gap-2 px-3 pt-1.5 text-left after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring/40 focus-visible:after:ring-inset"
+            data-testid={`${sectionTestId}-trigger`}
+          >
+            <ChevronDown
+              aria-hidden
+              className="mt-0.5 size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[state=closed]/trigger:-rotate-90"
+            />
+            <span
+              key={label}
+              ref={observeTitle}
+              id={titleId}
+              className="line-clamp-2 min-w-0 flex-1 wrap-anywhere text-[13px] font-semibold leading-5 text-card-foreground"
+            >
+              {label}
             </span>
-            {" "}
-            <span className="block whitespace-normal text-[10px] leading-4 text-muted-foreground">
+          </CollapsibleTrigger>
+          <div className="px-3 pb-1.5 pl-[2.125rem]">
+            {titleOverflows && (
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button type="button" variant="link" size="sm" className="relative h-7 px-0">
+                    {groupUnit === "goal" ? "View full goal" : "View full run name"}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent
+                  aria-label={groupUnit === "goal" ? "Goal" : "Run name"}
+                  align="start"
+                  sideOffset={22}
+                  className="max-h-[60dvh] w-[min(22rem,calc(100vw-2rem))] overflow-auto wrap-anywhere text-sm shadow-none"
+                >
+                  {label}
+                </PopoverContent>
+              </Popover>
+            )}
+            <p id={metadataId} className="text-[10px] leading-4 text-muted-foreground">
               <span>{sessionLabel}</span>
               {" · "}
               <time dateTime={new Date(group.latestActivityAt).toISOString()}>
                 {formatJourneyRelativeTime(group.latestActivityAt)}
               </time>
-            </span>
-          </span>
-        </CollapsibleTrigger>
+            </p>
+          </div>
+        </header>
         <CollapsibleContent
           className={cn(
             "overflow-hidden transition-[opacity] duration-200",
