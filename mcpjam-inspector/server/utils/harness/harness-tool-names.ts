@@ -1,8 +1,7 @@
 /**
  * MCP tool names on harness turns, in both directions.
  *
- * MCP allows tool names such as `cad.tray`; model providers accept only
- * `[a-zA-Z0-9_-]`. On a harness turn either the runtime or MCPJam renames them:
+ * Either the runtime or MCPJam can adapt tool names such as `cad.tray`.
  *
  *  - Claude Code's own MCP client names every tool
  *    `mcp__<server>__<tool>` with each character outside `[a-zA-Z0-9_-]`
@@ -15,7 +14,6 @@
  * widgets, evals and tool policies find it. This module owns the rename rule,
  * the names MCPJam registers, and the way back.
  */
-import { buildHostToolAliases } from "./codex-appserver/shared/tool-names.js";
 import { createToolNameAliases } from "@mcpjam/sdk";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import type { Harness } from "@mcpjam/sdk/host-config/internal";
@@ -92,25 +90,38 @@ export interface HarnessToolIdentity {
 }
 
 /**
- * Names for host-executed tools: valid for every provider, unique within the
+ * Names for host-executed tools: adapted to the selected target, unique within the
  * turn, and recorded so a call maps back to its server and tool without
  * parsing the name (the alias may be truncated or carry a `_2` suffix).
  */
 export function registerHostToolNames(
   entries: ReadonlyArray<HarnessToolIdentity & { baseName: string }>,
+  target?: Parameters<typeof createToolNameAliases>[1],
 ): {
   wireName(serverId: string, toolName: string): string;
   registry: ReadonlyMap<string, HarnessToolIdentity>;
   renames: NonNullable<EvalTraceSpan["toolRenames"]>;
 } {
-  const aliases = createToolNameAliases(entries.map((entry) => entry.baseName));
+  // Each server has its own routing prefix and collision domain. The bridge
+  // handles the prefix independently, without changing the user's name budget.
+  const names = new Map<string, string[]>();
+  for (const { serverId, toolName } of entries) {
+    const group = names.get(serverId) ?? [];
+    group.push(toolName);
+    names.set(serverId, group);
+  }
+  const aliases = new Map(
+    [...names].map(([id, tools]) => [id, createToolNameAliases(tools, target)]),
+  );
   const byIdentity = new Map<string, string>();
   const registry = new Map<string, HarnessToolIdentity>();
   const renames: NonNullable<EvalTraceSpan["toolRenames"]> = [];
   for (const { serverId, toolName, baseName } of entries) {
-    const wire = aliases.toWire(baseName);
-    const rename = aliases.renameFor(baseName);
-    if (rename) renames.push({ ...rename, originalName: toolName });
+    const rename = aliases.get(serverId)?.renameFor(toolName);
+    const wire = rename
+      ? baseName.slice(0, baseName.length - toolName.length) + rename.modelName
+      : baseName;
+    if (rename) renames.push(rename);
     byIdentity.set(identityKey(serverId, toolName), wire);
     registry.set(wire, { serverId, toolName });
   }
@@ -127,36 +138,6 @@ export function registerHostToolNames(
     registry,
     renames,
   };
-}
-
-/** Record the name MCPJam publishes, before any runtime-owned namespacing. */
-export function publishedToolRenames(
-  harness: Harness,
-  tools: Record<string, unknown>,
-  registry: ReadonlyMap<string, HarnessToolIdentity>,
-  renames: EvalTraceSpan["toolRenames"] = [],
-): EvalTraceSpan["toolRenames"] {
-  if (harness !== "codex" && harness !== "copilot-cli") return renames;
-  // Only projected MCP tools count. App aliases and built-ins share the catalog.
-  const { canonicalToAlias } = buildHostToolAliases(Object.keys(tools));
-  const byWireName = new Map(renames.map((pair) => [pair.modelName, pair]));
-  const published: NonNullable<EvalTraceSpan["toolRenames"]> = [];
-  for (const [wireName, identity] of registry) {
-    const modelName = canonicalToAlias.get(wireName);
-    if (!modelName) continue;
-    const rename = byWireName.get(wireName);
-    if (modelName === wireName) {
-      if (rename) published.push(rename);
-      continue;
-    }
-    published.push({
-      originalName: identity.toolName,
-      ...(!rename ? { registeredName: wireName } : {}),
-      modelName,
-      reasons: [...(rename?.reasons ?? []), `${harness}-prefix`],
-    });
-  }
-  return published;
 }
 
 function identityKey(serverId: string, toolName: string): string {

@@ -20,8 +20,74 @@ const usage = {
 };
 
 describe("createToolNameAliases", () => {
+  const openAI = (names: string[]) =>
+    createToolNameAliases(names, { provider: "openai" });
+
+  it.each([
+    ["google", "cart.add:now", "cart.add:now"],
+    ["google", "cart.add/read", "cart.add_read"],
+    ["anthropic", "cart.add", "cart_add"],
+    ["deepseek", "cart.add", "cart_add"],
+    ["bedrock", "cart.add", "cart_add"],
+    ["azure", "cart.add", "cart_add"],
+    ["openrouter", "cart.add", "cart.add"],
+    ["local", "cart.add", "cart.add"],
+    [undefined, "cart.add", "cart.add"],
+  ] as const)(
+    "respects the %s rules for %s",
+    (provider, original, expected) => {
+      const aliases = createToolNameAliases([original], { provider });
+      expect(aliases.toWire(original)).toBe(expected);
+      expect(aliases.fromWire(expected)).toBe(original);
+      expect(Boolean(aliases.renameFor(original))).toBe(expected !== original);
+    }
+  );
+
+  it.each([
+    ["anthropic", 128],
+    ["google", 128],
+    ["deepseek", 128],
+    ["openai", 64],
+    ["bedrock", 64],
+    ["azure", 64],
+  ] as const)(
+    "honors %s's own limit and reserves collision suffixes",
+    (provider, limit) => {
+      const valid = "x".repeat(limit);
+      const long = valid + "x";
+      const aliases = createToolNameAliases([long, valid], { provider });
+      expect(aliases.toWire(valid)).toBe(valid);
+      expect(aliases.toWire(long)).toBe(valid.slice(2) + "_2");
+      expect(aliases.renameFor(long)?.reasons).toContain("length-" + limit);
+    }
+  );
+
+  it("attributes harness character and provider length limits independently", () => {
+    const long = "a".repeat(129);
+    const dotted = "cart." + long;
+    const aliases = createToolNameAliases([long, dotted], {
+      provider: "google",
+      harness: "claude-code",
+    });
+    expect(aliases.renameFor(long)?.reasons).toEqual([
+      "length-128",
+      "rule-google",
+    ]);
+    expect(aliases.renameFor(dotted)?.reasons).toEqual([
+      "dots",
+      "length-128",
+      "rule-claude-code",
+      "rule-google",
+    ]);
+  });
+
+  it("does not apply a guessed limit to unknown providers", () => {
+    const name = "cart." + "x".repeat(200);
+    expect(createToolNameAliases([name]).toWire(name)).toBe(name);
+  });
+
   it("keeps safe names and aliases the rest without collisions", () => {
-    const aliases = createToolNameAliases(["cart_add", "cart.add", "cart/add"]);
+    const aliases = openAI(["cart_add", "cart.add", "cart/add"]);
     expect(aliases.toWire("cart_add")).toBe("cart_add");
     expect(aliases.toWire("cart.add")).toBe("cart_add_2");
     expect(aliases.toWire("cart/add")).toBe("cart_add_3");
@@ -31,22 +97,22 @@ describe("createToolNameAliases", () => {
   });
 
   it("assigns the same aliases whatever order the tools arrive in", () => {
-    const a = createToolNameAliases(["x.y", "x/y"]);
-    const b = createToolNameAliases(["x/y", "x.y"]);
+    const a = openAI(["x.y", "x/y"]);
+    const b = openAI(["x/y", "x.y"]);
     expect(a.toWire("x.y")).toBe(b.toWire("x.y"));
     expect(a.toWire("x/y")).toBe(b.toWire("x/y"));
   });
 
   it("keeps an alias within 64 characters when it needs a suffix", () => {
     const long = "a".repeat(70);
-    const aliases = createToolNameAliases(["a".repeat(64), `${long}.b`]);
+    const aliases = openAI(["a".repeat(64), `${long}.b`]);
     const alias = aliases.toWire(`${long}.b`);
     expect(alias).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
     expect(alias).not.toBe("a".repeat(64));
   });
 
   it("sanitizes a name outside the tool set, such as an old call in history", () => {
-    expect(createToolNameAliases([]).toWire("gone.tool")).toBe("gone_tool");
+    expect(openAI([]).toWire("gone.tool")).toBe("gone_tool");
   });
 });
 
@@ -110,7 +176,12 @@ describe("withProviderSafeToolNames", () => {
       },
     });
 
-    const result = await withProviderSafeToolNames(inner).doGenerate({
+    const result = await withProviderSafeToolNames(
+      inner,
+      undefined,
+      undefined,
+      { provider: "openai" }
+    ).doGenerate({
       prompt,
       tools: [fn("cart.add"), fn("cart_add")],
       toolChoice: { type: "tool", toolName: "cart.add" },
@@ -148,7 +219,12 @@ describe("withProviderSafeToolNames", () => {
       }),
     });
 
-    const { stream } = await withProviderSafeToolNames(inner).doStream({
+    const { stream } = await withProviderSafeToolNames(
+      inner,
+      undefined,
+      undefined,
+      { provider: "openai" }
+    ).doStream({
       prompt,
       tools: [fn("cart.add")],
     });
@@ -173,15 +249,45 @@ describe("withProviderSafeToolNames", () => {
       }),
     });
     const shown = ["cart.add", "cart/add", long, "app_c8237b33"];
-    await withProviderSafeToolNames(inner, () => shown, onRenames).doGenerate({
+    await withProviderSafeToolNames(inner, () => shown, onRenames, {
+      provider: "openai",
+    }).doGenerate({
       prompt: [],
       tools: [...shown, "cart_add", "hidden.tool"].map(fn),
     });
     expect(onRenames).toHaveBeenCalledExactlyOnceWith([
-      { originalName: "cart.add", modelName: "cart_add_2", reasons: ["dots", "collision"] },
-      { originalName: "cart/add", modelName: "cart_add_3", reasons: ["slashes", "collision"] },
-      { originalName: long, modelName: long.slice(0, 64), reasons: ["length"] },
+      {
+        originalName: "cart.add",
+        modelName: "cart_add_2",
+        reasons: ["dots", "collision", "rule-openai"],
+      },
+      {
+        originalName: "cart/add",
+        modelName: "cart_add_3",
+        reasons: ["slashes", "collision", "rule-openai"],
+      },
+      {
+        originalName: long,
+        modelName: long.slice(0, 64),
+        reasons: ["length-64", "rule-openai"],
+      },
     ]);
+  });
+
+  it("surfaces an unknown provider rejection without renaming or retrying", async () => {
+    const onRenames = vi.fn();
+    const reject = vi.fn(async (params: CallOptions) => {
+      expect(params.tools?.[0].name).toBe("cart.add");
+      throw new Error("Name rejected");
+    });
+    const model = new MockLanguageModelV4({ doGenerate: reject });
+    await expect(
+      withProviderSafeToolNames(model, undefined, onRenames, {
+        provider: "custom",
+      }).doGenerate({ prompt: [], tools: [fn("cart.add")] })
+    ).rejects.toThrow("Name rejected");
+    expect(reject).toHaveBeenCalledOnce();
+    expect(onRenames).not.toHaveBeenCalled();
   });
 
   it("passes a call whose names are all safe through untouched", async () => {
@@ -210,7 +316,11 @@ describe("withProviderSafeToolNames", () => {
     };
 
     const onRenames = vi.fn();
-    const result = await withProviderSafeToolNames(inner, undefined, onRenames).doGenerate(params);
+    const result = await withProviderSafeToolNames(
+      inner,
+      undefined,
+      onRenames
+    ).doGenerate(params);
     expect(onRenames).not.toHaveBeenCalled();
 
     expect(sent).toBe(params);

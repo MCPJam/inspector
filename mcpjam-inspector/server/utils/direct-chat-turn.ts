@@ -1,4 +1,5 @@
 import { inspectorDiscoveryRunMetadata } from "./discovery-run-metadata";
+import { reportToolNameRejection } from "./tool-name-rejection.js";
 import type { ToolNotification } from "../../shared/tool-notification.js";
 import { buildResolvedModelRequestPayload } from "./model-request-payload";
 import { withPageToolAttributionMetadata } from "./page-tool-call-attribution";
@@ -318,6 +319,7 @@ export interface DirectChatTurnEngineErrorEvent {
 function providerReadyModel(
   llmModel: LanguageModel,
   history: ModelMessage[],
+  provider: string | undefined,
   getShown: () => readonly string[] | undefined,
   onRenames: Parameters<typeof withProviderSafeToolNames>[2],
 ): LanguageModel {
@@ -325,7 +327,7 @@ function providerReadyModel(
   return typeof model === "string"
     ? model
     : withUniqueToolCallIds(
-        withProviderSafeToolNames(model, getShown, onRenames),
+        withProviderSafeToolNames(model, getShown, onRenames, { provider }),
         history,
       );
 }
@@ -341,6 +343,7 @@ export interface RunDirectChatTurnOptions {
    * `modelId`. Optional: when omitted, llm/step spans simply lack `provider`.
    */
   provider?: string;
+  toolNameProvider?: string;
   messageHistory: ModelMessage[];
   systemPrompt: string;
   temperature?: number;
@@ -797,6 +800,7 @@ export function runDirectChatTurn(
     model: providerReadyModel(
       llmModel,
       messageHistory,
+      options.toolNameProvider ?? provider,
       () => discoveryStep?.shown,
       (renames) => {
         const step = traceContext.openSteps.get(currentStepIndex);
@@ -1089,6 +1093,7 @@ export function runDirectChatTurn(
         turnFinished = true;
         return;
       }
+      reportToolNameRejection(error, options.toolNameProvider ?? provider);
       streamError = error;
 
       const failAt = Date.now();
@@ -1209,6 +1214,7 @@ export function runDirectChatTurn(
     },
   });
   } catch (error) {
+    if (!aborted && !isAbortError(error)) reportToolNameRejection(error, options.toolNameProvider ?? provider);
     cleanup();
     throw error;
   }

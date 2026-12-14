@@ -1,17 +1,40 @@
-/**
- * Provider-safe tool names on the wire.
- *
- * MCP allows tool names such as `cart.add` or `files/read`, but Anthropic,
- * Bedrock and OpenAI answer a 400 before the model runs for any tool name
- * with characters outside `[a-zA-Z0-9_-]`, and 64 characters is the
- * shortest of their length limits. The names are rewritten only in the
- * request a provider sees and restored in its reply, so tool execution,
- * transcripts and eval matching keep the server's own names.
- */
 import { wrapLanguageModel, type LanguageModelMiddleware } from "ai";
 
-const PROVIDER_TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
-const MAX_TOOL_NAME_LENGTH = 64;
+/** Use the resolved endpoint. An unknown or compatible API has no assumed rules. */
+type ToolNameTarget = {
+  provider?: string;
+  harness?: string;
+};
+
+type NameRules = {
+  source: string;
+  limit?: number;
+  lengthSource?: string;
+  allowDotsAndColons?: boolean;
+};
+
+function nameRules({
+  provider,
+  harness,
+}: ToolNameTarget): NameRules | undefined {
+  switch (provider) {
+    case "openai":
+    case "azure":
+    case "bedrock":
+      return { source: provider, limit: 64 };
+    case "deepseek":
+    case "anthropic":
+      return { source: provider, limit: 128 };
+    case "google":
+      // Gemini's FunctionDeclaration allows dots and colons. Claude Code
+      // replaces those characters in its tool names even for a permissive model.
+      if (harness === "claude-code")
+        return { source: harness, limit: 128, lengthSource: provider };
+      return { source: provider, limit: 128, allowDotsAndColons: true };
+    default:
+      return harness === "claude-code" ? { source: harness } : undefined;
+  }
+}
 
 type ToolRename = {
   originalName: string;
@@ -32,53 +55,61 @@ export interface ToolNameAliases {
   fromWire(name: string): string;
 }
 
-function isProviderSafeToolName(name: string): boolean {
-  return PROVIDER_TOOL_NAME.test(name);
-}
-
-function sanitizeToolName(name: string): string {
-  return (
-    name.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, MAX_TOOL_NAME_LENGTH) ||
-    "tool"
-  );
-}
-
-/**
- * Alias every unsafe name in `names` to a safe one that collides with no
- * other name in the set. Unsafe names are processed sorted, so the same set
- * yields the same aliases on every step of a turn. A name outside the set
- * (an old call in history) is sanitized without collision checks: the
- * provider only needs it well-formed.
- */
+/** Reserve unchanged names first, then assign aliases in stable order. */
 export function createToolNameAliases(
-  names: Iterable<string>
+  names: Iterable<string>,
+  target: ToolNameTarget = {}
 ): ToolNameAliases & { renameFor(name: string): ToolRename | undefined } {
-  const unique = [...new Set(names)];
-  const taken = new Set(unique.filter(isProviderSafeToolName));
+  const rules = nameRules(target);
+  if (!rules) {
+    return {
+      renameFor: () => undefined,
+      toWire: (name) => name,
+      fromWire: (name) => name,
+    };
+  }
+  const invalid = rules.allowDotsAndColons
+    ? /[^a-zA-Z0-9_.:-]/g
+    : /[^a-zA-Z0-9_-]/g;
+  const sanitize = (name: string) =>
+    name.replace(invalid, "_").slice(0, rules.limit) || "tool";
+  const taken = new Set<string>();
+  const unsafe: string[] = [];
+  for (const name of new Set(names)) {
+    if (sanitize(name) === name) taken.add(name);
+    else unsafe.push(name);
+  }
   const renames = new Map<string, ToolRename>();
   const fromWire = new Map<string, string>();
-  for (const name of unique.filter((n) => !isProviderSafeToolName(n)).sort()) {
-    const base = sanitizeToolName(name);
+  for (const name of unsafe.sort()) {
+    const base = sanitize(name);
     let alias = base;
     for (let n = 2; taken.has(alias); n++) {
       const suffix = `_${n}`;
-      alias = base.slice(0, MAX_TOOL_NAME_LENGTH - suffix.length) + suffix;
+      alias =
+        base.slice(0, rules.limit && rules.limit - suffix.length) + suffix;
     }
     taken.add(alias);
     const reasons: string[] = [];
-    if (name.includes(".")) reasons.push("dots");
-    if (name.includes("/")) reasons.push("slashes");
-    if (/[^a-zA-Z0-9_./-]/.test(name)) reasons.push("characters");
-    if (name.length > MAX_TOOL_NAME_LENGTH) reasons.push("length");
+    const matches = name.match(invalid);
+    const replaced = new Set(matches);
+    if (replaced.delete(".")) reasons.push("dots");
+    if (replaced.delete("/")) reasons.push("slashes");
+    if (replaced.size) reasons.push("characters");
+    const tooLong = rules.limit && name.length > rules.limit;
+    if (tooLong) reasons.push(`length-${rules.limit}`);
     if (alias !== base) reasons.push("collision");
+    if (!tooLong || !rules.lengthSource || matches) {
+      reasons.push(`rule-${rules.source}`);
+    }
+    if (tooLong && rules.lengthSource)
+      reasons.push(`rule-${rules.lengthSource}`);
     renames.set(name, { originalName: name, modelName: alias, reasons });
     fromWire.set(alias, name);
   }
   return {
     renameFor: (name) => renames.get(name),
-    toWire: (name) =>
-      renames.get(name)?.modelName ??
-      (isProviderSafeToolName(name) ? name : sanitizeToolName(name)),
+    toWire: (name) => renames.get(name)?.modelName ?? sanitize(name),
     fromWire: (name) => fromWire.get(name) ?? name,
   };
 }
@@ -120,12 +151,14 @@ const aliasesByCall = new WeakMap<CallOptions, ToolNameAliases>();
 
 function providerSafeToolNamesMiddleware(
   getShown?: () => readonly string[] | undefined,
-  onRenames?: OnToolRenames
+  onRenames?: OnToolRenames,
+  target?: ToolNameTarget
 ): LanguageModelMiddleware {
   return {
     transformParams: async ({ params }) => {
       const aliases = createToolNameAliases(
-        (params.tools ?? []).map((tool) => tool.name)
+        (params.tools ?? []).map((tool) => tool.name),
+        target
       );
       const selected = getShown?.();
       const shown = selected && new Set(selected);
@@ -190,10 +223,11 @@ function providerSafeToolNamesMiddleware(
 export function withProviderSafeToolNames(
   model: WrappableModel,
   getShown?: () => readonly string[] | undefined,
-  onRenames?: OnToolRenames
+  onRenames?: OnToolRenames,
+  target?: ToolNameTarget
 ) {
   return wrapLanguageModel({
     model,
-    middleware: providerSafeToolNamesMiddleware(getShown, onRenames),
+    middleware: providerSafeToolNamesMiddleware(getShown, onRenames, target),
   });
 }

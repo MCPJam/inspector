@@ -3,7 +3,6 @@ import {
   findHarnessToolNameCollisions,
   HarnessToolNameCollisionError,
   identifyHarnessTool,
-  publishedToolRenames,
   registerHostToolNames,
 } from "../harness-tool-names";
 import { runtimeToolNameSegment } from "../mcp-config";
@@ -16,30 +15,25 @@ const BITS = [
   "ping",
 ];
 
-describe("publishedToolRenames", () => {
-  const wire = "mcp__shop__cart_add";
-  const tools = { [wire]: {}, app_123: {} };
-  const { registry, renames } = registerHostToolNames([
-    { serverId: "shop", toolName: "cart.add", baseName: "mcp__shop__cart.add" },
-  ]);
-
-  it.each(["codex", "copilot-cli"] as const)("reports only actual %s prefix changes", (harness) => {
-    expect(publishedToolRenames(harness, tools, registry, renames)).toEqual([
-      { originalName: "cart.add", modelName: "shop__cart_add", reasons: ["dots", `${harness}-prefix`] },
-    ]);
-    expect(publishedToolRenames(harness, { ...tools, shop__cart_add: {} }, registry, renames)).toEqual(renames);
+describe("user tool names", () => {
+  it.each(["codex", "copilot-cli"] as const)("keeps %s routing prefixes out of warnings", (harness) => {
+    const toolName = "a".repeat(64);
+    const baseName = "mcp__shop__" + toolName;
+    const names = registerHostToolNames([{ serverId: "shop", toolName, baseName }], {
+      harness, provider: "openai",
+    });
+    expect(names.wireName("shop", toolName)).toBe(baseName);
+    expect(names.renames).toEqual([]);
   });
 
-  it("records a prefix-only change for Codex and ignores ordinary namespacing", () => {
-    const plain = registerHostToolNames([
-      { serverId: "shop", toolName: "cart_add", baseName: wire },
+  it("applies the harness character rule separately from the model limit", () => {
+    const entries = [{ serverId: "shop", toolName: "a.b", baseName: "mcp__shop__a.b" }];
+    expect(registerHostToolNames(entries, { provider: "google" }).renames).toEqual([]);
+    expect(registerHostToolNames(entries, { provider: "unknown" }).renames).toEqual([]);
+    const projected = registerHostToolNames(entries, { harness: "claude-code" });
+    expect(projected.renames).toEqual([
+      { originalName: "a.b", modelName: "a_b", reasons: ["dots", "rule-claude-code"] },
     ]);
-    expect(publishedToolRenames("codex", tools, plain.registry)).toEqual([
-      { originalName: "cart_add", registeredName: wire, modelName: "shop__cart_add", reasons: ["codex-prefix"] },
-    ]);
-    expect(publishedToolRenames("codex", { ...tools, shop__cart_add: {} }, plain.registry)).toEqual([]);
-    expect(publishedToolRenames("claude-code", tools, plain.registry)).toEqual([]);
-    expect(publishedToolRenames("claude-code", tools, registry, renames)).toEqual(renames);
   });
 });
 
@@ -110,7 +104,7 @@ describe("registerHostToolNames", () => {
         baseName: "mcp__bits__cad.tray",
       },
       { serverId: "bits", toolName: "ping", baseName: "mcp__bits__ping" },
-    ]);
+    ], { provider: "anthropic" });
     expect(names.wireName("bits", "cad.tray")).toBe("mcp__bits__cad_tray");
     expect(names.wireName("bits", "ping")).toBe("mcp__bits__ping");
     expect([...names.registry]).toEqual([
@@ -123,7 +117,7 @@ describe("registerHostToolNames", () => {
     const names = registerHostToolNames([
       { serverId: "shop", toolName: "a.b", baseName: "mcp__shop__a.b" },
       { serverId: "shop", toolName: "a_b", baseName: "mcp__shop__a_b" },
-    ]);
+    ], { provider: "anthropic" });
     const dotted = names.wireName("shop", "a.b");
     const underscored = names.wireName("shop", "a_b");
     expect(dotted).not.toBe(underscored);
@@ -141,9 +135,9 @@ describe("registerHostToolNames", () => {
     const toolName = `report.${"x".repeat(80)}`;
     const names = registerHostToolNames([
       { serverId: "bits", toolName, baseName: `mcp__bits__${toolName}` },
-    ]);
+    ], { provider: "openai" });
     const wire = names.wireName("bits", toolName);
-    expect(wire).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
+    expect(wire).toBe("mcp__bits__" + "report_" + "x".repeat(57));
     expect(names.registry.get(wire)).toEqual({ serverId: "bits", toolName });
   });
 

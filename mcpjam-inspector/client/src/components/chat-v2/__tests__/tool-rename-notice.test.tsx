@@ -6,7 +6,7 @@ import { ToolRenameNotice } from "../tool-rename-notice";
 const rename = {
   originalName: "cart.add",
   modelName: "cart_add_2",
-  reasons: ["dots", "collision"],
+  reasons: ["dots", "collision", "rule-anthropic"],
 };
 const span = {
   id: "model",
@@ -27,7 +27,7 @@ describe("ToolRenameNotice", () => {
     const trace = evalTraceBlobV1Z.parse(JSON.parse(saved));
     render(<ToolRenameNotice spans={trace.spans} />);
     expect(screen.getByRole("status").textContent).toBe(
-      "MCPJam renamed cart.add to cart_add_2 because its provider compatibility rules disallow dots and another tool already used the resulting name.",
+      "MCPJam renamed cart.add to cart_add_2 because Anthropic disallows dots in tool names and another tool already used the resulting name.",
     );
   });
 
@@ -47,21 +47,34 @@ describe("ToolRenameNotice", () => {
     expect(
       screen.getAllByRole("listitem").map((item) => item.textContent),
     ).toEqual([
-      "cart.add to cart_add_2 because its provider compatibility rules disallow dots and another tool already used the resulting name.",
-      "files/read to files_read because its provider compatibility rules disallow slashes.",
+      "cart.add to cart_add_2 because Anthropic disallows dots in tool names and another tool already used the resulting name.",
+      "files/read to files_read because MCPJam disallows slashes in tool names.",
     ]);
   });
 
-  it("explains the Codex prefix rule without blaming the provider", () => {
+  it.each(["codex-prefix", "copilot-cli-prefix"])(
+    "hides old %s notices",
+    (reason) => {
+      const pair = {
+        originalName: "cart_add",
+        registeredName: "mcp__shop__cart_add",
+        modelName: "shop__cart_add",
+        reasons: [reason],
+      };
+      render(<ToolRenameNotice spans={[{ ...span, toolRenames: [pair] }]} />);
+      expect(screen.queryByRole("status")).toBeNull();
+    },
+  );
+
+  it("uses the recorded limit and ignores an internal prefix reason", () => {
     const pair = {
-      originalName: "cart_add",
-      registeredName: "mcp__shop__cart_add",
-      modelName: "shop__cart_add",
-      reasons: ["codex-prefix"],
+      originalName: "x".repeat(129),
+      modelName: "x".repeat(128),
+      reasons: ["length-128", "rule-google", "codex-prefix"],
     };
     render(<ToolRenameNotice spans={[{ ...span, toolRenames: [pair] }]} />);
     expect(screen.getByRole("status").textContent).toBe(
-      "MCPJam renamed mcp__shop__cart_add to shop__cart_add because Codex adds its own MCP prefix.",
+      `MCPJam renamed ${pair.originalName} to ${pair.modelName} because Gemini limits tool names to 128 characters.`,
     );
   });
 

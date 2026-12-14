@@ -1,0 +1,68 @@
+import { describe, expect, it } from "vitest";
+import {
+  rebuildSentryEvent,
+  toolNameRejectionTags,
+} from "../src/internal/telemetry.js";
+
+describe("tool name rejections", () => {
+  it.each([
+    ["Invalid 'tools[0].function.name': must match pattern", "characters"],
+    ["tools.0.name: String should match pattern", "characters"],
+    ["tools[2].function_declarations[0].name: maximum length 128", "length"],
+    ["Tool names must be unique", "duplicate"],
+    ["Invalid tool name: a.b", "invalid"],
+    ["tool name is invalid", "invalid"],
+    ["tool name is too long", "length"],
+    ["Invalid schema for function 'name': invalid regex", undefined],
+    ["tools.0.input_schema.properties.name: must match pattern", undefined],
+    [
+      "Invalid value for tools[0].function.parameters.properties.name",
+      undefined,
+    ],
+    ["Unknown tool name", undefined],
+    ["Tool not found", undefined],
+    ["Invalid API key", undefined],
+    ["HTTP 429", undefined],
+  ])("classifies %s", (message, expected) => {
+    expect(
+      toolNameRejectionTags({ cause: new Error(message!) })?.tool_restriction
+    ).toBe(expected);
+  });
+
+  it("recognizes a structured harness refusal without a readable message", () => {
+    expect(
+      toolNameRejectionTags(
+        { data: { code: "invalid_tool_name" } },
+        "openai",
+        "copilot-cli"
+      )
+    ).toEqual({
+      surface: "tool_naming",
+      tool_provider: "openai",
+      tool_harness: "copilot-cli",
+      tool_restriction: "invalid",
+    });
+  });
+
+  it("keeps only bounded facts and groups repeated failures by target and restriction", () => {
+    const message = "MCPJam tool name rejected";
+    const tags = toolNameRejectionTags(
+      { message: "Bad request", details: "Invalid tool name: private.tool" },
+      "private.company",
+      "codex"
+    );
+    expect(tags).toEqual({
+      surface: "tool_naming",
+      tool_provider: "unknown",
+      tool_harness: "codex",
+      tool_restriction: "invalid",
+    });
+    const event = rebuildSentryEvent(
+      { message, tags, fingerprint: ["private.tool"] },
+      { messages: [message] }
+    );
+    expect(event.fingerprint).toEqual([message, "unknown", "codex", "invalid"]);
+    expect(event.tags).toEqual(tags);
+    expect(JSON.stringify(event)).not.toContain("private");
+  });
+});

@@ -21,7 +21,7 @@ import {
   toolApprovalBindingFor,
   toolApprovalClaimKey,
 } from "../tool-approval-token";
-import { logger } from "../logger";
+import { logger, captureToolNameRejection } from "../logger";
 import { STEP_LIMIT_REFUSAL_MESSAGE } from "@/shared/turn-step-budget";
 import { MCPClientManager } from "@mcpjam/sdk";
 import type { ModelMessage } from "ai";
@@ -194,6 +194,7 @@ vi.mock("../harness/run-harness-turn", () => ({
 }));
 
 vi.mock("../logger", () => ({
+  captureToolNameRejection: vi.fn(),
   logger: {
     error: vi.fn(),
     // PR 5b-pre review fix (CodeRabbit Minor): the callback try/catch
@@ -592,7 +593,11 @@ describe("mcpjam-stream-handler", () => {
     ).toEqual(["search_mcp_tools", "load_mcp_tools"]);
   });
 
-  it("sends the backend provider-safe tool names and restores them in its reply", async () => {
+  it.each([
+    ["anthropic", "cart_add_2"],
+    ["google", "cart.add"],
+    ["custom", "cart.add"],
+  ] as const)("uses %s tool names in hosted requests and restores replies", async (provider, wireName) => {
     const toolDef = {
       description: "Add",
       inputSchema: { type: "object" } as any,
@@ -603,11 +608,11 @@ describe("mcpjam-stream-handler", () => {
     ]);
     global.fetch = vi.fn().mockResolvedValue(
       createSseResponse([
-        { type: "tool-input-start", toolCallId: "c2", toolName: "cart_add_2" },
+        { type: "tool-input-start", toolCallId: "c2", toolName: wireName },
         {
           type: "tool-input-available",
           toolCallId: "c2",
-          toolName: "cart_add_2",
+          toolName: wireName,
           input: {},
         },
         {
@@ -645,6 +650,7 @@ describe("mcpjam-stream-handler", () => {
         },
       ] as any,
       modelId: "anthropic/claude-sonnet-4.5",
+      provider,
       systemPrompt: "",
       tools: { "cart.add": toolDef, cart_add: toolDef },
       mcpClientManager: {
@@ -658,9 +664,9 @@ describe("mcpjam-stream-handler", () => {
     );
     expect(
       (fetchBody.tools as Array<{ name: string }>).map((t) => t.name),
-    ).toEqual(["cart_add_2", "cart_add"]);
-    expect(fetchBody.messages).toContain('"toolName":"cart_add_2"');
-    expect(fetchBody.messages).not.toContain("cart.add");
+    ).toEqual([wireName, "cart_add"]);
+    expect(fetchBody.messages).toContain(`"toolName":"${wireName}"`);
+    if (wireName !== "cart.add") expect(fetchBody.messages).not.toContain("cart.add");
     const forwardedNames = writtenChunks
       .filter((chunk) => chunk?.type === "tool-input-available")
       .map((chunk) => chunk.toolName);
@@ -668,9 +674,14 @@ describe("mcpjam-stream-handler", () => {
     const snapshot = writtenChunks.find(
       (chunk) => chunk?.data?.type === "trace_snapshot",
     )?.data.snapshot;
+    if (wireName === "cart.add") {
+      expect(snapshot?.spans).toContainEqual(expect.objectContaining({ category: "llm" }));
+      expect(snapshot.spans).not.toContainEqual(expect.objectContaining({ toolRenames: expect.anything() }));
+      return;
+    }
     expect(snapshot?.spans).toContainEqual(expect.objectContaining({
       category: "llm",
-      toolRenames: [{ originalName: "cart.add", modelName: "cart_add_2", reasons: ["dots", "collision"] }],
+      toolRenames: [{ originalName: "cart.add", modelName: "cart_add_2", reasons: ["dots", "collision", "rule-anthropic"] }],
     }));
   });
 
@@ -904,6 +915,29 @@ describe("mcpjam-stream-handler", () => {
     expect(onStreamComplete.mock.invocationCallOrder[0]).toBeGreaterThan(
       onConversationComplete.mock.invocationCallOrder[0],
     );
+  });
+
+  it.each(["http", "stream"])("reports a hosted %s name rejection once", async (delivery) => {
+    const details = "Invalid 'tools[0].function.name': must match pattern. Private name.";
+    const body = JSON.stringify({ code: "provider_error", message: "Provider refused", error: "Provider refused", details });
+    global.fetch = vi.fn().mockResolvedValue(
+      delivery === "stream"
+        ? createSseResponse([{ type: "error", errorText: body }])
+        : new Response(body, { status: 400 }),
+    );
+    await handleMCPJamFreeChatModel({
+      messages: [{ role: "user", content: "hello" }] as any,
+      modelId: "google/test",
+      provider: "google",
+      systemPrompt: "",
+      tools: {},
+      mcpClientManager: { getAllToolsMetadata: vi.fn().mockReturnValue({}) } as any,
+    });
+    await lastExecution;
+    expect(vi.mocked(captureToolNameRejection).mock.calls).toEqual([[{
+      surface: "tool_naming", tool_provider: "google",
+      tool_harness: "direct", tool_restriction: "characters",
+    }]]);
   });
 
   it("skips conversation persistence after stream errors but still runs teardown", async () => {

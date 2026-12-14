@@ -1,3 +1,4 @@
+import { toolNameRejectionTags, toolNameReporter } from "./internal/tool-name-rejection.js";
 import { originalMcpInputSchema } from "./original-mcp-input-schema.js";
 import { discoveryRunMetadata } from "./sdk-version.js";
 import { redactUnavailableToolError, validateDeferredToolInputs } from "./progressive-discovery/step.js";
@@ -917,6 +918,7 @@ export class HostRunner implements HostExecutor {
     // from a bare model id. Best-effort: a parse failure must not break span
     // capture (the model itself is constructed below and will surface errors).
     let spanProvider: string | undefined;
+    let toolNameProvider: string | undefined;
     try {
       const parsed = parseLLMString(
         this.model,
@@ -924,6 +926,15 @@ export class HostRunner implements HostExecutor {
       );
       spanProvider =
         parsed.type === "custom" ? parsed.providerName : parsed.provider;
+      if (parsed.type === "builtin") {
+        toolNameProvider = parsed.provider === "mcpjam"
+          ? parsed.model.split("/")[0]
+          : parsed.provider;
+        if ((parsed.provider === "openai" || parsed.provider === "anthropic") &&
+            this.baseUrls?.[parsed.provider]) {
+          toolNameProvider = undefined;
+        }
+      }
     } catch {
       spanProvider = undefined;
     }
@@ -1005,7 +1016,8 @@ export class HostRunner implements HostExecutor {
           withProviderSafeToolNames(
             model,
             () => discovery?.currentStep()?.shown,
-            spanIntegration.recordToolRenames
+            spanIntegration.recordToolRenames,
+            { provider: toolNameProvider }
           ),
           contextMessages,
         ),
@@ -1158,6 +1170,14 @@ export class HostRunner implements HostExecutor {
             : error instanceof Error
               ? error.message
               : String(error);
+      if (!options?.abortSignal?.aborted) {
+        try {
+          const tags = toolNameRejectionTags(error, toolNameProvider);
+          if (tags) toolNameReporter.capture?.(tags);
+        } catch {
+          // A provider error can have throwing getters. Preserve the failure.
+        }
+      }
       spanIntegration.finalizeFailure(errorMessage);
       const partialMessages: ModelMessage[] = [
         { role: "user", content: message },

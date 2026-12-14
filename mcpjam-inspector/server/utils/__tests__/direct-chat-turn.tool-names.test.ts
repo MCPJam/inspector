@@ -7,6 +7,9 @@ import {
   runDirectChatTurn,
 } from "../direct-chat-turn.js";
 
+import * as Sentry from "@sentry/node";
+vi.mock("@sentry/node", () => ({ captureMessage: vi.fn(), captureException: vi.fn() }));
+
 type AnthropicBody = {
   tools?: Array<{ name: string }>;
   messages: Array<{ content: Array<{ type: string; name?: string }> }>;
@@ -68,6 +71,31 @@ function capturingAnthropic() {
 }
 
 describe("direct turn with MCP tool names Anthropic rejects", () => {
+  it("preserves the rejection and sends only diagnostic tags to Sentry", async () => {
+    const message = "tools.0.name: must match pattern (private)";
+    const fetch = vi.fn(async () => Response.json(
+      { type: "error", error: { type: "invalid_request_error", message } },
+      { status: 400 },
+    ));
+    const handle = runDirectChatTurn({
+      llmModel: createAnthropic({ apiKey: "test-only", fetch })("claude-haiku-4-5"),
+      modelId: "claude-haiku-4-5",
+      provider: "custom:private",
+      messageHistory: [{ role: "user", content: "hello" }],
+      systemPrompt: "",
+      tools: { "cart.add": tool({ inputSchema: z.object({}) }) },
+      maxRetries: 0,
+    });
+    await expect(consumeDirectChatTurnHeadless(handle)).rejects.toThrow(/must match pattern/);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(Sentry.captureMessage).mock.calls).toEqual([["MCPJam tool name rejected", {
+      level: "error", tags: {
+        surface: "tool_naming", tool_provider: "unknown",
+        tool_harness: "direct", tool_restriction: "characters",
+      },
+    }]]);
+  });
+
   it("sends provider-safe aliases and runs the server's own tool", async () => {
     const { model, bodies } = capturingAnthropic();
     const execute = vi.fn(async () => ({ added: true }));
@@ -87,11 +115,11 @@ describe("direct turn with MCP tool names Anthropic rejects", () => {
     expect(handle.traceContext.recordedSpans.filter((span) => span.toolRenames)).toEqual([
       expect.objectContaining({
         category: "llm",
-        toolRenames: [{ originalName: "cart.add", modelName: "cart_add", reasons: ["dots"] }],
+        toolRenames: [{ originalName: "cart.add", modelName: "cart_add", reasons: ["dots", "rule-anthropic"] }],
       }),
       expect.objectContaining({
         category: "llm",
-        toolRenames: [{ originalName: "cart.add", modelName: "cart_add", reasons: ["dots"] }],
+        toolRenames: [{ originalName: "cart.add", modelName: "cart_add", reasons: ["dots", "rule-anthropic"] }],
       }),
     ]);
     expect(bodies).toHaveLength(2);

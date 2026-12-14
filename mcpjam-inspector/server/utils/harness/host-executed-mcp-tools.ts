@@ -153,6 +153,7 @@ type ModelOutputArgs = {
  * One call per server, then namespace — the same shape `evals-runner` uses.
  */
 export async function projectSelectedMcpServersAsHostTools(args: {
+  toolNameTarget?: Parameters<typeof registerHostToolNames>[1];
   manager: MCPJamHandlerOptions["mcpClientManager"];
   selectedServerIds: string[];
   /** Backend-resolved display names. Omitted labels preserve the original catalog. */
@@ -392,7 +393,7 @@ export async function projectSelectedMcpServersAsHostTools(args: {
     }
   }
   // Named once every server is listed, so aliases are unique across the turn.
-  const names = registerHostToolNames(projectedTools);
+  const names = registerHostToolNames(projectedTools, args.toolNameTarget);
   const tools: Record<string, unknown> = {};
   const projectors = new Map<string, NonNullable<(typeof projectedTools)[number]["projectResult"]>>();
   for (const { serverId, toolName, tool, projectResult } of projectedTools) {
