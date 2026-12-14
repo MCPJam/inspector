@@ -79,18 +79,12 @@ export function stashUpgradeReturnToken(
   fromPlan: OrganizationPlan,
 ): void {
   if (typeof window === "undefined") return;
-  // Stores a catalog constant, not the billing value itself.
-  const storedPlan = STORED_PLANS.find((plan) => plan === fromPlan) ?? "free";
   try {
     window.sessionStorage.setItem(
       upgradeReturnTokenKey(userId),
-      JSON.stringify({
-        organizationId,
-        origin,
-        fromPlan: storedPlan,
-        issuedAt: Date.now(),
-      }),
+      JSON.stringify({ organizationId, origin, issuedAt: Date.now() }),
     );
+    recordUpgradeFromPlan(userId, fromPlan);
   } catch {
     // Storage can be unavailable (private mode, blocked cookies). Checkout
     // still works; the user just doesn't get the return confirmation.
@@ -151,6 +145,16 @@ export function readUpgradeReturnToken(
   } catch {
     return null;
   }
+}
+
+/** Adds the starting plan to the ticket, as a catalog constant. */
+function recordUpgradeFromPlan(userId: string, plan: OrganizationPlan): void {
+  const key = upgradeReturnTokenKey(userId);
+  const raw = window.sessionStorage.getItem(key);
+  if (!raw) return;
+  const fromPlan = STORED_PLANS.find((stored) => stored === plan) ?? "free";
+  const parsed = JSON.parse(raw) as Record<string, unknown>;
+  window.sessionStorage.setItem(key, JSON.stringify({ ...parsed, fromPlan }));
 }
 
 /** Records that we already announced a settlement wait for this checkout. */
