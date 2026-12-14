@@ -2,12 +2,6 @@ import { act, renderHook } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { convexToJson } from "convex/values";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const { enabledFlags } = vi.hoisted(() => ({
-  enabledFlags: new Set<string>(),
-}));
-vi.mock("posthog-js/react", () => ({
-  useFeatureFlagEnabled: (key: string) => enabledFlags.has(key),
-}));
 const { client, save, queries } = vi.hoisted(() => ({
   client: { query: vi.fn() },
   save: vi.fn(),
@@ -34,8 +28,6 @@ const row = {
 describe("useConformanceServerData", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    enabledFlags.clear();
-    enabledFlags.add("conformance-new-checks");
     queries.mockReturnValue({});
     client.query.mockResolvedValue(row);
     save.mockResolvedValue("settings_1");
@@ -103,7 +95,8 @@ describe("useConformanceServerData", () => {
       serverId: "srv_1",
       defaultChecks: { protocol: ["ping"], oauth: false },
       defaultAdvice: { tasksAdvice: [] },
-      defaultInputs: { promptOverrides: {}, tasksOverrides: {} },
+      // No Tasks picks field: the saved ones stay as they are.
+      defaultInputs: { promptOverrides: {} },
     });
   });
   it("round-trips special JSON keys for every probe through the Convex boundary", async () => {
@@ -127,7 +120,6 @@ describe("useConformanceServerData", () => {
         inputResponses: JSON.stringify(json),
       },
       promptOverrides: {},
-      tasksOverrides: {},
     };
     save.mockImplementationOnce(async (args) => {
       expect(() => convexToJson(args)).not.toThrow();
@@ -167,36 +159,26 @@ describe("useConformanceServerData", () => {
       },
     });
   });
-  it("without the new checks flag, leaves tasksOverrides out of the save and ignores saved ones", async () => {
-    enabledFlags.clear();
-    client.query.mockResolvedValue({
+  it("reads a saved empty Tasks picks map as a clear, and sends no map when the inputs have none", async () => {
+    const cleared = {
       ...row,
-      defaultInputs: {
-        ...row.defaultInputs,
-        tasksOverrides: { "tasks-inline-result": { toolName: "saved" } },
-      },
-    });
-    queries.mockReturnValue({
-      "proj_1:srv_1": {
-        ...row,
-        defaultInputs: {
-          ...row.defaultInputs,
-          tasksOverrides: { "tasks-inline-result": { toolName: "saved" } },
-        },
-      },
-    });
+      defaultInputs: { ...row.defaultInputs, tasksOverrides: {} },
+    };
+    client.query.mockResolvedValue(cleared);
+    queries.mockReturnValue({ "proj_1:srv_1": cleared });
     const { result } = renderHook(() => useConformanceServerData(props));
     await act(async () => {
-      expect((await result.current.loadDefaults("alpha")).inputs).toEqual(
-        inputs,
-      );
-    });
-    expect(result.current.inputsByServer.alpha).toEqual(inputs);
-    await act(async () => {
-      await result.current.saveDefaults!("alpha", {}, {
+      expect((await result.current.loadDefaults("alpha")).inputs).toEqual({
         ...inputs,
-        tasksOverrides: { "tasks-inline-result": { toolName: "local" } },
+        tasksOverrides: {},
       });
+    });
+    expect(result.current.inputsByServer.alpha).toEqual({
+      ...inputs,
+      tasksOverrides: {},
+    });
+    await act(async () => {
+      await result.current.saveDefaults!("alpha", {}, inputs);
     });
     expect(save.mock.calls[0][0].defaultInputs).toEqual({
       ...row.defaultInputs,
@@ -271,7 +253,10 @@ describe("useConformanceServerData", () => {
       "proj_1:srv_1": { ...row, defaultInputs: { tasksOverrides: {} } },
     });
     secondBrowser.rerender();
-    expect(secondBrowser.result.current.inputsByServer.alpha).toEqual({});
+    // Kept as a clear, so picks left in a browser do not come back.
+    expect(secondBrowser.result.current.inputsByServer.alpha).toEqual({
+      tasksOverrides: {},
+    });
   });
   it("keeps a saved Tasks pick for a check this build does not know and saves it back", async () => {
     const saved = { "tasks-check-from-a-newer-build": { toolName: "hello" } };
@@ -330,10 +315,7 @@ describe("useConformanceServerData", () => {
       });
     });
     expect(() => convexToJson(save.mock.calls[0][0])).not.toThrow();
-    expect(save.mock.calls[0][0].defaultInputs).toEqual({
-      ...encodedInputs,
-      tasksOverrides: {},
-    });
+    expect(save.mock.calls[0][0].defaultInputs).toEqual(encodedInputs);
     firstBrowser.unmount();
 
     client.query.mockResolvedValue({ ...row, defaultInputs: encodedInputs });
@@ -357,6 +339,15 @@ describe("useConformanceServerData", () => {
     const { result } = renderHook(() => useConformanceServerData(props));
     await act(async () => {
       await result.current.saveDefaults!("alpha", {}, {});
+    });
+    expect(save.mock.calls[0][0].defaultInputs).toEqual({
+      promptOverrides: {},
+    });
+  });
+  it("sends an empty Tasks picks map once the user has cleared every pick", async () => {
+    const { result } = renderHook(() => useConformanceServerData(props));
+    await act(async () => {
+      await result.current.saveDefaults!("alpha", {}, { tasksOverrides: {} });
     });
     expect(save.mock.calls[0][0].defaultInputs).toEqual({
       promptOverrides: {},

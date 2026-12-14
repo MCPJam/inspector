@@ -14,8 +14,7 @@ import {
   reconcileHostCompareSelection,
 } from "./host-compare-selection";
 import {
-  CANIUSE_EXTENSIONS,
-  publicCaniuseFieldsWithData,
+  caniuseFieldsWithData,
   sortCaniusePresetHosts,
 } from "./caniuse-capability-catalog";
 import { CaniuseCompareIntro } from "./CaniuseCompareIntro";
@@ -42,13 +41,7 @@ export function CaniuseComparePage() {
     () => sortCaniusePresetHosts(hosts).map(({ hostId }) => subjects[hostId]),
     [hosts, subjects],
   );
-  const fields = useMemo(
-    () => [
-      ...publicCaniuseFieldsWithData(subjects),
-      ...CANIUSE_EXTENSIONS.map(({ field }) => field),
-    ],
-    [subjects],
-  );
+  const fields = useMemo(() => caniuseFieldsWithData(subjects), [subjects]);
   const { params, query, updateQuery, updateSelection } = useCompareParams();
   const location = useLocation();
   const known = new Set(clients.map(({ hostId }) => hostId));

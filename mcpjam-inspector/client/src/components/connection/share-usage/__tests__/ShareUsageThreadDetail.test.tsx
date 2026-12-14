@@ -1161,9 +1161,9 @@ describe("ShareUsageThreadDetail — promote affordance", () => {
           );
         }
         expect(mockCopyToClipboard).toHaveBeenCalledWith("wire-uuid");
-        expect(
-          await within(header).findByText("Session reference copied"),
-        ).toBeVisible();
+        await waitFor(() => {
+          expect(within(header).getByText("Session reference copied")).toBeVisible();
+        });
         drawer.unmount();
         expect(
           toast.getToasts().some((entry) => "toasterId" in entry),

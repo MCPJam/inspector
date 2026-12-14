@@ -192,7 +192,7 @@ export function useProjectState({
   const projectOrganizationId = routeOrganizationId ?? activeOrganizationId;
   const hasResolvedProjectOrganizationSelection =
     !isLoadingOrganizations && projectOrganizationId !== undefined;
-  const shouldScopeLocalFallbackByOrganization =
+  const shouldScopeLocalProjectsByOrganization =
     isAuthenticated &&
     hasResolvedProjectOrganizationSelection &&
     projectOrganizationId !== undefined;
@@ -275,19 +275,9 @@ export function useProjectState({
   const pendingClientConfigSyncByProjectRef = useRef<Map<string, string>>(
     new Map(),
   );
-  // Convex is the single source of truth for projects post-unification. The
-  // legacy `useLocalFallback` flow that hydrated from localStorage when
-  // Convex was slow has been removed (tradeoff: local CLI now requires
-  // Convex connectivity). When Convex hasn't resolved, the existing
-  // loading-skeleton path (`isLoadingProjects`/`isLoadingRemoteProjects`)
-  // already renders — no separate "unreachable" banner is added; the user
-  // sees the same skeleton they'd see during a normal cold start. The
-  // constant below is kept inline so the dead-code branches that still
-  // reference `shouldUseLocalFallback` collapse cleanly without renames.
-  const shouldUseLocalFallback = false as const;
 
   const scopedLocalProjects = useMemo((): Record<string, Project> => {
-    if (!shouldScopeLocalFallbackByOrganization) {
+    if (!shouldScopeLocalProjectsByOrganization) {
       return appState.projects;
     }
 
@@ -298,7 +288,7 @@ export function useProjectState({
     );
   }, [
     appState.projects,
-    shouldScopeLocalFallbackByOrganization,
+    shouldScopeLocalProjectsByOrganization,
     projectOrganizationId,
   ]);
 
@@ -322,7 +312,7 @@ export function useProjectState({
   // different org can drive existing-server detection in the add/connect flow.
   const resolvedActiveProjectIdForServers = useMemo(() => {
     if (shouldTreatRemoteProjectsAsEmpty) return null;
-    if (isAuthenticated && !shouldUseLocalFallback) {
+    if (isAuthenticated) {
       if (remoteProjects === undefined) return null;
       const hasProject = (projectId: string | null | undefined) =>
         !!projectId &&
@@ -342,7 +332,6 @@ export function useProjectState({
     isAuthenticated,
     remoteProjects,
     shouldTreatRemoteProjectsAsEmpty,
-    shouldUseLocalFallback,
   ]);
 
   const { servers: activeProjectServersFlat, isLoading: isLoadingServers } =
@@ -389,17 +378,8 @@ export function useProjectState({
     }
   }, [clearPendingClientConfigSync]);
 
-  // No fallback timer: when Convex hasn't resolved, `isLoadingProjects`/
-  // `isLoadingRemoteProjects` are already true and the existing loading
-  // skeleton on the servers page renders. We don't surface a separate
-  // "unreachable" banner — the loading skeleton is the failure mode.
-
   useEffect(() => {
-    if (
-      isAuthenticated &&
-      !shouldUseLocalFallback &&
-      !shouldTreatRemoteProjectsAsEmpty
-    ) {
+    if (isAuthenticated && !shouldTreatRemoteProjectsAsEmpty) {
       return;
     }
 
@@ -410,7 +390,6 @@ export function useProjectState({
     clearAllPendingClientConfigSyncs,
     isAuthenticated,
     shouldTreatRemoteProjectsAsEmpty,
-    shouldUseLocalFallback,
   ]);
 
   useEffect(() => {
@@ -436,7 +415,6 @@ export function useProjectState({
   const isLoadingRemoteProjects =
     (!shouldTreatRemoteProjectsAsEmpty &&
       isAuthenticated &&
-      !shouldUseLocalFallback &&
       (remoteProjects === undefined || isLoadingServers)) ||
     (isAuthLoading && !!convexActiveProjectId);
 
@@ -553,32 +531,12 @@ export function useProjectState({
     }
   }, [clearPendingClientConfigSync, convexProjects]);
 
-  // Legacy fallback memo. Convex is the only source of truth post-unification;
-  // `useLocalFallback` is permanently false. Kept as a stable empty/identity
-  // reference so the dead-code branches below collapse without renames.
-  const localFallbackProjects: Record<string, Project> = appState.projects;
-
-  const authenticatedMergedProjects = useMemo((): Record<string, Project> => {
-    // Convex is the only source of truth for authenticated project lists.
-    // Local app-state projects may still be inspected by the migration path
-    // below, but they must not render after actor or organization changes.
-    return convexProjects;
-  }, [convexProjects]);
-
-  // Authenticated users never keep local-fallback projects in the rendered
-  // project list. Their canonical project set lives in Convex; local rows are
-  // only inputs to migration/import paths.
-  const shouldKeepLocalActiveProject = false;
-
   const effectiveProjects = useMemo((): Record<string, Project> => {
     if (shouldTreatRemoteProjectsAsEmpty) {
       return {};
     }
-    if (shouldUseLocalFallback) {
-      return localFallbackProjects;
-    }
     if (isAuthenticated && remoteProjects !== undefined) {
-      return authenticatedMergedProjects;
+      return convexProjects;
     }
     if (isAuthenticated) {
       return {};
@@ -588,11 +546,10 @@ export function useProjectState({
     }
     return appState.projects;
   }, [
-    shouldUseLocalFallback,
-    localFallbackProjects,
+    appState.projects,
     isAuthenticated,
     remoteProjects,
-    authenticatedMergedProjects,
+    convexProjects,
     isAuthLoading,
     convexActiveProjectId,
     shouldTreatRemoteProjectsAsEmpty,
@@ -602,25 +559,7 @@ export function useProjectState({
     if (shouldTreatRemoteProjectsAsEmpty) {
       return "none";
     }
-    if (shouldUseLocalFallback) {
-      if (localFallbackProjects[appState.activeProjectId]) {
-        return appState.activeProjectId;
-      }
-      const defaultProjectId = Object.entries(localFallbackProjects).find(
-        ([, project]) => project.isDefault,
-      )?.[0];
-      return (
-        defaultProjectId ?? Object.keys(localFallbackProjects)[0] ?? "none"
-      );
-    }
     if (isAuthenticated && remoteProjects !== undefined) {
-      if (
-        shouldKeepLocalActiveProject &&
-        effectiveProjects[appState.activeProjectId]
-      ) {
-        return appState.activeProjectId;
-      }
-
       if (
         activeScopedRemoteProjectId &&
         effectiveProjects[activeScopedRemoteProjectId]
@@ -639,16 +578,13 @@ export function useProjectState({
     }
     return appState.activeProjectId;
   }, [
-    shouldUseLocalFallback,
     appState.activeProjectId,
-    localFallbackProjects,
     scopedLocalProjects,
     isAuthenticated,
     remoteProjects,
     convexActiveProjectId,
     effectiveProjects,
     activeScopedRemoteProjectId,
-    shouldKeepLocalActiveProject,
     shouldTreatRemoteProjectsAsEmpty,
   ]);
 
@@ -657,13 +593,13 @@ export function useProjectState({
       Object.values(appState.projects).filter(
         (project) =>
           !project.sharedProjectId &&
-          (!shouldScopeLocalFallbackByOrganization ||
+          (!shouldScopeLocalProjectsByOrganization ||
             project.organizationId === projectOrganizationId) &&
           !isSyntheticDefaultProject(project),
       ),
     [
       appState.projects,
-      shouldScopeLocalFallbackByOrganization,
+      shouldScopeLocalProjectsByOrganization,
       projectOrganizationId,
     ],
   );
@@ -680,13 +616,6 @@ export function useProjectState({
     }
 
     if (isAuthenticated && remoteProjects && remoteProjects.length > 0) {
-      if (shouldKeepLocalActiveProject) {
-        if (convexActiveProjectId) {
-          clearConvexActiveProjectSelection();
-        }
-        return;
-      }
-
       if (
         !convexActiveProjectId ||
         !convexProjects[convexActiveProjectId]
@@ -708,8 +637,6 @@ export function useProjectState({
     convexActiveProjectId,
     convexProjects,
     activeScopedRemoteProjectId,
-    shouldKeepLocalActiveProject,
-    clearConvexActiveProjectSelection,
     shouldTreatRemoteProjectsAsEmpty,
   ]);
 
@@ -769,7 +696,7 @@ export function useProjectState({
   ]);
 
   useEffect(() => {
-    if (!isAuthenticated || shouldUseLocalFallback) {
+    if (!isAuthenticated) {
       migrationInFlightRef.current.clear();
       ensureDefaultInFlightRef.current.clear();
       // Intentionally NOT clearing ensureDefaultCompletedRef here — it must
@@ -778,12 +705,11 @@ export function useProjectState({
       // subscription briefly returns an empty result during reconnection.
       migrationErrorNotifiedRef.current.clear();
     }
-  }, [isAuthenticated, shouldUseLocalFallback]);
+  }, [isAuthenticated]);
 
   useEffect(() => {
     if (
       !isAuthenticated ||
-      shouldUseLocalFallback ||
       allRemoteProjects === undefined ||
       allRemoteProjects.length > 0 ||
       migratableLocalProjectCount === 0
@@ -792,7 +718,6 @@ export function useProjectState({
     }
   }, [
     isAuthenticated,
-    shouldUseLocalFallback,
     allRemoteProjects,
     migratableLocalProjectCount,
   ]);
@@ -803,7 +728,6 @@ export function useProjectState({
     }
     if (isGuestActor) return;
     if (shouldTreatRemoteProjectsAsEmpty) return;
-    if (shouldUseLocalFallback) return;
     if (!hasResolvedProjectOrganizationSelection) return;
     if (allRemoteProjects === undefined) return;
     if (allRemoteProjects.length > 0) return;
@@ -873,7 +797,6 @@ export function useProjectState({
   }, [
     isAuthenticated,
     isGuestActor,
-    shouldUseLocalFallback,
     allRemoteProjects,
     migratableLocalProjects,
     migratableLocalProjectCount,
@@ -893,7 +816,6 @@ export function useProjectState({
     }
     if (isGuestActor) return;
     if (shouldTreatRemoteProjectsAsEmpty) return;
-    if (shouldUseLocalFallback) return;
     if (!hasResolvedProjectOrganizationSelection) return;
     if (remoteProjects === undefined) return;
     if (hasCurrentOrganizationProjects) return;
@@ -927,7 +849,6 @@ export function useProjectState({
   }, [
     isAuthenticated,
     isGuestActor,
-    shouldUseLocalFallback,
     remoteProjects,
     hasCurrentOrganizationProjects,
     hasAnyRemoteProjects,
@@ -946,7 +867,6 @@ export function useProjectState({
   // rest of the app sees a normal projectId.
   useEffect(() => {
     if (!isGuestActor) return;
-    if (shouldUseLocalFallback) return;
     if (remoteProjects === undefined) return;
     if (remoteProjects.length > 0) return;
     if (!currentActorKey) return;
@@ -960,12 +880,8 @@ export function useProjectState({
       .then((projectId) => {
         ensureDefaultInFlightRef.current.delete(requestKey);
         ensureDefaultCompletedRef.current.add(requestKey);
-        // Stick the new project id as the active selection so the rest of
-        // the app picks it up over any synthetic local-fallback project that
-        // appState may have hydrated from storage. UI surfaces gate on
-        // useAppReady() — which goes ready once this projectId reaches
-        // useApiContext via the normal React render — so no eager
-        // apiContext inject is needed here.
+        // useAppReady() waits for this project id to reach API context
+        // through the normal render path.
         if (typeof projectId === "string") {
           setConvexActiveProjectId(projectId);
         }
@@ -979,7 +895,6 @@ export function useProjectState({
       });
   }, [
     isGuestActor,
-    shouldUseLocalFallback,
     remoteProjects,
     currentActorKey,
     convexEnsureDefaultProject,
@@ -994,7 +909,7 @@ export function useProjectState({
       // lands in, so the target is no longer always the active one.
       options?: { organizationId?: string },
     ) => {
-      if (isAuthenticated && !shouldUseLocalFallback) {
+      if (isAuthenticated) {
         const organizationId = options?.organizationId ?? projectOrganizationId;
         if (
           shouldTreatRemoteProjectsAsEmpty ||
@@ -1058,7 +973,6 @@ export function useProjectState({
     },
     [
       isAuthenticated,
-      shouldUseLocalFallback,
       shouldTreatRemoteProjectsAsEmpty,
       convexCreateProject,
       dispatch,
@@ -1070,7 +984,7 @@ export function useProjectState({
 
   const handleUpdateProject = useCallback(
     async (projectId: string, updates: Partial<Project>): Promise<void> => {
-      if (isAuthenticated && !shouldUseLocalFallback) {
+      if (isAuthenticated) {
         try {
           const updateData: any = { projectId };
           if (updates.name !== undefined) updateData.name = updates.name;
@@ -1107,7 +1021,6 @@ export function useProjectState({
     },
     [
       isAuthenticated,
-      shouldUseLocalFallback,
       convexUpdateProject,
       logger,
       dispatch,
@@ -1153,7 +1066,7 @@ export function useProjectState({
       // awaitRemoteEcho:true sets that pending state; markSaved /
       // failSave with awaitRemoteEcho:false skip the controller's
       // pending-data gate so we clear immediately on mutation completion.
-      const useV2Write = isAuthenticated && !shouldUseLocalFallback;
+      const useV2Write = isAuthenticated;
 
       controller.beginSave({
         projectId,
@@ -1295,7 +1208,6 @@ export function useProjectState({
     },
     [
       isAuthenticated,
-      shouldUseLocalFallback,
       convexPatchProjectDefaultConnection,
       logger,
       dispatch,
@@ -1520,7 +1432,7 @@ export function useProjectState({
           return false;
         }
 
-        if (isAuthenticated && !shouldUseLocalFallback) {
+        if (isAuthenticated) {
           setConvexActiveProjectId(targetProjectId);
         } else {
           dispatch({
@@ -1530,7 +1442,7 @@ export function useProjectState({
         }
       }
 
-      if (isAuthenticated && !shouldUseLocalFallback) {
+      if (isAuthenticated) {
         try {
           await convexDeleteProject({ projectId });
         } catch (error) {
@@ -1563,7 +1475,6 @@ export function useProjectState({
       effectiveActiveProjectId,
       effectiveProjects,
       isAuthenticated,
-      shouldUseLocalFallback,
       convexDeleteProject,
       setConvexActiveProjectId,
       logger,
@@ -1579,7 +1490,7 @@ export function useProjectState({
         return;
       }
 
-      if (isAuthenticated && !shouldUseLocalFallback) {
+      if (isAuthenticated) {
         const organizationId = projectOrganizationId;
         if (
           shouldTreatRemoteProjectsAsEmpty ||
@@ -1646,7 +1557,6 @@ export function useProjectState({
     [
       effectiveProjects,
       isAuthenticated,
-      shouldUseLocalFallback,
       shouldTreatRemoteProjectsAsEmpty,
       convexCreateProject,
       dispatch,
@@ -1730,7 +1640,7 @@ export function useProjectState({
 
   const handleImportProject = useCallback(
     async (projectData: Project) => {
-      if (isAuthenticated && !shouldUseLocalFallback) {
+      if (isAuthenticated) {
         const organizationId = projectOrganizationId;
         if (
           shouldTreatRemoteProjectsAsEmpty ||
@@ -1795,7 +1705,6 @@ export function useProjectState({
     },
     [
       isAuthenticated,
-      shouldUseLocalFallback,
       shouldTreatRemoteProjectsAsEmpty,
       convexCreateProject,
       dispatch,
@@ -1817,11 +1726,6 @@ export function useProjectState({
     // — its count comes from the existing flat single-project query.
     isLoadingBulkServers,
     bulkServersByProject,
-    // Always false — kept on the return shape so existing consumers
-    // (tests, App.tsx) don't break in this PR. Convex-unreachable now
-    // surfaces through the existing loading-skeleton path; no separate
-    // signal needed.
-    useLocalFallback: shouldUseLocalFallback,
     setConvexActiveProjectId,
     clearConvexActiveProjectSelection,
     isLoadingRemoteProjects,
