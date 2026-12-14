@@ -205,6 +205,54 @@ describe("CaseStepsPage for a case proposed from a session", () => {
     expect(body.steps.map((step: { id: string }) => step.id)).toEqual(["p1", "check-2"]);
   });
 
+  it.each([
+    { sessionId: "cs_1", promptIndex: 0 },
+    { sessionId: "cs_2", promptIndex: undefined },
+  ])("keeps the visible steps with a replacement source %j in the same suite", async (source) => {
+    const user = userEvent.setup();
+    renderDraft();
+    expect(await screen.findByRole("textbox", { name: "Test case title" })).toHaveValue(session.draft.title);
+    await user.click(screen.getAllByRole("button", { name: /Remove proposed check/ })[0]);
+
+    const step = { id: "p2", kind: "prompt", prompt: "Find a different flight" } as const;
+    act(() => setSessionCaseDraft({
+      ...session,
+      ...source,
+      draft: { ...session.draft, title: step.prompt, steps: [step, session.draft.steps[1]] },
+    }));
+
+    expect(screen.getByRole("textbox", { name: "Test case title" })).toHaveValue(step.prompt);
+    await user.click(screen.getByRole("button", { name: "Save case" }));
+    await waitFor(() => expect(state.create).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        suiteId: "suite-1",
+        title: step.prompt,
+        steps: [step, session.draft.steps[1]],
+        source: {
+          chatSessionId: source.sessionId,
+          ...(source.promptIndex === undefined ? {} : { promptIndex: source.promptIndex }),
+        },
+      }),
+    ));
+  });
+
+  it("does not clear a replacement draft when the previous save finishes", async () => {
+    const { promise, resolve } = Promise.withResolvers<string>();
+    state.create.mockReturnValueOnce(promise);
+    const navigation = renderDraft();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Save case" }));
+    expect(state.create).toHaveBeenCalledOnce();
+
+    const next = { ...session, sessionId: "cs_2" };
+    act(() => setSessionCaseDraft(next));
+    await act(async () => resolve("case-old"));
+
+    expect(navigation.toTestEdit).not.toHaveBeenCalled();
+    expect(storedDraft()).toBe(next);
+    expect(screen.getByTestId("recorded-session")).toHaveTextContent("cs_2");
+  });
+
   it("keeps the draft open when the backend refuses its source", async () => {
     state.create.mockRejectedValue(
       Object.assign(new Error("Server Error"), {

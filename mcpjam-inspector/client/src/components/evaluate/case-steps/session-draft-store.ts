@@ -42,6 +42,12 @@ export function setSessionCaseDraft(next: SessionCaseDraft | null) {
   for (const listener of listeners) listener();
 }
 
+export function clearSessionCaseDraft(expected: SessionCaseDraft): boolean {
+  if (current !== expected) return false;
+  setSessionCaseDraft(null);
+  return true;
+}
+
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => void listeners.delete(listener);

@@ -30,6 +30,7 @@ import { NewCaseHeader } from "./case-steps-header";
 import type { CaseStepsPageProps } from "./case-steps-page";
 import { caseStepsSuiteFacts } from "./case-steps-suite";
 import {
+  clearSessionCaseDraft,
   setSessionCaseDraft,
   useSessionCaseDraft,
   type SessionCaseDraft,
@@ -61,7 +62,15 @@ function Gone({ message, onOpen }: { message: string; onOpen: () => void }) {
 
 export function SessionDraftPage(props: Props) {
   const session = useSessionCaseDraft();
-  if (session) return <SessionDraftEditor {...props} session={session} />;
+  if (session) {
+    return (
+      <SessionDraftEditor
+        key={JSON.stringify([session.sessionId, session.promptIndex, session.testCaseId])}
+        {...props}
+        session={session}
+      />
+    );
+  }
   return (
     <Gone
       message="This draft is no longer open. Save the chat as a test case again to start over."
@@ -118,9 +127,8 @@ function SessionDraftEditor({
   const save = async () => {
     const result = await data.save();
     const savedId = result.testCaseId ?? session.testCaseId;
-    if (!result.ok || !savedId) return;
+    if (!result.ok || !savedId || !clearSessionCaseDraft(session)) return;
     navigation.toTestEdit(suiteId, savedId, { replace: true });
-    setSessionCaseDraft(null);
   };
   // Leaving for suite settings unmounts the editor, so the edits are stored
   // first and the draft opens with them on the way back.
