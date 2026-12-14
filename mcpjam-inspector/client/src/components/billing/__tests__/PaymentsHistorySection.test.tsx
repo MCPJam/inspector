@@ -413,6 +413,50 @@ describe("PaymentsHistorySection", () => {
       expect(screen.queryByText(/Remaining time on 2/)).not.toBeInTheDocument();
     });
 
+    it("labels a prorated plan upgrade by its plans, not as a seat change", () => {
+      hookState = {
+        entries: [],
+        isLoading: false,
+        isAuthenticated: true,
+      };
+      invoiceHookState = {
+        entries: [
+          {
+            id: "in_plan_upgrade",
+            createdAt: Date.UTC(2026, 11, 11),
+            status: "paid",
+            amountDueCents: 21996,
+            amountPaidCents: 21996,
+            currency: "usd",
+            hostedInvoiceUrl: "https://billing.stripe.com/invoice-upgrade",
+            lines: [
+              {
+                description: "Unused time on MCPJam Pro after 11 Dec 2026",
+                amountCents: -2562,
+                quantity: 1,
+              },
+              {
+                description:
+                  "Remaining time on MCPJam Team after 11 Dec 2026",
+                amountCents: 24558,
+                quantity: 1,
+              },
+            ],
+          } satisfies InvoiceHistoryEntry,
+        ],
+        upcoming: null,
+        isLoading: false,
+        error: null,
+      };
+
+      render(<PaymentsHistorySection organizationId="org-1" canViewInvoices />);
+
+      expect(
+        screen.getAllByText("Pro to Team · prorated").length
+      ).toBeGreaterThan(0);
+      expect(screen.queryByText(/seat change/)).not.toBeInTheDocument();
+    });
+
     it("hides void Stripe invoices from payment history", () => {
       hookState = {
         entries: [],

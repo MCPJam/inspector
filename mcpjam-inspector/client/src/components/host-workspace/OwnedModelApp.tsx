@@ -37,6 +37,7 @@ import {
 import { authFetch } from "@/lib/session-token";
 import { useWidgetHost } from "../chat-v2/thread/mcp-apps/use-widget-host";
 import type { PluginMessageIntent } from "@/shared/plugin-message";
+import type { AppMessageSender } from "@/lib/app-message-dispatch";
 import type { ContextAttachment } from "../chat-v2/chat-input/attachments/context-attachment-chip";
 import { withAppMessages, prepareNewAppMessage } from "./app-message";
 import { useAppContext, withAppContext } from "./use-app-context";
@@ -82,10 +83,7 @@ export interface OwnedModelAppPorts {
     /** Shown in the composer but kept out of turns (see `useAppContext`). */
     options?: { detached?: boolean },
   ) => void;
-  sendMessage: (
-    intent: PluginMessageIntent,
-    isLive: () => boolean,
-  ) => Promise<boolean>;
+  sendMessage: AppMessageSender;
   /** The client's display behavior when the App opened (presentation only). */
   displayBehavior?: DisplayBehavior;
   /** Compare lanes publish context without accepting App-initiated messages. */
@@ -174,9 +172,9 @@ export function useOwnedModelAppWorkspace(
     [identity, epoch],
   );
   const dispatch = useCallback<OwnedModelAppPorts["sendMessage"]>(
-    (intent, isLive) => {
+    (intent, isLive, signal) => {
       const live = () => !!scope && current.current.epoch === epoch && isLive();
-      return live() ? sendMessage(intent, live) : Promise.resolve(false);
+      return live() ? sendMessage(intent, live, signal) : Promise.resolve(false);
     },
     [sendMessage, identity, epoch],
   );
@@ -329,7 +327,16 @@ function ModelApp({
     ],
   );
   const invokeGate = useRef(ports?.canInvoke);
-  const api = useMemo(() => createThreadAppApi(scope, "model/", () => invokeGate.current?.() ?? true), [scope]);
+  const api = useMemo(
+    () =>
+      createThreadAppApi(
+        scope,
+        "model/",
+        () => invokeGate.current?.() ?? true,
+        () => ports?.profile,
+      ),
+    [scope, ports],
+  );
   useEffect(() => {
     mounted.current = true;
     launch?.awaitingReadiness();
@@ -501,6 +508,7 @@ function ModelApp({
       ? withAppMessages(withFiles, base, handle, {
           threadId: scope.threadId,
           isLive: () => mounted.current && !lifetime.signal.aborted,
+          signal: lifetime.signal,
           send: ports.sendMessage,
           profile: ports.profile,
         })

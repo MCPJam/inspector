@@ -103,6 +103,7 @@ test("with --evals, it lists the hosted eval tools as the hosted server describe
     }
     assert.equal(byName.has("connect_eval_check_repo"), false);
     assert.ok(byName.has("list_projects") && byName.has("run_eval_suite"));
+    assert.ok(byName.has("get_tool_errors"), "get_tool_errors reads eval runs");
   } finally {
     await session.close();
   }

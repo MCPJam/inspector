@@ -40,6 +40,9 @@ import { getEventsInboxUrl } from "../services/events/config.js";
 /** Enforced on every HTML document that does not set its own policy. */
 export const DOCUMENT_CONTENT_SECURITY_POLICY =
   "frame-ancestors 'self'; object-src 'none'";
+/** For `/mock-consent`, where a framed Allow button could be clicked. */
+export const UNFRAMEABLE_DOCUMENT_CONTENT_SECURITY_POLICY =
+  "frame-ancestors 'none'; object-src 'none'";
 
 /**
  * Denied on every HTML document (MJ-016). Only hardware and sensor features
@@ -284,8 +287,10 @@ export async function securityHeadersMiddleware(
   next: Next,
 ): Promise<Response | void> {
   c.header("X-Content-Type-Options", "nosniff");
+  // MCPJam's consent page for mock sign-in: no one may frame it.
+  const unframeable = c.req.path === "/mock-consent";
   // Use SAMEORIGIN instead of DENY to allow widget sandboxed iframes
-  c.header("X-Frame-Options", "SAMEORIGIN");
+  c.header("X-Frame-Options", unframeable ? "DENY" : "SAMEORIGIN");
   c.header("X-XSS-Protection", "1; mode=block");
   c.header("Referrer-Policy", "strict-origin-when-cross-origin");
 
@@ -325,5 +330,9 @@ export async function securityHeadersMiddleware(
     const copy = new Response(res.body, res);
     setResponsePolicies(copy.headers, isDocument, reportOnlyPolicy);
     c.res = copy;
+  }
+  if (isDocument && unframeable) {
+    const policy = UNFRAMEABLE_DOCUMENT_CONTENT_SECURITY_POLICY;
+    c.res.headers.set("Content-Security-Policy", policy);
   }
 }

@@ -4,6 +4,7 @@ import { LegacyEvalRedirect } from "./components/routing/legacy-eval-redirect";
 import { LegacyEvalCaseRedirect } from "./components/routing/legacy-eval-case-redirect";
 import { ByokCreditsPage } from "./components/billing/ByokCreditsPage";
 import { CreditUsagePage } from "./components/billing/CreditUsagePage";
+import { UpgradePage } from "./components/billing/upgrade/UpgradePage";
 import { createBrowserRouter, redirect } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import { RouteErrorScreen } from "./components/RouteErrorScreen";
@@ -57,6 +58,7 @@ import App, {
   XAAFlowRoute,
 } from "./App";
 import { ClimbsRoute } from "./components/climbs/ClimbsRoute";
+import { ReportsRoute } from "./components/reports/ReportsRoute";
 import { LoginInitiationRoute } from "./components/auth/login-initiation-route";
 import { ReadinessRoute } from "./components/readiness/ReadinessPage";
 import LoadingScreen from "./components/LoadingScreen";
@@ -177,6 +179,7 @@ const ROUTE_ELEMENTS: Record<
   // get one 0-100 number on a private shareable link. Chrome-less like the
   // caniuse surface above, and reachable by guests with no sign-in.
   "embed/score": { element: <ScoreRunnerRoute /> },
+  upgrade: { element: <UpgradePage /> },
   // The benchmark flow on the same chrome-less surface: classify, price,
   // consent, run on our infrastructure, read the scorecard. Same element for
   // both paths — the run id is a route param, and it is what makes refresh
@@ -255,6 +258,10 @@ const ROUTE_ELEMENTS: Record<
   // enforces `climbs-enabled` itself (redirects when off).
   climbs: { element: <ClimbsRoute /> },
   "climbs/:climbId": { element: <ClimbsRoute /> },
+  // `/reports` — evaluation reports list and `/reports/:reportId` page. The
+  // route component enforces `evaluation-reports` itself (redirects when off).
+  reports: { element: <ReportsRoute /> },
+  "reports/:reportId": { element: <ReportsRoute /> },
   playground: { element: <PlaygroundRoute /> },
   triggers: { element: <EventTriggersRoute /> },
   support: { loader: () => redirect("/settings/support") },

@@ -2,11 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { scrubDeliveredSecrets } from "../../../shared/delivered-secret-registry.js";
 import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
 import { withMockAnswerSink } from "../../services/mock/answer-marks.js";
-import { registerMockInProcessHandler } from "../../services/mock/registry.js";
+import { registerMockInProcessHandler, type MockInProcessHandler } from "../../services/mock/registry.js";
 
 import {
   dialMockOr,
   dispatchMockInProcess,
+  mockSignInAddressOf,
   pointAtMockRoute,
   type MockAuthorized,
   type MockDial,
@@ -176,5 +177,90 @@ describe("dialMockOr", () => {
     const viaAddress = dialMockOr(config, { ok: true, serverConfig: {} }, { timeoutMs: 1 }, undefined);
     expect(viaAddress.url).toBe("https://inspector.example/api/web/mock-mcp/mock1");
     expect(viaAddress.baseFetch).toBeUndefined();
+  });
+});
+
+describe("dispatchMockInProcess for a mock with sign-in", () => {
+  const NOW = 1_800_000_000_000;
+  const HOSTED = "https://inspector.example/api/web/mock-mcp/mock1";
+  const jwt = (gen: number, exp: number) =>
+    ["{}", JSON.stringify({ exp: Math.floor(exp / 1000), gen })]
+      .map((part) => Buffer.from(part).toString("base64url"))
+      .concat("sig")
+      .join(".");
+  const signedIn = (token: string): MockAuthorized => ({
+    ok: true,
+    oauthAccessToken: token,
+    serverConfig: { useOAuth: true, mock: { mockId: "mock1", version: 4, contentHash: "h".repeat(64) } },
+  });
+
+  function setup(expiresIn = 3_600_000) {
+    const handler = vi.fn<MockInProcessHandler>(async () => new Response("{}", { status: 200 }));
+    registerMockInProcessHandler(handler);
+    const refresh = vi.fn(async () => ({ accessToken: jwt(2, NOW + 7_200_000) }));
+    const dial: MockDial = {
+      caller: { authMethod: "authkit_jwt", workosUserId: "ada", mcpjamOrganizationId: "org1" },
+      bearerToken: "ada-bearer",
+      projectId: "proj1",
+      reauthorize: vi.fn(async () => signedIn("stored-token-again")),
+    };
+    const first = jwt(1, NOW + expiresIn);
+    const config = dispatchMockInProcess(
+      { url: HOSTED, onUnauthorized: refresh },
+      signedIn(first),
+      { timeoutMs: 1000 },
+      dial,
+    );
+    const { baseFetch, onUnauthorized } = config;
+    if (!baseFetch || !onUnauthorized) throw new Error("a mock with sign-in dials in process and renews on a 401");
+    const call = () => baseFetch(HOSTED, { method: "POST", body: "{}" });
+    return { config, dial, handler, refresh, first, call, onUnauthorized };
+  }
+  const doorOf = (handler: ReturnType<typeof setup>["handler"], index = 0) => handler.mock.calls[index]?.[2];
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOW });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    registerMockInProcessHandler(undefined);
+  });
+
+  it("hands the route the person's mock token, marked for the token door, and registers it with the scrubber", async () => {
+    const { config, handler, first, call } = setup();
+    await call();
+    expect(doorOf(handler)).toMatchObject({ grant: first, signIn: true, bearerToken: "ada-bearer" });
+    expect(scrubDeliveredSecrets(`failed with ${first}`)).not.toContain(first);
+    expect(mockSignInAddressOf(config)).toBe(HOSTED);
+  });
+
+  it("renews through hosted OAuth's forced refresh on a 401, never by authorizing again", async () => {
+    const { dial, refresh, onUnauthorized } = setup();
+    const error = new Error("401");
+    expect(await onUnauthorized({ serverId: "mock-row", error })).toEqual({ accessToken: jwt(2, NOW + 7_200_000) });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledWith({ serverId: "mock1", error });
+    expect(dial.reauthorize).not.toHaveBeenCalled();
+  });
+
+  it("takes its expiry from the token's exp, and refreshes once 30 seconds before it", async () => {
+    const { handler, refresh, call } = setup(120_000);
+    await call();
+    expect(refresh).not.toHaveBeenCalled();
+    vi.setSystemTime(NOW + 90_001);
+    await Promise.all([call(), call()]);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(doorOf(handler, 2)?.grant).toBe(jwt(2, NOW + 7_200_000));
+  });
+
+  it("is not a sign-in address for a mock without sign-in", () => {
+    registerMockInProcessHandler(vi.fn());
+    const config = dispatchMockInProcess(
+      { url: "https://mock.mcpjam.invalid/mock1" },
+      { ok: true, oauthAccessToken: "g", serverConfig: { mock: { mockId: "mock1", version: 1, contentHash: "h", grantExpiresAt: NOW + 1000 } } },
+      { timeoutMs: 1000 },
+      { caller: {}, bearerToken: "b", projectId: "p", reauthorize: vi.fn() },
+    );
+    expect(mockSignInAddressOf(config)).toBeUndefined();
   });
 });
