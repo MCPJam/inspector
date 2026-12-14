@@ -2596,22 +2596,23 @@ const sourceRunResumeSelectionQuery = makeFunctionReference<
 >("testSuites:getTestSuiteRunResumeSelection");
 
 /**
- * Whether an idempotency key already names a run of this suite. The backend
- * returns that run before it reads a resume's source, so a retry whose source
- * has since been deleted still gets the run its first request started.
+ * The run an idempotency key already started on this suite, if any. The
+ * backend returns that run before it reads a resume's source, so a retry whose
+ * source has since been deleted still gets the run its first request started.
  */
-export async function resumeKeyAlreadyStarted(
+export async function resumeKeyStartedRunId(
   client: ConvexHttpClient,
   idempotencyKey: string | undefined,
   suiteId: string,
-): Promise<boolean> {
-  if (!idempotencyKey) return false;
+): Promise<string | undefined> {
+  if (!idempotencyKey) return undefined;
   const started = await keyedLaunchLookup(
     client,
     "testSuites:findSuiteRunByIdempotencyKey",
     { idempotencyKey, suiteId },
   );
-  return started !== null && started !== undefined;
+  const runId = (started as { runId?: unknown } | null | undefined)?.runId;
+  return typeof runId === "string" ? runId : undefined;
 }
 
 /**
@@ -2645,7 +2646,7 @@ export async function readResumeSource(
     if (
       error instanceof WebRouteError &&
       error.details?.reason === "RESUME_SOURCE_NOT_FOUND" &&
-      (await resumeKeyAlreadyStarted(client, args.idempotencyKey, args.suiteId))
+      (await resumeKeyStartedRunId(client, args.idempotencyKey, args.suiteId))
     ) {
       return undefined;
     }

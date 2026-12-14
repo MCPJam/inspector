@@ -216,7 +216,7 @@ import {
   evalLaunchWritesSuite,
   readResumeSource,
   resolveServerIdsOrThrow,
-  resumeKeyAlreadyStarted,
+  resumeKeyStartedRunId,
   type PreparedEvalRun,
   type RunEvalsRequest,
 } from "../shared/evals.js";
@@ -281,6 +281,7 @@ import {
 } from "./convex-read-errors.js";
 import { createConvexClient } from "./convex-client.js";
 import {
+  looksLikeConvexId,
   requireConvexIdParam,
   requireConvexIdShape,
 } from "./convex-id-param.js";
@@ -1780,13 +1781,16 @@ async function readResumeSourceRun(
 
 /**
  * The servers a run connected, read from its frozen snapshot, or none when the
- * snapshot binds no server ids.
+ * snapshot names no server ids. A launch that sent `serverIds` without
+ * `serverNames` leaves the suite, and so the snapshot, with those ids in
+ * `servers` and no bindings; they are taken as they are.
  */
 function snapshotServerSelection(run: RunDoc): {
   serverIds?: string[];
   serverNames?: string[];
 } {
-  const bindings = run.configSnapshot?.environment?.serverBindings;
+  const environment = run.configSnapshot?.environment;
+  const bindings = environment?.serverBindings;
   const resolved = (Array.isArray(bindings) ? bindings : []).flatMap(
     (binding: {
       serverName?: unknown;
@@ -1799,11 +1803,18 @@ function snapshotServerSelection(run: RunDoc): {
         : [];
     },
   );
-  return resolved.length > 0
-    ? {
-        serverIds: resolved.map(({ id }) => id),
-        serverNames: resolved.map(({ name }) => name),
-      }
+  if (resolved.length > 0) {
+    return {
+      serverIds: resolved.map(({ id }) => id),
+      serverNames: resolved.map(({ name }) => name),
+    };
+  }
+  const refs: unknown[] = Array.isArray(environment?.servers)
+    ? environment.servers
+    : [];
+  return refs.length > 0 &&
+    refs.every((ref) => typeof ref === "string" && looksLikeConvexId(ref))
+    ? { serverIds: refs as string[] }
     : {};
 }
 
@@ -5059,21 +5070,23 @@ evals.post("/projects/:projectId/eval-runs", async (c) => {
       body.resumeFromRunId,
     ).catch(async (error: unknown) => {
       // The backend returns a keyed retry's run before it reads the source,
-      // so a source deleted since the first launch must not refuse it here.
+      // so a source deleted since the first launch must not refuse it here:
+      // the retry takes the target of the run its key already started.
       if (
-        error instanceof WebRouteError &&
-        error.details?.reason === "RESUME_SOURCE_NOT_FOUND" &&
-        (await resumeKeyAlreadyStarted(
-          createConvexClient(convexAuthToken),
-          body.idempotencyKey,
-          suiteId,
-        ))
+        !(error instanceof WebRouteError) ||
+        error.details?.reason !== "RESUME_SOURCE_NOT_FOUND"
       ) {
-        return undefined;
+        throw error;
       }
-      throw error;
+      const startedRunId = await resumeKeyStartedRunId(
+        createConvexClient(convexAuthToken),
+        body.idempotencyKey,
+        suiteId,
+      );
+      if (!startedRunId) throw error;
+      return readSourceRun(convexAuthToken, projectId, startedRunId);
     });
-    if (sourceRun) Object.assign(body, resumeTargetFor(suite, sourceRun));
+    Object.assign(body, resumeTargetFor(suite, sourceRun));
   }
 
   const { suite, environmentId, environmentLaunch, serverIds, serverNames } =
