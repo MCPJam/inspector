@@ -400,7 +400,7 @@ function History({
             key={row.wave.waveId}
             className={cn(
               "flex items-center border-b pr-1",
-              row.id === activeId ? "bg-primary/10" : "hover:bg-muted/50",
+              row.id === activeId ? "bg-accent" : "hover:bg-muted/50",
             )}
           >
             <button

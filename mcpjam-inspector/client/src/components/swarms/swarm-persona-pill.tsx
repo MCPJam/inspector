@@ -19,7 +19,7 @@ export function SwarmPersonaPill({
     <Badge
       variant="outline"
       title={name}
-      className="h-6 min-w-0 shrink justify-start gap-1 rounded-full bg-background py-0 pr-2 pl-1 font-normal"
+      className="h-6 min-w-0 shrink justify-start gap-1 rounded-full bg-popover py-0 pr-2 pl-1 font-normal text-popover-foreground"
     >
       <PersonaPixelAvatar
         seed={persona?._id ?? name}
