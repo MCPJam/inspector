@@ -22,7 +22,7 @@ const codex: Limit = {
   size: 11964,
   strategy: "Middle removed",
   recovery: "Unverified",
-  setting: "tool_output_token_limit (history budget)",
+  setting: "Token limit for tool results in conversation history",
   note: "The time label takes up some of the space available for the result.",
 };
 
@@ -79,8 +79,8 @@ const observations: Record<string, Observation[]> = {
         unit: "characters",
         strategy: "First 2 KB preview",
         recovery: "File reported",
-        setting: "Tool annotation anthropic/maxResultSizeChars",
-        note: "Successful text only. MAX_MCP_OUTPUT_TOKENS is a separate constraint.",
+        setting: "Character limit set by the tool author",
+        note: "Applies to successful text results. The token limit applies separately.",
       },
     },
   ],
@@ -118,7 +118,7 @@ const observations: Record<string, Observation[]> = {
         size: 51200,
         strategy: "First complete lines",
         recovery: "File reported",
-        setting: "tool_output",
+        setting: "Tool output size and line limits",
         note: "Also limited to 2,000 lines. One oversized line left no inline text.",
       },
     },
@@ -278,7 +278,9 @@ export function measurement(row: Metric, observation?: Observation) {
       return setting
         ? evidence(
             "Documented",
-            "Client documentation. " + setting + ". Override not exercised.",
+            "Client documentation. " +
+              setting +
+              ". We tested the default settings.",
             "Moderate",
           )
         : unknown;
