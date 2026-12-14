@@ -20,6 +20,7 @@ const harnessState = vi.hoisted(() => ({
   ) => Array<Record<string, unknown>>,
   session: {
     sessionId: "session-1",
+    detach: vi.fn(async () => ({ type: "resume-session", harnessId: "cursor", specificationVersion: "harness-v1", data: {} })),
     stop: vi.fn(async () => ({})),
     destroy: vi.fn(async () => {}),
   },
@@ -87,14 +88,21 @@ vi.mock("../runtime-skills.js", async (importOriginal) => ({
 vi.mock("../reconcile-skill-dirs.js", () => ({
   reconcileSkillDirs: vi.fn(async () => {}),
 }));
-vi.mock("../harness-proxy-token-client.js", () => ({
+vi.mock("../harness-proxy-token-client.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../harness-proxy-token-client.js")>()),
   fetchHarnessProxyTokens: vi.fn(async () => ({
     ok: true,
     tokens: { "srv-a": "per-turn-token" },
   })),
 }));
+vi.mock("../../../services/ensure-server-tunnel.js", () => ({
+  ensureHarnessWebTunnel: vi.fn(async () =>
+    "https://relay.test/api/web/harness-mcp/srv-a?k=relay-test",
+  ),
+  ensureServerTunnel: vi.fn(),
+}));
 
-const lanes = vi.hoisted(() => ({ claims: 0 }));
+const lanes = vi.hoisted(() => ({ claims: 0, grantOrigin: "https://inspector.test" }));
 vi.mock("../harness-session-state.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../harness-session-state.js")>()),
   claimHarnessSessionState: vi.fn(async () => ({
@@ -125,6 +133,8 @@ vi.mock("../harness-box-reservation.js", () => ({
 
 import { runHarnessTurn } from "../run-harness-turn";
 import { revokeHarnessModelBroker } from "../harness-model-broker.js";
+import { fetchHarnessProxyTokens } from "../harness-proxy-token-client.js";
+import { claimHarnessSessionState, releaseHarnessSessionState } from "../harness-session-state.js";
 import { harnessServerKeyToName, toAcpMcpServers, type HarnessMcpJson } from "../mcp-config";
 import { unsealHarnessProxyToken } from "../harness-proxy-policy-seal";
 import { sessionPolicyDigest } from "../session-mcp-config";
@@ -159,6 +169,13 @@ const BUILT_IN = {
   supportedProtocolVersions: ["2025-06-18"],
 };
 
+const evalIteration = {
+  sourceType: "eval",
+  evalIterationId: "iteration-1",
+  evalExecutionAttemptId: "attempt-1",
+  evalHostConfigId: "host-config-1",
+};
+
 function turn(overrides: Record<string, unknown> = {}) {
   const messages: ModelMessage[] = [
     { role: "user", content: [{ type: "text", text: "write it" }] },
@@ -190,13 +207,13 @@ function turn(overrides: Record<string, unknown> = {}) {
   };
 }
 
+const run = (options: Record<string, unknown>) =>
+  runHarnessTurn(options as never, "none");
+
 async function record(options: Record<string, unknown>) {
   const onConversationComplete = vi.fn(async () => ({ outcome: "saved" }));
   const onEngineError = vi.fn();
-  await runHarnessTurn(
-    { ...options, onConversationComplete, onEngineError } as never,
-    "none",
-  );
+  await run({ ...options, onConversationComplete, onEngineError });
   expect(onEngineError).not.toHaveBeenCalled();
   const done = onConversationComplete.mock.calls as unknown as Array<
     [ModelMessage[], { harnessMcpAtTurn?: Record<string, unknown> }]
@@ -218,6 +235,9 @@ beforeEach(() => {
   process.env.COMPUTERS_TERMINAL_TOKEN_SECRET = "test-harness-proxy-secret-32-chars";
   calls.length = 0;
   lanes.claims = 0;
+  lanes.grantOrigin = "https://inspector.test";
+  vi.mocked(fetchHarnessProxyTokens).mockClear();
+  vi.mocked(releaseHarnessSessionState).mockClear();
   harnessState.createHarness.mockClear();
   harnessState.parts = () => [{ type: "finish", finishReason: "stop" }];
   vi.mocked(revokeHarnessModelBroker).mockClear();
@@ -249,7 +269,7 @@ beforeEach(() => {
           runId: body.runId,
           expiresAt: Date.now() + 15 * 60_000,
           delivery: "e2b-network-transform",
-          grantOrigin: "https://inspector.test",
+          grantOrigin: lanes.grantOrigin,
         });
       if (path === "/web/harness/session-state/bind-turn")
         return Response.json({
@@ -257,6 +277,9 @@ beforeEach(() => {
           bound: true,
           laneId: "lane-1",
           handles: { "srv-a": HANDLE },
+          ...(body.ownerType === "eval-case" && body.evalRunId
+            ? { harnessEvidence: { captureEnabled: true, gradingSource: "evidence" } }
+            : {}),
         });
       if (path === "/internal/v1/harness-forwarding/executions")
         return Response.json(
@@ -340,8 +363,122 @@ describe("the Cursor CLI on pass-through forwarding", () => {
     expect(new URL(configs()[0]!.mcpServers[KEY]!.url).searchParams.has("native")).toBe(false);
   });
 
+  it("keeps Cursor's native Eval proxy config stable while binding each prompt separately", async () => {
+    const suiteEvalIteration = { ...evalIteration, evalRunId: "run-1" };
+    await record(turn({ ...suiteEvalIteration, chatSessionId: undefined }));
+    await record(turn({ ...suiteEvalIteration, chatSessionId: undefined }));
+
+    const [first, second] = configs();
+    expect(first!.mcpServers).toHaveProperty(KEY);
+    expect(toAcpMcpServers(second!)).toEqual(toAcpMcpServers(first!));
+    const entry = first!.mcpServers[KEY]!;
+    expect(unsealHarnessProxyToken(entry.headers!["X-MCPJam-Proxy-Token"], "srv-a"))
+      .toMatchObject({
+        session: true,
+        harnessEvidence: { captureEnabled: true, gradingSource: "evidence" },
+      });
+
+    const binds = posted("/web/harness/session-state/bind-turn");
+    expect(binds).toHaveLength(2);
+    expect(binds[0]).toMatchObject({
+      projectId: "p1",
+      harnessId: "cursor",
+      ownerType: "eval-case",
+      evalIterationId: "iteration-1",
+      evalExecutionAttemptId: "attempt-1",
+      evalRunId: "run-1",
+      evalHostConfigId: "host-config-1",
+      evalSandboxRowId: "sandbox-row-1",
+      evalSandboxId: "sandbox-1",
+      modelId: "cursor/auto",
+      servers: [expect.objectContaining({ serverId: "srv-a", policyDigest: expect.any(String) })],
+    });
+    expect(binds[0]!.turnId).not.toBe(binds[1]!.turnId);
+    expect(binds[0]!.leaseId).not.toBe(binds[1]!.leaseId);
+  });
+
+  it.each([false, true])(
+    "fails setup on a different grant audience before dispatch (after checkpoint: %s)",
+    async (hasCheckpoint) => {
+      const options = turn({ ...evalIteration, chatSessionId: undefined });
+      if (hasCheckpoint) {
+        await record(options);
+        vi.mocked(claimHarnessSessionState).mockResolvedValueOnce({
+          ok: true,
+          laneId: "lane-1",
+          stateVersion: 1,
+          fingerprintChanged: false,
+          state: {
+            harnessSessionId: "session-1",
+            resumeState: { type: "resume-session" },
+            computerId: "sandbox-row-1",
+          },
+        });
+      }
+      lanes.grantOrigin = "https://other-inspector.test";
+      const onEngineError = vi.fn();
+      const result = await run({
+        ...options,
+        evalRequireResume: hasCheckpoint,
+        onEngineError,
+      });
+      expect(result.turnResult?.state).toBe("failed");
+      expect(onEngineError).toHaveBeenCalledWith(expect.objectContaining({
+        phase: "setup",
+        infra: expect.objectContaining({ code: "eval_cursor_session_grant_origin_mismatch" }),
+      }));
+      expect(configs()).toHaveLength(hasCheckpoint ? 1 : 0);
+      expect(fetchHarnessProxyTokens).not.toHaveBeenCalled();
+      const grant = posted("/web/harness/session-grant/start").at(-1)!;
+      expect(vi.mocked(revokeHarnessModelBroker)).toHaveBeenCalledWith(
+        expect.objectContaining({ runId: grant.runId }),
+      );
+      expect(releaseHarnessSessionState).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("records history replay on both relay prompts and uses per-turn tokens", async () => {
+    const options = turn({
+      ...evalIteration,
+      chatSessionId: undefined,
+      harnessMcpProxy: { plane: "web-authorized", mode: "relay" },
+    });
+    for (const token of ["first-turn-token", "second-turn-token"]) {
+      vi.mocked(fetchHarnessProxyTokens).mockResolvedValueOnce({
+        ok: true, tokens: { "srv-a": token },
+      });
+      const { receipt } = await record(options);
+      expect(receipt?.reasons).toContain("Cursor Eval history replay");
+      const entry = configs().at(-1)!.mcpServers[KEY]!;
+      expect(new URL(entry.url).origin).toBe("https://relay.test");
+      const proxyToken = unsealHarnessProxyToken(entry.headers!["X-MCPJam-Proxy-Token"], "srv-a");
+      expect(proxyToken).toMatchObject({ token });
+      expect(proxyToken?.session).toBeUndefined();
+    }
+    expect(posted("/web/harness/session-grant/start")).toHaveLength(0);
+    expect(posted("/web/harness/session-state/bind-turn")).toHaveLength(0);
+  });
+
+  it("refuses to switch a committed direct Eval to the relay", async () => {
+    const onEngineError = vi.fn();
+    const result = await run(turn({
+      ...evalIteration,
+      chatSessionId: undefined,
+      harnessMcpProxy: { plane: "web-authorized", mode: "relay" },
+      evalRequireResume: true,
+      onEngineError,
+    }));
+    expect(result.turnResult?.state).toBe("failed");
+    expect(onEngineError).toHaveBeenCalledWith(expect.objectContaining({
+      phase: "setup",
+      infra: expect.objectContaining({ code: "eval_cursor_native_resume_unavailable" }),
+    }));
+    expect(configs()).toHaveLength(0);
+    expect(fetchHarnessProxyTokens).not.toHaveBeenCalled();
+  });
+
   it.each([
-    ["eval iteration", { sourceType: "eval", evalIterationId: "iteration-1" }],
+    ["eval iteration", evalIteration],
     ["journey run", { sourceType: "swarm", journeyRunId: "journey-run-1" }],
   ])("records the signed proxy for an %s", async (reason, overrides) => {
     const { receipt } = await record(turn(overrides));
@@ -473,7 +610,7 @@ describe("a Cursor tool call that timed out", () => {
 
   it.each([
     ["the Playground, forwarded", {}],
-    ["an eval, on the signed proxy", { sourceType: "eval", evalIterationId: "iteration-1" }],
+    ["an eval, on the signed proxy", evalIteration],
   ])("is a tool error in %s, with Cursor's reason", async (_surface, overrides) => {
     const onToolResult = vi.fn();
     const { messages } = await record(turn({ ...overrides, onToolResult }));

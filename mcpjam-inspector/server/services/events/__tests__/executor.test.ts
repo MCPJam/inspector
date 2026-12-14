@@ -43,7 +43,12 @@ vi.mock("../../../utils/resolve-turn-runtime.js", () => ({
   resolveTurnRuntime: resolveTurnRuntimeMock,
 }));
 const authorizeMock = vi.hoisted(() => ({ createAuthorizedManager: vi.fn() }));
-vi.mock("../../../routes/web/auth.js", () => authorizeMock);
+vi.mock("../../../routes/web/auth.js", async (importOriginal) => ({
+  buildServerNamesById: (
+    await importOriginal<typeof import("../../../routes/web/auth.js")>()
+  ).buildServerNamesById,
+  ...authorizeMock,
+}));
 
 const SERVER_ID = "srv_events";
 
@@ -504,7 +509,7 @@ describe("executeClaimedEventRun", () => {
       new WebRouteError(
         401,
         ErrorCode.UNAUTHORIZED,
-        'Server "events" requires OAuth authentication. Please complete the OAuth flow first.',
+        'Server "events" requires OAuth authentication. Go to the Connect tab to complete the OAuth flow and try again.',
         { oauthRequired: true, serverId: SERVER_ID },
       ),
     );

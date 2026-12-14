@@ -238,7 +238,19 @@ export function issueSandboxSourceReceipt(
   html: string,
   csp: unknown,
 ): string {
-  const metadata = cspSchema.nullable().optional().parse(csp);
+  const parsed = cspSchema.nullable().optional().safeParse(csp);
+  if (!parsed.success) {
+    // The declaration comes from the user's MCP server: refuse it as a 400 the
+    // routes report on the user-server hop, never as an internal 500.
+    const [issue] = parsed.error.issues;
+    const path = issue.path.map(String).join(".");
+    throw new WebRouteError(
+      400,
+      ErrorCode.VALIDATION_ERROR,
+      `The App's declared CSP is invalid (${path ? `${path}: ` : ""}${issue.message}). Fix _meta.ui.csp on the resource and reopen the App.`,
+    );
+  }
+  const metadata = parsed.data;
   const now = Date.now();
   return sealSandboxClaim({
     kind: "source",

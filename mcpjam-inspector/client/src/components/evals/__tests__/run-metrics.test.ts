@@ -99,6 +99,14 @@ describe("runMetricsFromIterations", () => {
     expect(metrics.iterationCount).toBe(8);
   });
 
+  it("counts a left_recording row in its own bucket, ahead of its reported failure", () => {
+    const metrics = runMetricsFromIterations([
+      iteration({}),
+      iteration({ status: "left_recording", result: "failed", resultSource: "reported" }),
+    ]);
+    expect(metrics.results).toMatchObject({ passed: 1, failed: 0, leftRecording: 1 });
+  });
+
   it("counts an infra-error row in its own bucket and in no verdict", () => {
     // Stored `failed` + `failed` + reported: trusting `result` is exactly how
     // a provider outage used to be counted against the server.

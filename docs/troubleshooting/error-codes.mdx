@@ -704,7 +704,7 @@ Your LLM provider rejected the request because you hit a rate limit or quota. Th
 - Switch the host to a different model or provider.
 - Upgrade your plan on the provider's own dashboard.
 
-> **MCPJam account limit vs. provider throttle.** If the session pane shows a billing or credit message instead of this card, the limit is on your MCPJam account, not your provider key. Adding credits or switching to BYOK resolves that case; the steps above do not apply.
+> **MCPJam account limit vs. provider throttle.** If the session pane shows a billing or credit message instead of this card, the limit is on your MCPJam account, not your provider key. Upgrading your plan (Free orgs cannot buy credits directly), adding credits (paid plans), or switching to a personal LLM provider key (for Playground chat) resolves that case; the steps above do not apply.
 
 ### Frontier model sign-in required
 
@@ -728,24 +728,60 @@ and general codes, the account's own allowance is spent.
 `provider/mcpjam_limit_insufficient` means the balance is not empty but is below
 what the request could cost. Which allowance depends on the plan: free accounts
 share a daily bucket per organization, paid plans spend a monthly allowance that
-renews with the billing period.
-
-`provider/mcpjam_limit_insufficient` means the balance is not empty but is below
-what the request could cost. MCPJam reserves a request's worst-case cost before
+renews with the billing period. MCPJam reserves a request's worst-case cost before
 it runs, so a cheaper model or a shorter conversation can fit where this one did
 not.
 
 **Next steps**
-- **Free plan (owner)**: The limit dialog shows **Compare plans** to upgrade, and **Learn more about BYOK** to understand how provider keys and MCPJam credits work separately.
+- **Guest (not signed in)**: Sign in to unlock the signed-in free allowance, wait for the reset time shown in the warning, or add your own API key under **Settings → LLM Providers** for chat.
+- **Free plan (owner)**: **Free organizations cannot buy credits directly.** The limit dialog shows **Compare plans** to upgrade, and **Learn more about BYOK** to understand how provider keys and MCPJam credits work separately.
 - **Free plan (admin or member)**: The dialog shows a **Request upgrade** link to email an organization owner.
 - **Paid plan (owner or admin)**: The dialog shows **Buy credits** to add shared credits to your organization.
 - **Paid plan (member)**: The dialog shows a **Request credits** link to email an organization owner.
-- Add your own API key under **Settings → LLM Providers** for chat (BYOK does not cover Swarm, Evals, or other MCPJam-billed features).
+- Add your own API key under **Settings → LLM Providers** for Playground chat (personal BYOK covers Playground chat; for Evals, use an organization-configured provider key or run locally with your own key; MCPJam-billed platform fees and Swarm require MCPJam credits).
 - If your organization uses its own keys for all AI features, model tokens are billed by its providers instead; see [Organization AI key policy](#organization-ai-key-policy).
+
+**Programmatic `recovery` contract (hosted model/stream vs. `/api/v1`)**
+
+Two HTTP envelopes return `recovery` depending on which surface refused the request:
+
+1. **Hosted model & stream endpoints (`429`)**: top-level `{ ok: false, code, error, details, isRetryable, retryAfter, refusalReason?, recovery }`. `retryAfter` is a number in **milliseconds** (`0` whenever `recovery.action !== "wait"`); the HTTP `Retry-After` header (in seconds) is sent **only** when `retryAfter > 0`.
+2. **Public API (`/api/v1`) spend and fee refusals**: canonical `{ code, message, details, recovery? }` envelope — **no** top-level `isRetryable`, `retryAfter`, or `refusalReason` (branch on `recovery.action` instead):
+   - `429 RATE_LIMITED` with `details: { reason: "ORGANIZATION_SPEND_BUDGET_REACHED" }` and `recovery` (`action: "raise_budget"`, `Retry-After` omitted).
+   - `403 FORBIDDEN` with `details: { reason: "PLATFORM_FEE_REQUIRED" }` and `recovery` (covers out-of-credits `buy_credits`/`upgrade_plan`/`ask_admin`, locked wallet `contact_support`, and transient `holds_committed` with `recovery.action: "wait"` and `recovery.resetAt` 15 seconds ahead).
+
+`recovery` has shape `{ version: 1, reason, action, actor, url?, plan?, resetAt? }`:
+- **Detecting callers who cannot self-serve:** Branch on `recovery.actor === "owner_or_admin"` (not `recovery.action === "ask_admin"`). Free members receive `action: "upgrade_plan"` with `actor: "owner_or_admin"`, paid members receive `action: "buy_credits"` with `actor: "owner_or_admin"`, and invoiced/custom-plan members receive `action: "ask_admin"` with `actor: "owner_or_admin"`. In all three cases, forward `recovery.url` (when present) to an organization owner or billing admin (in the web UI, **Request upgrade** / **Request credits** emails an owner).
+- **API `actor` vs. UI dialog on Free plans:** At the API layer, `canManageBilling` grants `actor: "caller"` to both owners and admins (and `"owner_or_admin"` to regular members), while the web UI restricts the self-serve **Upgrade** button on Free plans to owners and shows **Request upgrade** to admins and members.
+- **`resetAt` (optional Unix epoch milliseconds):** Present when the refusal has a known allowance reset window (such as Free daily or paid monthly allowance exhaustion) and omitted when no reset applies or the reset time is unknown (for example `budget_reached`, `wallet_locked`, or `auto_topup_declined`).
+
+Example `recovery` object for a Free organization owner/admin out of credits (for a regular member, `actor` is `"owner_or_admin"` instead of `"caller"`, meaning forward `url` to an owner or admin; `upgrade_plan` links to `/organizations/<orgId>/plans`, `buy_credits` links to `/organizations/<orgId>/billing?topup=open`, and `raise_budget` links to `/organizations/<orgId>/budget`):
+
+```json
+{
+  "version": 1,
+  "reason": "allowance_exhausted",
+  "action": "upgrade_plan",
+  "actor": "caller",
+  "url": "https://app.mcpjam.com/organizations/<orgId>/plans",
+  "plan": "pro",
+  "resetAt": 1797033600000
+}
+```
+
+| Situation | HTTP & surface | `refusalReason` / `recovery.reason` | `recovery.action` | `recovery.actor` | `isRetryable` (hosted) | `Retry-After` & reset time |
+|---|---|---|---|---|---|---|
+| Free plan (cannot buy credits directly) | `429` hosted, `403` `/api/v1` (`PLATFORM_FEE_REQUIRED`) | `allowance_exhausted` / `insufficient_for_request` | `upgrade_plan` | `caller` (owner or admin at API layer) or `owner_or_admin` (member) | `false` | `Retry-After` omitted (`retryAfter: 0`); reset time omitted from error prose, available in `recovery.resetAt` when known |
+| Paid plan out of credits | `429` hosted, `403` `/api/v1` (`PLATFORM_FEE_REQUIRED`) | `allowance_exhausted` / `insufficient_for_request` | `buy_credits` | `caller` (owner/admin) or `owner_or_admin` (member) | `false` | `Retry-After` omitted (`retryAfter: 0`); reset time omitted from error prose, available in `recovery.resetAt` |
+| Organization spend budget reached | `429` hosted, `429` `/api/v1` (`ORGANIZATION_SPEND_BUDGET_REACHED`) | `budget_reached` | `raise_budget` | `caller` (owner/admin) or `owner_or_admin` (member) | `false` | `Retry-After` omitted (`retryAfter: 0`); no reset time |
+| Invoiced / custom plan (no self-serve top-up or upgrade) | `429` hosted, `403` `/api/v1` (`PLATFORM_FEE_REQUIRED`) | `allowance_exhausted` / `insufficient_for_request` | `contact_support` (owner/admin) or `ask_admin` (member) | `support` or `owner_or_admin` | `false` | `Retry-After` omitted (`retryAfter: 0`); any reset time in `recovery.resetAt` |
+| Locked wallet (disputed payment) | `429` hosted, `403` `/api/v1` (`PLATFORM_FEE_REQUIRED`) | `wallet_locked` | `contact_support` | `support` | `false` | `Retry-After` omitted (`retryAfter: 0`); no reset time |
+| Transient in-flight credit holds | `429` hosted, `403` `/api/v1` (`PLATFORM_FEE_REQUIRED`) | `holds_committed` | `wait` | `caller` | `true` | Hosted: `Retry-After: 15`, `retryAfter: 15000`, `recovery.resetAt` (`now + 15s`); error prose says to retry in a few seconds. `/api/v1`: `Retry-After` omitted; `recovery.resetAt` (`now + 15s`) |
+| Guest / caller without plan or org facts (hosted endpoints only; guests cannot call `/api/v1`) | `429` hosted (`code: "user_rate_limit"` or `"platform_free_budget_exhausted"`) | `allowance_exhausted` | `wait` | `caller` | `true` | `Retry-After` sent only when `retryAfter > 0` (`retryAfter: 0` and `Retry-After` omitted when reset time is unknown); retry window in error prose and `recovery.resetAt` when known |
 
 **Swarm and Eval runs**
 
-When credits run out during a Swarm or Eval run, blocked work stops and you receive one credit-exhaustion prompt per run, or one per swarm when a swarm launches several runs at once. Completed results are preserved. Buying credits does not automatically restart the run; start a new run once credits are available.
+When credits run out during a Swarm or Eval run, blocked work stops and you receive one credit-exhaustion prompt per run, or one per swarm when a swarm launches several runs at once. Completed results are preserved. Buying credits does not automatically restart a stopped run: start a new run once credits are available (or, for a swarm run whose launch stopped mid-fan-out, call `resume_swarm_run` to start the goals that were not launched yet).
 
 <Warning>
   Bring-your-own-key covers chat. Swarm persona generation and persona-driver
@@ -758,14 +794,13 @@ When credits run out during a Swarm or Eval run, blocked work stops and you rece
 
 ### Credits temporarily held
 
-A swarm session can stop with **Credits temporarily held**. The balance is not
-empty: other requests from your organization were in flight and held the
-remaining credits until they finish. No credit prompt opens for it and nothing
-needs buying.
+Any credit-checked call (including swarm sessions, evals, and hosted model calls) can stop with **Credits temporarily held** (`refusalReason: "holds_committed"`). The balance is not empty: other requests from your organization were in flight and held the remaining credits until they finish. No credit prompt opens for it and nothing needs buying.
+
+Programmatically, hosted model/stream endpoints return `429` (`Retry-After: 15`, `retryAfter: 15000`, `isRetryable: true`), while `/api/v1` returns `403 FORBIDDEN` (`details.reason: "PLATFORM_FEE_REQUIRED"`, `Retry-After` omitted); both set `recovery.action: "wait"`, `recovery.reason: "holds_committed"`, and `recovery.resetAt` 15 seconds ahead. See the [Programmatic `recovery` contract](#out-of-mcpjam-credits) above.
 
 **Next steps**
-- Run the session again once your other sessions have finished.
-- Start fewer sessions at once if it keeps happening.
+- Wait 15 seconds (or honor `Retry-After`) and run the request or session again once your other requests finish.
+- Start fewer concurrent requests or sessions if it keeps happening.
 
 ### Provider failed fallback not permitted
 
@@ -787,8 +822,8 @@ a result never silently comes from a different provider than the one recorded.
 The shared free allowance is exhausted or temporarily paused. This limit applies across free usage, not just your account, so it can appear even when your own allowance is untouched.
 
 **Next steps**
-- Wait until the reset time shown in the error, if one is present.
-- Use purchased credits, or add your own API key under **Settings → LLM Providers** for chat.
+- Follow the recovery step in the error message and `recovery` object (Free organizations cannot buy credits directly and upgrade to Pro; concrete-step refusals set `isRetryable: false` and omit `Retry-After` and error-prose reset times, keeping any reset timestamp in `recovery.resetAt`). For `wait` refusals (such as guests), wait for `Retry-After` / `recovery.resetAt` when present. See the [Programmatic `recovery` contract](#out-of-mcpjam-credits) for the full schema and plan/role mapping.
+- Add your own API key under **Settings → LLM Providers** for chat.
 
 ### Account suspended
 

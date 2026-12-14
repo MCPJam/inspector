@@ -1,4 +1,5 @@
-import { MAX_JUDGE_INSTRUCTIONS_LENGTH } from "@mcpjam/sdk/contract";
+import { Label } from "@mcpjam/design-system/label";
+import { Textarea } from "@mcpjam/design-system/textarea";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import type { PromptVariable } from "./variable-mapping-table";
@@ -13,7 +14,7 @@ export function usedVariables(value: string): string[] {
 }
 
 /** A variable as it appears in the prompt. Unknown ones are flagged. */
-export function VariableChip({
+function VariableChip({
   name,
   known,
 }: {
@@ -42,10 +43,12 @@ export function PromptEditor({
   value,
   onChange,
   variables,
+  maxLength,
 }: {
   value: string;
   onChange: (next: string) => void;
   variables: readonly PromptVariable[];
+  maxLength: number;
 }) {
   const id = useId();
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -75,7 +78,7 @@ export function PromptEditor({
     ref.current?.focus();
     // The picker bypasses maxLength, so check the limit here and leave the
     // prompt as it was when the token does not fit.
-    if (next.length > MAX_JUDGE_INSTRUCTIONS_LENGTH) {
+    if (next.length > maxLength) {
       setNoRoom(name);
       return;
     }
@@ -86,18 +89,16 @@ export function PromptEditor({
 
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-xs font-medium">
-        Judge prompt
-      </label>
-      <textarea
+      <Label htmlFor={id}>Judge prompt</Label>
+      <Textarea
         ref={ref}
         id={id}
         rows={6}
         value={value}
-        maxLength={MAX_JUDGE_INSTRUCTIONS_LENGTH}
+        maxLength={maxLength}
         aria-invalid={unknown.length > 0}
         aria-describedby={`${id}-help`}
-        className="w-full rounded-md border border-input bg-background px-2.5 py-2 font-mono text-xs text-foreground"
+        className="min-h-28 field-sizing-fixed font-mono md:text-sm"
         onChange={(event) => {
           const next = event.target.value;
           const caret = event.target.selectionStart;
@@ -155,7 +156,7 @@ export function PromptEditor({
           </span>
         ) : null}
         <span className="ml-auto">
-          {value.length}/{MAX_JUDGE_INSTRUCTIONS_LENGTH}
+          {value.length}/{maxLength}
         </span>
       </div>
     </div>

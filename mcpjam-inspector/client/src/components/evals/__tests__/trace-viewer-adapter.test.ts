@@ -1,5 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
 import {
+  SYNTHETIC_SESSION_APPROVAL_DENIAL,
+} from "@/shared/tool-approval";
+import {
   adaptTraceToUiMessages,
   buildToolRenderOverridesFromSnapshots,
   type TraceEnvelope,
@@ -45,6 +48,688 @@ function makeWidgetSnapshot(
 }
 
 describe("adaptTraceToUiMessages", () => {
+  it.each([{ clientDenial: "refused" }, { clientRefused: true }] as const)(
+    "labels a refusal only when the matching tool span records %j",
+    (refusal) => {
+    const trace: TraceEnvelope = {
+      messages: [
+        { role: "assistant", content: [
+          { type: "tool-call", toolCallId: "blocked", toolName: "echo", input: {} },
+          { type: "tool-call", toolCallId: "failed", toolName: "echo", input: {} },
+        ] },
+        { role: "tool", content: [
+          { type: "tool-result", toolCallId: "blocked", toolName: "echo", output: {
+            type: "error-text", value: SYNTHETIC_SESSION_APPROVAL_DENIAL,
+          } },
+          { type: "tool-result", toolCallId: "failed", toolName: "echo", output: {
+            type: "error-text", value: SYNTHETIC_SESSION_APPROVAL_DENIAL,
+          } },
+        ] },
+      ],
+      spans: [
+        { id: "refusal", name: "echo", category: "tool", toolCallId: "blocked",
+          startMs: 0, endMs: 1, status: "error", ...refusal },
+      ],
+    };
+    const { messages } = adaptTraceToUiMessages({ trace, toolResultDisplay: "tool-card" });
+    const parts = messages.flatMap((message) => message.parts);
+
+    expect(parts).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        toolCallId: "blocked",
+        clientRefused: true,
+        state: "output-error",
+        errorText: SYNTHETIC_SESSION_APPROVAL_DENIAL,
+      }),
+      expect.objectContaining({
+        toolCallId: "failed",
+        state: "output-error",
+        errorText: SYNTHETIC_SESSION_APPROVAL_DENIAL,
+      }),
+    ]));
+    expect(parts.find((part) => "toolCallId" in part && part.toolCallId === "failed"))
+      .not.toHaveProperty("clientRefused");
+  });
+
+  it("hides only successful internal screenshot calls with built-in provenance", () => {
+    const trace: TraceEnvelope = {
+      traceVersion: 1,
+      videoUrl: "https://synthetic.invalid/replay.webm",
+      spans: [
+        {
+          id: "internal-shot-span",
+          name: "computer",
+          category: "tool",
+          startMs: 0,
+          endMs: 1,
+          status: "ok",
+          toolCallId: "computer-shot",
+          toolName: "computer",
+          toolOrigin: "builtin",
+        },
+        {
+          id: "mcp-computer-span",
+          name: "computer",
+          category: "tool",
+          startMs: 1,
+          endMs: 2,
+          status: "ok",
+          toolCallId: "mcp-computer-shot",
+          toolName: "computer",
+          toolOrigin: "mcp",
+          serverId: "weather-server",
+        },
+        {
+          id: "named-tool-span",
+          name: "computer_screenshot",
+          category: "tool",
+          startMs: 2,
+          endMs: 3,
+          status: "ok",
+          toolCallId: "named-tool-shot",
+          toolName: "computer_screenshot",
+          toolOrigin: "mcp",
+          serverId: "weather-server",
+        },
+        {
+          id: "failed-shot-span",
+          name: "computer",
+          category: "tool",
+          startMs: 3,
+          endMs: 4,
+          status: "error",
+          toolCallId: "computer-failed-shot",
+          toolName: "computer",
+          toolOrigin: "builtin",
+        },
+        {
+          id: "orphan-shot-span",
+          name: "computer",
+          category: "tool",
+          startMs: 4,
+          endMs: 5,
+          status: "ok",
+          toolCallId: "orphan-shot",
+          toolName: "computer",
+          toolOrigin: "builtin",
+        },
+      ],
+      messages: [
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: "computer-shot",
+              toolName: "computer",
+              input: { action: "screenshot" },
+            },
+            {
+              type: "tool-call",
+              toolCallId: "mcp-computer-shot",
+              toolName: "computer",
+              input: { action: "screenshot" },
+            },
+            {
+              type: "tool-call",
+              toolCallId: "named-tool-shot",
+              toolName: "computer_screenshot",
+              input: { action: "screenshot" },
+            },
+            {
+              type: "tool-call",
+              toolCallId: "computer-failed-shot",
+              toolName: "computer",
+              input: { action: "screenshot" },
+            },
+            {
+              type: "tool-call",
+              toolCallId: "computer-click",
+              toolName: "computer",
+              input: { action: "left_click", coordinate: [12, 24] },
+            },
+          ],
+        },
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: "computer-shot",
+              toolName: "computer",
+              input: { action: "screenshot" },
+              output: { screenshotBase64: "synthetic-shot" },
+            },
+            {
+              type: "tool-result",
+              toolCallId: "mcp-computer-shot",
+              toolName: "computer",
+              input: { action: "screenshot" },
+              output: { screenshotBase64: "synthetic-mcp-shot" },
+            },
+            {
+              type: "tool-result",
+              toolCallId: "named-tool-shot",
+              toolName: "computer_screenshot",
+              input: { action: "screenshot" },
+              output: { screenshotBase64: "synthetic-named-shot" },
+            },
+            {
+              type: "tool-result",
+              toolCallId: "computer-failed-shot",
+              toolName: "computer",
+              input: { action: "screenshot" },
+              isError: true,
+              error: "synthetic screenshot failure",
+            },
+            {
+              type: "tool-result",
+              toolCallId: "computer-click",
+              toolName: "computer",
+              output: { ok: true },
+            },
+            {
+              type: "tool-result",
+              toolCallId: "orphan-shot",
+              toolName: "computer",
+              input: { action: "screenshot" },
+              output: { screenshotBase64: "synthetic-orphan-shot" },
+            },
+          ],
+        },
+      ],
+      widgetRenderObservations: [
+        {
+          toolCallId: "computer-shot",
+          toolName: "computer",
+          serverId: "synthetic-server",
+          promptIndex: 0,
+          status: "rendered",
+          screenshotUrl: "https://synthetic.invalid/widget-frame.png",
+          elapsedMs: 1,
+          ts: 1,
+        },
+      ],
+      browserInteractionSteps: [
+        {
+          toolCallId: "computer-shot",
+          stepIndex: 0,
+          promptIndex: 0,
+          action: "screenshot",
+          screenshotUrl: "https://synthetic.invalid/computer-frame.png",
+          elapsedMs: 1,
+          ts: 1,
+        },
+      ],
+    };
+    const originalTrace = structuredClone(trace);
+
+    const result = adaptTraceToUiMessages({
+      trace,
+      toolResultDisplay: "tool-card",
+      hideInternalScreenshotCalls: true,
+    });
+    const parts = result.messages.flatMap((message) => message.parts);
+
+    expect(parts).toHaveLength(4);
+    expect(parts).not.toContainEqual(
+      expect.objectContaining({ toolCallId: "computer-shot" }),
+    );
+    expect(parts).toContainEqual(
+      expect.objectContaining({
+        type: "dynamic-tool",
+        toolCallId: "computer-click",
+        toolName: "computer",
+      }),
+    );
+    expect(parts).toContainEqual(
+      expect.objectContaining({
+        type: "dynamic-tool",
+        toolCallId: "mcp-computer-shot",
+        toolName: "computer",
+      }),
+    );
+    expect(parts).toContainEqual(
+      expect.objectContaining({
+        type: "dynamic-tool",
+        toolCallId: "named-tool-shot",
+        toolName: "computer_screenshot",
+      }),
+    );
+    expect(parts).toContainEqual(
+      expect.objectContaining({
+        type: "dynamic-tool",
+        toolCallId: "computer-failed-shot",
+        toolName: "computer",
+        state: "output-error",
+      }),
+    );
+    expect(trace.messages?.[0]?.content).toContainEqual(
+      expect.objectContaining({ toolCallId: "computer-shot" }),
+    );
+    expect(trace.messages?.[1]?.content).toContainEqual(
+      expect.objectContaining({ toolCallId: "computer-shot" }),
+    );
+    expect(trace).toEqual(originalTrace);
+    expect(trace.browserInteractionSteps?.[0]?.screenshotUrl).toBe(
+      "https://synthetic.invalid/computer-frame.png",
+    );
+    expect(trace.widgetRenderObservations?.[0]?.screenshotUrl).toBe(
+      "https://synthetic.invalid/widget-frame.png",
+    );
+  });
+
+  it("preserves reused screenshot IDs even if the external span is missing", () => {
+    const trace: TraceEnvelope = {
+      traceVersion: 1,
+      spans: [
+        {
+          id: "builtin-shot-span",
+          name: "computer",
+          category: "tool",
+          startMs: 0,
+          endMs: 1,
+          status: "ok",
+          toolCallId: "reused-computer-shot",
+          toolName: "computer",
+          toolOrigin: "builtin",
+        },
+        {
+          id: "mcp-shot-span",
+          name: "computer",
+          category: "tool",
+          startMs: 2,
+          endMs: 3,
+          status: "ok",
+          toolCallId: "reused-computer-shot",
+          toolName: "computer",
+          toolOrigin: "mcp",
+          serverId: "screenshot-server",
+        },
+      ],
+      messages: [
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: "reused-computer-shot",
+              toolName: "computer",
+              input: { action: "screenshot" },
+            },
+          ],
+        },
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: "reused-computer-shot",
+              toolName: "computer",
+              input: { action: "screenshot" },
+              output: { screenshotBase64: "builtin-screenshot" },
+            },
+          ],
+        },
+        { role: "user", content: "Take another screenshot." },
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: "reused-computer-shot",
+              toolName: "computer",
+              input: { action: "screenshot" },
+            },
+          ],
+        },
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: "reused-computer-shot",
+              toolName: "computer",
+              serverId: "screenshot-server",
+              input: { action: "screenshot" },
+              output: { screenshotBase64: "mcp-screenshot" },
+            },
+          ],
+        },
+      ],
+    };
+    const originalTrace = structuredClone(trace);
+
+    const result = adaptTraceToUiMessages({
+      trace,
+      toolResultDisplay: "tool-card",
+      hideInternalScreenshotCalls: true,
+    });
+    const toolParts = result.messages
+      .flatMap((message) => message.parts)
+      .filter((part) => part.type === "dynamic-tool");
+
+    expect(toolParts).toHaveLength(2);
+    expect(toolParts).toContainEqual(
+      expect.objectContaining({
+        type: "dynamic-tool",
+        toolCallId: "reused-computer-shot",
+        output: { screenshotBase64: "builtin-screenshot" },
+      }),
+    );
+    expect(toolParts).toContainEqual(
+      expect.objectContaining({
+        type: "dynamic-tool",
+        toolCallId: "reused-computer-shot",
+        output: { screenshotBase64: "mcp-screenshot", _serverId: "screenshot-server" },
+      }),
+    );
+    expect(trace).toEqual(originalTrace);
+
+    const incompleteSpanResult = adaptTraceToUiMessages({
+      trace: { ...trace, spans: trace.spans?.slice(0, 1) },
+      toolResultDisplay: "tool-card",
+      hideInternalScreenshotCalls: true,
+    });
+    expect(
+      incompleteSpanResult.messages
+        .flatMap((message) => message.parts)
+        .filter((part) => part.type === "dynamic-tool"),
+    ).toHaveLength(2);
+  });
+
+  it("preserves empty assistant messages when screenshot filtering is disabled", () => {
+    const result = adaptTraceToUiMessages({
+      trace: { messages: [{ role: "assistant", content: [] }] },
+      toolResultDisplay: "tool-card",
+    });
+
+    expect(result.messages).toHaveLength(1);
+    expect(result.messages[0]).toMatchObject({
+      role: "assistant",
+      parts: [],
+    });
+  });
+
+  it("does not classify prefixed computer tools as internal computer use", () => {
+    const trace: TraceEnvelope = {
+      messages: [
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: "computer-prefix-shot",
+              toolName: "computer_screenshot",
+              input: { action: "screenshot" },
+            },
+          ],
+        },
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: "computer-prefix-shot",
+              toolName: "computer_screenshot",
+              input: { action: "screenshot" },
+              output: { screenshotBase64: "synthetic-shot" },
+            },
+          ],
+        },
+      ],
+    };
+
+    const result = adaptTraceToUiMessages({
+      trace,
+      toolResultDisplay: "tool-card",
+      hideInternalScreenshotCalls: true,
+    });
+
+    expect(result.messages.flatMap((message) => message.parts)).toContainEqual(
+      expect.objectContaining({
+        type: "dynamic-tool",
+        toolCallId: "computer-prefix-shot",
+      }),
+    );
+  });
+
+  it("keeps a failed internal screenshot visible when Swarm Chat filtering is enabled", () => {
+    const result = adaptTraceToUiMessages({
+      trace: {
+        spans: [
+          {
+            id: "failed-shot-span",
+            name: "computer",
+            category: "tool",
+            startMs: 0,
+            endMs: 1,
+            status: "error",
+            toolCallId: "failed-shot",
+            toolName: "computer",
+            toolOrigin: "builtin",
+          },
+        ],
+        messages: [
+          {
+            role: "assistant",
+            content: [
+              {
+                type: "tool-call",
+                toolCallId: "failed-shot",
+                toolName: "computer",
+                input: { action: "screenshot" },
+              },
+            ],
+          },
+          {
+            role: "tool",
+            content: [
+              {
+                type: "tool-result",
+                toolCallId: "failed-shot",
+                toolName: "computer",
+                input: { action: "screenshot" },
+                isError: true,
+                error: "synthetic failure",
+              },
+            ],
+          },
+        ],
+      },
+      toolResultDisplay: "tool-card",
+      hideInternalScreenshotCalls: true,
+    });
+
+    expect(result.messages.flatMap((message) => message.parts)).toContainEqual(
+      expect.objectContaining({
+        type: "dynamic-tool",
+        toolCallId: "failed-shot",
+        state: "output-error",
+      }),
+    );
+  });
+
+  it("keeps screenshot calls without built-in provenance visible", () => {
+    const trace: TraceEnvelope = {
+      messages: [
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: "unproven-shot",
+              toolName: "computer",
+              input: { action: "screenshot" },
+            },
+          ],
+        },
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: "unproven-shot",
+              toolName: "computer",
+              input: { action: "screenshot" },
+              output: { screenshotBase64: "synthetic-shot" },
+            },
+          ],
+        },
+      ],
+    };
+
+    const result = adaptTraceToUiMessages({
+      trace,
+      toolResultDisplay: "tool-card",
+      hideInternalScreenshotCalls: true,
+    });
+
+    expect(result.messages.flatMap((message) => message.parts)).toContainEqual(
+      expect.objectContaining({
+        type: "dynamic-tool",
+        toolCallId: "unproven-shot",
+      }),
+    );
+  });
+
+  it.each([
+    { label: "screenshot", input: { action: "screenshot" }, visible: false },
+    { label: "click", input: { action: "left_click", coordinate: [12, 24] }, visible: true },
+    { label: "unknown action", input: undefined, visible: true },
+  ])("keeps an orphan built-in $label result only when its action needs a card", ({ input, visible }) => {
+    const result = adaptTraceToUiMessages({
+      trace: {
+        spans: [
+          {
+            id: "orphan-shot-span",
+            name: "computer",
+            category: "tool",
+            startMs: 0,
+            endMs: 1,
+            status: "ok",
+            toolCallId: "orphan-shot",
+            toolName: "computer",
+            toolOrigin: "builtin",
+          },
+        ],
+        messages: [
+          {
+            role: "tool",
+            content: [
+              {
+                type: "tool-result",
+                toolCallId: "orphan-shot",
+                toolName: "computer",
+                input,
+                output: { screenshotBase64: "synthetic-shot" },
+              },
+            ],
+          },
+        ],
+      },
+      toolResultDisplay: "tool-card",
+      hideInternalScreenshotCalls: true,
+    });
+
+    const parts = result.messages.flatMap((message) => message.parts);
+    if (visible) {
+      expect(parts).toContainEqual(expect.objectContaining({ toolCallId: "orphan-shot" }));
+    } else {
+      expect(parts).toHaveLength(0);
+    }
+  });
+
+  it("preserves empty assistant messages when screenshot filtering removes all parts", () => {
+    const result = adaptTraceToUiMessages({
+      trace: {
+        spans: [
+          {
+            id: "internal-shot-span",
+            name: "computer",
+            category: "tool",
+            startMs: 0,
+            endMs: 1,
+            status: "ok",
+            toolCallId: "computer-shot",
+            toolName: "computer",
+            toolOrigin: "builtin",
+          },
+        ],
+        messages: [
+          {
+            role: "assistant",
+            content: [
+              {
+                type: "tool-call",
+                toolCallId: "computer-shot",
+                toolName: "computer",
+                input: { action: "screenshot" },
+              },
+            ],
+          },
+          {
+            role: "tool",
+            content: [
+              {
+                type: "tool-result",
+                toolCallId: "computer-shot",
+                toolName: "computer",
+                input: { action: "screenshot" },
+                output: { screenshotBase64: "synthetic-shot" },
+              },
+            ],
+          },
+        ],
+      },
+      toolResultDisplay: "tool-card",
+      hideInternalScreenshotCalls: true,
+    });
+
+    expect(result.messages).toHaveLength(0);
+  });
+
+  it("keeps screenshot-only computer calls visible unless the Swarm Chat option is enabled", () => {
+    const trace: TraceEnvelope = {
+      messages: [
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: "computer-shot",
+              toolName: "computer",
+              input: { action: "screenshot" },
+            },
+          ],
+        },
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: "computer-shot",
+              toolName: "computer",
+              output: { screenshotBase64: "synthetic-shot" },
+            },
+          ],
+        },
+      ],
+    };
+
+    const result = adaptTraceToUiMessages({
+      trace,
+      toolResultDisplay: "tool-card",
+    });
+
+    expect(result.messages.flatMap((message) => message.parts)).toContainEqual(
+      expect.objectContaining({
+        type: "dynamic-tool",
+        toolCallId: "computer-shot",
+      }),
+    );
+  });
+
   // --- Test 1: Text + tool-call + tool-result grouping ---
   it("groups assistant text + tool-call with matching tool-result into a single UIMessage", () => {
     const trace: TraceEnvelope = {

@@ -67,7 +67,6 @@ import { buildStageAuthoredCase } from "./stage-inputs.js";
 import {
   isDualWrite,
   resolveFrozenRunGradingMode,
-  resolveGradingEngineMode,
   type GradingEngineMode,
 } from "./grading-mode.js";
 import {
@@ -123,7 +122,7 @@ export type JudgeSecondPassOutcomeEntry = {
 export type JudgeSecondPassResult = {
   runId: string;
   mode: GradingEngineMode;
-  /** `true` when the pass decided to do nothing (mode, no judge, no run). */
+  /** `true` when the pass decided to do nothing (no judge or no run). */
   noop: boolean;
   /** Combined count across both judges — see `outcomes` for goal-completion's own. */
   graded: number;
@@ -134,8 +133,6 @@ export type JudgeSecondPassResult = {
   /** D7's own outcomes. Empty when this run's `metadataAttributionJobId` is unset. */
   metadataAttributionOutcomes: JudgeSecondPassOutcomeEntry[];
   reason?:
-    | "mode_off"
-    | "mode_shadow"
     | "run_not_found"
     | "no_job_id"
     | "no_judge_verdicts"
@@ -559,17 +556,19 @@ export function deriveIterationPayload(args: {
         ...(iteration.authoredCase.promptTurns
           ? { turns: iteration.authoredCase.promptTurns }
           : {}),
-        // THE SAME PREDICATE THE FIRST PASS USED, not a steps-shaped
-        // approximation of it. `turnsNeedModel` reads `caseType` +
-        // `promptTurns`; `isModelFree(steps)` returns false when `steps` is
-        // ABSENT, so a legacy `widget_probe` carrying neither — which
+        // THE SAME PREDICATE THE FIRST PASS USED, with the same inputs, not a
+        // steps-shaped approximation of it. `turnsNeedModel` reads `caseType`
+        // and `promptTurns`, and `steps` for an agent step, which has no turn
+        // but needs the model; `isModelFree(steps)` returns false when `steps`
+        // is ABSENT, so a legacy `widget_probe` carrying neither — which
         // `isPinnedOnly` classifies model-free on turn count alone — would be
         // called model-driven here and gain a `selection` stage the first pass
-        // never derived. This post overwrites `stageResults` wholesale, so
-        // that invented stage would replace the correct chain.
+        // never derived. This post overwrites `stageResults` wholesale, so a
+        // stage either pass invents or drops replaces the correct chain.
         caseNeedsModel: turnsNeedModel({
           caseType: iteration.authoredCase.caseType,
           promptTurns: iteration.authoredCase.promptTurns,
+          steps: iteration.authoredCase.steps,
         }),
       })
     : iteration.stageCase;
@@ -820,14 +819,8 @@ function stageFields(stage: Record<string, unknown>) {
 }
 
 /**
- * Grade one run's iterations, if this run's mode says to.
- *
- * THE MODE CHECK IS NOT THE ROUTE'S ALONE. Both judges' save mutations ring
- * the doorbell on every save without consulting the grading mode, so this
- * function re-resolves the mode from the run's own snapshot and stops when it
- * is not `dual_write`. `shadow` deliberately writes NOTHING here: a shadow row
- * is produced in-process by the first pass, and a second-pass write is by
- * definition a real write.
+ * Refresh stage evidence in every mode. deriveIterationPayload guards score
+ * and configuration writes using the run's frozen grading mode.
  */
 export async function runJudgeSecondPass(
   runId: string,
@@ -846,8 +839,6 @@ export async function runJudgeSecondPass(
     reason,
   });
 
-  const envMode = resolveGradingEngineMode();
-
   let run: JudgeSecondPassRunRow;
   try {
     run = await ports.fetchRun(runId);
@@ -856,22 +847,19 @@ export async function runJudgeSecondPass(
       logger.warn("[evals] judge second pass: backend read route unavailable", {
         runId,
       });
-      return emptyResult(envMode, "backend_unavailable");
+      // The run row is unreadable, so there is no stamp to resolve.
+      return emptyResult("off", "backend_unavailable");
     }
     throw error;
   }
 
-  // Through the SAME translation the first-pass and replay paths use: an absent
-  // stamp is the backend's `off`, not an absent opinion. Resolving it as
-  // "unconstrained" would fall through to this process's env ceiling and run
-  // the REAL-WRITE second pass for a run whose frozen position was `off`,
-  // contaminating the off and legacy cohorts with real score rows.
-  const mode =
-    envMode === "off"
-      ? "off"
-      : resolveFrozenRunGradingMode(
-          run.configSnapshot?.gradingEngine ?? run.gradingEngine,
-        );
+  // Through the SAME translation the first-pass and replay paths use, so all
+  // three read a run's stamp one way: an absent stamp is the backend's `off`.
+  // A run frozen at `off` must never get the REAL-WRITE second pass, which
+  // would put real score rows on a run that never opted in.
+  const mode = resolveFrozenRunGradingMode(
+    run.configSnapshot?.gradingEngine ?? run.gradingEngine,
+  );
   const goalCompletionJobId = run.goalCompletionJobId;
   const metadataAttributionJobId = run.metadataAttributionJobId;
   if (
@@ -904,11 +892,6 @@ export async function runJudgeSecondPass(
       });
     }
   };
-  if (!isDualWrite(mode)) {
-    await settleNoop();
-    return emptyResult(mode, mode === "off" ? "mode_off" : "mode_shadow");
-  }
-
   const derivedAt = Date.now();
   const goalCompletionOutcomes: JudgeSecondPassOutcomeEntry[] = [];
   const metadataAttributionOutcomes: JudgeSecondPassOutcomeEntry[] = [];

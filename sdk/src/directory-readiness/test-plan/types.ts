@@ -102,6 +102,8 @@ export interface DirectoryTestCase {
   expectedError?: "any" | "invalid-arguments" | "tool-error";
   /** What should happen, in words. Shown, never graded. */
   expectation?: string;
+  /** Literal data the reviewer expects to see without opening a widget. */
+  expectedVisibleValue?: string;
   creates?: string[];
 }
 
@@ -121,6 +123,8 @@ export interface DirectoryTestBudget {
 }
 
 export interface DirectoryTestPlan {
+  /** Rehearse eligible read-only cases from a fresh emulator context. */
+  rehearseInEmulator?: boolean;
   schemaVersion: typeof DIRECTORY_TEST_PLAN_SCHEMA_VERSION;
   fixtures: DirectoryTestFixture[];
   /** Every tool the server lists, each with its action. */

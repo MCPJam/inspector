@@ -119,7 +119,7 @@ function computerUnavailableReason(
   },
   source: string,
 ): string {
-  if (code === "at_capacity" || status === 503) {
+  if (code === "at_capacity") {
     return "computers are at capacity right now. Try again in a moment.";
   }
   if (
@@ -147,6 +147,8 @@ function computerUnavailableReason(
       return "this computer no longer exists.";
     case 499:
       return "the request was cancelled.";
+    case 503:
+      return "the computers service is temporarily unavailable. Try again in a moment.";
     case 502:
       return "the computer failed to start.";
     case 504:

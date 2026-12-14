@@ -44,12 +44,14 @@ export function launchRuns<TRun extends EvalSuiteRunListItem>(
 }
 
 export function resultCounts(iterations: readonly EvalIteration[]) {
-  const counts = { passed: 0, failed: 0, pending: 0, cancelled: 0 };
+  const counts = { passed: 0, failed: 0, pending: 0, cancelled: 0, leftRecording: 0 };
   for (const iteration of iterations) {
     const result = computeIterationResult(iteration);
     if (result === "passed") counts.passed++;
     else if (result === "failed" || result === "timed_out") counts.failed++;
     else if (result === "cancelled") counts.cancelled++;
+    // Finished, but neither passed nor failed: its script is out of date.
+    else if (result === "left_recording") counts.leftRecording++;
     else counts.pending++;
   }
   return counts;
@@ -75,6 +77,7 @@ export function cellResult(iterations: readonly EvalIteration[]) {
   const counts = resultCounts(iterations);
   if (counts.pending) return "pending";
   if (counts.failed) return "failed";
+  if (counts.leftRecording) return "left_recording";
   if (counts.cancelled) return "cancelled";
   return "passed";
 }

@@ -196,7 +196,7 @@ function writeFieldSearchParams(
  * clean), a shared link always pins the exact clients — so it opens the same
  * comparison for the recipient even if the default set changes later.
  */
-function buildShareComparisonUrl(
+export function buildShareComparisonUrl(
   hostIds: ReadonlyArray<string>,
   query: string,
   fields: ReadonlyArray<HostConfigFieldDef>,

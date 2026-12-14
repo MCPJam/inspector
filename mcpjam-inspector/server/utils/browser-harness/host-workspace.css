@@ -11,7 +11,7 @@
   font-family: ui-sans-serif, system-ui, sans-serif;
 }
 #mcpjam-widget-root .run-host-shell,
-#mcpjam-widget-root .run-host-shell > div {
+#mcpjam-widget-root .run-host-shell > div:not([data-client-workspace]) {
   box-sizing: border-box;
   position: relative;
   display: flex;

@@ -7,11 +7,13 @@
  * new-journey form.
  */
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // The harness × model picker locks read each host's config; these tests mock
 // convex/react without that query, so the reads answer "not known yet".
 vi.mock("@/hooks/use-host-harness-targets", () => ({
+  useHostDetails: () => ({}),
   useHostHarnessTargets: () => ({}),
   useHostHarnessLoader: () => async () => null,
 }));
@@ -194,12 +196,12 @@ beforeEach(() => {
   createJourneyMutation.mockResolvedValue({ _id: "journey-new" });
 });
 
-function openGeneratePersona() {
+async function openGeneratePersona() {
   render(<SwarmsTab projectId="proj-1" isAuthenticated />);
   openPersonasTab();
-  fireEvent.click(
-    screen.getByRole("button", { name: /generate persona with ai/i }),
-  );
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Persona actions" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Generate persona" }));
 }
 
 /** The row the backend mints for the composed client + server group. */
@@ -224,7 +226,7 @@ describe("GenerateSwarmDialog — composed target", () => {
   });
 
   it("opens ready to submit, with nothing to pick first", async () => {
-    openGeneratePersona();
+    await openGeneratePersona();
 
     expect(
       screen.queryByTestId("generate-environments-picker"),
@@ -244,7 +246,7 @@ describe("GenerateSwarmDialog — composed target", () => {
       persona: { name: "P", role: "r" },
       journeys: [{ goal: "g" }],
     });
-    openGeneratePersona();
+    await openGeneratePersona();
     fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
 
     await waitFor(() => {
@@ -266,7 +268,7 @@ describe("GenerateSwarmDialog — composed target", () => {
 
   it("spends no generation when the setup cannot be resolved", async () => {
     ensureAdhocMock.mockRejectedValue(new Error("backend said no"));
-    openGeneratePersona();
+    await openGeneratePersona();
     fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
 
     await waitFor(() => {
@@ -281,7 +283,7 @@ describe("GenerateSwarmDialog — composed target", () => {
       persona: { name: "Curious Newcomer", role: "hobbyist" },
       journeys: [{ goal: "goal one" }],
     });
-    openGeneratePersona();
+    await openGeneratePersona();
     fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
 
     await waitFor(() => {
@@ -304,7 +306,7 @@ describe("GenerateSwarmDialog — composed target", () => {
       persona: { name: "P", role: "r" },
       journeys: [{ goal: "g" }],
     });
-    openGeneratePersona();
+    await openGeneratePersona();
     fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
 
     await waitFor(() => {
@@ -330,7 +332,7 @@ describe("GenerateSwarmDialog — composed target", () => {
       persona: { name: "P", role: "r" },
       journeys: [{ goal: "g" }],
     });
-    openGeneratePersona();
+    await openGeneratePersona();
     fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
 
     await waitFor(() => {
@@ -388,7 +390,7 @@ describe("GenerateSwarmDialog — composed target", () => {
     // What the resolver rejects as ENV_NO_SERVERS, caught before the round-trip.
     hostRows.value = [{ ...host, serverCount: 0 }];
     attachments.value = { serverAttachments: [], isLoading: false };
-    openGeneratePersona();
+    await openGeneratePersona();
 
     await waitFor(() => {
       expect(screen.getByRole("alert")).toHaveTextContent(
@@ -404,7 +406,7 @@ describe("GenerateSwarmDialog — composed target", () => {
     // An older backend omits serverCount. Unknown is not zero, so blocking on
     // it would wall off a setup that runs fine.
     hostRows.value = [{ ...host, serverCount: undefined }];
-    openGeneratePersona();
+    await openGeneratePersona();
 
     await waitFor(() => {
       expect(
@@ -417,7 +419,7 @@ describe("GenerateSwarmDialog — composed target", () => {
   it("sends the user to Servers, closing the dialog behind it", async () => {
     hostRows.value = [{ ...host, serverCount: 0 }];
     attachments.value = { serverAttachments: [], isLoading: false };
-    openGeneratePersona();
+    await openGeneratePersona();
 
     fireEvent.click(await screen.findByRole("button", { name: "Servers tab" }));
 
@@ -501,7 +503,7 @@ describe("GenerateSwarmDialog — composed target", () => {
     authed.value = false;
     envRows.value = undefined;
     attachments.value = { serverAttachments: [GROUP], isLoading: false };
-    openGeneratePersona();
+    await openGeneratePersona();
 
     await waitFor(() => {
       expect(

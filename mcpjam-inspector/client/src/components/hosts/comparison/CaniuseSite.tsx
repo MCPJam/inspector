@@ -3,11 +3,17 @@ import { Link, useLocation } from "react-router";
 import { getScenarioHostLogo } from "@/lib/scenario-client-style";
 import type { HostComparisonSubject } from "@/lib/host-config-field-schema";
 import { routePaths } from "@/lib/app-navigation";
+import { isCaniuseLandingHost } from "@/lib/vanity-landing-hosts";
 import { useServerSupportsFeature } from "@/lib/server-capabilities";
 import { NotifyButton, ReportInconsistencyDialog } from "./HostConfigCompareView";
 import "./caniuse-site.css";
 
-export const CANIUSE_CAPABILITIES_HOME = "/capabilities/event-delivery";
+export const CANIUSE_CAPABILITIES_HOME = "/capabilities/client-version";
+
+// caniuse.dev serves Compare at its root; other hosts keep `/compare`.
+export function caniuseComparePath(hostname = window.location.hostname) {
+  return isCaniuseLandingHost(hostname) ? "/" : routePaths.caniuseCompare;
+}
 
 export function clientLogo(subject: HostComparisonSubject) {
   return getScenarioHostLogo(
@@ -57,7 +63,7 @@ export function CaniuseSite({
             className="flex h-full items-stretch gap-5 text-sm sm:gap-7"
           >
             <Link
-              to={routePaths.caniuseCompare}
+              to={caniuseComparePath()}
               aria-current={current === "compare" ? "page" : undefined}
               className="caniuse-nav-link"
             >

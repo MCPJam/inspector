@@ -1,10 +1,15 @@
 import type { UIMessage } from "@ai-sdk/react";
+import { DbUserReadyProvider } from "@/contexts/db-user-ready-context";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { getFunctionName, type FunctionReference } from "convex/server";
 import { useChatSession } from "../use-chat-session";
+import { ContinuationChangedError } from "@/lib/continuation-changed";
 import { invalidateChatHistoryPrefetch } from "@/components/chat-v2/history/chat-history-prefetch";
 
 const mockState = vi.hoisted(() => ({
+  stoppedOwnerCheck: undefined as boolean | undefined,
+  readBranchOwner: vi.fn(),
   sendMessage: vi.fn(),
   stop: vi.fn(),
   status: "ready" as "submitted" | "streaming" | "ready" | "error",
@@ -136,14 +141,22 @@ vi.mock("convex/react", async () =>
   (await import("@/test/mocks/convex-use-queries")).withUseQueries({
   // useChatSession resolves the Convex client to submit elicitation answers
   // straight to the rendezvous table (the blocked replica isn't addressable).
-  useConvex: () => ({ mutation: vi.fn().mockResolvedValue({ ok: true }) }),
+  useConvex: () => ({
+    mutation: vi.fn().mockResolvedValue({ ok: true }),
+    query: (ref: FunctionReference<"query">, args: unknown) =>
+      getFunctionName(ref) === "harnessApprovalCancellation:stoppedTurnInOtherChat"
+        ? Promise.resolve(false)
+        : mockState.readBranchOwner(ref, args),
+  }),
   useConvexAuth: () => ({
     isAuthenticated: true,
     isLoading: false,
   }),
   // useChatSession reads the credit balance (to lock free models at 0
   // credits); no balance in these tests → outOfCredits resolves false.
-  useQuery: () => undefined,
+  useQuery: (name: string) => name === "users:getCurrentUser" ? { isAnonymous: false } :
+    name === "harnessApprovalCancellation:stoppedTurnBlocksSend" ? mockState.stoppedOwnerCheck :
+    name === "harnessApprovalCancellation:stoppedTurnInOtherChat" ? false : undefined,
 }));
 
 vi.mock("@ai-sdk/react", async () => {
@@ -360,6 +373,72 @@ describe("useChatSession fork preservation", () => {
         expect(await result.current.sendMessage({ text: "retry" })).toBe(true);
       });
       expect(mockState.sendMessage).toHaveBeenCalledTimes(2);
+    });
+
+    it("lets a chat's pending approval continue after visiting another chat", async () => {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response("[]", {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })));
+      const { result } = renderHook(() => useChatSession(options));
+      await act(async () => {
+        expect(await result.current.sendMessage({ text: "stage a write" })).toBe(true);
+      });
+      const staged = result.current.chatSessionId;
+      for (const chatSessionId of ["other-chat", staged]) {
+        act(() => {
+          void result.current.loadChatSession({ chatSessionId, messagesBlobUrl: null, version: 1 });
+        });
+        await waitFor(() => expect(result.current.chatSessionId).toBe(chatSessionId));
+      }
+      expect(() => mockState.lastTransportOptions.body()).not.toThrow();
+      act(() => result.current.stop());
+      expect(() => mockState.lastTransportOptions.body()).toThrow("settings changed");
+    });
+
+    it("refuses a pending approval after the chat switches to another client", async () => {
+      const { result, rerender } = renderHook(
+        ({ hostId }: { hostId: string }) => useChatSession({
+          ...options,
+          hostedContext: { ...options.hostedContext, executionTarget: { kind: "host" as const, hostId } },
+        }),
+        { initialProps: { hostId: "codex-host" } },
+      );
+      await act(async () => {
+        expect(await result.current.sendMessage({ text: "stage a write" })).toBe(true);
+      });
+      const staged = result.current.chatSessionId;
+      rerender({ hostId: "opencode-host" });
+      expect(result.current.chatSessionId).toBe(staged);
+      expect(() => mockState.lastTransportOptions.body()).toThrow(ContinuationChangedError);
+    });
+
+    it("refuses a reopened chat's pending approval when it comes back on another client", async () => {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response("[]", {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })));
+      const { result, rerender } = renderHook(
+        ({ hostId }: { hostId: string }) => useChatSession({
+          ...options,
+          hostedContext: { ...options.hostedContext, executionTarget: { kind: "host" as const, hostId } },
+        }),
+        { initialProps: { hostId: "codex-host" } },
+      );
+      await act(async () => {
+        expect(await result.current.sendMessage({ text: "stage a write" })).toBe(true);
+      });
+      const staged = result.current.chatSessionId;
+      act(() => {
+        void result.current.loadChatSession({ chatSessionId: "other-chat", messagesBlobUrl: null, version: 1 });
+      });
+      await waitFor(() => expect(result.current.chatSessionId).toBe("other-chat"));
+      rerender({ hostId: "opencode-host" });
+      act(() => {
+        void result.current.loadChatSession({ chatSessionId: staged, messagesBlobUrl: null, version: 1 });
+      });
+      await waitFor(() => expect(result.current.chatSessionId).toBe(staged));
+      expect(() => mockState.lastTransportOptions.body()).toThrow(ContinuationChangedError);
     });
   });
 
@@ -620,7 +699,11 @@ describe("useChatSession fork preservation", () => {
         {
           id: "seed-assistant",
           role: "assistant",
-          parts: [{ type: "text", text: "seeded reply" }],
+          parts: [
+            { type: "text", text: "seeded reply" },
+            { type: "dynamic-tool", toolName: "write", toolCallId: "old-action", state: "approval-responded",
+              input: {}, approval: { id: "source-only", approved: true } },
+          ],
         } as any,
       ]);
     });
@@ -1060,6 +1143,49 @@ describe("useChatSession fork preservation", () => {
     expect(result.current.resumedVersion).toBe(3);
     expect(result.current.systemPrompt).toBe("Restored prompt");
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses to copy a fenced origin before detaching or sending", async () => {
+    mockState.stoppedOwnerCheck = true;
+    const { result } = renderHook(() => useChatSession({
+      selectedServers: [], hostedContext: { projectId: "project-1", selectedServerIds: [] },
+      harnessModelTarget: { harnessId: "claude-code" },
+    }), {wrapper: ({children}) => <DbUserReadyProvider isUserReady>{children}</DbUserReadyProvider>});
+    const transcript: UIMessage[] = [{ id: "action", role: "assistant", parts: [
+      { type: "dynamic-tool", toolName: "write", toolCallId: "call", state: "approval-responded",
+        input: {}, approval: { id: "allowed", approved: true } },
+    ] }];
+    act(() => result.current.setMessages(transcript));
+    const source = result.current.chatSessionId;
+    const onBeforeBranch = vi.fn();
+    expect(await result.current.branchFromThread({ text: "continue", onBeforeBranch })).toBeNull();
+    expect(await result.current.detachToLocalFork(transcript)).toBeNull();
+    expect(result.current.chatSessionId).toBe(source);
+    expect(result.current.messages).toEqual(transcript);
+    expect(onBeforeBranch).not.toHaveBeenCalled();
+    expect(mockState.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("waits for the new branch owner before sending (blocked %s)", async (blocked) => {
+    mockState.stoppedOwnerCheck = false;
+    const { result } = renderHook(() => useChatSession({
+      selectedServers: [], hostedContext: { projectId: "project-1", selectedServerIds: [] },
+      harnessModelTarget: { harnessId: "claude-code" },
+    }), {wrapper: ({children}) => <DbUserReadyProvider isUserReady>{children}</DbUserReadyProvider>});
+    act(() => result.current.setMessages([{id: "branch-origin", role: "user", parts: [{type: "text", text: "original"}]}]));
+    const original = result.current.chatSessionId;
+    let resolveOwner!: (value: boolean) => void;
+    mockState.readBranchOwner.mockReturnValueOnce(new Promise<boolean>(resolve => { resolveOwner = resolve; }));
+    const branch = result.current.rewindToMessage({
+      messageId: "branch-origin", text: "edited",
+      onBeforeBranch: () => { mockState.stoppedOwnerCheck = undefined; },
+    });
+    await waitFor(() => expect(result.current.chatSessionId).not.toBe(original));
+    expect(mockState.sendMessage).not.toHaveBeenCalled();
+    await waitFor(() => expect(mockState.readBranchOwner).toHaveBeenCalled());
+    resolveOwner(blocked);
+    expect(Boolean(await branch)).toBe(!blocked);
+    expect(mockState.sendMessage).toHaveBeenCalledTimes(blocked ? 0 : 1);
   });
 
   it("branches to a new session and only sends once the new id is live", async () => {

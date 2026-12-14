@@ -7,17 +7,23 @@ import type { MCPClientManager } from "@mcpjam/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { HOSTED_HARNESS_INPUT_VERSION } from "../../../../shared/hosted-elicitation";
-const m = vi.hoisted(() => ({ order: [] as string[], authorize: vi.fn(), refused: {} as Record<string, unknown>, capture: vi.fn(async (..._args: unknown[]) => {}) }));
+import { setRequestLocal } from "../../../middleware/request-local.js";
+const m = vi.hoisted(() => ({ order: [] as string[], authorize: vi.fn(), refused: {} as Record<string, unknown>, capture: vi.fn(async (..._args: unknown[]) => {}), hostedCallback: vi.fn() }));
+const gate = vi.hoisted(() => ({ elicitation: true }));
+vi.mock("../../../config.js", async (original) => ({
+  ...(await original<typeof import("../../../config.js")>()),
+  HOSTED_MODE: true,
+}));
 vi.mock("../../../routes/web/hosted-elicitation.js", async (original) => ({
   ...(await original<
     typeof import("../../../routes/web/hosted-elicitation.js")
   >()),
   resolveElicitationGate: () => ({
     effectiveClientCapabilities: undefined,
-    enabled: true,
+    enabled: gate.elicitation,
   }),
   HostedElicitationBridge: class {
-    callback = vi.fn();
+    callback = m.hostedCallback;
     async dispose() {
       m.order.push("withdraw elicitations");
     }
@@ -264,6 +270,125 @@ describe("managed connection ownership", () => {
     },
   );
 
+  it("installs owned input and MRTR collector for hosted Claude Code even without native forwarding", async () => {
+    vi.stubEnv("HARNESS_NATIVE_FORWARDING", "false");
+    m.authorize.mockClear();
+    const resources = new TurnResources((error) => {
+      throw error;
+    });
+    const app = new Hono();
+    app.post("/", async (c) => {
+      const prepared = await prepareManagedConnections({
+        c,
+        rawBody: { hostedHarnessInputVersion: HOSTED_HARNESS_INPUT_VERSION },
+        bearerToken: "bearer",
+        rpcCollector: createHostedRpcLogCollector({}),
+        resources,
+        setup: {
+          ...setup,
+          turnRail: "hosted",
+          hostId: "host",
+          isHostAuthoritative: false,
+          resolvedExecution: { ...setup.resolvedExecution, harness: "claude-code" },
+        },
+        onOAuthServerUrls: () => {},
+      });
+      return c.json({ ownedInput: prepared.harnessOwnedInput });
+    });
+    const response = await app.request("/", { method: "POST" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ownedInput: true });
+    const authorizeOptions = m.authorize.mock.calls.at(-1)?.[7] as
+      | { mrtrInputCollectorForServer?: (serverId: string, orgId?: string) => unknown }
+      | undefined;
+    expect(
+      authorizeOptions?.mrtrInputCollectorForServer?.("srv-1", "ordinary-org"),
+    ).toBeTypeOf("function");
+    await resources.dispose();
+  });
+
+  it.each([true, false])(
+    "resolves the bearer again for a 401 refresh, an exchanged token's too: %s",
+    async (exchanged) => {
+      const resources = new TurnResources((error) => {
+        throw error;
+      });
+      const app = new Hono();
+      app.post("/", async (c) => {
+        if (exchanged) {
+          c.set("authMethod", "workos_api_key");
+          c.set("workosUserId", "workos|turn");
+          c.set("mcpjamOrganizationId", "org-1");
+          setRequestLocal(c, "exchangedConvexBearer", {
+            token: "exchanged-jwt",
+            expiresAt: Date.now() + 600_000,
+          });
+        }
+        await prepareManagedConnections({
+          c,
+          rawBody: {},
+          bearerToken: "bearer",
+          rpcCollector: createHostedRpcLogCollector({}),
+          resources,
+          setup,
+          onOAuthServerUrls: () => {},
+        });
+        return c.json({});
+      });
+      expect((await app.request("/", { method: "POST" })).status).toBe(200);
+      // The request's bearer was "convex-bearer" (mocked); an exchanged
+      // token is read again from the request instead of reused.
+      const refreshBearer = m.authorize.mock.calls[0][7].refreshBearer;
+      expect(await refreshBearer()).toBe(
+        exchanged ? "exchanged-jwt" : "convex-bearer",
+      );
+      await resources.dispose();
+    },
+  );
+
+  it("gives an exchanged key's 401 refresh a resolver when the turn fetches no Convex bearer", async () => {
+    gate.elicitation = false;
+    const resources = new TurnResources((error) => {
+      throw error;
+    });
+    const app = new Hono();
+    app.post("/", async (c) => {
+      c.set("authMethod", "workos_api_key");
+      c.set("workosUserId", "workos|no-features");
+      c.set("mcpjamOrganizationId", "org-1");
+      setRequestLocal(c, "exchangedConvexBearer", {
+        token: "exchanged-jwt",
+        expiresAt: Date.now() + 600_000,
+      });
+      await prepareManagedConnections({
+        c,
+        rawBody: {},
+        bearerToken: "sk_raw",
+        rpcCollector: createHostedRpcLogCollector({}),
+        resources,
+        setup: {
+          ...setup,
+          hostedBody: { ...setup.hostedBody, chatSessionId: undefined },
+          resolvedExecution: { tasksPolicy: "off" },
+        } as Setup,
+        onOAuthServerUrls: () => {},
+      });
+      return c.json({});
+    });
+    try {
+      expect((await app.request("/", { method: "POST" })).status).toBe(200);
+      // No feature fetched a Convex bearer, so the manager got the raw one,
+      // and only the resolver gives its refresh a token Convex can verify.
+      expect(m.authorize.mock.calls[0][1]).toBe("sk_raw");
+      expect(await m.authorize.mock.calls[0][7].refreshBearer()).toBe(
+        "exchanged-jwt",
+      );
+    } finally {
+      gate.elicitation = true;
+      await resources.dispose();
+    }
+  });
+
   it("withdraws pending elicitations before it disconnects the turn's servers", async () => {
     const resources = new TurnResources((error) => {
       throw error;
@@ -302,6 +427,12 @@ describe("managed connection ownership", () => {
       return c.json({});
     });
     expect((await app.request("/", { method: "POST" })).status).toBe(200);
+    expect(m.authorize.mock.calls.at(-1)?.[7]).toEqual(
+      expect.objectContaining({
+        elicitationCallback: m.hostedCallback,
+        elicitationTimeoutExtensionMs: expect.any(Number),
+      }),
+    );
     await resources.dispose();
     expect(m.order).toEqual(["withdraw elicitations", "disconnect servers"]);
   });
