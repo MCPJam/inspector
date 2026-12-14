@@ -332,7 +332,9 @@ async function checkAnonymousTools(
 
   // A tool list may be an open SSE stream. Stop at the headers.
   const fetchHeaders = createStreamingPinnedFetch({
+    // Keep pinning active locally, with the same network policy as initialize.
     hosted: true,
+    allowPrivateNetwork: !HOSTED_MODE,
     timeoutMs: VALIDATION_TIMEOUT_MS,
   });
   const handshake = probe.transport.attempts.find(
