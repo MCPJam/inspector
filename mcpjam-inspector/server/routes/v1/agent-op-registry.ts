@@ -40,6 +40,7 @@ import {
   getChatSessionOperation,
   getChatSessionTraceOperation,
   proposeEvalCaseOperation,
+  proposeEvalCasesOperation,
   summarizeRecordedAppActionsOperation,
   sendChatMessageOperation,
   driveChatSessionBrowserOperation,
@@ -182,6 +183,7 @@ import {
   listReviewFindingsOperation,
   startClimbOperation,
   getClimbOperation,
+  getClimbChangesOperation,
   listClimbsOperation,
   submitClimbRoundOperation,
   stopClimbOperation,
@@ -215,6 +217,7 @@ import {
   launchSwarmRunOperation,
   stopSwarmRunOperation,
   resumeSwarmRunOperation,
+  requestSwarmRunJudgeOperation,
   launchGoalRunOperation,
   cancelGoalRunOperation,
   getSwarmOverviewOperation,
@@ -245,6 +248,11 @@ import {
   setEvalSuiteScheduleOperation,
   updateEvalCaseOperation,
   updateEvalSuiteOperation,
+  createReportOperation,
+  getReportOperation,
+  listReportsOperation,
+  continueReportOperation,
+  exportReportOperation,
   type PlatformOperation,
 } from "@mcpjam/sdk/platform";
 import type {
@@ -259,10 +267,18 @@ import {
 } from "@mcpjam/sdk/platform";
 import {
   describeSwarmRunLaunch,
+  describeSwarmRunJudge,
   describeSwarmRunResume,
   describeSwarmRunStop,
   swarmRunTarget,
 } from "./swarm-run-proposals.js";
+import {
+  describeReportContinue,
+  describeReportCreate,
+  reportContinueSeverity,
+  reportServerTarget,
+  reportTarget,
+} from "./report-proposals.js";
 import { MCPJAM_HOSTED_ORIGIN } from "../../config.js";
 import { logger } from "../../utils/logger.js";
 
@@ -1856,6 +1872,7 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
   { operation: listReviewFindingsOperation, tier: "direct" },
   { operation: startClimbOperation, tier: "direct" },
   { operation: getClimbOperation, tier: "direct" },
+  { operation: getClimbChangesOperation, tier: "direct" },
   { operation: listClimbsOperation, tier: "direct" },
   { operation: stopClimbOperation, tier: "direct" },
   {
@@ -2099,6 +2116,7 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
   },
   { operation: summarizeRecordedAppActionsOperation, tier: "direct" },
   { operation: proposeEvalCaseOperation, tier: "direct" },
+  { operation: proposeEvalCasesOperation, tier: "direct" },
   {
     operation: runEvalSuiteOperation,
     tier: "gated",
@@ -2651,6 +2669,20 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
     },
   },
   {
+    operation: requestSwarmRunJudgeOperation,
+    tier: "gated",
+    proposal: {
+      describe: describeSwarmRunJudge,
+      buttonLabel: "Grade them",
+      kind: "generate",
+      confirmSeverity: "spend",
+      target: swarmRunTarget,
+    },
+    promptNotes: [
+      "- `request_swarm_run_judge` returns a pending receipt, not grades. Follow progress with `get_swarm_run`, whose grading counts are final once `settled` is true, and send the user to the swarm run page for each session's grade. It grades only sessions without a verdict: one still queued or running is not graded twice, but one whose grade failed is queued again, and billed again, if asked again.",
+    ],
+  },
+  {
     operation: generatePersonasOperation,
     tier: "gated",
     proposal: {
@@ -2702,6 +2734,37 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
       "- `request_swarm_run_insights` consumes no credits, but it counts against a daily insight QUOTA shared with study, user-testing and eval run insights — a request here takes one from there. Read the run scorecards first; they cost no quota and usually explain the failure without a model pass.",
       "- Included operations (generation and insights) can be refused with `RATE_LIMITED`. `canTopUp` is false on those refusals: tell the user when it lifts (`retryAfterSeconds`, or 00:00 UTC for a daily budget), and do not retry sooner, suggest topping up credits, or switch identities to get around it.",
     ],
+  },
+
+  // ── EVALUATION REPORTS (beta) ─────────────────────────────────────────
+  //
+  // Starting a report spends on its web search; approving checkpoint 2, or
+  // retrying its launch, launches paid runs. The reads are direct.
+  {
+    operation: createReportOperation,
+    tier: "gated",
+    proposal: {
+      describe: describeReportCreate,
+      buttonLabel: "Start it",
+      kind: "start",
+      confirmSeverity: "spend",
+      target: reportServerTarget,
+    },
+  },
+  { operation: getReportOperation, tier: "direct" },
+  { operation: listReportsOperation, tier: "direct" },
+  { operation: exportReportOperation, tier: "direct" },
+  {
+    operation: continueReportOperation,
+    tier: "gated",
+    proposal: {
+      describe: describeReportContinue,
+      buttonLabel: "Confirm",
+      // Every answer but cancel starts the report's next step.
+      kind: "start",
+      confirmSeverity: reportContinueSeverity,
+      target: reportTarget,
+    },
   },
 
   // ── USER TESTING ──────────────────────────────────────────────────────
@@ -3205,6 +3268,9 @@ export const EXCLUDED_FROM_AGENT: Readonly<Record<string, string>> = {
     "Exports whole conversations in bulk. Session listings and visitor transcripts are already excluded here for privacy, and a ready export carries bearer download links that would sit in the chat transcript. Available on REST/SDK/CLI/MCP.",
   get_session_export:
     "Its answer holds bearer links to whole transcripts, which would sit in the chat transcript, and session listings and visitor transcripts are already excluded here for privacy. Available on REST/SDK/CLI/MCP.",
+  // Tool errors quote example calls from those same transcripts.
+  get_tool_errors:
+    "Its examples quote arguments and errors from session transcripts, which are excluded here for privacy, and one read takes up to 20 seconds. Available on REST/SDK/CLI/MCP.",
   // Export destinations: bucket credentials and control of where an
   // organization's transcripts land do not belong in a chat turn.
   create_export_destination:

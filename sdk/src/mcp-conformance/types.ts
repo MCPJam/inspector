@@ -103,15 +103,18 @@ export const MCP_CHECK_IDS = [
   "modern-param-header-mismatch",
   "modern-param-header-base64-decoded",
   "modern-param-header-missing-rejected",
+  "modern-missing-name-header-error-code",
   "modern-param-header-not-expected-when-absent",
   "progress-values-increase",
   "progress-token-from-active-request",
   "progress-only-while-in-progress",
+  "modern-param-header-mismatch-rejected",
   "modern-unsupported-version-error",
   // SEP-2243 header cases the mismatch checks above do not reach: a MISSING
   // required header is a distinct failure from a present-but-wrong one, and
   // case-insensitivity is an ACCEPTANCE MUST rather than a rejection MUST.
   "modern-missing-method-header-rejected",
+  "modern-missing-name-header-status",
   "modern-missing-version-header-rejected",
   "modern-header-names-case-insensitive",
   "modern-undeclared-capability-error",
@@ -137,6 +140,12 @@ export const MCP_CHECK_IDS = [
   // say against the revision's published JSON Schema. Both eras: each revision
   // ships its own schema, so only the document changes.
   "wire-schema-valid",
+  "modern-missing-client-capabilities-rejected",
+  "modern-missing-envelope-status-400",
+  "modern-missing-meta-rejected",
+  "modern-missing-protocol-version-rejected",
+  "notification-refusal-http-error",
+  "protocol-version-header-invalid-rejected",
 ] as const;
 
 export type MCPCheckId = (typeof MCP_CHECK_IDS)[number];
@@ -278,6 +287,16 @@ export interface MCPConformanceConfig {
    */
   streamNotificationsProbe?: MCPLoggingCapabilityProbe;
   /**
+   * Tool for S129 (`modern-missing-name-header-status`), called once with no
+   * `Mcp-Name` header; absent ⇒ use the first `fixtures.toolCalls` entry.
+   */
+  missingNameHeaderStatusProbe?: MCPLoggingCapabilityProbe;
+  /**
+   * Tool call for S128 (`modern-missing-name-header-error-code`), sent once
+   * with no `Mcp-Name` header; absent ⇒ use the first `fixtures.toolCalls`.
+   */
+  missingNameHeaderErrorCodeProbe?: MCPLoggingCapabilityProbe;
+  /**
    * Tool for S501 (`modern-server-requests-use-mrtr`); absent ⇒ use
    * {@link MCPConformanceConfig.inputRequiredProbe}.
    */
@@ -290,6 +309,16 @@ export interface MCPConformanceConfig {
    * {@link MCPConformanceConfig.inputRequiredProbe}.
    */
   inputRequestKeysProbe?: {
+    toolName: string;
+    arguments?: Record<string, unknown>;
+  };
+  /**
+   * Tool call for S124 (`modern-param-header-mismatch-rejected`), sent once
+   * with one `Mcp-Param-*` header that does not match the body. Its arguments
+   * must give an `x-mcp-header` argument a value. Absent ⇒ the check uses
+   * {@link MCPConformanceConfig.fixtures}' `toolCalls`.
+   */
+  paramHeaderMismatchRejectedProbe?: {
     toolName: string;
     arguments?: Record<string, unknown>;
   };
@@ -387,6 +416,10 @@ export interface NormalizedMCPConformanceConfig {
   absentParamHeaderProbe?: MCPConformanceConfig["absentParamHeaderProbe"];
   /** See {@link MCPConformanceConfig.streamNotificationsProbe}. */
   streamNotificationsProbe?: MCPLoggingCapabilityProbe;
+  /** See {@link MCPConformanceConfig.missingNameHeaderStatusProbe}. */
+  missingNameHeaderStatusProbe?: MCPLoggingCapabilityProbe;
+  /** See {@link MCPConformanceConfig.missingNameHeaderErrorCodeProbe}. */
+  missingNameHeaderErrorCodeProbe?: MCPLoggingCapabilityProbe;
   /** See {@link MCPConformanceConfig.serverRequestsProbe}. */
   serverRequestsProbe?: {
     toolName: string;
@@ -394,6 +427,11 @@ export interface NormalizedMCPConformanceConfig {
   };
   /** See {@link MCPConformanceConfig.inputRequestKeysProbe}. */
   inputRequestKeysProbe?: {
+    toolName: string;
+    arguments?: Record<string, unknown>;
+  };
+  /** See {@link MCPConformanceConfig.paramHeaderMismatchRejectedProbe}. */
+  paramHeaderMismatchRejectedProbe?: {
     toolName: string;
     arguments?: Record<string, unknown>;
   };

@@ -192,6 +192,13 @@ export const ANALYTICS_EVENTS = {
   // `organization` group.
   billing_plans_viewed: { source: "client" },
   billing_flow_started: { source: "client" },
+  // The `/upgrade` page: plan, interval, org_state and `source`, categorical.
+  upgrade_page_viewed: { source: "client" },
+  upgrade_interval_changed: { source: "client" },
+  upgrade_payment_submitted: { source: "client" },
+  upgrade_payment_failed: { source: "client" },
+  upgrade_completed: { source: "client" },
+  upgrade_page_left: { source: "client" },
   // A handoff means Checkout or the Stripe portal opened; it does not mean
   // Stripe collected payment. Trusted payment outcomes come from the backend.
   billing_handoff_succeeded: { source: "client" },
@@ -512,7 +519,6 @@ export const ANALYTICS_EVENTS = {
   plan_limit_interval_selected: { source: "client" },
   plan_limit_upgrade_clicked: { source: "client" },
   plan_limit_upgrade_failed: { source: "client" },
-  plan_limit_upgrade_resolved: { source: "client" },
   plan_limit_upgrade_returned: { source: "client" },
   plan_limit_dialog_dismissed: { source: "client" },
   plan_limit_enterprise_cta_clicked: { source: "client" },
@@ -523,6 +529,13 @@ export const ANALYTICS_EVENTS = {
   // sign-in vs create-account conversion across control and treatment.
   plan_limit_create_account_clicked: { source: "client" },
   plan_limit_see_plans_clicked: { source: "client" },
+  // 7-day Free history window placements (BA-88): organization-scoped via the
+  // `plan_limit_` prefix. Categorical props only (`surface`, `variant`,
+  // `context`) so PostHog can compare impression -> click -> upgrade conversion
+  // per placement and retire low-performing surfaces.
+  plan_limit_history_notice_shown: { source: "client" },
+  plan_limit_history_upgrade_clicked: { source: "client" },
+  plan_limit_history_expired_link_shown: { source: "client" },
   // --- Plan confirmation step on the organization plans page ---
   // The modal that stands between an Upgrade/Change plan card and Stripe.
   // `shown` vs `submitted` measures how many confirmations are abandoned, and

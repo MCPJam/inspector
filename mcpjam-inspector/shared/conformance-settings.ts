@@ -40,8 +40,15 @@ import {
   type McpProtocolVersion,
 } from "@mcpjam/sdk/browser";
 import {
+  appsRunOptions,
+  uiToolResultCheckRuns,
+} from "./conformance-apps-probe";
+import {
   INPUT_REQUEST_KEYS_CHECK,
+  MISSING_NAME_HEADER_ERROR_CODE_CHECK,
+  MISSING_NAME_HEADER_STATUS_CHECK,
   OWN_INPUT_PROBES,
+  PARAM_HEADER_MISMATCH_REJECTED_CHECK,
   ownInputProbeFields,
   ownInputProbeKey,
   SERVER_REQUESTS_CHECK,
@@ -94,11 +101,17 @@ export interface ConformanceProbes {
   absentParamHeaderProbe?: ConformanceProbe;
   progressProbe?: ConformanceProbe;
   tasksProbe?: ConformanceProbe;
+  /**
+   * Each Tasks check's own tool, arguments and input answers, used instead of
+   * `tasksProbe`. Saved with the server in Convex. Picks an older build kept
+   * in this browser are still read, until a save moves them to Convex.
+   * Present, even empty, once Convex holds a map or the user changed a pick;
+   * absent means none were ever saved.
+   */
   tasksOverrides?: Partial<Record<MCPTasksToolCheckId, ConformanceProbe>>;
   /**
    * The log level filtering advice's own tool, used instead of `logProbe`.
-   * Absent means the advice uses `logProbe`. Kept on this browser, like
-   * `tasksOverrides`.
+   * Absent means the advice uses `logProbe`. Kept on this browser.
    */
   logLevelOverride?: ConformanceProbe;
   /** The logging-capability check's tool, used instead of `logProbe`. */
@@ -109,6 +122,12 @@ export interface ConformanceProbes {
   serverRequestsProbe?: ConformanceProbe;
   /** S500's own input tool, used instead of `inputRequiredProbe`. */
   inputRequestKeysProbe?: ConformanceProbe;
+  /** S128's own tool, used instead of `toolCallProbe`. */
+  missingNameHeaderErrorCodeProbe?: ConformanceProbe;
+  /** S129's own tool, used instead of `toolCallProbe`. */
+  missingNameHeaderStatusProbe?: ConformanceProbe;
+  /** S124's own tool, used instead of `toolCallProbe`. */
+  paramHeaderMismatchRejectedProbe?: ConformanceProbe;
   /**
    * The prompt each prompt check renders, keyed by check id. Saved with the
    * server in Convex, never in browser storage.
@@ -120,6 +139,11 @@ export interface ConformanceProbes {
    * like `loggingCapabilityProbe`.
    */
   insufficientScopeProbe?: InsufficientScopeProbe;
+  /**
+   * The UI tool the Apps check `ui-tool-result-content-present` calls. Saved
+   * with the server.
+   */
+  uiToolResultProbe?: ConformanceProbe;
 }
 
 /** A tool, plus the scope to leave out of the token before calling it. */
@@ -237,6 +261,7 @@ export type ConformanceProbeKey = Exclude<
   | OwnInputProbeKey
   | "promptOverrides"
   | "insufficientScopeProbe"
+  | "uiToolResultProbe"
 >;
 
 export const PROBE_KEYS = [
@@ -266,7 +291,12 @@ const PROTOCOL_PROBE_CHECKS: Record<
     "modern-server-requests-use-mrtr",
     "modern-input-request-keys-unique",
   ],
-  toolCallProbe: ["modern-tool-output-schema-conformant"],
+  toolCallProbe: [
+    "modern-tool-output-schema-conformant",
+    MISSING_NAME_HEADER_ERROR_CODE_CHECK,
+    MISSING_NAME_HEADER_STATUS_CHECK,
+    PARAM_HEADER_MISMATCH_REJECTED_CHECK,
+  ],
   absentParamHeaderProbe: ["modern-param-header-not-expected-when-absent"],
   progressProbe: [
     "progress-values-increase",
@@ -324,7 +354,13 @@ export const LOGGING_CAPABILITY_CHECK: MCPCheckId =
 /** S494: calls the log tool once, with its own tool like S005. */
 export const STREAM_NOTIFICATIONS_CHECK: MCPCheckId =
   "modern-stream-notifications-relate-to-request";
-export { INPUT_REQUEST_KEYS_CHECK, SERVER_REQUESTS_CHECK };
+export {
+  INPUT_REQUEST_KEYS_CHECK,
+  MISSING_NAME_HEADER_ERROR_CODE_CHECK,
+  MISSING_NAME_HEADER_STATUS_CHECK,
+  PARAM_HEADER_MISMATCH_REJECTED_CHECK,
+  SERVER_REQUESTS_CHECK,
+};
 
 function isAdvice(id: string): id is MCPReadinessId {
   return Object.hasOwn(READINESS_ERAS, id);
@@ -430,9 +466,20 @@ function probeRuns(
   pin: ProtocolVersionPin,
   checkIds?: readonly string[],
   readinessIds?: readonly string[],
+  /** Leave out S128, S129 and S124 when they call their own tool, not the shared one. */
+  probes?: ConformanceProbes,
 ): boolean {
-  return PROTOCOL_PROBE_CHECKS[key].some((id) =>
-    runsWithPin(id, pin, checkIds, readinessIds),
+  return PROTOCOL_PROBE_CHECKS[key].some(
+    (id) =>
+      runsWithPin(id, pin, checkIds, readinessIds) &&
+      !(
+        (id === MISSING_NAME_HEADER_ERROR_CODE_CHECK &&
+          probes?.missingNameHeaderErrorCodeProbe) ||
+        (id === MISSING_NAME_HEADER_STATUS_CHECK &&
+          probes?.missingNameHeaderStatusProbe) ||
+        (id === PARAM_HEADER_MISMATCH_REJECTED_CHECK &&
+          probes?.paramHeaderMismatchRejectedProbe)
+      ),
   );
 }
 
@@ -529,7 +576,7 @@ export function probesForRun(
       (key) =>
         isProtocolProbe(key) &&
         probes[key] &&
-        probeRuns(key, pin, checkIds, readinessIds),
+        probeRuns(key, pin, checkIds, readinessIds, probes),
     ).map((key) => [key, probes[key]]),
   ) as ConformanceProbes;
   const capabilityProbe = protocolProbesFor(probes, checkIds)
@@ -675,11 +722,13 @@ export function probesAfterRun(
   // OAuth runs every check as one flow: the suite's choice is kept if it ran.
   const scopeProbe = (picked?.oauth === false ? saved : draft)
     .insufficientScopeProbe;
+  const uiToolProbe = (uiToolResultCheckRuns(picked?.apps) ? draft : saved)
+    .uiToolResultProbe;
   return {
     ...Object.fromEntries(
       PROBE_KEYS.flatMap((key) => {
         const ran = isProtocolProbe(key)
-          ? probeRuns(key, pin, picked?.protocol, picked?.protocolAdvice)
+          ? probeRuns(key, pin, picked?.protocol, picked?.protocolAdvice, draft)
           : tasksProbeRuns(picked?.tasks);
         const probe = ran ? draft[key] : saved[key];
         return probe ? [[key, probe]] : [];
@@ -696,6 +745,7 @@ export function probesAfterRun(
       ? { promptOverrides }
       : {}),
     ...(scopeProbe ? { insufficientScopeProbe: scopeProbe } : {}),
+    ...(uiToolProbe ? { uiToolResultProbe: uiToolProbe } : {}),
   } as ConformanceProbes;
 }
 
@@ -833,9 +883,11 @@ export function conformanceSuiteConfigs(
     withoutTaskAnswersCheck(settings.selection),
     pin,
   );
-  const { checkIds, readinessIds, probes, promptOverrides } = protocolRunOptions(
-    settings.probes,
-    selection,
+  const { checkIds, readinessIds, probes, promptOverrides } =
+    protocolRunOptions(settings.probes, selection, pin);
+  const apps = appsRunOptions(
+    settings.probes.uiToolResultProbe,
+    selection?.apps,
     pin,
   );
   return {
@@ -846,7 +898,13 @@ export function conformanceSuiteConfigs(
       promptOverrides,
       ...protocolProbeFields(probes),
     }),
-    apps: selection?.apps ? { checkIds: selection.apps } : {},
+    // The UI tool is a fixture to the SDK, as an Apps run request makes it.
+    apps: {
+      ...(apps.checkIds ? { checkIds: apps.checkIds } : {}),
+      ...(apps.uiToolResultProbe
+        ? { fixtures: { toolCalls: [apps.uiToolResultProbe] } }
+        : {}),
+    },
     tasks: tasksSdkFields(tasksRunOptions(settings.probes, selection)),
   };
 }

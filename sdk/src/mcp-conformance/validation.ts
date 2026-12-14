@@ -205,8 +205,11 @@ function normalizeToolProbe(
     | "loggingCapabilityProbe"
     | "absentParamHeaderProbe"
     | "streamNotificationsProbe"
+    | "missingNameHeaderStatusProbe"
+    | "missingNameHeaderErrorCodeProbe"
     | "serverRequestsProbe"
     | "inputRequestKeysProbe"
+    | "paramHeaderMismatchRejectedProbe"
     | "logLevelFilteringProbe"
 ): NormalizedMCPConformanceConfig["inputRequiredProbe"] {
   if (!probe) {
@@ -441,6 +444,31 @@ export function normalizeMCPConformanceConfig(
       config.streamNotificationsProbe,
       "streamNotificationsProbe",
     ),
+    // This probe stands in for a `fixtures.toolCalls` entry, so its arguments
+    // get the same container check: an array sent as `params.arguments` is a
+    // request we malformed, not a server failure.
+    missingNameHeaderErrorCodeProbe: normalizeToolProbe(
+      config.missingNameHeaderErrorCodeProbe && {
+        ...config.missingNameHeaderErrorCodeProbe,
+        arguments: assertFixtureArgumentsContainer(
+          config.missingNameHeaderErrorCodeProbe.arguments,
+          "missingNameHeaderErrorCodeProbe",
+        ),
+      },
+      "missingNameHeaderErrorCodeProbe",
+    ),
+    // Like S128's probe, this one stands in for a `fixtures.toolCalls` entry,
+    // so its arguments get the same container check.
+    missingNameHeaderStatusProbe: normalizeToolProbe(
+      config.missingNameHeaderStatusProbe && {
+        ...config.missingNameHeaderStatusProbe,
+        arguments: assertFixtureArgumentsContainer(
+          config.missingNameHeaderStatusProbe.arguments,
+          "missingNameHeaderStatusProbe",
+        ),
+      },
+      "missingNameHeaderStatusProbe",
+    ),
     serverRequestsProbe: normalizeToolProbe(
       config.serverRequestsProbe,
       "serverRequestsProbe",
@@ -448,6 +476,18 @@ export function normalizeMCPConformanceConfig(
     inputRequestKeysProbe: normalizeToolProbe(
       config.inputRequestKeysProbe,
       "inputRequestKeysProbe",
+    ),
+    // Like S128's probe, this one stands in for a `fixtures.toolCalls` entry,
+    // so its arguments get the same container check.
+    paramHeaderMismatchRejectedProbe: normalizeToolProbe(
+      config.paramHeaderMismatchRejectedProbe && {
+        ...config.paramHeaderMismatchRejectedProbe,
+        arguments: assertFixtureArgumentsContainer(
+          config.paramHeaderMismatchRejectedProbe.arguments,
+          "paramHeaderMismatchRejectedProbe",
+        ),
+      },
+      "paramHeaderMismatchRejectedProbe",
     ),
     ...(config.logLevelFilteringProbe
       ? {

@@ -1,16 +1,7 @@
 import { useState } from "react";
-import { useMutation } from "convex/react";
 import { Loader2 } from "lucide-react";
 import { Badge } from "@mcpjam/design-system/badge";
 import { Button } from "@mcpjam/design-system/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@mcpjam/design-system/dialog";
 import {
   Table,
   TableBody,
@@ -19,17 +10,28 @@ import {
   TableHeader,
   TableRow,
 } from "@mcpjam/design-system/table";
+import { useProjectMembers } from "@/hooks/useProjects";
 import { useAppNavigate } from "@/lib/app-navigation";
-import { toast } from "@/lib/toast";
-import { setRoundDecision, type ClimbDoc, type Round } from "./climb-api";
+import type { ClimbDoc, Round } from "./climb-api";
 import {
   CHANGE_WORD,
-  VERDICT_WORD,
+  type KnownModels,
   decisionSentence,
   formatMove,
+  handOverSentence,
   reasonSentence,
+  ruleHadSentence,
   runPath,
+  verdictWord,
 } from "./climb-format";
+import { ClimbDecisionDialog, type Decision } from "./ClimbDecisionDialog";
+import { RoundCases } from "./ClimbCases";
+import { RoundChanges } from "./ClimbChanges";
+
+/** "Baseline round" for round 0, which changes nothing, else its number. */
+export function roundName(round: Round): string {
+  return round.kind === "baseline" ? "Baseline round" : `Round ${round.number}`;
+}
 
 export function RoundVerdict({ round }: { round: Round }) {
   if (round.status === "running") {
@@ -40,41 +42,64 @@ export function RoundVerdict({ round }: { round: Round }) {
     );
   }
   if (round.status === "failed") return <Badge variant="destructive">Failed</Badge>;
-  const verdict = round.verdict ?? "not_decided";
+  // A settled baseline round is the starting point, with no verdict of its own.
+  if (round.kind === "baseline") return <Badge variant="outline">Recorded</Badge>;
   return (
-    <Badge variant={verdict === "kept" ? "default" : "outline"}>
-      {VERDICT_WORD[verdict]}
+    <Badge variant={round.verdict === "kept" ? "default" : "outline"}>
+      {verdictWord(round)}
     </Badge>
   );
 }
 
-/** The selected round: each target's move, the rule's reasons, Keep and Revert. */
-export function RoundDetail({ climb, round }: { climb: ClimbDoc; round: Round }) {
+/**
+ * The selected round: who decided and why, what a keep leaves to do, each
+ * target's move, the cases that changed, the rule's reasons, what the round
+ * changed on the mock, and Keep or Revert where either would change the
+ * verdict.
+ */
+export function RoundDetail({
+  climb,
+  round,
+  rounds,
+  knownModels,
+}: {
+  climb: ClimbDoc;
+  round: Round;
+  /** Every round of the climb, to find the one this round was compared with. */
+  rounds: Round[];
+  /** Models the page can name, so a model shows by name, not its id. */
+  knownModels?: KnownModels;
+}) {
   const navigate = useAppNavigate();
-  const decide = useMutation(setRoundDecision);
-  const [pending, setPending] = useState<"kept" | "reverted" | null>(null);
-  const [saving, setSaving] = useState(false);
+  // A new key each time it opens, so the dialog starts with no reason.
+  const [dialog, setDialog] = useState<{ decision: Decision; open: boolean; key: number }>({
+    decision: "kept",
+    open: false,
+    key: 0,
+  });
+  const openDialog = (decision: Decision) =>
+    setDialog((d) => ({ decision, open: true, key: d.key + 1 }));
   const decidable = round.status === "settled" && round.kind === "change";
   const run = runPath(climb.suiteId, round.runId);
-
-  const confirm = async () => {
-    if (!pending) return;
-    setSaving(true);
-    try {
-      await decide({ climbId: climb._id, number: round.number, verdict: pending });
-      setPending(null);
-    } catch {
-      toast.error("Could not save the decision. Check your connection and try again.");
-    } finally {
-      setSaving(false);
-    }
-  };
+  // Reading the climb needs a signed-in member, so the members query can run.
+  const { members } = useProjectMembers({
+    isAuthenticated: true,
+    projectId: climb.projectId,
+  });
+  const decider = round.decidedByUserId
+    ? members.find((m) => m.userId === round.decidedByUserId)?.user?.name
+    : undefined;
+  const decision = decisionSentence(round, decider);
+  const memberReason =
+    round.decidedBy === "member" ? round.decisionReason?.trim() : undefined;
+  const handOver = handOverSentence(round, climb.runContext, knownModels);
+  const ruleHad = ruleHadSentence(round);
 
   return (
     <section className="flex min-w-0 flex-col gap-4" aria-label={`Round ${round.number}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-xs text-muted-foreground">Round {round.number}</p>
+          <p className="text-xs text-muted-foreground">{roundName(round)}</p>
           <h2 className="text-lg font-semibold leading-snug">{round.summary}</h2>
         </div>
         <div className="flex items-center gap-2">
@@ -88,29 +113,46 @@ export function RoundDetail({ climb, round }: { climb: ClimbDoc; round: Round })
           >
             Open the run
           </a>
-          {decidable ? (
-            <>
-              <Button size="sm" variant="outline" onClick={() => setPending("kept")}>
-                Keep
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => setPending("reverted")}>
-                Revert
-              </Button>
-            </>
+          {decidable && round.verdict !== "kept" ? (
+            <Button size="sm" variant="outline" onClick={() => openDialog("kept")}>
+              Keep
+            </Button>
+          ) : null}
+          {decidable && round.verdict !== "reverted" ? (
+            <Button size="sm" variant="outline" onClick={() => openDialog("reverted")}>
+              Revert
+            </Button>
           ) : null}
         </div>
       </div>
 
-      {decisionSentence(round) ? (
-        <p className="text-sm font-medium">{decisionSentence(round)}</p>
+      {decision ? (
+        <div className="flex flex-col gap-1">
+          <p className="text-sm font-medium">{decision}</p>
+          {memberReason ? (
+            <blockquote
+              aria-label="Their reason"
+              className="border-l-2 pl-3 text-sm whitespace-pre-line"
+            >
+              {memberReason}
+            </blockquote>
+          ) : null}
+        </div>
       ) : null}
 
       {round.reasons.length > 0 ? (
-        <ul className="flex flex-col gap-1 text-sm">
-          {round.reasons.map((code) => (
-            <li key={code}>{reasonSentence(code)}</li>
-          ))}
-        </ul>
+        <div className="flex flex-col gap-1 text-sm">
+          {ruleHad ? <p>{ruleHad}</p> : null}
+          <ul className="flex flex-col gap-1">
+            {round.reasons.map((code) => (
+              <li key={code}>{reasonSentence(code)}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {handOver ? (
+        <p className="rounded-md border px-3 py-2 text-sm">{handOver}</p>
       ) : null}
 
       {round.moves.length > 0 ? (
@@ -118,8 +160,9 @@ export function RoundDetail({ climb, round }: { climb: ClimbDoc; round: Round })
           <TableHeader>
             <TableRow>
               <TableHead>Target</TableHead>
-              <TableHead>Before</TableHead>
-              <TableHead>After</TableHead>
+              {/* A baseline round compares the unchanged mock with the real server's run. */}
+              <TableHead>{round.kind === "baseline" ? "Real server" : "Before"}</TableHead>
+              <TableHead>{round.kind === "baseline" ? "Unchanged mock" : "After"}</TableHead>
               <TableHead>Move</TableHead>
             </TableRow>
           </TableHeader>
@@ -146,28 +189,18 @@ export function RoundDetail({ climb, round }: { climb: ClimbDoc; round: Round })
         </Table>
       ) : null}
 
-      <Dialog open={pending !== null} onOpenChange={(o) => !o && setPending(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              {pending === "kept" ? "Keep this round?" : "Revert this round?"}
-            </DialogTitle>
-            <DialogDescription>
-              {pending === "kept"
-                ? "The change becomes the best so far. Later rounds are compared with it."
-                : "The change no longer counts as the best so far."}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setPending(null)}>
-              Cancel
-            </Button>
-            <Button disabled={saving} onClick={confirm}>
-              {pending === "kept" ? "Keep" : "Revert"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <RoundCases climb={climb} round={round} rounds={rounds} />
+
+      <RoundChanges round={round} rounds={rounds} />
+
+      <ClimbDecisionDialog
+        key={dialog.key}
+        climbId={climb._id}
+        round={round.number}
+        decision={dialog.decision}
+        open={dialog.open}
+        onClose={() => setDialog((d) => ({ ...d, open: false }))}
+      />
     </section>
   );
 }
