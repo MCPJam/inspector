@@ -42,7 +42,10 @@ import {
   type ReportValidationInput,
   ServerConnectionBackendError,
 } from "./server-connections-backend.js";
-import { createPinnedFetch } from "../utils/pinned-fetch.js";
+import {
+  createPinnedFetch,
+  createStreamingPinnedFetch,
+} from "../utils/pinned-fetch.js";
 import {
   BlockedEgressTargetError,
   EgressResolutionError,
@@ -319,7 +322,7 @@ function isCredentialRejection(statuses: readonly number[]): boolean {
 // Continue the same handshake without invoking any tool.
 async function checkAnonymousTools(
   probe: ProbeMcpServerResult,
-  guardedFetch: typeof fetch
+  signal: AbortSignal
 ): Promise<InitializeAttempt> {
   const { capabilities, protocolVersion } = probe.initialize ?? {};
   if (!protocolVersion || !capabilities || typeof capabilities !== "object" ||
@@ -327,6 +330,11 @@ async function checkAnonymousTools(
     return { outcome: "ready" };
   }
 
+  // A tool list may be an open SSE stream. Stop at the headers.
+  const fetchHeaders = createStreamingPinnedFetch({
+    hosted: true,
+    timeoutMs: VALIDATION_TIMEOUT_MS,
+  });
   const handshake = probe.transport.attempts.find(
     (attempt) => attempt.name === "streamable_initialize"
   );
@@ -342,7 +350,8 @@ async function checkAnonymousTools(
     { method: "notifications/initialized" },
     { method: "tools/list", id: 2, params: {} },
   ]) {
-    const response = await guardedFetch(probe.url, {
+    const response = await fetchHeaders(probe.url, {
+      signal,
       method: "POST",
       headers,
       body: JSON.stringify({ jsonrpc: "2.0", ...message }),
@@ -399,10 +408,10 @@ async function attemptInitialize(
    * config takes no abort signal — so this stops the NEXT hop instead, which is
    * what keeps a credential-bearing request from outliving the lease that
    * authorized it. */
-  let expired = false;
+  const controller = new AbortController();
 
   const guardedFetch: typeof fetch = async (target, init) => {
-    if (expired) {
+    if (controller.signal.aborted) {
       throw new Error("The validation deadline passed before this request.");
     }
     try {
@@ -430,7 +439,7 @@ async function attemptInitialize(
   try {
     const deadline = new Promise<"deadline">((resolve) => {
       deadlineTimer = setTimeout(() => {
-        expired = true;
+        controller.abort();
         resolve("deadline");
       }, deadlineMs);
     });
@@ -490,7 +499,7 @@ async function attemptInitialize(
       case "ready": {
         if (sentCredential) return { outcome: "ready" };
         const result = await Promise.race([
-          checkAnonymousTools(probe, guardedFetch),
+          checkAnonymousTools(probe, controller.signal),
           deadline,
         ]);
         return result === "deadline" ? COULD_NOT_CONNECT : result;

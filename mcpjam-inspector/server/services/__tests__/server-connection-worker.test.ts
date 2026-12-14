@@ -47,6 +47,7 @@ const probe = vi.hoisted(() => ({
 /** The transport the worker hands to the probe. Mocked so a test can make it
  * refuse a target without touching DNS. */
 const transport = vi.hoisted(() => ({
+  streamingFetch: vi.fn(),
   pinnedFetch: vi.fn(),
   createPinnedFetch: vi.fn(),
 }));
@@ -64,6 +65,7 @@ vi.mock("@mcpjam/sdk", () => probe);
 
 vi.mock("../../utils/pinned-fetch.js", () => ({
   createPinnedFetch: transport.createPinnedFetch,
+  createStreamingPinnedFetch: () => transport.streamingFetch,
 }));
 
 const { runConnectionJob } = await import("../server-connection-worker.js");
@@ -124,6 +126,7 @@ beforeEach(() => {
   backend.releaseLease.mockResolvedValue(undefined);
   backend.reportDiscovery.mockResolvedValue({ status: "validating" });
   backend.reportValidation.mockResolvedValue({ status: "ready" });
+  transport.streamingFetch.mockReset();
   transport.pinnedFetch.mockReset().mockResolvedValue(new Response("{}"));
   transport.createPinnedFetch.mockReturnValue(transport.pinnedFetch);
 });
@@ -399,10 +402,11 @@ describe("validation outcomes", () => {
           },
         })
       );
-      transport.pinnedFetch
+      const cancel = vi.fn();
+      transport.streamingFetch
         .mockResolvedValueOnce(new Response(null, { status: 202 }))
         .mockResolvedValueOnce(
-          new Response(null, {
+          new Response(new ReadableStream({ cancel }), {
             status,
             headers: challenge ? { "WWW-Authenticate": challenge } : {},
           })
@@ -418,12 +422,13 @@ describe("validation outcomes", () => {
             : {}),
         })
       );
-      expect(transport.pinnedFetch).toHaveBeenCalledTimes(2);
+      expect(cancel).toHaveBeenCalledOnce();
+      expect(transport.streamingFetch).toHaveBeenCalledTimes(2);
       for (const [index, method] of [
         "notifications/initialized",
         "tools/list",
       ].entries()) {
-        const [url, init] = transport.pinnedFetch.mock.calls[index];
+        const [url, init] = transport.streamingFetch.mock.calls[index];
         expect(url).toBe(serverUrl);
         expect(JSON.parse(init.body).method).toBe(method);
         const headers = new Headers(init.headers);
