@@ -9,6 +9,7 @@ import {
   parseIterationScores,
 } from "@/components/evals/scores-list";
 import { customJudgeFailureCopy } from "@/components/evals/evaluator-library/custom-judge-failure-copy";
+import { readCustomJudgeRetryRefusal } from "@/components/evals/custom-judge-retry-refusal";
 import { HOSTED_CUSTOM_JUDGE_SCORER_PREFIX } from "@/shared/hosted-criterion-id";
 import {
   indexScores,
@@ -26,6 +27,7 @@ type StoredCustomJudge = {
   result: TrialRowResult;
   evaluatorId?: string;
   outputKind?: CustomJudgeOutputKind;
+  reused?: boolean;
   /** The judge's pass line, from its saved output format. */
   threshold?: number;
 };
@@ -97,6 +99,15 @@ function storedResult(
   };
 }
 
+function priorResultLabel(judge: StoredCustomJudge | undefined) {
+  const result = judge?.result;
+  if (result?.state !== "passed" && result?.state !== "failed") return;
+  if (judge?.outputKind === "passfail") {
+    return result.state === "passed" ? "Prior result: Pass." : "Prior result: Fail.";
+  }
+  if (result.value !== undefined) return `Prior score: ${result.value.toFixed(2)}.`;
+}
+
 /** The judges `metadata.customJudgesVerdict` lists, in the order they ran. */
 function readStoredCustomJudges(verdict: unknown): StoredCustomJudge[] {
   const entries = record(verdict)?.judges;
@@ -120,6 +131,7 @@ function readStoredCustomJudges(verdict: unknown): StoredCustomJudge[] {
       id: entry.id,
       label: entry.label,
       result: storedResult(entry, output),
+      ...(typeof entry.reusedFromJobId === "string" ? { reused: true } : {}),
       ...(typeof origin?.id === "string" && origin.id
         ? { evaluatorId: origin.id }
         : {}),
@@ -139,14 +151,20 @@ function readStoredCustomJudges(verdict: unknown): StoredCustomJudge[] {
  */
 export function hostedCustomJudgeScorerIds(
   metadata: Record<string, unknown> | undefined,
+  scope: "all" | "refused" = "all",
 ): Set<string> {
+  const refused = scope === "refused" ? readCustomJudgeRetryRefusal(metadata) : undefined;
   const definitions = parseEvaluationConfig(metadata)?.definitions ?? [];
   return new Set(
     definitions
       .filter(
         (definition) =>
           definition.idSource === "platform" &&
-          definition.scorerId.startsWith(HOSTED_CUSTOM_JUDGE_SCORER_PREFIX),
+          definition.scorerId.startsWith(HOSTED_CUSTOM_JUDGE_SCORER_PREFIX) &&
+          (scope === "all" ||
+            refused?.judgeIds.has(
+              definition.scorerId.slice(HOSTED_CUSTOM_JUDGE_SCORER_PREFIX.length),
+            )),
       )
       .map((definition) => definition.scorerId),
   );
@@ -238,11 +256,34 @@ export function customJudgeIterationRows(
   }
   const rows: JoinedScorecardRow[] = [];
   for (const [scorerId, saved] of stored) {
-    rows.push(
-      projected.get(scorerId) ??
-        customJudgeRow(saved.id, saved.label, saved.result, saved),
-    );
+    const row = projected.get(scorerId) ??
+      customJudgeRow(saved.id, saved.label, saved.result, saved);
+    const result = row.result;
+    rows.push(saved.reused && (result.state === "passed" || result.state === "failed")
+      ? { ...row, result: { ...result, reason: ["Reused prior result.", result.reason].filter(Boolean).join("\n") } }
+      : row);
     projected.delete(scorerId);
   }
-  return [...rows, ...projected.values()];
+  rows.push(...projected.values());
+  const refusal = readCustomJudgeRetryRefusal(metadata);
+  if (!refusal) return rows;
+
+  const history = readStoredCustomJudges(
+    refusal.priorVerdict ?? metadata.customJudgesVerdict,
+  );
+  const labelRefusal = (row: JoinedScorecardRow) => {
+    const id = row.key.slice(HOSTED_CUSTOM_JUDGE_SCORER_PREFIX.length);
+    if (!refusal.judgeIds.has(id)) return row;
+    const prior = history.find((judge) => judge.id === id);
+    return {
+      ...row,
+      evidence: undefined,
+      result: {
+        state: "error" as const,
+        source: "modelVerdict" as const,
+        reason: [errorReason(refusal.code, undefined), priorResultLabel(prior)].filter(Boolean).join("\n"),
+      },
+    };
+  };
+  return rows.map(labelRefusal);
 }

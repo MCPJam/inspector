@@ -10,7 +10,14 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { IterationDetails } from "../iteration-details";
 import type { EvalCase, EvalIteration } from "../types";
 
-const { mockGetBlob } = vi.hoisted(() => ({ mockGetBlob: vi.fn() }));
+const { mockGetBlob, mockEvaluatorLibraryEnabled } = vi.hoisted(() => ({
+  mockGetBlob: vi.fn(),
+  mockEvaluatorLibraryEnabled: vi.fn(),
+}));
+
+vi.mock("../evaluator-library/evaluator-library-flag", () => ({
+  useEvaluatorLibraryEnabled: mockEvaluatorLibraryEnabled,
+}));
 
 vi.mock("convex/react", () => ({
   useAction: () => mockGetBlob,
@@ -107,6 +114,39 @@ describe("IterationDetails — the scorecard layout", () => {
   beforeEach(() => {
     mockGetBlob.mockReset();
     mockGetBlob.mockResolvedValue({});
+    mockEvaluatorLibraryEnabled.mockReturnValue(true);
+  });
+
+  it.each([true, false])("uses the evaluator library flag (%s) for compact custom judge history", async (enabled) => {
+    mockEvaluatorLibraryEnabled.mockReturnValue(enabled);
+    const judge = {
+      id: "answers",
+      label: "Answers the question",
+      output: { kind: "score", threshold: 0.7 },
+    };
+    renderIterationDetails({
+      ...iteration,
+      metadata: {
+        ...iteration.metadata,
+        customJudgesVerdict: { judges: [{ ...judge, status: "error" }] },
+        customJudgesRetryRefusal: {
+          code: "custom_judge_cap_reached",
+          judgeIds: [judge.id],
+          priorVerdict: { judges: [{ ...judge, status: "scored", value: 0.9 }] },
+        },
+      },
+    });
+
+    await screen.findByTestId("trace-viewer-steps-tab");
+    if (enabled) {
+      expect(screen.getByText("Answers the question")).toBeVisible();
+      expect(screen.getByText(/spending limit for custom judges/)).toHaveTextContent(
+        "Prior score: 0.90.",
+      );
+    } else {
+      expect(screen.queryByText("Answers the question")).not.toBeInTheDocument();
+      expect(screen.queryByText(/Prior score:/)).not.toBeInTheDocument();
+    }
   });
 
   it("leads with the Scorecard and moves Steps after Trace", async () => {

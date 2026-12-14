@@ -3,6 +3,7 @@ import { Loader2, RotateCw } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { Label } from "@mcpjam/design-system/label";
 import { cn } from "@/lib/utils";
+import { hasFailedCustomJudge } from "./custom-judge-retry-refusal";
 import type { ModelDefinition } from "@/shared/types";
 import type { EvalIteration, EvalJudgeConfig, EvalSuiteRun } from "./types";
 import {
@@ -79,6 +80,13 @@ export interface GoalCompletionCardProps {
   onAddProvider: (() => void) | null;
 }
 
+function hasUnfinishedCustomJudges(iterations: readonly EvalIteration[]) {
+  return iterations.some(
+    ({ status, metadata }) =>
+      status === "completed" && hasFailedCustomJudge(metadata),
+  );
+}
+
 export function SavedRunJudgeRecovery(
   props: Pick<
     GoalCompletionCardProps,
@@ -97,12 +105,10 @@ export function SavedRunJudgeRecovery(
   const live = useSelectedRun(props.run.suiteId, props.run._id);
   const run = live.run ?? props.run;
   const needsOrgModel = goalJudgeNeedsOrgModel(run);
-  const request = useGoalCompletion(recovering || needsOrgModel ? run : null);
-  if (
-    request.unavailable ||
-    live.isUnavailable ||
-    (!recovering && !needsOrgModel)
-  ) {
+  const showRecovery =
+    recovering || needsOrgModel || hasUnfinishedCustomJudges(props.iterations);
+  const request = useGoalCompletion(showRecovery ? run : null);
+  if (request.unavailable || live.isUnavailable || !showRecovery) {
     return null;
   }
   return (
@@ -142,6 +148,7 @@ export function GoalCompletionCard({
 }: GoalCompletionCardProps) {
   const judgeModelId = useId();
   const completedRun = run.status === "completed";
+  const hasUnfinishedJudges = hasUnfinishedCustomJudges(iterations);
 
   // Seed inputs from (in order): persisted run override → suite snapshot →
   // managed defaults. This way reopening a run with an override pre-populates
@@ -181,15 +188,23 @@ export function GoalCompletionCard({
   const suiteSelection = fullSelection(suiteConfig?.judgeSelection, suiteModel);
   // The run override can carry the judge's selection too, so the effort is
   // editable per run: seeded from a persisted override, else the suite's.
-  const [selectedSelection, setSelectedSelection] = useState<
-    ModelSelection | undefined
-  >(
-    () =>
-      fullSelection(
-        run.judgeConfigOverride?.goalCompletion?.judgeSelection,
-        initialModel,
-      ) ?? (initialModel === suiteModel ? suiteSelection : undefined),
-  );
+  const initialSelection =
+    fullSelection(
+      run.judgeConfigOverride?.goalCompletion?.judgeSelection,
+      initialModel,
+    ) ?? (initialModel === suiteModel ? suiteSelection : undefined);
+  const [selectedSelection, setSelectedSelection] =
+    useState<ModelSelection | undefined>(initialSelection);
+  const selectedSelectionKey = selectedSelection
+    ? selectionConfigKey(selectedSelection)
+    : "";
+  const initialSelectionKey = initialSelection
+    ? selectionConfigKey(initialSelection)
+    : "";
+  const regradeWithNewJudge =
+    hasUnfinishedJudges &&
+    (selectedModelId !== initialModel ||
+      selectedSelectionKey !== initialSelectionKey);
   // An organization judge is stored under its canonical id, so its row is
   // found through the selection.
   const selectedRow = findModelForStoredChoice(
@@ -278,7 +293,7 @@ export function GoalCompletionCard({
     const modelDiffers =
       Boolean(selectedModelId) && selectedModelId !== suiteModel;
     const selectionDiffers =
-      (selectedSelection ? selectionConfigKey(selectedSelection) : "") !==
+      selectedSelectionKey !==
       (suiteSelection ? selectionConfigKey(suiteSelection) : "");
     const replacingRefusedJudge =
       needsOrgModel && selectedSelection?.source === "org";
@@ -295,11 +310,13 @@ export function GoalCompletionCard({
     onRun(
       {
         runOverride,
-        ...((failedGeneration ||
-          goalCompletion?.cases.some((c) => c.status === "error")) &&
-        !runOverride
-          ? { scope: "failed" as const }
-          : {}),
+        ...(regradeWithNewJudge
+          ? { scope: "all" as const }
+          : (failedGeneration ||
+                goalCompletion?.cases.some((c) => c.status === "error")) &&
+              !runOverride
+            ? { scope: "failed" as const }
+            : {}),
       },
       force,
     );
@@ -350,11 +367,13 @@ export function GoalCompletionCard({
     return `${advisoryPassed}/${cases.length} meet goal (advisory)`;
   })();
 
-  const runLabel = ungraded.some((c) => c.status === "error")
-    ? "Retry grading"
-    : goalCompletion
-      ? "Re-run judge"
-      : "Run judge";
+  const runLabel = regradeWithNewJudge
+    ? "Regrade all"
+    : ungraded.some((c) => c.status === "error")
+      ? "Retry grading"
+      : goalCompletion
+        ? "Re-run judge"
+        : "Run judge";
 
   return (
     <section
@@ -377,17 +396,24 @@ export function GoalCompletionCard({
           <Button type="button" variant="ghost" size="sm" onClick={onEditJudge}>
             Open suite settings
           </Button>
-        ) : (error || failedGeneration) && !requiresNewRun ? (
+        ) : !requiresNewRun &&
+          (hasUnfinishedJudges || error || failedGeneration) ? (
           <Button
             type="button"
             variant="ghost"
             size="sm"
             className="h-7 gap-1 text-xs text-muted-foreground hover:text-foreground"
-            onClick={() => handleRun(true)}
-            disabled={!completedRun || inFlight || judgeUnset}
+            onClick={() =>
+              hasUnfinishedJudges
+                ? onRun({ scope: "failed" }, true)
+                : handleRun(true)
+            }
+            disabled={
+              !completedRun || inFlight || judgeUnset || regradeWithNewJudge
+            }
           >
             <RotateCw className="h-3 w-3" />
-            Retry
+            {hasUnfinishedJudges ? "Retry unfinished judges" : "Retry"}
           </Button>
         ) : null}
       </header>
@@ -455,7 +481,11 @@ export function GoalCompletionCard({
               // force when re-grading an existing result OR retrying a failed run,
               // so the shared insight lifecycle re-requests instead of no-opping.
               onClick={() =>
-                handleRun(Boolean(goalCompletion) || failedGeneration)
+                handleRun(
+                  Boolean(goalCompletion) ||
+                    failedGeneration ||
+                    regradeWithNewJudge,
+                )
               }
               // `inFlight` (pending OR requested) blocks the gap between the click
               // and the run doc flipping to `pending`, so a double-click can't spend

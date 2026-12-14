@@ -16,6 +16,8 @@ const COPY_BY_CODE: Readonly<Record<string, string>> = {
   spend_cap_exceeded:
     "The organization reached its AI spending limit, so the judge did not run. Add credits or wait for the limit to reset, then try again.",
   spend_budget_reached: SPEND_BUDGET_REACHED_MESSAGE,
+  score_lookup_failed:
+    "Couldn't check the saved result, so the judge didn't run. Retry unfinished judges to try again.",
   lease_lost:
     "Grading restarted before this judge ran. It runs again when grading resumes.",
   judge_output_invalid:
