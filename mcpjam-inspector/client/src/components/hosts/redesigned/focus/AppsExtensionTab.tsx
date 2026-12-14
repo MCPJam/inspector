@@ -39,6 +39,7 @@ import { hostSupportsWidgetRendering, isRecord } from "@/lib/host-capabilities";
 import type { HostAttentionIssue, SandboxConfigSubKey } from "../types";
 import { HostStyleTokens } from "./HostStyleTokens";
 import { SameOriginAppIframeCard } from "./SameOriginAppIframeCard";
+import { AppToolsCard } from "./AppToolsCard";
 import {
   PLUGIN_EXTENSION_CAPABILITY_KEYS,
   PLUGIN_EXTENSION_CAPABILITY_LABELS,
@@ -969,6 +970,11 @@ export function applyJsonToDraft(
   );
   if (nextModelContextPolicy !== undefined) {
     appsBlock.modelContextPolicy = nextModelContextPolicy;
+  }
+  // Owned by the App-provided tools card, not this JSON doc: carry it over
+  // so a JSON edit never drops the client's app-tools switches.
+  if (prevProfile?.apps?.appTools !== undefined) {
+    appsBlock.appTools = prevProfile.apps.appTools;
   }
   const hasApps = Object.keys(appsBlock).length > 0;
 
@@ -2260,6 +2266,7 @@ export function AppsExtensionTab({
           draft={draft}
           onDraftChange={onDraftChange}
         />
+        <AppToolsCard draft={draft} onDraftChange={onDraftChange} />
         <WidgetToolResultsCard draft={draft} onDraftChange={onDraftChange} />
       </fieldset>
       <PluginExtensionsCard

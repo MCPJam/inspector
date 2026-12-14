@@ -446,6 +446,12 @@ export type HostConfigMcpProfileV1 = {
   // `modern` even though its mechanism is `notifications/cancelled`. What is
   // modeled is whether the host cancels on that era's connections, not which
   // message it sends.
+  // Whether the chat model may use a web page's own WebMCP tools (the
+  // Browser's page tools and the `browser_webmcp_*` verbs). Not an MCP
+  // capability: WebMCP is a browser API. Absent -> on, as MCPJam does today;
+  // only an explicit `false` turns it off. An explicit `true` is a measured
+  // fact, kept distinct from "not yet tested" (absent).
+  webmcp?: boolean;
   toolCallCancellation?: {
     /** Every 2025 revision. */
     legacy?: boolean;
@@ -515,6 +521,16 @@ export type HostConfigMcpProfileV1 = {
     clientInfo?: Record<string, unknown>;
   };
   apps?: {
+    // App-provided tools (SEP-1865): tools an MCP App's view offers the model.
+    // One leaf per way the view offers them, measured separately:
+    //   mcpApps — the view declares `appCapabilities.tools` and answers
+    //             `tools/list` / `tools/call` over the MCP Apps bridge.
+    //   webmcp  — the view registers tools through WebMCP inside its iframe.
+    // Absent per leaf -> on, as MCPJam does today; only `false` turns it off.
+    appTools?: {
+      mcpApps?: boolean;
+      webmcp?: boolean;
+    };
     sandbox?: {
       csp?: {
         mode?: "host-default" | "declared" | "relaxed";

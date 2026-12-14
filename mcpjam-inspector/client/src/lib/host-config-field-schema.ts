@@ -765,6 +765,48 @@ const SAME_ORIGIN_APP_IFRAME_FIELD: HostConfigFieldDef = {
 };
 
 /**
+ * Whether the client lets the model use tools offered by a page or an app
+ * view. MCPJam supports all three; a client turns one off with an explicit
+ * `false`. `read` returns the stored value only, so a client nobody has
+ * measured reads `undefined` and the row stays hidden on public surfaces.
+ */
+const APP_TOOLS_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
+  {
+    id: "webmcp",
+    section: "agent",
+    subsection: "Agent tooling",
+    label: "WebMCP",
+    path: "mcpProfile.webmcp",
+    description:
+      "The model can use the tools a web page registers through WebMCP (browser API, not MCP).",
+    kind: { kind: "boolean" },
+    read: (cfg) => mcpProfile(cfg)?.webmcp,
+  },
+  {
+    id: "appTools.mcpApps",
+    section: "apps",
+    subsection: "App-provided tools",
+    label: "App tools (MCP Apps)",
+    path: "mcpProfile.apps.appTools.mcpApps",
+    description:
+      "The model can call tools an MCP App's view offers over the MCP Apps bridge (appCapabilities.tools, SEP-1865).",
+    kind: { kind: "boolean" },
+    read: (cfg) => mcpProfile(cfg)?.apps?.appTools?.mcpApps,
+  },
+  {
+    id: "appTools.webmcp",
+    section: "apps",
+    subsection: "App-provided tools",
+    label: "App tools (WebMCP)",
+    path: "mcpProfile.apps.appTools.webmcp",
+    description:
+      "The model can call tools an MCP App's view registers through WebMCP inside its iframe.",
+    kind: { kind: "boolean" },
+    read: (cfg) => mcpProfile(cfg)?.apps?.appTools?.webmcp,
+  },
+];
+
+/**
  * How the client handles `notifications/tools/list_changed`. Two
  * independently-measured facts: whether it opens the server→client channel at
  * all, and whether it acts on the notification once one arrives.
@@ -1384,6 +1426,7 @@ export const HOST_CONFIG_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
   ...SANDBOX_PERMISSION_FIELDS,
   ...BROWSER_STORAGE_FIELDS,
   SAME_ORIGIN_APP_IFRAME_FIELD,
+  ...APP_TOOLS_FIELDS,
 
   // ============================================================
   // Apps · Widget tool results

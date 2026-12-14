@@ -88,6 +88,7 @@ import {
 } from "./mcpjam.js";
 import {
   buildBrowserTools,
+  withoutLegacyWebmcpVerbs,
   type BrowserPageToolsSnapshot,
   type BrowserToolsResult,
   BROWSER_BUILT_IN_TOOL_ID,
@@ -375,6 +376,12 @@ export interface BuiltInToolContext {
    * follow `browserDynamicPageTools`.
    */
   browserRetireInvokeVerb?: boolean;
+  /**
+   * The client's `mcpProfile.webmcp`. `false`: this client has no WebMCP, so
+   * the browser offers no page tools and no `browser_webmcp_*` verbs. Absent
+   * or `true` ⇒ WebMCP as before.
+   */
+  browserWebmcp?: boolean;
   /** Which provider's tool-schema subset page schemas are reported against. */
   browserProvider?: DeclaredToolProvider;
   /**
@@ -891,6 +898,7 @@ export function resolveHostTools(
           },
         );
       }
+      const webmcpOn = ctx.browserWebmcp !== false;
       const browser = buildBrowserTools({
         authHeader,
         projectId: ctx.localBrowserGuestId
@@ -963,8 +971,10 @@ export function resolveHostTools(
           : {}),
         // ABSENT ⇒ no `webmcp_*` tools, whatever the flag says. A turn only
         // gets them when its route decided to read the page and got an answer.
-        ...(ctx.browserPageTools ? { pageTools: ctx.browserPageTools } : {}),
-        ...(ctx.browserDynamicPageTools
+        ...(ctx.browserPageTools && webmcpOn
+          ? { pageTools: ctx.browserPageTools }
+          : {}),
+        ...(ctx.browserDynamicPageTools && webmcpOn
           ? { dynamicPageTools: true as const }
           : {}),
         ...(ctx.browserRetireInvokeVerb !== undefined
@@ -973,7 +983,10 @@ export function resolveHostTools(
         ...(ctx.browserProvider ? { provider: ctx.browserProvider } : {}),
       });
       if (browser) {
-        Object.assign(out, browser.tools);
+        Object.assign(
+          out,
+          webmcpOn ? browser.tools : withoutLegacyWebmcpVerbs(browser.tools),
+        );
         if (browser.pageTools || browser.pageToolNotices) {
           ctx.onBrowserPageTools?.({
             minted: browser.pageTools ?? [],
