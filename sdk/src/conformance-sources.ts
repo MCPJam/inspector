@@ -207,11 +207,17 @@ export const PROTOCOL_CHECK_SOURCES = {
     legacy: `${LEGACY_SPEC}/basic/utilities/progress#behavior-requirements`,
     modern: `${MODERN_SPEC}/basic/patterns/progress#behavior-requirements`,
   },
+  "modern-param-header-mismatch-rejected": {
+    modern: `${MODERN_STREAMABLE_HTTP}#server-behavior-for-custom-headers`,
+  },
   "modern-unsupported-version-error": {
     modern: `${MODERN_SPEC}/basic/versioning#protocol-version-negotiation`,
   },
   "modern-missing-method-header-rejected": {
     modern: `${MODERN_STREAMABLE_HTTP}#standard-request-headers`,
+  },
+  "modern-missing-name-header-status": {
+    modern: `${MODERN_STREAMABLE_HTTP}#server-validation`,
   },
   "modern-missing-version-header-rejected": {
     modern: `${MODERN_STREAMABLE_HTTP}#protocol-version-header`,
@@ -422,6 +428,10 @@ export const OAUTH_CHECK_SOURCES = {
   },
   oauth_as_metadata_status: everyEra("https://www.rfc-editor.org/rfc/rfc8414#section-3.2"),
   oauth_as_endpoints_https: {
+    legacy: `${LEGACY_AUTHORIZATION}#communication-security`,
+    modern: `${MODERN_AUTHORIZATION}/security-considerations#communication-security`,
+  },
+  oauth_resource_urls_https: {
     legacy: `${LEGACY_AUTHORIZATION}#communication-security`,
     modern: `${MODERN_AUTHORIZATION}/security-considerations#communication-security`,
   },

@@ -80,6 +80,8 @@ function conformanceRunTelemetry(
 
 export type ExecutePersistedConformanceArgs = {
   convexToken: string;
+  /** Worker-only credential for the newly accepted protocol run. Replays do not acquire it. */
+  bindRunBearer?: (runId: string) => Promise<string>;
   projectId: string;
   /**
    * The target. A `baseFetch` (or `fetchFn`) on it is the transport every
@@ -505,6 +507,24 @@ export async function executePersistedConformanceRun(
     outcome?: string | null;
   };
 
+  const finalize = async () => (await client.mutation(
+      "conformanceRuns:finalizeRun" as never,
+      { runId: started.runId } as never
+    )) as { outcome?: string | null; score?: number | null };
+  if (!started.reused && args.bindRunBearer) {
+    try {
+      client.setAuth(await args.bindRunBearer(started.runId));
+    } catch (error) {
+      // No suite was dialed. Persist an incomplete outcome before returning the refusal.
+      try {
+        await finalize();
+      } catch {
+        logger.warn("[conformance-run] could not finalize a refused report run", { runId: started.runId });
+      }
+      throw error;
+    }
+  }
+
   await args.onRunStarted?.(started.runId, {
     reused: started.reused === true,
     status: started.status,
@@ -698,10 +718,7 @@ export async function executePersistedConformanceRun(
       await recordIncomplete("oauth", unsupportedOAuthReason);
     }
 
-    const finalized = (await client.mutation(
-      "conformanceRuns:finalizeRun" as never,
-      { runId: started.runId } as never
-    )) as { outcome?: string | null; score?: number | null };
+    const finalized = await finalize();
 
     return {
       runId: started.runId,

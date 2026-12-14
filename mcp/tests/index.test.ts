@@ -102,14 +102,14 @@ afterEach(() => {
   clearCallerFeaturesCache();
 });
 
-async function authkitToken(): Promise<string> {
+async function authkitToken(audience: string | string[] = `${ORIGIN}/mcp`, subject = "user_123"): Promise<string> {
   // Audienced to this server's resource identifier — what AuthKit mints for a
   // third-party MCP client such as Claude Code.
   return new SignJWT({})
     .setProtectedHeader({ alg: "RS256", kid: "authkit" })
     .setIssuer(AUTHKIT_ISSUER)
-    .setAudience(`${ORIGIN}/mcp`)
-    .setSubject("user_123")
+    .setAudience(audience)
+    .setSubject(subject)
     .setIssuedAt()
     .setExpirationTime("1h")
     .sign(authkitKey);
@@ -174,6 +174,44 @@ function expectOAuthChallenge(response: Response, error?: "invalid_token") {
     "WWW-Authenticate"
   );
 }
+
+describe("dedicated Reports connection", () => {
+  const origin = "https://reports-staging.mcpjam.com" as const;
+  const env = { ...makeEnv({ guestAccess: "mixed", serviceToken: true }), REPORTS_ORIGIN: origin } satisfies Env;
+  async function send(method: string, params: Record<string, unknown> = {}, token?: string) {
+    const req = mcpRequest(method, params, token);
+    return worker.fetch(new Request(origin + "/mcp", {
+      method: "POST", headers: req.headers, body: await req.text(),
+    }), env);
+  }
+  it("advertises its own resource and never serves a guest or general bearer", async () => {
+    stubOutboundFetch();
+    const metadata = await worker.fetch(new Request(origin + "/.well-known/oauth-protected-resource/mcp"), env);
+    expect((await metadata.json()).resource).toBe(origin + "/mcp");
+    for (const bearer of [undefined, await guestToken(), await authkitToken(), await authkitToken(CLIENT_ID), await authkitToken([origin + "/mcp", CLIENT_ID]), await authkitToken(origin + "/mcp","agent_reg_fixture")]) {
+      const denied = await send("tools/list", {}, bearer);
+      expect(denied.status).toBe(401);
+      expect(denied.headers.get("www-authenticate")).toContain(origin + "/.well-known/oauth-protected-resource/mcp");
+    }
+  });
+  it("serves the same catalog and project-authorized read to a Reports bearer", async () => {
+    stubOutboundFetch({ "https://app.example.test/api/v1/projects": { items: [{ id: "p", name: "Research" }] } });
+    const bearer = await authkitToken(origin + "/mcp");
+    const listed = await jsonRpcResult(await send("tools/list", {}, bearer));
+    expect(listed.tools.map((t: { name: string }) => t.name)).toEqual(expect.arrayContaining(["open_report","load_report","get_report_summary"]));
+    expect(listed.tools.map((t: { name: string }) => t.name)).not.toContain("create_mock_server");
+    const opened = await jsonRpcResult(await send("tools/call", { name: "open_report", arguments: {} }, bearer));
+    expect(opened.structuredContent.projects).toEqual([{ id: "p", name: "Research" }]);
+  });
+  it("keeps the portal challenge and general server separate", async () => {
+    const path = "/.well-known/openai-apps-challenge";
+    const config = { ...env, OPENAI_APPS_CHALLENGE: "general", REPORTS_OPENAI_APPS_CHALLENGE: "reports" };
+    expect(await (await worker.fetch(new Request(origin + path), config)).text()).toBe("reports");
+    expect(await (await worker.fetch(new Request(ORIGIN + path), config)).text()).toBe("general");
+    expect((await worker.fetch(new Request(origin + path), makeEnv())).status).toBe(404);
+    expect((await worker.fetch(new Request(origin + path), { ...env, OPENAI_APPS_CHALLENGE: "only-general" })).status).toBe(404);
+  });
+});
 
 describe("/mcp when signed-in only", () => {
   for (const guestAccess of ["off", undefined] as const) {

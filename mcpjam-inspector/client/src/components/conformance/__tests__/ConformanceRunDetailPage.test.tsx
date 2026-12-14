@@ -583,7 +583,7 @@ describe("ConformanceRunDetailPage", () => {
     ).toBeInTheDocument();
     fireEvent.click(header);
     expect(header).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText(/^6 checks in this suite\.$/)).toBeInTheDocument();
+    expect(screen.getByText(/^7 checks in this suite\.$/)).toBeInTheDocument();
   });
 
   it("shows a suite with nothing applicable as NOT APPLICABLE, without a score", () => {
@@ -838,7 +838,7 @@ describe("ConformanceRunDetailPage", () => {
 
     expect(
       await screen.findByRole("button", { name: /^Additional enhancements/ }),
-    ).toHaveTextContent("Additional enhancements1");
+    ).toHaveTextContent("Additional enhancements1 suggested");
   });
 
   it("lists the advice each saved report holds, like the live page", async () => {
@@ -887,7 +887,7 @@ describe("ConformanceRunDetailPage", () => {
     const header = await screen.findByRole("button", {
       name: /^Additional enhancements/,
     });
-    expect(header).toHaveTextContent("Additional enhancements2");
+    expect(header).toHaveTextContent("Additional enhancements2 suggested");
     fireEvent.click(header);
     expect(screen.getByText("Failed tasks explain why")).toBeInTheDocument();
     expect(

@@ -58,6 +58,7 @@ export const options: Options = {
     // How platform operations appear as MCP tools, shared by the hosted MCP
     // server and `mcpjam mcp`.
     "src/internal/mcp-surface.ts",
+    "src/internal/report-plugin.ts",
     // Node-only start-or-attach engine for a local Inspector (CLI + launcher).
     "src/internal/inspector.ts",
     // Node-only SSRF-hardened OAuth networking (classifier + DNS-pinned
