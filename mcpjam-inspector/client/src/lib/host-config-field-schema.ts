@@ -778,7 +778,7 @@ const APP_TOOLS_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
     label: "WebMCP",
     path: "mcpProfile.webmcp",
     description:
-      "The model can use the tools a web page registers through WebMCP (browser API, not MCP).",
+      "The model can use tools a web page registers through the WebMCP browser API.",
     kind: { kind: "boolean" },
     read: (cfg) => mcpProfile(cfg)?.webmcp,
   },
@@ -789,7 +789,7 @@ const APP_TOOLS_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
     label: "App tools (MCP Apps)",
     path: "mcpProfile.apps.appTools.mcpApps",
     description:
-      "The model can call tools an MCP App's view offers over the MCP Apps bridge (appCapabilities.tools, SEP-1865).",
+      "The model can call tools an MCP App's view offers over the MCP Apps bridge.",
     kind: { kind: "boolean" },
     read: (cfg) => mcpProfile(cfg)?.apps?.appTools?.mcpApps,
   },

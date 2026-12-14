@@ -141,6 +141,7 @@ describe("groupHostConfigFields", () => {
       "mcpToolResultImageRendering.embeddedResources.blob.image",
       "mcpToolResultImageRendering.linkedResources.blob.image",
       "progressiveToolDiscovery",
+      "webmcp",
     ]);
   });
 });
