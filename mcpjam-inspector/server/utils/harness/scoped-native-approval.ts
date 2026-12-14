@@ -8,12 +8,25 @@ export type NativeMcpApprovalDriver = (request: {
   signal?: AbortSignal;
 }) => Promise<boolean | "denied">;
 
-const scope = new AsyncLocalStorage<NativeMcpApprovalDriver | undefined>();
+type PreapprovedToolsForServer = (serverId: string) => readonly string[];
 
-export function withNativeMcpApprovalDriver<T>(driver: NativeMcpApprovalDriver | undefined, run: () => T): T {
-  return scope.run(driver, run);
+const scope = new AsyncLocalStorage<{
+  driver?: NativeMcpApprovalDriver;
+  preapprovedToolsForServer?: PreapprovedToolsForServer;
+}>();
+
+export function withNativeMcpApprovalDriver<T>(
+  driver: NativeMcpApprovalDriver | undefined,
+  run: () => T,
+  preapprovedToolsForServer?: PreapprovedToolsForServer,
+): T {
+  return scope.run({ driver, preapprovedToolsForServer }, run);
 }
 
 export function nativeMcpApprovalDriver(): NativeMcpApprovalDriver | undefined {
-  return scope.getStore();
+  return scope.getStore()?.driver;
+}
+
+export function nativeMcpPreapprovedTools(): PreapprovedToolsForServer | undefined {
+  return scope.getStore()?.preapprovedToolsForServer;
 }

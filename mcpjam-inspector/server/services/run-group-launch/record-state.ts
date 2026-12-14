@@ -34,6 +34,10 @@ export class LaunchRecordState<P> {
     return this.view.mcpTraffic;
   }
 
+  get preapprovedMcpTools(): RunGroupLaunchRecord<P>["preapprovedMcpTools"] {
+    return this.view.preapprovedMcpTools;
+  }
+
   items(): readonly RunGroupLaunchItem<P>[] {
     return this.view.items;
   }

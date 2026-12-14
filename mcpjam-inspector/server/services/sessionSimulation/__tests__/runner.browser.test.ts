@@ -769,7 +769,7 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
       .mockResolvedValueOnce({ message: "record the marker", endSession: false })
       .mockResolvedValue({ message: "approve", endSession: false });
     const result = await runSyntheticHostSession(adapter);
-    expect(result.outcome).toBe("succeeded");
+    expect(result).toMatchObject({ outcome: "failed", errorReason: "client_approval_required" });
     expect(runAssistantTurnMock).toHaveBeenCalledOnce();
     expect(adapter.nextPersonaTurn).toHaveBeenCalledOnce();
   });
@@ -799,7 +799,8 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     adapter.nextPersonaTurn = vi.fn()
       .mockResolvedValueOnce({ message: "record the marker", endSession: false })
       .mockResolvedValue({ message: "approve", endSession: false });
-    await runSyntheticHostSession({ ...adapter, maxTurns: 5 });
+    const result = await runSyntheticHostSession({ ...adapter, maxTurns: 5 });
+    expect(result).toMatchObject({ outcome: "failed", errorReason: "client_approval_required" });
     expect(runAssistantTurnMock).toHaveBeenCalledTimes(2);
     expect(adapter.nextPersonaTurn).toHaveBeenCalledOnce();
   });

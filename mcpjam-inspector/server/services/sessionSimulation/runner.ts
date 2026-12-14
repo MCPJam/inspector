@@ -2,6 +2,7 @@ import { sharedInterfaceAppsEnabled, sharedInterfaceEnabled } from "../../utils/
 import { projectWorkspaceTranscript } from "../../../shared/unattended-workspace";
 import type { RunAppCatalogHost } from "../run-app-catalog";
 import { withNativeMcpApprovalDriver } from "../../utils/harness/scoped-native-approval";
+import type { SwarmPreapprovedMcpTool } from "../../../shared/swarm-launch.js";
 import { formatPersonaToolObservations } from "./persona-tool-observations.js";
 import { assertNativeDiscovery } from "../../utils/harness/native-discovery.js";
 import { resolveAgentLoop } from "../../utils/harness/agent-loop-dispatch.js";
@@ -549,6 +550,7 @@ export interface SyntheticHostSessionAdapter {
   enablePersonaAppClicks?: boolean;
   /** The Swarm target's approval presentation passed rollout admission. */
   personaApprovalPresentationAdmitted?: true;
+  preapprovedMcpTools?: readonly SwarmPreapprovedMcpTool[];
   /** Surface persona driver: choose a simulated user message and optional app control. */
   nextPersonaTurn(
     transcriptSoFar: Array<{ role: "user" | "assistant"; content: string }>,
@@ -645,7 +647,8 @@ export async function runSyntheticHostSession(
     modelSelection,
     reasoningEffort,
   } = runtime;
-  const requireToolApproval = appliedToolApproval(
+  const preapprovedMcpTools = persist.sourceType === "swarm" ? adapter.preapprovedMcpTools : undefined;
+  const requireToolApproval = !!preapprovedMcpTools || appliedToolApproval(
     "synthetic",
     runtime.requireToolApproval,
   );
@@ -1336,6 +1339,8 @@ export async function runSyntheticHostSession(
     const harnessMcpProxy = harness
       ? resolveWebAuthorizedHarnessStrategy()
       : undefined;
+    const preapprovedToolsForServer = preapprovedMcpTools && ((serverId: string) =>
+      preapprovedMcpTools.filter((tool) => tool.serverId === serverId).map((tool) => tool.toolName));
 
     emit?.({ type: "session_start" });
 
@@ -1521,7 +1526,11 @@ export async function runSyntheticHostSession(
         try {
           return await withAdmissionRetry(
             () => withNativeMcpApprovalDriver(
-          harness && presentClientDecisions && clientDriver
+          preapprovedToolsForServer
+            ? async ({ serverId, toolName }) =>
+                selectedServerIds.includes(serverId) &&
+                preapprovedToolsForServer(serverId).includes(toolName)
+            : harness && presentClientDecisions && clientDriver
             ? async ({ serverId, toolName, invocationId, signal, input }) =>
                 await clientDriver.approve(toolName, serverId, invocationId, signal, input) ||
                 (clientDriver.deniedByPersona(invocationId) ? "denied" as const : false)
@@ -1708,6 +1717,7 @@ export async function runSyntheticHostSession(
               ? { sponsorship: runtime.sponsorship }
               : {}),
           }),
+              preapprovedToolsForServer,
             ),
             admissionOptions,
           );
@@ -2116,13 +2126,18 @@ export async function runSyntheticHostSession(
           );
         }
       }
-      if (failedTurn) throw failedTurn;
       // Nobody here can approve the call this turn needed. Another persona
       // turn ("approve") would only meet the same refusal, so the session ends.
-      if (approverMissing) {
+      if (approverMissing && persist.sourceType === "swarm") {
         logger.info("[sessionSimulation.runner] session ended: a call needed an approver", { runId, chatSessionId, promptIndex: turn });
-        break;
+        const errorMessage = harness === "claude-code"
+          ? "A Claude Code tool call needed approval. Preapprove the tool for this server and run the Swarm again."
+          : SYNTHETIC_SESSION_APPROVAL_DENIAL;
+        emit?.({ type: "session_complete", status: "failed", errorMessage });
+        return { outcome: "failed", errorReason: "client_approval_required", errorMessage };
       }
+      if (failedTurn) throw failedTurn;
+      if (approverMissing) break;
     }
 
     // The success path must have exercised the assistant. In particular, an

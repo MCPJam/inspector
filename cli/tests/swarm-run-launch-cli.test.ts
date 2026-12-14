@@ -102,6 +102,22 @@ for (const command of ["plan", "run"]) {
   });
 }
 
+test("swarms run sends each exact tool preapproval", async () => {
+  const { sent } = capture();
+  await run([
+    "run", "swarm-1",
+    "--preapprove-mcp-tool", "server-1=list_items",
+    "--preapprove-mcp-tool", "server-2=read.item",
+  ]);
+  assert.deepEqual(sent[0]?.body, {
+    swarm: "swarm-1",
+    preapprovedMcpTools: [
+      { serverId: "server-1", toolName: "list_items" },
+      { serverId: "server-2", toolName: "read.item" },
+    ],
+  });
+});
+
 test("swarms run launches a swarm's goals, narrowed, with the key given", async () => {
   const { sent, stderr } = capture();
   await run([

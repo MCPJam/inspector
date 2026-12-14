@@ -67,6 +67,7 @@ interface EngineCall<P> {
 export async function launchRunGroup<P>(
   call: EngineCall<P> & {
     idempotencyKey?: string;
+    preapprovedMcpTools?: RunGroupLaunchRecord<P>["preapprovedMcpTools"];
     /** What the record fingerprints: what is launched, not how it was asked. */
     request: Record<string, unknown>;
     /** A new launch's items; not called when the key replays a recorded one. */
@@ -109,6 +110,7 @@ export async function launchRunGroup<P>(
       ...(swarmId ? { swarmId } : {}),
       ...(sourceRunGroupId ? { sourceRunGroupId } : {}),
       ...(mcpTraffic ? { mcpTraffic } : {}),
+      ...(call.preapprovedMcpTools ? { preapprovedMcpTools: call.preapprovedMcpTools } : {}),
       ...(key ? { idempotencyKey: key } : {}),
       request,
       items,

@@ -130,7 +130,13 @@ export function proxyCaseToolApproval(
   { userId, projectId, serverId }: HarnessMcpProxyClaims,
   turnId: string | undefined,
 ): JsonRpcBridgeOptions["caseApproval"] {
-  if (sealed?.refuseUnattendedTools) return async () => "refused";
+  const restriction = sealed?.refuseUnattendedTools;
+  if (restriction) {
+    return async (call) =>
+      restriction === true || call.serverId !== serverId || !restriction.includes(call.toolName)
+        ? "refused"
+        : undefined;
+  }
   const scope = sealed?.caseToolScope;
   if (!scope) return;
   return async (call) => {

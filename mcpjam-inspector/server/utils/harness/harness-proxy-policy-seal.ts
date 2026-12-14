@@ -68,6 +68,8 @@ export const MAX_SEALED_DENIED_TOOL_NAMES = 500;
 
 /** The sealed plaintext. Short keys because it rides an HTTP header. */
 export type HarnessProxyTurn = { laneId: string; leaseId: string };
+/** Refuse every unattended call, or every call outside this server's exact names. */
+export type UnattendedToolRestriction = true | readonly string[];
 
 interface SealedPolicyEnvelope {
   /** 4 is a session envelope: deterministic, no expiry, `t` is a session
@@ -81,7 +83,7 @@ interface SealedPolicyEnvelope {
    *  and session envelopes, respectively. */
   v: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13;
   caseToolScope?: CaseToolScope;
-  refuseUnattendedTools?: true;
+  refuseUnattendedTools?: UnattendedToolRestriction;
   swarmMcpTraffic?: SwarmMcpTrafficScope;
   scopeTurn?: string;
   ck?: string;
@@ -108,7 +110,7 @@ interface SealedPolicyEnvelope {
 
 export interface SealedHarnessProxyPolicy {
   caseToolScope?: CaseToolScope;
-  refuseUnattendedTools?: true;
+  refuseUnattendedTools?: UnattendedToolRestriction;
   swarmMcpTraffic?: SwarmMcpTrafficScope;
   scopeTurn?: string;
   turn?: HarnessProxyTurn;
@@ -196,7 +198,7 @@ export function isSealedHarnessProxyToken(value: string | undefined): boolean {
  */
 export function sealHarnessProxyToken(args: {
   caseToolScope?: CaseToolScope;
-  refuseUnattendedTools?: true;
+  refuseUnattendedTools?: UnattendedToolRestriction;
   scopeTurn?: string;
   turn?: HarnessProxyTurn;
   token: string;
@@ -228,7 +230,7 @@ export function sealHarnessProxyToken(args: {
               ? 2
               : 1,
     ...(args.caseToolScope ? { caseToolScope: args.caseToolScope } : {}),
-    ...(args.refuseUnattendedTools ? { refuseUnattendedTools: true } : {}),
+    ...(args.refuseUnattendedTools ? { refuseUnattendedTools: args.refuseUnattendedTools } : {}),
     ...(args.swarmMcpTraffic ? { swarmMcpTraffic: args.swarmMcpTraffic } : {}),
     ...(args.turn ? { turn: args.turn } : {}),
     ...(args.scopeTurn ? { scopeTurn: args.scopeTurn } : {}),
@@ -286,7 +288,7 @@ function encryptEnvelope(
  */
 export function sealHarnessSessionEnvelope(args: {
   caseToolScope?: CaseToolScope;
-  refuseUnattendedTools?: true;
+  refuseUnattendedTools?: UnattendedToolRestriction;
   handle: string;
   serverId: string;
   policy: ToolPolicySnapshot;
@@ -402,7 +404,13 @@ export function unsealHarnessProxyToken(
   if (!envelope || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].includes(envelope.v) || parts[0] !== `mcpjps${envelope.v}`) return null;
   const isCompactCaseScope = envelope.v === 12 || envelope.v === 13;
   const requiresCaseScope = envelope.v === 10 || envelope.v === 11 || isCompactCaseScope;
-  const refuseUnattendedTools = requiresCaseScope && envelope.refuseUnattendedTools === true;
+  const refuseUnattendedTools = requiresCaseScope ? envelope.refuseUnattendedTools : undefined;
+  // Older proxies reject a case-scope envelope with an array and no case rules.
+  if (refuseUnattendedTools !== undefined && refuseUnattendedTools !== true &&
+      (envelope.caseToolScope !== undefined ||
+        !Array.isArray(refuseUnattendedTools) || refuseUnattendedTools.length > 100 ||
+        refuseUnattendedTools.some((name: unknown) =>
+          typeof name !== "string" || !name || name.length > 256))) return null;
   const caseScope = requiresCaseScope && (!refuseUnattendedTools || envelope.caseToolScope !== undefined)
     ? caseToolScopeSchema.safeParse(envelope.caseToolScope) : undefined;
   if (caseScope && !caseScope.success) return null;
@@ -492,7 +500,7 @@ export function unsealHarnessProxyToken(
     token: envelope.t,
     ...(envelope.tc !== undefined ? { toolCallTimeoutMs: envelope.tc } : {}),
     ...(caseScope?.success ? { caseToolScope: caseScope.data } : {}),
-    ...(refuseUnattendedTools ? { refuseUnattendedTools: true as const } : {}),
+    ...(refuseUnattendedTools ? { refuseUnattendedTools } : {}),
     ...(!session && typeof envelope.scopeTurn === "string" ? { scopeTurn: envelope.scopeTurn } : {}),
     ...(hasTurn ? { turn: envelope.turn } : {}),
     ...(session ? { session: true as const } : {}),

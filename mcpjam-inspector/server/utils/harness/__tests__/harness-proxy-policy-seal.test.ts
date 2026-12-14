@@ -13,6 +13,7 @@ import {
 import { verifyHarnessProxyToken } from "../harness-proxy-token.js";
 import { harnessConnectionProfileSchema } from "../harness-connection-profile.js";
 import { sessionPolicyDigest } from "../session-mcp-config.js";
+import { proxyCaseToolApproval } from "../case-tool-decision.js";
 import { signTestProxyToken } from "./sign-test-token.js";
 import {
   evalCaseApprovalForTurn,
@@ -54,6 +55,34 @@ afterEach(() => {
 });
 
 describe("harness proxy policy seal", () => {
+  it("allows only exact server and tool pairs in unattended proxy calls", async () => {
+    const claims = {
+      serverId: "srv-a",
+      projectId: "project",
+      userId: "user",
+      externalId: "external-user",
+      orgId: "org",
+    };
+    const allowed = ["read_thing"];
+    const session = sealHarnessSessionEnvelope({
+      handle: "session",
+      serverId: claims.serverId,
+      policy: snapshot,
+      refuseUnattendedTools: allowed,
+    });
+    for (const token of [seal({ refuseUnattendedTools: allowed }), session]) {
+      const opened = unsealHarnessProxyToken(token, claims.serverId);
+      expect(opened?.refuseUnattendedTools).toEqual(allowed);
+      const decide = proxyCaseToolApproval(opened, claims, undefined);
+      const call = { serverId: claims.serverId, toolName: "read_thing", invocationId: "call", input: {} };
+      await expect(decide?.(call)).resolves.toBeUndefined();
+      await expect(decide?.({ ...call, toolName: "read_thing_elsewhere" })).resolves.toBe("refused");
+      await expect(decide?.({ ...call, serverId: "srv-b" })).resolves.toBe("refused");
+    }
+    expect(sessionPolicyDigest("srv-a", snapshot, undefined, undefined, undefined, allowed))
+      .not.toBe(sessionPolicyDigest("srv-a", snapshot, undefined, undefined, undefined, []));
+  });
+
   it("binds swarm admission to both hosted proxy modes", () => {
     const swarmMcpTraffic = { swarmRunId: "sr_fixture", swarmGeneration: 3, connectionId: "account" };
     const turn = { laneId: "lane", leaseId: "lease" };

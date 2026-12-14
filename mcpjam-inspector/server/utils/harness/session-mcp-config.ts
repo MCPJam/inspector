@@ -18,7 +18,7 @@ import {
   type HarnessConnectionProfile,
 } from "./harness-connection-profile.js";
 import { forwardingToolPolicy, nativePolicyDigest } from "./forwarding/native-policy.js";
-import { sealHarnessSessionEnvelope } from "./harness-proxy-policy-seal.js";
+import { sealHarnessSessionEnvelope, type UnattendedToolRestriction } from "./harness-proxy-policy-seal.js";
 import type { CaseToolScope } from "./case-tool-decision.js";
 import {
   resolveHarnessProxyUrl,
@@ -88,7 +88,7 @@ export function sessionPolicyDigest(
   profile?: HarnessConnectionProfile,
   swarmMcpTraffic?: SwarmMcpTrafficScope,
   caseToolScope?: CaseToolScope,
-  refuseUnattendedTools?: true,
+  refuseUnattendedTools?: UnattendedToolRestriction,
   toolCallTimeoutMs?: number,
 ): string {
   // Over the profile as every instance reads it from an envelope: the
@@ -136,6 +136,7 @@ export async function bindSessionTurnHandles(
 export async function sessionProxyInputs(args: {
   caseToolScope?: (serverId: string) => CaseToolScope | undefined;
   refuseUnattendedTools?: true;
+  preapprovedToolsForServer?: (serverId: string) => readonly string[];
   manager: MCPClientManager;
   serverIds: string[];
   strategy: HarnessMcpProxyStrategy;
@@ -155,6 +156,7 @@ export async function sessionProxyInputs(args: {
     const toolCallTimeoutMs = args.toolCallTimeoutForServer?.(serverId);
     const swarmMcpTraffic = swarmMcpTrafficByManager.get(args.manager)?.get(serverId);
     const caseToolScope = args.caseToolScope?.(serverId);
+    const refuseUnattendedTools = args.preapprovedToolsForServer?.(serverId) ?? args.refuseUnattendedTools;
     return {
       serverId,
       policy,
@@ -162,7 +164,8 @@ export async function sessionProxyInputs(args: {
       swarmMcpTraffic,
       caseToolScope,
       toolCallTimeoutMs,
-      policyDigest: sessionPolicyDigest(serverId, policy, profile, swarmMcpTraffic, caseToolScope, args.refuseUnattendedTools, toolCallTimeoutMs),
+      refuseUnattendedTools,
+      policyDigest: sessionPolicyDigest(serverId, policy, profile, swarmMcpTraffic, caseToolScope, refuseUnattendedTools, toolCallTimeoutMs),
     };
   });
   const { handles, harnessEvidence } = await bindSessionTurnHandles(
@@ -171,7 +174,7 @@ export async function sessionProxyInputs(args: {
     args.authHeader,
   );
   const proxyServers = await Promise.all(
-    servers.map(async ({ serverId, policy, profile, swarmMcpTraffic, caseToolScope, toolCallTimeoutMs }) => {
+    servers.map(async ({ serverId, policy, profile, swarmMcpTraffic, caseToolScope, refuseUnattendedTools, toolCallTimeoutMs }) => {
       const proxyUrl = await resolveHarnessProxyUrl({
         strategy: args.strategy,
         serverId,
@@ -185,7 +188,7 @@ export async function sessionProxyInputs(args: {
         toolCallTimeoutMs,
         swarmMcpTraffic,
         caseToolScope,
-        refuseUnattendedTools: args.refuseUnattendedTools,
+        refuseUnattendedTools,
         ...(args.chatSessionId ? { chatSessionId: args.chatSessionId } : {}),
         ...(harnessEvidence ? { harnessEvidence } : {}),
       });
