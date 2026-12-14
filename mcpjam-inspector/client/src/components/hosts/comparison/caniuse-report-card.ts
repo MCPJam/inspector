@@ -27,8 +27,14 @@ export async function drawCaniuseReportCard(
   signal: AbortSignal,
   pagePath = "",
 ) {
-  const [supported, partial, unsupported] = groupResults(coverage, coverage.probedRows);
-  const group = supported.clients.length ? supported : partial.clients.length ? partial : unsupported;
+  // By status, not position: RESULT_GROUPS order changes as levels are added.
+  const groups = groupResults(coverage, coverage.probedRows);
+  const group =
+    (["supported", "partial"] as const)
+      .map((status) => groups.find((entry) => entry.status === status))
+      .find((entry) => entry?.clients.length) ??
+    groups.find((entry) => entry.status === "unsupported");
+  if (!group) return;
   const shown = reportThumbnails(group.clients);
   const card = await prepareShareCanvas(canvas, shown, signal);
   if (!card) return;
@@ -77,7 +83,7 @@ export async function drawCaniuseReportCard(
 
   if (shown.length) {
     rect(panelX, 161, CARD_RIGHT - panelX, 321, 22, "--background", "--border");
-    const label = group === supported
+    const label = group.status === "supported"
       ? coverage.reporting ? "Clients reporting a value" : "Clients with support"
       : group.title;
     statusPill(label, panelX + 24, 185, CARD_RIGHT - panelX - 48, 42, 25, group.status);

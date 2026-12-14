@@ -100,11 +100,21 @@ describe("useConformanceRun OAuth callback listener", () => {
   it("accepts the code the same-origin callback page posts", async () => {
     await armOAuthListener();
 
-    postCallback(window.location.origin);
+    postCallback(window.location.origin, {
+      type: "OAUTH_CALLBACK",
+      code: "injected-code",
+      state: "s",
+      codeParameterCount: 2,
+      stateParameterCount: 3,
+    });
 
     await waitFor(() =>
       expect(api.submitOAuthConformanceCode).toHaveBeenCalledWith(
-        expect.objectContaining({ code: "injected-code" }),
+        expect.objectContaining({
+          code: "injected-code",
+          codeParameterCount: 2,
+          stateParameterCount: 3,
+        }),
         expect.objectContaining({
           signal: expect.any(AbortSignal),
         }),

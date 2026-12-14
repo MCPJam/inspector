@@ -18,6 +18,7 @@ export function NewCaseHeader({
   title,
   saving,
   lockedReason,
+  saveBlockedReason,
   onTitleChange,
   onSave,
   children,
@@ -26,6 +27,7 @@ export function NewCaseHeader({
   saving: boolean;
   /** Why this suite takes no new cases here; null when it does. */
   lockedReason: string | null;
+  saveBlockedReason?: string | null;
   onTitleChange: (title: string) => void;
   onSave: () => void;
   /** Shown beside Save case. */
@@ -44,12 +46,15 @@ export function NewCaseHeader({
           className="min-w-0 flex-1 basis-[min(100%,12rem)] bg-transparent px-0 py-0 text-base font-semibold tracking-tight placeholder:text-muted-foreground focus:outline-none"
         />
         {children}
-        <DisabledReasonTooltip reason={lockedReason} variant="muted">
+        <DisabledReasonTooltip
+          reason={lockedReason ?? saveBlockedReason}
+          variant="muted"
+        >
           <Button
             type="button"
             size="sm"
             className="h-8"
-            disabled={saving || lockedReason !== null}
+            disabled={saving || Boolean(lockedReason ?? saveBlockedReason)}
             onClick={onSave}
           >
             <Save className="mr-2 h-3.5 w-3.5" aria-hidden />

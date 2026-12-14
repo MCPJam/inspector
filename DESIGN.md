@@ -370,9 +370,10 @@ views, in-app editors. Both are tuned for warm-paper backgrounds: coral keyword,
 indigo class and property names, muted forest strings. Picking the wrong family
 gives you colors that were balanced against a different background.
 
-**Theme presets** (`brutalist`, `soft-pop`, `tangerine`) and the `.app-theme-scope`
-selector live in `design-system/src/index.css` for surfaces that opt in. They are
-advanced; do not fork token values per preset by hand.
+**Theme presets** set semantic roles on the document root and on surfaces that
+opt in with `.app-theme-scope`. The dark palette overrides used by the Inspector
+development picker live in `design-system/src/tokens.css`. The Brutalist, Soft
+Pop, and Tangerine overrides live in `design-system/src/index.css`.
 
 ## Typography
 
@@ -465,6 +466,16 @@ aligned, a warning tint when the reader must act, a quiet dismissible bordered
 box when they can't, and the action at the right edge. A quiet notice still
 names the reader's step: "Ask an owner to update the card."
 
+### Showing JSON
+
+Show a JSON value (tool arguments, results, request and response bodies,
+config) with `JsonEditor` from `@/components/ui/json-editor`, never a `<pre>`
+holding `JSON.stringify(...)`. `viewOnly` with `collapsible` and
+`defaultExpandDepth={2}` is the read-only viewer: it highlights keys and
+values, folds objects and arrays, and truncates long strings. Drop `viewOnly`
+for the toolbar with copy and the view and edit toggle. Its Storybook page is
+Components/JSON viewer, and the slop check counts new `<pre>` JSON blocks.
+
 Docs equivalents follow the product: buttons match the app's Add Server button,
 tables are bottom-hairline only, callouts are left-rail editorial marks.
 
@@ -521,6 +532,7 @@ it disappears, and it cannot be copied.
 | The situation | The surface |
 | --- | --- |
 | The reader's own input is wrong or missing | **Inline**, beside the control |
+| An unmet prerequisite with a known recovery elsewhere | **Preflight notice** using the detailed `Alert` |
 | A failure with a real cause and a real next step | **`ErrorCard`** |
 | A background failure, complete in one line | **Toast** |
 | The view cannot render at all | **Error boundary** |
@@ -531,13 +543,43 @@ entirely, and errors belong adjacent to where they occurred. A message asking
 someone to select, enter or fix something belongs beside the control they are
 looking at.
 
-**One message per box.** When a surface has several warnings or errors at once,
-give each its own bordered notice, with the action that fixes it beside it. Never
-stack several messages in one shared box: a long block of unrelated sentences
-hides which one is blocking and which button belongs to which problem. The
-Set up run sheet's `PreflightNotice`
+#### Review the whole screen
+
+Review the rendered state before deciding which messages to keep. Use this
+checklist with the controls, notices and footer all visible.
+
+1. **Name the goal.** What is the reader trying to do? What actually prevents
+   that action in this state?
+2. **Map each message to a next step.** For every message, fill in
+   `condition → blocks the goal? → what can the reader do now? → where?`.
+   If the app can recover during the action, show a message only when the
+   attempt needs the reader's help.
+3. **Group by first step.** Show a shared prerequisite once. Keep affected
+   items under that notice only if naming them helps the reader take the next
+   step. Check the state after recovery and show remaining corrections where
+   they can be made. Give independent blockers their own recovery.
+4. **Read the screen again.** Check the labels, controls, notices and footer
+   for repeated explanations and actions. Remove a repeated instruction when
+   the reader can already find the specific issue and what to do about it.
+
+**Worked example.** In Evaluate's Set up run sheet, an existing hosted model
+and a missing judge both depend on adding an eligible organization provider
+when the organization requires its own keys and has no eligible models.
+Show one blocker with **Manage AI providers**. Once eligible models exist,
+show the remaining model and judge corrections next to their controls.
+**Start run** can attempt to connect a disconnected server. Put **Connect** or
+**Reconnect** and **Configure** in the server's overflow menu. Open configuration
+over the run sheet so the user can return to their setup. If an attempt fails, show
+an inline message with **Connect**. Omit “Fix the setup problem above before running” when
+the visible messages already explain what needs to change.
+
+**One notice per independent prerequisite.** When unresolved prerequisites
+require different actions and have no suitable inline control, show each in
+its own detailed `Alert` with its recovery action. The Set up run sheet's
+`PreflightNotice`
 (`mcpjam-inspector/client/src/components/evaluate/preflight-notice.tsx`) is the
-reference.
+reference for layout. Use the shared primitive for the surface and align the
+status icon with the first line of the message.
 
 ### Tone
 

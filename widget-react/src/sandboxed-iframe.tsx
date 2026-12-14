@@ -223,12 +223,14 @@ export function resolveSandboxProxyUrl({
 }
 
 export interface SandboxedIframeHandle {
+  blocked?: () => boolean;
   postMessage: (data: unknown) => void;
   getIframeElement: () => HTMLIFrameElement | null;
 }
 
 interface SandboxedIframeProps {
   /** An authorized host supplies this before loading any proxy document. */
+  onRetryAdmission?: () => void;
   viewAdmission?: SandboxViewAdmission;
   /** HTML content to render in the sandbox */
   html: string | null;
@@ -346,6 +348,7 @@ export const SandboxedIframe = forwardRef<
 >(function SandboxedIframe(
   {
     html,
+    onRetryAdmission,
     viewAdmission,
     sandbox = "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox",
     csp,
@@ -422,7 +425,9 @@ export const SandboxedIframe = forwardRef<
   useImperativeHandle(
     ref,
     () => ({
+      blocked: preparedView.blocked,
       postMessage: (data: unknown) => {
+        if (preparedView.blocked()) return;
         if (sandboxProxyOrigin) outerRef.current?.contentWindow?.postMessage(data, sandboxProxyOrigin);
       },
       getIframeElement: () => outerRef.current,
@@ -432,7 +437,7 @@ export const SandboxedIframe = forwardRef<
 
   const handleMessage = useCallback(
     (event: MessageEvent) => {
-      if (!sandboxProxyUrl) return;
+      if (preparedView.blocked() || !sandboxProxyUrl) return;
       if (event.origin !== sandboxProxyOrigin && sandboxProxyOrigin !== "*") {
         return;
       }
@@ -602,7 +607,7 @@ export const SandboxedIframe = forwardRef<
 
   // Send HTML, CSP, and permissions to sandbox when ready (SEP-1865)
   useEffect(() => {
-    if (!proxyReady || !html || !sandboxProxyOrigin) return;
+    if (preparedView.blocked() || !proxyReady || !html || !sandboxProxyOrigin) return;
     const resourceTargetKey = `${sandboxProxyOrigin}\0${resourceReadyKey}`;
     if (lastResourceReadyKeyRef.current === resourceTargetKey) return;
     lastResourceReadyKeyRef.current = resourceTargetKey;
@@ -665,11 +670,11 @@ export const SandboxedIframe = forwardRef<
     //     payload at all (see the comment above the field). Re-including
     //     it here would silently full-reload the widget every time a
     //     user toggles an entry in the AppExtensionTab editor.
-  }, [proxyReady, html, resourceReadyKey, sandboxProxyOrigin]);
+  }, [proxyReady, html, resourceReadyKey, sandboxProxyOrigin, preparedView.recovering]);
 
   // Keep iframe color-scheme in sync without reloading the widget document.
   useEffect(() => {
-    if (!proxyReady || !colorScheme || !sandboxProxyOrigin) return;
+    if (preparedView.blocked() || !proxyReady || !colorScheme || !sandboxProxyOrigin) return;
 
     outerRef.current?.contentWindow?.postMessage(
       {
@@ -679,7 +684,7 @@ export const SandboxedIframe = forwardRef<
       },
       sandboxProxyOrigin
     );
-  }, [proxyReady, colorScheme, sandboxProxyOrigin]);
+  }, [proxyReady, colorScheme, sandboxProxyOrigin, preparedView.recovering]);
 
   const iframeStyle = colorScheme ? { ...style, colorScheme } : style;
 
@@ -700,7 +705,32 @@ export const SandboxedIframe = forwardRef<
     setProxyReady(false);
   }, [outerSandboxAttribute, sandboxProxyUrl]);
 
-  if (preparedView.error) return <div role="alert">{preparedView.error}</div>;
+  const retryRef = useRef(onRetryAdmission);
+  retryRef.current = onRetryAdmission;
+  const showToast = preparedView.canRetry && onRetryAdmission
+    ? viewAdmission?.services.showRecoveryToast
+    : undefined;
+  const reportRecovery = viewAdmission?.reportRecovery;
+  useEffect(() => {
+    if (!preparedView.error || !showToast) return;
+    return showToast(preparedView.error, () => {
+      reportRecovery?.("retry");
+      retryRef.current?.();
+    });
+  }, [preparedView.error, showToast, reportRecovery]);
+
+  if (preparedView.error) {
+    if (showToast) return null;
+    return <div role="alert">
+      {preparedView.error}
+      {preparedView.canRetry && onRetryAdmission && (
+        <button type="button" onClick={() => {
+          reportRecovery?.("retry");
+          onRetryAdmission();
+        }}>Try again</button>
+      )}
+    </div>;
+  }
 
   return (
     <iframe
@@ -714,7 +744,8 @@ export const SandboxedIframe = forwardRef<
       allow={outerAllowAttribute}
       title={title}
       className={className}
-      style={iframeStyle}
+      aria-busy={preparedView.recovering}
+      style={preparedView.recovering ? { ...iframeStyle, visibility: "hidden" } : iframeStyle}
     />
   );
 });
