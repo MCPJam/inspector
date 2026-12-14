@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { Flag } from "lucide-react";
 import { cn } from "@mcpjam/design-system/cn";
 import {
   Tooltip,
@@ -24,11 +25,6 @@ export const RESULT_GROUPS = [
     status: "partial",
     title: "Partial support",
     tint: "bg-warning/15",
-  },
-  {
-    status: "beta",
-    title: "Behind a flag",
-    tint: "bg-info/15",
   },
   {
     status: "unsupported",
@@ -151,9 +147,22 @@ export function ClientMap({ coverage }: { coverage: CapabilityCoverage }) {
                               );
                             }
                           }}
-                          aria-label={`${client.hostName}. ${date}`}
-                          className="flex h-14 min-w-14 flex-col items-center justify-center gap-1 rounded-md border border-border bg-card px-1 text-card-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                          aria-label={[
+                            client.hostName,
+                            evidence?.behindFlag ? "Behind a flag" : null,
+                            date,
+                          ]
+                            .filter(Boolean)
+                            .join(". ")}
+                          className="relative flex h-14 min-w-14 flex-col items-center justify-center gap-1 rounded-md border border-border bg-card px-1 text-card-foreground focus-visible:outline-2 focus-visible:outline-ring"
                         >
+                          {evidence?.behindFlag && (
+                            <Flag
+                              aria-hidden
+                              data-behind-flag=""
+                              className="absolute right-1 top-1 size-2.5 text-info"
+                            />
+                          )}
                           <img
                             src={clientLogo(client)}
                             alt=""

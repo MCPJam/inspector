@@ -29,7 +29,6 @@ import {
 import { CaniuseSite } from "./CaniuseSite";
 import { ClientMap, capabilityResultLabel } from "./CaniuseClientMap";
 import { CaniuseShareDialog } from "./CaniuseShareDialog";
-import { ExtensionProbeRunList } from "./caniuse-extension-cell";
 import { extensionFieldId } from "./caniuse-extension-probes";
 
 const GROUPS = [
@@ -398,23 +397,6 @@ export function CaniuseCapabilityPage({
                 )}
                 <ClientMap coverage={coverage} />
               </section>
-              {EXTENSION_IDS.has(capability.field.id) && (
-                <section
-                  className="mt-6"
-                  aria-labelledby="caniuse-runs-heading"
-                >
-                  <h2
-                    id="caniuse-runs-heading"
-                    className="mb-3 text-xl font-bold tracking-tight"
-                  >
-                    Probe runs
-                  </h2>
-                  <ExtensionProbeRunList
-                    coverage={coverage}
-                    fieldId={capability.field.id}
-                  />
-                </section>
-              )}
             </>
           ) : (
             <p className="mt-3 text-sm text-muted-foreground">
