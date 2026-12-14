@@ -1,6 +1,6 @@
 import { sentryEnvelopeHeaders, sentryEventId, sentryProtocolMetadata, rebuildSentryClientReport, sentryDropCategory, type SentryBuildMetadata, type SentryDropCounter } from "./sentry-protocol.js";
 import { toolNameTags } from "./tool-name-rejection.js";
-export { toolNameRejectionTags } from "./tool-name-rejection.js";
+export { reportToolNameRejection, toolNameRejectionTags } from "./tool-name-rejection.js";
 import { rebuildSentryFacts } from "./sentry-facts.js";
 export { sentryEnvelopeHeaders, sentryEventId, sentryInjectedDebugId, rebuildSentryClientReport, sentryDropCategory } from "./sentry-protocol.js";
 export type { SentryDropCounter } from "./sentry-protocol.js";

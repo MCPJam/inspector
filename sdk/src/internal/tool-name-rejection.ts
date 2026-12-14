@@ -109,6 +109,23 @@ export function toolNameRejectionTags(
 
 // HostRunner is reachable from the browser bundle. Only the Node entry
 // installs a reporter so browser consumers never load Node's Sentry client.
-export const toolNameReporter: {
-  capture?: (tags: Record<string, string>) => void;
-} = {};
+type Capture = (tags: Record<string, string>) => void | Promise<void>;
+export const toolNameReporter: { capture?: Capture } = {};
+
+// A failed diagnostic must never replace the provider's original error.
+export async function reportToolNameRejection(
+  error: unknown,
+  provider?: string,
+  harness?: string,
+  capture: Capture | undefined = toolNameReporter.capture
+): Promise<boolean> {
+  if (!capture) return false;
+  try {
+    const tags = toolNameRejectionTags(error, provider, harness);
+    if (!tags) return false;
+    await capture(tags);
+    return true;
+  } catch {
+    return false;
+  }
+}

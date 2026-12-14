@@ -1,4 +1,4 @@
-import { toolNameRejectionTags, toolNameReporter } from "./internal/tool-name-rejection.js";
+import { reportToolNameRejection } from "./internal/tool-name-rejection.js";
 import { originalMcpInputSchema } from "./original-mcp-input-schema.js";
 import { discoveryRunMetadata } from "./sdk-version.js";
 import { redactUnavailableToolError, validateDeferredToolInputs } from "./progressive-discovery/step.js";
@@ -1171,12 +1171,7 @@ export class HostRunner implements HostExecutor {
               ? error.message
               : String(error);
       if (!options?.abortSignal?.aborted) {
-        try {
-          const tags = toolNameRejectionTags(error, toolNameProvider);
-          if (tags) toolNameReporter.capture?.(tags);
-        } catch {
-          // A provider error can have throwing getters. Preserve the failure.
-        }
+        void reportToolNameRejection(error, toolNameProvider);
       }
       spanIntegration.finalizeFailure(errorMessage);
       const partialMessages: ModelMessage[] = [

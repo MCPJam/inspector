@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   rebuildSentryEvent,
+  reportToolNameRejection,
   toolNameRejectionTags,
 } from "../src/internal/telemetry.js";
 
@@ -42,6 +43,18 @@ describe("tool name rejections", () => {
       tool_harness: "copilot-cli",
       tool_restriction: "invalid",
     });
+  });
+
+  it("keeps a failed capture from replacing a harness failure", async () => {
+    const result = await reportToolNameRejection(
+      "Invalid tool name",
+      "openai",
+      "codex",
+      async () => {
+        throw new Error("Offline");
+      }
+    );
+    expect(result).toBe(false);
   });
 
   it("keeps only bounded facts and groups repeated failures by target and restriction", () => {

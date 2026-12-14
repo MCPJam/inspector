@@ -1,4 +1,4 @@
-import { toolNameRejectionTags } from "@mcpjam/sdk/internal/telemetry";
+import { reportToolNameRejection as report } from "@mcpjam/sdk/internal/telemetry";
 import { captureToolNameRejection } from "./logger.js";
 
 // Sentry routes only these finite tags to #mcpjam-alerts.
@@ -7,10 +7,5 @@ export function reportToolNameRejection(
   provider?: string,
   harness?: string,
 ) {
-  try {
-    const tags = toolNameRejectionTags(error, provider, harness);
-    if (tags) captureToolNameRejection(tags);
-  } catch {
-    // Diagnostics must never replace the original provider failure.
-  }
+  void report(error, provider, harness, (tags) => captureToolNameRejection(tags));
 }
