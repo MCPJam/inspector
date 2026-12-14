@@ -9,6 +9,7 @@ import {
 } from "./evaluator.js";
 import { hostConfigFieldsToImageSupport } from "./image-support.js";
 import type { ExtensionProbeResult } from "./extension-probe-result.js";
+import type { ModelVisibilityEvidence } from "./model-visibility.js";
 import type { HostCompatToolsInput } from "./server-requirements.js";
 import { withToolResultAuthChallengeFindings } from "./tool-auth-compatibility.js";
 import type {
@@ -84,6 +85,7 @@ type HostCatalogMetadata = {
    * an extension means no completed run: readers show "Untested".
    */
   extensionProbeResults?: ExtensionProbeResult[];
+  modelVisibility?: ModelVisibilityEvidence[];
 };
 
 /**
@@ -97,6 +99,7 @@ export type HostCompatCatalogHost = HostCatalogMetadata & SeededHostConfigInput;
  * `hostsById` is the single source of truth for each built-in host style.
  */
 export type HostCompatCatalog = {
+  piModelVisibility?: ModelVisibilityEvidence[];
   hostsById: Record<string, HostCompatCatalogHost>;
 };
 
@@ -212,6 +215,7 @@ function hostConfigFromCatalogHost(
     compatibilityEvidence: _compatibilityEvidence,
     styleVariablesByTheme: _styleVariablesByTheme,
     extensionProbeResults: _extensionProbeResults,
+    modelVisibility: _modelVisibility,
     ...config
   } = host;
   // The rest object is a real host config that callers save back through

@@ -15,6 +15,7 @@ import type { Context } from "hono";
 export const HOST_CONFIG_FEATURES_HEADER = "x-mcpjam-host-config-features";
 export const MODEL_VISIBLE_STRUCTURED_CONTENT_FEATURE =
   "model-visible-structured-content";
+const DIRECT_CALL_FEATURE = "model-visible-direct-call";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -22,21 +23,32 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /** Whether the caller listed the feature in the header (comma-separated). */
 export function acceptsModelVisibleStructuredContent(c: Context): boolean {
+  return accepts(c, MODEL_VISIBLE_STRUCTURED_CONTENT_FEATURE);
+}
+
+function accepts(c: Context, feature: string): boolean {
   const raw = c.req.header(HOST_CONFIG_FEATURES_HEADER);
   if (!raw) return false;
   return raw
     .split(",")
     .map((feature) => feature.trim())
-    .includes(MODEL_VISIBLE_STRUCTURED_CONTENT_FEATURE);
+    .includes(feature);
 }
 
 /** The config without `modelVisibleMcpToolResults.structuredContent`. */
 export function withoutModelVisibleStructuredContent(
   config: Record<string, unknown>,
 ): Record<string, unknown> {
+  return withoutPolicyField(config, "structuredContent");
+}
+
+function withoutPolicyField(
+  config: Record<string, unknown>,
+  key: string,
+): Record<string, unknown> {
   const policy = config.modelVisibleMcpToolResults;
-  if (!isRecord(policy) || !("structuredContent" in policy)) return config;
-  const { structuredContent: _rule, ...rest } = policy;
+  if (!isRecord(policy) || !(key in policy)) return config;
+  const { [key]: _rule, ...rest } = policy;
   const { modelVisibleMcpToolResults: _policy, ...others } = config;
   return Object.keys(rest).length > 0
     ? { ...others, modelVisibleMcpToolResults: rest }
@@ -49,7 +61,33 @@ export function hostConfigForCaller(
   config: Record<string, unknown>,
 ): Record<string, unknown> {
   c.header("Vary", HOST_CONFIG_FEATURES_HEADER, { append: true });
-  return acceptsModelVisibleStructuredContent(c)
+  const visible = acceptsModelVisibleStructuredContent(c)
     ? config
     : withoutModelVisibleStructuredContent(config);
+  return accepts(c, DIRECT_CALL_FEATURE) ? visible : withoutPolicyField(visible, "directCall");
+}
+
+/** Carry a rule across a write when this client could not have read it. */
+export function keepHiddenToolResultRules<T extends Record<string, unknown>>(
+  c: Context,
+  current: Record<string, unknown>,
+  next: T,
+): T {
+  const stored = current.modelVisibleMcpToolResults;
+  if (!isRecord(stored)) return next;
+  const incoming = next.modelVisibleMcpToolResults;
+  const policy = isRecord(incoming) ? incoming : {};
+  const hidden = {
+    ...(!acceptsModelVisibleStructuredContent(c) &&
+      stored.structuredContent !== undefined && !("structuredContent" in policy)
+      ? { structuredContent: stored.structuredContent }
+      : {}),
+    ...(!accepts(c, DIRECT_CALL_FEATURE) && stored.directCall !== undefined &&
+      !("directCall" in policy)
+      ? { directCall: stored.directCall }
+      : {}),
+  };
+  return Object.keys(hidden).length
+    ? { ...next, modelVisibleMcpToolResults: { ...policy, ...hidden } }
+    : next;
 }

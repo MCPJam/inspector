@@ -31,6 +31,7 @@ import { ClientMap, capabilityResultLabel } from "./CaniuseClientMap";
 import { CaniuseShareDialog } from "./CaniuseShareDialog";
 import { ExtensionProbeRunList } from "./caniuse-extension-cell";
 import { extensionFieldId } from "./caniuse-extension-probes";
+import { ModelVisibilityResults } from "./caniuse-model-visibility";
 
 const GROUPS = [
   "Base protocol",
@@ -116,6 +117,7 @@ export function CaniuseCapabilityPage({
       ? resolved
       : null;
   const [params, setParams] = useSearchParams();
+  const kind = capability?.field.kind;
   const [navSearch, setNavSearch] = useState("");
   const navigate = useNavigate();
   const slices = capability ? capabilitySlices(capability.field, clients) : [];
@@ -123,7 +125,7 @@ export function CaniuseCapabilityPage({
   const selected = slices.includes(requested) ? requested : "";
   const coverage = useMemo(
     () =>
-      capability
+      capability && capability.field.kind.kind !== "model-visibility"
         ? capabilityCoverage(capability.field, clients, selected)
         : null,
     [capability, clients, selected],
@@ -315,7 +317,9 @@ export function CaniuseCapabilityPage({
               </div>
             )}
           </div>
-          {capability && coverage ? (
+          {kind?.kind === "model-visibility" ? (
+            <ModelVisibilityResults subjects={clients} part={kind.part} pi={source.piModelVisibility} />
+          ) : capability && coverage ? (
             <>
               <section
                 aria-label={coverageLabel}

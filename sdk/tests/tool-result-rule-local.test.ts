@@ -56,8 +56,10 @@ describe("local runs take the catalog row's client rule (KES-1007)", () => {
       .filter(([, rule]) => rule !== undefined);
     expect(Object.fromEntries(rules)).toEqual({
       "claude-desktop": "fallback",
-      "claude-code": "preferred",
+      "claude-code": "claude-code",
+      codex: "preferred",
       "codex-cli": "preferred",
+      opencode: "opencode",
     });
     const local = withCatalogStructuredContentRule(
       "claude-desktop",
@@ -66,6 +68,8 @@ describe("local runs take the catalog row's client rule (KES-1007)", () => {
     expect(local.modelVisibleMcpToolResults?.structuredContent).toBe(
       "fallback"
     );
+    expect(withCatalogStructuredContentRule("opencode", seedHostTemplate("opencode")))
+      .toMatchObject({ modelVisibleMcpToolResults: { directCall: "opencode" } });
   });
 });
 

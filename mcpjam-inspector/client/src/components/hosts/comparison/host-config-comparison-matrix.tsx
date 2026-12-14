@@ -28,6 +28,7 @@ import { CompactMatrixRows, CompactClientName, CompactVerifiedDate, revealFocuse
 import { StackedMatrixResults } from "./stacked-matrix-results";
 import { SupportChip } from "./support-chip";
 import { ExtensionProbeCell } from "./caniuse-extension-cell";
+import { ModelVisibilityCell } from "./caniuse-model-visibility";
 import { PRESET_HOST_ID_PREFIX } from "./host-compare-presets";
 import { buildHostVerifySearch } from "../host-verify-deep-link";
 import {
@@ -655,6 +656,9 @@ function FieldCell({
 }) {
   const value = field.read(subject.config);
   const kind = field.kind;
+  if (kind.kind === "model-visibility") {
+    return <ModelVisibilityCell subject={subject} part={kind.part} />;
+  }
 
   // An explicit "we probed this host and it does not send this" — distinct
   // from the em dash below, which means nobody has looked.

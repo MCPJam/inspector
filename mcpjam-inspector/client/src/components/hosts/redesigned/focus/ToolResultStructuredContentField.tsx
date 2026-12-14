@@ -22,7 +22,7 @@ const LABEL = "Tool results sent to the model";
 const DESCRIPTIONS: Record<ModelVisibleStructuredContent | "default", string> =
   {
     default:
-      "The model gets content, structuredContent and _meta as one escaped JSON string.",
+      "Uses Inspector's default tool-result formatting.",
     fallback:
       "The model gets content, or structuredContent when content is empty.",
     preferred:
@@ -44,13 +44,19 @@ export function ToolResultStructuredContentField({
   disabled: boolean;
   onChange: (next: ModelVisibleMcpToolResults | undefined) => void;
 }) {
-  const rule = getModelVisibleStructuredContent(policy);
+  const explicitRule = getModelVisibleStructuredContent(policy);
+  const measured = explicitRule === undefined && policy?.directCall !== undefined;
+  const rule = explicitRule ?? (measured
+    ? policy?.directCall === "claude-code" ? "preferred" : "fallback"
+    : undefined);
   return (
     <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-2.5">
       <div className="min-w-0 flex-1">
         <span className="text-[12px] font-medium">{LABEL}</span>
         <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
-          {DESCRIPTIONS[rule ?? "default"]}
+          {measured
+            ? "Uses this client's measured direct-call behavior. Change the selection to override it."
+            : DESCRIPTIONS[rule ?? "default"]}
         </p>
       </div>
       <ToggleGroup
@@ -68,7 +74,7 @@ export function ToolResultStructuredContentField({
         disabled={disabled}
         aria-label={LABEL}
       >
-        {TOOL_RESULT_PARTS.map((part) => (
+        {TOOL_RESULT_PARTS.filter((part) => part !== "_meta").map((part) => (
           <ToggleGroupItem
             key={part}
             value={part}

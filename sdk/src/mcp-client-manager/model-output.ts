@@ -577,10 +577,11 @@ export async function mapMcpContentBlocksForModel(
     }
 
     if (isEmbeddedImageResourceBlock(block)) {
+      const rendered = renderOtherBlock(block);
       value.push(
-        policy.embeddedResources.blob.image
+        rendered ?? (policy.embeddedResources.blob.image
           ? mapEmbeddedResourceBlock(block, budget)
-          : omissionMarker("embedded image resource omitted: policy disabled")
+          : omissionMarker("embedded image resource omitted: policy disabled"))
       );
       continue;
     }

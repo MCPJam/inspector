@@ -1,9 +1,7 @@
 /**
  * The model's view of a tool result when the host sets
- * `modelVisibleMcpToolResults.structuredContent`: what the real client was
- * measured to show its model (Claude Desktop, Claude Code, Codex CLI; see the
- * prober's model-visibility probe). Every call site keeps its own projection
- * when the rule is unset, so hosts without a value are unchanged.
+ * an explicit structured-content rule or a measured direct-call policy.
+ * With no saved rule, each call site keeps its existing projection.
  */
 
 import type { CallToolResult } from "@modelcontextprotocol/client";
@@ -19,6 +17,8 @@ import {
 } from "./model-output.js";
 
 export type McpModelOutputText = { type: "text"; value: string };
+type ToolResultRule = ModelVisibleStructuredContent |
+  NonNullable<ModelVisibleMcpToolResults["directCall"]>;
 
 export type ToolResultRuleOptions = {
   modelVisibleMcpToolResults?: ModelVisibleMcpToolResults;
@@ -32,11 +32,11 @@ export const EMPTY_TOOL_RESULT_TEXT = "[empty tool result]";
 /** The host's rule, or undefined when the host keeps today's projection. */
 export function structuredContentRuleOf(
   policy: ModelVisibleMcpToolResults | undefined
-): ModelVisibleStructuredContent | undefined {
+): ToolResultRule | undefined {
   const rule = policy?.structuredContent;
   return rule === "fallback" || rule === "preferred" || rule === "both"
     ? rule
-    : undefined;
+    : policy?.directCall;
 }
 
 /**
@@ -63,8 +63,7 @@ function withoutMeta(block: Record<string, unknown>): Record<string, unknown> {
 }
 
 /**
- * Embedded text resources and resource links stay visible as compact JSON:
- * no client has been measured hiding them, and Codex sends a link this way.
+ * Visible embedded text resources and resource links use compact JSON.
  * Binary resources keep the image path's omission marker.
  */
 function renderOtherBlock(
@@ -83,6 +82,25 @@ function renderOtherBlock(
   return undefined;
 }
 
+/** The direct-result branch of an emulated call. Native harnesses consume
+ * the MCP result themselves, including when a script selects what to emit. */
+function directProjection(
+  result: CallToolResult,
+  blocks: readonly unknown[],
+  rule: ToolResultRule
+): ModelVisibleStructuredContent {
+  if (rule === "opencode" || rule === "pi") return "fallback";
+  if (rule !== "claude-code") return rule;
+  if (result.isError) return "fallback";
+  return blocks.some((block) =>
+    isRecord(block) && (
+      block.type === "image" ||
+      block.type === "resource_link" ||
+      block.type === "resource"
+    )
+  ) ? "both" : "preferred";
+}
+
 /**
  * Projects a raw tool result (before any App scrub) under the host's rule.
  * An `isError` result takes the same shapes as a success: the evaluator grades
@@ -91,10 +109,11 @@ function renderOtherBlock(
  */
 export async function projectToolResultByRule(
   result: CallToolResult,
-  rule: ModelVisibleStructuredContent,
+  rule: ToolResultRule,
   options: ToolResultRuleOptions = {}
 ): Promise<McpModelOutputText | McpModelOutputContent> {
   const blocks = Array.isArray(result?.content) ? result.content : [];
+  const projection = directProjection(result, blocks, rule);
   // The 2026-07-28 schema allows any JSON value; `null` counts as absent, as
   // in Codex's own handling.
   const structured = (result as { structuredContent?: unknown })
@@ -104,13 +123,17 @@ export async function projectToolResultByRule(
       ? undefined
       : JSON.stringify(structured);
 
-  const showBlocks = rule !== "preferred" || structuredJson === undefined;
+  const showBlocks = projection !== "preferred" || structuredJson === undefined;
   const showStructured =
     structuredJson !== undefined &&
-    (rule !== "fallback" || hasNoContentBlocks(result));
+    (projection !== "fallback" || hasNoContentBlocks(result));
+  const visibleBlocks =
+    rule === "opencode"
+      ? blocks.filter((block) => !isRecord(block) || block.type !== "resource_link")
+      : blocks;
 
   const parts = showBlocks
-    ? await mapMcpContentBlocksForModel(blocks, options, renderOtherBlock)
+    ? await mapMcpContentBlocksForModel(visibleBlocks, options, renderOtherBlock)
     : [];
   if (showStructured && structuredJson !== undefined) {
     parts.push({ type: "text", text: structuredJson });
@@ -141,7 +164,7 @@ export async function projectToolResultByRule(
 export function withoutStructuredContentRule<
   T extends ModelVisibleMcpToolResults,
 >(policy: T | undefined): T | undefined {
-  if (!policy || !("structuredContent" in policy)) return policy;
-  const { structuredContent: _rule, ...rest } = policy;
+  if (!policy || !("structuredContent" in policy || "directCall" in policy)) return policy;
+  const { structuredContent: _rule, directCall: _directCall, ...rest } = policy;
   return Object.keys(rest).length > 0 ? (rest as T) : undefined;
 }
