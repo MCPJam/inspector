@@ -17,6 +17,7 @@ import { z } from "zod";
 import type { ToolSet } from "ai";
 import { isVisibleToModelOnly } from "@mcpjam/sdk/widget-runtime";
 import { personaDeniedCallResult, refusedCallResult } from "@/shared/tool-approval";
+import { emulatedPersonaApprovalResult } from "../../utils/emulated-approval-trace.js";
 import { findCurrentTool } from "../../utils/browser-harness/current-tool.js";
 
 type InputReply = ReturnType<typeof inputAnswerResult>;
@@ -99,9 +100,7 @@ export function withPersonaToolApprovals(
                 input,
               ))
             ) {
-              return driver.deniedByPersona(options?.toolCallId)
-                ? personaDeniedCallResult()
-                : refusedCallResult();
+              return emulatedPersonaApprovalResult(driver.deniedByPersona(options?.toolCallId));
             }
             options?.abortSignal?.throwIfAborted();
             return driver.withInvocation(

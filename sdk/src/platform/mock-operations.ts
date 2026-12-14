@@ -34,7 +34,7 @@ const mock = text.describe("The mock server's name or ID, as saved in the projec
 const json = z.record(z.string(), z.unknown());
 
 const definition = json.describe(
-  'The mock\'s definition. It states only what it changes; the real server answers for the rest. { serverInfo?, instructions?, capabilities?, tools?: { "<name a client sees>": { hidden?, title?, description?, inputSchema?, outputSchema?, annotations?, icons?, _meta?, params?: { "<parameter>": { hidden? | fixed? | description? } }, answer?: { tool?, arguments? } | { from: "saved", cases: [{ when?, result | error }] } } } }. A rename is two entries: { "find": { "answer": { "tool": "search" } }, "search": { "hidden": true } }.'
+  'The mock\'s definition. It states only what it changes; the real server answers for the rest. { serverInfo?, instructions?, capabilities?, tools?: { "<name a client sees>": { hidden?, title?, description?, inputSchema?, outputSchema?, annotations?, icons?, _meta?, params?: { "<parameter>": { hidden? | fixed? | description? } }, answer?: { tool?, arguments? } | { from: "saved", cases: [{ when?, result | error }] } } } }, auth?: { ask?, challenge?, scopes: [{ name, description, implies? }], baseScopes?, tools?: { "<tool>": "public" | ["<scope>"] }, anonymousLiveCalls?, registration?, tokens?, faults? } }. A rename is two entries: { "find": { "answer": { "tool": "search" } }, "search": { "hidden": true } }. A whole definition that leaves auth out keeps the stored sign-in, with a warning; "auth": null removes it.'
 );
 
 const createInput = z.object({
@@ -85,7 +85,7 @@ const patchInput = z.object({
   project,
   mock,
   expectedVersion: positive.describe("The head version you read. Refused with the head if stale."),
-  family: family.optional().describe("With `name`: the entry's kind. Leave both out to patch a server-wide setting such as instructions."),
+  family: family.optional().describe("With `name`: the entry's kind. Leave both out to patch a server-wide setting such as instructions, or one sign-in setting with path [\"auth\", \"faults\"]."),
   name: text.optional().describe("The entry to change, exactly as a client sees it."),
   path: z
     .array(text)

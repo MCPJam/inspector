@@ -176,6 +176,8 @@ export function submitAuthorizationCode(
   state?: string,
   owner?: string,
   iss?: string,
+  codeParameterCount?: number,
+  stateParameterCount?: number,
 ): boolean {
   const session = getSession(sessionId, owner);
   // No way to ask the SDK controller "are you waiting?" directly, so we rely
@@ -183,7 +185,13 @@ export function submitAuthorizationCode(
   // as a miss. A result before the code means the authorization wait ran out.
   if (!session || session.result) return false;
   session.lastActivityAt = Date.now();
-  session.controller.deliverCode({ code, state, ...(iss ? { iss } : {}) });
+  session.controller.deliverCode({
+    code,
+    state,
+    ...(iss ? { iss } : {}),
+    ...(codeParameterCount !== undefined ? { codeParameterCount } : {}),
+    ...(stateParameterCount !== undefined ? { stateParameterCount } : {}),
+  });
   return true;
 }
 

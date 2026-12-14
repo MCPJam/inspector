@@ -77,9 +77,12 @@ export async function webClientsEnabledFor(userId?: string): Promise<boolean> {
   const answer = await serverRolloutAnswer(
     WEB_CLIENTS_FEATURE_FLAG,
     userId,
+    // What `GET /api/web/flags` sends for this Inspector, so New Client and
+    // the turn agree. A local Inspector that runs web clients is the npm one:
+    // the desktop app mounts none, and the Docker build reports npm too.
     HOSTED_MODE
       ? { deployment: "hosted", platform: "web" }
-      : { deployment: "self_hosted" },
+      : { deployment: "self_hosted", platform: "npm" },
   );
   if (keptAnswers.size >= 1000) keptAnswers.clear();
   // A failed lookup is not kept, so one failure never holds a user off.

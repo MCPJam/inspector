@@ -1,5 +1,5 @@
 import type { CreditRecovery } from "@mcpjam/sdk/contract";
-import type { EvalTraceBlobV1 } from "./eval-trace";
+import type { EvalTraceBlobV1, EvalTraceSpan } from "./eval-trace";
 import {
   isLiveBrowserFrame,
   type LiveBrowserFrame,
@@ -55,6 +55,7 @@ export type SwarmStreamTurnPayload =
       toolCallId: string;
       result: unknown;
       isError?: boolean;
+      refusalSpan?: EvalTraceSpan;
     }
   | {
       type: "step_finish";
@@ -171,6 +172,7 @@ export function swarmEventToEvalPayload(
         toolCallId: event.toolCallId,
         result: event.result,
         isError: event.isError,
+        ...(event.refusalSpan && { refusalSpan: event.refusalSpan }),
       };
     case "step_finish":
       return {
