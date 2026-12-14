@@ -1,3 +1,4 @@
+import { activationOpen } from "../../services/plugin-host/activation-replacement.js";
 import { reportRouteFailure } from "../../utils/route-error-report.js";
 import { isAbortError } from "../../../shared/abort-errors.js";
 import { sandboxSourceReceipt } from "../../services/sandbox-view-source.js";
@@ -264,7 +265,7 @@ routes.post("/discover", (c) =>
   }),
 );
 routes.post("/open", (c) =>
-  route(c, async () => {
+  route(c, activationOpen(async (attempt) => {
     const body = server.parse(await c.req.json());
     const { bearer, admission, actor } = await identity(c, body);
     const runtime = createPluginRequestRuntime(c, admission, bearer, body);
@@ -275,6 +276,8 @@ routes.post("/open", (c) =>
       const binding = resolvePluginSettingsCatalog(catalog);
       if (!binding) throw denied();
       const read = resolvePluginCatalogTool(catalog, binding.settings.readTool);
+      if (attempt.mode === "replace")
+        await runtime.verifyCurrent(c.req.raw.signal);
       const opened = await pluginInstances.openActivationPersistent(
         actor,
         {
@@ -297,8 +300,12 @@ routes.post("/open", (c) =>
           },
         },
         c.req.raw.signal,
+        undefined,
+        attempt,
       );
+      if (attempt.mode !== "open") await runtime.verifyCurrent(c.req.raw.signal);
       return c.json({
+        ...(opened.replacedInstanceId ? { replacedInstanceId: opened.replacedInstanceId } : {}),
         instanceToken: opened.token,
         instanceId: opened.instance.owner.instanceId,
         generation: opened.instance.owner.generation,
@@ -307,7 +314,7 @@ routes.post("/open", (c) =>
     } finally {
       await runtime.release();
     }
-  }),
+  })),
 );
 for (const method of ["read", "update", "action"] as const)
   routes.post(`/${method}`, (c) =>

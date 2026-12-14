@@ -886,7 +886,7 @@ describe("OAuthConformanceTest", () => {
             : "refresh-token",
           token_type: "Bearer",
           expires_in: 3600,
-        });
+        }, 200, { "Cache-Control": "no-store" });
       }
 
       if (
@@ -916,9 +916,11 @@ describe("OAuthConformanceTest", () => {
         oauthConformanceChecks: true,
       },
       {
-        completeHeadlessAuthorization: jest.fn(async () => ({
-          code: "auth-code",
-        })),
+        completeHeadlessAuthorization: async (input) => {
+          input.recordCallbackCodeCount?.(1);
+          input.recordCallbackStateCount?.(1);
+          return { code: "auth-code" };
+        },
       },
     );
 
@@ -937,8 +939,10 @@ describe("OAuthConformanceTest", () => {
     expect(invalidClient?.skipReason).toBe(
       checkStatus === "skipped" ? "could-not-run" : undefined,
     );
-    // Sign-in, invalid client, invalid redirect, and the rotation refresh.
-    expect(tokenBodies).toHaveLength(4);
+    // Sign-in, invalid client, invalid redirect, the rotation refresh, the
+    // token audience check's refresh for another server, and its refresh
+    // back for this server.
+    expect(tokenBodies).toHaveLength(6);
     expect(statuses.oauth_refresh_token_rotation).toBe("passed");
     expect(statuses.oauth_dcr_http_redirect_uri).toBe("passed");
     expect(statuses.oauth_invalid_client).toBe(checkStatus);
@@ -1281,7 +1285,18 @@ describe("OAuthConformanceTest", () => {
       },
     );
 
-    const result = await test.run();
+    // Verification runs right after sign-in, before the DCR check.
+    const withEphemeralClientSpy = jest
+      .spyOn(operations, "withEphemeralClient")
+      .mockImplementation(async (_config, fn) =>
+        fn(
+          { listTools: jest.fn().mockResolvedValue({ tools: [] }) } as never,
+          "__conformance_verify__",
+        ),
+      );
+    const result = await test
+      .run()
+      .finally(() => withEphemeralClientSpy.mockRestore());
     const dcrCheck = result.steps.find(
       (step) => step.step === "oauth_dcr_http_redirect_uri",
     );
@@ -1296,8 +1311,12 @@ describe("OAuthConformanceTest", () => {
         }),
       },
     });
-    expect(result.verification).toBeUndefined();
-    expect(result.steps.map((step) => step.step)).not.toContain("verify_list_tools");
+    // A failed check does not hide verification, and verification does not
+    // change the check's verdict.
+    expect(result.verification?.listTools?.passed).toBe(true);
+    expect(
+      result.steps.find((step) => step.step === "verify_list_tools")?.status,
+    ).toBe("passed");
   });
   it.each([
     "2025-03-26",

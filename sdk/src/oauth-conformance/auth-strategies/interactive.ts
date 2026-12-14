@@ -10,6 +10,9 @@ export interface InteractiveAuthorizationSession {
     timeoutMs: number;
     signal?: AbortSignal;
     recordCallbackCodeCount?: (count: number) => void;
+    recordCallbackStateCount?: (count: number) => void;
+    /** Called with the callback's `iss` before any check can fail sign-in. */
+    recordCallbackIss?: (iss: string | undefined) => void;
     openUrl?: (url: string) => Promise<void>;
   }): Promise<AuthorizationCodeResult>;
   stop(): Promise<void>;
@@ -317,12 +320,16 @@ export async function createInteractiveAuthorizationSession(options?: {
   let timeoutHandle: NodeJS.Timeout | undefined;
   let activeExpectedState: string | undefined;
   let recordActiveCallbackCodeCount: ((count: number) => void) | undefined;
+  let recordActiveCallbackStateCount: ((count: number) => void) | undefined;
+  let recordActiveCallbackIss: ((iss: string | undefined) => void) | undefined;
 
   const clearPending = (): void => {
     pendingResolve = undefined;
     pendingReject = undefined;
     activeExpectedState = undefined;
     recordActiveCallbackCodeCount = undefined;
+    recordActiveCallbackStateCount = undefined;
+    recordActiveCallbackIss = undefined;
   };
 
   const failPending = (error: unknown): void => {
@@ -347,6 +354,17 @@ export async function createInteractiveAuthorizationSession(options?: {
     }
 
     const state = requestUrl.searchParams.get("state") ?? undefined;
+    if (pendingResolve) {
+      // S092 counts state even when its value is wrong: a repeated state is
+      // what it looks for, and the mismatch below still fails the sign-in.
+      recordActiveCallbackStateCount?.(
+        requestUrl.searchParams.getAll("state").length,
+      );
+      // Before the checks below: S306 grades iss even if they fail sign-in.
+      recordActiveCallbackIss?.(
+        requestUrl.searchParams.get("iss") ?? undefined,
+      );
+    }
     if (
       pendingResolve &&
       (activeExpectedState === undefined || state === activeExpectedState)
@@ -460,6 +478,8 @@ export async function createInteractiveAuthorizationSession(options?: {
       timeoutMs,
       signal,
       recordCallbackCodeCount,
+      recordCallbackStateCount,
+      recordCallbackIss,
       openUrl = openUrlInBrowser,
     }) {
       if (pendingResolve || pendingReject) {
@@ -468,6 +488,8 @@ export async function createInteractiveAuthorizationSession(options?: {
       signal?.throwIfAborted();
       activeExpectedState = expectedState;
       recordActiveCallbackCodeCount = recordCallbackCodeCount;
+      recordActiveCallbackStateCount = recordCallbackStateCount;
+      recordActiveCallbackIss = recordCallbackIss;
 
       const codePromise = new Promise<AuthorizationCodeResult>(
         (resolve, reject) => {

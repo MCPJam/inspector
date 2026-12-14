@@ -30,7 +30,13 @@ const readBody = (request: http.IncomingMessage): Promise<string> =>
   });
 
 export async function startOAuthFixture(options: {
-  authorizationResponse?: "one" | "duplicate" | "plain" | "no-redirect";
+  authorizationResponse?:
+    | "one"
+    | "duplicate"
+    | "duplicate-state"
+    | "duplicate-state-different"
+    | "plain"
+    | "no-redirect";
 } = {}): Promise<{
   url: string;
   close: () => Promise<void>;
@@ -94,10 +100,15 @@ export async function startOAuthFixture(options: {
         return;
       }
       const callback = new URL(target.searchParams.get("redirect_uri")!);
-      callback.searchParams.set("state", target.searchParams.get("state")!);
+      const state = target.searchParams.get("state")!;
+      callback.searchParams.set("state", state);
       callback.searchParams.append("code", "test-code");
       if (options.authorizationResponse === "duplicate") {
         callback.searchParams.append("code", "test-code");
+      } else if (options.authorizationResponse === "duplicate-state") {
+        callback.searchParams.append("state", state);
+      } else if (options.authorizationResponse === "duplicate-state-different") {
+        callback.searchParams.append("state", "other-state");
       }
       res.writeHead(302, { location: callback.href }).end();
       return;

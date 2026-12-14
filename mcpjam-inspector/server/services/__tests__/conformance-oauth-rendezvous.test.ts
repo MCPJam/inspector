@@ -143,6 +143,7 @@ const submitted = {
     state: "st-1",
     iss: "https://auth.example",
     codeParameterCount: 2,
+    stateParameterCount: 3,
   },
 };
 
@@ -208,6 +209,7 @@ describe("running replica: waiting for the code", () => {
       state: "st-1",
       iss: "https://auth.example",
       codeParameterCount: 2,
+      stateParameterCount: 3,
     });
     expect(http.paths()).toEqual([
       "/conformance-oauth/poll",
@@ -374,7 +376,7 @@ describe("any replica: the browser's calls", () => {
     expect(mutation).toHaveBeenCalledTimes(2);
   });
 
-  it("sends the code without its count to a backend that refuses the field", async () => {
+  it("sends the code without its counts to a backend that refuses the field", async () => {
     mutation
       // What production Convex sends when its validator refuses a field.
       .mockRejectedValueOnce(
@@ -386,12 +388,14 @@ describe("any replica: the browser's calls", () => {
         sessionId: "s",
         code: "c",
         codeParameterCount: 2,
+        stateParameterCount: 3,
       }),
     ).toBe("accepted");
     expect(mutation.mock.calls[0][1]).toEqual({
       sessionId: "s",
       code: "c",
       codeParameterCount: 2,
+      stateParameterCount: 3,
     });
     expect(mutation.mock.calls[1][1]).toEqual({ sessionId: "s", code: "c" });
   });

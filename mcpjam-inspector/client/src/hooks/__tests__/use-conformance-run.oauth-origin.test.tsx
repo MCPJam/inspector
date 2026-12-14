@@ -105,11 +105,16 @@ describe("useConformanceRun OAuth callback listener", () => {
       code: "injected-code",
       state: "s",
       codeParameterCount: 2,
+      stateParameterCount: 3,
     });
 
     await waitFor(() =>
       expect(api.submitOAuthConformanceCode).toHaveBeenCalledWith(
-        expect.objectContaining({ code: "injected-code", codeParameterCount: 2 }),
+        expect.objectContaining({
+          code: "injected-code",
+          codeParameterCount: 2,
+          stateParameterCount: 3,
+        }),
         expect.objectContaining({
           signal: expect.any(AbortSignal),
         }),

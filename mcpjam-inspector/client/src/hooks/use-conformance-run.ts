@@ -29,6 +29,7 @@ import {
   submitOAuthConformanceCode,
 } from "@/lib/apis/mcp-conformance-api";
 import { deriveOAuthProfileFromServer } from "@/components/oauth/utils";
+import { appsRunOptions } from "@/shared/conformance-apps-probe";
 import {
   protocolRunOptions,
   tasksRunOptions,
@@ -434,8 +435,13 @@ export function useConformanceRun({
             return;
           }
           if (!message.code) return;
-          const { code, state, iss, codeParameterCount } = message;
-          void handleOAuthCallback(sessionId, { code, state: state ?? undefined, iss, codeParameterCount }, runToken, serverName);
+          const { code, state, iss, codeParameterCount, stateParameterCount } = message;
+          void handleOAuthCallback(
+            sessionId,
+            { code, state: state ?? undefined, iss, codeParameterCount, stateParameterCount },
+            runToken,
+            serverName,
+          );
         },
       });
       const popup = handoff.popup;
@@ -664,8 +670,7 @@ export function useConformanceRun({
     if (isSelected(picked?.apps)) {
       promises.push(
         runApps(runToken, currentServer.name, {
-          checkIds: picked?.apps,
-          protocolVersion: pin === "auto" ? undefined : pin,
+          ...appsRunOptions(probes.uiToolResultProbe, picked?.apps, pin),
         }),
       );
     } else {

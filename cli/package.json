@@ -16,7 +16,8 @@
     "mcpjam": "dist/index.js"
   },
   "scripts": {
-    "build": "tsup",
+    "build": "tsup && node ../mcp/scripts/build-report-app.mjs",
+    "package:reports": "node scripts/package-reports.mjs",
     "bundle:skills": "node scripts/generate-skills-bundle.mjs",
     "test": "npm run build -w @mcpjam/sdk && npm run test:fast",
     "pretest:fast": "npm run build",
@@ -34,6 +35,8 @@
     "zod": "^4.6.5"
   },
   "devDependencies": {
+    "esbuild": "0.27.0",
+    "fflate": "0.4.9",
     "@modelcontextprotocol/client": "2.3.1",
     "@types/node": "^26.6.3",
     "@types/ws": "^8.18.2",

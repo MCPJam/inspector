@@ -47,9 +47,19 @@ export function useFullscreenDismissal(args: {
   useEffect(() => {
     if (!args.fullscreen || !args.enabled) setDismissed(false);
   }, [args.fullscreen, args.enabled]);
+  const wasUnowned = useRef(args.unowned);
   useLayoutEffect(() => {
-    if (args.hostInputPending || pendingCount > 0) conceal();
+    // The chat row restores ownership without calling open(). A fullscreen-only
+    // App keeps its negotiated mode while hidden, so the mode alone never resets it.
+    const reclaimed = wasUnowned.current && !args.unowned;
+    wasUnowned.current = args.unowned;
+    if (args.hostInputPending || pendingCount > 0) {
+      if (!args.unowned) conceal();
+    } else if (reclaimed && args.enabled && args.fullscreen) {
+      setDismissed(false);
+    }
   }, [
+    args.unowned,
     args.hostInputPending,
     args.fullscreen,
     args.enabled,
