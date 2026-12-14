@@ -24,6 +24,7 @@ import {
   canSkipListingLookup,
   findListingMetaForUri,
 } from "../../utils/ui-resource-meta.js";
+import { viewOriginLabelForConfig } from "../../utils/view-origin-label.js";
 import { openOwnedLocalFile } from "../../services/plugin-host/open-local-file.js";
 const scope = z.strictObject({
   projectId: z.string().min(1).max(256),
@@ -186,6 +187,9 @@ export function pluginModelAppRoutes(ports: {
             ),
             permissive: false,
             injectedOpenAiCompat: false,
+            viewOriginLabel: viewOriginLabelForConfig(
+              source.manager.getServerConfig(record.owner.owner.serverId),
+            ),
           },
         });
       } finally {
