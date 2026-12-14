@@ -5,6 +5,7 @@ import {
   callEvalSkillBackend,
   evalSkillUnavailable,
   fetchEvalSkillManifest,
+  isEvalSkillShareable,
   resolveEvalSkillOrigin,
   withEvalSkillOrigin,
 } from "./server-skill-origin.js";
@@ -34,8 +35,7 @@ export async function listSharedEvalSkills(
         cursor === undefined ? undefined : { cursor },
         { cacheMode: "bypass" },
       );
-      if (page.cacheScope !== "public" || !page.ttlMs || page.ttlMs < 0)
-        return { skills: [] };
+      if (!isEvalSkillShareable(page)) return { skills: [] };
       for (const entry of page.skills) {
         entries.set(entry.uri, entries.has(entry.uri) ? null : entry);
       }

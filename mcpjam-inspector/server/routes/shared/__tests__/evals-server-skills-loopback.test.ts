@@ -70,7 +70,10 @@ it("freezes Latest from the live server, not its existing capture", async () => 
       },
     ],
     listCacheScope: "public",
+    listTtlMs: 0,
     getCacheScope: "public",
+    getTtlMs: 0,
+    readTtlMs: 0,
     readCacheScope: (uri) =>
       privateRead && uri === FILE ? "private" : "public",
   });
@@ -276,7 +279,7 @@ it("freezes Latest from the live server, not its existing capture", async () => 
     });
     const launch = () =>
       prepareEvalRun(manager, {
-        suiteServerSkills: true,
+        sharedSkillBearer: "test-bearer",
         suiteId: "suite-1",
         suiteRerun: true,
         projectId: "project-1",

@@ -697,7 +697,7 @@ export type RunEvalsRequest = z.infer<typeof RunEvalsRequestSchema>;
 type RunEvalsWithManagerRequest = Omit<RunEvalsRequest, "convexAuthToken"> & {
   /** A scheduled run's job token renews while it runs (`run-bearer.ts`). */
   convexAuthToken: RunBearer;
-  suiteServerSkills?: boolean;
+  sharedSkillBearer?: string;
   evalAccounts?: {
     plan: EvalAccountPlan;
     requested?: EvalAccountSelection[];
@@ -2772,7 +2772,7 @@ export async function prepareEvalRun(
         ? resolvedEnvironment
         : await resolveEnvironmentForLaunch(convexClient, {
             serverSource: EVAL_LAUNCH_SERVER_SOURCE,
-            suiteServerSkills: request.suiteServerSkills,
+            suiteServerSkills: Boolean(request.sharedSkillBearer),
             runtimeVenue: requestedVenue,
             ...(environmentLocalHarness ? { runnerCapabilities: localHarnessCapabilities([environmentLocalHarness]) } : {}),
             ...(provenance.source === "github_check" ? { serversReplaced: true } : {}),
@@ -2909,16 +2909,16 @@ export async function prepareEvalRun(
     : null;
   const lazyPreflight = environmentLaunch?.evalServerSkills &&
     evalSkillPreflight.parse(environmentLaunch.evalServerSkills);
-  const refreshLatest = request.suiteServerSkills && !replayedFromRunId && !skillsOverride && !preflightRefusal &&
+  const refreshLatest = !replayedFromRunId && !skillsOverride && !preflightRefusal &&
     environmentLaunch && projectId && lazyPreflight?.latest.length;
-  const launchKey = idempotencyKey ?? (refreshLatest ? randomUUID() : undefined);
-  const alreadyStarted = refreshLatest && idempotencyKey && await keyedLaunchAlreadyStarted(
+  const launchKey = idempotencyKey ?? (request.sharedSkillBearer && refreshLatest ? randomUUID() : undefined);
+  const alreadyStarted = request.sharedSkillBearer && refreshLatest && idempotencyKey && await keyedLaunchAlreadyStarted(
     convexClient, "testSuites:findSuiteRunByIdempotencyKey",
     { idempotencyKey, suiteId: resolvedSuiteId },
   );
-  const observationId = refreshLatest && environmentLaunch && launchKey && !alreadyStarted
+  const observationId = request.sharedSkillBearer && refreshLatest && environmentLaunch && launchKey && !alreadyStarted
     ? await observeLatestEvalSkills({
-        bearer: convexAuthToken, manager: clientManager, projectId,
+        bearer: request.sharedSkillBearer, manager: clientManager, projectId,
         suiteId: resolvedSuiteId, environmentId: environmentLaunch.environmentRef.environmentId,
         environmentRevision: environmentLaunch.environmentRef.revision,
         launchKey, latest: lazyPreflight.latest,
@@ -2978,7 +2978,7 @@ export async function prepareEvalRun(
     ...provenance,
     idempotencyKey: launchKey,
     ...(observationId ? { evalServerSkillObservationId: observationId } : {}),
-    suiteServerSkills: request.suiteServerSkills,
+    suiteServerSkills: Boolean(request.sharedSkillBearer),
     ...(sourceHash ? { sourceHash } : {}),
     skillsOverride,
     ...(toolDescriptionOverride ? { toolDescriptionOverride } : {}),
@@ -3372,7 +3372,7 @@ export async function prepareEvalRun(
         throw evalSkillUnavailable("The run did not freeze its shared server skills. Retry after the backend is updated.");
       }
       assertLazyEvalSkillsSupported(lazyPins,
-        request.suiteServerSkills === true && Boolean(projectId) && harnessRuntimeVenue === "hosted" &&
+        Boolean(request.sharedSkillBearer && projectId) && harnessRuntimeVenue === "hosted" &&
         !harnessOfHostConfig(suiteHostConfig) && !githubCheckEnvironmentLaunch,
       );
 
@@ -3408,9 +3408,9 @@ export async function prepareEvalRun(
         : serverNames;
       const built = await buildPinnedSkillSource({
         pins: runSkillSnapshot.pinnedSkills,
-        ...(projectId && lazyPins.length ? { evalServerSkills: {
+        ...(projectId && request.sharedSkillBearer && lazyPins.length ? { evalServerSkills: {
           pins: lazyPins,
-          access: { runId, projectId, bearer: convexAuthToken },
+          access: { runId, projectId, bearer: request.sharedSkillBearer },
         } } : {}),
         // Straight from `configSnapshot.environmentPluginVersions` — the run's
         // own record. NOT re-resolved to the plugin's active version, which is

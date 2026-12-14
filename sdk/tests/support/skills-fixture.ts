@@ -118,6 +118,8 @@ export interface SkillsFixtureOptions {
   supportedVersions?: string[];
   /** SEP-2549 attributes emitted on `skills/list`. */
   listTtlMs?: number;
+  getTtlMs?: number;
+  readTtlMs?: number;
   listCacheScope?: string;
   getCacheScope?: string;
   readCacheScope?: (uri: string) => string;
@@ -377,7 +379,7 @@ export async function startSkillsFixture(
     return {
       resultType: "complete",
       skill: entryOf(skill),
-      ttlMs: LIST_RESULT_TTL_MS,
+      ttlMs: options.getTtlMs ?? LIST_RESULT_TTL_MS,
       cacheScope: options.getCacheScope ?? LIST_RESULT_CACHE_SCOPE,
     };
   }
@@ -391,7 +393,7 @@ export async function startSkillsFixture(
     // in the 2026 codec, `resources/read` included; omitting them makes the
     // client's decoder reject the response before any skills logic is reached.
     const cacheable = {
-      ttlMs: LIST_RESULT_TTL_MS,
+      ttlMs: options.readTtlMs ?? LIST_RESULT_TTL_MS,
       cacheScope: options.readCacheScope?.(uri) ?? LIST_RESULT_CACHE_SCOPE,
     };
 

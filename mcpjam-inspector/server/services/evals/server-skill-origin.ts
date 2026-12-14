@@ -4,7 +4,12 @@ import {
   withSkillsExtensionCapability,
 } from "@mcpjam/sdk";
 import { z } from "zod";
-import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
+import type { Context } from "hono";
+import {
+  assertBearerToken,
+  ErrorCode,
+  WebRouteError,
+} from "../../routes/web/errors.js";
 import { hostedMcpBaseFetch } from "../../utils/hosted-mcp-base-fetch.js";
 import {
   getManagerConnections,
@@ -23,6 +28,12 @@ import {
 
 export function evalSkillUnavailable(message: string) {
   return new WebRouteError(409, ErrorCode.VALIDATION_ERROR, message);
+}
+
+export function evalSkillSessionBearer(c: Context): string | undefined {
+  return c.get("authMethod") === "authkit_jwt"
+    ? assertBearerToken(c)
+    : undefined;
 }
 
 export async function callEvalSkillBackend<T>(
@@ -116,15 +127,22 @@ export async function resolveEvalSkillOrigin(
   return origin;
 }
 
-export function assertEvalSkillShareable(value: {
+export function isEvalSkillShareable(value: {
   cacheScope?: unknown;
   ttlMs?: unknown;
 }) {
-  if (
-    value.cacheScope !== "public" ||
-    typeof value.ttlMs !== "number" ||
-    value.ttlMs <= 0
-  ) {
+  return (
+    value.cacheScope === "public" &&
+    typeof value.ttlMs === "number" &&
+    Number.isInteger(value.ttlMs) &&
+    value.ttlMs >= 0
+  );
+}
+
+export function assertEvalSkillShareable(
+  value: Parameters<typeof isEvalSkillShareable>[0],
+) {
+  if (!isEvalSkillShareable(value)) {
     throw evalSkillUnavailable(
       "The server did not mark this skill response as public and storable.",
     );
