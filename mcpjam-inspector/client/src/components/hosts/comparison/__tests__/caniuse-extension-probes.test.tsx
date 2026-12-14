@@ -164,7 +164,7 @@ describe("support derivations with probe results", () => {
       "No tasks/cancel.",
     ]);
     expect(getCapabilityCaveats(TASKS, configs[1])).toEqual([
-      "Behind a flag: needs Developer mode turned on.",
+      "This feature needs Developer mode turned on.",
     ]);
   });
 

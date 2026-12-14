@@ -132,8 +132,8 @@ export function extensionProbeNotes(
   if (!result) return [];
   if (result.level === "beta") {
     const flag = result.betaFlag
-      ? `Behind a flag: needs ${result.betaFlag} turned on.`
-      : "Behind a flag: needs a vendor flag turned on.";
+      ? `This feature needs ${result.betaFlag} turned on.`
+      : "This feature needs a vendor flag turned on.";
     return [flag, ...result.deviations];
   }
   if (result.level === "partial") return [...result.deviations];
