@@ -210,7 +210,9 @@ describe("MCPTasksConformanceTest against the extension fixture", () => {
   });
 
   it("passes the rest of the suite against a conformant fixture", async () => {
-    const fixture = await serve();
+    // A conformant server opens the task's listen stream: the acknowledgment
+    // with the task id, and no progress or log on it.
+    const fixture = await serve({ taskListenStream: {} });
     const result = await runAgainst(fixture);
 
     const verdicts = Object.fromEntries(
@@ -226,22 +228,20 @@ describe("MCPTasksConformanceTest against the extension fixture", () => {
       // Promoted to scored in `mcp-tasks@2026-10-31.1`.
       "tasks-ttl-integer-shape": "passed",
       "tasks-update-ack-shape": "skipped",
-      // The rest of the scenario depth added by the conformance-gap program.
-      // These are outside the `mcp-tasks` profile's scored set, so they report
-      // these verdicts without moving the number.
+      // The rest of the scenario depth added by the conformance-gap program,
+      // scored since `mcp-tasks@2026-11-01.2`.
       "tasks-invalid-task-id-rejected": "passed",
       "tasks-status-payload-shape": "passed",
       "tasks-cancel-ack-shape": "passed",
       "tasks-undeclared-capability-names-requirements": "passed",
-      // Unscored by `mcp-tasks`: they report these verdicts without moving
-      // the number.
+      // Scored since `mcp-tasks@2026-12-13.1`.
       "tasks-created-task-readable": "passed",
       "tasks-get-status-valid": "passed",
       "tasks-input-request-key-not-reused": "skipped",
       "tasks-input-request-key-one-request": "skipped",
       "tasks-input-request-keys-unique": "skipped",
       "tasks-input-requests-complete": "skipped",
-      "tasks-listen-no-progress-or-log": "skipped",
+      "tasks-listen-no-progress-or-log": "passed",
       "tasks-partial-update-keeps-unanswered": "skipped",
     });
     // Green DESPITE the scored skip, because it is `not-applicable` (this
@@ -249,16 +249,7 @@ describe("MCPTasksConformanceTest against the extension fixture", () => {
     expect(result.passed).toBe(true);
     expect(result.profile).toMatchObject({
       profileId: "mcp-tasks",
-      pendingCheckIds: [
-        "tasks-created-task-readable",
-        "tasks-get-status-valid",
-        "tasks-input-request-key-not-reused",
-        "tasks-input-request-key-one-request",
-        "tasks-input-request-keys-unique",
-        "tasks-input-requests-complete",
-        "tasks-listen-no-progress-or-log",
-        "tasks-partial-update-keeps-unanswered",
-      ],
+      pendingCheckIds: [],
     });
   });
 
@@ -378,10 +369,9 @@ describe("MCPTasksConformanceTest against the extension fixture", () => {
     expect(guidance).toContain("execution.taskSupport");
     expect(guidance).toContain("2026-07-28");
     expect(guidance).toContain(TASK_TOOL_NAME);
-    // The SUMMARY counts the 11 unrun checks `mcp-tasks` scores, and names
-    // the 8 it does not as pending.
-    expect(result.summary).toContain("11 could not run");
-    expect(result.summary).toContain("8 pending");
+    // The SUMMARY counts all 19 unrun checks: `mcp-tasks` scores every one.
+    expect(result.summary).toContain("19 could not run");
+    expect(result.summary).not.toContain("pending");
     // The tally counts every check, `tasks-created-task-readable` included.
     expect(result.categorySummary.creation.couldNotRun).toBe(3);
     expect(result.discovery.createdTaskId).toBeUndefined();

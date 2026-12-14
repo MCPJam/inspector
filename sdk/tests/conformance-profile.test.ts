@@ -70,7 +70,7 @@ describe("conformance profile manifest", () => {
     expect(unknown).toEqual([]);
   });
 
-  it("scores exactly the 67 checks of v2026-12-10.1", () => {
+  it("scores exactly the 84 checks of v2026-12-13.1", () => {
     // v2026-12-03.1 promotes the S005 logging capability declaration check;
     // v2026-12-03.2 the S007 declared list answered check; v2026-12-04.1 the
     // S041 known result types check; v2026-12-04.2 the embedded prompt
@@ -95,8 +95,9 @@ describe("conformance profile manifest", () => {
     // v2026-12-08.5 the S048 missing MCP-Protocol-Version header check.
     // v2026-12-09.1 the S128 missing Mcp-Name header error code check.
     // v2026-12-10.1 the S124 mismatched Mcp-Param header check.
-    expect(PROFILE.version).toBe("2026-12-10.1");
-    expect(PROFILE.scored).toHaveLength(67);
+    // v2026-12-13.1 every shipped check, the 17 left pending before included.
+    expect(PROFILE.version).toBe("2026-12-13.1");
+    expect(PROFILE.scored).toHaveLength(84);
     expect(PROFILE.scored).toContain("modern-param-header-mismatch-rejected");
     expect(PROFILE.scored).toContain("modern-param-header-mismatch");
     expect(PROFILE.scored).toContain("modern-param-header-base64-decoded");
@@ -138,27 +139,11 @@ describe("conformance profile manifest", () => {
     expect(MCP_CHECK_IDS).not.toContain("server-accepts-multiple-post-streams");
   });
 
-  it("states exactly which shipped checks it leaves unscored", () => {
-    // New checks stay pending until a deliberate profile version promotes them.
-    expect([...unscoredCheckIds(PROFILE)].sort()).toEqual([
-      "completions-capability-declared",
-      "late-cancellation-tolerated",
-      "messages-utf8-encoded",
-      "meta-key-prefix-label-chars",
-      "modern-missing-client-capabilities-rejected",
-      "modern-missing-envelope-status-400",
-      "modern-missing-meta-rejected",
-      "modern-missing-name-header-status",
-      "modern-missing-protocol-version-rejected",
-      "modern-no-requests-on-listen-stream",
-      "modern-no-server-requests-on-stream",
-      "modern-param-header-not-expected-when-absent",
-      "modern-server-requests-use-mrtr",
-      "notification-refusal-http-error",
-      "progress-only-while-in-progress",
-      "progress-token-from-active-request",
-      "protocol-version-header-invalid-rejected",
-    ]);
+  it("scores every shipped check", () => {
+    // No check runs unscored. A new check joins the manifest in a new profile
+    // version, as every check since v2026-12-03.1 has.
+    expect([...unscoredCheckIds(PROFILE)]).toEqual([]);
+    expect([...PROFILE.scored].sort()).toEqual([...MCP_CHECK_IDS].sort());
   });
 
   it("has no duplicate entries", () => {
@@ -192,9 +177,9 @@ describe("conformance profile manifest", () => {
 
 describe("the mcp-tasks profile", () => {
   const TASKS = conformanceProfile("mcp-tasks");
-  // Shipped Tasks checks this profile does not score: they stay pending until
-  // a profile version promotes them.
-  const PENDING_TASKS_CHECKS: string[] = [
+  // The eight checks v2026-12-13.1 promoted: every earlier version left them
+  // pending.
+  const PROMOTED_IN_2026_12_13: string[] = [
     "tasks-created-task-readable",
     "tasks-get-status-valid",
     "tasks-input-request-key-not-reused",
@@ -222,8 +207,8 @@ describe("the mcp-tasks profile", () => {
     expect(TASKS.scored.filter((id) => !inventory.has(id))).toEqual([]);
   });
 
-  it("states exactly which shipped tasks checks it leaves unscored", () => {
-    expect([...unscoredCheckIds(TASKS)].sort()).toEqual(PENDING_TASKS_CHECKS);
+  it("scores every shipped tasks check", () => {
+    expect([...unscoredCheckIds(TASKS)]).toEqual([]);
   });
 
   it("scores the integer TTL check from v2026-10-31.1", () => {
@@ -237,23 +222,31 @@ describe("the mcp-tasks profile", () => {
     expect(TASKS.scored).toContain("tasks-update-ack-shape");
   });
 
-  it("scores every other shipped tasks check from v2026-11-01.2", () => {
-    // Each of the last four states a MUST: -32602 for an unknown id on
-    // tasks/get, the per-status payload, the empty cancel ack, and
-    // data.requiredCapabilities on -32021.
-    expect([...TASKS.scored].sort()).toEqual(
-      MCP_TASKS_CHECK_IDS.filter(
-        (id) => !PENDING_TASKS_CHECKS.includes(id),
-      ).sort(),
+  it("scores the last four gap-program checks from v2026-11-01.2", () => {
+    // Each states a MUST: -32602 for an unknown id on tasks/get, the
+    // per-status payload, the empty cancel ack, and data.requiredCapabilities
+    // on -32021.
+    expect(TASKS.scored).toEqual(
+      expect.arrayContaining([
+        "tasks-invalid-task-id-rejected",
+        "tasks-status-payload-shape",
+        "tasks-cancel-ack-shape",
+        "tasks-undeclared-capability-names-requirements",
+      ]),
     );
   });
 
-  it("bumps to v2026-11-26.1 and scores 12 checks without the two client checks", () => {
+  it("scores the eight pending checks and every other shipped check from v2026-12-13.1", () => {
+    expect(TASKS.scored).toEqual(expect.arrayContaining(PROMOTED_IN_2026_12_13));
+    expect([...TASKS.scored].sort()).toEqual([...MCP_TASKS_CHECK_IDS].sort());
+  });
+
+  it("is v2026-12-13.1 and scores 20 checks without the two client checks", () => {
     // v2026-11-02.1 scored tasks-wire-resolvable and tasks-declaration-hygiene.
     // Both graded MCPJam's own client and are gone from the suite, so they are
     // gone from the manifest too; their rules are client tests in CI.
-    expect(TASKS.version).toBe("2026-11-26.1");
-    expect(TASKS.scored).toHaveLength(12);
+    expect(TASKS.version).toBe("2026-12-13.1");
+    expect(TASKS.scored).toHaveLength(20);
     expect(TASKS.scored).not.toContain("tasks-wire-resolvable");
     expect(TASKS.scored).not.toContain("tasks-declaration-hygiene");
   });

@@ -5,9 +5,9 @@
  * advice its settings pick, and the tool inputs those checks call (each Tasks
  * check's own tool included), at the protocol version the run resolves to.
  * `settings: "none"` opts out and runs every check with no tool inputs. Both
- * leave out the Tasks update check (see `withoutTaskAnswersCheck`). The log
- * level advice's own tool is kept only in a browser, so it has no hosted
- * equivalent and is not part of a hosted run.
+ * leave out the Tasks update check (see `withoutTaskAnswersCheck`). Each
+ * check's own tool is saved too, so a hosted run calls the same tool for each
+ * check, the log level advice's included.
  */
 import type { ConvexHttpClient } from "convex/browser";
 import type { HttpServerConfig, McpProtocolVersion } from "@mcpjam/sdk";

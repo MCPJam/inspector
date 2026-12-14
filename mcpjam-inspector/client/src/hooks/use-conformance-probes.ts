@@ -50,10 +50,12 @@ export {
   PARAM_HEADER_MISMATCH_REJECTED_CHECK,
   PROBE_CHECKS,
   PROBE_KEYS,
+  OWN_INPUT_PROBES,
   SERVER_REQUESTS_CHECK,
   STREAM_NOTIFICATIONS_CHECK,
   TASK_ANSWERS_CHECK,
-  logLevelOverrideApplies,
+  checkToolProbe,
+  pickCheckTool,
   probeInputStatus,
   promptSelectionInputStatus,
   probeKeyFor,
@@ -74,15 +76,12 @@ export type {
 
 const STORAGE_PREFIX = "mcpjam.conformance.probes.v1:";
 
-function isProbe(
-  value: unknown,
-  allowEmptyTool = false,
-): value is ConformanceProbe {
+function isProbe(value: unknown): value is ConformanceProbe {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const probe = value as { toolName?: unknown; arguments?: unknown };
   return (
     typeof probe.toolName === "string" &&
-    (allowEmptyTool || probe.toolName.trim() !== "") &&
+    probe.toolName.trim() !== "" &&
     (probe.arguments === undefined ||
       (typeof probe.arguments === "object" &&
         probe.arguments !== null &&
@@ -126,16 +125,14 @@ export function readStoredProbes(serverName: string): ConformanceProbes {
     const tasksOverrides: NonNullable<ConformanceProbes["tasksOverrides"]> = {};
     if (isRecord(parsed.tasksOverrides))
       for (const [id, value] of Object.entries(parsed.tasksOverrides)) {
-        if (isTasksToolCheck(id) && isProbe(value, true))
+        if (isTasksToolCheck(id) && isProbe(value))
           tasksOverrides[id] = withOwnExtras(value, "tasksProbe");
       }
-    const logLevelOverride = isProbe(parsed.logLevelOverride, true)
+    // A blank pick from an older build means no tool of its own.
+    const logLevelOverride = isProbe(parsed.logLevelOverride)
       ? withOwnExtras(parsed.logLevelOverride, "logProbe")
       : undefined;
-    const loggingCapabilityProbe = isProbe(
-      parsed.loggingCapabilityProbe,
-      true,
-    )
+    const loggingCapabilityProbe = isProbe(parsed.loggingCapabilityProbe)
       ? withOwnExtras(parsed.loggingCapabilityProbe, "loggingCapabilityProbe")
       : undefined;
     return {
