@@ -170,13 +170,11 @@ export function creditRefusalError(
   likelyCauses: string[] = [],
 ): NormalizedError {
   return {
-    ...describeAsSlug("provider/mcpjam_limit_monthly", oneLine),
-    slug: "eval/credits_refused",
+    ...describeAsSlug("eval/credits_refused", oneLine),
     title,
     oneLine,
     likelyCauses,
     nextSteps: [],
-    severity: "warning",
   };
 }
 

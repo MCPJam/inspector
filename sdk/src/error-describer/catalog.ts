@@ -140,6 +140,7 @@ const ERROR_ORIGINS: Record<string, ErrorOrigin> = {
   "provider/mcpjam_limit_daily": "user_config",
   "provider/mcpjam_limit_monthly": "user_config",
   "provider/mcpjam_limit_insufficient": "user_config",
+  "eval/credits_refused": "user_config",
   // MCPJam retired the model the request names. Nothing failed: the backend
   // refused before any provider work, and choosing a current model is the fix.
   "provider/model_retired": "user_config",
@@ -948,6 +949,20 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Try a cheaper model or a shorter conversation.",
       "On Free, upgrade for a larger monthly allowance and access to top-ups. On eligible paid plans, buy shared credits to continue testing.",
       ORG_KEYS_CREDIT_GUIDANCE,
+    ],
+    "out-of-mcpjam-credits",
+    "warning",
+  ),
+  "eval/credits_refused": entry(
+    "eval/credits_refused",
+    "Not enough credits to start this run",
+    "Your organization's MCPJam credits couldn't cover this eval run.",
+    [
+      "Eval runs use MCPJam credits for the platform fee, even with your own API key.",
+    ],
+    [
+      "On eligible paid plans, buy credits or turn on auto-reload, then run it again.",
+      "On Free, upgrade to a paid plan, then run it again.",
     ],
     "out-of-mcpjam-credits",
     "warning",
