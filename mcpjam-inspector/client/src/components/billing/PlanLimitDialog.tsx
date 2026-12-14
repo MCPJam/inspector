@@ -45,6 +45,7 @@ interface UpgradeReturn {
   origin: UpgradeOrigin;
   /** The buyer, carried so the flow can re-read its own ticket. */
   userId: string;
+  fromPlan: string;
 }
 
 /**
@@ -103,7 +104,7 @@ function UpgradeReturnFlow({
     if (
       settledRef.current ||
       isLoadingBilling ||
-      billingStatus?.plan !== "free"
+      billingStatus?.plan !== upgradeReturn.fromPlan
     ) {
       return;
     }
@@ -112,13 +113,13 @@ function UpgradeReturnFlow({
       setSettlementGraceElapsed(true);
     }, UPGRADE_RETURN_SETTLEMENT_GRACE_MS);
     return () => window.clearTimeout(timeoutId);
-  }, [billingStatus?.plan, isLoadingBilling]);
+  }, [billingStatus?.plan, isLoadingBilling, upgradeReturn.fromPlan]);
 
   useEffect(() => {
     if (settledRef.current) return;
     if (isLoadingBilling || !billingStatus) return;
 
-    const upgraded = billingStatus.plan !== "free";
+    const upgraded = billingStatus.plan !== upgradeReturn.fromPlan;
     if (!upgraded && !settlementGraceElapsed) return;
     // A webhook slower than the grace window is still a real purchase. Report
     // the wait once, then keep watching: the plan flip that lands late still
@@ -220,6 +221,7 @@ function UpgradeReturnFlowBoundary() {
             organizationId: ticket.organizationId,
             origin: ticket.origin,
             userId: ticket.userId,
+            fromPlan: ticket.fromPlan,
           }
         : null,
     );
@@ -416,7 +418,7 @@ function PlanLimitWall() {
 
   const handleUpgrade = useCallback(async () => {
     const result = await upgrade.start();
-    if (result?.shouldDismiss) close();
+    if (result.shouldDismiss) close();
   }, [close, upgrade]);
 
   if (
@@ -501,7 +503,6 @@ function PlanLimitWall() {
       monthlySupported={upgrade.monthlySupported}
       priceUnit={upgrade.priceUnit}
       teamName={upgrade.teamName}
-      isStarting={upgrade.isStarting}
       isLoadingPrices={upgrade.isLoadingPrices}
       onUpgrade={() => void handleUpgrade()}
       onRequestEnterprise={handleRequestEnterprise}

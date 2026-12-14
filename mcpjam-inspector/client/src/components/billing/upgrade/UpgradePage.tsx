@@ -4,7 +4,7 @@ import { useAuth } from "@workos-inc/authkit-react";
 import { Button } from "@mcpjam/design-system/button";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
 import { useAppRouteContext } from "@/lib/app-route-context";
-import { buildOrganizationPath } from "@/lib/app-navigation";
+import { captureAppSignInReturnPath } from "@/lib/app-signin-return-path";
 import {
   useOrganizationBilling,
   type BillingInterval,
@@ -16,6 +16,8 @@ import { useOrganizationQueries } from "@/hooks/useOrganizations";
 import {
   clearUpgradeReturnTicket,
   readUpgradeReturnTicket,
+  saveUpgradeReturnTicket,
+  type UpgradeOrgState,
   type UpgradeReturnTicket,
 } from "./upgrade-storage";
 import {
@@ -27,8 +29,16 @@ import {
   NewSubscriptionCheckout,
   type StripeTotals,
 } from "./NewSubscriptionCheckout";
+import { PaidPlanChange } from "./PaidPlanChange";
 import { canCheckoutPlanEntry } from "@/lib/pricing-catalog";
-import { buildUpgradeSearch, readUpgradeParams } from "./upgrade-params";
+import {
+  buildUpgradeSearch,
+  carryUpgradeContext,
+  defaultUpgradeInterval,
+  isInstantUpgrade,
+  readReturnTo,
+  readUpgradeParams,
+} from "./upgrade-params";
 import { useUpgradeTracker } from "./upgrade-analytics";
 import { TrackImpression } from "./TrackImpression";
 import { buildUpgradeBenefits, upgradeBase } from "./upgrade-benefits";
@@ -58,6 +68,20 @@ function LoadingColumn() {
   );
 }
 
+/**
+ * How the org paid: `embedded` on this page's card form, `redirect` through a
+ * bank or wallet redirect back here, `stripe_portal` on Stripe's confirm page
+ * for a paid org, `already_completed` when another tab or visit finished it.
+ */
+function paymentPath(
+  ticket: UpgradeReturnTicket | null,
+  paidHere: boolean,
+): string {
+  if (paidHere) return "embedded";
+  if (ticket?.fromState === "paid") return "stripe_portal";
+  return ticket?.session ? "redirect" : "already_completed";
+}
+
 export function UpgradePage() {
   const [search, setSearch] = useSearchParams();
   const navigate = useNavigate();
@@ -75,53 +99,90 @@ export function UpgradePage() {
   );
   const isMember =
     !organizationId || isLoadingOrganizations || organization !== undefined;
-  const { user } = useAuth();
+  const { user, signIn, isLoading: isWorkOsLoading } = useAuth();
   const userId = user?.id ?? null;
-  // `done=1` only counts when this tab started the payment for this org/plan.
+  // A return marker only counts when this tab started the payment for this
+  // org/plan. A card paid in place keeps its form up, busy, until it switches.
+  const [paidHere, setPaidHere] = useState(false);
   // Read once the signed-in user is known; undefined until this tab replaces it.
   const [ticketOverride, setTicket] = useState<
     UpgradeReturnTicket | null | undefined
   >(undefined);
-  const storedTicket = useMemo(() => {
-    const stored = returned && userId ? readUpgradeReturnTicket(userId) : null;
-    return stored &&
-      stored.organizationId === organizationId &&
-      stored.tier === tier
-      ? stored
+  const storedTicket = useMemo(
+    () => (returned && userId ? readUpgradeReturnTicket(userId) : null),
+    [returned, userId],
+  );
+  const held = ticketOverride === undefined ? storedTicket : ticketOverride;
+  const ticket =
+    held && held.organizationId === organizationId && held.tier === tier
+      ? held
       : null;
-  }, [organizationId, returned, tier, userId]);
-  const ticket = ticketOverride === undefined ? storedTicket : ticketOverride;
   const [totals, setTotals] = useState<StripeTotals | null>(null);
-  const [paying, setPaying] = useState(false);
-  // A card paid in place keeps its form up, busy, until the plan switches.
-  const [paidHere, setPaidHere] = useState(false);
   // After a redirect, the checkout reads Stripe's session before showing a form.
   const [redirectOutcome, setRedirectOutcome] = useState<
     "checking" | "complete" | "retry"
   >("checking");
 
   const entry = planCatalog?.plans[tier];
-  const available = (["annual", "monthly"] as const).filter((candidate) =>
-    canCheckoutPlanEntry(entry, tier, candidate),
+  const paidFrom =
+    billingStatus?.source === "subscription"
+      ? {
+          plan: billingStatus.plan,
+          interval: billingStatus.billingInterval ?? null,
+        }
+      : null;
+  // A paying org is only offered what it can buy now, plus what it has.
+  const available = (["annual", "monthly"] as const).filter(
+    (candidate) =>
+      canCheckoutPlanEntry(entry, tier, candidate) &&
+      (!paidFrom ||
+        isInstantUpgrade(paidFrom, tier, candidate) ||
+        (paidFrom.plan === tier && paidFrom.interval === candidate)),
   );
-  const interval: BillingInterval = available.includes(params.interval)
-    ? params.interval
-    : (available[0] ?? params.interval);
-  const isPaid =
-    billingStatus?.source === "subscription" ||
-    billingStatus?.source === "trial";
-  const orgState = !billingStatus ? "unknown" : isPaid ? "paid" : "free";
+  const [paying, setPaying] = useState(false);
+  const requested = defaultUpgradeInterval(
+    params.interval,
+    paidFrom?.interval,
+  );
+  const interval: BillingInterval = available.includes(requested)
+    ? requested
+    : (available[0] ?? requested);
+  // A trial has no Stripe subscription yet, so it buys through first-time
+  // checkout like a Free org.
+  const isPaid = billingStatus?.source === "subscription";
+  const orgState: UpgradeOrgState | "unknown" = !billingStatus
+    ? "unknown"
+    : isPaid
+      ? "paid"
+      : billingStatus.source === "trial"
+        ? "trial"
+        : "free";
+  // Analytics compare orgs by where they started, so keep the first state.
+  const [startState, setStartState] = useState<{
+    organizationId: string | null;
+    orgState: typeof orgState;
+  } | null>(null);
+  if (billingStatus && startState?.organizationId !== organizationId)
+    setStartState({ organizationId, orgState });
   const track = useUpgradeTracker({
     organizationId,
     tier,
     interval,
-    orgState,
+    // A return from Stripe reloads the page, so the ticket keeps the start.
+    orgState:
+      ticket?.fromState ??
+      (startState && startState.organizationId === organizationId
+        ? startState.orgState
+        : orgState),
     source,
   });
+  const onTarget =
+    billingStatus?.plan === tier &&
+    (billingStatus.billingInterval ?? interval) === interval;
   const completed =
     ticket !== null &&
-    billingStatus?.plan === tier &&
-    billingStatus.plan !== ticket.fromPlan;
+    onTarget &&
+    (ticket.fromPlan !== tier || ticket.fromInterval !== interval);
 
   const completedRef = useRef(false);
 
@@ -132,23 +193,43 @@ export function UpgradePage() {
       const nextSearch = new URLSearchParams(
         buildUpgradeSearch({ tier, interval: next, source }),
       );
-      if (search.get("org")) nextSearch.set("org", search.get("org") ?? "");
-      setSearch(nextSearch, { replace: true });
+      setSearch(carryUpgradeContext(search, nextSearch), { replace: true });
     },
     [interval, search, setSearch, source, tier, track],
   );
+
+  const leaveForStripe = useCallback(
+    (taxed: boolean) => {
+      if (!organizationId || !billingStatus || !userId) return;
+      saveUpgradeReturnTicket({
+        userId,
+        organizationId,
+        tier,
+        fromPlan: billingStatus.plan,
+        fromInterval: billingStatus.billingInterval ?? null,
+        fromState: "paid",
+        taxed,
+      });
+    },
+    [billingStatus, organizationId, tier, userId],
+  );
+  const portalReturnUrl = `${window.location.origin}/upgrade?${carryUpgradeContext(
+    search,
+    new URLSearchParams(buildUpgradeSearch({ tier, interval, source })),
+  ).toString()}`;
 
   const currency = planCatalog?.currency ?? "usd";
   const price = entry?.prices[interval] ?? null;
   const period = interval === "annual" ? "year" : "month";
   const dueToday =
     totals?.total ?? (price != null ? formatMinorAmount(price, currency) : "");
+  const returnTo = readReturnTo(search) ?? "/";
   const base = planCatalog
     ? upgradeBase(planCatalog, tier, ticket?.fromPlan ?? billingStatus?.plan)
     : undefined;
   const benefits = entry ? buildUpgradeBenefits(entry, base) : [];
   const backToApp = (
-    <Button variant="outline" onClick={() => navigate("/")}>
+    <Button variant="outline" onClick={() => navigate(returnTo)}>
       Back to MCPJam
     </Button>
   );
@@ -197,12 +278,22 @@ export function UpgradePage() {
   );
 
   let payment: React.ReactNode;
-  if (!organizationId && !isAuthLoading && !isAuthenticated) {
+  // A hosted guest session is authenticated to Convex but has no user.
+  if (!isAuthLoading && !isWorkOsLoading && (!isAuthenticated || !user)) {
     payment = (
       <Notice
         title="Sign in to upgrade"
-        body="Sign in to MCPJam, then open this upgrade link again."
-        action={<Button onClick={() => navigate("/")}>Go to MCPJam</Button>}
+        body="Sign in to MCPJam to continue. You'll come back to this page."
+        action={
+          <Button
+            onClick={() => {
+              captureAppSignInReturnPath();
+              void signIn();
+            }}
+          >
+            Sign in
+          </Button>
+        }
       />
     );
   } else if (!isMember) {
@@ -240,23 +331,31 @@ export function UpgradePage() {
         organizationName={organization?.name}
         items={benefits}
         receipt={
-          ticket?.paid && price != null
+          ticket && price != null
             ? {
                 plan: `${entry.displayName}, 1 ${period}`,
                 price: formatMinorAmount(price, currency),
-                paid: ticket.paid.total,
-                tax: ticket.paid.tax,
-                renews: `Renews at ${formatMinorAmount(price, currency)} per ${period}${(ticket.paid.taxMinor ?? 0) > 0 ? " plus tax" : ""}. Manage it anytime in Billing.`,
+                paid: ticket.paid?.total,
+                tax: ticket.paid?.tax ?? null,
+                renews: `Renews at ${formatMinorAmount(price, currency)} per ${period}${(ticket.paid?.taxMinor ?? 0) > 0 || ticket.taxed ? " plus tax" : ""}. Manage it anytime in Billing.`,
               }
             : undefined
         }
-        onContinue={() => navigate("/")}
+        onContinue={() => navigate(returnTo)}
       >
         <TrackImpression
           onShow={() => {
+            // StrictMode remounts refs; report each completed upgrade once.
+            if (completedRef.current) return;
             completedRef.current = true;
+            // Kept in state so later renders stay on the success view.
+            setTicket(ticket);
             if (userId) clearUpgradeReturnTicket(userId);
-            track("upgrade_completed");
+            track("upgrade_completed", {
+              from_plan: ticket?.fromPlan ?? "unknown",
+              from_interval: ticket?.fromInterval ?? "none",
+              payment_path: paymentPath(ticket, paidHere),
+            });
           }}
         />
       </UpgradeSuccess>
@@ -264,8 +363,9 @@ export function UpgradePage() {
   } else if (
     ticket &&
     !paidHere &&
-    redirectOutcome === "complete" &&
-    !isPaid
+    // A ticket from first-time checkout stops waiting once the org is paid,
+    // even on another tier; a portal ticket waits for its plan.
+    (isPaid ? ticket.fromState === "paid" : redirectOutcome === "complete")
   ) {
     payment = <ProcessingPayment action={backToApp} />;
   } else if (billingStatus.staffPlan) {
@@ -284,20 +384,38 @@ export function UpgradePage() {
         action={backToApp}
       />
     );
-  } else if (isPaid) {
+  } else if (isPaid && onTarget) {
     payment = (
       <Notice
-        title="Change your plan from Plans"
-        body="Your organization already has a paid plan. Plan changes for paid plans happen on the Plans page."
-        action={
-          <Button
-            onClick={() =>
-              navigate(buildOrganizationPath(organizationId, "plans"))
-            }
-          >
-            Open Plans
-          </Button>
+        title={`You're already on ${entry.displayName}`}
+        body={
+          available.length > 1
+            ? "Switch to annual billing above, or go back to MCPJam."
+            : "There's nothing to change here. Go back to MCPJam to keep working."
         }
+        action={backToApp}
+      />
+    );
+  } else if (paidFrom && !isInstantUpgrade(paidFrom, tier, interval)) {
+    payment = (
+      <Notice
+        title="Change this plan from Billing"
+        body="Moving to a lower plan or to monthly billing starts at your next renewal. Schedule it from Billing."
+        action={backToApp}
+      />
+    );
+  } else if (isPaid) {
+    payment = (
+      <PaidPlanChange
+        key={`${tier}:${interval}`}
+        organizationId={organizationId}
+        tier={tier}
+        interval={interval}
+        track={track}
+        returnUrl={portalReturnUrl}
+        onTotals={setTotals}
+        onLeave={leaveForStripe}
+        onBusyChange={setPaying}
       />
     );
   } else if (entry.billingModel === "per_seat") {
@@ -313,6 +431,7 @@ export function UpgradePage() {
   } else {
     const resumed = ticket !== null && !paidHere;
     const fromPlan = billingStatus.plan;
+    const fromState = billingStatus.source === "trial" ? "trial" : "free";
     payment = (
       <NewSubscriptionCheckout
         key={`${tier}:${interval}`}
@@ -331,6 +450,7 @@ export function UpgradePage() {
           setTicket(null);
         }}
         currentPlan={fromPlan}
+        currentState={fromState}
         track={track}
         onTotals={setTotals}
         onBusyChange={setPaying}
@@ -340,7 +460,14 @@ export function UpgradePage() {
         }}
         onAlreadyPaid={() => {
           setRedirectOutcome("complete");
-          setTicket({ userId, organizationId, tier, fromPlan });
+          setTicket({
+            userId,
+            organizationId,
+            tier,
+            fromPlan,
+            fromInterval: billingStatus.billingInterval ?? null,
+            fromState,
+          });
         }}
       />
     );
