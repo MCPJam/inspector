@@ -199,6 +199,11 @@ import {
   installRegistryDirectoryServerOperation,
   installRegistryServerOperation,
   uninstallRegistryServerOperation,
+  createReportOperation,
+  getReportOperation,
+  listReportsOperation,
+  continueReportOperation,
+  exportReportOperation,
   type PlatformApiClient,
   type PlatformOperation,
 } from "@mcpjam/sdk/platform";
@@ -410,6 +415,13 @@ const WORKSPACE_OPERATIONS: ReadonlyArray<PlatformOperation<any, unknown>> = [
   installRegistryDirectoryServerOperation,
   installRegistryServerOperation,
   uninstallRegistryServerOperation,
+  // Evaluation reports (beta). Starting one and answering its checkpoints
+  // change state, so chat asks before each; the reads never ask.
+  createReportOperation,
+  getReportOperation,
+  listReportsOperation,
+  continueReportOperation,
+  exportReportOperation,
 ];
 
 /**

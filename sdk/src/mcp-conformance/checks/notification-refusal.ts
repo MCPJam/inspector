@@ -21,9 +21,9 @@ import { isRequestTimeoutError } from "../../conformance-timeout.js";
 import { legacyInitialize } from "../legacy-handshake.js";
 import {
   answeredInFrontOfServer,
+  carriesJsonRpcError,
   DEFAULT_LEGACY_PROTOCOL_VERSION,
   inFrontOfServerMessage,
-  jsonRpcMessages,
   modernEnvelope,
   modernHeaders,
   modernRequestBody,
@@ -60,13 +60,6 @@ export const NOTIFICATION_REFUSAL_REQUEST_ID = 3701;
  */
 const IN_FRONT_STATUSES = new Set([401, 407, 429, 502, 503, 504]);
 
-/** A JSON-RPC message that refuses: it has an `error` object. */
-function isJsonRpcError(message: unknown): boolean {
-  if (message === null || typeof message !== "object") return false;
-  const error = (message as Record<string, unknown>).error;
-  return error !== null && typeof error === "object";
-}
-
 /** Grade the server's answer to one notification POST. */
 export function gradeNotificationAnswer(
   response: RawHttpResult,
@@ -75,8 +68,9 @@ export function gradeNotificationAnswer(
 ): MCPCheckResult {
   const meta = NOTIFICATION_REFUSAL_METADATA;
   const { status } = response;
-  const messages = jsonRpcMessages(response);
-  const refusedInBody = messages.some(isJsonRpcError);
+  // The same test Notification POST Accepted uses, so one answer is graded
+  // by one of the two checks, never both.
+  const refusedInBody = carriesJsonRpcError(response);
   const details = { status, notification };
 
   if (status === 401) {
@@ -88,7 +82,7 @@ export function gradeNotificationAnswer(
     );
   }
   if (status >= 400 && status < 600) {
-    if (IN_FRONT_STATUSES.has(status) && messages.length === 0) {
+    if (IN_FRONT_STATUSES.has(status) && answeredInFrontOfServer(response)) {
       return couldNotRunResult(
         meta,
         inFrontOfServerMessage(`The ${notification} notification`, response),

@@ -331,16 +331,28 @@ describe("a refresh still running when the call stopped", () => {
   ])(
     "records its count and time so far, without `failed`, when %s",
     async (_, runsOn) => {
+      const stop = new AbortController();
+      let finishRefresh!: () => void;
+      const pendingRefresh = new Promise<void>((resolve) => {
+        finishRefresh = resolve;
+      });
       const { server, onUnauthorized } = await connectExpired({
-        onUnauthorized: (mint) => freshToken(mint, 400),
+        onUnauthorized: (mint) =>
+          vi.fn<UnauthorizedRefreshHandler>(async () => {
+            // Measure time spent refreshing, independent of how long the 401 took.
+            setTimeout(() => stop.abort(), 100);
+            await pendingRefresh;
+            return { accessToken: mint() };
+          }),
       });
       const tools = await manager!.getToolsForAiSdk(
         "fx",
         runsOn ? { toolCallCancellation: { legacy: false, modern: false } } : {}
       );
-      const stop = new AbortController();
-      setTimeout(() => stop.abort(), 100);
-      const out = await call("get_my_orders", { signal: stop.signal, tools });
+      const out = await call("get_my_orders", {
+        signal: stop.signal,
+        tools,
+      }).finally(finishRefresh);
       expect(out.error).toBeDefined();
       expect(out.summary.authRefresh).toEqual({
         count: 1,

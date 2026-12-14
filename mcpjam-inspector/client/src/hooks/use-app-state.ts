@@ -570,8 +570,8 @@ export function useAppState({
   // page reload. We pluck `mcpProfile` out and pass it down to
   // useServerState so resolver-path connects can pin clientInfo and
   // supportedProtocolVersions. `skip` when the active project isn't
-  // a real Convex project (guest local-mode fallback) — those flows
-  // don't have an mcpProfile, so SDK defaults apply.
+  // a real Convex project (for example, before guest setup completes). Those
+  // flows don't have an mcpProfile, so SDK defaults apply.
   const activeSharedProjectId =
     projectState.effectiveProjects[projectState.effectiveActiveProjectId]
       ?.sharedProjectId;
@@ -619,7 +619,6 @@ export function useAppState({
     oauthProjectIds,
     isAuthLoading: isAuthLoading || isWorkOsLoading,
     isLoadingProjects: projectState.isLoadingProjects,
-    useLocalFallback: projectState.useLocalFallback,
     activeOrganizationId,
     restoreActiveOrganizationId: setActiveOrganizationId,
     effectiveProjects: projectState.effectiveProjects,
@@ -636,7 +635,6 @@ export function useAppState({
     effectiveProjects,
     setConvexActiveProjectId,
     clearConvexActiveProjectSelection,
-    useLocalFallback,
     remoteProjects,
     isLoadingRemoteProjects,
     effectiveActiveProjectId,
@@ -675,7 +673,7 @@ export function useAppState({
   // guest handoffs, org switches, and project switches that happen without a
   // direct logout click.
   useEffect(() => {
-    if (!isAuthenticated || useLocalFallback) {
+    if (!isAuthenticated) {
       if (previousRuntimeScopeRef.current) {
         disconnectRuntimeServersForScopeReset(
           appState.servers,
@@ -736,7 +734,6 @@ export function useAppState({
     isAuthenticated,
     isLoadingOrganizations,
     projectState.isLoadingProjects,
-    useLocalFallback,
   ]);
 
   const handleSwitchProject = useCallback(
@@ -772,7 +769,7 @@ export function useAppState({
         }
       }
 
-      if (isAuthenticated && !useLocalFallback) {
+      if (isAuthenticated) {
         setConvexActiveProjectId(projectId);
       } else {
         dispatch({ type: "SWITCH_PROJECT", projectId });
@@ -787,7 +784,6 @@ export function useAppState({
       handleDisconnect,
       logger,
       isAuthenticated,
-      useLocalFallback,
       dispatch,
       setConvexActiveProjectId,
     ],
@@ -822,7 +818,7 @@ export function useAppState({
         }
       }
 
-      if (isAuthenticated && !useLocalFallback) {
+      if (isAuthenticated) {
         setConvexActiveProjectId(targetProjectId);
       } else {
         dispatch({ type: "SWITCH_PROJECT", projectId: targetProjectId });
@@ -834,7 +830,6 @@ export function useAppState({
       appState.servers,
       handleDisconnect,
       isAuthenticated,
-      useLocalFallback,
       dispatch,
       setConvexActiveProjectId,
     ],
@@ -894,8 +889,7 @@ export function useAppState({
     [appState, dispatch],
   );
 
-  const isCloudSyncActive =
-    isAuthenticated && !useLocalFallback && remoteProjects !== undefined;
+  const isCloudSyncActive = isAuthenticated && remoteProjects !== undefined;
   const selectedRuntimeServer =
     appState.selectedServer !== "none"
       ? appState.servers[appState.selectedServer]
