@@ -1,6 +1,10 @@
 import { useState } from "react";
 import { toast } from "@/lib/toast";
-import { useOrganizationBillingStatus } from "@/hooks/useOrganizationBilling";
+import {
+  useOrganizationBillingStatus,
+  type BillingInterval,
+  type OrganizationPlan,
+} from "@/hooks/useOrganizationBilling";
 import { UPGRADE_RETURN_PARAM } from "@/hooks/use-upgrade-checkout";
 
 /**
@@ -24,11 +28,13 @@ const PLAN_CHECKOUT_TOAST_ID = "plan-checkout-return";
  * marker so a reload says nothing, post the pending message, and return the
  * organization to confirm. Returns `null` for no checkout, and for one started
  * at a limit wall, whose `upgrade=return` marker `UpgradeReturnFlow` owns and
- * confirms once billing shows it. Safe to call twice: the second call finds
- * the marker gone.
+ * confirms once billing shows it. Outside an organization's pages there is no
+ * organization to confirm, so the marker is left for the page that landed
+ * (`/upgrade` reads it as its own return). Safe to call twice: the second call
+ * finds the marker gone.
  */
 function takePlanCheckoutReturn(organizationId: string | null): string | null {
-  if (typeof window === "undefined") return null;
+  if (typeof window === "undefined" || !organizationId) return null;
   const params = new URLSearchParams(window.location.search);
   if (params.get(PLAN_CHECKOUT_RETURN_PARAM) !== "success") return null;
   params.delete(PLAN_CHECKOUT_RETURN_PARAM);
@@ -46,14 +52,21 @@ function takePlanCheckoutReturn(organizationId: string | null): string | null {
   return organizationId;
 }
 
+/** The plan and interval billing showed when the checkout returned. */
+type BillingAtReturn = {
+  plan: OrganizationPlan;
+  billingInterval: BillingInterval | null;
+};
+
 /**
  * After a completed plan checkout, tell the person to go back to their agent:
  * a credit refusal sends them here with an upgrade link, and the agent waits to
  * be told to continue rather than retrying on its own. Stripe can redirect
- * before its webhook changes the plan, so the confirmation waits for the
- * organization's billing to show a paid plan, and a pending message stands in
- * until then. Mounted once at the app root, because the checkout returns to
- * whichever page started it.
+ * before its webhook changes the plan, and a paid organization's plan change
+ * returns with the same marker, so the confirmation waits for billing to show a
+ * plan or interval other than the one it showed at the return. A pending
+ * message stands in until then. Mounted once at the app root, because the
+ * checkout returns to whichever page started it.
  */
 export function usePlanCheckoutReturn(organizationId: string | null): void {
   // Taken during the first render: the limit wall strips its own
@@ -63,13 +76,25 @@ export function usePlanCheckoutReturn(organizationId: string | null): void {
   const [pendingOrgId, setPendingOrgId] = useState(() =>
     takePlanCheckoutReturn(organizationId),
   );
+  const [atReturn, setAtReturn] = useState<BillingAtReturn | null>(null);
   const billingStatus = useOrganizationBillingStatus(pendingOrgId);
   // Adjusted during render: clearing the pin ends the check on this pass, and
   // the fixed toast id makes a repeated call update the same toast.
-  if (pendingOrgId && billingStatus && billingStatus.plan !== "free") {
-    setPendingOrgId(null);
-    toast.success(PLAN_CHECKOUT_SUCCESS_MESSAGE, {
-      id: PLAN_CHECKOUT_TOAST_ID,
-    });
+  if (pendingOrgId && billingStatus) {
+    const current: BillingAtReturn = {
+      plan: billingStatus.plan,
+      billingInterval: billingStatus.billingInterval ?? null,
+    };
+    if (!atReturn) {
+      setAtReturn(current);
+    } else if (
+      current.plan !== atReturn.plan ||
+      current.billingInterval !== atReturn.billingInterval
+    ) {
+      setPendingOrgId(null);
+      toast.success(PLAN_CHECKOUT_SUCCESS_MESSAGE, {
+        id: PLAN_CHECKOUT_TOAST_ID,
+      });
+    }
   }
 }
