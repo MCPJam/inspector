@@ -899,7 +899,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
     "None of this model's providers offers zero data retention and no training on your prompts, which this request requires. Choose a model from another provider.",
     [
       "This model isn't available as a hosted model. Choose a model from another provider, or use your own key in Playground chat.",
-      "Your organization's model data policy requires zero data retention or no training.",
+      "Your organization's model data policy requires zero data retention or no training, so this model can't be used. Choose a model that meets the policy.",
     ],
     [
       "Choose a model from another provider in the model picker, then run again.",
