@@ -692,12 +692,12 @@ This model has been retired and is no longer available on MCPJam. Retrying won't
 
 `provider/no_zdr_endpoint`
 
-None of this model's providers offers zero data retention and no training on your prompts, which this request requires. Choose another model. Retrying won't help.
+None of this model's providers offers zero data retention and no training on your prompts, which this request requires. Choose a model from another provider. Retrying won't help.
 
 The error's details carry the backend's reason, which ends "…the required zero-retention / no-training policy." It names the Gateway or OpenRouter, depending on where the request was refused.
 
 **Likely causes**
-- MCPJam runs hosted models only with zero data retention and no training. Choose a different model or add your own provider key.
+- MCPJam runs hosted models only with zero data retention and no training. Choose a model from another provider, or use your own key in Playground chat.
 - Your organization's model data policy requires zero data retention or no training.
 
 If your organization has no model data policy, the rule is MCPJam's.
@@ -705,7 +705,7 @@ If your organization has no model data policy, the rule is MCPJam's.
 **Next steps**
 - Choose a model from another provider in the model picker, then run again.
 - On an eval or suite, change its saved model, then run again.
-- In Playground chat, add your own key for a provider other than OpenRouter under **Settings → LLM Providers**. A key for a provider other than OpenRouter runs the model even under your organization's data policy; an OpenRouter key does not.
+- In Playground chat, add your own key for a provider other than OpenRouter under **Settings → LLM Providers**. With a key for a provider other than OpenRouter, your organization's own terms with that provider apply; an OpenRouter key is still held to the policy.
 - Ask an organization admin which models your organization's data policy allows.
 
 ### Provider quota

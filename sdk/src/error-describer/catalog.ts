@@ -896,9 +896,9 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
   "provider/no_zdr_endpoint": entry(
     "provider/no_zdr_endpoint",
     "No zero data retention provider for this model",
-    "None of this model's providers offers zero data retention and no training on your prompts, which this request requires. Choose another model.",
+    "None of this model's providers offers zero data retention and no training on your prompts, which this request requires. Choose a model from another provider.",
     [
-      "MCPJam runs hosted models only with zero data retention and no training. Choose a different model or add your own provider key.",
+      "MCPJam runs hosted models only with zero data retention and no training. Choose a model from another provider, or use your own key in Playground chat.",
       "Your organization's model data policy requires zero data retention or no training.",
     ],
     [
