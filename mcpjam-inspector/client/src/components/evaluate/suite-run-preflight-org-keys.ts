@@ -137,6 +137,10 @@ export type PreflightJudge =
  * sentence as the judge picker's unset trigger and the backend's refusal.
  */
 export { CHOOSE_ORG_JUDGE_MODEL };
+export const ORG_PROVIDER_SETUP_REQUIRED = "Set up an AI provider to run this suite";
+/** Blocks launch with recovery shown directly in the run model picker. */
+export const ORG_MODEL_PICKER_BLOCKED = Symbol("organization model picker blocked");
+export type OrgConfigProblem = string | typeof ORG_MODEL_PICKER_BLOCKED;
 
 /**
  * Whether a connection matching `predicate` is usable under the policy:
@@ -350,15 +354,22 @@ function azureDeploymentProblem(
  * gets no deployment problem, since adding a deployment wouldn't let it run.
  * No problems while the config is unknown.
  */
+type OrgPickerAvailability = {
+  noOrgModels?: boolean;
+  modelPickerCanReplace?: boolean;
+  judgePickerCanReplace?: boolean;
+};
+
 export function orgConfigProblemsOf(
   orgConfig: PreflightOrgConfig | undefined,
   models: readonly PreflightModel[],
   judge?: PreflightJudge,
-): string[] {
+  availability?: OrgPickerAvailability,
+): OrgConfigProblem[] {
   if (!orgConfig) return [];
   const policy = orgRequiresOwnKeys(orgConfig);
   const problems = new Set(
-    policy ? orgKeyProblemsOf(orgConfig, models, judge) : [],
+    policy ? orgKeyProblemsOf(orgConfig, models, judge, availability) : [],
   );
   for (const model of models) {
     if (policy && orgKeyProblemsOf(orgConfig, [model]).length > 0) continue;
@@ -388,8 +399,14 @@ export function orgKeyProblemsOf(
   orgConfig: PreflightOrgConfig,
   models: readonly PreflightModel[],
   judge?: PreflightJudge,
-): string[] {
-  const problems = new Set<string>();
+  {
+    noOrgModels,
+    modelPickerCanReplace = false,
+    judgePickerCanReplace = modelPickerCanReplace,
+  }: OrgPickerAvailability = {},
+): OrgConfigProblem[] {
+  const problems = new Set<OrgConfigProblem>();
+  const emulatedModelProblems = new Set<string>();
   for (const model of models) {
     // A Claude web client, or a claude.ai model, runs on a claude.ai account,
     // never on an organization's key: the same rule the Playground reads.
@@ -423,10 +440,25 @@ export function orgKeyProblemsOf(
     const problem =
       orgKeyHarnessProblem(orgConfig, model, model.model) ??
       orgKeyModelProblem(orgConfig, model, model.model);
-    if (problem) problems.add(problem);
+    if (problem) {
+      problems.add(modelPickerCanReplace && !model.harness ? ORG_MODEL_PICKER_BLOCKED : problem);
+      if (!model.harness) emulatedModelProblems.add(problem);
+    }
   }
   const judgeProblem = judge ? orgKeyJudgeProblem(orgConfig, judge) : null;
-  if (judgeProblem) problems.add(judgeProblem);
+  // An emulated target and its judge have the same first step when the
+  // pickers have no organization models. Harnesses can need a specific key.
+  if (noOrgModels && emulatedModelProblems.size) {
+    for (const problem of emulatedModelProblems) problems.delete(problem);
+    problems.add(ORG_PROVIDER_SETUP_REQUIRED);
+    if (judgeProblem && !judgePickerCanReplace) return [...problems];
+  }
+  if (judgeProblem) {
+    if (judgePickerCanReplace) problems.add(CHOOSE_ORG_JUDGE_MODEL);
+    else if (noOrgModels && judgeProblem === CHOOSE_ORG_JUDGE_MODEL) {
+      problems.add(ORG_PROVIDER_SETUP_REQUIRED);
+    } else problems.add(judgeProblem);
+  }
   return [...problems];
 }
 

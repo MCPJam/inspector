@@ -15,7 +15,6 @@ interface UpgradeIntervalPickerProps {
   monthlySupported: boolean;
   teamName: string;
   priceUnit?: string;
-  isStarting: boolean;
   /** Catalog still in flight: the cards have no prices yet, so checkout must
    * not be reachable. */
   isLoadingPrices?: boolean;
@@ -45,7 +44,6 @@ export function UpgradeIntervalPicker({
   monthlySupported,
   teamName,
   priceUnit = "per seat/month",
-  isStarting,
   isLoadingPrices = false,
   onUpgrade,
   className,
@@ -101,7 +99,7 @@ export function UpgradeIntervalPicker({
               type="button"
               role="radio"
               aria-checked={isSelected}
-              disabled={isStarting || isLoadingPrices}
+              disabled={isLoadingPrices}
               onClick={() => onIntervalChange(option.interval)}
               data-testid={`upgrade-interval-${option.interval}`}
               className={cn(
@@ -142,14 +140,10 @@ export function UpgradeIntervalPicker({
         type="button"
         className="w-full"
         onClick={onUpgrade}
-        disabled={isStarting || isWaitingForPrice}
+        disabled={isWaitingForPrice}
         data-testid="upgrade-plan-cta"
       >
-        {isWaitingForPrice
-          ? "Loading prices…"
-          : isStarting
-          ? "Redirecting…"
-          : `Upgrade to ${teamName}`}
+        {isWaitingForPrice ? "Loading prices…" : `Upgrade to ${teamName}`}
       </Button>
     </div>
   );

@@ -72,7 +72,9 @@ export type RealUiFailure =
         /** Another turn is running on this connector. */
         | "turn_running"
         /** The backend no longer knows the run's connector. */
-        | "connector_not_found";
+        | "connector_not_found"
+        /** `web-clients-enabled` is off for whoever sent the turn. */
+        | "not_enabled";
       step: RealUiStep;
       message: string;
     };

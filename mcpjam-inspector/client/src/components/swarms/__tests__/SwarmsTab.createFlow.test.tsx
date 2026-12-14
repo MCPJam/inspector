@@ -22,6 +22,7 @@ import type { LaunchRecordView } from "@/shared/swarm-launch";
 import { WebApiError } from "@/lib/apis/web/base";
 
 vi.mock("@/hooks/use-host-harness-targets", () => ({
+  useHostDetails: () => ({}),
   useHostHarnessTargets: () => ({}),
   useHostHarnessLoader: () => async () => null,
 }));

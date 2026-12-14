@@ -14,13 +14,15 @@ import { fetchRelayGrant } from "./tunnel-grants";
 import { LOCAL_SERVER_ADDR } from "../config";
 
 /**
- * Shared ensure flow for both scopes: existing tunnel → return as-is;
+ * Shared ensure flow for every scope: existing tunnel → return as-is;
  * otherwise mint a Convex relay grant for the scope and open the relay socket.
+ * `onEnded` hears when the relay later ends the new tunnel for good.
  */
-async function ensureScopedTunnel(
+export async function ensureScopedTunnel(
   serverId: string,
   scope: TunnelScope | undefined,
   authHeader?: string,
+  options: { onEnded?: (code: number) => void } = {},
 ): Promise<string> {
   return withTunnelLock(scope ? `${scope} ${serverId}` : serverId, async () => {
     const existing = tunnelManager.getServerTunnelUrl(serverId, scope);
@@ -36,6 +38,7 @@ async function ensureScopedTunnel(
         connectToken: grant.connectToken,
         publicUrl: grant.url,
         secretVersion: grant.secretVersion,
+        ...(options.onEnded ? { onEnded: options.onEnded } : {}),
       },
       scope,
     );

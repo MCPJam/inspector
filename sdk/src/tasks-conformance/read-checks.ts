@@ -1,3 +1,5 @@
+import { runInputRequestsCompleteCheck } from "./input-requests-complete.js";
+import { missingAnswerMessage } from "./input-request-keys.js";
 import { TASKS_READINESS_CATALOG } from "../conformance-catalog.js";
 
 import {
@@ -31,6 +33,7 @@ import {
 } from "./task-result-payload.js";
 import type { TaskCheckContext } from "./check-context.js";
 import { needsSetupDetails } from "../conformance-input.js";
+import { runGetStatusValidCheck } from "./get-status-valid.js";
 
 const TASK_ANSWERS_REJECTED_MESSAGE =
   "The server rejected your input answers, so there was nothing to check. Fix the answers in setup, then run again.";
@@ -124,8 +127,61 @@ export async function runReadChecks(context: TaskCheckContext) {
         : undefined;
     const graded: { status?: unknown; result?: unknown; error?: unknown } | undefined =
       rawTerminal ?? finalTask;
+    // The answer the server rejected, which stopped the poll.
+    const rejected =
+      context.rejectedInputLeg ??
+      (inputLeg?.outcome === "update-rejected" ? inputLeg : undefined);
+    // Keys the task waits on that no answer went to and setup has none for.
+    // The run stops at once on them, so no time limit was reached either.
+    const configured = operations.config.inputResponses ?? {};
+    const waitingOn =
+      wire === "extension" &&
+      finalTask?.status === "input_required" &&
+      isRecord(finalTask.inputRequests)
+        ? Object.keys(finalTask.inputRequests).filter(
+            (key) =>
+              !(context.answeredInputKeys ?? []).includes(key) &&
+              !Object.hasOwn(configured, key)
+          )
+        : [];
     if (!finalTask || !graded || !createdTaskId) {
       checks.push(noTask("tasks-inline-result"));
+    } else if (
+      !TERMINAL_STATUSES.has(String(graded.status)) &&
+      rejected &&
+      context.pollError === undefined
+    ) {
+      // A rejected answer stops the run at once, so no time limit was reached.
+      // Answers that cannot satisfy what the task asked for are the caller's
+      // setup to fix; a rejection of answers that fit is the server's.
+      checks.push(
+        rejected.answersProblem
+          ? couldNotRun("tasks-inline-result", TASK_ANSWERS_REJECTED_MESSAGE, {
+              requested: rejected.requested,
+              answered: rejected.answered,
+              answersProblem: rejected.answersProblem,
+              ...needsSetupDetails("tasksProbe", TASK_ANSWERS_REJECTED_MESSAGE),
+            })
+          : couldNotRun(
+              "tasks-inline-result",
+              `tasks/update was rejected (${rejected.code ?? "no code"}: ${
+                rejected.message ?? "no message"
+              }), so the task stayed waiting for input and never reached a terminal status; check the configured inputResponses`,
+              { requested: rejected.requested, answered: rejected.answered }
+            )
+      );
+    } else if (
+      !TERMINAL_STATUSES.has(String(graded.status)) &&
+      waitingOn.length > 0 &&
+      context.pollError === undefined
+    ) {
+      const message = missingAnswerMessage(waitingOn);
+      checks.push(
+        couldNotRun("tasks-inline-result", message, {
+          requested: waitingOn,
+          ...needsSetupDetails("tasksProbe", message),
+        })
+      );
     } else if (!TERMINAL_STATUSES.has(String(graded.status))) {
       checks.push(
         couldNotRun(
@@ -134,6 +190,8 @@ export async function runReadChecks(context: TaskCheckContext) {
             ? `reading task ${createdTaskId} failed before it reached a terminal status (last status: ${String(
                 finalTask.status
               )}): ${errorMessage(context.pollError)}`
+            : context.changedInputKeys
+            ? `The server put a new request under keys this run already answered: ${JSON.stringify(context.changedInputKeys)}. This run does not answer a key twice, so the task stayed waiting for input and never reached a terminal status.`
             : context.repeatedInputKeys
             ? `The server kept requesting keys this run already answered: ${JSON.stringify(context.repeatedInputKeys)}. The task was still waiting for input at the polling deadline.`
             : `task did not reach a terminal status within ${
@@ -292,6 +350,13 @@ export async function runReadChecks(context: TaskCheckContext) {
       // `noTask` already draws that distinction (and reports the
       // no-probe-tool case the way resolution decided).
       checks.push(noTask("tasks-update-ack-shape"));
+    } else if (
+      !inputRequiredTask &&
+      (!finalTask || context.pollError !== undefined)
+    ) {
+      // A read that failed or never worked is not a task that never asked:
+      // the run never got to an update, and `noTask` says the poll failed.
+      checks.push(noTask("tasks-update-ack-shape"));
     } else if (!inputRequiredTask) {
       // A task that completes without ever asking for anything is the
       // normal case, and there is genuinely no update to grade — so
@@ -376,6 +441,8 @@ export async function runReadChecks(context: TaskCheckContext) {
       );
     }
   }
+
+  await runGetStatusValidCheck(context);
 
   if (selected.has("tasks-status-payload-shape")) {
     const stepStartedAt = Date.now();
@@ -492,6 +559,8 @@ export async function runReadChecks(context: TaskCheckContext) {
       );
     }
   }
+
+  await runInputRequestsCompleteCheck(context);
 
   if (selected.has("tasks-ttl-integer-shape")) {
     const stepStartedAt = Date.now();

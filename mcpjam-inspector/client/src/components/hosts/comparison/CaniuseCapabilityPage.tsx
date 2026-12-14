@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 import { ArrowUpRight, ChevronDown, ChevronRight, FlaskConical } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { bundledHostCompatCatalog } from "@mcpjam/sdk/host-compat";
@@ -11,11 +11,11 @@ import { buildCaniuseCapabilitySnapshot } from "@/lib/webmcp/review-surface-snap
 import { buildPresetCompareEntries } from "./host-compare-presets";
 import {
   buildCaniuseCapabilityPath,
-  CANIUSE_TASKS,
+  CANIUSE_EXTENSIONS,
   caniuseFieldHasPresetData,
+  caniuseFieldsWithData,
   getCaniuseCapabilityBySlug,
   getCaniuseCapabilityForField,
-  publicCaniuseFieldsWithData,
   sortCaniusePresetHosts,
   type CaniuseCapability,
 } from "./caniuse-capability-catalog";
@@ -29,6 +29,8 @@ import {
 import { CaniuseSite } from "./CaniuseSite";
 import { ClientMap, capabilityResultLabel } from "./CaniuseClientMap";
 import { CaniuseShareDialog } from "./CaniuseShareDialog";
+import { ExtensionProbeRunList } from "./caniuse-extension-cell";
+import { extensionFieldId } from "./caniuse-extension-probes";
 
 const GROUPS = [
   "Base protocol",
@@ -40,20 +42,25 @@ const GROUPS = [
 ];
 const EXTENSIONS = [
   "capabilities.uiExtension",
-  "mcpTasks",
-  "capabilities.skillsExtension",
-  "eventsDeliveryModes",
+  extensionFieldId("tasks"),
+  extensionFieldId("skills"),
+  extensionFieldId("events"),
+  extensionFieldId("client-credentials"),
 ];
+const EVENTS_PROPOSAL =
+  "https://github.com/modelcontextprotocol/experimental-ext-triggers-events/blob/28ec35e905daa241f019981e2836b4a02f1c0368/docs/design-sketch-proposal.md";
+const SKILLS_SPEC =
+  "https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2640";
 const SOURCES: Record<string, string> = {
-  eventsDeliveryModes:
-    "https://github.com/modelcontextprotocol/experimental-ext-triggers-events/blob/28ec35e905daa241f019981e2836b4a02f1c0368/docs/design-sketch-proposal.md",
-  mcpTasks:
+  [extensionFieldId("events")]: EVENTS_PROPOSAL,
+  [extensionFieldId("tasks")]:
     "https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2663",
   "capabilities.uiExtension":
     "https://modelcontextprotocol.io/extensions/apps/overview",
-  "capabilities.skillsExtension":
-    "https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2640",
+  [extensionFieldId("skills")]: SKILLS_SPEC,
 };
+const PROPOSALS = new Set([extensionFieldId("events")]);
+const EXTENSION_IDS = new Set(CANIUSE_EXTENSIONS.map(({ field }) => field.id));
 
 function groupCapability({ field }: CaniuseCapability) {
   if (EXTENSIONS.includes(field.id)) return "Extensions";
@@ -91,16 +98,15 @@ export function CaniuseCapabilityPage({
     [hosts, subjects],
   );
   const capabilities = useMemo(() => {
-    const entries = publicCaniuseFieldsWithData(subjects).flatMap((field) => {
+    return caniuseFieldsWithData(subjects).flatMap((field) => {
       const capability = getCaniuseCapabilityForField(field);
       return capability ? [capability] : [];
     });
-    return [...entries, CANIUSE_TASKS];
   }, [subjects]);
   const resolved = getCaniuseCapabilityBySlug(capabilitySlug);
   const capability =
     resolved &&
-    (resolved === CANIUSE_TASKS ||
+    (EXTENSION_IDS.has(resolved.field.id) ||
       caniuseFieldHasPresetData(resolved.field, subjects))
       ? resolved
       : null;
@@ -175,6 +181,14 @@ export function CaniuseCapabilityPage({
         }))
         .filter(({ entries }) => entries.length > 0)
     : groups;
+
+  // An old link to a row a probe row replaced (`/capabilities/event-delivery`)
+  // lands on that probe row, under the probe row's own address.
+  if (capability && capabilitySlug && capability.slug !== capabilitySlug) {
+    return (
+      <Navigate to={buildCaniuseCapabilityPath(capability.slug)} replace />
+    );
+  }
 
   return (
     <CaniuseSite current="capabilities">
@@ -271,7 +285,7 @@ export function CaniuseCapabilityPage({
                         target="_blank"
                         rel="noreferrer"
                       >
-                        {capability.field.id === "eventsDeliveryModes"
+                        {PROPOSALS.has(capability.field.id)
                           ? "Read proposal"
                           : "Read specification"}{" "}
                         <ArrowUpRight className="size-3" />
@@ -384,6 +398,23 @@ export function CaniuseCapabilityPage({
                 )}
                 <ClientMap coverage={coverage} />
               </section>
+              {EXTENSION_IDS.has(capability.field.id) && (
+                <section
+                  className="mt-6"
+                  aria-labelledby="caniuse-runs-heading"
+                >
+                  <h2
+                    id="caniuse-runs-heading"
+                    className="mb-3 text-xl font-bold tracking-tight"
+                  >
+                    Probe runs
+                  </h2>
+                  <ExtensionProbeRunList
+                    coverage={coverage}
+                    fieldId={capability.field.id}
+                  />
+                </section>
+              )}
             </>
           ) : (
             <p className="mt-3 text-sm text-muted-foreground">
