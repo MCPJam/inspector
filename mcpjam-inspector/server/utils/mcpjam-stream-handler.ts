@@ -4418,6 +4418,7 @@ async function processOneStep(ctx: StepContext): Promise<{
       failAbs,
       {
         modelId,
+        toolRenames: openStep.toolRenames,
         messageStartIndex:
           stepMessageEndIndex != null
             ? traceTurn.promptMessageStartIndex
@@ -5158,6 +5159,7 @@ async function processOneStep(ctx: StepContext): Promise<{
           messageStartIndex: stepMessageStartIndex,
           messageEndIndex: stepMessageEndIndex,
           pushAggregateSpan: false,
+          toolRenames: harnessSpanMeta.toolRenames,
           cost: harnessSpanMeta.cost,
         },
       );

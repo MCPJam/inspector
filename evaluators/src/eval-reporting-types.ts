@@ -136,6 +136,7 @@ export type EvalTraceSpanInput = {
   toolRenames?: Array<{
     originalName: string;
     modelName: string;
+    registeredName?: string;
     reasons?: string[];
   }>;
   // MCP server-contract metadata (tool spans). JSON-RPC error code from a

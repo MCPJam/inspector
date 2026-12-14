@@ -826,12 +826,11 @@ export function pushBackendStepLlmFailureSpans(
   // Model-call counts, llm token totals and cost rollups read llm spans only,
   // so that call keeps one, as on the success path. Totals never read the
   // step span, so its tokens are not counted twice, and it never carries cost.
-  if (
-    meta?.cost ||
+  const hasModelSpan = meta?.cost ||
     typeof meta?.inputTokens === "number" ||
     typeof meta?.outputTokens === "number" ||
-    typeof meta?.totalTokens === "number"
-  ) {
+    typeof meta?.totalTokens === "number";
+  if (meta && hasModelSpan) {
     const llmSpan: EvalTraceSpan = {
       id: `${stepParentId}-llm`,
       parentId: stepParentId,
@@ -854,6 +853,8 @@ export function pushBackendStepLlmFailureSpans(
     promptIndex,
     stepIndex,
     status: "error",
+    // Preserve request evidence without counting a rejected request as a model response.
+    ...(!hasModelSpan && meta?.toolRenames ? { toolRenames: meta.toolRenames } : {}),
     ...createOffsetInterval(runStartedAt, llmPhaseStartAbs, failAbs),
   });
 }

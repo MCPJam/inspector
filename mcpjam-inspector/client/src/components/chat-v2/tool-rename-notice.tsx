@@ -34,7 +34,10 @@ function explanation(reasons: string[] = []) {
 function RenameDescription({ pair }: { pair: Rename }) {
   return (
     <>
-      <code>{pair.originalName}</code> to <code>{pair.modelName}</code>{" "}
+      <code title={pair.registeredName ? `MCP tool: ${pair.originalName}` : undefined}>
+        {pair.registeredName ?? pair.originalName}
+      </code>{" "}
+      to <code>{pair.modelName}</code>{" "}
       {explanation(pair.reasons)}
     </>
   );
@@ -45,7 +48,8 @@ function uniqueRenames(spans: unknown): Rename[] {
   const pairs = new Map<string, Rename>();
   if (!Array.isArray(spans)) return [];
   for (const span of spans) {
-    if (span?.category !== "llm" || !Array.isArray(span.toolRenames)) continue;
+    if (span?.category !== "llm" && span?.category !== "error") continue;
+    if (!Array.isArray(span.toolRenames)) continue;
     for (const pair of span.toolRenames) {
       if (
         typeof pair?.originalName !== "string" ||
@@ -65,6 +69,7 @@ function uniqueRenames(spans: unknown): Rename[] {
       pairs.set(key, {
         originalName,
         modelName,
+        registeredName: typeof pair.registeredName === "string" ? pair.registeredName : prior?.registeredName,
         reasons: [...new Set([...(prior?.reasons ?? []), ...reasons])],
       });
     }

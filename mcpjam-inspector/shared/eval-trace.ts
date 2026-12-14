@@ -74,6 +74,7 @@ export type EvalTraceSpan = {
   toolRenames?: Array<{
     originalName: string;
     modelName: string;
+    registeredName?: string;
     reasons?: string[];
   }>;
   // ── MCP error metadata (tool spans) ──
@@ -629,6 +630,7 @@ export const evalTraceSpanZ = z.object({
   toolRenames: z.array(z.object({
     originalName: z.string(),
     modelName: z.string(),
+    registeredName: z.string().optional(),
     reasons: z.array(z.string()).optional(),
   })).optional(),
   // MCP server-contract metadata (tool spans).

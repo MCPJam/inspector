@@ -141,7 +141,7 @@ export function publishedToolRenames(
   const { canonicalToAlias } = buildHostToolAliases(Object.keys(tools));
   const byWireName = new Map(renames.map((pair) => [pair.modelName, pair]));
   const published: NonNullable<EvalTraceSpan["toolRenames"]> = [];
-  for (const wireName of registry.keys()) {
+  for (const [wireName, identity] of registry) {
     const modelName = canonicalToAlias.get(wireName);
     if (!modelName) continue;
     const rename = byWireName.get(wireName);
@@ -150,7 +150,8 @@ export function publishedToolRenames(
       continue;
     }
     published.push({
-      originalName: rename?.originalName ?? wireName,
+      originalName: identity.toolName,
+      ...(!rename ? { registeredName: wireName } : {}),
       modelName,
       reasons: [...(rename?.reasons ?? []), `${harness}-prefix`],
     });

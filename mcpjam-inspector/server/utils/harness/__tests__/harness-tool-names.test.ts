@@ -35,7 +35,7 @@ describe("publishedToolRenames", () => {
       { serverId: "shop", toolName: "cart_add", baseName: wire },
     ]);
     expect(publishedToolRenames("codex", tools, plain.registry)).toEqual([
-      { originalName: wire, modelName: "shop__cart_add", reasons: ["codex-prefix"] },
+      { originalName: "cart_add", registeredName: wire, modelName: "shop__cart_add", reasons: ["codex-prefix"] },
     ]);
     expect(publishedToolRenames("codex", { ...tools, shop__cart_add: {} }, plain.registry)).toEqual([]);
     expect(publishedToolRenames("claude-code", tools, plain.registry)).toEqual([]);

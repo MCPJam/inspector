@@ -54,7 +54,8 @@ describe("ToolRenameNotice", () => {
 
   it("explains the Codex prefix rule without blaming the provider", () => {
     const pair = {
-      originalName: "mcp__shop__cart_add",
+      originalName: "cart_add",
+      registeredName: "mcp__shop__cart_add",
       modelName: "shop__cart_add",
       reasons: ["codex-prefix"],
     };
@@ -62,6 +63,11 @@ describe("ToolRenameNotice", () => {
     expect(screen.getByRole("status").textContent).toBe(
       "MCPJam renamed mcp__shop__cart_add to shop__cart_add because Codex adds its own MCP prefix.",
     );
+  });
+
+  it("shows recorded names on rejected requests with no model span", () => {
+    render(<ToolRenameNotice spans={[{ ...span, category: "error" }]} />);
+    expect(screen.getByText("cart.add")).toBeInTheDocument();
   });
 
   it("keeps a neutral fallback for saved mappings with no recorded reason", () => {
