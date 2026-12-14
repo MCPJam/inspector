@@ -289,10 +289,10 @@ export function RunResultsMatrix({
   const selectedIteration =
     selectedItems.find((item) => item._id === selectedIterationId) ?? null;
   const cellClass = cn(
-    "flex h-full w-full flex-col px-3 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+    "flex h-full w-full flex-col text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
     view === "results"
-      ? "min-h-16 justify-center py-4"
-      : "min-h-16 justify-center py-3",
+      ? "min-h-16 justify-center px-2 py-4"
+      : "min-h-16 justify-center p-3",
   );
   const cellBody = (items: EvalIteration[]) =>
     view === "results" ? (
