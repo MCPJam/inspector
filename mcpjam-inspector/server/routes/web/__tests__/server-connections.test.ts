@@ -708,6 +708,7 @@ describe("authorize", () => {
     state: "state-abc",
     clientId: "cid",
     clientSecret: "client-secret-value",
+    tokenEndpointAuthMethod: "client_secret_post",
     issuer: "https://auth.example.com",
     oauthResourceUrl: "https://target.example.com/mcp",
   };
@@ -754,6 +755,7 @@ describe("authorize", () => {
         continuationToken: "continuation-abc",
         codeVerifier: "verifier-secret",
         clientSecret: "client-secret-value",
+        tokenEndpointAuthMethod: "client_secret_post",
         state: "state-abc",
       })
     );
