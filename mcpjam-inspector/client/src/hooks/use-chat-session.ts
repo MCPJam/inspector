@@ -7043,6 +7043,7 @@ export function useChatSession(
         : null;
       skipNextForkDetectionRef.current = true;
       rewindRef.current = null;
+      for (const override of Object.values(overrides)) override.restoredChat = true;
       await queueSessionHydration({
         sessionId: session.chatSessionId,
         messages: uiMessages,
