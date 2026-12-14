@@ -73,6 +73,10 @@ export const COVERED: Readonly<Record<string, string>> = {
  * module → a one-line reason.
  */
 export const NOT_EXPOSED: Readonly<Record<string, string>> = {
+  "billing:createOrganizationCheckoutSession":
+    "A billing owner starts checkout in the app to review the price and confirm payment.",
+  "billing/planChange:previewOrganizationPlanChange":
+    "The upgrade page shows the billing owner a prorated invoice and saved card details before they confirm on Stripe.",
   "climbRounds:setDecision": "Only a member overrules a round.",
   "reviewFindings:decide": "Only a member decides which findings are real.",
   "reviewFindings:undo": "Only a member decides which findings are real.",
