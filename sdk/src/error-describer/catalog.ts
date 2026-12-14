@@ -898,12 +898,13 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
     "No zero data retention provider for this model",
     "None of this model's providers offers zero data retention and no training on your prompts, which this request requires. Choose another model.",
     [
-      "MCPJam runs the models it pays for only with zero data retention and no training.",
+      "MCPJam runs hosted models, the ones it pays for, only with zero data retention and no training.",
       "Your organization's model data policy requires zero data retention or no training.",
     ],
     [
-      "Choose a model from another provider in the model picker.",
-      "In Playground chat, add your own key for the model's provider under Settings → LLM Providers.",
+      "Choose a model from another provider in the model picker, then run again.",
+      "On an eval or suite, change its saved model, then run again.",
+      "In Playground chat, add your own key for a provider other than OpenRouter under Settings → LLM Providers.",
       "Ask an organization admin which models your organization's data policy allows.",
     ],
     "no-zero-data-retention-provider-for-this-model",
