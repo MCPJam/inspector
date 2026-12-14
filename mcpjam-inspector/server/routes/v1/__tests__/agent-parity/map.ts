@@ -119,9 +119,9 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
   "swarmJudge:requestSwarmSessionJudge":
     "Re-grades a session that already has a verdict, which stays in the app for now; agents grade sessions without one with request_swarm_run_judge",
   "billing:createOrganizationCheckoutSession":
-    "Opens the card form a person pays through on the upgrade page; paying for a plan stays a person's action in the app",
+    "The upgrade page's embedded card form; an agent upgrade route that returns a Stripe link for a person to confirm follows with agent billing",
   "billing/planChange:previewOrganizationPlanChange":
-    "Shows the person the prorated charge before they confirm on Stripe; plan changes stay a person's action in the app",
+    "The prorated charge shown before a plan change; a v1 route follows with agent billing",
   "swarmJudge:getSwarmSessionJudgeEligibility":
     "Feeds the Inspector session grading controls; the agent interface has no per-session grading UI",
 };
