@@ -18,22 +18,38 @@ export type MetricStripHints = {
 };
 
 /** A section label, with its ⓘ only when the caller explains it. */
-function MetricLabel({ label, hint }: { label: string; hint?: string }) {
-  const text = (
-    <div className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">
-      {label}
+function MetricLabel({ label, hint, aligned }: { label: string; hint?: string; aligned?: boolean }) {
+  return (
+    <div className={cn("flex items-center gap-1", aligned && "h-5")}>
+      <span className="text-[9px] leading-none font-semibold uppercase tracking-wider text-muted-foreground">{label}</span>
+      {hint && (
+        <InfoHint label={`About ${label}`} className="border border-border bg-muted/50">
+          {hint}
+        </InfoHint>
+      )}
     </div>
   );
-  if (!hint) return text;
+}
+
+function LatencyPercentiles({
+  p50,
+  p95,
+  valueClassName,
+}: {
+  p50: number | null;
+  p95: number | null;
+  valueClassName: string;
+}) {
   return (
-    <div className="flex items-center gap-1">
-      {text}
-      <InfoHint
-        label={`About ${label}`}
-        className="border border-border bg-muted/50"
-      >
-        {hint}
-      </InfoHint>
+    <div className="flex flex-wrap gap-x-2 gap-y-1">
+      {[{ label: "P50", value: p50 }, { label: "P95", value: p95 }].map(({ label, value }) => (
+        <div key={label} className="flex flex-col">
+          <span className={cn("font-semibold tabular-nums tracking-tight text-foreground", valueClassName)}>
+            {value != null ? formatDurationMs(value) : "—"}
+          </span>
+          <span className="mt-1 text-[10px] text-muted-foreground">{label}</span>
+        </div>
+      ))}
     </div>
   );
 }
@@ -52,6 +68,8 @@ export function LatencyTrendMetric({
   divider,
   bars = false,
   hint,
+  tooltipPlacement,
+  valuesFirst = false,
 }: {
   p50: number | null;
   p95: number | null;
@@ -68,6 +86,8 @@ export function LatencyTrendMetric({
   divider?: boolean;
   bars?: boolean;
   hint?: string;
+  tooltipPlacement?: "above" | "below";
+  valuesFirst?: boolean;
 }) {
   const valueClass = cn(
     "font-semibold leading-none tabular-nums tracking-tight text-foreground",
@@ -95,15 +115,17 @@ export function LatencyTrendMetric({
       data-testid="metric-strip-latency"
     >
       <div className="min-w-0">
-        <MetricLabel label="Latency" hint={hint} />
+        <MetricLabel label="Latency" hint={hint} aligned={valuesFirst} />
         <div
           className={cn(
             matrixCell
               ? "mt-1 flex flex-col gap-0.5"
-              : cn("mt-2 flex items-baseline", compact ? "gap-3" : "gap-4"),
+              : cn(valuesFirst ? "mt-1" : "mt-2", "flex flex-wrap items-baseline gap-y-1", compact ? "gap-x-3" : "gap-x-4"),
           )}
         >
-          {matrixCell ? (
+          {valuesFirst ? (
+            <LatencyPercentiles p50={p50} p95={p95} valueClassName={valueClass} />
+          ) : matrixCell ? (
             <>
               {latencyRow("P50", p50)}
               {latencyRow("P95", p95)}
@@ -141,7 +163,7 @@ export function LatencyTrendMetric({
             </>
           )}
         </div>
-        {!matrixCell ? (
+        {!matrixCell && !valuesFirst ? (
           <div className="mt-1 text-[10.5px] text-muted-foreground">
             {subLabel}
           </div>
@@ -156,6 +178,7 @@ export function LatencyTrendMetric({
         >
           <EvalDualSparkline
             bars={bars}
+            tooltipPlacement={tooltipPlacement}
             primary={p50Series}
             secondary={p95Series}
             pointLabels={pointLabels}
@@ -179,10 +202,11 @@ export function TrendMetric({
   matrixCell = false,
   divider,
   hint,
+  aligned,
 }: {
   label: string;
   value: string;
-  sub?: string;
+  sub?: React.ReactNode;
   chart?: React.ReactNode;
   compact?: boolean;
   layout?: "horizontal" | "vertical";
@@ -190,6 +214,7 @@ export function TrendMetric({
   /** Draw the left divider. Defaults to the horizontal-layout behavior. */
   divider?: boolean;
   hint?: string;
+  aligned?: boolean;
 }) {
   return (
     <div
@@ -200,7 +225,7 @@ export function TrendMetric({
       )}
     >
       <div className="min-w-0">
-        <MetricLabel label={label} hint={hint} />
+        <MetricLabel label={label} hint={hint} aligned={aligned} />
         <div
           className={cn(
             "mt-1 font-semibold leading-none tabular-nums tracking-tight text-foreground",

@@ -115,4 +115,5 @@ describe("CollapsibleSessionMetricsShell", () => {
       document.getElementById("swarm-sessions-metric-panel"),
     ).toHaveAttribute("aria-hidden", "true");
   });
+
 });

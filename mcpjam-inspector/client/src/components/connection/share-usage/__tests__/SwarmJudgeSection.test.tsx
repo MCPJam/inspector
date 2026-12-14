@@ -37,6 +37,10 @@ vi.mock("convex/react", () => ({
       query && typeof query === "object"
         ? Reflect.get(query, Symbol.for("functionName"))
         : undefined;
+    if (path === "journeyRuns:getJourneyRun" && args !== "skip") {
+      expect(args).toEqual({ runId: "run-1" });
+      return { snapshot: { goal: "Return the ticket reference exactly as written." } };
+    }
     return path === "chatSessionChecks:getCheckRunsForSession" && args !== "skip"
       ? checkRunsMock(args)
       : undefined;
@@ -68,12 +72,28 @@ vi.mock("@/components/scenarios/session-readiness", () => ({
   SessionInsightBar: () => null,
 }));
 
-import {
-  isNotGradeableSwarmSessionError,
-  SwarmJudgeSection,
-} from "../ShareUsageThreadDetail";
+import { isNotGradeableSwarmSessionError } from "../ShareUsageThreadDetail";
+import { SwarmJudgeSection } from "../swarm-judge-section";
 
 describe("SwarmJudgeSection", () => {
+  it("shows the full goal and saved reason with a Regrade action", async () => {
+    render(
+      <SwarmJudgeSection
+        threadId="session-1"
+        journeyRunId="run-1"
+        goalScore={{ status: "completed", score: 0.9, passed: true, reason: "Matched the expected output." }}
+        compact
+      />,
+    );
+    expect(screen.queryByText("Matched the expected output.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Goal score.*90%.*Goal met/i }));
+    expect(screen.getByRole("heading", { name: "Goal" })).toBeVisible();
+    expect(screen.getByText("Return the ticket reference exactly as written.")).toBeVisible();
+    expect(screen.getByText("Matched the expected output.")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Regrade" }));
+    await waitFor(() => expect(requestJudgeMock).toHaveBeenCalledWith({ sessionId: "session-1" }));
+  });
+
   it.each([
     { followupCredit: 100, display: 'Met · Add the tag "weekend-kit"' },
     { followupCredit: 0, display: "Not met · Verify the resulting tags" },

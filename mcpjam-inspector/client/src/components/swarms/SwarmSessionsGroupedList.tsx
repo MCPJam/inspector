@@ -10,20 +10,15 @@ import {
 } from "@mcpjam/design-system/collapsible";
 import { Popover, PopoverContent, PopoverTrigger } from "@mcpjam/design-system/popover";
 import { ScrollArea } from "@mcpjam/design-system/scroll-area";
-import {
-  ThreadCard,
-} from "@/components/connection/share-usage/ShareUsageThreadList";
 import { formatJourneyRelativeTime } from "@/components/swarms/journey-run-format";
-import type { SharedChatThread } from "@/hooks/useSharedChatThreads";
-import type { SwarmSessionRunGroup } from "@/lib/swarm-api";
+import type { JourneySessionRow, SwarmSessionRunGroup } from "@/lib/swarm-api";
 import { cn } from "@/lib/utils";
 import { SWARM_QUERIES } from "@/lib/swarm-api";
 
 interface SwarmSessionsGroupedListProps {
   groups: SwarmSessionRunGroup[];
-  threadsById: Map<string, SharedChatThread>;
+  renderRow: (row: JourneySessionRow) => React.ReactNode;
   selectedThreadId: string | null;
-  onSelectThread: (threadId: string) => void;
   /**
    * Human labels for group keys this session knows — create-flow / detail
    * supply them. Fresh page loads fall back to a short id suffix.
@@ -33,7 +28,7 @@ interface SwarmSessionsGroupedListProps {
   groupUnit?: "run" | "goal";
 }
 
-const savedGoalQuery = makeFunctionReference<
+export const savedGoalQuery = makeFunctionReference<
   "query",
   { projectId: string; journeyRefId: string },
   { name?: string; goal: string } | null
@@ -66,17 +61,15 @@ function SwarmSessionGroupSection({
   defaultOpen,
   groupUnit,
   runLabels,
-  threadsById,
+  renderRow,
   selectedThreadId,
-  onSelectThread,
 }: {
   group: SwarmSessionRunGroup;
   defaultOpen: boolean;
   groupUnit: "run" | "goal";
   runLabels?: ReadonlyMap<string, string>;
-  threadsById: Map<string, SharedChatThread>;
+  renderRow: SwarmSessionsGroupedListProps["renderRow"];
   selectedThreadId: string | null;
-  onSelectThread: (threadId: string) => void;
 }) {
   const sessionLabel = `${group.rows.length} session${
     group.rows.length === 1 ? "" : "s"
@@ -186,18 +179,9 @@ function SwarmSessionGroupSection({
           )}
           data-testid={`${sectionTestId}-content`}
         >
-          {group.rows.map((row) => {
-            const thread = threadsById.get(row.id);
-            if (!thread) return null;
-            return (
-              <ThreadCard
-                key={row.id}
-                thread={thread}
-                isSelected={row.id === selectedThreadId}
-                onSelect={() => onSelectThread(row.id)}
-              />
-            );
-          })}
+          {group.rows.map((row) => (
+            <React.Fragment key={row.id}>{renderRow(row)}</React.Fragment>
+          ))}
         </CollapsibleContent>
       </section>
     </Collapsible>
@@ -206,9 +190,8 @@ function SwarmSessionGroupSection({
 
 export function SwarmSessionsGroupedList({
   groups,
-  threadsById,
+  renderRow,
   selectedThreadId,
-  onSelectThread,
   runLabels,
   groupUnit = "run",
 }: SwarmSessionsGroupedListProps) {
@@ -225,9 +208,8 @@ export function SwarmSessionsGroupedList({
             defaultOpen={index === 0}
             groupUnit={groupUnit}
             runLabels={runLabels}
-            threadsById={threadsById}
+            renderRow={renderRow}
             selectedThreadId={selectedThreadId}
-            onSelectThread={onSelectThread}
           />
         ))}
       </div>

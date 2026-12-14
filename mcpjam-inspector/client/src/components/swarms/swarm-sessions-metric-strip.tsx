@@ -14,6 +14,7 @@
  * tab.
  */
 import { useQuery } from "convex/react";
+import type { ReactNode } from "react";
 import { SWARM_QUERIES, type SwarmSessionMetrics } from "@/lib/swarm-api";
 import { SessionMetricsStripView } from "@/components/shared/session-metric-strip";
 import {
@@ -21,20 +22,24 @@ import {
   collapsibleSessionMetricsStorageKey,
 } from "@/components/shared/collapsible-session-metrics-shell";
 import { usePersistedBoolean } from "@/hooks/use-persisted-boolean";
+import { cn } from "@/lib/utils";
 
 export function SwarmSessionsMetricStrip({
   projectId,
   personaRefId,
   journeyRunIds,
+  inline,
+  judge,
 }: {
   projectId: string;
   personaRefId: string | null;
   /**
    * The wave being displayed. Without it the strip aggregates every swarm
-   * session in the project and labels the total "N sessions in scope", which
-   * is a count of a cohort the page is not showing.
+   * session in the project.
    */
   journeyRunIds?: readonly string[];
+  inline?: boolean;
+  judge?: ReactNode;
 }) {
   const metrics = useQuery(
     SWARM_QUERIES.getSwarmSessionMetrics as any,
@@ -46,7 +51,7 @@ export function SwarmSessionsMetricStrip({
         }
       : "skip") as any
   ) as SwarmSessionMetrics | undefined;
-  return <SwarmSessionsMetricStripView metrics={metrics} />;
+  return <SwarmSessionsMetricStripView metrics={metrics} inline={inline} judge={judge} />;
 }
 
 /**
@@ -55,15 +60,49 @@ export function SwarmSessionsMetricStrip({
  */
 export function SwarmSessionsMetricStripView({
   metrics,
+  inline = false,
+  judge,
+  emptyMessage = "No run metrics recorded",
 }: {
   metrics: SwarmSessionMetrics | null | undefined;
+  inline?: boolean;
+  judge?: ReactNode;
+  emptyMessage?: string;
 }) {
+  const sessionMetrics = metrics?.sessionCount ? metrics : undefined;
+  if (!sessionMetrics && !judge) return null;
+
+  if (inline) {
+    return (
+      <section
+        aria-label="Session metrics"
+        className="@container max-h-[40dvh] shrink-0 overflow-y-auto border-b border-border/60"
+        data-testid="swarm-sessions-metric-shell"
+      >
+        <div className={cn(
+          "grid grid-cols-2 px-1 sm:px-2",
+          judge ? "@min-[34rem]:grid-cols-[1fr_1.25fr_1fr_1fr_1fr]" : "@min-[27rem]:grid-cols-[1fr_1.25fr_1fr_1fr]",
+        )}>
+          <SessionMetricsStripView metrics={sessionMetrics} testIdPrefix="swarm" inline />
+          {judge}
+        </div>
+        {metrics !== undefined && !sessionMetrics && (
+          <p className="px-4 pb-2 text-[11px] text-muted-foreground sm:px-5">
+            {emptyMessage}
+          </p>
+        )}
+      </section>
+    );
+  }
+
+  return <SwarmSessionsMetricsCard metrics={sessionMetrics} />;
+}
+
+function SwarmSessionsMetricsCard({ metrics }: { metrics: SwarmSessionMetrics | undefined }) {
   const [expanded, setExpanded] = usePersistedBoolean(
     collapsibleSessionMetricsStorageKey(),
     true,
   );
-
-  if (!metrics || metrics.sessionCount === 0) return null;
 
   return (
     <CollapsibleSessionMetricsShell
