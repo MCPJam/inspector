@@ -1,3 +1,4 @@
+import { Button } from "@mcpjam/design-system/button";
 import {
   ToggleGroup,
   ToggleGroupItem,
@@ -58,6 +59,17 @@ export function ToolResultStructuredContentField({
             ? "Uses this client's measured direct-call behavior. Change the selection to override it."
             : DESCRIPTIONS[rule ?? "default"]}
         </p>
+        {explicitRule !== undefined && (
+          <Button
+            type="button"
+            variant="link"
+            className="h-auto px-0 py-1 text-[11px]"
+            disabled={disabled}
+            onClick={() => onChange(setModelVisibleStructuredContent(policy, undefined))}
+          >
+            Use default formatting
+          </Button>
+        )}
       </div>
       <ToggleGroup
         type="multiple"
