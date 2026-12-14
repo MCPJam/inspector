@@ -47,6 +47,10 @@ const versionsQuery = makeFunctionReference<
   { projectId: string; selectionId: string },
   Version[]
 >("serverSkills:listEvalServerSkillVersions");
+const confirmError =
+  "Couldn’t confirm the server skill. Check the server and try again.";
+const listError =
+  "Couldn’t list every server’s skills. Check the servers and reopen the picker.";
 
 async function request<T>(
   action: "eval-list" | "eval-confirm",
@@ -60,7 +64,8 @@ async function request<T>(
     body: JSON.stringify(body),
     signal,
   });
-  if (!response.ok) throw new Error(`Server skill ${action}: ${response.status}`);
+  if (!response.ok)
+    throw new Error(action === "eval-confirm" ? confirmError : listError);
   return schema.parse(await response.json());
 }
 
@@ -214,10 +219,7 @@ export function EvalServerSkillRows({
                       }));
                       choice.onChange({ kind: "add", skillId: selectionId });
                     },
-                    () =>
-                      setError(
-                        "Couldn’t confirm the server skill. Check the server and try again.",
-                      ),
+                    () => setError(confirmError),
                   )
                   .finally(() => setPending(undefined));
               }}
@@ -234,8 +236,7 @@ export function EvalServerSkillRows({
       })}
       {error || current?.failed ? (
         <p className="px-2 text-xs text-muted-foreground" role="status">
-          {error ??
-            "Couldn’t list every server’s skills. Check the servers and reopen the picker."}
+          {error ?? listError}
         </p>
       ) : null}
     </>
