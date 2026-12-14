@@ -1,6 +1,7 @@
 import { NOT_SUPPORTED, type HostComparisonSubject, type HostConfigFieldDef } from "@/lib/host-config-field-schema";
 import { getCaniuseSupportLabel, type CaniuseSupportLevel } from "./caniuse-capability-catalog";
 import { capabilityResults, publicClientIdentity } from "./caniuse-coverage";
+import { modelVisibilityShareLabel } from "./caniuse-model-visibility";
 import { CARD_INSET, CARD_RIGHT, prepareShareCanvas, shareTextLines } from "./caniuse-share-canvas";
 import { isSupportField } from "./support-level";
 
@@ -44,7 +45,13 @@ export function comparisonImageRows(fields: readonly HostConfigFieldDef[], clien
     return slices.map((slice) => {
       const cells = support
         ? supportCells(field, clients, slice)
-        : clients.map(({ config }) => scalarCell(field.read(config), field));
+        : clients.map((client) => {
+            if (field.kind.kind === "model-visibility") {
+              const label = modelVisibilityShareLabel(client, field.kind.part);
+              return scalarCell(label || undefined, field);
+            }
+            return scalarCell(field.read(client.config), field);
+          });
       const published = cells.filter(({ status }) => status !== "untested");
       const known = new Set(published.map(({ label, status }) => `${status}:${label}`));
       const difference = known.size > 1 ? 2 : known.size && published.length < cells.length ? 1 : 0;

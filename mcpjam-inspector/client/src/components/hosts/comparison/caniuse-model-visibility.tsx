@@ -69,6 +69,18 @@ function runsFor(subject: HostComparisonSubject) {
   return (subject.config as HostConfigDtoWithCatalogFacts).modelVisibility ?? [];
 }
 
+export function modelVisibilityShareLabel(subject: HostComparisonSubject, part: Part) {
+  return runsFor(subject).map((run) => {
+    const path = run.path === "direct" ? "Direct" : "Code (full value)";
+    const readings = [...caseReadings(run, part)].map(([reading, cases]) =>
+      part === "resultMeta"
+        ? reading
+        : `${cases.map((name) => name[0]).join(", ")} ${reading}`,
+    );
+    return `${path} · ${EVIDENCE[run.evidence]}\n${readings.join(" / ")}`;
+  }).join("\n");
+}
+
 export function ModelVisibilityCell({
   subject,
   part,

@@ -18,6 +18,18 @@ const events = hostConfigField("eventsDeliveryModes");
 const protocol = hostConfigField("supportedProtocolVersions");
 
 describe("comparison image rows", () => {
+  it("compares model evidence readings instead of stringifying objects", () => {
+    const [row] = comparisonImageRows(
+      [hostConfigField("modelVisibility.content")],
+      [subjects["preset:chatgpt"], subjects["preset:claude"], subjects["preset:muse"]],
+    );
+    expect(row.difference).toBe(2);
+    expect(row.cells[0].label).toContain("Reply evidence only");
+    expect(row.cells[0].label).not.toContain("[object Object]");
+    expect(row.cells[1].label).not.toBe(row.cells[0].label);
+    expect(row.cells[2].status).toBe("untested");
+  });
+
   it("finds the late difference in the most similar CSS value", () => {
     const prefix = "color-mix(in srgb, rgb(64, 201, 119) 12%, rgb(";
     const value = prefix + "33, 33, 33))";
