@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import timers from "node:timers/promises";
+import { runCli } from "./support/cli-run.js";
 import {
   EVAL_RUN_DECISION_SUMMARY_SCHEMA_VERSION,
   evalRunDecisionSummarySchema,
@@ -8168,6 +8170,96 @@ test("eval run --wait exits 3 on a launch-phase UNAUTHORIZED", async () => {
     const stderrLines = run.stderr.trim().split("\n");
     const failure = JSON.parse(stderrLines[stderrLines.length - 1]);
     assert.equal(failure.error.code, "UNAUTHORIZED");
+  } finally {
+    process.exitCode = 0;
+    await fixture.close();
+  }
+});
+
+test("eval run help describes the slot limit and both waits", async () => {
+  const help = await runCli(["cloud", "eval", "run", "--help"]);
+  assert.equal(help.exitCode, 0);
+  assert.match(help.stdout, /2 runs can be active per caller/);
+  assert.match(help.stdout, /CONCURRENT_RUN_LIMIT/);
+  assert.match(help.stdout, /--wait-for-slot/);
+  assert.match(help.stdout, /--wait\s+Wait for every started run/);
+});
+
+test("eval run --wait-for-slot retries a refused launch without repeating setup", async (t) => {
+  const options: EvalFixtureOptions = {
+    singleRunLaunchError: {
+      code: "RATE_LIMITED",
+      message: "Too many concurrent eval runs.",
+      status: 429,
+      details: { reason: "CONCURRENT_RUN_LIMIT" },
+    },
+  };
+  const fixture = await startEvalFixture(options);
+  const sleep = t.mock.method(timers, "setTimeout", async () => {
+    delete options.singleRunLaunchError;
+  });
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        evalArgv(
+          fixture.baseUrl,
+          "run",
+          "--project",
+          "proj-alpha",
+          "--suite",
+          "suite-1",
+          "--wait-for-slot",
+          "--format",
+          "json",
+        ),
+        { telemetry: telemetryDisabled },
+      ),
+    );
+    assert.equal(run.result.exitCode, 0, run.stderr);
+    assert.match(run.stderr, /waiting for a run slot/);
+    assert.doesNotThrow(() => JSON.parse(run.stdout));
+    assert.equal(sleep.mock.callCount(), 1);
+    assert.equal(
+      fixture.requests.filter((path) => path.endsWith("/eval-runs")).length,
+      2,
+    );
+    assert.equal(
+      fixture.requests.filter((path) => path.endsWith("/run-disclosure"))
+        .length,
+      1,
+    );
+    assert.equal(fixture.runBodies.length, 1);
+  } finally {
+    process.exitCode = 0;
+    await fixture.close();
+  }
+});
+
+test("eval run names --wait-for-slot when the caller is at capacity", async () => {
+  const fixture = await startEvalFixture({
+    singleRunLaunchError: {
+      code: "RATE_LIMITED",
+      message: "Too many concurrent eval runs.",
+      status: 429,
+      details: { reason: "CONCURRENT_RUN_LIMIT" },
+    },
+  });
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        evalArgv(
+          fixture.baseUrl,
+          "run",
+          "--project",
+          "proj-alpha",
+          "--suite",
+          "suite-1",
+        ),
+        { telemetry: telemetryDisabled },
+      ),
+    );
+    assert.notEqual(run.result.exitCode, 0);
+    assert.match(run.stderr, /--wait-for-slot/);
   } finally {
     process.exitCode = 0;
     await fixture.close();

@@ -144,6 +144,7 @@ import {
   suiteFileTooLarge,
   type SuiteExportFinding,
 } from "../lib/eval-suite-export.js";
+import { waitForRunSlot } from "../lib/eval-run-slot.js";
 import {
   executeEvalRunFromFile,
   looksLikeVersionedSuiteFile,
@@ -3589,7 +3590,8 @@ export function registerEvalCommands(program: Command): void {
     .command("run")
     .description(
       "Start an eval run of an existing suite, or upload a versioned suite file and run it. " +
-        "The upload-and-launch has a 120s deadline overall, not per request (raise it with the global --timeout <ms>); --wait-timeout bounds the RUN instead."
+        "At most 2 runs can be active per caller. Extra launches are refused with CONCURRENT_RUN_LIMIT. " +
+        "Upload and launch share a 120s deadline (--timeout <ms>). Slot waiting has its own deadline. --wait-timeout limits the wait for completion."
     )
     .option(
       "--account <server-id=account-id...>",
@@ -3657,6 +3659,10 @@ export function registerEvalCommands(program: Command): void {
       "Retry key for a lost launch response; for --file, one is minted and printed when omitted"
     )
     .addOption(runModeOption())
+    .option(
+      "--wait-for-slot",
+      "Wait up to 30 minutes for a run slot before launching, separate from --wait"
+    )
     .option("--wait", "Wait for every started run to reach a terminal status")
     .option(
       "--wait-timeout <ms>",
@@ -3762,6 +3768,7 @@ export function registerEvalCommands(program: Command): void {
           matchOptions?: string;
           idempotencyKey?: string;
           mode?: EvalRunMode;
+          waitForSlot?: boolean;
           wait?: boolean;
           waitTimeout?: string;
           reporter?: string;
@@ -3841,6 +3848,9 @@ export function registerEvalCommands(program: Command): void {
             globalOptions.timeout,
             (context) => {
               webOrigin = context.webOrigin;
+              const launchEvalRun = options.waitForSlot
+                ? waitForRunSlot(context)
+                : undefined;
               // Fired the moment the operation resolves the disclosure for the
               // FROZEN launch plan — before it creates the run. Printing here,
               // synchronously from the callback, is what makes this actually
@@ -3885,6 +3895,7 @@ export function registerEvalCommands(program: Command): void {
                     signal: context.signal,
                     onDisclosure,
                     onDisclosureUnavailable,
+                    launchEvalRun,
                     onIdempotencyKey: (key) => {
                       process.stderr.write(`Eval idempotency key: ${key}\n`);
                     },
@@ -3991,11 +4002,12 @@ export function registerEvalCommands(program: Command): void {
                     signal: context.signal,
                     onDisclosure,
                     onDisclosureUnavailable,
+                    launchEvalRun,
                   }
                 )
               );
             },
-            { projectScope: resolved.projectScope }
+            { projectScope: resolved.projectScope, command: "cloud eval run" }
           );
         } catch (error) {
           // Launch-phase remap, --wait only: a thrown CliError whose exitCode

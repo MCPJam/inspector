@@ -17,6 +17,7 @@
  * it would have without this middleware, and the failure is logged.
  */
 import type { Context, Next } from "hono";
+import { setRequestLocal } from "./request-local.js";
 import { classifyAuthKitBearer } from "../services/authkit-jwt.js";
 import { ensureSignedInAccount } from "../services/signed-in-account.js";
 import { getRequestLogger } from "../utils/request-logger.js";
@@ -47,6 +48,7 @@ export async function provisionSignedInAccount(
   const bearer = bearerOf(c);
   const subject = bearer ? await signedInSubject(c, bearer) : undefined;
   if (bearer && subject) {
+    setRequestLocal(c, "evalConcurrencySubject", subject);
     const outcome = await ensureSignedInAccount(subject, bearer);
     const log = getRequestLogger(c, "middleware.provision-signed-in-account");
     if (outcome.kind === "created") {

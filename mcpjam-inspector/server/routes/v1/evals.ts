@@ -1,3 +1,4 @@
+import { getRequestLocal } from "../../middleware/request-local.js";
 import { logLegacyEvalRequest } from "../../services/evals/legacy-eval-telemetry.js";
 import {
   loadEvalRunAccountPlan,
@@ -1128,13 +1129,12 @@ const MAX_CONCURRENT_RUNS = parseMaxConcurrentRuns(
 const activeRunsByOrg = new Map<string, number>();
 
 function orgConcurrencyKey(c: any): string {
-  const orgOrUser = c.get("mcpjamOrganizationId") ?? c.get("workosUserId");
-  if (orgOrUser) {
-    return orgOrUser;
-  }
-  // Only the API-key middleware sets WorkOS/org context; JWT callers would
-  // otherwise all share one "anonymous" bucket. Key them by a digest of the
-  // bearer instead — per-caller, without holding the raw token in the map.
+  const orgOrUser =
+    c.get("mcpjamOrganizationId") ??
+    c.get("workosUserId") ??
+    getRequestLocal(c, "evalConcurrencySubject");
+  if (orgOrUser) return orgOrUser;
+  // Opaque bearers still need separate buckets without storing raw tokens.
   const authHeader = c.req.header("authorization");
   return authHeader
     ? createHash("sha256").update(authHeader).digest("hex")

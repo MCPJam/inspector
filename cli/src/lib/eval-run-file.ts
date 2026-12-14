@@ -32,6 +32,7 @@ import {
   setEvalSuiteEnvironmentsOperation,
   updateEvalSuiteOperation,
   type PlatformApiClient,
+  type PlatformOperationContext,
   type PlatformEvalCase,
   type PlatformEvalRunDisclosure,
   type RunEvalSuiteInput,
@@ -1068,6 +1069,7 @@ export async function executeEvalRunFromFile(
   context: {
     client: PlatformApiClient;
     signal: AbortSignal;
+    launchEvalRun?: PlatformOperationContext["launchEvalRun"];
     onDisclosure?: (disclosure: PlatformEvalRunDisclosure) => void;
     onDisclosureUnavailable?: (reason: string) => void;
     onIdempotencyKey?: (key: string) => void;
@@ -1343,6 +1345,7 @@ export async function executeEvalRunFromFile(
       {
         client: negotiated.client,
         signal: context.signal,
+        launchEvalRun: context.launchEvalRun,
         onDisclosure: context.onDisclosure,
         onDisclosureUnavailable: context.onDisclosureUnavailable,
       }

@@ -1,6 +1,8 @@
 import "../../../test/support/legacy-api-key-backend.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
+import * as authkit from "../../../services/authkit-jwt.js";
+import * as accounts from "../../../services/signed-in-account.js";
 
 // Covers the v1 WRITE surface: tools/call + prompts/get schema validation,
 // the async eval-run POST (mocked prepare/execute seam), the eval read
@@ -2101,6 +2103,7 @@ describe("v1 write routes", () => {
   });
 
   describe("eval-run concurrency gate", () => {
+    afterEach(() => vi.restoreAllMocks());
     it("parses V1_MAX_CONCURRENT_EVAL_RUNS defensively", () => {
       expect(parseMaxConcurrentRuns(undefined)).toBe(2);
       expect(parseMaxConcurrentRuns("bad")).toBe(2); // NaN must not disable the gate
@@ -2110,7 +2113,24 @@ describe("v1 write routes", () => {
       expect(parseMaxConcurrentRuns("5")).toBe(5);
     });
 
-    it("gates a caller at the limit, isolates other bearers, and frees slots on completion", async () => {
+    it("isolates opaque bearers and frees slots on completion", async () => {
+      await checkGate("tok");
+    });
+
+    it("counts refreshed Connect tokens together but isolates different users", async () => {
+      vi.spyOn(accounts, "ensureSignedInAccount").mockResolvedValue({
+        kind: "ready",
+      });
+      vi.spyOn(authkit, "classifyAuthKitBearer").mockImplementation(
+        async (token) => ({
+          kind: "foreign_audience",
+          sub: token === "other-tok" ? "user_b" : "user_a",
+        }),
+      );
+      await checkGate("refreshed");
+    });
+
+    async function checkGate(nextToken: string) {
       const app = makeApp();
       const disconnectAllServers = vi.fn().mockResolvedValue(undefined);
       createAuthorizedManagerMock.mockResolvedValue({
@@ -2141,15 +2161,14 @@ describe("v1 write routes", () => {
       expect((await post("tok")).status).toBe(202);
       expect((await post("tok")).status).toBe(202);
 
-      const gated = await post("tok");
+      const gated = await post(nextToken);
       expect(gated.status).toBe(429);
       expect(await gated.json()).toMatchObject({
         code: "RATE_LIMITED",
         details: { reason: "CONCURRENT_RUN_LIMIT" },
       });
 
-      // A different JWT bearer is a different caller — it must not share
-      // the saturated bucket (regression: all JWT callers keyed "anonymous").
+      // Another caller can still launch.
       expect((await post("other-tok")).status).toBe(202);
 
       // Finishing runs releases slots for the gated caller.
@@ -2164,7 +2183,7 @@ describe("v1 write routes", () => {
       await vi.waitFor(() =>
         expect(disconnectAllServers).toHaveBeenCalledTimes(4)
       );
-    });
+    }
   });
 
 

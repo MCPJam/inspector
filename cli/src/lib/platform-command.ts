@@ -50,6 +50,7 @@ export type CloudClientContext = {
 };
 
 export type PlatformOperationContext = CloudClientContext & {
+  resetDeadline: (ms: number, reason: PlatformApiError) => void;
   signal: AbortSignal;
 };
 
@@ -196,7 +197,7 @@ export async function runPlatformOperation<TOutput>(
 ): Promise<TOutput> {
   preflightCloudCredentials(options);
   const controller = new AbortController();
-  const timeoutHandle = setTimeout(() => {
+  let timeoutHandle = setTimeout(() => {
     controller.abort(
       new PlatformApiError(
         `Request timed out after ${timeoutMs}ms. Raise it with --timeout <ms>. ` +
@@ -228,7 +229,15 @@ export async function runPlatformOperation<TOutput>(
         options,
       });
     }
-    return await execute({ ...context, signal: controller.signal });
+    return await execute({
+      ...context,
+      signal: controller.signal,
+      resetDeadline(ms, reason) {
+        clearTimeout(timeoutHandle);
+        timeoutHandle = setTimeout(() => controller.abort(reason), ms);
+        timeoutHandle.unref?.();
+      },
+    });
   } catch (error) {
     if (
       controller.signal.aborted &&
