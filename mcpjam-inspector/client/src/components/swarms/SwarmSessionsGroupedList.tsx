@@ -163,7 +163,7 @@ function SwarmSessionGroupSection({
                   aria-label={groupUnit === "goal" ? "Goal" : "Run name"}
                   align="start"
                   sideOffset={22}
-                  className="max-h-[60dvh] w-[min(22rem,calc(100vw-2rem))] overflow-auto wrap-anywhere text-sm shadow-none"
+                  className="max-h-[min(60dvh,var(--radix-popover-content-available-height))] w-[min(22rem,calc(100vw-2rem))] overflow-auto wrap-anywhere text-sm shadow-none"
                 >
                   {label}
                 </PopoverContent>
