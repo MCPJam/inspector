@@ -896,9 +896,9 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
   "provider/no_zdr_endpoint": entry(
     "provider/no_zdr_endpoint",
     "No private provider for this model",
-    "This request needs a provider that keeps no data and doesn't train on it, and none of this model's providers qualifies. Choose another model.",
+    "None of this model's providers can run this request without keeping or training on your data. Choose another model.",
     [
-      "MCPJam requires this for requests it pays for, and an organization can require it for every request.",
+      "MCPJam or your organization requires a private provider for this request.",
     ],
     ["Choose a different model."],
     "no-private-provider-for-this-model",
