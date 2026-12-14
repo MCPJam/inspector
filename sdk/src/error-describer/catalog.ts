@@ -891,17 +891,22 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
     "warning",
   ),
   // The backend's `policy_no_zdr_endpoint` code. The rule is MCPJam's for
-  // requests it pays for and the organization's otherwise, so the copy names
-  // neither.
+  // requests it pays for, the organization's otherwise, and the code does not
+  // say which, so the copy lists both.
   "provider/no_zdr_endpoint": entry(
     "provider/no_zdr_endpoint",
-    "No private provider for this model",
-    "None of this model's providers can run this request without keeping or training on your data. Choose another model.",
+    "No zero data retention provider for this model",
+    "None of this model's providers offers zero data retention and no training on your prompts, which this request requires. Choose another model.",
     [
-      "MCPJam or your organization requires a private provider for this request.",
+      "MCPJam runs the models it pays for only with zero data retention and no training.",
+      "Your organization's model data policy requires zero data retention or no training.",
     ],
-    ["Choose a different model."],
-    "no-private-provider-for-this-model",
+    [
+      "Choose a model from another provider in the model picker.",
+      "In Playground chat, add your own key for the model's provider under Settings → LLM Providers. An OpenRouter key doesn't avoid your organization's policy.",
+      "If your organization set this policy, ask an organization admin which models are allowed.",
+    ],
+    "no-zero-data-retention-provider-for-this-model",
     "warning",
   ),
   // The backend's `context_length_exceeded` code, and the same refusal read
