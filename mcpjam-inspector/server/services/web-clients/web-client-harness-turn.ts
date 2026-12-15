@@ -24,6 +24,7 @@ import { HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
 import { approvalAnswerOf } from "@/shared/tool-approval";
 import {
   WEB_CLIENT_DISPLAY_NAMES,
+  webClientNeedsSignInLead,
   webClientVendorForRuntime,
   type WebClientRuntimeId,
 } from "@/shared/web-clients";
@@ -99,13 +100,16 @@ export function webClientFailureEvidenceOf(
 export function webClientFailureMessage(name: string, failure: RealUiFailure): string {
   switch (failure.kind) {
     case "needs_sign_in":
-      return `${name} needs sign-in. ${failure.message} Sign in again, then send again.`;
+      return `${webClientNeedsSignInLead(name)} ${failure.message} Sign in again, then send again.`;
     case "plan_limit":
       return `${failure.message} The server was not graded.`;
     case "send_ambiguous":
       return `${failure.message} Open the chat in ${name} to see whether it ran.`;
     case "turn_running":
       return `${failure.message} Wait for it to finish, then send again.`;
+    // The message already says what to run and when to send again.
+    case "browser_not_installed":
+      return failure.message;
     default:
       return `${name} stopped before the reply finished. ${failure.message} The server was not graded; retry the run.`;
   }

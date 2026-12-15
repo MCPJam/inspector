@@ -58,6 +58,7 @@ const LOGO_BY_HOST_ID: Record<string, string> = {
   "codex-cli": codexLogo,
   opencode: openCodeLogoLight,
   // GitHub Copilot's mark; `copilot` below is Microsoft 365 Copilot.
+  "github-copilot": githubCopilotLogoLight,
   "copilot-cli": githubCopilotLogoLight,
   copilot: copilotLogo,
   vscode: vscodeLogo,
@@ -87,6 +88,10 @@ const LOGO_BY_HOST_ID_AND_THEME: Record<
   cline: {
     light: clineLogoLight,
     dark: clineLogoDark,
+  },
+  "github-copilot": {
+    light: githubCopilotLogoLight,
+    dark: githubCopilotLogoDark,
   },
   "copilot-cli": {
     light: githubCopilotLogoLight,
@@ -156,6 +161,7 @@ const TINT_BY_HOST_ID: Record<string, string> = {
   slack: "#611F69",
   cursor: NEUTRAL_HOST_TINT,
   "cursor-cli": NEUTRAL_HOST_TINT,
+  "github-copilot": NEUTRAL_HOST_TINT,
   "copilot-cli": NEUTRAL_HOST_TINT,
   copilot: NEUTRAL_HOST_TINT,
   vscode: "#0098FF",

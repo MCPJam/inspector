@@ -14,7 +14,10 @@ import type {
   McpProtocolVersion,
 } from "../src/mcp-client-manager/index.js";
 import { listAllServerSkills } from "../src/operations.js";
-import { getVerifiedServerSkill } from "../src/server-skills.js";
+import {
+  getVerifiedServerSkill,
+  readVerifiedServerSkillFile,
+} from "../src/server-skills.js";
 import {
   MCP_SKILLS_EXTENSION_ID,
   withSkillsExtensionCapability,
@@ -504,6 +507,124 @@ describe("integrity over the real wire", () => {
     await expect(
       verifyDigest(new TextEncoder().encode(text), ref!.digest)
     ).resolves.toMatchObject({ ok: true });
+  });
+});
+
+describe("verified skill refresh over HTTP", () => {
+  const path = "reference/schema.md";
+  const before = "Version A\n";
+  const after = "Version B\n";
+  const skill = {
+    root: "fixture/reporting",
+    name: "reporting",
+    description: "Builds a report.",
+    body: before,
+    files: [{ path, content: before }],
+  };
+  const resourceUri = `skill://${skill.root}/${path}`;
+
+  function reads(fixture: SkillsFixtureHandle) {
+    return fixture.received
+      .filter(({ method }) => method === "resources/read")
+      .map(({ params }) => params?.uri);
+  }
+
+  async function listEntry(manager: MCPClientManager) {
+    const { skills } = await listAllServerSkills(manager, {
+      serverId: SERVER_ID,
+    });
+    expect(skills).toHaveLength(1);
+    return skills[0];
+  }
+
+  it.each([60_000, 0])(
+    "loads an edited SKILL.md at the same URI (resource TTL %i ms)",
+    async (resourceTtlMs) => {
+      const fixture = await serve({ skills: [skill], resourceTtlMs });
+      const manager = await connect(fixture.url);
+      const uri = fixture.uriFor(skill.root);
+      const load = (entry: Awaited<ReturnType<typeof listEntry>>) =>
+        getVerifiedServerSkill(manager, { serverId: SERVER_ID, uri, entry });
+      const original = await listEntry(manager);
+      expect(reads(fixture)).toEqual([]);
+      await expect(load(original)).resolves.toMatchObject({ content: before });
+      expect(reads(fixture)).toEqual([uri]);
+
+      fixture.editSkill(skill.root, after);
+      const current = await listEntry(manager);
+      expect(current.uri).toBe(original.uri);
+      expect(findListedResource(current, uri)?.size).toBe(
+        findListedResource(original, uri)?.size
+      );
+      expect(findListedResource(current, uri)?.digest).not.toBe(
+        findListedResource(original, uri)?.digest
+      );
+      expect(reads(fixture)).toEqual([uri]);
+      if (resourceTtlMs > 0) {
+        // Ordinary resource reads still serve the cached A while its TTL is live.
+        const read = await manager.readResource(SERVER_ID, { uri });
+        expect(read.contents[0]).toMatchObject({
+          text: expect.stringContaining(before),
+        });
+        expect(reads(fixture)).toEqual([uri]);
+      }
+
+      await expect(load(current)).resolves.toMatchObject({ content: after });
+      expect(reads(fixture)).toEqual([uri, uri]);
+      await expect(load(current)).resolves.toMatchObject({ content: after });
+      await expect(load(original)).resolves.toMatchObject({ content: before });
+      expect(reads(fixture)).toEqual([uri, uri]);
+    }
+  );
+
+  it("fetches only an edited supporting file on demand", async () => {
+    const fixture = await serve({ skills: [skill] });
+    const manager = await connect(fixture.url);
+    const uri = fixture.uriFor(skill.root);
+    const original = await listEntry(manager);
+    const load = (entry: typeof original) =>
+      getVerifiedServerSkill(manager, { serverId: SERVER_ID, uri, entry });
+    const read = (entry: typeof original) =>
+      readVerifiedServerSkillFile(manager, {
+        serverId: SERVER_ID,
+        entry,
+        resourceUri,
+      });
+    await load(original);
+    await expect(read(original)).resolves.toMatchObject({ text: before });
+    expect(reads(fixture)).toEqual([uri, resourceUri]);
+
+    fixture.editFile(skill.root, path, after);
+    const current = await listEntry(manager);
+    expect(findListedResource(current, resourceUri)?.digest).not.toBe(
+      findListedResource(original, resourceUri)?.digest
+    );
+    await load(current);
+    expect(reads(fixture)).toEqual([uri, resourceUri]);
+
+    await expect(read(current)).resolves.toMatchObject({ text: after });
+    expect(reads(fixture)).toEqual([uri, resourceUri, resourceUri]);
+    await expect(read(current)).resolves.toMatchObject({ text: after });
+    await expect(read(original)).resolves.toMatchObject({ text: before });
+    expect(reads(fixture)).toEqual([uri, resourceUri, resourceUri]);
+  });
+
+  it("rejects a pinned manifest when uncached file bytes no longer match", async () => {
+    const fixture = await serve({ skills: [skill] });
+    const manager = await connect(fixture.url);
+    const uri = fixture.uriFor(skill.root);
+    const entry = await listEntry(manager);
+    await getVerifiedServerSkill(manager, { serverId: SERVER_ID, uri, entry });
+    fixture.editFile(skill.root, path, after);
+
+    await expect(
+      readVerifiedServerSkillFile(manager, {
+        serverId: SERVER_ID,
+        entry,
+        resourceUri,
+      })
+    ).rejects.toMatchObject({ refusal: { kind: "digest_mismatch" } });
+    expect(reads(fixture)).toEqual([uri, resourceUri]);
   });
 });
 
