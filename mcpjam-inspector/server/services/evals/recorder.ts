@@ -1,4 +1,3 @@
-import { makeFunctionReference } from "convex/server";
 import type { EvalAccountPlan, EvalAccountSelection } from "./suite-account-choices.js";
 import {
   readFrozenCodeGrading,
