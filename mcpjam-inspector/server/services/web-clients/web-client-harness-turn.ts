@@ -24,6 +24,7 @@ import { HARNESS_DESCRIPTORS } from "@/shared/harness-descriptors";
 import { approvalAnswerOf } from "@/shared/tool-approval";
 import {
   WEB_CLIENT_DISPLAY_NAMES,
+  webClientNeedsSignInLead,
   webClientVendorForRuntime,
   type WebClientRuntimeId,
 } from "@/shared/web-clients";
@@ -99,7 +100,7 @@ export function webClientFailureEvidenceOf(
 export function webClientFailureMessage(name: string, failure: RealUiFailure): string {
   switch (failure.kind) {
     case "needs_sign_in":
-      return `${name} needs sign-in. ${failure.message} Sign in again, then send again.`;
+      return `${webClientNeedsSignInLead(name)} ${failure.message} Sign in again, then send again.`;
     case "plan_limit":
       return `${failure.message} The server was not graded.`;
     case "send_ambiguous":

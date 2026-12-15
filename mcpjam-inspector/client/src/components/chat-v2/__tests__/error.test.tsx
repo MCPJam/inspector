@@ -563,3 +563,17 @@ describe("ErrorBox declined card", () => {
   });
 });
 
+
+describe("ErrorBox web client sign-in", () => {
+  it("offers Sign in and send after the site signed this computer out", () => {
+    const onSignInAndSend = vi.fn();
+    render(
+      <ErrorBox
+        message="Claude web needs sign-in. claude.ai showed its sign-in page. Sign in again, then send again."
+        onSignInAndSend={onSignInAndSend}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Sign in and send" }));
+    expect(onSignInAndSend).toHaveBeenCalledOnce();
+  });
+});
