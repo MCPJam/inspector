@@ -1,7 +1,7 @@
-import { measurement } from "../../../../../../sdk/tests/fixtures/climb-measurement.js";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
+import { measurement } from "../../../../../../sdk/tests/fixtures/climb-measurement.js";
 import type { CaseMove, ClimbDetail, ClimbDoc } from "../climb-api";
 
 const data: Record<string, unknown> = {};

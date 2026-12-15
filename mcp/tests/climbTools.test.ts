@@ -68,7 +68,7 @@ const signIn = (over: Record<string, unknown>) => ({
   ...over,
 });
 
-function stubApi(mockSignIn: Record<string, unknown>, rounds: unknown[] = []) {
+function stubApi(mockSignIn: Record<string, unknown>) {
   const requests: string[] = [];
   vi.stubGlobal(
     "fetch",
@@ -87,7 +87,7 @@ function stubApi(mockSignIn: Record<string, unknown>, rounds: unknown[] = []) {
           headVersion: 2,
           signIn: signIn(mockSignIn),
         };
-        return Response.json({ experimentLaunchVersion: 1, climb: CLIMB, baseline: {}, rounds, mock });
+        return Response.json({ experimentLaunchVersion: 1, climb: CLIMB, baseline: {}, rounds: [], mock });
       }
       if (key === `GET ${BASE}/eval-runs/run-0`)
         return Response.json({
@@ -143,7 +143,12 @@ describe("climbs and mock sign-in", () => {
 
   it("get_climb preserves the round measurement without adding it to older rounds", async () => {
     const rounds = [{ number: 0 }, { number: 1, measurement }];
-    stubApi({}, rounds);
+    vi.stubGlobal("fetch", vi.fn(async (input: unknown) => {
+      const { pathname } = new URL(String(input));
+      if (pathname.endsWith("/projects")) return Response.json({ items: [PROJECT] });
+      if (pathname === `${BASE}/climbs/climb-1`) return Response.json({ climb: CLIMB, rounds, baseline: {} });
+      throw new Error(`Unexpected read: ${pathname}`);
+    }));
     const result = await call(getClimbOperation, { climb: "climb-1" });
     expect(result.structuredContent?.rounds).toEqual(rounds);
   });
