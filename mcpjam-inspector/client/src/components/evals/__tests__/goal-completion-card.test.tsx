@@ -604,6 +604,9 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
         requireOrgKeys
         orgDefaultReady
         failedGeneration
+        run={makeRun({
+          judgeConfigOverride: { goalCompletion: { threshold: 0.8 } },
+        })}
         onRun={onRun}
       />,
     );
