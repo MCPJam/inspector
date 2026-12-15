@@ -6064,7 +6064,12 @@ export function PlaygroundMain({
     if (!(await ensureComposerLocalConsent()) || !isCurrent()) {
       return false;
     }
-    const admission = await webClientGate.admit(composer.input);
+    // Only text can wait. The server refuses a file before it opens a browser,
+    // and says why; holding it would send the text without the file.
+    const admission =
+      fileAttachments.length > 0 || !composer.input.trim()
+        ? "send"
+        : await webClientGate.admit(composer.input);
     if (admission !== "send" || !isCurrent()) {
       if (admission === "held" && isCurrent()) composer.setInput("");
       return false;

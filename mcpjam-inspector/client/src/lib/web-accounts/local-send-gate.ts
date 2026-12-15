@@ -68,6 +68,8 @@ export const localSendFailures = {
     `${webClientName(vendor)} is busy with another chat on this computer. Send again when that chat finishes.`,
   browserMissing: (vendor: WebClientVendor) =>
     `${webClientName(vendor)} needs a browser that isn't installed. Run ${LOCAL_BROWSER_INSTALL_COMMAND}, then send again.`,
+  relayReplaced: (vendor: WebClientVendor) =>
+    `Another MCPJam Inspector on this computer is using ${webClientName(vendor)}, so your message wasn't sent. Close it, restart this one, then send again.`,
   relayUnreachable: (vendor: WebClientVendor) =>
     `${webClientSite(vendor)} can't reach this Inspector, so your message wasn't sent. Check your internet connection, then send again.`,
 };
@@ -132,6 +134,9 @@ export async function waitUntilSendable(
       status.signIn === "browser_missing"
     ) {
       return failed(localSendFailures.browserMissing(vendor));
+    } else if (status.relay === "replaced") {
+      // It stays taken until this Inspector restarts, so waiting won't help.
+      return failed(localSendFailures.relayReplaced(vendor));
     } else if (status.signIn === "in_use") {
       return failed(localSendFailures.inUse(vendor));
     } else if (status.signIn === "signed_out") {

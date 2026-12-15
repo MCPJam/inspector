@@ -1,11 +1,9 @@
 /**
  * The local sign-in routes: status, the sign-in window and raising it.
- * Evidence: fixture (a fake page module, headless driver and window
- * launcher; no browser starts).
+ * Evidence: fixture (a fake saved session and window launcher; no browser
+ * starts).
  */
 import { describe, expect, it, vi } from "vitest";
-import type { PageDriver } from "../../../utils/harness/real-ui/page-driver.js";
-import { needsSignIn, pageChanged, type RealUiPageModule } from "../../../utils/harness/real-ui/page-module.js";
 import { claimLocalProfile, releaseLocalProfile } from "../local-web-client-environment.js";
 import {
   createLocalSignInRoutes,
@@ -15,14 +13,9 @@ import {
 } from "../local-sign-in.js";
 import type { WebClientsRelay, WebClientsRelayState } from "../public-origin.js";
 
-type SignedIn = RealUiPageModule["signedIn"];
-
-function setup(overrides: Partial<LocalSignInDeps> & { signedIn?: SignedIn } = {}) {
+function setup(overrides: Partial<LocalSignInDeps> = {}) {
   const profileDir = `/profiles/${Math.random().toString(36).slice(2)}`;
-  const signedIn = vi.fn<SignedIn>(overrides.signedIn ?? (async () => ({ email: "member@example.com" })));
-  const module = { sites: ["https://claude.ai"], signedIn } as unknown as RealUiPageModule;
-  const closeDriver = vi.fn(async () => undefined);
-  const openDriver = vi.fn(async () => ({ driver: {} as PageDriver, close: closeDriver }));
+  const hasSession = vi.fn(overrides.hasSession ?? (async () => true));
   let closeWindow: () => void = () => undefined;
   const openWindow = vi.fn(async () => ({
     executablePath: "/chromium",
@@ -35,8 +28,6 @@ function setup(overrides: Partial<LocalSignInDeps> & { signedIn?: SignedIn } = {
   const deps: LocalSignInDeps = {
     isEnabled: async () => true,
     profileDir: () => profileDir,
-    pageModule: () => module,
-    openDriver,
     profileInUse: async () => false,
     openWindow,
     raiseWindow,
@@ -44,14 +35,13 @@ function setup(overrides: Partial<LocalSignInDeps> & { signedIn?: SignedIn } = {
     relayState: async () => "unreachable",
     now: () => clock,
     ...overrides,
+    hasSession,
   };
   const app = createLocalSignInRoutes(deps);
   return {
     app,
     profileDir,
-    signedIn,
-    openDriver,
-    closeDriver,
+    hasSession,
     openWindow,
     raiseWindow,
     closeWindow: () => closeWindow(),
@@ -69,32 +59,27 @@ function setup(overrides: Partial<LocalSignInDeps> & { signedIn?: SignedIn } = {
 async function settledStatus(t: ReturnType<typeof setup>) {
   const first = await t.status();
   expect(first.body.signIn).toBe("checking");
-  await vi.waitFor(() => expect(t.closeDriver).toHaveBeenCalled());
+  await vi.waitFor(() => expect(t.hasSession).toHaveBeenCalled());
   return t.status();
 }
 
 describe("GET /:vendor/status", () => {
-  it("says checking, then signed in with the account's email, and keeps it for a minute", async () => {
+  it("says checking, then signed in, and keeps it for a minute", async () => {
     const t = setup();
     expect((await settledStatus(t)).body).toEqual({
       signIn: "signed_in",
-      accountEmail: "member@example.com",
       browser: { state: "ready" },
       relay: "unreachable",
     });
     t.advance(SIGN_IN_CHECK_TTL_MS - 1);
     expect((await t.status()).body.signIn).toBe("signed_in");
-    expect(t.signedIn).toHaveBeenCalledTimes(1);
+    expect(t.hasSession).toHaveBeenCalledExactlyOnceWith(t.profileDir, "claude");
     t.advance(1);
     expect((await t.status()).body.signIn).toBe("checking");
   });
 
-  it("says signed out when the page module finds no signed-in account", async () => {
-    const t = setup({
-      signedIn: async () => {
-        throw needsSignIn("signed_out", "sign_in_check", "The Claude account is signed out.");
-      },
-    });
+  it("says signed out when the profile holds no session", async () => {
+    const t = setup({ hasSession: async () => false });
     expect((await settledStatus(t)).body.signIn).toBe("signed_out");
   });
 
@@ -102,7 +87,7 @@ describe("GET /:vendor/status", () => {
     const t = setup({ profileInUse: async () => true });
     await t.status();
     await vi.waitFor(async () => expect((await t.status()).body.signIn).toBe("in_use"));
-    expect(t.openDriver).not.toHaveBeenCalled();
+    expect(t.hasSession).not.toHaveBeenCalled();
   });
 
   it("says in use while a turn in this process has the profile", async () => {
@@ -111,7 +96,7 @@ describe("GET /:vendor/status", () => {
     try {
       await t.status();
       await vi.waitFor(async () => expect((await t.status()).body.signIn).toBe("in_use"));
-      expect(t.openDriver).not.toHaveBeenCalled();
+      expect(t.hasSession).not.toHaveBeenCalled();
     } finally {
       releaseLocalProfile(t.profileDir);
     }
@@ -124,7 +109,7 @@ describe("GET /:vendor/status", () => {
       browser: { state: "installing", percent: 40 },
       relay: "unreachable",
     });
-    expect(t.openDriver).not.toHaveBeenCalled();
+    expect(t.hasSession).not.toHaveBeenCalled();
   });
 
   it("reports the relay's state, opened with the member's bearer", async () => {
@@ -135,17 +120,17 @@ describe("GET /:vendor/status", () => {
     expect(relayState).toHaveBeenCalledWith("member-token");
   });
 
-  it("says once that a check failed for a reason other than sign-in, then checks again", async () => {
+  it("says once that the profile couldn't be read, then checks again", async () => {
     const t = setup({
-      signedIn: async () => {
-        throw pageChanged("sign_in_check", "The composer is missing.");
+      hasSession: async () => {
+        throw new Error("The browser didn't start.");
       },
     });
     await t.status();
-    await vi.waitFor(() => expect(t.closeDriver).toHaveBeenCalled());
+    await vi.waitFor(() => expect(t.hasSession).toHaveBeenCalled());
     const failed = await t.status();
     expect(failed.code).toBe(502);
-    expect(failed.body.error).toMatch(/^Couldn't check the Claude web sign-in: The composer is missing\./);
+    expect(failed.body.error).toMatch(/^Couldn't check the Claude web sign-in: The browser didn't start\./);
     expect((await t.status()).body.signIn).toBe("checking");
   });
 
@@ -163,13 +148,13 @@ describe("POST /:vendor/sign-in", () => {
     expect((await t.status("chatgpt")).body.signIn).toBe("in_use");
     // A turn waits for the window rather than opening the profile beside it.
     expect(claimLocalProfile(t.profileDir)).toBe(false);
-    expect(t.signedIn).not.toHaveBeenCalled();
+    expect(t.hasSession).not.toHaveBeenCalled();
 
     t.closeWindow();
     const response = await answer;
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ signIn: "signed_in", accountEmail: "member@example.com" });
-    expect(t.signedIn).toHaveBeenCalledTimes(1);
+    expect(await response.json()).toMatchObject({ signIn: "signed_in" });
+    expect(t.hasSession).toHaveBeenCalledTimes(1);
     expect(claimLocalProfile(t.profileDir)).toBe(true);
     releaseLocalProfile(t.profileDir);
   });
@@ -238,7 +223,7 @@ describe("the web-clients-enabled flag", () => {
     ] as const) {
       expect((await t.app.request(path, { method })).status).toBe(404);
     }
-    expect(t.openDriver).not.toHaveBeenCalled();
+    expect(t.hasSession).not.toHaveBeenCalled();
     expect(t.openWindow).not.toHaveBeenCalled();
   });
 });
@@ -263,12 +248,9 @@ describe("localRelayState", () => {
     expect(relay.ensureOrigin).toHaveBeenCalledWith("member-token");
   });
 
-  it.each([
-    ["ready", "ready"],
-    ["replaced", "unreachable"],
-  ] as const)("reads %s as %s without opening it again", async (state, expected) => {
+  it.each(["ready", "replaced"] as const)("says %s without opening it again", async (state) => {
     const relay = fakeRelay(state, "https://qa-abc.tunnels.mcpjam.com");
-    expect(await localRelayState(relay)("member-token")).toBe(expected);
+    expect(await localRelayState(relay)("member-token")).toBe(state);
     expect(relay.ensureOrigin).not.toHaveBeenCalled();
   });
 

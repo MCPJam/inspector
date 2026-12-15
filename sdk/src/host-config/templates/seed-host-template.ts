@@ -26,6 +26,7 @@ import {
   getMcpJamStyleVariables,
 } from "./mcpjam-style.js";
 import { getMistralStyleVariables } from "./mistral-style.js";
+import { githubCopilotTemplate } from "./github-copilot.js";
 import { getVscodeStyleVariables } from "./vscode-style.js";
 import {
   GOOSE_FONT_CSS,
@@ -259,6 +260,7 @@ export const HOST_TEMPLATE_IDS = [
   "goose",
   "slack",
   "cursor",
+  "github-copilot",
   "copilot-cli",
   "cursor-cli",
   "codex",
@@ -2914,6 +2916,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       return base;
     },
   },
+  githubCopilotTemplate,
   {
     id: "copilot-cli",
     label: "GitHub Copilot CLI",

@@ -9,10 +9,26 @@ import {
 } from "@/lib/web-accounts/local-send-gate";
 import { showLocalWebClientSignIn } from "@/lib/web-accounts/local-sign-in";
 import { webClientSite } from "@/lib/web-accounts/clients";
+import { useActiveChatSessionStore } from "@/stores/active-chat-session-store";
 import { useLocalWebClientStore } from "@/stores/local-web-client-store";
 import type { WebClientVendor } from "@/shared/web-clients";
 
 type Settled = Exclude<LocalSendOutcome, { kind: "cancelled" }>;
+
+/**
+ * Cancels a held prompt when the person leaves the Playground: its composer
+ * goes with it, and the prompt would send where nobody sees it. Switching
+ * chats clears the open chat only until the next one is set, so it is read
+ * again after both.
+ */
+function cancelOnLeave(controller: AbortController): () => void {
+  return useActiveChatSessionStore.subscribe(() =>
+    queueMicrotask(() => {
+      if (useActiveChatSessionStore.getState().sessionId === null)
+        controller.abort();
+    }),
+  );
+}
 
 /** A prompt waiting for the sign-in or the relay, in the chat it was sent in. */
 interface HeldPrompt {
@@ -34,8 +50,7 @@ export type WebClientSendGate = ReturnType<typeof useWebClientSendGate>;
  * A prompt holds per chat while the sign-in window is open or the relay
  * connects, then sends by itself if its chat is still open. One that settles
  * while another chat is open never goes there: it waits in its own chat for
- * the person to send it. A wait outlives a Playground that closes; it ends by
- * itself when the window closes, the relay answers, or two minutes pass.
+ * the person to send it. Leaving the Playground cancels what waits there.
  */
 export function useWebClientSendGate(props: {
   vendor: WebClientVendor | undefined;
@@ -93,6 +108,7 @@ export function useWebClientSendGate(props: {
     const held: HeldPrompt = { text, vendor: holdVendor, controller, wait };
     setHolds((current) => ({ ...current, [chatId]: held }));
     setNotice(chatId);
+    const stopWatching = cancelOnLeave(controller);
     const store = useLocalWebClientStore.getState();
     void waitUntilSendable({
       vendor: holdVendor,
@@ -102,6 +118,7 @@ export function useWebClientSendGate(props: {
       signal: controller.signal,
       signInFirst,
     }).then((outcome) => {
+      stopWatching();
       if (outcome.kind === "cancelled") return;
       if (live.current.holds[chatId]?.controller !== controller) return;
       if (live.current.chatSessionId === chatId) deliver(chatId, held, outcome);

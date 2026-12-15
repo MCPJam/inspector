@@ -520,6 +520,8 @@ export function CreateSuitePage({
                     disabled={isSaving}
                     editable
                     labelAbove
+                    allowEvalServerSkills={target.stack.hostIds.length > 0 &&
+                      target.stack.hostIds.every((id) => hosts.find((host) => host.hostId === id)?.runtime === null)}
                     scopeOffered={
                       capabilities?.allSharedLibrarySkillScope === true
                     }

@@ -17,12 +17,15 @@ export type LocalBrowserState = {
   percent?: number;
 };
 
-/** Whether the vendor's app can reach this Inspector's connectors. */
-export type LocalRelayState = "connecting" | "ready" | "unreachable";
+/**
+ * Whether the vendor's app can reach this Inspector's connectors. `replaced`:
+ * another Inspector on this computer took the address.
+ */
+export type LocalRelayState =
+  "connecting" | "ready" | "unreachable" | "replaced";
 
 export type LocalWebClientStatus = {
   signIn: LocalSignInState;
-  accountEmail?: string;
   browser: LocalBrowserState;
   relay: LocalRelayState;
 };
