@@ -7,7 +7,6 @@ import {
   fetchHostedOAuthTokens,
   type HostedOAuthTokensResult,
 } from "@/lib/apis/hosted-oauth-tokens-api";
-import { serverDeclaresSkillsExtension } from "@mcpjam/sdk/browser";
 import { HOSTED_MODE } from "@/lib/config";
 import { getStoredTokensState } from "@/lib/oauth/mcp-oauth";
 import { getOAuthTraceFailureStep } from "@/lib/oauth/oauth-trace";
@@ -29,11 +28,6 @@ interface ServerInfoContentProps {
   server: ServerWithName;
   projectId?: string | null;
   hostedServerId?: string | null;
-  /**
-   * Capability names the server canvas evaluated from saved evidence. When
-   * given, they replace this view's own reading of `initializationInfo`.
-   */
-  evaluatedCapabilities?: readonly string[];
 }
 
 export function ServerInfoContent({
@@ -41,7 +35,6 @@ export function ServerInfoContent({
   server,
   projectId = null,
   hostedServerId = null,
-  evaluatedCapabilities,
 }: ServerInfoContentProps) {
   // Keyed by connection id ("" is the default connection, and the only key a
   // single-account server ever uses).
@@ -98,28 +91,6 @@ export function ServerInfoContent({
     setHostedTokenErrors({});
     setLoadingConnection(null);
   }, [server.name, projectId, hostedServerId]);
-
-  // Build capabilities list
-  const capabilities: string[] = [];
-  if (serverCapabilities?.tools) capabilities.push("Tools");
-  if (serverCapabilities?.prompts) capabilities.push("Prompts");
-  if (serverCapabilities?.resources) capabilities.push("Resources");
-  // Skills over MCP (SEP-2640). Read through the SDK guard rather than a
-  // `capabilities.extensions[...]` truthiness check: the guard requires the
-  // VALUE to be an object, so a malformed `true` / `"yes"` declaration does
-  // not earn a chip that would imply working `skills/*` support.
-  //
-  // The narrowing exists because `InitializationInfo.serverCapabilities` is a
-  // `Record<string, any>` here while the guard takes the SDK's structured
-  // `ServerCapabilities`; the guard reads the value defensively, so the shapes
-  // are compatible at runtime.
-  if (
-    serverDeclaresSkillsExtension(
-      serverCapabilities as Parameters<typeof serverDeclaresSkillsExtension>[0],
-    )
-  ) {
-    capabilities.push("Skills");
-  }
 
   const revealHostedTokens = async (connectionId?: string) => {
     if (!projectId || !hostedServerId || loadingConnection !== null) return;
@@ -467,17 +438,6 @@ export function ServerInfoContent({
                 Transport
               </div>
               <div className="text-sm font-mono">{transport}</div>
-            </div>
-          )}
-
-          {(evaluatedCapabilities ?? capabilities).length > 0 && (
-            <div>
-              <div className="text-sm font-medium text-muted-foreground mb-1">
-                Capabilities
-              </div>
-              <div className="text-sm">
-                {(evaluatedCapabilities ?? capabilities).join(", ")}
-              </div>
             </div>
           )}
 
