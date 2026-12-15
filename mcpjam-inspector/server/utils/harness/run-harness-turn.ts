@@ -1075,9 +1075,10 @@ export async function runHarnessTurn(
   });
   const cleanupAuthorization = options.turnAuthorization?.getCleanupAuthorization ?? currentAuthorization;
   const claudeCapture = streamSink === "ui" && sourceType === "direct" &&
-    harnessAdapter.id === "claude-code" && org.brokeredEndpoint === "platform" &&
+    harnessAdapter.id === "claude-code" && !options.harnessApiInput && !options.harnessApiApproval &&
     options.isGuest === false && authHeader && chatSessionId && projectId &&
-    !scenarioId && !evalIterationId && !journeyRunId && (!executionScope || executionScope.kind === "project")
+    !scenarioId && !evalIterationId && !journeyRunId &&
+    (!executionScope || (executionScope.kind === "project" && executionScope.projectId === projectId))
     ? new ClaudeTurnCapture({ sessionId: chatSessionId, turnId }, projectId, cleanupAuthorization)
     : undefined;
   // Per-turn prompt index (user-message count − 1), computed from the inbound
@@ -3201,7 +3202,7 @@ export async function runHarnessTurn(
         reportStartup("authorization");
         brokerRunId = turnRunId;
         const broker = await org.start({
-          ...(claudeCapture ? { claudeCapture: claudeCapture.binding } : {}),
+          ...(claudeCapture && box?.kind === "computer" ? { claudeCapture: claudeCapture.binding } : {}),
           ...(useNativeForwarding ? { nativeForwarding: nativeForwardingSelection({ manager: mcpClientManager, laneId: continuity?.laneId, hostId, serverIds: selectedServers ?? [], connections: accountGroups }) } : {}),
           ...(sessionGrantOrigin && continuity?.laneId
             ? { sessionGrant: { laneId: continuity.laneId, leaseId: continuity.leaseId } }
@@ -5641,7 +5642,7 @@ export async function runHarnessTurn(
         logger.warn("[harness] broker cleanup deferred to expiry", { error });
       });
     }
-    await claudeCapture?.finish(driver, receiptWriter);
+    const finalInventory = await claudeCapture?.finish(driver, receiptWriter);
     // The box was claimed but never leased — preparation failed, or the turn was
     // aborted during it. Hand the box back now; the reservation's TTL would
     // otherwise make the next turn wait minutes for a box nobody is using.
@@ -5725,6 +5726,7 @@ export async function runHarnessTurn(
           startedAt: turnStartedAt,
           endedAt: Date.now(),
           spans: [],
+          ...(finalInventory ? { claudeInventory: finalInventory } : {}),
         }),
         // A redelivery of the same cancelled request must not append another turn.
         turnId: interruptedRequestId,

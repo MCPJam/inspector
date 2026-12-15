@@ -1,44 +1,18 @@
-import { z } from "zod";
-import type { ClaudeInventory } from "@/shared/claude-inventory";
+import {
+  claudeInventorySchema,
+  type ClaudeInventory,
+} from "@/shared/claude-inventory";
 import { logger } from "../logger.js";
 import type { ChunkWriter, StreamTurnDriver } from "../stream-turn-driver.js";
 import { bearerHeader, getConvexHttpUrl } from "./harness-broker-http.js";
 import { limitInventory, projectDispatch } from "./claude-dispatch.js";
-
-const hostedSnapshot = z
-  .object({
-    source: z.literal("hosted"),
-    partial: z.literal(true).optional(),
-    attempts: z
-      .array(
-        z
-          .object({
-            id: z.string().uuid(),
-            empty: z.literal(true).optional(),
-            partial: z.literal(true).optional(),
-            entries: z
-              .array(
-                z.tuple([
-                  z.enum(["inline", "deferred", "reference"]),
-                  z
-                    .string()
-                    .min(1)
-                    .refine((name) => Buffer.byteLength(name) <= 128),
-                ]),
-              )
-              .max(256),
-          })
-          .strict(),
-      )
-      .min(1)
-      .max(32),
-  })
-  .strict();
+import { withAbort } from "./forwarding/execution-gate.js";
 
 export class ClaudeTurnCapture {
   private inventory?: ClaudeInventory;
   private hosted?: { handle: string; runId: string };
   private refreshing = false;
+  private queued = false;
   private finalized = false;
 
   constructor(
@@ -69,65 +43,83 @@ export class ClaudeTurnCapture {
   };
 
   step(driver: StreamTurnDriver, writer: ChunkWriter) {
-    if (this.refreshing || this.finalized) return;
+    if (this.finalized) return;
+    if (!this.hosted) {
+      this.publish(driver, writer);
+      return;
+    }
+    if (this.refreshing) {
+      this.queued = true;
+      return;
+    }
     this.refreshing = true;
-    void this.refresh(driver, writer, false).finally(() => {
+    void this.refresh(false).then(() => {
       this.refreshing = false;
+      if (this.finalized) return;
+      this.publish(driver, writer);
+      if (this.queued) {
+        this.queued = false;
+        this.step(driver, writer);
+      }
     });
   }
 
   async finish(driver?: StreamTurnDriver, writer?: ChunkWriter) {
     this.finalized = true;
-    if (driver && writer) await this.refresh(driver, writer, true);
+    // Even a Stop before the driver starts can have dispatched a generation.
+    if (this.hosted) await this.refresh(true);
+    if (driver && writer) this.publish(driver, writer);
+    return this.inventory;
   }
 
-  private async refresh(
-    driver: StreamTurnDriver,
-    writer: ChunkWriter,
-    final: boolean,
-  ) {
-    if (this.hosted) {
-      try {
-        const signal = AbortSignal.timeout(1500);
-        const response = await fetch(
-          new URL(
-            "/web/harness/model-broker/claude-inventory",
-            getConvexHttpUrl(),
-          ),
-          {
-            method: "POST",
-            headers: {
-              "content-type": "application/json",
-              authorization: bearerHeader(await this.authorization()),
-            },
-            body: JSON.stringify({
-              ...this.hosted,
-              ...this.binding,
-              projectId: this.projectId,
-            }),
-            signal,
-            redirect: "error",
-          },
-        );
-        const parsed =
-          response.ok && hostedSnapshot.safeParse(await response.json());
-        if (this.finalized && !final) return;
-        if (
-          parsed &&
-          parsed.success &&
-          Buffer.byteLength(JSON.stringify(parsed.data)) <= 4096
-        ) {
-          this.inventory = parsed.data;
-        } else if (this.inventory) {
-          this.inventory = limitInventory({ ...this.inventory, partial: true });
-        }
-      } catch {
-        if (this.finalized && !final) return;
-        if (this.inventory)
-          this.inventory = limitInventory({ ...this.inventory, partial: true });
-        logger.warn("[harness] hosted inventory unavailable");
-      }
+  private publish(driver: StreamTurnDriver, writer: ChunkWriter) {
+    if (!this.inventory) return;
+    try {
+      driver.publishClaudeInventory(writer, this.inventory);
+    } catch {
+      logger.warn("[harness] inventory publication unavailable");
     }
-    if (this.inventory) driver.publishClaudeInventory(writer, this.inventory);
+  }
+
+  private async refresh(final: boolean) {
+    // Bound authorization and response decoding too. Cleanup runs after revoke,
+    // independently of a cancelled turn and any outstanding step read.
+    const signal = AbortSignal.timeout(1500);
+    try {
+      const parsed = await withAbort(this.read(signal), signal);
+      if (!final && this.finalized) return;
+      if (parsed.success && parsed.data.source === "hosted") {
+        this.inventory = parsed.data;
+        return;
+      }
+    } catch {
+      if (!final && this.finalized) return;
+      logger.warn("[harness] hosted inventory unavailable");
+    }
+    if (this.inventory) {
+      this.inventory = limitInventory({ ...this.inventory, partial: true });
+    }
+  }
+
+  private async read(signal: AbortSignal) {
+    const authorization = bearerHeader(await this.authorization());
+    signal.throwIfAborted();
+    const response = await fetch(
+      new URL("/web/harness/model-broker/claude-inventory", getConvexHttpUrl()),
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization },
+        body: JSON.stringify({
+          ...this.hosted,
+          ...this.binding,
+          projectId: this.projectId,
+        }),
+        signal,
+        redirect: "error",
+      },
+    );
+    return claudeInventorySchema.safeParse(
+      response.ok ? await response.json() : null,
+    );
   }
 }

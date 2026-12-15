@@ -332,7 +332,11 @@ export async function startHarnessModelBroker(args: {
   return {
     ...(forwarding ? { forwarding } : {}),
     ...(sessionGrantOrigin ? { sessionGrantOrigin } : {}),
-    ...(args.claudeCapture && typeof payload.claudeCaptureHandle === "string"
+    ...(args.claudeCapture &&
+    payload.runId === args.runId &&
+    payload.protocol === "anthropic" &&
+    typeof payload.claudeCaptureHandle === "string" &&
+    payload.claudeCaptureHandle.trim().length > 0
       ? { claudeCaptureHandle: payload.claudeCaptureHandle }
       : {}),
     ok: true,
