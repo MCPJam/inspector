@@ -1,8 +1,8 @@
 /**
  * Sign-in for Claude web and ChatGPT web on a local Inspector. The profile on
  * disk is the account (see `local-web-client-environment.ts`), so these
- * routes check it headlessly and open a plain Chromium window on it for the
- * person to sign in. Local mode only, behind the session token, and gated on
+ * routes look for its saved session and open a plain Chromium window on it for
+ * the person to sign in. Local mode only, behind the session token, and gated on
  * the member's `web-clients-enabled` flag.
  *
  * `GET /:vendor/status` answers at once: a check older than a minute starts
@@ -21,16 +21,12 @@ import {
   isChromiumInstalled,
 } from "../../utils/browser-rendering-setup.js";
 import { verifiedFlagSubject } from "../../utils/flag-identity.js";
-import { chatgptWebPageModule } from "../../utils/harness/real-ui/chatgpt-web.js";
-import { claudeWebPageModule } from "../../utils/harness/real-ui/claude-web.js";
-import type { PageDriver } from "../../utils/harness/real-ui/page-driver.js";
-import { RealUiError, type RealUiPageModule } from "../../utils/harness/real-ui/page-module.js";
-import { createPlaywrightDriver } from "../../utils/harness/real-ui/playwright-driver.js";
 import { logger } from "../../utils/logger.js";
+import { reportRouteFailure } from "../../utils/route-error-report.js";
 import { webClientsEnabledFor } from "./endpoint-auth.js";
 import {
+  hasSavedSession,
   isProfileInUse,
-  launchTurnBrowser,
   openSignInWindow,
   raiseSignInWindow,
   SIGN_IN_PAGES,
@@ -41,15 +37,18 @@ import {
   localWebClientProfileDir,
   releaseLocalProfile,
 } from "./local-web-client-environment.js";
-import { webClientsRelay, type WebClientsRelay } from "./public-origin.js";
+import { webClientsRelay, type WebClientsRelay, type WebClientsRelayState } from "./public-origin.js";
 
 export type LocalSignInState = "checking" | "signed_in" | "signed_out" | "in_use" | "browser_missing";
 export type LocalBrowserState = { state: "ready" | "installing" | "missing" | "failed"; percent?: number };
-/** Whether the vendor's app can reach this Inspector's connectors. */
-export type LocalRelayState = "connecting" | "ready" | "unreachable";
+/**
+ * Whether the vendor's app can reach this Inspector's connectors. `replaced`:
+ * another Inspector on this computer took the address, and keeps it until it
+ * closes.
+ */
+export type LocalRelayState = WebClientsRelayState;
 export type LocalWebClientStatus = {
   signIn: LocalSignInState;
-  accountEmail?: string;
   browser: LocalBrowserState;
   relay: LocalRelayState;
 };
@@ -59,9 +58,7 @@ type SignInWindow = { closed: Promise<void>; executablePath: string };
 export type LocalSignInDeps = {
   isEnabled?: (c: Context) => Promise<boolean>;
   profileDir?: (vendor: WebClientVendor) => string;
-  pageModule?: (vendor: WebClientVendor) => RealUiPageModule;
-  /** A headless browser on the profile, for the sign-in check. */
-  openDriver?: (profileDir: string, sites: readonly string[]) => Promise<{ driver: PageDriver; close(): Promise<void> }>;
+  hasSession?: (profileDir: string, vendor: WebClientVendor) => Promise<boolean>;
   profileInUse?: (profileDir: string) => Promise<boolean>;
   openWindow?: (options: { profileDir: string; url: string }) => Promise<SignInWindow>;
   raiseWindow?: (options: { profileDir: string; url: string; executablePath: string }) => Promise<void>;
@@ -72,7 +69,11 @@ export type LocalSignInDeps = {
 };
 
 export const SIGN_IN_CHECK_TTL_MS = 60_000;
-const SIGN_IN_CHECK_TIMEOUT_MS = 30_000;
+/**
+ * A browser that won't start or close is this computer's problem, so only a
+ * failure that is clearly MCPJam's raises an alert.
+ */
+const FAILURE = { source: "web-clients-local-sign-in", hop: "user_server_hop" } as const;
 
 /** The browser a local sign-in uses: Playwright's Chromium, as the Inspector installs it. */
 export async function localBrowserState(): Promise<LocalBrowserState> {
@@ -87,21 +88,18 @@ export async function localBrowserState(): Promise<LocalBrowserState> {
 /**
  * Whether the vendor's app can reach this Inspector through MCPJam's relay.
  * A status check opens the tunnel when it isn't up, so it is usually ready
- * before the first send. A tunnel another copy of this install holds reads
- * as unreachable; a send then says to close that copy.
+ * before the first send.
  */
 export function localRelayState(relay: WebClientsRelay = webClientsRelay) {
-  const local = (state: ReturnType<WebClientsRelay["state"]>): LocalRelayState =>
-    state === "replaced" ? "unreachable" : state;
   return async (bearer: string | undefined): Promise<LocalRelayState> => {
     const state = relay.state();
-    if (state === "ready" || state === "replaced" || relay.origin()) return local(state);
+    if (state === "ready" || state === "replaced" || relay.origin()) return state;
     relay.ensureOrigin(bearer).catch((error: unknown) => {
       logger.warn("[web-clients] the relay tunnel could not open", {
         error: error instanceof Error ? error.message : String(error),
       });
     });
-    return local(relay.state());
+    return relay.state();
   };
 }
 
@@ -113,28 +111,12 @@ async function memberFlagOn(c: Context): Promise<boolean> {
   return webClientsEnabledFor(identity?.kind === "id" ? identity.distinctId : undefined);
 }
 
-const PAGE_MODULES: Record<WebClientVendor, RealUiPageModule> = {
-  claude: claudeWebPageModule,
-  chatgpt: chatgptWebPageModule,
-};
-
-async function headlessDriver(profileDir: string, sites: readonly string[]) {
-  const browser = await launchTurnBrowser(profileDir, { headless: true });
-  try {
-    return { driver: await createPlaywrightDriver(browser.page, { sites }), close: () => browser.close() };
-  } catch (error) {
-    await browser.close();
-    throw error;
-  }
-}
-
-type CheckResult = { signIn: "signed_in" | "signed_out" | "in_use"; accountEmail?: string };
+type CheckResult = { signIn: "signed_in" | "signed_out" | "in_use" };
 
 export function createLocalSignInRoutes(deps: LocalSignInDeps = {}): Hono {
   const isEnabled = deps.isEnabled ?? memberFlagOn;
   const profileDirOf = deps.profileDir ?? ((vendor: WebClientVendor) => localWebClientProfileDir(vendor));
-  const moduleOf = deps.pageModule ?? ((vendor: WebClientVendor) => PAGE_MODULES[vendor]);
-  const openDriver = deps.openDriver ?? headlessDriver;
+  const hasSession = deps.hasSession ?? hasSavedSession;
   const profileInUse = deps.profileInUse ?? isProfileInUse;
   const openWindow = deps.openWindow ?? openSignInWindow;
   const raiseWindow = deps.raiseWindow ?? raiseSignInWindow;
@@ -144,7 +126,7 @@ export function createLocalSignInRoutes(deps: LocalSignInDeps = {}): Hono {
 
   const checked = new Map<WebClientVendor, CheckResult & { at: number }>();
   const checking = new Map<WebClientVendor, Promise<CheckResult>>();
-  /** A check that failed for a reason other than sign-in, said once on the next status. */
+  /** A check that couldn't read the profile, said once on the next status. */
   const failures = new Map<WebClientVendor, Error>();
   const windows = new Map<WebClientVendor, { executablePath: string; profileDir: string }>();
 
@@ -153,18 +135,7 @@ export function createLocalSignInRoutes(deps: LocalSignInDeps = {}): Hono {
     if (!claimLocalProfile(profileDir)) return { signIn: "in_use" };
     try {
       if (await profileInUse(profileDir)) return { signIn: "in_use" };
-      const module = moduleOf(vendor);
-      const opened = await openDriver(profileDir, module.sites);
-      let result: CheckResult;
-      try {
-        const identity = await module.signedIn(opened.driver, { timeoutMs: SIGN_IN_CHECK_TIMEOUT_MS });
-        result = identity.email ? { signIn: "signed_in", accountEmail: identity.email } : { signIn: "signed_in" };
-      } catch (error) {
-        if (!(error instanceof RealUiError) || error.failure.kind !== "needs_sign_in") throw error;
-        result = { signIn: "signed_out" };
-      } finally {
-        await opened.close();
-      }
+      const result: CheckResult = { signIn: (await hasSession(profileDir, vendor)) ? "signed_in" : "signed_out" };
       checked.set(vendor, { ...result, at: now() });
       return result;
     } finally {
@@ -192,7 +163,7 @@ export function createLocalSignInRoutes(deps: LocalSignInDeps = {}): Hono {
       throw failure;
     }
     const kept = checked.get(vendor);
-    if (kept && now() - kept.at < SIGN_IN_CHECK_TTL_MS) return { ...base, ...withoutAt(kept) };
+    if (kept && now() - kept.at < SIGN_IN_CHECK_TTL_MS) return { ...base, signIn: kept.signIn };
     const running = checking.get(vendor);
     if (running) return wait ? { ...base, ...(await running) } : { ...base, signIn: "checking" };
     // A turn or another window has the profile: it is checked once it is free.
@@ -216,10 +187,7 @@ export function createLocalSignInRoutes(deps: LocalSignInDeps = {}): Hono {
   const vendorOf = (c: Context) => WEB_CLIENT_VENDORS.find((vendor) => vendor === c.req.param("vendor"));
   const unknownVendor = (c: Context) => c.json({ error: "Use claude or chatgpt as the web client." }, 404);
   const checkFailed = (c: Context, vendor: WebClientVendor, error: unknown) => {
-    logger.warn("[web-clients] the local sign-in check failed", {
-      vendor,
-      error: error instanceof Error ? error.message : String(error),
-    });
+    reportRouteFailure(`${WEB_CLIENT_DISPLAY_NAMES[vendor]} sign-in check failed`, error, FAILURE);
     return c.json(
       {
         error: `Couldn't check the ${WEB_CLIENT_DISPLAY_NAMES[vendor]} sign-in: ${error instanceof Error ? error.message : String(error)} Try again.`,
@@ -279,10 +247,7 @@ export function createLocalSignInRoutes(deps: LocalSignInDeps = {}): Hono {
       await window.closed;
     } catch (error) {
       // A crashed window still leaves whatever sign-in it saved; the check says.
-      logger.warn("[web-clients] the local sign-in window closed with an error", {
-        vendor,
-        error: error instanceof Error ? error.message : String(error),
-      });
+      reportRouteFailure(`${name} sign-in window closed with an error`, error, FAILURE);
     } finally {
       windows.delete(vendor);
       failures.delete(vendor);
@@ -310,8 +275,4 @@ export function createLocalSignInRoutes(deps: LocalSignInDeps = {}): Hono {
   });
 
   return app;
-}
-
-function withoutAt({ at: _at, ...result }: CheckResult & { at: number }): CheckResult {
-  return result;
 }

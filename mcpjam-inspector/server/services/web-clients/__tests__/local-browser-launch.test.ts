@@ -18,6 +18,7 @@ vi.mock("playwright", () => ({
 
 import {
   PROFILE_IN_USE_MESSAGE,
+  hasSavedSession,
   isProfileInUse,
   launchTurnBrowser,
   openSignInWindow,
@@ -172,6 +173,88 @@ describe("openSignInWindow without a parent", () => {
     once.mockRestore();
     child.emit("exit", 0, null);
     await expect(window.closed).resolves.toBeUndefined();
+  });
+});
+
+describe("openSignInWindow on macOS", () => {
+  /** A browser whose process runs on after its window closes; `tabs` is what each look finds. */
+  async function openOnMac(tabs: boolean[], platform: NodeJS.Platform = "darwin") {
+    const child = Object.assign(fakeBrowser(), { pid: 777 });
+    child.kill.mockImplementation((signal) => child.emit("exit", null, signal));
+    const hasOpenTab = vi.fn(async () => tabs.shift() ?? false);
+    const opened = openSignInWindow({ ...base, platform, spawn: vi.fn(() => child), hasOpenTab, tabPollMs: 1 });
+    await vi.waitFor(() => expect(child.listenerCount("spawn")).toBe(1));
+    child.emit("spawn");
+    return { child, hasOpenTab, window: await opened };
+  }
+
+  it("quits the browser once its last tab closes, and closes cleanly", async () => {
+    const { child, hasOpenTab, window } = await openOnMac([true, true]);
+    await expect(window.closed).resolves.toBeUndefined();
+    expect(hasOpenTab).toHaveBeenCalledWith(777);
+    expect(child.kill).toHaveBeenCalledExactlyOnceWith("SIGTERM");
+  });
+
+  it("waits for a tab to open, and through a tab that swaps its process", async () => {
+    const { hasOpenTab, window } = await openOnMac([false, false, false, true, false, true]);
+    await window.closed;
+    expect(hasOpenTab).toHaveBeenCalledTimes(8);
+  });
+
+  it("stops looking once the person quits the browser", async () => {
+    const { child, hasOpenTab, window } = await openOnMac(Array<boolean>(1_000).fill(true));
+    await vi.waitFor(() => expect(hasOpenTab).toHaveBeenCalled());
+    child.emit("exit", 0, null);
+    await window.closed;
+    const looks = hasOpenTab.mock.calls.length;
+    await new Promise((done) => setTimeout(done, 20));
+    expect(hasOpenTab.mock.calls.length).toBeLessThanOrEqual(looks + 1);
+    expect(child.kill).not.toHaveBeenCalled();
+  });
+
+  it("leaves other platforms alone, where closing the window ends the browser", async () => {
+    const { child, hasOpenTab, window } = await openOnMac([true], "linux");
+    await new Promise((done) => setTimeout(done, 10));
+    expect(hasOpenTab).not.toHaveBeenCalled();
+    child.emit("exit", 0, null);
+    await window.closed;
+  });
+});
+
+describe("hasSavedSession", () => {
+  /** A headless browser whose profile holds `cookies`. */
+  function profileWith(cookies: { name: string; value: string }[]) {
+    const read = vi.fn(async () => cookies);
+    const goto = vi.fn();
+    const close = vi.fn(async () => undefined);
+    const launch = vi.fn(async () => ({ page: { context: () => ({ cookies: read }), goto }, close }));
+    return { launch: launch as unknown as typeof launchTurnBrowser, read, goto, close };
+  }
+
+  it.each([
+    ["claude", "sessionKey", true],
+    ["claude", "cf_clearance", false],
+    ["chatgpt", "__Secure-next-auth.session-token", true],
+    ["chatgpt", "__Secure-next-auth.session-token.0", true],
+    ["chatgpt", "__Secure-next-auth.callback-url", false],
+  ] as const)("for %s, reads %s as signed in: %s", async (vendor, name, expected) => {
+    const { launch, close } = profileWith([{ name, value: "v" }]);
+    expect(await hasSavedSession("/p", vendor, launch)).toBe(expected);
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it("never opens the site, and reads only its own cookies", async () => {
+    const { launch, read, goto } = profileWith([]);
+    expect(await hasSavedSession("/p", "claude", launch)).toBe(false);
+    expect(read).toHaveBeenCalledWith("https://claude.ai/login");
+    expect(goto).not.toHaveBeenCalled();
+  });
+
+  it("closes the browser when its cookies can't be read", async () => {
+    const { launch, read, close } = profileWith([]);
+    read.mockRejectedValueOnce(new Error("gone"));
+    await expect(hasSavedSession("/p", "claude", launch)).rejects.toThrow("gone");
+    expect(close).toHaveBeenCalledOnce();
   });
 });
 
