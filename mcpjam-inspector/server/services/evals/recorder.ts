@@ -28,6 +28,7 @@ import type { ServerToolSnapshot } from "../../utils/export-helpers.js";
 import { sanitizeForConvexTransport } from "./convex-sanitize.js";
 import type { RunPinnedPluginVersion } from "./run-plugin-snapshot.js";
 import { finalizeEvalIteration } from "./finalize-iteration.js";
+import { failLiveSkillStart } from "./live-skill-start.js";
 import { forgetShadowMismatchRun } from "./shadow-mismatch.js";
 import { findPrecreatedIterationByCase } from "./precreated-iteration.js";
 import { retrySuiteStartOnConflict } from "./suite-start-retry.js";
@@ -391,6 +392,7 @@ export const createSuiteRunRecorder = ({
       testCaseId,
       testCaseSnapshot,
       iterationNumber,
+      startedAt,
       executionType = "model",
       requireRuntimeStartAck = false,
     }) {
@@ -399,12 +401,9 @@ export const createSuiteRunRecorder = ({
         return undefined;
       }
 
-      let nativeIterationId: string | undefined;
+      let claimedIterationId: string | undefined;
       try {
-        // In the new data model, iterations are pre-created by precreateIterationsForRun
-        // We need to find the correct iteration and mark it as running
-
-        // Query all iterations for this run
+        // Pair this repetition with its pre-created row.
         const response = await convexClient.query(
           "testSuites:getTestSuiteRunDetails" as any,
           { runId },
@@ -433,19 +432,17 @@ export const createSuiteRunRecorder = ({
           return undefined;
         }
 
-        if (requireRuntimeStartAck) nativeIterationId = matchingIteration._id;
-        if (requireRuntimeStartAck && !runtimeAttempt) {
-          throw (
-          runtimeAttemptFailure ??
-            new Error("The Eval could not start. Try the run again.")
-          );
-        }
-
         // Native admission records the epoch and running status atomically below.
         if (!requireRuntimeStartAck) {
           await convexClient.mutation("testSuites:startTestIteration" as any, {
             iterationId: matchingIteration._id,
           });
+        }
+        if (requireRuntimeStartAck || liveSkillsEnabled) {
+          claimedIterationId = matchingIteration._id;
+          if (!runtimeAttempt) {
+            throw runtimeAttemptFailure ?? new Error("The Eval could not start. Try the run again.");
+          }
         }
 
         if (runtimeAttempt) {
@@ -495,14 +492,18 @@ export const createSuiteRunRecorder = ({
         const errorMessage =
           error instanceof Error ? error.message : String(error);
 
-        if (nativeIterationId && requestedAttemptId) {
+        if (requireRuntimeStartAck && claimedIterationId && requestedAttemptId) {
           await convexClient.mutation(failNativeStart, {
-            iterationId: nativeIterationId,
+            iterationId: claimedIterationId,
             attemptId: requestedAttemptId,
             error: errorMessage,
           });
-          nativeStartRefusals.set(nativeIterationId, new Error(errorMessage));
-          return nativeIterationId;
+          nativeStartRefusals.set(claimedIterationId, new Error(errorMessage));
+          return claimedIterationId;
+        }
+
+        if (claimedIterationId && liveSkillsEnabled && !requireRuntimeStartAck) {
+          return failLiveSkillStart(convexClient, claimedIterationId, startedAt, error);
         }
 
         // Check if run was deleted/not found
