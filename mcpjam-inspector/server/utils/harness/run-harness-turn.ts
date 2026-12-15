@@ -1069,17 +1069,21 @@ export async function runHarnessTurn(
   const turnStartedAt = Date.now();
   const turnId = crypto.randomUUID();
   let resumedApprovalContinuation = false;
-  const currentAuthorization = options.turnAuthorization?.getAuthorization ?? (async () => {
+  const runtimeAuthorization = options.turnAuthorization?.getAuthorization ?? (async () => {
     if (!authHeader) throw new Error("Harness authorization is unavailable");
     return authHeader;
   });
-  const cleanupAuthorization = options.turnAuthorization?.getCleanupAuthorization ?? currentAuthorization;
+  // Use the last normal runtime send for reads. Capture never mints or renews.
+  let lastAuthorization = "";
+  const remember = (authorization: string) => (lastAuthorization = authorization);
+  const currentAuthorization = () => runtimeAuthorization().then(remember);
+  const cleanupAuthorization = () => (options.turnAuthorization?.getCleanupAuthorization ?? runtimeAuthorization)().then(remember);
   const claudeCapture = streamSink === "ui" && sourceType === "direct" &&
     harnessAdapter.id === "claude-code" && !options.harnessApiInput && !options.harnessApiApproval &&
     options.isGuest === false && authHeader && chatSessionId && projectId &&
     !scenarioId && !evalIterationId && !journeyRunId &&
     (!executionScope || (executionScope.kind === "project" && executionScope.projectId === projectId))
-    ? new ClaudeTurnCapture({ sessionId: chatSessionId, turnId }, projectId, cleanupAuthorization)
+    ? new ClaudeTurnCapture({ sessionId: chatSessionId, turnId }, projectId, async () => lastAuthorization, options.claudeEvidence)
     : undefined;
   // Per-turn prompt index (user-message count − 1), computed from the inbound
   // history like runChatEngineLoop's getPromptIndex. Hardcoding 0 collapses a
@@ -3202,7 +3206,8 @@ export async function runHarnessTurn(
         reportStartup("authorization");
         brokerRunId = turnRunId;
         const broker = await org.start({
-          ...(claudeCapture ? { claudeCapture: claudeCapture.binding } : {}),
+          ...(claudeCapture && options.claudeEvidence && harnessSandboxBinding
+            ? { claudeCapture: claudeCapture.binding, claudeEvidence: options.claudeEvidence } : {}),
           ...(useNativeForwarding ? { nativeForwarding: nativeForwardingSelection({ manager: mcpClientManager, laneId: continuity?.laneId, hostId, serverIds: selectedServers ?? [], connections: accountGroups }) } : {}),
           ...(sessionGrantOrigin && continuity?.laneId
             ? { sessionGrant: { laneId: continuity.laneId, leaseId: continuity.leaseId } }

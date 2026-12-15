@@ -543,14 +543,15 @@ describe("org-key leases", () => {
   };
 
   it.each([
-    ["run_org", "handle", "handle"],
+    ["run_org", "handle", undefined],
     ["run_org", undefined, undefined],
     ["run_org", " ", undefined],
     ["other", "handle", undefined],
-  ])("only accepts a matching optional inventory handle (%s, %s)", async (runId, handle, expected) => {
+  ])("never opts an organization key into inventory (%s, %s)", async (runId, handle, expected) => {
     const claudeCapture = { sessionId: "session", turnId: "turn" };
     mockFetch((_url, init) => {
-      expect(JSON.parse(String(init.body))).toMatchObject({ claudeCapture, sandboxRowId: "sbxrow_1" });
+      expect(JSON.parse(String(init.body))).not.toHaveProperty("claudeCapture");
+      expect(new Headers(init.headers).has("x-mcpjam-claude-proof")).toBe(false);
       return Response.json({ ...orgStartResponse, runId, claudeCaptureHandle: handle });
     });
     const result = await startHarnessModelBroker({

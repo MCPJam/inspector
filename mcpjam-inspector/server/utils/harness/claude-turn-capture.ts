@@ -7,6 +7,7 @@ import type { ChunkWriter, StreamTurnDriver } from "../stream-turn-driver.js";
 import { bearerHeader, getConvexHttpUrl } from "./harness-broker-http.js";
 import { limitInventory, projectDispatch } from "./claude-dispatch.js";
 import { withAbort } from "./forwarding/execution-gate.js";
+import { CLAUDE_PROOF, type ClaudeEvidence } from "./claude-evidence.js";
 
 export class ClaudeTurnCapture {
   private inventory?: ClaudeInventory;
@@ -20,6 +21,7 @@ export class ClaudeTurnCapture {
     readonly binding: { sessionId: string; turnId: string },
     private readonly projectId: string,
     private readonly authorization: () => Promise<string>,
+    private readonly evidence?: ClaudeEvidence,
   ) {}
 
   bindHosted(handle: string, runId: string) {
@@ -67,14 +69,14 @@ export class ClaudeTurnCapture {
   async finish(driver?: StreamTurnDriver, writer?: ChunkWriter) {
     this.finalized = true;
     // Even a Stop before the driver starts can have dispatched a generation.
-    if (this.hosted) await this.refresh(true);
+    if (this.hosted) await this.refresh(true, driver);
     this.settled = true;
     if (driver && writer) this.publish(driver, writer);
-    return this.inventory;
+    if (!this.hosted) return this.inventory;
   }
 
   private publish(driver: StreamTurnDriver, writer: ChunkWriter) {
-    if (!this.inventory) return;
+    if (!this.inventory || (this.hosted && !this.evidence?.current())) return;
     try {
       driver.publishClaudeInventory(writer, this.inventory);
     } catch {
@@ -82,16 +84,24 @@ export class ClaudeTurnCapture {
     }
   }
 
-  private async refresh(final: boolean) {
+  private async refresh(final: boolean, driver?: StreamTurnDriver) {
     // Bound authorization and response decoding too. Cleanup runs after revoke,
     // independently of a cancelled turn and any outstanding step read.
     const signal = AbortSignal.timeout(1500);
     try {
-      const parsed = await withAbort(this.read(signal), signal);
+      const result = await withAbort(this.read(signal), signal);
       if (!final && this.settled) return;
-      if (parsed.success && parsed.data.source === "hosted") {
-        this.inventory = parsed.data;
-        if (final) this.settled = true;
+      if (!result || !this.evidence?.current()) {
+        this.inventory = undefined;
+        this.settled = true;
+        return;
+      }
+      if (result !== "transient") {
+        this.inventory = result.inventory;
+        if (final) {
+          this.settled = true;
+          if (driver && this.hosted) this.evidence.finish(this.hosted.handle, result.wire, driver);
+        }
         return;
       }
     } catch {
@@ -106,13 +116,17 @@ export class ClaudeTurnCapture {
   }
 
   private async read(signal: AbortSignal) {
+    if (!this.hosted || !this.evidence?.current()) return;
     const authorization = bearerHeader(await this.authorization());
     signal.throwIfAborted();
+    const url = new URL("/web/harness/model-broker/claude-inventory", getConvexHttpUrl());
+    const proof = this.evidence.read(url.href, authorization, this.hosted.runId, this.hosted.handle);
+    if (!proof) return;
     const response = await fetch(
-      new URL("/web/harness/model-broker/claude-inventory", getConvexHttpUrl()),
+      url,
       {
         method: "POST",
-        headers: { "content-type": "application/json", authorization },
+        headers: { "content-type": "application/json", authorization, [CLAUDE_PROOF]: proof },
         body: JSON.stringify({
           ...this.hosted,
           ...this.binding,
@@ -122,8 +136,16 @@ export class ClaudeTurnCapture {
         redirect: "error",
       },
     );
-    return claudeInventorySchema.safeParse(
-      response.ok ? await response.json() : null,
-    );
+    if (response.status >= 500 || response.status === 429) return "transient";
+    if (!response.ok) return;
+    let wire: unknown;
+    try {
+      wire = await response.json();
+    } catch {
+      logger.warn("[harness] invalid inventory response");
+      return;
+    }
+    const parsed = claudeInventorySchema.safeParse(wire);
+    if (parsed.success && parsed.data.source === "hosted") return { wire, inventory: parsed.data };
   }
 }

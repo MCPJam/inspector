@@ -1,3 +1,4 @@
+import { CLAUDE_PROOF, type ClaudeEvidence } from "./claude-evidence.js";
 import { readNativeForwardingResult, type NativeForwardingSelection } from "./forwarding/native-turn.js";
 import type { ForwardingOwner } from "./forwarding/execution-control.js";
 import { inspectorAiRequestHeaders } from "../ai-request-headers.js";
@@ -177,6 +178,7 @@ function httpsOrigin(value: unknown): string | undefined {
 }
 
 export async function startHarnessModelBroker(args: {
+  claudeEvidence?: ClaudeEvidence;
   claudeCapture?: { sessionId: string; turnId: string };
   box: HarnessBrokerBox;
   harnessId: HarnessId;
@@ -221,14 +223,21 @@ export async function startHarnessModelBroker(args: {
     };
   }
 
+  const authorization = bearerHeader(args.bearer);
+  const proof = args.claudeCapture && args.harnessId === "claude-code" &&
+    args.box.kind === "sandbox" && args.modelSelection?.source !== "org" && args.runId
+    ? args.claudeEvidence?.bind(url, authorization, args.box.sandboxRowId, args.runId, args.claudeCapture)
+    : undefined;
   let response: Response;
   try {
     response = await fetch(url, {
       method: "POST",
+      ...(proof ? { redirect: "error" } : {}),
       headers: {
         "content-type": "application/json",
         ...inspectorAiRequestHeaders("harness"),
-        authorization: bearerHeader(args.bearer),
+        authorization,
+        ...(proof ? { [CLAUDE_PROOF]: proof } : {}),
       },
       body: JSON.stringify({
         ...boxRequestFields(args.box),
@@ -245,7 +254,7 @@ export async function startHarnessModelBroker(args: {
         ...harnessRuntimeVersionField(args.harnessId),
         modelId: args.modelId,
         ...(args.runId ? { runId: args.runId } : {}),
-        ...(args.claudeCapture ? { claudeCapture: args.claudeCapture } : {}),
+        ...(proof ? { claudeCapture: args.claudeCapture } : {}),
         ...(args.maxOutputTokens !== undefined
           ? { maxOutputTokens: args.maxOutputTokens }
           : {}),
@@ -261,7 +270,7 @@ export async function startHarnessModelBroker(args: {
       signal: args.signal,
     });
   } catch (err) {
-    logger.error("[harness-model-broker] network error", err);
+    logger.error("[harness-model-broker] network error", proof ? undefined : err);
     return {
       ok: false,
       status: 502,
@@ -332,7 +341,7 @@ export async function startHarnessModelBroker(args: {
   return {
     ...(forwarding ? { forwarding } : {}),
     ...(sessionGrantOrigin ? { sessionGrantOrigin } : {}),
-    ...(args.claudeCapture &&
+    ...(proof && !orgUpstream &&
     payload.runId === args.runId &&
     payload.protocol === "anthropic" &&
     typeof payload.claudeCaptureHandle === "string" &&

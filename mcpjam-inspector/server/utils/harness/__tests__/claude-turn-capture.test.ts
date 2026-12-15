@@ -13,14 +13,16 @@ function fixture(authorization = async () => "fixture") {
     spans: [],
   });
   const writer = { write: vi.fn() };
+  const evidence = {current:vi.fn(()=>true),read:vi.fn(()=>"proof"),finish:vi.fn(),forSave:vi.fn(),bind:vi.fn()};
   const capture = new ClaudeTurnCapture(
     { sessionId: "session", turnId: "turn" },
     "project",
     authorization,
+    evidence,
   );
   const send = (body: unknown) =>
     capture.observeLocal(Buffer.from(JSON.stringify(body)));
-  return { driver, writer, capture, send };
+  return { driver, writer, capture, send, evidence };
 }
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -122,7 +124,8 @@ it("refreshes the hosted segment at finish without letting stale step reads over
   initial.resolve(Response.json({ source: "hosted", attempts: [attempt] }));
   await initial.promise;
   expect(fetch).toHaveBeenCalledTimes(2);
-  expect(driver.buildPersistedTrace().claudeInventory).toEqual(final);
+  expect(driver.buildPersistedTrace().claudeInventory).toBeUndefined();
+  expect(writer.write.mock.calls[0][0].data.claudeInventory).toEqual(compactInventory(final));
 });
 
 it("coalesces busy steps and keeps the last good list partial on a failed final read", async () => {
@@ -139,17 +142,33 @@ it("coalesces busy steps and keeps the last good list partial on a failed final 
   vi.stubGlobal("fetch", fetch);
   capture.bindHosted("handle", "segment");
   for (let i = 0; i < 3; i++) capture.step(driver, writer);
-  first.resolve(Response.json(null));
+  first.resolve(new Response(null, { status: 503 }));
   await vi.waitFor(() => expect(writer.write).toHaveBeenCalledOnce());
   expect(fetch).toHaveBeenCalledTimes(2);
   await capture.finish(driver, writer);
-  expect(driver.buildPersistedTrace().claudeInventory).toEqual({
+  expect(driver.buildPersistedTrace().claudeInventory).toBeUndefined();
+  expect(writer.write.mock.calls.at(-1)?.[0].data.claudeInventory).toEqual({
     ...snapshot,
     partial: true,
   });
 });
 
-it("returns evidence for interrupted saves before the stream driver exists", async () => {
+it.each([403, 404, 200])("does not republish a prior step on a denied or empty final read (%i)", async (status) => {
+  const snapshot = {source:"hosted",attempts:[{id:crypto.randomUUID(),entries:[],empty:true}]};
+  vi.stubEnv("CONVEX_HTTP_URL", "https://example.test");
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json(snapshot))
+    .mockResolvedValueOnce(Response.json(null, { status })));
+  const { capture, driver, writer, evidence } = fixture();
+  capture.bindHosted("handle", "run");
+  capture.step(driver, writer);
+  await vi.waitFor(() => expect(writer.write).toHaveBeenCalledOnce());
+  await capture.finish(driver, writer);
+  expect(writer.write).toHaveBeenCalledOnce();
+  expect(evidence.finish).not.toHaveBeenCalled();
+  expect(driver.buildPersistedTrace().claudeInventory).toBeUndefined();
+});
+
+it("reads but does not save hosted evidence before the stream driver exists", async () => {
   vi.stubEnv("CONVEX_HTTP_URL", "https://example.test");
   const { capture } = fixture();
   const snapshot = {
@@ -159,7 +178,7 @@ it("returns evidence for interrupted saves before the stream driver exists", asy
   const fetch = vi.fn().mockResolvedValue(Response.json(snapshot));
   vi.stubGlobal("fetch", fetch);
   capture.bindHosted("handle", "segment");
-  expect(await capture.finish()).toEqual(snapshot);
+  expect(await capture.finish()).toBeUndefined();
   expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
     projectId: "project",
     sessionId: "session",
@@ -232,13 +251,14 @@ it("retains a concurrent step as partial when the final read fails", async () =>
     attempts: [{ id: crypto.randomUUID(), entries: [], empty: true }],
   };
   const first = Promise.withResolvers<Response>();
-  const fetch = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(Response.json(null));
+  const fetch = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(new Response(null, {status:503}));
   vi.stubGlobal("fetch", fetch);
   capture.bindHosted("handle", "segment");
   capture.step(driver, writer);
   const finished = capture.finish(driver, writer);
   await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
   first.resolve(Response.json(snapshot));
-  expect(await finished).toEqual({ ...snapshot, partial: true });
+  expect(await finished).toBeUndefined();
+  expect(writer.write.mock.calls[0][0].data.claudeInventory).toEqual({ ...snapshot, partial: true });
   expect(writer.write).toHaveBeenCalledOnce();
 });

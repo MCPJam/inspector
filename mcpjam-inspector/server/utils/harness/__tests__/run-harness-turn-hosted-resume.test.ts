@@ -516,7 +516,7 @@ describe("runHarnessTurn hosted resume", () => {
     harnessState.afterPart = undefined;
   });
 
-  it("refreshes the opted-in segment after revoke and saves that snapshot", async () => {
+  it("refreshes after revoke and keeps hosted evidence out of the ordinary save", async () => {
     vi.stubEnv("CONVEX_HTTP_URL", "https://example.test");
     const events: string[] = [];
     const inventory = {
@@ -547,7 +547,10 @@ describe("runHarnessTurn hosted resume", () => {
       return { outcome: "saved" };
     });
     try {
+      const evidence = {current:()=>true,bind:vi.fn(),read:()=>"proof",finish:vi.fn(),forSave:vi.fn()};
       const result = await runHarnessTurn(hostedTurnOptions({
+        claudeEvidence: evidence,
+        harnessSandboxBinding: {sandboxRowId:"box",sandboxId:"sandbox-1"},
         isGuest: false,
         onConversationComplete: save,
       }), "ui");
@@ -560,9 +563,9 @@ describe("runHarnessTurn hosted resume", () => {
         ...claudeCapture, runId, projectId: "project-1", handle: "handle",
       });
       expect(events.slice(-3)).toEqual(["revoke", "read", "save"]);
-      expect(save.mock.calls[0][1]).toMatchObject({
-        turnId: claudeCapture?.turnId, claudeInventory: inventory,
-      });
+      expect(save.mock.calls[0][1]?.turnId).toBe(claudeCapture?.turnId);
+      expect(save.mock.calls[0][1]?.claudeInventory).toBeUndefined();
+      expect(evidence.finish).toHaveBeenCalledWith("handle",inventory,expect.objectContaining({turnId:claudeCapture?.turnId}));
     } finally {
       vi.unstubAllGlobals();
     }
