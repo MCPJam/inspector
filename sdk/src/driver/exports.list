@@ -3557,6 +3557,7 @@ platform:getEnvironmentOperation	app-internal
 platform:getEvalCaseOperation	app-internal
 platform:getEvalDescriptionExperimentOperation	app-internal
 platform:getEvalGateWaiverOperation	app-internal
+platform:getEvalIterationOriginOperation	app-internal
 platform:getEvalIterationTraceOperation	app-internal
 platform:getEvalRunDisclosureOperation	app-internal
 platform:getEvalRunGateOperation	app-internal

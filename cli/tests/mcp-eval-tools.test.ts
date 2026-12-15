@@ -208,7 +208,7 @@ test("local MCP and cloud eval origin read the same saved iteration", async () =
         arguments: { project: "project-1", runId: "run-1", iterationId: "iteration-1" },
       });
       assert.notEqual(result.isError, true, JSON.stringify(result));
-      assert.deepEqual(result.structuredContent, body);
+      assert.deepEqual(result.structuredContent, { ...body, permalinks: [] });
     } finally {
       await session.close();
     }
