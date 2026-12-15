@@ -223,3 +223,22 @@ it("keeps the saved list when the live connection closes", async () => {
     true,
   );
 });
+
+it("retains a concurrent step as partial when the final read fails", async () => {
+  vi.stubEnv("CONVEX_HTTP_URL", "https://example.test");
+  const { capture, driver, writer } = fixture();
+  const snapshot = {
+    source: "hosted",
+    attempts: [{ id: crypto.randomUUID(), entries: [], empty: true }],
+  };
+  const first = Promise.withResolvers<Response>();
+  const fetch = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(Response.json(null));
+  vi.stubGlobal("fetch", fetch);
+  capture.bindHosted("handle", "segment");
+  capture.step(driver, writer);
+  const finished = capture.finish(driver, writer);
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  first.resolve(Response.json(snapshot));
+  expect(await finished).toEqual({ ...snapshot, partial: true });
+  expect(writer.write).toHaveBeenCalledOnce();
+});

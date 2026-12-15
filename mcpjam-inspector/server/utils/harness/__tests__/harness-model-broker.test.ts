@@ -550,11 +550,11 @@ describe("org-key leases", () => {
   ])("only accepts a matching optional inventory handle (%s, %s)", async (runId, handle, expected) => {
     const claudeCapture = { sessionId: "session", turnId: "turn" };
     mockFetch((_url, init) => {
-      expect(JSON.parse(String(init.body)).claudeCapture).toEqual(claudeCapture);
+      expect(JSON.parse(String(init.body))).toMatchObject({ claudeCapture, sandboxRowId: "sbxrow_1" });
       return Response.json({ ...orgStartResponse, runId, claudeCaptureHandle: handle });
     });
     const result = await startHarnessModelBroker({
-      box: { kind: "computer", computerId: "c1", projectId: "p1" },
+      box: { kind: "sandbox", sandboxRowId: "sbxrow_1" },
       harnessId: "claude-code",
       modelId: orgSelection.modelId,
       modelSelection: orgSelection,

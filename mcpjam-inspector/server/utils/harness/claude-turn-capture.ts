@@ -11,7 +11,8 @@ import { withAbort } from "./forwarding/execution-gate.js";
 export class ClaudeTurnCapture {
   private inventory?: ClaudeInventory;
   private hosted?: { handle: string; runId: string };
-  private refreshing = false;
+  private refreshing?: Promise<void>;
+  private settled = false;
   private queued = false;
   private finalized = false;
 
@@ -52,9 +53,8 @@ export class ClaudeTurnCapture {
       this.queued = true;
       return;
     }
-    this.refreshing = true;
-    void this.refresh(false).then(() => {
-      this.refreshing = false;
+    this.refreshing = this.refresh(false).then(() => {
+      this.refreshing = undefined;
       if (this.finalized) return;
       this.publish(driver, writer);
       if (this.queued) {
@@ -68,6 +68,7 @@ export class ClaudeTurnCapture {
     this.finalized = true;
     // Even a Stop before the driver starts can have dispatched a generation.
     if (this.hosted) await this.refresh(true);
+    this.settled = true;
     if (driver && writer) this.publish(driver, writer);
     return this.inventory;
   }
@@ -87,15 +88,18 @@ export class ClaudeTurnCapture {
     const signal = AbortSignal.timeout(1500);
     try {
       const parsed = await withAbort(this.read(signal), signal);
-      if (!final && this.finalized) return;
+      if (!final && this.settled) return;
       if (parsed.success && parsed.data.source === "hosted") {
         this.inventory = parsed.data;
+        if (final) this.settled = true;
         return;
       }
     } catch {
-      if (!final && this.finalized) return;
+      if (!final && this.settled) return;
       logger.warn("[harness] hosted inventory unavailable");
     }
+    // A step started earlier, so its deadline cannot extend final cleanup.
+    if (final) await this.refreshing;
     if (this.inventory) {
       this.inventory = limitInventory({ ...this.inventory, partial: true });
     }
