@@ -606,22 +606,39 @@ describe("Cases that changed", () => {
     const view = measured();
     expect(view.getByText(/Target · Tokens per task/)).toBeTruthy();
     const parent = within(view.getByRole("region", { name: /Parent/ }));
-    const original = within(view.getByRole("region", { name: "Unchanged mock" }));
+    const original = within(view.getByRole("region", { name: "Round 0 (baseline)" }));
     expect(parent.getAllByText("17 of 20")).toHaveLength(2);
     expect(parent.getByText("900")).toBeTruthy();
     expect(parent.getByText("700")).toBeTruthy();
     expect(parent.getByText("720")).toBeTruthy();
-    expect(parent.getByText(/goals or personas with no cases/)).toBeTruthy();
     expect(parent.getByText(/Add cases/)).toBeTruthy();
     expect(original.getByText("14 of 20")).toBeTruthy();
     expect(original.getAllByText("Unavailable")).toHaveLength(2);
-    expect(original.getByText(/missing token counts/)).toBeTruthy();
     expect(parent.queryByText("Mixed results")).toBeNull();
-    fireEvent.click(parent.getByRole("button", { name: "1 matched case" }));
+    fireEvent.click(parent.getByRole("button", { name: "Details · 1 matched case" }));
     expect(parent.getByText(/Independent case groups · 1/)).toBeTruthy();
     expect(parent.getByText("Mixed results")).toBeTruthy();
     expect(parent.getByText("200")).toBeTruthy();
+    expect(parent.getByText(/goals or personas with no cases/)).toBeTruthy();
     expect(original.queryByText("Mixed results")).toBeNull();
+    fireEvent.click(original.getByRole("button", { name: "Details · 1 matched case" }));
+    expect(original.getByText(/missing token counts/)).toBeTruthy();
+  });
+
+  it("groups unverified setup details without suggesting another run", () => {
+    const view = measured({
+      ...measurement,
+      parent: {
+        ...measurement.parent, independentFamilies: null, next: "repair_evidence",
+        reasons: ["missing_context", "missing_inventory", "unknown_independence", "unknown_coverage"],
+      },
+    });
+    const parent = within(view.getByRole("region", { name: "Parent (round 1)" }));
+    expect(parent.getByText(/Open the details/)).toBeTruthy();
+    expect(parent.queryByText(/run settings/)).toBeNull();
+    fireEvent.click(parent.getByRole("button", { name: "Details · 1 matched case" }));
+    expect(parent.getByText(/verify run settings, the tools and skills/)).toBeTruthy();
+    expect(parent.queryByText(/repeat|run both versions again|Independent case groups/i)).toBeNull();
   });
 
   it("shows the suggested repeat without treating descriptive results as a verdict", () => {
@@ -630,7 +647,7 @@ describe("Cases that changed", () => {
       parent: { ...measurement.parent, status: "descriptive", reasons: [], next: "repeat_unstable" },
     });
     const parent = within(view.getByRole("region", { name: "Parent (round 1)" }));
-    expect(parent.queryByText(/Insufficient evidence/)).toBeNull();
+    expect(parent.queryByText(/Review before deciding/)).toBeNull();
     expect(parent.getByText(/Repeat the cases/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Keep" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Revert" })).toBeTruthy();
@@ -647,10 +664,10 @@ describe("Cases that changed", () => {
     });
     const parent = within(view.getByRole("region", { name: /Parent/ }));
     expect(parent.getByText(/Overall results unavailable/)).toBeTruthy();
-    expect(parent.getByText(/iteration has no grade/)).toBeTruthy();
     expect(parent.getByText(/Run both versions again/)).toBeTruthy();
     expect(parent.queryByRole("table")).toBeNull();
-    fireEvent.click(parent.getByRole("button", { name: "0 matched cases" }));
+    fireEvent.click(parent.getByRole("button", { name: "Details · 0 matched cases" }));
+    expect(parent.getByText(/iteration has no grade/)).toBeTruthy();
     expect(parent.getByText(/Finds next week's dates/)).toBeTruthy();
     expect(view.getByText("14 of 20")).toBeTruthy();
   });
