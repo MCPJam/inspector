@@ -144,11 +144,12 @@ export abstract class DirectorySubmissionClient extends ServerAccountClient {
     const { projectId, submissionId, idempotencyKey } = params;
     const { includeLlmObservations, pluginVersionId, reviewerAttemptId } =
       params;
-    const { testPlanRevision } = params;
+    const { testPlanRevision, serverOnly } = params;
     const body = {
       idempotencyKey,
       includeLlmObservations,
       pluginVersionId,
+      ...(serverOnly ? { serverOnly } : {}),
       reviewerAttemptId,
       testPlanRevision,
     };

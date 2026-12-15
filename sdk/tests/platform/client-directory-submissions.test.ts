@@ -113,11 +113,13 @@ describe("directory submission client methods", () => {
       attempt: null,
     });
     await client.startDirectorySubmissionRun({ ...SCOPE, pluginVersionId: "pv-1" });
+    await client.startDirectorySubmissionRun({ ...SCOPE, serverOnly: true });
 
     expect(requests.map((request) => request.body)).toEqual([
       { expectedRevision: 2, plugin: { pluginVersionId: "pv-1" }, attempt: 2 },
       { expectedRevision: 3, plugin: null, attempt: null },
       { pluginVersionId: "pv-1" },
+      { serverOnly: true },
     ]);
   });
 

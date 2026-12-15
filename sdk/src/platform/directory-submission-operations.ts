@@ -114,8 +114,9 @@ const startInput = submissionInput.extend({
   idempotencyKey: idempotencyKey.describe(
     "Replay guard. A retry with the same key returns the run it already started."
   ),
+  serverOnly: z.boolean().optional().describe("Check only the ChatGPT server. Omit pluginVersionId and reviewerAttemptId."),
   pluginVersionId: id().optional().describe(
-    "Required for a ChatGPT plugin submission, refused for any other: the stored plugin version whose package the run grades with the saved server, such as the submission's `pluginVersionId`. Never read from the submission."
+    "Required for a ChatGPT plugin submission unless serverOnly is true, refused for any other: the stored plugin version whose package the run grades with the saved server, such as the submission's `pluginVersionId`. Never read from the submission."
   ),
   testPlanRevision: z.number().int().min(1).optional().describe(
     "Make the calls of the submission's saved test plan at this `revision`, from get_directory_submission_test_plan. Naming it authorizes every call in the plan, so it must be the current revision: a stale one is refused with 409 naming the current one, never replaced. Omit it and the run makes no test plan calls."
@@ -331,9 +332,9 @@ export const startDirectorySubmissionRunOperation: Op<StartDirectorySubmissionRu
   inputSchema: startInput,
   async execute(input, context) {
     const { client, signal, scope, info } = await resolveScope(input, context);
-    const { includeLlmObservations, idempotencyKey, pluginVersionId, testPlanRevision } = input;
+    const { includeLlmObservations, idempotencyKey, pluginVersionId, serverOnly, testPlanRevision } = input;
     const run = await client.startDirectorySubmissionRun(
-      { ...scope, includeLlmObservations, idempotencyKey, pluginVersionId, testPlanRevision },
+      { ...scope, includeLlmObservations, idempotencyKey, pluginVersionId, ...(serverOnly ? { serverOnly } : {}), testPlanRevision },
       { signal }
     );
     return { project: info, submissionId: input.submission, run };
