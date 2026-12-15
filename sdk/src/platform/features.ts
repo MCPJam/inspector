@@ -397,6 +397,7 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   compare_eval_run: null,
   list_eval_run_iterations: null,
   get_eval_iteration_trace: null,
+  get_eval_iteration_origin: "evals-preview",
   cancel_eval_run: null,
   waive_eval_gate: null,
   get_eval_gate_waiver: null,

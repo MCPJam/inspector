@@ -42,5 +42,12 @@ describe("the eval group local MCP serves", () => {
     expect(localEvalToolNames({ "github-checks": true })).toContain(
       "connect_eval_check_repo"
     );
+    expect(localEvalToolNames()).not.toContain("get_eval_iteration_origin");
+    expect(localEvalToolNames({ "evals-preview": false })).not.toContain(
+      "get_eval_iteration_origin"
+    );
+    expect(localEvalToolNames({ "evals-preview": true })).toContain(
+      "get_eval_iteration_origin"
+    );
   });
 });

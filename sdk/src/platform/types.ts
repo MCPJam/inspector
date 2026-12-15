@@ -3716,6 +3716,18 @@ export interface PlatformEvalInfraError {
   httpStatus?: number;
 }
 
+export interface PlatformEvalIterationOrigin {
+  sourceSessionId: string;
+  goalRunId: string;
+  personaName: string;
+  goal: string;
+}
+
+export interface PlatformEvalIterationOriginResult {
+  /** The verified import origin, when the caller may still read it. */
+  origin: PlatformEvalIterationOrigin | null;
+}
+
 export interface PlatformEvalIteration {
   id: string;
   /**
