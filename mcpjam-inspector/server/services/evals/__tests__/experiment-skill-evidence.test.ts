@@ -129,7 +129,6 @@ describe("live skill registration", () => {
   });
 
   it("checks the selected connection and closes an unsupported group", async () => {
-    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "fixture-service-token");
     const manager = Object.assign(
       await makeServerSkillWire({ inactiveServers: ["mock"] }),
       {
@@ -172,6 +171,55 @@ describe("live skill recording", () => {
         reads: [],
       })),
     ).toThrow("confirm the iteration");
+  });
+
+  it("coalesces follow-ups, preserves unknown discovery and refuses a missing receipt", async () => {
+    vi.stubEnv("CONVEX_HTTP_URL", "https://fixture.test");
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "fixture-service-token");
+    const post = vi.fn(async (_url: URL, _init: RequestInit) =>
+      Response.json({ status: "duplicate" }),
+    );
+    vi.stubGlobal("fetch", post);
+    const { recorder } = await fixture().start();
+    const capture = previewSkillCapture(
+      { ...recorder, executionAttemptIdFor: () => "attempt" },
+      "iteration",
+      () => ({
+        serverName: "Selected",
+        turnIndex: 0,
+        discovery: "error",
+        skills: [],
+        reads: [],
+      }),
+    );
+    if (!capture) throw new Error("Expected a live skill recorder");
+    const handlers = capture.observe({
+      onPrompt: async () => ({}),
+      onFollowUp: async () => ({}),
+      onToolCall: async () => ({}),
+    });
+    await handlers.onPrompt({
+      step: { id: "p1", kind: "prompt", prompt: "Lookup" },
+      stepIndex: 1,
+      turnOrdinal: 1,
+    });
+    await handlers.onFollowUp?.({
+      text: "Continue",
+      stepIndex: 2,
+      turnOrdinal: 1,
+    });
+    await capture.persist();
+    expect(post).toHaveBeenCalledOnce();
+    const init = post.mock.calls[0]![1];
+    expect(new Headers(init.headers).has("authorization")).toBe(false);
+    expect(init.redirect).toBe("error");
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      evidence: { discovery: "error", turnIndex: 1 },
+    });
+    post.mockResolvedValueOnce(Response.json({ status: "unknown" }));
+    await expect(capture.persist()).rejects.toThrow(
+      "record live skill evidence",
+    );
   });
 
   it("keeps private file contents out of the trace and request payloads without mutating model input", () => {

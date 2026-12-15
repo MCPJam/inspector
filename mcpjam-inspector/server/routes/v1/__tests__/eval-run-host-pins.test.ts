@@ -382,6 +382,19 @@ describe("live skill launches", () => {
     expect(prepareEvalRunMock).not.toHaveBeenCalled();
   });
 
+  it("refuses an incompatible client before the mock handshake", async () => {
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "fixture-service-token");
+    loadSuiteHostConfigMock.mockResolvedValue({harness: "claude-code"});
+    convexQueryMock.mockResolvedValueOnce({
+      climb: {projectId: PROJECT_ID, suiteId: SUITE_ID, baselineRunId: "real", serverId: "source"},
+      experimentLaunchVersion: 1, rounds: [],
+    });
+    const response = await request({launch, experiment: {...experiment, liveSkillsEnabled: true}}, route);
+    expect(response.status).toBe(422);
+    expect(createAuthorizedManagerMock).not.toHaveBeenCalled();
+    expect(prepareEvalRunMock).not.toHaveBeenCalled();
+  });
+
   it.each([true, false])("checks the pinned mock's negotiation before reservation (active=%s)", async active => {
     vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "fixture-service-token");
     loadSuiteHostConfigMock.mockResolvedValue({});

@@ -35,14 +35,13 @@ export async function checkSkillConnection(
   const accounts = getManagerConnections(manager)?.[id];
   const key = accounts?.[0]?.key ?? id;
   if (
-    !hasServiceCredential() ||
     (accounts && (accounts.length !== 1 || accounts[0]?.serverId !== id)) ||
     !manager.hasServer(key) ||
     !serverSkillsActive(manager, key)
   ) {
     await manager.disconnectAllServers();
     throw unavailable(
-      "Live skills require one connected mock account with skills support and a runner that records evidence.",
+      "Choose one connected mock account with skills support for this round.",
     );
   }
 }
@@ -53,6 +52,16 @@ const builtIn = z
     harness: z.null().optional(),
   })
   .nullish();
+
+export function checkSkillRunner(host: unknown) {
+  if (!builtIn.safeParse(host).success || !hasServiceCredential()) {
+    throw unavailable(
+      "Use MCPJam’s built-in runner on a deployment that records live skills.",
+    );
+  }
+  requireConvexHttpUrl();
+}
+
 const snapshot = z.object({
   mode: z.literal("live").optional(),
   hostConfig: builtIn,

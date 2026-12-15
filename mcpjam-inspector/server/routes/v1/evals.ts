@@ -44,7 +44,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { makeFunctionReference } from "convex/server";
 import { Hono } from "hono";
 import type { Context } from "hono";
-import { checkSkillConnection } from "../../services/evals/experiment-skill-evidence.js";
+import { checkSkillConnection, checkSkillRunner } from "../../services/evals/experiment-skill-evidence.js";
 import { readRoundLaunch, registerRound } from "./climb-launch.js";
 import type { RoundLaunch } from "../../services/evals/recorder.js";
 import { z } from "zod";
@@ -4462,6 +4462,7 @@ async function launchEvalRun(params: {
   // Connect AS the run's host. The v1 body carries no pins of its own (there
   // is no browser to send them), so everything here comes from the host the
   // dry run already resolved for this target.
+  if (params.experiment?.request.liveSkillsEnabled) checkSkillRunner(params.hostConfig);
   const hostPins = params.hostConfig
     ? buildHostConnectionPins(params.hostConfig, WEB_CALL_TIMEOUT_MS)
     : undefined;
