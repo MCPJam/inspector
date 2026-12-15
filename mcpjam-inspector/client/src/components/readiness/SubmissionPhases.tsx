@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Button } from "@mcpjam/design-system/button";
-import { generatePublishingDraft, publishingHttpsUrl, type DirectoryFlow } from "@mcpjam/sdk/browser";
+import { generatePublishingDraft, type DirectoryFlow } from "@mcpjam/sdk/browser";
 import { AddPluginModal } from "@/components/plugins/AddPluginModal";
 import type { DirectorySubmissionSession } from "@/hooks/use-directory-submission";
 import type { SubmissionScope } from "@/lib/apis/directory-submissions-api";
@@ -89,6 +89,7 @@ export function Application({
   go,
   name,
   url,
+  useSavedUrl,
   pluginsEnabled,
 }: {
   phase: Phase;
@@ -98,6 +99,7 @@ export function Application({
   go: (phase: Phase) => void;
   name: string;
   url?: string;
+  useSavedUrl: boolean;
   pluginsEnabled: boolean;
 }) {
   const [index, setIndex] = useState(0);
@@ -109,8 +111,8 @@ export function Application({
   // Older drafts may predate explicit URL selection. Use the saved endpoint
   // for the form and handoff without overwriting an existing answer.
   const serverKey = "connection.serverUrl";
-  const useSavedUrl = !chat && !session.values[serverKey] && url && publishingHttpsUrl(url);
-  const values = useSavedUrl ? { ...session.values, [serverKey]: url } : session.values;
+
+  const values = useSavedUrl && url ? { ...session.values, [serverKey]: url } : session.values;
   const issues = useSavedUrl ? session.reviewIssues.filter(({ key }) => key !== serverKey) : session.reviewIssues;
   const step = flow.steps[index];
   const last = index === flow.steps.length - 1;

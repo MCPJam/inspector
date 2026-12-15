@@ -450,6 +450,7 @@ describe("ReadinessRoute", () => {
     api.listServerSubmissions.mockResolvedValue([submission()]);
     renderRoute("");
     await openLastResults();
+    expect(screen.getByRole("button", { name: /^Connection/ })).not.toHaveTextContent("to fix");
     await userEvent.click(screen.getByRole("button", { name: "Go to Submit & track" }));
     expect(await screen.findByRole("link", { name: "Open Claude portal" })).toHaveAttribute("href", CLAUDE_CONNECTOR_FLOW.submissionUrl);
     expect(screen.getByRole("button", { name: "Copy Server URL" })).toBeVisible();

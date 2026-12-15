@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, CircleAlert, CircleCheck, CircleMinus, TriangleAlert, Play } from "lucide-react";
-import { placeDirectoryResults, type DirectoryFlow } from "@mcpjam/sdk/browser";
+import { placeDirectoryResults, publishingHttpsUrl, type DirectoryFlow } from "@mcpjam/sdk/browser";
 import { Application } from "./SubmissionPhases";
 import { PhaseNav, prepareEnabled, type Phase } from "./PhaseNav";
 import { Button } from "@mcpjam/design-system/button";
@@ -163,10 +163,14 @@ export function DirectoryChecks({
     (windowRun?.status === "failed"
       ? (windowRun.errorMessage ?? "Readiness checks did not finish. Select Retry checks to run them again.")
       : undefined);
+  const url = config && "url" in config ? config.url?.toString() : undefined;
+  const useSavedUrl = !isChatgpt && !session.values["connection.serverUrl"] && Boolean(url && publishingHttpsUrl(url));
   const answered = new Set(view?.answers.map(({ key }) => key));
   const resultSteps = view ? stepsForCheckedPackage(flow, view) : undefined;
   const steps = resultSteps?.map((step) => {
-    const fieldIssues = knownDirectoryFieldIssues(flow, step.fieldIssues, answered);
+    const fieldIssues = knownDirectoryFieldIssues(flow, step.fieldIssues, answered).filter(
+      issue => !useSavedUrl || issue.key !== "connection.serverUrl",
+    );
     return { ...step, fieldIssues, counts: { ...step.counts, toFix: fieldIssues.length } };
   });
   const totals = (steps ?? []).reduce(
@@ -473,7 +477,8 @@ export function DirectoryChecks({
               session={session}
               go={go}
               name={server.server.name}
-              url={config && "url" in config ? config.url?.toString() : undefined}
+              url={url}
+              useSavedUrl={useSavedUrl}
               pluginsEnabled={canLoadPackages}
             />
           )}
