@@ -56,7 +56,7 @@ describe("createToolNameAliases", () => {
     ["anthropic", 128],
     ["google", 128],
     ["deepseek", 128],
-    ["openai", 64],
+    ["openai", 128],
     ["bedrock", 64],
     ["azure", 64],
   ] as const)(
@@ -158,12 +158,13 @@ describe("createToolNameAliases", () => {
     expect(a.toWire("x/y")).toBe(b.toWire("x/y"));
   });
 
-  it("keeps an alias within 64 characters when it needs a suffix", () => {
-    const long = "a".repeat(70);
-    const aliases = openAI(["a".repeat(64), `${long}.b`]);
-    const alias = aliases.toWire(`${long}.b`);
-    expect(alias).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
-    expect(alias).not.toBe("a".repeat(64));
+  it("keeps OpenAI aliases within 128 characters when they need a suffix", () => {
+    const valid = "a".repeat(128);
+    const original = valid + ".b";
+    const aliases = openAI([valid, original]);
+    const alias = aliases.toWire(original);
+    expect(alias).toBe("a".repeat(126) + "_2");
+    expect(aliases.fromWire(alias)).toBe(original);
   });
 
   it("sanitizes a name outside the tool set, such as an old call in history", () => {
@@ -294,7 +295,7 @@ describe("withProviderSafeToolNames", () => {
 
   it("records only advertised aliases even when the model calls nothing", async () => {
     const onRenames = vi.fn();
-    const long = "x".repeat(70);
+    const long = "x".repeat(129);
     const inner = new MockLanguageModelV4({
       doGenerate: async () => ({
         content: [{ type: "text", text: "done" }],
@@ -303,7 +304,7 @@ describe("withProviderSafeToolNames", () => {
         warnings: [],
       }),
     });
-    const shown = ["cart.add", "cart/add", long, "app_c8237b33"];
+    const shown = ["cart.add", "cart/add", "x".repeat(65), "y".repeat(128), long, "app_c8237b33"];
     await withProviderSafeToolNames(inner, () => shown, onRenames, {
       provider: "openai",
     }).doGenerate({
@@ -323,8 +324,8 @@ describe("withProviderSafeToolNames", () => {
       },
       {
         originalName: long,
-        modelName: long.slice(0, 64),
-        reasons: ["length-64", "rule-openai"],
+        modelName: long.slice(0, 128),
+        reasons: ["length-128", "rule-openai"],
       },
     ]);
   });

@@ -28,10 +28,10 @@ function nameRules({
     provider = id?.match(/^(openai|anthropic|google|deepseek)\/[^/]+$/)?.[1];
   }
   switch (provider) {
-    case "openai":
     case "azure":
     case "bedrock":
       return { source: provider, limit: 64 };
+    case "openai":
     case "deepseek":
     case "anthropic":
       return { source: provider, limit: 128 };

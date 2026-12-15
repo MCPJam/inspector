@@ -36,7 +36,7 @@ describe("user tool names", () => {
   });
 
   it.each(["codex", "copilot-cli"] as const)("keeps %s routing prefixes out of warnings", (harness) => {
-    const toolName = "a".repeat(64);
+    const toolName = "a".repeat(128);
     const baseName = "mcp__shop__" + toolName;
     const names = registerHostToolNames([{ serverId: "shop", toolName, baseName }], {
       harness, provider: "openai",
@@ -151,12 +151,12 @@ describe("registerHostToolNames", () => {
   });
 
   it("truncates long names and still maps them back", () => {
-    const toolName = `report.${"x".repeat(80)}`;
+    const toolName = `report.${"x".repeat(122)}`;
     const names = registerHostToolNames([
       { serverId: "bits", toolName, baseName: `mcp__bits__${toolName}` },
     ], { provider: "openai" });
     const wire = names.wireName("bits", toolName);
-    expect(wire).toBe("mcp__bits__" + "report_" + "x".repeat(57));
+    expect(wire).toBe("mcp__bits__" + "report_" + "x".repeat(121));
     expect(names.registry.get(wire)).toEqual({ serverId: "bits", toolName });
   });
 
