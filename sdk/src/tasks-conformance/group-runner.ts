@@ -2,7 +2,8 @@ import { namesTasksExtension, errorCode } from "./metadata.js";
 import { isTasksToolCheck, taskCheckUsesInput } from "./types.js";
 import { canDeclareTasksExtension } from "../mcp-client-manager/task-input-driver.js";
 
-import type { RpcLogEvent } from "../mcp-client-manager/index.js";
+import type { RpcLogEvent, RpcLogger } from "../mcp-client-manager/index.js";
+import { createDefaultRpcLogger } from "../mcp-client-manager/transport-utils.js";
 
 import { MCP_TASKS_EXTENSION_ID } from "../mcp-client-manager/tasks-dispatch.js";
 
@@ -70,8 +71,19 @@ import {
   serverConfigForAnswers,
   taskInputAnswersFor,
 } from "./input-required-result.js";
+import { notApplicableOnPinnedVersion } from "./extension-only-checks.js";
 import { runReadChecks } from "./read-checks.js";
 import { runMutationChecks } from "./mutation-checks.js";
+import { listenCheckApplies } from "./listen-stream-check.js";
+import {
+  CREATED_TASK_READABLE_ID,
+  createdTaskReadableResult,
+  readCreatedTask,
+} from "./created-task-readable.js";
+import {
+  runInputRequestKeyChecks,
+  sameInputRequest,
+} from "./input-request-keys.js";
 export class TaskGroupRunner extends TaskOperations {
   async run(): Promise<MCPTasksConformanceResult> {
     const startedAt = Date.now();
@@ -91,10 +103,17 @@ export class TaskGroupRunner extends TaskOperations {
     // {@link readRawTaskResponse}. Captured once, used by both creation checks.
     const received: unknown[] = [];
 
+    // The host's own logger, found the way `MCPClientManager` finds it, so a
+    // caller that only set `logJsonRpc` still gets its console log.
+    const hostRpcLogger: RpcLogger | undefined =
+      this.config.serverConfig.rpcLogger ??
+      (this.config.serverConfig.logJsonRpc
+        ? createDefaultRpcLogger()
+        : undefined);
     const captureRpc = (event: RpcLogEvent) => {
       if (event.direction === "send") sent.push(event.message);
       else received.push(event.message);
-      this.config.serverConfig.rpcLogger?.(event);
+      hostRpcLogger?.(event);
     };
 
     // Hoisted above the `try` so the connection-failure path can stamp it too.
@@ -117,10 +136,14 @@ export class TaskGroupRunner extends TaskOperations {
       inputAnswers,
       legacyAnswersUsed && answersNeedPin(this.config)
     );
-    const serverConfig = serverConfigForAnswers(
-      this.config.serverConfig,
-      inputAnswers
-    );
+    // `captureRpc` must be the connection's logger. The client uses a logger
+    // on the config instead of its default one (CLI `--rpc` sets one), and
+    // then the checks would see no frame. `captureRpc` passes each frame on
+    // to the host's logger, so the host still gets every one.
+    const serverConfig = {
+      ...serverConfigForAnswers(this.config.serverConfig, inputAnswers),
+      rpcLogger: captureRpc,
+    };
     try {
       return await withTasksClient(
         serverConfig,
@@ -257,7 +280,10 @@ export class TaskGroupRunner extends TaskOperations {
 
           const needsTask = [...selected].some(
             (id) =>
-              isTasksToolCheck(id) && id !== "tasks-undeclared-creation-refused"
+              isTasksToolCheck(id) &&
+              id !== "tasks-undeclared-creation-refused" &&
+              (id !== "tasks-listen-no-progress-or-log" ||
+                listenCheckApplies(wire))
           );
           if (needsTask && wire !== "none" && probeTool) {
             const sentBefore = sent.length;
@@ -312,6 +338,14 @@ export class TaskGroupRunner extends TaskOperations {
             }
           }
 
+          // tasks.md:300: the first tasks/get for a new task, sent before
+          // any other request can give the server time to store it.
+          const createdTaskRead =
+            selected.has(CREATED_TASK_READABLE_ID) &&
+            wire === "extension" &&
+            createdTaskId
+              ? await readCreatedTask(manager, serverId, createdTaskId, sent, received)
+              : undefined;
           this.config.signal?.throwIfAborted();
           if (selected.has("tasks-result-type-discipline")) {
             const stepStartedAt = Date.now();
@@ -613,9 +647,19 @@ export class TaskGroupRunner extends TaskOperations {
           // as parked before it stops — see the note there on why one frame is
           // not enough.
           this.config.signal?.throwIfAborted();
+          // `tasks-partial-update-keeps-unanswered` grades the first read after
+          // its partial answer shows, so its poll waits while the task still
+          // lists any key this run answered.
+          const partialUpdate = selected.has(
+            "tasks-partial-update-keeps-unanswered"
+          );
           let inputRequiredTask: Record<string, unknown> | undefined;
           let inputLeg: InputRequiredLeg | undefined;
           const answered = new Set<string>();
+          /** Each answered key, with the request it held when the answer went in. */
+          const answeredRequests = new Map<string, unknown>();
+          let changedInputKeys: string[] | undefined;
+          let rejectedInputLeg: InputRequiredLeg | undefined;
           const inputSnapshots: Record<string, unknown>[] = [];
           const polled =
             createdTaskId && [...selected].some(taskCheckUsesInput)
@@ -655,9 +699,27 @@ export class TaskGroupRunner extends TaskOperations {
                         leg.outcome === "no-matching-responses"
                       ) {
                         inputLeg ??= leg;
+                        // An answered key that now holds another request has
+                        // broken the key rule for good, and this run never
+                        // answers a key twice: waiting on would only spend the
+                        // poll budget before the same verdict.
+                        const shown = isRecord(task.inputRequests)
+                          ? task.inputRequests
+                          : {};
+                        const changed = leg.requested.filter(
+                          (key) =>
+                            answeredRequests.has(key) &&
+                            !sameInputRequest(answeredRequests.get(key), shown[key])
+                        );
+                        if (changed.length > 0) {
+                          changedInputKeys = changed;
+                          return false;
+                        }
                         // The server can repeat acknowledged keys until the update takes effect.
                         return leg.requested.length > 0 &&
-                          leg.requested.every(key => answered.has(key));
+                          (partialUpdate
+                            ? leg.requested.some((key) => answered.has(key))
+                            : leg.requested.every((key) => answered.has(key)));
                       }
                       // T12 grades actual acknowledgments. A later rejection cannot erase one.
                       if (
@@ -665,9 +727,20 @@ export class TaskGroupRunner extends TaskOperations {
                         leg.ackVerdict?.violations.length
                       )
                         inputLeg = leg;
+                      // The key checks still need to know why the run stopped.
+                      if (inputLeg !== leg && leg.outcome === "update-rejected")
+                        rejectedInputLeg = leg;
                       if (leg.outcome !== "updated") return false;
                       inputSnapshots.push(task);
-                      for (const key of leg.answered ?? []) answered.add(key);
+                      for (const key of leg.answered ?? []) {
+                        answered.add(key);
+                        answeredRequests.set(
+                          key,
+                          isRecord(task.inputRequests)
+                            ? task.inputRequests[key]
+                            : undefined
+                        );
+                      }
                       return true;
                     },
                   }
@@ -747,6 +820,20 @@ export class TaskGroupRunner extends TaskOperations {
             );
           };
 
+          if (selected.has(CREATED_TASK_READABLE_ID)) {
+            checks.push(
+              createdTaskReadableResult({
+                wire,
+                toolName: probeTool?.name,
+                creationResult,
+                createdTaskId,
+                read: createdTaskRead,
+                serverConfig: this.config.serverConfig,
+                noTask,
+              })
+            );
+          }
+
           const context = {
             operations: this,
             legacyCreatedTask:
@@ -759,7 +846,9 @@ export class TaskGroupRunner extends TaskOperations {
             finalTask,
             inputSnapshots,
             repeatedInputKeys,
+            changedInputKeys,
             createdTaskId,
+            creationResult,
             noTask,
             selected,
             checks,
@@ -767,6 +856,8 @@ export class TaskGroupRunner extends TaskOperations {
             serverId,
             inputRequiredTask,
             inputLeg,
+            rejectedInputLeg,
+            answeredInputKeys: [...answered],
             resultLeg,
             pollError: polled.error,
             received,
@@ -778,6 +869,10 @@ export class TaskGroupRunner extends TaskOperations {
           };
           this.config.signal?.throwIfAborted();
           await runReadChecks(context);
+          this.config.signal?.throwIfAborted();
+          // Before the mutation checks: `tasks-cancel-ack-shape` cancels the
+          // task, and a cancelled task no longer shows its input requests.
+          await runInputRequestKeyChecks(context);
           this.config.signal?.throwIfAborted();
           await runMutationChecks(context);
           this.config.signal?.throwIfAborted();
@@ -882,15 +977,21 @@ export class TaskGroupRunner extends TaskOperations {
       // could not run — `incomplete`, not `failed`. Each one is reported, so
       // the run names what it was asked rather than one stand-in check.
       const results: MCPTasksCheckResult[] = isAuthorizationRefusal(error)
-        ? [...selected].map((id) =>
-            couldNotRun(
-              id,
-              AUTHORIZATION_REQUIRED_MESSAGE,
-              loginRequiredDetails(
-                error,
-                credentialsFromServerConfig(this.config.serverConfig)
+        ? [...selected].map(
+            (id) =>
+              notApplicableOnPinnedVersion(
+                id,
+                this.config.serverConfig,
+                error
+              ) ??
+              couldNotRun(
+                id,
+                AUTHORIZATION_REQUIRED_MESSAGE,
+                loginRequiredDetails(
+                  error,
+                  credentialsFromServerConfig(this.config.serverConfig)
+                )
               )
-            )
           )
         : [...selected].map((id) =>
             failed(

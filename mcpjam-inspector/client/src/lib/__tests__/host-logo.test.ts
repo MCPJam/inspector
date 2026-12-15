@@ -13,6 +13,14 @@ import { getHostLogoSrc } from "@/lib/host-ui-metadata";
 // table (HostCanvasSelector) — which made the same custom client render a
 // different mark in each. This helper is the one resolver both now share.
 describe("resolveHostLogoByName", () => {
+  it("distinguishes Copilot Desktop, the CLI and Microsoft 365", () => {
+    expect(resolveHostStyleByName("GitHub Copilot Desktop QA")).toBe(
+      "github-copilot",
+    );
+    expect(resolveHostStyleByName("GitHub Copilot CLI")).toBe("copilot-cli");
+    expect(resolveHostStyleByName("Microsoft 365 Copilot")).toBe("copilot");
+  });
+
   it("falls back to the generic MCP mark for a name it cannot place", () => {
     expect(resolveHostLogoByName("Acme Internal Bot")).toBe(UNKNOWN_HOST_LOGO);
     // The return type is a plain string, so the blank cases have to resolve to
@@ -68,7 +76,11 @@ describe("resolveHostLogoByName", () => {
       "claude-code-desktop",
     );
     expect(resolveHostStyleByName("Claude Code Web")).toBe("claude-code-web");
+    expect(resolveHostStyleByName("Claude iOS")).toBe("claude-ios");
+    expect(resolveHostStyleByName("Claude Android")).toBe("claude-android");
     expect(resolveHostStyleByName("ChatGPT Desktop")).toBe("chatgpt-desktop");
+    expect(resolveHostStyleByName("ChatGPT iOS")).toBe("chatgpt-ios");
+    expect(resolveHostStyleByName("ChatGPT Android")).toBe("chatgpt-android");
     expect(resolveHostStyleByName("ChatGPT Work")).toBe("chatgpt-work");
     expect(resolveHostStyleByName("ChatGPT Work Desktop")).toBe(
       "chatgpt-work-desktop",

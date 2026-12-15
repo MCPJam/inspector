@@ -3,10 +3,26 @@
  * for the person's sign-in, and Playwright for turns. Neither answers a human
  * check; they only keep a person's window from looking automated.
  */
-import { spawn as nodeSpawn } from "node:child_process";
+import { execFile, spawn as nodeSpawn } from "node:child_process";
 import { readlink } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import type { Page } from "playwright";
+import type { WebClientVendor } from "@/shared/web-clients";
+
+/**
+ * Where each vendor's sign-in page is, for a person signing in by hand, and
+ * the cookie its site keeps the session in. ChatGPT splits a long one into
+ * numbered parts.
+ */
+export const SIGN_IN_PAGES: Record<WebClientVendor, { url: string; site: string; sessionCookie: RegExp }> = {
+  claude: { url: "https://claude.ai/login", site: "claude.ai", sessionCookie: /^sessionKey$/ },
+  chatgpt: {
+    url: "https://chatgpt.com/auth/login",
+    site: "chatgpt.com",
+    sessionCookie: /^__Secure-(?:next-auth|authjs)\.session-token(?:\.\d+)?$/,
+  },
+};
 
 /**
  * Playwright's launch for a turn, minus its automation switch, so the turn can
@@ -32,6 +48,27 @@ export async function launchTurnBrowser(
 }
 
 /**
+ * Whether the profile holds the vendor's session, from its saved cookies. The
+ * site isn't opened: claude.ai answers a headless page with its human check,
+ * which says nothing about the sign-in. A session the site has since ended
+ * still reads as saved, and the turn finds that out.
+ */
+export async function hasSavedSession(
+  profileDir: string,
+  vendor: WebClientVendor,
+  launch: typeof launchTurnBrowser = launchTurnBrowser,
+): Promise<boolean> {
+  const { url, sessionCookie } = SIGN_IN_PAGES[vendor];
+  const browser = await launch(profileDir, { headless: true });
+  try {
+    const cookies = await browser.page.context().cookies(url);
+    return cookies.some((cookie) => sessionCookie.test(cookie.name) && cookie.value !== "");
+  } finally {
+    await browser.close();
+  }
+}
+
+/**
  * Arguments for the sign-in window. Playwright stores turn cookies with a mock
  * keychain on macOS and the basic password store on Linux, so the sign-in
  * window must match or turns can't read its cookies.
@@ -53,6 +90,7 @@ function cookieStoreArgs(platform: NodeJS.Platform): string[] {
 }
 
 type BrowserProcess = {
+  pid?: number;
   once(event: "spawn", listener: () => void): unknown;
   once(event: "exit", listener: (code: number | null, signal: NodeJS.Signals | null) => void): unknown;
   once(event: "error", listener: (error: Error) => void): unknown;
@@ -97,6 +135,36 @@ export async function isProfileInUse(profileDir: string): Promise<boolean> {
   }
 }
 
+const TAB_POLL_MS = 1_000;
+
+/**
+ * Whether the browser has a tab open: each one has a renderer process. Only
+ * pgrep's "nothing matched" (1) says no, so a pgrep that fails never reads as
+ * a closed window.
+ */
+function hasOpenTab(pid: number): Promise<boolean> {
+  return new Promise((answer) => {
+    execFile("pgrep", ["-P", String(pid), "-f", "--", "--type=renderer"], (error) => answer(error?.code !== 1));
+  });
+}
+
+/** Resolves true once tabs that were open are gone, or false when `stopped`. */
+async function lastTabClosed(
+  pid: number,
+  hasTab: (pid: number) => Promise<boolean>,
+  pollMs: number,
+  stopped: () => boolean,
+): Promise<boolean> {
+  // Two looks in a row: a tab can swap its process as it navigates.
+  for (let seen = false, missed = 0; missed < 2; ) {
+    await delay(pollMs, undefined, { ref: false });
+    if (stopped()) return false;
+    if (await hasTab(pid)) [seen, missed] = [true, 0];
+    else if (seen) missed += 1;
+  }
+  return !stopped();
+}
+
 function errorCode(error: unknown): unknown {
   return error instanceof Error && "code" in error ? error.code : undefined;
 }
@@ -104,7 +172,10 @@ function errorCode(error: unknown): unknown {
 /**
  * Opens Playwright's Chromium as a plain browser, with no automation or
  * remote control. Resolves once the browser has started; `closed` settles
- * when the person closes it. Stopping this process stops the browser too.
+ * when the person closes it. On macOS Chromium runs on after its last window
+ * closes, so it is told to quit then. With `parent`, stopping that process stops the
+ * browser too and then re-sends the signal to it: only a command line owns
+ * its process that way, so a server passes none.
  */
 export async function openSignInWindow(options: {
   profileDir: string;
@@ -113,35 +184,42 @@ export async function openSignInWindow(options: {
   platform?: NodeJS.Platform;
   spawn?: Spawn;
   parent?: ParentProcess;
-}): Promise<{ closed: Promise<void> }> {
+  hasOpenTab?: (pid: number) => Promise<boolean>;
+  tabPollMs?: number;
+}): Promise<{ closed: Promise<void>; executablePath: string }> {
   const platform = options.platform ?? process.platform;
   if (platform !== "win32" && (await isProfileInUse(options.profileDir))) {
     throw new Error(PROFILE_IN_USE_MESSAGE);
   }
   const executablePath = options.executablePath ?? (await import("playwright")).chromium.executablePath();
   const spawn: Spawn = options.spawn ?? nodeSpawn;
-  const parent: ParentProcess = options.parent ?? process;
+  const parent = options.parent;
   const child = spawn(executablePath, signInBrowserArgs(options.profileDir, options.url, platform), {
     stdio: "ignore",
   });
 
-  const stopHandlers = STOP_SIGNALS.map((signal) => {
-    const handler = () => {
-      detach();
-      child.kill(signal);
-      parent.kill(parent.pid, signal);
-    };
-    parent.once(signal, handler);
-    return { signal, handler };
-  });
+  const stopHandlers = parent
+    ? STOP_SIGNALS.map((signal) => {
+        const handler = () => {
+          detach();
+          child.kill(signal);
+          parent.kill(parent.pid, signal);
+        };
+        parent.once(signal, handler);
+        return { signal, handler };
+      })
+    : [];
   function detach() {
-    for (const { signal, handler } of stopHandlers) parent.off(signal, handler);
+    for (const { signal, handler } of stopHandlers) parent?.off(signal, handler);
   }
 
+  let exited = false;
+  let quitting = false;
   const closed = new Promise<void>((done, reject) => {
     child.once("exit", (code, signal) => {
+      exited = true;
       detach();
-      if (code === 0) done();
+      if (code === 0 || quitting) done();
       else reject(new Error(`Sign-in browser exited with ${signal ? `signal ${signal}` : `code ${code}`}`));
     });
   });
@@ -152,5 +230,40 @@ export async function openSignInWindow(options: {
       failed(error);
     });
   });
-  return { closed };
+  if (platform === "darwin" && child.pid !== undefined) {
+    void lastTabClosed(
+      child.pid,
+      options.hasOpenTab ?? hasOpenTab,
+      options.tabPollMs ?? TAB_POLL_MS,
+      () => exited,
+    ).then((windowClosed) => {
+      if (!windowClosed) return;
+      quitting = true;
+      child.kill("SIGTERM");
+    });
+  }
+  return { closed, executablePath };
+}
+
+/**
+ * Brings an open sign-in window to the front. A second Chromium on the same
+ * profile hands its URL to the running one, which raises its window, and
+ * exits; so this resolves once that hand-off has finished.
+ */
+export async function raiseSignInWindow(options: {
+  profileDir: string;
+  url: string;
+  executablePath: string;
+  platform?: NodeJS.Platform;
+  spawn?: Spawn;
+}): Promise<void> {
+  const platform = options.platform ?? process.platform;
+  const spawn: Spawn = options.spawn ?? nodeSpawn;
+  const child = spawn(options.executablePath, signInBrowserArgs(options.profileDir, options.url, platform), {
+    stdio: "ignore",
+  });
+  await new Promise<void>((done, failed) => {
+    child.once("exit", () => done());
+    child.once("error", failed);
+  });
 }

@@ -64,13 +64,17 @@ export const NOT_BACKEND_PREFIXES: Readonly<Record<string, string>> = {
  * App calls whose capability agents reach through a DIFFERENT function: the
  * backend function → the operation that covers it.
  */
-export const COVERED: Readonly<Record<string, string>> = {};
+export const COVERED: Readonly<Record<string, string>> = {
+  "testSuites:getTestIterationGoalJudge": "list_eval_run_iterations",
+};
 
 /**
  * App calls agents should not have: a function, or `module:*` for a whole
  * module → a one-line reason.
  */
 export const NOT_EXPOSED: Readonly<Record<string, string>> = {
+  "serverSkills:listEvalServerSkillVersions":
+    "Shows exact versions in the signed-in Evaluate Skills picker; shared server skill confirmation requires a user session.",
   "climbRounds:setDecision": "Only a member overrules a round.",
   "reviewFindings:decide": "Only a member decides which findings are real.",
   "reviewFindings:undo": "Only a member decides which findings are real.",
@@ -114,6 +118,12 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
     "Tries an unsaved custom judge draft on a past iteration, behind the evaluator-library flag; a v1 route follows with custom judge authoring",
   "swarmJudge:requestSwarmSessionAutomaticJudge":
     "Automatic grading is a persisted run-policy side effect, not an operation agents initiate from a session view",
+  "swarmJudge:requestSwarmSessionJudge":
+    "Re-grades a session that already has a verdict, which stays in the app for now; agents grade sessions without one with request_swarm_run_judge",
+  "billing:createOrganizationCheckoutSession":
+    "The upgrade page's embedded card form; an agent upgrade route that returns a Stripe link for a person to confirm follows with agent billing",
+  "billing/planChange:previewOrganizationPlanChange":
+    "The prorated charge shown before a plan change; a v1 route follows with agent billing",
   "swarmJudge:getSwarmSessionJudgeEligibility":
     "Feeds the Inspector session grading controls; the agent interface has no per-session grading UI",
 };
@@ -124,4 +134,4 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
  * move it into `COVERED` or `NOT_EXPOSED`, then delete it here and lower this
  * number. It never goes up.
  */
-export const BACKLOG_MAX = 315;
+export const BACKLOG_MAX = 314;

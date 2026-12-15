@@ -151,7 +151,10 @@ import { resolveServerConnectionSettings } from "@/lib/client-connection-resolve
 import { useDbUserReady } from "@/contexts/db-user-ready-context";
 import { standardEventProps } from "@/lib/PosthogUtils";
 import { track } from "@/lib/analytics";
-import { isProtocolVersionPinFailure } from "@/lib/protocol-version-pin";
+import {
+  isProtocolVersionPinFailure,
+  reconnectPastUnsupportedHostPin,
+} from "@/lib/protocol-version-pin";
 import { toastServerConnectionFailure } from "@/lib/server-error-toast";
 import { buildHostFocusTabPath } from "@/components/hosts/host-verify-deep-link";
 import { usePreviewedHostId } from "@/hooks/use-previewed-client-id";
@@ -664,7 +667,6 @@ interface UseServerStateParams {
   oauthProjectIds?: ReadonlySet<string>;
   isAuthLoading: boolean;
   isLoadingProjects: boolean;
-  useLocalFallback: boolean;
   activeOrganizationId?: string;
   /**
    * Re-applies an organization as the user's explicit selection. Called when
@@ -693,6 +695,11 @@ interface UseServerStateParams {
    * applied when the call site also supplies the `serverId`.
    */
   activeHostConfig?: HostConfigDtoV2;
+  /**
+   * The selected client's id. Unlike `activeHostConfig.id`, which names one
+   * saved revision of the config, it stays the same when the client is edited.
+   */
+  activeHostId?: string;
   requestSignIn?: (returnPath?: string) => void | Promise<void>;
   logger: LoggerLike;
 }
@@ -754,6 +761,7 @@ interface ReconnectServerInternalOptions {
   select?: boolean;
   suppressErrors?: boolean;
   suppressSuccessToast?: boolean;
+  negotiateUnsupportedHostPin?: boolean;
 }
 
 type StatelessProtocolConnectAttempt =
@@ -818,8 +826,9 @@ function getConnectionTransport(serverConfig: MCPServerConfig): string {
  * Precedence: explicit per-server override → explicit pin on the config being
  * connected → explicit pin on the canonical stored `server.config` (recovers
  * the pin when a caller passes a rebuilt URL-only config) → a legacy record's
- * concrete OAuth profile → host default. A canonical Auto record never turns
- * its last resolved profile back into a wire pin.
+ * concrete OAuth profile → host default, unless the server turned that default
+ * down (`unsupportedHostProtocolPin`). A canonical Auto record never turns its
+ * last resolved profile back into a wire pin.
  */
 export function resolveEffectiveWireProtocolVersion(input: {
   serverConfig: MCPServerConfig | undefined;
@@ -856,7 +865,7 @@ export function resolveEffectiveWireProtocolVersion(input: {
     configPin ??
     canonicalConfigPin ??
     oauthProfilePin ??
-    hostPin
+    (hostPin === server?.unsupportedHostProtocolPin ? undefined : hostPin)
   );
 }
 
@@ -913,8 +922,8 @@ export function buildSecretSyncOptions(formData: ServerFormData): {
  * that only checked truthiness reported success for a save that never happened.
  *
  * `not-saved` deliberately covers every pre-existing way the sync declines to
- * return an id — local-fallback mode, no authenticated user, no project, or a
- * failed write — because callers already treat those alike. Only
+ * return an id — no authenticated actor, no project, or a failed write —
+ * because callers already treat those alike. Only
  * `workspace-name-taken` is new: the name belongs to another project in this
  * workspace, no retry will clear it, and the user has to rename.
  */
@@ -935,7 +944,6 @@ export function useServerState({
   oauthProjectIds,
   isAuthLoading,
   isLoadingProjects,
-  useLocalFallback,
   activeOrganizationId,
   restoreActiveOrganizationId,
   effectiveProjects,
@@ -943,6 +951,7 @@ export function useServerState({
   activeProjectServersFlat,
   activeMcpProfile,
   activeHostConfig,
+  activeHostId,
   requestSignIn,
   logger,
 }: UseServerStateParams) {
@@ -997,8 +1006,6 @@ export function useServerState({
   isAuthLoadingRef.current = isAuthLoading;
   const isLoadingProjectsRef = useRef(isLoadingProjects);
   isLoadingProjectsRef.current = isLoadingProjects;
-  const useLocalFallbackRef = useRef(useLocalFallback);
-  useLocalFallbackRef.current = useLocalFallback;
   const effectiveActiveProjectIdRef = useRef(effectiveActiveProjectId);
   effectiveActiveProjectIdRef.current = effectiveActiveProjectId;
   const activeOrganizationIdRef = useRef(activeOrganizationId);
@@ -1040,6 +1047,7 @@ export function useServerState({
     previewedHostIdForToast,
     checkWasConnectedRef,
     dispatch,
+    appStateServersRef,
   );
   // The op token each project's server was removed at. A connect holding that
   // token deletes the row its in-flight save creates, which the removal missed.
@@ -1349,8 +1357,8 @@ export function useServerState({
       };
     }
 
-    if (!isAuthenticated || useLocalFallback) {
-      // Surface runtime-only servers only in local/fallback state. For
+    if (!isAuthenticated) {
+      // Surface runtime-only servers only without authentication. For
       // Convex-backed projects the server list must come from the Convex
       // project-server queries, otherwise runtime state can leak across
       // logout, guest handoff, or organization switches.
@@ -1372,7 +1380,6 @@ export function useServerState({
     effectiveActiveProjectId,
     appState.servers,
     isAuthenticated,
-    useLocalFallback,
   ]);
 
   const effectiveServers = useMemo(() => {
@@ -1395,11 +1402,11 @@ export function useServerState({
   // we can talk to" surface) should iterate. In Convex-backed projects this
   // must be the project catalog only: runtime-only entries are global app
   // state and can otherwise bleed across organization/project switches.
-  // Local/fallback mode still merges connected/connecting runtime entries
+  // Without authentication, merge connected/connecting runtime entries
   // because there is no scoped Convex project-server catalog to wait for.
   const displayServerConfigs = useMemo(() => {
     const result: Record<string, ServerWithName> = { ...effectiveServers };
-    if (isAuthenticated && !useLocalFallback) {
+    if (isAuthenticated) {
       return result;
     }
     for (const [name, runtime] of Object.entries(appState.servers)) {
@@ -1413,7 +1420,7 @@ export function useServerState({
       result[name] = runtime;
     }
     return result;
-  }, [effectiveServers, appState.servers, isAuthenticated, useLocalFallback]);
+  }, [effectiveServers, appState.servers, isAuthenticated]);
 
   const latestEffectiveServersRef = useRef(effectiveServers);
 
@@ -1563,7 +1570,7 @@ export function useServerState({
     if (isProjectProvisioned) {
       return null;
     }
-    if (useLocalFallbackRef.current || !isAuthenticatedRef.current) {
+    if (!isAuthenticatedRef.current) {
       return null;
     }
     return PROJECT_NOT_PROVISIONED_ERROR_MESSAGE;
@@ -1856,13 +1863,21 @@ export function useServerState({
     ],
   );
 
+  // Last wire version the re-validation effect saw per connected server.
+  // Declared here so the unpinned fallback can record what it negotiated.
+  const lastAppliedProtocolVersionRef = useRef<
+    Map<string, McpProtocolVersion | undefined>
+  >(new Map());
+
   const guardedReconnectServer = useCallback(
     async (
       serverName: string,
       serverConfig: MCPServerConfig,
       telemetry?: StatelessProtocolConnectTelemetry,
       queueSignal?: AbortSignal,
+      negotiateUnsupportedHostPin?: boolean,
       target?: { projectId: string; serverId: string },
+      isCurrent?: () => boolean,
     ) => {
       assertClientConfigSynced();
       const resolved = target ?? tryResolveProjectServer(serverName);
@@ -1891,6 +1906,54 @@ export function useServerState({
             queueSignal,
           },
         );
+        const storedServer = appStateServersRef.current[serverName];
+        const defaultsWithoutPin = (pin: McpProtocolVersion) =>
+          buildResolverConnectionDefaults(
+            configWithDefaults,
+            activeMcpProfile,
+            resolved.serverId,
+            serverName,
+            { ...storedServer, unsupportedHostProtocolPin: pin },
+          );
+        // A superseded op must neither retry unpinned nor record the refusal:
+        // the marker would outlive the pin edit that superseded it.
+        const negotiated =
+          negotiateUnsupportedHostPin && storedServer && (isCurrent?.() ?? true)
+            ? await reconnectPastUnsupportedHostPin(result, {
+                hostPin: activeMcpProfile?.mcpProtocolVersion,
+                pinnedVersion: effectiveProtocolVersion,
+                defaultsWithoutPin,
+                reconnect: (defaults) =>
+                  reconnectServer(resolved.serverId, configWithDefaults, {
+                    projectId: resolved.projectId,
+                    serverName,
+                    connectionDefaults: defaults,
+                    queueSignal,
+                  }),
+              })
+            : undefined;
+        if (negotiated) {
+          if (isCurrent?.() ?? true) {
+            const { pin } = negotiated;
+            // The marker changes the server entry, so the re-validation effect
+            // re-resolves without the refused pin. Record the version this
+            // connection negotiated, or the effect re-tests a recovered server.
+            lastAppliedProtocolVersionRef.current.set(
+              serverName,
+              defaultsWithoutPin(pin)?.mcpProtocolVersion,
+            );
+            dispatch({
+              type: "PROTOCOL_PIN_UNSUPPORTED",
+              name: serverName,
+              pin,
+            });
+            logger.warn("Server does not offer the client's protocol version", {
+              serverName,
+              error: result?.error,
+            });
+          }
+          return negotiated.result;
+        }
         if (
           result?.success &&
           effectiveProtocolVersion &&
@@ -1920,6 +1983,8 @@ export function useServerState({
       activeMcpProfile,
       withProjectConnectionDefaults,
       buildStatelessProtocolConnectMetadata,
+      dispatch,
+      logger,
     ],
   );
 
@@ -1981,12 +2046,10 @@ export function useServerState({
         publishedPluginId?: string | null;
       },
     ): Promise<ServerSyncResult> => {
-      const latestUseLocalFallback = useLocalFallbackRef.current;
       const latestIsAuthenticated = isAuthenticatedRef.current;
       const latestProjectId =
         target?.projectId ?? effectiveActiveProjectIdRef.current;
       if (
-        latestUseLocalFallback ||
         !latestIsAuthenticated ||
         !latestProjectId ||
         latestProjectId === "none"
@@ -2519,11 +2582,7 @@ export function useServerState({
             continue;
           }
 
-          if (
-            !hasSignedInUserRef.current ||
-            !isAuthenticatedRef.current ||
-            useLocalFallbackRef.current
-          ) {
+          if (!hasSignedInUserRef.current || !isAuthenticatedRef.current) {
             clearDedupeKey();
             return "noop";
           }
@@ -2545,11 +2604,7 @@ export function useServerState({
         }
 
         if (!projectId) {
-          if (
-            !hasSignedInUserRef.current ||
-            !isAuthenticatedRef.current ||
-            useLocalFallbackRef.current
-          ) {
+          if (!hasSignedInUserRef.current || !isAuthenticatedRef.current) {
             clearDedupeKey();
             return "noop";
           }
@@ -2734,7 +2789,7 @@ export function useServerState({
 
   const removeServerFromConvex = useCallback(
     async (serverName: string) => {
-      if (useLocalFallback || !isAuthenticated || !effectiveActiveProjectId) {
+      if (!isAuthenticated || !effectiveActiveProjectId) {
         return;
       }
 
@@ -2764,7 +2819,6 @@ export function useServerState({
       }
     },
     [
-      useLocalFallback,
       isAuthenticated,
       effectiveActiveProjectId,
       activeProjectServersFlat,
@@ -2781,7 +2835,6 @@ export function useServerState({
   const resolveProjectServerWriteTarget = useCallback(
     (originalServerName: string): HostedServerWriteTarget | undefined => {
       if (
-        useLocalFallback ||
         !isAuthenticated ||
         !effectiveActiveProjectId ||
         effectiveActiveProjectId === "none"
@@ -2800,7 +2853,6 @@ export function useServerState({
       return { projectId, serverId: row._id };
     },
     [
-      useLocalFallback,
       isAuthenticated,
       effectiveActiveProjectId,
       effectiveProjects,
@@ -2921,15 +2973,31 @@ export function useServerState({
   // - Drop entries for servers no longer in "connected" status so a manual
   //   reconnect re-seeds against the live pin rather than against whatever
   //   was last seen.
-  const lastAppliedProtocolVersionRef = useRef<
-    Map<string, McpProtocolVersion | undefined>
-  >(new Map());
+  const lastRevalidatedHostIdRef = useRef<string | undefined>(undefined);
+  const lastRevalidatedHostPinRef = useRef<McpProtocolVersion | undefined>(
+    undefined,
+  );
   useEffect(() => {
     const rawHostPin = activeMcpProfile?.mcpProtocolVersion;
     const hostPin: McpProtocolVersion | undefined =
       typeof rawHostPin === "string" && isKnownProtocolVersion(rawHostPin)
         ? rawHostPin
         : undefined;
+    // Only a client switch, not a pin edit, may negotiate past the pin.
+    const clientSwitched = lastRevalidatedHostIdRef.current !== activeHostId;
+    lastRevalidatedHostIdRef.current = activeHostId;
+    // A pin edit is a new selection, so a pin the server turned down earlier
+    // no longer exempts it: picking that pin again must report the refusal.
+    const pinEdited =
+      !clientSwitched && lastRevalidatedHostPinRef.current !== hostPin;
+    lastRevalidatedHostPinRef.current = hostPin;
+    if (pinEdited) {
+      for (const [name, server] of Object.entries(appState.servers)) {
+        if (server.unsupportedHostProtocolPin) {
+          dispatch({ type: "PROTOCOL_PIN_UNSUPPORTED", name, pin: undefined });
+        }
+      }
+    }
 
     const observed = new Set<string>();
     for (const [name, server] of Object.entries(appState.servers)) {
@@ -2974,9 +3042,15 @@ export function useServerState({
       const token = nextOpToken(name);
       void (async () => {
         try {
-          const result = await guardedReconnectServer(name, serverConfig, {
-            attempt: "protocol_revalidation",
-          });
+          const result = await guardedReconnectServer(
+            name,
+            serverConfig,
+            { attempt: "protocol_revalidation" },
+            undefined,
+            clientSwitched,
+            undefined,
+            () => !isStaleOp(name, token),
+          );
           if (isStaleOp(name, token)) return;
           if (result?.success) {
             dispatch({
@@ -3037,6 +3111,7 @@ export function useServerState({
     appState.servers,
     activeMcpProfile?.mcpProtocolVersion,
     activeHostConfig,
+    activeHostId,
     dispatch,
     guardedReconnectServer,
     isStaleOp,
@@ -3306,6 +3381,7 @@ export function useServerState({
                 existing.config,
                 undefined,
                 undefined,
+                undefined,
                 localSessionTarget,
               );
               if (isCancelled()) return;
@@ -3367,7 +3443,7 @@ export function useServerState({
             });
             if (notRetried) toast.info(notRetried);
           }
-          notifyOAuthConnectionsChanged();
+          if (!isServerSideProjectCallback) notifyOAuthConnectionsChanged();
           if (!suppressSuccessToast) toast.success("Account connected");
           return;
         }
@@ -3428,7 +3504,7 @@ export function useServerState({
             name: serverName,
             server: oauthServerEntry,
           });
-          if (!isAuthenticated || useLocalFallback) {
+          if (!isAuthenticated) {
             persistServerToLocalProject(serverName, oauthServerEntry);
           } else if (!localSessionTarget) {
             // Sync against the project/server the OAuth flow was pinned to
@@ -3665,7 +3741,6 @@ export function useServerState({
       guardedTestConnection,
       syncServerToConvex,
       updateServerOAuthTrace,
-      useLocalFallback,
       withProjectConnectionDefaults,
       effectiveServers,
     ],
@@ -3725,12 +3800,9 @@ export function useServerState({
         return;
       }
     }
-    if (
-      isAuthenticated &&
-      !useLocalFallback &&
-      (isLoadingProjects || !effectiveActiveProjectId)
-    )
+    if (isAuthenticated && (isLoadingProjects || !effectiveActiveProjectId)) {
       return;
+    }
     if (code) {
       if (hostedOAuthCallbackContext && !isHostedProjectCallback) {
         return; // Handled by App.tsx hosted OAuth interception
@@ -3908,7 +3980,6 @@ export function useServerState({
     isLoading,
     isAuthLoading,
     isAuthenticated,
-    useLocalFallback,
     isLoadingProjects,
     effectiveActiveProjectId,
     failPendingOAuthConnection,
@@ -4112,12 +4183,7 @@ export function useServerState({
           err,
         });
       }
-      if (
-        HOSTED_MODE &&
-        isAuthenticated &&
-        !useLocalFallback &&
-        (syncErr || !hostedServerId)
-      ) {
+      if (HOSTED_MODE && isAuthenticated && (syncErr || !hostedServerId)) {
         // Hosted project connects require a Convex server row before any
         // runtime connection starts. Continuing after a cloud save failure
         // creates an unscoped runtime-only server that can appear under another
@@ -4137,7 +4203,7 @@ export function useServerState({
         showConnectionError(errorMessage);
         return;
       }
-      if (!isAuthenticated || useLocalFallback) {
+      if (!isAuthenticated) {
         const project = appState.projects[appState.activeProjectId];
         if (project) {
           dispatch({
@@ -4153,7 +4219,7 @@ export function useServerState({
       // the server URL first, so reading it afterward would make a stale
       // resource indicator look like it belonged to the edited endpoint.
       const storedOAuthConfigBeforeSave = readStoredOAuthConfig(formData.name);
-      if (!isAuthenticated || useLocalFallback || hostedServerId)
+      if (!isAuthenticated || hostedServerId)
         options?.onConfigSaved?.();
       const storedServerUrlBeforeSave = HOSTED_MODE
         ? undefined
@@ -4288,12 +4354,7 @@ export function useServerState({
                   buildSecretSyncOptions(formData),
                 );
                 if (isStaleOp(formData.name, token)) return;
-                if (
-                  HOSTED_MODE &&
-                  isAuthenticated &&
-                  !useLocalFallback &&
-                  !resynced.ok
-                ) {
+                if (HOSTED_MODE && isAuthenticated && !resynced.ok) {
                   throw new Error(
                     "Could not save authorization settings before redirecting. Please try again.",
                   );
@@ -4458,9 +4519,7 @@ export function useServerState({
             suppressSuccessToast: options?.suppressSuccessToast,
           });
           const requiresProjectBinding =
-            (mayExchangeTokensOnBackend(oauthOptions) &&
-              isAuthenticated &&
-              !useLocalFallback) ||
+            (mayExchangeTokensOnBackend(oauthOptions) && isAuthenticated) ||
             (oauthOptions.hasClientSecret && !oauthOptions.clientSecret);
           if (!prepared && requiresProjectBinding) {
             throw new Error(OAUTH_PROJECT_BINDING_ERROR_MESSAGE);
@@ -4830,7 +4889,6 @@ export function useServerState({
         hostedWriteTarget.projectId === activeHostedProjectId;
       if (
         isAuthenticated &&
-        !useLocalFallback &&
         hostedProjectId &&
         hostedProjectId !== "none"
       ) {
@@ -4930,7 +4988,6 @@ export function useServerState({
       logger,
       dispatch,
       isAuthenticated,
-      useLocalFallback,
       effectiveActiveProjectId,
       effectiveProjects,
       syncServerToConvex,
@@ -5384,8 +5441,7 @@ export function useServerState({
       const hasActiveConvexProject = Boolean(
         activeProject?.sharedProjectId &&
         effectiveActiveProjectId &&
-        effectiveActiveProjectId !== "none" &&
-        !useLocalFallback,
+        effectiveActiveProjectId !== "none",
       );
       if (isLoadingProjects || !hasActiveConvexProject) {
         return;
@@ -5478,7 +5534,6 @@ export function useServerState({
     isAuthLoading,
     isLoadingProjects,
     hasSignedInUser,
-    useLocalFallback,
     effectiveActiveProjectId,
     activeProject?.sharedProjectId,
     requestSignIn,
@@ -5693,7 +5748,7 @@ export function useServerState({
       const reconnectForAttempt = async (
         ...args: Parameters<typeof guardedReconnectServer>
       ) => {
-        const result = await guardedReconnectServer(args[0], args[1], args[2], options?.queueSignal);
+        const result = await guardedReconnectServer(args[0], args[1], args[2], options?.queueSignal, options?.negotiateUnsupportedHostPin);
         credentialFailure = credentialFailureMessage(result);
         return result;
       };
@@ -6703,6 +6758,7 @@ export function useServerState({
         allowInteractiveOAuthFlow: false,
         select: false,
         suppressErrors: true,
+        negotiateUnsupportedHostPin: true,
       });
       // "superseded" means a newer connect/reconnect op for this server took
       // over while this one was in flight (e.g. the user kept switching
@@ -7093,7 +7149,7 @@ export function useServerState({
         if (!formData.useOAuth && !formData.useXaa) {
           clearOAuthData(nextServerName);
         }
-        if (!isAuthenticated || useLocalFallback) {
+        if (!isAuthenticated) {
           persistServerToLocalProject(nextServerName, updatedServer, {
             originalServerName: isRename ? originalServerName : undefined,
           });
@@ -7246,7 +7302,6 @@ export function useServerState({
       resolveProjectServerWriteTarget,
       setSelectedServer,
       syncServerToConvex,
-      useLocalFallback,
       persistServerToLocalProject,
       notifyIfClientConfigSyncPending,
       notifyIfProjectNotProvisioned,

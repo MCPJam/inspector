@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { awaitWithSignal } from "./abort-signal.js";
 import {
   readStoredAuth,
   writeStoredAuth,
@@ -15,6 +16,9 @@ export type {
   AuthStorePathOptions,
 } from "./platform-auth-store.js";
 const TOKEN_REFRESH_SKEW_MS = 60_000;
+// A timed-out reader leaves the exchange alive to save the rotated token.
+// A stalled provider must still release its slot for a later sign-in.
+const REFRESH_EXCHANGE_TIMEOUT_MS = 120_000;
 const pendingRefreshes = new Map<string, Promise<StoredPlatformAuth>>();
 const MISSING_CLOUD_CREDENTIAL_MESSAGE =
   "Not logged in. Run `mcpjam cloud login`, or pass an sk_ API key via --api-key / MCPJAM_API_KEY.";
@@ -68,7 +72,8 @@ async function refreshStoredAuth(
     },
     deps.fetchFn ?? fetch,
     "Token refresh failed. Run `mcpjam cloud login` again.",
-    deps.now
+    deps.now,
+    AbortSignal.timeout(REFRESH_EXCHANGE_TIMEOUT_MS)
   );
 
   const refreshed: StoredPlatformAuth = {
@@ -87,15 +92,17 @@ export async function exchangePlatformToken(
   params: Record<string, string>,
   fetchFn: typeof fetch,
   failureMessage: string,
-  now: () => number = Date.now
+  now: () => number = Date.now,
+  signal?: AbortSignal
 ): Promise<{ accessToken: string; refreshToken?: string; expiresAt?: number }> {
   let response: Response;
   try {
-    response = await fetchFn(tokenEndpoint, {
+    response = await awaitWithSignal(fetchFn(tokenEndpoint, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams(params).toString(),
-    });
+      ...(signal ? { signal } : {}),
+    }), signal);
   } catch (error) {
     throw new Error(
       `${failureMessage} Could not reach ${tokenEndpoint}: ${
@@ -104,7 +111,7 @@ export async function exchangePlatformToken(
     );
   }
 
-  const body = (await response.json().catch(() => null)) as Record<
+  const body = (await awaitWithSignal(response.json().catch(() => null), signal)) as Record<
     string,
     unknown
   > | null;
