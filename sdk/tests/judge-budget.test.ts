@@ -62,3 +62,17 @@ it("does not skip an already fitting prefix when longer excerpts cost more", () 
     )
   ).toHaveLength(1);
 });
+it("keeps a fitting cut when subsequent cuts trade prompt space for wire space", () => {
+  expect(
+    budget(["a".repeat(1000), "b".repeat(160), '"'.repeat(52)], 818, 917)
+  ).toHaveLength(1);
+});
+it("does not bisect past a fitting cut when escaped results add tokens", () => {
+  expect(
+    budget(
+      ["a".repeat(1000), '"'.repeat(52), "<".repeat(50), "<".repeat(50)],
+      818,
+      917
+    )
+  ).toHaveLength(1);
+});

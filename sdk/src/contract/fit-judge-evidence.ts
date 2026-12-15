@@ -96,9 +96,9 @@ function cut(candidate: Candidate, length: number) {
   };
 }
 
-export function fitJudgeEvidence<T extends Evidence, R>(
+export function fitJudgeEvidence<T extends Evidence, R extends object>(
   evidence: T,
-  check: (next: T) => R | undefined
+  check: (next: T) => R | "wire" | "prompt"
 ) {
   const { trace, artifacts } = evidence;
   const shots = new Set(
@@ -119,9 +119,10 @@ export function fitJudgeEvidence<T extends Evidence, R>(
     refresh,
     candidates: ranked,
     toolResultCount,
-  } = results(trace, !initial);
+  } = results(trace, typeof initial === "string");
   const counts = { screenshotCount, toolResultCount };
-  if (initial) return { evidence, request: initial, ...counts };
+  if (typeof initial !== "string")
+    return { evidence, request: initial, ...counts };
   const changes = [...(evidence.changes ?? [])];
   // Find the first prefix of longest results whose minimum excerpts fit.
   // Bisect, never rebuilding once per result.
@@ -137,7 +138,12 @@ export function fitJudgeEvidence<T extends Evidence, R>(
       return saved > encodedBytes(change, prompt) + 1;
     });
   }
-  let candidates = savingCuts(false);
+  // Bisect monotone cuts first. A tradeoff (e.g. escaped quotes)
+  // must not make a shorter fitting prefix look impossible.
+  const wire = new Set(savingCuts(false));
+  const prompt = new Set(savingCuts(true));
+  const candidates = ranked.filter((c) => wire.has(c) && prompt.has(c));
+  let overflow = initial;
   let applied = 0;
   let minimumLength = 1;
   function reset() {
@@ -165,23 +171,31 @@ export function fitJudgeEvidence<T extends Evidence, R>(
       changes: [...changes],
     };
     const request = check(next);
-    return request ? { evidence: next, request, ...counts } : undefined;
+    if (typeof request === "string") {
+      overflow = request;
+      return;
+    }
+    return { evidence: next, request, ...counts };
   }
   let lo = 0,
     hi = candidates.length;
+  let binding: typeof overflow | undefined;
   if (!hi || !probe(hi)) {
-    // A token-limited prompt can shrink even if provider escaping
-    // grows the outer JSON. Always check both limits on the real request.
-    reset();
-    candidates = savingCuts(true);
+    // Search the remaining cuts only along the binding dimension.
+    // If the other limit fails, try fewer cuts, not more.
+    binding = overflow;
+    const [use, avoid] = binding === "wire" ? [wire, prompt] : [prompt, wire];
+    lo = hi;
+    for (const c of use) if (!avoid.has(c)) candidates.push(c);
     hi = candidates.length;
-    if (!hi || !probe(hi)) return;
+    if (hi === lo) return;
   }
   while (hi - lo > 1) {
     const mid = Math.floor((lo + hi) / 2);
-    if (probe(mid)) hi = mid;
+    if (probe(mid) || (binding && overflow !== binding)) hi = mid;
     else lo = mid;
   }
+  if (binding && !probe(hi)) return;
   // Expand only after finding the shortest fitting prefix.
   if (hi > 1) {
     reset();

@@ -667,7 +667,10 @@ export function prepareJudgeRequest(
           error instanceof JudgeEvidenceError &&
           error.code === "judge_context_limit"
         )
-          return;
+          return limits.maxRequestBytes !== undefined &&
+            request.manifest.inputBytes > limits.maxRequestBytes
+            ? "wire"
+            : "prompt";
         throw error;
       }
     }
