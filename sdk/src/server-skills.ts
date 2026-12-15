@@ -62,6 +62,7 @@ import {
 } from "./mcp-client-manager/skills-integrity.js";
 import {
   listAllServerSkills,
+  type ListAllServerSkillsParams,
   type SkillListingCacheAttributes,
 } from "./operations.js";
 import {
@@ -459,12 +460,9 @@ function toSummary(
 export async function listServerSkillCatalog(
   manager: MCPClientManager,
   serverId: string,
-  options: { signal?: AbortSignal } = {}
+  options: Omit<ListAllServerSkillsParams, "serverId"> = {}
 ): Promise<ServerSkillListing> {
-  const drained = await listAllServerSkills(manager, {
-    serverId,
-    signal: options.signal,
-  });
+  const drained = await listAllServerSkills(manager, { ...options, serverId });
   const skills: ServerSkillSummary[] = [];
   const rejected: ServerSkillListing["rejected"] = [];
   const duplicates = new Set(drained.duplicateUris);
