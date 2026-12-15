@@ -6,7 +6,9 @@
  * or a security keyword in a PR comment or review, into an issue labelled
  * `security-triage` and assigned to the triage owner, with the remediation SLA.
  * Later flags on the same PR are added to its open issue. The issue links to
- * the comment and never copies its text.
+ * the comment and never copies its text. Issues go only to the private repo in
+ * SECURITY_TRIAGE_REPO: in a public repo the open ones would list suspected
+ * unfixed vulnerabilities.
  */
 
 import { execFileSync } from "node:child_process";
@@ -63,22 +65,23 @@ export function flagFrom(eventName, payload) {
   };
 }
 
-export function issueTitle(pr) {
-  return `Security flag on PR #${pr}`;
+// The issue lives in another repo, so it names the PR with its repo.
+export function issueTitle({ source, pr }) {
+  return `Security flag on ${source}#${pr}`;
 }
 
 /** The PR's triage issue among `issues`: the oldest if a race opened two. */
-export function triageIssueFor(issues, pr) {
+export function triageIssueFor(issues, flag) {
   return issues
-    .filter((i) => i.title === issueTitle(pr))
+    .filter((i) => i.title === issueTitle(flag))
     .sort((a, b) => a.number - b.number)[0];
 }
 
-export function issueBody({ pr, url, by, how }, now) {
+export function issueBody({ source, pr, url, by, how }, now) {
   const by7 = new Date(now.getTime() + 7 * DAY).toISOString().slice(0, 10);
   const by30 = new Date(now.getTime() + 30 * DAY).toISOString().slice(0, 10);
   return [
-    `@${by} raised a security flag on #${pr} with ${how}: ${url}`,
+    `@${by} raised a security flag on ${source}#${pr} with ${how}: ${url}`,
     "",
     `Owner: @${OWNER}. Answer the flag on the PR, then set a severity here.`,
     `Remediation SLA from ${now.toISOString().slice(0, 10)}: Critical by ${by7} (7 days), High by ${by30} (30 days).`,
@@ -117,20 +120,41 @@ function addFlag(repo, issue, flag, run) {
   ]);
 }
 
+/**
+ * The private repo that holds triage issues. Throws when the variable or the
+ * token is missing, or the repo is public, so a flag never lands in public.
+ */
+export function triageRepo(env, run = gh) {
+  const repo = env.SECURITY_TRIAGE_REPO;
+  if (!repo || !env.GH_TOKEN) {
+    throw new Error(
+      "Set the SECURITY_TRIAGE_REPO variable and the SECURITY_TRIAGE_TOKEN secret. Triage issues go only to that private repo.",
+    );
+  }
+  if (run(["api", `repos/${repo}`, "--jq", ".private"]) !== "true") {
+    throw new Error(
+      `${repo} is not private. Triage issues never go to a public repo.`,
+    );
+  }
+  return repo;
+}
+
 function main() {
-  const repo = process.env.GITHUB_REPOSITORY;
   const flag = flagFrom(
     process.env.GITHUB_EVENT_NAME,
     JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8")),
   );
   if (!flag) return;
 
-  routeFlag(repo, flag);
+  routeFlag(triageRepo(process.env), {
+    ...flag,
+    source: process.env.GITHUB_REPOSITORY,
+  });
 }
 
 /** Adds `flag` to its PR's triage issue, opening the issue if there is none. */
 export function routeFlag(repo, flag, run = gh) {
-  const open = triageIssueFor(openTriageIssues(repo, run), flag.pr);
+  const open = triageIssueFor(openTriageIssues(repo, run), flag);
   if (open) {
     addFlag(repo, open.number, flag, run);
     return;
@@ -141,7 +165,7 @@ export function routeFlag(repo, flag, run = gh) {
     "--repo",
     repo,
     "--title",
-    issueTitle(flag.pr),
+    issueTitle(flag),
     "--label",
     TRIAGE_LABEL,
     "--assignee",
@@ -152,7 +176,7 @@ export function routeFlag(repo, flag, run = gh) {
   // Two flags on one PR can both miss the lookup and both create an issue.
   // The later issue closes and its flag moves to the earlier one.
   const created = Number(url.split("/").pop());
-  const first = triageIssueFor(openTriageIssues(repo, run), flag.pr);
+  const first = triageIssueFor(openTriageIssues(repo, run), flag);
   if (first && first.number < created) {
     addFlag(repo, first.number, flag, run);
     run([

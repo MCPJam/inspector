@@ -6,6 +6,7 @@ import {
   issueTitle,
   routeFlag,
   triageIssueFor,
+  triageRepo,
 } from "./security-flag.mjs";
 
 const comment = (body, { type = "User", association = "MEMBER" } = {}) => ({
@@ -92,41 +93,64 @@ test("the security label is a flag from whoever applied it", () => {
   });
 });
 
-test("the issue names the owner and both SLA dates", () => {
+test("the issue names the PR with its repo, the owner and both SLA dates", () => {
   const body = issueBody(
-    { pr: 9, url: "u", by: "b", how: "h" },
+    { source: "o/r", pr: 9, url: "u", by: "b", how: "h" },
     new Date("2026-12-06T12:00:00Z"),
   );
+  assert.match(body, /^@b raised a security flag on o\/r#9 with h: u$/m);
   assert.match(body, /Owner: @chelojimenez/);
   assert.match(
     body,
     /Critical by 2026-12-13 \(7 days\), High by 2027-01-05 \(30 days\)/,
   );
-  assert.equal(issueTitle(9), "Security flag on PR #9");
+  assert.equal(issueTitle({ source: "o/r", pr: 9 }), "Security flag on o/r#9");
 });
 
 test("a PR's triage issue is the oldest open one with its exact title", () => {
   const issues = [
-    { number: 31, title: "Security flag on PR #9" },
-    { number: 30, title: "Security flag on PR #90" },
-    { number: 12, title: "Security flag on PR #9" },
+    { number: 31, title: "Security flag on o/r#9" },
+    { number: 30, title: "Security flag on o/r#90" },
+    { number: 12, title: "Security flag on o/r#9" },
+    { number: 5, title: "Security flag on o/other#9" },
   ];
-  assert.equal(triageIssueFor(issues, 9).number, 12);
-  assert.equal(triageIssueFor(issues, 90).number, 30);
-  assert.equal(triageIssueFor(issues, 7), undefined);
+  assert.equal(triageIssueFor(issues, { source: "o/r", pr: 9 }).number, 12);
+  assert.equal(triageIssueFor(issues, { source: "o/r", pr: 90 }).number, 30);
+  assert.equal(triageIssueFor(issues, { source: "o/r", pr: 7 }), undefined);
+});
+
+test("the triage repo must be set, reachable with the token, and private", () => {
+  const isPrivate = (answer) => (args) => {
+    assert.deepEqual(args, ["api", "repos/o/private", "--jq", ".private"]);
+    return answer;
+  };
+  const env = { SECURITY_TRIAGE_REPO: "o/private", GH_TOKEN: "t" };
+  assert.equal(triageRepo(env, isPrivate("true")), "o/private");
+  for (const missing of ["SECURITY_TRIAGE_REPO", "GH_TOKEN"]) {
+    assert.throws(
+      () => triageRepo({ ...env, [missing]: "" }, isPrivate("true")),
+      /Set the SECURITY_TRIAGE_REPO variable and the SECURITY_TRIAGE_TOKEN secret/,
+    );
+  }
+  assert.throws(
+    () => triageRepo(env, isPrivate("false")),
+    /o\/private is not private/,
+  );
 });
 
 // Stands in for `gh`: lookups return `lookups` in order and the create opens #31.
 function scriptedGh(lookups, { failComment = false } = {}) {
   const calls = [];
+  const writes = [];
   const run = (args) => {
     calls.push(args[0] === "api" ? "lookup" : `${args[1]} ${args[2]}`);
     if (args[0] === "api") return lookups.shift();
+    writes.push(args);
     if (args[1] === "create") return "https://github.com/o/r/issues/31";
     if (args[1] === "comment" && failComment) throw new Error("gh: HTTP 502");
     return "";
   };
-  return { run, calls };
+  return { run, calls, writes };
 }
 
 // Both flags missed the lookup; #12 and #31 now exist for PR #9.
@@ -134,15 +158,29 @@ const raced = () => [
   "",
   [12, 31]
     .map((number) =>
-      JSON.stringify({ number, title: "Security flag on PR #9" }),
+      JSON.stringify({ number, title: "Security flag on o/r#9" }),
     )
     .join("\n"),
 ];
-const flag = { pr: 9, url: "u", by: "b", how: "h" };
+const flag = { source: "o/r", pr: 9, url: "u", by: "b", how: "h" };
+
+test("the issue opens in the triage repo and links the flag without its text", () => {
+  const gh = scriptedGh(["", ""]);
+  routeFlag("o/private", flag, gh.run);
+  const create = gh.writes[0];
+  assert.deepEqual(create.slice(0, 4), [
+    "issue",
+    "create",
+    "--repo",
+    "o/private",
+  ]);
+  assert.equal(create[create.indexOf("--title") + 1], "Security flag on o/r#9");
+  assert.match(create[create.indexOf("--body") + 1], /on o\/r#9 with h: u\n/);
+});
 
 test("a duplicate issue closes only after its flag moves to the earlier issue", () => {
   const gh = scriptedGh(raced());
-  routeFlag("o/r", flag, gh.run);
+  routeFlag("o/private", flag, gh.run);
   assert.deepEqual(gh.calls, [
     "lookup",
     "create --repo",
@@ -154,7 +192,7 @@ test("a duplicate issue closes only after its flag moves to the earlier issue", 
 
 test("a failed move leaves the duplicate issue open", () => {
   const gh = scriptedGh(raced(), { failComment: true });
-  assert.throws(() => routeFlag("o/r", flag, gh.run), /HTTP 502/);
+  assert.throws(() => routeFlag("o/private", flag, gh.run), /HTTP 502/);
   assert.ok(!gh.calls.includes("close 31"));
 });
 

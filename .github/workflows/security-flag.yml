@@ -3,13 +3,16 @@ name: Security Flag Triage
 # A `security` label on a PR, or a security keyword in a PR comment or review
 # from a person (posted, or added by an edit), opens a `security-triage` issue
 # with an owner and the remediation SLA (.github/scripts/security-flag.mjs,
-# STI-293).
+# STI-293). The issue goes to the private repo named by the
+# SECURITY_TRIAGE_REPO variable, written with the SECURITY_TRIAGE_TOKEN secret,
+# because open triage issues in this public repo would list suspected unfixed
+# vulnerabilities. The script fails if either is unset or the repo is public.
 #
 # The script always runs from the default branch: nothing from the PR is
 # checked out. The label uses `pull_request_target` so it works on fork PRs
 # too; only people with triage access can label. Review events on a fork PR get
-# a read-only token, so the issue write fails there and the run shows red;
-# re-raise those flags with a PR conversation comment or the label.
+# no secrets, so the script fails there and the run shows red; re-raise those
+# flags with a PR conversation comment or the label.
 on:
   pull_request_target:
     types: [labeled]
@@ -34,7 +37,6 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      issues: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -44,5 +46,6 @@ jobs:
 
       - name: Open or update the triage issue
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.SECURITY_TRIAGE_TOKEN }}
+          SECURITY_TRIAGE_REPO: ${{ vars.SECURITY_TRIAGE_REPO }}
         run: node .github/scripts/security-flag.mjs
