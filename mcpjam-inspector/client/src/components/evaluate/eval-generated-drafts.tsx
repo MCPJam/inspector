@@ -86,9 +86,26 @@ function isModelContractError(message: string): boolean {
   }
 }
 
-export function describeEvalDraftError(message: string): string {
-  if (isModelContractError(message))
-    return "The model's reply did not match the case contract. Retrying.";
+function isModelReplyParseError(message: string): boolean {
+  const trimmed = message.trim();
+  return (
+    /^invalid_output:/i.test(trimmed) ||
+    /Unexpected (?:non-whitespace character after JSON|end of JSON input|token .*JSON)/i.test(
+      trimmed,
+    ) ||
+    /Expected .* in JSON at position \d+/i.test(trimmed)
+  );
+}
+
+export function describeEvalDraftError(
+  message: string,
+  options?: { retrying?: boolean },
+): string {
+  if (isModelContractError(message) || isModelReplyParseError(message)) {
+    return options?.retrying
+      ? "The model's reply did not match the case contract. Retrying."
+      : "Couldn't generate valid cases from the model's reply. Try generating again.";
+  }
   return (
     describeMCPJamLimitMessage(message) ??
     (isWriteConflictMessage(message) ? WRITE_CONFLICT_MESSAGE : message)
@@ -318,7 +335,7 @@ export function EvalGeneratedDrafts({
               the generation workspace. */}
           {!saveVisibleOnly && state.error && (
             <p role="alert" className="text-sm text-destructive">
-              {describeEvalDraftError(state.error)}
+              {describeEvalDraftError(state.error, { retrying: running })}
             </p>
           )}
           {visibleDrafts.map((draft) => {

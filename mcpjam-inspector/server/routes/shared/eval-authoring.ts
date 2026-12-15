@@ -30,7 +30,10 @@ import {
   environmentServerNames,
 } from "../../services/environments/resolve.js";
 
-import { NO_READ_ONLY_TOOLS_MESSAGE } from "../../../shared/eval-generation-errors.js";
+import {
+  formatUnreachableGenerationServersMessage,
+  NO_READ_ONLY_TOOLS_MESSAGE,
+} from "../../../shared/eval-generation-errors.js";
 import { readOnlyGenerationSnapshot } from "../../services/eval-generation-coverage.js";
 import { serviceCredentialHeaders } from "../../services/service-credential.js";
 
@@ -208,6 +211,34 @@ export async function handleEvalAuthoring(c: Context, local: boolean) {
         ));
       } finally {
         await manager.disconnectAllServers();
+      }
+      if (
+        (input.source === "generation" || input.source === "agent") &&
+        toolSnapshot
+      ) {
+        const failedServers = toolSnapshot.servers.filter((server) =>
+          Boolean(server.captureError),
+        );
+        if (failedServers.length > 0) {
+          const serverNamesById = new Map<string, string>(
+            selection.serverIds.flatMap((id, index) => {
+              const name = selection.serverNames?.[index]?.trim();
+              return name ? [[id, name] as const] : [];
+            }),
+          );
+          const unreachableServers = failedServers.map((server) => ({
+            serverId: server.serverId,
+            serverName: serverNamesById.get(server.serverId) ?? server.serverId,
+          }));
+          throw new WebRouteError(
+            502,
+            ErrorCode.SERVER_UNREACHABLE,
+            formatUnreachableGenerationServersMessage(
+              unreachableServers.map((server) => server.serverName),
+            ),
+            { unreachableServers },
+          );
+        }
       }
       if (input.options?.toolCoverage === "read-only" && toolSnapshot) {
         try {

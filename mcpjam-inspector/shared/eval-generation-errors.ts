@@ -37,3 +37,45 @@ export function isUnretryableGenerationScope(
 ): boolean {
   return message === NO_READ_ONLY_TOOLS_MESSAGE;
 }
+
+const UNREACHABLE_SERVER_PREFIX = "Couldn't reach ";
+const UNREACHABLE_SERVER_SUFFIX_SINGULAR =
+  ". Reconnect it in Servers or pick another server in Suite settings.";
+const UNREACHABLE_SERVER_SUFFIX_PLURAL =
+  ". Reconnect them in Servers or pick another server in Suite settings.";
+
+function formatServerList(serverNames: readonly string[]): string {
+  if (serverNames.length === 1) return serverNames[0];
+  if (serverNames.length === 2) return `${serverNames[0]} and ${serverNames[1]}`;
+  return `${serverNames.slice(0, -1).join(", ")}, and ${serverNames[serverNames.length - 1]}`;
+}
+
+/**
+ * One or more suite servers failed tool discovery before case generation could
+ * start. Naming the unreachable server(s) here keeps the server's response and
+ * the client's recovery-action check in sync.
+ */
+export function formatUnreachableGenerationServersMessage(
+  serverNames: readonly string[],
+): string {
+  const names = [...new Set(serverNames.map((n) => n.trim()).filter(Boolean))];
+  if (names.length === 0) {
+    return `${UNREACHABLE_SERVER_PREFIX}the suite's servers${UNREACHABLE_SERVER_SUFFIX_PLURAL}`;
+  }
+  const suffix =
+    names.length === 1
+      ? UNREACHABLE_SERVER_SUFFIX_SINGULAR
+      : UNREACHABLE_SERVER_SUFFIX_PLURAL;
+  return `${UNREACHABLE_SERVER_PREFIX}${formatServerList(names)}${suffix}`;
+}
+
+export function isUnreachableGenerationServerError(
+  message: string | undefined,
+): boolean {
+  if (!message) return false;
+  return (
+    message.startsWith(UNREACHABLE_SERVER_PREFIX) &&
+    (message.endsWith(UNREACHABLE_SERVER_SUFFIX_SINGULAR) ||
+      message.endsWith(UNREACHABLE_SERVER_SUFFIX_PLURAL))
+  );
+}

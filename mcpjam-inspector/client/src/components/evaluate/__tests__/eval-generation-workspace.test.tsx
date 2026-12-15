@@ -10,6 +10,7 @@ import {
 } from "@/lib/mcpjam-agent/eval-workspace";
 import { EvalGenerationWorkspace } from "../eval-generation-workspace";
 import {
+  formatUnreachableGenerationServersMessage,
   NO_READ_ONLY_CASES_MESSAGE,
   NO_READ_ONLY_TOOLS_MESSAGE,
 } from "@/shared/eval-generation-errors";
@@ -343,6 +344,49 @@ it("keeps the retry when a fresh attempt could still succeed", () => {
     />,
   );
   expect(screen.getByRole("button", { name: "Retry generation" })).toBeEnabled();
+});
+
+it("offers reconnect and suite settings actions when a server is unreachable", () => {
+  const onChangeServers = vi.fn();
+  const message = formatUnreachableGenerationServersMessage(["booking-demo"]);
+  seed("error", [], message);
+  renderWithProviders(
+    <EvalGenerationWorkspace
+      {...target}
+      autoStart={false}
+      onChangeServers={onChangeServers}
+    />,
+  );
+  expect(screen.getByRole("alert")).toHaveTextContent(message);
+  expect(screen.getByRole("button", { name: "Open servers" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "Suite settings" }));
+  expect(onChangeServers).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("button", { name: "Retry generation" })).toBeEnabled();
+});
+
+it("does not render raw Zod JSON or stuck Retrying text on a failed job", () => {
+  useEvalGeneration.setState({
+    suites: {
+      [key]: {
+        status: "error",
+        authoringJobId: "job-1",
+        authoringSource: "generation",
+        drafts: [],
+        error:
+          '[{"expected":"object","code":"invalid_type","path":["drafts",0,"case"],"message":"Invalid input: expected object, received null"}]',
+      },
+    },
+  });
+  renderWithProviders(
+    <EvalGenerationWorkspace {...target} autoStart={false} />,
+  );
+  const alerts = screen.getAllByRole("alert");
+  expect(alerts).toHaveLength(1);
+  expect(alerts[0]).toHaveTextContent(
+    "Couldn't generate valid cases from the model's reply. Try generating again.",
+  );
+  expect(alerts[0]).not.toHaveTextContent("invalid_type");
+  expect(alerts[0]).not.toHaveTextContent("Retrying");
 });
 
 /**
