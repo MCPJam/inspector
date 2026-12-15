@@ -39,6 +39,45 @@ beforeEach(() => {
 });
 
 describe("local built-in goal completion", () => {
+  it.each([
+    { model: "openai/gpt-5.5" },
+    {
+      model: "openai/gpt-5.5",
+      baseUrls: { openai: "https://provider.example/v1" },
+    },
+    {
+      model: "custom/vision",
+      customProviders: {
+        custom: {
+          name: "custom",
+          protocol: "openai-compatible" as const,
+          baseUrl: "https://provider.example/v1",
+          modelIds: ["vision"],
+        },
+      },
+    },
+  ])("grades three images without explicit token counts: %o", async (route) => {
+    const scorer = goalCompletionScorer({
+      ...options,
+      ...route,
+      modelLimits: { ...options.modelLimits, supportedModalities: ["image"] },
+    });
+    const content = ["AQID", "BAUG", "BwgJ"].map((data) => ({
+      type: "image" as const,
+      image: "data:image/png;base64," + data,
+    }));
+    const result = await scorer.score({
+      ...context,
+      trace: { messages: [{ role: "user", content }] },
+    });
+    expect(result.kind).toBe("scored");
+    expect(mocks.generate.mock.calls[0][0].messages[0].content).toEqual(
+      expect.arrayContaining(
+        content.map((part) => expect.objectContaining(part))
+      )
+    );
+  });
+
   it("forwards renewable credentials and the caller's project and lease owner without changing identity", async () => {
     let token = "first";
     const auth = { getAuth: async () => token };

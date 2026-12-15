@@ -183,12 +183,7 @@ export function goalCompletionScorer(
         ...limits,
         artifactInputTokens:
           limits.artifactInputTokens ??
-          (!options.customProviders && !options.baseUrls
-            ? goalJudgeArtifactTokenUpperBound(
-                options.model,
-                evidence.artifacts
-              )
-            : undefined),
+          goalJudgeArtifactTokenUpperBound(options.model, evidence.artifacts),
       };
       assertGoalJudgeRequestFits(request, servingLimits);
       const timeout = AbortSignal.timeout(timeoutMs);

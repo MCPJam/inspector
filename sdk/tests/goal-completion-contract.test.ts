@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   assertGoalJudgeRequestFits,
   buildGoalJudgeRequest,
+  goalJudgeArtifactTokenUpperBound,
   hasGoalJudgeRubric,
   interpretGoalJudgeOutput,
   validateJudgeRubric,
@@ -17,6 +18,32 @@ function input(): JudgeIterationInput {
     evidence: { version: 1, trace: { traceComplete: true, messages: [] } },
   };
 }
+
+it("only estimates supported images and returns zero for empty evidence", () => {
+  const image = {
+    sourceId: "tool",
+    modality: "image" as const,
+    data: "AQID",
+    mediaType: "image/png",
+  };
+  const bound = goalJudgeArtifactTokenUpperBound;
+  expect(bound("unknown", [])).toBe(0);
+  expect(
+    bound(
+      "unknown",
+      ["png", "jpeg", "webp", "gif"].map((format) => ({
+        ...image,
+        mediaType: "image/" + format,
+      }))
+    )
+  ).toBe(4 * 12_001);
+  expect(
+    bound("unknown", [image, { ...image, modality: "file" }])
+  ).toBeUndefined();
+  expect(
+    bound("unknown", [{ ...image, mediaType: "image/svg+xml" }])
+  ).toBeUndefined();
+});
 
 describe("the shared full-evidence judge", () => {
   it("sends the whole record, uncalled tool definitions, and unknown captured fields", () => {
