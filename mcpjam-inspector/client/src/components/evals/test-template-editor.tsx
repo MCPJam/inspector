@@ -2515,16 +2515,22 @@ export function TestTemplateEditor({
     availableModels,
   );
   // A retry reruns its historical environment, so its gate reads that
-  // environment's selection instead of planning against the current picks.
+  // environment's selection (its client's, when it inherits the client's
+  // model) instead of planning against the current picks.
   const retryOutOfCreditsReason = (
     modelValue: string,
     environmentId: string | null,
   ) => {
-    const selection = environmentId
+    const environment = environmentId
       ? attachedEnvironments?.find(
-          (environment) => environment.environmentId === environmentId,
-        )?.modelSelection
+          (candidate) => candidate.environmentId === environmentId,
+        )
       : undefined;
+    const selection =
+      environment?.modelSelection ??
+      (environment && environment.modelId === undefined
+        ? hostModelSelections?.[environment.hostId]
+        : undefined);
     const entries = selection
       ? [{ ...parseModelValue(modelValue), selection }]
       : environmentId

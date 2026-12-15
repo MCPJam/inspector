@@ -3259,6 +3259,105 @@ describe("TestTemplateEditor run view from route", () => {
     expect(await screen.findByRole("tooltip")).toHaveTextContent("Not enough MCPJam credits");
   });
 
+  it("gates a reopened row's Retry on the client selection its inheriting environment runs", async () => {
+    const originalQuery = useQueryMock.getMockImplementation()!;
+    // The retried result ran on an environment that inherits its client's
+    // hosted GPT-4; the case's saved entry names an organization connection.
+    const orgSelection = {
+      modelId: "gpt-4",
+      source: "org",
+      connectionRef: { kind: "orgProvider", id: "org-openai" },
+      nativeModelId: "gpt-4",
+    };
+    const environments = [
+      {
+        environmentId: "env-org",
+        hostId: "host-current",
+        modelId: "gpt-4",
+        modelSelection: orgSelection,
+      },
+      { environmentId: "env-inherits", hostId: "host-original" },
+    ];
+    useQueryMock.mockImplementation((name: string, args: unknown) => {
+      if (name === "testSuites:getTestSuite") {
+        return { _id: "suite-1", environmentIds: ["env-org", "env-inherits"] };
+      }
+      if (name === "projectEnvironments:listEnvironments") return environments;
+      if (name === "hosts:listHosts") {
+        return [
+          {
+            hostId: "host-original",
+            name: "Original client",
+            modelId: "gpt-4",
+          },
+        ];
+      }
+      return originalQuery(name, args);
+    });
+    useConvexAuthMock.isAuthenticated = true;
+    dbUserReadyMock.mockReturnValue(true);
+    useQueriesMock.mockImplementation((requests: unknown) =>
+      requests && typeof requests === "object" && "env-inherits" in requests
+        ? {
+            "env-inherits": {
+              servers: [],
+              hostId: "host-original",
+              modelSource: "host",
+              effectiveModelId: "gpt-4",
+              effectiveModelSelection: { modelId: "gpt-4", source: "hosted" },
+            },
+          }
+        : {},
+    );
+    const iteration: EvalIteration = {
+      ...baseIteration,
+      suiteRunId: undefined,
+      executionVenue: "hosted",
+      metadata: { compareRunId: "compare-saved" },
+      environmentRef: { environmentId: "env-inherits", revision: 1 },
+      quickRunEnvironment: {
+        hostId: "host-original",
+        effectiveModelId: "openai/gpt-4",
+      },
+    };
+    await runCompareWithSummaries(
+      { "gpt-4": summarizeIteration(iteration) },
+      iteration,
+      {
+        openCompareFromRoute: true,
+        startWithoutRun: true,
+        projectId: "project-1",
+        environmentSuite: true,
+        caseDoc: {
+          ...threeModelCompareCase,
+          models: [
+            { provider: "openai", model: "gpt-4", selection: orgSelection },
+            ...threeModelCompareCase.models.slice(1),
+          ],
+        },
+        availableModels: compareAvailableModels.map((model) =>
+          model.id === "gpt-4"
+            ? {
+                ...model,
+                hosted: true,
+                disabled: true,
+                disabledReasonCode: "out_of_credits",
+              }
+            : model,
+        ),
+        outOfCreditsReason: "Not enough MCPJam credits",
+      },
+    );
+    const retry = within(getCompareCard("GPT-4")).getByRole("button", {
+      name: "Retry",
+    });
+    expect(retry).toBeDisabled();
+    act(() => retry.parentElement?.focus());
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Not enough MCPJam credits",
+    );
+  });
+
   it("gates Quick Run on the client selection an inheriting environment runs", async () => {
     const originalQuery = useQueryMock.getMockImplementation()!;
     // The environment inherits its client's hosted GPT-4; only the case's
