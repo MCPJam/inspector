@@ -4,7 +4,11 @@ const { trackMock } = vi.hoisted(() => ({ trackMock: vi.fn() }));
 vi.mock("@/lib/analytics", () => ({ track: trackMock }));
 vi.mock("@/lib/config", () => ({ HOSTED_MODE: true }));
 
-import { createConnectOutcomeTracker } from "../connect-outcome-telemetry";
+import {
+  createConnectOutcomeTracker,
+  resolveConnectFailureNormalized,
+} from "../connect-outcome-telemetry";
+import { describeError } from "@mcpjam/sdk/browser";
 import { OAUTH_AUTHORIZATION_CANCELLED_MESSAGE } from "../hosted-oauth-resume";
 
 const config = { url: "https://secret.example.com/mcp" } as never;
@@ -123,5 +127,89 @@ describe("connect outcome telemetry", () => {
     expect(serialized).not.toContain("srv");
     expect(serialized).not.toContain("secret.example.com");
     expect(serialized).not.toContain("boom");
+    expect(lastProps()).toMatchObject({
+      outcome: "failure",
+      error_slug: "internal/unknown",
+    });
+  });
+
+  it("derives error_slug when CONNECT_FAILURE omits normalized", () => {
+    const { dispatch } = setup();
+    dispatch({ type: "RECONNECT_REQUEST", name: "srv", config });
+    dispatch({
+      type: "CONNECT_FAILURE",
+      name: "srv",
+      error: "HTTP 401 Unauthorized",
+    });
+    expect(lastProps()).toMatchObject({
+      outcome: "failure",
+      flow: "reconnect",
+      error_slug: "auth/http_401",
+    });
+  });
+
+  it("derives a timeout outcome and error_slug from an ETIMEDOUT message without normalized", () => {
+    const { dispatch } = setup();
+    dispatch({ type: "RECONNECT_REQUEST", name: "srv", config });
+    dispatch({
+      type: "CONNECT_FAILURE",
+      name: "srv",
+      error: "connect ETIMEDOUT 10.0.0.1:443",
+    });
+    expect(lastProps()).toMatchObject({
+      outcome: "timeout",
+      flow: "reconnect",
+      error_slug: "transport/etimedout",
+    });
+  });
+
+  it("falls back to internal/unknown when both normalized and error message are empty", () => {
+    const { dispatch } = setup();
+    dispatch({ type: "RECONNECT_REQUEST", name: "srv", config });
+    dispatch({
+      type: "CONNECT_FAILURE",
+      name: "srv",
+      error: "",
+    });
+    expect(lastProps()).toMatchObject({
+      outcome: "failure",
+      flow: "reconnect",
+      error_slug: "internal/unknown",
+    });
+  });
+
+  it("omits error_slug and http_status for cancelled attempts", () => {
+    const { dispatch } = setup();
+    dispatch({ type: "RECONNECT_REQUEST", name: "srv", config });
+    dispatch({
+      type: "CONNECT_FAILURE",
+      name: "srv",
+      error: OAUTH_AUTHORIZATION_CANCELLED_MESSAGE,
+    });
+    expect(lastProps()).toEqual({
+      outcome: "cancelled",
+      flow: "reconnect",
+      hosted: true,
+      transport: "http",
+      duration_ms: 0,
+    });
+  });
+
+  it("resolveConnectFailureNormalized preserves valid normalized blocks and classifies fallbacks", () => {
+    const existing = describeError(new Error("HTTP 401 Unauthorized"), {
+      surface: "mcpServer",
+    });
+    expect(resolveConnectFailureNormalized({ normalized: existing }, "x")).toBe(
+      existing,
+    );
+    expect(resolveConnectFailureNormalized(existing, "x")).toBe(existing);
+    expect(
+      resolveConnectFailureNormalized(
+        new Error("connect ECONNREFUSED 127.0.0.1:3000"),
+      ).slug,
+    ).toBe("transport/econnrefused");
+    expect(
+      resolveConnectFailureNormalized(undefined, "Something unexpected").slug,
+    ).toBe("internal/unknown");
   });
 });

@@ -254,7 +254,8 @@ export function ServerConnectionCard({
   const showTunnelActions = isConnected && isTunnelEnabled;
   const hasTunnel = Boolean(tunnelUrl);
   const hasError =
-    server.connectionStatus === "failed" && Boolean(server.lastError);
+    server.connectionStatus === "failed" &&
+    Boolean(server.lastError || server.lastNormalizedError);
   const oauthFailureStep = getOAuthTraceFailureStep(server.lastOAuthTrace);
   const isHostedHttpReconnectBlocked = isHostedInsecureHttpServer(server);
   const isPendingConnection =
