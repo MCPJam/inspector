@@ -1,3 +1,4 @@
+import { Dialog, DialogContent, DialogTitle } from "@mcpjam/design-system/dialog";
 import { useState, type ReactNode } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import { generatePublishingDraft, publishingHttpsUrl, type DirectoryFlow } from "@mcpjam/sdk/browser";
@@ -147,14 +148,19 @@ export function Application({
   const review = phase === "Submit & track";
   if (editingPack)
     return (
-      <PublishingPackEditor
-        {...scope}
-        directory={chat ? "openai" : "claude"}
-        onClose={() => setEditingPack(false)}
-        pluginVersionId={version}
-        flushAnswers={session.saveNow}
-        lastRunId={session.view?.lastRunId ?? undefined}
-      />
+      <Dialog open>
+        <DialogContent className="flex h-[90vh] flex-col sm:max-w-5xl" showCloseButton={false}>
+          <DialogTitle>Review ZIP draft</DialogTitle>
+          <PublishingPackEditor
+            {...scope}
+            directory={chat ? "openai" : "claude"}
+            onClose={() => setEditingPack(false)}
+            pluginVersionId={version}
+            flushAnswers={session.saveNow}
+            lastRunId={session.view?.lastRunId ?? undefined}
+          />
+        </DialogContent>
+      </Dialog>
     );
   function edit(i: number) {
     setIndex(i);
