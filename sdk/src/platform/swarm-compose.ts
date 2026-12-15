@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { PlatformApiClient } from "./client.js";
 import { operationInputError } from "./resource-selectors.js";
 
 const selector = z.string().trim().min(1);
@@ -26,6 +27,24 @@ export const swarmComposeInput = z
   .describe(
     "Choose a client and servers instead of environmentIds. Omit models to use the client's default."
   );
+
+// Ensure stores arbitrary model IDs. Check every override before a Swarm
+// can start its first session with an unusable sibling target.
+export async function validateSwarmModels(
+  client: PlatformApiClient,
+  choices: { modelId?: string }[],
+  signal?: AbortSignal
+) {
+  if (!choices.some(({ modelId }) => modelId)) return;
+  const { items } = await client.listModels({ signal });
+  for (const { modelId } of choices) {
+    if (modelId && !items.some((model) => model.id === modelId)) {
+      throw operationInputError(
+        `Model "${modelId}" is unavailable. Choose a hosted model ID from list_models.`
+      );
+    }
+  }
+}
 
 export function validateQuickServers(input: {
   server?: string;

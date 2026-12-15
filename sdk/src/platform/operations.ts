@@ -1,4 +1,8 @@
-import { swarmComposeInput, validateQuickServers } from "./swarm-compose.js";
+import {
+  swarmComposeInput,
+  validateQuickServers,
+  validateSwarmModels,
+} from "./swarm-compose.js";
 import { getChatTurnApprovalsOperation } from "./chat-approval-operations.js";
 import { summarizeRecordedAppActionsOperation } from "./recorded-app-operations.js";
 import { proposeEvalCaseOperation } from "./propose-eval-case-operation.js";
@@ -3219,6 +3223,9 @@ async function composeRunCells(
     throw operationInputError(
       "`hostServers` is no longer supported for eval runs: an eval run takes its servers from a server group alone, so following the client's list would run with no servers. Pass `server`/`servers` (resolved to a server group) or `serverGroup` instead."
     );
+  }
+  if (kind === "Swarm") {
+    await validateSwarmModels(client, choices, signal);
   }
   // Once, before the fan-out: every model cell shares one server group, and
   // resolving inside the loop would re-list (and race to create) per cell.

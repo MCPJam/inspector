@@ -144,6 +144,9 @@ function makeClient(fixture: Fixture = {}) {
     const method = init?.method ?? "GET";
     if (path === "/api/v1/projects") return Response.json({ items: [PROJECT] });
     if (path.endsWith("/swarm-runs") && method === "POST") return Response.json({ swarmRunId: "run" });
+    if (path.endsWith("/models")) {
+      return Response.json({ items: [{ id: "a" }, { id: "b" }] });
+    }
     if (/\/hosts$/.test(path)) return Response.json({ items: HOSTS });
     if (/\/images$/.test(path)) return Response.json({ items: IMAGES });
     if (/\/servers$/.test(path) && method === "GET") {
@@ -364,6 +367,17 @@ describe("Swarm composition", () => {
     expect(fetchMock.mock.calls.filter(([url, init]) =>
       String(url).endsWith("/server-groups") && init?.method === "POST"
     )).toHaveLength(1);
+  });
+
+  it("rejects an unknown second model before setup even if ensure would accept it", async () => {
+    const { client, fetchMock } = makeClient();
+    await expect(
+      launchSwarmRunOperation.execute(
+        { ...request, compose: { ...compose, models: ["a", "missing/model"] } },
+        { client },
+      ),
+    ).rejects.toThrow(/missing\/model/);
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
   });
 
   it("never launches a partial set when the second ensure fails", async () => {

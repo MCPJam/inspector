@@ -55,6 +55,9 @@ function captureRequests(): { url: string; init?: RequestInit }[] {
     const url = String(target);
     requests.push({ url, init });
     if (/\/projects(\?|$)/.test(url)) return Response.json(PROJECT_PAGE);
+    if (url.endsWith("/models")) {
+      return Response.json({ items: [{ id: "a" }, { id: "b" }] });
+    }
     if (/\/hosts(\?|$)/.test(url)) {
       return Response.json({ items: [{ id: "h", name: "Client" }] });
     }
