@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { claimLocalProfile, releaseLocalProfile } from "../local-web-client-environment.js";
 import {
   createLocalSignInRoutes,
+  localBrowserState,
   localRelayState,
   SIGN_IN_CHECK_TTL_MS,
   type LocalSignInDeps,
@@ -225,6 +226,16 @@ describe("the web-clients-enabled flag", () => {
     }
     expect(t.hasSession).not.toHaveBeenCalled();
     expect(t.openWindow).not.toHaveBeenCalled();
+  });
+});
+
+describe("localBrowserState", () => {
+  const failed = { status: "failed", error: "Download failed", attempts: 4 } as const;
+
+  it("is ready once the browser is there, though the Inspector's own install failed", async () => {
+    expect(await localBrowserState(failed, async () => true)).toEqual({ state: "ready" });
+    expect(await localBrowserState(failed, async () => false)).toEqual({ state: "failed" });
+    expect(await localBrowserState({ status: "idle" }, async () => false)).toEqual({ state: "missing" });
   });
 });
 

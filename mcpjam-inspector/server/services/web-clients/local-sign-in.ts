@@ -19,6 +19,7 @@ import {
 import {
   getChromiumInstallState,
   isChromiumInstalled,
+  type ChromiumInstallState,
 } from "../../utils/browser-rendering-setup.js";
 import { verifiedFlagSubject } from "../../utils/flag-identity.js";
 import { logger } from "../../utils/logger.js";
@@ -75,14 +76,19 @@ export const SIGN_IN_CHECK_TTL_MS = 60_000;
  */
 const FAILURE = { source: "web-clients-local-sign-in", hop: "user_server_hop" } as const;
 
-/** The browser a local sign-in uses: Playwright's Chromium, as the Inspector installs it. */
-export async function localBrowserState(): Promise<LocalBrowserState> {
-  const install = getChromiumInstallState();
+/**
+ * The browser a local sign-in uses: Playwright's Chromium, as the Inspector
+ * installs it or as someone did by hand after that failed.
+ */
+export async function localBrowserState(
+  install: ChromiumInstallState = getChromiumInstallState(),
+  isInstalled: () => Promise<boolean> = isChromiumInstalled,
+): Promise<LocalBrowserState> {
   if (install.status === "installing") {
     return install.percent === undefined ? { state: "installing" } : { state: "installing", percent: install.percent };
   }
-  if (install.status === "failed") return { state: "failed" };
-  return (await isChromiumInstalled()) ? { state: "ready" } : { state: "missing" };
+  if (await isInstalled()) return { state: "ready" };
+  return { state: install.status === "failed" ? "failed" : "missing" };
 }
 
 /**

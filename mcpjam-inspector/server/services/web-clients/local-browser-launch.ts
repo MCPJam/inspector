@@ -4,10 +4,13 @@
  * check; they only keep a person's window from looking automated.
  */
 import { execFile, spawn as nodeSpawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { readlink } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import type { Page } from "playwright";
+import { getChromiumInstallState, type ChromiumInstallState } from "../../utils/browser-rendering-setup.js";
+import { RealUiError } from "../../utils/harness/real-ui/page-module.js";
 import type { WebClientVendor } from "@/shared/web-clients";
 
 /**
@@ -33,18 +36,77 @@ export const TURN_LAUNCH_OPTIONS = {
   args: ["--disable-blink-features=AutomationControlled"],
 } as const;
 
+const BROWSER_NOT_INSTALLED_MESSAGE =
+  "The browser for Claude web and ChatGPT web is not installed. Run npx playwright install chromium in a terminal, then send your message again.";
+const BROWSER_INSTALL_FAILED_MESSAGE =
+  "The browser for Claude web and ChatGPT web did not install. Run npx playwright install chromium in a terminal, then send your message again.";
+
+/**
+ * Why a turn can't start Chromium, or undefined when it can. The install runs
+ * in the background from server start and a turn never waits on it: hundreds
+ * of megabytes would look like a hung reply. A failed install doesn't matter
+ * once the browser is there, as after someone installs it by hand.
+ */
+export function chromiumUnavailableMessage(
+  state: ChromiumInstallState,
+  executableFound: boolean,
+): string | undefined {
+  if (state.status === "installing") {
+    const progress = state.percent === undefined ? "" : ` (${Math.round(state.percent)}%)`;
+    return `The browser for Claude web and ChatGPT web is still installing${progress}. Send your message again when it finishes.`;
+  }
+  if (executableFound) return undefined;
+  return state.status === "failed" ? BROWSER_INSTALL_FAILED_MESSAGE : BROWSER_NOT_INSTALLED_MESSAGE;
+}
+
+function browserNotInstalled(message: string): RealUiError {
+  return new RealUiError({ kind: "browser_not_installed", step: "connector", message });
+}
+
 export async function launchTurnBrowser(
   profileDir: string,
-  options: { headless: boolean },
+  options: {
+    headless: boolean;
+    installState?: () => ChromiumInstallState;
+    executableExists?: (path: string) => boolean;
+  },
 ): Promise<{ page: Page; close(): Promise<void> }> {
   const { chromium } = await import("playwright");
-  const context = await chromium.launchPersistentContext(profileDir, {
-    headless: options.headless,
-    ignoreDefaultArgs: [...TURN_LAUNCH_OPTIONS.ignoreDefaultArgs],
-    args: [...TURN_LAUNCH_OPTIONS.args],
-  });
+  const unavailable = chromiumUnavailableMessage(
+    (options.installState ?? getChromiumInstallState)(),
+    executableFound(() => chromium.executablePath(), options.executableExists ?? existsSync),
+  );
+  if (unavailable) throw browserNotInstalled(unavailable);
+  let context: Awaited<ReturnType<typeof chromium.launchPersistentContext>>;
+  try {
+    context = await chromium.launchPersistentContext(profileDir, {
+      headless: options.headless,
+      ignoreDefaultArgs: [...TURN_LAUNCH_OPTIONS.ignoreDefaultArgs],
+      args: [...TURN_LAUNCH_OPTIONS.args],
+    });
+  } catch (error) {
+    // The executable can vanish between the check and the launch. Only that
+    // error: Playwright also says "install" when Linux lacks a library, which
+    // installing Chromium again wouldn't fix.
+    const message = error instanceof Error ? error.message : String(error);
+    if (/Executable doesn't exist/i.test(message)) {
+      throw browserNotInstalled(BROWSER_NOT_INSTALLED_MESSAGE);
+    }
+    throw error;
+  }
   const page = context.pages()[0] ?? (await context.newPage());
   return { page, close: () => context.close() };
+}
+
+/** Playwright throws from `executablePath()` when it has no build for the host. */
+function executableFound(path: () => string, exists: (path: string) => boolean): boolean {
+  let executablePath: string;
+  try {
+    executablePath = path();
+  } catch {
+    return false;
+  }
+  return Boolean(executablePath) && exists(executablePath);
 }
 
 /**
