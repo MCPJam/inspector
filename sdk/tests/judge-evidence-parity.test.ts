@@ -259,3 +259,63 @@ it("shortens direct text blocks without dropping adjacent evidence", () => {
   expect(request.prompt).toContain("kept-data");
   expect(request.prompt).toContain("bytes removed");
 });
+
+function uploaded(value: string) {
+  const source = input({
+    output: { type: "text", value },
+    result: "distinct",
+    toolCallId: "lookup",
+  });
+  const trace = source.evidence.trace;
+  trace.recordedContext = { turnTraces: [{ evidenceBlobId: "sdk" }] };
+  trace.resolvedArtifactText = {
+    sdk: JSON.stringify({
+      messages: trace.messages,
+      raw: { keep: "keep metadata" },
+    }),
+  };
+  return source;
+}
+it.each([88000, 148000])(
+  "cuts the matching SDK envelope copy of a %i byte result",
+  (size) => {
+    const value = "HEAD" + "x".repeat(size - 8) + "TAIL";
+    const source = uploaded(value);
+    const original = JSON.stringify(source);
+    const { request, input: sent } = prepareJudgeRequest(
+      source,
+      { ...limits, maxRequestBytes: 150000, contextWindowTokens: 128000 },
+      0.7
+    );
+    expect(JSON.stringify(request)).not.toContain(value);
+    expect(request.manifest.toolResultCount).toBe(1);
+    expect(request.manifest.changes).toHaveLength(1);
+    const trace = JSON.parse(JSON.stringify(sent.evidence.trace));
+    const sdk = JSON.parse(trace.resolvedArtifactText.sdk);
+    expect(sdk.messages).toEqual(trace.messages);
+    expect(sdk.messages[1].content[0].output.value).toMatch(
+      /^HEAD.*bytes removed.*TAIL$/
+    );
+    expect(sdk.messages[1].content[0].result).toBe("distinct");
+    expect(sdk.raw).toEqual({ keep: "keep metadata" });
+    expect(JSON.stringify(source)).toBe(original);
+  }
+);
+it("does not cut mismatched, errored, or input-aliased SDK payloads", () => {
+  for (const variant of ["different", "error", "input"]) {
+    const source = uploaded(big);
+    const trace = source.evidence.trace;
+    if (variant === "input")
+      trace.widgetSnapshots = [{ toolInputBlobId: "sdk" }];
+    else {
+      const sdk = JSON.parse(JSON.stringify({ messages: trace.messages }));
+      const part = sdk.messages[1].content[0];
+      if (variant === "error") part.isError = true;
+      else part.output.value = "other" + big;
+      trace.resolvedArtifactText = { sdk: JSON.stringify(sdk) };
+    }
+    expect(() => prepareJudgeRequest(source, limits, 0.7)).toThrow(
+      /remaining evidence/
+    );
+  }
+});
