@@ -177,10 +177,14 @@ it("distinguishes an explicitly empty catalog from an unsupported mock on fresh 
   const resources = {
     "skill://triage/SKILL.md": { hidden: true },
     "skill://triage/checklist.md": { hidden: true },
-  };
+  } satisfies MockDefinition["resources"];
   const unsupported = await h.connect({ resources }, "modern", true);
-  expect(unsupported.client.getServerCapabilities()?.extensions).toBeUndefined();
-  expect((await h.rpc(unsupported.handler, "modern", "skills/list")).error?.code).toBe(-32601);
+  expect(
+    unsupported.client.getServerCapabilities()?.extensions
+  ).toBeUndefined();
+  expect(
+    (await h.rpc(unsupported.handler, "modern", "skills/list")).error?.code
+  ).toBe(-32601);
 
   const extensions = { "io.modelcontextprotocol/skills": {} };
   const { client, handler } = await h.connect(
@@ -189,7 +193,9 @@ it("distinguishes an explicitly empty catalog from an unsupported mock on fresh 
     true
   );
   expect(client.getServerCapabilities()?.extensions).toEqual(extensions);
-  expect((await h.rpc(handler, "modern", "skills/list")).result?.skills).toEqual([]);
+  expect(
+    (await h.rpc(handler, "modern", "skills/list")).result?.skills
+  ).toEqual([]);
   for (const uri of Object.keys(resources)) {
     await expect(client.readResource({ uri })).rejects.toThrow();
   }
