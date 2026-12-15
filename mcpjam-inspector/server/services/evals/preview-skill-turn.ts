@@ -81,6 +81,17 @@ function readCache(listing: ServerSkillListing): SkillRead["cache"] {
   return listing.cacheScope === "private" ? "private" : "unknown";
 }
 
+// Run evidence excludes URI credentials and transient query or fragment data.
+function storableUri(uri: string) {
+  return (
+    /^[a-z][a-z0-9+.-]*:/i.test(uri) &&
+    !/^(data|javascript):/i.test(uri) &&
+    !/[?#\s\p{Cc}]/u.test(uri) &&
+    !/^[^:]+:\/\/[^/]*@/.test(uri) &&
+    Buffer.byteLength(uri) <= 2048
+  );
+}
+
 function sha256(digest: string) {
   return /^sha256:([0-9a-f]{64})$/.exec(digest)?.[1];
 }
@@ -181,8 +192,8 @@ export async function preparePreviewSkillTurn(args: {
     if (
       evidence.skills.length >= 128 ||
       files.length > filesLeft ||
-      Buffer.byteLength(uri) > 2048 ||
-      files.some((file) => Buffer.byteLength(file.uri) > 2048)
+      !storableUri(uri) ||
+      files.some((file) => !storableUri(file.uri))
     ) {
       evidence.discovery = "partial";
       continue;

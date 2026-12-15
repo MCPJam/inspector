@@ -172,3 +172,25 @@ describe("listMockSkills over the real server's skills", () => {
     ]);
   });
 });
+
+it("distinguishes an explicitly empty catalog from an unsupported mock on fresh connections", async () => {
+  const resources = {
+    "skill://triage/SKILL.md": { hidden: true },
+    "skill://triage/checklist.md": { hidden: true },
+  };
+  const unsupported = await h.connect({ resources }, "modern", true);
+  expect(unsupported.client.getServerCapabilities()?.extensions).toBeUndefined();
+  expect((await h.rpc(unsupported.handler, "modern", "skills/list")).error?.code).toBe(-32601);
+
+  const extensions = { "io.modelcontextprotocol/skills": {} };
+  const { client, handler } = await h.connect(
+    { resources, capabilities: { resources: {}, extensions } },
+    "modern",
+    true
+  );
+  expect(client.getServerCapabilities()?.extensions).toEqual(extensions);
+  expect((await h.rpc(handler, "modern", "skills/list")).result?.skills).toEqual([]);
+  for (const uri of Object.keys(resources)) {
+    await expect(client.readResource({ uri })).rejects.toThrow();
+  }
+});

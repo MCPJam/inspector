@@ -150,6 +150,60 @@ describe("built-in preview skill turns", () => {
       },
     ]);
   });
+  it.each(["body", "companion"])(
+    "never counts an oversized %s as exposed",
+    async (part) => {
+      const size = 256 * 1024 + 1;
+      const { manager, prepare } = await setup(
+        part === "body" ? { hugeBody: size } : {},
+      );
+      if (part === "companion") {
+        const text = "x".repeat(size);
+        manager.listServerSkills.mockResolvedValue(await listed(text));
+        vi.mocked(manager.readResource).mockResolvedValue({
+          contents: [{ uri: FILE_URI, text }],
+        });
+      }
+      const turn = await prepare();
+      const output =
+        part === "body"
+          ? await call(turn, "loadSkill", { name: "acme/refunds" })
+          : await call(turn, "readSkillFile", {
+              name: "acme/refunds",
+              path: "scripts/run.py",
+            });
+      expect(output).toContain("too_large_for_prompt");
+      expect(turn.previewSkillEvidence?.().reads).toEqual([
+        {
+          uri: part === "body" ? SKILL_URI : FILE_URI,
+          skillUri: SKILL_URI,
+          status: "error",
+          cache: part === "body" ? "unknown" : "no-store",
+        },
+      ]);
+    },
+  );
+
+  it.each(["?v=2", "#private"])(
+    "does not forward a URI with %s",
+    async (suffix) => {
+      const { manager, prepare } = await setup();
+      const listing = await listed();
+      manager.listServerSkills.mockResolvedValue(
+        JSON.parse(
+          JSON.stringify(listing).replaceAll(SKILL_URI, SKILL_URI + suffix),
+        ),
+      );
+      const evidence = (await prepare()).previewSkillEvidence?.();
+      expect(evidence).toMatchObject({
+        discovery: "partial",
+        skills: [],
+        reads: [],
+      });
+      expect(JSON.stringify(evidence)).not.toContain(suffix);
+    },
+  );
+
   it("does not opt in ordinary runs or silently substitute accounts", async () => {
     const { manager, prepare } = await setup();
     expect(

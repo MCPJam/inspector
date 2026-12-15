@@ -180,11 +180,11 @@ export async function loadLiveServerSkill(
   }
   const loaded = await loadEntry(manager, entry);
   if (typeof loaded === "string") return loaded;
-  entry.onRead?.(entry.skillUri, "verified");
   const budgeted = withinPromptBudget(
     loaded.content,
     `Skill "${entry.ref}"`
   );
+  entry.onRead?.(entry.skillUri, budgeted.ok ? "verified" : "error");
   if (!budgeted.ok) return budgeted.error;
   return (
     serverSkillBanner({
@@ -272,8 +272,8 @@ export async function readLiveServerSkillFile(
       entry: { uri: entry.skillUri, resources: entry.resources },
       resourceUri,
     });
-    entry.onRead?.(file.uri, "verified");
     const budgeted = withinPromptBudget(file.text, `"${file.uri}"`);
+    entry.onRead?.(file.uri, budgeted.ok ? "verified" : "error");
     if (!budgeted.ok) return budgeted.error;
     // Origin on the file too: it is skill content entering context.
     return (
