@@ -447,6 +447,8 @@ it("does not put the model's own contract or JSON parse errors on screen", () =>
     '[{"code":"invalid_type","expected":"string","received":"undefined","path":["drafts",0,"additions",0,"id"],"message":"Required"}]';
   const parseError =
     "Unexpected non-whitespace character after JSON at position 1651 (line 60 column 1)";
+  const truncatedError =
+    "Unterminated string in JSON at position 412 (line 14 column 22)";
   // While the job is still running, say it is retrying.
   expect(describeEvalDraftError(zodError, { retrying: true })).toBe(
     "The model's reply did not match the case contract. Retrying.",
@@ -459,6 +461,9 @@ it("does not put the model's own contract or JSON parse errors on screen", () =>
     "Couldn't generate valid cases from the model's reply. Try generating again.",
   );
   expect(describeEvalDraftError(parseError)).toBe(
+    "Couldn't generate valid cases from the model's reply. Try generating again.",
+  );
+  expect(describeEvalDraftError(truncatedError)).toBe(
     "Couldn't generate valid cases from the model's reply. Try generating again.",
   );
   // Anything written for a person still reaches them verbatim.

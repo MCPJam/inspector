@@ -93,7 +93,8 @@ function isModelReplyParseError(message: string): boolean {
     /Unexpected (?:non-whitespace character after JSON|end of JSON input|token .*JSON)/i.test(
       trimmed,
     ) ||
-    /Expected .* in JSON at position \d+/i.test(trimmed)
+    /Unterminated string in JSON/i.test(trimmed) ||
+    /in JSON at position \d+/i.test(trimmed)
   );
 }
 
