@@ -1894,7 +1894,7 @@ async function runInputRequestKinds(
     // S132's own tool, else the shared one the other input checks call.
     const probe = ownOrShared(
       ctx.config.inputRequestKindsProbe,
-      ctx.config.inputRequiredProbe,
+      ctx.config.inputRequiredProbe
     );
     const discover = probe && (await discoverOnce(ctx, state));
     if (discover && jsonRpcResult(discover) === undefined) {
@@ -1940,7 +1940,7 @@ async function runInputRequestKeysUnique(
     // S500's own tool, else the shared one the other input checks call.
     const probe = ownOrShared(
       ctx.config.inputRequestKeysProbe,
-      ctx.config.inputRequiredProbe,
+      ctx.config.inputRequiredProbe
     );
     let discover: RawHttpResult | undefined;
     try {
@@ -2006,7 +2006,7 @@ async function runServerRequestsUseMrtr(
     // S501's own tool, else the shared one the other input checks call.
     const probe = ownOrShared(
       ctx.config.serverRequestsProbe,
-      ctx.config.inputRequiredProbe,
+      ctx.config.inputRequiredProbe
     );
     let discover: RawHttpResult | undefined;
     try {
@@ -3132,7 +3132,7 @@ async function runStreamNotifications(
     runStreamNotificationsCheck(meta, startedAt, {
       probe: ownOrShared(
         ctx.config.streamNotificationsProbe,
-        ctx.config.logProbe,
+        ctx.config.logProbe
       ),
       inputSchema: (toolName) => toolInputSchema(ctx, state, toolName),
       send: (probe, paramHeaders) =>
@@ -3171,7 +3171,7 @@ async function runMissingNameHeaderStatus(
       hasTools: capabilities.tools !== undefined,
       probe: ownOrShared(
         ctx.config.missingNameHeaderStatusProbe,
-        ctx.config.fixtures.toolCalls[0],
+        ctx.config.fixtures.toolCalls[0]
       ),
       inputSchema: (toolName) => toolInputSchema(ctx, state, toolName),
       listingComplete: () => toolsListingComplete(ctx, state),
@@ -4063,7 +4063,7 @@ async function runModernCheck(
           hasTools: advertisedCapabilities(discover).tools !== undefined,
           toolCall: ownOrShared(
             ctx.config.missingNameHeaderErrorCodeProbe,
-            ctx.config.fixtures.toolCalls[0],
+            ctx.config.fixtures.toolCalls[0]
           ),
           inputSchema: (name) => toolInputSchema(ctx, state, name),
           listingComplete: () => toolsListingComplete(ctx, state),

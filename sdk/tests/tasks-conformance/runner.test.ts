@@ -799,8 +799,11 @@ describe("MCPTasksConformanceTest", () => {
     expect(
       result.checks
         .filter((c) => c.skipReason === "could-not-run")
-        .map((c) => c.id),
-    ).toEqual(["tasks-created-task-readable", "tasks-listen-no-progress-or-log"]);
+        .map((c) => c.id)
+    ).toEqual([
+      "tasks-created-task-readable",
+      "tasks-listen-no-progress-or-log",
+    ]);
     expect(result.outcome).toBe("incomplete");
     expect(result.passed).toBe(false);
     expect(result.discovery).toMatchObject({

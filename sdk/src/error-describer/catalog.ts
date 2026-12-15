@@ -891,7 +891,7 @@ export const ERROR_CATALOG: Record<string, ErrorCatalogEntry> = {
       "Ask an organization admin which models your organization's data policy allows.",
     ],
     "this-model-has-no-provider-with-zero-data-retention",
-    "warning",
+    "warning"
   ),
   // The backend's `context_length_exceeded` code, and the same refusal read
   // from a provider's sentence (direct engine, eval and swarm cards).

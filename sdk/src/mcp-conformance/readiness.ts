@@ -595,7 +595,10 @@ async function listedInputSchema(
 async function logLevelFilteringAdvice(
   ctx: RawHttpCheckContext
 ): Promise<MCPReadinessOutcome | undefined> {
-  const probe = ownOrShared(ctx.config.logLevelFilteringProbe, ctx.config.logProbe);
+  const probe = ownOrShared(
+    ctx.config.logLevelFilteringProbe,
+    ctx.config.logProbe
+  );
   if (ctx.config.era !== "modern" || !probe) {
     return undefined;
   }
