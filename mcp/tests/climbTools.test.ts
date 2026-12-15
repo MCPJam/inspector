@@ -90,7 +90,7 @@ function stubApi(mockSignIn: Record<string, unknown>, launches?: unknown[], roun
           headVersion: 2,
           signIn: signIn(mockSignIn),
         };
-        return Response.json({ experimentLaunchVersion: 1, climb: CLIMB, baseline: {}, rounds: [], mock });
+        return Response.json({ experimentLaunchVersion: 1, climb: CLIMB, baseline: {}, rounds, mock });
       }
       if (key === `GET ${BASE}/eval-runs/run-0`)
         return Response.json({
