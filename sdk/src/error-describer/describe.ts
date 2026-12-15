@@ -595,9 +595,10 @@ function resolveSlug(error: unknown): {
   const authClass = classifyMcpError(error);
   if (authClass) {
     const status = httpStatusOf(error);
-    return status !== undefined
-      ? { slug: authClass, rawCode: status }
-      : { slug: authClass };
+    if (status !== undefined) {
+      return { slug: classifyHttpStatus(status) ?? authClass, rawCode: status };
+    }
+    return { slug: authClass };
   }
 
   // (c) Numeric JSON-RPC code.
