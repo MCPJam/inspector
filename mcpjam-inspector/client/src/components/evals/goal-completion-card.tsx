@@ -149,15 +149,16 @@ export function GoalCompletionCard({
   const suiteConfig = run.configSnapshot?.judgeConfig?.goalCompletion;
   const runOverride = run.judgeConfigOverride?.goalCompletion;
   // A previous grade records the resolved model, not an explicit choice.
+  const savedSuiteModel =
+    suiteConfig?.judgeModel ??
+    (requireOrgKeys ? suiteConfig?.judgeSelection?.modelId : undefined);
+  const previousModel = goalCompletion?.modelUsed;
   const initialModel =
     runOverride?.judgeModel ??
-    runOverride?.judgeSelection?.modelId ??
-    suiteConfig?.judgeModel ??
-    suiteConfig?.judgeSelection?.modelId ??
-    (!requireOrgKeys &&
-    goalCompletion?.modelUsed &&
-    goalCompletion.modelUsed !== "n/a"
-      ? goalCompletion.modelUsed
+    (requireOrgKeys ? runOverride?.judgeSelection?.modelId : undefined) ??
+    savedSuiteModel ??
+    (!requireOrgKeys && previousModel && previousModel !== "n/a"
+      ? previousModel
       : DEFAULT_JUDGE_MODEL);
   const [edit, setEdit] = useState<{
     modelId: string;
@@ -182,10 +183,7 @@ export function GoalCompletionCard({
   // populate a per-run *override* (run.judgeConfigOverride) instead of being
   // the primary config source. Suite settings is the new home for default
   // config (see JudgesSection in suite-iterations-view.tsx).
-  const suiteModel =
-    suiteConfig?.judgeModel ??
-    suiteConfig?.judgeSelection?.modelId ??
-    DEFAULT_JUDGE_MODEL;
+  const suiteModel = savedSuiteModel ?? DEFAULT_JUDGE_MODEL;
   const suiteThreshold = suiteConfig?.threshold ?? DEFAULT_THRESHOLD;
   const suiteSelection = fullSelection(suiteConfig?.judgeSelection, suiteModel);
   const backfilledDefault =
@@ -281,7 +279,8 @@ export function GoalCompletionCard({
       judgeOptions.currentIneligible ||
       judgeOptions.current.disabled === true);
   const needsOrgModel = goalJudgeNeedsOrgModel(run);
-  const finalVerdict = goalJudgeIsRequired(run);
+  const finalVerdict =
+    (requireOrgKeys || needsOrgModel) && goalJudgeIsRequired(run);
   const requiresNewRun = needsOrgModel && finalVerdict;
   const failed =
     failedGeneration || goalCompletion?.cases.some((c) => c.status === "error");
