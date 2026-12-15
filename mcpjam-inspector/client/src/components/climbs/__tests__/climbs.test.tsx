@@ -656,9 +656,21 @@ describe("Cases that changed", () => {
     render(<ClimbPage climbId="c1" projectId="p1" />);
     fireEvent.click(screen.getByText("Clearer date descriptions"));
     expect(screen.getByText(/Removed: lookup, skill:/)).toBeTruthy();
-    expect(screen.getByText("This round tests all removals together.")).toBeTruthy();
+    expect(screen.getByText(/measure the group/)).toBeTruthy();
     expect(screen.getByRole("region", { name: /vs. Parent/ }).textContent).toContain("Worse");
     expect(screen.getByRole("region", { name: /vs. Unchanged mock/ }).textContent).toContain("Better");
+  });
+
+  it("leaves out the group note for a single removal", () => {
+    const result = withCases([], [broken]);
+    result.rounds = result.rounds.map((r) => r.number === 1 ? {
+      ...r, parentRunId: "r00", originalCases: [], removals: [{ kind: "tool", name: "lookup" }],
+    } : r);
+    data["climbs:get"] = result;
+    render(<ClimbPage climbId="c1" projectId="p1" />);
+    fireEvent.click(screen.getByText("Clearer date descriptions"));
+    expect(screen.getByText("Removed: lookup")).toBeTruthy();
+    expect(screen.queryByText(/measure the group/)).toBeNull();
   });
 
   it("lists a round's cases worse first, marking the aim's and those that moved in the baseline round", () => {
