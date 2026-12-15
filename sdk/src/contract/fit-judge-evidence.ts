@@ -138,11 +138,9 @@ export function fitJudgeEvidence<T extends Evidence, R extends object>(
       return saved > encodedBytes(change, prompt) + 1;
     });
   }
-  // Bisect monotone cuts first. A tradeoff (e.g. escaped quotes)
-  // must not make a shorter fitting prefix look impossible.
   const wire = new Set(savingCuts(false));
   const prompt = new Set(savingCuts(true));
-  const candidates = ranked.filter((c) => wire.has(c) && prompt.has(c));
+  let candidates = [...(initial === "wire" ? wire : prompt)];
   let overflow = initial;
   let applied = 0;
   let minimumLength = 1;
@@ -177,25 +175,33 @@ export function fitJudgeEvidence<T extends Evidence, R extends object>(
     }
     return { evidence: next, request, ...counts };
   }
-  let lo = 0,
-    hi = candidates.length;
-  let binding: typeof overflow | undefined;
-  if (!hi || !probe(hi)) {
-    // Search the remaining cuts only along the binding dimension.
-    // If the other limit fails, try fewer cuts, not more.
-    binding = overflow;
-    const [use, avoid] = binding === "wire" ? [wire, prompt] : [prompt, wire];
-    lo = hi;
-    for (const c of use) if (!avoid.has(c)) candidates.push(c);
-    hi = candidates.length;
-    if (hi === lo) return;
+  function firstFit(lo: number, binding?: typeof overflow) {
+    let hi = candidates.length;
+    if (hi === lo) return 0;
+    while (hi - lo > 1) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (probe(mid) || (binding && overflow !== binding)) hi = mid;
+      else lo = mid;
+    }
+    return probe(hi) ? hi : 0;
   }
-  while (hi - lo > 1) {
-    const mid = Math.floor((lo + hi) / 2);
-    if (probe(mid) || (binding && overflow !== binding)) hi = mid;
-    else lo = mid;
+  // Preserve largest-first order under the binding limit. Only reorder
+  // when a tradeoff (e.g. escaped quotes) exhausts the other budget.
+  let hi = firstFit(0, initial);
+  if (!hi) {
+    reset();
+    overflow = initial;
+    candidates = ranked.filter((c) => wire.has(c) && prompt.has(c));
+    hi = firstFit(0);
+    if (!hi) {
+      const [use, avoid] =
+        overflow === "wire" ? [wire, prompt] : [prompt, wire];
+      const count = candidates.length;
+      for (const c of use) if (!avoid.has(c)) candidates.push(c);
+      hi = firstFit(count, overflow);
+      if (!hi) return;
+    }
   }
-  if (binding && !probe(hi)) return;
   // Expand only after finding the shortest fitting prefix.
   if (hi > 1) {
     reset();

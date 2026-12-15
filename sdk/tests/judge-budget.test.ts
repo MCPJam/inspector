@@ -76,3 +76,11 @@ it("does not bisect past a fitting cut when escaped results add tokens", () => {
     )
   ).toHaveLength(1);
 });
+it("uses the longest byte-saving prefix when token space is available", () => {
+  const changes = budget(
+    ["a".repeat(1000), '"'.repeat(52), "<".repeat(30)],
+    850
+  );
+  expect(changes).toHaveLength(2);
+  expect(changes?.[1].originalBytes).toBe(52);
+});
