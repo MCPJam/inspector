@@ -37,9 +37,7 @@ import {
   Download,
   MoreHorizontal,
   TrendingUp,
-  Info,
 } from "lucide-react";
-import { Popover, PopoverContent, PopoverTrigger } from "@mcpjam/design-system/popover";
 import { Button } from "@mcpjam/design-system/button";
 import { ProjectLinkShareButton } from "@/components/sharing/project-link-share";
 import { buildEvaluatePath } from "@/lib/app-navigation";
@@ -241,19 +239,17 @@ export function EvaluateRunPage({
                 )}
                 <RunActivity runs={targets} iterations={iterations} />
               </div>
+              {concurrencyLimit !== null ? (
+                <p
+                  className="text-[12.5px] text-muted-foreground"
+                  data-testid="evaluate-run-concurrency"
+                >
+                  {concurrencyLimitLine(concurrencyLimit, targets.length)}
+                </p>
+              ) : null}
               <UncertainWritesLine tools={uncertainWrites} />
             </div>
             <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1">
-              {concurrencyLimit !== null && (
-                <Popover>
-                  <PopoverTrigger asChild>
-                    <Button variant="outline" size="sm"><Info aria-hidden />Run details</Button>
-                  </PopoverTrigger>
-                  <PopoverContent align="end" className="text-sm" data-testid="evaluate-run-concurrency">
-                    {concurrencyLimitLine(concurrencyLimit, targets.length)}
-                  </PopoverContent>
-                </Popover>
-              )}
               {SHOW_EXPORT_REPORT && onExport && (
                 <Button
                   type="button"

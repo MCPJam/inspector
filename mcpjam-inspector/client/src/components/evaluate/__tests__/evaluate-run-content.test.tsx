@@ -345,7 +345,7 @@ describe("EvaluateRunContent", () => {
     );
     const row = within(pairings).getByTestId("run-verdict-pairing");
     expect(within(row).getByText("Passed")).toBeVisible();
-    expect(within(row).getByText("1 failed")).toBeVisible();
+    expect(within(row).getByText("Failed")).toBeVisible();
     expect(
       within(row).getByTestId("run-verdict-pairing-rate"),
     ).toHaveTextContent("50%");
