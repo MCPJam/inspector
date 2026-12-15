@@ -194,7 +194,7 @@ describe("adding MCPJam's connector as a ChatGPT plugin", () => {
   it("says a leftover plugin holds the name when ChatGPT won't create it, and what it says otherwise", async () => {
     const taken = chatgptSite({ createRefused: "An app with this name already exists. Choose another name" });
     await expect(ensureChatGptPlugin(taken.driver, CONNECTOR, ctx)).rejects.toMatchObject({
-      failure: { kind: "connector_failed", step: "connector", message: expect.stringContaining(`already has a plugin named ${NAME}`) },
+      failure: { kind: "page_changed", step: "connector", message: expect.stringContaining(`already has a plugin named ${NAME}`) },
     });
     const other = chatgptSite({ createRefused: "Server URL is invalid" });
     await expect(ensureChatGptPlugin(other.driver, CONNECTOR, ctx)).rejects.toMatchObject({

@@ -188,6 +188,15 @@ describe("a continued chatgpt.com chat", () => {
     expect(await reopen(driver, `https://example.com/c/${ID}`)).toBe(false);
   });
 
+  it("stops rather than start a new chat when one the site has is slow to show", async () => {
+    const { driver } = page({
+      url: "https://chatgpt.com/",
+      texts: () => ({ [COMPOSER]: "" }),
+      json: { "/api/auth/session": SESSION, "/backend-api/conversation/": { conversation_id: ID } },
+    });
+    await expect(reopen(driver, CHAT)).rejects.toMatchObject({ code: "timeout" });
+  });
+
   it("sends as the chat's next message and waits for a reply after the earlier ones", async () => {
     let sent = false;
     const { driver } = page({

@@ -281,7 +281,9 @@ export const chatgptWebPageModule: RealUiPageModule = {
         { timeoutMs: ctx.timeoutMs, signal: ctx.signal, what: "the chat to reopen" },
       );
     } catch (error) {
-      if (!(error instanceof PageDriverError && error.code === "timeout")) throw error;
+      // A chat the site just confirmed it has is slow, not gone: starting a
+      // new one would lose the conversation.
+      if (driver.canEvaluate || !(error instanceof PageDriverError && error.code === "timeout")) throw error;
     }
     return open;
   },

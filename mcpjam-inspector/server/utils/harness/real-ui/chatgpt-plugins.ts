@@ -174,11 +174,12 @@ async function formStuck(driver: PageDriver, name: string): Promise<RealUiError>
     .map((line) => line.trim())
     .filter((line) => FORM_PROBLEM.test(line) && !/^Only connect to MCP servers you trust/.test(line));
   if (shown.some((line) => NAME_TAKEN.test(line))) {
-    return new RealUiError({
-      kind: "connector_failed",
-      step: "connector",
-      message: `ChatGPT already has a plugin named ${name} that MCPJam can't confirm it added. Delete it in ChatGPT (Plugins, then ${name}, More actions, Edit, More actions, Delete plugin), then run again.`,
-    });
+    // `page_changed`, not `connector_failed`: the account is in the way, never
+    // the server under test, so an eval doesn't count it against the server.
+    return pageChanged(
+      "connector",
+      `ChatGPT already has a plugin named ${name} that MCPJam can't confirm it added. Delete it in ChatGPT (Plugins, then ${name}, More actions, Edit, More actions, Delete plugin), then run again.`,
+    );
   }
   const said = shown.length ? ` It says: ${shown.slice(0, 3).join(" ")}` : "";
   const unticked = (await driver.readText(UNTRUSTED)) !== undefined ? " Its trust box is not ticked." : "";
