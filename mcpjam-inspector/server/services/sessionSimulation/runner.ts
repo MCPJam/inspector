@@ -1818,10 +1818,9 @@ export async function runSyntheticHostSession(
       };
       let latestTurn = await runDecoratedAssistantTurn(messageHistory);
       const { history: updatedHistory } = latestTurn;
-      let turnTrace = latestTurn.turnTrace;
       // App follow-ups replace the trace, so a refusal in any of them counts.
-      let approverMissing = hasRefusedCall(turnTrace);
-      let hasAssistantTrace = turnTrace !== undefined;
+      let approverMissing = hasRefusedCall(latestTurn.turnTrace);
+      let hasAssistantTrace = latestTurn.turnTrace !== undefined;
       let turnModelSource = latestTurn.modelSource;
       let harnessSessionCommit = latestTurn.harnessSessionCommit;
 
@@ -1830,6 +1829,24 @@ export async function runSyntheticHostSession(
         role: "assistant",
         content: extractAssistantText(updatedHistory),
       });
+      const settleAppActions = async () => {
+        if (nativeSwarmAppActions && requireToolApproval) {
+          await Promise.allSettled(pendingWidgetCalls);
+        }
+        const actions = clientDriver?.takeReceipts();
+        if (!actions?.length) return;
+        browserArtifacts?.enqueueClientActions?.(lastPromptIndex, actions);
+        const { turnTrace } = latestTurn;
+        if (turnTrace) {
+          latestTurn = {
+            ...latestTurn,
+            turnTrace: {
+              ...turnTrace,
+              clientActions: [...(turnTrace.clientActions ?? []), ...actions],
+            },
+          };
+        }
+      };
       let pendingClickMessages = clickMessages?.slice(1);
       const followUpConsumption = await consumeWidgetFollowUps({
         maxTurns: Math.min(maxTurns - assistantTurns, MAX_WIDGET_FOLLOWUP_TURNS - (clickMessages ? 1 : 0)),
@@ -1844,9 +1861,7 @@ export async function runSyntheticHostSession(
         getSignal: () => turnDeadline?.signal,
         isAborted: () => turnDeadline?.signal.aborted ?? true,
         onFollowUp: async (text) => {
-          if (nativeSwarmAppActions && requireToolApproval) {
-            await Promise.allSettled(pendingWidgetCalls);
-          }
+          await settleAppActions();
           if (failedTurn || refusedAppTool) return { failed: true, aborted: false };
 
           messageHistory = [...messageHistory, recordInput(text, "mcp_app")];
@@ -1942,9 +1957,8 @@ export async function runSyntheticHostSession(
             recursiveFollowUpAdmission = false;
           }
           messageHistory = latestTurn.history;
-          turnTrace = latestTurn.turnTrace;
-          approverMissing ||= hasRefusedCall(turnTrace);
-          hasAssistantTrace ||= turnTrace !== undefined;
+          approverMissing ||= hasRefusedCall(latestTurn.turnTrace);
+          hasAssistantTrace ||= latestTurn.turnTrace !== undefined;
           turnModelSource = latestTurn.modelSource;
           harnessSessionCommit = latestTurn.harnessSessionCommit;
           lastTranscript.push({
@@ -1958,6 +1972,8 @@ export async function runSyntheticHostSession(
         },
         shouldStop: (outcome) => outcome.failed || outcome.aborted,
       });
+      // At the turn cap there is no follow-up callback to await the App's decision.
+      await settleAppActions();
       const followUpCancelled =
         followUpConsumption.status === "cancelled" ||
         (followUpConsumption.status === "terminal" &&
@@ -2003,16 +2019,7 @@ export async function runSyntheticHostSession(
         continue;
       }
 
-      const clientActions = clientDriver?.takeReceipts();
-      if (clientActions?.length) {
-        browserArtifacts?.enqueueClientActions?.(lastPromptIndex, clientActions);
-      }
-      const persistTurnTrace = turnTrace && clientActions?.length
-        ? {
-            ...turnTrace,
-            clientActions: [...(turnTrace.clientActions ?? []), ...clientActions],
-          }
-        : turnTrace;
+      const persistTurnTrace = latestTurn.turnTrace;
       if (harnessSessionCommit && !persistTurnTrace) throw new Error("Native harness turn is missing its trace.");
 
       // Mirror chat-v2's per-turn persistence so the Trace tab and the
