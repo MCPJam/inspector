@@ -89,6 +89,18 @@ describe("ToolRenameNotice", () => {
     },
   );
 
+  it("attributes the 64-character limit to Mistral", () => {
+    const pair = {
+      originalName: "x".repeat(65),
+      modelName: "x".repeat(64),
+      reasons: ["length-64", "rule-mistral"],
+    };
+    render(<ToolRenameNotice spans={[{ ...span, toolRenames: [pair] }]} />);
+    expect(screen.getByRole("status").textContent).toContain(
+      "Mistral limits tool names to 64 characters",
+    );
+  });
+
   it("uses the recorded limit and ignores an internal prefix reason", () => {
     const pair = {
       originalName: "x".repeat(129),

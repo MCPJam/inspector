@@ -25,11 +25,13 @@ function nameRules({
   // Only use an explicit model family. Auto routing has no known target.
   if (provider === "openrouter") {
     const id = modelId?.replace(/^openrouter\//, "");
-    provider = id?.match(/^(openai|anthropic|google|deepseek)\/[^/]+$/)?.[1];
+    const vendor = id?.match(/^(openai|anthropic|google|deepseek|mistralai)\/[^/]+$/)?.[1];
+    provider = vendor === "mistralai" ? "mistral" : vendor;
   }
   switch (provider) {
     case "azure":
     case "bedrock":
+    case "mistral":
       return { source: provider, limit: 64 };
     case "openai":
     case "deepseek":

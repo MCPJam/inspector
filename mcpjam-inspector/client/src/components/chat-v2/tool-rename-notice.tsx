@@ -11,6 +11,7 @@ const ruleLabels = new Map([
   ["rule-deepseek", "DeepSeek"],
   ["rule-bedrock", "Amazon Bedrock"],
   ["rule-google", "Gemini"],
+  ["rule-mistral", "Mistral"],
   ["rule-claude-code", "Claude Code"],
 ]);
 

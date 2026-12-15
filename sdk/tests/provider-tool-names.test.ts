@@ -38,6 +38,9 @@ describe("createToolNameAliases", () => {
     ["anthropic", "cart.add", "cart_add"],
     ["deepseek", "cart.add", "cart_add"],
     ["bedrock", "cart.add", "cart_add"],
+    ["mistral", "cart.add", "cart_add"],
+    ["mistral", "cart/read:all", "cart_read_all"],
+    ["mistral", "1_A-b", "1_A-b"],
     ["azure", "cart.add", "cart_add"],
     ["openrouter", "cart.add", "cart.add"],
     ["local", "cart.add", "cart.add"],
@@ -58,6 +61,7 @@ describe("createToolNameAliases", () => {
     ["deepseek", 128],
     ["openai", 128],
     ["bedrock", 64],
+    ["mistral", 64],
     ["azure", 64],
   ] as const)(
     "honors %s's own limit and reserves collision suffixes",
@@ -76,6 +80,7 @@ describe("createToolNameAliases", () => {
     ["openai/gpt-4.1-nano", "openai"],
     ["google/gemini-3.1-flash-lite", "google"],
     ["deepseek/deepseek-chat:free", "deepseek"],
+    ["mistralai/mistral-small", "mistral"],
   ])("applies the same rules through OpenRouter for %s", (id, provider) => {
     const names = ["cart.add", "cart_add", "cart:read", "a::b", "1cart",
       "x".repeat(65), "x".repeat(128), "x".repeat(129)];
@@ -91,7 +96,7 @@ describe("createToolNameAliases", () => {
 
   it.each([
     ["openrouter", "openrouter/auto"],
-    ["openrouter", "mistralai/mistral-small"],
+    ["openrouter", "unknown/model"],
     ["openrouter", "anthropic/"],
     ["custom", "anthropic/claude-haiku-4.5"],
   ])("does not guess a rule for %s with %s", (provider, modelId) => {
