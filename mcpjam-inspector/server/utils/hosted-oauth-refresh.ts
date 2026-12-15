@@ -475,13 +475,20 @@ async function importRefreshedTokens(
     }),
   });
 
-  if (!response.ok) {
-    throw new Error(`import-tokens responded ${response.status}`);
+  let body: { code?: unknown; vaultObjectId?: unknown } | null = null;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
   }
-  const body = await response.json().catch(() => null);
-  return typeof body?.vaultObjectId === "string"
-    ? body.vaultObjectId
-    : undefined;
+  if (!response.ok) {
+    const code = typeof body?.code === "string" ? body.code : null;
+    throw Object.assign(new Error(`import-tokens responded ${response.status}`), {
+      status: response.status,
+      code,
+    });
+  }
+  return typeof body?.vaultObjectId === "string" ? body.vaultObjectId : undefined;
 }
 
 /**
@@ -505,10 +512,11 @@ export async function refreshHostedOAuthAccessTokenWithLocalFallback(
   )}:${projectId}:${serverId}${
     options?.connectionId ? `#${options.connectionId}` : ""
   }`;
-  let material: PrivateAuthorizationServerRefreshMaterial | null = null;
-  // Material read back from the cache is a GUESS about a credential this
-  // process does not own — see the failure handling below.
-  let cachedMaterialFallback: { backendError: unknown } | null = null;
+  for (let attempt = 0; ; attempt++) {
+    let material: PrivateAuthorizationServerRefreshMaterial | null = null;
+    // Material read back from the cache is a GUESS about a credential this
+    // process does not own — see the failure handling below.
+    let cachedMaterialFallback: { backendError: unknown } | null = null;
 
   try {
     return await forceRefreshHostedOAuthAccessToken(
@@ -650,6 +658,13 @@ export async function refreshHostedOAuthAccessTokenWithLocalFallback(
   } catch (importError) {
     if (material.expectedVaultObjectId || options?.connectionId) {
       privateAuthorizationServerMaterialCache.delete(cacheKey);
+      if (
+        attempt === 0 &&
+        (importError as { status?: unknown })?.status === 409 &&
+        (importError as { code?: unknown })?.code === "CONFLICT"
+      ) {
+        continue;
+      }
       throw importError;
     }
     // THIS connect succeeds — the token in hand is good. But if the
@@ -678,6 +693,7 @@ export async function refreshHostedOAuthAccessTokenWithLocalFallback(
     serverId,
     options,
   );
+  }
 }
 
 export type HostedOAuthUnauthorizedHandlerArgs = {
