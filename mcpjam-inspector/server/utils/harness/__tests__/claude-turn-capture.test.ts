@@ -153,6 +153,29 @@ it("coalesces busy steps and keeps the last good list partial on a failed final 
   });
 });
 
+it("publishes a later authorized step after an unstaged response, before finish", async () => {
+  vi.stubEnv("CONVEX_HTTP_URL", "https://example.test");
+  const attempt = { id: crypto.randomUUID(), entries: [], empty: true };
+  const step = { source: "hosted", attempts: [attempt] };
+  const final = { ...step, partial: true };
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json(null))
+    .mockResolvedValueOnce(Response.json(step))
+    .mockResolvedValueOnce(Response.json(final));
+  vi.stubGlobal("fetch", fetch);
+  const { capture, driver, writer, evidence } = fixture();
+  capture.bindHosted("handle", "run");
+  capture.step(driver, writer);
+  capture.step(driver, writer);
+  await vi.waitFor(() => expect(writer.write).toHaveBeenCalledOnce());
+  expect(writer.write.mock.calls[0][0].data.claudeInventory).toEqual(step);
+  expect(evidence.finish).not.toHaveBeenCalled();
+  await capture.finish(driver, writer);
+  expect(writer.write.mock.calls[1][0].data.claudeInventory).toEqual(final);
+  expect(evidence.finish).toHaveBeenCalledWith("handle", final, driver);
+  expect(fetch).toHaveBeenCalledTimes(3);
+});
+
 it.each([403, 404, 200])("does not republish a prior step on a denied or empty final read (%i)", async (status) => {
   const snapshot = {source:"hosted",attempts:[{id:crypto.randomUUID(),entries:[],empty:true}]};
   vi.stubEnv("CONVEX_HTTP_URL", "https://example.test");

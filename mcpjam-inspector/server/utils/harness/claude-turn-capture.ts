@@ -91,6 +91,11 @@ export class ClaudeTurnCapture {
     try {
       const result = await withAbort(this.read(signal), signal);
       if (!final && this.settled) return;
+      if (result === "unstaged") {
+        this.inventory = undefined;
+        if (final) this.settled = true;
+        return;
+      }
       if (!result || !this.evidence?.current()) {
         this.inventory = undefined;
         this.settled = true;
@@ -145,6 +150,7 @@ export class ClaudeTurnCapture {
       logger.warn("[harness] invalid inventory response");
       return;
     }
+    if (wire === null) return "unstaged";
     const parsed = claudeInventorySchema.safeParse(wire);
     if (parsed.success && parsed.data.source === "hosted") return { wire, inventory: parsed.data };
   }
