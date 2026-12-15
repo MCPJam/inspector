@@ -52,6 +52,7 @@ export type Candidate = {
   item: string;
   text: string;
   size: number;
+  copies: number;
   replace: (value: string) => void;
   restore: () => void;
 };
@@ -230,6 +231,7 @@ export function results(trace: Row, needCuts: boolean) {
       candidates.push({
         item: "widgetSnapshots[" + index + "].toolOutputBlobId",
         size: bytes(text),
+        copies: 1,
         text,
         restore() {
           texts[blob] = text;
@@ -287,6 +289,7 @@ export function results(trace: Row, needCuts: boolean) {
         item: path + "." + keys.join("+"),
         text,
         size,
+        copies: fields.length,
         restore() {
           for (const { target, key } of fields) target[key] = original;
         },

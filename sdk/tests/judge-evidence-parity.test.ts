@@ -319,3 +319,23 @@ it("does not cut mismatched, errored, or input-aliased SDK payloads", () => {
     );
   }
 });
+
+it("still grades when small duplicate fields cost more to cut than they save", () => {
+  const text = "a".repeat(65);
+  const small = Array.from({ length: 20 }, () => ({
+    output: text,
+    result: text,
+    response: text,
+  }));
+  const baseline = prepareJudgeRequest(
+    input({ output: "x".repeat(400) }, ...small),
+    { ...limits, maxRequestBytes: 20000 },
+    0.7
+  );
+  const { request } = prepareJudgeRequest(
+    input({ output: big }, ...small),
+    { ...limits, maxRequestBytes: baseline.request.manifest.inputBytes },
+    0.7
+  );
+  expect(request.manifest.changes).toHaveLength(1);
+});

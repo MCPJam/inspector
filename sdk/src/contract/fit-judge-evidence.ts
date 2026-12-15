@@ -112,15 +112,28 @@ export function fitJudgeEvidence<T extends Evidence, R>(
     artifacts?.filter((a) => a.modality === "image" && shots.has(a.sourceId))
       .length ?? 0;
   const initial = check(evidence);
-  const { messages, edits, refresh, candidates, toolResultCount } = results(
-    trace,
-    !initial
-  );
+  const {
+    messages,
+    edits,
+    refresh,
+    candidates: ranked,
+    toolResultCount,
+  } = results(trace, !initial);
   const counts = { screenshotCount, toolResultCount };
   if (initial) return { evidence, request: initial, ...counts };
   const changes = [...(evidence.changes ?? [])];
   // Find the first prefix of longest results whose minimum excerpts fit.
   // Bisect, never rebuilding once per result.
+  // Count the disclosure once but charge a marker for each copy.
+  const candidates = ranked.filter((candidate) => {
+    const change = cut(candidate, 1);
+    candidate.restore();
+    return (
+      change &&
+      (change.originalBytes - change.sentBytes) * candidate.copies >
+        bytes(JSON.stringify(change)) + 1
+    );
+  });
   let applied = 0;
   let minimumLength = 24;
   function probe(count: number, length = minimumLength) {
@@ -151,7 +164,7 @@ export function fitJudgeEvidence<T extends Evidence, R>(
   if (!hi) return;
   if (!probe(hi)) {
     minimumLength = 1;
-    applied = 0;
+    while (applied) candidates[--applied].restore();
     changes.length = evidence.changes?.length ?? 0;
     if (!probe(hi)) return;
   }
