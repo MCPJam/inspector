@@ -1,9 +1,11 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Pencil } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
+import { FieldError } from "@mcpjam/design-system/field-error";
 import { Textarea } from "@mcpjam/design-system/textarea";
 import { toast } from "@/lib/toast";
 import type { JourneyListJourney } from "./journey-list";
+import { GOAL_MAX_CHARS, textLimitError } from "./swarm-text-limits";
 
 type PersonaGoal = Pick<JourneyListJourney, "_id" | "goal">;
 
@@ -46,6 +48,7 @@ function EditGoal({
   const [opened, setOpened] = useState("");
   const [saving, setSaving] = useState(false);
   const restoreFocus = useRef(false);
+  const errorId = useId();
   const close = () => {
     restoreFocus.current = true;
     setDraft(undefined);
@@ -73,13 +76,14 @@ function EditGoal({
     );
   }
   const goal = draft.trim();
+  const limitError = textLimitError(draft, GOAL_MAX_CHARS);
   return (
     <form
       aria-label="Edit goal"
       className="space-y-2"
       onSubmit={async (event) => {
         event.preventDefault();
-        if (saving || !goal || goal === opened) return;
+        if (saving || !goal || goal === opened || limitError) return;
         setSaving(true);
         try {
           await onSave(journey._id, goal);
@@ -101,7 +105,10 @@ function EditGoal({
         onChange={(event) => setDraft(event.target.value)}
         readOnly={saving}
         required
+        aria-invalid={limitError !== null}
+        aria-describedby={limitError ? errorId : undefined}
       />
+      <FieldError id={errorId}>{limitError}</FieldError>
       <div className="flex justify-end gap-2">
         <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={close}>
           Cancel
@@ -109,7 +116,7 @@ function EditGoal({
         <Button
           type="submit"
           size="sm"
-          disabled={saving || !goal || goal === opened}
+          disabled={saving || !goal || goal === opened || limitError !== null}
         >
           {saving ? "Saving…" : "Save changes"}
         </Button>
