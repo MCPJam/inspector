@@ -6,8 +6,8 @@ import {
 } from "../model-factory.js";
 import { canonicalDigest, sha256Hex } from "../contract/canonical.js";
 import {
-  assertGoalJudgeRequestFits,
-  buildGoalJudgeRequest,
+  prepareJudgeRequest,
+  omitUnsupportedJudgeArtifacts,
   collectInlineJudgeArtifacts,
   goalJudgeArtifactTokenUpperBound,
   interpretGoalJudgeOutput,
@@ -47,7 +47,8 @@ export type GoalCompletionScorerOptions = {
   timeoutMs?: number;
   /** Limits from the selected provider or its tokenizer; never guessed from the model name. */
   modelLimits:
-    JudgeModelLimits | ((evidence: JudgeEvidence) => Promise<JudgeModelLimits>);
+    | JudgeModelLimits
+    | ((evidence: JudgeEvidence) => Promise<JudgeModelLimits>);
   /** Resolve recorded artifacts and tool catalogs when the runner stores them externally. */
   evidence?: (
     context: ScorerContextV1
@@ -95,11 +96,12 @@ function defaultJudgeEvidence(context: ScorerContextV1): JudgeEvidence {
     },
     toolDefinitions: context.toolDefinitions,
     unavailable: context.evidenceUnavailable,
-    uncaptured: context.toolDefinitions === undefined ? ["toolDefinitions"] : [],
+    uncaptured:
+      context.toolDefinitions === undefined ? ["toolDefinitions"] : [],
   };
 }
 
-/** Built-in v4 policy. Legacy custom judge prompts retain their existing implementation hash. */
+/** Built-in v15 policy. Legacy custom judge prompts retain their existing implementation hash. */
 export function goalCompletionScorer(
   options: GoalCompletionScorerOptions
 ): Scorer {
@@ -159,33 +161,38 @@ export function goalCompletionScorer(
         (message) => message.role === "user"
       );
       const key = context.scenario.scenarioKey ?? options.id;
-      const request = buildGoalJudgeRequest(
-        {
-          caseKey: key,
-          gradingKey: context.gradingKey ?? key,
-          title: context.scenario.title,
-          query:
-            typeof firstUser?.content === "string"
-              ? firstUser.content
-              : JSON.stringify(firstUser?.content ?? ""),
-          expectedOutput: context.expectedOutput,
-          isNegativeTest: context.scenario.isNegativeTest,
-          suiteRubric: options.rubric,
-          evidence,
-        },
-        threshold
-      );
+      const raw = {
+        caseKey: key,
+        gradingKey: context.gradingKey ?? key,
+        title: context.scenario.title,
+        query:
+          typeof firstUser?.content === "string"
+            ? firstUser.content
+            : JSON.stringify(firstUser?.content ?? ""),
+        expectedOutput: context.expectedOutput,
+        isNegativeTest: context.scenario.isNegativeTest,
+        suiteRubric: options.rubric,
+        evidence,
+      };
       const limits =
         typeof options.modelLimits === "function"
           ? await options.modelLimits(evidence)
           : options.modelLimits;
+      const { input } = omitUnsupportedJudgeArtifacts(raw, limits);
       const servingLimits = {
         ...limits,
         artifactInputTokens:
           limits.artifactInputTokens ??
-          goalJudgeArtifactTokenUpperBound(options.model, evidence.artifacts),
+          goalJudgeArtifactTokenUpperBound(
+            options.model,
+            input.evidence.artifacts ?? []
+          ),
       };
-      assertGoalJudgeRequestFits(request, servingLimits);
+      const { input: prepared, request } = prepareJudgeRequest(
+        input,
+        servingLimits,
+        threshold
+      );
       const timeout = AbortSignal.timeout(timeoutMs);
       const { object } = await generateObject({
         model,
@@ -212,7 +219,7 @@ export function goalCompletionScorer(
         rationale: result.reason,
         judgeTemplateVersion: GOAL_JUDGE_TEMPLATE_VERSION,
         judgeTemplateHash: sha256Hex(renderGoalJudgeTemplate()),
-        evidenceHash: sha256Hex(JSON.stringify(evidence)),
+        evidenceHash: sha256Hex(JSON.stringify(prepared.evidence)),
         evidenceManifest: request.manifest,
         evidence: result.rubricHits,
         model: options.model,

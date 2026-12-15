@@ -1,0 +1,191 @@
+import { it, expect } from "vitest";
+import {
+  prepareJudgeRequest,
+  omitUnsupportedJudgeArtifacts,
+  type JudgeIterationInput,
+} from "../src/contract/goal-completion.js";
+import { sha256Hex } from "../src/contract/canonical.js";
+
+const limits = {
+  contextWindowTokens: 100000,
+  outputTokens: 1000,
+  supportedModalities: ["image"] as const,
+  artifactInputTokens: 500,
+  maxRequestBytes: 6500,
+};
+const big = "START" + '界🙂<"'.repeat(4000) + "END";
+function input(...values: Record<string, unknown>[]): JudgeIterationInput {
+  return {
+    caseKey: "case",
+    gradingKey: "key",
+    query: "task",
+    title: "Task",
+    evidence: {
+      version: 1,
+      trace: {
+        messages: [
+          { role: "user", content: "keep me" },
+          {
+            role: "tool",
+            content: values.map((value, i) => ({
+              type: "tool-result",
+              toolName: "read",
+              toolCallId: String(i),
+              ...value,
+            })),
+          },
+        ],
+      },
+    },
+  };
+}
+
+it("cuts identical fields together on Unicode boundaries and accounts for the marker", () => {
+  const source = input({
+    output: { type: "text", value: big },
+    result: { type: "text", value: big },
+  });
+  const before = JSON.stringify(source);
+  const { input: sent, request } = prepareJudgeRequest(source, limits, 0.7);
+  const { output, result } = JSON.parse(JSON.stringify(sent.evidence.trace))
+    .messages[1].content[0];
+  expect(output).toEqual(result);
+  expect(output.type).toBe("text");
+  expect(output.value).toMatch(/^START.*bytes removed.*END$/);
+  expect(output.value.isWellFormed()).toBe(true);
+  const marker = /\[… (\d+) bytes removed …\]/.exec(output.value);
+  expect(Number(marker?.[1])).toBe(
+    Buffer.byteLength(big) -
+      Buffer.byteLength(output.value.replace(marker?.[0], ""))
+  );
+  expect(request.manifest.changes).toEqual([
+    {
+      item: "messages[1].content[0].output+result",
+      action: "shortened",
+      reason: "context_limit",
+      originalBytes: Buffer.byteLength(big),
+      sentBytes: Buffer.byteLength(output.value),
+    },
+  ]);
+  expect(request.manifest.toolResultCount).toBe(1);
+  expect(request.manifest.inputBytes).toBeLessThanOrEqual(
+    limits.maxRequestBytes
+  );
+  expect(JSON.stringify(source)).toBe(before);
+  expect(prepareJudgeRequest(source, limits, 0.7)).toEqual({
+    input: sent,
+    request,
+  });
+  expect(sha256Hex(JSON.stringify(sent.evidence))).toBe(
+    "18755edd3ca822f983616b94e3cead9c23f35fcab313b9c80b5b7616e3fef954"
+  );
+  expect(sha256Hex(JSON.stringify(request))).toBe(
+    "f69bfd8b88801b914d456ae842902bff3cbe8760a3c1ab37c031d2240a2460c5"
+  );
+});
+it("keeps distinct values, largest first with stable ties", () => {
+  const source = input(
+    { output: "A" + big + "X", result: "B" + big + "Y" },
+    { output: "longer" + big + "Z" }
+  );
+  const { request } = prepareJudgeRequest(source, limits, 0.7);
+  expect(request.manifest.toolResultCount).toBe(2);
+  expect(request.manifest.changes?.map((c) => c.item)).toEqual([
+    "messages[1].content[1].output",
+    "messages[1].content[0].output",
+    "messages[1].content[0].result",
+  ]);
+  for (const edge of [
+    "ASTART",
+    "ENDX",
+    "BSTART",
+    "ENDY",
+    "longerSTART",
+    "ENDZ",
+  ])
+    expect(request.prompt).toContain(edge);
+});
+it.each(["output", "result"])("protects both fields on %s errors", (key) => {
+  const source = input({
+    output: big,
+    result: big,
+    [key]: { isError: true, text: big },
+  });
+  const before = JSON.stringify(source);
+  expect(() => prepareJudgeRequest(source, limits, 0.7)).toThrow(
+    expect.objectContaining({ code: "judge_context_limit" })
+  );
+  expect(JSON.stringify(source)).toBe(before);
+});
+it("never trims arguments, errors or arbitrary nested results", () => {
+  for (const part of [
+    { input: big },
+    { output: { type: "error-json", value: big } },
+    { metadata: { result: big } },
+  ]) {
+    expect(() => prepareJudgeRequest(input(part), limits, 0.7)).toThrow(
+      expect.objectContaining({ code: "judge_context_limit" })
+    );
+  }
+});
+it("leaves small evidence unchanged and hashes only sent bytes", () => {
+  const source = input({ output: "small" });
+  expect(prepareJudgeRequest(source, limits, 0.7).input.evidence).toBe(
+    source.evidence
+  );
+  const hash = (value: string) =>
+    sha256Hex(
+      JSON.stringify(
+        prepareJudgeRequest(input({ output: value }), limits, 0.7).input
+          .evidence
+      )
+    );
+  expect(hash(big)).toBe(hash(big.slice(0, 12005) + "山" + big.slice(12006)));
+  expect(hash(big)).not.toBe(hash("OTHER" + big.slice(5)));
+});
+it("drops only known HTML and unsupported video, not unrelated text or screenshots", () => {
+  const source = input({ output: "<html>keep</html>" });
+  source.evidence.trace.widgetSnapshots = [{ widgetHtmlBlobId: "h" }];
+  source.evidence.trace.widgetRenderObservations = [
+    { screenshotBlobId: "shot" },
+  ];
+  source.evidence.trace.resolvedArtifactText = {
+    h: big,
+    other: "<html>other</html>",
+  };
+  source.evidence.artifacts = [
+    {
+      sourceId: "shot",
+      modality: "image",
+      mediaType: "image/png",
+      data: "AQID",
+    },
+    {
+      sourceId: "video",
+      modality: "video",
+      mediaType: "video/webm",
+      data: "AQI=",
+    },
+  ];
+  const filtered = omitUnsupportedJudgeArtifacts(source, limits);
+  const { request, input: sent } = prepareJudgeRequest(
+    filtered.input,
+    limits,
+    0.7
+  );
+  expect(sent.evidence.trace.resolvedArtifactText).toEqual({
+    other: "<html>other</html>",
+  });
+  expect(request.prompt).toContain("keep");
+  expect(request.manifest).toMatchObject({
+    screenshotCount: 1,
+    changes: [
+      { reason: "unsupported_media", originalBytes: 2, sentBytes: 0 },
+      {
+        reason: "widget_html",
+        originalBytes: Buffer.byteLength(big),
+        sentBytes: 0,
+      },
+    ],
+  });
+});
