@@ -1312,6 +1312,21 @@ it("preserves numeric rawCode 401 on auth class errors and 401 prose messages", 
     rawCode: 401,
   });
 
+  const combined429Then403 = Object.assign(
+    makeError("Authentication failed", {
+      statusCode: 403,
+      cause: makeError("Forbidden", { code: 403 }),
+    }),
+    {
+      name: "MCPAuthError",
+      streamableCause: makeError("Too Many Requests", { code: 429 }),
+    },
+  );
+  expect(describeError(combined429Then403)).toMatchObject({
+    slug: "auth/http_403",
+    rawCode: 403,
+  });
+
   expect(describeError(new Error("HTTP 401 Unauthorized"))).toMatchObject({
     slug: "auth/http_401",
     rawCode: 401,

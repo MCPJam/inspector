@@ -601,12 +601,14 @@ function resolveSlug(error: unknown): {
     const streamableStatus =
       streamableCause !== undefined ? httpStatusOf(streamableCause) : undefined;
     const status =
-      (streamableStatus !== undefined &&
-      classifyHttpStatus(streamableStatus) !== undefined
+      (streamableStatus === 401 || streamableStatus === 403
         ? streamableStatus
         : undefined) ?? httpStatusOf(error);
-    if (status !== undefined) {
-      return { slug: classifyHttpStatus(status) ?? authClass, rawCode: status };
+    if (status === 401 || status === 403) {
+      return {
+        slug: status === 403 ? "auth/http_403" : "auth/http_401",
+        rawCode: status,
+      };
     }
     return { slug: authClass };
   }
