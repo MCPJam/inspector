@@ -150,6 +150,75 @@ test("a call runs on the resolved client, names the agent, and reports telemetry
   }
 });
 
+test("a refusal keeps the server's code, reason and request id", async () => {
+  const calls: McpJamToolCall[] = [];
+  const { client } = clientAnswering(() => ({
+    status: 400,
+    requestId: "req_12345678",
+    body: {
+      code: "VALIDATION_ERROR",
+      message: "Host host_1 is not attached to this suite.",
+      details: { reason: "HOST_NOT_ATTACHED" },
+    },
+  }));
+  const session = await connect({
+    evals: true,
+    resolveEvalClient: () => ({ client, appOrigin: "https://mcpjam.example" }),
+    onToolCalled: (call) => calls.push(call),
+  });
+  try {
+    const result = (await session.client.callTool({
+      name: "list_projects",
+      arguments: {},
+    })) as {
+      isError?: boolean;
+      content: { text: string }[];
+      structuredContent?: { error?: Record<string, unknown> };
+    };
+    assert.equal(result.isError, true);
+    assert.match(result.content[0]!.text, /^VALIDATION_ERROR: Host host_1/);
+    assert.match(result.content[0]!.text, /req_12345678/);
+    assert.equal(result.structuredContent?.error?.code, "VALIDATION_ERROR");
+    assert.equal(result.structuredContent?.error?.requestId, "req_12345678");
+    assert.equal(calls[0]?.success, false);
+    assert.equal(calls[0]?.errorCode, "VALIDATION_ERROR");
+  } finally {
+    await session.close();
+  }
+});
+
+test("with no sign-in, an eval tool says how to sign in and debugging still works", async () => {
+  const saved = {
+    MCPJAM_API_KEY: process.env.MCPJAM_API_KEY,
+    MCPJAM_AUTH_FILE: process.env.MCPJAM_AUTH_FILE,
+  };
+  delete process.env.MCPJAM_API_KEY;
+  process.env.MCPJAM_AUTH_FILE = path.join(
+    await mkdtemp(path.join(tmpdir(), "mcpjam-no-login-")),
+    "auth.json",
+  );
+  const session = await connect({ evals: true });
+  try {
+    const result = (await session.client.callTool({
+      name: "list_eval_suites",
+      arguments: {},
+    })) as { isError?: boolean; content: { text: string }[] };
+    assert.equal(result.isError, true);
+    assert.equal(result.content[0]!.text, EVAL_TOOLS_SIGN_IN_MESSAGE);
+    const servers = (await session.client.callTool({
+      name: "list_servers",
+      arguments: {},
+    })) as { isError?: boolean };
+    assert.notEqual(servers.isError, true);
+  } finally {
+    await session.close();
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
 test("local MCP and cloud eval origin read the same saved iteration", async () => {
   const body = {
     origin: {
@@ -228,74 +297,5 @@ test("local MCP and cloud eval origin read the same saved iteration", async () =
     else process.env.MCPJAM_AUTH_FILE = priorAuthFile;
     await rm(dir, { recursive: true, force: true });
     await new Promise<void>((resolve) => server.close(() => resolve()));
-  }
-});
-
-test("a refusal keeps the server's code, reason and request id", async () => {
-  const calls: McpJamToolCall[] = [];
-  const { client } = clientAnswering(() => ({
-    status: 400,
-    requestId: "req_12345678",
-    body: {
-      code: "VALIDATION_ERROR",
-      message: "Host host_1 is not attached to this suite.",
-      details: { reason: "HOST_NOT_ATTACHED" },
-    },
-  }));
-  const session = await connect({
-    evals: true,
-    resolveEvalClient: () => ({ client, appOrigin: "https://mcpjam.example" }),
-    onToolCalled: (call) => calls.push(call),
-  });
-  try {
-    const result = (await session.client.callTool({
-      name: "list_projects",
-      arguments: {},
-    })) as {
-      isError?: boolean;
-      content: { text: string }[];
-      structuredContent?: { error?: Record<string, unknown> };
-    };
-    assert.equal(result.isError, true);
-    assert.match(result.content[0]!.text, /^VALIDATION_ERROR: Host host_1/);
-    assert.match(result.content[0]!.text, /req_12345678/);
-    assert.equal(result.structuredContent?.error?.code, "VALIDATION_ERROR");
-    assert.equal(result.structuredContent?.error?.requestId, "req_12345678");
-    assert.equal(calls[0]?.success, false);
-    assert.equal(calls[0]?.errorCode, "VALIDATION_ERROR");
-  } finally {
-    await session.close();
-  }
-});
-
-test("with no sign-in, an eval tool says how to sign in and debugging still works", async () => {
-  const saved = {
-    MCPJAM_API_KEY: process.env.MCPJAM_API_KEY,
-    MCPJAM_AUTH_FILE: process.env.MCPJAM_AUTH_FILE,
-  };
-  delete process.env.MCPJAM_API_KEY;
-  process.env.MCPJAM_AUTH_FILE = path.join(
-    await mkdtemp(path.join(tmpdir(), "mcpjam-no-login-")),
-    "auth.json",
-  );
-  const session = await connect({ evals: true });
-  try {
-    const result = (await session.client.callTool({
-      name: "list_eval_suites",
-      arguments: {},
-    })) as { isError?: boolean; content: { text: string }[] };
-    assert.equal(result.isError, true);
-    assert.equal(result.content[0]!.text, EVAL_TOOLS_SIGN_IN_MESSAGE);
-    const servers = (await session.client.callTool({
-      name: "list_servers",
-      arguments: {},
-    })) as { isError?: boolean };
-    assert.notEqual(servers.isError, true);
-  } finally {
-    await session.close();
-    for (const [key, value] of Object.entries(saved)) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
   }
 });
