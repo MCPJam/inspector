@@ -28,11 +28,13 @@ vi.mock("../../../evals/iteration-details", () => ({
   IterationDetails: (props: {
     trialVerdictWord?: string;
     traceTabAppearance?: string;
+    hostSnapshot?: { hostStyle: string } | null;
     scorecard?: { render: (context: ScorecardMockContext) => ReactNode };
   }) => (
     <div
       data-testid="iteration-details"
       data-tab-appearance={props.traceTabAppearance}
+      data-host-style={props.hostSnapshot?.hostStyle ?? "none"}
     >
       {props.trialVerdictWord}
       {props.scorecard?.render({
@@ -80,10 +82,10 @@ function iteration(patch: Partial<EvalIteration>): EvalIteration {
   };
 }
 
-function targetFor(row: EvalIteration) {
+function targetFor(row: EvalIteration, forRun: EvalSuiteRun = run) {
   return buildRunResultsMatrix({
-    run,
-    runs: [run],
+    run: forRun,
+    runs: [forRun],
     iterations: [row],
     hostNamesById: new Map(),
   }).targets[0];
@@ -172,6 +174,50 @@ describe("IterationReport", () => {
     expect(screen.getByTestId("iteration-report-scorecard")).toHaveAttribute(
       "data-presentation",
       "legacy",
+    );
+  });
+
+  it("renders a Claude web run's chat in Claude's host", () => {
+    const webRun = {
+      ...run,
+      client: {
+        name: "Claude web",
+        hostStyle: "web-claude",
+        modelId: "claude-web/default",
+        source: "attached_host",
+      },
+    } as EvalSuiteRun;
+    const row = iteration({});
+    render(<IterationReport iteration={row} target={targetFor(row, webRun)} />);
+    expect(screen.getByTestId("iteration-details")).toHaveAttribute(
+      "data-host-style",
+      "claude",
+    );
+  });
+
+  it("falls back to the vendor's chat for a web run with no client style", () => {
+    const row = iteration({
+      testCaseSnapshot: {
+        title: "t",
+        query: "q",
+        provider: "claude-web",
+        model: "claude-web/default",
+        expectedToolCalls: [],
+      },
+    });
+    render(<IterationReport iteration={row} target={targetFor(row)} />);
+    expect(screen.getByTestId("iteration-details")).toHaveAttribute(
+      "data-host-style",
+      "claude",
+    );
+  });
+
+  it("keeps a model client's run without a known style unresolved", () => {
+    const row = iteration({});
+    render(<IterationReport iteration={row} target={targetFor(row)} />);
+    expect(screen.getByTestId("iteration-details")).toHaveAttribute(
+      "data-host-style",
+      "none",
     );
   });
 });

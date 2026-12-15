@@ -1,6 +1,6 @@
 # Multi-account OAuth connections
 
-Personal OAuth servers support up to eight connections. Connection management is
+Personal OAuth servers support up to sixteen connections. Connection management is
 inside the server card/details: add, reconnect, relabel, change default, and remove.
 Shared OAuth servers remain single-account and keep administrator write checks.
 

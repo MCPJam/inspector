@@ -17,6 +17,8 @@ import {
   type ReactNode,
 } from "react";
 import { SuiteRunReview, type SuiteRunReviewProps } from "./suite-run-review";
+import { UncertainWritesLine } from "./uncertain-writes-notice";
+import { uncertainWriteToolNames } from "@/shared/eval-uncertain-writes";
 import type { RunVerdictHeroView } from "./run-verdict-hero-model";
 import { launchRuns } from "./run-results-matrix-model";
 import {
@@ -58,6 +60,10 @@ import type {
   EvalSuiteRunListItem,
 } from "../evals/types";
 import { EvaluateRunCompare } from "./evaluate-run-compare";
+import { ReviewView } from "../review/review-view";
+import { RunPageTabs } from "../review/run-page-tabs";
+import { ClimbFromRunAction } from "../climbs/ClimbFromRunButton";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { trackRunViewed } from "./run-result-pages/run-view-events";
 import { resolveHostLogo } from "@/lib/host-logo";
 import { modelsFromRun } from "./run-launch-context";
@@ -135,6 +141,8 @@ export function EvaluateRunPage({
   iterations,
   launchReview,
   suiteName,
+  view,
+  onViewChange,
   ciTarget,
   children,
 }: {
@@ -159,10 +167,21 @@ export function EvaluateRunPage({
   launchReview?: Omit<SuiteRunReviewProps, "onClose">;
   /** Names the run in the heading. Omitted where the suite is not in scope. */
   suiteName?: string;
+  /** The selected tab, from the URL. Absent means Results. */
+  view?: "review";
+  /** Switches the tab by changing the URL. Without it the tab row is hidden. */
+  onViewChange?: (view: "review" | undefined) => void;
   /** Offers Run in CI/CD for this suite. Absent outside a project. */
   ciTarget?: { projectId: string; suiteId: string };
   children: ReactNode;
 }) {
+  const reviewTab =
+    useFeatureFlagEnabled("session-review-enabled") === true && onViewChange;
+  // A climb starts from a completed run, so a finished run offers one here,
+  // not only at the end of its review.
+  const climbFromRun =
+    useFeatureFlagEnabled("climbs-enabled") === true &&
+    run.status === "completed";
   const [comparing, setComparing] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const runActionsTrigger = useRef<HTMLButtonElement>(null);
@@ -178,6 +197,10 @@ export function EvaluateRunPage({
     relatedRuns ?? otherRuns,
   );
   const scope = runScopeSummary(targets, iterations);
+  const targetIds = new Set<string>(targets.map((target) => target._id));
+  const uncertainWrites = uncertainWriteToolNames(
+    iterations?.filter((row) => row.suiteRunId && targetIds.has(row.suiteRunId)),
+  );
   // Read off the selected run's full snapshot: list rows for the other
   // clients do not carry it, and every run of a Run all froze the same limit.
   const concurrencyLimit = runConcurrencyLimit(run);
@@ -243,6 +266,7 @@ export function EvaluateRunPage({
                   {concurrencyLimitLine(concurrencyLimit, targets.length)}
                 </p>
               ) : null}
+              <UncertainWritesLine tools={uncertainWrites} />
             </div>
             <div className="flex min-w-0 flex-wrap items-center gap-1">
               {SHOW_EXPORT_REPORT && onExport && (
@@ -275,6 +299,7 @@ export function EvaluateRunPage({
               <ProjectLinkShareButton
                 target={{
                   projectId: run.projectId ?? launchReview?.projectId,
+                  resourceType: "eval run",
                   resourceName: [
                     suiteName,
                     run.runNumber
@@ -330,6 +355,15 @@ export function EvaluateRunPage({
                   <Play className="size-3.5" aria-hidden />
                   Run again
                 </Button>
+              ) : null}
+              {climbFromRun ? (
+                <ClimbFromRunAction
+                  projectId={
+                    (run.projectId ?? launchReview?.projectId) || undefined
+                  }
+                  runId={run._id}
+                  serverNames={run.configSnapshot?.environment?.servers}
+                />
               ) : null}
               {(onShareReport ||
                 headerActions?.onImprove ||
@@ -400,12 +434,31 @@ export function EvaluateRunPage({
                 onCancel={() => setComparing(false)}
               />
             ) : (
-              children
+              <>
+                {reviewTab ? (
+                  <RunPageTabs
+                    value={view === "review" ? "review" : "results"}
+                    onChange={(tab) =>
+                      onViewChange?.(tab === "review" ? "review" : undefined)
+                    }
+                  />
+                ) : null}
+                {reviewTab && view === "review" ? (
+                  <ReviewView
+                    runId={run._id}
+                    projectId={run.projectId}
+                    serverNames={run.configSnapshot?.environment?.servers}
+                  />
+                ) : (
+                  children
+                )}
+              </>
             )}
           </div>
           {reviewing && launchReview && (
             <SuiteRunReview
               {...launchReview}
+              uncertainWrites={uncertainWrites}
               onClose={() => setReviewing(false)}
             />
           )}

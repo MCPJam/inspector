@@ -115,6 +115,8 @@ export interface ToolTaskAwaitOptions {
   /** Share the surface's engine so an await drive respects live poll floors. */
   engine?: TaskLifecycleEngine;
   signal?: AbortSignal;
+  /** Each task state the drive reads. Never receives payloads. */
+  onState?: (snapshot: TaskLifecycleSnapshot) => void;
 }
 
 export interface ToolTaskSeamOptions {
@@ -354,6 +356,7 @@ async function driveCreatedTask(
       : {}),
     ...(tuning.engine ? { engine: tuning.engine } : {}),
     ...(tuning.signal ? { signal: tuning.signal } : {}),
+    ...(tuning.onState ? { onState: tuning.onState } : {}),
   });
 
   const meta: ToolTaskSeamMeta = {

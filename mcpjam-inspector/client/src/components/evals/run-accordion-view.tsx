@@ -8,6 +8,7 @@ import {
   AvatarImage,
 } from "@mcpjam/design-system/avatar";
 import { getInitials } from "@/lib/utils";
+import { iterationDurationMs } from "@/shared/eval-iteration-times";
 import {
   Tooltip,
   TooltipContent,
@@ -98,10 +99,7 @@ export function RunAccordionView({
         testCaseId: iter.testCaseId ?? "",
         title: iter.testCaseSnapshot?.title || "Untitled test",
         result: computeIterationResult(iter),
-        duration:
-          iter.startedAt && iter.updatedAt
-            ? iter.updatedAt - iter.startedAt
-            : 0,
+        duration: iterationDurationMs(iter) ?? 0,
         model: iter.testCaseSnapshot?.model,
       }));
       // Sort: failed first, then passed, then pending

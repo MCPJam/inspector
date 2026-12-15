@@ -1,3 +1,10 @@
+import { buildOrganizationPath } from "@/lib/app-navigation";
+import {
+  buildUpgradeHref,
+  isInstantUpgrade,
+} from "@/components/billing/upgrade/upgrade-params";
+import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page";
+import { useUpgradePageEnabled } from "@/components/billing/upgrade/upgrade-page-flag";
 import {
   isV2PlanCatalog,
   isLegacyTeamEntry,
@@ -61,8 +68,6 @@ import type { CheckoutIntentWithOrganization } from "@/lib/billing-deep-link";
 import { guardCheckoutIntentAgainstBillingStatus } from "@/lib/billing-checkout-intent-guard";
 import {
   canShowSubscriptionNotices,
-  canStartPlanChange,
-  canUpgradeOrganizationPlan,
   getAnnualDiscountPercent,
 } from "@/lib/billing-entitlements";
 import {
@@ -76,7 +81,6 @@ import { cn } from "@/lib/utils";
 import { buildComparePlanSectionsFromCatalog } from "@/components/organization/billing-compare-view-model";
 import { type ComparePlanCell } from "@/components/organization/compare-plan-marketing";
 import { PlanChangeConfirmDialog } from "@/components/organization/PlanChangeConfirmDialog";
-import { SidebarProConfirmDialog } from "@/components/sidebar/sidebar-pro-upgrade-prompt";
 import { BillingIntervalToggle } from "@/components/organization/BillingIntervalToggle";
 import { CreditBalanceCard } from "@/components/billing/CreditBalanceCard";
 import { PaymentsHistorySection } from "@/components/billing/PaymentsHistorySection";
@@ -121,7 +125,6 @@ function getPlanColumnCta(params: {
   entry: NonNullable<PlanCatalog["plans"][OrganizationPlan]>;
   billingConfigured: boolean;
   canManageBilling: boolean;
-  canUpgradePlan: boolean;
   isBillingActionPending: boolean;
   scheduledCancellationDate: string | null;
   onDowngradePlan: (
@@ -151,7 +154,6 @@ function getPlanColumnCta(params: {
     entry,
     billingConfigured,
     canManageBilling,
-    canUpgradePlan,
     isBillingActionPending,
     scheduledCancellationDate,
     onDowngradePlan,
@@ -178,16 +180,17 @@ function getPlanColumnCta(params: {
   const isHigherTier = getPlanRank(plan) > getPlanRank(currentPlan);
   const isDowngrade = getPlanRank(plan) < getPlanRank(currentPlan);
   const isEnterprisePlan = plan === "enterprise";
+  const isEnterpriseToFree = currentPlan === "enterprise" && plan === "free";
 
   if (isCurrentPlan) {
     return { label: "Current plan", disabled: true, variant: "outline" };
   }
 
-  if (isEnterprisePlan || params.contractManaged) {
+  if (isEnterprisePlan || isEnterpriseToFree || params.contractManaged) {
     return {
       label: "Contact us",
       disabled: false,
-      variant: "outline",
+      variant: isEnterprisePlan && isHigherTier ? "default" : "outline",
       onClick: navigateToSupport,
     };
   }
@@ -259,16 +262,10 @@ function getPlanColumnCta(params: {
     ) {
       return { label: "Unavailable", disabled: true, variant: "outline" };
     }
-    const canStart = canStartPlanChange({
-      isHigherTier,
-      currentInterval: currentBillingInterval,
-      targetInterval: billingInterval,
-      canUpgradePlan,
-      canManageBilling,
-    });
     return {
       label: currentPlan === plan ? "Change plan" : "Upgrade",
-      disabled: !billingConfigured || !canStart || isBillingActionPending,
+      disabled:
+        !billingConfigured || !canManageBilling || isBillingActionPending,
       variant: "default",
       onClick: () => void onStartPlanChange(plan, billingInterval),
     };
@@ -490,7 +487,8 @@ const V2_ROW_EXPLANATIONS: Record<string, string> = {
     "Run acceptance flows against a server before you ship a change.",
   Evaluations:
     "Score server responses against expected outputs to catch regressions before release.",
-  "Eval history": "How long past evaluation results remain available.",
+  "Eval history":
+    "How far back you can view evaluation runs on your plan. Upgrading unlocks full retained history.",
   "Triage Insights": "Review evaluation findings to investigate failures.",
   Swarm:
     "Run simulated user sessions across personas, goals, and selected clients to test your MCP server at scale.",
@@ -501,7 +499,7 @@ const V2_ROW_EXPLANATIONS: Record<string, string> = {
   WebMCP:
     "Connect to WebMCP tools exposed by a website to inspect tool calls and inputs directly, then debug agent behavior against them in Playground.",
   "Traces history":
-    "How long full request traces stay searchable before they are rolled off.",
+    "How far back you can view request traces on your plan. Upgrading unlocks full retained history.",
   "SSO / SAML":
     "Single sign-on connects your workspace to your organization’s identity provider. Availability is shown for each plan.",
   "Role-based access control":
@@ -696,7 +694,6 @@ function FreePlanTeamUpsell({
   currentPlan,
   billingConfigured,
   canManageBilling,
-  canUpgradePlan,
   isBillingActionPending,
   pendingPlanChangeTarget,
   deferredTrialBillingCopy,
@@ -707,7 +704,6 @@ function FreePlanTeamUpsell({
   currentPlan: OrganizationPlan;
   billingConfigured: boolean;
   canManageBilling: boolean;
-  canUpgradePlan: boolean;
   isBillingActionPending: boolean;
   pendingPlanChangeTarget: "pro" | "team" | null;
   deferredTrialBillingCopy: string | null;
@@ -740,7 +736,6 @@ function FreePlanTeamUpsell({
     entry,
     billingConfigured,
     canManageBilling,
-    canUpgradePlan,
     isBillingActionPending,
     scheduledCancellationDate: null,
     onDowngradePlan,
@@ -881,6 +876,7 @@ export function OrganizationBillingSection({
   const [arrivedForPlans, setArrivedForPlans] = useState(false);
   const plansHeadingRef = useRef<HTMLDivElement | null>(null);
   const deepLinkHandledForKeyRef = useRef<string | null>(null);
+  const upgradePageEnabled = useUpgradePageEnabled();
   const [billingInterval, setBillingInterval] =
     useState<BillingInterval>("annual");
   const annualDiscounts = (["pro", "team"] as const)
@@ -966,12 +962,10 @@ export function OrganizationBillingSection({
       return;
     }
 
-    // Deep links only reach Free and trial orgs, so every one is an upgrade.
-    const canStartCheckout = canUpgradeOrganizationPlan(billingStatus);
-    if (!billingStatus.billingConfigured || !canStartCheckout) {
+    if (!billingStatus.billingConfigured || !billingStatus.canManageBilling) {
       toast.error(
-        !canStartCheckout
-          ? "You don't have permission to start checkout for this organization. Ask an owner."
+        !billingStatus.canManageBilling
+          ? "Only organization owners can start checkout."
           : "Checkout isn't available in this environment.",
       );
       onCheckoutIntentConsumed?.();
@@ -1001,21 +995,36 @@ export function OrganizationBillingSection({
       return;
     }
 
-    // The deep link pre-selects the plan; the buyer still confirms it (and
-    // may switch interval) before anything reaches Stripe.
-    setBillingInterval(checkoutIntent.interval);
-    setPendingPlanChange({
-      plan: checkoutIntent.plan,
-      interval: checkoutIntent.interval,
-    });
-    track("plans_upgrade_confirm_shown", {
-      location: "billing_deep_link",
-      organization_id: organizationId,
-      target_plan: checkoutIntent.plan,
-      billing_interval: checkoutIntent.interval,
-      current_plan: billingStatus.plan ?? "free",
-    });
+    if (!upgradePageEnabled) {
+      // The deep link pre-selects the plan; the buyer still confirms it (and
+      // may switch interval) before anything reaches Stripe.
+      setBillingInterval(checkoutIntent.interval);
+      setPendingPlanChange({
+        plan: checkoutIntent.plan,
+        interval: checkoutIntent.interval,
+      });
+      track("plans_upgrade_confirm_shown", {
+        location: "billing_deep_link",
+        organization_id: organizationId,
+        target_plan: checkoutIntent.plan,
+        billing_interval: checkoutIntent.interval,
+        current_plan: billingStatus.plan ?? "free",
+      });
+      onCheckoutIntentConsumed?.();
+      return;
+    }
+    // A pricing-page link lands on /upgrade: the checklist and payment sit
+    // side by side, and the buyer can still switch interval there.
     onCheckoutIntentConsumed?.();
+    openUpgradePage(
+      buildUpgradeHref({
+        tier: checkoutIntent.plan,
+        interval: checkoutIntent.interval,
+        source: "pricing_page",
+        organizationId,
+        returnTo: buildOrganizationPath(organizationId, "billing"),
+      }),
+    );
   }, [
     billingStatus,
     checkoutIntent,
@@ -1024,6 +1033,7 @@ export function OrganizationBillingSection({
     onCheckoutIntentConsumed,
     organizationId,
     planCatalog,
+    upgradePageEnabled,
   ]);
 
   const currentPlan = getDisplayedCurrentPlan(billingStatus);
@@ -1031,7 +1041,6 @@ export function OrganizationBillingSection({
   const isStaffPlan = isStaffSetPlan(billingStatus);
   const billingConfigured = billingStatus?.billingConfigured ?? false;
   const canManageBilling = billingStatus?.canManageBilling ?? false;
-  const canUpgradePlan = canUpgradeOrganizationPlan(billingStatus);
   const isBillingActionPending = isStartingPlanChange || isOpeningPortal;
   const compareSections = planCatalog
     ? buildComparePlanSectionsFromCatalog(planCatalog)
@@ -1049,22 +1058,47 @@ export function OrganizationBillingSection({
   const pendingPlanEntry = pendingPlanChange
     ? planCatalog?.plans[pendingPlanChange.plan]
     : undefined;
-  // The dialog can switch interval, so it re-applies the table's permission.
-  const canConfirmInterval = (interval: BillingInterval) =>
-    pendingPlanChange != null &&
-    canStartPlanChange({
-      isHigherTier:
-        getPlanRank(pendingPlanChange.plan) > getPlanRank(currentPlan),
-      currentInterval: billingStatus?.billingInterval,
-      targetInterval: interval,
-      canUpgradePlan,
-      canManageBilling,
-    });
+
+  // Upgrades are bought on /upgrade; renewal-time changes and per-seat plans
+  // (set up by support there) keep this page's confirmation.
+  const opensUpgradePage = (
+    plan: "pro" | "team",
+    targetBillingInterval: BillingInterval,
+  ) =>
+    upgradePageEnabled &&
+    planCatalog?.plans[plan]?.billingModel !== "per_seat" &&
+    (billingStatus?.source !== "subscription" ||
+      isInstantUpgrade(
+        {
+          plan: billingStatus.plan,
+          interval: billingStatus.billingInterval ?? null,
+        },
+        plan,
+        targetBillingInterval,
+      ));
+
+  const openUpgradeFor = (
+    plan: "pro" | "team",
+    targetBillingInterval: BillingInterval,
+  ) =>
+    openUpgradePage(
+      buildUpgradeHref({
+        tier: plan,
+        interval: targetBillingInterval,
+        source: "plans_page",
+        organizationId,
+        returnTo: buildOrganizationPath(organizationId, "billing"),
+      }),
+    );
 
   const requestPlanChange = (
     plan: "pro" | "team",
     targetBillingInterval: BillingInterval,
   ) => {
+    if (opensUpgradePage(plan, targetBillingInterval)) {
+      openUpgradeFor(plan, targetBillingInterval);
+      return;
+    }
     setPendingPlanChange({ plan, interval: targetBillingInterval });
     track("plans_upgrade_confirm_shown", {
       location: "org_plans",
@@ -1084,7 +1118,12 @@ export function OrganizationBillingSection({
   const handleConfirmPlanChange = async () => {
     if (!pendingPlanChange || isStaffPlan) return;
     const { plan, interval } = pendingPlanChange;
-    if (!canConfirmInterval(interval)) return;
+    // Switching to annual in the dialog turns a renewal change into an upgrade.
+    if (opensUpgradePage(plan, interval)) {
+      setPendingPlanChange(null);
+      openUpgradeFor(plan, interval);
+      return;
+    }
     track("plans_upgrade_confirm_submitted", {
       location: "org_plans",
       organization_id: organizationId,
@@ -1199,7 +1238,6 @@ export function OrganizationBillingSection({
           entry={pendingPlanEntry}
           currency={planCatalog.currency}
           interval={pendingPlanChange.interval}
-          isIntervalAllowed={canConfirmInterval}
           onIntervalChange={(nextInterval) => {
             setPendingPlanChange({
               plan: pendingPlanChange.plan,
@@ -1226,9 +1264,6 @@ export function OrganizationBillingSection({
           }
           seatQuantity={billingStatus?.stripeSeatQuantity ?? null}
           isNewSubscription={currentPlan === "free"}
-          // The server applies a non-owner's change to an existing
-          // subscription directly; owners confirm it in Stripe's portal.
-          updatesInPlace={currentPlan !== "free" && !canManageBilling}
           isStarting={isStartingPlanChange}
           onConfirm={() => void handleConfirmPlanChange()}
         />
@@ -1246,6 +1281,7 @@ export function OrganizationBillingSection({
             pricingVersion={billingStatus?.pricingVersion}
             organizationId={organizationId}
             canManageCredits={canManageCredits}
+            billingConfigured={billingConfigured}
           />
         </ErrorBoundary>
       ) : null}
@@ -1258,7 +1294,6 @@ export function OrganizationBillingSection({
             currentPlan={currentPlan}
             billingConfigured={billingConfigured}
             canManageBilling={canManageBilling}
-            canUpgradePlan={canUpgradePlan}
             isBillingActionPending={isBillingActionPending}
             pendingPlanChangeTarget={pendingPlanChangeTarget}
             deferredTrialBillingCopy={deferredTrialBillingCopy}
@@ -1289,7 +1324,6 @@ export function OrganizationBillingSection({
 
       {showPlanComparison ? (
         <>
-          <SidebarProConfirmDialog organizationId={organizationId} />
           {checkoutIntent ? (
             <div
               className="flex items-center gap-2 rounded-md border border-border/60 bg-muted/30 px-3 py-2 text-sm text-muted-foreground"
@@ -1326,9 +1360,8 @@ export function OrganizationBillingSection({
               ) : null}
               {!canManageBilling ? (
                 <p className="text-sm text-muted-foreground">
-                  {canUpgradePlan
-                    ? "Admins can upgrade to a higher plan. Downgrades, cancellation, and payment details stay with organization owners."
-                    : "Only organization owners can manage billing changes. Admins can review plan details here."}
+                  Only organization owners can manage billing changes. Admins
+                  can review plan details here.
                 </p>
               ) : null}
             </>
@@ -1435,7 +1468,6 @@ export function OrganizationBillingSection({
                                 entry,
                                 billingConfigured,
                                 canManageBilling,
-                                canUpgradePlan,
                                 isBillingActionPending,
                                 scheduledCancellationDate,
                                 onDowngradePlan: (

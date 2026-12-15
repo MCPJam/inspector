@@ -19,6 +19,13 @@ export function signalSentence(
       return `${c.subjectLabel} failed ${
         c.metric ?? c.affectedSessions
       }× across ${c.affectedSessions} of ${c.sliceTotal} sessions`;
+    case "approval_unanswered":
+      return `"${c.subjectLabel}" needed human approval in ${
+        c.affectedSessions
+      } of ${c.sliceTotal} ${plural(
+        c.sliceTotal,
+        "session",
+      )}, but no approver was present`;
     case "hallucinated_tool":
       // "Agents" is swarm vocabulary; a hosted visitor talked to one
       // assistant, and never called it an agent.

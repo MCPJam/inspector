@@ -48,6 +48,7 @@ export function newSwarmLaunchRequest(args: {
   environmentIds: string[] | null;
   /** The sponsored conversations Confirm showed, or null when it showed none. */
   shownSponsored: number | null;
+  mcpTraffic?: NewSwarmLaunchRequest["mcpTraffic"];
 }): NewSwarmLaunchRequest {
   return {
     projectId: args.projectId,
@@ -68,6 +69,7 @@ export function newSwarmLaunchRequest(args: {
     // Nothing shown is held as zero: no check of the launch as a whole, but
     // each run is still held to the count the server's preview gives it.
     expectedSponsored: args.shownSponsored ?? 0,
+    ...(args.mcpTraffic ? { mcpTraffic: args.mcpTraffic } : {}),
   };
 }
 
@@ -87,8 +89,8 @@ export function newSwarmLaunchKey(
   attempt: number,
   request: NewSwarmLaunchRequest,
 ): string {
-  const { projectId, swarm, goals } = request;
-  const launch = stableStringifyJson({ attempt, projectId, swarm, goals });
+  const { projectId, swarm, goals, mcpTraffic } = request;
+  const launch = stableStringifyJson({ attempt, projectId, swarm, goals, ...(mcpTraffic ? { mcpTraffic } : {}) });
   return `${flowId}:launch:${djb2Hex16(launch)}`;
 }
 

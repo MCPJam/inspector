@@ -72,6 +72,15 @@ describe("harnessFailureEvidenceOf", () => {
     expect(harnessFailureMessageOf(new Error("boom"))).toBe("boom");
     expect(harnessFailureMessageOf("plain")).toBe("plain");
   });
+
+  it("formats the nested message on an OpenCode session error", () => {
+    expect(
+      harnessFailureMessageOf({
+        name: "UnknownError",
+        data: { message: "Unexpected server error. Check server logs for details." },
+      }),
+    ).toBe("Unexpected server error. Check server logs for details.");
+  });
 });
 
 describe("providerCallEvidenceOf", () => {

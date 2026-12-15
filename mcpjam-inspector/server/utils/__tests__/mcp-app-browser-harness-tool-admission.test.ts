@@ -117,9 +117,31 @@ describe("headless App server-tool admission", () => {
         resolveToolVisibility: () => visibility ? [...visibility] : undefined,
       });
       expect(await f.invoke()).toEqual({ result: { content: [] } });
-      expect(f.callTool).toHaveBeenCalledWith("saved", "refresh", { value: 1 });
+      expect(f.callTool).toHaveBeenCalledWith("saved", "refresh", { value: 1 }, expect.any(Function));
     },
   );
+
+  it("passes a live current-view predicate to app actions", async () => {
+    let isCurrentView!: () => boolean;
+    const callTool = vi.fn(async (
+      _serverId: string,
+      _name: string,
+      _args: Record<string, unknown>,
+      currentView?: () => boolean,
+    ) => {
+      if (!currentView) throw new Error("Expected current-view predicate");
+      isCurrentView = currentView;
+      return { content: [] };
+    });
+    const f = await fixture({ callTool });
+
+    await f.invoke();
+    expect(isCurrentView()).toBe(true);
+
+    f.harness["mounted"].set("other", { serverId: "other", title: "Other", actionCount: 0 });
+    f.harness["activeWidgetId"] = "other";
+    expect(isCurrentView()).toBe(false);
+  });
 
   it("checks current metadata on every call", async () => {
     let visibility: Array<"model" | "app"> = ["app"];

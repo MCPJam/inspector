@@ -63,6 +63,13 @@ const swarmGenerateV1 = new Hono();
  */
 const v1GenerateBase = generateBaseSchema.omit({ projectId: true });
 
+/**
+ * Search the product's public docs before drafting. v1 only: the web routes
+ * the app calls keep `generateBaseSchema`, which strips the key, so the app
+ * keeps today's generation. Undocumented until the flag is on for everyone.
+ */
+const searchDocsSchema = z.boolean().optional();
+
 const generatePersonasSchema = v1GenerateBase
   .extend({
     /**
@@ -71,6 +78,7 @@ const generatePersonasSchema = v1GenerateBase
      * under a caller that only knows the single-persona one.
      */
     personaCount: z.number().int().min(1).max(12).optional(),
+    searchDocs: searchDocsSchema,
   })
   .refine(exactlyOneGroundingSource.check, exactlyOneGroundingSource.params);
 
@@ -95,6 +103,7 @@ const generateGoalsSchema = v1GenerateBase
       notes: z.string().optional(),
     }),
     goalCount: z.number().int().min(1).max(5).optional(),
+    searchDocs: searchDocsSchema,
   })
   .refine(exactlyOneGroundingSource.check, exactlyOneGroundingSource.params);
 
@@ -162,6 +171,7 @@ swarmGenerateV1.post("/projects/:projectId/personas/generate", async (c) => {
     ...(body.existingPersonas?.length
       ? { existingPersonas: body.existingPersonas }
       : {}),
+    ...(body.searchDocs !== undefined ? { searchDocs: body.searchDocs } : {}),
     // The CALLER's abort reaches the model call. A generation that outlives
     // the request it was asked for is spend nobody is waiting for.
     signal: c.req.raw.signal,
@@ -210,6 +220,7 @@ async function generateGoals(c: Context): Promise<Response> {
       journeyCount: body.goalCount ?? body.journeyCount,
       persona: body.persona,
       ...(body.description ? { description: body.description } : {}),
+      ...(body.searchDocs !== undefined ? { searchDocs: body.searchDocs } : {}),
       signal: c.req.raw.signal,
       inspectorRequestId: c.var.requestLogContext?.requestId,
     });

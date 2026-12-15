@@ -8,7 +8,7 @@ import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
 
 const {
   billingState,
-  startPlanChange,
+  openUpgradePage,
   toastError,
   toastInfo,
   toastSuccess,
@@ -17,11 +17,8 @@ const {
   billingState: {
     planCatalog: undefined as unknown,
     isLoadingPlanCatalog: false,
-    canManageBilling: true,
-    canUpgradePlan: undefined as boolean | undefined,
-    plan: "free",
   },
-  startPlanChange: vi.fn(),
+  openUpgradePage: vi.fn(),
   toastError: vi.fn(),
   toastInfo: vi.fn(),
   toastSuccess: vi.fn(),
@@ -31,15 +28,12 @@ const {
 vi.mock("@/hooks/useOrganizationBilling", () => ({
   useOrganizationBilling: () => ({
     billingStatus: {
-      plan: billingState.plan,
-      effectivePlan: billingState.plan,
+      plan: "free",
+      effectivePlan: "free",
       organizationName: "Acme Robotics",
-      canManageBilling: billingState.canManageBilling,
-      canUpgradePlan: billingState.canUpgradePlan,
+      canManageBilling: true,
     },
     planCatalog: billingState.planCatalog,
-    startPlanChange,
-    isStartingPlanChange: false,
     isLoadingBilling: false,
     isLoadingPlanCatalog: billingState.isLoadingPlanCatalog,
   }),
@@ -49,6 +43,13 @@ vi.mock("@workos-inc/authkit-react", () => ({
   useAuth: () => ({ user: { id: "user-1" }, isLoading: false }),
 }));
 
+vi.mock("@/components/billing/upgrade/open-upgrade-page", () => ({
+  openUpgradePage,
+}));
+const upgradePageFlag = vi.hoisted(() => ({ enabled: true }));
+vi.mock("@/components/billing/upgrade/upgrade-page-flag", () => ({
+  isUpgradePageEnabled: () => upgradePageFlag.enabled,
+}));
 vi.mock("@/lib/analytics", () => ({ track: trackMock }));
 vi.mock("@/lib/toast", () => ({
   toast: { error: toastError, info: toastInfo, success: toastSuccess },
@@ -81,11 +82,8 @@ function planCatalog(
 beforeEach(() => {
   billingState.planCatalog = undefined;
   billingState.isLoadingPlanCatalog = false;
-  billingState.canManageBilling = true;
-  billingState.canUpgradePlan = undefined;
-  billingState.plan = "free";
-  startPlanChange.mockReset();
-  startPlanChange.mockResolvedValue({ kind: "updated", subscription: {} });
+  openUpgradePage.mockReset();
+  window.sessionStorage.clear();
   toastError.mockReset();
   toastInfo.mockReset();
   toastSuccess.mockReset();
@@ -106,80 +104,6 @@ describe("resolveUpgradeInterval", () => {
 });
 
 describe("useUpgradeCheckout", () => {
-  it.each([
-    ["an admin on a backend with canUpgradePlan", true, true],
-    ["an admin on an older backend", undefined, false],
-  ])(
-    "reports %s apart from the owner-only flag",
-    async (_label, serverCanUpgradePlan, canUpgradePlan) => {
-      billingState.canManageBilling = false;
-      billingState.canUpgradePlan = serverCanUpgradePlan;
-      billingState.planCatalog = planCatalog(["monthly", "annual"]);
-      const { result } = renderHook(() =>
-        useUpgradeCheckout({
-          organizationId: "org-1",
-          origin: "evals",
-          limitKind: "evalIterations",
-        }),
-      );
-
-      expect(result.current.canManageBilling).toBe(false);
-      expect(result.current.canUpgradePlan).toBe(canUpgradePlan);
-
-      await act(async () => {
-        await result.current.start();
-      });
-
-      expect(trackMock).toHaveBeenCalledWith(
-        "plan_limit_upgrade_clicked",
-        expect.objectContaining({
-          can_manage_billing: false,
-          can_upgrade_plan: canUpgradePlan,
-        }),
-      );
-    },
-  );
-
-  it("holds an admin's Pro to Team change until the admin confirms it", async () => {
-    billingState.canManageBilling = false;
-    billingState.canUpgradePlan = true;
-    billingState.plan = "pro";
-    billingState.planCatalog = planCatalog(["monthly"]);
-    const { result } = renderHook(() =>
-      useUpgradeCheckout({
-        organizationId: "org-1",
-        origin: "native_harness",
-        limitKind: "native_harness_turns",
-      }),
-    );
-
-    let outcome: Awaited<ReturnType<typeof result.current.start>>;
-    await act(async () => {
-      outcome = await result.current.start();
-    });
-
-    expect(outcome!).toEqual({ redirected: false, shouldDismiss: false });
-    expect(startPlanChange).not.toHaveBeenCalled();
-    expect(result.current.paidChangeConfirmation).toMatchObject({
-      plan: "team",
-      interval: "monthly",
-      updatesInPlace: true,
-    });
-
-    await act(async () => {
-      outcome = await result.current.start({ confirmPaidPlanChange: true });
-    });
-
-    expect(startPlanChange).toHaveBeenCalledWith(
-      expect.stringContaining("upgrade=return"),
-      "team",
-      "monthly",
-      { confirmPaidPlanChange: true },
-    );
-    expect(outcome!).toEqual({ redirected: false, shouldDismiss: true });
-    expect(result.current.paidChangeConfirmation).toBeNull();
-  });
-
   it("defaults to annual, then switches to monthly when pricing only supports monthly", async () => {
     const view = renderHook(() =>
       useUpgradeCheckout({
@@ -201,12 +125,15 @@ describe("useUpgradeCheckout", () => {
       await view.result.current.start();
     });
 
-    expect(startPlanChange).toHaveBeenCalledWith(
-      expect.stringContaining("upgrade=return"),
-      "team",
-      "monthly",
-      { confirmPaidPlanChange: false },
-    );
+    const href = new URL(openUpgradePage.mock.calls[0][0], "https://app.test");
+    expect(href.pathname).toBe("/upgrade");
+    expect(Object.fromEntries(href.searchParams)).toEqual({
+      plan: "team",
+      interval: "monthly",
+      source: "evals",
+      org: "org-1",
+      return: "/evals?upgrade=return&upgrade_org=org-1&upgrade_from=evals",
+    });
     expect(trackMock).toHaveBeenCalledWith(
       "plan_limit_upgrade_clicked",
       expect.objectContaining({ billing_interval: "monthly" }),
@@ -227,7 +154,7 @@ describe("useUpgradeCheckout", () => {
       await result.current.start();
     });
 
-    expect(startPlanChange).not.toHaveBeenCalled();
+    expect(openUpgradePage).not.toHaveBeenCalled();
     expect(toastError).toHaveBeenCalledWith(
       "Checkout is not available for this plan right now.",
     );
@@ -255,7 +182,7 @@ describe("useUpgradeCheckout", () => {
       await result.current.start();
     });
 
-    expect(startPlanChange).not.toHaveBeenCalled();
+    expect(openUpgradePage).not.toHaveBeenCalled();
     expect(trackMock).toHaveBeenCalledWith(
       "plan_limit_upgrade_failed",
       expect.objectContaining({ error_kind: "no_supported_interval" }),
@@ -286,11 +213,8 @@ describe("useUpgradeCheckout", () => {
     });
 
     // Checkout can only ever be started on the priced interval.
-    expect(startPlanChange).toHaveBeenCalledWith(
-      expect.stringContaining("upgrade=return"),
-      "team",
-      "monthly",
-      { confirmPaidPlanChange: false },
+    expect(openUpgradePage).toHaveBeenCalledWith(
+      expect.stringContaining("interval=monthly"),
     );
   });
 
@@ -313,7 +237,7 @@ describe("useUpgradeCheckout", () => {
     });
 
     expect(outcome!).toEqual({ redirected: false, shouldDismiss: false });
-    expect(startPlanChange).not.toHaveBeenCalled();
+    expect(openUpgradePage).not.toHaveBeenCalled();
   });
 
   it("holds checkout when the catalog resolved without a Team entry", async () => {
@@ -335,91 +259,11 @@ describe("useUpgradeCheckout", () => {
     });
 
     expect(outcome!).toEqual({ redirected: false, shouldDismiss: false });
-    expect(startPlanChange).not.toHaveBeenCalled();
+    expect(openUpgradePage).not.toHaveBeenCalled();
   });
 
-  it("hands checkout to the browser on desktop instead of navigating in place", async () => {
-    // The desktop shell cancels in-app navigation to an external origin, so
-    // `location.assign` would leave the dialog stranded behind a page that
-    // never moves. Open a real browser tab and release the dialog instead.
+  it("opens /upgrade and writes the return ticket for the way back", async () => {
     billingState.planCatalog = planCatalog(["annual"]);
-    startPlanChange.mockResolvedValue({
-      kind: "checkout",
-      checkoutUrl: "https://checkout.stripe.com/c/pay/cs_test_123",
-      subscription: { plan: "team" },
-    });
-    const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
-    (window as { isElectron?: boolean }).isElectron = true;
-
-    try {
-      const { result } = renderHook(() =>
-        useUpgradeCheckout({
-          organizationId: "org-1",
-          origin: "evals",
-          limitKind: "evalIterations",
-        }),
-      );
-
-      let outcome: Awaited<ReturnType<typeof result.current.start>>;
-      await act(async () => {
-        outcome = await result.current.start();
-      });
-
-      expect(openSpy).toHaveBeenCalledWith(
-        "https://checkout.stripe.com/c/pay/cs_test_123",
-        "_blank",
-        "noopener,noreferrer",
-      );
-      // The dialog closes here, unlike the same-tab path where the page is
-      // already on its way out.
-      expect(outcome!).toEqual({ redirected: true, shouldDismiss: true });
-      // The return token is only worth writing for a return that can land in
-      // this session; checkout finishing in another browser can't use it.
-      expect(window.sessionStorage.getItem("mcpjam.upgradeReturnToken")).toBe(
-        null,
-      );
-    } finally {
-      delete (window as { isElectron?: boolean }).isElectron;
-      openSpy.mockRestore();
-    }
-  });
-
-  it("reports an in-place plan update and tells the dialog to close", async () => {
-    billingState.planCatalog = planCatalog(["annual"]);
-    startPlanChange.mockResolvedValue({
-      kind: "updated",
-      subscription: { plan: "team" },
-    });
-    const { result } = renderHook(() =>
-      useUpgradeCheckout({
-        organizationId: "org-1",
-        origin: "evals",
-        limitKind: "evalIterations",
-      }),
-    );
-
-    let outcome: Awaited<ReturnType<typeof result.current.start>>;
-    await act(async () => {
-      outcome = await result.current.start();
-    });
-
-    expect(outcome!).toEqual({ redirected: false, shouldDismiss: true });
-    expect(toastSuccess).toHaveBeenCalledWith("Plan updated to Team.");
-    expect(trackMock).toHaveBeenCalledWith(
-      "plan_limit_upgrade_resolved",
-      expect.objectContaining({
-        result_kind: "updated",
-        resulting_plan: "team",
-      }),
-    );
-  });
-
-  it("reports a scheduled plan change and tells the dialog to close", async () => {
-    billingState.planCatalog = planCatalog(["annual"]);
-    startPlanChange.mockResolvedValue({
-      kind: "scheduled",
-      subscription: { plan: "team" },
-    });
     const { result } = renderHook(() =>
       useUpgradeCheckout({
         organizationId: "org-1",
@@ -433,10 +277,63 @@ describe("useUpgradeCheckout", () => {
       outcome = await result.current.start();
     });
 
-    expect(outcome!).toEqual({ redirected: false, shouldDismiss: true });
-    expect(toastSuccess).toHaveBeenCalledWith(
-      "Plan change scheduled for renewal.",
+    expect(outcome!).toEqual({ redirected: true, shouldDismiss: false });
+    expect(openUpgradePage).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /^\/upgrade\?plan=team&interval=annual&source=credits/,
+      ),
     );
+    expect(
+      window.sessionStorage.getItem("mcpjam.upgradeReturnToken:user-1"),
+    ).not.toBeNull();
+  });
+
+  it("stashes no return token when the upgrade-page flag is off", async () => {
+    billingState.planCatalog = planCatalog(["annual"]);
+    upgradePageFlag.enabled = false;
+    const { result } = renderHook(() =>
+      useUpgradeCheckout({
+        organizationId: "org-1",
+        origin: "credits",
+        limitKind: "credits",
+      }),
+    );
+    await act(async () => {
+      await result.current.start();
+    });
+    expect(openUpgradePage).toHaveBeenCalled();
+    expect(
+      window.sessionStorage.getItem("mcpjam.upgradeReturnToken:user-1"),
+    ).toBeNull();
+    upgradePageFlag.enabled = true;
+  });
+
+  it("stashes no return token in the desktop app, which pays in the system browser", async () => {
+    billingState.planCatalog = planCatalog(["annual"]);
+    const { result } = renderHook(() =>
+      useUpgradeCheckout({
+        organizationId: "org-1",
+        origin: "credits",
+        limitKind: "credits",
+      }),
+    );
+
+    window.isElectron = true;
+    let outcome: Awaited<ReturnType<typeof result.current.start>>;
+    await act(async () => {
+      outcome = await result.current.start();
+    });
+
+    expect(outcome!).toEqual({ redirected: true, shouldDismiss: true });
+    expect(openUpgradePage).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /^\/upgrade\?plan=team&interval=annual&source=credits/,
+      ),
+    );
+    expect(
+      window.sessionStorage.getItem("mcpjam.upgradeReturnToken:user-1"),
+    ).toBeNull();
+    window.isElectron = undefined;
   });
 
   // A plan change lifts a wall the same way a credit purchase does, so a swarm
@@ -467,34 +364,8 @@ describe("useUpgradeCheckout", () => {
       });
     };
 
-    it("become news again once checkout opens", async () => {
+    it("become news again once /upgrade opens", async () => {
       billingState.planCatalog = planCatalog(["annual"]);
-      startPlanChange.mockResolvedValue({
-        kind: "checkout",
-        checkoutUrl: "https://checkout.stripe.com/c/pay/cs_test_123",
-        subscription: { plan: "team" },
-      });
-      announceWaves();
-      const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
-      (window as { isElectron?: boolean }).isElectron = true;
-
-      try {
-        await startUpgrade();
-        expect(useMCPJamLimitDialogStore.getState().staleWaveKeys).toEqual(
-          new Set(["wave:wave-1"]),
-        );
-      } finally {
-        delete (window as { isElectron?: boolean }).isElectron;
-        openSpy.mockRestore();
-      }
-    });
-
-    it("become news again once an in-place plan update lands", async () => {
-      billingState.planCatalog = planCatalog(["annual"]);
-      startPlanChange.mockResolvedValue({
-        kind: "updated",
-        subscription: { plan: "team" },
-      });
       announceWaves();
 
       await startUpgrade();
@@ -504,21 +375,13 @@ describe("useUpgradeCheckout", () => {
       );
     });
 
-    it("stay quiet when the change only takes effect at renewal, or never starts", async () => {
-      billingState.planCatalog = planCatalog(["annual"]);
+    it("stay quiet when checkout never starts", async () => {
+      billingState.planCatalog = planCatalog([]);
       announceWaves();
 
-      startPlanChange.mockResolvedValue({
-        kind: "scheduled",
-        subscription: { plan: "team" },
-      });
       await startUpgrade();
-      expect(useMCPJamLimitDialogStore.getState().staleWaveKeys).toEqual(
-        new Set(),
-      );
 
-      startPlanChange.mockRejectedValue(new Error("Stripe is down"));
-      await startUpgrade();
+      expect(openUpgradePage).not.toHaveBeenCalled();
       expect(useMCPJamLimitDialogStore.getState().staleWaveKeys).toEqual(
         new Set(),
       );
@@ -618,8 +481,23 @@ it.each(["not-self-serve", "wrong-plan", "unpriced"])(
 it("exposes eligible catalog credit allowances for the upgrade benefit", () => {
   const catalog = planCatalog(["monthly"]);
   const credits = { model: "monthly_ledger", perSeat: 7500 };
-  billingState.planCatalog = { ...catalog, plans: { team: { ...catalog.plans.team, includedCredits: credits, topUp: { eligible: true } } } };
-  const { result } = renderHook(() => useUpgradeCheckout({ organizationId: "org", origin: "credits", limitKind: "credits" }));
+  billingState.planCatalog = {
+    ...catalog,
+    plans: {
+      team: {
+        ...catalog.plans.team,
+        includedCredits: credits,
+        topUp: { eligible: true },
+      },
+    },
+  };
+  const { result } = renderHook(() =>
+    useUpgradeCheckout({
+      organizationId: "org",
+      origin: "credits",
+      limitKind: "credits",
+    }),
+  );
   expect(result.current.creditUpgradePlans).toHaveLength(1);
   expect(result.current.creditUpgradePlans[0].includedCredits).toEqual(credits);
 });

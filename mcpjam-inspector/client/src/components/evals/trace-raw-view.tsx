@@ -24,7 +24,7 @@ import {
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
 import type { ResolvedModelRequestPayload } from "@/shared/model-request-payload";
 import type { HarnessBuiltinToolInfo } from "@/hooks/useHarnessBuiltinTools";
-import type { TraceEnvelope, TraceMessage } from "./trace-viewer-adapter";
+import { getHarnessModelRequests, type TraceEnvelope, type TraceMessage } from "./trace-viewer-adapter";
 
 export interface TraceRawRequestPayloadHistory {
   entries: LiveChatTraceRequestPayloadEntry[];
@@ -88,8 +88,10 @@ export function resolveTraceRawPayloadValue(
     latestEntry.messageCount !== undefined &&
     merged.messages === latestEntry.payload.messages;
   const { messages, ...requestConfig } = merged;
+  const runtimeToBrokerRequests = getHarnessModelRequests(trace);
   return {
     ...requestConfig,
+    ...(runtimeToBrokerRequests.length > 0 ? { runtimeToBrokerRequests } : {}),
     ...(messagesDropped ? {} : { messages }),
     ...(entries.some((entry) => entry.truncated) ? { truncated: true } : {}),
     ...(messagesDropped ? { messageCount: latestEntry.messageCount } : {}),
@@ -186,8 +188,7 @@ export function TraceRawView({
               <code className="font-mono text-foreground">{t.name}</code>
               {t.description ? (
                 <span className="text-muted-foreground">
-                  {" "}
-                  — {t.description}
+                  : {t.description}
                 </span>
               ) : null}
             </li>

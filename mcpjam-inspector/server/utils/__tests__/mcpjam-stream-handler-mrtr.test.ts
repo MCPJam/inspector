@@ -368,6 +368,98 @@ describe("mcpjam-stream-handler — hosted MRTR (§12.5)", () => {
     expect(finalText).toBe(true);
   });
 
+  describe("the span of the run a resume drives (KES-1101)", () => {
+    const toolResult = {
+      kind: "complete" as const,
+      toolResultMessage: {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: "call-1",
+            toolName: "do_thing",
+            output: { type: "json", value: { ok: true } },
+          },
+        ],
+      } as any,
+    };
+    const pausedHistory = [
+      { role: "user", content: "do it" },
+      {
+        role: "assistant",
+        content: [
+          { type: "tool-call", toolCallId: "call-1", toolName: "do_thing", input: { x: 1 } },
+        ],
+      },
+    ];
+    async function runResume(resolve: MrtrEngineResume["resolve"]) {
+      const onConversationComplete = vi.fn();
+      await handleMCPJamFreeChatModel({
+        messages: pausedHistory as any,
+        modelId: "openai/gpt-5-mini",
+        systemPrompt: "sys",
+        tools: { do_thing: { _serverId: "srv", execute: vi.fn() } } as any,
+        mcpClientManager: managerStub(),
+        chatSessionId: "cs_1",
+        toolTraceContext: { chatSessionId: "cs_1", scheme: "turn" },
+        mrtrResume: { toolCallId: "call-1", resolve },
+        onConversationComplete,
+      } as any);
+      await lastExecution;
+      const run = onConversationComplete.mock.calls[0]![1];
+      return (run.spans as any[]).filter((s) => s.id === "backend-tool-call-1");
+    }
+
+    it("a question round gets a span with the first run's traceparent", async () => {
+      const first = "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01";
+      // Read before the engine reads its clock, so the wait is at least 5s.
+      const pausedAt = Date.now() - 5_000;
+      const spans = await runResume(async (_emit, run) => {
+        run?.paused?.({
+          reason: "question",
+          pausedAt,
+          traceparent: first,
+        });
+        return toolResult;
+      });
+      expect(spans).toHaveLength(1);
+      expect(spans[0]).toMatchObject({
+        category: "tool",
+        toolCallId: "call-1",
+        toolName: "do_thing",
+        status: "ok",
+        traceparent: first,
+        pause: { reason: "question", resumed: true, waitMs: expect.any(Number) },
+      });
+      expect(spans[0].pause.waitMs).toBeGreaterThanOrEqual(5_000);
+    });
+
+    it("the repeat after a sign-in runs through the trace wrapper with its own traceparent", async () => {
+      let sent: unknown;
+      const spans = await runResume(async (_emit, run) => {
+        run?.paused?.({ reason: "sign_in", pausedAt: Date.now() - 1_000 });
+        const tools = run!.traceTools!({
+          do_thing: {
+            _serverId: "srv",
+            execute: async (_input: unknown, options: unknown) => {
+              sent = options;
+              return { content: [] };
+            },
+          },
+        } as any);
+        await tools.do_thing!.execute!({ x: 1 }, { toolCallId: "call-1", messages: [] });
+        return toolResult;
+      });
+      expect(spans).toHaveLength(1);
+      const { traceparent } = toolCallMetadataOf(sent) as { traceparent: string };
+      expect(spans[0]).toMatchObject({
+        traceparent,
+        pause: { reason: "sign_in", resumed: true, waitMs: expect.any(Number) },
+      });
+      expect(spans[0].pause).not.toHaveProperty("paused");
+    });
+  });
+
   it("re-suspends on resume (next round) WITHOUT calling the model", async () => {
     const resolve = vi.fn(async () => ({ kind: "suspended" as const, round: 2 }));
     const onConversationComplete = vi.fn();

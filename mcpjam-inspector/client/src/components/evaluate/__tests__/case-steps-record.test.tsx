@@ -342,6 +342,7 @@ describe("Record in the steps editor", () => {
       inputAnswers: proposal.case.inputAnswers,
       toolApprovals: proposal.case.toolApprovals,
     });
+    expect(state.update.mock.lastCall![0]).not.toHaveProperty("source");
     expect(state.create).not.toHaveBeenCalled();
     expect(props.navigation.toTestEdit).toHaveBeenCalledWith("suite-1", "case-1", { replace: true });
   });

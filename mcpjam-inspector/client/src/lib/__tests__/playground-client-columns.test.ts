@@ -371,3 +371,25 @@ describe("each column reads the catalog through its own harness", () => {
     }
   });
 });
+
+describe("a Claude web pane", () => {
+  const claudeWeb: HostDetail = {
+    hostId: "claude-web",
+    name: "Claude web",
+    config: { ...config, hostStyle: "web-claude", harness: "claude-web", modelId: "claude-web/default" } as HostDetail["config"],
+  };
+
+  it("resolves its saved claude.ai model when the catalog has none, as behind another lead", () => {
+    const result = resolve(claudeWeb, [hosted]);
+    expect(result.status).toBe("ready");
+    if (result.status !== "ready") throw new Error("Expected a ready client");
+    expect(result.column.model.id).toBe("claude-web/default");
+    expect(result.column.modelRows.map((row) => row.id)).toEqual([
+      "claude-web/fable-5.2",
+      "claude-web/opus-5.5",
+      "claude-web/sonnet-5.5",
+      "claude-web/haiku-5.5",
+      "claude-web/default",
+    ]);
+  });
+});

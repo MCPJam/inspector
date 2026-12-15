@@ -10,8 +10,13 @@ const STATUS_COLORS = {
   supported: "--success",
   partial: "--warning",
   unsupported: "--destructive",
-  unknown: "--muted-foreground",
+  beta: "--info",
+  untested: "--muted-foreground",
 };
+
+// Lucide's `flag`, the icon the page marks these clients with, on its 24px grid.
+const FLAG_PATH =
+  "M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528";
 
 export function shareTextLines(
   value: string, measure: (line: string) => number, width: number, { identifier = false } = {},
@@ -139,6 +144,17 @@ export async function prepareShareCanvas(
     const h = asset.naturalHeight * scale;
     ctx.drawImage(asset, x + (width - w) / 2, y + (height - h) / 2, w, h);
   }
+  function flag(x: number, y: number, size: number) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(size / 24, size / 24);
+    ctx.strokeStyle = color("--info");
+    ctx.lineWidth = 2.5;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.stroke(new Path2D(FLAG_PATH));
+    ctx.restore();
+  }
   function divider(y: number) {
     rect(CARD_INSET, y, CARD_RIGHT - CARD_INSET, 1, 0, "--border");
   }
@@ -158,6 +174,6 @@ export async function prepareShareCanvas(
   divider(549);
   image("/mcp_jam_dark.png", CARD_RIGHT - 147, 564, 147, 32);
 
-  return { ctx, text, fit, fitSize, rect, statusPill, divider, clientImage: (client: HostComparisonSubject, x: number, y: number, size: number) =>
+  return { ctx, text, fit, fitSize, rect, statusPill, flag, divider, clientImage: (client: HostComparisonSubject, x: number, y: number, size: number) =>
     image(clientLogo(client), x, y, size, size) };
 }

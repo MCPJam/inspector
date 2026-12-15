@@ -40,13 +40,13 @@ A secret from an LLM provider (OpenAI, Anthropic, Google, xAI, Groq, Mistral, ..
 
 **When it's used:** Every Playground chat against a provider model that isn't MCPJam's free hosted model.
 
-**Errors:** "Invalid API key for OpenAI / Anthropic / ..." → wrong, expired, or for a different project. ("MCPJam model limit reached" is a [different problem](/troubleshooting/common-errors#mcpjam-model-limit-reached).)
+**Errors:** "Invalid API key for OpenAI / Anthropic / ..." → wrong, expired, or for a different project. ("MCPJam model limit reached" is a [different problem](/troubleshooting/common-errors#mcpjam-model-limit-reached-warning).)
 
 You don't need one to run inspector probes (Tools, Resources, Prompts, OAuth Debugger, conformance); those only talk to MCP servers.
 
 ## Playground BYOK (not an MCPJam key)
 
-A per-server bearer token for an HTTP MCP server that requires `Authorization: Bearer ...`. MCPJam forwards it to that one server only; it never authenticates you to MCPJam.
+A per-server bearer token for an HTTP MCP server that requires `Authorization: Bearer ...`. MCPJam forwards it to that one server only; it never authenticates you to MCPJam. (For Playground chat model keys—also called BYOK in credit-refusal docs—see **LLM provider keys** under **Settings → LLM Providers** above.)
 
 **Where it lives:** **Servers card → Headers field**, or `config.json` under `mcpServers.<name>.headers.Authorization` (e.g. `"Authorization": "Bearer ${MY_SERVER_TOKEN}"`).
 
@@ -67,8 +67,8 @@ This was a project-scoped token for `@mcpjam/sdk` / CLI traffic to MCPJam, read 
 | Key | Format | Issued by | Use it for |
 | --- | --- | --- | --- |
 | **MCPJam API key** | `sk_…` | [Settings → API Keys](https://app.mcpjam.com/settings/api-keys) | The [MCPJam API](/reference/public-api) (`/api/v1/*`) |
-| LLM provider key | provider-specific | the LLM provider | Playground chat; *third-party* |
-| Playground BYOK | server-specific | your MCP server | Authenticating to one MCP server; *third-party* |
+| LLM provider key (LLM BYOK) | provider-specific | the LLM provider | Playground chat via **Settings → LLM Providers**; *third-party* |
+| Playground BYOK (MCP bearer token) | server-specific | your MCP server | Authenticating to one MCP server; *third-party* |
 | Project API Key | `mcpjam_…` | None (no longer issued) | **Retired**; no longer works |
 
 ## Eval authentication

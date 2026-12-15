@@ -352,6 +352,10 @@ vi.mock("sonner", () => ({
 }));
 
 vi.mock("@/lib/analytics", () => ({ track: trackMock }));
+const openUpgradePageMock = vi.hoisted(() => vi.fn());
+vi.mock("@/components/billing/upgrade/open-upgrade-page", () => ({
+  openUpgradePage: openUpgradePageMock,
+}));
 vi.mock("@/lib/support-navigation", () => ({
   navigateToSupport: navigateToSupportMock,
 }));
@@ -399,38 +403,28 @@ vi.mock("../organization/OrganizationMemberRow", () => ({
   OrganizationMemberRow: () => <div data-testid="organization-member-row" />,
 }));
 
-/** The Plans admin tests sign in as an admin, not the default owner. */
-function signInAsAdmin() {
-  mockUseOrganizationQueries.mockReturnValue({
-    sortedOrganizations: [
+function memberLimitPremiumness(upgradePlan: string) {
+  return {
+    plan: "free",
+    enforcementState: "active",
+    effectivePlan: "free",
+    billingInterval: null,
+    source: "free",
+    decisionRequired: false,
+    gates: [
       {
-        _id: "org-1",
-        name: "Org One",
-        createdBy: "user_1",
-        createdAt: 1,
-        updatedAt: 1,
-        myRole: "admin",
+        gateKey: "maxMembers",
+        kind: "limit",
+        scope: "organization",
+        canAccess: false,
+        shouldShowUpsell: true,
+        upgradePlan,
+        reason: "limit_reached",
+        currentValue: 1,
+        allowedValue: 1,
       },
     ],
-    isLoading: false,
-  });
-  mockUseOrganizationMembers.mockReturnValue({
-    activeMembers: [
-      {
-        _id: "member-admin",
-        organizationId: "org-1",
-        userId: "user-admin",
-        email: "owner@example.com",
-        role: "admin",
-        isOwner: false,
-        addedBy: "user-owner",
-        addedAt: 1,
-        user: { name: "Admin", email: "owner@example.com", imageUrl: "" },
-      },
-    ],
-    pendingMembers: [],
-    isLoading: false,
-  });
+  };
 }
 
 describe("OrganizationsTab billing", () => {
@@ -479,6 +473,21 @@ describe("OrganizationsTab billing", () => {
       pendingMembers: [],
       isLoading: false,
     });
+  });
+
+  it("omits credit purchases when the organization has no payment service", () => {
+    mockUseOrganizationBilling.mockReturnValue(
+      createBillingHookState({
+        billingStatus: billingStatusFixture({
+          billingConfigured: false,
+          canManageBilling: false,
+        }),
+      }),
+    );
+    render(<OrganizationsTab organizationId="org-1" section="billing" />);
+    expect(screen.getByText("Organization usage")).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Auto-reload" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Buy Credits" })).toBeNull();
   });
 
   it.each(["plans", "billing"] as const)(
@@ -737,15 +746,11 @@ describe("OrganizationsTab billing", () => {
   );
 
   it("withdraws an open plan confirmation when a staff plan arrives", async () => {
+    // A per-seat org still confirms on Plans, so the dialog can be open.
     const startPlanChange = vi.fn();
-    const freeOrg = {
-      catalogPlanId: "free",
-      priceModel: "free" as const,
-    };
     mockUseOrganizationBilling.mockReturnValue(
       createBillingHookState({
-        billingStatus: billingStatusFixture(freeOrg),
-        planCatalog: createV2PlanCatalog(),
+        billingStatus: billingStatusFixture(),
         startPlanChange,
       }),
     );
@@ -761,14 +766,10 @@ describe("OrganizationsTab billing", () => {
     mockUseOrganizationBilling.mockReturnValue(
       createBillingHookState({
         billingStatus: billingStatusFixture({
-          ...freeOrg,
           effectivePlan: "team",
           source: "subscription",
-          catalogPlanId: "team",
-          priceModel: "flat",
           staffPlan: { expiresAt: null },
         }),
-        planCatalog: createV2PlanCatalog(),
         startPlanChange,
       }),
     );
@@ -805,6 +806,14 @@ describe("OrganizationsTab billing", () => {
         scope.queryByRole("button", { name: "Contact us" }),
       ).not.toBeInTheDocument();
     }
+
+    const enterpriseContact = within(getPlanColumn("Enterprise")).getByRole(
+      "button",
+      { name: "Contact us" },
+    );
+    expect(enterpriseContact).toHaveClass("bg-primary");
+    fireEvent.click(enterpriseContact);
+    expect(navigateToSupportMock).toHaveBeenCalledOnce();
   });
 
   it("still offers the Free downgrade to a paid org instead of routing the cancellation to support", () => {
@@ -831,6 +840,29 @@ describe("OrganizationsTab billing", () => {
     expect(
       freeColumn.queryByRole("button", { name: "Contact us" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("sends Enterprise owners to Contact us from the Free plan column", () => {
+    mockUseOrganizationBilling.mockReturnValue(
+      createBillingHookState({
+        billingStatus: billingStatusFixture({
+          plan: "enterprise",
+          effectivePlan: "enterprise",
+          catalogPlanId: "enterprise",
+          priceModel: "contact",
+        }),
+        planCatalog: createV2PlanCatalog(),
+      }),
+    );
+
+    render(<OrganizationsTab organizationId="org-1" section="plans" />);
+
+    const freeColumn = within(getPlanColumn("Free"));
+    expect(
+      freeColumn.queryByRole("button", { name: "Downgrade" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(freeColumn.getByRole("button", { name: "Contact us" }));
+    expect(navigateToSupportMock).toHaveBeenCalledOnce();
   });
 
   it("offers the cadence change rather than calling the other cadence current", () => {
@@ -864,205 +896,6 @@ describe("OrganizationsTab billing", () => {
     expect(
       within(getPlanColumn("Pro")).getByRole("button", { name: "Change plan" }),
     ).toBeEnabled();
-  });
-
-  it("lets an admin upgrade from Free", () => {
-    signInAsAdmin();
-    mockUseOrganizationBilling.mockReturnValue(
-      createBillingHookState({
-        billingStatus: billingStatusFixture({
-          catalogPlanId: "free",
-          priceModel: "free",
-          canManageBilling: false,
-          canUpgradePlan: true,
-          isOwner: false,
-        }),
-        planCatalog: createV2PlanCatalog(),
-      }),
-    );
-
-    render(<OrganizationsTab organizationId="org-1" section="plans" />);
-
-    for (const column of ["Pro", "Team"]) {
-      expect(
-        within(getPlanColumn(column)).getByRole("button", { name: "Upgrade" }),
-      ).toBeEnabled();
-    }
-  });
-
-  it("lets an admin move up a tier but not down or across cadences", () => {
-    signInAsAdmin();
-    mockUseOrganizationBilling.mockReturnValue(
-      createBillingHookState({
-        billingStatus: billingStatusFixture({
-          plan: "pro",
-          effectivePlan: "pro",
-          catalogPlanId: "pro",
-          priceModel: "flat",
-          billingInterval: "monthly",
-          hasCustomer: true,
-          canManageBilling: false,
-          canUpgradePlan: true,
-          isOwner: false,
-        }),
-        planCatalog: createV2PlanCatalog(),
-      }),
-    );
-
-    render(<OrganizationsTab organizationId="org-1" section="plans" />);
-
-    expect(
-      within(getPlanColumn("Team")).getByRole("button", { name: "Upgrade" }),
-    ).toBeEnabled();
-    expect(
-      within(getPlanColumn("Free")).getByRole("button", { name: "Downgrade" }),
-    ).toBeDisabled();
-
-    fireEvent.click(screen.getAllByRole("radio", { name: /^Annual/ })[0]);
-
-    expect(
-      within(getPlanColumn("Pro")).getByRole("button", { name: "Change plan" }),
-    ).toBeDisabled();
-  });
-
-  it("does not let an admin switch an annual upgrade to monthly", () => {
-    signInAsAdmin();
-    mockUseOrganizationBilling.mockReturnValue(
-      createBillingHookState({
-        billingStatus: billingStatusFixture({
-          plan: "pro",
-          effectivePlan: "pro",
-          catalogPlanId: "pro",
-          priceModel: "flat",
-          billingInterval: "annual",
-          hasCustomer: true,
-          canManageBilling: false,
-          canUpgradePlan: true,
-          isOwner: false,
-        }),
-        planCatalog: createV2PlanCatalog(),
-      }),
-    );
-
-    render(<OrganizationsTab organizationId="org-1" section="plans" />);
-
-    fireEvent.click(
-      within(getPlanColumn("Team")).getByRole("button", { name: "Upgrade" }),
-    );
-
-    expect(screen.getByTestId("plan-confirm-interval-annual")).toBeEnabled();
-    expect(
-      screen.queryByTestId("plan-confirm-interval-monthly"),
-    ).not.toBeInTheDocument();
-    expect(screen.getByTestId("plan-confirm-cta")).toBeEnabled();
-  });
-
-  it("tells an admin that confirming on Plans upgrades in place", async () => {
-    signInAsAdmin();
-    const startPlanChange = vi
-      .fn()
-      .mockResolvedValue({ kind: "updated", subscription: { plan: "team" } });
-    mockUseOrganizationBilling.mockReturnValue(
-      createBillingHookState({
-        billingStatus: billingStatusFixture({
-          plan: "pro",
-          effectivePlan: "pro",
-          catalogPlanId: "pro",
-          priceModel: "flat",
-          billingInterval: "monthly",
-          hasCustomer: true,
-          canManageBilling: false,
-          canUpgradePlan: true,
-          isOwner: false,
-        }),
-        planCatalog: createV2PlanCatalog(),
-        startPlanChange,
-      }),
-    );
-
-    render(<OrganizationsTab organizationId="org-1" section="plans" />);
-
-    fireEvent.click(
-      within(getPlanColumn("Team")).getByRole("button", { name: "Upgrade" }),
-    );
-
-    const dialog = screen.getByRole("dialog", { name: "Confirm your plan" });
-    expect(dialog).toHaveTextContent(
-      "Confirming upgrades the plan now, with no further step.",
-    );
-    expect(dialog).not.toHaveTextContent("Payment is completed on Stripe");
-    expect(dialog).toHaveTextContent(
-      "The prorated difference is added to your next invoice.",
-    );
-
-    // Stripe adds the monthly-to-annual proration to the next invoice too.
-    fireEvent.click(screen.getByTestId("plan-confirm-interval-annual"));
-    expect(dialog).toHaveTextContent(
-      "The prorated difference is added to your next invoice.",
-    );
-    expect(dialog).not.toHaveTextContent("billed today");
-    fireEvent.click(screen.getByTestId("plan-confirm-interval-monthly"));
-
-    fireEvent.click(screen.getByTestId("plan-confirm-cta"));
-
-    await waitFor(() =>
-      expect(startPlanChange).toHaveBeenCalledWith(
-        expect.stringContaining("/organizations/org-1/billing"),
-        "team",
-        "monthly",
-        { confirmPaidPlanChange: true },
-      ),
-    );
-    expect(toast.success).toHaveBeenCalledWith("Plan updated to Team.");
-  });
-
-  it("keeps an admin off checkout against a backend without canUpgradePlan", () => {
-    signInAsAdmin();
-    mockUseOrganizationBilling.mockReturnValue(
-      createBillingHookState({
-        billingStatus: billingStatusFixture({
-          catalogPlanId: "free",
-          priceModel: "free",
-          canManageBilling: false,
-          isOwner: false,
-        }),
-        planCatalog: createV2PlanCatalog(),
-      }),
-    );
-
-    render(<OrganizationsTab organizationId="org-1" section="plans" />);
-
-    expect(
-      within(getPlanColumn("Team")).getByRole("button", { name: "Upgrade" }),
-    ).toBeDisabled();
-  });
-
-  it("tells an admin without checkout permission to ask an owner", async () => {
-    signInAsAdmin();
-    const startPlanChange = vi.fn();
-    mockUseOrganizationBilling.mockReturnValue(
-      createBillingHookState({
-        billingStatus: billingStatusFixture({
-          catalogPlanId: "free",
-          priceModel: "free",
-          canManageBilling: false,
-          isOwner: false,
-        }),
-        planCatalog: createV2PlanCatalog(),
-        startPlanChange,
-      }),
-    );
-    const consumed = vi.fn();
-    renderAutoCheckoutTab({ onCheckoutIntentConsumed: consumed });
-
-    await waitFor(() => expect(consumed).toHaveBeenCalled());
-    expect(toast.error).toHaveBeenCalledWith(
-      errorToastMessage(
-        "You don't have permission to start checkout for this organization. Ask an owner.",
-      ),
-      { duration: 8000 },
-    );
-    expect(startPlanChange).not.toHaveBeenCalled();
   });
 
   it("does not call a cadence the bundle does not sell the current plan", () => {
@@ -1135,7 +968,7 @@ describe("OrganizationsTab billing", () => {
     ).toBeDisabled();
   });
 
-  it("renders Pro only from a v2 catalog and checks out the selected annual plan", async () => {
+  it("renders Pro only from a v2 catalog and opens /upgrade on annual", async () => {
     const { openSpy } = mockReservedBillingTab();
     const legacy = createPlanCatalog();
     const pro = {
@@ -1224,26 +1057,11 @@ describe("OrganizationsTab billing", () => {
     expect(screen.getByText("3,000").closest("td")).toHaveTextContent(
       "3,000/ mo",
     );
+    openUpgradePageMock.mockClear();
     fireEvent.click(column.getByRole("button", { name: "Upgrade" }));
-    // Upgrade opens the confirmation step; nothing reaches Stripe until it is
-    // confirmed.
-    const confirm = await screen.findByTestId("plan-confirm-cta");
     expect(startPlanChange).not.toHaveBeenCalled();
-    fireEvent.click(confirm);
-    await waitFor(() =>
-      expect(startPlanChange).toHaveBeenCalledWith(
-        expect.any(String),
-        "pro",
-        "annual",
-        { confirmPaidPlanChange: true },
-      ),
-    );
-    expect(trackMock).toHaveBeenCalledWith(
-      "billing_flow_started",
-      expect.objectContaining({
-        flow: "plan_change",
-        source: "plans_page",
-      }),
+    expect(openUpgradePageMock).toHaveBeenCalledWith(
+      expect.stringContaining("/upgrade?plan=pro&interval=annual"),
     );
     openSpy.mockRestore();
   });
@@ -2892,6 +2710,57 @@ describe("OrganizationsTab billing", () => {
     expect(screen.getByRole("button", { name: "Invite" })).toBeDisabled();
   });
 
+  it.each([
+    ["pro", "/upgrade?plan=pro"],
+    ["team", "/upgrade?plan=team"],
+  ])("sends the member-limit %s upsell to /upgrade", (plan, href) => {
+    openUpgradePageMock.mockClear();
+    mockUseOrganizationBilling.mockReturnValue(
+      createBillingHookState({
+        billingStatus: billingStatusFixture({
+          plan: "free",
+          effectivePlan: "free",
+          canManageBilling: true,
+        }),
+        organizationPremiumness: memberLimitPremiumness(plan),
+      }),
+    );
+    render(<OrganizationsTab organizationId="org-1" section="members" />);
+    fireEvent.change(screen.getByPlaceholderText("Email address"), {
+      target: { value: "new-user@example.com" },
+    });
+    fireEvent.click(
+      within(screen.getByTestId("member-limit-upsell")).getByRole("button"),
+    );
+    expect(openUpgradePageMock).toHaveBeenCalledWith(
+      expect.stringContaining(href),
+    );
+  });
+
+  it("sends an Enterprise member-limit upsell to Billing", () => {
+    openUpgradePageMock.mockClear();
+    mockUseOrganizationBilling.mockReturnValue(
+      createBillingHookState({
+        billingStatus: billingStatusFixture({
+          plan: "team",
+          effectivePlan: "team",
+          canManageBilling: true,
+        }),
+        organizationPremiumness: memberLimitPremiumness("enterprise"),
+      }),
+    );
+    render(<OrganizationsTab organizationId="org-1" section="members" />);
+    fireEvent.change(screen.getByPlaceholderText("Email address"), {
+      target: { value: "new-user@example.com" },
+    });
+    fireEvent.click(
+      within(screen.getByTestId("member-limit-upsell")).getByRole("button", {
+        name: "Upgrade to Enterprise",
+      }),
+    );
+    expect(openUpgradePageMock).not.toHaveBeenCalled();
+  });
+
   it("shows inline owner-directed copy when member invites are denied for non-owners", () => {
     mockUseOrganizationMembers.mockReturnValue({
       activeMembers: [
@@ -3586,59 +3455,47 @@ describe("OrganizationsTab billing", () => {
     expect(toasted).not.toContain("billing_plan_change_requires_support");
   });
 
-  it("opens the plan confirmation for a billing deep link instead of checking out", async () => {
-    const startPlanChange = vi.fn().mockResolvedValue({
-      kind: "checkout",
-      checkoutUrl: "https://stripe.test/checkout",
-    });
-    mockUseOrganizationBilling.mockReturnValue(
-      createBillingHookState({
-        billingStatus: billingStatusFixture(),
-        startPlanChange,
-      }),
-    );
-
-    const { openSpy, reservedTab } = mockReservedBillingTab();
-    const navigateBillingInSameTab = vi.fn();
-    const onCheckoutIntentConsumed = vi.fn();
-
-    renderAutoCheckoutTab({
-      onCheckoutIntentConsumed,
-      navigateBillingInSameTab,
-    });
-
-    const dialog = await screen.findByRole("dialog", {
-      name: "Confirm your plan",
-    });
-    expect(within(dialog).getByText("Team")).toBeInTheDocument();
-    expect(within(dialog).getByRole("radio", { name: /Annual/ })).toBeChecked();
-    await waitFor(() => {
-      expect(onCheckoutIntentConsumed).toHaveBeenCalled();
-    });
-    expect(startPlanChange).not.toHaveBeenCalled();
-    expect(navigateBillingInSameTab).not.toHaveBeenCalled();
-    expect(openSpy).not.toHaveBeenCalled();
-    await waitFor(() => {
-      expect(
-        screen.queryByTestId("billing-deep-link-redirect"),
-      ).not.toBeInTheDocument();
-    });
-
-    fireEvent.click(within(dialog).getByTestId("plan-confirm-cta"));
-    await waitFor(() => {
-      expect(startPlanChange).toHaveBeenCalledWith(
-        expect.stringContaining("/organizations/org-1/billing"),
-        "team",
-        "annual",
-        { confirmPaidPlanChange: true },
+  describe("with the upgrade-page flag off", () => {
+    beforeEach(() => {
+      openUpgradePageMock.mockClear();
+      mockUseFeatureFlagEnabled.mockImplementation(
+        (key: unknown) => key !== "upgrade-page-enabled",
       );
     });
-    expect(openSpy).toHaveBeenCalledWith("", "_blank");
-    expect(reservedTab.location.href).toBe("https://stripe.test/checkout");
-    openSpy.mockRestore();
+
+    it("confirms a billing deep link here, as before /upgrade", async () => {
+      mockUseOrganizationBilling.mockReturnValue(
+        createBillingHookState({ billingStatus: billingStatusFixture() }),
+      );
+      renderAutoCheckoutTab({ onCheckoutIntentConsumed: vi.fn() });
+      const dialog = await screen.findByRole("dialog", {
+        name: "Confirm your plan",
+      });
+      expect(within(dialog).getByText("Team")).toBeInTheDocument();
+      expect(openUpgradePageMock).not.toHaveBeenCalled();
+    });
+
+    it("confirms a plan column's upgrade here", async () => {
+      mockUseOrganizationBilling.mockReturnValue(
+        createBillingHookState({
+          billingStatus: billingStatusFixture({
+            catalogPlanId: "free",
+            priceModel: "free" as const,
+          }),
+          planCatalog: createV2PlanCatalog(),
+        }),
+      );
+      render(<OrganizationsTab organizationId="org-1" section="plans" />);
+      fireEvent.click(
+        within(getPlanColumn("Team")).getByRole("button", { name: "Upgrade" }),
+      );
+      await screen.findByRole("dialog", { name: "Confirm your plan" });
+      expect(openUpgradePageMock).not.toHaveBeenCalled();
+    });
   });
 
-  it("does not start checkout when the deep-link confirmation is dismissed", async () => {
+  it("sends a billing deep link to /upgrade instead of checking out", async () => {
+    openUpgradePageMock.mockClear();
     const startPlanChange = vi.fn();
     mockUseOrganizationBilling.mockReturnValue(
       createBillingHookState({
@@ -3646,27 +3503,28 @@ describe("OrganizationsTab billing", () => {
         startPlanChange,
       }),
     );
+    const onCheckoutIntentConsumed = vi.fn();
 
-    renderAutoCheckoutTab();
+    renderAutoCheckoutTab({ onCheckoutIntentConsumed });
 
-    const dialog = await screen.findByRole("dialog", {
-      name: "Confirm your plan",
-    });
-    fireEvent.keyDown(dialog, { key: "Escape" });
     await waitFor(() => {
-      expect(
-        screen.queryByRole("dialog", { name: "Confirm your plan" }),
-      ).not.toBeInTheDocument();
+      expect(openUpgradePageMock).toHaveBeenCalledWith(
+        "/upgrade?plan=team&interval=annual&source=pricing_page&org=org-1&return=%2Forganizations%2Forg-1%2Fbilling",
+      );
     });
+    expect(onCheckoutIntentConsumed).toHaveBeenCalled();
     expect(startPlanChange).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("dialog", { name: "Confirm your plan" }),
+    ).not.toBeInTheDocument();
   });
 
-  it("opens the plan confirmation only once for the same deep-link intent key", async () => {
+  it("opens /upgrade only once for the same deep-link intent key", async () => {
+    openUpgradePageMock.mockClear();
     const hookState = createBillingHookState({
       billingStatus: billingStatusFixture(),
     });
     mockUseOrganizationBilling.mockImplementation(() => hookState);
-
     const checkoutIntent = {
       organizationId: "org-1",
       plan: "team" as const,
@@ -3680,16 +3538,7 @@ describe("OrganizationsTab billing", () => {
         checkoutIntent={checkoutIntent}
       />,
     );
-
-    const dialog = await screen.findByRole("dialog", {
-      name: "Confirm your plan",
-    });
-    fireEvent.keyDown(dialog, { key: "Escape" });
-    await waitFor(() => {
-      expect(
-        screen.queryByRole("dialog", { name: "Confirm your plan" }),
-      ).not.toBeInTheDocument();
-    });
+    await waitFor(() => expect(openUpgradePageMock).toHaveBeenCalledTimes(1));
 
     view.rerender(
       <OrganizationsTab
@@ -3699,12 +3548,11 @@ describe("OrganizationsTab billing", () => {
       />,
     );
 
-    expect(
-      screen.queryByRole("dialog", { name: "Confirm your plan" }),
-    ).not.toBeInTheDocument();
+    expect(openUpgradePageMock).toHaveBeenCalledTimes(1);
   });
 
-  it("opens the plan confirmation for solo deep links during an active solo trial", async () => {
+  it("sends solo deep links to /upgrade during an active solo trial, keeping the interval", async () => {
+    openUpgradePageMock.mockClear();
     const startPlanChange = vi.fn();
     mockUseOrganizationBilling.mockReturnValue(
       createBillingHookState({
@@ -3721,42 +3569,6 @@ describe("OrganizationsTab billing", () => {
       }),
     );
 
-    const onCheckoutIntentConsumed = vi.fn();
-
-    renderAutoCheckoutTab({
-      checkoutIntent: {
-        organizationId: "org-1",
-        plan: "team",
-        interval: "annual",
-      },
-      onCheckoutIntentConsumed,
-    });
-
-    await screen.findByRole("dialog", { name: "Confirm your plan" });
-    await waitFor(() => {
-      expect(onCheckoutIntentConsumed).toHaveBeenCalled();
-    });
-    expect(startPlanChange).not.toHaveBeenCalled();
-    expect(
-      screen.queryByText("You’re already on this plan"),
-    ).not.toBeInTheDocument();
-  });
-
-  it("opens the plan confirmation with the deep-linked monthly interval", async () => {
-    mockUseOrganizationBilling.mockReturnValue(
-      createBillingHookState({
-        billingStatus: billingStatusFixture({
-          plan: "free",
-          effectivePlan: "team",
-          source: "trial",
-          trialStatus: "active",
-          trialPlan: "team",
-          trialEndsAt: Date.parse("2026-04-08T00:00:00.000Z"),
-          trialDaysRemaining: 7,
-        }),
-      }),
-    );
-
     renderAutoCheckoutTab({
       checkoutIntent: {
         organizationId: "org-1",
@@ -3765,12 +3577,12 @@ describe("OrganizationsTab billing", () => {
       },
     });
 
-    const dialog = await screen.findByRole("dialog", {
-      name: "Confirm your plan",
+    await waitFor(() => {
+      expect(openUpgradePageMock).toHaveBeenCalledWith(
+        expect.stringContaining("/upgrade?plan=team&interval=monthly&"),
+      );
     });
-    expect(
-      within(dialog).getByRole("radio", { name: /Monthly/ }),
-    ).toBeChecked();
+    expect(startPlanChange).not.toHaveBeenCalled();
   });
 
   it("consumes billing deep-link checkout intent when billing is unavailable", async () => {

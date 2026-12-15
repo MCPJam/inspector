@@ -15,6 +15,7 @@ export async function enhancedTaskCall(args: {
   message: NativeMessage;
   signal: AbortSignal;
   tasks: ToolTaskSeamOptions;
+  toolCallTimeoutMs?: number;
   settle?: (result: Settlement) => Promise<void>;
 }) {
   const params = args.message.params;
@@ -24,16 +25,12 @@ export async function enhancedTaskCall(args: {
   const input = isRecord(params.arguments) ? params.arguments : {};
   const metadata = bridgeRequestMetadata(params._meta);
   const call = async (eligible: boolean) => {
-    const result = eligible
-      ? await args.manager.executeTool(args.serverId, toolName, input, {
-          allowTaskResult: true,
-          request: { signal: args.signal },
-          ...(metadata === undefined ? {} : { metadata }),
-        })
-      : await args.manager.executeTool(args.serverId, toolName, input, {
-          request: { signal: args.signal },
-          ...(metadata === undefined ? {} : { metadata }),
-        });
+    const result = await args.manager.executeTool(args.serverId, toolName, input, {
+      ...(eligible ? { allowTaskResult: true } : {}),
+      request: { signal: args.signal },
+      toolCallTimeoutMs: args.toolCallTimeoutMs,
+      ...(metadata === undefined ? {} : { metadata }),
+    });
     await args.settle?.({
       outcome:
         isRecord(result) && result.isError === true ? "tool_error" : "success",

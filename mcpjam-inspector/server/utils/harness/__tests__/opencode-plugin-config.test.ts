@@ -29,11 +29,48 @@ beforeEach(async () => {
 });
 afterEach(() => rm(root, { recursive: true, force: true }));
 
-const seed = (workdir?: string) => promisify(execFile)(process.execPath, [
+const seed = (workdir?: string, localSource?: string, preserveExisting = false) => promisify(execFile)(process.execPath, [
   "--input-type=module", "-e",
-  "import { pathToFileURL } from 'node:url'; const m = await import(pathToFileURL(process.argv[1])); await m.seedConfig(process.argv[2], process.argv[3]);",
-  moduleFile, configRoot, ...(workdir ? [workdir] : []),
+  "import { pathToFileURL } from 'node:url'; const m = await import(pathToFileURL(process.argv[1])); await m.seedConfig(process.argv[2], process.argv[3] || undefined, process.argv[4] || undefined, { preserveExisting: process.argv[5] === 'true' });",
+  moduleFile, configRoot, workdir ?? "", localSource ?? "", String(preserveExisting),
 ]);
+
+it("seeds the hosted Playground config before the native server starts without API approval", async () => {
+  const recipe = withOpenCodePluginConfig(await createOpenCode().getBootstrap!());
+  const bridge = recipe.files.find((file) => file.path.endsWith("/bridge.mjs"));
+  expect(bridge?.content).toContain("else await seedConfig(undefined, workdir, undefined, { preserveExisting: true });\n\t\tconst server = await createOpencodeServer(");
+  await seed(undefined, undefined, true);
+  expect(JSON.parse(await readFile(join(configRoot, "opencode", "package-lock.json"), "utf8")).packages["node_modules/@opencode-ai/plugin"].version).toBe("1.18.34");
+});
+
+it("leaves incompatible existing dependency files untouched in hosted Playground", async () => {
+  const target = join(configRoot, "opencode");
+  await mkdir(target, { recursive: true });
+  const existing = '{"dependencies":{"member-plugin":"1.0.0"}}';
+  await writeFile(join(target, "package.json"), existing);
+  await seed(undefined, undefined, true);
+  expect(await readFile(join(target, "package.json"), "utf8")).toBe(existing);
+  expect(await readdir(target)).toEqual(["package.json"]);
+});
+
+it("copies the local pack's pinned kit into a clean synthetic home and reuses it", async () => {
+  const kit = join(dirname(moduleFile), "mcpjam-plugin-config");
+  const target = join(configRoot, "opencode");
+  await Promise.all([seed(undefined, kit), seed(undefined, kit)]);
+  await writeFile(join(target, "opencode.json"), "{}");
+  await seed(undefined, kit);
+  expect(await readdir(configRoot)).toEqual(["opencode"]);
+  expect(JSON.parse(await readFile(join(target, "node_modules/@opencode-ai/plugin/package.json"), "utf8")).version)
+    .toBe("1.18.34");
+  expect(await readFile(join(target, "opencode.json"), "utf8")).toBe("{}");
+});
+
+it("rejects an incomplete local pack kit before creating the config directory", async () => {
+  const kit = join(root, "incomplete-kit");
+  await mkdir(kit);
+  await expect(seed(undefined, kit)).rejects.toThrow(/Install and lock that dependency/);
+  await expect(readdir(configRoot)).rejects.toMatchObject({ code: "ENOENT" });
+});
 
 it("publishes the pinned plugin into an empty config under concurrent starts", async () => {
   const target = join(configRoot, "opencode");
@@ -43,6 +80,10 @@ it("publishes the pinned plugin into an empty config under concurrent starts", a
   const lock = JSON.parse(await readFile(join(target, "package-lock.json"), "utf8"));
   expect(manifest.dependencies["@opencode-ai/plugin"]).toBe("1.18.34");
   expect(lock.packages["node_modules/@opencode-ai/plugin"].version).toBe("1.18.34");
+  expect(lock.packages["node_modules/cross-spawn"].version).toBe("7.1.2");
+  expect(lock.packages["node_modules/effect"].version).toBe("4.0.0-beta.103");
+  expect(lock.packages["node_modules/toml"].version).toBe("5.0.1");
+  expect(lock.packages["node_modules/zod"].version).toBe("4.6.7");
   expect(await readdir(configRoot)).toEqual([".mcpjam-api-plugin-1.18.34", "opencode"]);
 });
 

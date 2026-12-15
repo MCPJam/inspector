@@ -89,13 +89,30 @@ def pytest_make_collect_report(
     return report
 
 
+def _has_group(nodeid: str) -> bool:
+    # Match xdist's scheduler: an @ inside a parameter ID isn't a group.
+    return nodeid.rfind("@") > nodeid.rfind("]")
+
+
+def _ensure_xdist_group(item: pytest.Item) -> bool:
+    nodeid = item.nodeid
+    if _has_group(nodeid):
+        return True
+    # xdist 3.8 still writes _nodeid; pytest 9.2 reads the structured _id.
+    legacy = getattr(item, "_nodeid", None)
+    if isinstance(legacy, str) and legacy.startswith(f"{nodeid}@") and _has_group(legacy) and hasattr(item, "id"):
+        object.__setattr__(item, "_id", item.id.parse(legacy))
+    return _has_group(item.nodeid)
+
+
 @pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """Under ``--dist loadgroup``, checks that pytest-xdist grouped the eval
-    items. Runs after its hook, which suffixes ``@<group>`` to their node ids;
-    pytest-xdist 3.8 sets ``item._nodeid``, which pytest 9.2 no longer reads."""
+    """After xdist adds group suffixes, make sure every eval item can be scheduled by group."""
+    if _dist(config) != "loadgroup":
+        return
     evals = [item for item in items if item.get_closest_marker("mcpjam_eval")]
-    if _dist(config) != "loadgroup" or all("@" in item.nodeid for item in evals):
+    grouped = [_ensure_xdist_group(item) for item in evals]
+    if all(grouped):
         return
     message = (
         "pytest-xdist's --dist loadgroup didn't group the MCPJam eval items on this pytest version, so a "

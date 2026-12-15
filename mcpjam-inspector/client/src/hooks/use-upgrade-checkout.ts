@@ -4,24 +4,18 @@ import { useAuth } from "@workos-inc/authkit-react";
 import {
   useOrganizationBilling,
   type BillingInterval,
+  type OrganizationPlan,
 } from "@/hooks/useOrganizationBilling";
-import {
-  canStartPlanChange,
-  canUpgradeOrganizationPlan,
-  formatPlanName,
-  getAnnualDiscountPercent,
-  getBillingErrorMessage,
-} from "@/lib/billing-entitlements";
+import { getAnnualDiscountPercent } from "@/lib/billing-entitlements";
+import { buildUpgradeHref } from "@/components/billing/upgrade/upgrade-params";
+import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page";
+import { isUpgradePageEnabled } from "@/components/billing/upgrade/upgrade-page-flag";
 import { track } from "@/lib/analytics";
 import { toast } from "@/lib/toast";
 import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
 
 /** Which wall the user was standing at. Drives the return confirmation copy. */
-export type UpgradeOrigin =
-  | "evals"
-  | "credits"
-  | "native_harness"
-  | "sidebar";
+export type UpgradeOrigin = "evals" | "credits" | "native_harness" | "sidebar";
 
 /**
  * Marks a hosted-checkout return so the confirmation lands on the surface the
@@ -67,12 +61,22 @@ export interface UpgradeReturnTicket {
   /** We already reported one settlement wait for this checkout. Survives a
    * reload so a slow webhook is still recorded as "late", not "immediate". */
   waited: boolean;
+  /** The plan when checkout started; only a different plan is an upgrade. */
+  fromPlan: string;
 }
+
+const STORED_PLANS: readonly OrganizationPlan[] = [
+  "free",
+  "pro",
+  "team",
+  "enterprise",
+];
 
 export function stashUpgradeReturnToken(
   organizationId: string,
   origin: UpgradeOrigin,
   userId: string,
+  fromPlan: OrganizationPlan,
 ): void {
   if (typeof window === "undefined") return;
   try {
@@ -80,6 +84,7 @@ export function stashUpgradeReturnToken(
       upgradeReturnTokenKey(userId),
       JSON.stringify({ organizationId, origin, issuedAt: Date.now() }),
     );
+    recordUpgradeFromPlan(userId, fromPlan);
   } catch {
     // Storage can be unavailable (private mode, blocked cookies). Checkout
     // still works; the user just doesn't get the return confirmation.
@@ -112,6 +117,7 @@ export function readUpgradeReturnToken(
     const parsed = JSON.parse(raw) as {
       organizationId?: string;
       origin?: string;
+      fromPlan?: string;
       issuedAt?: number;
       waited?: boolean;
     };
@@ -133,11 +139,22 @@ export function readUpgradeReturnToken(
           ? parsed.origin
           : "evals",
       userId: currentUserId,
+      fromPlan: parsed.fromPlan ?? "free",
       waited: parsed.waited === true,
     };
   } catch {
     return null;
   }
+}
+
+/** Adds the starting plan to the ticket, as a catalog constant. */
+function recordUpgradeFromPlan(userId: string, plan: OrganizationPlan): void {
+  const key = upgradeReturnTokenKey(userId);
+  const raw = window.sessionStorage.getItem(key);
+  if (!raw) return;
+  const fromPlan = STORED_PLANS.find((stored) => stored === plan) ?? "free";
+  const parsed = JSON.parse(raw) as Record<string, unknown>;
+  window.sessionStorage.setItem(key, JSON.stringify({ ...parsed, fromPlan }));
 }
 
 /** Records that we already announced a settlement wait for this checkout. */
@@ -164,14 +181,6 @@ export function clearUpgradeReturnToken(userId: string): void {
   } catch {
     // Nothing to do; a stale ticket expires on its own via the TTL.
   }
-}
-
-/**
- * The desktop shell cancels in-app navigation to an external origin and hands
- * the URL to the system browser, so checkout can never complete in place.
- */
-function isDesktopApp(): boolean {
-  return typeof window !== "undefined" && window.isElectron === true;
 }
 
 function formatMoney(cents: number, currency: string): string {
@@ -212,17 +221,13 @@ interface UseUpgradeCheckoutParams {
 }
 
 /**
- * Every `start()` path reports the same two facts: whether the browser is on
- * its way to Stripe, and whether the caller should close its dialog.
+ * Whether the browser is on its way to /upgrade, and whether the caller's
+ * dialog should close: the desktop app pays in the system browser, so nothing
+ * here navigates away from the dialog.
  */
 export interface UpgradeStartResult {
   redirected: boolean;
   shouldDismiss: boolean;
-}
-
-export interface UpgradeStartOptions {
-  /** The admin accepted the plan, price and card-on-file charge in the app. */
-  confirmPaidPlanChange?: boolean;
 }
 
 export function resolveUpgradeInterval(
@@ -238,9 +243,9 @@ export function resolveUpgradeInterval(
 }
 
 /**
- * Shared upgrade path for the free-plan limit walls. Starts hosted checkout
- * directly instead of routing through the billing page, and returns the user
- * to the surface they were blocked on.
+ * Shared upgrade path for the free-plan limit walls. Opens /upgrade on the
+ * chosen plan and interval, and its "Go to MCPJam" returns the user to the
+ * surface they were blocked on.
  */
 export function useUpgradeCheckout({
   organizationId,
@@ -250,8 +255,6 @@ export function useUpgradeCheckout({
   const {
     billingStatus,
     planCatalog,
-    startPlanChange,
-    isStartingPlanChange,
     isLoadingBilling,
     isLoadingPlanCatalog,
   } = useOrganizationBilling(organizationId);
@@ -259,7 +262,7 @@ export function useUpgradeCheckout({
   const { user } = useAuth();
   const userId = user?.id ?? null;
 
-  const targetPlan: "pro" | "team" =
+  const targetPlan =
     billingStatus?.effectivePlan === "free" &&
     (["monthly", "annual"] as const).some((candidate) =>
       canCheckoutPlan(planCatalog, "pro", candidate),
@@ -312,20 +315,6 @@ export function useUpgradeCheckout({
   const currentPlan = billingStatus?.plan ?? "free";
   const effectivePlan = billingStatus?.effectivePlan ?? currentPlan;
   const canManageBilling = billingStatus?.canManageBilling ?? false;
-  // Every action here is an upgrade checkout, which admins may start too, so
-  // callers gate on this rather than on owner-only `canManageBilling`. Events
-  // still report the owner-only flag as `can_manage_billing`, as
-  // `billing_plans_viewed` does, and the upgrade permission on its own key.
-  const canUpgradePlan = canUpgradeOrganizationPlan(billingStatus);
-  // An admin's Pro to Team change bills the organization's card on file with
-  // no Stripe page in between, so the server refuses it unless the admin
-  // confirmed the plan and price in the app first.
-  const requiresPaidChangeConfirmation =
-    canUpgradePlan &&
-    !canManageBilling &&
-    currentPlan === "pro" &&
-    targetPlan === "team";
-  const [isConfirmingPaidChange, setIsConfirmingPaidChange] = useState(false);
 
   const selectInterval = useCallback(
     (nextInterval: BillingInterval) => {
@@ -341,7 +330,6 @@ export function useUpgradeCheckout({
         current_plan: currentPlan,
         effective_plan: effectivePlan,
         can_manage_billing: canManageBilling,
-        can_upgrade_plan: canUpgradePlan,
         annual_supported: annualSupported,
         monthly_supported: monthlySupported,
       });
@@ -349,7 +337,6 @@ export function useUpgradeCheckout({
     [
       annualSupported,
       canManageBilling,
-      canUpgradePlan,
       currentPlan,
       effectivePlan,
       limitKind,
@@ -360,8 +347,7 @@ export function useUpgradeCheckout({
     ],
   );
 
-  const start = useCallback(async (options: UpgradeStartOptions = {}) => {
-    const confirmPaidPlanChange = options.confirmPaidPlanChange === true;
+  const start = useCallback(async (): Promise<UpgradeStartResult> => {
     if (!organizationId) return { redirected: false, shouldDismiss: false };
     // The catalog is a separate query from billingStatus, so the CTA can be
     // live while prices and interval support are still unknown. Never send
@@ -385,123 +371,51 @@ export function useUpgradeCheckout({
         current_plan: currentPlan,
         effective_plan: effectivePlan,
         can_manage_billing: canManageBilling,
-        can_upgrade_plan: canUpgradePlan,
         annual_supported: annualSupported,
         monthly_supported: monthlySupported,
       });
       return { redirected: false, shouldDismiss: false };
     }
-    if (requiresPaidChangeConfirmation && !confirmPaidPlanChange) {
-      setIsConfirmingPaidChange(true);
-      return { redirected: false, shouldDismiss: false };
-    }
 
-    const url = new URL(window.location.href);
-    url.searchParams.set(UPGRADE_RETURN_PARAM, "return");
-    url.searchParams.set(UPGRADE_RETURN_ORG_PARAM, organizationId);
-    url.searchParams.set(UPGRADE_RETURN_ORIGIN_PARAM, origin);
+    const back = new URL(window.location.href);
+    back.searchParams.set(UPGRADE_RETURN_PARAM, "return");
+    back.searchParams.set(UPGRADE_RETURN_ORG_PARAM, organizationId);
+    back.searchParams.set(UPGRADE_RETURN_ORIGIN_PARAM, origin);
 
-    try {
-      // Start the real checkout work before emitting analytics. We never await
-      // analytics, and track() is failure-isolated.
-      const resultPromise = startPlanChange(
-        url.toString(),
-        targetPlan,
-        checkoutInterval,
-        { confirmPaidPlanChange },
-      );
-      track("plan_limit_upgrade_clicked", {
-        location: "plan_limit_dialog",
-        organization_id: organizationId,
-        limit_kind: limitKind,
-        origin,
-        billing_interval: checkoutInterval,
-        current_plan: currentPlan,
-        effective_plan: effectivePlan,
-        can_manage_billing: canManageBilling,
-        can_upgrade_plan: canUpgradePlan,
-        annual_supported: annualSupported,
-        monthly_supported: monthlySupported,
-      });
-      const result = await resultPromise;
-      // The user is about to change plan, or has: a swarm wave that ran out
-      // before this and runs out again after it is news, not a repeat (a
-      // create-flow Retry reuses its wave). A change that only takes effect at
-      // renewal lifts nothing yet, and it is this organization's waves only.
-      if (result.kind !== "scheduled") {
-        useMCPJamLimitDialogStore
-          .getState()
-          .forgetNotifiedWaves(organizationId);
-      }
-      if (result.kind === "checkout" || result.kind === "portal") {
-        const nextUrl =
-          result.kind === "checkout" ? result.checkoutUrl : result.portalUrl;
-        if (isDesktopApp()) {
-          // Return-in-place is impossible here: the shell opens Stripe in the
-          // system browser, so the return URL lands in a different session.
-          // Say where checkout went and release the dialog, rather than
-          // leaving it open behind a page that will never navigate.
-          window.open(nextUrl, "_blank", "noopener,noreferrer");
-          toast.info(
-            "Finish checkout in your browser. Your new plan unlocks here automatically.",
-          );
-          return { redirected: true, shouldDismiss: true };
-        }
-        // Same tab, so the return URL brings the user back in place. The token
-        // is what makes that return trustworthy on the way back.
-        if (userId) stashUpgradeReturnToken(organizationId, origin, userId);
-        window.location.assign(nextUrl);
-        return { redirected: true, shouldDismiss: false };
-      }
-
-      setIsConfirmingPaidChange(false);
-      if (result.kind === "updated") {
-        toast.success(
-          `Plan updated to ${formatPlanName(
-            result.subscription.plan ?? "team",
-          )}.`,
-        );
-      } else {
-        toast.success("Plan change scheduled for renewal.");
-      }
-      track("plan_limit_upgrade_resolved", {
-        location: "plan_limit_dialog",
-        organization_id: organizationId,
-        limit_kind: limitKind,
-        origin,
-        result_kind: result.kind,
-        billing_interval: checkoutInterval,
-        resulting_plan: result.subscription.plan ?? "team",
-        current_plan: currentPlan,
-        effective_plan: effectivePlan,
-      });
-      return { redirected: false, shouldDismiss: true };
-    } catch (error) {
-      toast.error(
-        getBillingErrorMessage(
-          error,
-          "Couldn't start checkout. Please try again.",
-          canManageBilling,
-        ),
-      );
-      track("plan_limit_upgrade_failed", {
-        location: "plan_limit_dialog",
-        organization_id: organizationId,
-        limit_kind: limitKind,
-        origin,
-        error_kind: "start_plan_change_failed",
-        billing_interval: checkoutInterval,
-        current_plan: currentPlan,
-        effective_plan: effectivePlan,
-        can_manage_billing: canManageBilling,
-        can_upgrade_plan: canUpgradePlan,
-      });
-      return { redirected: false, shouldDismiss: false };
-    }
+    track("plan_limit_upgrade_clicked", {
+      location: "plan_limit_dialog",
+      organization_id: organizationId,
+      limit_kind: limitKind,
+      origin,
+      billing_interval: checkoutInterval,
+      current_plan: currentPlan,
+      effective_plan: effectivePlan,
+      can_manage_billing: canManageBilling,
+      annual_supported: annualSupported,
+      monthly_supported: monthlySupported,
+    });
+    // The user is about to change plan: a swarm wave that ran out before this
+    // and runs out again after it is news, not a repeat (a create-flow Retry
+    // reuses its wave). It is this organization's waves only.
+    useMCPJamLimitDialogStore.getState().forgetNotifiedWaves(organizationId);
+    // The token is what makes the way back from /upgrade trustworthy. The
+    // desktop app pays in the system browser, whose /upgrade shows the
+    // receipt, so a token in Electron's storage would never be read.
+    if (userId && !window.isElectron && isUpgradePageEnabled())
+      stashUpgradeReturnToken(organizationId, origin, userId, currentPlan);
+    openUpgradePage(
+      buildUpgradeHref({
+        tier: targetPlan,
+        interval: checkoutInterval,
+        source: origin,
+        organizationId,
+        returnTo: `${back.pathname}${back.search}${back.hash}`,
+      }),
+    );
+    return { redirected: true, shouldDismiss: window.isElectron === true };
   }, [
     annualSupported,
     canManageBilling,
-    canUpgradePlan,
     currentPlan,
     effectivePlan,
     interval,
@@ -510,46 +424,10 @@ export function useUpgradeCheckout({
     monthlySupported,
     organizationId,
     origin,
-    requiresPaidChangeConfirmation,
-    startPlanChange,
     teamEntry,
     targetPlan,
     userId,
   ]);
-
-  // Props for `PlanChangeConfirmDialog` while an admin's paid change waits for
-  // consent; the caller supplies `onConfirm` so it can close its own dialog.
-  const paidChangeConfirmation =
-    isConfirmingPaidChange && teamEntry && planCatalog
-      ? {
-          open: true,
-          onOpenChange: (open: boolean) => {
-            if (!open && !isStartingPlanChange)
-              setIsConfirmingPaidChange(false);
-          },
-          plan: targetPlan,
-          entry: teamEntry,
-          currency: planCatalog.currency,
-          interval,
-          onIntervalChange: selectInterval,
-          isIntervalAllowed: (candidate: BillingInterval) =>
-            canStartPlanChange({
-              isHigherTier: true,
-              currentInterval: billingStatus?.billingInterval,
-              targetInterval: candidate,
-              canUpgradePlan,
-              canManageBilling,
-            }),
-          annualDiscountPct: getAnnualDiscountPercent(planCatalog, targetPlan),
-          currentPlanName:
-            planCatalog.plans[currentPlan]?.displayName ??
-            formatPlanName(currentPlan),
-          seatQuantity: billingStatus?.stripeSeatQuantity ?? null,
-          isNewSubscription: false,
-          updatesInPlace: true,
-          isStarting: isStartingPlanChange,
-        }
-      : null;
 
   return {
     interval,
@@ -584,13 +462,10 @@ export function useUpgradeCheckout({
     currentPlan,
     organizationName: billingStatus?.organizationName ?? "your organization",
     canManageBilling,
-    canUpgradePlan,
     isLoadingBilling,
     /** Prices and interval support come from here, so the CTA stays disabled
      * until it can name what the user is about to buy. */
     isLoadingPrices: isLoadingPlanCatalog,
-    isStarting: isStartingPlanChange,
     start,
-    paidChangeConfirmation,
   };
 }

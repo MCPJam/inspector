@@ -122,7 +122,7 @@ export type JudgeSecondPassOutcomeEntry = {
 export type JudgeSecondPassResult = {
   runId: string;
   mode: GradingEngineMode;
-  /** `true` when the pass decided to do nothing (mode, no judge, no run). */
+  /** `true` when the pass decided to do nothing (no judge or no run). */
   noop: boolean;
   /** Combined count across both judges — see `outcomes` for goal-completion's own. */
   graded: number;
@@ -133,8 +133,6 @@ export type JudgeSecondPassResult = {
   /** D7's own outcomes. Empty when this run's `metadataAttributionJobId` is unset. */
   metadataAttributionOutcomes: JudgeSecondPassOutcomeEntry[];
   reason?:
-    | "mode_off"
-    | "mode_shadow"
     | "run_not_found"
     | "no_job_id"
     | "no_judge_verdicts"
@@ -821,14 +819,8 @@ function stageFields(stage: Record<string, unknown>) {
 }
 
 /**
- * Grade one run's iterations, if this run's mode says to.
- *
- * THE MODE CHECK IS NOT THE ROUTE'S ALONE. Both judges' save mutations ring
- * the doorbell on every save without consulting the grading mode, so this
- * function re-resolves the mode from the run's own snapshot and stops when it
- * is not `dual_write`. `shadow` deliberately writes NOTHING here: a shadow row
- * is produced in-process by the first pass, and a second-pass write is by
- * definition a real write.
+ * Refresh stage evidence in every mode. deriveIterationPayload guards score
+ * and configuration writes using the run's frozen grading mode.
  */
 export async function runJudgeSecondPass(
   runId: string,
@@ -900,11 +892,6 @@ export async function runJudgeSecondPass(
       });
     }
   };
-  if (!isDualWrite(mode)) {
-    await settleNoop();
-    return emptyResult(mode, mode === "off" ? "mode_off" : "mode_shadow");
-  }
-
   const derivedAt = Date.now();
   const goalCompletionOutcomes: JudgeSecondPassOutcomeEntry[] = [];
   const metadataAttributionOutcomes: JudgeSecondPassOutcomeEntry[] = [];

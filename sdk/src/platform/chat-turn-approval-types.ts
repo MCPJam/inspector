@@ -43,3 +43,24 @@ export interface PlatformChatApprovalState {
     decision: "allow" | "deny" | null;
   }>;
 }
+
+export interface ChatTurnInputResponse {
+  round: number;
+  responseKey: string;
+  responses: Record<string, Record<string, unknown>>;
+}
+
+export interface PlatformChatTurnInputState {
+  turnId: string;
+  status: "pending" | "resuming" | "completed" | "failed" | "cancelled" | "expired" | "indeterminate";
+  sessionId?: string;
+  hostId?: string;
+  hostConfigId?: string;
+  continuationId?: string;
+  round?: number;
+  expiresAt?: number;
+  toolCallId?: string;
+  toolName?: string;
+  responseSubmitted?: boolean;
+  forms?: Array<{ key: string; message: string; requestedSchema: Record<string, unknown> }>;
+}

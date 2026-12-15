@@ -1,12 +1,21 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { GoalCompletionCard } from "../goal-completion-card";
+import {
+  GoalCompletionCard,
+  SavedRunJudgeRecovery,
+} from "../goal-completion-card";
 import type { EvalIteration, EvalSuiteRun } from "../types";
 import type { ModelDefinition } from "@/shared/types";
 import { pickEffort } from "@/test/effort";
 
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
+
+const selectedRun = vi.hoisted(() => vi.fn());
+vi.mock("../use-selected-run", () => ({ useSelectedRun: selectedRun }));
+vi.mock("../use-goal-completion", () => ({
+  useGoalCompletion: () => ({ failedGeneration: true }),
+}));
 
 // Whether the deployment stores saved selections. Most tests run against one
 // that does; one test flips it to prove the card falls back to the bare id.
@@ -84,6 +93,46 @@ const baseProps = {
 };
 
 describe("GoalCompletionCard", () => {
+  it("associates each judge model label with its own picker", () => {
+    render(
+      <>
+        <GoalCompletionCard {...baseProps} label="First" />
+        <GoalCompletionCard {...baseProps} label="Second" />
+      </>,
+    );
+    const labels = screen.getAllByText("Judge model");
+    const pickers = screen.getAllByRole("button", { name: "Judge model" });
+    expect(labels[0]).toHaveAttribute("for", pickers[0].id);
+    expect(labels[1]).toHaveAttribute("for", pickers[1].id);
+    expect(pickers[0].id).not.toBe(pickers[1].id);
+  });
+
+  it("offers recovery when a live refusal arrives for a cached sibling", () => {
+    const run = makeRun({ _id: "sibling" });
+    selectedRun.mockImplementation((_suiteId, runId) => ({
+      run:
+        runId === run._id
+          ? {
+              ...run,
+              goalCompletionStatus: "failed",
+              goalCompletionErrorCode: "org_keys_required",
+            }
+          : null,
+    }));
+    render(
+      <SavedRunJudgeRecovery
+        run={run}
+        iterations={baseProps.iterations}
+        availableModels={[]}
+        requireOrgKeys
+        onAddProvider={null}
+      />,
+    );
+    expect(
+      screen.getByText(/Grading needs an organization judge model/),
+    ).toBeVisible();
+  });
+
   it("offers a Run judge control before any run", () => {
     render(<GoalCompletionCard {...baseProps} onRun={vi.fn()} />);
     expect(screen.getByText("LLM as Judge")).toBeInTheDocument();
@@ -213,7 +262,7 @@ describe("GoalCompletionCard", () => {
     ).not.toBeInTheDocument();
     // Advisory framing + re-run.
     expect(
-      screen.getByText(/Advisory only — never changes/i),
+      screen.getByText(/Advisory only\. This grade never changes/i),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /Re-run judge/i }),
@@ -523,6 +572,100 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
     expect(current).toHaveTextContent("Not eligible");
   });
 
+  it("uses a ready default, not the model recorded by a previous grade", async () => {
+    const onRun = vi.fn();
+    render(
+      <GoalCompletionCard
+        {...baseProps}
+        requireOrgKeys
+        orgDefaultReady
+        goalCompletion={{
+          modelUsed: "anthropic/claude-haiku-4.5",
+          threshold: 0.7,
+          generatedAt: 1,
+          summary: "",
+          cases: [],
+        }}
+        onRun={onRun}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Judge model" }),
+    ).toHaveTextContent("Organization default");
+    await userEvent.click(screen.getByRole("button", { name: "Re-run judge" }));
+    expect(onRun).toHaveBeenCalledWith({}, true);
+  });
+
+  it("retries a failed inherited judge without sending settings", async () => {
+    const onRun = vi.fn();
+    render(
+      <GoalCompletionCard
+        {...baseProps}
+        requireOrgKeys
+        orgDefaultReady
+        failedGeneration
+        onRun={onRun}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRun.mock.calls).toStrictEqual([[{ scope: "failed" }, true]]);
+  });
+
+  it.each([true, false])(
+    "only inherits a hosted default ID when backfilled (backfill: %s)",
+    (backfilled) => {
+      const goalCompletion = {
+        judgeModel: "openai/gpt-5.4-mini",
+        judgeSelection: {
+          modelId: "openai/gpt-5.4-mini",
+          source: "hosted",
+          fallback: { provider: "none", model: "none" },
+        },
+        ...(backfilled ? { judgeSelectionOrigin: "backfill" } : {}),
+      } as const;
+      render(
+        <GoalCompletionCard
+          {...baseProps}
+          requireOrgKeys
+          orgDefaultReady
+          run={makeRun({
+            configSnapshot: {
+              tests: [],
+              environment: { servers: [] },
+              judgeConfig: { goalCompletion },
+            },
+          })}
+        />,
+      );
+      const button = screen.getByRole("button", { name: "Run judge" });
+      if (backfilled) expect(button).toBeEnabled();
+      else expect(button).toBeDisabled();
+    },
+  );
+
+  it("does not inherit an unknown default", () => {
+    render(<GoalCompletionCard {...baseProps} requireOrgKeys />);
+    expect(screen.getByRole("button", { name: "Run judge" })).toBeDisabled();
+  });
+
+  it("does not reopen a final verdict when a default is ready", () => {
+    render(
+      <GoalCompletionCard
+        {...baseProps}
+        requireOrgKeys
+        orgDefaultReady
+        run={makeRun({
+          configSnapshot: {
+            tests: [],
+            environment: { servers: [] },
+            judgeConfig: { goalCompletion: { role: "required" } },
+          },
+        })}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Run judge" })).toBeNull();
+  });
+
   it("keeps Run judge disabled under the org key policy until an organization judge is chosen", () => {
     // A saved hosted judge (not the default) is no more runnable than an
     // unset one while the organization requires its own keys.
@@ -530,6 +673,7 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
       <GoalCompletionCard
         {...baseProps}
         requireOrgKeys
+        orgDefaultReady
         run={makeRun({
           configSnapshot: {
             tests: [],
@@ -580,6 +724,7 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
       <GoalCompletionCard
         {...baseProps}
         requireOrgKeys
+        orgDefaultReady
         run={run}
         availableModels={[orgJudgeRow]}
       />,
@@ -593,6 +738,7 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
         <GoalCompletionCard
           {...baseProps}
           requireOrgKeys
+          orgDefaultReady
           run={run}
           availableModels={[orgJudgeRow]}
         />,
@@ -607,6 +753,7 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
       <GoalCompletionCard
         {...baseProps}
         requireOrgKeys
+        orgDefaultReady
         run={run}
         availableModels={[]}
       />,
@@ -614,28 +761,162 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
     expect(screen.getByRole("button", { name: /Run judge/i })).toBeDisabled();
   });
 
-  it("keeps Retry disabled under the org key policy until an organization judge is chosen", () => {
+  it.each([true, false])(
+    "keeps a saved run judge on retry and full regrade (failed: %s)",
+    async (failedGeneration) => {
+      const onRun = vi.fn();
+      const choice = {
+        judgeModel: "anthropic/claude-sonnet-4.5",
+        threshold: 0.9,
+        judgeSelection: {
+          modelId: "anthropic/claude-sonnet-4.5",
+          source: "org",
+          connectionRef: { kind: "orgProvider", id: "orgprov_anthropic" },
+          nativeModelId: "claude-sonnet-4-5",
+          fallback: { provider: "none", model: "none" },
+        },
+      } as const;
+      render(
+        <GoalCompletionCard
+          {...baseProps}
+          requireOrgKeys
+          orgDefaultReady
+          onRun={onRun}
+          failedGeneration={failedGeneration}
+          run={makeRun({ judgeConfigOverride: { goalCompletion: choice } })}
+          availableModels={[
+            {
+              id: "claude-sonnet-4-5",
+              name: "Claude Sonnet 4.5",
+              provider: "anthropic",
+              hosted: false,
+              orgProvider: {
+                providerKey: "anthropic",
+                id: "orgprov_anthropic",
+              },
+              judgeEligible: true,
+            },
+          ]}
+        />,
+      );
+      const name = failedGeneration ? "Retry" : "Run judge";
+      await userEvent.click(screen.getByRole("button", { name }));
+      expect(onRun.mock.calls).toStrictEqual([
+        [
+          failedGeneration ? { scope: "failed" } : { runOverride: choice },
+          failedGeneration,
+        ],
+      ]);
+    },
+  );
+
+  it("explains the refusal and retries with the chosen organization judge", async () => {
+    const user = userEvent.setup();
+    const onRun = vi.fn();
+    const orgJudge: ModelDefinition = {
+      id: "claude-sonnet-4-5",
+      name: "Claude Sonnet 4.5",
+      provider: "anthropic",
+      hosted: false,
+      orgProvider: { providerKey: "anthropic", id: "orgprov_anthropic" },
+      judgeEligible: true,
+    };
     render(
       <GoalCompletionCard
         {...baseProps}
+        onRun={onRun}
         requireOrgKeys
         failedGeneration
         run={makeRun({
+          goalCompletionStatus: "failed",
+          goalCompletionErrorCode: "org_keys_required",
           configSnapshot: {
             tests: [],
             environment: { servers: [] },
             judgeConfig: {
               goalCompletion: {
                 enabled: true,
-                judgeModel: "anthropic/claude-haiku-4.5",
+                judgeModel: "anthropic/claude-sonnet-4.5",
+                judgeSelection: {
+                  modelId: "anthropic/claude-sonnet-4.5",
+                  source: "org",
+                  connectionRef: { kind: "orgProvider", id: "orgprov_anthropic" },
+                  nativeModelId: "claude-sonnet-4-5",
+                  fallback: { provider: "none", model: "none" },
+                },
               },
             },
           },
+          judgeConfigOverride: {
+            goalCompletion: { judgeModel: "anthropic/claude-haiku-4.5" },
+          },
         })}
-        availableModels={[hosted]}
+        availableModels={[hosted, orgJudge]}
       />,
     );
-    expect(screen.getByRole("button", { name: /Retry/i })).toBeDisabled();
+    expect(screen.getByText(/Choose one above to grade this run/)).toBeVisible();
+    const retry = screen.getByRole("button", { name: "Retry" });
+    expect(retry).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Judge model" }));
+    await user.click(screen.getByRole("option", { name: /Claude Sonnet 4.5/ }));
+    await user.click(screen.getByRole("button", { name: "Regrade all" }));
+    expect(onRun).toHaveBeenCalledOnce();
+    expect(onRun).toHaveBeenCalledWith(
+      {
+        runOverride: {
+          judgeModel: "anthropic/claude-sonnet-4.5",
+          judgeSelection: expect.objectContaining({
+            source: "org",
+            connectionRef: { kind: "orgProvider", id: "orgprov_anthropic" },
+          }),
+        },
+      },
+      true,
+    );
+  });
+
+  it("shows a replacement request error instead of the saved refusal guidance", () => {
+    const error = "The judge request failed. Try again.";
+    render(
+      <GoalCompletionCard
+        {...baseProps}
+        requireOrgKeys
+        failedGeneration
+        error={error}
+        run={makeRun({
+          goalCompletionStatus: "failed",
+          goalCompletionErrorCode: "org_keys_required",
+        })}
+      />,
+    );
+    expect(screen.getByText(error)).toBeVisible();
+    expect(screen.queryByText(/Grading needs an organization judge model/)).toBeNull();
+  });
+
+  it("requires a new run rather than offering to regrade a finalized required judge", () => {
+    const onEditJudge = vi.fn();
+    render(
+      <GoalCompletionCard
+        {...baseProps}
+        requireOrgKeys
+        failedGeneration
+        onEditJudge={onEditJudge}
+        run={makeRun({
+          goalCompletionStatus: "failed",
+          goalCompletionErrorCode: "org_keys_required",
+          configSnapshot: {
+            tests: [],
+            environment: { servers: [] },
+            judgeConfig: { goalCompletion: { role: "required" } },
+          },
+        })}
+      />,
+    );
+    expect(screen.getByText(/then start a new run/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Judge model" })).toBeNull();
+    screen.getByRole("button", { name: "Open suite settings" }).click();
+    expect(onEditJudge).toHaveBeenCalledOnce();
   });
 
   it("shows the suite judge's effort; running it unchanged sends no override", async () => {

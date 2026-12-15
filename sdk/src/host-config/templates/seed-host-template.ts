@@ -26,6 +26,7 @@ import {
   getMcpJamStyleVariables,
 } from "./mcpjam-style.js";
 import { getMistralStyleVariables } from "./mistral-style.js";
+import { githubCopilotTemplate } from "./github-copilot.js";
 import { getVscodeStyleVariables } from "./vscode-style.js";
 import {
   GOOSE_FONT_CSS,
@@ -38,6 +39,8 @@ import { CHATGPT_MODEL_CONTEXT_POLICY } from "./chatgpt-model-context-policy.js"
 import { MCPJAM_EVENTS_EXTENSION_ID } from "../events-support.js";
 import { MCPJAM_TRACE_CONTEXT_EXTENSION_ID } from "../trace-context-policy.js";
 import { OPENCODE_TEMPLATE } from "./opencode-template.js";
+import { claudeMobileTemplates } from "./claude-mobile-templates.js";
+import { chatgptMobileTemplates } from "./chatgpt-mobile-templates.js";
 
 type HostThemeMode = "light" | "dark";
 
@@ -245,14 +248,19 @@ export const HOST_TEMPLATE_IDS = [
   "claude-code",
   "claude-code-desktop",
   "claude-code-web",
+  "claude-ios",
+  "claude-android",
   "chatgpt",
   "chatgpt-desktop",
+  "chatgpt-ios",
+  "chatgpt-android",
   "chatgpt-work",
   "chatgpt-work-desktop",
   "mistral",
   "goose",
   "slack",
   "cursor",
+  "github-copilot",
   "copilot-cli",
   "cursor-cli",
   "codex",
@@ -1428,6 +1436,10 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       return base;
     },
   },
+  ...claudeMobileTemplates({
+    variables: CLAUDE_HOST_STYLE_VARIABLES,
+    css: { fonts: CLAUDE_FONTS_CSS },
+  }),
   {
     id: "chatgpt",
     label: "ChatGPT",
@@ -1801,6 +1813,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       return base;
     },
   },
+  ...chatgptMobileTemplates(),
   {
     id: "chatgpt-work",
     label: "ChatGPT Work",
@@ -2903,6 +2916,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       return base;
     },
   },
+  githubCopilotTemplate,
   {
     id: "copilot-cli",
     label: "GitHub Copilot CLI",
