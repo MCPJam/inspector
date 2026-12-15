@@ -51,15 +51,6 @@ const params = (goalId: string, extra = {}) => ({
 });
 
 describe("a swarm launch", () => {
-  it.each([
-    [],
-    [{ serverId: "s", toolName: "read" }, { serverId: "s", toolName: "read" }],
-  ].map((tools) => ({ tools })))("rejects an empty or repeated approval list", async ({ tools }) => {
-    const { fakes, result } = await launch({}, { preapprovedMcpTools: tools });
-    expect(result.status).toBe(400);
-    expect(fakes.callsTo("begin")).toEqual([]);
-  });
-
   it("plans with the request bearer, prices the goals in plan order and begins one item per goal", async () => {
     const { fakes, result } = await launch(
       { preview: previewOf([0, 0, 0]) },
@@ -438,7 +429,6 @@ describe("replays and resuming", () => {
           record: {
             ...reclaimed.record,
             mcpTraffic: { requestsPerMinute: 30, backoff: true },
-            preapprovedMcpTools: [{ serverId: "server-1", toolName: "list_items" }],
           },
         }),
       },
@@ -454,10 +444,6 @@ describe("replays and resuming", () => {
       runGroupId: "sr_new",
     });
     expect(fakes.launcher.keys()).toEqual(["g2", "g3"]);
-    expect(fakes.inputs().map((input) => input.preapprovedMcpTools)).toEqual([
-      [{ serverId: "server-1", toolName: "list_items" }],
-      [{ serverId: "server-1", toolName: "list_items" }],
-    ]);
     expect(fakes.inputs().map((input) => input.swarmMcpTraffic)).toEqual([
       { swarmRunId: "sr_new", swarmGeneration: 2, requestsPerMinute: 30 },
       { swarmRunId: "sr_new", swarmGeneration: 2, requestsPerMinute: 30 },

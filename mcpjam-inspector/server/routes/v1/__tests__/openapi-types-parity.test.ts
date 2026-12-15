@@ -230,7 +230,6 @@ const PAIRS: Readonly<Record<string, string>> = {
   SwarmRunGoalInput: "PlatformSwarmRunGoalInput",
   SwarmRunPlanRequest: "PlatformSwarmRunPlanBody",
   SwarmRunLaunchRequest: "PlatformSwarmRunLaunchBody",
-  SwarmPreapprovedMcpTool: "PlatformSwarmPreapprovedMcpTool",
   SwarmRunFunding: "PlatformSwarmRunFunding",
   SwarmRunLaunchedGoal: "PlatformSwarmRunLaunchedGoal",
   SwarmRunLaunchedPlan: "PlatformSwarmRunLaunchedPlan",

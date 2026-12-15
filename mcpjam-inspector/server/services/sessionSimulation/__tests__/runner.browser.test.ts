@@ -604,7 +604,7 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     expect(context.dismissCarriedWidget).toHaveBeenCalledTimes(1);
   });
 
-  it.each([true, false])("applies preapproval to a real turn-two App click (listed=%s)", async (listed) => {
+  it.each(["ungated", "unanswered", "denied"])("handles a turn-two App click with %s approval", async (approval) => {
     const { createBrowserSessionContext } = await vi.importActual<
       typeof import("../../browser-session-context.js")
     >("../../browser-session-context.js");
@@ -662,15 +662,15 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     const adapter = baseAdapter({
       runtime: {
         harness: "claude-code",
+        requireToolApproval: approval !== "ungated",
         hostCapabilities: { message: {}, serverTools: {} },
       },
     }) as SyntheticHostSessionAdapter;
     adapter.maxTurns = 2;
     adapter.enablePersonaAppClicks = true;
-    adapter.preapprovedMcpTools = [
-      { serverId: "server-1", toolName: "open_app" },
-      { serverId: listed ? "server-1" : "server-2", toolName: "submit" },
-    ];
+    if (approval === "denied") {
+      adapter.nextPersonaClientAction = vi.fn().mockResolvedValue('{"action":"deny"}');
+    }
     adapter.managerFactory = async () => ({
       manager,
       connectedServerIds: ["server-2", "server-1"],
@@ -698,7 +698,18 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     expect(adapter.nextPersonaTurn).toHaveBeenLastCalledWith(
       expect.any(Array), expect.arrayContaining(["button: Submit"]),
     );
-    if (!listed) {
+    if (approval === "denied") {
+      expect(adapter.nextPersonaClientAction).toHaveBeenCalledOnce();
+      expect(dispatch).not.toHaveBeenCalled();
+      expect(result.outcome).toBe("succeeded");
+      expect(persistChatSessionToConvexMock).toHaveBeenCalledWith(expect.objectContaining({
+        turnTrace: expect.objectContaining({
+          clientActions: [expect.objectContaining({ kind: "approval", outcome: "denied" })],
+        }),
+      }));
+      return;
+    }
+    if (approval === "unanswered") {
       expect(result).toMatchObject({ outcome: "failed", errorReason: "client_approval_required" });
       expect(dispatch).not.toHaveBeenCalled();
       expect(runAssistantTurnMock).toHaveBeenCalledTimes(1);
@@ -837,9 +848,8 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
       return ["The App queued this after trying to submit"];
     });
     const adapter: SyntheticHostSessionAdapter = baseAdapter({
-      runtime: { harness: "claude-code" },
+      runtime: { harness: "claude-code", requireToolApproval: true },
     });
-    adapter.preapprovedMcpTools = [{ serverId: "server-1", toolName: "open_app" }];
     adapter.managerFactory = async () => ({
       manager,
       connectedServerIds: ["server-1"],

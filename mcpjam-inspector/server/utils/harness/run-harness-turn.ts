@@ -64,7 +64,7 @@ import {
   sessionResumeStateFrom,
 } from "./local/resume-state.js";
 import { APPROVE_NATIVE_REQUEST, DENIED_BY_PERSONA, DENY_UNANSWERED, nativeCaseApprovalAnswer, withAnsweredNativeRequests, withDeniedGatedHostTools, withNativeRequestDecisions } from "./auto-approve-harness.js";
-import { nativeMcpApprovalDriver, nativeMcpPreapprovedTools } from "./scoped-native-approval.js";
+import { nativeMcpApprovalDriver } from "./scoped-native-approval.js";
 import { evalCaseApprovalForTurn } from "../../services/evals/model-tool-approvals.js";
 import { withHarnessElicitation } from "./with-harness-elicitation.js";
 import { isNativeElicitationProfile } from "./forwarding/native-elicitation-profile.js";
@@ -205,7 +205,7 @@ import {
 import { mergeMcpToolOriginMetadata } from "@/shared/mcp-tool-origin-metadata";
 import { approvalAnswerOf, caseApprovalBlockedResult, clientDenialOf, type ClientDenial, needsApprovalFor, RECORDED_APPROVAL_DENIAL, refusedCallResult } from "@/shared/tool-approval";
 import { clientDenialResultOf, withoutClientDenial } from "./proxy-denial-receipt.js";
-import { caseToolInvocationId, consumeCaseToolDecision, preapprovedToolDigest, type CaseToolScope } from "./case-tool-decision";
+import { caseToolInvocationId, consumeCaseToolDecision, type CaseToolScope } from "./case-tool-decision";
 import { requiresServerVerifiedApproval } from "../tool-approval-token.js";
 import {
   pluginOriginByServerId,
@@ -424,7 +424,6 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
   toolCallTimeoutForServer?: MCPJamHandlerOptions["toolCallTimeoutForServer"];
   caseToolScope?: (serverId: string) => CaseToolScope | undefined;
   refuseUnattendedTools?: true;
-  preapprovedToolsForServer?: (serverId: string) => readonly string[];
   manager: MCPJamHandlerOptions["mcpClientManager"];
   selectedServerIds: string[];
   unavailableServerIds?: readonly string[];
@@ -494,7 +493,6 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
       caseToolScope: args.caseToolScope,
       toolCallTimeoutForServer: args.toolCallTimeoutForServer,
       refuseUnattendedTools: args.refuseUnattendedTools,
-      preapprovedToolsForServer: args.preapprovedToolsForServer,
       ...(args.fingerprintedSession ? { fingerprinted: true } : {}),
       ...(args.chatSessionId ? { chatSessionId: args.chatSessionId } : {}) });
     inputs.push(...sessionInputs.servers);
@@ -544,7 +542,7 @@ export async function buildHarnessProxyMcpJsonFromManager(args: {
         sealedProxyToken: sealHarnessProxyToken({
           toolCallTimeoutMs: args.toolCallTimeoutForServer?.(id),
           caseToolScope: args.caseToolScope?.(id),
-          refuseUnattendedTools: args.preapprovedToolsForServer?.(id).map(preapprovedToolDigest) ?? args.refuseUnattendedTools,
+          refuseUnattendedTools: args.refuseUnattendedTools,
           turn: args.proxyTurn,
           scopeTurn: scopeStepUpCorrelationId,
           token,
@@ -1862,9 +1860,7 @@ export async function runHarnessTurn(
       }
       const proxyDecidesCaseTools = caseApproval && evalIterationId && !harnessExecutionTarget &&
         harnessMcpProxy?.plane === "web-authorized";
-      const preapprovedToolsForServer = sourceType === "swarm" ? nativeMcpPreapprovedTools() : undefined;
       const buildNativeProxyConfig = (proxyTurn?: { laneId: string; leaseId: string }, session?: HarnessSessionTurn) => buildHarnessProxyMcpJsonFromManager({
-        preapprovedToolsForServer,
         ...((sourceType === "swarm" || sourceType === "scenario") && requireToolApproval &&
           approvalAnswerOf(approvalMode) === "deny" && !nativeMcpApprovalDriver()
           ? { refuseUnattendedTools: true } : {}),
@@ -1937,11 +1933,6 @@ export async function runHarnessTurn(
       }
       const enhancedApps = mcpPlan.forwardingKind === "profiled";
       const useNativeForwarding = mcpPlan.forwardingKind !== undefined;
-      if (preapprovedToolsForServer && (harnessAdapter.id !== "claude-code" ||
-          mcpPlan.delivery !== "mcp-endpoint" || useNativeForwarding ||
-          (!harnessExecutionTarget && harnessMcpProxy?.plane !== "web-authorized"))) {
-        throw new Error("This Claude Code connection cannot enforce tool preapprovals. Run the Swarm with a hosted Claude Code client and project MCP servers.");
-      }
       const cursorEvalContinuityDeferred =
         sourceType === "eval" &&
         deferCursorEvalContinuity(harnessAdapter.id, options);
@@ -2844,10 +2835,7 @@ export async function runHarnessTurn(
             manager: mcpClientManager, serverIds: selectedServers ?? [], turnId,
             toolPolicy: harnessToolPolicy, evidence: localEvidence?.evidence, failureReporter,
             toolCallTimeoutForServer: options.toolCallTimeoutForServer,
-            caseApproval: preapprovedToolsForServer
-              ? async ({ serverId, toolName }) =>
-                  preapprovedToolsForServer(serverId).includes(toolName) ? undefined : "refused"
-              : caseApproval && (async (call) => {
+            caseApproval: caseApproval && (async (call) => {
               if (!caseApproval.applies(call.serverId, call.toolName)) return;
               if (call.invocationId === null) return "refused";
               const answer = await caseApproval.decide({

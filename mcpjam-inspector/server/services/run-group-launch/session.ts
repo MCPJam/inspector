@@ -244,9 +244,6 @@ export class LaunchSession<P> {
           runGroupId: this.record.runGroupId,
           generation: this.generation,
           ...(this.record.mcpTraffic ? { mcpTraffic: this.record.mcpTraffic } : {}),
-          ...(this.record.preapprovedMcpTools
-            ? { preapprovedMcpTools: this.record.preapprovedMcpTools }
-            : {}),
         });
         await this.recordItem(item.itemKey, {
           status: "started",

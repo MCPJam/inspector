@@ -90,7 +90,6 @@ import {
 } from "./session-skills.js";
 import type { PinnedSkillSource } from "../environments/turn-skills.js";
 import { swarmAttemptChatSessionId } from "../../../shared/swarm-session-id.js";
-import type { SwarmPreapprovedMcpTool } from "../../../shared/swarm-launch.js";
 import {
   accountLimitCode,
   humanizeSwarmAttemptErrorMessage,
@@ -356,7 +355,6 @@ export type JourneyManagerFactory = (
 }>;
 
 export interface StartJourneyRunOptions {
-  preapprovedMcpTools?: readonly SwarmPreapprovedMcpTool[];
   setupWrites?: boolean;
   goal?: string;
   runId: string;
@@ -985,7 +983,6 @@ async function runJourneyFanOut(
       // PostHog flag is the one switch; there is no deployment env var.
       const personaClientActions = await sharedInterfaceEnabled(`Bearer ${bearer}`);
       let requiresPersonaApprovals = false;
-      let preapprovedMcpTools: readonly SwarmPreapprovedMcpTool[] | undefined;
 
       // B-isolation F4/phase 6 — a harness target runs on ITS OWN disposable box
       // or it does not run at all.
@@ -1023,11 +1020,9 @@ async function runJourneyFanOut(
       // rule it failed to evaluate.
       try {
         const dispatch = resolveAgentLoop(target);
-        if (dispatch.harnessId === "claude-code") preapprovedMcpTools = opts.preapprovedMcpTools;
         requiresPersonaApprovals = Boolean(
           dispatch.harnessId &&
             !webClientTarget &&
-            !preapprovedMcpTools &&
             appliedToolApproval("synthetic", target.requireToolApproval) &&
             hasSelectedMcpServersForAdmission(target) &&
             (resolveBrowserHostCapabilities(target) ?? DEFAULT_BROWSER_HOST_CAPABILITIES)
@@ -1646,7 +1641,6 @@ async function runJourneyFanOut(
             projectId,
             chatSessionId,
             maxTurns,
-            preapprovedMcpTools,
             runtime: {
               clientWorkspaceHost: target,
               hostCapabilities: resolveBrowserHostCapabilities(target),
@@ -1960,7 +1954,7 @@ async function runJourneyFanOut(
           // to the sessions worth looking at. Skipped only when the run has no
           // rubric or when there is no session to read a transcript from —
           // The claim refuses empty transcripts; mid-conversation rate limits still grade.
-          if (hasRubric && terminal.errorCode !== "client_approval_required") {
+          if (hasRubric) {
             try {
               const graded = await runSwarmChecks({
                 convexHttpUrl,

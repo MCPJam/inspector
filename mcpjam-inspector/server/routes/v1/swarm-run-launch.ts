@@ -89,7 +89,7 @@ export const REACHED_THROUGH_LAUNCH_MODULE = [
 /** The launch request without a key: a plan writes nothing to replay. */
 const planRequestSchema = z
   .strictObject(swarmLaunchRequestFields)
-  .omit({ idempotencyKey: true, preapprovedMcpTools: true })
+  .omit({ idempotencyKey: true })
   .superRefine(refineLaunchSource);
 
 /** A goal run the swarm run page's Stop stops. */

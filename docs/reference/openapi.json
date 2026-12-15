@@ -29645,38 +29645,11 @@
           "mcpTraffic": {
             "$ref": "#/components/schemas/SwarmMcpTrafficInput"
           },
-          "preapprovedMcpTools": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 100,
-            "uniqueItems": true,
-            "description": "Exact tools Claude Code can run unattended for this launch. Other Claude Code MCP calls require approval.",
-            "items": {
-              "$ref": "#/components/schemas/SwarmPreapprovedMcpTool"
-            }
-          },
           "idempotencyKey": {
             "type": "string",
             "minLength": 1,
             "maxLength": 200,
             "description": "The `Idempotency-Key` header, in the body. The header wins when both are sent."
-          }
-        }
-      },
-      "SwarmPreapprovedMcpTool": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["serverId", "toolName"],
-        "properties": {
-          "serverId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128
-          },
-          "toolName": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 256
           }
         }
       },

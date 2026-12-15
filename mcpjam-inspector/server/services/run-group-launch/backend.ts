@@ -37,7 +37,6 @@ export type BeginArgs<P> = Scope & {
   swarmId?: string;
   sourceRunGroupId?: string;
   mcpTraffic?: RunGroupLaunchRecord<P>["mcpTraffic"];
-  preapprovedMcpTools?: RunGroupLaunchRecord<P>["preapprovedMcpTools"];
   idempotencyKey?: string;
   /** What the record fingerprints, so a reused key with another request is refused. */
   request: Record<string, unknown>;

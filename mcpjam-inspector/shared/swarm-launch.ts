@@ -17,11 +17,6 @@ import type {
 
 export type { LaunchError, LaunchState };
 
-export interface SwarmPreapprovedMcpTool {
-  serverId: string;
-  toolName: string;
-}
-
 export interface SwarmMcpTraffic {
   requestsPerMinute?: number;
   backoff: boolean;

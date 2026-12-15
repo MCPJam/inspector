@@ -44,7 +44,7 @@ import {
   finalizePendingAttempts,
   SwarmAgentError,
 } from "../swarm-agent.js";
-import { startJourneyRun, type StartJourneyRunOptions } from "./swarm-runner.js";
+import { startJourneyRun } from "./swarm-runner.js";
 import {
   readFrozenSwarmBudgets,
   UNREADABLE_SWARM_BUDGETS_CODE,
@@ -134,7 +134,7 @@ export interface LaunchJourneyRunDeps {
   admitted?: boolean;
 }
 
-export interface LaunchJourneyRunInput extends Pick<StartJourneyRunOptions, "preapprovedMcpTools"> {
+export interface LaunchJourneyRunInput {
   projectId: string;
   journeyRefId: string;
   /**
@@ -625,7 +625,6 @@ async function createAndStartJourneyRun(
     const runner = startJourneyRun({
       runId,
       projectId,
-      preapprovedMcpTools: input.preapprovedMcpTools,
       hosts: runHosts,
       personaSnapshot: snapshot.personaSnapshot,
       sessionsPerTarget: snapshot.sessionsPerTarget,

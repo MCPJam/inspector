@@ -238,13 +238,6 @@ export async function launchSwarmRun(
   const { projectId, request } = input;
   const checked = checkRequest(request);
   if (checked instanceof WebRouteError) return toSwarmRefusal(refuse(checked));
-  if (request.preapprovedMcpTools && deps.bindJourneyBearer) {
-    return toSwarmRefusal(refuse(new WebRouteError(
-      400,
-      ErrorCode.VALIDATION_ERROR,
-      "A Reports launch can't add tool approvals. Set them on a Swarm launch.",
-    )));
-  }
   const localHarness = await resolveSwarmLocalHarness(deps, ports, projectId);
   // Filled in only when this call plans the launch, not on a replay.
   let sponsoredInPreview: boolean | undefined;
@@ -264,7 +257,6 @@ export async function launchSwarmRun(
       ? { idempotencyKey: request.idempotencyKey }
       : {}),
     request: checked.identity,
-    ...(request.preapprovedMcpTools ? { preapprovedMcpTools: request.preapprovedMcpTools } : {}),
     plan: async () => {
       const planning = await planGoals(
         input,

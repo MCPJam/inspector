@@ -1576,33 +1576,6 @@ describe("swarm runner — harness preflight parity with interactive chat", () =
     expect(terminalReports()[0]).toMatchObject({ status: "succeeded" });
   });
 
-  it.each([true, false])("keeps Claude Code approval %s with exact launch approvals", async (requireToolApproval) => {
-    sharedInterfaceEnabledMock.mockResolvedValue(false);
-    personaDrivesOneTurn();
-    const assistantTurn = runAssistantTurnMock.getMockImplementation()!;
-    const decisions: Array<boolean | "denied"> = [];
-    runAssistantTurnMock.mockImplementation(async (options) => {
-      const approve = nativeMcpApprovalDriver();
-      if (!approve) throw new Error("Missing native approval driver");
-      for (const [serverId, toolName] of [
-        ["server-1", "list_items"],
-        ["server-2", "list_items"],
-        ["server-1", "list_items_extra"],
-      ]) {
-        decisions.push(await approve({ serverId, toolName, invocationId: "call", input: {} }));
-      }
-      return assistantTurn(options);
-    });
-    await startJourneyRun({
-      ...baseOpts({ harness: "claude-code", requireToolApproval }),
-      preapprovedMcpTools: [{ serverId: "server-1", toolName: "list_items" }],
-    });
-
-    expect(turnOptions()).toMatchObject({ requireToolApproval, approvalMode: "auto-deny" });
-    expect(decisions).toEqual([true, false, false]);
-    expect(terminalReports()[0]).toMatchObject({ status: "succeeded" });
-  });
-
   it("requires persona approvals for mounted App server tools with no saved capability profile", async () => {
     sharedInterfaceEnabledMock.mockResolvedValue(false);
     await startJourneyRun(baseOpts({

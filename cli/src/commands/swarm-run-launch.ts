@@ -140,28 +140,16 @@ export function registerSwarmRunLaunchCommands(swarms: Command): void {
           "Launch a swarm run: every goal of a swarm, of a swarm run, or a list of goals. Returns once the first goal started; the rest start on the server. Spends credits on every session: run `swarms plan` with the same flags first to see the count."
         )
         .option(
-          "--preapprove-mcp-tool <server-id=tool-name>",
-          "Let unattended Claude Code call this exact tool on this server. Repeatable.",
-          collect
-        )
-        .option(
           "--idempotency-key <key>",
           "Retry key. The same key returns the same launch, and resumes it once stopped. One is made and printed when you leave it out."
         )
     ),
     launchSwarmRunOperation,
     (
-      options: SelectorOptions & { idempotencyKey?: string; preapproveMcpTool?: string[] },
+      options: SelectorOptions & { idempotencyKey?: string },
       swarm?: string
     ) => {
       const input = selectorInput(options, swarm);
-      const preapprovedMcpTools = options.preapproveMcpTool?.map((pair) => {
-        const separator = pair.indexOf("=");
-        if (separator < 1 || separator === pair.length - 1) {
-          throw usageError("--preapprove-mcp-tool expects a server ID and exact tool name separated by =.");
-        }
-        return { serverId: pair.slice(0, separator), toolName: pair.slice(separator + 1) };
-      });
       const idempotencyKey = options.idempotencyKey ?? randomUUID();
       if (options.idempotencyKey === undefined) {
         // On stderr, before the call: a retry after a dropped response needs
@@ -170,7 +158,7 @@ export function registerSwarmRunLaunchCommands(swarms: Command): void {
           `Swarm launch idempotency key: ${idempotencyKey} (pass --idempotency-key ${idempotencyKey} to retry it)\n`
         );
       }
-      return { ...input, idempotencyKey, ...(preapprovedMcpTools ? { preapprovedMcpTools } : {}) };
+      return { ...input, idempotencyKey };
     }
   );
 

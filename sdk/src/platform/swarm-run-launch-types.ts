@@ -42,15 +42,8 @@ export interface PlatformSwarmMcpTrafficInput {
 }
 
 export interface PlatformSwarmRunLaunchBody extends PlatformSwarmRunPlanBody {
-  /** Exact project server id and tool name pairs Claude Code can run unattended. */
-  preapprovedMcpTools?: PlatformSwarmPreapprovedMcpTool[];
   /** The same key replays the launch, and resumes it once stopped. */
   idempotencyKey?: string;
-}
-
-export interface PlatformSwarmPreapprovedMcpTool {
-  serverId: string;
-  toolName: string;
 }
 
 /** How the launch's conversations are funded, when the preview could say. */

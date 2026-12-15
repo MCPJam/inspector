@@ -119,8 +119,7 @@ export function createPersonaWidgetToolCallPolicy(options: {
   selectedServerIds: readonly string[];
   driver?: PersonaClientDriver;
   requireToolApproval: boolean;
-  preapprovedToolsForServer?: (serverId: string) => readonly string[];
-  onPreapprovalRefused?: (tool: { serverId: string; toolName: string }) => void;
+  onApprovalUnanswered?: (tool: { serverId: string; toolName: string }) => void;
   turnSignal?: () => AbortSignal | undefined;
 }) {
   const selected = new Set(options.selectedServerIds);
@@ -145,15 +144,8 @@ export function createPersonaWidgetToolCallPolicy(options: {
     });
     if (!tool || isVisibleToModelOnly(tool._meta)) return unavailableWidgetTool();
 
-    const preapproved = options.preapprovedToolsForServer?.(serverId);
-    if (preapproved && !preapproved.includes(toolName)) {
-      if (isCurrentView && !isCurrentView()) return inactiveWidgetAction();
-      options.onPreapprovalRefused?.({ serverId, toolName });
-      return widgetToolApprovalDenied();
-    }
     const invocationId = crypto.randomUUID();
     if (
-      !preapproved &&
       options.requireToolApproval &&
       (!options.driver ||
         !(await options.driver.approve(
@@ -164,9 +156,11 @@ export function createPersonaWidgetToolCallPolicy(options: {
           input,
         )))
     ) {
-      return options.driver?.deniedByPersona(invocationId)
-        ? personaDeniedCallResult()
-        : widgetToolApprovalDenied();
+      if (options.driver?.deniedByPersona(invocationId)) return personaDeniedCallResult();
+      signal?.throwIfAborted();
+      if (isCurrentView && !isCurrentView()) return inactiveWidgetAction();
+      options.onApprovalUnanswered?.({ serverId, toolName });
+      return widgetToolApprovalDenied();
     }
     signal?.throwIfAborted();
     if (isCurrentView && !isCurrentView()) return inactiveWidgetAction();

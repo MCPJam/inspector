@@ -98,19 +98,7 @@ const idempotencyKey = z.string().trim().min(1).max(200);
 const KEY_DESCRIPTION =
   "The same key answers with the same launch instead of starting a second one, and resumes it once it was stopped or interrupted.";
 
-const swarmRunInputWithApproval = planSwarmRunInput.extend({
-  preapprovedMcpTools: z
-    .array(z.strictObject({
-      serverId: z.string().min(1).max(128).describe("Project MCP server ID."),
-      toolName: z.string().min(1).max(256).describe("Exact name published by the server."),
-    }))
-    .min(1)
-    .max(100)
-    .optional()
-    .describe("MCP tools Claude Code may run unattended for this launch. Other MCP calls from Claude Code require approval."),
-});
-
-const launchSwarmRunInput = swarmRunInputWithApproval.extend({
+const launchSwarmRunInput = planSwarmRunInput.extend({
   idempotencyKey: idempotencyKey
     .optional()
     .describe(
@@ -122,7 +110,7 @@ const launchSwarmRunInput = swarmRunInputWithApproval.extend({
  * The launch input with the key required, for a surface whose caller retries
  * a call it believes failed: the MCP catalog lists `launch_swarm_run` with it.
  */
-export const launchSwarmRunKeyedInput = swarmRunInputWithApproval.extend({
+export const launchSwarmRunKeyedInput = planSwarmRunInput.extend({
   idempotencyKey: idempotencyKey.describe(
     `Retry key. Choose one and send it again unchanged on a retry. ${KEY_DESCRIPTION}`
   ),

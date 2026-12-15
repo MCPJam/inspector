@@ -47,18 +47,6 @@ export const swarmLaunchRequestFields = {
     requestsPerMinute: z.number().int().min(1).max(600).optional(),
     backoff: z.boolean().optional(),
   }).optional(),
-  preapprovedMcpTools: z
-    .array(z.strictObject({
-      serverId: z.string().min(1).max(128),
-      toolName: z.string().min(1).max(256),
-    }))
-    .min(1)
-    .max(100)
-    .refine(
-      (tools) => new Set(tools.map(({ serverId, toolName }) => JSON.stringify([serverId, toolName]))).size === tools.length,
-      "List each preapproved server and tool pair once.",
-    )
-    .optional(),
   idempotencyKey: z.string().min(1).max(MAX_IDEMPOTENCY_KEY_LENGTH).optional(),
 };
 

@@ -2,7 +2,6 @@ import { sharedInterfaceAppsEnabled, sharedInterfaceEnabled } from "../../utils/
 import { projectWorkspaceTranscript } from "../../../shared/unattended-workspace";
 import type { RunAppCatalogHost } from "../run-app-catalog";
 import { withNativeMcpApprovalDriver } from "../../utils/harness/scoped-native-approval";
-import type { SwarmPreapprovedMcpTool } from "../../../shared/swarm-launch.js";
 import { formatPersonaToolObservations } from "./persona-tool-observations.js";
 import { assertNativeDiscovery } from "../../utils/harness/native-discovery.js";
 import { resolveAgentLoop } from "../../utils/harness/agent-loop-dispatch.js";
@@ -550,7 +549,6 @@ export interface SyntheticHostSessionAdapter {
   enablePersonaAppClicks?: boolean;
   /** The Swarm target's approval presentation passed rollout admission. */
   personaApprovalPresentationAdmitted?: true;
-  preapprovedMcpTools?: readonly SwarmPreapprovedMcpTool[];
   /** Surface persona driver: choose a simulated user message and optional app control. */
   nextPersonaTurn(
     transcriptSoFar: Array<{ role: "user" | "assistant"; content: string }>,
@@ -647,7 +645,6 @@ export async function runSyntheticHostSession(
     modelSelection,
     reasoningEffort,
   } = runtime;
-  const preapprovedMcpTools = persist.sourceType === "swarm" ? adapter.preapprovedMcpTools : undefined;
   const requireToolApproval = appliedToolApproval(
     "synthetic",
     runtime.requireToolApproval,
@@ -785,7 +782,8 @@ export async function runSyntheticHostSession(
   // MCP App pay nothing.
   let browser: BrowserSessionContext | undefined;
   const pendingWidgetCalls = new Set<Promise<unknown>>();
-  let refusedAppTool: SwarmPreapprovedMcpTool | undefined;
+  type RefusedAppTool = { serverId: string; toolName: string };
+  let refusedAppTool: RefusedAppTool | undefined;
 
   // --- Terminal-path state -------------------------------------------------
   // Hoisted out of the try so the terminal path can persist a session row on
@@ -889,7 +887,7 @@ export async function runSyntheticHostSession(
 
   const updateLastPersistedTurnAppEvidence = async (
     clientActions: NonNullable<PersistedTurnTrace["clientActions"]>,
-    refusedAppTool?: SwarmPreapprovedMcpTool,
+    refusedAppTool?: RefusedAppTool,
   ): Promise<void> => {
     if (
       !lastPersistedTurnTrace ||
@@ -1358,30 +1356,26 @@ export async function runSyntheticHostSession(
     const harnessMcpProxy = harness
       ? resolveWebAuthorizedHarnessStrategy()
       : undefined;
-    const preapprovedToolsForServer = preapprovedMcpTools && ((serverId: string) =>
-      preapprovedMcpTools.filter((tool) => tool.serverId === serverId).map((tool) => tool.toolName));
 
     emit?.({ type: "session_start" });
 
     let assistantTurns = 0;
     let personaToolObservations = "";
     const activeBrowser = browser;
-    const saveClickEvidence = async (refusal?: SwarmPreapprovedMcpTool) => {
+    const saveClickEvidence = async (refusal?: RefusedAppTool) => {
       const actions = clientDriver?.takeReceipts() ?? [];
       if (actions.length) browserArtifacts?.enqueueClientActions?.(lastPromptIndex, actions);
       await updateLastPersistedTurnAppEvidence(actions, refusal);
     };
-    const approvalBlocked = (turn: number, serverId?: string): SessionResult => {
+    const approvalBlocked = (turn: number): SessionResult => {
       logger.info("[sessionSimulation.runner] session ended: a call needed an approver", {
         runId, chatSessionId, promptIndex: turn,
       });
-      const errorMessage = harness === "claude-code" && serverId
-        ? "A Claude Code tool call needed approval. Preapprove the tool for this server and run the Swarm again."
-        : SYNTHETIC_SESSION_APPROVAL_DENIAL;
+      const errorMessage = SYNTHETIC_SESSION_APPROVAL_DENIAL;
       emit?.({ type: "session_complete", status: "failed", errorMessage });
       return { outcome: "failed", errorReason: "client_approval_required", errorMessage };
     };
-    const appApprovalBlocked = async (refusal: SwarmPreapprovedMcpTool) => {
+    const appApprovalBlocked = async (refusal: RefusedAppTool) => {
       try {
         await saveClickEvidence(refusal);
       } catch (error) {
@@ -1389,7 +1383,7 @@ export async function runSyntheticHostSession(
           runId, chatSessionId, reason: readErrorReason(error) ?? "persistence_failed",
         });
       }
-      return approvalBlocked(lastPromptIndex, refusal.serverId);
+      return approvalBlocked(lastPromptIndex);
     };
     // A click may produce an assistant input before the persona's paired text or end
     // decision. Resume the same decision after delivery without clicking a second time.
@@ -1550,8 +1544,7 @@ export async function runSyntheticHostSession(
           selectedServerIds,
           driver: clientDriver,
           requireToolApproval,
-          preapprovedToolsForServer,
-          onPreapprovalRefused: (tool) => {
+          onApprovalUnanswered: (tool) => {
             refusedAppTool ??= tool;
           },
           turnSignal: () => turnDeadline?.signal,
@@ -1570,11 +1563,7 @@ export async function runSyntheticHostSession(
         try {
           return await withAdmissionRetry(
             () => withNativeMcpApprovalDriver(
-          preapprovedToolsForServer
-            ? async ({ serverId, toolName }) =>
-                selectedServerIds.includes(serverId) &&
-                preapprovedToolsForServer(serverId).includes(toolName)
-            : harness && presentClientDecisions && clientDriver
+          harness && presentClientDecisions && clientDriver
             ? async ({ serverId, toolName, invocationId, signal, input }) =>
                 await clientDriver.approve(toolName, serverId, invocationId, signal, input) ||
                 (clientDriver.deniedByPersona(invocationId) ? "denied" as const : false)
@@ -1761,7 +1750,6 @@ export async function runSyntheticHostSession(
               ? { sponsorship: runtime.sponsorship }
               : {}),
           }),
-              preapprovedToolsForServer,
             ),
             admissionOptions,
           );
@@ -1832,7 +1820,7 @@ export async function runSyntheticHostSession(
       const { history: updatedHistory } = latestTurn;
       let turnTrace = latestTurn.turnTrace;
       // App follow-ups replace the trace, so a refusal in any of them counts.
-      let refusedCall = findRefusedCall(turnTrace);
+      let approverMissing = hasRefusedCall(turnTrace);
       let hasAssistantTrace = turnTrace !== undefined;
       let turnModelSource = latestTurn.modelSource;
       let harnessSessionCommit = latestTurn.harnessSessionCommit;
@@ -1856,7 +1844,9 @@ export async function runSyntheticHostSession(
         getSignal: () => turnDeadline?.signal,
         isAborted: () => turnDeadline?.signal.aborted ?? true,
         onFollowUp: async (text) => {
-          if (preapprovedToolsForServer) await Promise.allSettled(pendingWidgetCalls);
+          if (nativeSwarmAppActions && requireToolApproval) {
+            await Promise.allSettled(pendingWidgetCalls);
+          }
           if (failedTurn || refusedAppTool) return { failed: true, aborted: false };
 
           messageHistory = [...messageHistory, recordInput(text, "mcp_app")];
@@ -1953,7 +1943,7 @@ export async function runSyntheticHostSession(
           }
           messageHistory = latestTurn.history;
           turnTrace = latestTurn.turnTrace;
-          refusedCall ??= findRefusedCall(turnTrace);
+          approverMissing ||= hasRefusedCall(turnTrace);
           hasAssistantTrace ||= turnTrace !== undefined;
           turnModelSource = latestTurn.modelSource;
           harnessSessionCommit = latestTurn.harnessSessionCommit;
@@ -2175,11 +2165,11 @@ export async function runSyntheticHostSession(
       // Nobody here can approve the call this turn needed. Another persona
       // turn ("approve") would only meet the same refusal, so the session ends.
       if (refusedAppTool) return await appApprovalBlocked(refusedAppTool);
-      if (refusedCall && persist.sourceType === "swarm") {
-        return approvalBlocked(turn, refusedCall.serverId);
+      if (approverMissing && persist.sourceType === "swarm") {
+        return approvalBlocked(turn);
       }
       if (failedTurn) throw failedTurn;
-      if (refusedCall) break;
+      if (approverMissing) break;
     }
 
     // The success path must have exercised the assistant. In particular, an
@@ -3158,8 +3148,8 @@ export async function drainAssistantTurn(
 }
 
 /** A call in this trace needed an approver nobody could be. */
-function findRefusedCall(trace: PersistedTurnTrace | undefined) {
-  return trace?.spans.find((span) => span.clientDenial === "refused");
+function hasRefusedCall(trace: PersistedTurnTrace | undefined): boolean {
+  return trace?.spans.some((span) => span.clientDenial === "refused") ?? false;
 }
 
 function extractAssistantText(history: ModelMessage[]): string {
