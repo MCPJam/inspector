@@ -53,9 +53,11 @@ describe("ServerToolsTableInspectorContent", () => {
       />,
     );
 
-    expect(
-      screen.getByRole("heading", { name: "Input schema" }).parentElement,
-    ).not.toHaveTextContent("object");
+    const inputHeading = screen.getByRole("heading", { name: "Input schema" });
+    expect(inputHeading).toHaveTextContent(/^Input schema$/);
+    expect(inputHeading.nextElementSibling?.textContent?.trim()).not.toBe(
+      "object",
+    );
     expect(screen.getByText("Path to inspect.")).toBeInTheDocument();
     expect(screen.getByText("integer | null")).toBeInTheDocument();
     expect(screen.getByText("Yes")).toBeInTheDocument();
@@ -68,8 +70,7 @@ describe("ServerToolsTableInspectorContent", () => {
     expect(screen.getByTestId("raw-input-schema")).toHaveTextContent('"$defs"');
   });
 
-  it("shows the output schema under the input schema", async () => {
-    const user = userEvent.setup();
+  it("shows the output schema as JSON under the input schema", () => {
     render(
       <ServerToolsTableInspectorContent
         toolsData={makeToolsData([
@@ -79,8 +80,11 @@ describe("ServerToolsTableInspectorContent", () => {
               properties: { q: { type: "string" } },
             },
             outputSchema: {
-              type: "array",
-              items: { type: "string" },
+              type: "object",
+              properties: {
+                matches: { type: "array", items: { type: "string" } },
+              },
+              required: ["matches"],
             },
           }),
         ])}
@@ -92,14 +96,12 @@ describe("ServerToolsTableInspectorContent", () => {
     expect(
       input.compareDocumentPosition(output) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expect(output.parentElement).toHaveTextContent("array");
     expect(
-      screen.queryByText("No top-level properties are declared."),
-    ).not.toBeInTheDocument();
-
-    await user.click(screen.getByText("Raw output schema"));
+      screen.getAllByRole("columnheader", { name: "Parameter" }),
+    ).toHaveLength(1);
+    expect(screen.queryByText("Raw output schema")).not.toBeInTheDocument();
     expect(screen.getByTestId("raw-output-schema")).toHaveTextContent(
-      '"type": "array"',
+      '"matches"',
     );
   });
 

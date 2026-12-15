@@ -59,12 +59,26 @@ const SCHEMA_COPY = {
   },
 } as const;
 
+function SchemaJson({ schema, testId }: { schema: unknown; testId: string }) {
+  return (
+    <div data-testid={testId} className="max-w-full">
+      <ScrollableJsonView
+        value={schema}
+        collapsible
+        defaultExpandDepth={3}
+        showLineNumbers={false}
+        containerClassName="max-h-96 rounded-md bg-muted/40"
+      />
+    </div>
+  );
+}
+
 export function SchemaSummary({
   schema,
   kind = "input",
 }: {
   schema: unknown;
-  /** Output schema sits under the input schema. Its root type can vary. */
+  /** Output schema is raw JSON. Its root is not always an object, so it has no parameter table. */
   kind?: keyof typeof SCHEMA_COPY;
 }) {
   const copy = SCHEMA_COPY[kind];
@@ -77,6 +91,15 @@ export function SchemaSummary({
     );
   }
 
+  if (kind === "output") {
+    return (
+      <div className="space-y-3">
+        <h3 className="text-sm font-medium">{copy.title}</h3>
+        <SchemaJson schema={schema} testId={copy.testId} />
+      </div>
+    );
+  }
+
   const properties = isRecord(schema.properties) ? schema.properties : {};
   const required = new Set(
     Array.isArray(schema.required)
@@ -85,11 +108,6 @@ export function SchemaSummary({
         )
       : [],
   );
-  const rootType = typeof schema.type === "string" ? schema.type : undefined;
-  // Input schema's root is always an object, so its type badge says nothing.
-  // Output schema can be an array or another type, so that badge stays.
-  const showRootType = kind === "output" && rootType !== undefined;
-  const summarizeProperties = !showRootType || rootType === "object";
   const propertyNames = Object.keys(properties);
   const names = [
     ...propertyNames,
@@ -98,16 +116,9 @@ export function SchemaSummary({
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-medium">{copy.title}</h3>
-        {showRootType && (
-          <span className="rounded bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground">
-            {rootType}
-          </span>
-        )}
-      </div>
+      <h3 className="text-sm font-medium">{copy.title}</h3>
 
-      {summarizeProperties && names.length > 0 ? (
+      {names.length > 0 ? (
         <Table className="table-fixed text-xs">
           <TableHeader>
             <TableRow>
@@ -153,31 +164,23 @@ export function SchemaSummary({
             })}
           </TableBody>
         </Table>
-      ) : summarizeProperties ? (
+      ) : (
         <p className="text-sm text-muted-foreground">
           No top-level properties are declared.
         </p>
-      ) : null}
-
-      {summarizeProperties && (
-        <p className="text-xs text-muted-foreground">
-          Top-level required status uses the root schema&apos;s required list. See
-          the raw schema for composed or conditional rules.
-        </p>
       )}
+
+      <p className="text-xs text-muted-foreground">
+        Top-level required status uses the root schema&apos;s required list. See
+        the raw schema for composed or conditional rules.
+      </p>
 
       <details className="border-t border-border/60 pt-3">
         <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
           {copy.raw}
         </summary>
-        <div data-testid={copy.testId} className="mt-2 max-w-full">
-          <ScrollableJsonView
-            value={schema}
-            collapsible
-            defaultExpandDepth={3}
-            showLineNumbers={false}
-            containerClassName="max-h-96 rounded-md bg-muted/40"
-          />
+        <div className="mt-2">
+          <SchemaJson schema={schema} testId={copy.testId} />
         </div>
       </details>
     </div>
