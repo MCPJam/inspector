@@ -25,7 +25,7 @@ A mock is a real MCP server MCPJam hosts in front of the saved server. Its defin
 | Read a mock version | `get_mock_server` | `mcpjam cloud mocks get --mock <mock> [--mock-version <n>]` |
 | Save a change | `update_mock_server` | `mcpjam cloud mocks update --mock <mock> --expected-version <n> --definition-file <file>` |
 | Change or undo one path | `patch_mock_server` | `mcpjam cloud mocks patch --mock <mock> --expected-version <n> --family tools --name <tool> --path <path> --value-text <text>`, or `--value-file <file>`, or `--remove` |
-| Run a round | `submit_climb_round` | `mcpjam cloud climbs round --climb <climb> --mock <mock> --summary <text> --baseline`, or `--aim <key>` |
+| Run a round | `submit_climb_round` with `requestKey` | `mcpjam cloud climbs round --climb <climb> --mock <mock> --summary <text> --request-key <key> --baseline`, or replace `--baseline` with `--aim <target>` |
 | Read the rounds | `get_climb` | `mcpjam cloud climbs get --climb <climb>` |
 | Read what a round changed on the mock | `get_climb_changes` with `round` | `mcpjam cloud climbs changes --climb <climb> --round <n>` |
 | Hand over the kept changes | `get_climb_changes` | `mcpjam cloud climbs changes --climb <climb>`, with `--format human` for the prompt alone |
@@ -65,7 +65,7 @@ Before spending, read the climb and require `experimentLaunchVersion: 1`. Use an
 
 `get_climb` returns the climb (its `targets`, `noise`, `bestRound` and `bestRunId`), `baseline` (the real run's number for each target) and `rounds`. Each round has a `status` (`running`, `settled` or `failed`), a `verdict` (`kept`, `reverted` or `not_decided`; the baseline round has none), its `reasons` (a list: a round can have more than one), its aim (`aimKey`) and its `moves`: one per target, with `before` out of `beforeTotal`, `after` out of `afterTotal`, and `change`. A finding's number counts the failed iterations of its cases, so for a finding lower is better. A total below the run's iterations, such as 11 of 14, means some were left out: MCPJam lost them, or they were cancelled or skipped. A settled round also lists in `cases` each case whose numbers changed, by `caseKey` and `title`: its passed iterations, `before` of `beforeTotal` in the run it was compared with and `after` of `afterTotal` in its own, and `change`, compared as rates. Read them to see which cases a change fixed and which it broke. Round 0's `cases` are where the unchanged mock differs from the real run, so a change round's case that moved there too may have moved by chance.
 
-On a change round with `parentRunId`, read `cases` against that parent and `originalCases` against the real baseline. An empty list means no changes; a missing list means unavailable. Wait for a member to decide in Inspector. A measurement does not promote the candidate.
+On a change round with `parentRunId`, read `cases` against that parent and `originalCases` against the unchanged mock in round 0. An empty list means no changes. A missing list means the comparison is unavailable. Wait for a member to decide in Inspector. A measurement does not promote the candidate.
 
 ### Historical rule-based rounds
 

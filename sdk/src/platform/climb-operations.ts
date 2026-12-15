@@ -432,7 +432,7 @@ export function createSubmitClimbRoundOperation(
           `The mock is at version ${version}, and a round runs the mock as it is now. Submit without a version to run version ${version}, or save version ${input.version}'s definition as the mock's next version first.`
         );
       }
-      // Faults and a changed sign-in are refused at registration, after the run has spent.
+      // Surface sign-in problems here before the writer checks them again at registration.
       assertClimbRoundSignIn(read, mock);
       const knobs = await baselineKnobs(context, project.id, climb.suiteId, climb.baselineRunId);
       const accounts = baselineRunAccounts(baseline, executed.filter((id) => id !== climb.serverId));

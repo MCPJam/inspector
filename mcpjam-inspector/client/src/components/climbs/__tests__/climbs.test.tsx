@@ -789,11 +789,11 @@ describe("Starting a climb", () => {
     expect(
       start.getByText("mcpjam cloud mocks policy get --project p1 --mock 'Acme server (climb c1)'"),
     ).toBeTruthy();
-    expect(
-      start.getByText(
-        "mcpjam cloud climbs round --project p1 --climb c1 --mock 'Acme server (climb c1)' --summary 'No change, to measure noise' --baseline",
-      ),
-    ).toBeTruthy();
+    const baseline =
+      "mcpjam cloud climbs round --project p1 --climb c1 --mock 'Acme server (climb c1)' --summary 'No change, to measure noise' --baseline --request-key baseline-c1";
+    expect(start.getByText(baseline)).toBeTruthy();
+    fireEvent.click(start.getByRole("button", { name: "Copy the command that runs the baseline round" }));
+    await waitFor(() => expect(copyToClipboard).toHaveBeenCalledWith(baseline));
     expect(
       start.getByRole("link", { name: "climb-an-mcp-server skill" }).getAttribute("href"),
     ).toMatch(/\/skills\/climb-an-mcp-server$/);

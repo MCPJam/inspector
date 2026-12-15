@@ -190,6 +190,7 @@ async function admit(
       mockId,
       { resolveCredential: door.grant, downstreamBearer: async () => door.bearerToken },
       deps.resolveToken,
+      door.pinnedVersion,
     );
     const person = admitted.caller.workosUserId;
     // A dialer with no user id is no one the token can name: refuse it.
@@ -211,9 +212,11 @@ async function admit(
   const resolved = await (deps.resolve ?? resolveMock)({ mockId, caller, bearerToken, grant, ...(run && { run }) });
   // A grant minted for one project opens nothing in another, whatever the
   // dialer's own context says.
-  if (door.kind === "in-process" && (door.projectId !== resolved.projectId ||
-      (door.pinnedVersion !== undefined && door.pinnedVersion !== resolved.version))) {
-    throw new MockRefusal("forbidden");
+  if (door.kind === "in-process") {
+    if (door.projectId !== resolved.projectId) throw new MockRefusal("forbidden");
+    if (door.pinnedVersion !== undefined && (resolved.mockId !== mockId || resolved.version !== door.pinnedVersion)) {
+      throw new MockRefusal("forbidden");
+    }
   }
   return { resolved, caller, bearerToken };
 }

@@ -1928,8 +1928,11 @@ export async function createAuthorizedManager(
   if (pin) {
     const entry = batch.results[pin.mockServerId];
     if (!entry?.ok || entry.serverConfig.mock?.mockId !== pin.mockServerId ||
-        entry.serverConfig.mock.version !== pin.mockVersion || entry.serverConfig.useOAuth) {
-      throw new WebRouteError(409, ErrorCode.FEATURE_NOT_SUPPORTED, "This mock cannot be pinned to the requested version for a round.");
+        entry.serverConfig.mock.version !== pin.mockVersion) {
+      throw new WebRouteError(
+        409, ErrorCode.FEATURE_NOT_SUPPORTED,
+        "MCPJam couldn't verify the mock version. Check the saved version before starting the round.",
+      );
     }
   }
   // A mock's dialer authorizes it again for a fresh grant.

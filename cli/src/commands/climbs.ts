@@ -5,7 +5,7 @@
  * the same name, so the CLI, the SDK, REST and MCP return the same results.
  *
  *   mcpjam cloud climbs start --run <id> --server "docs"
- *   mcpjam cloud climbs round --climb <id> --mock "docs (mock)" --aim pass_rate --summary "Clearer search description"
+ *   mcpjam cloud climbs round --climb <id> --mock "docs (mock)" --aim pass_rate --summary "Clearer search description" --request-key <key>
  *   mcpjam cloud climbs get --climb <id> --mock "docs (mock)"
  *   mcpjam cloud climbs changes --climb <id> --format human
  */

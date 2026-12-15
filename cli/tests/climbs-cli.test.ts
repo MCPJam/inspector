@@ -78,7 +78,7 @@ const REFUSAL = {
   },
 };
 
-function stubFetch(success = false): string[] {
+function stubFetch(success = false, launches?: unknown[]): string[] {
   const requests: string[] = [];
   globalThis.fetch = (async (target: unknown, init?: RequestInit) => {
     const url = new URL(String(target));
@@ -130,8 +130,10 @@ function stubFetch(success = false): string[] {
           },
         ],
       });
-    if (key === `POST ${BASE}/climbs/climb-1/launch`)
+    if (key === `POST ${BASE}/climbs/climb-1/launch`) {
+      launches?.push(JSON.parse(String(init?.body)));
       return success ? Response.json({ runId: "r", number: 0 }) : Response.json(REFUSAL, { status: 409 });
+    }
     throw new Error(`unexpected ${key}`);
   }) as typeof fetch;
   return requests;
@@ -205,12 +207,14 @@ test("round fails with the climb page's link when the run is refused for sign-in
   );
 });
 
-test("round returns the registered baseline and never posts a generic run", async () => {
-  const requests = stubFetch(true);
+test("the copied baseline command registers its per-climb key and never posts a generic run", async () => {
+  const launches: unknown[] = [];
+  const requests = stubFetch(true, launches);
   const result = await run("round", [
-    "--climb", "climb-1", "--request-key", "first", "--mock", "mock-1",
-    "--summary", "Unchanged", "--baseline",
+    "--climb", "climb-1", "--mock", "Acme Orders mock",
+    "--summary", "No change, to measure noise", "--baseline", "--request-key", "baseline-climb-1",
   ]);
+  assert.partialDeepStrictEqual(launches, [{experiment: {kind: "baseline", requestKey: "baseline-climb-1"}}]);
   assert.equal(result.runId, "r");
   assert.equal(result.round, 0);
   assert.deepEqual(requests.filter(path => path.startsWith("POST")), [`POST ${BASE}/climbs/climb-1/launch`]);

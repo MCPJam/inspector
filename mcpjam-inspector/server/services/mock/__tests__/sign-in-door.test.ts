@@ -197,10 +197,11 @@ describe("opening the real server", () => {
 });
 
 describe("MCPJam's own dialer with a stored sign-in", () => {
-  const inProcess = (token: string, workosUserId?: string): MockDoor => ({
+  const inProcess = (token: string, workosUserId?: string, pinnedVersion?: number): MockDoor => ({
     kind: "in-process",
     grant: token,
     signIn: true,
+    pinnedVersion,
     bearerToken: `own-${workosUserId ?? "dialer"}`,
     caller: {
       authMethod: "authkit_jwt",
@@ -209,7 +210,7 @@ describe("MCPJam's own dialer with a stored sign-in", () => {
     projectId: "proj1",
     profile: { timeoutMs: 5_000 },
   });
-  const call = async (mockDoor: MockDoor) => {
+  const call = async (mockDoor: MockDoor, resolve: typeof resolveToken = resolveToken) => {
     const response = await serveMock(
       new Request("https://app.test/api/web/mock-mcp/mock1", {
         method: "POST",
@@ -219,7 +220,7 @@ describe("MCPJam's own dialer with a stored sign-in", () => {
       "mock1",
       mockDoor,
       {
-        resolveToken,
+        resolveToken: resolve,
         open,
         check: async () => ({ allowed: true }),
         taskStore: ({ bearer }) => {
@@ -236,6 +237,22 @@ describe("MCPJam's own dialer with a stored sign-in", () => {
     expect(answered.status).toBe(200);
     expect(answered.text).toContain('\\"status\\":\\"open\\"');
     expect(storeBearers).toEqual(["own-ann"]);
+  });
+
+  it("resolves the pinned version with the initial and refreshed sign-in", async () => {
+    const resolve = vi.fn(resolveToken);
+    for (const token of ["token-ann-1", "token-ann-2"]) {
+      const answered = await call(inProcess(token, "ann", 2), resolve);
+      expect(answered.status).toBe(200);
+      expect(resolve).toHaveBeenLastCalledWith(expect.objectContaining({ token, version: 2 }));
+    }
+  });
+
+  it("refuses a different version before serving a signed-in round", async () => {
+    const answered = await call(inProcess("token-ann-2", "ann", 3));
+    expect(answered.status).toBe(403);
+    expect(opened).toEqual([]);
+    expect(storeBearers).toEqual([]);
   });
 
   it("refuses a token that names someone other than the dialer", async () => {

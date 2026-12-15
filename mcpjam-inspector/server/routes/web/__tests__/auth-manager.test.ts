@@ -89,6 +89,29 @@ function fetchUrl(input: Parameters<typeof fetch>[0]): string {
 }
 
 describe("web auth manager batching", () => {
+  it("accepts a signed-in round only when authorization confirms its pinned mock version", async () => {
+    const authorize = (version: number) => {
+      global.fetch = vi.fn(async () => Response.json({
+        results: {
+          "server-1": {
+            ok: true, role: "member", accessLevel: "project_member", permissions: {chatOnly: false},
+            oauthAccessToken: "stored-token",
+            serverConfig: {
+              transportType: "http", url: "https://fixture.example/mock", useOAuth: true,
+              mock: { mockId: "server-1", version, contentHash: "a".repeat(64) },
+            },
+          },
+        },
+      }));
+      return createAuthorizedManager({}, "bearer", "project", ["server-1"], 1_000, undefined, undefined, {
+        lazyConnect: true, mockPin: { mockServerId: "server-1", mockVersion: 3 },
+      });
+    };
+    await expect(authorize(4)).rejects.toThrow("verify the mock version");
+    const result = await authorize(3);
+    expect(result.authorizedServerConfigs?.["server-1"]).toMatchObject({ baseFetch: expect.any(Function) });
+  });
+
   it("prevents a traffic-limited Swarm from connecting over legacy SSE", async () => {
     const manager = async (httpVariant?: "sse") => {
       global.fetch = vi.fn(async () =>
