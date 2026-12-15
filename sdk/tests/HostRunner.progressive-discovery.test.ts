@@ -127,6 +127,7 @@ describe("HostRunner progressive tool discovery", () => {
       const result = await runner(false, makeTools(1), model).run("test");
       expect(result.hasError()).toBe(true);
       expect(capture.mock.calls).toEqual([["MCPJam tool name rejected", {
+        level: "error",
         tags: {surface: "tool_naming", tool_provider: "anthropic", tool_harness: "direct", tool_restriction: "characters"},
       }]]);
     } finally {
