@@ -4,7 +4,6 @@ import { z } from "zod";
 import { isModelFree } from "@/shared/steps";
 import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
 import { getManagerConnections } from "../../utils/mcp-connections.js";
-import { serverSkillsActive } from "../../utils/server-skills.js";
 import {
   hasServiceCredential,
   serviceCredentialHeaders,
@@ -34,15 +33,20 @@ export async function checkSkillConnection(
 ) {
   const accounts = getManagerConnections(manager)?.[id];
   const key = accounts?.[0]?.key ?? id;
-  if (
-    (accounts && (accounts.length !== 1 || accounts[0]?.serverId !== id)) ||
-    !manager.hasServer(key) ||
-    !serverSkillsActive(manager, key)
-  ) {
+  try {
+    // The manager can return before the selected account finishes initialize.
+    if (
+      (accounts && (accounts.length !== 1 || accounts[0]?.serverId !== id)) ||
+      !manager.hasServer(key) ||
+      !(await manager.ensureSkillsSupport(key)).active
+    ) {
+      throw unavailable(
+        "Choose one connected mock account with skills support for this round.",
+      );
+    }
+  } catch (error) {
     await manager.disconnectAllServers();
-    throw unavailable(
-      "Choose one connected mock account with skills support for this round.",
-    );
+    throw error;
   }
 }
 

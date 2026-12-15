@@ -129,10 +129,12 @@ describe("live skill registration", () => {
   });
 
   it("checks the selected connection and closes an unsupported group", async () => {
+    const wire = await makeServerSkillWire({ inactiveServers: ["mock"] });
     const manager = Object.assign(
-      await makeServerSkillWire({ inactiveServers: ["mock"] }),
+      wire,
       {
         hasServer: () => true,
+        ensureSkillsSupport: vi.fn(async (key: string) => wire.getSkillsSupport(key)),
         disconnectAllServers: vi.fn(),
       },
     );
@@ -144,6 +146,7 @@ describe("live skill registration", () => {
     };
     setManagerConnections(manager, { mock: [account] });
     await checkSkillConnection(manager, "mock");
+    expect(manager.ensureSkillsSupport).toHaveBeenCalledWith("entry");
     expect(manager.disconnectAllServers).not.toHaveBeenCalled();
     setManagerConnections(manager, {
       mock: [account, { ...account, connectionId: "two", key: "other" }],
@@ -151,6 +154,18 @@ describe("live skill registration", () => {
     await expect(checkSkillConnection(manager, "mock")).rejects.toThrow(
       "one connected mock",
     );
+    expect(manager.disconnectAllServers).toHaveBeenCalledOnce();
+    expect(manager.ensureSkillsSupport).toHaveBeenCalledOnce();
+  });
+
+  it("closes a failed negotiation and preserves its refusal", async () => {
+    const refusal = new Error("Connection refused");
+    const manager = Object.assign(await makeServerSkillWire(), {
+      hasServer: () => true,
+      ensureSkillsSupport: vi.fn().mockRejectedValue(refusal),
+      disconnectAllServers: vi.fn(),
+    });
+    await expect(checkSkillConnection(manager, "mock")).rejects.toBe(refusal);
     expect(manager.disconnectAllServers).toHaveBeenCalledOnce();
   });
 });

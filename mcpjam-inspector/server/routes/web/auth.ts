@@ -1927,8 +1927,11 @@ export async function createAuthorizedManager(
   );
   if (pin) {
     const entry = batch.results[pin.mockServerId];
-    if (!entry?.ok || entry.serverConfig.mock?.mockId !== pin.mockServerId ||
-        entry.serverConfig.mock.version !== pin.mockVersion) {
+    // A rejected entry carries its own status and recovery advice in pass 1.
+    if (!entry || (entry.ok && (
+      entry.serverConfig.mock?.mockId !== pin.mockServerId ||
+      entry.serverConfig.mock.version !== pin.mockVersion
+    ))) {
       throw new WebRouteError(
         409, ErrorCode.FEATURE_NOT_SUPPORTED,
         "MCPJam couldn't verify the mock version. Check the saved version before starting the round.",

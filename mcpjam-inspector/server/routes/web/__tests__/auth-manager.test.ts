@@ -677,7 +677,7 @@ describe("web auth manager batching", () => {
     );
   });
 
-  it("surfaces the first batch failure in input order", async () => {
+  it.each([undefined, "server-a", "server-b"])("surfaces the first batch failure in input order with pin %s", async (pinned) => {
     global.fetch = vi.fn(async () => {
       return new Response(
         JSON.stringify({
@@ -709,7 +709,10 @@ describe("web auth manager batching", () => {
         "bearer-token",
         "project-1",
         ["server-b", "server-a"],
-        10_000
+        10_000,
+        undefined,
+        undefined,
+        pinned ? { mockPin: { mockServerId: pinned, mockVersion: 3 } } : undefined,
       )
     ).rejects.toMatchObject<WebRouteError>({
       status: 404,

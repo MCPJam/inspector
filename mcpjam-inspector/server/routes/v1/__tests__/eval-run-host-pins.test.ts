@@ -402,14 +402,19 @@ describe("live skill launches", () => {
       climb: {projectId: PROJECT_ID, suiteId: SUITE_ID, baselineRunId: "real", serverId: "source"},
       experimentLaunchVersion: 1, rounds: [],
     });
+    const handshake = Promise.withResolvers<{active: boolean}>();
     const manager = {
-      hasServer: () => true, getSkillsSupport: vi.fn(() => ({active})),
+      hasServer: () => true, ensureSkillsSupport: vi.fn(() => handshake.promise),
       disconnectAllServers: vi.fn(),
     };
     createAuthorizedManagerMock.mockResolvedValueOnce({manager});
-    const response = await request({launch, experiment: {...experiment, liveSkillsEnabled: true}}, route);
+    const pending = request({launch, experiment: {...experiment, liveSkillsEnabled: true}}, route);
+    await vi.waitFor(() => expect(manager.ensureSkillsSupport).toHaveBeenCalledWith("srv-1"));
+    expect(prepareEvalRunMock).not.toHaveBeenCalled();
+    expect(manager.disconnectAllServers).not.toHaveBeenCalled();
+    handshake.resolve({active});
+    const response = await pending;
     expect(managerOptions()[7]).toMatchObject({advertiseSkillsExtension: true, mockPin: {mockServerId: "srv-1", mockVersion: 3}});
-    expect(manager.getSkillsSupport).toHaveBeenCalledWith("srv-1");
     if (active) {
       expect(response.status).toBe(202);
       expect(prepareEvalRunMock.mock.calls[0]?.[2]).toMatchObject({request: {...experiment, liveSkillsEnabled: true}});
