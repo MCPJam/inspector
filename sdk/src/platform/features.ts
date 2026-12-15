@@ -67,6 +67,7 @@ export const PLATFORM_FEATURE_KEYS = [
   "scheduled-evals",
   "export-destinations",
   "evaluation-reports",
+  "evals-preview",
 ] as const;
 
 export type PlatformFeatureKey = (typeof PLATFORM_FEATURE_KEYS)[number];
@@ -106,6 +107,7 @@ export const PLATFORM_FEATURES: Readonly<Record<PlatformFeatureKey, string>> = {
   "scheduled-evals": "Scheduled evals",
   "export-destinations": "Export destinations",
   "evaluation-reports": "Evaluation reports",
+  "evals-preview": "Evals preview",
 };
 
 /**
