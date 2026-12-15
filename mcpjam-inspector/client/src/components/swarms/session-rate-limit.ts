@@ -30,6 +30,7 @@ import {
 } from "@mcpjam/sdk/browser";
 import {
   formatCreditRecovery,
+  parseCreditRecovery,
   type CreditRecovery,
 } from "@mcpjam/sdk/contract";
 import { classifyModelIdProvider } from "@/shared/model-provider";
@@ -255,9 +256,10 @@ export function describeSwarmAttemptFailure(
   storedRecovery?: CreditRecovery | null,
 ): NormalizedError {
   const humanized = humanizeSwarmAttemptError(rawMessage, errorCode);
-  const info = storedRecovery
-    ? { ...humanized, recovery: storedRecovery }
-    : humanized;
+  // The row's recovery came off the wire unchecked; parsing keeps only an
+  // MCPJam app link, as every other recovery the card renders.
+  const stored = parseCreditRecovery(storedRecovery);
+  const info = stored ? { ...humanized, recovery: stored } : humanized;
   const code = errorCode ?? info.code;
   const fallback = describeAsSlug(
     "swarm/attempt_failed",
@@ -415,8 +417,7 @@ export function describeSwarmAttemptFailure(
       ...diagnostics,
     };
   }
-  let presentation =
-    described.slug === "internal/unknown" ? fallback : described;
+  let presentation = described.slug === "internal/unknown" ? fallback : described;
   if (described.slug === "provider/quota") {
     if (xaaSignInFailure) {
       presentation = {

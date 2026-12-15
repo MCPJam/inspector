@@ -11,6 +11,7 @@ import {
 import { describeAsSlug, describeError } from "@mcpjam/sdk/browser";
 import {
   creditRecoveryOfRefusal,
+  parseCreditRecovery,
   type CreditRecovery,
 } from "@mcpjam/sdk/contract";
 import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
@@ -365,8 +366,10 @@ export function notifyMCPJamLimitError(args: MCPJamLimitErrorInput): boolean {
     return false;
   const period = findMCPJamLimitPeriod(args.message);
   const shortfall = findMCPJamCreditShortfall(args);
+  // A caller's recovery comes from a stored row or a stream event, unchecked;
+  // its link becomes the dialog's button, so it is parsed like an envelope's.
   const recovery =
-    args.recovery ??
+    parseCreditRecovery(args.recovery) ??
     creditRecoveryOfRefusal(args.details) ??
     creditRecoveryOfRefusal(args.message);
   useMCPJamLimitDialogStore.getState().notifyLimitHit({

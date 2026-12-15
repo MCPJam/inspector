@@ -53,6 +53,8 @@ export interface CreditsLimitDialogViewProps {
   engagementContext?: CreditEngagementContext;
   onBuyCredits: () => void;
   onExplorePlans: () => void;
+  /** A recovery's link opened in a new tab, bypassing the two handlers above. */
+  onRecoveryLinkOpened?: (action: "buy_credits" | "explore_plans") => void;
   onUseOwnKey: () => void;
   onDismiss: () => void;
   modal?: boolean;
@@ -74,6 +76,7 @@ export function CreditsLimitDialogView({
   engagementContext,
   onBuyCredits,
   onExplorePlans,
+  onRecoveryLinkOpened,
   onUseOwnKey,
   onDismiss,
   modal = true,
@@ -108,6 +111,7 @@ export function CreditsLimitDialogView({
             engagementContext={engagementContext}
             onBuyCredits={onBuyCredits}
             onExplorePlans={onExplorePlans}
+            onRecoveryLinkOpened={onRecoveryLinkOpened}
           />
         ) : isKnownNonManager || showRequestUpgrade ? (
           <>
@@ -154,6 +158,7 @@ function RecoveryControl({
   engagementContext,
   onBuyCredits,
   onExplorePlans,
+  onRecoveryLinkOpened,
 }: Pick<
   CreditsLimitDialogViewProps,
   | "requestRecipients"
@@ -163,6 +168,7 @@ function RecoveryControl({
   | "engagementContext"
   | "onBuyCredits"
   | "onExplorePlans"
+  | "onRecoveryLinkOpened"
 > & { control: CreditRecoveryControl }) {
   switch (control.kind) {
     case "contact_support":
@@ -188,7 +194,12 @@ function RecoveryControl({
     case "explore_plans":
       return control.url ? (
         <Button asChild>
-          <a href={control.url} target="_blank" rel="noopener noreferrer">
+          <a
+            href={control.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => onRecoveryLinkOpened?.("explore_plans")}
+          >
             Compare plans
           </a>
         </Button>
@@ -198,7 +209,12 @@ function RecoveryControl({
     case "buy_credits":
       return control.url ? (
         <Button asChild>
-          <a href={control.url} target="_blank" rel="noopener noreferrer">
+          <a
+            href={control.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => onRecoveryLinkOpened?.("buy_credits")}
+          >
             Buy credits
           </a>
         </Button>
