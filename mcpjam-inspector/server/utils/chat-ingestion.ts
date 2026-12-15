@@ -1,3 +1,4 @@
+import type { ClaudeInventory } from "@/shared/claude-inventory";
 import { completedTurnPersistence, retryableIngest, type CompletedTurnOwner } from "../services/completed-turn-persistence.js";
 import type { InterruptedTurnLease } from "../services/hosted-interrupted-chat-save.js";
 import {
@@ -280,6 +281,7 @@ export function buildDirectHostConfig(input: {
  * Kept in one place so the producer callbacks and the wire body can't drift.
  */
 export interface PersistedTurnTrace {
+  claudeInventory?: ClaudeInventory;
   clientActions?: import("@mcpjam/sdk/contract").ClientActionReceipt[];
   runUnloadedToolCalls?: boolean;
   engineVersion?: string;

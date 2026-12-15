@@ -68,6 +68,34 @@ async function gateway(
 }
 
 describe("the gateway's front door", () => {
+  it("observes only dispatched messages and excludes requests crossing a rebind", async () => {
+    const peer = Promise.withResolvers<number | null>();
+    const started = Promise.withResolvers<void>();
+    const g = await gateway({
+      resolvePeerPid: async () => { started.resolve(); return peer.promise; },
+      isSupervisedPid: () => true,
+    });
+    const first = vi.fn();
+    const next = vi.fn();
+    g.observeClaude?.(first);
+    const send = async (suffix = "") => (await fetch(g.baseUrl + "/v1/messages" + suffix, {
+      method: "POST",
+      headers: { "x-api-key": g.sessionCapability },
+      body: '{"tools":[]}',
+    })).text();
+    const crossing = send();
+    await started.promise;
+    g.rebind(fakeLease("next"));
+    g.observeClaude?.(next);
+    peer.resolve(1);
+    await crossing;
+    await send("/count_tokens");
+    expect(first).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+    await send();
+    expect(next).toHaveBeenCalledWith(Buffer.from('{"tools":[]}'));
+  });
+
   it("keeps only first-generation counts, skipping count_tokens", async () => {
     const g = await gateway({
       fetchImpl: async (url) =>
