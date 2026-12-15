@@ -1939,6 +1939,9 @@ export async function createAuthorizedManager(
   const mockDialFor = (serverId: string): MockDial => ({
     caller,
     ...(pin?.mockServerId === serverId ? { pinnedVersion: pin.mockVersion } : {}),
+    ...(pin?.mockServerId === serverId && options?.advertiseSkillsExtension
+      ? { advertiseSkillsExtension: true }
+      : {}),
     bearerToken: bearerNow(bearerToken),
     projectId,
     xaaIssuer: options?.xaaIssuer,

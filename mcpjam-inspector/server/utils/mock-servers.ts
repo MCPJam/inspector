@@ -53,6 +53,7 @@ export interface MockAuthorized {
 /** What a dialer holds that the route needs: who it is and how to authorize again. */
 export interface MockDial {
   pinnedVersion?: number;
+  advertiseSkillsExtension?: true;
   caller: ManagerCallerContext;
   bearerToken: string;
   projectId: string;
@@ -167,7 +168,7 @@ function entryOf(authorized: MockAuthorized): { token: string; mock: MockAuthori
 export function dispatchMockInProcess(
   config: HttpServerConfig,
   authorized: MockAuthorized,
-  profile: Omit<MockDialProfile, "xaaIssuer">,
+  profile: Omit<MockDialProfile, "xaaIssuer" | "advertiseSkillsExtension">,
   dial: MockDial | undefined,
 ): HttpServerConfig {
   if (!dial) {
@@ -236,7 +237,11 @@ export function dispatchMockInProcess(
       caller: dial.caller,
       projectId: dial.projectId,
       ...(sink ? { onCall: (mark) => sink([mark]) } : {}),
-      profile: { ...profile, ...(dial.xaaIssuer ? { xaaIssuer: dial.xaaIssuer } : {}) },
+      profile: {
+        ...profile,
+        ...(dial.xaaIssuer ? { xaaIssuer: dial.xaaIssuer } : {}),
+        ...(dial.advertiseSkillsExtension ? { advertiseSkillsExtension: true } : {}),
+      },
     });
   };
 
@@ -293,7 +298,7 @@ export function pointAtMockRoute<T extends MCPServerConfig>(
 export function dialMockOr(
   config: HttpServerConfig,
   authorized: MockAuthorized,
-  profile: Omit<MockDialProfile, "xaaIssuer">,
+  profile: Omit<MockDialProfile, "xaaIssuer" | "advertiseSkillsExtension">,
   dial: MockDial | undefined,
 ): HttpServerConfig {
   return authorized.serverConfig?.mock

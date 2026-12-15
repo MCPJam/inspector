@@ -15,6 +15,8 @@ import type { MockCallMark } from "../../../shared/mock-answer-span.js";
 /** The client profile the dialer connected with, so the real server sees the same one. */
 export interface MockDialProfile {
   timeoutMs: number;
+  /** An experiment may opt the real server into the same manager defaults. */
+  advertiseSkillsExtension?: true;
   clientCapabilities?: Record<string, unknown>;
   initializePins?: Record<string, unknown>;
   xaaIssuer?: string;

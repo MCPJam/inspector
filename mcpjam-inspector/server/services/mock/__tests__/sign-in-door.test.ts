@@ -22,6 +22,7 @@ import { startTicketHttp, type RunningTicketServer } from "../../../routes/mcp/_
 import type { TokenAnswer } from "../auth-backend.js";
 import type { MockRealAccount } from "../backend.js";
 import { openAuthorizedReal, type OpenReal } from "../connection.js";
+import type { MockDialProfile } from "../registry.js";
 import { serveMock, type MockDoor } from "../route.js";
 import { resolvedMock } from "./helpers.js";
 
@@ -172,7 +173,7 @@ describe("live calls with the sign-in's real-server account", () => {
 
 describe("opening the real server", () => {
   const authorized = vi.mocked(createAuthorizedManager);
-  const openWith = async (realAccount?: MockRealAccount) => {
+  const openWith = async (realAccount?: MockRealAccount, profile: MockDialProfile = { timeoutMs: 5_000 }) => {
     authorized.mockResolvedValueOnce({
       manager: { disconnectAllServers: async () => undefined },
       authorizedServerConfigs: { real1: { url: "https://real.test/mcp" } },
@@ -181,7 +182,7 @@ describe("opening the real server", () => {
       resolved: { ...resolvedMock({ baseServerId: "real1" }), ...(realAccount && { realAccount }) },
       caller: { workosUserId: "ann" },
       bearerToken: "delegated-ann",
-      profile: { timeoutMs: 5_000 },
+      profile,
     });
     return authorized.mock.calls.at(-1)?.[7];
   };
@@ -192,7 +193,17 @@ describe("opening the real server", () => {
   });
 
   it("pins nothing without one", async () => {
-    expect((await openWith())?.connectionIds).toBeUndefined();
+    const options = await openWith();
+    expect(options?.connectionIds).toBeUndefined();
+    expect(options).not.toHaveProperty("advertiseSkillsExtension");
+  });
+
+  it("passes skill defaults without replacing the host's exact capabilities", async () => {
+    for (const clientCapabilities of [undefined, { elicitation: {} }]) {
+      const options = await openWith(undefined, { timeoutMs: 5_000, advertiseSkillsExtension: true, clientCapabilities });
+      expect(options?.advertiseSkillsExtension).toBe(true);
+      expect(authorized.mock.calls.at(-1)?.[6]).toEqual(clientCapabilities);
+    }
   });
 });
 

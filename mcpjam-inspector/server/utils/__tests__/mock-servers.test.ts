@@ -194,7 +194,7 @@ describe("dispatchMockInProcess for a mock with sign-in", () => {
     serverConfig: { useOAuth: true, mock: { mockId: "mock1", version: 4, contentHash: "h".repeat(64) } },
   });
 
-  function setup(expiresIn = 3_600_000, pinnedVersion?: number) {
+  function setup(expiresIn = 3_600_000, pinnedVersion?: number, advertiseSkillsExtension?: true) {
     const handler = vi.fn<MockInProcessHandler>(async () => new Response("{}", { status: 200 }));
     registerMockInProcessHandler(handler);
     const refresh = vi.fn(async () => ({ accessToken: jwt(2, NOW + 7_200_000) }));
@@ -203,6 +203,7 @@ describe("dispatchMockInProcess for a mock with sign-in", () => {
       bearerToken: "ada-bearer",
       projectId: "proj1",
       pinnedVersion,
+      advertiseSkillsExtension,
       reauthorize: vi.fn(async () => signedIn("stored-token-again")),
     };
     const first = jwt(1, NOW + expiresIn);
@@ -236,9 +237,10 @@ describe("dispatchMockInProcess for a mock with sign-in", () => {
   });
 
   it("renews through hosted OAuth's forced refresh on a 401, never by authorizing again", async () => {
-    const { dial, refresh, onUnauthorized, call, handler } = setup(3_600_000, 4);
+    const { dial, refresh, onUnauthorized, call, handler } = setup(3_600_000, 4, true);
     await call();
     expect(doorOf(handler)).toMatchObject({ signIn: true, pinnedVersion: 4 });
+    expect(doorOf(handler)?.profile.advertiseSkillsExtension).toBe(true);
     const error = new Error("401");
     expect(await onUnauthorized({ serverId: "mock-row", error })).toEqual({ accessToken: jwt(2, NOW + 7_200_000) });
     expect(refresh).toHaveBeenCalledTimes(1);
@@ -246,6 +248,7 @@ describe("dispatchMockInProcess for a mock with sign-in", () => {
     expect(dial.reauthorize).not.toHaveBeenCalled();
     await call();
     expect(doorOf(handler, 1)).toMatchObject({ signIn: true, pinnedVersion: 4, grant: jwt(2, NOW + 7_200_000) });
+    expect(doorOf(handler, 1)?.profile).toEqual(doorOf(handler)?.profile);
   });
 
   it("takes its expiry from the token's exp, and refreshes once 30 seconds before it", async () => {
