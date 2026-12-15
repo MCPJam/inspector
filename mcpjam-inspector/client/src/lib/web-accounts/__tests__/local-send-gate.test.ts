@@ -13,7 +13,6 @@ const status = (
   change: Partial<LocalWebClientStatus> = {},
 ): LocalWebClientStatus => ({
   signIn: "signed_in",
-  accountEmail: "you@example.com",
   browser: { state: "ready" },
   relay: "ready",
   ...change,
@@ -153,6 +152,19 @@ describe("waitUntilSendable", () => {
       RELAY_WAIT_MS / STATUS_POLL_MS + 1,
     );
   });
+
+  it.each(["signed_in", "signed_out"] as const)(
+    "hands a %s prompt back at once when another Inspector took the relay",
+    async (signIn) => {
+      const run = gate([status({ relay: "replaced", signIn })]);
+      await expect(run.outcome).resolves.toEqual({
+        kind: "failed",
+        message: localSendFailures.relayReplaced("claude"),
+      });
+      expect(run.elapsed()).toBe(0);
+      expect(run.signIn).not.toHaveBeenCalled();
+    },
+  );
 
   it("says what the status route said when it fails", async () => {
     const outcome = waitUntilSendable({

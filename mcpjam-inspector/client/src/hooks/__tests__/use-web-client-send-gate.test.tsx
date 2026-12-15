@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LocalWebClientStatus } from "@/lib/web-accounts/local-sign-in";
 import { localSendFailures } from "@/lib/web-accounts/local-send-gate";
+import { useActiveChatSessionStore } from "@/stores/active-chat-session-store";
 import { useWebClientSendGate } from "../use-web-client-send-gate";
 
 const mocks = vi.hoisted(() => ({
@@ -157,6 +158,34 @@ describe("useWebClientSendGate", () => {
     await act(() => result.current.admit("hello"));
     rerender({ chatSessionId: "chat-2", active: true });
     rerender({ chatSessionId: "chat-1", active: true });
+    await window.close(status());
+    await waitFor(() => expect(send).toHaveBeenCalledWith("hello"));
+  });
+
+  it("sends nothing once the person has left the Playground", async () => {
+    const window = openWindow();
+    const { result, send, restore } = mount();
+    useActiveChatSessionStore.setState({ sessionId: "chat-1" });
+    await act(() => result.current.admit("hello"));
+    useActiveChatSessionStore.setState({ sessionId: null });
+    await act(() => Promise.resolve());
+    // Back in the same chat before the window closes: the composer was reset.
+    useActiveChatSessionStore.setState({ sessionId: "chat-1" });
+    await window.close(status());
+    await act(() => Promise.resolve());
+    expect(send).not.toHaveBeenCalled();
+    expect(restore).not.toHaveBeenCalled();
+  });
+
+  it("keeps a prompt waiting while the person switches chats", async () => {
+    const window = openWindow();
+    const { result, send } = mount();
+    useActiveChatSessionStore.setState({ sessionId: "chat-1" });
+    await act(() => result.current.admit("hello"));
+    // As the Playground does it: the old chat clears, then the new one is set.
+    useActiveChatSessionStore.setState({ sessionId: null });
+    useActiveChatSessionStore.setState({ sessionId: "chat-2" });
+    await act(() => Promise.resolve());
     await window.close(status());
     await waitFor(() => expect(send).toHaveBeenCalledWith("hello"));
   });
