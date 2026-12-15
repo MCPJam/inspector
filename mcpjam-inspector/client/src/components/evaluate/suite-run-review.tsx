@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { convexErrMessage } from "@/lib/convex-error";
 import {
   EvalServerConnectionError,
@@ -37,6 +37,10 @@ import {
   type RunPreflightState,
 } from "./suite-run-preflight";
 import { OrgProviderSetupNotice, RunPreflightNotices } from "./run-preflight-notices";
+import {
+  EvalIterationLimitContext,
+  EvalIterationLimitNotice,
+} from "./eval-iteration-limit-notice";
 import { PreflightNotice } from "./preflight-notice";
 import { RunReviewServers } from "./run-review-servers";
 import {
@@ -221,6 +225,7 @@ export function SuiteRunReviewContent({
   };
 }) {
   const isCaseRun = caseTitle !== undefined;
+  const evalIterationLimit = useContext(EvalIterationLimitContext);
   const onEditSettings = configLocked ? undefined : editSettings;
   const modelFree = !matrix && onlyModelFreeCases(cases);
   const reviewTargets = suiteReviewTargets(suite, environments, hostNamesById);
@@ -307,6 +312,8 @@ export function SuiteRunReviewContent({
   );
   const disabledReason =
     blockedReason ?? scopedPreflight?.outOfCreditsReason;
+  const quotaNotice =
+    evalIterationLimit?.reason === disabledReason ? evalIterationLimit : null;
   const launchBlocked =
     Boolean(disabledReason) ||
     matrix?.needsModelChoice === true ||
@@ -662,6 +669,15 @@ export function SuiteRunReviewContent({
               onCheckedChange={setWritesChecked}
             />
           ) : null}
+          {quotaNotice && (
+            <EvalIterationLimitNotice
+              limit={quotaNotice}
+              onOpen={() => {
+                onClose();
+                quotaNotice.open();
+              }}
+            />
+          )}
           {footerError ? (
             <PreflightNotice tone="error">
               <div role="alert">
@@ -676,7 +692,7 @@ export function SuiteRunReviewContent({
                 )}
               </div>
             </PreflightNotice>
-          ) : !starting && disabledReason && (
+          ) : !starting && disabledReason && !quotaNotice && (
             <p role="alert" className="text-xs text-destructive">{disabledReason}</p>
           )}
           {scopedPreflight?.orgModelsLoading && (
