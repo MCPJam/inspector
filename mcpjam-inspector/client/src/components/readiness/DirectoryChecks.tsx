@@ -360,7 +360,7 @@ export function DirectoryChecks({
             {runAction}
             {!includePackage && isChatgpt && enabled && (
               <Button variant="ghost" disabled={running || Boolean(consent)} onClick={()=>setIncludePackage(true)}>
-                Include a saved package
+                Include a saved ZIP
               </Button>
             )}
             {(hasResults || (running && !launching)) && (
