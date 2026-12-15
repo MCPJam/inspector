@@ -604,7 +604,7 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     expect(context.dismissCarriedWidget).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["ungated", "unanswered", "denied"])("handles a turn-two App click with %s approval", async (approval) => {
+  it.each(["ungated", "unanswered", "denied", "approved"])("handles a turn-two App click with %s approval", async (approval) => {
     const { createBrowserSessionContext } = await vi.importActual<
       typeof import("../../browser-session-context.js")
     >("../../browser-session-context.js");
@@ -668,8 +668,10 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     }) as SyntheticHostSessionAdapter;
     adapter.maxTurns = 2;
     adapter.enablePersonaAppClicks = true;
-    if (approval === "denied") {
-      adapter.nextPersonaClientAction = vi.fn().mockResolvedValue('{"action":"deny"}');
+    if (approval === "denied" || approval === "approved") {
+      adapter.nextPersonaClientAction = vi.fn().mockResolvedValue(
+        JSON.stringify({ action: approval === "approved" ? "approve" : "deny" }),
+      );
     }
     adapter.managerFactory = async () => ({
       manager,
@@ -698,16 +700,23 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     expect(adapter.nextPersonaTurn).toHaveBeenLastCalledWith(
       expect.any(Array), expect.arrayContaining(["button: Submit"]),
     );
-    if (approval === "denied") {
+    if (approval === "denied" || approval === "approved") {
       expect(adapter.nextPersonaClientAction).toHaveBeenCalledOnce();
-      expect(dispatch).not.toHaveBeenCalled();
       expect(result.outcome).toBe("succeeded");
       expect(persistChatSessionToConvexMock).toHaveBeenCalledWith(expect.objectContaining({
         turnTrace: expect.objectContaining({
-          clientActions: [expect.objectContaining({ kind: "approval", outcome: "denied" })],
+          turnId: TURN_TRACE.turnId,
+          clientActions: [expect.objectContaining({
+            actor: "persona", kind: "approval", outcome: approval,
+            serverId: "server-1", toolName: "submit", invocationId: expect.any(String),
+            startedAt: expect.any(Number), elapsedMs: expect.any(Number),
+          })],
         }),
       }));
-      return;
+      if (approval === "denied") {
+        expect(dispatch).not.toHaveBeenCalled();
+        return;
+      }
     }
     if (approval === "unanswered") {
       expect(result).toMatchObject({ outcome: "failed", errorReason: "client_approval_required" });
