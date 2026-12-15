@@ -183,6 +183,21 @@ function getPlanColumnCta(params: {
   const isEnterpriseToFree = currentPlan === "enterprise" && plan === "free";
 
   if (isCurrentPlan) {
+    if (scheduledCancellationDate !== null) {
+      return {
+        label: scheduledCancellationDate
+          ? `Ends ${scheduledCancellationDate}`
+          : "Ending soon",
+        disabled: true,
+        variant: "outline",
+        ariaLabel: scheduledCancellationDate
+          ? `Current plan ends on ${scheduledCancellationDate}`
+          : "Current plan scheduled to end",
+        tooltip: scheduledCancellationDate
+          ? `Your current plan will end on ${scheduledCancellationDate} and return to Free.`
+          : "Your current plan will end at the end of the current billing period and return to Free.",
+      };
+    }
     return { label: "Current plan", disabled: true, variant: "outline" };
   }
 
@@ -228,15 +243,28 @@ function getPlanColumnCta(params: {
       return { label: "Unavailable", disabled: true, variant: "outline" };
     }
     if (scheduledCancellationDate !== null) {
+      if (plan === "free") {
+        return {
+          label: scheduledCancellationDate
+            ? `Starts ${scheduledCancellationDate}`
+            : "Scheduled",
+          disabled: true,
+          variant: "outline",
+          ariaLabel: scheduledCancellationDate
+            ? `Free plan starts on ${scheduledCancellationDate}`
+            : "Free plan scheduled",
+          tooltip: scheduledCancellationDate
+            ? `Your organization will return to Free on ${scheduledCancellationDate}.`
+            : "Your organization will return to Free at the end of the current billing period.",
+        };
+      }
       return {
-        label: "Scheduled",
+        label: "Unavailable",
         disabled: true,
         variant: "outline",
-        // The visible label is shortened to fit the column; the date stays in
-        // the accessible name rather than only in the hover tooltip.
         ariaLabel: scheduledCancellationDate
-          ? `Downgrade scheduled for ${scheduledCancellationDate}`
-          : "Downgrade scheduled",
+          ? `Downgrade unavailable while cancellation is scheduled for ${scheduledCancellationDate}`
+          : "Downgrade unavailable while cancellation is scheduled",
         tooltip: scheduledCancellationDate
           ? `Your plan is already scheduled to return to Free on ${scheduledCancellationDate}.`
           : "Your plan is already scheduled to return to Free at the end of the current billing period.",
