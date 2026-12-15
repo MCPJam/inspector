@@ -353,4 +353,36 @@ describe("strict log boundary", () => {
       event: "harness.turn.failed",
     });
   });
+  it("retains bounded empty-step diagnostics on route.operation.failed and drops invalid values", () => {
+    const valid = buildStrictLogRow(
+      "route.operation.failed",
+      {},
+      {
+        finishReason: "stop",
+        outputTokens: 50,
+        emptyStepCause: "output_tokens_positive",
+        raw: "PRIVATE_SENTINEL",
+      },
+    );
+    expect(valid).toMatchObject({
+      event: "route.operation.failed",
+      finishReason: "stop",
+      outputTokens: 50,
+      emptyStepCause: "output_tokens_positive",
+    });
+    expect(JSON.stringify(valid)).not.toContain("PRIVATE_SENTINEL");
+
+    const invalid = buildStrictLogRow(
+      "route.operation.failed",
+      {},
+      {
+        finishReason: "PRIVATE_SENTINEL",
+        outputTokens: -5,
+        emptyStepCause: "PRIVATE_SENTINEL",
+      },
+    );
+    expect(invalid).not.toHaveProperty("finishReason");
+    expect(invalid).not.toHaveProperty("outputTokens");
+    expect(invalid).not.toHaveProperty("emptyStepCause");
+  });
 });
