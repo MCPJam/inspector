@@ -148,9 +148,7 @@ export function ServerCanvasPage({
     [navigate, projectId],
   );
   const connect = useCallback(() => {
-    if (connection.isConnected)
-      void connection.connect({ allowInteractiveOAuthFlow: true });
-    else connection.toggle(true);
+    connection.toggle(true);
   }, [connection]);
   const onAction = (action: FeatureNextAction) => {
     if (action === "connect" || action === "reconnect") connect();
