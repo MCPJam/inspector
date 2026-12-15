@@ -4,6 +4,7 @@ Grounding runs in the background with no UI. Journeys created in the app always
 get `config.setupWrites: true`. Existing journeys and API calls that omit it keep
 setup off; every new run pins its journey's configuration in the snapshot.
 API updates send `setupWrites` together with `sessionsPerTarget` and `maxTurns`.
+An update that sends that pair without `setupWrites` keeps the stored value.
 
 Before claiming sessions, each target optionally attempts prerequisite creation,
 then probes annotated read-only tools with no required arguments. The setup turn
