@@ -265,6 +265,43 @@ it("names multiple unreachable servers when generation fails discovery", async (
   expect(mocks.fetch).not.toHaveBeenCalled();
 });
 
+it("surfaces a connected server's tool-listing refusal instead of calling it unreachable", async () => {
+  mocks.fetchSuiteRunServerSelection.mockResolvedValue({
+    serverIds: ["srv_mock"],
+    serverNames: ["booking-mock"],
+  });
+  mocks.captureToolSnapshot.mockResolvedValue({
+    toolSnapshot: {
+      servers: [
+        {
+          serverId: "srv_mock",
+          tools: [],
+          captureError: 'MCP error -32602: The mock edits "book_room", which the server does not expose.',
+        },
+      ],
+    },
+  });
+  const response = await post(
+    JSON.stringify({
+      operation: "start",
+      input: {
+        projectId: "p",
+        suiteId: "s",
+        requestKey: "key",
+        source: "generation",
+        instructions: "Generate cases",
+      },
+    }),
+  );
+  expect(response.status).toBe(502);
+  const body = await response.json();
+  expect(body.message).toBe(
+    'Couldn\'t list tools from booking-mock: The mock edits "book_room", which the server does not expose.',
+  );
+  expect(body.message).not.toContain("Reconnect");
+  expect(mocks.fetch).not.toHaveBeenCalled();
+});
+
 it("still allows markdown imports when a server failed tool discovery", async () => {
   mocks.fetchSuiteRunServerSelection.mockResolvedValue({
     serverIds: ["srv_booking"],

@@ -10,6 +10,7 @@ import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import { resolveXaaIssuer } from "../../services/xaa-mint.js";
 import { HOSTED_MODE } from "../../config.js";
 import { logger } from "../../utils/logger.js";
+import { serverRefusalText } from "../../utils/listing-refusal.js";
 import { getRequestLogger } from "../../utils/request-logger.js";
 import {
   ErrorCode,
@@ -226,6 +227,29 @@ export async function handleEvalAuthoring(c: Context, local: boolean) {
               return name ? [[id, name] as const] : [];
             }),
           );
+          const refused = failedServers
+            .map((server) => ({
+              serverId: server.serverId,
+              captureError: server.captureError,
+              refusal: server.captureError
+                ? serverRefusalText(new Error(server.captureError))
+                : undefined,
+            }))
+            .find((entry) => Boolean(entry.refusal));
+          if (refused?.refusal) {
+            const serverName =
+              serverNamesById.get(refused.serverId) ?? refused.serverId;
+            throw new WebRouteError(
+              502,
+              ErrorCode.SERVER_UNREACHABLE,
+              `Couldn't list tools from ${serverName}: ${refused.refusal}`,
+              {
+                serverId: refused.serverId,
+                serverName,
+                cause: refused.captureError,
+              },
+            );
+          }
           const unreachableServers = failedServers.map((server) => ({
             serverId: server.serverId,
             serverName: serverNamesById.get(server.serverId) ?? server.serverId,
