@@ -1248,8 +1248,15 @@ function createLockedInitialModel(modelId: string): ModelDefinition {
   };
 }
 
+interface ClaudeRawScope {
+  viewer: string;
+  chatSessionId: string;
+  workOsUserId?: string | null;
+  hostedHostId?: string | null;
+}
+
 interface LiveTraceTurnState {
-  claude?: { scope: symbol; inventory: ClaudeInventory };
+  claude?: { scope: ClaudeRawScope; inventory: ClaudeInventory };
   turnId: string;
   promptIndex: number;
   spans: EvalTraceSpan[];
@@ -2466,7 +2473,10 @@ export function useChatSession(
   const workOsUserId = workOsUser?.id;
   // Returning to the same actor after losing access must not revive live names.
   const claudeScope = useMemo(
-    () => options.claudeRawScope ? Symbol() : undefined,
+    () =>
+      options.claudeRawScope
+        ? { viewer: options.claudeRawScope, chatSessionId, workOsUserId, hostedHostId }
+        : undefined,
     [options.claudeRawScope, chatSessionId, workOsUserId, hostedHostId],
   );
   const recoverStoppedChat = useCallback(async (targetChatId: string) => {
@@ -2499,7 +2509,7 @@ export function useChatSession(
     chatSessionId: string;
     turnId: string;
     requestId: string | null;
-    claudeRawScope?: symbol;
+    claudeRawScope?: ClaudeRawScope;
   } | null>(null);
   /**
    * Whether the turn that just ended was ABORTED rather than allowed to finish.
