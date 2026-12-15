@@ -266,3 +266,23 @@ it("hashes the fitted evidence actually delivered to the provider", async () => 
     },
   });
 });
+
+it("does not charge the original attachment budget after withholding every image", async () => {
+  const scorer = goalCompletionScorer({
+    ...options,
+    modelLimits: { ...options.modelLimits, artifactInputTokens: 100000 },
+  });
+  const result = await scorer.score({
+    ...context,
+    trace: {
+      messages: [
+        {
+          role: "user",
+          content: [{ type: "image", image: "data:image/png;base64,AQID" }],
+        },
+      ],
+    },
+  });
+  expect(result.kind).toBe("scored");
+  expect(mocks.generate.mock.calls[0][0].messages[0].content).toHaveLength(1);
+});

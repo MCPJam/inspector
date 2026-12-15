@@ -181,12 +181,10 @@ export function goalCompletionScorer(
       const { input } = omitUnsupportedJudgeArtifacts(raw, limits);
       const servingLimits = {
         ...limits,
-        artifactInputTokens:
-          limits.artifactInputTokens ??
-          goalJudgeArtifactTokenUpperBound(
-            options.model,
-            input.evidence.artifacts ?? []
-          ),
+        artifactInputTokens: input.evidence.artifacts?.length
+          ? limits.artifactInputTokens ??
+            goalJudgeArtifactTokenUpperBound(options.model, input.evidence.artifacts)
+          : 0,
       };
       const { input: prepared, request } = prepareJudgeRequest(
         input,
