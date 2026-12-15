@@ -147,6 +147,40 @@ test("a call runs on the resolved client, names the agent, and reports telemetry
   }
 });
 
+test("compare_eval_run returns the server's optional environment summary", async () => {
+  const environmentSummary = {
+    client: "same",
+    model: "changed",
+    serverVersions: "unknown",
+    skillPins: "same",
+    accounts: "redacted",
+  };
+  const { client } = clientAnswering((url) => ({
+    status: 200,
+    body: url.pathname.endsWith("/compare")
+      ? { environmentSummary }
+      : { items: [{ id: "proj_1", name: "Checkout" }] },
+  }));
+  const session = await connect({
+    evals: true,
+    resolveEvalClient: () => ({ client, appOrigin: "https://mcpjam.example" }),
+  });
+  try {
+    const result = await session.client.callTool({
+      name: "compare_eval_run",
+      arguments: { project: "proj_1", runId: "run_1" },
+    });
+    assert.notEqual(result.isError, true);
+    assert.deepEqual(result.structuredContent?.compare, { environmentSummary });
+    assert.ok(Array.isArray(result.content));
+    const [block] = result.content;
+    assert.ok(block?.type === "text");
+    assert.deepEqual(JSON.parse(block.text).compare, { environmentSummary });
+  } finally {
+    await session.close();
+  }
+});
+
 test("a refusal keeps the server's code, reason and request id", async () => {
   const calls: McpJamToolCall[] = [];
   const { client } = clientAnswering(() => ({

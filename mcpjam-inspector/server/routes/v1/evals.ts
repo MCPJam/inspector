@@ -5931,7 +5931,10 @@ evals.get("/projects/:projectId/eval-runs/:runId/compare", async (c) => {
       : {}),
   };
 
-  return v1Resource(c, toRunCompareDto(envelope.diff, baseline));
+  return v1Resource(
+    c,
+    toRunCompareDto(envelope.diff, baseline, envelope.environmentSummary),
+  );
 });
 
 // The run's insights routes (request, cancel, findings build) live in

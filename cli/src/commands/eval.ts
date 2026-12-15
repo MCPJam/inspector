@@ -2609,12 +2609,14 @@ async function runEvalCompare(
   }
 
   const exitCode = evalGateExitCode(outcome.report);
+  const environmentSummary = outcome.compare?.environmentSummary;
   await writeCompareResult(
     {
       report: outcome.report,
       reporter,
       out: options.out,
       format: globalOptions.format,
+      environmentSummary,
       ...(outcome.decisionSummary
         ? { decisionSummary: outcome.decisionSummary }
         : {}),
@@ -2623,6 +2625,7 @@ async function runEvalCompare(
       ? buildRunCompareReport(outcome.compare, outcome.report, {
           flakyCases: outcome.flakyCases,
           decisionSummary: outcome.decisionSummary,
+          ...(environmentSummary ? { metadata: { environmentSummary } } : {}),
         })
       : undefined
   );
@@ -2865,6 +2868,7 @@ async function writeCompareResult(
     reporter: ReturnType<typeof parseReporterFormat>;
     out?: string;
     format: ReturnType<typeof getGlobalOptions>["format"];
+    environmentSummary?: PlatformRunCompare["environmentSummary"];
     /**
      * The COMPARE side's own decision, for the JSON document.
      *
@@ -2895,6 +2899,9 @@ async function writeCompareResult(
     {
       compare: args.report,
       exitCode: evalGateExitCode(args.report),
+      ...(args.environmentSummary
+        ? { environmentSummary: args.environmentSummary }
+        : {}),
       // JSON ONLY. `writeResult` pretty-prints this same object in human
       // format, so including it there would put the raw wire enums on the
       // terminal immediately above the label-aware block that exists to
