@@ -65,9 +65,14 @@ export function resolveConnectFailureNormalized(
   if (source instanceof Error) {
     return describeError(source, { surface: "mcpServer" });
   }
-  return describeError(new Error(fallbackMessage || "Connection failed"), {
-    surface: "mcpServer",
-  });
+  return describeError(
+    new Error(
+      fallbackMessage || "Couldn't connect to the server. Try connecting again.",
+    ),
+    {
+      surface: "mcpServer",
+    },
+  );
 }
 
 function resolveTelemetryError(
