@@ -71,8 +71,10 @@ import {
   getAnnualDiscountPercent,
 } from "@/lib/billing-entitlements";
 import {
+  formatStaffPlanReplacementNotice,
   getDisplayedCurrentPlan,
   isStaffSetPlan,
+  staffPlanAllowsCheckout,
 } from "@/lib/billing-staff-plan";
 import { consumeUrlFlag } from "@/lib/url-flag";
 import { track } from "@/lib/analytics";
@@ -116,6 +118,7 @@ function getPlanRank(plan: OrganizationPlan): number {
 }
 
 function getPlanColumnCta(params: {
+  staffPlanCheckout?: boolean;
   contractManaged?: boolean;
   plan: OrganizationPlan;
   currentPlan: OrganizationPlan;
@@ -181,6 +184,29 @@ function getPlanColumnCta(params: {
   const isDowngrade = getPlanRank(plan) < getPlanRank(currentPlan);
   const isEnterprisePlan = plan === "enterprise";
   const isEnterpriseToFree = currentPlan === "enterprise" && plan === "free";
+
+  // No subscription exists to change, so the staff tier's own column sells
+  // it too, and buying a lower tier is a checkout, not a downgrade.
+  if (params.staffPlanCheckout) {
+    if (plan !== "pro" && plan !== "team") {
+      return {
+        label: "Contact us",
+        disabled: false,
+        variant: "outline",
+        onClick: navigateToSupport,
+      };
+    }
+    if (!canCheckoutPlanEntry(entry, plan, billingInterval)) {
+      return { label: "Unavailable", disabled: true, variant: "outline" };
+    }
+    return {
+      label: "Subscribe",
+      disabled:
+        !billingConfigured || !canManageBilling || isBillingActionPending,
+      variant: "default",
+      onClick: () => void onStartPlanChange(plan, billingInterval),
+    };
+  }
 
   if (isCurrentPlan) {
     return { label: "Current plan", disabled: true, variant: "outline" };
@@ -1037,8 +1063,10 @@ export function OrganizationBillingSection({
   ]);
 
   const currentPlan = getDisplayedCurrentPlan(billingStatus);
-  // A staff plan changes only through MCPJam, so no column offers self-serve.
+  // A staff plan changes only through MCPJam, except that the owner may buy
+  // Pro or Team over a Pro or Team one, which ends it.
   const isStaffPlan = isStaffSetPlan(billingStatus);
+  const staffPlanCheckout = staffPlanAllowsCheckout(billingStatus, Date.now());
   const billingConfigured = billingStatus?.billingConfigured ?? false;
   const canManageBilling = billingStatus?.canManageBilling ?? false;
   const isBillingActionPending = isStartingPlanChange || isOpeningPortal;
@@ -1060,12 +1088,15 @@ export function OrganizationBillingSection({
     : undefined;
 
   // Upgrades are bought on /upgrade; renewal-time changes and per-seat plans
-  // (set up by support there) keep this page's confirmation.
+  // (set up by support there) keep this page's confirmation. So does buying
+  // over a staff plan: only that confirmation says the staff plan and its
+  // unused credits end.
   const opensUpgradePage = (
     plan: "pro" | "team",
     targetBillingInterval: BillingInterval,
   ) =>
     upgradePageEnabled &&
+    !staffPlanCheckout &&
     planCatalog?.plans[plan]?.billingModel !== "per_seat" &&
     (billingStatus?.source !== "subscription" ||
       isInstantUpgrade(
@@ -1109,14 +1140,15 @@ export function OrganizationBillingSection({
     });
   };
 
-  // A staff plan set while the confirmation is open withdraws the offer;
-  // the server would refuse the change anyway (PLAN_SET_BY_MCPJAM).
+  // An Enterprise staff plan set while the confirmation is open withdraws the
+  // offer; the server would refuse the change anyway (PLAN_SET_BY_MCPJAM).
+  const lockedByStaffPlan = isStaffPlan && !staffPlanCheckout;
   useEffect(() => {
-    if (isStaffPlan) setPendingPlanChange(null);
-  }, [isStaffPlan]);
+    if (lockedByStaffPlan) setPendingPlanChange(null);
+  }, [lockedByStaffPlan]);
 
   const handleConfirmPlanChange = async () => {
-    if (!pendingPlanChange || isStaffPlan) return;
+    if (!pendingPlanChange || lockedByStaffPlan) return;
     const { plan, interval } = pendingPlanChange;
     // Switching to annual in the dialog turns a renewal change into an upgrade.
     if (opensUpgradePage(plan, interval)) {
@@ -1263,7 +1295,15 @@ export function OrganizationBillingSection({
             planCatalog.plans[currentPlan]?.displayName ?? currentPlan
           }
           seatQuantity={billingStatus?.stripeSeatQuantity ?? null}
-          isNewSubscription={currentPlan === "free"}
+          isNewSubscription={currentPlan === "free" || staffPlanCheckout}
+          replacementNotice={
+            staffPlanCheckout
+              ? formatStaffPlanReplacementNotice(
+                  planCatalog.plans[currentPlan]?.displayName ?? currentPlan,
+                  pendingPlanEntry.displayName,
+                )
+              : null
+          }
           isStarting={isStartingPlanChange}
           onConfirm={() => void handleConfirmPlanChange()}
         />
@@ -1450,6 +1490,7 @@ export function OrganizationBillingSection({
                                     : ""
                                   : null;
                               const cta = getPlanColumnCta({
+                                staffPlanCheckout,
                                 contractManaged:
                                   isStaffPlan ||
                                   (billingStatus?.unlimitedCreditsUntil ?? 0) >
@@ -1485,10 +1526,14 @@ export function OrganizationBillingSection({
                                 pendingPlanChangeTarget === plan &&
                                 (cta.label === "Upgrade" ||
                                   cta.label === "Downgrade" ||
-                                  cta.label === "Change plan") &&
+                                  cta.label === "Change plan" ||
+                                  cta.label === "Subscribe") &&
                                 (plan === "team" || plan === "pro");
                               const showCtaSpinner = showPlanChangeSpinner;
                               const isPopular = plan === POPULAR_PLAN;
+                              // Subscribe no longer marks it; a badge does.
+                              const isStaffPlanColumn =
+                                staffPlanCheckout && plan === currentPlan;
                               const showDeferredTrialBillingCopy =
                                 deferredTrialBillingCopy != null &&
                                 cta.label === "Upgrade" &&
@@ -1527,12 +1572,20 @@ export function OrganizationBillingSection({
                                         <span className="text-base font-semibold">
                                           {entry.displayName}
                                         </span>
+                                        {isStaffPlanColumn ? (
+                                          <Badge
+                                            variant="secondary"
+                                            className="rounded-md px-2.5 py-0.5 text-xs font-medium"
+                                          >
+                                            Current
+                                          </Badge>
+                                        ) : null}
                                         {isLegacyTeamEntry(entry) ? (
                                           <Badge variant="outline">
                                             Legacy
                                           </Badge>
                                         ) : null}
-                                        {isPopular ? (
+                                        {isPopular && !isStaffPlanColumn ? (
                                           <Badge className="rounded-md bg-primary px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary-foreground">
                                             Popular
                                           </Badge>

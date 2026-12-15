@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   formatStaffPlanEndLine,
+  formatStaffPlanReplacementNotice,
   getDisplayedCurrentPlan,
   isStaffSetPlan,
+  staffPlanAllowsCheckout,
 } from "../billing-staff-plan";
 
 type StaffPlanFixture = NonNullable<
@@ -97,6 +99,54 @@ describe("getDisplayedCurrentPlan", () => {
 
   it("falls back to Free while billing status is loading", () => {
     expect(getDisplayedCurrentPlan(undefined)).toBe("free");
+  });
+});
+
+describe("staffPlanAllowsCheckout", () => {
+  const NOW = Date.UTC(2026, 10, 30);
+  const staffPlanStatus = (
+    effectivePlan: "free" | "pro" | "team" | "enterprise",
+    unlimitedCreditsUntil?: number | null,
+  ) => ({
+    effectivePlan,
+    source: "subscription" as const,
+    staffPlan: { expiresAt: null },
+    unlimitedCreditsUntil,
+  });
+
+  it("is true under a Pro or Team staff plan", () => {
+    expect(staffPlanAllowsCheckout(staffPlanStatus("pro"), NOW)).toBe(true);
+    expect(staffPlanAllowsCheckout(staffPlanStatus("team"), NOW)).toBe(true);
+  });
+
+  it("is false under an Enterprise staff plan or a live contract", () => {
+    expect(staffPlanAllowsCheckout(staffPlanStatus("enterprise"), NOW)).toBe(
+      false,
+    );
+    expect(staffPlanAllowsCheckout(staffPlanStatus("team", NOW + 1), NOW)).toBe(
+      false,
+    );
+    expect(staffPlanAllowsCheckout(staffPlanStatus("team", NOW), NOW)).toBe(
+      true,
+    );
+  });
+
+  it("is false without a staff plan", () => {
+    expect(
+      staffPlanAllowsCheckout(
+        { ...staffPlanStatus("team"), staffPlan: null },
+        NOW,
+      ),
+    ).toBe(false);
+    expect(staffPlanAllowsCheckout(undefined, NOW)).toBe(false);
+  });
+});
+
+describe("formatStaffPlanReplacementNotice", () => {
+  it("names both plans and the credit change", () => {
+    expect(formatStaffPlanReplacementNotice("Team", "Pro")).toBe(
+      "Paying replaces the Team plan MCPJam set up for you. Its unused credits are removed, and your Pro credits start today.",
+    );
   });
 });
 
