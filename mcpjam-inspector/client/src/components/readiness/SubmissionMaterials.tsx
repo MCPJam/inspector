@@ -20,7 +20,17 @@ export function useSubmissionPack(scope: SubmissionScope, version?: string) {
   );
   const query = usePublishingPackQuery(version ? read : null, version);
   const [busy, setBusy] = useState(false);
-  const plugin = query.data?.draft?.plugin;
+  const draft = query.data?.draft;
+  const source = draft?.plugin;
+  function handoffPlugin() {
+    if (!version || !draft || !source || source.sourceVersionId !== version) return;
+    const listing = { ...source.listing };
+    for (const [key, value] of Object.entries(draft.listing)) {
+      if (draft.editedFields.includes(key)) Object.assign(listing, { [key]: value });
+    }
+    const cases = draft.editedFields.includes("cases") ? draft.cases : source.cases;
+    return { ...source, listing, cases };
+  }
 
   async function refresh(download: boolean, chat: boolean, save: () => Promise<boolean>) {
     if (busy) return;
@@ -59,7 +69,7 @@ export function useSubmissionPack(scope: SubmissionScope, version?: string) {
       setBusy(false);
     }
   }
-  return { busy, refresh, plugin: version && plugin?.sourceVersionId === version ? plugin : undefined };
+  return { busy, refresh, plugin: handoffPlugin() };
 }
 
 export function packageValue(plugin: PublishingPackPlugin | undefined, key: string) {
@@ -208,7 +218,7 @@ export function SubmissionMaterials({
               >
                 <span className="text-muted-foreground">
                   {label}
-                  {managed && text ? " · Source ZIP" : ""}
+                  {managed && text ? " · ZIP draft" : ""}
                 </span>
                 <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">
                   {text || (managed ? "Check source ZIP" : "Missing")}

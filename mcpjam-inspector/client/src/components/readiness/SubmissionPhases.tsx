@@ -271,7 +271,7 @@ export function Application({
               if (field.managedBy === "package")
                 return (
                   <div key={field.key} className="break-words text-sm">
-                    <p className="text-muted-foreground">{field.label} · Source ZIP</p>
+                    <p className="text-muted-foreground">{field.label} · ZIP draft</p>
                     {packageValue(pack.plugin, field.key) || "Check your plugin ZIP"}
                   </div>
                 );
