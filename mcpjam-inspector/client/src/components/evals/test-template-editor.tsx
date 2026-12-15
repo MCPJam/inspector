@@ -2462,6 +2462,13 @@ export function TestTemplateEditor({
         projectHosts.find((host) => host.hostId === hostId)?.modelId?.trim() ||
         undefined,
     });
+  const savedCaseEntries = (value: string) =>
+    caseModelEntriesForCompareValues(
+      [quickRunModelValue(value)],
+      currentTestCase?.models ?? [],
+      parseModelValue,
+      (entry) => caseModelEntryValue(entry, availableModels),
+    );
   // The saved entries a pick launches, selections included: an organization
   // entry saved under the hosted model's canonical id reads back as the hosted
   // row's value, and only its selection says it spends no credits. An
@@ -2483,12 +2490,7 @@ export function TestTemplateEditor({
         const selection = planned?.get(value);
         return selection
           ? [{ ...parseModelValue(value), selection }]
-          : caseModelEntriesForCompareValues(
-              [quickRunModelValue(value)],
-              currentTestCase?.models ?? [],
-              parseModelValue,
-              (entry) => caseModelEntryValue(entry, availableModels),
-            );
+          : savedCaseEntries(value);
       })
       .filter((entry) => Boolean(entry.provider) && Boolean(entry.model));
   };
@@ -2496,10 +2498,28 @@ export function TestTemplateEditor({
     caseRunEntries(selectedModelValues),
     availableModels,
   );
-  const retryOutOfCreditsReason = (modelValue: string) =>
-    allModelsOutOfCredits(caseRunEntries([modelValue]), availableModels)
+  // A retry reruns its historical environment, so its gate reads that
+  // environment's selection instead of planning against the current picks.
+  const retryOutOfCreditsReason = (
+    modelValue: string,
+    environmentId: string | null,
+  ) => {
+    const selection = environmentId
+      ? attachedEnvironments?.find(
+          (environment) => environment.environmentId === environmentId,
+        )?.modelSelection
+      : undefined;
+    const entries = selection
+      ? [{ ...parseModelValue(modelValue), selection }]
+      : environmentId
+        ? savedCaseEntries(modelValue).filter(
+            (entry) => Boolean(entry.provider) && Boolean(entry.model),
+          )
+        : caseRunEntries([modelValue]);
+    return allModelsOutOfCredits(entries, availableModels)
       ? creditsReason
       : null;
+  };
   const runTestOutOfCreditsReason =
     currentTestCase && !hasUnsavedChanges
       ? (runTestCaseOutOfCreditsReason?.(currentTestCase) ?? null)
@@ -3478,9 +3498,16 @@ export function TestTemplateEditor({
     }
     return null;
   };
-  const retryDisabledReasonForRow = (record: CompareRunRecord) =>
-    retryTargetBlockReason(retryTargetForRow(record)) ??
-    retryOutOfCreditsReason(record.modelValue);
+  const retryDisabledReasonForRow = (record: CompareRunRecord) => {
+    const target = retryTargetForRow(record);
+    return (
+      retryTargetBlockReason(target) ??
+      retryOutOfCreditsReason(
+        record.modelValue,
+        target && "environmentId" in target ? target.environmentId : null,
+      )
+    );
+  };
 
   const handleRunCompare = async (options?: {
     modelValues?: string[];

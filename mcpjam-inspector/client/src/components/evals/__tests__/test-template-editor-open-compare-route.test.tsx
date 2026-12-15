@@ -549,6 +549,9 @@ describe("TestTemplateEditor run view from route", () => {
       startWithoutRun?: boolean;
       projectId?: string;
       originalHostRemoved?: boolean;
+      environmentSuite?: boolean;
+      availableModels?: typeof compareAvailableModels;
+      outOfCreditsReason?: string;
       connectedServerNames?: Set<string>;
       ensureServersReady?: (
         serverNames: string[],
@@ -571,7 +574,9 @@ describe("TestTemplateEditor run view from route", () => {
       };
     } = {},
   ) {
-    if (!options.originalHostRemoved) withLegacyQuickCompareHost();
+    if (!options.originalHostRemoved && !options.environmentSuite) {
+      withLegacyQuickCompareHost();
+    }
     if (routeAnchor) {
       const originalQuery = useQueryMock.getMockImplementation();
       useQueryMock.mockImplementation((name: string, args: unknown) => {
@@ -645,7 +650,8 @@ describe("TestTemplateEditor run view from route", () => {
         selectedTestCaseId="case-1"
         connectedServerNames={options.connectedServerNames ?? new Set(["srv"])}
         projectId={options.projectId ?? null}
-        availableModels={compareAvailableModels}
+        availableModels={options.availableModels ?? compareAvailableModels}
+        outOfCreditsReason={options.outOfCreditsReason}
         ensureServersReady={options.ensureServersReady}
         openCompareFromRoute={options.openCompareFromRoute}
         openCompareIterationId={routeAnchor?._id}
@@ -3172,6 +3178,74 @@ describe("TestTemplateEditor run view from route", () => {
       retryTarget: { hostId: "host-original", modelId: "openai/gpt-4", venue: "hosted", revision: 3 },
       testCaseOverrides: { runs: 1 },
     });
+  });
+
+  it("gates a reopened environment row's Retry on its original environment's connection", async () => {
+    const originalQuery = useQueryMock.getMockImplementation()!;
+    // The current picks run on an organization key; the result being retried
+    // ran on the hosted environment.
+    const orgSelection = {
+      modelId: "gpt-4",
+      source: "org",
+      connectionRef: { kind: "orgProvider", id: "org-openai" },
+      nativeModelId: "gpt-4",
+    };
+    const environments = [
+      {
+        environmentId: "env-org",
+        hostId: "host-current",
+        modelId: "gpt-4",
+        modelSelection: orgSelection,
+      },
+      {
+        environmentId: "env-hosted",
+        hostId: "host-original",
+        modelId: "gpt-4",
+        modelSelection: { modelId: "gpt-4", source: "hosted" },
+      },
+    ];
+    useQueryMock.mockImplementation((name: string, args: unknown) => {
+      if (name === "testSuites:getTestSuite") {
+        return { _id: "suite-1", environmentIds: ["env-org", "env-hosted"] };
+      }
+      if (name === "projectEnvironments:listEnvironments") return environments;
+      return originalQuery(name, args);
+    });
+    const iteration: EvalIteration = {
+      ...baseIteration,
+      suiteRunId: undefined,
+      executionVenue: "hosted",
+      metadata: { compareRunId: "compare-saved" },
+      environmentRef: { environmentId: "env-hosted", revision: 1 },
+      quickRunEnvironment: { hostId: "host-original", effectiveModelId: "openai/gpt-4" },
+    };
+    await runCompareWithSummaries(
+      { "gpt-4": summarizeIteration(iteration) },
+      iteration,
+      {
+        openCompareFromRoute: true,
+        startWithoutRun: true,
+        projectId: "project-1",
+        environmentSuite: true,
+        caseDoc: {
+          ...threeModelCompareCase,
+          models: [
+            { provider: "openai", model: "gpt-4", selection: orgSelection },
+            ...threeModelCompareCase.models.slice(1),
+          ],
+        },
+        availableModels: compareAvailableModels.map((model) =>
+          model.id === "gpt-4"
+            ? { ...model, hosted: true, disabled: true, disabledReasonCode: "out_of_credits" }
+            : model,
+        ),
+        outOfCreditsReason: "Not enough MCPJam credits",
+      },
+    );
+    const retry = within(getCompareCard("GPT-4")).getByRole("button", { name: "Retry" });
+    expect(retry).toBeDisabled();
+    act(() => retry.parentElement?.focus());
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Not enough MCPJam credits");
   });
 
   it("shows a saved running row after reload without offering Stop", async () => {
