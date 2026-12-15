@@ -8,7 +8,13 @@
  * the thing the reader came to check.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import {
   evalCaseAggregationKey,
   evalRunDecisionDiagnosticSchema,
@@ -604,5 +610,30 @@ describe("EvaluateRunContent", () => {
     const card = screen.getByTestId("description-experiment-card");
     expect(card).toBeInTheDocument();
     expect(screen.queryByTestId("run-advisory-section")).toBeNull();
+  });
+
+  it("renders an inline ErrorCard with collapsed raw diagnostics when a run ends in an error", () => {
+    const rawError =
+      '[{"message":"ERROR at Row:1:Column:25","errorCode":"MALFORMED_SEARCH"}]';
+    renderContent({
+      iterations: [
+        {
+          ...ITERATIONS[0],
+          status: "failed",
+          result: "failed",
+          error: rawError,
+        },
+      ],
+    });
+
+    const card = screen.getByTestId("run-error-breakdown");
+    expect(card).toBeInTheDocument();
+    expect(
+      screen.getByText("The only result in this run ended in an error."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/ERROR at Row:1:Column:25/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+    expect(screen.getByText(/ERROR at Row:1:Column:25/)).toBeInTheDocument();
   });
 });

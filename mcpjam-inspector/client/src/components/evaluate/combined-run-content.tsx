@@ -44,7 +44,7 @@ import {
 } from "./run-verdict-hero-deltas";
 import { HeroExplanation, RunVerdictHero } from "./run-verdict-hero";
 import { UnifiedFindingsSection } from "./unified-findings-section";
-import { useRunErrorBreakdownToast } from "./run-error-breakdown";
+import { RunErrorBreakdownCard } from "./run-error-breakdown";
 import { buildRunErrorBreakdown } from "./run-error-breakdown-model";
 import type { SingleRunContent } from "./evaluate-run-content";
 import { useCaseResultLinks } from "./run-result-pages/result-page-links";
@@ -239,11 +239,6 @@ export function CombinedRunContent({
           ),
         })
       : null;
-  useRunErrorBreakdownToast(
-    String(routeRun.runGroupId ?? routeRun._id),
-    errorBreakdown,
-    projectId ?? undefined,
-  );
   const clearPairingFilters = () => {
     setClient(ALL_EVAL_FILTER_VALUES);
     setModel(ALL_EVAL_FILTER_VALUES);
@@ -356,6 +351,10 @@ export function CombinedRunContent({
               onEditScripts={onEditScripts}
             />
           ))}
+          <RunErrorBreakdownCard
+            breakdown={errorBreakdown}
+            projectId={projectId ?? undefined}
+          />
           {SHOW_RUN_REPORT_FINDINGS && findingsRun ? (
             <div data-testid="combined-run-findings">
               <SelectedRunFindings

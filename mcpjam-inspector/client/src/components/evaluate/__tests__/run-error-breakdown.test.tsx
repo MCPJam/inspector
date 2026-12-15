@@ -1,10 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 
-const toastWarning = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/toast", () => ({
-  toast: { warning: toastWarning },
-}));
 const handoff = vi.hoisted(() => ({
   manage: undefined as (() => void) | undefined,
   orgId: vi.fn(),
@@ -22,8 +18,8 @@ vi.mock("@/state/app-state-context", () => ({
 }));
 
 import {
-  RunErrorBreakdownDescription,
-  useRunErrorBreakdownToast,
+  RunErrorBreakdownCard,
+  toNormalizedRunError,
 } from "../run-error-breakdown";
 import type { RunErrorBreakdown as RunErrorBreakdownView } from "../run-error-breakdown-model";
 
@@ -41,23 +37,104 @@ const breakdown: RunErrorBreakdownView = {
   ],
 };
 
-describe("RunErrorBreakdownDescription", () => {
-  it("lists recorded errors with counts in a scrollable region", () => {
-    render(<RunErrorBreakdownDescription breakdown={breakdown} />);
+const singleResultBreakdown: RunErrorBreakdownView = {
+  errored: 1,
+  finished: 1,
+  headline: "The only result in this run ended in an error.",
+  groups: [
+    {
+      cause: "serverError",
+      title: "Your MCP server returned an error",
+      errors: [
+        {
+          message:
+            '[{"message":"ERROR at Row:1:Column:25","errorCode":"[REDACTED]"}]',
+          count: 1,
+        },
+      ],
+      count: 1,
+    },
+  ],
+};
+
+describe("RunErrorBreakdownCard", () => {
+  beforeEach(() => {
+    handoff.orgId.mockClear();
+    handoff.manage = undefined;
+  });
+
+  it("renders nothing without a breakdown", () => {
+    const { container } = render(<RunErrorBreakdownCard breakdown={null} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("shows plain-language headline and cause while keeping raw error collapsed", () => {
+    render(<RunErrorBreakdownCard breakdown={singleResultBreakdown} />);
+    expect(screen.getByTestId("run-error-breakdown")).toBeInTheDocument();
     expect(
-      screen.getByText("Your MCP server returned an error (26 results)"),
+      screen.getByText("The only result in this run ended in an error."),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("Missing required input filterId: 26 results"),
+      screen.getByText("Your MCP server returned an error."),
     ).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Run errors" })).toHaveClass(
-      "max-h-[min(16rem,40vh)]",
-      "overflow-y-auto",
-    );
+    expect(
+      screen.queryByText(/ERROR at Row:1:Column:25/),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("error-card-copy")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+    expect(
+      screen.getByText(
+        "Inspect the failing trace and your MCP server logs, then run the suite again.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Recorded error")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        '[{"message":"ERROR at Row:1:Column:25","errorCode":"[REDACTED]"}]',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("formats multiple cause groups on the face and separates recorded errors in details", () => {
+    const multi: RunErrorBreakdownView = {
+      errored: 3,
+      finished: 5,
+      headline: "3 of 5 results in this run ended in an error.",
+      groups: [
+        {
+          cause: "serverUnreachable",
+          title: "Couldn't connect to your MCP server",
+          errors: [{ message: "connect ECONNREFUSED", count: 2 }],
+          count: 2,
+        },
+        {
+          cause: "serverError",
+          title: "Your MCP server returned an error",
+          errors: [{ message: "Missing required input filterId", count: 1 }],
+          count: 1,
+        },
+      ],
+    };
+
+    render(<RunErrorBreakdownCard breakdown={multi} />);
+    expect(
+      screen.getByText(
+        "Couldn't connect to your MCP server (2 results). Your MCP server returned an error (1 result).",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/ECONNREFUSED/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+    expect(screen.getByText("Recorded errors")).toBeInTheDocument();
+    expect(screen.getByText(/connect ECONNREFUSED \(2 results\)/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Missing required input filterId \(1 result\)/),
+    ).toBeInTheDocument();
   });
 });
 
-describe("RunErrorBreakdownDescription — organization AI provider refusals", () => {
+describe("RunErrorBreakdownCard — organization AI provider refusals", () => {
   const refused: RunErrorBreakdownView = {
     errored: 1,
     finished: 1,
@@ -73,6 +150,7 @@ describe("RunErrorBreakdownDescription — organization AI provider refusals", (
       },
     ],
   };
+
   beforeEach(() => {
     handoff.orgId.mockClear();
     handoff.manage = undefined;
@@ -81,7 +159,7 @@ describe("RunErrorBreakdownDescription — organization AI provider refusals", (
   it("links an org admin to the organization's AI providers", () => {
     const manage = vi.fn();
     handoff.manage = manage;
-    render(<RunErrorBreakdownDescription breakdown={refused} projectId="p1" />);
+    render(<RunErrorBreakdownCard breakdown={refused} projectId="p1" />);
     expect(handoff.orgId).toHaveBeenCalledWith("org_1");
     fireEvent.click(
       screen.getByRole("button", { name: "Manage AI providers" }),
@@ -89,82 +167,32 @@ describe("RunErrorBreakdownDescription — organization AI provider refusals", (
     expect(manage).toHaveBeenCalledTimes(1);
   });
 
-  it("leaves a member the title's pointer to an admin, with no button", () => {
+  it("leaves a member the cause's pointer to an admin, with no action button", () => {
     handoff.manage = undefined;
-    render(<RunErrorBreakdownDescription breakdown={refused} projectId="p1" />);
+    render(<RunErrorBreakdownCard breakdown={refused} projectId="p1" />);
     expect(
       screen.queryByRole("button", { name: "Manage AI providers" }),
     ).not.toBeInTheDocument();
-    // The title already says an admin can fix it; a second line would repeat it.
+  });
+
+  it("omits the provider action for non-orgProviders causes", () => {
+    handoff.manage = vi.fn();
+    render(<RunErrorBreakdownCard breakdown={breakdown} projectId="p1" />);
     expect(
-      screen.queryByText(
-        "Ask an organization admin to add or reconnect a provider.",
-      ),
+      screen.queryByRole("button", { name: "Manage AI providers" }),
     ).not.toBeInTheDocument();
   });
-
-  it("adds nothing to other causes", () => {
-    handoff.manage = vi.fn();
-    render(
-      <RunErrorBreakdownDescription breakdown={breakdown} projectId="p1" />,
-    );
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
-  });
-
-  it("reaches the toast with the run's project", () => {
-    toastWarning.mockClear();
-    handoff.manage = vi.fn();
-    renderHook(() => useRunErrorBreakdownToast("run_p1", refused, "p1"));
-    const { description } = toastWarning.mock.calls[0][1] as {
-      description: React.ReactNode;
-    };
-    render(<>{description}</>);
-    // Without the project there is no organization, and no button for anyone.
-    expect(handoff.orgId).toHaveBeenCalledWith("org_1");
-    expect(
-      screen.getByRole("button", { name: "Manage AI providers" }),
-    ).toBeInTheDocument();
-  });
 });
 
-describe("useRunErrorBreakdownToast", () => {
-  beforeEach(() => toastWarning.mockClear());
-
-  it("stays quiet without a breakdown", () => {
-    renderHook(() => useRunErrorBreakdownToast("run_1", null));
-    expect(toastWarning).not.toHaveBeenCalled();
-  });
-
-  it("toasts once per run, however often the page re-renders", () => {
-    const { rerender } = renderHook(
-      ({ runId, value }) => useRunErrorBreakdownToast(runId, value),
-      { initialProps: { runId: "run_1", value: breakdown } },
+describe("toNormalizedRunError", () => {
+  it("uses warning severity and evaluate troubleshooting docs anchor", () => {
+    const { error, rawLabel } = toNormalizedRunError(breakdown);
+    expect(error.severity).toBe("warning");
+    expect(error.docsAnchor).toBe("/evaluate/troubleshooting");
+    expect(error.origin).toBe("user_server");
+    expect(rawLabel).toBe("Recorded error");
+    expect(error.rawMessage).toBe(
+      "Missing required input filterId (26 results)",
     );
-    rerender({ runId: "run_1", value: { ...breakdown } });
-    expect(toastWarning).toHaveBeenCalledTimes(1);
-    expect(toastWarning).toHaveBeenCalledWith(
-      breakdown.headline,
-      expect.objectContaining({
-        id: "run-error-breakdown-run_1",
-        duration: 20000,
-        closeButton: true,
-      }),
-    );
-
-    rerender({ runId: "run_2", value: breakdown });
-    expect(toastWarning).toHaveBeenCalledTimes(2);
   });
-});
-
-it("waits for a breakdown and survives remounts without another toast", () => {
-  toastWarning.mockClear();
-  const first = renderHook(
-    ({ value }) => useRunErrorBreakdownToast("remount", value),
-    { initialProps: { value: null as RunErrorBreakdownView | null } },
-  );
-  expect(toastWarning).not.toHaveBeenCalled();
-  first.rerender({ value: breakdown });
-  first.unmount();
-  renderHook(() => useRunErrorBreakdownToast("remount", breakdown));
-  expect(toastWarning).toHaveBeenCalledTimes(1);
 });
