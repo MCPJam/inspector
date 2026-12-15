@@ -1086,6 +1086,26 @@ describe("v1 project environment routes", () => {
       );
     });
 
+    it("answers a membership refusal with the same 404 as a missing project", async () => {
+      // The backend's `opaqueRefusal`: one payload for "no such project" and
+      // "not a member". A 403 would tell the caller the project exists.
+      const refusal = new Error(
+        "Uncaught ConvexError: Not authorized for this project",
+      );
+      (refusal as unknown as { data: unknown }).data = {
+        kind: "forbidden",
+        refusal: "membership",
+        message: "Not authorized for this project",
+      };
+      convexQueryMock.mockRejectedValue(refusal);
+      const res = await request(
+        "GET",
+        "/api/v1/projects/p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/environments/capabilities",
+      );
+      expect(res.status).toBe(404);
+      expect(((await res.json()) as { code?: string }).code).toBe("NOT_FOUND");
+    });
+
     it("does NOT disguise an upstream outage as an old deployment", async () => {
       convexQueryMock.mockRejectedValue(new Error("fetch failed: ECONNRESET"));
       const res = await request(

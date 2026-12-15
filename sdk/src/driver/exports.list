@@ -3003,6 +3003,7 @@ host-config/templates:MCPJAM_PLATFORM	app-internal
 host-config/templates:SLACK_FONT_CSS	app-internal
 host-config/templates:SLACK_PLATFORM	app-internal
 host-config/templates:emptyHostConfigInputV2	app-internal
+host-config/templates:getGithubCopilotStyleVariables	app-internal
 host-config/templates:getGooseStyleVariables	app-internal
 host-config/templates:getMcpJamStyleVariables	app-internal
 host-config/templates:getMistralStyleVariables	app-internal
@@ -3558,6 +3559,7 @@ platform:getEnvironmentOperation	app-internal
 platform:getEvalCaseOperation	app-internal
 platform:getEvalDescriptionExperimentOperation	app-internal
 platform:getEvalGateWaiverOperation	app-internal
+platform:getEvalIterationOriginOperation	app-internal
 platform:getEvalIterationTraceOperation	app-internal
 platform:getEvalRunDisclosureOperation	app-internal
 platform:getEvalRunGateOperation	app-internal

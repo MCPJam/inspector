@@ -572,6 +572,100 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
     expect(current).toHaveTextContent("Not eligible");
   });
 
+  it("uses a ready default, not the model recorded by a previous grade", async () => {
+    const onRun = vi.fn();
+    render(
+      <GoalCompletionCard
+        {...baseProps}
+        requireOrgKeys
+        orgDefaultReady
+        goalCompletion={{
+          modelUsed: "anthropic/claude-haiku-4.5",
+          threshold: 0.7,
+          generatedAt: 1,
+          summary: "",
+          cases: [],
+        }}
+        onRun={onRun}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Judge model" }),
+    ).toHaveTextContent("Organization default");
+    await userEvent.click(screen.getByRole("button", { name: "Re-run judge" }));
+    expect(onRun).toHaveBeenCalledWith({}, true);
+  });
+
+  it("retries a failed inherited judge without sending settings", async () => {
+    const onRun = vi.fn();
+    render(
+      <GoalCompletionCard
+        {...baseProps}
+        requireOrgKeys
+        orgDefaultReady
+        failedGeneration
+        onRun={onRun}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRun.mock.calls).toStrictEqual([[{ scope: "failed" }, true]]);
+  });
+
+  it.each([true, false])(
+    "only inherits a hosted default ID when backfilled (backfill: %s)",
+    (backfilled) => {
+      const goalCompletion = {
+        judgeModel: "openai/gpt-5.4-mini",
+        judgeSelection: {
+          modelId: "openai/gpt-5.4-mini",
+          source: "hosted",
+          fallback: { provider: "none", model: "none" },
+        },
+        ...(backfilled ? { judgeSelectionOrigin: "backfill" } : {}),
+      } as const;
+      render(
+        <GoalCompletionCard
+          {...baseProps}
+          requireOrgKeys
+          orgDefaultReady
+          run={makeRun({
+            configSnapshot: {
+              tests: [],
+              environment: { servers: [] },
+              judgeConfig: { goalCompletion },
+            },
+          })}
+        />,
+      );
+      const button = screen.getByRole("button", { name: "Run judge" });
+      if (backfilled) expect(button).toBeEnabled();
+      else expect(button).toBeDisabled();
+    },
+  );
+
+  it("does not inherit an unknown default", () => {
+    render(<GoalCompletionCard {...baseProps} requireOrgKeys />);
+    expect(screen.getByRole("button", { name: "Run judge" })).toBeDisabled();
+  });
+
+  it("does not reopen a final verdict when a default is ready", () => {
+    render(
+      <GoalCompletionCard
+        {...baseProps}
+        requireOrgKeys
+        orgDefaultReady
+        run={makeRun({
+          configSnapshot: {
+            tests: [],
+            environment: { servers: [] },
+            judgeConfig: { goalCompletion: { role: "required" } },
+          },
+        })}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Run judge" })).toBeNull();
+  });
+
   it("keeps Run judge disabled under the org key policy until an organization judge is chosen", () => {
     // A saved hosted judge (not the default) is no more runnable than an
     // unset one while the organization requires its own keys.
@@ -579,6 +673,7 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
       <GoalCompletionCard
         {...baseProps}
         requireOrgKeys
+        orgDefaultReady
         run={makeRun({
           configSnapshot: {
             tests: [],
@@ -629,6 +724,7 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
       <GoalCompletionCard
         {...baseProps}
         requireOrgKeys
+        orgDefaultReady
         run={run}
         availableModels={[orgJudgeRow]}
       />,
@@ -642,6 +738,7 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
         <GoalCompletionCard
           {...baseProps}
           requireOrgKeys
+          orgDefaultReady
           run={run}
           availableModels={[orgJudgeRow]}
         />,
@@ -656,12 +753,62 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
       <GoalCompletionCard
         {...baseProps}
         requireOrgKeys
+        orgDefaultReady
         run={run}
         availableModels={[]}
       />,
     );
     expect(screen.getByRole("button", { name: /Run judge/i })).toBeDisabled();
   });
+
+  it.each([true, false])(
+    "keeps a saved run judge on retry and full regrade (failed: %s)",
+    async (failedGeneration) => {
+      const onRun = vi.fn();
+      const choice = {
+        judgeModel: "anthropic/claude-sonnet-4.5",
+        threshold: 0.9,
+        judgeSelection: {
+          modelId: "anthropic/claude-sonnet-4.5",
+          source: "org",
+          connectionRef: { kind: "orgProvider", id: "orgprov_anthropic" },
+          nativeModelId: "claude-sonnet-4-5",
+          fallback: { provider: "none", model: "none" },
+        },
+      } as const;
+      render(
+        <GoalCompletionCard
+          {...baseProps}
+          requireOrgKeys
+          orgDefaultReady
+          onRun={onRun}
+          failedGeneration={failedGeneration}
+          run={makeRun({ judgeConfigOverride: { goalCompletion: choice } })}
+          availableModels={[
+            {
+              id: "claude-sonnet-4-5",
+              name: "Claude Sonnet 4.5",
+              provider: "anthropic",
+              hosted: false,
+              orgProvider: {
+                providerKey: "anthropic",
+                id: "orgprov_anthropic",
+              },
+              judgeEligible: true,
+            },
+          ]}
+        />,
+      );
+      const name = failedGeneration ? "Retry" : "Run judge";
+      await userEvent.click(screen.getByRole("button", { name }));
+      expect(onRun.mock.calls).toStrictEqual([
+        [
+          failedGeneration ? { scope: "failed" } : { runOverride: choice },
+          failedGeneration,
+        ],
+      ]);
+    },
+  );
 
   it("explains the refusal and retries with the chosen organization judge", async () => {
     const user = userEvent.setup();
@@ -712,7 +859,7 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
     expect(retry).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Judge model" }));
     await user.click(screen.getByRole("option", { name: /Claude Sonnet 4.5/ }));
-    await user.click(retry);
+    await user.click(screen.getByRole("button", { name: "Regrade all" }));
     expect(onRun).toHaveBeenCalledOnce();
     expect(onRun).toHaveBeenCalledWith(
       {

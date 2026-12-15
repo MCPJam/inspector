@@ -54,13 +54,17 @@ export interface SessionCaseRead {
 /**
  * Reads a session and proposes the eval case it becomes: the person's side as
  * the script and what happened as checks. Read-only; save the case with
- * `create_eval_case` (or `update_eval_case`), passing the proposal's fields.
+ * `create_eval_case` to record the source on the first revision.
  */
 export const proposeEvalCaseOperation: PlatformOperation<ProposeEvalCaseInput, ProposedEvalCase> = {
   name: "propose_eval_case",
   title: "Propose an eval case from a session",
   description:
-    "Turn a Playground chat or goal-run session into a proposed eval case: its prompts, the replies and approvals the person gave (each approval rule capped at the calls to its tool the recording let run), app clicks and typing, the tool calls each prompt made, and proposed checks the recording satisfies. Returns { case, proposals, notes }. Read-only: save with create_eval_case.",
+    "Propose an eval case from a Playground chat or goal-run session. Includes prompts, replies, approvals capped at the recorded calls, app clicks and typing, tool calls and suggested checks. " +
+    "Read-only. Returns { sessionId, projectId, case, proposals, notes }. " +
+    "After review, pass the case fields and suite to create_eval_case. On create only, set source.chatSessionId to the returned sessionId. " +
+    "For one prompt, copy promptIndex to source.promptIndex (including 0). Omit source.promptIndex for the whole session. " +
+    "Set source.contentTransferAcknowledged to true only with explicit consent to transfer the session content.",
   readOnly: true,
   permalink: derivePermalinks((result) =>
     result.projectId ? [{ type: "chat_session", id: result.sessionId, projectId: result.projectId }] : []

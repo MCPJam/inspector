@@ -1475,9 +1475,11 @@ describe("createEvalSuiteOperation", () => {
     expect(body.tests[0].failOnToolError).toBe(false);
   });
 
-  it("sends a case's source session to the suite", async () => {
+  it.each([
+    { chatSessionId: "cs_goal_run_1", promptIndex: 0 },
+    { chatSessionId: "cs_goal_run_1" },
+  ])("sends a case's source to the suite (%j)", async (source) => {
     const { client, fetchMock } = makeClient({ servers: HTTP_SERVERS });
-    const source = { chatSessionId: "cs_goal_run_1", promptIndex: 0 };
 
     const input = createEvalSuiteOperation.inputSchema.parse({
       name: "From a run",
@@ -2723,6 +2725,7 @@ describe("operation catalog consistency", () => {
     compare_eval_run: { project: "p", runId: "r" },
     list_eval_run_iterations: { project: "p", runId: "r" },
     get_eval_iteration_trace: { project: "p", runId: "r", iterationId: "i" },
+    get_eval_iteration_origin: { project: "p", runId: "r", iterationId: "i" },
     cancel_eval_run: { project: "p", runId: "r" },
     waive_eval_gate: {
       project: "p",
