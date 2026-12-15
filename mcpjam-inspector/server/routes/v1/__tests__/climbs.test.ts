@@ -4,6 +4,7 @@
  * agent's writes came through), what it refuses before the backend is called,
  * and how a backend refusal is answered. The backend's rules are covered there.
  */
+import { roundSkills } from "../../../../../sdk/tests/fixtures/round-skills.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { getFunctionName } from "convex/server";
@@ -351,6 +352,29 @@ describe("climb changes", () => {
       hasDiscovery: true,
     });
   };
+
+  it("requests authorized skill observations only for opted-in round details", async () => {
+    setUp("run2");
+    queries["climbs:get"] = () => ({
+      climb: climbDoc({ serverId: "srv1", bestRunId: "run2" }),
+      baseline: {},
+      rounds: [round(0, "real"), round(1, "run0", { liveSkillsEnabled: true })],
+    });
+    queries["climbs:roundSkillEvidence"] = () => roundSkills();
+    const route = `${BASE}/climbs/climb1/changes?round=1`;
+    const read = await json(request("GET", route));
+    expect(read.skillEvidence).toMatchObject({
+      attribution: "unverified",
+      parent: { status: "changed", changedCases: ["search"] },
+    });
+    expect(calls(mocks.query, "climbs:roundSkillEvidence")).toEqual([{ climbId: "climb1", number: 1 }]);
+    queries["climbs:roundSkillEvidence"] = () => null;
+    expect((await json(request("GET", route))).skillEvidence).toBeNull();
+    queries["climbs:roundSkillEvidence"] = () => {
+      throw new ConvexError({ code: "NOT_FOUND", message: "Climb not found" });
+    };
+    expect((await request("GET", route)).status).toBe(404);
+  });
 
   it("hands over what the best round's mock changes, with the real values", async () => {
     setUp("run2");

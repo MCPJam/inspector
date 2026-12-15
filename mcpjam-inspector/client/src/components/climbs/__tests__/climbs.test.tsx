@@ -1,3 +1,4 @@
+import { roundSkills } from "../../../../../../sdk/tests/fixtures/round-skills.js";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
@@ -21,6 +22,10 @@ vi.mock("convex/react", () => ({
   useQueries: (wanted: Record<string, { query: never; args: { mockId?: string; version?: number } }>) =>
     Object.fromEntries(
       Object.entries(wanted).flatMap(([name, { query, args }]) => {
+        if (getFunctionName(query) === "climbs:roundSkillEvidence") {
+          queries.push([getFunctionName(query), args]);
+          return [[name, data["climbs:roundSkillEvidence"]]];
+        }
         if (getFunctionName(query) !== "mockServers:getMock") return [];
         const key = `${args.mockId}@${args.version}`;
         versionReads.push(`${getFunctionName(query)} ${key}`);
@@ -550,6 +555,59 @@ describe("ClimbPage", () => {
     render(<ClimbPage climbId="c1" projectId="p1" />);
     fireEvent.click(screen.getByRole("button", { name: "Stop climb" }));
     expect(mutations["climbs:stop"]).toHaveBeenCalledWith({ climbId: "c1" });
+  });
+});
+
+describe("Server skills", () => {
+  function show(evidence: unknown, enabled = true) {
+    data["climbs:get"] = {
+      ...detail, rounds: detail.rounds.map((r) => r.number === 2 ? {
+        ...r, status: "settled", liveSkillsEnabled: enabled || undefined,
+        reasons: ["member_decision_required"], summary: "Remove lookup",
+      } : r),
+    };
+    data["climbs:roundSkillEvidence"] = evidence;
+    render(<ClimbPage climbId="c1" projectId="p1" />);
+  }
+
+  it("does not query or invent skill history for older rounds", () => {
+    show(null, false);
+    expect(screen.queryByRole("region", { name: "Server skills" })).toBeNull();
+    expect(queries.some(([key]) => key === "climbs:roundSkillEvidence")).toBe(false);
+  });
+
+  it("shows the observed change, then delivery, verified reads and file digests on demand", () => {
+    show(roundSkills());
+    expect(queries).toContainEqual(["climbs:roundSkillEvidence", { climbId: "c1", number: 2 }]);
+    const section = within(screen.getByRole("region", { name: "Server skills" }));
+    expect(section.getByText(/Parent · Skills changed in 1 case/)).toBeTruthy();
+    expect(section.queryByText("Delivered")).toBeNull();
+    fireEvent.click(section.getByRole("button", { name: /search · Changed/ }));
+    expect(section.getByText(/This round · No skills offered/)).toBeTruthy();
+    expect(section.getByText("Delivered")).toBeTruthy();
+    expect(section.getByText("Excluded")).toBeTruthy();
+    expect(section.getByText("1")).toBeTruthy();
+    expect(section.queryByText(/Manifest · version-1/)).toBeNull();
+    fireEvent.click(section.getByRole("button", { name: /Files and reads/ }));
+    expect(section.getByText(/Verified · skill:.*reference.md reference/)).toBeTruthy();
+  });
+
+  it("distinguishes a missing catalog from zero skills", () => {
+    const rows = roundSkills();
+    for (const turn of rows.candidate.observations) turn.discovery = "partial";
+    show(rows);
+    const section = within(screen.getByRole("region", { name: "Server skills" }));
+    expect(section.getByText(/Parent · Unknown/)).toBeTruthy();
+    fireEvent.click(section.getByRole("button", { name: "search" }));
+    expect(section.getByText(/This round · Unknown/)).toBeTruthy();
+    expect(section.queryByText(/No skills offered/)).toBeNull();
+  });
+
+  it.each([null, new Error("private details")])("leaves the selected round usable on an unavailable read", (evidence) => {
+    show(evidence);
+    expect(screen.getByText(/Unknown. Open the run to check whether/)).toBeTruthy();
+    expect(screen.queryByText("private details")).toBeNull();
+    expect(screen.getByRole("link", { name: "Open the run" })).toBeTruthy();
   });
 });
 

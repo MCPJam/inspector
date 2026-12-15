@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  getClimbChangesOperation,
   getClimbOperation,
   submitClimbRoundOperation,
 } from "@mcpjam/sdk/platform";
@@ -77,6 +78,8 @@ function stubApi(mockSignIn: Record<string, unknown>, launches?: unknown[]) {
       requests.push(key + url.search);
       if (url.pathname.endsWith("/projects"))
         return Response.json({ items: [PROJECT] });
+      if (key === `GET ${BASE}/climbs/climb-1/changes`)
+        return Response.json({ view: "round", skillEvidence: { attribution: "unverified", parent: { status: "unknown" } } });
       if (key === `GET ${BASE}/servers`)
         return Response.json({ items: SERVERS });
       if (key === `GET ${BASE}/climbs/climb-1`) {
@@ -129,6 +132,13 @@ const call = async (
 afterEach(() => vi.unstubAllGlobals());
 
 describe("climbs and mock sign-in", () => {
+  it("get_climb_changes preserves unknown skill evidence on a selected round", async () => {
+    const requests = stubApi({});
+    const result = await call(getClimbChangesOperation, { climb: "climb-1", round: 1 });
+    expect(requests).toContain(`GET ${BASE}/climbs/climb-1/changes?round=1`);
+    expect(result.structuredContent?.skillEvidence).toMatchObject({ parent: { status: "unknown" } });
+  });
+
   it("get_climb reads the climb with the mock it names", async () => {
     const requests = stubApi({});
     const result = await call(getClimbOperation, {

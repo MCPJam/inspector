@@ -205,7 +205,10 @@ describe("get_climb_changes", () => {
       changes: [{ target: "tool", name: "search", path: "tools.search.description", instruction: "Change it.", now: "a", to: "b" }],
       prompt: "Change the MCP server",
     };
-    const roundView = { view: "round", climbId: "climb-1", round: 1, against: 0, changes: [] };
+    const roundView = {
+      view: "round", climbId: "climb-1", round: 1, against: 0, changes: [],
+      skillEvidence: { attribution: "unverified", parent: { status: "changed", changedCases: ["search"] } },
+    };
     const { client, requests } = clientWith({
       [`GET ${BASE}/climbs/climb-1/changes`]: (/* the query is checked below */) => requests.at(-1)?.key.includes("round=") ? roundView : handOver,
     });

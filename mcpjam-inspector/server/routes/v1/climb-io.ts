@@ -3,6 +3,7 @@
  * Each is called with the caller's own bearer.
  */
 import type { Context } from "hono";
+import type { RoundSkillEvidence } from "@mcpjam/sdk/mocks/definition";
 import { makeFunctionReference } from "convex/server";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import { createConvexClient } from "./convex-client.js";
@@ -10,6 +11,7 @@ import { createConvexClient } from "./convex-client.js";
 const fn = {
   start: makeFunctionReference<"mutation">("climbs:start"),
   get: makeFunctionReference<"query">("climbs:get"),
+  evidence: makeFunctionReference<"query">("climbs:roundSkillEvidence"),
   list: makeFunctionReference<"query">("climbs:listForProject"),
   stop: makeFunctionReference<"mutation">("climbs:stop"),
   submit: makeFunctionReference<"mutation">("climbRounds:submit"),
@@ -51,6 +53,13 @@ export const readClimb = async (
   mockId?: string,
 ): Promise<ClimbRow> =>
   (await client(c)).query(fn.get, { climbId, ...(mockId ? { mockId } : {}) });
+
+export const readRoundSkillEvidence = async (
+  c: Context,
+  climbId: string,
+  number: number,
+): Promise<RoundSkillEvidence | null> =>
+  (await client(c)).query(fn.evidence, { climbId, number });
 
 export const listClimbs = async (
   c: Context,
