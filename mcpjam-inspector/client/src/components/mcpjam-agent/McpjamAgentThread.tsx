@@ -45,6 +45,7 @@ import { LoadingIndicatorContent } from "@/components/chat-v2/shared/loading-ind
 import { formatErrorMessage } from "@/components/chat-v2/shared/chat-helpers";
 import {
   AGENT_CONNECTION_ERROR_MESSAGE,
+  AGENT_CONNECTION_LOST_AFTER_TOOLS_MESSAGE,
   isAgentConnectionError,
 } from "@/lib/mcpjam-agent/connection-error";
 import { UserMessageBubble } from "@/components/chat-v2/thread/user-message-bubble";
@@ -58,6 +59,7 @@ import { useMcpjamAgentSession } from "@/hooks/use-mcpjam-agent-session";
 import {
   conversationTooLarge,
   rejectedInputTurn,
+  lastTurnRanTools,
 } from "@/lib/mcpjam-agent/rejected-input";
 import {
   appendRecentMcpjamAgentSession,
@@ -165,6 +167,9 @@ export function McpjamAgentThread({
     session.error?.message,
   );
   const connectionFailed = !tooLarge && isAgentConnectionError(session.error);
+  // Resending would replay tools that already acted, so only a turn with no
+  // tool results gets Try again.
+  const canRetry = connectionFailed && !lastTurnRanTools(session.messages);
 
   // Both the backend route and the persistence path require a resolved
   // model + projectId. On cold load either can be undefined for a few
@@ -569,7 +574,11 @@ export function McpjamAgentThread({
                     // backend's sentence, never its JSON envelope.
                     orgKeysRefusalSentence(session.error.message) ??
                     describeMCPJamLimitMessage(session.error.message) ??
-                    (connectionFailed ? AGENT_CONNECTION_ERROR_MESSAGE : null) ??
+                    (connectionFailed
+                      ? canRetry
+                        ? AGENT_CONNECTION_ERROR_MESSAGE
+                        : AGENT_CONNECTION_LOST_AFTER_TOOLS_MESSAGE
+                      : null) ??
                     // Any other route error: its own `message`, never the
                     // envelope with its RPC logs. Plain text over 400
                     // characters is cut, as in the Playground.
@@ -589,7 +598,7 @@ export function McpjamAgentThread({
                     Start new chat
                   </Button>
                 )}
-                {connectionFailed && (
+                {canRetry && (
                   <Button
                     type="button"
                     variant="outline"

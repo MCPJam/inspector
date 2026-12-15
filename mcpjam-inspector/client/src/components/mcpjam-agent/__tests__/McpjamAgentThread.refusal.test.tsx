@@ -150,6 +150,18 @@ describe("McpjamAgentThread refusal copy", () => {
     },
   );
 
+  it("offers no Try again once tools ran, so they don't run twice", () => {
+    sessionState.messages = blockedChat;
+    sessionState.error = new TypeError("network error");
+    renderThread();
+    expect(
+      screen.getByText(
+        "Couldn't finish the reply. Check your connection, then send a message to continue.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
   it("offers no Try again for a server error", () => {
     renderWithError({ code: "INTERNAL_ERROR", message: "Boom" });
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();

@@ -12,6 +12,9 @@ const CONNECTION_FAILURE =
 export const AGENT_CONNECTION_ERROR_MESSAGE =
   "Couldn't reach Ask MCPJam. Check your connection and try again.";
 
+export const AGENT_CONNECTION_LOST_AFTER_TOOLS_MESSAGE =
+  "Couldn't finish the reply. Check your connection, then send a message to continue.";
+
 /** True when the turn never reached MCPJam or its connection dropped. */
 export function isAgentConnectionError(error: Error | undefined): boolean {
   if (!error) return false;
