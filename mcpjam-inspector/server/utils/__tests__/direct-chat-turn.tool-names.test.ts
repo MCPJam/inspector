@@ -72,7 +72,7 @@ function capturingAnthropic() {
 
 describe("direct turn with MCP tool names Anthropic rejects", () => {
   it("preserves the rejection and sends only diagnostic tags to Sentry", async () => {
-    const message = "tools.0.name: must match pattern (private)";
+    const message = "tools.15.custom.name: String should match pattern '^[a-zA-Z0-9_-]{1,128}$' (private)";
     const fetch = vi.fn(async () => Response.json(
       { type: "error", error: { type: "invalid_request_error", message } },
       { status: 400 },
@@ -86,7 +86,7 @@ describe("direct turn with MCP tool names Anthropic rejects", () => {
       tools: { "cart.add": tool({ inputSchema: z.object({}) }) },
       maxRetries: 0,
     });
-    await expect(consumeDirectChatTurnHeadless(handle)).rejects.toThrow(/must match pattern/);
+    await expect(consumeDirectChatTurnHeadless(handle)).rejects.toThrow(/should match pattern/);
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(vi.mocked(Sentry.captureMessage).mock.calls).toEqual([["MCPJam tool name rejected", {
       level: "error", tags: {

@@ -34,7 +34,7 @@ export const toolNameTags = {
 function restriction(message: string) {
   const text = message.slice(0, 4096).toLowerCase();
   const field =
-    /\btools(?:\[\d+\]|\.\d+)\.(?:(?:function|toolspec|function_declarations\[\d+\])\.)?name\b|\b(?:tool|function)[ _-]names?\b/;
+    /\btools(?:\[\d+\]|\.\d+)\.(?:(?:function|custom|toolspec|function_declarations\[\d+\])\.)?name\b|\b(?:tool|function)[ _-]names?\b/;
   const match = field.exec(text);
   if (!match) return;
   const before = text.slice(Math.max(0, match.index - 48), match.index);
@@ -43,6 +43,7 @@ function restriction(message: string) {
     .split(/\n|;\s*/)[0]
     .slice(0, 220);
   if (/^\.(?:parameters|properties|input_schema)\b/.test(after)) return;
+  if (/^\s+contains more than one colon\b/.test(after)) return "characters";
   if (
     /too long|maximum length|max_length|at most|shorter than|length (?:must|constraint)|\d+ characters? or (?:less|fewer)/.test(
       after

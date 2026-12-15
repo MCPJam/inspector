@@ -9,7 +9,11 @@ describe("tool name rejections", () => {
   it.each([
     ["Invalid 'tools[0].function.name': must match pattern", "characters"],
     ["tools.0.name: String should match pattern", "characters"],
+    ["tools.15.custom.name: String should match pattern '^[a-zA-Z0-9_-]{1,128}$'", "characters"],
+    ["tools[0].custom.name: String should have at most 128 characters", "length"],
+    ["tools.0.custom.input_schema.properties.name: invalid pattern", undefined],
     ["tools[2].function_declarations[0].name: maximum length 128", "length"],
+    ["Function name contains more than one colon: srv::read", "characters"],
     ["Tool names must be unique", "duplicate"],
     ["Invalid tool name: a.b", "invalid"],
     ["tool name is invalid", "invalid"],
