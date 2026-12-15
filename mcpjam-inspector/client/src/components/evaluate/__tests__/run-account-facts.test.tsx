@@ -1,3 +1,5 @@
+import userEvent from "@testing-library/user-event";
+import { CaseAccounts } from "../run-account-facts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import { EvaluateRunPage } from "../evaluate-run-page";
@@ -102,15 +104,14 @@ beforeEach(() => {
 });
 
 describe("the run header's account facts", () => {
-  it("names the accounts the run used, without the server or who started it", () => {
+  it("names the accounts the run used, with their server", () => {
     renderPage(makeRun());
     const facts = screen.getByTestId("evaluate-run-account-facts");
     expect(within(facts).getByText("Ran as")).toBeInTheDocument();
     expect(within(facts).getByTestId("run-account-name")).toHaveTextContent(
       "Dummy",
     );
-    // The server line after this fact names a single server.
-    expect(facts).not.toHaveTextContent("Asana");
+    expect(facts).toHaveTextContent(/Ran as.*Dummy.*on.*Asana/);
     expect(screen.queryByText(/Sophie Lin/)).toBeNull();
     expect(screen.queryByText("Schedule owner")).toBeNull();
     expect(facts).not.toHaveTextContent("Started by");
@@ -136,6 +137,19 @@ describe("the run header's account facts", () => {
     const [first, , third] = within(facts).getAllByTestId("run-account-name");
     expect(first.getAttribute("title")).toBe("Asana");
     expect(third.getAttribute("title")).toBe("Linear");
+  });
+
+  it("shows two account names and opens the complete server list", async () => {
+    renderPage(makeRun({accountsAtRun: ["A","B","C","D"].map(name => ({...dummy, name}))}));
+    expect(screen.getAllByTestId("run-account-name")).toHaveLength(2);
+    await userEvent.click(screen.getByRole("button", { name: "+2 more" }));
+    expect(within(screen.getByRole("dialog")).getAllByTestId("run-account-name")).toHaveLength(4);
+  });
+
+  it("only names accounts explicitly mapped to a case", () => {
+    const run = makeRun({accountsAtRun: [dummy, {...dummy, name: "Live", cases: [{testCaseId:"refund", source:"case"}]}]});
+    render(<CaseAccounts run={run} testCaseId="refund" />);
+    expect(screen.getByTestId("run-account-name")).toHaveTextContent("Live");
   });
 
   it("keeps an older run's header as it was", () => {

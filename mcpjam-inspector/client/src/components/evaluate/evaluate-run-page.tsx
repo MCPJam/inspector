@@ -39,7 +39,9 @@ import {
   Download,
   MoreHorizontal,
   TrendingUp,
+  Info,
 } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@mcpjam/design-system/popover";
 import { Button } from "@mcpjam/design-system/button";
 import { ManualSkillReport } from "../evals/manual-skill-report";
 import { ProjectLinkShareButton } from "@/components/sharing/project-link-share";
@@ -242,8 +244,8 @@ export function EvaluateRunPage({
         other.status === "completed" && other.suiteId === run.suiteId && !other.experimentOrigin)
     : otherRuns;
   const canCompare = comparisonRuns.length >= 1;
-  const showRanAs =
-    useEvalAccountSelectionEnabled() && launchAccounts(targets) !== null;
+  const accounts = useEvalAccountSelectionEnabled() && launchAccounts(targets);
+  const servers = <RunServerGroups targets={targets} hostNamesById={hostNamesById} />;
 
   if (blindPreview && !reviewTab) {
     if (reviewEnabled === undefined) return <div role="status">Loading review…</div>;
@@ -277,14 +279,7 @@ export function EvaluateRunPage({
               >
                 {suiteTitle || runLabel}
               </h2>
-              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
-                {showRanAs ? <RunAccountFacts runs={targets} /> : null}
-                <RunServerGroups
-                  targets={targets}
-                  hostNamesById={hostNamesById}
-                  lead={showRanAs ? "on" : undefined}
-                />
-              </div>
+              {accounts ? <RunAccountFacts launch={accounts} /> : servers}
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm tabular-nums text-foreground/80 empty:hidden">
                 {suiteTitle && <span>{runLabel}</span>}
                 {scope && (
@@ -295,14 +290,6 @@ export function EvaluateRunPage({
                 )}
                 <RunActivity runs={targets} iterations={iterations} />
               </div>
-              {concurrencyLimit !== null ? (
-                <p
-                  className="text-[12.5px] text-muted-foreground"
-                  data-testid="evaluate-run-concurrency"
-                >
-                  {concurrencyLimitLine(concurrencyLimit, targets.length)}
-                </p>
-              ) : null}
               {journeyRevisionId && import.meta.env.VITE_MCPJAM_PRIVATE_EVAL_AUTHORING === "true" && (
                 <JourneyRunFacts
                   projectId={run.projectId ?? launchReview?.projectId ?? undefined}
@@ -312,6 +299,17 @@ export function EvaluateRunPage({
               <UncertainWritesLine tools={uncertainWrites} />
             </div>
             <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1">
+              {(accounts || concurrencyLimit !== null) && (
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button variant="outline" size="sm"><Info aria-hidden />Run details</Button>
+                  </PopoverTrigger>
+                  <PopoverContent align="end" className="text-sm" data-testid="evaluate-run-concurrency">
+                    {accounts && servers}
+                    {concurrencyLimit !== null && concurrencyLimitLine(concurrencyLimit, targets.length)}
+                  </PopoverContent>
+                </Popover>
+              )}
               {SHOW_EXPORT_REPORT && onExport && (
                 <Button
                   type="button"
