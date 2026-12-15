@@ -62,7 +62,7 @@ import { messageAt, shownMessages } from "./chatgpt-chat.js";
 const ORIGIN = "https://chatgpt.com";
 /** ChatGPT web stays off the hosted browser; a hosted turn is refused before it opens one, too. */
 export const CHATGPT_HOSTED_REFUSAL =
-  "ChatGPT web is unavailable in hosted MCPJam. Run it from the local MCPJam app.";
+  "ChatGPT web is unavailable in hosted MCPJam. To use it, run npx @mcpjam/inspector@latest on your computer.";
 
 /** The composer's stop control while a reply streams; the live site labels it "Stop". */
 const STOP =
