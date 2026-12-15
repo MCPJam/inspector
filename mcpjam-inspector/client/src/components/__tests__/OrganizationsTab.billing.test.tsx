@@ -475,6 +475,21 @@ describe("OrganizationsTab billing", () => {
     });
   });
 
+  it("omits credit purchases when the organization has no payment service", () => {
+    mockUseOrganizationBilling.mockReturnValue(
+      createBillingHookState({
+        billingStatus: billingStatusFixture({
+          billingConfigured: false,
+          canManageBilling: false,
+        }),
+      }),
+    );
+    render(<OrganizationsTab organizationId="org-1" section="billing" />);
+    expect(screen.getByText("Organization usage")).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Auto-reload" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Buy Credits" })).toBeNull();
+  });
+
   it.each(["plans", "billing"] as const)(
     "%s keeps billing management without a tax verification card",
     (section) => {
