@@ -219,3 +219,14 @@ test("the copied baseline command registers its per-climb key and never posts a 
   assert.equal(result.round, 0);
   assert.deepEqual(requests.filter(path => path.startsWith("POST")), [`POST ${BASE}/climbs/climb-1/launch`]);
 });
+
+
+test("round --live-skills opts the unchanged mock into live discovery", async () => {
+  const launches: unknown[] = [];
+  stubFetch(true, launches);
+  await run("round", [
+    "--climb", "climb-1", "--request-key", "first", "--mock", "mock-1",
+    "--summary", "Unchanged", "--baseline", "--live-skills",
+  ]);
+  assert.partialDeepStrictEqual(launches, [{experiment: {liveSkillsEnabled: true}}]);
+});

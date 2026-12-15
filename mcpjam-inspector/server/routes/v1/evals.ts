@@ -44,6 +44,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { makeFunctionReference } from "convex/server";
 import { Hono } from "hono";
 import type { Context } from "hono";
+import { checkSkillConnection, checkSkillRunner } from "../../services/evals/experiment-skill-evidence.js";
 import { readRoundLaunch, registerRound } from "./climb-launch.js";
 import type { RoundLaunch } from "../../services/evals/recorder.js";
 import { z } from "zod";
@@ -4461,6 +4462,7 @@ async function launchEvalRun(params: {
   // Connect AS the run's host. The v1 body carries no pins of its own (there
   // is no browser to send them), so everything here comes from the host the
   // dry run already resolved for this target.
+  if (params.experiment?.request.liveSkillsEnabled) checkSkillRunner(params.hostConfig);
   const hostPins = params.hostConfig
     ? buildHostConnectionPins(params.hostConfig, WEB_CALL_TIMEOUT_MS)
     : undefined;
@@ -4512,6 +4514,7 @@ async function launchEvalRun(params: {
       ...(connectionIdSets ? { connectionIdSets } : {}),
       serverNames,
       ...(params.experiment ? { mockPin: params.experiment.request } : {}),
+      ...(params.experiment?.request.liveSkillsEnabled ? { advertiseSkillsExtension: true } : {}),
       // The issuer makes per-server XAA servers mint instead of failing with
       // 'Missing XAA issuer'. The enterprise policy now comes from the run's
       // own host, like every other launcher's.
@@ -4531,7 +4534,12 @@ async function launchEvalRun(params: {
         : {}),
     },
     // A mock with sign-in refuses here, before the backend's own run refusal.
-  ).catch(rethrowMockSignInRunRefusal);
+  ).catch(rethrowMockSignInRunRefusal).then(async connection => {
+    if (params.experiment?.request.liveSkillsEnabled) {
+      await checkSkillConnection(connection.manager, params.experiment.request.mockServerId);
+    }
+    return connection;
+  });
   const connectionIdSets = await loadSuiteConnectionIdSets(convexClient, { suiteId: body.suiteId, serverIds });
   const groups = plan
     ? await openEvalAccountGroups(plan, async (sets) => (await open(sets)).manager, connectionIdSets)

@@ -273,10 +273,20 @@ describe("submit_climb_round", () => {
         };
       },
     });
-    await run(submitClimbRoundOperation, { ...input, removeAll }, client);
+    await run(submitClimbRoundOperation, { ...input, removeAll, liveSkillsEnabled: true }, client);
     expect(bodyOf(launch)).toMatchObject({ experiment: {
+      liveSkillsEnabled: true,
       removals: removeAll === "tools" ? [tool] : removeAll === "skills" ? [skill] : [tool, skill],
     } });
+  });
+
+  it("refuses a skill removal without an explicit opt-in before starting a round", async () => {
+    const { client, requests } = clientWith(serversRoutes);
+    await expect(run(submitClimbRoundOperation, {
+      ...input,
+      removals: [{ kind: "skill", name: "skill://lookup/SKILL.md" }],
+    }, client)).rejects.toThrow(/liveSkillsEnabled/);
+    expect(requests.filter(r => r.key.startsWith("POST"))).toEqual([]);
   });
 
   it("replays the same isolated servers request after a lost response", async () => {
@@ -341,6 +351,17 @@ describe("submit_climb_round", () => {
       },
     ]);
 
+  });
+
+  it("preserves the explicit live skill opt-in with a composed environment", async () => {
+    const execute = vi.fn().mockResolvedValue({runId: "r", roundNumber: 2});
+    const operation = createSubmitClimbRoundOperation({ execute });
+    await run(operation, { ...input, liveSkillsEnabled: true }, clientWith(envRoutes()).client);
+    expect(execute).toHaveBeenCalledWith(
+      expect.objectContaining({compose: expect.objectContaining({servers: ["other", "mock-1"]})}),
+      expect.anything(),
+      expect.objectContaining({experiment: expect.objectContaining({liveSkillsEnabled: true})}),
+    );
   });
 
   it("refuses a composed round the platform cannot repeat exactly", async () => {

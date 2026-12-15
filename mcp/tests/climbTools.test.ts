@@ -67,7 +67,7 @@ const signIn = (over: Record<string, unknown>) => ({
   ...over,
 });
 
-function stubApi(mockSignIn: Record<string, unknown>) {
+function stubApi(mockSignIn: Record<string, unknown>, launches?: unknown[]) {
   const requests: string[] = [];
   vi.stubGlobal(
     "fetch",
@@ -111,8 +111,10 @@ function stubApi(mockSignIn: Record<string, unknown>) {
         return Response.json({ items: [{ id: "case-1" }] });
       if (key === `GET ${BASE}/eval-suites`)
         return Response.json({ items: [{ id: "suite-1", name: "Orders", projectId: project }] });
-      if (key === `POST ${BASE}/climbs/climb-1/launch`)
+      if (key === `POST ${BASE}/climbs/climb-1/launch`) {
+        launches?.push(JSON.parse(String(init?.body)));
         return Response.json({ runId: "r", number: 0 });
+      }
       throw new Error(`unexpected ${key}`);
     }),
   );
@@ -147,6 +149,16 @@ describe("climbs and mock sign-in", () => {
     });
     expect(result.structuredContent).toMatchObject({ runId: "r", round: 0 });
     expect(requests.filter(path => path.startsWith("POST"))).toEqual([`POST ${BASE}/climbs/climb-1/launch`]);
+  });
+
+  it("can explicitly request live skill discovery on the unchanged mock", async () => {
+    const launches: unknown[] = [];
+    stubApi({}, launches);
+    await call(submitClimbRoundOperation, {
+      requestKey: "first", climb: "climb-1", mock: "mock-1", kind: "baseline",
+      summary: "Unchanged", liveSkillsEnabled: true,
+    });
+    expect(launches).toMatchObject([{experiment: {liveSkillsEnabled: true}}]);
   });
 
   it("submit_climb_round answers a tool error for a fault that is on, before any run starts", async () => {
