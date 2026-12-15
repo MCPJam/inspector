@@ -919,6 +919,7 @@ export class HostRunner implements HostExecutor {
     // capture (the model itself is constructed below and will surface errors).
     let spanProvider: string | undefined;
     let toolNameProvider: string | undefined;
+    let toolNameModelId: string | undefined;
     try {
       const parsed = parseLLMString(
         this.model,
@@ -927,6 +928,7 @@ export class HostRunner implements HostExecutor {
       spanProvider =
         parsed.type === "custom" ? parsed.providerName : parsed.provider;
       if (parsed.type === "builtin") {
+        toolNameModelId = parsed.model;
         toolNameProvider = parsed.provider === "mcpjam"
           ? parsed.model.split("/")[0]
           : parsed.provider;
@@ -1017,7 +1019,7 @@ export class HostRunner implements HostExecutor {
             model,
             () => discovery?.currentStep()?.shown,
             spanIntegration.recordToolRenames,
-            { provider: toolNameProvider }
+            { provider: toolNameProvider, modelId: toolNameModelId }
           ),
           contextMessages,
         ),

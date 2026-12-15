@@ -4233,7 +4233,7 @@ async function processOneStep(ctx: StepContext): Promise<{
       : provider;
   const wireToolNames = createToolNameAliases(
     [...Object.keys(tools), ...rejectedToolCallNames(scrubbedMessages)],
-    { provider: toolProvider },
+    { provider: toolProvider, modelId },
   );
   const toolRenames: NonNullable<EvalTraceSpan["toolRenames"]> = [];
   const wireTools = activeToolDefs.map((def) => {

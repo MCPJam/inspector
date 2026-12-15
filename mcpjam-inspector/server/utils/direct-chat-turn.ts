@@ -320,6 +320,7 @@ function providerReadyModel(
   llmModel: LanguageModel,
   history: ModelMessage[],
   provider: string | undefined,
+  modelId: string,
   getShown: () => readonly string[] | undefined,
   onRenames: Parameters<typeof withProviderSafeToolNames>[2],
 ): LanguageModel {
@@ -327,7 +328,7 @@ function providerReadyModel(
   return typeof model === "string"
     ? model
     : withUniqueToolCallIds(
-        withProviderSafeToolNames(model, getShown, onRenames, { provider }),
+        withProviderSafeToolNames(model, getShown, onRenames, { provider, modelId }),
         history,
       );
 }
@@ -801,6 +802,7 @@ export function runDirectChatTurn(
       llmModel,
       messageHistory,
       options.toolNameProvider ?? provider,
+      modelId,
       () => discoveryStep?.shown,
       (renames) => {
         const step = traceContext.openSteps.get(currentStepIndex);

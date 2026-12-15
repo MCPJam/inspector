@@ -595,6 +595,7 @@ describe("mcpjam-stream-handler", () => {
 
   it.each([
     ["anthropic", "cart_add_2"],
+    ["openrouter", "cart_add_2"],
     ["google", "cart.add"],
     ["custom", "cart.add"],
   ] as const)("uses %s tool names in hosted requests and restores replies", async (provider, wireName) => {

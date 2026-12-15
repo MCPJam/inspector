@@ -71,6 +71,34 @@ describe("createToolNameAliases", () => {
     }
   );
 
+  it.each([
+    ["anthropic/claude-haiku-4.5", "anthropic"],
+    ["openai/gpt-4.1-nano", "openai"],
+    ["google/gemini-3.1-flash-lite", "google"],
+    ["deepseek/deepseek-chat:free", "deepseek"],
+  ])("applies the same rules through OpenRouter for %s", (id, provider) => {
+    const names = ["cart.add", "cart_add", "cart:read", "a::b", "1cart",
+      "x".repeat(65), "x".repeat(128), "x".repeat(129)];
+    const direct = createToolNameAliases(names, { provider });
+    for (const modelId of [id, "openrouter/" + id]) {
+      const routed = createToolNameAliases(names, { provider: "openrouter", modelId });
+      for (const name of names) {
+        expect(routed.renameFor(name)).toEqual(direct.renameFor(name));
+        expect(routed.fromWire(routed.toWire(name))).toBe(name);
+      }
+    }
+  });
+
+  it.each([
+    ["openrouter", "openrouter/auto"],
+    ["openrouter", "mistralai/mistral-small"],
+    ["openrouter", "anthropic/"],
+    ["custom", "anthropic/claude-haiku-4.5"],
+  ])("does not guess a rule for %s with %s", (provider, modelId) => {
+    const aliases = createToolNameAliases(["cart.add"], { provider, modelId });
+    expect(aliases.renameFor("cart.add")).toBeUndefined();
+  });
+
   it("preserves valid Gemini names and resolves collisions after repair", () => {
     const aliases = createToolNameAliases(
       ["1cart", "_cart", "a:b:c", "a_b_c", "a:b"],

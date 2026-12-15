@@ -96,13 +96,16 @@ describe("direct turn with MCP tool names Anthropic rejects", () => {
     }]]);
   });
 
-  it("sends provider-safe aliases and runs the server's own tool", async () => {
+  it.each([
+    ["anthropic", "claude-haiku-4-5"],
+    ["openrouter", "openrouter/anthropic/claude-haiku-4.5"],
+  ])("sends safe aliases via %s and runs the server's own tool", async (provider, modelId) => {
     const { model, bodies } = capturingAnthropic();
     const execute = vi.fn(async () => ({ added: true }));
     const handle = runDirectChatTurn({
       llmModel: model,
-      modelId: "claude-haiku-4-5",
-      provider: "anthropic",
+      modelId,
+      provider,
       messageHistory: [{ role: "user", content: "add it" }],
       systemPrompt: "",
       tools: {

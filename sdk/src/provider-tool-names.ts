@@ -3,6 +3,7 @@ import { wrapLanguageModel, type LanguageModelMiddleware } from "ai";
 /** Use the resolved endpoint. An unknown or compatible API has no assumed rules. */
 type ToolNameTarget = {
   provider?: string;
+  modelId?: string;
   harness?: string;
   /** Routing characters included in Claude Code's 128-character limit. */
   reservedPrefixLength?: number;
@@ -17,8 +18,15 @@ type NameRules = {
 
 function nameRules({
   provider,
+  modelId,
   harness,
 }: ToolNameTarget): NameRules | undefined {
+  // OpenRouter accepts both vendor/model and openrouter/vendor/model IDs.
+  // Only use an explicit model family. Auto routing has no known target.
+  if (provider === "openrouter") {
+    const id = modelId?.replace(/^openrouter\//, "");
+    provider = id?.match(/^(openai|anthropic|google|deepseek)\/[^/]+$/)?.[1];
+  }
   switch (provider) {
     case "openai":
     case "azure":
