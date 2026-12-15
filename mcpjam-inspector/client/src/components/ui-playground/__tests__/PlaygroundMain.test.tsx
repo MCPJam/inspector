@@ -5533,6 +5533,24 @@ describe("PlaygroundMain", () => {
       expect(screen.getByTestId("thread")).toBeInTheDocument();
     });
 
+    it("shows a rename above chat before the user opens Trace", () => {
+      Object.assign(mockUseChatSession, {
+        messages: [{ id: "1", role: "user", parts: [{ type: "text", text: "Hello" }] }],
+        traceViewsSupported: true,
+        hasTraceSnapshot: true,
+        liveTraceEnvelope: {
+          ...sampleLiveTraceEnvelope,
+          spans: [{
+            id: "model", category: "llm", name: "LLM", startMs: 0, endMs: 1,
+            toolRenames: [{ originalName: "cart.add", modelName: "cart_add" }],
+          }],
+        },
+      });
+      render(<PlaygroundMain {...defaultProps} enableTraceViews={true} />);
+      expect(screen.getByText("cart.add")).toBeInTheDocument();
+      expect(screen.getByText("cart_add")).toBeInTheDocument();
+    });
+
     it("passes controlled display mode props into live trace viewers", () => {
       mockUseChatSession.messages = [
         { id: "1", role: "user", parts: [{ type: "text", text: "Hello" }] },

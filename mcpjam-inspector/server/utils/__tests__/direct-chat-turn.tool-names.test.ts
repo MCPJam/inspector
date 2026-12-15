@@ -84,6 +84,16 @@ describe("direct turn with MCP tool names Anthropic rejects", () => {
     });
     const result = await consumeDirectChatTurnHeadless(handle);
 
+    expect(handle.traceContext.recordedSpans.filter((span) => span.toolRenames)).toEqual([
+      expect.objectContaining({
+        category: "llm",
+        toolRenames: [{ originalName: "cart.add", modelName: "cart_add", reasons: ["dots"] }],
+      }),
+      expect.objectContaining({
+        category: "llm",
+        toolRenames: [{ originalName: "cart.add", modelName: "cart_add", reasons: ["dots"] }],
+      }),
+    ]);
     expect(bodies).toHaveLength(2);
     expect(bodies[0].tools?.map((t) => t.name)).toEqual(["cart_add"]);
     expect(

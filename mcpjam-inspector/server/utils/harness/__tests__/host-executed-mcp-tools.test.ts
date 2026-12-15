@@ -88,6 +88,9 @@ describe("projectSelectedMcpServersAsHostTools", () => {
     const byTool = new Map([...projected.toolRegistry].map(([wire, id]) => [id.toolName, wire]));
     expect(byTool.get("a_b")).toBe("mcp__shop__a_b");
     expect(byTool.get("a.b")).toBe("mcp__shop__a_b_2");
+    expect(projected.toolRenames).toEqual([
+      { originalName: "a.b", modelName: "mcp__shop__a_b_2", reasons: ["dots", "collision"] },
+    ]);
     await (projected.tools[byTool.get("a.b")!] as FakeTool).execute({}, {});
     expect(dotted.execute).toHaveBeenCalledOnce();
     expect(underscored.execute).not.toHaveBeenCalled();

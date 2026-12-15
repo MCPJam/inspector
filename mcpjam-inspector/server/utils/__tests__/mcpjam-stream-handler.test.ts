@@ -665,6 +665,13 @@ describe("mcpjam-stream-handler", () => {
       .filter((chunk) => chunk?.type === "tool-input-available")
       .map((chunk) => chunk.toolName);
     expect(forwardedNames).toEqual(["cart.add"]);
+    const snapshot = writtenChunks.find(
+      (chunk) => chunk?.data?.type === "trace_snapshot",
+    )?.data.snapshot;
+    expect(snapshot?.spans).toContainEqual(expect.objectContaining({
+      category: "llm",
+      toolRenames: [{ originalName: "cart.add", modelName: "cart_add_2", reasons: ["dots", "collision"] }],
+    }));
   });
 
   it("scrubs backend-only approval parts while preserving full history for completion callbacks", async () => {

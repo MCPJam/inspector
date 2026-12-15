@@ -318,12 +318,16 @@ export interface DirectChatTurnEngineErrorEvent {
 function providerReadyModel(
   llmModel: LanguageModel,
   history: ModelMessage[],
-  getShown?: () => readonly string[] | undefined,
+  getShown: () => readonly string[] | undefined,
+  onRenames: Parameters<typeof withProviderSafeToolNames>[2],
 ): LanguageModel {
   const model = withoutEmptyTextBlocks(llmModel);
   return typeof model === "string"
     ? model
-    : withUniqueToolCallIds(withProviderSafeToolNames(model, getShown), history);
+    : withUniqueToolCallIds(
+        withProviderSafeToolNames(model, getShown, onRenames),
+        history,
+      );
 }
 
 export interface RunDirectChatTurnOptions {
@@ -790,7 +794,15 @@ export function runDirectChatTurn(
   let result: ReturnType<typeof streamText>;
   try {
     result = streamText({
-    model: providerReadyModel(llmModel, messageHistory, () => discoveryStep?.shown),
+    model: providerReadyModel(
+      llmModel,
+      messageHistory,
+      () => discoveryStep?.shown,
+      (renames) => {
+        const step = traceContext.openSteps.get(currentStepIndex);
+        if (step) step.toolRenames = renames;
+      },
+    ),
     messages: messageHistory,
     // AI SDK 7 rejects system messages in `messages` by default. A saved
     // conversation can still carry them, so accept them as the backend's

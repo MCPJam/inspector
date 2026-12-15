@@ -3,6 +3,7 @@ import { describeEvalIterationError } from "@/lib/eval-iteration-error";
 import { IterationErrorCards } from "./code-grading/script-failure-cards";
 import { IterationRecordingSummary } from "./iteration-recording-summary";
 import { parseCodeEvaluatorLogs } from "./code-grading/code-evaluator-score-logs";
+import { ToolRenameNotice } from "@/components/chat-v2/tool-rename-notice";
 import { TranscriptEmptyState } from "@/components/chat-v2/transcript-empty-state";
 import { useAction, useQuery } from "convex/react";
 import { useActorCanQuery } from "@/hooks/use-actor-can-query";
@@ -1330,6 +1331,7 @@ export function IterationDetails({
         </div>
       ) : null}
       {previewTraceToolbar}
+      <ToolRenameNotice spans={blob?.spans} />
       {/* Advisory judge verdict — pinned under the tab row so it's visible on
           every tab (Steps/Chat/Results/Trace/App/Raw), not buried in one. */}
       {/* With a scorecard the judge is a ROW there, hosting this same panel as

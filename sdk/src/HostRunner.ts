@@ -1002,7 +1002,11 @@ export class HostRunner implements HostExecutor {
 
       const generateTextOptions: any = {
         model: withUniqueToolCallIds(
-          withProviderSafeToolNames(model, () => discovery?.currentStep()?.shown),
+          withProviderSafeToolNames(
+            model,
+            () => discovery?.currentStep()?.shown,
+            spanIntegration.recordToolRenames
+          ),
           contextMessages,
         ),
         tools: discovery ? { ...validateDeferredToolInputs(instrumentedTools, discovery.currentStep), ...discovery.metaTools } : instrumentedTools,

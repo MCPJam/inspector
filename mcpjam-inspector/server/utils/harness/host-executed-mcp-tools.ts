@@ -122,6 +122,7 @@ function withServerSource(tool: unknown, sourceName: string | undefined): unknow
 }
 
 export interface HostExecutedMcpProjection {
+  toolRenames?: ReturnType<typeof registerHostToolNames>["renames"];
   /** Name-keyed AI SDK tools to merge into the agent's host-executed `tools`. */
   tools: Record<string, unknown>;
   /** Sanitized server key → serverId, the SAME map shape the `.mcp.json` path
@@ -407,6 +408,7 @@ export async function projectSelectedMcpServersAsHostTools(args: {
   }
   return {
     tools, keyToServerId, toolRegistry: names.registry,
+    ...(names.renames.length ? { toolRenames: names.renames } : {}),
     ...(args.projectSavedResult ? {
       projectResult: async (toolName, input) => {
         const project = projectors.get(toolName);

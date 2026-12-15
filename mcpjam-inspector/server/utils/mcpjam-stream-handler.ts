@@ -4246,6 +4246,13 @@ async function processOneStep(ctx: StepContext): Promise<{
     ...Object.keys(tools),
     ...rejectedToolCallNames(scrubbedMessages),
   ]);
+  const toolRenames: NonNullable<EvalTraceSpan["toolRenames"]> = [];
+  const wireTools = activeToolDefs.map((def) => {
+    const rename = wireToolNames.renameFor(def.name);
+    if (rename) toolRenames.push(rename);
+    return { ...def, name: wireToolNames.toWire(def.name) };
+  });
+  if (toolRenames.length) openStep.toolRenames = toolRenames;
   let res: Response;
   // Everything above this line is ours; everything at or below it is the
   // model's turn. Marked HERE, at the handover, not once a response comes
@@ -4273,10 +4280,7 @@ async function processOneStep(ctx: StepContext): Promise<{
           model: modelId,
           systemPrompt: providerSystemPrompt,
           ...(temperature !== undefined ? { temperature } : {}),
-          tools: activeToolDefs.map((def) => ({
-            ...def,
-            name: wireToolNames.toWire(def.name),
-          })),
+          tools: wireTools,
           ...(hiddenToolDefs.length ? {
             hiddenTools: hiddenToolDefs.map((def) => {
               const name = wireToolNames.toWire(def.name);
@@ -4430,6 +4434,7 @@ async function processOneStep(ctx: StepContext): Promise<{
       failAbs,
       {
         modelId,
+        toolRenames: openStep.toolRenames,
         messageStartIndex:
           stepMessageEndIndex != null
             ? traceTurn.promptMessageStartIndex
@@ -4692,6 +4697,7 @@ async function processOneStep(ctx: StepContext): Promise<{
   // first-chunk relative to the LLM request start. Spread into every
   // pushBackendStepSuccessSpans call below.
   const harnessSpanMeta = {
+    toolRenames: openStep.toolRenames,
     provider,
     finishReason: readFinishReasonFromChunk(finishChunk),
     cost: readCallCostFromFinishChunk(finishChunk),
@@ -5169,6 +5175,7 @@ async function processOneStep(ctx: StepContext): Promise<{
           messageStartIndex: stepMessageStartIndex,
           messageEndIndex: stepMessageEndIndex,
           pushAggregateSpan: false,
+          toolRenames: harnessSpanMeta.toolRenames,
           cost: harnessSpanMeta.cost,
         },
       );
