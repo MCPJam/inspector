@@ -174,17 +174,19 @@ export function registerClimbsCommands(cloud: Command): void {
         .option("--mock-version <n>", "The mock's current version, checked before the run, since a round runs the mock as it is now")
         .requiredOption("--request-key <key>", "Choose a unique key and reuse it for an identical retry")
         .option("--parent <n>", "The settled round you edited")
+        .option("--live-skills", "Discover the mock’s skills on each iteration. Required on the baseline and every change to remove skills.")
         .option("--remove <entries...>", "One group of hidden tool names or skill:// URIs")
         .option("--remove-all <scope>", "Hidden group from the parent: tools, skills or both")
         .option("--baseline", "Run the mock unchanged to measure noise")
     ),
     submitClimbRoundOperation,
-    (options: Options & { climb: string; mock: string; summary: string; aim?: string; mockVersion?: string; baseline?: boolean; requestKey: string; parent?: string; remove?: string[]; removeAll?: string }) => ({
+    (options: Options & { climb: string; mock: string; summary: string; aim?: string; mockVersion?: string; baseline?: boolean; requestKey: string; parent?: string; remove?: string[]; liveSkills?: boolean; removeAll?: string }) => ({
       project: options.project,
       climb: options.climb,
       mock: options.mock,
       summary: options.summary,
       requestKey: options.requestKey,
+      ...(options.liveSkills ? { liveSkillsEnabled: true as const } : {}),
       parent: parseIntegerOption(options.parent, "--parent", { min: 0 }),
       removals: options.remove?.map(name => ({kind: name.startsWith("skill://") ? "skill" as const : "tool" as const, name})),
       removeAll: removalScope(options.removeAll),

@@ -78,7 +78,7 @@ const REFUSAL = {
   },
 };
 
-function stubFetch(success = false): string[] {
+function stubFetch(success = false, launches?: unknown[]): string[] {
   const requests: string[] = [];
   globalThis.fetch = (async (target: unknown, init?: RequestInit) => {
     const url = new URL(String(target));
@@ -130,8 +130,10 @@ function stubFetch(success = false): string[] {
           },
         ],
       });
-    if (key === `POST ${BASE}/climbs/climb-1/launch`)
+    if (key === `POST ${BASE}/climbs/climb-1/launch`) {
+      launches?.push(JSON.parse(String(init?.body)));
       return success ? Response.json({ runId: "r", number: 0 }) : Response.json(REFUSAL, { status: 409 });
+    }
     throw new Error(`unexpected ${key}`);
   }) as typeof fetch;
   return requests;
@@ -214,4 +216,15 @@ test("round returns the registered baseline and never posts a generic run", asyn
   assert.equal(result.runId, "r");
   assert.equal(result.round, 0);
   assert.deepEqual(requests.filter(path => path.startsWith("POST")), [`POST ${BASE}/climbs/climb-1/launch`]);
+});
+
+
+test("round --live-skills opts the unchanged mock into live discovery", async () => {
+  const launches: unknown[] = [];
+  stubFetch(true, launches);
+  await run("round", [
+    "--climb", "climb-1", "--request-key", "first", "--mock", "mock-1",
+    "--summary", "Unchanged", "--baseline", "--live-skills",
+  ]);
+  assert.partialDeepStrictEqual(launches, [{experiment: {liveSkillsEnabled: true}}]);
 });

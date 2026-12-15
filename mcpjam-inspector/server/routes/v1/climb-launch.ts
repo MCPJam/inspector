@@ -10,6 +10,7 @@ import { gatedReadError, gatedWriteError } from "./gated-feature-errors.js";
 const text = z.string().trim().min(1);
 const launchBody = z.strictObject({
   experiment: z.strictObject({
+    liveSkillsEnabled: z.literal(true).optional(),
     version: z.literal(1),
     requestKey: text.max(200),
     baselineRunId: text,
@@ -50,6 +51,9 @@ export async function readRoundLaunch(
     launchBody,
     await readJsonObjectBody(c),
   );
+  if (!experiment.liveSkillsEnabled && experiment.removals.some(item => item.kind === "skill")) {
+    throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, "Enable live skills on the baseline and every change to test skill removal.");
+  }
   const read = await readClimb(c, climbId, experiment.mockServerId).catch(
     (error: unknown) => {
       throw gatedReadError(error, "Climb", "v1.climbs");

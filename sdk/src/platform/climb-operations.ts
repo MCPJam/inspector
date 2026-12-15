@@ -70,6 +70,7 @@ const changesInput = z.object({
 const listInput = z.object({ project });
 const stopInput = z.object({ project, climb });
 const submitInput = z.object({
+  liveSkillsEnabled: z.literal(true).optional().describe("Use MCPJam’s built-in agent to discover the mock’s skills on each iteration. Enable on the unchanged mock and every change to test skill removals."),
   requestKey: text.max(200).describe("Stable key for one launch. Reuse only for an identical retry."),
   parent: z.number().int().nonnegative().optional().describe("Settled round whose mock you edited. Defaults to the best settled round or round 0."),
   removals: z.array(z.object({kind: z.enum(["tool", "skill"]), name: text})).optional().describe("One group hidden in this mock: tool names and full skill:// URIs. Attribute results to the group only."),
@@ -460,6 +461,9 @@ export function createSubmitClimbRoundOperation(
       const removals = input.removeAll && parent
         ? await allRemovals(context, project.id, parent, input.removeAll)
         : input.removals ?? [];
+      if (!input.liveSkillsEnabled && removals.some(item => item.kind === "skill")) {
+        throw operationInputError("To remove skills, enable liveSkillsEnabled on the baseline and every change.");
+      }
       const started = await runEvalSuite
         .execute(
           {
@@ -473,6 +477,7 @@ export function createSubmitClimbRoundOperation(
           {
             climbId: climb.id,
             experiment: {
+              ...(input.liveSkillsEnabled ? { liveSkillsEnabled: true } : {}),
               version: 1, requestKey: input.requestKey,
               baselineRunId: climb.baselineRunId, parentRunId: parent?.runId ?? climb.baselineRunId,
               mockServerId: mock.id, mockVersion: version, kind, aimKey: input.aim, summary: input.summary, removals,

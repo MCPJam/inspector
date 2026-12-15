@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { liveSkillTarget, previewTrace, type PreviewSkillTarget } from "./experiment-skill-evidence.js";
 import type { EvalAccountPlan, EvalAccountSelection } from "./suite-account-choices.js";
 import {
   readFrozenCodeGrading,
@@ -129,6 +130,7 @@ export type SuiteRunRecorder = {
   suiteId: string;
   /** EFTW-90: the run's frozen code evaluators and scripts, from the start response. */
   experiment?: ExperimentLaunch & { serverId: string; number: number; parentMockVersion?: number };
+  previewSkillTarget?: PreviewSkillTarget;
   codeGrading?: FrozenCodeGrading;
   beginExecutionAttempt?(args: {
     caseCount: number;
@@ -171,6 +173,7 @@ export type SuiteRunRecorder = {
     }>;
     usage: UsageTotals;
     messages: ModelMessage[];
+    traceMessagePromptIndices?: ReadonlyMap<ModelMessage, number>;
     /** Effective model used by the iteration; persisted on the eval session. */
     modelId?: string;
     /** Whose spend that model was, on the eval session; absent is MCPJam's. */
@@ -258,6 +261,7 @@ function isSuiteRunEnvironmentSnapshot(
 }
 
 export const createSuiteRunRecorder = ({
+  liveSkillsEnabled,
   convexClient,
   suiteId,
   runId,
@@ -265,6 +269,7 @@ export const createSuiteRunRecorder = ({
   convexClient: ConvexHttpClient;
   suiteId: string;
   runId: string;
+  liveSkillsEnabled?: true;
 }): SuiteRunRecorder => {
   let runDeleted = false; // Track if run was deleted
   let runtimeAttempt:
@@ -464,7 +469,7 @@ export const createSuiteRunRecorder = ({
               ),
             "[evals] Failed to record iteration runtime start",
           );
-          if (requireRuntimeStartAck) {
+          if (requireRuntimeStartAck || liveSkillsEnabled) {
             const acknowledgement = await runtimeStartWrite;
             if (!acknowledgement.ok) throw acknowledgement.error;
           } else {
@@ -514,7 +519,7 @@ export const createSuiteRunRecorder = ({
           "[evals] Failed to record iteration start:",
           error,
         );
-        if (requireRuntimeStartAck) throw error;
+        if (requireRuntimeStartAck || liveSkillsEnabled) throw error;
         return undefined;
       }
     },
@@ -555,6 +560,7 @@ export const createSuiteRunRecorder = ({
       await finalizeEvalIteration({
         convexClient,
         ...params,
+        ...(liveSkillsEnabled ? previewTrace(params) : {}),
         ...(attemptId ? { attemptId } : {}),
         // Suite-run-scoped short-circuit: flip the recorder's
         // `runDeleted` flag when the shared finalize step sees a
@@ -1066,6 +1072,7 @@ export const startSuiteRunWithRecorder = async ({
       origin.aimKey !== experiment.request.aimKey || origin.summary !== experiment.request.summary ||
       !isDeepStrictEqual(origin.removals, experiment.request.removals) ||
       origin.mockServerId !== experiment.request.mockServerId ||
+      origin.liveSkillsEnabled !== experiment.request.liveSkillsEnabled ||
       origin.mockVersion !== experiment.request.mockVersion || origin.requestKey !== experiment.request.requestKey ||
       origin.parentRunId !== experiment.request.parentRunId || origin.baselineRunId !== experiment.request.baselineRunId ||
       origin.climbId !== experiment.request.climbId)) {
@@ -1079,6 +1086,7 @@ export const startSuiteRunWithRecorder = async ({
   }
 
   const recorder = createSuiteRunRecorder({
+    liveSkillsEnabled: experiment?.request.liveSkillsEnabled,
     convexClient,
     suiteId,
     runId,
@@ -1104,6 +1112,9 @@ export const startSuiteRunWithRecorder = async ({
     // conflict server-side; the mutation it wraps still exists and is what
     // older inspector builds call.
     if (deduped !== true) {
+      if (recorder.experiment?.liveSkillsEnabled) {
+        recorder.previewSkillTarget = liveSkillTarget(recorder.experiment, response);
+      }
       await convexClient.action("testSuites:startSuiteRunIterations" as any, {
         runId,
       });
@@ -1161,6 +1172,7 @@ export const startSuiteRunWithRecorder = async ({
     if (refusal) {
       throw refusal;
     }
+    if (recorder.experiment?.liveSkillsEnabled && error instanceof WebRouteError) throw error;
     // `cause` is logged above and recorded on the run; the response carries
     // only the run id (MJ-020, MJ-021).
     throw new WebRouteError(

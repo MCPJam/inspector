@@ -138,6 +138,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   delete process.env.CONVEX_URL;
   delete process.env.CONVEX_HTTP_URL;
 });
@@ -361,6 +362,48 @@ describe("isolated round registration", () => {
     } else {
       expect(response.status).toBeGreaterThanOrEqual(400);
       expect(execute).not.toHaveBeenCalled();
+    }
+  });
+});
+
+describe("live skill launches", () => {
+  const route = "climbs/climb-1/launch";
+  const launch = {suiteId: SUITE_ID, serverIds: ["srv-1"], serverNames: ["Docs"]};
+  const experiment = {
+    version: 1, requestKey: "same", baselineRunId: "real", parentRunId: "base",
+    kind: "change", aimKey: "pass_rate", mockServerId: "srv-1", mockVersion: 3,
+    summary: "Remove lookup", removals: [{kind: "skill", name: "skill://lookup/SKILL.md"}],
+  };
+
+  it.each([undefined, false])("refuses a skill removal with liveSkillsEnabled=%s before connecting", async (liveSkillsEnabled) => {
+    const response = await request({launch, experiment: {...experiment, liveSkillsEnabled}}, route);
+    expect(response.status).toBe(400);
+    expect(createAuthorizedManagerMock).not.toHaveBeenCalled();
+    expect(prepareEvalRunMock).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("checks the pinned mock's negotiation before reservation (active=%s)", async active => {
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "fixture-service-token");
+    loadSuiteHostConfigMock.mockResolvedValue({});
+    convexQueryMock.mockResolvedValueOnce({
+      climb: {projectId: PROJECT_ID, suiteId: SUITE_ID, baselineRunId: "real", serverId: "source"},
+      experimentLaunchVersion: 1, rounds: [],
+    });
+    const manager = {
+      hasServer: () => true, getSkillsSupport: vi.fn(() => ({active})),
+      disconnectAllServers: vi.fn(),
+    };
+    createAuthorizedManagerMock.mockResolvedValueOnce({manager});
+    const response = await request({launch, experiment: {...experiment, liveSkillsEnabled: true}}, route);
+    expect(managerOptions()[7]).toMatchObject({advertiseSkillsExtension: true, mockPin: {mockServerId: "srv-1", mockVersion: 3}});
+    expect(manager.getSkillsSupport).toHaveBeenCalledWith("srv-1");
+    if (active) {
+      expect(response.status).toBe(202);
+      expect(prepareEvalRunMock.mock.calls[0]?.[2]).toMatchObject({request: {...experiment, liveSkillsEnabled: true}});
+    } else {
+      expect(response.status).toBe(422);
+      expect(prepareEvalRunMock).not.toHaveBeenCalled();
+      expect(manager.disconnectAllServers).toHaveBeenCalledOnce();
     }
   });
 });

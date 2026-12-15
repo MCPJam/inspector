@@ -191,6 +191,7 @@ export interface PlatformClimbMock {
 
 /** A climb, the baseline run's numbers for each target (by target key), and its rounds in order. */
 export interface PlatformExperimentLaunch {
+  liveSkillsEnabled?: true;
   version: 1;
   requestKey: string;
   baselineRunId: string;
