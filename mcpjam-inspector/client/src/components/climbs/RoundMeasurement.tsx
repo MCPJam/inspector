@@ -103,11 +103,11 @@ function ComparisonView({ label, data, title }: {
             ))}
           </TableBody>
         </Table>
-      ) : <p>Overall results unavailable.</p>}
+      ) : <p>Overall results unavailable. Open the run to see which cases finished.</p>}
       {data.status === "insufficient_evidence" ? (
         <p>
           <span className="font-medium">Insufficient evidence. </span>
-          {data.reasons.map((reason) => reasons[reason] ?? "A comparison check failed.").join(" ")}
+          {data.reasons.map((reason) => reasons[reason] ?? "Couldn't compare the runs. Check the settings for both versions.").join(" ")}
         </p>
       ) : null}
       <p className="text-muted-foreground">{next[data.next]}</p>
