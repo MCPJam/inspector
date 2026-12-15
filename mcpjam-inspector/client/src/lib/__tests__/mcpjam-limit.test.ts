@@ -2187,6 +2187,28 @@ describe("credit exhaustion during a run", () => {
     },
   );
 
+  it("drops a caller's recovery link off an MCPJam app origin", () => {
+    useMCPJamLimitDialogStore.getState().setAuthStatus("signedIn");
+    const recovery = {
+      version: 1,
+      reason: "balance_exhausted",
+      action: "buy_credits",
+      actor: "caller",
+      url: "https://example.com/organizations/org_1/billing",
+    } as const;
+
+    expect(
+      notifyMCPJamLimitError({ code: "billing_limit_reached", recovery }),
+    ).toBe(true);
+
+    expect(useMCPJamLimitDialogStore.getState().recovery).toEqual({
+      version: 1,
+      reason: "balance_exhausted",
+      action: "buy_credits",
+      actor: "caller",
+    });
+  });
+
   it("opens once per run even after dismissal, and opens for a new run", () => {
     useMCPJamLimitDialogStore.getState().setAuthStatus("signedIn");
     const input = { runId: "credit-run-1", code: "billing_limit_reached" };
