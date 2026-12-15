@@ -12,12 +12,10 @@ import {
 import { useWorkspaceSettings } from "./use-workspace-settings";
 import { useAppContext, withAppContext } from "./use-app-context";
 import { withAppMessages, prepareNewAppMessage } from "./app-message";
+import type { AppMessageSender } from "@/lib/app-message-dispatch";
 import type { PluginMessageIntent } from "@/shared/plugin-message";
 import type { ContextAttachment } from "../chat-v2/chat-input/attachments/context-attachment-chip";
-type AppMessageSender = (
-  intent: PluginMessageIntent,
-  isLive: () => boolean,
-) => Promise<boolean>;
+
 type PublishContext = (
   token: string,
   attachments: ContextAttachment[] | null,
@@ -1736,6 +1734,7 @@ export function AppRegistration({
         threadId: () =>
           presentationCallbacks.current.currentThreadId?.() ?? scope.threadId,
         isLive: () => !liveSignal.aborted,
+        signal: liveSignal,
         profile: () => profile?.() ?? "unknown",
         send: (...args) => {
           const send = presentationCallbacks.current.sendMessage;

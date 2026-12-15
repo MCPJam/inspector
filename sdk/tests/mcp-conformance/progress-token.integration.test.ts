@@ -261,6 +261,8 @@ async function run(options: {
     arguments?: Record<string, unknown>;
   } | null;
   checkTimeout?: number;
+  /** The check's own tool: absent uses `progressProbe`, `null` none. */
+  ownProbe?: { toolName: string } | null;
 }): Promise<{ check: MCPCheckResult; sent: Sent[] }> {
   const sent: Sent[] = [];
   const progressProbe =
@@ -274,6 +276,9 @@ async function run(options: {
     readinessIds: [],
     checkTimeout: options.checkTimeout ?? 5_000,
     ...(progressProbe ? { progressProbe } : {}),
+    ...(options.ownProbe !== undefined
+      ? { progressTokenFromActiveRequestProbe: options.ownProbe }
+      : {}),
     fetchFn: progressServer(options.server ?? {}, sent),
     __suppressTelemetry: true,
   }).run();
@@ -345,6 +350,27 @@ describe.each(VERSIONS)(
 
       expect(verdict(check)).toBe("could-not-run");
       expect(check.error?.message).toContain("No progressProbe was given");
+      expect(check.details).toMatchObject({ missingInput: "progressProbe" });
+      expect(calls(sent)).toHaveLength(0);
+    });
+
+    it("calls its own tool, not the shared progress tool", async () => {
+      const { check, sent } = await run({
+        version,
+        server: { own: 1 },
+        progressProbe: { toolName: "shared" },
+        ownProbe: { toolName: TOOL },
+      });
+
+      expect(verdict(check)).toBe("passed");
+      expect(check.details).toMatchObject({ probedTool: TOOL });
+      expect(calls(sent).map((call) => call.params?.name)).toEqual([TOOL]);
+    });
+
+    it("is a gray setup gap when its own tool is Not set, even with a shared tool", async () => {
+      const { check, sent } = await run({ version, ownProbe: null });
+
+      expect(verdict(check)).toBe("could-not-run");
       expect(check.details).toMatchObject({ missingInput: "progressProbe" });
       expect(calls(sent)).toHaveLength(0);
     });

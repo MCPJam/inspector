@@ -3,7 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import type { ConformanceProbes } from "@/hooks/use-conformance-probes";
-import { TasksCheckOverride } from "../TasksCheckOverride";
+import { TasksCheckOverride, TasksSuiteDefaults } from "../TasksCheckOverride";
 
 /** A tool option: its name, then its safety badge. */
 const toolOption = (name: string, tag: string) =>
@@ -32,6 +32,12 @@ function Editor({
   });
   return (
     <>
+      <TasksSuiteDefaults
+        tools={tools}
+        probes={probes}
+        onChange={setProbes}
+        onValidChange={() => {}}
+      />
       <TasksCheckOverride
         checkId={checkId}
         checkTitle="Inline Result"
@@ -52,11 +58,10 @@ const toolField = () =>
     name: "Tool that creates a task for Inline Result",
   });
 
-it("shows the suite tool in its dropdown, overrides on a new pick, and resets with the box", async () => {
+it("shows the suite tool in its dropdown, with no box, and keeps a new pick as its own", async () => {
   const user = userEvent.setup();
   render(<Editor />);
-  const inherit = screen.getByRole("checkbox", { name: "Use suite default" });
-  expect(inherit).toBeChecked();
+  expect(screen.queryByRole("checkbox")).toBeNull();
   expect(toolField()).toHaveTextContent("default");
 
   await user.click(toolField());
@@ -65,40 +70,45 @@ it("shows the suite tool in its dropdown, overrides on a new pick, and resets wi
     tasksProbe: { toolName: "default", arguments: { original: true } },
     tasksOverrides: { "tasks-inline-result": { toolName: "other" } },
   });
-  expect(inherit).not.toBeChecked();
-
-  await user.click(inherit);
-  expect(saved().tasksOverrides).toEqual({});
-  expect(toolField()).toHaveTextContent("default");
+  expect(toolField()).toHaveTextContent("other");
 });
 
-it("keeps the suite tool and arguments as its own when the box is cleared", async () => {
+it("fills every row with a new suite tool, replacing their own picks", async () => {
   const user = userEvent.setup();
   render(<Editor />);
-  await user.click(screen.getByRole("checkbox", { name: "Use suite default" }));
+  await user.click(toolField());
+  await user.click(screen.getByRole("option", { name: toolOption("other", "read-only") }));
   expect(saved().tasksOverrides).toEqual({
-    "tasks-inline-result": { toolName: "default", arguments: { original: true } },
+    "tasks-inline-result": { toolName: "other" },
   });
+
+  await user.click(
+    screen.getByRole("combobox", { name: "Tool that creates a task" }),
+  );
+  await user.click(screen.getByRole("option", { name: toolOption("other", "read-only") }));
+  expect(saved()).toEqual({
+    tasksProbe: { toolName: "other" },
+    tasksOverrides: {},
+  });
+  expect(toolField()).toHaveTextContent("other");
 });
 
-it("waits for a tool when Not set is picked on this check alone", async () => {
+it("offers no Not set on a row while the suite tool is set", async () => {
   const user = userEvent.setup();
-  const valid = vi.fn();
-  render(<Editor valid={valid} />);
+  render(<Editor />);
   await user.click(toolField());
-  await user.click(screen.getByRole("option", { name: "Not set" }));
-  expect(saved().tasksOverrides).toEqual({
-    "tasks-inline-result": { toolName: "" },
-  });
-  await waitFor(() =>
-    expect(valid).toHaveBeenLastCalledWith("tasks-inline-result", false),
-  );
+  expect(screen.queryByRole("option", { name: "Not set" })).toBeNull();
+  expect(
+    screen.getByRole("option", { name: toolOption("default", "read-only") }),
+  ).toBeInTheDocument();
 });
 
 it.each(["tasks-invalid-task-id-rejected"])("has no picker for %s", (checkId) => {
   render(<Editor checkId={checkId} />);
   expect(screen.queryByRole("checkbox")).toBeNull();
-  expect(screen.queryByRole("combobox")).toBeNull();
+  expect(
+    screen.queryByRole("combobox", { name: /^Tool that creates a task for / }),
+  ).toBeNull();
 });
 
 it("clears answer validity when the custom check is deselected", async () => {
@@ -107,13 +117,21 @@ it("clears answer validity when the custom check is deselected", async () => {
   const view = render(
     <Editor checkId="tasks-update-ack-shape" valid={valid} />,
   );
-  await userEvent.click(screen.getByRole("checkbox", { name: "Use suite default" }));
-  expect(screen.getByRole("textbox", { name: answers })).toBeDefined();
+  await userEvent.click(
+    screen.getByRole("combobox", {
+      name: "Tool that creates a task for Inline Result",
+    }),
+  );
+  await userEvent.click(
+    screen.getByRole("option", { name: toolOption("other", "read-only") }),
+  );
+  // The suite's answers field shows too, so this check's is the second.
+  expect(screen.getAllByRole("textbox", { name: answers })).toHaveLength(2);
   view.rerender(
     <Editor checkId="tasks-update-ack-shape" picked={false} valid={valid} />,
   );
   await waitFor(() =>
     expect(valid).toHaveBeenCalledWith("tasks-update-ack-shape:answers", true),
   );
-  expect(screen.queryByRole("textbox", { name: answers })).toBeNull();
+  expect(screen.getAllByRole("textbox", { name: answers })).toHaveLength(1);
 });

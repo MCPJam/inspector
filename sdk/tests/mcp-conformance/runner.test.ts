@@ -139,43 +139,22 @@ describe("MCPConformanceTest", () => {
       expect(result.categorySummary.security.passed).toBe(1);
       expect(result.categorySummary.transport.passed).toBe(6);
 
-      // The run stamps which checks remain outside the frozen scoring profile.
+      // The profile scores every check the run reports, so none is pending.
       const profile = conformanceProfile("mcp-protocol");
       expect(result.profile).toMatchObject({
         profileId: "mcp-protocol",
         profileVersion: profile.version,
         checkerVersion: CONFORMANCE_CHECKER_VERSION,
-        pendingCheckIds: [
-          "completions-capability-declared",
-          "late-cancellation-tolerated",
-          "messages-utf8-encoded",
-          "meta-key-prefix-label-chars",
-          "modern-missing-client-capabilities-rejected",
-          "modern-missing-envelope-status-400",
-          "modern-missing-meta-rejected",
-          "modern-missing-name-header-status",
-          "modern-missing-protocol-version-rejected",
-          "modern-no-requests-on-listen-stream",
-          "modern-no-server-requests-on-stream",
-          "modern-param-header-not-expected-when-absent",
-          "modern-server-requests-use-mrtr",
-          "notification-refusal-http-error",
-          "progress-only-while-in-progress",
-          "progress-token-from-active-request",
-          "protocol-version-header-invalid-rejected",
-        ],
+        pendingCheckIds: [],
       });
       // The digest is stamped only because the schema pass actually ran.
       expect(result.profile?.schemaDigest).toMatch(/^[0-9a-f]{64}$/);
       const score = scoreFromProtocolResult(result);
-      expect(score.pending).toBe(17);
-      // The new checks remain pending; checks needing absent probes are
-      // nonblocking and do not enter the score.
+      expect(score.pending).toBe(0);
+      // Checks needing absent probes are nonblocking and do not enter the
+      // score, and checks with nothing to grade on this mock leave it too.
       const legacyScored = result.checks.filter(
-        (check) =>
-          appliesToThisServer(check.id) &&
-          !result.profile?.pendingCheckIds?.includes(check.id) &&
-          check.skipReason !== "could-not-run"
+        (check) => appliesToThisServer(check.id) && check.status !== "skipped"
       ).length;
       expect(score.applicable).toBe(legacyScored);
     } finally {

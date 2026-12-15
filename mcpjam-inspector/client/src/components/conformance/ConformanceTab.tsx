@@ -285,7 +285,6 @@ export function ConformanceTab({
         inputs?: ConformanceProbes,
       ) => {
         if (inputs) setProbes(serverName, inputs);
-        const { logLevelOverride: _localLogTool, ...sharedInputs } = inputs ?? {};
         setChangedDefaults((prev) => ({ ...prev, [serverName]: selection }));
         const settle = () =>
           setChangedDefaults((prev) => {
@@ -297,14 +296,13 @@ export function ConformanceTab({
         return (
           isSavedServer && !isSavedServer(serverName)
             ? Promise.resolve()
-            : onSaveServerDefaults(
-                serverName,
-                selection,
-                inputs ? sharedInputs : undefined,
-              ).then(() => {
+            : // The log level advice's own tool goes too, "Not set" included:
+              // a saved value wins over this browser's (see
+              // `mergeConformanceInputs`).
+              onSaveServerDefaults(serverName, selection, inputs).then(() => {
                 // Convex holds the Tasks picks now, so the ones an older
                 // build left in this browser can go. A failed save keeps them.
-                if (sharedInputs.tasksOverrides !== undefined)
+                if (inputs?.tasksOverrides !== undefined)
                   dropStoredTasksOverrides(serverName);
               })
         ).then(settle, (error: unknown) => {

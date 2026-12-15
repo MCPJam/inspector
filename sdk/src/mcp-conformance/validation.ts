@@ -208,6 +208,9 @@ function normalizeToolProbe(
     | "inputRequestKeysProbe"
     | "paramHeaderMismatchRejectedProbe"
     | "logLevelFilteringProbe"
+    | "inputRequestKindsProbe"
+    | "progressTokenFromActiveRequestProbe"
+    | "progressOnlyWhileInProgressProbe"
 ): NormalizedMCPConformanceConfig["inputRequiredProbe"] {
   if (!probe) {
     return undefined;
@@ -221,6 +224,17 @@ function normalizeToolProbe(
   }
 
   return { toolName, arguments: probe.arguments };
+}
+
+/**
+ * A check's own tool next to a shared one: `null` stays `null`, so the check
+ * reports the missing tool instead of falling back to the shared one.
+ */
+function ownProbe<P, N>(
+  probe: P | null | undefined,
+  normalize: (probe: P | undefined) => N
+): N | null {
+  return probe === null ? null : normalize(probe);
 }
 
 function normalizeLogProbe(
@@ -426,9 +440,8 @@ export function normalizeMCPConformanceConfig(
     ),
     progressProbe: normalizeToolProbe(config.progressProbe, "progressProbe"),
     logProbe: normalizeLogProbe(config.logProbe),
-    loggingCapabilityProbe: normalizeToolProbe(
-      config.loggingCapabilityProbe,
-      "loggingCapabilityProbe"
+    loggingCapabilityProbe: ownProbe(config.loggingCapabilityProbe, (probe) =>
+      normalizeToolProbe(probe, "loggingCapabilityProbe")
     ),
     absentParamHeaderProbe:
       config.absentParamHeaderProbe === null
@@ -437,60 +450,82 @@ export function normalizeMCPConformanceConfig(
             config.absentParamHeaderProbe,
             "absentParamHeaderProbe"
           ),
-    streamNotificationsProbe: normalizeToolProbe(
+    streamNotificationsProbe: ownProbe(
       config.streamNotificationsProbe,
-      "streamNotificationsProbe"
+      (probe) => normalizeToolProbe(probe, "streamNotificationsProbe")
     ),
     // This probe stands in for a `fixtures.toolCalls` entry, so its arguments
     // get the same container check: an array sent as `params.arguments` is a
     // request we malformed, not a server failure.
-    missingNameHeaderErrorCodeProbe: normalizeToolProbe(
-      config.missingNameHeaderErrorCodeProbe && {
-        ...config.missingNameHeaderErrorCodeProbe,
-        arguments: assertFixtureArgumentsContainer(
-          config.missingNameHeaderErrorCodeProbe.arguments,
+    missingNameHeaderErrorCodeProbe: ownProbe(
+      config.missingNameHeaderErrorCodeProbe,
+      (probe) =>
+        normalizeToolProbe(
+          probe && {
+            ...probe,
+            arguments: assertFixtureArgumentsContainer(
+              probe.arguments,
+              "missingNameHeaderErrorCodeProbe"
+            ),
+          },
           "missingNameHeaderErrorCodeProbe"
-        ),
-      },
-      "missingNameHeaderErrorCodeProbe"
+        )
     ),
     // Like S128's probe, this one stands in for a `fixtures.toolCalls` entry,
     // so its arguments get the same container check.
-    missingNameHeaderStatusProbe: normalizeToolProbe(
-      config.missingNameHeaderStatusProbe && {
-        ...config.missingNameHeaderStatusProbe,
-        arguments: assertFixtureArgumentsContainer(
-          config.missingNameHeaderStatusProbe.arguments,
+    missingNameHeaderStatusProbe: ownProbe(
+      config.missingNameHeaderStatusProbe,
+      (probe) =>
+        normalizeToolProbe(
+          probe && {
+            ...probe,
+            arguments: assertFixtureArgumentsContainer(
+              probe.arguments,
+              "missingNameHeaderStatusProbe"
+            ),
+          },
           "missingNameHeaderStatusProbe"
-        ),
-      },
-      "missingNameHeaderStatusProbe"
+        )
     ),
-    serverRequestsProbe: normalizeToolProbe(
-      config.serverRequestsProbe,
-      "serverRequestsProbe"
+    serverRequestsProbe: ownProbe(config.serverRequestsProbe, (probe) =>
+      normalizeToolProbe(probe, "serverRequestsProbe")
     ),
-    inputRequestKeysProbe: normalizeToolProbe(
-      config.inputRequestKeysProbe,
-      "inputRequestKeysProbe"
+    inputRequestKeysProbe: ownProbe(config.inputRequestKeysProbe, (probe) =>
+      normalizeToolProbe(probe, "inputRequestKeysProbe")
+    ),
+    inputRequestKindsProbe: ownProbe(config.inputRequestKindsProbe, (probe) =>
+      normalizeToolProbe(probe, "inputRequestKindsProbe")
+    ),
+    progressTokenFromActiveRequestProbe: ownProbe(
+      config.progressTokenFromActiveRequestProbe,
+      (probe) =>
+        normalizeToolProbe(probe, "progressTokenFromActiveRequestProbe")
+    ),
+    progressOnlyWhileInProgressProbe: ownProbe(
+      config.progressOnlyWhileInProgressProbe,
+      (probe) => normalizeToolProbe(probe, "progressOnlyWhileInProgressProbe")
     ),
     // Like S128's probe, this one stands in for a `fixtures.toolCalls` entry,
     // so its arguments get the same container check.
-    paramHeaderMismatchRejectedProbe: normalizeToolProbe(
-      config.paramHeaderMismatchRejectedProbe && {
-        ...config.paramHeaderMismatchRejectedProbe,
-        arguments: assertFixtureArgumentsContainer(
-          config.paramHeaderMismatchRejectedProbe.arguments,
+    paramHeaderMismatchRejectedProbe: ownProbe(
+      config.paramHeaderMismatchRejectedProbe,
+      (probe) =>
+        normalizeToolProbe(
+          probe && {
+            ...probe,
+            arguments: assertFixtureArgumentsContainer(
+              probe.arguments,
+              "paramHeaderMismatchRejectedProbe"
+            ),
+          },
           "paramHeaderMismatchRejectedProbe"
-        ),
-      },
-      "paramHeaderMismatchRejectedProbe"
+        )
     ),
-    ...(config.logLevelFilteringProbe
+    ...(config.logLevelFilteringProbe !== undefined
       ? {
-          logLevelFilteringProbe: normalizeLogProbe(
+          logLevelFilteringProbe: ownProbe(
             config.logLevelFilteringProbe,
-            "logLevelFilteringProbe"
+            (probe) => normalizeLogProbe(probe, "logLevelFilteringProbe")
           ),
         }
       : {}),
