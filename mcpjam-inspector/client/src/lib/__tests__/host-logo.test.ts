@@ -13,6 +13,14 @@ import { getHostLogoSrc } from "@/lib/host-ui-metadata";
 // table (HostCanvasSelector) — which made the same custom client render a
 // different mark in each. This helper is the one resolver both now share.
 describe("resolveHostLogoByName", () => {
+  it("distinguishes Copilot Desktop, the CLI and Microsoft 365", () => {
+    expect(resolveHostStyleByName("GitHub Copilot Desktop QA")).toBe(
+      "github-copilot",
+    );
+    expect(resolveHostStyleByName("GitHub Copilot CLI")).toBe("copilot-cli");
+    expect(resolveHostStyleByName("Microsoft 365 Copilot")).toBe("copilot");
+  });
+
   it("falls back to the generic MCP mark for a name it cannot place", () => {
     expect(resolveHostLogoByName("Acme Internal Bot")).toBe(UNKNOWN_HOST_LOGO);
     // The return type is a plain string, so the blank cases have to resolve to

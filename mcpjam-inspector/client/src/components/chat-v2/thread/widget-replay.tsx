@@ -327,7 +327,11 @@ function LiveWidgetReplay({
   if (modelApp !== undefined)
     return (
       <>
-        <OwnedModelApp marker={modelApp} renderProps={widget.props} />
+        <OwnedModelApp
+          marker={modelApp}
+          renderProps={widget.props}
+          replay={renderOverride?.restoredChat && !renderOverride.readOnly}
+        />
         {downloadConfirmDialog}
       </>
     );

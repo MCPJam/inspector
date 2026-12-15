@@ -9,10 +9,11 @@ import type { MCPAppsCheckId, MCPAppsConformanceResult } from "./types.js";
  * Apps checks that run and show their grade but are left out of the run's
  * verdict and score. The Apps suite has no profile manifest, so this list does
  * the job a profile's pending checks do in the protocol and Tasks suites.
+ *
+ * Empty: every Apps check counts. `ui-tool-result-content-present` was here
+ * until every shipped check across the suites was scored.
  */
-export const UNSCORED_MCP_APPS_CHECK_IDS: readonly MCPAppsCheckId[] = [
-  "ui-tool-result-content-present",
-];
+export const UNSCORED_MCP_APPS_CHECK_IDS: readonly MCPAppsCheckId[] = [];
 
 type AppsVerdict = Pick<
   MCPAppsConformanceResult,

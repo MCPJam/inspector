@@ -54,6 +54,7 @@ const LOGO_NAME_HINTS: Array<[RegExp, string]> = [
   [/n8n/i, "n8n"],
   [/opencode/i, "opencode"],
   [/copilot[ -]cli/i, "copilot-cli"],
+  [/github[ -]copilot/i, "github-copilot"],
   [/copilot/i, "copilot"],
   // BEFORE both Cursor hints: Grokbot's connector sends Cursor's handshake, so
   // a name like "Grokbot via Cursor" is Grokbot.
