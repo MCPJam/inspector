@@ -1281,6 +1281,7 @@ export function OrganizationBillingSection({
             pricingVersion={billingStatus?.pricingVersion}
             organizationId={organizationId}
             canManageCredits={canManageCredits}
+            billingConfigured={billingConfigured}
           />
         </ErrorBoundary>
       ) : null}
