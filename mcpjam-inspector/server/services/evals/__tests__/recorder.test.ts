@@ -22,7 +22,7 @@ describe("startSuiteRunWithRecorder", () => {
       runId: "r", testCases: [], experimentOrigin: { ...request, serverId: "real" },
     });
     const action = vi.spyOn(client, "action");
-    const start = () => startSuiteRunWithRecorder({ convexClient: client, suiteId: "s", experiment: { request, register } });
+    const start = () => startSuiteRunWithRecorder({ convexClient: client, suiteId: "s", experiment: { request, register, serverId: "real" } });
     await expect(start()).rejects.toThrow("Registration refused");
     expect(getFunctionName(mutation.mock.calls[0][0])).toBe("testSuites:startExperimentRun");
     expect(mutation.mock.calls[0][1]).toMatchObject({ launch: { suiteId: "s" }, experiment: request });
@@ -34,11 +34,49 @@ describe("startSuiteRunWithRecorder", () => {
       runId: "r", testCases: [], deduped: true, status: "running",
       experimentOrigin: { ...request, serverId: "real" },
     });
-    register.mockResolvedValueOnce({ number: 1 });
+    register.mockResolvedValueOnce({ number: 1, ownsExecution: false });
     await expect(start()).resolves.toMatchObject({ deduped: true, recorder: { experiment: { number: 1 } } });
     expect(register).toHaveBeenCalledTimes(2);
     expect(mutation).toHaveBeenCalledTimes(3);
     expect(action).not.toHaveBeenCalled();
+  });
+
+  it("recovers a lost writer response and lets only the winning registration reserve", async () => {
+    const client = new ConvexHttpClient("https://experiment.test");
+    const request = {
+      version: 1 as const, requestKey: "key", climbId: "c", parentRunId: "source", baselineRunId: "source",
+      mockServerId: "mock", mockVersion: 1, summary: "Unchanged", kind: "baseline" as const, removals: [],
+    };
+    const response = {
+      runId: "r", testCases: [], configSnapshot: { defaultPredicates: [] }, status: "running",
+      experimentOrigin: { ...request, serverId: "real" },
+    };
+    const mutation = vi.spyOn(client, "mutation")
+      .mockRejectedValueOnce(new Error("Writer reply lost"))
+      .mockResolvedValueOnce({ ...response, deduped: true })
+      .mockResolvedValueOnce({ ...response, deduped: false });
+    const action = vi.spyOn(client, "action").mockResolvedValue(undefined);
+    const register = vi.fn()
+      .mockResolvedValueOnce({ number: 0, ownsExecution: true })
+      .mockResolvedValueOnce({ number: 0, ownsExecution: false });
+    const start = () => startSuiteRunWithRecorder({
+      convexClient: client, suiteId: "suite", experiment: { request, register, serverId: "real" },
+    });
+    await expect(start()).rejects.toThrow("Writer reply lost");
+    const results = await Promise.all([start(), start()]);
+    expect(results.map(r => r.deduped)).toEqual([false, true]);
+    expect(action).toHaveBeenCalledExactlyOnceWith("testSuites:startSuiteRunIterations", { runId: "r" });
+    expect(register.mock.invocationCallOrder[0]).toBeLessThan(action.mock.invocationCallOrder[0]);
+    expect(mutation.mock.calls.map(([fn]) => getFunctionName(fn)))
+      .toEqual(Array(3).fill("testSuites:startExperimentRun"));
+    mutation.mockResolvedValueOnce({ ...response, experimentOrigin: {
+      ...response.experimentOrigin, removals: [{ kind: "tool", name: "other" }],
+    } });
+    await expect(start()).rejects.toThrow("pinned mock");
+    mutation.mockResolvedValueOnce(response);
+    register.mockResolvedValueOnce({ number: 0 });
+    await expect(start()).rejects.toThrow("did not confirm");
+    expect(action).toHaveBeenCalledOnce();
   });
 
   it.each(["pending", "running", "grading", "completed"])("does not prepare iterations again for a replay in %s", async (status) => {

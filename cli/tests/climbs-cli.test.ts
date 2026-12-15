@@ -78,7 +78,7 @@ const REFUSAL = {
   },
 };
 
-function stubFetch(): string[] {
+function stubFetch(success = false): string[] {
   const requests: string[] = [];
   globalThis.fetch = (async (target: unknown, init?: RequestInit) => {
     const url = new URL(String(target));
@@ -131,7 +131,7 @@ function stubFetch(): string[] {
         ],
       });
     if (key === `POST ${BASE}/climbs/climb-1/launch`)
-      return Response.json(REFUSAL, { status: 409 });
+      return success ? Response.json({ runId: "r", number: 0 }) : Response.json(REFUSAL, { status: 409 });
     throw new Error(`unexpected ${key}`);
   }) as typeof fetch;
   return requests;
@@ -177,13 +177,14 @@ test("get --mock reads the climb with that mock and prints its sign-in", async (
     "Acme Orders mock",
   ]);
   assert.deepEqual(printed.mock, MOCK);
-  assert.ok(requests.includes(`GET ${BASE}/climbs/climb-1?mock=mock-1`));
+  assert.ok(requests.includes(`GET ${BASE}/climbs/climb-1?mock=mock-1&launchVersion=1`));
 });
 
 test("round fails with the climb page's link when the run is refused for sign-in", async () => {
   const requests = stubFetch();
   await assert.rejects(
     run("round", [
+      "--request-key", "baseline-1",
       "--climb",
       "climb-1",
       "--mock",
@@ -202,4 +203,15 @@ test("round fails with the climb page's link when the run is refused for sign-in
       key.startsWith(`POST ${BASE}/climbs/climb-1/rounds`),
     ),
   );
+});
+
+test("round returns the registered baseline and never posts a generic run", async () => {
+  const requests = stubFetch(true);
+  const result = await run("round", [
+    "--climb", "climb-1", "--request-key", "first", "--mock", "mock-1",
+    "--summary", "Unchanged", "--baseline",
+  ]);
+  assert.equal(result.runId, "r");
+  assert.equal(result.round, 0);
+  assert.deepEqual(requests.filter(path => path.startsWith("POST")), [`POST ${BASE}/climbs/climb-1/launch`]);
 });

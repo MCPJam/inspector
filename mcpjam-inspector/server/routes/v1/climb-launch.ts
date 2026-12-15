@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Context } from "hono";
 import { z } from "zod";
 import type { ExperimentLaunch } from "../../services/evals/recorder.js";
@@ -61,10 +62,11 @@ export async function readRoundLaunch(
     throw new WebRouteError(
       422,
       ErrorCode.FEATURE_NOT_SUPPORTED,
-      "Isolated round launch is unavailable.",
+      "This project cannot launch rounds yet. Ask an admin to enable the experiment preview.",
     );
   }
   if (
+    typeof read.climb.serverId !== "string" ||
     read.climb.suiteId !== launch.suiteId ||
     read.climb.baselineRunId !== experiment.baselineRunId ||
     Boolean(launch.environmentId) === Boolean(launch.serverIds) ||
@@ -76,7 +78,7 @@ export async function readRoundLaunch(
       "Use the climb's baseline, suite and one matching target.",
     );
   }
-  return { experiment: { ...experiment, climbId }, launch };
+  return { experiment: { ...experiment, climbId }, launch, serverId: read.climb.serverId };
 }
 
 export async function registerRound(
@@ -86,9 +88,13 @@ export async function registerRound(
 ) {
   const { climbId, mockServerId, mockVersion, kind, aimKey, summary } =
     experiment;
+  // Each inbound request competes for execution. A lost registration
+  // response must retry with the same claimant inside this request only.
+  const executorId = randomUUID();
   const submit = () =>
     submitRound(c, {
       climbId,
+      executorId,
       runId,
       mockServerId,
       mockVersion,

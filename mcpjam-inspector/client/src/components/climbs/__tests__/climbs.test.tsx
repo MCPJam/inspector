@@ -600,7 +600,7 @@ describe("Cases that changed", () => {
     expect(screen.getByText(/Removed: lookup, skill:/)).toBeTruthy();
     expect(screen.getByText(/measure the group/)).toBeTruthy();
     expect(screen.getByRole("region", { name: /vs. Parent/ }).textContent).toContain("Worse");
-    expect(screen.getByRole("region", { name: /vs. Original/ }).textContent).toContain("Better");
+    expect(screen.getByRole("region", { name: /vs. Unchanged mock/ }).textContent).toContain("Better");
   });
 
   it("lists a round's cases worse first, marking the aim's and those that moved in the baseline round", () => {

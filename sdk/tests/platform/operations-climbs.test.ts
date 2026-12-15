@@ -469,7 +469,7 @@ describe("submit_climb_round", () => {
       [`GET ${BASE}/eval-runs/run-0`]: noEnvBaseline,
     });
     const refused = (await run(operation, input, full.client).catch((e: unknown) => e)) as { message: string; details?: { code?: string } };
-    expect(refused.message).toContain("kept or reverted 10 change rounds, the most one climb takes");
+    expect(refused.message).toContain("reached its limit of 10 change rounds");
     expect(refused.details?.code).toBe("CLIMB_ROUND_LIMIT");
     expect(launched).toEqual([]);
     // A round left not decided is a retry, not one of the ten.
@@ -500,12 +500,32 @@ describe("submit_climb_round", () => {
     expect(requests.filter(r => r.key.startsWith("POST")).map(r => r.key)).toEqual([launch]);
   });
 
+  it("only adopts the caller's retry receipt when another member used the same key", async () => {
+    const other = { number: 1, status: "settled", kind: "change", mockVersion: 2, requestKey: input.requestKey, parentRunId: "base" };
+    const own = { ...other, number: 2, status: "running", mockVersion: 3, retryOwned: true };
+    const { client, bodyOf } = clientWith({
+      ...serversRoutes, ...baseRoutes({}, [SETTLED_BASELINE, other, own]),
+      [launch]: { runId: "run-9", number: 2 },
+    });
+    await run(submitClimbRoundOperation, input, client);
+    expect(bodyOf(launch)).toMatchObject({ experiment: { mockVersion: 3, requestKey: input.requestKey } });
+  });
+
+  it("counts settled experiments awaiting review against the limit", async () => {
+    const changes = Array.from({ length: 10 }, (_, i) => ({
+      number: i + 1, kind: "change", status: "settled", parentRunId: "base", verdict: "not_decided",
+    }));
+    const { client, requests } = clientWith({ ...serversRoutes, ...baseRoutes({}, [SETTLED_BASELINE, ...changes]) });
+    await expect(run(submitClimbRoundOperation, input, client)).rejects.toThrow("limit of 10");
+    expect(requests.some(r => r.key.startsWith("POST"))).toBe(false);
+  });
+
   it("runs a baseline round without an aim", async () => {
     const { client, bodyOf } = clientWith({
       ...serversRoutes, ...baseRoutes({}, []),
       [launch]: { runId: "run-9", number: 0 },
     });
-    await run(submitClimbRoundOperation, { climb: "climb-1", mock: "markets (mock)", summary: "Unchanged mock", kind: "baseline" }, client);
+    await run(submitClimbRoundOperation, { requestKey: "baseline", climb: "climb-1", mock: "markets (mock)", summary: "Unchanged mock", kind: "baseline" }, client);
     expect(bodyOf(launch)).toMatchObject({experiment: {
       mockServerId: "mock-1", mockVersion: 4, parentRunId: "run-0", kind: "baseline", summary: "Unchanged mock",
     }});

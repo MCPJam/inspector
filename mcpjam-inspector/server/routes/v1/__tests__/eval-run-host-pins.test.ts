@@ -323,12 +323,12 @@ describe("v1 eval run — connects as the run's host", () => {
 describe("isolated round registration", () => {
   it.each(["registered", "cancelled"])("reconciles a lost registration: %s", async (status) => {
     convexQueryMock.mockResolvedValueOnce({
-      climb: { projectId: PROJECT_ID, suiteId: SUITE_ID, baselineRunId: "real" },
+      climb: { projectId: PROJECT_ID, suiteId: SUITE_ID, baselineRunId: "real", serverId: "source" },
       experimentLaunchVersion: 1, rounds: [],
     });
     convexMutationMock.mockRejectedValueOnce(new Error("lost response"))
       .mockResolvedValueOnce({ status })
-      .mockResolvedValueOnce({ number: 2 });
+      .mockResolvedValueOnce({ number: 2, ownsExecution: true });
     const execute = vi.fn().mockResolvedValue(undefined);
     prepareEvalRunMock.mockImplementationOnce(async (_manager, _body, round: RoundLaunch) => {
       const registered = await round.register("run-2");
@@ -350,7 +350,11 @@ describe("isolated round registration", () => {
       "climbRounds:submit", "climbRounds:cancelUnregistered",
       ...(status === "registered" ? ["climbRounds:submit"] : []),
     ]);
+    const claim = convexMutationMock.mock.calls[0][1].executorId;
+    expect(claim).toMatch(/^[a-f0-9-]{36}$/);
+    expect(claim).not.toBe("same");
     if (status === "registered") {
+      expect(convexMutationMock.mock.calls[2][1].executorId).toBe(claim);
       expect(response.status).toBe(202);
       expect(await response.json()).toMatchObject({ runId: "run-2", number: 2 });
       expect(execute).toHaveBeenCalledOnce();

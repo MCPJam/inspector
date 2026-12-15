@@ -75,8 +75,9 @@ export const submitRound = async (
     kind: "baseline" | "change";
     aimKey?: string;
     summary: string;
+    executorId?: string;
   },
-): Promise<{ roundId?: string; number: number }> =>
+): Promise<{ roundId?: string; number: number; ownsExecution?: boolean }> =>
   (await client(c)).mutation(fn.submit, args);
 
 /** A project server's name, for a hand-over that names the real server. */
