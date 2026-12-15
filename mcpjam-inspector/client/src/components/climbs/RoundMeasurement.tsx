@@ -19,26 +19,29 @@ import { plural } from "./climb-format";
 
 const next: Record<Comparison["next"], string> = {
   rerun_both: "Run both versions again with the same cases and settings.",
-  repair_evidence: "Check both runs for missing data and repeat the affected cases.",
+  repair_evidence: "Check both runs for incomplete results.",
   add_matched_cases: "Add cases for the missing goals or personas and run both versions.",
   verify_coverage_and_families: "Check which goals the cases cover and which cases share a starting point.",
   repeat_unstable: "Repeat the cases with mixed results on both versions.",
   review_changes: "Review which cases improved or regressed before deciding.",
 };
 
+const unverified = new Map([
+  ["missing_context", "run settings"],
+  ["missing_inventory", "the tools and skills available in each run"],
+  ["unknown_independence", "which cases share a starting point"],
+  ["unknown_coverage", "which goals the cases cover"],
+]);
+
 const reasons: Record<string, string> = {
   missing_run: "Check the climb history for the missing run.",
   run_incomplete: "Open both runs to see which one stopped early.",
   wrong_run: "Check which result came from a different run.",
-  missing_context: "Review the missing settings in both runs.",
-  missing_inventory: "Check which run lacks a list of tools and skills.",
   context_changed: "Compare the settings that changed between runs.",
   inventory_changed: "Review the tools and skills that changed outside the plan.",
   dataset_changed: "Check which cases changed between runs.",
   missing_tokens: "Check the run details for missing token counts.",
-  unknown_independence: "Check whether any cases share a starting point.",
   missing_coverage: "Look for goals or personas with no cases.",
-  unknown_coverage: "Review which goals the cases cover.",
   missing_case: "Find the case with no results in the run details.",
   iteration_mismatch: "Compare the recorded iterations with the planned set.",
   missing_snapshot: "Check which iteration lacks a saved case.",
@@ -66,7 +69,7 @@ export function RoundMeasurement({
       </h3>
       <p className="text-muted-foreground">These results cover the tested cases only.</p>
       <ComparisonView label={parent === undefined ? "Parent" : `Parent (round ${parent})`} data={measurement.parent} title={title} />
-      <ComparisonView label="Unchanged mock" data={measurement.original} title={title} />
+      <ComparisonView label="Round 0 (baseline)" data={measurement.original} title={title} />
     </section>
   );
 }
@@ -78,6 +81,13 @@ function ComparisonView({ label, data, title }: {
 }) {
   const { before, after, independentFamilies, cases, missingCases, repeat } = data;
   const mixed = new Set(repeat);
+  const unknown = data.reasons.flatMap((code) => unverified.get(code) ?? []);
+  const checks = data.reasons.filter((code) => !unverified.has(code));
+  const uncertain = data.status === "insufficient_evidence";
+  // Repeating cases cannot supply historical settings that the host never recorded.
+  const guidance = unknown.length && data.next !== "add_matched_cases"
+    ? "Open the details to see what MCPJam couldn't verify."
+    : next[data.next];
   const ordered = [...cases].sort((a, b) => a.quality - b.quality || (a.saving ?? 0) - (b.saving ?? 0));
   return (
     <section className="flex min-w-0 flex-col gap-2" aria-label={label}>
@@ -104,22 +114,25 @@ function ComparisonView({ label, data, title }: {
           </TableBody>
         </Table>
       ) : <p>Overall results unavailable. Open the run to see which cases finished.</p>}
-      {data.status === "insufficient_evidence" ? (
-        <p>
-          <span className="font-medium">Insufficient evidence. Review both runs before deciding. </span>
-          {data.reasons.map((reason) => reasons[reason] ?? "Couldn't compare the runs. Check the settings for both versions.").join(" ")}
-        </p>
-      ) : null}
-      <p className="text-muted-foreground">{next[data.next]}</p>
+      <p className="text-muted-foreground">
+        {uncertain ? <span className="font-medium text-foreground">Review before deciding. </span> : null}
+        {guidance}
+      </p>
       <Collapsible>
         <CollapsibleTrigger asChild>
           <Button variant="ghost" size="sm" className="-ml-2 w-fit text-muted-foreground [&[data-state=open]>svg]:rotate-180">
-            {plural(cases.length, "matched case")}
+            Details · {plural(cases.length, "matched case")}
             <ChevronDown aria-hidden />
           </Button>
         </CollapsibleTrigger>
         <CollapsibleContent className="space-y-2 pt-1">
-          <p>Independent case groups · {number(independentFamilies)}</p>
+          {unknown.length ? (
+            <p>MCPJam couldn’t verify {new Intl.ListFormat("en").format(unknown)}. Check the run details before comparing.</p>
+          ) : null}
+          {checks.map((code) => (
+            <p key={code}>{reasons[code] ?? "Couldn't compare the runs. Check the settings for both versions."}</p>
+          ))}
+          {independentFamilies !== null ? <p>Independent case groups · {number(independentFamilies)}</p> : null}
           {missingCases.length ? <p className="break-words">Missing results · {missingCases.map(title).join(", ")}</p> : null}
           {cases.length ? (
             <Table className="tabular-nums">
