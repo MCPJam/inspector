@@ -74,10 +74,11 @@ export interface WebClientPaneParts {
 /**
  * The browser pane's parts for Claude web and ChatGPT web, where the
  * vendor's own page is the client; `null` for any other client. The browser
- * body stays out until a run can use it, with a usable account. Until then nothing attaches to a hosted browser, so picking the
- * client costs nothing; runs start the browser on the first send, and an
- * admin who starts signing in gets a browser of the sign-in's own. A local
- * Inspector signs in on this computer instead (`LocalWebClientPane`).
+ * body stays out until a run can use it, with a usable account. Until then
+ * nothing attaches to a hosted browser, so picking the client costs nothing;
+ * runs start the browser on the first send, and an admin who starts signing
+ * in gets a browser of the sign-in's own. A local Inspector signs in on this
+ * computer instead (`LocalWebClientPane`).
  */
 export function useWebClientPane({
   projectId,

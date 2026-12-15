@@ -34,7 +34,6 @@ vi.mock("@/lib/web-accounts/local-sign-in", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/web-accounts/local-sign-in")>()),
   readLocalWebClientStatus: vi.fn(async () => ({
     signIn: "signed_in",
-    accountEmail: "you@example.com",
     browser: { state: "ready" },
     relay: "ready",
   })),
@@ -442,7 +441,7 @@ describe("a web client's pane", () => {
     expect(screen.queryByTestId("browser-pane")).toBeNull();
     expect(screen.getByTestId("local-web-pane-note")).toBeInTheDocument();
     expect(
-      await screen.findByText("you@example.com"),
+      await screen.findByText("Signed in"),
     ).toBeInTheDocument();
   });
 });

@@ -32,6 +32,7 @@ export type LocalPaneState =
   | "browser_installing"
   | "browser_missing"
   | "relay_unreachable"
+  | "relay_replaced"
   | "check_failed";
 
 export function localPaneState(
@@ -45,6 +46,7 @@ export function localPaneState(
   if (status.browser.state === "installing") return "browser_installing";
   if (status.browser.state !== "ready" || status.signIn === "browser_missing")
     return "browser_missing";
+  if (status.relay === "replaced") return "relay_replaced";
   if (status.signIn === "signed_in")
     return status.relay === "unreachable" ? "relay_unreachable" : "signed_in";
   return status.signIn;
@@ -96,7 +98,7 @@ function paneCopy(
       };
     case "signed_in":
       return {
-        chip: status?.accountEmail ?? "Signed in",
+        chip: "Signed in",
         icon: "user",
         tone: "foreground",
         detail: "This computer",
@@ -132,6 +134,13 @@ function paneCopy(
         tone: "destructive",
         note: `${site} can't reach this Inspector. Check your internet connection.`,
         action: "check",
+      };
+    case "relay_replaced":
+      return {
+        chip: "In use by another Inspector",
+        icon: "alert",
+        tone: "warning",
+        note: `Another MCPJam Inspector on this computer is using ${client}. Close it, then restart this one.`,
       };
     case "check_failed":
       return {

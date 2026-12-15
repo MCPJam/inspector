@@ -31,7 +31,6 @@ const status = (
   change: Partial<LocalWebClientStatus> = {},
 ): LocalWebClientStatus => ({
   signIn: "signed_in",
-  accountEmail: "you@example.com",
   browser: { state: "ready" },
   relay: "ready",
   ...change,
@@ -72,7 +71,7 @@ describe("local web client pane", () => {
   it("shows the account on this computer once signed in", async () => {
     await mount(status());
     expect(screen.getByTestId("local-web-status-chip")).toHaveTextContent(
-      "Claude webyou@example.comThis computer",
+      "Claude webSigned inThis computer",
     );
     expect(screen.getByTestId("local-web-pane-note")).toHaveTextContent(
       "Claude web opens in its own window on this computer when you send a message.",
@@ -80,7 +79,7 @@ describe("local web client pane", () => {
   });
 
   it("offers Sign in when signed out, and shows the window while it's open", async () => {
-    await mount(status({ signIn: "signed_out", accountEmail: undefined }));
+    await mount(status({ signIn: "signed_out" }));
     expect(screen.getByTestId("local-web-status-chip")).toHaveTextContent(
       "Not signed in",
     );
@@ -103,7 +102,7 @@ describe("local web client pane", () => {
 
     await act(async () => close(status()));
     expect(screen.getByTestId("local-web-status-chip")).toHaveTextContent(
-      "you@example.com",
+      "Signed in",
     );
   });
 
@@ -132,6 +131,17 @@ describe("local web client pane", () => {
       "Installing browser 42%",
     );
     expect(screen.getByRole("progressbar")).toBeInTheDocument();
+  });
+
+  it("says another Inspector has the client, with nothing to press here", async () => {
+    await mount(status({ relay: "replaced", signIn: "signed_out" }));
+    expect(screen.getByTestId("local-web-status-chip")).toHaveTextContent(
+      "In use by another Inspector",
+    );
+    expect(screen.getByTestId("local-web-pane-note")).toHaveTextContent(
+      "Another MCPJam Inspector on this computer is using Claude web. Close it, then restart this one.",
+    );
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("says when the site can't reach this Inspector, with no tunnel step", async () => {
