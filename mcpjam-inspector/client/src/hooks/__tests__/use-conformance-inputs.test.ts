@@ -7,7 +7,7 @@ import {
 import { probesAfterRun } from "../use-conformance-probes";
 import type { ConformanceProbes } from "../use-conformance-probes";
 
-it("keeps merged inputs stable and retains local Tasks choices after shared inputs arrive", () => {
+it("keeps merged inputs stable and retains local Tasks choices while the server has none saved", () => {
   const local: ConformanceProbes = {
     logProbe: { toolName: "draft-log" },
     tasksOverrides: { "tasks-inline-result": { toolName: "custom" } },
@@ -26,6 +26,26 @@ it("keeps merged inputs stable and retains local Tasks choices after shared inpu
   expect(result.current("alpha")).toBe(merged);
   rerender({ shared: {} });
   expect(result.current("constructor")).toBe(local);
+});
+
+it("keeps this browser's Not set for the log level advice until the server has one saved", () => {
+  const logProbe = { toolName: "log" };
+  expect(
+    mergeConformanceInputs({ logProbe }, { logLevelOverride: null }),
+  ).toEqual({ logProbe, logLevelOverride: null });
+  // A saved value wins, a saved Not set included.
+  expect(
+    mergeConformanceInputs(
+      { logLevelOverride: { toolName: "loud" } },
+      { logLevelOverride: null },
+    ),
+  ).toEqual({ logLevelOverride: { toolName: "loud" } });
+  expect(
+    mergeConformanceInputs(
+      { logLevelOverride: null },
+      { logLevelOverride: { toolName: "loud" } },
+    ),
+  ).toEqual({ logLevelOverride: null });
 });
 
 it("uses shared S005 defaults over local run snapshots, including clearing", () => {
@@ -106,6 +126,15 @@ it("uses the saved S129 tool over a local draft, including clearing", () => {
   expect(mergeConformanceInputs({}, local)).toEqual({});
 });
 
+it("uses the saved S124 tool over a local draft, including clearing", () => {
+  const local = { paramHeaderMismatchRejectedProbe: { toolName: "old" } };
+  const shared = {
+    paramHeaderMismatchRejectedProbe: { toolName: "hello-region" },
+  };
+  expect(mergeConformanceInputs(shared, local)).toEqual(shared);
+  expect(mergeConformanceInputs({}, local)).toEqual({});
+});
+
 it("uses the shared insufficient-scope tool over a local one", () => {
   const shared = { insufficientScopeProbe: { toolName: "saved", scope: "a" } };
   const local = { insufficientScopeProbe: { toolName: "local", scope: "b" } };
@@ -113,7 +142,7 @@ it("uses the shared insufficient-scope tool over a local one", () => {
   expect(mergeConformanceInputs({}, local)).toEqual({});
 });
 
-it("with the new checks flag, uses the Tasks picks saved with the server over local ones, and local ones only while none are saved", () => {
+it("uses the Tasks picks saved with the server over local ones, and local ones only while none are saved", () => {
   const tasksProbe = { toolName: "job" };
   const local: ConformanceProbes = {
     tasksOverrides: { "tasks-inline-result": { toolName: "local" } },
@@ -122,18 +151,24 @@ it("with the new checks flag, uses the Tasks picks saved with the server over lo
     tasksProbe,
     tasksOverrides: { "tasks-ttl-shape": { toolName: "saved" } },
   };
-  expect(mergeConformanceInputs(shared, local, true)).toEqual(shared);
+  expect(mergeConformanceInputs(shared, local)).toEqual(shared);
   // Nothing saved yet: picks an older build kept in the browser carry over.
-  expect(mergeConformanceInputs({ tasksProbe }, local, true)).toEqual({
+  expect(mergeConformanceInputs({ tasksProbe }, local)).toEqual({
     tasksProbe,
     ...local,
   });
-  expect(mergeConformanceInputs({ tasksProbe }, {}, true)).toEqual({
+  expect(mergeConformanceInputs({ tasksProbe }, {})).toEqual({
     tasksProbe,
   });
-  // Without the flag the picks on this browser win.
-  expect(mergeConformanceInputs(shared, local)).toEqual({
-    tasksProbe,
-    ...local,
-  });
+});
+
+it("keeps a cleared Tasks picks map saved with the server over local picks", () => {
+  const local: ConformanceProbes = {
+    tasksOverrides: { "tasks-inline-result": { toolName: "local" } },
+  };
+  const merged = mergeConformanceInputs({ tasksOverrides: {} }, local);
+  expect(merged.tasksOverrides).toEqual({});
+  expect(merged).toEqual({ tasksOverrides: {} });
+  // A missing map is not a clear: the local picks are used.
+  expect(mergeConformanceInputs({}, local)).toEqual(local);
 });

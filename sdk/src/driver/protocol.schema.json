@@ -10115,6 +10115,7 @@
                             "progress-values-increase",
                             "progress-token-from-active-request",
                             "progress-only-while-in-progress",
+                            "modern-param-header-mismatch-rejected",
                             "modern-unsupported-version-error",
                             "modern-missing-method-header-rejected",
                             "modern-missing-name-header-status",
@@ -10133,7 +10134,13 @@
                             "modern-subscription-ack-precedes-notifications",
                             "modern-subscription-filter-and-tagging",
                             "modern-no-requests-on-listen-stream",
-                            "wire-schema-valid"
+                            "wire-schema-valid",
+                            "modern-missing-client-capabilities-rejected",
+                            "modern-missing-envelope-status-400",
+                            "modern-missing-meta-rejected",
+                            "modern-missing-protocol-version-rejected",
+                            "notification-refusal-http-error",
+                            "protocol-version-header-invalid-rejected"
                           ]
                         },
                         {},
@@ -10396,6 +10403,7 @@
                         "progress-values-increase",
                         "progress-token-from-active-request",
                         "progress-only-while-in-progress",
+                        "modern-param-header-mismatch-rejected",
                         "modern-unsupported-version-error",
                         "modern-missing-method-header-rejected",
                         "modern-missing-name-header-status",
@@ -10414,7 +10422,13 @@
                         "modern-subscription-ack-precedes-notifications",
                         "modern-subscription-filter-and-tagging",
                         "modern-no-requests-on-listen-stream",
-                        "wire-schema-valid"
+                        "wire-schema-valid",
+                        "modern-missing-client-capabilities-rejected",
+                        "modern-missing-envelope-status-400",
+                        "modern-missing-meta-rejected",
+                        "modern-missing-protocol-version-rejected",
+                        "notification-refusal-http-error",
+                        "protocol-version-header-invalid-rejected"
                       ]
                     },
                     "additionalProperties": {
@@ -10826,9 +10840,38 @@
                         "ui-resources-readable",
                         "ui-resource-mime-type-valid",
                         "ui-resource-contents-valid",
-                        "ui-resource-meta-valid"
+                        "ui-resource-meta-valid",
+                        "ui-tool-result-content-present"
                       ]
                     }
+                  },
+                  "fixtures": {
+                    "type": "object",
+                    "properties": {
+                      "toolCalls": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "toolName": {
+                              "type": "string"
+                            },
+                            "arguments": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "toolName"
+                          ],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "additionalProperties": false
                   }
                 },
                 "additionalProperties": false
@@ -11008,7 +11051,15 @@
                             "tasks-cancel-ack-shape",
                             "tasks-update-ack-shape",
                             "tasks-ttl-integer-shape",
-                            "tasks-undeclared-capability-names-requirements"
+                            "tasks-undeclared-capability-names-requirements",
+                            "tasks-created-task-readable",
+                            "tasks-get-status-valid",
+                            "tasks-input-request-key-not-reused",
+                            "tasks-input-request-key-one-request",
+                            "tasks-input-request-keys-unique",
+                            "tasks-input-requests-complete",
+                            "tasks-listen-no-progress-or-log",
+                            "tasks-partial-update-keeps-unanswered"
                           ]
                         },
                         {},
@@ -11051,7 +11102,15 @@
                         "tasks-cancel-ack-shape",
                         "tasks-update-ack-shape",
                         "tasks-ttl-integer-shape",
-                        "tasks-undeclared-capability-names-requirements"
+                        "tasks-undeclared-capability-names-requirements",
+                        "tasks-created-task-readable",
+                        "tasks-get-status-valid",
+                        "tasks-input-request-key-not-reused",
+                        "tasks-input-request-key-one-request",
+                        "tasks-input-request-keys-unique",
+                        "tasks-input-requests-complete",
+                        "tasks-listen-no-progress-or-log",
+                        "tasks-partial-update-keeps-unanswered"
                       ]
                     },
                     "additionalProperties": {
@@ -13884,9 +13943,38 @@
                         "ui-resources-readable",
                         "ui-resource-mime-type-valid",
                         "ui-resource-contents-valid",
-                        "ui-resource-meta-valid"
+                        "ui-resource-meta-valid",
+                        "ui-tool-result-content-present"
                       ]
                     }
+                  },
+                  "fixtures": {
+                    "type": "object",
+                    "properties": {
+                      "toolCalls": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "toolName": {
+                              "type": "string"
+                            },
+                            "arguments": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "toolName"
+                          ],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "additionalProperties": false
                   }
                 },
                 "additionalProperties": false
@@ -13906,9 +13994,38 @@
                           "ui-resources-readable",
                           "ui-resource-mime-type-valid",
                           "ui-resource-contents-valid",
-                          "ui-resource-meta-valid"
+                          "ui-resource-meta-valid",
+                          "ui-tool-result-content-present"
                         ]
                       }
+                    },
+                    "fixtures": {
+                      "type": "object",
+                      "properties": {
+                        "toolCalls": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "toolName": {
+                                "type": "string"
+                              },
+                              "arguments": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {}
+                              }
+                            },
+                            "required": [
+                              "toolName"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "additionalProperties": false
                     },
                     "label": {
                       "type": "string"
@@ -14459,9 +14576,38 @@
                     "ui-resources-readable",
                     "ui-resource-mime-type-valid",
                     "ui-resource-contents-valid",
-                    "ui-resource-meta-valid"
+                    "ui-resource-meta-valid",
+                    "ui-tool-result-content-present"
                   ]
                 }
+              },
+              "fixtures": {
+                "type": "object",
+                "properties": {
+                  "toolCalls": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "toolName": {
+                          "type": "string"
+                        },
+                        "arguments": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "toolName"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "additionalProperties": false
               }
             },
             "required": [
@@ -14634,9 +14780,38 @@
                     "ui-resources-readable",
                     "ui-resource-mime-type-valid",
                     "ui-resource-contents-valid",
-                    "ui-resource-meta-valid"
+                    "ui-resource-meta-valid",
+                    "ui-tool-result-content-present"
                   ]
                 }
+              },
+              "fixtures": {
+                "type": "object",
+                "properties": {
+                  "toolCalls": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "toolName": {
+                          "type": "string"
+                        },
+                        "arguments": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "toolName"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "additionalProperties": false
               }
             },
             "required": [
@@ -17174,6 +17349,7 @@
                             "progress-values-increase",
                             "progress-token-from-active-request",
                             "progress-only-while-in-progress",
+                            "modern-param-header-mismatch-rejected",
                             "modern-unsupported-version-error",
                             "modern-missing-method-header-rejected",
                             "modern-missing-name-header-status",
@@ -17192,7 +17368,13 @@
                             "modern-subscription-ack-precedes-notifications",
                             "modern-subscription-filter-and-tagging",
                             "modern-no-requests-on-listen-stream",
-                            "wire-schema-valid"
+                            "wire-schema-valid",
+                            "modern-missing-client-capabilities-rejected",
+                            "modern-missing-envelope-status-400",
+                            "modern-missing-meta-rejected",
+                            "modern-missing-protocol-version-rejected",
+                            "notification-refusal-http-error",
+                            "protocol-version-header-invalid-rejected"
                           ]
                         },
                         {},
@@ -17455,6 +17637,7 @@
                         "progress-values-increase",
                         "progress-token-from-active-request",
                         "progress-only-while-in-progress",
+                        "modern-param-header-mismatch-rejected",
                         "modern-unsupported-version-error",
                         "modern-missing-method-header-rejected",
                         "modern-missing-name-header-status",
@@ -17473,7 +17656,13 @@
                         "modern-subscription-ack-precedes-notifications",
                         "modern-subscription-filter-and-tagging",
                         "modern-no-requests-on-listen-stream",
-                        "wire-schema-valid"
+                        "wire-schema-valid",
+                        "modern-missing-client-capabilities-rejected",
+                        "modern-missing-envelope-status-400",
+                        "modern-missing-meta-rejected",
+                        "modern-missing-protocol-version-rejected",
+                        "notification-refusal-http-error",
+                        "protocol-version-header-invalid-rejected"
                       ]
                     },
                     "additionalProperties": {
@@ -17603,6 +17792,7 @@
                               "progress-values-increase",
                               "progress-token-from-active-request",
                               "progress-only-while-in-progress",
+                              "modern-param-header-mismatch-rejected",
                               "modern-unsupported-version-error",
                               "modern-missing-method-header-rejected",
                               "modern-missing-name-header-status",
@@ -17621,7 +17811,13 @@
                               "modern-subscription-ack-precedes-notifications",
                               "modern-subscription-filter-and-tagging",
                               "modern-no-requests-on-listen-stream",
-                              "wire-schema-valid"
+                              "wire-schema-valid",
+                              "modern-missing-client-capabilities-rejected",
+                              "modern-missing-envelope-status-400",
+                              "modern-missing-meta-rejected",
+                              "modern-missing-protocol-version-rejected",
+                              "notification-refusal-http-error",
+                              "protocol-version-header-invalid-rejected"
                             ]
                           },
                           {},
@@ -17884,6 +18080,7 @@
                           "progress-values-increase",
                           "progress-token-from-active-request",
                           "progress-only-while-in-progress",
+                          "modern-param-header-mismatch-rejected",
                           "modern-unsupported-version-error",
                           "modern-missing-method-header-rejected",
                           "modern-missing-name-header-status",
@@ -17902,7 +18099,13 @@
                           "modern-subscription-ack-precedes-notifications",
                           "modern-subscription-filter-and-tagging",
                           "modern-no-requests-on-listen-stream",
-                          "wire-schema-valid"
+                          "wire-schema-valid",
+                          "modern-missing-client-capabilities-rejected",
+                          "modern-missing-envelope-status-400",
+                          "modern-missing-meta-rejected",
+                          "modern-missing-protocol-version-rejected",
+                          "notification-refusal-http-error",
+                          "protocol-version-header-invalid-rejected"
                         ]
                       },
                       "additionalProperties": {
@@ -18106,6 +18309,7 @@
                         "progress-values-increase",
                         "progress-token-from-active-request",
                         "progress-only-while-in-progress",
+                        "modern-param-header-mismatch-rejected",
                         "modern-unsupported-version-error",
                         "modern-missing-method-header-rejected",
                         "modern-missing-name-header-status",
@@ -18124,7 +18328,13 @@
                         "modern-subscription-ack-precedes-notifications",
                         "modern-subscription-filter-and-tagging",
                         "modern-no-requests-on-listen-stream",
-                        "wire-schema-valid"
+                        "wire-schema-valid",
+                        "modern-missing-client-capabilities-rejected",
+                        "modern-missing-envelope-status-400",
+                        "modern-missing-meta-rejected",
+                        "modern-missing-protocol-version-rejected",
+                        "notification-refusal-http-error",
+                        "protocol-version-header-invalid-rejected"
                       ]
                     },
                     {},
@@ -18387,6 +18597,7 @@
                     "progress-values-increase",
                     "progress-token-from-active-request",
                     "progress-only-while-in-progress",
+                    "modern-param-header-mismatch-rejected",
                     "modern-unsupported-version-error",
                     "modern-missing-method-header-rejected",
                     "modern-missing-name-header-status",
@@ -18405,7 +18616,13 @@
                     "modern-subscription-ack-precedes-notifications",
                     "modern-subscription-filter-and-tagging",
                     "modern-no-requests-on-listen-stream",
-                    "wire-schema-valid"
+                    "wire-schema-valid",
+                    "modern-missing-client-capabilities-rejected",
+                    "modern-missing-envelope-status-400",
+                    "modern-missing-meta-rejected",
+                    "modern-missing-protocol-version-rejected",
+                    "notification-refusal-http-error",
+                    "protocol-version-header-invalid-rejected"
                   ]
                 },
                 "additionalProperties": {
@@ -18618,7 +18835,15 @@
                         "tasks-cancel-ack-shape",
                         "tasks-update-ack-shape",
                         "tasks-ttl-integer-shape",
-                        "tasks-undeclared-capability-names-requirements"
+                        "tasks-undeclared-capability-names-requirements",
+                        "tasks-created-task-readable",
+                        "tasks-get-status-valid",
+                        "tasks-input-request-key-not-reused",
+                        "tasks-input-request-key-one-request",
+                        "tasks-input-request-keys-unique",
+                        "tasks-input-requests-complete",
+                        "tasks-listen-no-progress-or-log",
+                        "tasks-partial-update-keeps-unanswered"
                       ]
                     },
                     {},
@@ -18661,7 +18886,15 @@
                     "tasks-cancel-ack-shape",
                     "tasks-update-ack-shape",
                     "tasks-ttl-integer-shape",
-                    "tasks-undeclared-capability-names-requirements"
+                    "tasks-undeclared-capability-names-requirements",
+                    "tasks-created-task-readable",
+                    "tasks-get-status-valid",
+                    "tasks-input-request-key-not-reused",
+                    "tasks-input-request-key-one-request",
+                    "tasks-input-request-keys-unique",
+                    "tasks-input-requests-complete",
+                    "tasks-listen-no-progress-or-log",
+                    "tasks-partial-update-keeps-unanswered"
                   ]
                 },
                 "additionalProperties": {
@@ -18882,7 +19115,15 @@
                         "tasks-cancel-ack-shape",
                         "tasks-update-ack-shape",
                         "tasks-ttl-integer-shape",
-                        "tasks-undeclared-capability-names-requirements"
+                        "tasks-undeclared-capability-names-requirements",
+                        "tasks-created-task-readable",
+                        "tasks-get-status-valid",
+                        "tasks-input-request-key-not-reused",
+                        "tasks-input-request-key-one-request",
+                        "tasks-input-request-keys-unique",
+                        "tasks-input-requests-complete",
+                        "tasks-listen-no-progress-or-log",
+                        "tasks-partial-update-keeps-unanswered"
                       ]
                     },
                     {},
@@ -18925,7 +19166,15 @@
                     "tasks-cancel-ack-shape",
                     "tasks-update-ack-shape",
                     "tasks-ttl-integer-shape",
-                    "tasks-undeclared-capability-names-requirements"
+                    "tasks-undeclared-capability-names-requirements",
+                    "tasks-created-task-readable",
+                    "tasks-get-status-valid",
+                    "tasks-input-request-key-not-reused",
+                    "tasks-input-request-key-one-request",
+                    "tasks-input-request-keys-unique",
+                    "tasks-input-requests-complete",
+                    "tasks-listen-no-progress-or-log",
+                    "tasks-partial-update-keeps-unanswered"
                   ]
                 },
                 "additionalProperties": {

@@ -28,6 +28,7 @@
  * -32602 without specifying an HTTP status.
  */
 
+import { ownOrShared, progressToolFor } from "../own-probe.js";
 import {
   DiscoveryResultError,
   discoveryErrorMessage,
@@ -139,6 +140,10 @@ import {
 import { gradeProgressToken } from "./progress-token.js";
 import { gradeProgressOrdering } from "./progress-only-while-in-progress.js";
 import { runMissingNameHeaderStatusCheck } from "./missing-name-header-status.js";
+import {
+  MISMATCH_PROBE_REQUEST_ID,
+  runParamHeaderMismatchRejectedCheck,
+} from "./param-header-mismatch-rejected.js";
 import {
   INPUT_REQUEST_CAPABILITIES,
   couldNotRunOnTimeout,
@@ -392,6 +397,13 @@ const MODERN_CHECK_METADATA = {
     title: "Progress Only While In Progress",
     description:
       "Progress notifications for a tool call stop once the server answers it.",
+  },
+  "modern-param-header-mismatch-rejected": {
+    id: "modern-param-header-mismatch-rejected",
+    category: "protocol",
+    title: "Mismatched Mcp-Param Header Refused",
+    description:
+      "The server refuses a tools/call whose Mcp-Param header does not match the same argument in the body.",
   },
   "modern-missing-method-header-rejected": {
     id: "modern-missing-method-header-rejected",
@@ -1872,7 +1884,11 @@ async function runInputRequestKinds(
 ): Promise<MCPCheckResult> {
   const meta = MODERN_CHECK_METADATA["modern-input-requests-known-kinds"];
   return await couldNotRunOnTimeout(meta, ctx.config, async () => {
-    const probe = ctx.config.inputRequiredProbe;
+    // S132's own tool, else the shared one the other input checks call.
+    const probe = ownOrShared(
+      ctx.config.inputRequestKindsProbe,
+      ctx.config.inputRequiredProbe,
+    );
     const discover = probe && (await discoverOnce(ctx, state));
     if (discover && jsonRpcResult(discover) === undefined) {
       const reason = `server/discover did not return a usable result (HTTP ${discover.status})`;
@@ -1907,8 +1923,10 @@ async function runInputRequestKeysUnique(
   const meta = MODERN_CHECK_METADATA["modern-input-request-keys-unique"];
   return await couldNotRunOnTimeout(meta, ctx.config, async () => {
     // S500's own tool, else the shared one the other input checks call.
-    const probe =
-      ctx.config.inputRequestKeysProbe ?? ctx.config.inputRequiredProbe;
+    const probe = ownOrShared(
+      ctx.config.inputRequestKeysProbe,
+      ctx.config.inputRequiredProbe,
+    );
     let discover: RawHttpResult | undefined;
     try {
       discover = probe && (await discoverOnce(ctx, state));
@@ -1963,8 +1981,10 @@ async function runServerRequestsUseMrtr(
   const meta = MODERN_CHECK_METADATA["modern-server-requests-use-mrtr"];
   return await couldNotRunOnTimeout(meta, ctx.config, async () => {
     // S501's own tool, else the shared one the other input checks call.
-    const probe =
-      ctx.config.serverRequestsProbe ?? ctx.config.inputRequiredProbe;
+    const probe = ownOrShared(
+      ctx.config.serverRequestsProbe,
+      ctx.config.inputRequiredProbe,
+    );
     let discover: RawHttpResult | undefined;
     try {
       discover = probe && (await discoverOnce(ctx, state));
@@ -3082,7 +3102,10 @@ async function runStreamNotifications(
   // run's own abort still ends the run.
   return await couldNotRunOnTimeout(meta, ctx.config, () =>
     runStreamNotificationsCheck(meta, startedAt, {
-      probe: ctx.config.streamNotificationsProbe ?? ctx.config.logProbe,
+      probe: ownOrShared(
+        ctx.config.streamNotificationsProbe,
+        ctx.config.logProbe,
+      ),
       inputSchema: (toolName) => toolInputSchema(ctx, state, toolName),
       send: (probe, paramHeaders) =>
         modernProbe(ctx, {
@@ -3118,9 +3141,10 @@ async function runMissingNameHeaderStatus(
   return await couldNotRunOnTimeout(meta, ctx.config, () =>
     runMissingNameHeaderStatusCheck(meta, startedAt, {
       hasTools: capabilities.tools !== undefined,
-      probe:
-        ctx.config.missingNameHeaderStatusProbe ??
+      probe: ownOrShared(
+        ctx.config.missingNameHeaderStatusProbe,
         ctx.config.fixtures.toolCalls[0],
+      ),
       inputSchema: (toolName) => toolInputSchema(ctx, state, toolName),
       listingComplete: () => toolsListingComplete(ctx, state),
       listingStatus: () =>
@@ -3707,6 +3731,7 @@ const capabilityGatedChecks = new Set<ModernCheckId>([
   "modern-missing-name-header-status",
   "modern-missing-name-header-error-code",
   "modern-param-header-not-expected-when-absent",
+  "modern-param-header-mismatch-rejected",
 ]);
 
 /**
@@ -3725,7 +3750,7 @@ async function runProgressCheck(
     return await runLegacyProgressCheck(ctx, meta, grade, observeCompletion);
   }
   const startedAt = Date.now();
-  const tool = ctx.config.progressProbe;
+  const tool = progressToolFor(ctx.config, meta.id);
   if (!tool) return noProgressProbeResult(meta);
   return await couldNotRunOnTimeout(meta, ctx.config, async () => {
     const discover = await discoverOnce(ctx, state);
@@ -3795,7 +3820,7 @@ async function runModernCheck(
       id === "progress-only-while-in-progress" ||
       id === "progress-token-from-active-request") &&
       ctx.config.era === "modern" &&
-      ctx.config.progressProbe)
+      progressToolFor(ctx.config, id))
   ) {
     let discover: RawHttpResult;
     try {
@@ -3966,9 +3991,10 @@ async function runModernCheck(
       return await couldNotRunOnTimeout(meta, ctx.config, () =>
         runMissingNameHeaderErrorCodeCheck(meta, startedAt, {
           hasTools: advertisedCapabilities(discover).tools !== undefined,
-          toolCall:
-            ctx.config.missingNameHeaderErrorCodeProbe ??
+          toolCall: ownOrShared(
+            ctx.config.missingNameHeaderErrorCodeProbe,
             ctx.config.fixtures.toolCalls[0],
+          ),
           inputSchema: (name) => toolInputSchema(ctx, state, name),
           listingComplete: () => toolsListingComplete(ctx, state),
           signal: ctx.config.signal,
@@ -4024,6 +4050,39 @@ async function runModernCheck(
           return couldNotRunResult(meta, `The server could not be reached: ${errorMessage(error)}`);
         }
       });
+    }
+    case "modern-param-header-mismatch-rejected": {
+      // The capability gate above already graded an unusable discovery.
+      const meta = MODERN_CHECK_METADATA[id];
+      const discover = await discoverOnce(ctx, state);
+      if (advertisedCapabilities(discover).tools === undefined) {
+        return notApplicableResult(meta, "Server does not advertise the tools capability");
+      }
+      const own = ctx.config.paramHeaderMismatchRejectedProbe;
+      // A call the check's timer ended saw no refusal and no result, so it is
+      // no failure. The side-effecting call is sent once and never retried.
+      return await couldNotRunOnTimeout(meta, ctx.config, () =>
+        runParamHeaderMismatchRejectedCheck(meta, startedAt, {
+          // `null`: no tool for this check, so none of the shared ones either.
+          fixtures:
+            own === null ? [] : own ? [own] : ctx.config.fixtures.toolCalls,
+          inputSchema: (name) => toolInputSchema(ctx, state, name),
+          listingComplete: () => toolsListingComplete(ctx, state),
+          badArgs: (tool, args) =>
+            badArgsResult(ctx, state, meta, tool, args, "toolCallProbe"),
+          // Probe headers are set after the operator's custom headers, so the
+          // changed value is the one sent even when a custom header has the
+          // same name.
+          send: (fixture, paramHeaders) =>
+            modernProbe(ctx, {
+              id: MISMATCH_PROBE_REQUEST_ID,
+              method: "tools/call",
+              params: { name: fixture.toolName, arguments: fixture.arguments ?? {} },
+              name: fixture.toolName,
+              paramHeaders,
+            }),
+        })
+      );
     }
     case "modern-missing-method-header-rejected":
       return await runMissingMethodHeaderCheck(ctx);
