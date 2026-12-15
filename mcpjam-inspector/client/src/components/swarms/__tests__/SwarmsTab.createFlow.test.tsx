@@ -3376,6 +3376,17 @@ describe("SwarmsTab — Confirm personas (Production Redesign)", () => {
     expect(screen.getByTestId("new-swarm-launch")).toBeEnabled();
   });
 
+  it("ignores long text in a persona with no goals, which the launch skips", async () => {
+    await reachConfirm();
+    fireEvent.click(screen.getByRole("button", { name: "Add persona" }));
+    fireEvent.click(screen.getByRole("button", { name: "New persona" }));
+    const name = screen.getByDisplayValue("New persona");
+    fireEvent.change(name, { target: { value: "x".repeat(121) } });
+    fireEvent.keyDown(name, { key: "Escape" });
+
+    expect(screen.getByTestId("new-swarm-launch")).toBeEnabled();
+  });
+
   it("adds an existing persona from this step, and stops offering it once added", async () => {
     existingPersonas = [
       { _id: "p-9", personaId: "p9", name: "Zoe", role: "Support", notes: "" },

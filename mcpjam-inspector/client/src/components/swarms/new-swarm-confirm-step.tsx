@@ -251,6 +251,8 @@ function clipLabel(text: string): string {
 }
 
 function proposedOverLimit(persona: ProposedPersona): boolean {
+  // The launch skips a persona with no goals, so its text is never saved.
+  if (!persona.journeys.some(({ goal }) => goal.trim())) return false;
   return (
     textLimitError(persona.name, PERSONA_TEXT_LIMITS.name) !== null ||
     textLimitError(persona.role, PERSONA_TEXT_LIMITS.role) !== null ||
