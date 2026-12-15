@@ -339,3 +339,29 @@ it("still grades when small duplicate fields cost more to cut than they save", (
   );
   expect(request.manifest.changes).toHaveLength(1);
 });
+
+it("matches repeated SDK text blocks by position without editing their siblings", () => {
+  const block = { type: "text", text: "x".repeat(2500) };
+  const source = input({ content: [block, block] });
+  const trace = source.evidence.trace;
+  trace.recordedContext = { turnTraces: [{ evidenceBlobId: "sdk" }] };
+  trace.resolvedArtifactText = {
+    sdk: JSON.stringify({ messages: trace.messages }),
+  };
+  const full = prepareJudgeRequest(
+    source,
+    { ...limits, maxRequestBytes: 25000 },
+    0.7
+  );
+  const fitted = prepareJudgeRequest(
+    source,
+    { ...limits, maxRequestBytes: full.request.manifest.inputBytes - 1000 },
+    0.7
+  );
+  const sent = JSON.parse(JSON.stringify(fitted.input.evidence.trace));
+  expect(fitted.request.manifest.changes).toHaveLength(1);
+  expect(JSON.parse(sent.resolvedArtifactText.sdk).messages).toEqual(
+    sent.messages
+  );
+  expect(sent.messages[1].content[0].content[1]).toEqual(block);
+});

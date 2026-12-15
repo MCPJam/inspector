@@ -68,7 +68,13 @@ function hasError(value: unknown): boolean {
   return failed(value) || (row(value) && failed(value.value));
 }
 
-type Entry = { part: Row; path: string; id: unknown; name: unknown };
+type Entry = {
+  part: Row;
+  path: string;
+  id: unknown;
+  name: unknown;
+  block?: number;
+};
 function collect(messages: unknown, errors: Set<unknown>, parts: Entry[]) {
   return rows(messages).map((message, i) => {
     if (
@@ -104,6 +110,7 @@ function collect(messages: unknown, errors: Set<unknown>, parts: Entry[]) {
           const next = { ...block };
           parts.push({
             name: raw.toolName,
+            block: index,
             part: next,
             path: path + ".content[" + index + "]",
             id: identity,
@@ -244,7 +251,7 @@ export function results(trace: Row, needCuts: boolean) {
     }
   }
 
-  for (const { part, path, id, name } of needCuts ? parts : []) {
+  for (const { part, path, id, name, block } of needCuts ? parts : []) {
     if (errors.has(id)) continue;
     const groups = new Map<string, string[]>();
     for (const key of resultKeys(part)) {
@@ -279,6 +286,7 @@ export function results(trace: Row, needCuts: boolean) {
             .filter(
               (copy) =>
                 copy.name === name &&
+                copy.block === block &&
                 JSON.stringify(copy.part[key]) === JSON.stringify(original)
             )
             .map((copy) => copy.part),
