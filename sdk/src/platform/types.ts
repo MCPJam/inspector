@@ -1256,7 +1256,7 @@ export interface PlatformEvalRun {
    * `infraError.recovery`. The wire value is unvalidated; parse it with
    * `parseCreditRecovery` before trusting its fields.
    */
-  creditRecovery?: CreditRecovery;
+  creditRecovery?: unknown;
   /**
    * On a terminal run, the exact cases a `resumeFromRunId` launch of it would
    * run, chosen by the backend. ABSENT on deployments that do not serve it;
