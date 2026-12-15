@@ -178,16 +178,14 @@ function PairingPassList({
                 </div>
               ) : null}
 
-              <div className="flex justify-between gap-2 text-xs lowercase tabular-nums text-muted-foreground">
-                {(["Passed", "Failed"] as const).map((label) => (
-                  <span key={label}>
-                    <strong className="font-semibold text-card-foreground">
-                      {label === "Passed" ? pairing.passed : pairing.failed}
-                    </strong>{" "}
-                    <span>{label}</span>
-                  </span>
-                ))}
-              </div>
+              {pairing.passRate != null && (
+                <p className="text-xs tabular-nums text-muted-foreground">
+                  <strong className="font-semibold text-card-foreground">
+                    {pairing.passed}/{pairing.passed + pairing.failed}
+                  </strong>{" "}
+                  passed
+                </p>
+              )}
               {pairing.activity ? (
                 <p className="text-xs font-medium tabular-nums">
                   {pairing.activity}
