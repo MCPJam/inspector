@@ -23,7 +23,7 @@ const NEXT_STEPS: Record<RunErrorCause, string> = {
   platform:
     "Run the suite again. If the error repeats, check your AI model provider status or contact support.",
   unknown:
-    "Open a failing result below to inspect the trace, then run the suite again.",
+    "Open a failing result below to inspect what failed, then run the suite again.",
 };
 
 const CAUSE_ORIGIN: Record<RunErrorCause, ErrorOrigin> = {
