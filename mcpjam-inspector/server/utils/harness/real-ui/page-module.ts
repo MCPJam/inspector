@@ -506,9 +506,12 @@ export function requirePlaywrightSelectors(driver: PageDriver, step: RealUiStep,
   });
 }
 
+/** Where an app asks to approve a tool: a dialog, or claude.ai's card in the chat. */
+const APPROVAL_PROMPT = ':is(dialog, [role="dialog"], [role="alertdialog"], [data-approval-card-root])';
+
 /**
  * Answers the app's approval prompt for one of the run's own connectors: the
- * first of `answers` in a dialog that names one. Always allow is granted to
+ * first of `answers` in a prompt that names one. Always allow is granted to
  * the run's connectors only (decision E3), so an approval prompt anywhere
  * else on the page, for another connector or in a dialog naming none of the
  * run's, stops the turn unanswered rather than grant it on the account.
@@ -519,7 +522,7 @@ export async function answerRunApproval(
 ): Promise<boolean> {
   const button = (answer: string) => `role=button[name="${cssString(answer)}"]`;
   for (const name of prompt.connectorNames) {
-    const dialog = `:is(dialog, [role="dialog"], [role="alertdialog"]):has-text("${cssString(name)}")`;
+    const dialog = `${APPROVAL_PROMPT}:has-text("${cssString(name)}")`;
     for (const answer of prompt.answers) {
       const scoped = `${dialog} >> ${button(answer)}`;
       if ((await driver.readText(scoped)) === undefined) continue;

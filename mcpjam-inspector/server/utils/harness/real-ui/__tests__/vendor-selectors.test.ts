@@ -228,6 +228,24 @@ describe("vendor approval prompts in a real page", { timeout: 60_000 }, () => {
     await page.close();
   });
 
+  it("answers claude.ai's approval card in the chat, which is no dialog, only for the run's connector", async () => {
+    const page = await browser.newPage();
+    const driver = await createPlaywrightDriver(page, { sites: ["https://claude.ai"] });
+    const card = (connector: string) =>
+      `<div data-approval-card-root><p>Claude wants to use echo from ${connector}</p>${["Always allow", "Allow once", "Deny"]
+        .map((answer) => `<button onclick="document.title = this.textContent">${answer}</button>`)
+        .join("")}</div>`;
+    await page.setContent(card("Team Drive"));
+    await expect(claudeWebPageModule.answerApproval(driver, [CONNECTOR.name])).rejects.toMatchObject({
+      failure: { kind: "connector_failed", step: "reply" },
+    });
+    expect(await page.title()).toBe("");
+    await page.setContent(card(CONNECTOR.name));
+    expect(await claudeWebPageModule.answerApproval(driver, [CONNECTOR.name])).toBe(true);
+    expect(await page.title()).toBe("Always allow");
+    await page.close();
+  });
+
   it("reads a plan wall in any of the site's alerts, not only the first", async () => {
     const page = await browser.newPage();
     const driver = await createPlaywrightDriver(page, { sites: ["https://claude.ai"] });
