@@ -281,7 +281,7 @@ export function JudgesSection({
   onChange,
   availableModels,
   title = "LLM as Judge",
-  description = "Advisory grading of run results against rubric anchors. Calibrate per suite — scores aren't comparable across domains.",
+  description = "Advisory grading of run results against rubric anchors. Calibrate per suite. Scores aren't comparable across domains.",
   chrome = "panel",
   bareAutoGradeBlurb,
   bareAutoGradeAriaLabel = "Auto-grade every run with LLM as Judge",
@@ -452,7 +452,7 @@ export function JudgesSection({
         {sectionOn ? (
           <p className="text-[11px] text-muted-foreground/70">
             Runs grade against this config. Individual runs can apply a one-off
-            override from the run detail page — overridden runs show a banner on
+            override from the run detail page. Overridden runs show a banner on
             the run card so their scores aren&apos;t mistaken for suite-contract
             calibration.
           </p>

@@ -38,7 +38,6 @@ import { ServerCanvasSidePanel } from "./ServerCanvasSidePanel";
 import { ServerFeatureMap } from "./ServerFeatureMap";
 import { formatEvidenceTime } from "./feature-states";
 import { buildFeatureCards, resolveFeatureSelection } from "./feature-tree";
-import { overviewCapabilities } from "./overview-capabilities";
 import { useServerCanvasRefresh } from "./server-canvas-refresh";
 import { useServerCanvasUrlState } from "./server-canvas-url";
 import { useServerFeatureEvidence } from "./use-server-feature-evidence";
@@ -138,10 +137,6 @@ export function ServerCanvasPage({
   const selection = useMemo(
     () => resolveFeatureSelection(url.featureId, SERVER_FEATURE_CATALOG),
     [url.featureId],
-  );
-  const capabilities = useMemo(
-    () => overviewCapabilities({ status: evidence.status, selected, evaluation }),
-    [evidence.status, selected, evaluation],
   );
 
   const runChecks = useCallback(
@@ -299,7 +294,6 @@ export function ServerCanvasPage({
                 controller={controller}
                 detail={detail}
                 projectXaaDefaultIdentity={projectXaaDefaultIdentity}
-                evaluatedCapabilities={capabilities}
               />
             </div>
           </ResizablePanel>

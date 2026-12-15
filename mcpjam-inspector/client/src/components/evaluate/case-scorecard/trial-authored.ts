@@ -137,7 +137,7 @@ export function authoredForTrial(input: {
       matchOptions: view.matchOptions,
       suiteDefaultMatchOptions: undefined,
       kind: undefined,
-      judgeConfigOverride: undefined,
+      judgeConfigOverride: snapshot?.judgeConfigOverride,
       suiteJudgeRubric: undefined,
       /**
        * The tool question as the TRIAL froze it, not as the case reads today.

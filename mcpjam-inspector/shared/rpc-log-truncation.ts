@@ -414,6 +414,65 @@ export function truncateRpcPayload(
     : truncated;
 }
 
+/**
+ * The key a web client's logged frame carries its tool call's ledger entry id
+ * under, so a reader can tie a frame to its call when JSON-RPC ids repeat.
+ */
+export const RPC_FRAME_LEDGER_ENTRY_KEY = "_mcpjamLedgerEntryId";
+
+const ENVELOPE_KEYS = ["jsonrpc", "id", "method", RPC_FRAME_LEDGER_ENTRY_KEY] as const;
+const BODY_KEYS = ["params", "result", "error"] as const;
+const ENVELOPE_VALUE_CHARS = 256;
+
+/** A tool call's name, when it is a short string. */
+function shortToolName(params: unknown): string | undefined {
+  if (typeof params !== "object" || params === null) return undefined;
+  const name = (params as Record<string, unknown>).name;
+  return typeof name === "string" && name.length <= ENVELOPE_VALUE_CHARS ? name : undefined;
+}
+
+/**
+ * A truncated frame still says which exchange it was: the original's
+ * `jsonrpc`, `id`, `method` and ledger entry id, when they are short scalars.
+ * A body dropped whole keeps its key, as `truncateRpcPayload` keeps keys, so
+ * an answer still reads as a result or an error; a call's `params` keep its
+ * tool's name. Kept only while the result stays under `limitBytes`.
+ */
+export function keepRpcEnvelope(
+  original: unknown,
+  truncated: TruncatedRpcPayload,
+  limitBytes: number,
+): TruncatedRpcPayload {
+  if (typeof original !== "object" || original === null || Array.isArray(original)) {
+    return truncated;
+  }
+  const envelope: Record<string, unknown> = {};
+  for (const key of ENVELOPE_KEYS) {
+    if (!Object.hasOwn(original, key)) continue;
+    const value = (original as Record<string, unknown>)[key];
+    if (
+      value === null ||
+      typeof value === "number" ||
+      (typeof value === "string" && value.length <= ENVELOPE_VALUE_CHARS)
+    ) {
+      envelope[key] = value;
+    }
+  }
+  const kept: TruncatedRpcPayload = { ...envelope, ...truncated };
+  for (const key of BODY_KEYS) {
+    if (!Object.hasOwn(original, key)) continue;
+    const body = kept[key];
+    if (body !== undefined && !isTruncatedRpcPayload(body)) continue;
+    const name =
+      key === "params" ? shortToolName((original as Record<string, unknown>).params) : undefined;
+    kept[key] = {
+      ...(isTruncatedRpcPayload(body) ? body : { _truncated: true }),
+      ...(name !== undefined ? { name } : {}),
+    };
+  }
+  return probeSerializedSize(kept, limitBytes).exceeded ? truncated : kept;
+}
+
 export function isTruncatedRpcPayload(
   payload: unknown,
 ): payload is TruncatedRpcPayload {

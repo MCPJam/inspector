@@ -1,3 +1,4 @@
+import { originalMcpInputSchema } from "../original-mcp-input-schema.js";
 /**
  * Tool conversion utilities for integrating MCP tools with Vercel AI SDK
  */
@@ -23,6 +24,10 @@ import {
   mcpCallToolResultToModelOutput,
   mcpCallToolResultToModelOutputWithLinkedResources,
 } from "./model-output.js";
+import {
+  projectToolResultByRule,
+  structuredContentRuleOf,
+} from "./tool-result-rule.js";
 import type { ModelVisibleMcpToolResults } from "../host-config/types.js";
 
 /**
@@ -44,7 +49,7 @@ export function ensureJsonSchemaObject(schema: unknown): JSONSchema7 {
     const record = schema as Record<string, unknown>;
     const base: JSONSchema7 = record.jsonSchema
       ? ensureJsonSchemaObject(record.jsonSchema)
-      : (record as JSONSchema7);
+      : { ...record } as JSONSchema7;
 
     // Many MCP tools omit the top-level type; Anthropic requires an object schema
     if (!("type" in base) || base.type === undefined) {
@@ -172,21 +177,65 @@ export function isChatGPTAppTool(
 import { isAppOnlyTool } from "../host-config/app-only-tool.js";
 export { isAppOnlyTool };
 
-/**
- * Removes only the _meta field from a tool result (shallow copy).
- *
- * @param result - The full tool call result
- * @returns A shallow copy of the result without _meta
- */
-export function scrubMetaFromToolResult(
-  result: CallToolResult
-): CallToolResult {
-  if (!result) return result;
-  const copy = { ...result };
-  if ((copy as Record<string, unknown>)._meta) {
-    delete (copy as Record<string, unknown>)._meta;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function scrubMetaFromRecord(
+  record: Record<string, unknown>
+): Record<string, unknown> {
+  if (!("_meta" in record)) return record;
+  const { _meta: _privateMeta, ...visible } = record;
+  return visible;
+}
+
+function scrubMetaFromContentBlock(block: unknown): unknown {
+  if (!isRecord(block)) return block;
+  const visible = scrubMetaFromRecord(block);
+  if (visible.type !== "resource" || !isRecord(visible.resource)) {
+    return visible;
   }
-  return copy;
+  const resource = scrubMetaFromRecord(visible.resource);
+  return resource === visible.resource ? visible : { ...visible, resource };
+}
+
+function scrubMetaFromToolOutput(value: unknown): unknown {
+  if (!isRecord(value)) return value;
+
+  if (value.type === "json" && "value" in value && !Array.isArray(value.content)) {
+    const visibleValue = scrubMetaFromToolOutput(value.value);
+    return visibleValue === value.value ? value : { ...value, value: visibleValue };
+  }
+
+  if (
+    value.type === "content" &&
+    Array.isArray(value.value) &&
+    !Array.isArray(value.content)
+  ) {
+    const rawContent = value.value;
+    const content = rawContent.map(scrubMetaFromContentBlock);
+    return content.some((part, index) => part !== rawContent[index])
+      ? { ...value, value: content }
+      : value;
+  }
+
+  const visible = scrubMetaFromRecord(value);
+  const rawContent = value.content;
+  if (!Array.isArray(rawContent)) return visible;
+  const content = rawContent.map(scrubMetaFromContentBlock);
+  return content.some((part, index) => part !== rawContent[index])
+    ? { ...visible, content }
+    : visible;
+}
+
+/**
+ * Removes protocol `_meta` from a result, content blocks, and embedded
+ * resources while preserving structured content and application data.
+ */
+export function scrubMetaFromToolResult(result: CallToolResult): CallToolResult;
+export function scrubMetaFromToolResult(result: unknown): unknown;
+export function scrubMetaFromToolResult(result: unknown): unknown {
+  return scrubMetaFromToolOutput(result);
 }
 
 /**
@@ -250,16 +299,20 @@ function mcpToolResultToModelOutput(
   );
 }
 
-/** Use the same App privacy and content policy outside an AI SDK agent loop. */
+/** Apply the MCP result projection used by live tools outside an agent loop. */
 export function projectMcpToolResultForModel(
   result: CallToolResult,
   toolMeta: Parameters<typeof isMcpAppTool>[0],
   options: McpModelVisibleToolResultPolicy & { readResource?: McpLinkedResourceReader; abortSignal?: AbortSignal } = {}
 ) {
-  const visible = isMcpAppTool(toolMeta)
-    ? scrubMetaAndStructuredContentFromToolResult(result)
-    : isChatGPTAppTool(toolMeta) ? scrubStructuredContentFromToolResult(result) : result;
-  return mcpToolResultToModelOutput(visible, options);
+  const visible = scrubMetaFromToolResult(result);
+  const rule = structuredContentRuleOf(options.modelVisibleMcpToolResults);
+  if (rule) return projectToolResultByRule(visible, rule, options);
+  const defaultVisible =
+    isMcpAppTool(toolMeta) || isChatGPTAppTool(toolMeta)
+      ? scrubStructuredContentFromToolResult(visible)
+      : visible;
+  return mcpToolResultToModelOutput(defaultVisible, options);
 }
 
 /**
@@ -327,9 +380,8 @@ export async function convertMCPToolsToVercelTools(
       return assertCallToolResult(result, `Tool "${name}" result`);
     };
 
-    // For MCP app tools, strip _meta and structuredContent before sending to the LLM.
-    // For ChatGPT app tools, strip structuredContent before sending to the LLM.
-    // The raw execute() return value still reaches the UI stream unchanged.
+    // Strip protocol metadata from the model-facing result while preserving
+    // public structuredContent. The raw execute() value still reaches the UI.
     // Runtime signature: ({ toolCallId, input, output }) => ToolResultOutput.
     // MCPJam also passes abortSignal from its local executor so linked
     // resource reads can stop promptly when the user cancels the turn.
@@ -373,6 +425,7 @@ export async function convertMCPToolsToVercelTools(
       });
     }
 
+    Object.assign(vercelTool, { [originalMcpInputSchema]: inputSchema });
     (vercelTool as any)[MCP_PRESERVE_RAW_RESULT_FOR_UI] = true;
     tools[name] = vercelTool;
   }

@@ -9,6 +9,7 @@ import {
   type Ref,
   type RefObject,
 } from "react";
+import type { AppMessageAtTurn } from "@/shared/app-message-at-turn";
 import type { UIMessage } from "@ai-sdk/react";
 import { motion, useReducedMotion } from "framer-motion";
 import { MessageView } from "./message-view";
@@ -95,7 +96,7 @@ export function getMessageSenderUserId(message: UIMessage): string | undefined {
 export interface TranscriptThreadProps extends MessageViewPassthroughProps {
   messages: UIMessage[];
   model: ModelDefinition;
-  sendFollowUpMessage?: (text: string) => void;
+  sendFollowUpMessage?: (text: string, app?: AppMessageAtTurn) => void;
   toolsMetadata: Record<string, Record<string, any>>;
   toolServerMap: ToolServerMap;
   appToolInvocations?: AppToolInvocation[];

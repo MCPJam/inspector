@@ -5,8 +5,9 @@ import { z } from "zod";
 import { detachPreparedEvalRun } from "../../services/evals/detached-run.js";
 import { createConvexClient } from "../../services/evals/route-helpers.js";
 import { executeSuiteReplayFromRun } from "../../services/evals/replay-suite-run.js";
+import { localEvalSkillSessionBearer } from "../../services/evals/server-skill-origin.js";
 import {
-  localReplayServers,
+  projectReplayServers,
   openLocalEvalRun,
 } from "../../services/evals/local-run-manager.js";
 import "../../types/hono";
@@ -94,11 +95,22 @@ evals.post("/run", async (c) => {
     }
 
     const data = validationResult.data;
+    const sharedSkillBearer = data.environmentId
+      ? await localEvalSkillSessionBearer(data.convexAuthToken)
+      : undefined;
     // The run's own connections, authorized for it now, never the UI's.
-    const run = await openLocalEvalRun(c, { ...data, suiteHost: true });
+    const run = await openLocalEvalRun(c, {
+      ...data,
+      suiteHost: true,
+      suiteServerSkills: Boolean(sharedSkillBearer),
+    });
     let prepared: PreparedEvalRun;
     try {
-      prepared = await prepareEvalRun(run.manager, { ...data, ...run.request });
+      prepared = await prepareEvalRun(run.manager, {
+        ...data,
+        ...run.request,
+        sharedSkillBearer,
+      });
     } catch (error) {
       await run.close();
       throw error;
@@ -159,11 +171,12 @@ evals.post("/replay-run", async (c) => {
       const result = await executeSuiteReplayFromRun({
         convexClient,
         convexAuthToken,
+        sharedSkillBearer: await localEvalSkillSessionBearer(convexAuthToken),
         sourceRunId: runId,
         modelApiKeys,
         notes,
         passCriteria,
-        openReplayServers: localReplayServers(c, convexAuthToken),
+        openReplayServers: projectReplayServers(c, convexAuthToken),
       });
       return c.json(result);
     } catch (err) {
@@ -206,7 +219,7 @@ evals.post("/run-test-case", async (c) => {
         await runEvalTestCaseWithManager(run.manager, {
           ...data,
           ...run.request,
-          runtimeVenue: await requestRuntimeVenue(data),
+          runtimeVenue: data.retryTarget?.venue ?? (await requestRuntimeVenue(data)),
         }),
       );
     } finally {
@@ -245,7 +258,7 @@ evals.post("/stream-test-case", async (c) => {
         {
           ...data,
           ...run.request,
-          runtimeVenue: await requestRuntimeVenue(data),
+          runtimeVenue: data.retryTarget?.venue ?? (await requestRuntimeVenue(data)),
         },
         {
           // Client disconnect aborts the run (including any awaited task).

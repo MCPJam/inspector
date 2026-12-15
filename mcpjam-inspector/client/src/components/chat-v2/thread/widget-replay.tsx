@@ -96,7 +96,7 @@ export interface WidgetReplayProps {
   minimalMode?: boolean;
   /** Tier 2 recorder — forwarded to MCPAppsRenderer. Default off. */
   recordMode?: boolean;
-  onRecorderStep?: (step: unknown) => void;
+  onRecorderStep?: (step: unknown, elementText?: string) => void;
   onRecorderReady?: () => void;
   /** Replay controller publisher — forwarded to MCPAppsRenderer. */
   onReplayControllerReady?: (
@@ -327,7 +327,11 @@ function LiveWidgetReplay({
   if (modelApp !== undefined)
     return (
       <>
-        <OwnedModelApp marker={modelApp} renderProps={widget.props} />
+        <OwnedModelApp
+          marker={modelApp}
+          renderProps={widget.props}
+          replay={renderOverride?.restoredChat && !renderOverride.readOnly}
+        />
         {downloadConfirmDialog}
       </>
     );

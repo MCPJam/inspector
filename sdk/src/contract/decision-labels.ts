@@ -195,6 +195,7 @@ export const STAGE_REASON_LABELS = Object.freeze({
   missingToolCall: "an expected tool call was never made",
   unexpectedToolCall: "a tool call was made that the case did not expect",
   argumentMismatch: "the call arguments did not match what the case expects",
+  invalidArguments: "the call arguments broke the tool's input schema",
   toolError: "the server reported a tool error",
   protocolError: "the call never produced a result",
   renderFailed: "the widget did not render",
@@ -253,6 +254,8 @@ export const STAGE_REASON_REMEDIES = Object.freeze({
     "decide which side is right: if the extra call is correct behaviour, widen this case's expected tool calls or its match options in MCPJam; if it is not, review the names and descriptions that made the extra tool look applicable",
   argumentMismatch:
     "compare the recorded call against the tool's input schema: if this pull request changed the schema, update the case's expected arguments in MCPJam; otherwise review the parameter descriptions that led the model to fill them this way",
+  invalidArguments:
+    "read the recorded argument paths against the tool's input schema: if the schema is right, make the parameter descriptions state the limit or type it enforces; if the handler can take the value, relax the schema",
   toolError:
     "read the error the server returned on the tool result: fix the handler if the arguments were valid, or tighten the input schema so the model cannot send what the handler rejects",
   protocolError:
@@ -369,6 +372,14 @@ export const DECISION_SUMMARY_FALLBACK_NEXT_ACTION =
   "inspect the case trace; no failure category was recorded";
 
 /**
+ * The action for a `left_recording` iteration: it failed after the run met a
+ * question or approval its recorded script didn't cover, so the case, not the
+ * server, is what to look at first.
+ */
+export const DECISION_SUMMARY_LEFT_RECORDING_NEXT_ACTION =
+  "the run left its recording before it failed; find where in the case trace, then record the case again or add the reply or approval rule it was missing";
+
+/**
  * The action when the recorded verdict and the measured chain DISAGREE.
  *
  * A narrower, and therefore more useful, statement than the fallback above:
@@ -407,7 +418,7 @@ export const DECISION_SUMMARY_STALE_ANALYZER_DISAGREEMENT_NEXT_ACTION =
  *
  * Derived from the schema's inferred type rather than hand-listed, so the map
  * below is total over what the CONTRACT declares. A hand list would let the
- * schema gain a fifteenth key while this file still compiled, printing the new
+ * schema gain a new key while this file still compiled, printing the new
  * wire spelling raw at the one reader that renders it.
  */
 export type EvalStageCoverageDetailKey = keyof EvalStageCoverageDetail;
@@ -416,7 +427,7 @@ export type EvalStageCoverageDetailKey = keyof EvalStageCoverageDetail;
  * The FINE-GRAINED reason a trial was excluded from a run's analytics.
  *
  * The coarse six (`EvalStageExclusions`) answer "which denominator lost this
- * trial"; these fourteen answer "and what actually happened to it", which is
+ * trial"; these fifteen answer "and what actually happened to it", which is
  * the difference between two operator actions. `chainUnverified` — a stored
  * derivation that did not validate — and `chainVersionAhead` — a producer
  * newer than this reader — both land in the coarse `integrity`/`version`
@@ -438,6 +449,8 @@ export const EXCLUDED_TRIAL_DETAIL_LABELS = Object.freeze({
   setupFailed: "its environment was never prepared, so the test never began",
   timedOut: "timed out",
   executionFailed: "failed to execute",
+  leftRecording:
+    "left the recording: the journey changed; update the recording",
   evaluatorError:
     "the evaluator itself failed, so it says nothing about the server",
   // chain integrity — the derivation could not be believed
@@ -605,6 +618,7 @@ export const SWARM_FINDING_BASIS_LABELS = Object.freeze({
 } satisfies Record<SwarmFindingBasis, string>);
 /** What was recorded, in the words a reader of the wave would use. */
 export const SWARM_FINDING_SIGNAL_LABELS = Object.freeze({
+  approvalUnanswered: "No one could approve a tool call",
   outputTruncated: "Reply cut off",
   hallucinatedTool: "Called a tool that does not exist",
   toolErrored: "A tool errored",

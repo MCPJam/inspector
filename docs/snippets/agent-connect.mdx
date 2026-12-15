@@ -1,0 +1,15 @@
+import { ConnectClients } from '/snippets/connect-clients.jsx';
+
+To test your servers, add the local MCPJam server to your coding agent. The Claude Code and Codex chips copy a command; Cursor and VS Code open an install prompt. Each chip also shows manual setup steps. No MCPJam account is needed.
+
+To access your MCPJam projects, saved servers, and evals, open the **Claude connector** or the **ChatGPT & Codex** plugin below and sign in with your MCPJam account. See [Use MCPJam in ChatGPT](/inspector/use-mcpjam-in-chatgpt) for plugin setup.
+
+<ConnectClients />
+
+To check the local setup, ask your agent to list its MCP servers (in Claude Code, run `/mcp`): the MCPJam server you added, such as **mcpjam-local**, appears with its tools.
+
+Or paste this prompt into a coding agent with access to your repo:
+
+```text Prompt
+Onboard onto MCPJam, use it to test the MCP server in this repo on a branch, and tell me how it did: https://www.mcpjam.com/prompt.md
+```

@@ -25,7 +25,13 @@ import { reportCaught } from "@/lib/error-reporting";
 import { HOSTED_MODE } from "@/lib/config";
 import { tryResolveProjectServer } from "@/lib/apis/web/context";
 import { fetchOAuthClientSecret } from "@/lib/apis/hosted-oauth-client-secret-api";
+import {
+  httpWarningsForResponse,
+  type HttpWarning,
+  type OAuthResponseObserver,
+} from "./http-url-toast";
 import { sanitizeStepError } from "./trace-redaction";
+import { errorPageTitle, looksLikeErrorPage } from "@/shared/error-page";
 
 /**
  * Re-exported so the debugger's existing callers (and its tests) keep importing
@@ -46,6 +52,7 @@ export interface InspectorOAuthStateMachineConfig {
   state: OAuthFlowState;
   getState?: () => OAuthFlowState;
   updateState: (updates: Partial<OAuthFlowState>) => void;
+  onHttpWarnings?: (warnings: HttpWarning[]) => void;
   serverUrl: string;
   serverName: string;
   customScopes?: string;
@@ -116,6 +123,23 @@ function serializeProxyBody(
 
 /** Cap on the reason text, so no failure body can become the error message. */
 const MAX_PROXY_ERROR_CHARS = 300;
+const MAX_PAGE_TITLE_CHARS = 80;
+
+/**
+ * An HTML page in place of the route's JSON: a network gateway's sign-in page
+ * (INSPECTOR-CLIENT-2W5) or a CDN's error page (2T9). Its markup is no reason,
+ * but its title says who answered. A title holding markup is left out. The
+ * page can come from the reader's network or from MCPJam's own edge, so the
+ * advice covers both.
+ */
+function describeHtmlPage(html: string): string {
+  const title = errorPageTitle(html)?.replace(/\s+/g, " ").trim();
+  const named =
+    title && !/[<>]/.test(title)
+      ? ` ("${title.slice(0, MAX_PAGE_TITLE_CHARS).trimEnd()}")`
+      : "";
+  return `Couldn't reach MCPJam's server because a web page${named} answered instead. Retry, or contact your network admin or MCPJam support if it keeps happening.`;
+}
 
 /**
  * The proxy route answers a failure with `{ error }` naming the guard that
@@ -123,9 +147,9 @@ const MAX_PROXY_ERROR_CHARS = 300;
  * redirect cap. Dropping it leaves the flow log (and Sentry) with a bare status
  * line that says nothing about which one fired.
  *
- * Only the proxy hop's own failures land here: whenever the server under test
- * answers at all, the route wraps that response in a 200, so this never sees a
- * body from it.
+ * The route never passes on a body from the server under test: whenever that
+ * server answers at all, the route wraps the response in a 200. So a body here
+ * is the route's own failure, or a page from a hop in front of the route.
  */
 async function readProxyError(response: Response): Promise<string | undefined> {
   const text = await response.text().catch(() => "");
@@ -140,7 +164,8 @@ async function readProxyError(response: Response): Promise<string | undefined> {
     const message = body?.message ?? body?.error;
     if (typeof message === "string" && message) reason = message;
   } catch {
-    // Not JSON — a reverse proxy or dev-server error page. Report its text.
+    // Not JSON. A plain-text reverse-proxy error is readable as it is.
+    if (looksLikeErrorPage(text.trim())) return describeHtmlPage(text);
   }
   return reason.slice(0, MAX_PROXY_ERROR_CHARS);
 }
@@ -166,6 +191,7 @@ function diagnosticUrl(value: string): string {
 
 export function createDebugRequestExecutor(
   onProxyFailure?: (failure: ProxyFailureContext | undefined) => void,
+  onResponse?: OAuthResponseObserver,
 ): OAuthRequestExecutor {
   return async (request) => {
     onProxyFailure?.(undefined);
@@ -214,6 +240,7 @@ export function createDebugRequestExecutor(
     }
 
     const data = await proxyResponse.json();
+    onResponse?.(request.url, data.finalUrl, data.status, data.body);
     return {
       status: data.status,
       statusText: data.statusText,
@@ -457,6 +484,7 @@ export function createInspectorOAuthStateMachine(
     preregisteredClientId,
     preregisteredClientSecret,
     hasClientSecret,
+    onHttpWarnings,
     ...machineConfig
   } = config;
   // Preserve the exact typed secret — trimming would silently change one
@@ -487,9 +515,17 @@ export function createInspectorOAuthStateMachine(
     // continue, and only because this surface asked for it by name.
     requiredMetadataEnforcement: "observe",
     redirectUrl: getDebugRedirectUrl(),
-    requestExecutor: createDebugRequestExecutor((failure) => {
-      proxyFailure = failure;
-    }),
+    requestExecutor: createDebugRequestExecutor(
+      (failure) => {
+        proxyFailure = failure;
+      },
+      (url, finalUrl, status, body) => {
+        const step = (config.getState?.() ?? config.state).currentStep;
+        onHttpWarnings?.(
+          httpWarningsForResponse(step, url, finalUrl, status, body),
+        );
+      },
+    ),
     // The debugger is a local-dev inspection surface: when the server under
     // test is itself loopback (e.g. a `127.0.0.1` dev MCP server), its metadata
     // fetches must be permitted. Mirror the Connect flow — allow loopback only

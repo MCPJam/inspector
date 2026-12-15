@@ -6,12 +6,17 @@ import {
   type UIMessageChunk,
 } from "ai";
 import type { ModelMessage, ProviderOptions } from "@ai-sdk/provider-utils";
-import { describeError, describeAsSlug } from "@mcpjam/sdk";
+import {
+  CONTEXT_LENGTH_EXCEEDED_MESSAGE,
+  describeError,
+  describeAsSlug,
+} from "@mcpjam/sdk";
 import type {
   ProgressiveToolPlan,
   ToolDiscoveryState,
 } from "@mcpjam/sdk";
 import { isAbortError } from "@/shared/abort-errors";
+import type { EventAtTurn } from "@/shared/event-at-turn";
 import type { PersistChatOutcome } from "../../utils/chat-ingestion.js";
 import { writePersistReceipt } from "../../utils/chat-ingestion.js";
 import {
@@ -19,6 +24,7 @@ import {
   isProviderOverloadError,
 } from "../../utils/provider-error-normalization.js";
 import {
+  createDirectChatTurnTrace,
   runDirectChatTurn,
   withMcpToolOriginChunkMetadata,
   type RunDirectChatTurnHandle,
@@ -39,8 +45,15 @@ import {
   type SettleSuspendedToolCall,
 } from "../../utils/direct-chat-scope-step-up.js";
 import type { MrtrEngineResume } from "../../utils/mrtr-hosted-chat.js";
+import { savedTurnLabels, type OnPartialTurn } from "./partial-turn-save.js";
+import { directPartialTurn } from "./direct-partial-turn.js";
+import {
+  directResumedCallSink,
+  linkRepeatToResult,
+  traceResumedCall,
+} from "../../utils/resumed-call-span.js";
 
-function formatStreamError(error: unknown, provider?: string): string {
+export function formatStreamError(error: unknown, provider?: string): string {
   if (!(error instanceof Error)) {
     return String(error);
   }
@@ -60,6 +73,20 @@ function formatStreamError(error: unknown, provider?: string): string {
     "responseBody" in error && typeof error.responseBody === "string"
       ? error.responseBody
       : undefined;
+
+  // A chat too long for the model, answered like the backend answers it.
+  // Before the overload check, which matches "overloaded" anywhere in the
+  // body: OpenRouter bodies list other providers' failed attempts.
+  if (normalized.slug === "provider/context_length_exceeded") {
+    return JSON.stringify({
+      code: "context_length_exceeded",
+      message: CONTEXT_LENGTH_EXCEEDED_MESSAGE,
+      statusCode,
+      isRetryable: false,
+      details: responseBody ?? error.message,
+      normalized,
+    });
+  }
   if (
     isProviderOverloadError({
       message: error.message,
@@ -145,6 +172,7 @@ export function streamDirectChatWithLiveTrace(options: {
   onEngineError?: RunDirectChatTurnOptions["onEngineError"];
   transformStepMessages?: RunDirectChatTurnOptions["transformStepMessages"];
   priceStepCall?: RunDirectChatTurnOptions["priceStepCall"];
+  toolTraceContext?: RunDirectChatTurnOptions["toolTraceContext"];
   onPersistError?: RunDirectChatTurnOptions["onPersistError"];
   onStreamComplete?: () => void | Promise<void>;
   formatError?: (error: unknown) => string;
@@ -161,11 +189,18 @@ export function streamDirectChatWithLiveTrace(options: {
   ) => Promise<void | PersistChatOutcome> | void | PersistChatOutcome;
   /** Session this stream persists to; required to attribute a persist receipt. */
   chatSessionId?: string;
+  /**
+   * Chat screen only: saves a stopped or failed turn's trace alone, and
+   * labels a turn saved with its conversation.
+   */
+  onPartialTurn?: OnPartialTurn;
   scopeStepUpResume?: MrtrEngineResume;
   /** History settlement for calls a sign-in suspended. */
   settleSuspendedHistoryToolCall?: SettleSuspendedToolCall;
   shouldPauseAfterStep?: () => boolean;
   suspendedToolCallIds?: () => ReadonlySet<string>;
+  /** The MCP event that started this turn, echoed on `turn_start`. */
+  eventAtTurn?: EventAtTurn;
 }): Response {
   const {
     provider,
@@ -183,6 +218,8 @@ export function streamDirectChatWithLiveTrace(options: {
     settleSuspendedHistoryToolCall,
     shouldPauseAfterStep,
     suspendedToolCallIds,
+    eventAtTurn,
+    onPartialTurn,
     ...turnOptions
   } = options;
   // `runDirectChatTurn` awaits `onPersist` but discards its return value, so
@@ -191,6 +228,9 @@ export function streamDirectChatWithLiveTrace(options: {
   // caller that will never emit a receipt.
   let persistReceipt:
     { outcome: PersistChatOutcome; turnId: string } | undefined;
+  // Set by the drain loop, which reads `finish` before `streamText` runs
+  // `onPersist` (pinned by direct-stream.partial-turn.test.ts).
+  let emptyStepFailed = false;
   // Declared before `createUIMessageStream` so the top-level `onError`
   // (which can fire before `execute` runs) can read it; assigned inside
   // `execute` once the helper is configured.
@@ -240,16 +280,40 @@ export function streamDirectChatWithLiveTrace(options: {
       // so the bridge must already hold the writer or the part is warn-dropped
       // and the task handle never reaches the browser tracker.
       onStreamWriterReady?.({ write: (chunk) => writer.write(chunk) });
+      const traceEvents = buildDirectChatTraceCallbacks(writer, eventAtTurn);
+      // Built before a resume, so the call it repeats after a sign-in lands
+      // in this turn's trace and sends a `traceparent` naming its span.
+      const trace = scopeStepUpResume
+        ? createDirectChatTurnTrace({ ...turnOptions, traceEvents })
+        : undefined;
       const shouldRunModel = await resumeScopeStepUpBeforeDirectTurn({
         writer,
         messageHistory: turnOptions.messageHistory,
-        resume: scopeStepUpResume,
+        resume:
+          scopeStepUpResume && trace
+            ? traceResumedCall(
+                scopeStepUpResume,
+                directResumedCallSink({
+                  trace,
+                  tools: turnOptions.tools,
+                  history: turnOptions.messageHistory,
+                  toolCallId: scopeStepUpResume.toolCallId,
+                }),
+              )
+            : scopeStepUpResume,
         settleSuspendedToolCall: settleSuspendedHistoryToolCall,
       });
       if (!shouldRunModel) return;
-      const traceEvents = buildDirectChatTraceCallbacks(writer);
+      if (trace && scopeStepUpResume) {
+        linkRepeatToResult(
+          trace.traceContext.recordedSpans,
+          turnOptions.messageHistory,
+          scopeStepUpResume.toolCallId,
+        );
+      }
       handle = runDirectChatTurn({
         ...turnOptions,
+        ...(trace ? { trace } : {}),
         // Logical provider for span metadata (OTel gen_ai.provider.name).
         // Pulled out of `turnOptions` above for error formatting; thread it
         // back in so llm/step spans carry it.
@@ -257,7 +321,26 @@ export function streamDirectChatWithLiveTrace(options: {
         abortSignal,
         onPersist: onPersist
           ? async (event) => {
-              const outcome = await onPersist(event);
+              // After a later step failed, the AI SDK still finishes the
+              // turn, and a personal key saves it with its conversation; so
+              // does an empty last step, which the screen shows as an error.
+              // Both are `failed`, as on the hosted engine.
+              const outcome = await onPersist(
+                onPartialTurn && handle
+                  ? {
+                      ...event,
+                      turnTrace: {
+                        ...event.turnTrace,
+                        ...savedTurnLabels(
+                          event.turnTrace.spans,
+                          handle.lastStreamError() !== undefined ||
+                            emptyStepFailed,
+                          handle.failure(),
+                        ),
+                      },
+                    }
+                  : event,
+              );
               if (outcome) {
                 persistReceipt = { outcome, turnId: event.turnTrace.turnId };
               }
@@ -283,6 +366,7 @@ export function streamDirectChatWithLiveTrace(options: {
 
       // `streamText` finishes an empty last step as if it were a reply, which
       // left a blank bubble and no record. Same verdict as the hosted engine.
+      let threw = false;
       const emptyTurn = createEmptyTurnWatcher({
         settledToolBeforeStream: hasSettledToolCallThisPrompt(
           turnOptions.messageHistory,
@@ -325,6 +409,7 @@ export function streamDirectChatWithLiveTrace(options: {
             // The error REPLACES the finish chunk, as on the hosted engine,
             // and is written before the report so a reporter throw cannot
             // swallow it.
+            emptyStepFailed = true;
             emitError(writer, emptyTurnMessage);
             report(new Error(emptyTurnMessage), "empty-step");
             continue;
@@ -341,9 +426,27 @@ export function streamDirectChatWithLiveTrace(options: {
         if (handle.isAborted() || isAbortError(error)) {
           return;
         }
+        threw = true;
         throw error;
       } finally {
         handle.cleanup();
+        // Here, not in the stream's `onFinish`, which fires when the browser
+        // disconnects, before tool calls settle. A turn whose conversation
+        // was saved has a receipt and is not saved again.
+        const failed = threw || handle.lastStreamError() !== undefined;
+        if (
+          onPartialTurn &&
+          !persistReceipt &&
+          (handle.isAborted() || failed)
+        ) {
+          await savePartialTurn(onPartialTurn, () =>
+            directPartialTurn(handle!, {
+              tools: turnOptions.tools,
+              provider,
+              signalFired: abortSignal?.aborted === true,
+            }),
+          );
+        }
       }
 
       // The persist has settled by here: it runs inside `streamText`'s
@@ -359,4 +462,19 @@ export function streamDirectChatWithLiveTrace(options: {
   });
 
   return createUIMessageStreamResponse({ stream });
+}
+
+/** Never throws: it runs in the turn's `finally`, beside the error it ends with. */
+async function savePartialTurn(
+  onPartialTurn: OnPartialTurn,
+  build: () => ReturnType<typeof directPartialTurn>,
+): Promise<void> {
+  try {
+    const trace = build();
+    if (trace) await onPartialTurn(trace);
+  } catch (error) {
+    logger.warn("[mcp/chat-v2] partial turn not saved", {
+      errorName: error instanceof Error ? error.name : typeof error,
+    });
+  }
 }

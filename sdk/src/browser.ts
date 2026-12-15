@@ -111,6 +111,7 @@ export * from "./directory-readiness/test-plan/index.js";
 /** The handoff summary and export pack builders: pure, over the same flows. */
 export * from "./directory-readiness/handoff.js";
 export * from "./directory-readiness/handoff-markdown.js";
+export * from "./directory-readiness/publishing-pack/index.js";
 
 export {
   CLAUDE_OBSERVATION_IDS,
@@ -429,6 +430,7 @@ export {
   RETRYABLE_NODE_ERROR_CODES,
   summarizeBearerChallenge,
   bodyKindFromContentType,
+  contextLengthCounts,
 } from "./error-describer/index.js";
 export type {
   BearerChallengeSummary,
@@ -522,6 +524,8 @@ export {
   evaluateResourceIndicator,
   resolveResourceIndicatorValue,
 } from "./oauth/resource-policy.js";
+export { RESOURCE_HTTP_SCHEME_LOG_ID } from "./oauth/state-machines/shared/logging.js";
+export { authorizationServerEndpoints } from "./oauth-conformance/checks/oauth-as-endpoints-https.js";
 export type {
   ResourceIndicatorDecision,
   ResourceIndicatorSource,
@@ -584,6 +588,7 @@ export {
   OAuthRedactedCredentialError,
 } from "./oauth/state-machines/factory.js";
 export type {
+  ProbeDiscoverInfo,
   ProbeHttpAttempt,
   ProbeInitializeInfo,
   ProbeMcpServerConfig,
@@ -702,6 +707,11 @@ export {
   type ToolSecuritySchemeSource,
   type UnauthorizedChallengeTrigger,
 } from "./mcp-client-manager/auth-challenge.js";
+export type { McpCallSpanFields } from "./mcp-client-manager/mcp-call-fields.js";
+export type {
+  McpCallFacts,
+  McpCallTarget,
+} from "./mcp-client-manager/mcp-call-target.js";
 // The unauthenticated probe's acceptance gate. Exported so the debugger UI
 // decides "is this exchange an expected challenge?" from the same rule the flow
 // advances on, rather than re-testing `status === 401` and painting an accepted
@@ -888,12 +898,15 @@ export type {
 // narrow the protocol list to the era a pinned version actually exercises.
 export {
   CHECK_ERAS,
+  CHECK_FIRST_PROTOCOL_VERSION,
+  checkRunsOnVersion,
   MCP_CHECK_CATEGORIES,
   MCP_CHECK_IDS,
   MCP_LOG_LEVELS,
   MCP_READINESS_IDS,
   PROTOCOL_VERSION_ERAS,
   READINESS_ERAS,
+  RETIRED_MCP_READINESS_IDS,
 } from "./mcp-conformance/types.js";
 export type {
   MCPCheckEra,
@@ -918,6 +931,7 @@ export {
 export type {
   MCPOAuthReadinessId,
   OAuthConformanceCheckId,
+  OAuthInsufficientScopeProbe,
 } from "./oauth-conformance/types.js";
 
 // The shared verdict vocabulary and the score built on it. Both are pure data
@@ -1090,6 +1104,7 @@ export {
   scanXMcpHeaderDeclarations,
   stripXMcpHeaderAnnotations,
 } from "./mcp-client-manager/mcp-header-mirror.js";
+export { absentParamHeaderDeclarations } from "./conformance-absent-param-header.js";
 export type {
   DecodedMcpHeaderValue,
   McpHeaderAssessment,
@@ -1301,14 +1316,11 @@ export type {
 export {
   MCPJAM_EVENTS_EXTENSION_ID,
   EVENT_DELIVERY_MODES,
-  HOST_STYLE_EVENT_DELIVERY_MODES,
   RUNTIME_EVENT_DELIVERY_MODES,
   isEventDeliveryMode,
   readEventsHostSetting,
-  hostStyleEventDeliveryModes,
   resolveHostEventDeliveryModes,
   setEventsHostSetting,
-  clearEventsHostSetting,
   subscribableModes,
   describeModeRefusal,
   describeNoSubscribableMode,
@@ -1321,6 +1333,16 @@ export type {
   EventModeRefusal,
   SubscribableModes,
 } from "./host-config/events-support.js";
+
+// Which Events error an `events/*` JSON-RPC error is (draft and Beta codes),
+// so the Events tab names a termination the same way the runtime does.
+// Browser-safe: pure predicates over the error object.
+export * from "./events/receiver.js";
+export { classifyEventsRpcError } from "./mcp-client-manager/events-ext-guards.js";
+export type {
+  ClassifiedEventsError,
+  EventsErrorKind,
+} from "./mcp-client-manager/events-ext-guards.js";
 
 // Skills over MCP (SEP-2640) — the browser-safe halves only. The dispatch
 // gate is pure predicates over capability objects, and the integrity helpers
@@ -1376,7 +1398,10 @@ export { aiRequestHeaders } from "./ai-request-headers.js";
 /** Use the same validation before rendering embedded Task or MRTR input. */
 export { validateEmbeddedClientRequest } from "./mcp-client-manager/task-input-driver.js";
 export {
+  REMOVED_MCP_TASKS_CHECK_CATEGORIES,
+  REMOVED_MCP_TASKS_CHECK_IDS,
   RENAMED_MCP_TASKS_CHECK_IDS,
+  taskCheckUsesInput,
   MCP_TASKS_TOOL_CHECK_IDS,
   isTasksToolCheck,
 } from "./tasks-conformance/types.js";

@@ -1,3 +1,4 @@
+import { admissionReasons } from "./admission-reasons.js";
 import { sha256Hex } from "@mcpjam/sdk/contract";
 import { INTERNAL_TO_V1_CODE, V1_ERROR_CODES } from "@mcpjam/sdk/public-api";
 import catalog from "./telemetry-catalog.generated.json";
@@ -21,11 +22,14 @@ const ERROR_CLASSES = [
   ...catalog.errors,
 ];
 const ENUMS: Record<string, readonly string[]> = {
+  admissionReason: admissionReasons,
   environment: ["prod", "staging", "preview", "dev", "local", "test"],
   authType: ["signedIn", "guest", "system", "unknown"],
   origin: ["mcpjam", "user_server", "user_config", "ambiguous"],
   method: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
   level: ["debug", "info", "warn", "error"],
+  // The error describer's catalog keys, the slug behind an `origin`.
+  slug: catalog.slugs,
 };
 
 /**
@@ -251,4 +255,20 @@ function copySafeLogContext(row: Fields, context: Fields, payload: Fields) {
     /^(?:\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?|[0-9a-f]{7,40})$/.test(release)
   )
     row.release = release;
+  // `environment` is whatever ENVIRONMENT the deploy carries, and a preview
+  // copied from staging carries `staging`. The Railway environment name and
+  // public host tell a preview's rows apart from staging's.
+  const name = context.deploymentName;
+  if (
+    typeof name === "string" &&
+    /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name)
+  )
+    row.deploymentName = name;
+  const host = context.deploymentHost;
+  if (
+    typeof host === "string" &&
+    host.length <= 253 &&
+    /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host)
+  )
+    row.deploymentHost = host;
 }

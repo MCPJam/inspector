@@ -9,11 +9,15 @@
  * catalog's so the card renders amber like every other quota failure.
  */
 import {
+  accountLimitCode,
+  BUSY_RESERVATION_MESSAGE,
   humanizeSwarmAttemptError,
   isAccountLimit,
+  isBusyReservationRefusal,
   isDeclinedCardRefusal,
   isHeldCreditsRefusal,
 } from "@/shared/swarm-attempt-error";
+import { NATIVE_HARNESS_TRIAL_EXHAUSTED_CODE } from "@/shared/native-harness-trial";
 import {
   AUTO_TOPUP_DECLINED_MESSAGE,
   AUTO_TOPUP_DECLINED_TITLE,
@@ -27,10 +31,16 @@ import {
 import { classifyModelIdProvider } from "@/shared/model-provider";
 import { isXaaConnectFailureReason } from "@/shared/xaa-connect-failure";
 import {
+  SPONSORSHIP_REJECTED_MESSAGE,
+  SPONSORSHIP_UNCONFIRMED_MESSAGE,
+  SWARM_SPONSORSHIP_REJECTED_CODE,
+} from "@/shared/swarm-sponsorship";
+import {
   describeProviderNotAllowlisted,
   isProviderNotAllowlistedCode,
 } from "@/lib/provider-not-allowlisted";
 import { getProviderDisplayName } from "@/lib/provider-registry";
+import { isContextLengthExceededCode } from "@/lib/context-length-exceeded";
 import {
   describeOrgKeysRefusal,
   isRetryableOrgKeysRefusal,
@@ -41,6 +51,8 @@ import {
 
 /** Used whenever the model id does not name a provider outright. */
 const GENERIC_PROVIDER_LABEL = "Your provider";
+const APP_VIEW_REPLACED =
+  /^(?:page\.evaluate:\s*)?(?:Error:\s*)?View replaced; list view tools again\b/i;
 
 /**
  * Display name of the provider behind a model id, or {@link
@@ -166,7 +178,7 @@ export function describeDeclinedCard(message: string): NormalizedError {
  * incidentally.
  */
 function describeOrgKeysSwarmRefusal(
-  rawMessage: string | null | undefined,
+  rawMessage: string,
   errorCode: string | null | undefined,
   info: ReturnType<typeof humanizeSwarmAttemptError>,
 ): NormalizedError | undefined {
@@ -191,12 +203,12 @@ function describeOrgKeysSwarmRefusal(
         ? "Run the session again in a moment."
         : orgKeysRefusalNextStep(described.remediation),
     ],
-    rawMessage: rawMessage ?? info.message,
+    rawMessage,
     rawCode: orgKeysCode,
   };
 }
 
-/** Use the producer's humanized meaning, while retaining raw diagnostics. */
+/** Render catalog or runner-authored copy and retain redacted diagnostics. */
 export function describeSwarmAttemptFailure(
   rawMessage: string | null | undefined,
   errorCode: string | null | undefined,
@@ -204,21 +216,35 @@ export function describeSwarmAttemptFailure(
 ): NormalizedError {
   const info = humanizeSwarmAttemptError(rawMessage, errorCode);
   const code = errorCode ?? info.code;
+  const fallback = describeAsSlug(
+    "swarm/attempt_failed",
+    rawMessage ?? undefined,
+  );
+  const diagnostics = { rawMessage: fallback.rawMessage, rawCode: code };
+  if (code === SWARM_SPONSORSHIP_REJECTED_CODE) {
+    return {
+      ...fallback,
+      oneLine:
+        info.message === SPONSORSHIP_REJECTED_MESSAGE
+          ? SPONSORSHIP_REJECTED_MESSAGE
+          : SPONSORSHIP_UNCONFIRMED_MESSAGE,
+      likelyCauses: [],
+      nextSteps: [],
+      ...diagnostics,
+    };
+  }
   // Setup stopped the target before any conversation. The stored sentence
   // already names what stopped it and what to do, so the card adds no list.
   if (errorCode === "prerequisites_unavailable") {
     return {
-      ...describeAsSlug("internal/unknown"),
-      slug: "swarm/attempt_failed",
-      // The page root, not the unknown-error section this case is not.
+      ...fallback,
       docsAnchor: "/troubleshooting/error-codes",
       title: "Setup stopped this target",
       oneLine: info.message,
       likelyCauses: [],
       nextSteps: [],
       severity: "warning",
-      rawMessage: rawMessage ?? info.message,
-      rawCode: errorCode,
+      ...diagnostics,
     };
   }
   // The organization's AI key policy (or its own provider) refused the
@@ -226,7 +252,7 @@ export function describeSwarmAttemptFailure(
   // provider credential failure or an MCPJam limit, and offer a top-up for
   // what is configuration.
   const orgKeysRefusal = describeOrgKeysSwarmRefusal(
-    rawMessage,
+    diagnostics.rawMessage,
     errorCode,
     info,
   );
@@ -240,8 +266,7 @@ export function describeSwarmAttemptFailure(
   ) {
     return {
       ...describeProviderNotAllowlisted(info.message),
-      rawMessage: rawMessage ?? info.message,
-      rawCode: code,
+      ...diagnostics,
     };
   }
   // A declined card outranks a hold: the held credits will not come back
@@ -249,8 +274,7 @@ export function describeSwarmAttemptFailure(
   if (isDeclinedCardRefusal(info.refusalReason, info.message)) {
     return {
       ...describeDeclinedCard(info.message),
-      rawMessage: rawMessage ?? info.message,
-      rawCode: code,
+      ...diagnostics,
     };
   }
   // A hold is a wait, not an empty balance, and the limit branch below would
@@ -258,8 +282,20 @@ export function describeSwarmAttemptFailure(
   if (isHeldCreditsRefusal(code, info.refusalReason, info.message)) {
     return {
       ...describeHeldCredits(info.message),
-      rawMessage: rawMessage ?? info.message,
-      rawCode: code,
+      ...diagnostics,
+    };
+  }
+  const limitCode = accountLimitCode(info.message, code);
+  if (
+    limitCode === "spend_budget_reached" ||
+    code?.toLowerCase() === "organization_spend_budget_reached"
+  ) {
+    return { ...describeAsSlug("swarm/spend_budget_reached"), ...diagnostics };
+  }
+  if (limitCode === NATIVE_HARNESS_TRIAL_EXHAUSTED_CODE) {
+    return {
+      ...describeAsSlug("swarm/native_harness_trial_exhausted"),
+      ...diagnostics,
     };
   }
   const limitSlug = mcpjamLimitSlugForMessage(info.message);
@@ -273,8 +309,25 @@ export function describeSwarmAttemptFailure(
     return {
       ...describeAsSlug(limitSlug ?? "provider/mcpjam_limit"),
       oneLine: info.message,
-      rawMessage: rawMessage ?? info.message,
-      rawCode: code,
+      ...diagnostics,
+    };
+  }
+  if (info.code === "unfinished_turn") {
+    return {
+      ...fallback,
+      title: "Unfinished turn",
+      oneLine:
+        "The session stopped with an unfinished turn. This view cannot resume it. Select Show details to read the error.",
+      likelyCauses: [],
+      nextSteps: [],
+      ...diagnostics,
+    };
+  }
+  // Older attempt rows only have the browser's message and a generic code.
+  if (APP_VIEW_REPLACED.test(info.message)) {
+    return {
+      ...describeAsSlug("swarm/app_view_replaced"),
+      ...diagnostics,
     };
   }
   // A server sign-in (XAA) the authorization server throttled says "(HTTP
@@ -283,40 +336,50 @@ export function describeSwarmAttemptFailure(
   // sign-in's own instead and keeps its own sentence.
   const xaaSignInFailure = isXaaConnectFailureReason(code);
   const described = describeError(info.message);
-  const base =
-    xaaSignInFailure && described.slug === "provider/quota"
-      ? {
-          ...describeAsSlug("internal/unknown"),
-          likelyCauses: [
-            "The server's authorization server refused or throttled MCPJam's sign-in.",
-          ],
-          nextSteps: [
-            "Check the server's auth settings.",
-            "Wait a few minutes, then run the swarm again.",
-          ],
-          severity: "warning" as const,
-        }
-      : described;
+  // A chat too long for the model can be identified by its code or message.
   if (
-    base.slug === "provider/quota" &&
-    !isAccountLimit(info.message, errorCode ?? info.code)
+    isContextLengthExceededCode(code) ||
+    described.slug === "provider/context_length_exceeded"
   ) {
     return {
-      ...describeProviderRateLimit(providerLabel),
-      rawMessage: rawMessage ?? info.message,
-      rawCode: errorCode ?? info.code,
+      ...describeAsSlug("provider/context_length_exceeded"),
+      ...diagnostics,
     };
   }
+  let presentation = described.slug === "internal/unknown" ? fallback : described;
+  if (described.slug === "provider/quota") {
+    if (xaaSignInFailure) {
+      presentation = {
+        ...fallback,
+        likelyCauses: [
+          "The server's authorization server refused or throttled MCPJam's sign-in.",
+        ],
+        nextSteps: [
+          "Check the server's auth settings.",
+          "Wait a few minutes, then run the swarm again.",
+        ],
+        severity: "warning",
+      };
+    } else if (!isAccountLimit(info.message, code)) {
+      return { ...describeProviderRateLimit(providerLabel), ...diagnostics };
+    }
+  }
+  const hasSpecificMessage = xaaSignInFailure || info.hasUserFacingMessage;
+  // A busy sentence found inside a longer text can carry a stack after it,
+  // which belongs in Details, so the one-liner is the sentence alone.
+  const oneLine = hasSpecificMessage
+    ? described.rawMessage
+    : isBusyReservationRefusal(code, info.message)
+      ? BUSY_RESERVATION_MESSAGE
+      : presentation.oneLine;
   return {
-    ...base,
-    slug: "swarm/attempt_failed",
-    title: info.rerunnable ? "Session needs another run" : "Session failed",
-    oneLine: info.message,
-    severity: info.rerunnable ? "info" : base.severity,
+    ...presentation,
+    title: info.rerunnable ? "Session needs another run" : presentation.title,
+    oneLine,
+    severity: info.rerunnable ? "info" : presentation.severity,
     nextSteps: info.rerunnable
       ? ["Run the session again to continue."]
-      : base.nextSteps,
-    rawMessage: rawMessage ?? info.message,
-    rawCode: errorCode ?? info.code,
+      : presentation.nextSteps,
+    ...diagnostics,
   };
 }

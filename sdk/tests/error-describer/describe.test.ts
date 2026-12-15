@@ -17,7 +17,10 @@ import {
 } from "../../src/error-describer/index.js";
 import { MCPAuthError, MCPError } from "../../src/mcp-client-manager/errors.js";
 import { PlatformApiError } from "../../src/platform/errors.js";
-import { ProtocolVersionPinUnsupported } from "../../src/mcp-client-manager/managed-mcp-client.js";
+import {
+  ModernProtocolVersionRefused,
+  ProtocolVersionPinUnsupported,
+} from "../../src/mcp-client-manager/managed-mcp-client.js";
 
 function makeError(message: string, extras: Record<string, unknown> = {}) {
   const err = new Error(message) as Error & Record<string, unknown>;
@@ -412,6 +415,17 @@ const CASES: Case[] = [
     name: "ProtocolVersionPinUnsupported sentinel",
     build: () => new ProtocolVersionPinUnsupported("srv-1", "2026-07-28"),
     expectSlug: "sdk/protocol_version_pin_unsupported",
+  },
+  {
+    // The real error again, for the same reason. The -32022 it wraps sits on
+    // `cause`, which the numeric rule never reads: without its own rule the
+    // server's refusal is filed as `internal/unknown`.
+    name: "ModernProtocolVersionRefused sentinel",
+    build: () =>
+      new ModernProtocolVersionRefused("srv-1", {
+        supportedVersions: ["2099-01-01"],
+      }),
+    expectSlug: "jsonrpc/unsupported_protocol_version",
   },
   // Provider
   {
@@ -930,6 +944,20 @@ describe("MCPJam containment refusals", () => {
     expect(describeError({ code, message: "Forbidden" }).slug).toBe(slug);
     expect(describeError({ data: { code }, message: "Forbidden" }).slug).toBe(slug);
   });
+});
+
+it("reads a policy_no_zdr_endpoint code as the model choice, not an unknown error", () => {
+  const message =
+    "openai/gpt-5 has no endpoint that satisfies the required zero-retention / no-training policy.";
+  for (const error of [
+    { code: "policy_no_zdr_endpoint", message },
+    { data: { code: "policy_no_zdr_endpoint" }, message },
+  ]) {
+    expect(describeError(error)).toMatchObject({
+      slug: "provider/no_zdr_endpoint",
+      origin: "user_config",
+    });
+  }
 });
 
 it.each([

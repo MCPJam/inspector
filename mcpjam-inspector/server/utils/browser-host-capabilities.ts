@@ -6,6 +6,17 @@ import {
 import { z } from "zod";
 import { logger } from "./logger";
 
+// SEP-1865 represents supported capabilities as empty objects.
+export const DEFAULT_BROWSER_HOST_CAPABILITIES = {
+  message: {},
+  openLinks: {},
+  serverTools: {},
+  serverResources: {},
+  logging: {},
+  updateModelContext: {},
+  downloadFile: {},
+} as const;
+
 /** The part of a profile this resolver reads; other keys pass through. */
 export const browserMcpProfileSchema = z
   .object({

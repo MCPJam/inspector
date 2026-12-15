@@ -304,6 +304,10 @@ describe("STEP_COPY", () => {
         title: "Call tool",
         subtitle: "MCPJam calls the tool directly. No model.",
       },
+      agent: {
+        title: "Agent step",
+        subtitle: "An agent plays the user here, following your instruction.",
+      },
     });
   });
 });

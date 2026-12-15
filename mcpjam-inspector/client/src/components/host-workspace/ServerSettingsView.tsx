@@ -1,4 +1,5 @@
-import type { ExtensionLaunchProfile, ExtensionLaunchObservation } from "@/lib/extension-launch-health";
+import { watchReplacements } from "./app-replacement";
+import type { ExtensionLaunchProfile } from "@/lib/extension-launch-health";
 import { useExtensionLaunchHealth } from "@/lib/use-extension-launch-health";
 import { useEffect, useLayoutEffect, useState, useRef } from "react";
 import { Button } from "@mcpjam/design-system/button";
@@ -23,19 +24,19 @@ export function ServerSettingsView({
   scope,
   serverId,
   serverName,
+  reopenKey,
   approve,
   host,
   launchProfile = "chatgpt",
-  launchObservation,
   onAppActiveChange,
 }: {
   scope: ThreadAppScope;
   serverId: string;
   serverName: string;
+  reopenKey?: string;
   approve: ApproveAppTool;
   host?: WidgetHost;
   launchProfile?: ExtensionLaunchProfile;
-  launchObservation?: ExtensionLaunchObservation;
   onAppActiveChange?: (active: boolean) => void;
 }) {
   const launchOwner = JSON.stringify([
@@ -45,9 +46,7 @@ export function ServerSettingsView({
     serverId,
   ]);
   const launchHealth = useExtensionLaunchHealth(launchOwner);
-  const launch =
-    launchObservation ??
-    launchHealth.begin("settings", "settings", launchProfile);
+  const launch = launchHealth.begin("settings", "settings", launchProfile);
   const approveRef = useRef(approve);
   approveRef.current = approve;
   const [app, setApp] = useState<{
@@ -77,6 +76,43 @@ export function ServerSettingsView({
   const reportFailureRef = useRef(reportFailure);
   reportFailureRef.current = reportFailure;
   const [attempt, setAttempt] = useState(0);
+  // A hidden panel retains its draft. Check the control on selection before
+  // replacing the editor, so a matching setup never loses pending edits.
+  const lastOpen = useRef(reopenKey);
+  useEffect(() => {
+    if (!session) return;
+    const changed = lastOpen.current !== reopenKey;
+    lastOpen.current = reopenKey;
+    if (!reopenKey) return;
+    const check = new AbortController();
+    const revalidate = async () => {
+      try {
+        const current = await session.isCurrent(check.signal);
+        if (!current && !check.signal.aborted) setAttempt((n) => n + 1);
+      } catch (cause) {
+        if (!check.signal.aborted)
+          reportFailureRef.current(pluginSettingsErrorCode(cause), "reopen");
+      }
+    };
+    let pending = changed;
+    const resume = () => {
+      if (!pending || document.hidden) return;
+      pending = false;
+      void revalidate();
+    };
+    resume();
+    const stop = watchReplacements((id) => {
+      if (id !== session.instanceId) return;
+      pending = true;
+      resume();
+    });
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      check.abort();
+      stop?.();
+      document.removeEventListener("visibilitychange", resume);
+    };
+  }, [session, reopenKey]);
   const [pending, setPending] = useState<string>();
   const [result, setResult] = useState<{
     tool: string;
@@ -92,8 +128,11 @@ export function ServerSettingsView({
     setError(false);
     setResult(undefined);
     setPending(undefined);
-    void createServerSettingsApi(scope, serverId, (...args) =>
-      approveRef.current(...args),
+    void createServerSettingsApi(
+      scope,
+      serverId,
+      (...args) => approveRef.current(...args),
+      launchProfile,
     )
       .open(abort.signal)
       .then((value) => {
@@ -103,6 +142,7 @@ export function ServerSettingsView({
           return;
         }
         setSession(value);
+        launch.ready();
       })
       .catch((cause) => {
         if (abort.signal.aborted) return;
@@ -128,9 +168,6 @@ export function ServerSettingsView({
     serverId,
     attempt,
   ]);
-  useEffect(() => {
-    if (session) launch.ready();
-  }, [session, launch]);
   return (
     <section
       data-plugin-private="settings"

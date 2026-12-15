@@ -72,7 +72,20 @@ export const HARNESS_REASONING_EFFORTS: Readonly<
   cursor: [],
   // Empty until an OpenCode reasoning-variant mapping is verified live.
   opencode: [],
+  // claude.ai's effort menu: Low, Medium, High, Extra (xhigh) and Max. The
+  // turn sets it in the chat and stops before sending when the menu doesn't
+  // offer it for the chat's model.
+  "claude-web": ["low", "medium", "high", "xhigh", "max"],
+  // The vendor's app picks the effort on the signed-in account.
+  "chatgpt-web": [],
 };
+
+/**
+ * Harnesses whose own site sets the effort per chat. Their models are the
+ * site's (`claude-web/opus-5.5`), which no provider table lists, so the
+ * harness table alone says what to offer; the site's menu is the check.
+ */
+const SITE_EFFORT_HARNESSES: ReadonlySet<Harness> = new Set(["claude-web"]);
 
 /**
  * The level a provider applies when the request sends NO effort, per model
@@ -301,6 +314,9 @@ export function harnessReasoningEfforts(
 export function supportedReasoningEfforts(
   input: SupportedReasoningEffortsInput
 ): ModelReasoningEffort[] {
+  if (input.harness !== undefined && SITE_EFFORT_HARNESSES.has(input.harness)) {
+    return orderedEfforts(HARNESS_REASONING_EFFORTS[input.harness] ?? []);
+  }
   if (input.harness !== undefined) {
     // The adapter's table says what the RUNTIME can apply; the model's own
     // levels say what the MODEL accepts (`xhigh` on `gpt-5-nano` passes the

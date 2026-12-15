@@ -137,7 +137,14 @@ function rawResult(): ConformanceResult {
 const awaiting = { ok: true, rendezvous: { status: "awaiting_code" } };
 const submitted = {
   ok: true,
-  rendezvous: { status: "code_submitted", code: "auth-code", state: "st-1" },
+  rendezvous: {
+    status: "code_submitted",
+    code: "auth-code",
+    state: "st-1",
+    iss: "https://auth.example",
+    codeParameterCount: 2,
+    stateParameterCount: 3,
+  },
 };
 
 let randomSpy: ReturnType<typeof vi.spyOn>;
@@ -200,6 +207,9 @@ describe("running replica: waiting for the code", () => {
     expect(session.controller.deliverCode).toHaveBeenCalledWith({
       code: "auth-code",
       state: "st-1",
+      iss: "https://auth.example",
+      codeParameterCount: 2,
+      stateParameterCount: 3,
     });
     expect(http.paths()).toEqual([
       "/conformance-oauth/poll",
@@ -333,6 +343,7 @@ describe("any replica: the browser's calls", () => {
       await submitRendezvousCode("Bearer user-jwt", {
         sessionId: "oauth-conf-1",
         code: "auth-code",
+        iss: "https://auth.example",
       }),
     ).toBe("accepted");
     expect(setAuth).toHaveBeenCalledWith("user-jwt");
@@ -342,6 +353,7 @@ describe("any replica: the browser's calls", () => {
     expect(mutation).toHaveBeenCalledWith(expect.anything(), {
       sessionId: "oauth-conf-1",
       code: "auth-code",
+      iss: "https://auth.example",
     });
 
     mutation.mockResolvedValueOnce({ ok: false, reason: "not_found" });
@@ -355,9 +367,37 @@ describe("any replica: the browser's calls", () => {
       .mockRejectedValueOnce(new Error("socket hang up"))
       .mockResolvedValueOnce({ ok: true });
     expect(
-      await submitRendezvousCode("user-jwt", { sessionId: "s", code: "c" }),
+      await submitRendezvousCode("user-jwt", {
+        sessionId: "s",
+        code: "c",
+        codeParameterCount: 2,
+      }),
     ).toBe("accepted");
     expect(mutation).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends the code without its counts to a backend that refuses the field", async () => {
+    mutation
+      // What production Convex sends when its validator refuses a field.
+      .mockRejectedValueOnce(
+        new Error("[Request ID: 182db601667cf972] Server Error"),
+      )
+      .mockResolvedValueOnce({ ok: true });
+    expect(
+      await submitRendezvousCode("user-jwt", {
+        sessionId: "s",
+        code: "c",
+        codeParameterCount: 2,
+        stateParameterCount: 3,
+      }),
+    ).toBe("accepted");
+    expect(mutation.mock.calls[0][1]).toEqual({
+      sessionId: "s",
+      code: "c",
+      codeParameterCount: 2,
+      stateParameterCount: 3,
+    });
+    expect(mutation.mock.calls[1][1]).toEqual({ sessionId: "s", code: "c" });
   });
 
   it("waits for the result, riding out a failed read", async () => {

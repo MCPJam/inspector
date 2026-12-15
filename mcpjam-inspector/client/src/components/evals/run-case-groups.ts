@@ -1,3 +1,4 @@
+import { iterationFinishedAt } from "@/shared/eval-iteration-times";
 import { iterationCosts, percentile, sumIterationCost } from "./helpers";
 import { computeIterationResult } from "./pass-criteria";
 import type { EvalIteration } from "./types";
@@ -45,7 +46,7 @@ export type RunCaseGroup = {
 
 function iterationDurationMs(iteration: EvalIteration): number | null {
   const startedAt = iteration.startedAt ?? iteration.createdAt;
-  const completedAt = iteration.updatedAt ?? iteration.createdAt;
+  const completedAt = iterationFinishedAt(iteration);
   if (
     typeof startedAt !== "number" ||
     typeof completedAt !== "number" ||
@@ -70,7 +71,7 @@ function groupKeyForIteration(iteration: EvalIteration): string {
 }
 
 export function groupRunIterationsByTestCase(
-  iterations: EvalIteration[],
+  iterations: readonly EvalIteration[],
   sortBy: "model" | "test" | "result" = "test",
 ): RunCaseGroup[] {
   const map = new Map<string, RunCaseGroup>();

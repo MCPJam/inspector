@@ -18,6 +18,10 @@
  * resource indicators, RFC 9207 `iss`) and the RFC 9728 Protected Resource
  * Metadata, so a client can run the whole sign-in flow against it.
  *
+ * The challenges and both metadata documents come from the SDK's mock sign-in
+ * builders (`src/mocks/auth`), the ones hosted mocks serve; each mode that
+ * departs from the plain shapes plays the matching SDK sign-in fault.
+ *
  * MCP JSON-RPC is implemented BY HAND rather than through
  * `@modelcontextprotocol/server`: the auth gate has to decide the HTTP status
  * of a request before any SDK sees it, and the `_meta` challenge shapes are not
@@ -41,10 +45,26 @@
  */
 
 import http from "node:http";
+import https from "node:https";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { readJsonRpcBody, requestId } from "../support/json-rpc-fixture.js";
+import {
+  insufficientScopeChallenge,
+  MOCK_AUTH_META_KEY,
+  toolResultChallenge,
+  unauthorizedChallenge,
+} from "../../src/mocks/auth/challenge.js";
+import type { MockHttpChallenge } from "../../src/mocks/auth/challenge.js";
+import type { MockAuthFaultId } from "../../src/mocks/auth/faults.js";
+import {
+  authorizationServerMetadata,
+  protectedResourceMetadata,
+} from "../../src/mocks/auth/metadata.js";
+import type { MockAuthUrls } from "../../src/mocks/auth/metadata.js";
+import { readMockAuth } from "../../src/mocks/auth/read-auth.js";
+import type { MockAuthSettings } from "../../src/mocks/auth/read-auth.js";
 
 // ---------------------------------------------------------------------------
 // Public types and constants
@@ -95,7 +115,7 @@ export const LAZY_AUTH_RESOURCE_SCOPES = [
 ];
 
 /** The `_meta` key a ChatGPT-style server puts its challenge under. */
-export const META_WWW_AUTHENTICATE_KEY = "mcp/www_authenticate";
+export const META_WWW_AUTHENTICATE_KEY = MOCK_AUTH_META_KEY;
 /**
  * JSON-RPC error code for a protected resource/prompt refused in a `meta*`
  * mode. Fixture-specific (implementation-defined server error range): reads
@@ -149,6 +169,59 @@ export interface LazyAuthServerOptions {
   host?: string;
   /** Lifetime of issued access tokens in seconds. Defaults to 3600. */
   accessTokenTtlSeconds?: number;
+  /** Port to listen on. Defaults to `0`, an ephemeral port. */
+  port?: number;
+  /**
+   * Serve HTTPS with this key and certificate (PEM). The OAuth conformance
+   * suite requires an https resource from 2025-06-18 on (RFC 9728 §2), so a
+   * full run against this fixture needs it. Defaults to plain HTTP.
+   */
+  tls?: { key: string | Buffer; cert: string | Buffer };
+  /**
+   * Approve every authorization request at once: `/authorize` redirects back
+   * with a code instead of showing the Allow page. A headless client (the
+   * CLI's `--auth-mode headless`) cannot click Allow, so it needs this.
+   */
+  autoApprove?: boolean;
+  /**
+   * HTTP status for a valid token that lacks the scope an operation needs.
+   * Defaults to `403`, which the MCP authorization spec requires ("403
+   * Forbidden — Invalid scopes or insufficient permissions"). `401` plays a
+   * server that gets this wrong, for testing a check of that rule.
+   */
+  insufficientScopeStatus?: 401 | 403;
+  /**
+   * `false` issues access tokens with no refresh token, so a client cannot
+   * refresh. Defaults to `true`.
+   */
+  issueRefreshTokens?: boolean;
+  /**
+   * `false` answers a refresh with the same refresh token and keeps it valid,
+   * as a server that does not rotate refresh tokens (OAuth 2.1 §4.3.1
+   * requires rotation for public clients). Defaults to `true`.
+   */
+  rotateRefreshTokens?: boolean;
+  /**
+   * `true` makes a refresh revoke the access tokens the client already
+   * holds, as an authorization server that keeps one live access token per
+   * grant. Defaults to `false`: earlier access tokens live until they expire.
+   */
+  revokeAccessTokensOnRefresh?: boolean;
+  /**
+   * A scope every request with a token needs, `initialize` included, as a
+   * server that checks the scope on every request. A valid token without it
+   * gets `insufficientScopeStatus` at connect. Unset by default.
+   */
+  scopeOnEveryRequest?: string;
+  /**
+   * Issue JWT access tokens whose `aud` is the token's resource, let a
+   * refresh name another `resource` (the token is then issued for it), and
+   * check any presented token on every request: an invalid one gets `401`.
+   * `"enforced"` rejects a token issued for another resource; `"unchecked"`
+   * accepts it, as a server that ignores the audience. Unset by default:
+   * opaque tokens, and a refresh for another resource is refused.
+   */
+  audienceBoundTokens?: "enforced" | "unchecked";
 }
 
 export interface LazyAuthServer {
@@ -216,6 +289,25 @@ const CACHEABLE_MODERN_METHODS = new Set([
 ]);
 const SERVER_CAPABILITIES = { tools: {}, resources: {}, prompts: {} };
 const ALL_AS_SCOPES = [...LAZY_AUTH_RESOURCE_SCOPES, "offline_access"];
+
+/** The fixture's sign-in as a mock `auth` section, for the SDK's metadata builders. */
+const SIGN_IN = readMockAuth({
+  auth: {
+    scopes: LAZY_AUTH_RESOURCE_SCOPES.map((name) => ({
+      name,
+      description: name,
+    })),
+  },
+}) as MockAuthSettings;
+
+/** The SDK sign-in faults a mode plays in its tokenless refusal. */
+const MODE_FAULTS: Partial<Record<LazyAuthMode, MockAuthFaultId[]>> = {
+  "http401-bare": ["bare-challenge"],
+  "http401-noheader": ["no-challenge-header"],
+  "http401-no-rm": ["no-resource-metadata"],
+  "meta-string": ["challenge-as-string"],
+  "meta-no-error-description": ["no-error-description"],
+};
 const AUTHORIZATION_CODE_TTL_MS = 60_000;
 
 // ---------------------------------------------------------------------------
@@ -393,11 +485,7 @@ type JsonRpcResponse =
   | { jsonrpc: "2.0"; id: JsonRpcId; error: JsonRpcError };
 
 /** An HTTP-level refusal: the request never reaches JSON-RPC dispatch. */
-interface HttpDenial {
-  status: 401 | 403;
-  wwwAuthenticate?: string;
-  body: Record<string, unknown>;
-}
+type HttpDenial = MockHttpChallenge;
 
 function sendJson(
   res: ServerResponse,
@@ -446,6 +534,13 @@ function bearerToken(req: IncomingMessage): string | undefined {
 
 function base64UrlSha256(value: string): string {
   return createHash("sha256").update(value).digest("base64url");
+}
+
+/** An unsigned JWT: only its claims matter, as this fixture keeps every token. */
+function unsignedJwt(claims: Record<string, unknown>): string {
+  const part = (value: unknown) =>
+    Buffer.from(JSON.stringify(value)).toString("base64url");
+  return `${part({ alg: "none", typ: "at+jwt" })}.${part(claims)}.`;
 }
 
 function opaqueToken(prefix: string): string {
@@ -530,6 +625,12 @@ export async function startLazyAuthServer(
   const transport: LazyAuthTransport = options.transport ?? "streamable-http";
   const host = options.host ?? "127.0.0.1";
   const accessTokenTtlSeconds = options.accessTokenTtlSeconds ?? 3600;
+  const insufficientScopeStatus = options.insufficientScopeStatus ?? 403;
+  const issueRefreshTokens = options.issueRefreshTokens ?? true;
+  const rotateRefreshTokens = options.rotateRefreshTokens ?? true;
+  const revokeAccessTokensOnRefresh =
+    options.revokeAccessTokensOnRefresh ?? false;
+  const audienceBoundTokens = options.audienceBoundTokens;
   const endpointPath = transport === "sse" ? "/sse" : "/mcp";
   const authEnabled = mode !== "none";
 
@@ -554,7 +655,13 @@ export async function startLazyAuthServer(
     grant: Omit<AccessGrant, "expiresAt">,
     ttlSeconds = accessTokenTtlSeconds
   ): string {
-    const token = opaqueToken("lat");
+    const token = audienceBoundTokens
+      ? unsignedJwt({
+          aud: grant.resource,
+          client_id: grant.clientId,
+          jti: randomUUID(),
+        })
+      : opaqueToken("lat");
     accessTokens.set(token, {
       ...grant,
       expiresAt: Date.now() + ttlSeconds * 1000,
@@ -569,7 +676,9 @@ export async function startLazyAuthServer(
     if (!grant) return undefined;
     if (grant.expiresAt <= Date.now()) return undefined;
     // Audience-restricted (RFC 8707): a token for another resource is invalid.
-    if (grant.resource !== resourceUrl) return undefined;
+    if (audienceBoundTokens !== "unchecked" && grant.resource !== resourceUrl) {
+      return undefined;
+    }
     return grant;
   }
 
@@ -589,14 +698,6 @@ export async function startLazyAuthServer(
     return undefined;
   }
 
-  /** The `meta*` challenge string, per mode. */
-  function metaChallenge(): string {
-    const base = `Bearer resource_metadata="${resourceMetadataUrl}", error="insufficient_scope"`;
-    return mode === "meta-no-error-description"
-      ? base
-      : `${base}, error_description="You need to login to continue"`;
-  }
-
   /**
    * How a protected operation without a valid token is refused: an HTTP
    * denial, a `200` tool result carrying the `_meta` challenge, or (for
@@ -609,83 +710,55 @@ export async function startLazyAuthServer(
     | { http: HttpDenial }
     | { result: Record<string, unknown> }
     | { error: JsonRpcError } {
-    const body = {
-      error: "invalid_token",
-      error_description: protection.signInMessage,
-    };
-    switch (mode) {
-      case "http401":
-      case "http403-noscope":
+    if (mode === "none") {
+      throw new Error("unreachable: mode `none` protects nothing");
+    }
+    const faults = MODE_FAULTS[mode];
+    if (mode.startsWith("meta")) {
+      if (rpcMethod !== "tools/call") {
         return {
-          http: {
-            status: 401,
-            wwwAuthenticate: `Bearer error="invalid_token", error_description="${protection.signInMessage}", resource_metadata="${resourceMetadataUrl}", scope="${protection.scope}"`,
-            body,
-          },
-        };
-      case "http401-bare":
-        return { http: { status: 401, wwwAuthenticate: "Bearer", body } };
-      case "http401-noheader":
-        return { http: { status: 401, body } };
-      case "http401-no-rm":
-        return {
-          http: {
-            status: 401,
-            wwwAuthenticate: `Bearer scope="${protection.scope}"`,
-            body,
-          },
-        };
-      case "prm-pointer-only":
-        return {
-          http: {
-            status: 401,
-            wwwAuthenticate: `Bearer resource_metadata="${resourceMetadataUrl}"`,
-            body,
-          },
-        };
-      case "meta":
-      case "meta-string":
-      case "meta-inherited-default":
-      case "meta-no-default":
-      case "meta-no-error-description": {
-        if (rpcMethod !== "tools/call") {
-          return {
-            error: {
-              code: AUTH_REQUIRED_RPC_ERROR_CODE,
-              message: `Authentication required: ${protection.signInMessage}.`,
-            },
-          };
-        }
-        const challenge = metaChallenge();
-        return {
-          result: {
-            content: [{ type: "text", text: `${protection.signInMessage}.` }],
-            isError: true,
-            _meta: {
-              [META_WWW_AUTHENTICATE_KEY]:
-                mode === "meta-string" ? challenge : [challenge],
-            },
+          error: {
+            code: AUTH_REQUIRED_RPC_ERROR_CODE,
+            message: `Authentication required: ${protection.signInMessage}.`,
           },
         };
       }
-      case "none":
-        throw new Error("unreachable: mode `none` protects nothing");
+      const challenge = toolResultChallenge({
+        resourceMetadata: resourceMetadataUrl,
+        scopes: [],
+        description: "You need to login to continue",
+        faults,
+      });
+      const text = `${protection.signInMessage}.`;
+      return { result: { ...challenge, content: [{ type: "text", text }] } };
     }
+    return {
+      http: unauthorizedChallenge({
+        resourceMetadata: resourceMetadataUrl,
+        // The pointer mode's challenge names only where its metadata is.
+        scopes: mode === "prm-pointer-only" ? [] : [protection.scope],
+        description: protection.signInMessage,
+        invalidToken: mode === "http401" || mode === "http403-noscope",
+        faults,
+      }),
+    };
   }
 
   /** The `403` step-up for a valid token that lacks the needed scope. */
   function insufficientScopeDenial(protection: Protection): HttpDenial {
-    return {
-      status: 403,
-      wwwAuthenticate:
-        mode === "http403-noscope"
-          ? `Bearer error="insufficient_scope"`
-          : `Bearer error="insufficient_scope", scope="${protection.scope}", resource_metadata="${resourceMetadataUrl}"`,
-      body: {
-        error: "insufficient_scope",
-        error_description: `This operation needs the ${protection.scope} scope.`,
-      },
-    };
+    const faults: MockAuthFaultId[] = [];
+    if (insufficientScopeStatus === 401)
+      faults.push("insufficient-scope-as-401");
+    if (mode === "http403-noscope")
+      faults.push("no-scope-in-403", "no-resource-metadata");
+    const challenge = insufficientScopeChallenge({
+      resourceMetadata: resourceMetadataUrl,
+      scopes: [protection.scope],
+      faults,
+    });
+    // The reason goes in the body only, not in the header.
+    const error_description = `This operation needs the ${protection.scope} scope.`;
+    return { ...challenge, body: { ...challenge.body, error_description } };
   }
 
   // ---- JSON-RPC dispatch --------------------------------------------------
@@ -935,7 +1008,24 @@ export async function startLazyAuthServer(
     if (!("id" in message)) return {};
     const id = requestId(message);
 
+    if (audienceBoundTokens && token && !validGrant(token)) {
+      return {
+        http: {
+          status: 401,
+          wwwAuthenticate: `Bearer error="invalid_token", resource_metadata="${resourceMetadataUrl}"`,
+          body: { error: "invalid_token" },
+        },
+      };
+    }
+
     let outcome: HandlerOutcome;
+    const everyRequest = options.scopeOnEveryRequest;
+    const anyGrant = everyRequest ? validGrant(token) : undefined;
+    if (everyRequest && anyGrant && !anyGrant.scopes.includes(everyRequest)) {
+      return {
+        http: insufficientScopeDenial({ scope: everyRequest, signInMessage: "" }),
+      };
+    }
     const protection = protectionFor(rpcMethod, params);
     const grant = protection ? validGrant(token) : undefined;
     if (protection && !grant) {
@@ -1045,28 +1135,26 @@ export async function startLazyAuthServer(
 
   // ---- metadata -----------------------------------------------------------
 
-  function protectedResourceMetadata(): Record<string, unknown> {
+  /** The fixture's addresses as the SDK's builders take them: the origin is the issuer. */
+  function authUrls(): MockAuthUrls {
     return {
       resource: resourceUrl,
-      authorization_servers: [origin],
-      scopes_supported: LAZY_AUTH_RESOURCE_SCOPES,
-      bearer_methods_supported: ["header"],
+      issuer: origin,
+      resourceMetadata: resourceMetadataUrl,
+      authorizationServerMetadata: `${origin}/.well-known/oauth-authorization-server`,
+      register: `${origin}/register`,
+      authorize: `${origin}/authorize`,
+      token: `${origin}/token`,
+      revoke: `${origin}/revoke`,
     };
   }
 
-  function authorizationServerMetadata(): Record<string, unknown> {
+  function asMetadata(): Record<string, unknown> {
     return {
-      issuer: origin,
-      authorization_endpoint: `${origin}/authorize`,
-      token_endpoint: `${origin}/token`,
-      registration_endpoint: `${origin}/register`,
+      ...authorizationServerMetadata(SIGN_IN, authUrls()),
+      // The fixture also grants `offline_access`, and registers public clients only.
       scopes_supported: ALL_AS_SCOPES,
-      response_types_supported: ["code"],
-      grant_types_supported: ["authorization_code", "refresh_token"],
-      code_challenge_methods_supported: ["S256"],
       token_endpoint_auth_methods_supported: ["none"],
-      client_id_metadata_document_supported: true,
-      authorization_response_iss_parameter_supported: true,
     };
   }
 
@@ -1291,8 +1379,7 @@ export async function startLazyAuthServer(
       return;
     }
 
-    const requestIdValue = randomUUID();
-    pendingAuthorizations.set(requestIdValue, {
+    const pending: PendingAuthorization = {
       clientId,
       clientName: client.clientName,
       redirectUri,
@@ -1300,7 +1387,14 @@ export async function startLazyAuthServer(
       codeChallenge,
       scopes,
       resource: resource ?? resourceUrl,
-    });
+    };
+    if (options.autoApprove) {
+      redirectWithCode(res, pending);
+      return;
+    }
+
+    const requestIdValue = randomUUID();
+    pendingAuthorizations.set(requestIdValue, pending);
 
     const who = escapeHtml(client.clientName ?? clientId);
     sendHtml(
@@ -1351,6 +1445,14 @@ export async function startLazyAuthServer(
       return;
     }
 
+    redirectWithCode(res, pending);
+  }
+
+  /** Issue a one-time code for an approved request and send the user back. */
+  function redirectWithCode(
+    res: ServerResponse,
+    pending: PendingAuthorization
+  ): void {
     const code = opaqueToken("code");
     authorizationCodes.set(code, {
       ...pending,
@@ -1403,6 +1505,10 @@ export async function startLazyAuthServer(
     }
 
     let grant: RefreshGrant;
+    // Set only by a refresh for another resource (`audienceBoundTokens`).
+    let accessResource: string | undefined;
+    // Set only when a refresh answers with the refresh token it was given.
+    let reusedRefreshToken: string | undefined;
     if (grantType === "authorization_code") {
       const code = form.get("code") ?? "";
       const issued = authorizationCodes.get(code);
@@ -1466,7 +1572,9 @@ export async function startLazyAuthServer(
         return;
       }
       const resource = form.get("resource");
-      if (resource !== null && resource !== previous.resource) {
+      if (audienceBoundTokens && resource !== null) {
+        accessResource = resource;
+      } else if (resource !== null && resource !== previous.resource) {
         tokenError(
           400,
           "invalid_target",
@@ -1486,9 +1594,20 @@ export async function startLazyAuthServer(
         );
         return;
       }
-      // Rotation (OAuth 2.1 §4.3.1 for public clients): the old one is spent.
-      refreshTokens.delete(refreshToken);
       grant = { clientId, scopes, resource: previous.resource };
+      if (revokeAccessTokensOnRefresh) {
+        for (const [token, issued] of accessTokens) {
+          if (issued.clientId === clientId) accessTokens.delete(token);
+        }
+      }
+      if (!rotateRefreshTokens) {
+        // No rotation: the same refresh token comes back and stays valid,
+        // still for the whole original grant.
+        reusedRefreshToken = refreshToken;
+      } else {
+        // Rotation (OAuth 2.1 §4.3.1 for public clients): the old one is spent.
+        refreshTokens.delete(refreshToken);
+      }
     } else {
       tokenError(
         400,
@@ -1501,10 +1620,13 @@ export async function startLazyAuthServer(
     const accessToken = issueAccessToken({
       clientId: grant.clientId,
       scopes: grant.scopes,
-      resource: grant.resource,
+      resource: accessResource ?? grant.resource,
     });
-    const refreshToken = opaqueToken("lrt");
-    refreshTokens.set(refreshToken, grant);
+    let refreshToken: string | undefined = reusedRefreshToken;
+    if (issueRefreshTokens && !refreshToken) {
+      refreshToken = opaqueToken("lrt");
+      refreshTokens.set(refreshToken, grant);
+    }
     sendJson(
       res,
       200,
@@ -1512,7 +1634,7 @@ export async function startLazyAuthServer(
         access_token: accessToken,
         token_type: "Bearer",
         expires_in: accessTokenTtlSeconds,
-        refresh_token: refreshToken,
+        ...(refreshToken ? { refresh_token: refreshToken } : {}),
         scope: grant.scopes.join(" "),
       },
       { "Cache-Control": "no-store" }
@@ -1553,7 +1675,7 @@ export async function startLazyAuthServer(
         ((mode === "prm-pointer-only" && path === PRM_POINTER_PATH) ||
           (mode !== "prm-pointer-only" && wellKnownPrm))
       ) {
-        sendJson(res, 200, protectedResourceMetadata());
+        sendJson(res, 200, protectedResourceMetadata(SIGN_IN, authUrls()));
         return;
       }
       if (
@@ -1561,7 +1683,7 @@ export async function startLazyAuthServer(
         (path === "/.well-known/oauth-authorization-server" ||
           path === "/.well-known/openid-configuration")
       ) {
-        sendJson(res, 200, authorizationServerMetadata());
+        sendJson(res, 200, asMetadata());
         return;
       }
       if (authEnabled && path === "/authorize") {
@@ -1588,7 +1710,7 @@ export async function startLazyAuthServer(
     sendJson(res, 404, { error: "not_found", path });
   }
 
-  const server = http.createServer((req, res) => {
+  const handleRequest: http.RequestListener = (req, res) => {
     const url = new URL(req.url ?? "/", origin);
     const token = bearerToken(req);
     const entry: LazyAuthRequestLog = {
@@ -1627,18 +1749,21 @@ export async function startLazyAuthServer(
         res.end();
       }
     });
-  });
+  };
+  const server = options.tls
+    ? https.createServer(options.tls, handleRequest)
+    : http.createServer(handleRequest);
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(0, host, () => {
+    server.listen(options.port ?? 0, host, () => {
       server.off("error", reject);
       resolve();
     });
   });
 
   const { port } = server.address() as AddressInfo;
-  origin = `http://${host.includes(":") ? `[${host}]` : host}:${port}`;
+  origin = `${options.tls ? "https" : "http"}://${host.includes(":") ? `[${host}]` : host}:${port}`;
   resourceUrl = `${origin}${endpointPath}`;
   resourceMetadataUrl =
     mode === "prm-pointer-only"
