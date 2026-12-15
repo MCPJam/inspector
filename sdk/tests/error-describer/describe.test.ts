@@ -1259,6 +1259,14 @@ it("classifies hosted egress unresolvable hostname failures as transport/enotfou
   expect(dnsFailure.likelyCauses.length).toBeGreaterThan(0);
   expect(dnsFailure.nextSteps.length).toBeGreaterThan(0);
 
+  const numericHostDnsFailure = describeError(
+    new Error(
+      'Server URL hostname "api-401.invalid" could not be resolved, so it cannot be checked for a safe address.',
+    ),
+  );
+  expect(numericHostDnsFailure.slug).toBe("transport/enotfound");
+  expect(numericHostDnsFailure.rawCode).toBeUndefined();
+
   const privateIpRefusal = describeError(
     new Error(
       'Server URL hostname "internal.corp" resolves to a private or internal address that the hosted inspector will not dial.',

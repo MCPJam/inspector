@@ -368,10 +368,7 @@ function messageSlug(message: string): string | undefined {
   if (/\bfetch\s+failed\b/i.test(message)) {
     return "transport/fetch_failed";
   }
-  if (
-    /\bgetaddrinfo\b/i.test(message) ||
-    /\bhostname\s+"[^"]+"\s+could not be resolved\b/i.test(message)
-  ) {
+  if (/\bgetaddrinfo\b/i.test(message)) {
     return "transport/enotfound";
   }
   if (
@@ -713,6 +710,13 @@ function resolveSlug(error: unknown): {
   if (oauthSlug) return { slug: oauthSlug };
 
   // (g) Message-regex fallback. Includes auth-text patterns + transport.
+  // Check hosted egress unresolvable-hostname wording before bare HTTP status
+  // digits so hostnames containing `-401` / `-403` / `-429` (e.g.
+  // `api-401.invalid`) are not misclassified as HTTP responses.
+  if (/\bhostname\s+"[^"]+"\s+could not be resolved\b/i.test(message)) {
+    return { slug: "transport/enotfound" };
+  }
+
   const fromMessageHttp = classifyByMessageHttp(message);
   if (fromMessageHttp) return fromMessageHttp;
 
