@@ -47,12 +47,20 @@ function failed(value: unknown): boolean {
   );
 }
 
+// Evidence is escaped inside the provider's JSON request. An uploaded
+// envelope adds one (occasionally two) JSON string layers before that.
+export function wireBytes(value: unknown, depth = 0) {
+  let json = JSON.stringify(value);
+  for (let i = 0; i < depth; i++) json = JSON.stringify(json);
+  return bytes(JSON.stringify(json.replace(/</g, "\\u003c")));
+}
+
 export type Candidate = {
   id: unknown;
   item: string;
   text: string;
   size: number;
-  copies: number;
+  wireBytes: () => number;
   replace: (value: string) => void;
   restore: () => void;
 };
@@ -74,6 +82,7 @@ type Entry = {
   id: unknown;
   name: unknown;
   block?: number;
+  depth?: number;
 };
 function collect(messages: unknown, errors: Set<unknown>, parts: Entry[]) {
   return rows(messages).map((message, i) => {
@@ -168,7 +177,7 @@ function sdkCopies(trace: Row, texts: Row, errors: Set<unknown>) {
     const messages = collect(original, errors, entries);
     for (const entry of entries) {
       const list = copies.get(entry.id) ?? [];
-      list.push(entry);
+      list.push({ ...entry, depth: encoded ? 2 : 1 });
       copies.set(entry.id, list);
     }
     const unchanged = JSON.stringify(envelope);
@@ -234,11 +243,11 @@ export function results(trace: Row, needCuts: boolean) {
         value = text;
       }
       if (hasError(value)) errors.add(id);
-      if (protectedIds.has(blob) || bytes(text) <= 192) continue;
+      if (protectedIds.has(blob)) continue;
       candidates.push({
         item: "widgetSnapshots[" + index + "].toolOutputBlobId",
         size: bytes(text),
-        copies: 1,
+        wireBytes: () => wireBytes(texts[blob]),
         text,
         restore() {
           texts[blob] = text;
@@ -277,27 +286,28 @@ export function results(trace: Row, needCuts: boolean) {
       const text =
         typeof payload === "string" ? payload : JSON.stringify(payload);
       const size = bytes(text);
-      // A cut must save more than the disclosure and marker it adds.
-      if (size * keys.length <= 192) continue;
-      const fields = keys.flatMap((key) =>
-        [
-          part,
-          ...(copies.get(id) ?? [])
-            .filter(
-              (copy) =>
-                copy.name === name &&
-                copy.block === block &&
-                JSON.stringify(copy.part[key]) === JSON.stringify(original)
-            )
-            .map((copy) => copy.part),
-        ].map((target) => ({ target, key }))
-      );
+      const fields = keys.flatMap((key) => [
+        { target: part, key, depth: 0 },
+        ...(copies.get(id) ?? [])
+          .filter(
+            (copy) =>
+              copy.name === name &&
+              copy.block === block &&
+              JSON.stringify(copy.part[key]) === JSON.stringify(original)
+          )
+          .map((copy) => ({ target: copy.part, key, depth: copy.depth })),
+      ]);
       candidates.push({
         id,
         item: path + "." + keys.join("+"),
         text,
         size,
-        copies: fields.length,
+        wireBytes: () =>
+          fields.reduce(
+            (sum, { target, key, depth }) =>
+              sum + wireBytes(target[key], depth),
+            0
+          ),
         restore() {
           for (const { target, key } of fields) target[key] = original;
         },

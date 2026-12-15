@@ -365,3 +365,24 @@ it("matches repeated SDK text blocks by position without editing their siblings"
   );
   expect(sent.messages[1].content[0].content[1]).toEqual(block);
 });
+
+it.each(["sdk", "escaped"])(
+  "measures the serialized savings of short %s results",
+  (kind) => {
+    const text = "<".repeat(64);
+    const source =
+      kind === "sdk"
+        ? uploaded("a".repeat(180))
+        : input({ output: text, result: text });
+    const full = prepareJudgeRequest(source, limits, 0.7);
+    const { request } = prepareJudgeRequest(
+      source,
+      { ...limits, maxRequestBytes: full.request.manifest.inputBytes - 40 },
+      0.7
+    );
+    expect(request.manifest.changes).toHaveLength(1);
+    expect(request.manifest.changes?.[0].originalBytes).toBe(
+      kind === "sdk" ? 180 : 64
+    );
+  }
+);

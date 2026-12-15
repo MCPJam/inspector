@@ -1,5 +1,6 @@
 import {
   type Candidate,
+  wireBytes,
   results,
   protectedReferences,
 } from "./judgeResults.lib.js";
@@ -126,13 +127,15 @@ export function fitJudgeEvidence<T extends Evidence, R>(
   // Bisect, never rebuilding once per result.
   // Count the disclosure once but charge a marker for each copy.
   const candidates = ranked.filter((candidate) => {
+    const before = candidate.wireBytes();
     const change = cut(candidate, 1);
+    if (!change) return false;
+    const saved = before - candidate.wireBytes();
     candidate.restore();
-    return (
-      change &&
-      (change.originalBytes - change.sentBytes) * candidate.copies >
-        bytes(JSON.stringify(change)) + 1
-    );
+    const disclosure = changes.length
+      ? wireBytes([change, 0]) - wireBytes([0])
+      : wireBytes({ changes: [change] }) - wireBytes({}) + 1;
+    return saved > disclosure;
   });
   let applied = 0;
   let minimumLength = 24;
