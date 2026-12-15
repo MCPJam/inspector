@@ -27,6 +27,7 @@ import {
   concurrencyLimitLine,
   runConcurrencyLimit,
 } from "./run-queue-model";
+import { runsUsedSeveralAccounts } from "@/lib/evals/eval-run-accounts";
 import { RunServerGroups } from "./run-server-groups";
 import { cancellableRunIds } from "../evals/helpers";
 import {
@@ -245,6 +246,7 @@ export function EvaluateRunPage({
     : otherRuns;
   const canCompare = comparisonRuns.length >= 1;
   const accounts = useEvalAccountSelectionEnabled() && launchAccounts(targets);
+  const stacked = accounts && runsUsedSeveralAccounts(targets);
   const servers = <RunServerGroups targets={targets} hostNamesById={hostNamesById} />;
 
   if (blindPreview && !reviewTab) {
@@ -272,23 +274,31 @@ export function EvaluateRunPage({
             className="flex max-h-[50%] shrink-0 flex-wrap content-start items-start gap-x-6 gap-y-3 overflow-y-auto px-5 py-4"
             data-testid="evaluate-run-header"
           >
-            <div className="flex min-w-0 flex-[1_1_20rem] flex-col gap-1.5">
-              <h2
-                className="truncate text-2xl font-bold leading-8 tracking-tight text-foreground"
-                title={suiteTitle || undefined}
+            <div className="min-w-0 max-w-full flex-auto space-y-2.5">
+              <div
+                className={
+                  stacked
+                    ? "flex flex-col gap-2.5"
+                    : "flex flex-wrap items-center gap-x-5 gap-y-2.5"
+                }
               >
-                {suiteTitle || runLabel}
-              </h2>
-              {accounts ? <RunAccountFacts launch={accounts} /> : servers}
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm tabular-nums text-foreground/80 empty:hidden">
-                {suiteTitle && <span>{runLabel}</span>}
-                {scope && (
-                  <span className="flex flex-wrap gap-x-3" data-testid="evaluate-run-scope">
-                    {scope.cases > 0 && <span>{plural(scope.cases, "test case")}</span>}
-                    <span>{plural(scope.iterations, "iteration")}</span>
-                  </span>
-                )}
-                <RunActivity runs={targets} iterations={iterations} />
+                <h2
+                  className="truncate text-2xl font-bold leading-8 tracking-tight text-foreground"
+                  title={suiteTitle || undefined}
+                >
+                  {suiteTitle || runLabel}
+                </h2>
+                {accounts ? <RunAccountFacts launch={accounts} /> : servers}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm tabular-nums text-foreground/80 empty:hidden">
+                  {suiteTitle && <span>{runLabel}</span>}
+                  {scope && (
+                    <span className="flex flex-wrap gap-x-3" data-testid="evaluate-run-scope">
+                      {scope.cases > 0 && <span>{plural(scope.cases, "test case")}</span>}
+                      <span>{plural(scope.iterations, "iteration")}</span>
+                    </span>
+                  )}
+                  <RunActivity runs={targets} iterations={iterations} />
+                </div>
               </div>
               {journeyRevisionId && import.meta.env.VITE_MCPJAM_PRIVATE_EVAL_AUTHORING === "true" && (
                 <JourneyRunFacts
