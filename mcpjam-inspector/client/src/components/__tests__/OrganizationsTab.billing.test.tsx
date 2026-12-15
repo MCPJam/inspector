@@ -2522,6 +2522,21 @@ describe("OrganizationsTab billing", () => {
     mockUseOrganizationMembers.mockReturnValue({
       activeMembers: [
         {
+          _id: "member-owner",
+          organizationId: "org-1",
+          userId: "user-owner",
+          email: "owner@example.com",
+          role: "owner",
+          isOwner: true,
+          addedBy: "user-owner",
+          addedAt: 1,
+          user: {
+            name: "Olive Owner",
+            email: "owner@example.com",
+            imageUrl: "",
+          },
+        },
+        {
           _id: "member-user",
           organizationId: "org-1",
           userId: "user-admin",
@@ -2580,6 +2595,22 @@ describe("OrganizationsTab billing", () => {
       expect(button).toBeDisabled();
     }
     expect(screen.getByRole("button", { name: "Contact us" })).toBeEnabled();
+
+    const request = screen.getByRole("link", { name: "Request upgrade" });
+    const href = request.getAttribute("href") ?? "";
+    expect(href.startsWith("mailto:owner@example.com?")).toBe(true);
+    expect(decodeURIComponent(href)).toContain(
+      "Upgrade request: MCPJam Team plan for Org One",
+    );
+    fireEvent.click(request);
+    expect(trackMock).toHaveBeenCalledWith(
+      "plan_limit_upgrade_requested",
+      expect.objectContaining({
+        location: "org_plans",
+        origin: "plans",
+        recipient_count: 1,
+      }),
+    );
   });
 
   it("shows non-owner billing copy when an admin invite hits the member limit", async () => {

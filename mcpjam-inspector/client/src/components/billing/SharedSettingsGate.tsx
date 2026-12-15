@@ -5,7 +5,6 @@ import { Button } from "@mcpjam/design-system/button";
 import { buildUpgradeHref } from "@/components/billing/upgrade/upgrade-params";
 import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page";
 import type { OrganizationBillingStatus } from "@/hooks/useOrganizationBilling";
-import { canUpgradeOrganizationPlan } from "@/lib/billing-entitlements";
 
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 
@@ -105,7 +104,7 @@ function SharedSettingsAccess({
           </div>
           {access === "upgrade" && organizationId && (
             <div className="flex min-w-0 flex-col items-start gap-2 @min-[640px]:shrink-0 @min-[640px]:items-end">
-              {canUpgradeOrganizationPlan(billing) ? (
+              {billing?.canManageBilling === true ? (
                 <>
                   <Button
                     variant="contrast"

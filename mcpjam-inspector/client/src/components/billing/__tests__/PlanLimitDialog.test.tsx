@@ -30,7 +30,6 @@ const {
     currentPlan: "free" as string,
     effectivePlan: "free" as string,
     canManageBilling: true,
-    canUpgradePlan: true,
     isLoadingPrices: false,
   },
   recipientsState: {
@@ -76,7 +75,6 @@ vi.mock("@/hooks/use-upgrade-checkout", async (importOriginal) => {
       effectivePlan: upgradeState.effectivePlan,
       organizationName: "Acme Robotics",
       canManageBilling: upgradeState.canManageBilling,
-      canUpgradePlan: upgradeState.canUpgradePlan,
       pricingVersion: upgradeState.pricingVersion,
       isLoadingBilling: upgradeState.isLoadingBilling,
       isLoadingPrices: upgradeState.isLoadingPrices,
@@ -122,7 +120,6 @@ beforeEach(() => {
   upgradeState.currentPlan = "free";
   upgradeState.effectivePlan = "free";
   upgradeState.canManageBilling = true;
-  upgradeState.canUpgradePlan = true;
   upgradeState.isLoadingPrices = false;
   recipientsState.current = { recipients: [], isLoading: false };
   billingState.plan = "free";
@@ -233,30 +230,13 @@ describe("PlanLimitDialog", () => {
         current_plan: "free",
         effective_plan: "free",
         can_manage_billing: true,
-        can_upgrade_plan: true,
-        primary_action: "upgrade",
-      }),
-    );
-  });
-
-  it("reports an admin's upgrade permission apart from the owner-only flag", () => {
-    upgradeState.canManageBilling = false;
-    openEvalLimit();
-    render(<PlanLimitDialog />);
-
-    expect(trackMock).toHaveBeenCalledWith(
-      "plan_limit_dialog_shown",
-      expect.objectContaining({
-        can_manage_billing: false,
-        can_upgrade_plan: true,
-        audience: "billing_manager",
         primary_action: "upgrade",
       }),
     );
   });
 
   it("waits for owner recipients before reporting a request impression", () => {
-    upgradeState.canUpgradePlan = false;
+    upgradeState.canManageBilling = false;
     recipientsState.current = { recipients: [], isLoading: true };
     openEvalLimit();
     const view = render(<PlanLimitDialog />);
@@ -352,7 +332,6 @@ describe("PlanLimitDialog", () => {
 
   it("offers an owner email instead of a CTA the server would reject", () => {
     upgradeState.canManageBilling = false;
-    upgradeState.canUpgradePlan = false;
     recipientsState.current = {
       recipients: [{ email: "dana@acme.test", name: "Dana Ruiz" }],
       isLoading: false,
@@ -362,7 +341,7 @@ describe("PlanLimitDialog", () => {
 
     expect(
       screen.getByTestId("plan-limit-dialog-description"),
-    ).toHaveTextContent(/Ask an owner to upgrade this organization/);
+    ).toHaveTextContent(/Only an owner can upgrade this organization/);
     expect(screen.queryByTestId("upgrade-plan-cta")).not.toBeInTheDocument();
 
     const mail = screen.getByTestId("request-upgrade-mail");
@@ -381,7 +360,7 @@ describe("PlanLimitDialog", () => {
 
   it("groups owner upgrade requests under the limited organization", async () => {
     const user = userEvent.setup();
-    upgradeState.canUpgradePlan = false;
+    upgradeState.canManageBilling = false;
     recipientsState.current = {
       recipients: [{ email: "dana@acme.test", name: "Dana Ruiz" }],
       isLoading: false,
@@ -398,7 +377,7 @@ describe("PlanLimitDialog", () => {
   });
 
   it("hides the owner email when there is no address to write to", () => {
-    upgradeState.canUpgradePlan = false;
+    upgradeState.canManageBilling = false;
     recipientsState.current = { recipients: [], isLoading: false };
     openEvalLimit();
     render(<PlanLimitDialog />);

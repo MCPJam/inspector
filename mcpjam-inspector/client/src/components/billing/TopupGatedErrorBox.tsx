@@ -21,7 +21,7 @@ function GatedInner({
   organizationId,
   ...rest
 }: TopupGatedErrorBoxProps) {
-  const { effectivePlan, canUpgradePlan, isLoadingBilling } =
+  const { effectivePlan, canManageBilling, isLoadingBilling } =
     useUpgradeCheckout({
       organizationId: organizationId ?? null,
       origin: "credits",
@@ -35,7 +35,7 @@ function GatedInner({
     !isLoadingBilling &&
     (free || !canManageCredits || (presets?.length ?? 0) > 0);
   const label = free
-    ? canUpgradePlan
+    ? canManageBilling
       ? "Compare plans"
       : "Request upgrade"
     : canManageCredits

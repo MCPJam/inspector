@@ -84,7 +84,6 @@ import {
 import {
   formatPlanName,
   canShowSubscriptionNotices,
-  canUpgradeOrganizationPlan,
   getBillingErrorMessage,
   isGateAccessDenied,
 } from "@/lib/billing-entitlements";
@@ -1995,7 +1994,7 @@ function OrganizationPage({
                                 {memberUpsellTeaser}
                               </p>
                             ) : null}
-                            {canUpgradeOrganizationPlan(billingStatus) ? (
+                            {billingStatus?.canManageBilling ? (
                               <Button
                                 type="button"
                                 size="sm"

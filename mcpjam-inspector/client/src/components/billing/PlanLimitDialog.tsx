@@ -305,7 +305,7 @@ function PlanLimitWall() {
   }, [isOpen, isBillingReady, isPricingV2, close]);
   const isFreePlan = upgrade.effectivePlan === "free";
   const isEnterprisePlan = upgrade.effectivePlan === "enterprise";
-  const showUpgrade = isBillingReady && isFreePlan && upgrade.canUpgradePlan;
+  const showUpgrade = isBillingReady && isFreePlan && upgrade.canManageBilling;
   // A paid org at its own ceiling has no self-serve step left, so it gets the
   // sales path instead of a checkout button.
   const showEnterprise = isBillingReady && !isFreePlan && !isEnterprisePlan;
@@ -336,8 +336,7 @@ function PlanLimitWall() {
       current_plan: upgrade.currentPlan,
       effective_plan: upgrade.effectivePlan,
       can_manage_billing: upgrade.canManageBilling,
-      can_upgrade_plan: upgrade.canUpgradePlan,
-      audience: upgrade.canUpgradePlan ? "billing_manager" : "member",
+      audience: upgrade.canManageBilling ? "billing_manager" : "member",
       primary_action: showUpgrade
         ? "upgrade"
         : showEnterprise
@@ -362,7 +361,6 @@ function PlanLimitWall() {
     showUpgrade,
     upgrade.annualSupported,
     upgrade.canManageBilling,
-    upgrade.canUpgradePlan,
     upgrade.currentPlan,
     upgrade.effectivePlan,
     upgrade.interval,
@@ -385,14 +383,12 @@ function PlanLimitWall() {
       current_plan: upgrade.currentPlan,
       effective_plan: upgrade.effectivePlan,
       can_manage_billing: upgrade.canManageBilling,
-      can_upgrade_plan: upgrade.canUpgradePlan,
     });
   }, [
     close,
     limit,
     organizationId,
     upgrade.canManageBilling,
-    upgrade.canUpgradePlan,
     upgrade.currentPlan,
     upgrade.effectivePlan,
   ]);
@@ -408,14 +404,14 @@ function PlanLimitWall() {
         origin: limit.origin,
         current_plan: upgrade.currentPlan,
         effective_plan: upgrade.effectivePlan,
-        audience: upgrade.canUpgradePlan ? "billing_manager" : "member",
+        audience: upgrade.canManageBilling ? "billing_manager" : "member",
       });
     }
   }, [
     close,
     limit,
     organizationId,
-    upgrade.canUpgradePlan,
+    upgrade.canManageBilling,
     upgrade.currentPlan,
     upgrade.effectivePlan,
   ]);
@@ -486,8 +482,8 @@ function PlanLimitWall() {
       description={`${`${
         planSentence ? `${planSentence}.` : ""
       } ${upgradeSentence}`.trim()}${
-        isBillingReady && isFreePlan && !upgrade.canUpgradePlan
-          ? " Ask an owner to upgrade this organization."
+        isBillingReady && isFreePlan && !upgrade.canManageBilling
+          ? " Only an owner can upgrade this organization."
           : ""
       }`}
       showUpgrade={showUpgrade}

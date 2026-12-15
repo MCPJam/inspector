@@ -10,7 +10,7 @@ vi.mock("@/lib/analytics", () => ({ track: trackMock }));
 
 const upgradeOrganizationIds = vi.hoisted(() => vi.fn());
 const upgradeState = vi.hoisted(() => ({
-  canUpgradePlan: true,
+  canManageBilling: true,
   isLoadingBilling: false,
   effectivePlan: "free",
   start: vi.fn(),
@@ -66,7 +66,7 @@ const description = () =>
 beforeEach(() => {
   trackMock.mockReset();
   upgradeOrganizationIds.mockReset();
-  upgradeState.canUpgradePlan = true;
+  upgradeState.canManageBilling = true;
   upgradeState.isLoadingBilling = false;
   upgradeState.start.mockReset();
   recipientsState.recipients = [{ email: "dana@acme.test", name: "Dana Ruiz" }];
@@ -166,7 +166,7 @@ describe("NativeHarnessLimitDialog", () => {
   });
 
   it("gives a member the request to the owners", () => {
-    upgradeState.canUpgradePlan = false;
+    upgradeState.canManageBilling = false;
     useNativeHarnessLimitDialogStore.getState().open({});
     render(<NativeHarnessLimitDialog />);
 
@@ -181,7 +181,7 @@ describe("NativeHarnessLimitDialog", () => {
   });
 
   it("holds a member's dialog until the owners load, then opens with the request", () => {
-    upgradeState.canUpgradePlan = false;
+    upgradeState.canManageBilling = false;
     recipientsState.isLoading = true;
     recipientsState.recipients = [];
     useNativeHarnessLimitDialogStore.getState().open({});
@@ -296,7 +296,7 @@ describe("NativeHarnessLimitDialog", () => {
   // The owners arrive after billing, as they do over the network: the
   // dialog waits for them, so it opens on the request, not the switch.
   it("opens on the request, not the switch, once the owners load", async () => {
-    upgradeState.canUpgradePlan = false;
+    upgradeState.canManageBilling = false;
     recipientsState.isLoading = true;
     recipientsState.recipients = [];
     switchState.switchCount = 3;

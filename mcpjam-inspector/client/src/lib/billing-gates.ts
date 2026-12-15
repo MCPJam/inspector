@@ -9,7 +9,6 @@ import {
   type PremiumnessState,
 } from "@/hooks/useOrganizationBilling";
 import {
-  canUpgradeOrganizationPlan,
   formatBillingLimitReachedMessage,
   getGateDecision,
   getUpgradePlanForDeniedGate,
@@ -88,7 +87,7 @@ export function resolveBillingGateState(
       ? formatBillingLimitReachedMessage(
           gate.gateKey,
           decision.allowedValue ?? null,
-          canUpgradeOrganizationPlan(billingStatus),
+          canManageBilling,
         )
       : null;
 

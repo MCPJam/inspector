@@ -71,10 +71,7 @@ import { useProfilePicture } from "@/hooks/useProfilePicture";
 import { serializeServersForSharing } from "@/lib/project-serialization";
 import { useOrganizationBilling } from "@/hooks/useOrganizationBilling";
 import { BILLING_GATES, resolveBillingGateState } from "@/lib/billing-gates";
-import {
-  canUpgradeOrganizationPlan,
-  getBillingErrorMessage,
-} from "@/lib/billing-entitlements";
+import { getBillingErrorMessage } from "@/lib/billing-entitlements";
 import { convexErrMessage, describeConvexFailure } from "@/lib/convex-error";
 import { reportCaught } from "@/lib/error-reporting";
 import {
@@ -688,7 +685,7 @@ export function ShareProjectDialog({
                 {memberUpsellTeaser ? (
                   <p className="text-foreground/80">{memberUpsellTeaser}</p>
                 ) : null}
-                {canUpgradeOrganizationPlan(billingStatus) ? (
+                {billingStatus?.canManageBilling ? (
                   <Button
                     type="button"
                     size="sm"
