@@ -27,24 +27,24 @@ const next: Record<Comparison["next"], string> = {
 };
 
 const reasons: Record<string, string> = {
-  missing_run: "A run is missing.",
-  run_incomplete: "A run did not finish.",
-  wrong_run: "A result belongs to a different run.",
-  missing_context: "A run is missing its settings.",
-  missing_inventory: "A run is missing its list of tools and skills.",
-  context_changed: "The run settings changed.",
-  inventory_changed: "The tools or skills differ from the planned change.",
-  dataset_changed: "The cases changed between runs.",
-  missing_tokens: "A run is missing token counts.",
-  unknown_independence: "We don't know which cases share a starting point.",
-  missing_coverage: "Some goals or personas have no cases.",
-  unknown_coverage: "We don't know which goals the cases cover.",
-  missing_case: "A case has no results.",
-  iteration_mismatch: "The iterations differ from the planned set.",
-  missing_snapshot: "An iteration has no saved case.",
-  model_changed: "The model changed between runs.",
-  lost: "An iteration lost its result.",
-  ungraded: "An iteration has no grade.",
+  missing_run: "Check the climb history for the missing run.",
+  run_incomplete: "Open both runs to see which one stopped early.",
+  wrong_run: "Check which result came from a different run.",
+  missing_context: "Review the missing settings in both runs.",
+  missing_inventory: "Check which run lacks a list of tools and skills.",
+  context_changed: "Compare the settings that changed between runs.",
+  inventory_changed: "Review the tools and skills that changed outside the plan.",
+  dataset_changed: "Check which cases changed between runs.",
+  missing_tokens: "Check the run details for missing token counts.",
+  unknown_independence: "Check whether any cases share a starting point.",
+  missing_coverage: "Look for goals or personas with no cases.",
+  unknown_coverage: "Review which goals the cases cover.",
+  missing_case: "Find the case with no results in the run details.",
+  iteration_mismatch: "Compare the recorded iterations with the planned set.",
+  missing_snapshot: "Check which iteration lacks a saved case.",
+  model_changed: "Compare the models used in both runs.",
+  lost: "Check the run for an interrupted iteration.",
+  ungraded: "Check which iteration has no grade.",
 };
 
 const number = (n: number | null) =>
@@ -106,7 +106,7 @@ function ComparisonView({ label, data, title }: {
       ) : <p>Overall results unavailable. Open the run to see which cases finished.</p>}
       {data.status === "insufficient_evidence" ? (
         <p>
-          <span className="font-medium">Insufficient evidence. </span>
+          <span className="font-medium">Insufficient evidence. Review both runs before deciding. </span>
           {data.reasons.map((reason) => reasons[reason] ?? "Couldn't compare the runs. Check the settings for both versions.").join(" ")}
         </p>
       ) : null}
