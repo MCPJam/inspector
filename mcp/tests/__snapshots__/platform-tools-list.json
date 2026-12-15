@@ -768,16 +768,6 @@
     "spendNotice": false
   },
   {
-    "name": "get_eval_iteration_origin",
-    "annotations": {
-      "title": "Get MCPJam eval iteration origin",
-      "readOnlyHint": true,
-      "destructiveHint": false,
-      "openWorldHint": false
-    },
-    "spendNotice": false
-  },
-  {
     "name": "get_eval_run_steps",
     "annotations": {
       "title": "Get MCPJam eval iteration step results",
