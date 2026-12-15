@@ -76,9 +76,16 @@ function getClientLogo(
   if (/chatgpt[ -]?(work[ -]?)?desktop/.test(haystack)) return chatgptDesktopLogo;
   if (haystack.includes("chatgpt")) return openaiLogo;
   if (haystack.includes("codex")) return codexLogo;
-  // GitHub Copilot CLI before the bare "copilot", which is Microsoft 365
-  // Copilot. Its flat mark flips with the theme, like Goose's.
-  if (haystack.includes("copilot cli") || haystack.includes("copilot-cli"))
+  // GitHub Copilot CLI and Desktop before the bare "copilot", which is
+  // Microsoft 365 Copilot. Desktop sends clientInfo `github/autopilot` and
+  // hostInfo `github-app`, neither of which contains "copilot". The flat mark
+  // flips with the theme, like Goose's.
+  if (
+    haystack.includes("copilot cli") ||
+    haystack.includes("copilot-cli") ||
+    haystack.includes("github/autopilot") ||
+    haystack.includes("github-app")
+  )
     return themeMode === "dark" ? githubCopilotLogoDark : githubCopilotLogoLight;
   if (haystack.includes("copilot")) return copilotLogo;
   // VS Code's clientInfo.name is "Visual Studio Code"; the host name is
