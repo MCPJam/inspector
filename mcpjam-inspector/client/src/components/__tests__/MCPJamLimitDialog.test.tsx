@@ -805,6 +805,12 @@ describe("MCPJamLimitDialog", () => {
     expect(
       screen.queryByRole("button", { name: "Buy credits" }),
     ).not.toBeInTheDocument();
+
+    fireEvent.click(link);
+    expect(trackMock).toHaveBeenCalledWith(
+      "plan_limit_buy_credits_clicked",
+      expect.objectContaining({ outcome: "billing_opened" }),
+    );
   });
 
   it("binds Compare plans to the organization the recovery names", () => {
@@ -832,6 +838,12 @@ describe("MCPJamLimitDialog", () => {
     expect(
       screen.queryByRole("button", { name: "Compare plans" }),
     ).not.toBeInTheDocument();
+
+    fireEvent.click(link);
+    expect(trackMock).toHaveBeenCalledWith(
+      "plan_limit_explore_plans_clicked",
+      expect.objectContaining({ outcome: "billing_opened" }),
+    );
   });
 
   it("opens the raise-budget link in a new tab for the caller's budget step", () => {

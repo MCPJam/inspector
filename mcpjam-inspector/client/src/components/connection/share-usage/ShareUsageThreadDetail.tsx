@@ -124,7 +124,8 @@ export function SwarmJudgeSection({
     requestError,
     rerun,
     retry,
-  } = useSwarmJudgeRequest({ threadId, goalScore, automatic });
+  } =
+    useSwarmJudgeRequest({ threadId, goalScore, automatic });
 
   const partial = useSwarmJudgeFindings(
     threadId,
@@ -137,9 +138,7 @@ export function SwarmJudgeSection({
       className="flex items-center gap-2 rounded-lg border border-border/50 bg-muted/15 px-3 py-2 text-xs text-muted-foreground"
     >
       <Gavel className="size-3.5 shrink-0" aria-hidden />
-      <span className="min-w-0 flex-1">
-        This session isn’t ready for grading.
-      </span>
+      <span className="min-w-0 flex-1">This session isn’t ready for grading.</span>
       <Button
         type="button"
         variant="ghost"
@@ -361,13 +360,8 @@ export function ShareUsageThreadDetail({
 }: ShareUsageThreadDetailProps) {
   const projectLink = useProjectLink(shareTarget ?? null);
   const savedHost = useHostSnapshotForSession(threadId);
-  const fallbackHost =
-    savedHost.status === "unavailable"
-      ? hostSnapshotFromStyle(fallbackHostStyle)
-      : null;
-  const host = fallbackHost
-    ? { status: "ready" as const, snapshot: fallbackHost }
-    : savedHost;
+  const fallbackHost = savedHost.status === "unavailable" ? hostSnapshotFromStyle(fallbackHostStyle) : null;
+  const host = fallbackHost ? { status: "ready" as const, snapshot: fallbackHost } : savedHost;
   const { thread } = useSharedChatThread({
     threadId,
     includeRecordedContext: true,
@@ -638,8 +632,8 @@ export function ShareUsageThreadDetail({
 
   const canPromoteThread = Boolean(
     promote?.canPromote &&
-    thread?.sourceType &&
-    PROMOTABLE_SOURCE_TYPES.has(thread.sourceType),
+      thread?.sourceType &&
+      PROMOTABLE_SOURCE_TYPES.has(thread.sourceType),
   );
 
   /**
@@ -912,10 +906,7 @@ export function ShareUsageThreadDetail({
             automatic={automaticJudge}
           />
           <div className="flex flex-1 flex-col items-center justify-center gap-1.5 px-6 text-center">
-            <TranscriptEmptyState
-              kind="unrecorded"
-              execution={(turnTraces?.length ?? 0) > 0 ? "observed" : "unknown"}
-            />
+            <TranscriptEmptyState kind="unrecorded" execution={(turnTraces?.length ?? 0) > 0 ? "observed" : "unknown"} />
             {/* This branch omits the disabled promote button and its hover
                 reason — and an empty transcript is
                 USUALLY a run that died before it said anything, which is the
@@ -936,10 +927,7 @@ export function ShareUsageThreadDetail({
     return (
       <div className="flex h-full items-center justify-center">
         {actionMenuPortal}
-        <TranscriptEmptyState
-          kind="unrecorded"
-          execution={(turnTraces?.length ?? 0) > 0 ? "observed" : "unknown"}
-        />
+        <TranscriptEmptyState kind="unrecorded" execution={(turnTraces?.length ?? 0) > 0 ? "observed" : "unknown"} />
       </div>
     );
   }
@@ -958,7 +946,7 @@ export function ShareUsageThreadDetail({
                 href={`/playground?${new URLSearchParams({
                   conversation: thread.chatSessionId,
                   ...(hasBrowserArtifacts ? { browser: "open" } : {}),
-                  ...((thread.projectId ?? promote?.projectId)
+                  ...(thread.projectId ?? promote?.projectId
                     ? { project: (thread.projectId ?? promote?.projectId)! }
                     : {}),
                 }).toString()}`}
@@ -1112,10 +1100,7 @@ export function ShareUsageThreadDetail({
                 />
               </ErrorBoundary>
             ) : host.status === "loading" ? (
-              <div
-                role="status"
-                className="flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground"
-              >
+              <div role="status" className="flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground">
                 <Loader2 className="size-4 animate-spin" aria-hidden />
                 Loading host configuration…
               </div>

@@ -516,6 +516,14 @@ export function MCPJamLimitDialog() {
   const handleTopUp = () => navigateToBilling("buy_credits");
   const handleBYOK = () => navigateToBilling("byok");
   const handleExplorePlans = () => navigateToBilling("explore_plans");
+  // The link opens the recovery's own page in a new tab, so the wall stays
+  // open and only the click is recorded.
+  const handleRecoveryLinkOpened = (action: "buy_credits" | "explore_plans") =>
+    track(`plan_limit_${action}_clicked`, {
+      ...creditEventContext,
+      organization_id: billingOrgId,
+      outcome: "billing_opened",
+    });
   const handleCreditsDismiss = () => {
     dismiss();
     track("plan_limit_dialog_dismissed", {
@@ -577,6 +585,7 @@ export function MCPJamLimitDialog() {
           onBuyCredits={handleTopUp}
           onUseOwnKey={handleBYOK}
           onExplorePlans={handleExplorePlans}
+          onRecoveryLinkOpened={handleRecoveryLinkOpened}
           onDismiss={handleCreditsDismiss}
         />
       )}

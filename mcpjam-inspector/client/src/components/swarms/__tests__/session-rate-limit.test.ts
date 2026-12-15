@@ -413,6 +413,23 @@ describe("describeSwarmAttemptFailure with the attempt's stored recovery", () =>
     ]);
     expect(withoutRecovery.nextSteps.join(" ")).not.toContain(budgetUrl);
   });
+
+  it("drops a stored link off an MCPJam app origin", () => {
+    const card = describeSwarmAttemptFailure(
+      "This organization's spend budget is reached.",
+      "spend_budget_reached",
+      "Anthropic",
+      {
+        version: 1,
+        reason: "budget_reached",
+        action: "raise_budget",
+        actor: "owner_or_admin",
+        url: "https://example.com/organizations/org_paid/budget",
+      },
+    );
+
+    expect(card.nextSteps.join(" ")).not.toContain("example.com");
+  });
 });
 
 describe("describeSwarmAttemptFailure stored rows from a refusal with a recovery", () => {
