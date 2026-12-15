@@ -575,6 +575,42 @@ describe("useServerState mcpProtocolVersion re-validation", () => {
     expect(reconnectServerMock).toHaveBeenCalledTimes(1);
   });
 
+  it("still fails when removing a per-server override exposes a client pin the server does not offer", async () => {
+    reconnectServerMock.mockResolvedValue({
+      success: false,
+      error: PIN_REFUSAL,
+    });
+
+    const dispatch = vi.fn();
+    const { rerender } = renderRevalidationHook(dispatch, {
+      profile: { mcpProtocolVersion: "2025-06-18" },
+      hostConfig: {
+        ...buildHostConfig({
+          srv_demo: { mcpProtocolVersionOverride: "2026-07-28" },
+        }),
+        id: "config-codex-cli-1",
+      },
+      hostId: "host-codex-cli",
+    });
+    await flushAsyncWork(5);
+
+    rerender({
+      profile: { mcpProtocolVersion: "2025-06-18" },
+      hostConfig: { ...buildHostConfig(), id: "config-codex-cli-2" },
+      hostId: "host-codex-cli",
+    });
+
+    await waitFor(() => {
+      expect(dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "CONNECT_FAILURE",
+          name: "demo-server",
+        }),
+      );
+    });
+    expect(reconnectServerMock).toHaveBeenCalledTimes(1);
+  });
+
   it("does not record a refusal from a client switch that a pin edit superseded", async () => {
     let resolveSwitch!: (value: { success: false; error: string }) => void;
     reconnectServerMock

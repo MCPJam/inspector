@@ -3005,6 +3005,9 @@ export function useServerState({
     undefined,
   );
   const lastRevalidatedHostLoadedRef = useRef(false);
+  const lastRevalidatedOverrideRef = useRef(
+    new Map<string, McpProtocolVersion | undefined>(),
+  );
   useEffect(() => {
     const rawHostPin = activeMcpProfile?.mcpProtocolVersion;
     const hostPin: McpProtocolVersion | undefined =
@@ -3051,6 +3054,14 @@ export function useServerState({
         typeof rawOverride === "string" && isKnownProtocolVersion(rawOverride)
           ? rawOverride
           : undefined;
+      // A per-server override edit is a pin edit too, so a refusal of the pin
+      // it resolves to is reported rather than negotiated past.
+      const overrideEdited =
+        !clientSwitched &&
+        !hostArrived &&
+        lastRevalidatedOverrideRef.current.has(name) &&
+        lastRevalidatedOverrideRef.current.get(name) !== serverOverride;
+      lastRevalidatedOverrideRef.current.set(name, serverOverride);
       // Same precedence as the connect resolver (shared helper) so the
       // "did the effective version change?" decision matches what we would
       // actually connect with — including the config pin and the 2026 era
@@ -3083,7 +3094,7 @@ export function useServerState({
             serverConfig,
             { attempt: "protocol_revalidation" },
             undefined,
-            !pinEdited,
+            !pinEdited && !overrideEdited,
             undefined,
             () => !isStaleOp(name, token),
           );
@@ -3141,6 +3152,11 @@ export function useServerState({
     )) {
       if (!observed.has(name)) {
         lastAppliedProtocolVersionRef.current.delete(name);
+      }
+    }
+    for (const name of Array.from(lastRevalidatedOverrideRef.current.keys())) {
+      if (!observed.has(name)) {
+        lastRevalidatedOverrideRef.current.delete(name);
       }
     }
   }, [
