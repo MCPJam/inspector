@@ -14,7 +14,10 @@ import {
   NO_READ_ONLY_CASES_MESSAGE,
   NO_READ_ONLY_TOOLS_MESSAGE,
 } from "@/shared/eval-generation-errors";
-import { authoringRequest } from "@/lib/apis/eval-authoring-api";
+import {
+  authoringRequest,
+  readAuthoringJob,
+} from "@/lib/apis/eval-authoring-api";
 import { readAppSignInReturnPath } from "@/lib/app-signin-return-path";
 
 const auth = vi.hoisted(() => ({
@@ -362,6 +365,69 @@ it("offers reconnect and suite settings actions when a server is unreachable", (
   fireEvent.click(screen.getByRole("button", { name: "Suite settings" }));
   expect(onChangeServers).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("button", { name: "Retry generation" })).toBeEnabled();
+});
+
+it("clears the previous job and hides stale job retry when a fresh attempt finds a server unreachable", async () => {
+  const unregister = registerEvalSuite(target, {
+    read: () => ({}),
+    save: vi.fn(),
+  });
+  const message = formatUnreachableGenerationServersMessage(["booking-demo"]);
+  vi.mocked(readAuthoringJob).mockResolvedValueOnce({
+    jobId: "old-job-1",
+    status: "failed",
+    phase: "draft",
+    error: "Earlier model failure",
+    warnings: [],
+    drafts: [],
+  });
+  started.mockRejectedValueOnce(new Error(message));
+  useEvalGeneration.setState({
+    suites: {
+      [key]: {
+        status: "error",
+        authoringJobId: "old-job-1",
+        authoringSource: "generation",
+        drafts: [],
+        error: "Earlier model failure",
+      },
+    },
+  });
+  try {
+    renderWithProviders(
+      <EvalGenerationWorkspace
+        {...target}
+        autoStart={false}
+        onChangeServers={vi.fn()}
+      />,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(
+      screen.getByRole("button", { name: "Try the generation again" }),
+    ).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Retry generation" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
+    expect(
+      useEvalGeneration.getState().suites[key]?.authoringJobId,
+    ).toBeUndefined();
+    expect(
+      screen.queryByRole("button", { name: "Try the generation again" }),
+    ).toBeNull();
+    expect(screen.getByRole("button", { name: "Open servers" })).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "Suite settings" }),
+    ).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "Retry generation" }),
+    ).toBeEnabled();
+  } finally {
+    unregister();
+  }
 });
 
 it("does not render raw Zod JSON or stuck Retrying text on a failed job", () => {
