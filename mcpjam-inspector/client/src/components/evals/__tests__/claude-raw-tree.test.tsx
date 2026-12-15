@@ -1,4 +1,4 @@
-import { fireEvent, waitFor } from "@testing-library/react";
+import { act, fireEvent, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { renderWithProviders, screen } from "@/test";
 import { authFetch } from "@/lib/session-token";
@@ -6,8 +6,10 @@ import {
   claudeInventorySchema,
   type ClaudeInventory,
 } from "@/shared/claude-inventory";
+import { SingleModelTraceDiagnosticsBody } from "../single-model-trace-diagnostics-body";
 import { ClaudeRawTree } from "../claude-raw-tree";
 
+vi.mock("../trace-viewer", () => ({ TraceViewer: () => <div>Catalog</div> }));
 vi.mock("@/lib/session-token", () => ({ authFetch: vi.fn() }));
 
 const inventory: ClaudeInventory = {
@@ -78,6 +80,73 @@ describe("Claude Code Raw", () => {
     expect(authFetch).toHaveBeenCalledTimes(2);
     rerender(<ClaudeRawTree {...props} scope="two" />);
     expect(container.textContent).not.toContain("alpha");
+  });
+
+  it("clears other expanded names as soon as a read is denied", async () => {
+    vi.mocked(authFetch)
+      .mockResolvedValueOnce(Response.json({ ok: true, inventory }))
+      .mockResolvedValueOnce(new Response(null, { status: 403 }));
+    const { container } = renderWithProviders(
+      <ClaudeRawTree
+        scope="viewer"
+        sessionId="row"
+        turns={[{ turnId: "one" }, { turnId: "two" }]}
+        entries={[]}
+      />,
+    );
+    toggle("one");
+    await waitFor(() => expect(container.textContent).toContain("alpha"));
+    toggle("two");
+    await waitFor(() => expect(container.textContent).not.toContain("alpha"));
+    expect(container.textContent?.match(/Not captured/g)).toHaveLength(2);
+  });
+
+  it("cancels a pending read on row changes and never shows the old result", async () => {
+    const pending = Promise.withResolvers<Response>();
+    vi.mocked(authFetch).mockReturnValueOnce(pending.promise);
+    const props = {
+      scope: "same",
+      sessionId: "old",
+      turns: [{ turnId: "same" }],
+      entries: [],
+    };
+    const { rerender, container } = renderWithProviders(<ClaudeRawTree {...props} />);
+    toggle("same");
+    await waitFor(() => expect(authFetch).toHaveBeenCalledWith(
+      "/api/web/chat-history/claude-inventory?sessionId=old&turnId=same",
+      expect.anything(),
+    ));
+    const signal = vi.mocked(authFetch).mock.calls.at(-1)?.[1]?.signal;
+    rerender(<ClaudeRawTree {...props} sessionId="new" />);
+    expect(signal?.aborted).toBe(true);
+    vi.mocked(authFetch).mockResolvedValueOnce(new Response(null, { status: 403 }));
+    toggle("same");
+    await waitFor(() => expect(container.textContent).toContain("Not captured"));
+    await act(async () => pending.resolve(Response.json({ ok: true, inventory })));
+    expect(container.textContent).not.toContain("alpha");
+  });
+
+  it("renders receipt-only turns instead of the sample request or harness catalog", () => {
+    const { container } = renderWithProviders(
+      <SingleModelTraceDiagnosticsBody
+        activeTraceViewMode="raw"
+        isThreadEmpty
+        showLiveTracePending={false}
+        trace={null}
+        rawEmptyTestId="empty"
+        timelineEmptyTestId="timeline"
+        harnessBuiltinTools={[{ key: "catalog", name: "Catalog" }]}
+        claudeRaw={{
+          scope: "local",
+          sessionId: null,
+          turns: [{ turnId: "only", inventory }],
+          entries: [],
+        }}
+      />,
+    );
+    toggle("only");
+    expect(container.textContent).toContain("toolNames");
+    expect(container.textContent).not.toMatch(/Catalog|capturedRequests|Sample raw request/);
   });
 
   it("labels empty definitions and generated previews separately", () => {

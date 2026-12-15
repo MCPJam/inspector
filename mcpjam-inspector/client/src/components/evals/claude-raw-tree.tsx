@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import { JsonEditor } from "@/components/ui/json-editor";
+import { WebApiError } from "@/lib/apis/web/base";
 import { getClaudeInventory } from "@/lib/apis/web/chat-history-api";
 import type { ClaudeInventory } from "@/shared/claude-inventory";
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
@@ -86,9 +87,15 @@ function ScopedTree({
             if (!controller.signal.aborted)
               setSaved((prev) => new Map(prev).set(turnId, result));
           },
-          () => {
-            if (!controller.signal.aborted)
-              setSaved((prev) => new Map(prev).set(turnId, readError));
+          (error: unknown) => {
+            if (controller.signal.aborted) return;
+            if (error instanceof WebApiError && [401, 403].includes(error.status)) {
+              // Access may have changed before the session subscription caught up.
+              for (const read of reads.current.values()) read.abort();
+              setSaved(new Map([...reads.current.keys()].map((id) => [id, null])));
+              return;
+            }
+            setSaved((prev) => new Map(prev).set(turnId, readError));
           },
         );
       }
@@ -98,9 +105,7 @@ function ScopedTree({
   const value = {
     turns: Object.fromEntries(
       turns.map(({ turnId, inventory }) => {
-        const requests = generatedPreview
-          ? []
-          : entries.filter((entry) => entry.turnId === turnId);
+        const requests = entries.filter((entry) => entry.turnId === turnId);
         const evidence = inventory ?? saved.get(turnId);
         return [
           turnId,
@@ -113,7 +118,7 @@ function ScopedTree({
                   : sessionId && evidence === undefined
                     ? "Loading…"
                     : "Not captured",
-            ...(requests.length && { capturedRequests: requests }),
+            ...(requests.length > 0 && { capturedRequests: requests }),
           },
         ];
       }),

@@ -184,7 +184,13 @@ describe("useChatSession live trace state", () => {
     };
     act(() => {
       mockState.chatOnData?.(tracePart({ type: "turn_start", turnId: "a", promptIndex: 0, startedAtMs: 1 }));
-      mockState.chatOnData?.({type: "data-claudeInventory", data: {turnId: "a", claudeInventory}});
+      const send = (snapshot: unknown) => mockState.chatOnData?.({
+        type: "data-claudeInventory",
+        data: { turnId: "a", claudeInventory: snapshot },
+      });
+      send({ ...claudeInventory, source: "hosted" });
+      send(claudeInventory);
+      send({ ...claudeInventory, body: "unexpected" });
       mockState.chatOnData?.(tracePart({ type: "turn_start", turnId: "b", promptIndex: 1, startedAtMs: 2 }));
       mockState.chatOnData?.({type: "data-claudeInventory", data: {turnId: "a", claudeInventory: {...claudeInventory, source:"hosted"}}});
     });
@@ -193,6 +199,8 @@ describe("useChatSession live trace state", () => {
     ]);
     expect(JSON.stringify(result.current.liveTraceEnvelope)).not.toContain("alpha");
     rerender("second");
+    expect(result.current.claudeRaw?.turns[0].inventory).toBeUndefined();
+    rerender("first");
     expect(result.current.claudeRaw?.turns[0].inventory).toBeUndefined();
   });
 

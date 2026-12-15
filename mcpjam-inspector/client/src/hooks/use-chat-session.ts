@@ -607,7 +607,7 @@ export interface UseChatSessionOptions {
   harnessModelTarget?: HarnessModelTarget | null;
   /** The client's own configured model: the harness fallback's first choice. */
   preferredModelId?: string | null;
-  claudeRawScope?: string;
+  claudeRawScope?: string | null;
   /** Visibility to apply when persisting a new direct chat */
   directVisibility?: "private" | "project";
   /** Sanitized organization provider config for org-backed projects */
@@ -1169,6 +1169,7 @@ export interface UseChatSessionReturn {
   // Live trace state
   liveTraceEnvelope: LiveChatTraceEnvelope | null;
   claudeRaw?: {
+    entries: LiveChatTraceRequestPayloadEntry[];
     turns: { turnId: string; inventory?: ClaudeInventory }[];
     generatedPreview?: LiveChatTraceRequestPayloadEntry["payload"];
   };
@@ -1248,7 +1249,7 @@ function createLockedInitialModel(modelId: string): ModelDefinition {
 }
 
 interface LiveTraceTurnState {
-  claude?: { scope: string; inventory: ClaudeInventory };
+  claude?: { scope: symbol; inventory: ClaudeInventory };
   turnId: string;
   promptIndex: number;
   spans: EvalTraceSpan[];
@@ -2463,6 +2464,11 @@ export function useChatSession(
   const [recoverPersistReceipt] = useState(() => createPersistReceiptRecovery(authFetch));
   const persistReceiptGenerationRef = useRef(0);
   const workOsUserId = workOsUser?.id;
+  // Returning to the same actor after losing access must not revive live names.
+  const claudeScope = useMemo(
+    () => options.claudeRawScope ? Symbol() : undefined,
+    [options.claudeRawScope, chatSessionId, workOsUserId, hostedHostId],
+  );
   const recoverStoppedChat = useCallback(async (targetChatId: string) => {
     if (!workOsUserId || !hostedProjectId) return false;
     try {
@@ -2493,7 +2499,7 @@ export function useChatSession(
     chatSessionId: string;
     turnId: string;
     requestId: string | null;
-    claudeRawScope?: string;
+    claudeRawScope?: symbol;
   } | null>(null);
   /**
    * Whether the turn that just ended was ABORTED rather than allowed to finish.
@@ -3041,7 +3047,7 @@ export function useChatSession(
         return;
       }
       if (part && typeof part === "object" && "type" in part && part.type === "data-claudeInventory") {
-        const scope = options.claudeRawScope;
+        const scope = claudeScope;
         const expected = receiptTurnIdentityRef.current;
         const parsed = claudeInventoryPartSchema.safeParse(part);
         if (!scope || !parsed.success || expected?.claudeRawScope !== scope ||
@@ -3383,7 +3389,7 @@ export function useChatSession(
         receiptTurnIdentityRef.current = {
           chatSessionId: chatSessionIdRef.current,
           turnId: part.data.turnId,
-          claudeRawScope: options.claudeRawScope,
+          claudeRawScope: claudeScope,
           requestId: harnessStartupRequestRef.current,
         };
         persistReceiptRef.current = null;
@@ -3398,7 +3404,7 @@ export function useChatSession(
       setLiveTraceState((current) => applyLiveTraceEvent(current, part.data));
     },
     [
-      options.claudeRawScope,
+      claudeScope,
       hostedProjectId,
       hostedHostId,
       hostedPresentationHostId,
@@ -5861,15 +5867,13 @@ export function useChatSession(
    * session originally ran, since they're fetched from currently-connected
    * servers.
    */
-  const requestPayloadHistory = useMemo<
-    LiveChatTraceRequestPayloadEntry[]
-  >(() => {
+  const { requestPayloadHistory, generatedPreview } = useMemo(() => {
     const live = liveTraceState.requestPayloadHistory;
     if (live.length > 0) {
-      return live;
+      return { requestPayloadHistory: live };
     }
     if (!traceTranscriptFromUi || traceTranscriptFromUi.length === 0) {
-      return live;
+      return { requestPayloadHistory: live };
     }
     // Host-executed built-ins (today: the six `browser_*` tools) are advertised
     // by the SERVER from the host's config, so they never appear in the
@@ -5906,18 +5910,17 @@ export function useChatSession(
       },
       options.builtInToolDefinitions,
     );
-    return [
-      {
-        turnId: "rehydrated",
-        promptIndex: 0,
-        stepIndex: 0,
-        payload: {
-          system: systemPrompt ?? "",
-          tools,
-          messages: traceTranscriptFromUi,
-        },
-      },
-    ];
+    const generatedPreview = {
+      system: systemPrompt ?? "",
+      tools,
+      messages: traceTranscriptFromUi,
+    };
+    return {
+      generatedPreview,
+      requestPayloadHistory: [
+        { turnId: "rehydrated", promptIndex: 0, stepIndex: 0, payload: generatedPreview },
+      ],
+    };
   }, [
     liveTraceState.requestPayloadHistory,
     liveTraceState.turns,
@@ -7797,12 +7800,13 @@ export function useChatSession(
 
     // Live trace state
     liveTraceEnvelope,
-    claudeRaw: options.claudeRawScope ? {
+    claudeRaw: options.claudeRawScope !== undefined ? {
+      entries: liveTraceState.requestPayloadHistory,
       turns: liveTraceState.turnOrder.map(turnId => {
         const claude = liveTraceState.turns[turnId]?.claude;
-        return { turnId, inventory: claude && claude.scope === options.claudeRawScope ? claude.inventory : undefined };
+        return { turnId, inventory: claude && claude.scope === claudeScope ? claude.inventory : undefined };
       }),
-      generatedPreview: liveTraceState.requestPayloadHistory.length ? undefined : requestPayloadHistory[0]?.payload,
+      generatedPreview,
     } : undefined,
     requestPayloadHistory,
     hasTraceSnapshot,
