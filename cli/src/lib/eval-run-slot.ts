@@ -31,6 +31,7 @@ export function waitForRunSlot({
       try {
         return await create();
       } catch (error) {
+        signal.throwIfAborted();
         if (!isRunSlotRefusal(error)) throw error;
         if (deadline === undefined) {
           // Only a refused launch trades the upload deadline for the slot budget.
@@ -43,11 +44,16 @@ export function waitForRunSlot({
         const jittered = Math.round(delay * (0.9 + Math.random() * 0.2));
         const remaining = deadline - Date.now();
         if (remaining <= 0) throw timeout;
-        await timers.setTimeout(
-          Math.min(jittered, MAX_DELAY_MS, remaining),
-          undefined,
-          { signal },
-        );
+        try {
+          await timers.setTimeout(
+            Math.min(jittered, MAX_DELAY_MS, remaining),
+            undefined,
+            { signal },
+          );
+        } catch (error) {
+          signal.throwIfAborted();
+          throw error;
+        }
         delay = Math.min(delay * 2, MAX_DELAY_MS);
       }
     }

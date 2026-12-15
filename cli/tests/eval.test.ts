@@ -8235,6 +8235,58 @@ test("eval run --wait-for-slot retries a refused launch without repeating setup"
   }
 });
 
+test("slot timeout reports already saved targets", async (t) => {
+  const fixture = await startEvalFixture({
+    singleRunLaunchError: {
+      code: "RATE_LIMITED",
+      message: "Too many concurrent eval runs.",
+      status: 429,
+      details: { reason: "CONCURRENT_RUN_LIMIT" },
+    },
+  });
+  const schedule = globalThis.setTimeout;
+  t.mock.method(
+    globalThis,
+    "setTimeout",
+    (fn: () => void, ms: number, ...args: unknown[]) =>
+      schedule(fn, ms === 1_800_000 ? 1 : ms, ...args),
+  );
+  try {
+    const run = await captureProcessOutput(() =>
+      main(
+        evalArgv(
+          fixture.baseUrl,
+          "run",
+          "--project",
+          "proj-alpha",
+          "--suite",
+          "suite-1",
+          "--compose-host",
+          "Claude Code",
+          "--compose-server-group",
+          "group-pinned",
+          "--save-targets",
+          "--wait-for-slot",
+          "--format",
+          "json",
+        ),
+        { telemetry: telemetryDisabled },
+      ),
+    );
+    assert.equal(run.result.exitCode, 1);
+    assert.equal(fixture.attachBodies.length, 1);
+    const lines = run.stderr.trim().split("\n");
+    const { error } = JSON.parse(lines[lines.length - 1]);
+    assert.equal(error.code, "TIMEOUT");
+    assert.match(error.message, /Timed out after 30 minutes/);
+    assert.equal(error.details.composed.attachment.attached, true);
+    assert.equal(error.details.composed.environment.id, "env-adhoc");
+  } finally {
+    process.exitCode = 0;
+    await fixture.close();
+  }
+});
+
 test("eval run names --wait-for-slot when the caller is at capacity", async () => {
   const fixture = await startEvalFixture({
     singleRunLaunchError: {

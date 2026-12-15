@@ -241,7 +241,14 @@ export async function runPlatformOperation<TOutput>(
   } catch (error) {
     if (
       controller.signal.aborted &&
-      controller.signal.reason instanceof PlatformApiError
+      controller.signal.reason instanceof PlatformApiError &&
+      // A launch may already have enriched the timeout with saved targets.
+      !(
+        extras.command === "cloud eval run" &&
+        (error instanceof PlatformApiError || error instanceof CliError) &&
+        error.code === "TIMEOUT" &&
+        error.details
+      )
     ) {
       throw toCliError(controller.signal.reason, { command: extras.command });
     }
