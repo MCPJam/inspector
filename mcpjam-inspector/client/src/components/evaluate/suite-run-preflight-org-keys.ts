@@ -12,7 +12,10 @@
  */
 import type { OrgModelProvider } from "@/hooks/use-org-model-config";
 import type { OrgVisibleConfig } from "@/components/chat-v2/shared/model-helpers";
-import { isUsableOrgConnection } from "@/components/chat-v2/shared/org-ai-policy";
+import {
+  hasReadyOrgDefault,
+  isUsableOrgConnection,
+} from "@/components/chat-v2/shared/org-ai-policy";
 import { MANAGED_DEFAULT_JUDGE_MODEL } from "@/components/shared/session-quality/judge-config";
 import { GOAL_COMPLETION_DEFAULTS } from "@/shared/judge-defaults";
 import { CHOOSE_ORG_JUDGE_MODEL } from "@/components/evals/judge-model-picker";
@@ -312,11 +315,9 @@ function orgKeyJudgeProblem(
   judge: PreflightJudge,
 ): string | null {
   if (judge.kind === "default") {
-    // The judge operation only reports whether an explicit pick is possible.
-    const ready = orgConfig.aiReadiness?.operations.some(
-      (row) => row.modelKind === "default" && row.status === "ready",
-    );
-    return ready ? null : CHOOSE_ORG_JUDGE_MODEL;
+    return hasReadyOrgDefault(orgConfig.aiReadiness?.operations)
+      ? null
+      : CHOOSE_ORG_JUDGE_MODEL;
   }
   return orgKeyModelProblem(orgConfig, judgePreflightModel(judge), "The judge");
 }

@@ -79,3 +79,12 @@ export function isUsableOrgConnection(
     connectionPolicyEligibility(provider, requireOrgKeys).eligible
   );
 }
+
+// Judge readiness alone means only that an explicit pick is possible.
+export function hasReadyOrgDefault(
+  operations?: ReadonlyArray<{ modelKind?: string; status: string }>,
+): boolean {
+  return operations?.some(
+    (row) => row.modelKind === "default" && row.status === "ready",
+  ) ?? false;
+}

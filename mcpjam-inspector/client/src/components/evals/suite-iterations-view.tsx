@@ -423,6 +423,7 @@ export function SuiteIterationsView({
   deletingRunId: _deletingRunId,
   availableModels,
   requireOrgKeys = false,
+  orgDefaultReady = false,
   onManageOrgProviders,
   onAddProvider,
   route,
@@ -520,6 +521,7 @@ export function SuiteIterationsView({
   availableModels: any[];
   /** The organization requires its own provider keys for AI features. */
   requireOrgKeys?: boolean;
+  orgDefaultReady?: boolean;
   /**
    * Opens the organization's AI providers, for a viewer who may manage them
    * while the organization requires its own keys (see `useAvailableModels`).
@@ -3535,6 +3537,7 @@ export function SuiteIterationsView({
                   }
                   availableModels={availableModels}
                   requireOrgKeys={requireOrgKeys}
+                  orgDefaultReady={orgDefaultReady}
                   onManageOrgProviders={onManageOrgProviders}
                   onAddProvider={onAddProvider}
                   rubricEditor={
