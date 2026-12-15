@@ -1,7 +1,8 @@
 import { useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, ArrowRight } from "lucide-react";
+import { ArrowLeft, CircleAlert, CircleCheck, CircleMinus, TriangleAlert, Play } from "lucide-react";
 import { placeDirectoryResults, type DirectoryFlow } from "@mcpjam/sdk/browser";
-import { Application, PhaseNav, prepareEnabled, type Phase } from "./SubmissionPhases";
+import { Application } from "./SubmissionPhases";
+import { PhaseNav, prepareEnabled, type Phase } from "./PhaseNav";
 import { Button } from "@mcpjam/design-system/button";
 import {
   knownDirectoryFieldIssues,
@@ -67,8 +68,6 @@ export function DirectoryChecks({
   directoryName,
   selection,
   onSubmissions,
-  statusStrip,
-  progressStatus,
   submissionId,
   recordState,
   ensureSubmission,
@@ -80,8 +79,6 @@ export function DirectoryChecks({
   directoryName: string;
   selection: ReactNode;
   onSubmissions: () => void;
-  statusStrip: ReactNode;
-  progressStatus: ReactNode;
   submissionId?: string;
   recordState: "loading" | "ready" | "error";
   ensureSubmission: () => Promise<string>;
@@ -101,6 +98,7 @@ export function DirectoryChecks({
       setChosenPackage(undefined);
       setVersion("");
     }
+    setShowProgress(false);
     setPhase(next);
   }
   const [includePackage, setIncludePackage] = useState(false);
@@ -316,6 +314,7 @@ export function DirectoryChecks({
           (includePackage && (enabled !== true || !versionId))
         }
       >
+        {showSetup && !running && <Play aria-hidden />}
         {running
           ? "Running checks…"
           : refreshing && !session.error
@@ -346,7 +345,7 @@ export function DirectoryChecks({
         <ReadinessCheckStart
           selection={<fieldset disabled={launching}>{selection}</fieldset>}
         >
-          {packageControls}
+          {includePackage && packageControls}
           {runNotice}
           {recordState === "loading" && (
             <p role="status" className="text-sm text-muted-foreground">
@@ -355,6 +354,11 @@ export function DirectoryChecks({
           )}
           <div className="flex flex-wrap gap-2">
             {runAction}
+            {!includePackage && isChatgpt && enabled && (
+              <Button variant="ghost" disabled={running || Boolean(consent)} onClick={()=>setIncludePackage(true)}>
+                Include a saved package
+              </Button>
+            )}
             {(hasResults || (running && !launching)) && (
               <Button
                 variant="outline"
@@ -367,48 +371,30 @@ export function DirectoryChecks({
                 {running ? "View current run" : "View last results"}
               </Button>
             )}
-            <Button variant="ghost" onClick={onSubmissions}>
-              Saved submissions
-            </Button>
           </div>
-          {view && (
-            <div className="flex justify-end">
-              <Button
-                variant="outline"
-                disabled={running}
-                onClick={() => {
-                  setPhase("Submit & track");
-                  setShowSetup(false);
-                }}
-              >
-                Resume submission
-              </Button>
-            </div>
-          )}
-          {statusStrip}
         </ReadinessCheckStart>
       ) : (
-        <div className="px-4 py-5 sm:px-8 sm:py-7">
-          <header className="flex flex-wrap items-end justify-between gap-3 border-b pb-4">
-            <div className="space-y-2">
-              <Button
-                variant="ghost"
-                size="sm"
-                className="-ml-2"
-                onClick={() => void changeSetup()}
-              >
-                <ArrowLeft aria-hidden="true" />
-                Back to check setup
-              </Button>
-              <h1 className="text-2xl font-semibold tracking-tight">
-                {directoryName} {!checking ? phase : hasResults ? "check results" : "readiness"}
-              </h1>
-              <p className="text-sm text-muted-foreground">
-                {server.server.name}
+        <div className="mx-auto max-w-[77rem] px-5 py-6 sm:px-10 sm:py-8">
+          <div className="mb-4 flex items-center justify-between">
+            <Button variant="ghost" size="sm" className="-ml-2" onClick={() => void changeSetup()}>
+              <ArrowLeft aria-hidden /> Back to check setup
+            </Button>
+            <Button variant="ghost" size="sm" onClick={onSubmissions}>All submissions</Button>
+          </div>
+          <header className="mb-5 flex flex-wrap items-end justify-between gap-3">
+            <div className="min-w-0 space-y-2">
+              <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                <span className="grid size-6 place-items-center rounded-md border bg-muted">
+                  <img className="size-4" src={isChatgpt ? "/openai_logo.png" : "/claude_logo.png"} alt="" />
+                </span>
+                {directoryName} <span className="text-muted-foreground">/</span> {server.server.name}
                 {checking && history?.serverOnly && " · Server only"}
                 {checking && packageName && ` · ${packageName}`}
                 {checking && packageVersion && ` · ${packageVersion}`}
               </p>
+              <h1 className="text-3xl font-bold tracking-[-0.045em] sm:text-[2.625rem] sm:leading-tight">
+                {checking ? (hasResults ? "Check results" : "Check server") : phase === "Prepare" ? "Prepare application" : phase}
+              </h1>
             </div>
             {checking && (!running || hasResults) && (
               <div className="flex flex-wrap items-center gap-2">
@@ -426,7 +412,7 @@ export function DirectoryChecks({
             )}
           </header>
           <PhaseNav phase={phase} go={go} disabled={!view || session.pluginSaving || running} />
-          <div className="space-y-3 pt-4">
+          <div className="space-y-3 pt-4 empty:hidden">
             {runNotice}
             {!hasResults && refreshing && !session.error && (
               <p role="status" className="text-sm text-muted-foreground">
@@ -489,7 +475,6 @@ export function DirectoryChecks({
               name={server.server.name}
               url={config && "url" in config ? config.url?.toString() : undefined}
               pluginsEnabled={canLoadPackages}
-              status={progressStatus}
             />
           )}
           {checking && !hasResults && isChatgpt && !running && (
@@ -502,13 +487,12 @@ export function DirectoryChecks({
                 progress={progress}
                 comparisonPending={!history}
                 unavailable={history?.unavailable}
-                status={progressStatus}
                 onBack={() => setShowProgress(false)}
               />
             ) : (
               <div className="space-y-5 py-5">
                 <section
-                  className="space-y-2 rounded-lg border bg-card px-4 py-3"
+                  className="space-y-3"
                   aria-label="Readiness result summary"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -525,18 +509,19 @@ export function DirectoryChecks({
                       variant="outline"
                       onClick={() => setShowProgress(true)}
                     >
-                      Progress &amp; status <ArrowRight aria-hidden="true" />
+                      Check progress
                     </Button>
                   </div>
-                  <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm tabular-nums text-muted-foreground">
-                    <span className="font-medium text-foreground">
+                  <div className="grid grid-cols-2 items-center gap-4 rounded-xl border p-5 text-sm font-medium tabular-nums @[48rem]:grid-cols-[2fr_1fr_1fr_1fr] [&>span]:flex [&>span]:items-center [&>span]:gap-2">
+                    <span className="text-base font-semibold">
+                      <CircleAlert aria-hidden className={totals.blockers ? "text-destructive" : "text-muted-foreground"} />
                       {totals.blockers + totals.fields} to fix
                       {totals.blockers > 0 &&
                         ` (${totals.blockers} ${totals.blockers === 1 ? "blocker" : "blockers"})`}
                     </span>
-                    <span>{totals.flags} to review</span>
-                    <span>{totals.unchecked} not checked</span>
-                    <span>{totals.passed} passed</span>
+                    <span><TriangleAlert aria-hidden className="size-5 text-warning" />{totals.flags} to review</span>
+                    <span><CircleMinus aria-hidden className="size-5 text-muted-foreground" />{totals.unchecked} not checked</span>
+                    <span><CircleCheck aria-hidden className="size-5 text-success" />{totals.passed} passed</span>
                   </div>
                 </section>
                 <ReadinessCheckResults
@@ -549,7 +534,6 @@ export function DirectoryChecks({
                 />
               </div>
             ))}
-          {checking && !showProgress && statusStrip}
           {checking && hasResults && !running && (
             <footer className="flex flex-wrap justify-end gap-2 border-t pt-4">
               <Button

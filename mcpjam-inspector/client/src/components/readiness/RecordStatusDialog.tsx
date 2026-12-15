@@ -104,12 +104,14 @@ function TextField(props: {
 export function RecordStatusDialog({
   directory,
   first,
+  inline = false,
   onRecord,
   onClose,
 }: {
   directory: string;
   /** "Mark as submitted": the first status, with the receipt's details. */
   first: boolean;
+  inline?: boolean;
   onRecord: (bodies: SubmissionEventBody[]) => Promise<void>;
   onClose: () => void;
 }) {
@@ -173,16 +175,9 @@ export function RecordStatusDialog({
     }
   };
 
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-        <form onSubmit={(event) => void submit(event)} className="space-y-4">
-          <DialogHeader>
+  const form = (
+        <form onSubmit={(event) => void submit(event)} className={inline ? "grid items-start gap-4 sm:grid-cols-2" : "space-y-4"}>
+          {!inline && <DialogHeader>
             <DialogTitle>
               {first ? "Mark as submitted" : "Record a new status"}
             </DialogTitle>
@@ -191,7 +186,7 @@ export function RecordStatusDialog({
                 ? `Record it once you have submitted in the ${directory} portal. MCPJam does not submit for you.`
                 : `Record what happened in the ${directory} portal. MCPJam never changes a status by itself.`}
             </DialogDescription>
-          </DialogHeader>
+          </DialogHeader>}
           {first ? null : (
             <Choice
               label="Status"
@@ -263,7 +258,11 @@ export function RecordStatusDialog({
               {error}
             </p>
           ) : null}
-          <DialogFooter>
+          {inline ? (
+            <Button className="justify-self-start sm:col-span-2" type="submit" disabled={busy || (changes && !given(text.said))}>
+              {busy ? "Saving…" : "Save status"}
+            </Button>
+          ) : <DialogFooter>
             <Button type="button" variant="secondary" onClick={onClose}>
               Cancel
             </Button>
@@ -273,8 +272,19 @@ export function RecordStatusDialog({
             >
               {first ? "Mark as submitted" : "Record status"}
             </Button>
-          </DialogFooter>
+          </DialogFooter>}
         </form>
+  );
+  if (inline) return form;
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+        {form}
       </DialogContent>
     </Dialog>
   );

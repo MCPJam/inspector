@@ -315,7 +315,7 @@ describe("ReadinessRoute", () => {
 
     expect(
       screen.getByRole("heading", {
-        name: "Bring your server to Claude and ChatGPT",
+        name: "Bring your MCP server to Claude and ChatGPT",
       }),
     ).toBeVisible();
     await openLastResults();
@@ -425,20 +425,18 @@ describe("ReadinessRoute", () => {
     api.listServerSubmissions.mockResolvedValue([submission()]);
     renderRoute("");
     await openLastResults();
-    await userEvent.click(await screen.findByRole("button", { name: "Progress & status" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Check progress" }));
     const phases = screen.getByRole("list", { name: "Submission phases" });
     expect(within(phases).getByText(/Check server/).closest("li")).toHaveAttribute(
       "aria-current",
       "step",
     );
-    expect(
-      screen.getByRole("heading", { name: "Claude submission status" }),
-    ).toBeVisible();
+    expect(screen.queryByText("Submission status")).not.toBeInTheDocument();
     await userEvent.click(
       screen.getByRole("button", { name: "Back to results" }),
     );
     expect(
-      screen.getByRole("heading", { name: "Claude check results" }),
+      screen.getByRole("heading", { name: "Check results" }),
     ).toBeVisible();
     await userEvent.click(
       screen.getByRole("button", { name: "Back to check setup" }),
@@ -464,12 +462,12 @@ describe("ReadinessRoute", () => {
     await userEvent.click(screen.getAllByRole("button", { name: "Suggest" })[0]);
     expect(await screen.findByText("Suggested wording")).toBeVisible();
     await userEvent.click(screen.getByRole("button", {name:"Cancel"}));
-    await userEvent.click(screen.getByRole("button", { name: /3. Submit & track/ }));
+    await userEvent.click(screen.getByRole("button", { name: /^Submit & track/ }));
     expect(await screen.findByText("Submission materials")).toBeVisible();
   });
 
   it("omits reviewer credentials and verification tokens from ChatGPT materials", async () => {
-    const plugin = pluginSubmission();
+    const plugin = { ...pluginSubmission(), resultsRunId:"run_2" };
     plugin.answers = ["reviewer.username", "reviewer.passwordSecret", "mcp.verificationToken"].map(
       (key) => ({ key, value: "private-marker", origin: "set" }),
     );
@@ -480,7 +478,8 @@ describe("ReadinessRoute", () => {
     renderRoute("");
     await userEvent.click(screen.getByRole("combobox", { name: "Directory" }));
     await userEvent.click(await screen.findByRole("option", { name: "ChatGPT" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Resume submission" }));
+    await openLastResults();
+    await userEvent.click(screen.getByRole("button", { name: "Go to Submit & track" }));
     expect(await screen.findByRole("link", { name: "Open ChatGPT portal" })).toHaveAttribute(
       "href", CHATGPT_PLUGIN_FLOW.submissionUrl,
     );
@@ -545,7 +544,7 @@ describe("ReadinessRoute", () => {
     await userEvent.click(screen.getByRole("combobox", { name: "Directory" }));
     await userEvent.click(await screen.findByRole("option", { name: "ChatGPT" }));
     await openLastResults();
-    await screen.findByRole("heading", { name: "ChatGPT check results" });
+    await screen.findByRole("heading", { name: "Check results" });
     const rail = screen.getByRole("navigation", { name: "Directory portal steps" });
     const metadata = within(rail).getByRole("button", { name: /Metadata/ });
     expect(metadata).not.toHaveTextContent("to fix");
@@ -622,7 +621,7 @@ describe("ReadinessRoute", () => {
     expect(summary().getByText("6 to fix (1 blocker)")).toBeVisible();
     expect(summary().getByText("1 not checked")).toBeVisible();
     expect(summary().getByText("1 passed")).toBeVisible();
-    await userEvent.click(await screen.findByRole("button", { name: "Progress & status" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Check progress" }));
     expect(screen.getByRole("heading", { name: "1 blocker remaining" })).toBeVisible();
     expect(screen.queryByText("The original run is unavailable for comparison.")).not.toBeInTheDocument();
     expect(screen.queryByRole("progressbar", { name: "Original blockers cleared" })).not.toBeInTheDocument();
@@ -645,7 +644,7 @@ describe("ReadinessRoute", () => {
     await userEvent.click(screen.getByRole("button", { name: "Run checks" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Package run unavailable.");
     await openLastResults();
-    const header = screen.getByRole("heading", { name: "ChatGPT check results" }).parentElement;
+    const header = screen.getByRole("heading", { name: "Check results" }).parentElement;
     expect(header).toHaveTextContent("QA plugin · 1.2.0");
     expect(header).not.toHaveTextContent("Other QA plugin");
     expect(summary().getByText("6 to fix (1 blocker)")).toBeVisible();
@@ -654,7 +653,7 @@ describe("ReadinessRoute", () => {
     await userEvent.click(screen.getByRole("button", { name: /Metadata & Skills/ }));
     expect(screen.getByRole("button", { name: "View saved package" })).toBeVisible();
     await userEvent.click(
-      screen.getByRole("button", { name: "Progress & status" }),
+      screen.getByRole("button", { name: "Check progress" }),
     );
     expect(screen.getByText("0 new blockers")).toBeVisible();
     expect(history.getHostedReadinessReport).toHaveBeenCalledExactlyOnceWith(
@@ -700,7 +699,7 @@ describe("ReadinessRoute", () => {
       );
       await openLastResults();
       await userEvent.click(
-        await screen.findByRole("button", { name: "Progress & status" }),
+        await screen.findByRole("button", { name: "Check progress" }),
       );
       expect(
         await screen.findByText(
@@ -726,29 +725,36 @@ describe("ReadinessRoute", () => {
             submissionId: chatgpt.id, createdAt: Date.UTC(2026, 10, 1, 12),
           }),
     ]);
+    chatgpt.resultsRunId = "run_2";
+    api.getDirectorySubmission.mockImplementation(async ({ submissionId }) =>
+      submissionId === claude.id ? claude : chatgpt,
+    );
     renderRoute("");
     await openLastResults();
+    await userEvent.click(screen.getByRole("button", { name: "Go to Submit & track" }));
     expect(await screen.findByText(/Approved · Recorded Oct 29, 2026/)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Back to check setup" }));
+    await userEvent.click(await screen.findByRole("combobox", { name: "Directory" }));
+    await userEvent.click(await screen.findByRole("option", { name: "ChatGPT" }));
+    await openLastResults();
+    await userEvent.click(screen.getByRole("button", { name: "Go to Submit & track" }));
     expect(await screen.findByText(/In review · Recorded Nov 1, 2026/)).toBeVisible();
-    expect(api.listSubmissionEvents).toHaveBeenCalledWith(
-      { projectId: "proj_1", submissionId: claude.id }, "status", expect.any(AbortSignal),
-    );
-    expect(api.listSubmissionEvents).toHaveBeenCalledWith(
-      { projectId: "proj_1", submissionId: chatgpt.id }, "status", expect.any(AbortSignal),
-    );
   });
 
-  it("records status on a saved server before its first check", async () => {
+  it("keeps status actions off setup and records them in Submit & track", async () => {
+    api.listServerSubmissions.mockResolvedValue([submission()]);
     api.recordSubmissionEvent.mockResolvedValue(
       recordedEvent({ kind: "status", state: "in-review" }),
     );
     renderRoute("");
-    const status = await screen.findByRole("button", { name: "Record status for Claude" });
-    await waitFor(() => expect(status).toBeEnabled());
-    await userEvent.click(status);
-    const dialog = within(screen.getByRole("dialog"));
-    await userEvent.click(dialog.getByRole("button", { name: "Record status" }));
-    expect(await screen.findByRole("button", { name: "Update status for Claude" })).toBeVisible();
+    await screen.findByRole("button", { name: "View last results" });
+    expect(screen.queryByText(/Submission status|Saved submissions|Resume submission/)).toBeNull();
+    expect(screen.queryByRole("button", {name:/status/i})).toBeNull();
+    expect(api.listSubmissionEvents).not.toHaveBeenCalled();
+    await openLastResults();
+    await userEvent.click(screen.getByRole("button", { name: "Go to Submit & track" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Save status" }));
+    expect(await screen.findByText(/In review · Recorded/)).toBeVisible();
     expect(api.recordSubmissionEvent).toHaveBeenCalledWith(
       { projectId: "proj_1", submissionId: "sub_1" },
       expect.objectContaining({ kind: "status", state: "in-review" }),
