@@ -36,6 +36,24 @@ import { resolveSkillRelativeReference } from "./server-skill-held-entry.js";
 export interface CatalogEntry extends ServerSkillSummary {
   ref: string;
   serverLabel: string;
+  onRead?: (uri: string, status: SkillReadStatus) => void;
+}
+
+export type SkillReadStatus = "verified" | "changed" | "missing" | "error";
+
+function readFailure(error: unknown): SkillReadStatus {
+  if (!isServerSkillRefusalError(error)) return "error";
+  switch (error.refusal.kind) {
+    case "digest_mismatch":
+    case "size_mismatch":
+    case "identity_mismatch":
+    case "frontmatter_drift":
+      return "changed";
+    case "not_found":
+      return "missing";
+    default:
+      return "error";
+  }
 }
 
 /**
@@ -138,6 +156,7 @@ async function loadEntry(
       },
     });
   } catch (error) {
+    entry.onRead?.(entry.skillUri, readFailure(error));
     return refusalText(error);
   }
 }
@@ -161,6 +180,7 @@ export async function loadLiveServerSkill(
   }
   const loaded = await loadEntry(manager, entry);
   if (typeof loaded === "string") return loaded;
+  entry.onRead?.(entry.skillUri, "verified");
   const budgeted = withinPromptBudget(
     loaded.content,
     `Skill "${entry.ref}"`
@@ -252,6 +272,7 @@ export async function readLiveServerSkillFile(
       entry: { uri: entry.skillUri, resources: entry.resources },
       resourceUri,
     });
+    entry.onRead?.(file.uri, "verified");
     const budgeted = withinPromptBudget(file.text, `"${file.uri}"`);
     if (!budgeted.ok) return budgeted.error;
     // Origin on the file too: it is skill content entering context.
@@ -262,6 +283,7 @@ export async function readLiveServerSkillFile(
       budgeted.text
     );
   } catch (error) {
+    entry.onRead?.(resourceUri, readFailure(error));
     return refusalText(error);
   }
 }
