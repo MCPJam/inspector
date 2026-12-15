@@ -1,4 +1,10 @@
-import { absentParamHeaderDeclarations, isTasksToolCheck } from "@mcpjam/sdk/browser";
+import {
+  absentParamHeaderDeclarations,
+  CHECK_ERAS,
+  checkRunsOnVersion,
+  isTasksToolCheck,
+  type MCPCheckId,
+} from "@mcpjam/sdk/browser";
 import { TasksSuiteDefaults, TasksCheckOverride } from "./TasksCheckOverride";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ServerWithName } from "@/hooks/use-app-state";
@@ -37,6 +43,7 @@ import {
 } from "@/shared/conformance-apps-probe";
 import { oauthCatalog } from "./conformance-catalogs";
 import { acceptsToolArguments } from "./conformance-tool-input";
+import { withSuggestedTools } from "./conformance-suggested-tools";
 
 const OAUTH_CHECK_TITLE = oauthCatalog().find(
   (entry) => entry.id === INSUFFICIENT_SCOPE_CHECK,
@@ -173,13 +180,41 @@ export function ConformanceChecksEditor({
       return "No tool on this server has an optional argument that maps to a header.";
     return undefined;
   };
+  // Setup fills empty pickers the tool list can answer. Settings autosaves,
+  // so a fill there would be stored before anyone hits Run.
+  const suggested = useMemo(() => {
+    if (defaultsMode || probeTools.status !== "ready") return probes;
+    return withSuggestedTools(probes, probeTools, (checkId) => {
+      if (checkId === UI_TOOL_RESULT_CHECK)
+        return uiToolResultCheckRuns(selection.apps);
+      if (!protocolProbes) return false;
+      const picked = selection.protocol;
+      if (picked && !picked.includes(checkId as MCPCheckId)) return false;
+      if (versionPin === "auto")
+        return CHECK_ERAS[checkId as MCPCheckId].includes("legacy");
+      return checkRunsOnVersion(checkId as MCPCheckId, versionPin);
+    });
+  }, [
+    defaultsMode,
+    probeTools,
+    probes,
+    protocolProbes,
+    selection.apps,
+    selection.protocol,
+    versionPin,
+  ]);
+  useEffect(() => {
+    if (suggested !== probes) onProbesChange(suggested);
+  }, [suggested, probes, onProbesChange]);
   // A connected server's tools are on their way: the first render is "idle"
-  // before the fetch starts. Until they land, a check's input status (a task
-  // tool picked automatically, an output check that does not apply) is a
-  // guess that would move the counts.
+  // before the fetch starts. Until they land, and until a fill has been
+  // applied, a check's input status (a task tool picked automatically, an
+  // output check that does not apply) is a guess that would move the counts.
   const inputsSettling =
     probeServer?.connectionStatus === "connected" &&
-    (probeTools.status === "idle" || probeTools.status === "loading");
+    (probeTools.status === "idle" ||
+      probeTools.status === "loading" ||
+      suggested !== probes);
   const valid = blocking.length === 0;
   useEffect(() => {
     if (promptValidationContextChanged) {
@@ -241,12 +276,12 @@ export function ConformanceChecksEditor({
                 checkId === UI_TOOL_RESULT_CHECK ? (
                   <UiToolResultField
                     tools={probeTools}
-                    probe={probes.uiToolResultProbe}
+                    probe={probes.uiToolResultProbe ?? undefined}
                     checkTitle={checkTitle(checkId)}
                     onChange={(next) => {
                       const all = { ...probes };
-                      if (next) all.uiToolResultProbe = next;
-                      else delete all.uiToolResultProbe;
+                      // `null` is "Not set", so setup does not fill this picker again.
+                      all.uiToolResultProbe = next ?? null;
                       onProbesChange(all);
                     }}
                     onValidChange={(valid) =>

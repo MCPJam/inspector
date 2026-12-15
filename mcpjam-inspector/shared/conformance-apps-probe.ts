@@ -12,7 +12,7 @@ export function uiToolResultCheckRuns(
 
 /** What an Apps run request carries. The UI tool is named only while its check runs. */
 export function appsRunOptions<Id extends string, Version extends string>(
-  probe: ConformanceProbe | undefined,
+  probe: ConformanceProbe | null | undefined,
   appsPicked: Id[] | undefined,
   pin: Version | "auto",
 ): {

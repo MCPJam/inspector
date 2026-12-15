@@ -1271,4 +1271,56 @@ describe("a tool per check", () => {
     expect(stored).toMatchObject({ progressTokenFromActiveRequestProbe: null });
     expect(decodeStoredProbes(stored)).toMatchObject(probes);
   });
+
+  it("saves Not set on the output check as null, and does not refill a cleared name-header check", () => {
+    expect(
+      pickCheckTool(
+        { toolCallProbe: { toolName: "echo" } },
+        "modern-tool-output-schema-conformant",
+        undefined,
+      ).toolCallProbe,
+    ).toBeNull();
+    const probes = pickCheckTool(
+      { missingNameHeaderErrorCodeProbe: null },
+      "modern-tool-output-schema-conformant",
+      { toolName: "echo" },
+    );
+    expect(probes.toolCallProbe).toEqual({ toolName: "echo" });
+    expect(probes.missingNameHeaderErrorCodeProbe).toBeNull();
+  });
+
+  it("saves Not set on the pickers setup can fill, even with no shared tool, and reads it back", () => {
+    const probes: ConformanceProbes = {
+      toolCallProbe: null,
+      absentParamHeaderProbe: null,
+      uiToolResultProbe: null,
+      missingNameHeaderErrorCodeProbe: null,
+      missingNameHeaderStatusProbe: null,
+    };
+    const stored = encodeStoredProbes(probes);
+    expect(stored).toMatchObject(probes);
+    expect(decodeStoredProbes(stored)).toMatchObject(probes);
+  });
+
+  it("keeps Not set after a run", () => {
+    const cleared: ConformanceProbes = {
+      toolCallProbe: null,
+      absentParamHeaderProbe: null,
+      uiToolResultProbe: null,
+    };
+    expect(
+      probesAfterRun(
+        cleared,
+        cleared,
+        {
+          protocol: [
+            "modern-tool-output-schema-conformant",
+            "modern-param-header-not-expected-when-absent",
+          ],
+          apps: ["ui-tool-result-content-present"],
+        },
+        "2026-07-28",
+      ),
+    ).toMatchObject(cleared);
+  });
 });

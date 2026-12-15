@@ -8,7 +8,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import {
   createConnectedServer,
   createHttpServerConfig,
@@ -60,10 +60,34 @@ vi.mock("../ConformanceCheckPicker", () => ({
     }),
 }));
 
+const probeTools = vi.hoisted(() => ({
+  current: {
+    status: "ready" as const,
+    tools: [] as Array<{
+      name: string;
+      readOnly: boolean;
+      hasOutputSchema: boolean;
+      linksUi: boolean;
+      inputSchema?: Record<string, unknown>;
+    }>,
+    truncated: false,
+    differentHeaderCatalog: false,
+  },
+}));
+
 vi.mock("../ConformanceProbeField", () => ({
-  useProbeTools: () => ({ status: "ready", tools: [], truncated: false }),
+  useProbeTools: () => probeTools.current,
   ProbeCheckExtra: () => null,
 }));
+
+afterEach(() => {
+  probeTools.current = {
+    status: "ready",
+    tools: [],
+    truncated: false,
+    differentHeaderCatalog: false,
+  };
+});
 
 vi.mock("@/lib/apis/mcp-prompts-api", () => ({
   listPrompts: vi
@@ -197,4 +221,70 @@ it.each([
 it("needs no prompt once one is picked", () => {
   render(<Editor capabilities={{ prompts: {} }} />);
   expect(screen.getByRole("status", { name: `${URI_CHECK} input` })).toHaveTextContent("none");
+});
+
+function FillHarness({
+  defaultsMode = false,
+  initial = {},
+}: {
+  defaultsMode?: boolean;
+  initial?: ConformanceProbes;
+}) {
+  const [probes, setProbes] = useState(initial);
+  return (
+    <>
+      <ConformanceChecksEditor
+        server={createConnectedServer({
+          name: "server",
+          config: createHttpServerConfig("http://localhost:8787/mcp"),
+        })}
+        versionPin="2026-07-28"
+        selection={{}}
+        onChange={() => {}}
+        probes={probes}
+        onProbesChange={setProbes}
+        onValidChange={() => {}}
+        defaultsMode={defaultsMode}
+      />
+      <output aria-label="filled probes">{JSON.stringify(probes)}</output>
+    </>
+  );
+}
+
+const echoTool = {
+  name: "echo",
+  readOnly: true,
+  hasOutputSchema: true,
+  linksUi: false,
+  inputSchema: { type: "object", properties: {} },
+};
+
+it("fills an empty output picker in setup", async () => {
+  probeTools.current = { ...probeTools.current, tools: [echoTool] };
+  render(<FillHarness />);
+  await waitFor(() =>
+    expect(screen.getByRole("status", { name: "filled probes" })).toHaveTextContent(
+      '"toolCallProbe":{"toolName":"echo"}',
+    ),
+  );
+});
+
+it("does not fill pickers in Settings", async () => {
+  probeTools.current = { ...probeTools.current, tools: [echoTool] };
+  render(<FillHarness defaultsMode />);
+  await waitFor(() =>
+    expect(screen.getByRole("status", { name: "filled probes" })).toHaveTextContent(
+      "{}",
+    ),
+  );
+});
+
+it("does not fill a picker set to Not set", async () => {
+  probeTools.current = { ...probeTools.current, tools: [echoTool] };
+  render(<FillHarness initial={{ toolCallProbe: null }} />);
+  await waitFor(() =>
+    expect(screen.getByRole("status", { name: "filled probes" })).toHaveTextContent(
+      '"toolCallProbe":null',
+    ),
+  );
 });

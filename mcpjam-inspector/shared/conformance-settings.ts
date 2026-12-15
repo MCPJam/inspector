@@ -107,8 +107,14 @@ export interface ConformanceProbe {
 export interface ConformanceProbes {
   logProbe?: ConformanceProbe;
   inputRequiredProbe?: ConformanceProbe;
-  toolCallProbe?: ConformanceProbe;
-  absentParamHeaderProbe?: ConformanceProbe;
+  /**
+   * The output check's tool. `null` is "Not set": setup does not fill it again.
+   */
+  toolCallProbe?: ConformanceProbe | null;
+  /**
+   * S488's tool. `null` is "Not set": setup does not fill it again.
+   */
+  absentParamHeaderProbe?: ConformanceProbe | null;
   progressProbe?: ConformanceProbe;
   tasksProbe?: ConformanceProbe;
   /**
@@ -159,9 +165,9 @@ export interface ConformanceProbes {
   insufficientScopeProbe?: InsufficientScopeProbe;
   /**
    * The UI tool the Apps check `ui-tool-result-content-present` calls. Saved
-   * with the server.
+   * with the server. `null` is "Not set": setup does not fill it again.
    */
-  uiToolResultProbe?: ConformanceProbe;
+  uiToolResultProbe?: ConformanceProbe | null;
 }
 
 /** A tool, plus the scope to leave out of the token before calling it. */
@@ -437,7 +443,9 @@ export function checkToolProbe(
   const key = probeKeyFor(checkId);
   if (!key || key === "tasksProbe") return undefined;
   const own = ownInputProbeKey(checkId);
-  return own ? ownOrShared(probes[own], probes[key]) : probes[key];
+  // `null` is "Not set": the check calls no tool.
+  const shared = probes[key] ?? undefined;
+  return own ? ownOrShared(probes[own], shared) : shared;
 }
 
 /** The checks of a tool group, its lead first. */
@@ -493,9 +501,26 @@ function leadCopy(key: OwnInputProbeKey, lead: ConformanceProbe) {
 }
 
 /**
+ * A cleared output tool, and a cleared no-name-header check, stay cleared: the
+ * next pick must not fill them. Other groups still treat an empty "Not set" as
+ * open, so the next pick fills it.
+ */
+function openForCopy(
+  key: string,
+  value: ConformanceProbe | null | undefined,
+): boolean {
+  return key === "toolCallProbe" ||
+    key === "missingNameHeaderErrorCodeProbe" ||
+    key === "missingNameHeaderStatusProbe"
+    ? value === undefined
+    : !value;
+}
+
+/**
  * Sets one check's tool (`undefined` for "Not set"). The other checks of its
  * group keep theirs; those with no tool yet get a copy of the new one, when
  * it `fits` them (the output check grades only a tool with an output schema).
+ * "Not set" on the output check is saved as `null`, so setup does not fill it.
  */
 export function pickCheckTool(
   probes: ConformanceProbes,
@@ -510,14 +535,16 @@ export function pickCheckTool(
   const own = ownInputProbeKey(checkId);
   if (own) next[own] = tool ?? null;
   else if (tool) next[group] = tool;
+  else if (group === "toolCallProbe") next.toolCallProbe = null;
   else delete next[group];
   if (!tool) return next;
-  if (!next[group] && fits(GROUP_LEADS[group])) next[group] = copyTool(tool);
+  if (openForCopy(group, next[group]) && fits(GROUP_LEADS[group]))
+    next[group] = copyTool(tool);
   for (const entry of OWN_INPUT_PROBES) {
     if (
       entry.group === group &&
       entry.checkId !== checkId &&
-      !next[entry.key] &&
+      openForCopy(entry.key, next[entry.key]) &&
       fits(entry.checkId)
     )
       next[entry.key] = copyTool(tool);
@@ -742,7 +769,8 @@ export function probesAfterRun(
         ? probeRuns(key, pin, picked?.protocol, picked?.protocolAdvice, draft)
         : tasksProbeRuns(picked?.tasks);
       const probe = ran ? draft[key] : saved[key];
-      return probe ? [[key, probe]] : [];
+      // `null` is "Not set" and has to survive the run, or setup fills it again.
+      return probe !== undefined ? [[key, probe]] : [];
     }),
   ) as ConformanceProbes;
   // Each check's own tool from the run if the check ran, else the saved one.
@@ -775,7 +803,7 @@ export function probesAfterRun(
       ? { promptOverrides }
       : {}),
     ...(scopeProbe ? { insufficientScopeProbe: scopeProbe } : {}),
-    ...(uiToolProbe ? { uiToolResultProbe: uiToolProbe } : {}),
+    ...(uiToolProbe !== undefined ? { uiToolResultProbe: uiToolProbe } : {}),
   } as ConformanceProbes;
 }
 
