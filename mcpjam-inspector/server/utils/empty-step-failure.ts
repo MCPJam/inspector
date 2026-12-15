@@ -190,20 +190,6 @@ const EXPLAINED_EMPTY_FINISH_REASONS: ReadonlySet<string> = new Set([
   "error",
 ]);
 
-/**
- * Whether an empty hosted step is MCPJam's to own, judged by the provider's
- * own usage report.
- *
- * - A named cause (a rejected tool input, or a finish reason in
- *   {@link EXPLAINED_EMPTY_FINISH_REASONS}): the model or provider chose where
- *   the step went, whatever the usage says. Not ours.
- * - `outputTokens === 0`: the provider says it generated nothing. There was no
- *   content for our rail to lose, so the empty reply is upstream.
- * - `outputTokens > 0` and nothing explains it: the provider generated content
- *   that never reached the step. That is the shape a bug in our stream takes.
- * - `outputTokens` absent and nothing explains it: no evidence either way.
- *   Stays ours, as every empty step was before this verdict existed.
- */
 export type EmptyStepCause =
   | "explained"
   | "output_tokens_zero"
@@ -229,6 +215,20 @@ export function classifyEmptyStepCause(facts: EmptyStepFacts): EmptyStepCause {
   return outputTokens > 0 ? "output_tokens_positive" : "output_tokens_zero";
 }
 
+/**
+ * Whether an empty hosted step is MCPJam's to own, judged by the provider's
+ * own usage report.
+ *
+ * - A named cause (a rejected tool input, or a finish reason in
+ *   {@link EXPLAINED_EMPTY_FINISH_REASONS}): the model or provider chose where
+ *   the step went, whatever the usage says. Not ours.
+ * - `outputTokens === 0`: the provider says it generated nothing. There was no
+ *   content for our rail to lose, so the empty reply is upstream.
+ * - `outputTokens > 0` and nothing explains it: the provider generated content
+ *   that never reached the step. That is the shape a bug in our stream takes.
+ * - `outputTokens` absent and nothing explains it: no evidence either way.
+ *   Stays ours, as every empty step was before this verdict existed.
+ */
 export function isMcpjamOwnedEmptyStep(facts: EmptyStepFacts): boolean {
   if ((facts.toolInputErrors?.length ?? 0) > 0) return false;
   if (
