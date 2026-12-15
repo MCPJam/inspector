@@ -107,6 +107,56 @@ export interface PlatformClimbCaseMove {
   change: "better" | "worse" | "same" | "not_compared";
 }
 
+type TrialCounts = {
+  passed: number;
+  total: number;
+  tokens: number | null;
+  passedTokens: number | null;
+};
+
+type RoundTotals = {
+  passed: number;
+  total: number;
+  tokensPerTask: number | null;
+  tokensPerPass: number | null;
+};
+
+export interface PlatformClimbComparison {
+  status: "descriptive" | "insufficient_evidence";
+  reasons: string[];
+  missingCases: string[];
+  cases: {
+    key: string;
+    before: TrialCounts;
+    after: TrialCounts;
+    /** Difference in pass rates, after minus before. */
+    quality: number;
+    /** Mean tokens saved per task, before minus after. */
+    saving: number | null;
+  }[];
+  repeat: string[];
+  independentFamilies: number | null;
+  /** Null totals mean the comparison does not cover the entire set. */
+  before: RoundTotals | null;
+  after: RoundTotals | null;
+  next:
+    | "rerun_both"
+    | "repair_evidence"
+    | "add_matched_cases"
+    | "verify_coverage_and_families"
+    | "repeat_unstable"
+    | "review_changes";
+}
+
+/** Measurements are evidence. A member's Keep or Revert is recorded separately. */
+export interface PlatformClimbRoundMeasurement {
+  version: 2;
+  target: "pass_rate" | "tokens";
+  parent: PlatformClimbComparison;
+  /** The unchanged mock, even if a later round was kept. */
+  original: PlatformClimbComparison;
+}
+
 export interface PlatformClimbRound {
   climbId: string;
   /** 0 is the baseline round on an unchanged mock; changes start at 1. */
@@ -123,6 +173,7 @@ export interface PlatformClimbRound {
   retryOwned?: true;
   removals?: PlatformExperimentLaunch["removals"];
   originalCases?: PlatformClimbCaseMove[];
+  measurement?: PlatformClimbRoundMeasurement;
   status: "running" | "settled" | "failed";
   verdict?: "kept" | "reverted" | "not_decided";
   reasons: string[];
