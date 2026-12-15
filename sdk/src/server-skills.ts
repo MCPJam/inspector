@@ -513,9 +513,10 @@ async function readResourceText(
   maxBytes: number,
   read?: ServerSkillFileReader
 ): Promise<string> {
+  // The digest cache missed; the MCP cache may still hold older bytes for this URI.
   const result = (await (read
     ? read(uri)
-    : manager.readResource(serverId, { uri }))) as {
+    : manager.readResource(serverId, { uri }, { cacheMode: "refresh" }))) as {
     contents?: Array<{ text?: string; blob?: string; mimeType?: string }>;
   };
   const first = result.contents?.[0];

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ALL_OPERATIONS,
   PLATFORM_FEATURE_KEYS,
+  compareEvalRunOperation,
   expandComposeModelChoices,
   generateGoalsOperation,
   getPluginVersionOperation,
@@ -188,6 +189,11 @@ const PLAIN_TOOLS = [
   "list_climbs",
   "submit_climb_round",
   "stop_climb",
+  "create_report",
+  "get_report",
+  "list_reports",
+  "continue_report",
+  "export_report",
   // Server accounts: metadata reads and the delete, no widget view.
   "list_server_accounts",
   "get_server_account",
@@ -310,6 +316,7 @@ const PLAIN_TOOLS = [
   "list_project_skills",
   "get_project_skill",
   "get_eval_iteration_trace",
+  "get_eval_iteration_origin",
   "compare_eval_run",
   // The gate-waiver read: an agent-oriented payload, no widget view.
   "get_eval_gate_waiver",
@@ -543,12 +550,44 @@ describe("platform tool registration", () => {
     expect(released).toContain("list_projects");
     expect(released).not.toContain("create_mock_server");
     expect(released).not.toContain("list_directory_submissions");
+    expect(released).not.toContain("get_eval_iteration_origin");
+    expect(listed({ "evals-preview": true })).toContain("get_eval_iteration_origin");
     expect(listed({ "mock-servers": true })).toEqual(
       expect.arrayContaining(["create_mock_server", "close_mock_run"]),
     );
     expect(listed({ "mock-servers": true })).not.toContain(
       "list_directory_submissions",
     );
+  });
+
+  it("the hosted origin tool returns the verified source using only the origin read", async () => {
+    const body = {
+      origin: {
+        sourceSessionId: "session-1",
+        goalRunId: "goal-run-1",
+        personaName: "Original persona",
+        goal: "Original goal",
+      },
+    };
+    const fetcher = vi.fn(async (target: URL) =>
+      new URL(target).pathname.endsWith("/projects")
+        ? Response.json({ items: [{ id: "p1", name: "Fixture" }] })
+        : Response.json(body)
+    );
+    vi.stubGlobal("fetch", fetcher);
+    const { registrar, registrations } = fakeRegistrar();
+    registerPlatformCatalogTools(registrar, fakeToolContext({
+      bearerToken: "jwt",
+      features: { "evals-preview": true },
+    }));
+    const tool = registrations.find(({ name }) => name === "get_eval_iteration_origin");
+    expect(tool).toBeDefined();
+    const result = await tool?.callback({ project: "p1", runId: "r1", iterationId: "i1" });
+    expect(result).toMatchObject({ structuredContent: body });
+    expect(fetcher.mock.calls.map(([target]) => new URL(target).pathname)).toEqual([
+      "/api/v1/projects",
+      "/api/v1/projects/p1/eval-runs/r1/iterations/i1/origin",
+    ]);
   });
 
   it("registers the whole operation catalog in order", () => {
@@ -605,6 +644,11 @@ describe("platform tool registration", () => {
       "list_climbs",
       "submit_climb_round",
       "stop_climb",
+      "create_report",
+      "get_report",
+      "list_reports",
+      "continue_report",
+      "export_report",
       "list_server_accounts",
       "get_server_account",
       "delete_server_account",
@@ -699,6 +743,7 @@ describe("platform tool registration", () => {
       "get_eval_gate_waiver",
       "list_eval_run_iterations",
       "get_eval_iteration_trace",
+      "get_eval_iteration_origin",
       "get_eval_run_steps",
       "cancel_eval_run",
       "backtest_eval_run",
@@ -1116,6 +1161,33 @@ describe("widget payload tagging", () => {
     expect(result.isError).toBeUndefined();
     expect(result.structuredContent?.widget).toBe("servers");
     expect(result.structuredContent?.servers).toEqual([]);
+  });
+});
+
+describe("eval compare tool", () => {
+  it("preserves the optional environment summary in both result channels", async () => {
+    const environmentSummary = {
+      client: "same",
+      model: "changed",
+      serverVersions: "unknown",
+      skillPins: "same",
+      accounts: "redacted",
+    };
+    stubPlatformFetch({
+      "/projects": PROJECTS_PAGE,
+      "/projects/project-1/eval-runs/run-1/compare": { environmentSummary },
+    });
+
+    const result = (await runPlatformOperation(
+      fakeToolContext({ bearerToken: "user-jwt" }),
+      compareEvalRunOperation,
+      { project: "project-1", runId: "run-1" },
+    )) as ToolResult;
+
+    const expected = { compare: { environmentSummary } };
+    expect(result.isError).toBeUndefined();
+    expect(result.structuredContent).toMatchObject(expected);
+    expect(jsonBodyOf(result)).toMatchObject(expected);
   });
 });
 

@@ -667,7 +667,6 @@ interface UseServerStateParams {
   oauthProjectIds?: ReadonlySet<string>;
   isAuthLoading: boolean;
   isLoadingProjects: boolean;
-  useLocalFallback: boolean;
   activeOrganizationId?: string;
   /**
    * Re-applies an organization as the user's explicit selection. Called when
@@ -923,8 +922,8 @@ export function buildSecretSyncOptions(formData: ServerFormData): {
  * that only checked truthiness reported success for a save that never happened.
  *
  * `not-saved` deliberately covers every pre-existing way the sync declines to
- * return an id — local-fallback mode, no authenticated user, no project, or a
- * failed write — because callers already treat those alike. Only
+ * return an id — no authenticated actor, no project, or a failed write —
+ * because callers already treat those alike. Only
  * `workspace-name-taken` is new: the name belongs to another project in this
  * workspace, no retry will clear it, and the user has to rename.
  */
@@ -945,7 +944,6 @@ export function useServerState({
   oauthProjectIds,
   isAuthLoading,
   isLoadingProjects,
-  useLocalFallback,
   activeOrganizationId,
   restoreActiveOrganizationId,
   effectiveProjects,
@@ -1008,8 +1006,6 @@ export function useServerState({
   isAuthLoadingRef.current = isAuthLoading;
   const isLoadingProjectsRef = useRef(isLoadingProjects);
   isLoadingProjectsRef.current = isLoadingProjects;
-  const useLocalFallbackRef = useRef(useLocalFallback);
-  useLocalFallbackRef.current = useLocalFallback;
   const effectiveActiveProjectIdRef = useRef(effectiveActiveProjectId);
   effectiveActiveProjectIdRef.current = effectiveActiveProjectId;
   const activeOrganizationIdRef = useRef(activeOrganizationId);
@@ -1361,8 +1357,8 @@ export function useServerState({
       };
     }
 
-    if (!isAuthenticated || useLocalFallback) {
-      // Surface runtime-only servers only in local/fallback state. For
+    if (!isAuthenticated) {
+      // Surface runtime-only servers only without authentication. For
       // Convex-backed projects the server list must come from the Convex
       // project-server queries, otherwise runtime state can leak across
       // logout, guest handoff, or organization switches.
@@ -1384,7 +1380,6 @@ export function useServerState({
     effectiveActiveProjectId,
     appState.servers,
     isAuthenticated,
-    useLocalFallback,
   ]);
 
   const effectiveServers = useMemo(() => {
@@ -1407,11 +1402,11 @@ export function useServerState({
   // we can talk to" surface) should iterate. In Convex-backed projects this
   // must be the project catalog only: runtime-only entries are global app
   // state and can otherwise bleed across organization/project switches.
-  // Local/fallback mode still merges connected/connecting runtime entries
+  // Without authentication, merge connected/connecting runtime entries
   // because there is no scoped Convex project-server catalog to wait for.
   const displayServerConfigs = useMemo(() => {
     const result: Record<string, ServerWithName> = { ...effectiveServers };
-    if (isAuthenticated && !useLocalFallback) {
+    if (isAuthenticated) {
       return result;
     }
     for (const [name, runtime] of Object.entries(appState.servers)) {
@@ -1425,7 +1420,7 @@ export function useServerState({
       result[name] = runtime;
     }
     return result;
-  }, [effectiveServers, appState.servers, isAuthenticated, useLocalFallback]);
+  }, [effectiveServers, appState.servers, isAuthenticated]);
 
   const latestEffectiveServersRef = useRef(effectiveServers);
 
@@ -1575,7 +1570,7 @@ export function useServerState({
     if (isProjectProvisioned) {
       return null;
     }
-    if (useLocalFallbackRef.current || !isAuthenticatedRef.current) {
+    if (!isAuthenticatedRef.current) {
       return null;
     }
     return PROJECT_NOT_PROVISIONED_ERROR_MESSAGE;
@@ -2051,12 +2046,10 @@ export function useServerState({
         publishedPluginId?: string | null;
       },
     ): Promise<ServerSyncResult> => {
-      const latestUseLocalFallback = useLocalFallbackRef.current;
       const latestIsAuthenticated = isAuthenticatedRef.current;
       const latestProjectId =
         target?.projectId ?? effectiveActiveProjectIdRef.current;
       if (
-        latestUseLocalFallback ||
         !latestIsAuthenticated ||
         !latestProjectId ||
         latestProjectId === "none"
@@ -2589,11 +2582,7 @@ export function useServerState({
             continue;
           }
 
-          if (
-            !hasSignedInUserRef.current ||
-            !isAuthenticatedRef.current ||
-            useLocalFallbackRef.current
-          ) {
+          if (!hasSignedInUserRef.current || !isAuthenticatedRef.current) {
             clearDedupeKey();
             return "noop";
           }
@@ -2615,11 +2604,7 @@ export function useServerState({
         }
 
         if (!projectId) {
-          if (
-            !hasSignedInUserRef.current ||
-            !isAuthenticatedRef.current ||
-            useLocalFallbackRef.current
-          ) {
+          if (!hasSignedInUserRef.current || !isAuthenticatedRef.current) {
             clearDedupeKey();
             return "noop";
           }
@@ -2804,7 +2789,7 @@ export function useServerState({
 
   const removeServerFromConvex = useCallback(
     async (serverName: string) => {
-      if (useLocalFallback || !isAuthenticated || !effectiveActiveProjectId) {
+      if (!isAuthenticated || !effectiveActiveProjectId) {
         return;
       }
 
@@ -2834,7 +2819,6 @@ export function useServerState({
       }
     },
     [
-      useLocalFallback,
       isAuthenticated,
       effectiveActiveProjectId,
       activeProjectServersFlat,
@@ -2851,7 +2835,6 @@ export function useServerState({
   const resolveProjectServerWriteTarget = useCallback(
     (originalServerName: string): HostedServerWriteTarget | undefined => {
       if (
-        useLocalFallback ||
         !isAuthenticated ||
         !effectiveActiveProjectId ||
         effectiveActiveProjectId === "none"
@@ -2870,7 +2853,6 @@ export function useServerState({
       return { projectId, serverId: row._id };
     },
     [
-      useLocalFallback,
       isAuthenticated,
       effectiveActiveProjectId,
       effectiveProjects,
@@ -3522,7 +3504,7 @@ export function useServerState({
             name: serverName,
             server: oauthServerEntry,
           });
-          if (!isAuthenticated || useLocalFallback) {
+          if (!isAuthenticated) {
             persistServerToLocalProject(serverName, oauthServerEntry);
           } else if (!localSessionTarget) {
             // Sync against the project/server the OAuth flow was pinned to
@@ -3759,7 +3741,6 @@ export function useServerState({
       guardedTestConnection,
       syncServerToConvex,
       updateServerOAuthTrace,
-      useLocalFallback,
       withProjectConnectionDefaults,
       effectiveServers,
     ],
@@ -3819,12 +3800,9 @@ export function useServerState({
         return;
       }
     }
-    if (
-      isAuthenticated &&
-      !useLocalFallback &&
-      (isLoadingProjects || !effectiveActiveProjectId)
-    )
+    if (isAuthenticated && (isLoadingProjects || !effectiveActiveProjectId)) {
       return;
+    }
     if (code) {
       if (hostedOAuthCallbackContext && !isHostedProjectCallback) {
         return; // Handled by App.tsx hosted OAuth interception
@@ -4002,7 +3980,6 @@ export function useServerState({
     isLoading,
     isAuthLoading,
     isAuthenticated,
-    useLocalFallback,
     isLoadingProjects,
     effectiveActiveProjectId,
     failPendingOAuthConnection,
@@ -4206,12 +4183,7 @@ export function useServerState({
           err,
         });
       }
-      if (
-        HOSTED_MODE &&
-        isAuthenticated &&
-        !useLocalFallback &&
-        (syncErr || !hostedServerId)
-      ) {
+      if (HOSTED_MODE && isAuthenticated && (syncErr || !hostedServerId)) {
         // Hosted project connects require a Convex server row before any
         // runtime connection starts. Continuing after a cloud save failure
         // creates an unscoped runtime-only server that can appear under another
@@ -4231,7 +4203,7 @@ export function useServerState({
         showConnectionError(errorMessage);
         return;
       }
-      if (!isAuthenticated || useLocalFallback) {
+      if (!isAuthenticated) {
         const project = appState.projects[appState.activeProjectId];
         if (project) {
           dispatch({
@@ -4247,7 +4219,7 @@ export function useServerState({
       // the server URL first, so reading it afterward would make a stale
       // resource indicator look like it belonged to the edited endpoint.
       const storedOAuthConfigBeforeSave = readStoredOAuthConfig(formData.name);
-      if (!isAuthenticated || useLocalFallback || hostedServerId)
+      if (!isAuthenticated || hostedServerId)
         options?.onConfigSaved?.();
       const storedServerUrlBeforeSave = HOSTED_MODE
         ? undefined
@@ -4382,12 +4354,7 @@ export function useServerState({
                   buildSecretSyncOptions(formData),
                 );
                 if (isStaleOp(formData.name, token)) return;
-                if (
-                  HOSTED_MODE &&
-                  isAuthenticated &&
-                  !useLocalFallback &&
-                  !resynced.ok
-                ) {
+                if (HOSTED_MODE && isAuthenticated && !resynced.ok) {
                   throw new Error(
                     "Could not save authorization settings before redirecting. Please try again.",
                   );
@@ -4552,9 +4519,7 @@ export function useServerState({
             suppressSuccessToast: options?.suppressSuccessToast,
           });
           const requiresProjectBinding =
-            (mayExchangeTokensOnBackend(oauthOptions) &&
-              isAuthenticated &&
-              !useLocalFallback) ||
+            (mayExchangeTokensOnBackend(oauthOptions) && isAuthenticated) ||
             (oauthOptions.hasClientSecret && !oauthOptions.clientSecret);
           if (!prepared && requiresProjectBinding) {
             throw new Error(OAUTH_PROJECT_BINDING_ERROR_MESSAGE);
@@ -4924,7 +4889,6 @@ export function useServerState({
         hostedWriteTarget.projectId === activeHostedProjectId;
       if (
         isAuthenticated &&
-        !useLocalFallback &&
         hostedProjectId &&
         hostedProjectId !== "none"
       ) {
@@ -5024,7 +4988,6 @@ export function useServerState({
       logger,
       dispatch,
       isAuthenticated,
-      useLocalFallback,
       effectiveActiveProjectId,
       effectiveProjects,
       syncServerToConvex,
@@ -5478,8 +5441,7 @@ export function useServerState({
       const hasActiveConvexProject = Boolean(
         activeProject?.sharedProjectId &&
         effectiveActiveProjectId &&
-        effectiveActiveProjectId !== "none" &&
-        !useLocalFallback,
+        effectiveActiveProjectId !== "none",
       );
       if (isLoadingProjects || !hasActiveConvexProject) {
         return;
@@ -5572,7 +5534,6 @@ export function useServerState({
     isAuthLoading,
     isLoadingProjects,
     hasSignedInUser,
-    useLocalFallback,
     effectiveActiveProjectId,
     activeProject?.sharedProjectId,
     requestSignIn,
@@ -7188,7 +7149,7 @@ export function useServerState({
         if (!formData.useOAuth && !formData.useXaa) {
           clearOAuthData(nextServerName);
         }
-        if (!isAuthenticated || useLocalFallback) {
+        if (!isAuthenticated) {
           persistServerToLocalProject(nextServerName, updatedServer, {
             originalServerName: isRename ? originalServerName : undefined,
           });
@@ -7341,7 +7302,6 @@ export function useServerState({
       resolveProjectServerWriteTarget,
       setSelectedServer,
       syncServerToConvex,
-      useLocalFallback,
       persistServerToLocalProject,
       notifyIfClientConfigSyncPending,
       notifyIfProjectNotProvisioned,

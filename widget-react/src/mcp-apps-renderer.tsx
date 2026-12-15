@@ -1,3 +1,4 @@
+import { AdmissionTransport } from "./admission-transport";
 import { useSandboxReadyDeadline, SANDBOX_READY_TIMEOUT_MS } from "./use-sandbox-ready-deadline";
 import { createAppToolDiscovery } from "./app-tool-discovery";
 import { useFullscreenDismissal } from "./use-fullscreen-dismissal";
@@ -44,7 +45,6 @@ import {
 } from "@mcpjam/sdk/browser";
 import {
   AppBridge,
-  PostMessageTransport,
   type McpUiHostContext,
   type McpUiResourceCsp,
   type McpUiResourcePermissions,
@@ -814,7 +814,14 @@ export function MCPAppsRenderer(props: MCPAppsRendererProps) {
   return <PersistentMCPAppsRendererRegistration {...props} />;
 }
 
-export function MCPAppsRendererSurface({
+export function MCPAppsRendererSurface(props: MCPAppsRendererProps) {
+  const [attempt, setAttempt] = useState(0);
+  return <MCPAppsRendererSurfaceAttempt key={attempt} {...props} retrying={attempt > 0} retryAdmission={() => setAttempt(n => n + 1)} />;
+}
+
+function MCPAppsRendererSurfaceAttempt({
+  retryAdmission,
+  retrying,
   appToolSourceLabel,
   hostInputPending = false,
   chatSessionId,
@@ -867,7 +874,7 @@ export function MCPAppsRendererSurface({
   hostManagedPresentation = false,
   persistentSurfaceId,
   persistentSurfaceInitialToolCallId,
-}: MCPAppsRendererProps) {
+}: MCPAppsRendererProps & { retryAdmission: () => void; retrying: boolean }) {
   const sandboxRef = useRef<SandboxedIframeHandle>(null);
 
   // Replay (host → guest): pending step requests keyed by a monotonic id. The
@@ -3975,7 +3982,7 @@ export function MCPAppsRendererSurface({
     const pendingRpcMethods = new Map<string | number, string>();
 
     const transport = new LoggingTransport(
-      new PostMessageTransport(iframe.contentWindow, iframe.contentWindow),
+      new AdmissionTransport(() => !sandboxRef.current || Boolean(sandboxRef.current?.blocked?.()), iframe.contentWindow),
       {
         onSend: (message) => {
           const method = extractMethod(message, "mcp-apps");
@@ -4681,7 +4688,10 @@ export function MCPAppsRendererSurface({
     <SandboxedIframe
       ref={sandboxRef}
       html={bridgeTransportReady ? widgetHtml : null}
+      onRetryAdmission={retryAdmission}
       viewAdmission={host.services.prepareSandboxView ? {
+        retrying,
+        reportRecovery: host.services.reportRecovery,
         services: host.services,
         request: {
           source: sandboxSource, sourceReceipt,

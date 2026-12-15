@@ -243,6 +243,10 @@ export interface RawHttpRequestOptions {
    * `requestIdDeterminable` precisely so those responses can be graded — such
    * a filter would silently drop the traffic that machinery exists for. Only
    * the caller that knows it is not speaking JSON-RPC can say so.
+   *
+   * The one JSON-RPC exception: a request refused on purpose for a header,
+   * whose own check grades only the HTTP status the rule asks for
+   * (`protocol-version-header-invalid-rejected`).
    */
   record?: boolean;
 }
