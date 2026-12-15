@@ -94,7 +94,7 @@ export function packageValue(plugin: PublishingPackPlugin | undefined, key: stri
     const kind = key === "reviewer.testCases" ? "positive" : "negative";
     return plugin.cases
       .filter((c) => c.kind === kind)
-      .map((c) => [c.prompt, c.expected].join("\n"))
+      .map((c) => [c.description, c.prompt, c.expected, c.tools.join(", ")].filter(Boolean).join("\n"))
       .join("\n\n");
   }
   return values[key];
