@@ -539,7 +539,7 @@ describe("combined run report", () => {
     expect(rateOf(pairingRows[2])).toBe("0%");
     for (const row of pairingRows) {
       expect(within(row).getByText("Passed")).toBeVisible();
-      expect(within(row).getByText("Failed")).toBeVisible();
+      expect(within(row).getByText("1 failed")).toBeVisible();
     }
     expect(within(hero).queryByText("1 of 3")).toBeNull();
     expect(within(hero).queryByText(/ of /)).toBeNull();

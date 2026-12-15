@@ -530,7 +530,7 @@ describe("run results matrix", () => {
     expect(cell.getByLabelText("1 of 2 iterations passed")).toHaveTextContent(
       "1 of 2 passed",
     );
-    expect(cell.getByText("Failed", { exact: true })).toBeVisible();
+    expect(cell.getByText("1 failed")).toHaveAttribute("data-slot", "badge");
     expect(cell.queryByText("P50")).toBeNull();
     expect(screen.getByRole("radio", { name: "Results" })).toBeChecked();
     await user.click(screen.getByRole("radio", { name: "Metrics" }));

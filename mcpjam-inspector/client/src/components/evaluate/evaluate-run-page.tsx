@@ -37,10 +37,9 @@ import {
   Download,
   MoreHorizontal,
   TrendingUp,
-  ClipboardList,
-  Repeat2,
+  Info,
 } from "lucide-react";
-import { Badge } from "@mcpjam/design-system/badge";
+import { Popover, PopoverContent, PopoverTrigger } from "@mcpjam/design-system/popover";
 import { Button } from "@mcpjam/design-system/button";
 import { ProjectLinkShareButton } from "@/components/sharing/project-link-share";
 import { buildEvaluatePath } from "@/lib/app-navigation";
@@ -218,26 +217,13 @@ export function EvaluateRunPage({
             data-testid="evaluate-run-header"
           >
             <div className="flex min-w-0 flex-[1_1_20rem] flex-col gap-1.5">
-              <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                <div className="flex min-w-0 max-w-full items-center gap-2">
-                  {suiteTitle && (
-                    <Badge
-                      variant="outline"
-                      className="shrink-0 bg-card text-card-foreground"
-                    >
-                      {runLabel}
-                    </Badge>
-                  )}
-                  <h2
-                    className="min-w-0 truncate text-2xl font-bold leading-8 tracking-tight text-foreground"
-                    title={suiteTitle || undefined}
-                  >
-                    {suiteTitle || runLabel}
-                  </h2>
-                </div>
-                <RunActivity runs={targets} iterations={iterations} />
-              </div>
-              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+              <h2
+                className="truncate text-2xl font-bold leading-8 tracking-tight text-foreground"
+                title={suiteTitle || undefined}
+              >
+                {suiteTitle || runLabel}
+              </h2>
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
                 {showRanAs ? <RunAccountFacts runs={targets} /> : null}
                 <RunServerGroups
                   targets={targets}
@@ -245,34 +231,29 @@ export function EvaluateRunPage({
                   lead={showRanAs ? "on" : undefined}
                 />
               </div>
-              {scope ? (
-                <div
-                  className="flex flex-wrap gap-1.5"
-                  data-testid="evaluate-run-scope"
-                >
-                  {scope.cases > 0 ? (
-                    <Badge variant="outline" className="bg-muted/40 text-sm">
-                      <ClipboardList aria-hidden />
-                      {plural(scope.cases, "test case")}
-                    </Badge>
-                  ) : null}
-                  <Badge variant="outline" className="bg-muted/40 text-sm">
-                    <Repeat2 aria-hidden />
-                    {plural(scope.iterations, "iteration")}
-                  </Badge>
-                </div>
-              ) : null}
-              {concurrencyLimit !== null ? (
-                <p
-                  className="text-[12.5px] text-muted-foreground"
-                  data-testid="evaluate-run-concurrency"
-                >
-                  {concurrencyLimitLine(concurrencyLimit, targets.length)}
-                </p>
-              ) : null}
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm tabular-nums text-foreground/80 empty:hidden">
+                {suiteTitle && <span>{runLabel}</span>}
+                {scope && (
+                  <span className="flex flex-wrap gap-x-3" data-testid="evaluate-run-scope">
+                    {scope.cases > 0 && <span>{plural(scope.cases, "test case")}</span>}
+                    <span>{plural(scope.iterations, "iteration")}</span>
+                  </span>
+                )}
+                <RunActivity runs={targets} iterations={iterations} />
+              </div>
               <UncertainWritesLine tools={uncertainWrites} />
             </div>
             <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1">
+              {concurrencyLimit !== null && (
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button variant="outline" size="sm"><Info aria-hidden />Run details</Button>
+                  </PopoverTrigger>
+                  <PopoverContent align="end" className="text-sm" data-testid="evaluate-run-concurrency">
+                    {concurrencyLimitLine(concurrencyLimit, targets.length)}
+                  </PopoverContent>
+                </Popover>
+              )}
               {SHOW_EXPORT_REPORT && onExport && (
                 <Button
                   type="button"

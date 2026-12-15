@@ -20,15 +20,10 @@ export function CellResults({ items }: { items: EvalIteration[] }) {
   const breakdown = `${counts.passed} passed, ${counts.failed} failed, ${counts.pending} ${queued ? "queued" : "in progress"}, ${counts.cancelled} cancelled${left}`;
   return (
     <span className="w-full space-y-2">
-      <span className="grid grid-cols-[auto_1fr_auto] items-center justify-items-start gap-x-1 tabular-nums">
-        <RunOutcomeBadge result={status} />
-        {counts.failed > 0 && (
-          <span className="col-start-2 justify-self-center text-center text-xs font-medium text-[color:color-mix(in_oklab,var(--destructive)_52%,var(--card-foreground))]">
-            {counts.failed} failed
-          </span>
-        )}
+      <span className="flex items-center justify-between gap-1 tabular-nums">
+        <RunOutcomeBadge result={status} failureCount={counts.failed} />
         <span
-          className="col-start-3 justify-self-end text-right text-xs font-medium text-foreground/80"
+          className="text-right text-xs font-medium text-foreground/80"
           aria-label={`${counts.passed} of ${items.length} iterations passed`}
         >
           {counts.passed} of {items.length} passed

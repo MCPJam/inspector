@@ -26,7 +26,11 @@ const appearance: Record<string, typeof inactive> = {
   },
 };
 
-export function RunOutcomeBadge({ result, size }: { result: string; size?: "header" }) {
+export function RunOutcomeBadge({ result, size, failureCount }: {
+  result: string;
+  size?: "header";
+  failureCount?: number;
+}) {
   const { icon: Icon, tone } = appearance[result] ?? inactive;
   return (
     <Badge
@@ -38,7 +42,7 @@ export function RunOutcomeBadge({ result, size }: { result: string; size?: "head
       data-result={result}
     >
       <Icon aria-hidden />
-      {outcomeLabel(result)}
+      {result === "failed" && failureCount ? `${failureCount} failed` : outcomeLabel(result)}
     </Badge>
   );
 }

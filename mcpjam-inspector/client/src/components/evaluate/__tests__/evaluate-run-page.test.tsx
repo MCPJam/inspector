@@ -463,7 +463,7 @@ describe("run heading and scope", () => {
     [1, "Run #1"],
     [undefined, "Run j1234567"],
   ] as const)(
-    "places the run badge before the suite heading for run number %s",
+    "places the run number below the suite heading for run number %s",
     (runNumber, label) => {
       render(
         <EvaluateRunPage
@@ -480,10 +480,10 @@ describe("run heading and scope", () => {
 
       const header = within(screen.getByTestId("evaluate-run-header"));
       const title = header.getByRole("heading", { name: "Excalidraw" });
-      const runBadge = header.getByText(label);
+      const runLabel = header.getByText(label);
       expect(title).toBeVisible();
-      expect(runBadge).toHaveAttribute("data-slot", "badge");
-      expect(title.previousElementSibling).toBe(runBadge);
+      expect(runLabel).not.toHaveAttribute("data-slot", "badge");
+      expect(title.compareDocumentPosition(runLabel)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     },
   );
 

@@ -77,7 +77,7 @@ describe("CellResults", () => {
     expect(screen.getByLabelText("1 of 4 iterations passed")).toHaveTextContent(
       "1 of 4 passed",
     );
-    expect(screen.getByText("1 failed")).toBeVisible();
+    expect(screen.queryByText("1 failed")).toBeNull();
     const bar = screen.getByRole("img", {
       name: "1 passed, 1 failed, 2 in progress, 0 cancelled",
     });
@@ -90,7 +90,7 @@ describe("CellResults", () => {
 
   it.each([
     [{ status: "completed", result: "passed" }, "Passed"],
-    [{ status: "completed", result: "failed" }, "Failed"],
+    [{ status: "completed", result: "failed" }, "1 failed"],
     [{ status: "cancelled", result: "cancelled" }, "Cancelled"],
   ] as const)("keeps a finished result: %j", (overrides, word) => {
     render(<CellResults items={[iteration("a", overrides)]} />);
