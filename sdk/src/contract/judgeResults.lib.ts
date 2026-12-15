@@ -49,10 +49,11 @@ function failed(value: unknown): boolean {
 
 // Evidence is escaped inside the provider's JSON request. An uploaded
 // envelope adds one (occasionally two) JSON string layers before that.
-export function wireBytes(value: unknown, depth = 0) {
+export function encodedBytes(value: unknown, prompt: boolean, depth = 0) {
   let json = JSON.stringify(value);
   for (let i = 0; i < depth; i++) json = JSON.stringify(json);
-  return bytes(JSON.stringify(json.replace(/</g, "\\u003c")));
+  json = json.replace(/</g, "\\u003c");
+  return bytes(prompt ? json : JSON.stringify(json));
 }
 
 export type Candidate = {
@@ -60,7 +61,7 @@ export type Candidate = {
   item: string;
   text: string;
   size: number;
-  wireBytes: () => number;
+  encodedBytes: (prompt: boolean) => number;
   replace: (value: string) => void;
   restore: () => void;
 };
@@ -247,7 +248,7 @@ export function results(trace: Row, needCuts: boolean) {
       candidates.push({
         item: "widgetSnapshots[" + index + "].toolOutputBlobId",
         size: bytes(text),
-        wireBytes: () => wireBytes(texts[blob]),
+        encodedBytes: (prompt: boolean) => encodedBytes(texts[blob], prompt),
         text,
         restore() {
           texts[blob] = text;
@@ -302,10 +303,10 @@ export function results(trace: Row, needCuts: boolean) {
         item: path + "." + keys.join("+"),
         text,
         size,
-        wireBytes: () =>
+        encodedBytes: (prompt: boolean) =>
           fields.reduce(
             (sum, { target, key, depth }) =>
-              sum + wireBytes(target[key], depth),
+              sum + encodedBytes(target[key], prompt, depth),
             0
           ),
         restore() {

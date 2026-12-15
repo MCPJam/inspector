@@ -1,6 +1,6 @@
 import {
   type Candidate,
-  wireBytes,
+  encodedBytes,
   results,
   protectedReferences,
 } from "./judgeResults.lib.js";
@@ -125,20 +125,25 @@ export function fitJudgeEvidence<T extends Evidence, R>(
   const changes = [...(evidence.changes ?? [])];
   // Find the first prefix of longest results whose minimum excerpts fit.
   // Bisect, never rebuilding once per result.
-  // Count the disclosure once but charge a marker for each copy.
-  const candidates = ranked.filter((candidate) => {
-    const before = candidate.wireBytes();
-    const change = cut(candidate, 1);
-    if (!change) return false;
-    const saved = before - candidate.wireBytes();
-    candidate.restore();
-    const disclosure = changes.length
-      ? wireBytes([change, 0]) - wireBytes([0])
-      : wireBytes({ changes: [change] }) - wireBytes({}) + 1;
-    return saved > disclosure;
-  });
+  // Only the first disclosure opens the array. The full probe pays
+  // that fixed cost once; compare marginal costs here.
+  function savingCuts(prompt: boolean) {
+    return ranked.filter((candidate) => {
+      const before = candidate.encodedBytes(prompt);
+      const change = cut(candidate, 1);
+      if (!change) return false;
+      const saved = before - candidate.encodedBytes(prompt);
+      candidate.restore();
+      return saved > encodedBytes(change, prompt) + 1;
+    });
+  }
+  let candidates = savingCuts(false);
   let applied = 0;
-  let minimumLength = 24;
+  let minimumLength = 1;
+  function reset() {
+    while (applied) candidates[--applied].restore();
+    changes.length = evidence.changes?.length ?? 0;
+  }
   function probe(count: number, length = minimumLength) {
     while (applied < count) {
       const minimum = cut(candidates[applied++], minimumLength);
@@ -164,20 +169,30 @@ export function fitJudgeEvidence<T extends Evidence, R>(
   }
   let lo = 0,
     hi = candidates.length;
-  if (!hi) return;
-  if (!probe(hi)) {
-    minimumLength = 1;
-    while (applied) candidates[--applied].restore();
-    changes.length = evidence.changes?.length ?? 0;
-    if (!probe(hi)) return;
+  if (!hi || !probe(hi)) {
+    // A token-limited prompt can shrink even if provider escaping
+    // grows the outer JSON. Always check both limits on the real request.
+    reset();
+    candidates = savingCuts(true);
+    hi = candidates.length;
+    if (!hi || !probe(hi)) return;
   }
   while (hi - lo > 1) {
     const mid = Math.floor((lo + hi) / 2);
     if (probe(mid)) hi = mid;
     else lo = mid;
   }
+  // Expand only after finding the shortest fitting prefix.
+  if (hi > 1) {
+    reset();
+    minimumLength = 24;
+    if (!probe(hi, 1)) {
+      reset();
+      minimumLength = 1;
+    }
+  }
   // Retain as much of the last result as possible under both limits.
-  let keep = minimumLength,
+  let keep = probe(hi, 24) ? 24 : 1,
     end = Math.floor(candidates[hi - 1].text.length / 2);
   for (let i = 0; i < 12 && end - keep > 1; i++) {
     const mid = Math.floor((keep + end) / 2);
