@@ -533,6 +533,10 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "builtInToolIds": [],
     "chatUiOverride": undefined,
     "clientCapabilities": {
+      "elicitation": {
+        "form": {},
+        "url": {},
+      },
       "experimental": {
         "openai/visibility": {
           "enabled": true,
@@ -543,6 +547,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "mimeTypes": [
             "text/html;profile=mcp-app",
           ],
+        },
+        "openai/elicitation": {
+          "userVerification": {},
         },
       },
     },
@@ -619,19 +626,28 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "script": true,
             "stylesheet": true,
           },
-          "downloadFile": false,
+          "downloadFile": true,
           "hostContextChanged": true,
           "logging": true,
           "message": true,
           "openLinks": true,
           "safeAreaInsets": true,
-          "sandboxPermissions": false,
+          "sandboxPermissions": true,
           "serverResources": true,
           "serverTools": true,
+          "toolInfo": false,
           "toolResult": {
+            "content": {
+              "audio": true,
+              "image": true,
+              "resource": true,
+              "resourceLink": true,
+              "text": true,
+            },
             "structuredContent": true,
           },
           "updateModelContext": true,
+          "widgetDisplayModeRequests": "accept",
         },
         "pluginExtensions": {
           "enabled": true,
@@ -644,6 +660,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           },
           "csp": {
             "cspDirectives": {
+              "base-uri": [
+                "'none'",
+              ],
               "frame-src": [
                 "'self'",
                 "data:",
@@ -653,7 +672,10 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "mode": "declared",
           },
           "permissions": {
-            "allow": {},
+            "allow": {
+              "clipboardWrite": true,
+              "microphone": true,
+            },
             "mode": "custom",
           },
           "sameOriginAppIframe": true,
@@ -666,7 +688,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "uiInitialize": {
           "hostInfo": {
             "name": "chatgpt",
-            "version": "26.1103.60933",
+            "version": "26.1212.21740",
           },
         },
       },
@@ -675,7 +697,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       },
       "initialize": {
         "clientInfo": {
-          "name": "openai-mcp",
+          "name": "openai-mcp (Codex)",
           "version": "1.0.0",
         },
         "supportedProtocolVersions": [
@@ -704,6 +726,10 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "builtInToolIds": [],
     "chatUiOverride": undefined,
     "clientCapabilities": {
+      "elicitation": {
+        "form": {},
+        "url": {},
+      },
       "experimental": {
         "openai/visibility": {
           "enabled": true,
@@ -714,6 +740,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "mimeTypes": [
             "text/html;profile=mcp-app",
           ],
+        },
+        "openai/elicitation": {
+          "userVerification": {},
         },
       },
     },
@@ -790,19 +819,28 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "script": true,
             "stylesheet": true,
           },
-          "downloadFile": false,
+          "downloadFile": true,
           "hostContextChanged": true,
           "logging": true,
           "message": true,
           "openLinks": true,
           "safeAreaInsets": true,
-          "sandboxPermissions": false,
+          "sandboxPermissions": true,
           "serverResources": true,
           "serverTools": true,
+          "toolInfo": false,
           "toolResult": {
+            "content": {
+              "audio": true,
+              "image": true,
+              "resource": true,
+              "resourceLink": true,
+              "text": true,
+            },
             "structuredContent": true,
           },
           "updateModelContext": true,
+          "widgetDisplayModeRequests": "accept",
         },
         "pluginExtensions": {
           "enabled": true,
@@ -815,6 +853,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           },
           "csp": {
             "cspDirectives": {
+              "base-uri": [
+                "'none'",
+              ],
               "frame-src": [
                 "'self'",
                 "data:",
@@ -824,7 +865,10 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "mode": "declared",
           },
           "permissions": {
-            "allow": {},
+            "allow": {
+              "clipboardWrite": true,
+              "microphone": true,
+            },
             "mode": "custom",
           },
           "sameOriginAppIframe": true,
@@ -837,7 +881,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "uiInitialize": {
           "hostInfo": {
             "name": "chatgpt",
-            "version": "26.1103.60933",
+            "version": "26.1212.21740",
           },
         },
       },
@@ -846,7 +890,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       },
       "initialize": {
         "clientInfo": {
-          "name": "openai-mcp",
+          "name": "openai-mcp (Codex)",
           "version": "1.0.0",
         },
         "supportedProtocolVersions": [
@@ -2055,6 +2099,10 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "builtInToolIds": [],
     "chatUiOverride": undefined,
     "clientCapabilities": {
+      "elicitation": {
+        "form": {},
+        "url": {},
+      },
       "experimental": {
         "openai/visibility": {
           "enabled": true,
@@ -2065,6 +2113,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "mimeTypes": [
             "text/html;profile=mcp-app",
           ],
+        },
+        "openai/elicitation": {
+          "userVerification": {},
         },
       },
     },
@@ -2137,6 +2188,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "stylesheet": true,
           },
           "safeAreaInsets": true,
+          "toolInfo": false,
           "toolResult": {
             "content": {
               "audio": true,
@@ -2170,6 +2222,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           },
           "csp": {
             "cspDirectives": {
+              "base-uri": [
+                "'none'",
+              ],
               "frame-src": [
                 "'self'",
                 "data:",
@@ -2204,7 +2259,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       },
       "initialize": {
         "clientInfo": {
-          "name": "openai-mcp",
+          "name": "openai-mcp (Codex)",
           "version": "1.0.0",
         },
         "supportedProtocolVersions": [
@@ -2237,6 +2292,10 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "builtInToolIds": [],
     "chatUiOverride": undefined,
     "clientCapabilities": {
+      "elicitation": {
+        "form": {},
+        "url": {},
+      },
       "experimental": {
         "openai/visibility": {
           "enabled": true,
@@ -2247,6 +2306,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "mimeTypes": [
             "text/html;profile=mcp-app",
           ],
+        },
+        "openai/elicitation": {
+          "userVerification": {},
         },
       },
     },
@@ -2319,6 +2381,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "stylesheet": true,
           },
           "safeAreaInsets": true,
+          "toolInfo": false,
           "toolResult": {
             "content": {
               "audio": true,
@@ -2352,6 +2415,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           },
           "csp": {
             "cspDirectives": {
+              "base-uri": [
+                "'none'",
+              ],
               "frame-src": [
                 "'self'",
                 "data:",
@@ -2386,7 +2452,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       },
       "initialize": {
         "clientInfo": {
-          "name": "openai-mcp",
+          "name": "openai-mcp (Codex)",
           "version": "1.0.0",
         },
         "supportedProtocolVersions": [
@@ -6817,6 +6883,12 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "clientCapabilities": {
       "elicitation": {
         "form": {},
+        "url": {},
+      },
+      "experimental": {
+        "openai/visibility": {
+          "enabled": true,
+        },
       },
       "extensions": {
         "io.modelcontextprotocol/ui": {
@@ -6827,6 +6899,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         },
         "openai/elicitation": {
           "form": {},
+          "userVerification": {},
         },
         "openai/form": {},
       },
@@ -6956,7 +7029,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "uiInitialize": {
           "hostInfo": {
             "name": "chatgpt",
-            "version": "26.1120.50957",
+            "version": "26.1212.21740",
           },
         },
       },
@@ -6997,6 +7070,12 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "clientCapabilities": {
       "elicitation": {
         "form": {},
+        "url": {},
+      },
+      "experimental": {
+        "openai/visibility": {
+          "enabled": true,
+        },
       },
       "extensions": {
         "io.modelcontextprotocol/ui": {
@@ -7007,6 +7086,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         },
         "openai/elicitation": {
           "form": {},
+          "userVerification": {},
         },
         "openai/form": {},
       },
@@ -7136,7 +7216,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "uiInitialize": {
           "hostInfo": {
             "name": "chatgpt",
-            "version": "26.1120.50957",
+            "version": "26.1212.21740",
           },
         },
       },
