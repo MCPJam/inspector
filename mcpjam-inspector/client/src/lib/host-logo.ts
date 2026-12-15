@@ -54,6 +54,7 @@ const LOGO_NAME_HINTS: Array<[RegExp, string]> = [
   [/n8n/i, "n8n"],
   [/opencode/i, "opencode"],
   [/copilot[ -]cli/i, "copilot-cli"],
+  [/github[ -]copilot/i, "github-copilot"],
   [/copilot/i, "copilot"],
   // BEFORE the bare /cursor/i, same ordering trap as claude-code above: a host
   // named "Cursor CLI" must resolve to the `cursor-cli` id, not to `cursor`.

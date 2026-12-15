@@ -3005,6 +3005,7 @@ host-config/templates:MCPJAM_PLATFORM	app-internal
 host-config/templates:SLACK_FONT_CSS	app-internal
 host-config/templates:SLACK_PLATFORM	app-internal
 host-config/templates:emptyHostConfigInputV2	app-internal
+host-config/templates:getGithubCopilotStyleVariables	app-internal
 host-config/templates:getGooseStyleVariables	app-internal
 host-config/templates:getMcpJamStyleVariables	app-internal
 host-config/templates:getMistralStyleVariables	app-internal

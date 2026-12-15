@@ -31,6 +31,7 @@ export type SuiteSkillsChange = {
   skillSelection?: ProjectEnvironmentSkillSelection | null;
   serverSkillSelection?: ProjectEnvironmentServerSkillSelection | null;
   skillScope?: ProjectEnvironmentSkillScope | null;
+  evalServerSkillSelection?: ProjectEnvironmentView["evalServerSkillSelection"];
 };
 
 /** What the Skills field reads from an environment, or from a new suite's setup. */
@@ -82,7 +83,8 @@ function versionsBySkill(
 export function selectedSkillCount(row: SuiteSkillsSource): number {
   return (
     (row.skillScope ? 0 : (row.skillSelection?.skillIds.length ?? 0)) +
-    (row.serverSkillSelection?.serverSkillIds.length ?? 0)
+    (row.serverSkillSelection?.serverSkillIds.length ?? 0) +
+    (row.evalServerSkillSelection?.length ?? 0)
   );
 }
 

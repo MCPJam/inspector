@@ -13,6 +13,9 @@ import {
 import { localHarnessIdOf, shouldUseLocalHarness } from "../../utils/harness/local/run-resources.js";
 import { freezeEvalRunWebAccounts } from "../../services/web-clients/web-client-run.js";
 import { localHarnessCapabilities } from "../../services/evals/runner-capabilities.js";
+import { evalSkillPins, evalSkillPreflight, type EvalSkillPin } from "../../services/evals/server-skill-manifest.js";
+import { evalSkillUnavailable, observeLatestEvalSkills } from "../../services/evals/server-skill-origin.js";
+import { assertLazyEvalSkillsSupported } from "../../services/evals/server-skill-artifacts.js";
 import { caseJobKey } from "../../services/evals/case-jobs.js";
 import { casesAssertingWidgetRender, failRunBeforeExecution } from "../../services/evals/harness-admission.js";
 import { explainEvalHarnessRefusal } from "../../services/evals/explain-harness-refusal.js";
@@ -694,6 +697,7 @@ export type RunEvalsRequest = z.infer<typeof RunEvalsRequestSchema>;
 type RunEvalsWithManagerRequest = Omit<RunEvalsRequest, "convexAuthToken"> & {
   /** A scheduled run's job token renews while it runs (`run-bearer.ts`). */
   convexAuthToken: RunBearer;
+  sharedSkillBearer?: string;
   evalAccounts?: {
     plan: EvalAccountPlan;
     requested?: EvalAccountSelection[];
@@ -2491,8 +2495,6 @@ const RUN_PINNED_SKILLS_RETRY_DELAYS_MS = [250, 1_000] as const;
  * script-less skill under an ambiguous name and reported success.
  */
 export async function fetchRunPinnedSkillsWithRetry(
-  // Structural: satisfied by ConvexHttpClient (whose `query` takes a typed
-  // FunctionReference) and by a plain fake in tests.
   convexClient: {
     query: (name: any, ...args: any[]) => Promise<any>;
   },
@@ -2500,6 +2502,16 @@ export async function fetchRunPinnedSkillsWithRetry(
   sleep: (ms: number) => Promise<void> = (ms) =>
     new Promise((resolve) => setTimeout(resolve, ms)),
 ): Promise<RunPinnedSkill[] | undefined> {
+  const result = await fetchRunSkillSnapshot(convexClient, runId, sleep);
+  return result.pinnedSkills.length > 0 ? result.pinnedSkills : undefined;
+}
+
+export async function fetchRunSkillSnapshot(
+  convexClient: Parameters<typeof fetchRunPinnedSkillsWithRetry>[0],
+  runId: string,
+  sleep: (ms: number) => Promise<void> = (ms) =>
+    new Promise((resolve) => setTimeout(resolve, ms)),
+): Promise<{ pinnedSkills: RunPinnedSkill[]; evalServerSkills: EvalSkillPin[] }> {
   const attempts = RUN_PINNED_SKILLS_RETRY_DELAYS_MS.length + 1;
   for (let attempt = 0; attempt < attempts; attempt++) {
     try {
@@ -2508,10 +2520,12 @@ export async function fetchRunPinnedSkillsWithRetry(
         { runId },
       )) as {
         pinnedSkills?: RunPinnedSkill[];
+        evalServerSkills?: unknown;
       };
-      const list = res?.pinnedSkills ?? [];
-      if (list.length === 0) return undefined;
-      return list;
+      return {
+        pinnedSkills: res?.pinnedSkills ?? [],
+        evalServerSkills: evalSkillPins.parse(res?.evalServerSkills ?? []),
+      };
     } catch (error) {
       logger.warn("[evals] getRunPinnedSkills failed", {
         runId,
@@ -2758,6 +2772,7 @@ export async function prepareEvalRun(
         ? resolvedEnvironment
         : await resolveEnvironmentForLaunch(convexClient, {
             serverSource: EVAL_LAUNCH_SERVER_SOURCE,
+            suiteServerSkills: Boolean(request.sharedSkillBearer),
             runtimeVenue: requestedVenue,
             ...(environmentLocalHarness ? { runnerCapabilities: localHarnessCapabilities([environmentLocalHarness]) } : {}),
             ...(provenance.source === "github_check" ? { serversReplaced: true } : {}),
@@ -2892,6 +2907,24 @@ export async function prepareEvalRun(
   const launchLocalHarness = localAvailable
     ? localHarnessIdOf(harnessOfHostConfig(launchHostConfig))
     : null;
+  const lazyPreflight = environmentLaunch?.evalServerSkills &&
+    evalSkillPreflight.parse(environmentLaunch.evalServerSkills);
+  const refreshLatest = !replayedFromRunId && !skillsOverride && !preflightRefusal &&
+    environmentLaunch && projectId && lazyPreflight?.latest.length;
+  const launchKey = idempotencyKey ?? (request.sharedSkillBearer && refreshLatest ? randomUUID() : undefined);
+  const alreadyStarted = request.sharedSkillBearer && refreshLatest && idempotencyKey && await keyedLaunchAlreadyStarted(
+    convexClient, "testSuites:findSuiteRunByIdempotencyKey",
+    { idempotencyKey, suiteId: resolvedSuiteId },
+  );
+  const observationId = request.sharedSkillBearer && refreshLatest && environmentLaunch && launchKey && !alreadyStarted
+    ? await observeLatestEvalSkills({
+        bearer: request.sharedSkillBearer, manager: clientManager, projectId,
+        suiteId: resolvedSuiteId, environmentId: environmentLaunch.environmentRef.environmentId,
+        environmentRevision: environmentLaunch.environmentRef.revision,
+        launchKey, latest: lazyPreflight.latest,
+        connectionKey: (serverId) => clientManager.hasServer(serverId) ? serverId : undefined,
+      })
+    : undefined;
 
   const {
     runId,
@@ -2909,6 +2942,7 @@ export async function prepareEvalRun(
     // What the run row records, which a mode-less replay inherits from its
     // source: execute this, not the request's `mode`.
     mode: runMode,
+    evalServerSkills: committedEvalServerSkills,
   } = await startSuiteRunWithRecorder({
     convexClient,
     suiteId: resolvedSuiteId,
@@ -2942,7 +2976,9 @@ export async function prepareEvalRun(
     // refused by `startTestSuiteRun`, so anything that can drop the id here
     // turns a valid launch into a FORBIDDEN at the wire.
     ...provenance,
-    idempotencyKey,
+    idempotencyKey: launchKey,
+    ...(observationId ? { evalServerSkillObservationId: observationId } : {}),
+    suiteServerSkills: Boolean(request.sharedSkillBearer),
     ...(sourceHash ? { sourceHash } : {}),
     skillsOverride,
     ...(toolDescriptionOverride ? { toolDescriptionOverride } : {}),
@@ -3328,9 +3364,16 @@ export async function prepareEvalRun(
     // persistent setup failure would otherwise strand the run as
     // running/pending forever. Finalize it as failed before rethrowing.
     try {
-      const runPinnedSkills = await fetchRunPinnedSkillsWithRetry(
-        convexClient,
-        runId,
+      const runSkillSnapshot = await fetchRunSkillSnapshot(convexClient, runId);
+      const lazyPins = committedEvalServerSkills === undefined
+        ? runSkillSnapshot.evalServerSkills
+        : evalSkillPins.parse(committedEvalServerSkills);
+      if (lazyPreflight?.required && !skillsOverride && !lazyPins.length) {
+        throw evalSkillUnavailable("The run did not freeze its shared server skills. Retry after the backend is updated.");
+      }
+      assertLazyEvalSkillsSupported(lazyPins,
+        Boolean(request.sharedSkillBearer && projectId) && harnessRuntimeVenue === "hosted" &&
+        !harnessOfHostConfig(suiteHostConfig) && !githubCheckEnvironmentLaunch,
       );
 
       // INS-5 — decision D2, at the last moment before execution.
@@ -3364,7 +3407,11 @@ export async function prepareEvalRun(
         ? environmentServerNames(environmentLaunch)
         : serverNames;
       const built = await buildPinnedSkillSource({
-        pins: runPinnedSkills ?? [],
+        pins: runSkillSnapshot.pinnedSkills,
+        ...(projectId && request.sharedSkillBearer && lazyPins.length ? { evalServerSkills: {
+          pins: lazyPins,
+          access: { runId, projectId, bearer: request.sharedSkillBearer },
+        } } : {}),
         // Straight from `configSnapshot.environmentPluginVersions` — the run's
         // own record. NOT re-resolved to the plugin's active version, which is
         // what would let a mid-run re-import change an in-flight run.

@@ -32,10 +32,8 @@ import {
   rowPassesSupportFilter,
 } from "../support-level";
 import { capabilityCoverage } from "../caniuse-coverage";
-import {
-  ExtensionProbeCell,
-  ExtensionProbeRunList,
-} from "../caniuse-extension-cell";
+import { ExtensionProbeCell } from "../caniuse-extension-cell";
+import { ClientMap } from "../CaniuseClientMap";
 import { createCaniuseQueries } from "../caniuse-mcp-matrix";
 
 const [TASKS, SKILLS, EVENTS] = CANIUSE_EXTENSION_FIELDS;
@@ -74,7 +72,7 @@ describe("extension probe level mapping", () => {
   it.each([
     ["supported", "supported"],
     ["partial", "partial"],
-    ["beta", "beta"],
+    ["beta", "supported"],
     ["unsupported", "unsupported"],
     ["untested", "untested"],
   ] as const)("maps probe %s to the %s chip", (probe, chip) => {
@@ -89,7 +87,7 @@ describe("extension probe level mapping", () => {
   it.each([
     ["supported", "Supported"],
     ["partial", "Partial"],
-    ["beta", "Beta"],
+    ["beta", "Supported"],
     ["unsupported", "Not supported"],
     ["untested", "Not yet tested"],
   ] as const)("labels a %s extension result %s", (level, label) => {
@@ -177,17 +175,17 @@ describe("support derivations with probe results", () => {
   ];
   const configs = subjects.map(({ config }) => config);
 
-  it("counts only measured clients in the coverage stat", () => {
-    expect(rowCoverage(TASKS, configs)).toEqual({ supported: 1, total: 2 });
+  it("counts a client behind a flag as supported in the coverage stat", () => {
+    expect(rowCoverage(TASKS, configs)).toEqual({ supported: 2, total: 2 });
   });
 
-  it("puts beta in the partial filter and untested in no filter", () => {
-    expect(rowPassesSupportFilter(TASKS, configs, "partial")).toBe(true);
+  it("keeps flagged support out of the partial filter and untested in none", () => {
+    expect(rowPassesSupportFilter(TASKS, configs, "partial")).toBe(false);
     expect(rowPassesSupportFilter(TASKS, configs, "missing")).toBe(false);
     expect(cellPassesSupportFilter(TASKS, configs[2], "missing")).toBe(false);
   });
 
-  it("footnotes deviations for partial and the flag for beta", () => {
+  it("footnotes deviations for partial and the flag for flagged support", () => {
     const partial = withResults(claude, [
       result({ level: "partial", deviations: ["No tasks/cancel."] }),
     ]);
@@ -195,17 +193,23 @@ describe("support derivations with probe results", () => {
       "No tasks/cancel.",
     ]);
     expect(getCapabilityCaveats(TASKS, configs[1])).toEqual([
-      "Needs Developer mode turned on.",
+      "This feature needs Developer mode turned on.",
     ]);
   });
 
   it("publishes tested clients on the capability page", () => {
     const coverage = capabilityCoverage(TASKS, subjects);
     expect(coverage.published).toBe(2);
+    expect(coverage.full).toBe(2);
     expect(coverage.rows.map(({ status }) => status)).toEqual([
       "supported",
-      "beta",
+      "supported",
       "untested",
+    ]);
+    expect(coverage.rows.map(({ evidence }) => evidence?.behindFlag)).toEqual([
+      false,
+      true,
+      undefined,
     ]);
   });
 
@@ -287,10 +291,50 @@ describe("ExtensionProbeCell", () => {
       result({ level: "beta", betaFlag: "Labs", runUrl: null, client: null }),
     ]);
     render(<ExtensionProbeCell field={TASKS} subject={subject} />);
-    expect(screen.getByText("Beta").closest("[data-support-level]"))
-      .toHaveAttribute("data-support-level", "beta");
     expect(screen.getByText("Version unknown · 2026-12-08")).toBeVisible();
     expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("shows flagged support as Supported with a flag caveat", () => {
+    const subject = withResults(claude, [
+      result({ level: "beta", betaFlag: "Labs" }),
+    ]);
+    render(<ExtensionProbeCell field={TASKS} subject={subject} />);
+    expect(screen.getByText("Supported").closest("[data-support-level]"))
+      .toHaveAttribute("data-support-level", "supported");
+    expect(screen.queryByText("Beta")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /supports this behind a flag/ }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /differs from the spec/ }),
+    ).toBeNull();
+  });
+
+  it("opens the flag note on first tap and closes it on second tap", () => {
+    const subject = withResults(claude, [
+      result({ level: "beta", betaFlag: "Labs" }),
+    ]);
+    render(<ExtensionProbeCell field={TASKS} subject={subject} />);
+    const flag = screen.getByRole("button", { name: /supports this behind a flag/ });
+    function tap(focus = false) {
+      fireEvent.pointerDown(flag, { pointerType: "touch" });
+      fireEvent.pointerUp(flag, { pointerType: "touch" });
+      if (focus) fireEvent.focus(flag);
+      fireEvent(
+        flag,
+        new PointerEvent("click", {
+          bubbles: true,
+          cancelable: true,
+          pointerType: "touch",
+        }),
+      );
+    }
+
+    tap(true);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Labs turned on");
+    tap();
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
   });
 
   it("omits untested placeholders without a run", () => {
@@ -308,40 +352,29 @@ describe("ExtensionProbeCell", () => {
     ]);
     expect(coverage.published).toBe(0);
     expect(coverage.score).toBeNull();
-    render(<ExtensionProbeRunList coverage={coverage} fieldId={EVENTS.id} />);
+    render(<ExtensionProbeCell field={EVENTS} subject={subject} />);
     expect(screen.getByText("No verdict")).toBeVisible();
-    const details = screen.getByRole("button", { name: /ChatGPT Work.*Details/ });
-    expect(details).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByRole("link")).toBeNull();
-    expect(screen.queryByText(/Configured for webhook delivery/)).toBeNull();
-    fireEvent.click(details);
-    expect(details).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText(/Version 0.1.0 · Run 2026-12-08/)).toBeVisible();
-    expect(screen.getByText(/Configured for webhook delivery/)).toBeVisible();
     expect(screen.getByRole("link")).toHaveAttribute("href", run.runUrl);
-    expect(screen.queryByText("Cursor")).toBeNull();
   });
 
-  it("expands only the selected client's Skills notes", () => {
-    const subjects = [claude, presets.subjects["preset:cursor"]].map((host) =>
+  it("puts flagged clients in Supported on the client map with a flag mark", () => {
+    const subjects = [claude, presets.subjects["preset:cursor"]].map((host, i) =>
       withResults(host, [
-        result({ extension: "skills", level: "beta", betaFlag: "Labs", advertised: false }),
+        result({
+          extension: "skills",
+          level: i === 0 ? "beta" : "supported",
+          betaFlag: i === 0 ? "Labs" : null,
+        }),
       ]),
     );
-    render(
-      <ExtensionProbeRunList
-        coverage={capabilityCoverage(SKILLS, subjects)}
-        fieldId={SKILLS.id}
-      />,
-    );
-    expect(screen.getAllByText("Beta")).toHaveLength(2);
-    expect(screen.queryByText(/Needs Labs/)).toBeNull();
-    const details = screen.getByRole("button", { name: /Cursor.*Details/ });
-    fireEvent.click(details);
-    expect(screen.getByText(/Needs Labs/)).toBeVisible();
-    expect(screen.getByText("Not advertised", { exact: false })).toBeVisible();
-    fireEvent.click(details);
-    expect(screen.queryByText(/Needs Labs/)).toBeNull();
+    render(<ClientMap coverage={capabilityCoverage(SKILLS, subjects)} />);
+    const supported = screen.getByRole("region", { name: "Supported" });
+    expect(supported.querySelectorAll("li")).toHaveLength(2);
+    expect(screen.queryByRole("region", { name: "Behind a flag" })).toBeNull();
+    expect(supported.querySelectorAll("[data-behind-flag]")).toHaveLength(1);
+    expect(
+      screen.getByRole("img", { name: /Claude.*Behind a flag/ }),
+    ).toBeInTheDocument();
   });
 
   it("drops the run link once the prober has expired the run", () => {
@@ -351,14 +384,6 @@ describe("ExtensionProbeCell", () => {
     expect(live?.runUrl).toBe("https://prober.ignaciojimenezrocabado.workers.dev/runs/abc");
     expect(expired?.runUrl).toBeNull();
     expect(expired?.testedOn).toBe(live?.testedOn);
-  });
-
-  it("names the flag on a beta cell's info button", () => {
-    const subject = withResults(claude, [result({ level: "beta", betaFlag: "Labs" })]);
-    render(<ExtensionProbeCell field={TASKS} subject={subject} />);
-    expect(
-      screen.getByRole("button", { name: `What ${claude.hostName} needs turned on` }),
-    ).toBeVisible();
   });
 
   it("never links a run that is not on the prober", () => {

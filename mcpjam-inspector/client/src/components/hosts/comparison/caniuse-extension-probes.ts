@@ -117,12 +117,14 @@ export const CANIUSE_EXTENSION_ROWS: ReadonlyArray<{
 export const CANIUSE_EXTENSION_FIELDS: ReadonlyArray<HostConfigFieldDef> =
   CANIUSE_EXTENSION_ROWS.map(({ field }) => field);
 
+// A client that supports an extension behind a flag counts as supporting it.
+// The flag shows as a caveat on the result instead of a level of its own.
 const PROBE_LEVEL_TO_SUPPORT: Readonly<
   Record<ExtensionSupportLevel, SupportLevel>
 > = {
   supported: "supported",
   partial: "partial",
-  beta: "beta",
+  beta: "supported",
   unsupported: "unsupported",
   untested: "untested",
 };
@@ -136,7 +138,7 @@ export function extensionSupportLevel(
 
 /**
  * The "how does it differ" notes for a cell: each deviation for a partial
- * result, the flag for a beta one. Empty otherwise.
+ * result, the flag for one behind a flag. Empty otherwise.
  */
 export function extensionProbeNotes(
   result: ExtensionProbeResult | undefined,
@@ -144,8 +146,8 @@ export function extensionProbeNotes(
   if (!result) return [];
   if (result.level === "beta") {
     const flag = result.betaFlag
-      ? `Needs ${result.betaFlag} turned on.`
-      : "Needs a vendor flag turned on.";
+      ? `This feature needs ${result.betaFlag} turned on.`
+      : "This feature needs a vendor flag turned on.";
     return [flag, ...result.deviations];
   }
   if (result.level === "partial") return [...result.deviations];
@@ -154,6 +156,8 @@ export function extensionProbeNotes(
 
 export interface ExtensionProbeEvidence {
   level: SupportLevel;
+  /** Works only with a vendor flag or preview turned on. */
+  behindFlag: boolean;
   /** Client version from initialize, or null when the client sent none. */
   clientVersion: string | null;
   /** Formatted test date. */
@@ -184,6 +188,7 @@ export function extensionProbeEvidence(
   const testedOn = formatVerifiedAt(testedAt ?? undefined);
   return {
     level: extensionSupportLevel(result),
+    behindFlag: result.level === "beta",
     clientVersion: result.client?.version || null,
     testedOn,
     dateLabel: result.level === "untested" ? `Run ${testedOn}` : `Tested ${testedOn}`,

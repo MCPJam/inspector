@@ -33,6 +33,7 @@ const ALL_IDS: HostTemplateId[] = [
   "slack",
   "cursor",
   "cursor-cli",
+  "github-copilot",
   "copilot-cli",
   "codex",
   "codex-cli",
