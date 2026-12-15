@@ -2915,6 +2915,14 @@ export interface PlatformRunCompare {
   };
   baseRun: PlatformRunCompareSide;
   compareRun: PlatformRunCompareSide;
+  /** Saved environment differences for organizations with the Evals preview enabled. */
+  environmentSummary?: {
+    client: "same" | "changed" | "unknown";
+    model: "same" | "changed" | "unknown";
+    serverVersions: "same" | "changed" | "unknown";
+    skillPins: "same" | "changed" | "unknown";
+    accounts: "redacted" | "unknown";
+  };
   /**
    * Run-summary counters — NOT score-contract data. Named `passSummary` here
    * precisely because the internal field is called `scores` and the collision

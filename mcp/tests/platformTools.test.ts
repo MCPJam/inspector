@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ALL_OPERATIONS,
   PLATFORM_FEATURE_KEYS,
+  compareEvalRunOperation,
   expandComposeModelChoices,
   generateGoalsOperation,
   getPluginVersionOperation,
@@ -1160,6 +1161,33 @@ describe("widget payload tagging", () => {
     expect(result.isError).toBeUndefined();
     expect(result.structuredContent?.widget).toBe("servers");
     expect(result.structuredContent?.servers).toEqual([]);
+  });
+});
+
+describe("eval compare tool", () => {
+  it("preserves the optional environment summary in both result channels", async () => {
+    const environmentSummary = {
+      client: "same",
+      model: "changed",
+      serverVersions: "unknown",
+      skillPins: "same",
+      accounts: "redacted",
+    };
+    stubPlatformFetch({
+      "/projects": PROJECTS_PAGE,
+      "/projects/project-1/eval-runs/run-1/compare": { environmentSummary },
+    });
+
+    const result = (await runPlatformOperation(
+      fakeToolContext({ bearerToken: "user-jwt" }),
+      compareEvalRunOperation,
+      { project: "project-1", runId: "run-1" },
+    )) as ToolResult;
+
+    const expected = { compare: { environmentSummary } };
+    expect(result.isError).toBeUndefined();
+    expect(result.structuredContent).toMatchObject(expected);
+    expect(jsonBodyOf(result)).toMatchObject(expected);
   });
 });
 
