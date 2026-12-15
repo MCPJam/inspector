@@ -135,36 +135,38 @@ describe("McpjamAgentThread refusal copy", () => {
   });
 
   it.each(["fetch failed", "Failed to fetch", "network error", "Load failed"])(
-    "offers Try again instead of %s",
+    "offers Retry instead of %s",
     (raw) => {
       sessionState.error = new TypeError(raw);
       renderThread();
+      expect(screen.getByText("Couldn't reach Ask MCPJam")).toBeTruthy();
       expect(
-        screen.getByText(
-          "Couldn't reach Ask MCPJam. Check your connection and try again.",
-        ),
+        screen.getByText("Check your connection and try again."),
       ).toBeTruthy();
       expect(screen.queryByText(raw)).toBeNull();
-      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+      expect(screen.getByText(raw)).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
       expect(sessionState.retry).toHaveBeenCalledOnce();
     },
   );
 
-  it("offers no Try again once tools ran, so they don't run twice", () => {
+  it("offers no Retry once tools ran, so they don't run twice", () => {
     sessionState.messages = blockedChat;
     sessionState.error = new TypeError("network error");
     renderThread();
+    expect(screen.getByText("Couldn't finish the reply")).toBeTruthy();
     expect(
       screen.getByText(
-        "Couldn't finish the reply. Check your connection, then send a message to continue.",
+        "Check your connection, then send a message to continue.",
       ),
     ).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 
-  it("offers no Try again for a server error", () => {
+  it("offers no Retry for a server error", () => {
     renderWithError({ code: "INTERNAL_ERROR", message: "Boom" });
-    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 
   it("shows one plain line for a spent budget, not the raw body", () => {

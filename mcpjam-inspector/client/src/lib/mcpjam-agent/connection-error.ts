@@ -1,3 +1,4 @@
+import type { NormalizedError } from "@mcpjam/sdk/browser";
 import { formatErrorMessage } from "@/components/chat-v2/shared/chat-helpers";
 
 /**
@@ -9,11 +10,28 @@ import { formatErrorMessage } from "@/components/chat-v2/shared/chat-helpers";
 const CONNECTION_FAILURE =
   /^(?:TypeError: )?(?:fetch failed|terminated|failed to fetch|network error|load failed|networkerror when attempting to fetch resource)\.?$/i;
 
-export const AGENT_CONNECTION_ERROR_MESSAGE =
-  "Couldn't reach Ask MCPJam. Check your connection and try again.";
-
-export const AGENT_CONNECTION_LOST_AFTER_TOOLS_MESSAGE =
-  "Couldn't finish the reply. Check your connection, then send a message to continue.";
+/**
+ * The card for a dropped connection. Once tools ran, resending would repeat
+ * them, so that turn asks for a new message instead of offering Retry.
+ */
+export function describeAgentConnectionError(
+  error: Error,
+  canRetry: boolean,
+): NormalizedError {
+  return {
+    slug: "transport/fetch_failed",
+    title: canRetry ? "Couldn't reach Ask MCPJam" : "Couldn't finish the reply",
+    oneLine: canRetry
+      ? "Check your connection and try again."
+      : "Check your connection, then send a message to continue.",
+    likelyCauses: [],
+    nextSteps: [],
+    docsAnchor: "/troubleshooting/error-codes#fetch-failed",
+    severity: "error",
+    origin: "ambiguous",
+    rawMessage: error.message,
+  };
+}
 
 /** True when the turn never reached MCPJam or its connection dropped. */
 export function isAgentConnectionError(error: Error | undefined): boolean {

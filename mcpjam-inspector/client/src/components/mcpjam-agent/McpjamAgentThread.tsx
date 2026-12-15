@@ -38,14 +38,14 @@ import { ShieldCheck } from "lucide-react";
 import { Switch } from "@mcpjam/design-system/switch";
 import { cn } from "@/lib/utils";
 import { McpjamAgentComposer } from "@/components/mcpjam-agent/McpjamAgentComposer";
+import { ErrorCard } from "@/components/ui/error-card";
 import { Thread } from "@/components/chat-v2/thread";
 import { MarkdownLinkBaseProvider } from "@/components/chat-v2/thread/memomized-markdown";
 import { ScrollToBottomButton } from "@/components/chat-v2/shared/scroll-to-bottom-button";
 import { LoadingIndicatorContent } from "@/components/chat-v2/shared/loading-indicator-content";
 import { formatErrorMessage } from "@/components/chat-v2/shared/chat-helpers";
 import {
-  AGENT_CONNECTION_ERROR_MESSAGE,
-  AGENT_CONNECTION_LOST_AFTER_TOOLS_MESSAGE,
+  describeAgentConnectionError,
   isAgentConnectionError,
 } from "@/lib/mcpjam-agent/connection-error";
 import { UserMessageBubble } from "@/components/chat-v2/thread/user-message-bubble";
@@ -551,10 +551,18 @@ export function McpjamAgentThread({
                 <div className="pt-3">{guidanceContent}</div>
               </details>
             )}
-            <div className={evalScope ? "shrink-0 px-4 pb-4 pt-1" : "contents"}>
-              {describeFlow?.phase !== "reviewing" && composer}
-            </div>
-            {session.error && (
+            {session.error && connectionFailed && (
+              <ErrorCard
+                error={describeAgentConnectionError(session.error, canRetry)}
+                onRetry={canRetry ? session.retry : undefined}
+                className={cn(
+                  "shrink-0",
+                  isFull && "mx-auto w-full max-w-4xl",
+                  isSidebar && "mx-4 w-auto",
+                )}
+              />
+            )}
+            {session.error && !connectionFailed && (
               <div
                 className={cn(
                   "text-xs text-destructive",
@@ -574,11 +582,6 @@ export function McpjamAgentThread({
                     // backend's sentence, never its JSON envelope.
                     orgKeysRefusalSentence(session.error.message) ??
                     describeMCPJamLimitMessage(session.error.message) ??
-                    (connectionFailed
-                      ? canRetry
-                        ? AGENT_CONNECTION_ERROR_MESSAGE
-                        : AGENT_CONNECTION_LOST_AFTER_TOOLS_MESSAGE
-                      : null) ??
                     // Any other route error: its own `message`, never the
                     // envelope with its RPC logs. Plain text over 400
                     // characters is cut, as in the Playground.
@@ -596,17 +599,6 @@ export function McpjamAgentThread({
                     }}
                   >
                     Start new chat
-                  </Button>
-                )}
-                {canRetry && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="mt-2 block text-foreground"
-                    onClick={session.retry}
-                  >
-                    Try again
                   </Button>
                 )}
                 {!tooLarge &&
@@ -631,6 +623,9 @@ export function McpjamAgentThread({
                   )}
               </div>
             )}
+            <div className={evalScope ? "shrink-0 px-4 pb-4 pt-1" : "contents"}>
+              {describeFlow?.phase !== "reviewing" && composer}
+            </div>
             {!session.error && session.autoResumeNotice && (
               <p
                 className={cn(
