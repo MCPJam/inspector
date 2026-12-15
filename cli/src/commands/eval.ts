@@ -4778,7 +4778,7 @@ export function registerEvalCommands(program: Command): void {
           writeCreditBlocks(globalOptions.format, [statusBlock], false);
           if (globalOptions.format === "human" && statusResume.file) {
             process.stdout.write(
-              `The resume reruns approximated cases this run approved, and a --suite resume can't send approvals. Replace ${SUITE_FILE_PLACEHOLDER} with the suite file the run was launched from, and pass --allow-approximated once per approved case.\n`
+              `The resume reruns approximated cases this run approved, and a --suite resume can't send approvals. Replace ${SUITE_FILE_PLACEHOLDER} with the suite file the run was launched from, pass --allow-approximated once per approved case, and give your own --approval-reason.\n`
             );
           }
         } else {

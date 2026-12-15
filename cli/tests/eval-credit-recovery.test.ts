@@ -257,7 +257,8 @@ test("eval status resumes an approved approximation from the suite file", async 
           testCaseId: "case-1",
           approvedBy: "user-1",
           approvedAt: 1,
-          reason: "checked by hand",
+          // Another member's free text: it must never reach a pasted command.
+          reason: "it's \u201Cfine\u201D $(touch pwned) `id`",
         },
       ],
       issues: [],
@@ -272,11 +273,16 @@ test("eval status resumes an approved approximation from the suite file", async 
     assert.equal(human.result.exitCode, 6, human.stderr);
     assert.ok(
       human.stdout.includes(
-        "Resume: mcpjam cloud eval run --file '<suite-file>' --project proj-alpha --allow-approximated '<case-id>' --approval-reason 'checked by hand' --idempotency-key resume:run-credit --resume --resume-from run-credit\n"
+        "Resume: mcpjam cloud eval run --file '<suite-file>' --project proj-alpha --allow-approximated '<case-id>' --approval-reason '<reason>' --idempotency-key resume:run-credit --resume --resume-from run-credit\n"
       ),
       human.stdout
     );
     assert.match(human.stdout, /Replace <suite-file> with the suite file/);
+    assert.match(human.stdout, /give your own --approval-reason/);
+    const resumeLine = human.stdout
+      .split("\n")
+      .find((line) => line.startsWith("Resume: "));
+    assert.doesNotMatch(resumeLine!, /pwned|`id`|\u201C|it's/);
     const json = await captureProcessOutput(() =>
       main(statusArgv(server.baseUrl, "json"), {
         telemetry: telemetryDisabled,
@@ -286,6 +292,10 @@ test("eval status resumes an approved approximation from the suite file", async 
     const document = JSON.parse(json.stdout.trim());
     assert.ok(document.resumeArgv.includes("--file"), document.resumeCommand);
     assert.ok(!document.resumeArgv.includes("--suite"), document.resumeCommand);
+    assert.doesNotMatch(
+      JSON.stringify([document.resumeCommand, document.resumeArgv]),
+      /pwned|`id`|\u201C|it's/
+    );
   } finally {
     process.exitCode = 0;
     await server.close();

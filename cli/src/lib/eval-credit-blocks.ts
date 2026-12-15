@@ -205,7 +205,9 @@ export const SUITE_FILE_PLACEHOLDER = "<suite-file>";
  * run's approved approximations into a resume and refuses an unapproved one,
  * so a run whose resume reruns an approved approximation resumes from its
  * suite file with the approvals sent again. The run record names neither the
- * file nor the authored case ids, so the command leaves both for the user.
+ * file nor the authored case ids, so the command leaves both for the user. The
+ * reason is left to them too: a recorded reason is another member's free text,
+ * and no quoting makes it safe to paste into every shell.
  */
 export function statusResumeOptions(
   run: PlatformEvalRun,
@@ -222,7 +224,7 @@ export function statusResumeOptions(
     project: projectId,
     file: SUITE_FILE_PLACEHOLDER,
     allowApproximated: ["<case-id>"],
-    approvalReason: reruns[0]!.reason,
+    approvalReason: "<reason>",
   };
 }
 
