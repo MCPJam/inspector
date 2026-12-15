@@ -149,7 +149,7 @@ export function ServerCanvasPage({
   );
   const connect = useCallback(() => {
     if (connection.isConnected)
-      void connection.connect({ allowInteractiveOAuthFlow: false });
+      void connection.connect({ allowInteractiveOAuthFlow: true });
     else connection.toggle(true);
   }, [connection]);
   const onAction = (action: FeatureNextAction) => {
