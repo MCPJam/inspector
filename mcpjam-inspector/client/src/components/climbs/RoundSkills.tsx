@@ -16,7 +16,7 @@ import { plural } from "./climb-format";
 
 type Turn = RoundSkillDifference["turns"][number];
 type Comparison = RoundSkillDifference["parent"];
-const versions = { candidate: "This round", parent: "Parent", original: "Unchanged mock" };
+const versions = { candidate: "This round", parent: "Parent", original: "Round 0 (baseline)" };
 type Version = keyof typeof versions;
 
 function summary(label: string, result: Comparison) {
@@ -115,11 +115,11 @@ function SkillDetails({ result, round }: { result: RoundSkillDifference; round: 
   return (
     <>
       {baseline ? (
-        <p>{result.complete ? "Skills on the unchanged mock" : "Unknown. Check skill discovery in the run."}</p>
+        <p>{result.complete ? "Skills in round 0" : "Unknown. Check skill discovery in the run."}</p>
       ) : (
         <div>
           <p>{summary("Parent", result.parent)}</p>
-          <p>{summary("Unchanged mock", result.original)}</p>
+          <p>{summary(versions.original, result.original)}</p>
         </div>
       )}
       <p className="text-muted-foreground">A file read alone cannot show whether a skill helped.</p>

@@ -76,7 +76,7 @@ export function formatClimbChanges(result: GetClimbChangesResult): string {
     if (result.round === 0) {
       lines.push(`Server skills: ${observed?.complete ? "recorded" : "unknown"}.`);
     } else {
-      lines.push(`Server skills vs. parent: ${observed?.parent?.status ?? "unknown"}. Against unchanged mock: ${observed?.original?.status ?? "unknown"}.`);
+      lines.push(`Server skills vs. parent: ${observed?.parent?.status ?? "unknown"}. Against round 0: ${observed?.original?.status ?? "unknown"}.`);
     }
     lines.push("Use --format json to inspect delivery and verified reads by case.");
   }
