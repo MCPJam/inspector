@@ -379,6 +379,31 @@ export function createSubmitClimbRoundOperation(
         { signal }
       );
       const { climb } = read;
+      if (read.experimentLaunchVersion !== 1) {
+        throw operationInputError("Isolated round launch is unavailable. Upgrade Inspector and enable the experiment preview before submitting.");
+      }
+      const currentVersion = async () => {
+        const summary = await client.getMockServer({ projectId: project.id, mockId: mock.id }, { signal });
+        if (summary.view !== "summary" || summary.id !== mock.id || summary.baseServerId !== climb.serverId) {
+          throw operationInputError(
+            `"${mock.name}" is not a mock of this climb's server, so a round on it would not test a change to that server. Name a mock made from server ${climb.serverId}, or make one with create_mock_server.`
+          );
+        }
+        return summary.headVersion;
+      };
+      const receipt = (round: number, runId: string, version: number): SubmitClimbRoundResult => ({
+        climb: climb.id, round, runId, version,
+        mock: { id: mock.id, name: mock.name },
+        project: toSelectedProjectInfo(project),
+      });
+      // Only the current actor receives an owned key from the authorized climb read.
+      // Confirm mock access again, but never reconnect a registered run to the new head.
+      const retry = read.rounds.find(r => r.retryOwned === true && r.requestKey && r.requestKey === input.requestKey);
+      if (retry) {
+        await currentVersion();
+        await verifyRoundRetry(context, project.id, read, mock.id, input, retry);
+        return receipt(retry.number, retry.runId, retry.mockVersion);
+      }
       if (climb.state === "stopped") {
         throw operationInputError("This climb is stopped. Start a new climb to run more rounds.");
       }
@@ -387,12 +412,8 @@ export function createSubmitClimbRoundOperation(
         throw operationInputError(`"${input.aim}" is not a target of this climb. Its targets are: ${keys}.`);
       }
 
-      if (read.experimentLaunchVersion !== 1) {
-        throw operationInputError("Isolated round launch is unavailable. Upgrade Inspector and enable the experiment preview before submitting.");
-      }
-      const retry = input.requestKey && read.rounds.find(r => r.retryOwned && r.requestKey === input.requestKey);
       // The backend registers one running round at a time, so a second one's paid run would go unrecorded.
-      if (!retry && read.rounds.some((round) => round.status === "running")) {
+      if (read.rounds.some((round) => round.status === "running")) {
         throw operationInputError("Another round of this climb is still running. Wait for it to settle, then submit the next.");
       }
       if (kind === "change" && !read.rounds.some((round) => round.kind === "baseline" && round.status === "settled")) {
@@ -404,7 +425,7 @@ export function createSubmitClimbRoundOperation(
           ? round.status === "settled"
           : round.verdict === "kept" || round.verdict === "reverted")
       ).length;
-      if (!retry && kind === "change" && tried >= CHANGE_ROUND_LIMIT) {
+      if (kind === "change" && tried >= CHANGE_ROUND_LIMIT) {
         throw climbRefusal(
           "CLIMB_ROUND_LIMIT",
           `This climb has reached its limit of ${tried} change rounds. Review the changes or start a new climb.`,
@@ -420,13 +441,7 @@ export function createSubmitClimbRoundOperation(
         throw operationInputError("The baseline run's servers could not be read, so the mock cannot take the climb's server's place. Start a new climb from a run that connected to the server.");
       }
       const servers = executed.map((id) => (id === climb.serverId ? mock.id : id));
-      const summary = await client.getMockServer({ projectId: project.id, mockId: mock.id }, { signal });
-      if (summary.view !== "summary" || summary.baseServerId !== climb.serverId) {
-        throw operationInputError(
-          `"${mock.name}" is not a mock of this climb's server, so a round on it would not test a change to that server. Name a mock made from server ${climb.serverId}, or make one with create_mock_server.`
-        );
-      }
-      const version = retry ? retry.mockVersion : summary.headVersion;
+      const version = await currentVersion();
       if (input.version !== undefined && input.version !== version) {
         throw operationInputError(
           `The mock is at version ${version}, and a round runs the mock as it is now. Submit without a version to run version ${version}, or save version ${input.version}'s definition as the mock's next version first.`
@@ -449,7 +464,7 @@ export function createSubmitClimbRoundOperation(
       }
       const parent = kind === "change" ? read.rounds.find(r =>
         r.status === "settled" && (input.parent !== undefined ? r.number === input.parent :
-          retry ? r.runId === retry.parentRunId : r.number === (climb.bestRound ?? 0))
+          r.number === (climb.bestRound ?? 0))
       ) : undefined;
       if (kind === "change" && !parent?.runId) throw operationInputError("Name a settled parent round.");
       if (kind === "baseline" && (input.parent !== undefined || input.removeAll || input.removals?.length)) {
@@ -490,16 +505,48 @@ export function createSubmitClimbRoundOperation(
       if (!runId || started.roundNumber === undefined) {
         throw operationInputError("The launch response did not confirm registration. Check the climb before retrying.");
       }
-      return {
-        climb: climb.id,
-        round: started.roundNumber,
-        runId,
-        mock: { id: mock.id, name: mock.name },
-        version,
-        project: toSelectedProjectInfo(project),
-      };
+      return receipt(started.roundNumber, runId, version);
     },
   };
+}
+
+/** Compare caller inputs with what was registered. Defaults stay frozen on the saved round. */
+async function verifyRoundRetry(
+  context: PlatformOperationContext,
+  projectId: string,
+  read: PlatformClimbRead,
+  mockId: string,
+  input: SubmitClimbRoundInput,
+  saved: PlatformClimbRead["rounds"][number],
+) {
+  const conflict = () => climbRefusal(
+    "IDEMPOTENCY_CONFLICT",
+    "This request key belongs to a different round. Retry with the original inputs or use a new key for a different change.",
+    {}
+  );
+  // A newer host can include a skill opt-in even when this client predates it.
+  const liveSkills = (value: object) => "liveSkillsEnabled" in value && value.liveSkillsEnabled === true;
+  if (
+    read.climb.projectId !== projectId || read.climb.id !== input.climb || saved.climbId !== input.climb ||
+    !saved.runId || saved.mockServerId !== mockId || saved.kind !== (input.kind ?? "change") ||
+    saved.aimKey !== input.aim || saved.summary !== input.summary ||
+    (input.version !== undefined && input.version !== saved.mockVersion) ||
+    liveSkills(input) !== liveSkills(saved) || (input.removeAll && input.removals)
+  ) throw conflict();
+  const parent = read.rounds.find(r => r.runId === saved.parentRunId);
+  if (saved.kind === "baseline") {
+    if (saved.parentRunId !== read.climb.baselineRunId || input.parent !== undefined || input.removeAll) throw conflict();
+  } else if (!parent || parent.mockServerId !== mockId || (input.parent !== undefined && parent.number !== input.parent)) {
+    throw conflict();
+  }
+  const group = input.removeAll && parent
+    ? await allRemovals(context, projectId, parent, input.removeAll)
+    : input.removals ?? [];
+  const removed = saved.removals;
+  if (!removed || group.length !== removed.length) throw conflict();
+  for (const [index, item] of group.entries()) {
+    if (removed[index]?.kind !== item.kind || removed[index]?.name !== item.name) throw conflict();
+  }
 }
 
 async function allRemovals(

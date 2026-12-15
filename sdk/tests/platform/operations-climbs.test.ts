@@ -500,15 +500,113 @@ describe("submit_climb_round", () => {
     expect(requests.filter(r => r.key.startsWith("POST")).map(r => r.key)).toEqual([launch]);
   });
 
-  it("only adopts the caller's retry receipt when another member used the same key", async () => {
-    const other = { number: 1, status: "settled", kind: "change", mockVersion: 2, requestKey: input.requestKey, parentRunId: "base" };
-    const own = { ...other, number: 2, status: "running", mockVersion: 3, retryOwned: true };
-    const { client, bodyOf } = clientWith({
-      ...serversRoutes, ...baseRoutes({}, [SETTLED_BASELINE, other, own]),
-      [launch]: { runId: "run-9", number: 2 },
+  const own = {
+    number: 2, status: "settled", kind: "change", climbId: CLIMB.id, mockServerId: "mock-1",
+    mockVersion: 2, requestKey: input.requestKey, retryOwned: true, parentRunId: "base",
+    runId: "run-9", summary: input.summary, aimKey: input.aim, removals: [],
+  };
+  const updatedHead = {
+    experimentLaunchVersion: 1, climb: CLIMB,
+    mock: { id: "mock-1", headVersion: 4, signIn: { faultsOn: ["timeout"], differsFromBaseline: true } },
+    rounds: [SETTLED_BASELINE, own],
+  };
+
+  it("returns only the caller's saved receipt after a later mock version changes sign-in", async () => {
+    const other = { ...own, number: 1, runId: "another", retryOwned: undefined };
+    const { client, requests } = clientWith({
+      ...baseRoutes(),
+      [`GET ${BASE}/climbs/climb-1`]: {
+        ...updatedHead, climb: { ...CLIMB, state: "stopped", bestRound: 2 },
+        rounds: [SETTLED_BASELINE, other, own],
+      },
     });
-    await run(submitClimbRoundOperation, input, client);
-    expect(bodyOf(launch)).toMatchObject({ experiment: { mockVersion: 3, requestKey: input.requestKey } });
+    expect(await run(submitClimbRoundOperation, input, client)).toMatchObject({
+      climb: CLIMB.id, round: 2, version: 2, runId: "run-9", mock: { id: "mock-1" },
+    });
+    expect(requests.map(r => r.key)).toContain(`GET ${BASE}/mock-servers/mock-1`);
+    expect(requests.some(r => r.key.startsWith("POST") || r.key.includes("/eval-runs"))).toBe(false);
+  });
+
+  it("recovers a baseline receipt even when the new head has faults", async () => {
+    const saved = { ...own, number: 0, kind: "baseline", parentRunId: CLIMB.baselineRunId, aimKey: undefined };
+    const { client, requests } = clientWith({
+      ...baseRoutes(), [`GET ${BASE}/climbs/climb-1`]: { ...updatedHead, rounds: [saved] },
+    });
+    expect(await run(submitClimbRoundOperation, {
+      ...input, kind: "baseline", aim: undefined, version: 2,
+    }, client)).toMatchObject({ round: 0, runId: "run-9", version: 2 });
+    expect(requests.some(r => r.key.startsWith("POST"))).toBe(false);
+  });
+
+  it("checks the current preview gate, actor and mock access before returning a receipt", async () => {
+    const denied = () => Response.json({ code: "FORBIDDEN", message: "Access revoked" }, { status: 403 });
+    for (const override of [
+      { [`GET ${BASE}/climbs/climb-1`]: denied },
+      { [`GET ${BASE}/mock-servers/mock-1`]: denied },
+      { [`GET ${BASE}/climbs/climb-1`]: { ...updatedHead, experimentLaunchVersion: undefined } },
+    ]) {
+      const { client, requests } = clientWith({
+        ...baseRoutes(), [`GET ${BASE}/climbs/climb-1`]: updatedHead, ...override,
+      });
+      await expect(run(submitClimbRoundOperation, input, client)).rejects.toThrow(/Access revoked|launch is unavailable/);
+      expect(requests.some(r => r.key.startsWith("POST"))).toBe(false);
+    }
+  });
+
+  it("refuses a changed request instead of returning an unrelated receipt", async () => {
+    const { client, requests } = clientWith({
+      ...baseRoutes(), [`GET ${BASE}/climbs/climb-1`]: updatedHead,
+    });
+    for (const change of [
+      { version: 4 }, { parent: 2 }, { summary: "Different" }, { aim: "tokens" },
+      { removals: [{ kind: "tool" as const, name: "lookup" }] }, { liveSkillsEnabled: true as const },
+    ]) {
+      await expect(run(submitClimbRoundOperation, { ...input, ...change }, client)).rejects.toThrow("request key");
+    }
+    expect(requests.some(r => r.key.startsWith("POST"))).toBe(false);
+  });
+
+  it("checks skill opt-in and all removals even for an owned receipt", async () => {
+    const group = [{ kind: "skill" as const, name: "skill://lookup/SKILL.md" }];
+    const original = { ...input, removals: group, liveSkillsEnabled: true as const };
+    const saved = { ...own, removals: group, liveSkillsEnabled: true };
+    const { client, requests } = clientWith({
+      ...baseRoutes(), [`GET ${BASE}/climbs/climb-1`]: { ...updatedHead, rounds: [SETTLED_BASELINE, saved] },
+    });
+    expect(await run(submitClimbRoundOperation, original, client)).toMatchObject({ round: 2, version: 2 });
+    await expect(run(submitClimbRoundOperation, { ...input, removals: group }, client)).rejects.toThrow("request key");
+    await expect(run(submitClimbRoundOperation, { ...original, removals: [] }, client)).rejects.toThrow("request key");
+    expect(requests.some(r => r.key.startsWith("POST"))).toBe(false);
+  });
+
+  it("re-expands removeAll only against the saved parent when the best round changes", async () => {
+    const saved = { ...own, removals: [{ kind: "tool", name: "lookup" }] };
+    const { client, requests } = clientWith({
+      ...baseRoutes({ bestRunId: saved.runId }, [SETTLED_BASELINE, saved]),
+      [`GET ${BASE}/mock-servers/mock-1`]: () => {
+        const params = new URLSearchParams(requests.at(-1)?.key.split("?")[1]);
+        if (!params.has("family")) return MOCK_READ;
+        expect(params.get("version")).toBe("1");
+        return {
+          view: "list", family: "tools", id: "mock-1", version: 1, listing: "saved",
+          entries: [{ kind: "real", name: "lookup" }], page: { end: true },
+        };
+      },
+    });
+    expect(await run(submitClimbRoundOperation, { ...input, removeAll: "tools" }, client))
+      .toMatchObject({ round: 2, version: 2 });
+    expect(requests.some(r => r.key.startsWith("POST"))).toBe(false);
+  });
+
+  it("still checks the current mock for new keys and other actors, even if a receipt exists", async () => {
+    for (const row of [{ ...own, retryOwned: undefined }, { ...own, requestKey: "previous" }]) {
+      const { client, requests } = clientWith({
+        ...serversRoutes, [`GET ${BASE}/climbs/climb-1`]: { ...updatedHead, rounds: [SETTLED_BASELINE, row] },
+      });
+      await expect(run(submitClimbRoundOperation, input, client)).rejects.toThrow("faults on");
+      await expect(run(submitClimbRoundOperation, { ...input, version: 2 }, client)).rejects.toThrow("version 4");
+      expect(requests.some(r => r.key.startsWith("POST"))).toBe(false);
+    }
   });
 
   it("counts settled experiments awaiting review against the limit", async () => {
