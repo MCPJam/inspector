@@ -6,10 +6,13 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
+import { getFunctionName } from "convex/server";
 import type { EventsSupportHost } from "@mcpjam/sdk/browser";
 import { usePlaygroundStateContext } from "@/components/ui-playground/hooks/use-playground-state";
 import { useEventsEnabledState } from "@/hooks/useEventsEnabled";
+import { useEventsAccess } from "@/hooks/use-events-access";
+import { useSoftQuery } from "@/hooks/use-soft-query";
 import { isHostedMode } from "@/lib/apis/mode-client";
 import {
   EVENT_SUBSCRIPTIONS_API,
@@ -17,6 +20,7 @@ import {
   createLocalEventSubscription,
   hostedSubscriptionRowToView,
   loadEventsCatalog,
+  type HostedEventSubscriptionRow,
   resolveHostedEventsServerId,
   fetchLocalEventsFeed,
   fetchEventsViewerToken,
@@ -31,7 +35,7 @@ import type {
 import { useEventsFeed } from "@/components/events/use-events-feed";
 import { useEventsHost } from "@/components/events/use-events-host";
 import type { SubscribeFormValue } from "@/components/events/use-subscribe-form";
-import { logicalIdOf } from "@/components/events/event-utils";
+import { errorMessage, logicalIdOf } from "@/components/events/event-utils";
 import { createEventDispatcher, type EventBinding } from "./event-dispatch";
 import { useEventAgentBridge } from "./event-agent-bridge";
 import {
@@ -74,17 +78,24 @@ function useRuntime(
   projectId: string | null,
   activeHostId: string | null,
   activeHost: EventsSupportHost | null,
-  enabled: boolean,
+  featureEnabled: boolean,
 ) {
   const state = usePlaygroundStateContext();
   const hosted = isHostedMode();
+  const { data: access, error: accessError } = useEventsAccess(
+    featureEnabled && hosted ? projectId : null,
+  );
+  const enabled = featureEnabled && (!hosted || !!access);
+  // A chat's subscriptions, from the pane or the agent, are made as the
+  // chat's client, so the backend checks the modes that client receives.
   const host = useEventsHost({
     hosted,
-    projectId,
+    projectId: enabled ? projectId : null,
     activeHostId,
     activeHost,
+    subscribeAsActiveClient: true,
   }).choice;
-  const scope = `${projectId}:${activeHostId}:${enabled}`;
+  const scope = `${projectId}:${activeHostId}:${enabled}:${access?.scope ?? ""}`;
   const [storedBindings, setBindings] = useState<PlaygroundEventBinding[]>([]);
   const bindings = storedBindings.filter(
     (binding) => binding.ownerScope === scope && enabled,
@@ -112,8 +123,12 @@ function useRuntime(
   }, [agentScope]);
   const [catalogs, setCatalogs] = useState<ServerEventCatalog[]>([]);
   const [loading, setLoading] = useState(false);
-  const rows = useQuery(
-    EVENT_SUBSCRIPTIONS_API.list,
+  // A soft read: this list only refreshes the status of hosted connections.
+  // When it fails, the Playground must stay open.
+  const { data: rows, error: rowsError } = useSoftQuery<
+    HostedEventSubscriptionRow[]
+  >(
+    getFunctionName(EVENT_SUBSCRIPTIONS_API.list),
     enabled && hosted && projectId ? { projectId } : "skip",
   );
   const createHosted = useMutation(EVENT_SUBSCRIPTIONS_API.create);
@@ -184,7 +199,8 @@ function useRuntime(
   const feed = useEventsFeed({
     hosted,
     projectId,
-    enabled: bindings.some((binding) => !!binding.subscription),
+    accessScope: access?.scope,
+    enabled: enabled && bindings.some((binding) => !!binding.subscription),
     onSubscriptionsSnapshot: updateSubscriptions,
     onSubscription: (subscription) => updateSubscriptions([subscription]),
     onNewEntries: (entries) => {
@@ -367,6 +383,9 @@ function useRuntime(
         throw new Error(
           "The client changed. Connect the event again for the selected client.",
         );
+      // The pane and the agent's tools show `error.message`; a backend
+      // refusal (such as this event already subscribed under another client)
+      // keeps its sentence elsewhere, so pass that sentence on.
       const row = await createHosted({
         projectId,
         serverId,
@@ -377,8 +396,16 @@ function useRuntime(
         locality: "hosted",
         protocolVersion: server.catalog?.protocolVersion,
         descriptor,
+      }).catch((error: unknown) => {
+        throw new Error(
+          errorMessage(
+            error,
+            `Couldn't subscribe to ${event.name}. Try again.`,
+          ),
+        );
       });
       subscription = hostedSubscriptionRowToView(row);
+      feed.refreshToken();
     } else {
       subscription = await createLocalEventSubscription({
         ...(projectId ? { projectId } : {}),
@@ -643,6 +670,10 @@ function useRuntime(
     remove,
     trigger,
     feed,
+    enabled,
+    visible: enabled || !!accessError,
+    accessScope: access?.scope,
+    subscriptionStatusUnavailable: !!(rowsError || accessError),
     servers: state.servers,
     agentBlockedReason:
       agent?.blockedReason ??
@@ -671,7 +702,7 @@ export function PlaygroundEventsProvider({
   const enabled = useEventsEnabledState() === true;
   const runtime = useRuntime(projectId, hostId, host, enabled);
   const latest = useRef<ReturnType<typeof useRuntime> | null>(null);
-  latest.current = enabled ? runtime : null;
+  latest.current = runtime.enabled ? runtime : null;
   const [agentTools] = useState(() =>
     createEventAgentToolExecutor(() => {
       const runtime = latest.current;
@@ -681,7 +712,7 @@ export function PlaygroundEventsProvider({
   );
   return (
     <AgentToolsContext.Provider value={agentTools}>
-      <Context.Provider value={enabled ? runtime : null}>
+      <Context.Provider value={runtime.visible ? runtime : null}>
         {children}
       </Context.Provider>
     </AgentToolsContext.Provider>

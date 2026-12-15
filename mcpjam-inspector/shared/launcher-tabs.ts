@@ -8,6 +8,7 @@
  */
 export const LAUNCHER_TABS = [
   "client-config",
+  "climbs",
   "clients",
   "compatibility",
   "computer",
@@ -27,6 +28,7 @@ export const LAUNCHER_TABS = [
   "prompts",
   "readiness",
   "registry",
+  "reports",
   "resources",
   "scenarios",
   "servers",

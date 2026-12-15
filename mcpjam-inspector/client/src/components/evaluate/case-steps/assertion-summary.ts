@@ -79,7 +79,10 @@ function ellipsisOperand(predicate: Predicate): string {
     case "responseMatches":
       return predicate.pattern ? `/${predicate.pattern}/` : "";
     case "toolResultMatchesSchema":
+    case "approvalDecided":
       return trimmed(predicate.toolName);
+    case "serverAsked":
+      return trimmed(predicate.messageContains);
     default:
       return "";
   }
@@ -117,7 +120,11 @@ function predicateSummary(
   const extra =
     predicate.type === "toolCalledWith"
       ? argsExtra(predicate, routeMatching)
-      : undefined;
+      : predicate.type === "approvalDecided"
+        ? [predicate.decision, predicate.server && `on ${predicate.server}`].filter(Boolean).join(" ")
+        : predicate.type === "serverAsked" && predicate.server
+          ? `on ${predicate.server}`
+          : undefined;
   if (base.endsWith("…")) {
     const value = ellipsisOperand(predicate);
     // toolResultMatchesSchema's operand (a tool) is optional: blank is "any tool".

@@ -18,10 +18,19 @@ export async function withTasksClient<T>(
       input: Parameters<typeof fetch>[0],
       init?: RequestInit
     ) => void;
+    /**
+     * Called with each HTTP response and its status, beside its request,
+     * before the client reads the body.
+     */
+    onResponse?: (
+      init: RequestInit | undefined,
+      status: number,
+      response: Response
+    ) => void;
   }
 ): Promise<T> {
   const signal = options.signal;
-  if (!signal && !options.onRequest)
+  if (!signal && !options.onRequest && !options.onResponse)
     return withEphemeralClient(config, fn, options);
   let work: Promise<T> | undefined;
   const pending = new Set<Promise<Response>>();
@@ -37,7 +46,10 @@ export async function withTasksClient<T>(
     const settled = () => {
       pending.delete(request);
     };
-    void request.then(settled, settled);
+    void request.then((response) => {
+      settled();
+      options.onResponse?.(init, response.status, response);
+    }, settled);
     return request;
   };
   try {

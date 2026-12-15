@@ -131,8 +131,10 @@ export default defineConfig({
     "@mcpjam/sdk/oauth/node",
     "@mcpjam/sdk/widget-runtime",
     "@mcpjam/sdk/events",
+    "@mcpjam/sdk/mocks",
     "@mcpjam/sdk/internal/plugin-host",
     "@mcpjam/sdk/internal/telemetry",
+    "@mcpjam/sdk/internal/context-compaction",
     "@mcpjam/sdk/internal/network-proxy",
   ],
   esbuildOptions(options) {
@@ -160,6 +162,10 @@ export default defineConfig({
       "@mcpjam/sdk/internal/telemetry": join(
         rootDir,
         "../sdk/dist/internal/telemetry.js",
+      ),
+      "@mcpjam/sdk/internal/context-compaction": join(
+        rootDir,
+        "../sdk/dist/context-compaction/index.js",
       ),
       "@mcpjam/sdk/internal/network-proxy": join(
         rootDir,
@@ -204,6 +210,9 @@ export default defineConfig({
       ),
       // MCP Events: keeper, executor, local runtime, rpc-log redaction.
       "@mcpjam/sdk/events": join(rootDir, "../sdk/dist/events/index.js"),
+      // Mock servers: `buildMock` and the definition's validator. Without its
+      // own line the bare alias rewrites this to `sdk/dist/index.js/mocks`.
+      "@mcpjam/sdk/mocks": join(rootDir, "../sdk/dist/mocks/index.js"),
     };
   },
 });

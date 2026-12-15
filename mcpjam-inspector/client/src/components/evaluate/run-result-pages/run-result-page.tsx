@@ -6,6 +6,8 @@ import { evalRunDecisionRevision } from "@/lib/evals/eval-decision-summary-store
 import { useEvalRunDecisionDetail } from "@/hooks/use-eval-run-decision-summary";
 import { useEvalRunIterationChains } from "@/hooks/use-eval-run-iteration-chains";
 import { useRunResultPagesEnabled } from "@/hooks/use-run-result-pages-enabled";
+import { ProjectLinkShareButton } from "@/components/sharing/project-link-share";
+import { buildEvaluatePath } from "@/lib/app-navigation";
 import type {
   EvalIteration,
   EvalSuiteRun,
@@ -53,6 +55,8 @@ export function RunResultPage({
   projectId,
   decisionSummaryEnabled,
   onEditCase,
+  onEditScripts,
+  onEditJudge,
   onCrumbsChange,
 }: {
   suiteId: string;
@@ -70,6 +74,9 @@ export function RunResultPage({
   projectId: string | null | undefined;
   decisionSummaryEnabled: boolean;
   onEditCase?: (testCaseId: string) => void;
+  /** Opens suite settings from a failed setup or cleanup script's card. */
+  onEditScripts?: () => void;
+  onEditJudge?: () => void;
   onCrumbsChange?: (crumbs: RunResultCrumbs | null) => void;
 }) {
   const enabled = useRunResultPagesEnabled();
@@ -197,6 +204,29 @@ export function RunResultPage({
     failedRunIds?.has(target.run._id) &&
     !target.cells.get(caseKey)?.length,
   );
+  const share = row && target && (
+    <ProjectLinkShareButton
+      target={{
+        projectId: target.run.projectId ?? run?.projectId ?? projectId,
+        resourceType: iterationNumber === null ? "eval result" : "eval iteration",
+        resourceName:
+          iterationNumber === null
+            ? row.title
+            : `${row.title} · Iteration #${iterationNumber}`,
+        path: buildEvaluatePath({
+          type: "run-detail",
+          ...runRef,
+          resultPage: {
+            ...resultPage,
+            target:
+              (matrix?.targets.length ?? 0) > 1
+                ? targetParam(target)
+                : resultPage.target,
+          },
+        }),
+      }}
+    />
+  );
   return (
     <section
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
@@ -235,6 +265,9 @@ export function RunResultPage({
           })}
           onRetryChain={chains.retry}
           onEditCase={editCase}
+          share={share}
+          onEditScripts={onEditScripts}
+          onEditJudge={onEditJudge}
           pager={
             pager && (
               <IterationPager
@@ -265,6 +298,7 @@ export function RunResultPage({
           target={target}
           targets={matrix?.targets ?? []}
           onEditCase={editCase}
+          share={share}
         />
       )}
     </section>

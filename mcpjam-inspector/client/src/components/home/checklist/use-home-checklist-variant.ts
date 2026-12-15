@@ -1,4 +1,4 @@
-import { useFeatureFlagVariantKey } from "posthog-js/react";
+import { useFeatureFlagVariantKey } from "@/lib/feature-flags";
 import { useLockedFlagVariant } from "@/hooks/use-locked-flag-variant";
 
 export const HOME_CHECKLIST_FLAG = "home-setup-checklist";

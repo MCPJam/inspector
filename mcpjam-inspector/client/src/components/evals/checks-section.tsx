@@ -1,4 +1,10 @@
 import { PAPER_FIELD_STYLES } from "./paper-field-styles";
+import { DeclaredSchemaFields } from "./declared-schema-fields";
+import {
+  DECISION_CHECK_KINDS,
+  DecisionCheckFields,
+} from "./decision-check-fields";
+import { useEvalRecordedCasesEnabled } from "@/hooks/use-decision-recording";
 import { Checkbox } from "@mcpjam/design-system/checkbox";
 /**
  * Authoring UI for the deterministic predicate gate ("Checks" in user-facing
@@ -30,7 +36,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useFeatureFlagEnabled } from "posthog-js/react";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { Button } from "@mcpjam/design-system/button";
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
@@ -58,6 +64,7 @@ import type {
   CasePredicates,
 } from "@/shared/eval-matching";
 import {
+  DECLARED_OUTPUT_SCHEMA,
   MATCH_PATTERN_FLAGS,
   matchBoundsError,
   matchPathError,
@@ -68,6 +75,7 @@ import {
   MAX_MATCH_PATTERNS,
   parseMatchPath,
   predicateSchema,
+  type AuthoredResultSchema,
   type MatchPatternFlags,
   type MatchUnit,
 } from "@mcpjam/sdk/predicates";
@@ -132,6 +140,7 @@ export interface ChecksSectionProps {
    * than gate (swarm rubrics) pass their own sentence.
    */
   emptyStateText?: string;
+  addPlaceholder?: string;
   /** Hide the Add-check button (used by the inherited read-only summary). */
   readOnly?: boolean;
   /**
@@ -281,6 +290,7 @@ export function ChecksSection({
   title = "Default checks",
   description,
   emptyStateText,
+  addPlaceholder,
   readOnly = false,
   hideAddButton = false,
   hideEmptyState = false,
@@ -367,7 +377,7 @@ export function ChecksSection({
             <p className="text-xs italic text-muted-foreground/70">
               {emptyStateText ??
                 `No checks set${
-                  !readOnly ? " — every case passes by default." : "."
+                  !readOnly ? ". Every case passes by default." : "."
                 }`}
             </p>
           )
@@ -413,6 +423,7 @@ export function ChecksSection({
         {!readOnly && !hideAddButton ? (
           <AddCheckMenu
             onAdd={addOfKind}
+            placeholder={addPlaceholder}
             allowedKinds={
               globalGatesMenu ? GLOBAL_POLICY_MENU_KINDS : allowedKinds
             }
@@ -430,6 +441,7 @@ export function AddCheckMenu({
   allowedKinds,
   globalGatesMenu = false,
   noun = "check",
+  placeholder = `Add ${noun}…`,
 }: {
   onAdd: (kind: Predicate["type"]) => void;
   /** When set, restrict the menu to these kinds. */
@@ -437,18 +449,20 @@ export function AddCheckMenu({
   globalGatesMenu?: boolean;
   /** @see ChecksSectionProps.noun */
   noun?: string;
+  placeholder?: string;
 }) {
+  const [open, setOpen] = useState(false);
+  const syntheticMonitorsEnabled = useFeatureFlagEnabled("synthetic-monitors");
+  const recordedCases = useEvalRecordedCasesEnabled();
   if (globalGatesMenu) {
     return <AddGlobalGateMenu onAdd={onAdd} />;
   }
 
-  const [open, setOpen] = useState(false);
-  const syntheticMonitorsEnabled = useFeatureFlagEnabled("synthetic-monitors");
   const kinds = filterKindsForMenu(
     KIND_ORDER,
     !!syntheticMonitorsEnabled,
     allowedKinds,
-  );
+  ).filter((kind) => recordedCases || !DECISION_CHECK_KINDS.has(kind));
   return (
     <div className="flex items-center gap-2">
       <Select
@@ -463,7 +477,7 @@ export function AddCheckMenu({
       >
         <SelectTrigger className="h-8 w-auto gap-2 text-xs">
           <Plus className="h-3.5 w-3.5" />
-          <SelectValue placeholder={`Add ${noun}…`} />
+          <SelectValue placeholder={placeholder} />
         </SelectTrigger>
         <SelectContent>
           {kinds.map((kind) => (
@@ -640,7 +654,7 @@ export function CheckRow({
           ) : null}
           {legacyScenarioGate ? (
             <p className="text-[11px] text-muted-foreground">
-              Scenario {noun} — use Move to Steps to edit inline in the flow.
+              Scenario {noun}. Use Move to Steps to edit inline in the flow.
             </p>
           ) : null}
         </div>
@@ -1102,7 +1116,7 @@ function CheckFields({
           predicate={predicate}
           field="maxBytes"
           label="Max result size in bytes (strictly under)"
-          hint="Measured on what the server returned, before we cap the text we store. Bytes, not tokens — a budget has to be graded on a measurement."
+          hint="Measures bytes, not tokens, in the server response before storage limits are applied."
           onChange={onChange}
           availableTools={availableTools}
           readOnly={readOnly}
@@ -1118,7 +1132,13 @@ function CheckFields({
         />
       );
     case "toolResultMatchesSchema":
-      return (
+      return predicate.schema === DECLARED_OUTPUT_SCHEMA ? (
+        <DeclaredSchemaFields
+          onChange={onChange}
+          predicate={predicate}
+          readOnly={readOnly}
+        />
+      ) : (
         <ToolResultSchemaFields
           predicate={predicate}
           onChange={onChange}
@@ -1159,6 +1179,9 @@ function CheckFields({
           compact={compactGlobalGate}
         />
       );
+    case "serverAsked":
+    case "approvalDecided":
+      return <DecisionCheckFields predicate={predicate} onChange={onChange} readOnly={readOnly} />;
     case "widgetRendered":
       return (
         <div className="space-y-2">
@@ -1316,7 +1339,7 @@ function CheckFields({
           <code>annotations.destructiveHint</code>. You assert the prompt is
           read-only by adding this check; the server&rsquo;s own annotation
           decides the rest. Reports an error when no tool declares annotations
-          at all &mdash; nothing was stated, so nothing can be checked.
+          at all because there is nothing to check.
         </div>
       );
   }
@@ -3363,8 +3386,7 @@ function ToolOrderFields({
         readOnly={readOnly}
       />
       <p className="text-[11px] text-muted-foreground">
-        Vacuously true when the second tool is never called &mdash; the rule has
-        nothing to violate.
+        Passes when the second tool is never called.
       </p>
     </div>
   );
@@ -3561,19 +3583,35 @@ function schemaKeyOf(schema: unknown): string {
   return schema === undefined ? "\u0000undefined" : JSON.stringify(schema);
 }
 
+function isAuthoredResultSchema(value: unknown): value is AuthoredResultSchema {
+  return (
+    typeof value === "boolean" ||
+    (typeof value === "object" && value !== null && !Array.isArray(value))
+  );
+}
+
 function parseSchemaDraft(
   text: string,
 ):
-  | { ok: true; parsed: unknown; error: null }
+  | { ok: true; parsed: AuthoredResultSchema; error: null }
   | { ok: false; parsed: null; error: string } {
   try {
-    return { ok: true, parsed: JSON.parse(text), error: null };
+    const parsed: unknown = JSON.parse(text);
+    if (isAuthoredResultSchema(parsed)) {
+      return { ok: true, parsed, error: null };
+    }
+    return {
+      ok: false,
+      parsed: null,
+      error: "Use a JSON object, true, or false.",
+    };
   } catch (parseError) {
     return {
       ok: false,
       parsed: null,
-      error:
-        parseError instanceof Error ? parseError.message : String(parseError),
+      error: parseError instanceof SyntaxError
+        ? "Not valid JSON. Check the syntax."
+        : "Couldn't read the schema. Enter a JSON object, true, or false.",
     };
   }
 }
@@ -3593,10 +3631,7 @@ function ToolResultSchemaFields({
   const paper = useContext(PaperFieldsContext);
   // Same draft model as `RawArgsJsonEditor`: the text knows which schema it is
   // for, and is re-derived in render when the schema arrives from outside.
-  // The identity comes from ONE function in all three places (initial state,
-  // the render-phase check, the write-through). Any JSON root is legal here,
-  // null included, so the key must not fold null into {} while the value
-  // written is null — that made the box snap back to {} over a stored null.
+  // Keep older stored schemas visible so authors can correct them in place.
   const schemaKey = schemaKeyOf(predicate.schema);
   // The undefined branch is required, not defensive: JSON.stringify(undefined)
   // is not a string. Everything else, null included, renders as itself.
@@ -3660,14 +3695,11 @@ function ToolResultSchemaFields({
         />
         {error ? (
           <p className="text-[11px] text-destructive">
-            Not valid JSON: {error}. Saving now keeps the last schema that
-            parsed, not what is in the box.
+            {error}
           </p>
         ) : !paper ? (
           <p className="text-[11px] text-muted-foreground">
-            Validated against the tool's structured content, then its JSON
-            output, then text that parses as JSON. Any JSON root — an array is
-            legal under protocol 2026-07-28.
+            Write the schema as a JSON object or boolean.
           </p>
         ) : null}
       </div>
@@ -3916,7 +3948,7 @@ export function CaseChecksSection({
         {suiteScenarioAsserts.length > 0 ? (
           <p className="text-[11px] text-warning">
             Suite defaults include {suiteScenarioAsserts.length} scenario
-            assertion{suiteScenarioAsserts.length === 1 ? "" : "s"} — review in
+            assertion{suiteScenarioAsserts.length === 1 ? "" : "s"}. Review in
             Suite settings.
           </p>
         ) : null}
@@ -3924,7 +3956,7 @@ export function CaseChecksSection({
           <div className="rounded-md border border-border/50 bg-muted/20 p-2.5 space-y-2">
             <p className="text-[11px] text-muted-foreground">
               {caseScenarioAsserts.length} scenario assertion
-              {caseScenarioAsserts.length === 1 ? "" : "s"} here — move to Steps
+              {caseScenarioAsserts.length === 1 ? "" : "s"} here. Move to Steps
               for inline assertions.
             </p>
             {onAppendScenarioToSteps ? (
@@ -4053,7 +4085,7 @@ export function CaseChecksSection({
               </span>
               <span>
                 Suite has no default assertions. This case has{" "}
-                <strong className="font-semibold">no assertions</strong> — it
+                <strong className="font-semibold">no assertions</strong>. It
                 will always pass on the assertions axis. Switch to Replace or
                 Extend to author case-specific assertions.
               </span>
@@ -4061,7 +4093,7 @@ export function CaseChecksSection({
           )
         ) : (
           <div className="rounded-md border border-border/40 bg-background p-3 text-xs text-muted-foreground">
-            {`${suiteDefaults.length} assertion${suiteDefaults.length === 1 ? "" : "s"} inherited from suite — view defaults on the suite settings page.`}
+            {`${suiteDefaults.length} assertion${suiteDefaults.length === 1 ? "" : "s"} inherited from suite. View defaults in Suite settings.`}
           </div>
         )
       ) : null}

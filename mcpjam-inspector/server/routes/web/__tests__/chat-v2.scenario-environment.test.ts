@@ -50,6 +50,7 @@ vi.mock("@mcpjam/sdk", async () => {
     MCPClientManager: vi.fn().mockImplementation(function () {
       return {
         disconnectAllServers: disconnectAllServersMock,
+        setElicitationCallback: vi.fn(),
         listTools: vi.fn().mockResolvedValue({ tools: [] }),
         readResource: vi.fn().mockResolvedValue({ contents: [] }),
       };

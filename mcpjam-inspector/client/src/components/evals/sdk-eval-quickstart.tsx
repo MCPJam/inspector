@@ -46,7 +46,7 @@ export function buildSdkEvalQuickstartDotenv(
   apiKey?: string | null,
 ): string {
   const keyLine = apiKey
-    ? `MCPJAM_API_KEY=${apiKey} # shown once — copy this now, it can't be retrieved later`
+    ? `MCPJAM_API_KEY=${apiKey} # Shown once. Copy it now.`
     : `MCPJAM_API_KEY=<your sk_… key from Settings → API keys> # optional: saves results to MCPJam`;
   return `MCP_SERVER_URL=${LEARN_MCP_URL}
 LLM_API_KEY=<your-llm-api-key>
@@ -64,13 +64,13 @@ export const SDK_EVAL_QUICKSTART_INSTALL = "npm install @mcpjam/sdk";
 export const SDK_EVAL_QUICKSTART_RUN = `import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { MCPClientManager, HostRunner, EvalTest } from "@mcpjam/sdk";
 
-// MCPJam hosted learning server (tools: greet, display-mcp-app — see Learn in the app)
+// MCPJam hosted learning server (tools: greet, display-mcp-app; see Learn in the app)
 const SERVER_ID = "learn";
 const MCP_SERVER_URL =
   process.env.MCP_SERVER_URL ?? "https://learn.mcpjam.com/mcp";
 // Use the same env var you exported above (e.g. OPENAI_API_KEY instead of LLM_API_KEY).
 const LLM_API_KEY = process.env.LLM_API_KEY!;
-// provider/model-id — must match an allowed HostRunner provider (see Configure environment in the app or SDK README).
+// provider/model-id must match an allowed HostRunner provider (see Configure environment in the app or SDK README).
 const MODEL = process.env.EVAL_MODEL!;
 // An mcpjam/… model runs on your MCPJam credits, so it takes the MCPJam key
 // instead of a provider key.
@@ -84,7 +84,7 @@ describe("MCP eval quickstart", () => {
 
   beforeAll(async () => {
     manager = new MCPClientManager();
-    // Streamable HTTP — swap URL + SERVER_ID for your own MCP server
+    // For Streamable HTTP, replace the URL and SERVER_ID with your server details.
     await manager.connectToServer(SERVER_ID, { url: MCP_SERVER_URL });
     const tools = await manager.getToolsForAiSdk([SERVER_ID]);
     agent = new HostRunner({
@@ -105,7 +105,7 @@ describe("MCP eval quickstart", () => {
     async () => {
       const evalTest = new EvalTest({
         // A case's identity. Mint it once (mintCaseId() from
-        // "@mcpjam/sdk/contract") and keep the literal — history joins on the
+        // "@mcpjam/sdk/contract") and keep the literal. History joins on the
         // id, so renaming the case below never forks it.
         id: "c_learning_server_greet",
         name: "learning-server-greet-multi-turn",
@@ -171,14 +171,19 @@ export type SdkEvalQuickstartStepId = "install" | "configure" | "run";
  * means the `.env` block below already contains a working key by the time
  * the reader copies it.
  */
-function CreateApiKeyStep({
+export function CreateApiKeyStep({
   onKeyCreated,
   hasKey,
   projectId,
+  signInReturnPath = routePaths.evaluate,
+  showKeyStatus = true,
 }: {
   onKeyCreated: (value: string) => void;
   hasKey: boolean;
   projectId?: string | null;
+  signInReturnPath?: string;
+  /** Off where the new key itself is shown, so the step doesn't repeat it. */
+  showKeyStatus?: boolean;
 }) {
   const { isAuthenticated } = useConvexAuth();
   // Guests hold a Convex identity too, so signed-in-ness is the WorkOS user:
@@ -234,9 +239,9 @@ function CreateApiKeyStep({
     hasKey || keys.some((key) => !isApiKeyExpired(key.expires_at));
 
   const handleSignIn = useCallback(() => {
-    writeApiKeysSignInReturnPath(routePaths.evaluate);
+    writeApiKeysSignInReturnPath(signInReturnPath);
     signIn();
-  }, [signIn]);
+  }, [signIn, signInReturnPath]);
 
   const handleCreate = useCallback(
     async ({
@@ -304,7 +309,7 @@ function CreateApiKeyStep({
               Resolving this project's organization…
             </span>
           ) : null}
-          {keyReady ? (
+          {keyReady && showKeyStatus ? (
             <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-success">
               <Check className="size-3.5" aria-hidden />
               API key available
@@ -411,8 +416,8 @@ export function SdkEvalQuickstart({ projectId }: SdkEvalQuickstartProps) {
         />
         <p className="text-[11px] leading-relaxed text-muted-foreground">
           {mintedKey
-            ? "Your new key is in the snippet above and won't be shown again — copy it now. Eval results save to this project automatically."
-            : "MCPJAM_API_KEY is an MCPJam API key (sk_…). Create one above (or paste an existing key from Settings → API keys) and eval results save to this project automatically — leave it unset to run evals locally only."}
+            ? "Your new key is in the snippet above and won't be shown again. Copy it now. Eval results save to this project automatically."
+            : "MCPJAM_API_KEY is an MCPJam API key (sk_…). Create one above (or paste an existing key from Settings → API keys) and eval results save to this project automatically. Leave it unset to run evals locally only."}
         </p>
         <div className="flex justify-end text-[11px] text-muted-foreground">
           <a

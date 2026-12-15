@@ -5,6 +5,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const REVIEW = ".agents/skills/error-message-review/SKILL.md";
+const PR_TEMPLATE = ".github/pull_request_template.md";
+const STORYBOOK = "mcpjam-inspector/stories/error-patterns/ErrorPatterns.mdx";
+const SURFACE_GUIDE = `${STORYBOOK}#pick-the-surface`;
 
 export function errorsSection(design) {
   return design.match(/(?:^|\n)## Errors\r?\n([\s\S]*?)(?=\n## |$)/)?.[1];
@@ -38,9 +41,31 @@ export function checkErrorRules(design, skill, rubric) {
   return errors;
 }
 
+export function checkSurfaceGuide(storybook, reviewer, template) {
+  const errors = [];
+  // A placeholder keeps text on either side of a comment from joining into a heading or link.
+  const visible = text => text.replace(/<!--[\s\S]*?(?:-->|$)/g, "\u0000");
+  if (!/^## Pick the surface\r?$/m.test(visible(storybook))) {
+    errors.push(`${STORYBOOK} must define the Pick the surface section.`);
+  }
+  for (const [path, contents, target] of [
+    [REVIEW, reviewer, `../../../${SURFACE_GUIDE}`],
+    [PR_TEMPLATE, template, `https://github.com/MCPJam/inspector/blob/main/${SURFACE_GUIDE}`],
+  ]) {
+    if (!visible(contents).includes(`](${target})`)) {
+      errors.push(`${path} must link to ${SURFACE_GUIDE}.`);
+    }
+  }
+  return errors;
+}
+
 export function main() {
   const read = path => readFileSync(resolve(ROOT, path), "utf8");
-  const errors = checkErrorRules(read("DESIGN.md"), read(REVIEW), read(".agents/skills/ui-copy/SKILL.md"));
+  const reviewer = read(REVIEW);
+  const errors = [
+    ...checkErrorRules(read("DESIGN.md"), reviewer, read(".agents/skills/ui-copy/SKILL.md")),
+    ...checkSurfaceGuide(read(STORYBOOK), reviewer, read(PR_TEMPLATE)),
+  ];
   if (errors.length) {
     console.error(errors.join("\n"));
     process.exitCode = 1;

@@ -49,7 +49,7 @@ export function decideRelease({
     return skip(`main has moved on to ${mainSha}; its own checks decide.`);
 
   if (unpublished.length === 0)
-    return skip("Every public package version on main is already on npm.");
+    return skip("Every public package version on main is already on npm and PyPI.");
 
   if (!skipVerify && !stagingGreen)
     return skip(`Waiting on Deploy Staging for ${headSha}.`);

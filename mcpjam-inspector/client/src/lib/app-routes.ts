@@ -23,6 +23,7 @@
  * `buildProjectPath` turns one into the concrete browser path.
  */
 import type { AppSurfaceId } from "@/shared/app-surfaces";
+import { REPORT_APP_ROUTES } from "./report-app-routes";
 
 /**
  * Who owns a route.
@@ -200,6 +201,7 @@ export const APP_ROUTES: readonly AppRouteEntry[] = [
     note: "Chrome-less vanity surface (caniuse.dev): no sidebar, no NUX.",
     scope: "public",
   },
+  { path: "compare", kind: "special", scope: "public", note: "Public comparison matrix." }, { path: "upgrade", kind: "special", scope: "global", note: "Checkout in a full-screen page." },
   {
     path: "embed/score",
     kind: "special",
@@ -350,12 +352,7 @@ export const APP_ROUTES: readonly AppRouteEntry[] = [
   },
   { path: "swarms", kind: "screen", surfaceId: "swarms", scope: "project" },
   { path: "swarms/new", kind: "screen", surfaceId: "swarms", scope: "project" },
-  {
-    path: "swarms/:swarmId",
-    kind: "screen",
-    surfaceId: "swarms",
-    scope: "project",
-  },
+  { path: "swarms/:swarmId", kind: "screen", surfaceId: "swarms", scope: "project" },
   {
     path: "environments",
     kind: "screen",
@@ -369,6 +366,9 @@ export const APP_ROUTES: readonly AppRouteEntry[] = [
     scope: "project",
   },
   { path: "sessions", kind: "screen", surfaceId: "sessions", scope: "project" },
+  { path: "climbs", kind: "screen", surfaceId: "climbs", scope: "project" },
+  { path: "climbs/:climbId", kind: "screen", surfaceId: "climbs", scope: "project" },
+  ...REPORT_APP_ROUTES,
   {
     path: "playground",
     kind: "screen",

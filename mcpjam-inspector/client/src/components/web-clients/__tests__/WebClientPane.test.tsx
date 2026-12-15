@@ -35,6 +35,13 @@ vi.mock("../WebSignInBrowser", () => ({
   ),
 }));
 vi.mock("@/lib/clipboard", () => ({ copyToClipboard: mocks.copy }));
+// The local parts have their own suite; here they only name their client.
+vi.mock("../LocalWebClientPane", () => ({
+  useLocalWebClientPaneParts: (vendor: string | undefined) =>
+    vendor
+      ? { chip: <span data-testid="local-parts">{vendor}</span>, banner: null, blocker: <p>local</p> }
+      : null,
+}));
 vi.mock("@/lib/app-navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/app-navigation")>()),
   navigateApp: mocks.navigate,
@@ -277,12 +284,11 @@ describe("useWebClientPane", () => {
     );
   });
 
-  it("runs on this computer's browser with the person's own sign-in", () => {
+  it("signs in on this computer on a local Inspector, not with a project account", () => {
     mount({ local: true });
-    expect(screen.getByTestId("browser-body")).toBeInTheDocument();
-    expect(screen.getByTestId("web-account-chip")).toHaveTextContent(
-      "Your own sign-inThis computer",
-    );
+    expect(screen.getByTestId("local-parts")).toHaveTextContent("claude");
+    expect(screen.queryByTestId("web-account-chip")).not.toBeInTheDocument();
+    expect(mocks.accounts).toHaveBeenLastCalledWith("project-1", undefined);
   });
 });
 

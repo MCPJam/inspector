@@ -871,6 +871,13 @@ describe("App hosted OAuth callback handling", () => {
       expect(screen.getByTestId("user-setup-error")).toBeInTheDocument();
     });
 
+    it("keeps app /compare on the startup screen during ensureUser", () => {
+      setup("/compare");
+      mockDbUserState.isEnsuringUser = true;
+      render(<App />);
+      expect(screen.queryByTestId("user-setup-error")).not.toBeInTheDocument();
+    });
+
     it("does not reload the hosted chat route", () => {
       setup("/servers", { keepScenario: true });
       render(<App />);
@@ -3749,6 +3756,26 @@ describe("App hosted OAuth callback handling", () => {
     expect(screen.queryByTestId("playground-tab")).not.toBeInTheDocument();
   });
 
+  it.each(["/embed/host-compare", "/embed/score"])(
+    "keeps a first-run hosted guest on the public embed %s",
+    async (pathname) => {
+      clearHostedOAuthPendingState();
+      clearScenarioSession();
+      mockUnseenOnboardingState();
+      window.history.replaceState({}, "", pathname);
+      mockHandleOAuthCallback.mockReset();
+      mockConvexAuthState.isAuthenticated = true;
+      mockWorkOsAuthState.user = null;
+      mockHostedShellGateState.value = "ready";
+      mockFreshGuestUser();
+
+      render(<App />);
+
+      expect(window.location.pathname).toBe(pathname);
+      expect(screen.queryByTestId("home-tab")).not.toBeInTheDocument();
+    },
+  );
+
   it("leaves an IdP-initiated visitor on /login instead of auto-routing to Playground", async () => {
     // Same first-run-eligible guest as the test above, at the WorkOS Initiate
     // Login URL. `/login` is not a known tab segment, so the shell resolves it
@@ -5962,6 +5989,61 @@ describe("App hosted OAuth callback handling", () => {
       expect(screen.getByTestId("hosted-oauth-loading")).toBeInTheDocument();
     });
 
+    expect(screen.queryByTestId("home-tab")).not.toBeInTheDocument();
+  });
+
+  // Deleting your only org leaves no project to wait for: the project state
+  // pins the id to "none" once the org list is known to be empty.
+  it("renders Home for a signed-in user whose organization list loaded empty", async () => {
+    clearHostedOAuthPendingState();
+    clearScenarioSession();
+    window.history.replaceState({}, "", "/");
+    mockWorkOsAuthState.user = { id: "workos-user-1" };
+    mockUseQuery.mockImplementation((ref: string) =>
+      ref === "users:getCurrentUser"
+        ? existingConvexUser
+        : ref === "organizations:getMyOrganizations"
+          ? []
+          : undefined,
+    );
+    mockUseAppState.mockImplementation(() => ({
+      ...createAppStateMock(),
+      projects: {},
+      activeProjectId: "none",
+    }));
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("home-tab")).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByTestId("hosted-oauth-loading"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps holding Home for a guest whose project is still provisioning", async () => {
+    clearHostedOAuthPendingState();
+    clearScenarioSession();
+    window.history.replaceState({}, "", "/");
+    mockUseQuery.mockImplementation((ref: string) =>
+      ref === "users:getCurrentUser"
+        ? { ...existingConvexUser, isAnonymous: true }
+        : ref === "organizations:getMyOrganizations"
+          ? []
+          : undefined,
+    );
+    mockUseAppState.mockImplementation(() => ({
+      ...createAppStateMock(),
+      projects: {},
+      activeProjectId: "none",
+    }));
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("hosted-oauth-loading")).toBeInTheDocument();
+    });
     expect(screen.queryByTestId("home-tab")).not.toBeInTheDocument();
   });
 

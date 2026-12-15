@@ -186,6 +186,22 @@ describe("validateModelSelection — rejected shapes", () => {
     ).toEqual(["connection_ref_mismatch"]);
   });
 
+  it("account ⇒ no connectionRef and no fallback provider, with its settings kept", () => {
+    const account = {
+      modelId: "claude-web/opus-5.5",
+      source: "account",
+      settings: { reasoningEffort: "xhigh" },
+      fallback: { provider: "none", model: "none" },
+    };
+    expect(validateModelSelection(account)).toEqual({ ok: true, selection: account });
+    expect(
+      codes({ ...account, connectionRef: { kind: "orgProvider", id: "k1" } })
+    ).toEqual(["connection_ref_mismatch"]);
+    expect(
+      issuePaths({ ...account, fallback: { provider: "openrouter", model: "none" } })
+    ).toEqual(["fallback.provider"]);
+  });
+
   it("rejects a malformed connectionRef", () => {
     expect(
       codes({ ...org, connectionRef: { kind: "orgProvider", id: "" } })

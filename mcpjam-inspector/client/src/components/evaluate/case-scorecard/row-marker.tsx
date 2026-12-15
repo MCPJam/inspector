@@ -43,8 +43,8 @@ export function whenLabel(
     // On the spine a check hangs UNDER an action, so its badge names that
     // action ("after step 2"), not the check's own offset in the flat list.
     return numbering === "action"
-      ? `After step ${row.stepNumber} — graded when the run reaches it`
-      : `Step ${row.stepNumber} — graded when the run reaches it`;
+      ? `After step ${row.stepNumber}: graded when the run reaches it`
+      : `Step ${row.stepNumber}: graded when the run reaches it`;
   }
   return WHEN[row.provenance] ?? "";
 }
@@ -64,7 +64,9 @@ export function RowMarker({ row }: { row: ScorecardRow }) {
     );
   }
   const judged =
-    row.provenance === "judge" || row.provenance === "rubricCheck";
+    row.provenance === "judge" ||
+    row.provenance === "rubricCheck" ||
+    row.provenance === "customJudge";
   const Icon =
     row.provenance === "route"
       ? RouteIcon

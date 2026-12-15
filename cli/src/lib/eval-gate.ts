@@ -18,6 +18,7 @@ import {
   type GateReport,
   type GateWaiver,
 } from "@mcpjam/sdk";
+import type { SuiteGateReportV1 } from "@mcpjam/sdk/contract";
 import type {
   PlatformApiClient,
   PlatformEvalIteration,
@@ -269,6 +270,26 @@ export function reportForRun(
   // ineligible has no verdict to combine with anything.
   if (importEvidenceBlocksGate(run)) return importIneligibleReport(run);
   return evaluateGates(gateInputFromPlatformRun(run, iterations), policy);
+}
+
+/**
+ * The iterations a gate walks only to count those that left the recording,
+ * for a run with no verdict summary to count them (a legacy run). Undefined
+ * when the run has one, or when the walk fails: the count is a note, and a
+ * gate that needs no iterations must not turn incomplete for want of it.
+ */
+export async function iterationsToCountLeftRecording(
+  client: Pick<PlatformApiClient, "listEvalRunIterations">,
+  signal: AbortSignal,
+  projectId: string,
+  run: PlatformEvalRun
+): Promise<FetchedIterations | undefined> {
+  if (run.verdictSummary) return undefined;
+  try {
+    return await fetchAllIterations(client, signal, projectId, run.id);
+  } catch {
+    return undefined;
+  }
 }
 
 // ──────────────────────────────── --baseline / --baseline-sha selection ──
@@ -594,7 +615,30 @@ export function mergeGateReports(
     // (base+compare) combined integrity is recorded separately in the
     // baseline provenance, not lost.
     scoreIntegrity: threshold.scoreIntegrity,
+    // The gated run's own count, for the same reason: the comparison's count
+    // adds the baseline's, and the line it prints tells THIS run's author to
+    // update the recording.
+    ...(threshold.leftRecording
+      ? { leftRecording: threshold.leftRecording }
+      : {}),
   };
+}
+
+/**
+ * This run's left-recording count as the stored suite gate saw it. Each
+ * comparative rule counts this run's side (`subject`) over the same
+ * iterations, so the largest is the count. Reads it for a run whose own
+ * report could not count them (no verdict summary, no iteration walk).
+ */
+export function suiteGateLeftRecording(
+  report: SuiteGateReportV1 | undefined
+): number {
+  return Math.max(
+    0,
+    ...(report?.conditions ?? []).map(
+      (condition) => condition.leftRecording?.subject ?? 0
+    )
+  );
 }
 
 /** Why one case does not belong to the comparable population. */

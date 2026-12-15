@@ -9,6 +9,7 @@
  * swarm attribution + persist-before-terminal end-to-end.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { serverPin } from "../../../test/support/skill-delivery";
 
 const setupTurnMock = vi.fn();
 const reportTargetGroundingMock = vi.fn();
@@ -1864,6 +1865,7 @@ describe("swarm fan-out runner — environment targets (Project Environments)", 
   it("gives each target its own server's pin when two servers serve the same skill", async () => {
     // Byte-identical skills from two servers share a hash; their server and
     // URI are what tell the pins apart.
+    const { content, name, description, contentHash } = serverPin();
     const capture = (serverId: string, serverLabel: string, slug: string) => ({
       serverSkillId: `ss_${serverId}`,
       serverSkillVersionId: `ssv_${serverId}`,
@@ -1872,18 +1874,18 @@ describe("swarm fan-out runner — environment targets (Project Environments)", 
       skillUri: "skill://search",
       serverSkillVersionNumber: 1,
       serverSkillCapturedAt: 1_700_000_000_000,
-      name: "search",
-      description: "Search the docs.",
-      contentHash: "hash-search",
+      name,
+      description,
+      contentHash,
       modelRef: `${slug}/search`,
       sharing: "project" as const,
       channels: ["mcp-server" as const],
     });
     fetchPinnedSkillMock.mockImplementation(async () => ({
-      name: "search",
-      description: "Search the docs.",
-      content: "# Search",
-      contentHash: "hash-search",
+      name,
+      description,
+      content,
+      contentHash,
     }));
     const targetA = {
       ...ENV_TARGET_A,
@@ -1912,7 +1914,7 @@ describe("swarm fan-out runner — environment targets (Project Environments)", 
         expect.any(String),
         expect.objectContaining({
           targetId,
-          contentHash: "hash-search",
+          contentHash,
           serverSkill: { serverId, skillUri: "skill://search" },
         }),
       );
