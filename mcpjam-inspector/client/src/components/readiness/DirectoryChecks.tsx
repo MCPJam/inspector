@@ -271,7 +271,7 @@ export function DirectoryChecks({
         <Button size="sm" variant="outline" aria-pressed={includePackage}
           disabled={running || Boolean(consent)}
           onClick={() => setIncludePackage(!includePackage)}>
-          {includePackage ? "Check server only" : "Include a saved package"}
+          {includePackage ? "Check server only" : "Include a saved ZIP"}
         </Button>
       )}
       {enabled === true && includePackage && (
@@ -425,7 +425,7 @@ export function DirectoryChecks({
             )}
             {view?.steps.some(step => step.findings.some(result => result.staleBecause?.includes("pluginVersionId"))) && (
               <p role="status" className="text-sm text-muted-foreground">
-                Package results are for an older ZIP. Include the replacement in check setup to grade it.
+                These results cover an older ZIP. Select the replacement ZIP in check setup and run checks again.
               </p>
             )}
             {session.error && (
