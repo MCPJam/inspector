@@ -4,13 +4,33 @@ import type { EvalTraceSpan } from "@/shared/eval-trace";
 
 type Rename = NonNullable<EvalTraceSpan["toolRenames"]>[number];
 
+const ruleLabels = new Map([
+  ["rule-openai", "OpenAI"],
+  ["rule-azure", "Azure OpenAI"],
+  ["rule-anthropic", "Anthropic"],
+  ["rule-deepseek", "DeepSeek"],
+  ["rule-bedrock", "Amazon Bedrock"],
+  ["rule-google", "Gemini"],
+  ["rule-mistral", "Mistral"],
+  ["rule-claude-code", "Claude Code"],
+]);
+
 function explanation(reasons: string[] = []) {
   const rules = new Set(reasons);
+  // Historical traces used one shared policy, with no provider attribution.
+  const source =
+    reasons.map((reason) => ruleLabels.get(reason)).find(Boolean) ?? "MCPJam";
   const why: string[] = [];
+  if (rules.has("google-first-character"))
+    why.push("Gemini requires tool names to start with a letter or underscore");
+  if (rules.has("google-multiple-colons"))
+    why.push("Gemini allows at most one colon in a tool name");
   if (rules.has("characters")) {
-    why.push(
-      "its provider compatibility rules allow only letters, numbers, underscores, and hyphens",
-    );
+    const allowed =
+      source === "Gemini"
+        ? "letters, numbers, underscores, hyphens, dots, and colons"
+        : "letters, numbers, underscores, and hyphens";
+    why.push(`${source} allows only ${allowed}`);
   } else if (rules.has("dots") || rules.has("slashes")) {
     const symbols =
       rules.has("dots") && rules.has("slashes")
@@ -18,15 +38,21 @@ function explanation(reasons: string[] = []) {
         : rules.has("dots")
           ? "dots"
           : "slashes";
-    why.push(`its provider compatibility rules disallow ${symbols}`);
+    why.push(`${source} disallows ${symbols} in tool names`);
   }
-  if (rules.has("length"))
-    why.push("its provider compatibility rules limit names to 64 characters");
+  if (
+    rules.has("length") ||
+    rules.has("length-64") ||
+    rules.has("length-128")
+  ) {
+    const limit = rules.has("length-128") ? 128 : 64;
+    const provider = rules.has("rule-google") ? "Gemini" : source;
+    why.push(`${provider} limits tool names to ${limit} characters`);
+  }
+  if (rules.has("claude-code-qualified-length"))
+    why.push("Claude Code limits tool names to 128 characters including prefixes");
   if (rules.has("collision"))
     why.push("another tool already used the resulting name");
-  if (rules.has("codex-prefix")) why.push("Codex adds its own MCP prefix");
-  if (rules.has("copilot-cli-prefix"))
-    why.push("MCPJam removes the mcp__ prefix for Copilot CLI");
   if (!why.length) return "for compatibility with this environment.";
   return `because ${new Intl.ListFormat("en").format(why)}.`;
 }
@@ -34,10 +60,7 @@ function explanation(reasons: string[] = []) {
 function RenameDescription({ pair }: { pair: Rename }) {
   return (
     <>
-      <code title={pair.registeredName ? `MCP tool: ${pair.originalName}` : undefined}>
-        {pair.registeredName ?? pair.originalName}
-      </code>{" "}
-      to <code>{pair.modelName}</code>{" "}
+      <code>{pair.originalName}</code> to <code>{pair.modelName}</code>{" "}
       {explanation(pair.reasons)}
     </>
   );
@@ -58,20 +81,19 @@ function uniqueRenames(spans: unknown): Rename[] {
       )
         continue;
       const { originalName, modelName } = pair;
-      const key = JSON.stringify([originalName, modelName]);
       const reasons = Array.isArray(pair.reasons)
         ? pair.reasons.filter(
             (reason: unknown): reason is string => typeof reason === "string",
           )
         : [];
-      const prior = pairs.get(key);
-      if (prior && !reasons.length) continue;
-      pairs.set(key, {
-        originalName,
-        modelName,
-        registeredName: typeof pair.registeredName === "string" ? pair.registeredName : prior?.registeredName,
-        reasons: [...new Set([...(prior?.reasons ?? []), ...reasons])],
-      });
+      // Older runs recorded the bridge's internal prefix removal as a rename.
+      const visible = reasons.filter(
+        (reason: string) =>
+          reason !== "codex-prefix" && reason !== "copilot-cli-prefix",
+      );
+      if (reasons.length && !visible.length) continue;
+      const key = JSON.stringify([originalName, modelName, visible]);
+      pairs.set(key, { originalName, modelName, reasons: visible });
     }
   }
   return [...pairs.values()];
@@ -103,7 +125,13 @@ export function ToolRenameNotice({ spans }: { spans: unknown }) {
           </summary>
           <ul className="mt-2 max-h-32 space-y-1 overflow-auto [overflow-wrap:anywhere]">
             {pairs.map((pair) => (
-              <li key={JSON.stringify([pair.originalName, pair.modelName])}>
+              <li
+                key={JSON.stringify([
+                  pair.originalName,
+                  pair.modelName,
+                  pair.reasons,
+                ])}
+              >
                 <RenameDescription pair={pair} />
               </li>
             ))}

@@ -154,16 +154,6 @@
               "startMs": "<time>",
               "status": "ok",
               "stepIndex": 0,
-              "toolRenames": [
-                {
-                  "modelName": "probe__echo",
-                  "originalName": "echo",
-                  "reasons": [
-                    "codex-prefix"
-                  ],
-                  "registeredName": "mcp__probe__echo"
-                }
-              ],
               "totalTokens": 1296
             }
           ],
@@ -312,16 +302,6 @@
               "startMs": "<time>",
               "status": "ok",
               "stepIndex": 0,
-              "toolRenames": [
-                {
-                  "modelName": "probe__echo",
-                  "originalName": "echo",
-                  "reasons": [
-                    "codex-prefix"
-                  ],
-                  "registeredName": "mcp__probe__echo"
-                }
-              ],
               "totalTokens": 1296
             },
             {

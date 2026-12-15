@@ -1,4 +1,3 @@
-import { measurement } from "../../sdk/tests/fixtures/climb-measurement.js";
 /**
  * `mcpjam cloud climbs get` prints the climb as the REST route answers it, so
  * the baseline run's client and models, and a member's reason and time for a
@@ -91,12 +90,6 @@ test("get prints the run's client and models, and a member's reason and time", a
   const printed = await getClimb();
   assert.deepEqual(printed.climb.runContext, RUN_CONTEXT);
   assert.deepEqual(printed.rounds, [KEPT]);
-});
-
-test("get preserves measured comparisons alongside a member decision", async () => {
-  const measured = { ...KEPT, measurement };
-  stubFetch({ climb: CLIMB, baseline: {}, rounds: [measured] });
-  assert.deepEqual((await getClimb()).rounds, [measured]);
 });
 
 test("get prints a climb from before they were recorded without them", async () => {

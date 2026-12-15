@@ -56,6 +56,7 @@ describe("projectSelectedMcpServersAsHostTools", () => {
     const projected = await projectSelectedMcpServersAsHostTools({
       manager,
       selectedServerIds: ["consumer", "installed"],
+      toolNameTarget: { provider: "anthropic" },
       serverDisplayNames: { consumer: "Bits Upload Consumer QA", installed: "Bits & Bolts" },
     });
     // Dots are invalid in Claude tool names, so the wire name uses `_` and the
@@ -80,6 +81,7 @@ describe("projectSelectedMcpServersAsHostTools", () => {
     const underscored = tool({ which: "underscored" });
     const projected = await projectSelectedMcpServersAsHostTools({
       manager: fakeManager({ shop: { "a.b": dotted, a_b: underscored } }),
+      toolNameTarget: { provider: "openai", harness: "codex" },
       selectedServerIds: ["shop"],
     });
     const names = Object.keys(projected.tools);
@@ -89,7 +91,7 @@ describe("projectSelectedMcpServersAsHostTools", () => {
     expect(byTool.get("a_b")).toBe("mcp__shop__a_b");
     expect(byTool.get("a.b")).toBe("mcp__shop__a_b_2");
     expect(projected.toolRenames).toEqual([
-      { originalName: "a.b", modelName: "mcp__shop__a_b_2", reasons: ["dots", "collision"] },
+      { originalName: "a.b", modelName: "a_b_2", reasons: ["dots", "collision", "rule-openai"] },
     ]);
     await (projected.tools[byTool.get("a.b")!] as FakeTool).execute({}, {});
     expect(dotted.execute).toHaveBeenCalledOnce();

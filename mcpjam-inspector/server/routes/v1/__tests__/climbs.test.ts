@@ -1,4 +1,3 @@
-import { measurement } from "../../../../../sdk/tests/fixtures/climb-measurement.js";
 /**
  * The climb routes. Convex is mocked at `convex/browser`, so
  * these prove the gateway: what it forwards, what it adds (the channel an
@@ -123,16 +122,6 @@ describe("climb routes", () => {
     });
     expect(response.status).toBe(201);
     expect(await json(response)).toEqual({ id: "climb1", runContext });
-  });
-
-  it("returns a stored comparison without the private measurement plan", async () => {
-    queries["climbs:get"] = () => ({
-      climb: climbDoc(),
-      baseline: {},
-      rounds: [{ _id: "r2", number: 2, measurement, measurementPlan: { inventory: "internal" } }],
-    });
-    const read = await json(request("GET", `${BASE}/climbs/climb1`));
-    expect(read.rounds).toEqual([{ id: "r2", number: 2, measurement }]);
   });
 
   it("lists climbs and reads one with its rounds", async () => {

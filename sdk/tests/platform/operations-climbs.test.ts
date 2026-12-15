@@ -1,4 +1,3 @@
-import { measurement } from "../fixtures/climb-measurement.js";
 import { describe, expect, it, vi } from "vitest";
 import {
   PlatformApiClient,
@@ -157,7 +156,6 @@ describe("climb operations", () => {
   it("get_climb carries the run's client and models, and a member's reason and time, as the platform answers them", async () => {
     const runContext = { hostConfigId: "host-1", clientName: "Cursor", models: ["model-a"] };
     const decided = {
-      measurement,
       climbId: "climb-1",
       number: 1,
       kind: "change",
@@ -185,8 +183,6 @@ describe("climb operations", () => {
     const read = await run(getClimbOperation, { climb: "climb-1" }, client);
     expect(read.climb.runContext).toEqual(runContext);
     expect(read.rounds[1]).toEqual(decided);
-    expect(read.rounds[0]).not.toHaveProperty("measurement");
-    expect(read.rounds[1]?.measurement?.parent.next).toBe("add_matched_cases");
     // A climb from before the platform recorded them reads without them.
     const listed = await run(listClimbsOperation, {}, client);
     expect(listed.climbs.map((c) => c.runContext)).toEqual([runContext, undefined]);

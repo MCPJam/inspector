@@ -14,7 +14,6 @@ import {
 } from "@mcpjam/design-system/table";
 import type { CaseMove, ClimbDoc, Round } from "./climb-api";
 import { CHANGE_WORD } from "./climb-format";
-import { RoundMeasurement } from "./RoundMeasurement";
 
 // Worse first, so a case the change broke is not lost below the ones it fixed.
 const ORDER: Record<CaseMove["change"], number> = {
@@ -43,14 +42,7 @@ export function RoundCases(props: Props) {
           ) : null}
         </div>
       ) : null}
-      {round.measurement?.version === 2 ? (
-        <RoundMeasurement
-          key={round.runId}
-          measurement={round.measurement}
-          parent={parent?.number}
-          moves={[...(round.cases ?? []), ...(round.originalCases ?? [])]}
-        />
-      ) : round.status === "settled" || round.reasons.includes("comparison_unavailable") ? (
+      {round.status === "settled" || round.reasons.includes("comparison_unavailable") ? (
         <>
           <CaseTable {...props} moves={round.cases} label={parent ? `Parent (round ${parent.number})` : "Parent"} />
           <CaseTable {...props} label="Unchanged mock" moves={round.originalCases} />
