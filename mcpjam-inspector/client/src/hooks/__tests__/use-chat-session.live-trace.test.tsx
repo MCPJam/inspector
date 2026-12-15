@@ -172,6 +172,30 @@ describe("useChatSession live trace state", () => {
     mockState.convexAuth.isLoading = false;
   });
 
+  it("keeps a validated Claude part on its sending turn only, outside the transcript", async () => {
+    const { result, rerender } = renderHook(
+      scope => useChatSession({ selectedServers: [], claudeRawScope: scope }),
+      { initialProps: "first" },
+    );
+    await waitFor(() => expect(mockState.chatOnData).not.toBeNull());
+    const claudeInventory = {
+      source: "local",
+      attempts: [{ id: "00000000-0000-4000-8000-000000000001", entries: [["inline", "alpha"]] }],
+    };
+    act(() => {
+      mockState.chatOnData?.(tracePart({ type: "turn_start", turnId: "a", promptIndex: 0, startedAtMs: 1 }));
+      mockState.chatOnData?.({type: "data-claudeInventory", data: {turnId: "a", claudeInventory}});
+      mockState.chatOnData?.(tracePart({ type: "turn_start", turnId: "b", promptIndex: 1, startedAtMs: 2 }));
+      mockState.chatOnData?.({type: "data-claudeInventory", data: {turnId: "a", claudeInventory: {...claudeInventory, source:"hosted"}}});
+    });
+    expect(result.current.claudeRaw?.turns).toEqual([
+      {turnId: "a", inventory: claudeInventory}, {turnId: "b"},
+    ]);
+    expect(JSON.stringify(result.current.liveTraceEnvelope)).not.toContain("alpha");
+    rerender("second");
+    expect(result.current.claudeRaw?.turns[0].inventory).toBeUndefined();
+  });
+
   it("keeps the run after a sign-in in the live trace, for Raw (KES-1101)", async () => {
     const { result } = renderHook(() =>
       useChatSession({ selectedServers: ["server-1"] }),

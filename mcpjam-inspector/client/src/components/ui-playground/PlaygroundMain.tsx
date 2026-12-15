@@ -1535,6 +1535,9 @@ export function PlaygroundMain({
     (...args) => pluginMessageDispatchRef.current(...args),
     [],
   );
+  const claudeRawScope = !tester && previewedHarnessId === "claude-code"
+    ? JSON.stringify([currentUserForSender?._id, convexProjectId, previewedHostId, pendingDirectVisibility])
+    : undefined;
   const {
     messages,
     setMessages,
@@ -1580,6 +1583,7 @@ export function PlaygroundMain({
     readAppMessageReplyState,
     liveTraceEnvelope,
     requestPayloadHistory,
+    claudeRaw,
     hasTraceSnapshot,
     hasLiveTimelineContent,
     traceViewsSupported,
@@ -1612,6 +1616,7 @@ export function PlaygroundMain({
     harnessStartupPhase,
     harnessBoxPreparation,
   } = useChatSession({
+    claudeRawScope,
     onLocalElicitationEvent: playgroundLocalElicitation.handleEvent,
     // Read when called: the adapter is created further down this component.
     onMrtrRoundAnswered: (round, responses, origin) =>
@@ -8317,6 +8322,17 @@ export function PlaygroundMain({
                           rawRequestPayloadHistory={{
                             entries: requestPayloadHistory,
                             hasUiMessages: !isThreadEmpty,
+                          }}
+                          claudeRaw={claudeRaw && {
+                            ...claudeRaw,
+                            entries: requestPayloadHistory,
+                            sessionId: isSignedInMember && reactiveHistorySession !== null
+                              ? activeHistorySessionId : null,
+                            scope: JSON.stringify([
+                              claudeRawScope, chatSessionId, activeHistorySessionId,
+                              reactiveHistorySession?.version, reactiveHistorySession?.directVisibility,
+                              senderActiveMembers.find(member => member.userId === currentUserForSender?._id)?.role,
+                            ]),
                           }}
                           harnessBuiltinTools={harnessBuiltinTools}
                           rawEmptyTestId="playground-live-raw-pending"
