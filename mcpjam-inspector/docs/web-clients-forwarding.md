@@ -59,7 +59,9 @@ to prepare:
   account is signed out waits, a sign-in window opens on the vendor's
   profile, and the prompt sends once sign-in finishes. The window is
   Playwright's Chromium started as a plain browser with no automation flags,
-  so the member answers any human check themselves. The profile lives in
+  so the member answers any human check themselves. Whether the account is
+  signed in is read from the session cookie the profile holds; the site is
+  never opened to find out. The profile lives in
   `~/.mcpjam/web-clients/<vendor>-profile`, or under
   `MCPJAM_WEB_CLIENTS_PROFILE_DIR` when set to a folder outside the
   repository (a turn refuses a profile inside it).

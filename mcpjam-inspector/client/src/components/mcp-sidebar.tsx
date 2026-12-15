@@ -29,6 +29,7 @@ import {
   Globe,
   Radio,
   ClipboardCheck,
+  FileText,
 } from "lucide-react";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import {
@@ -63,6 +64,8 @@ import { SidebarContextSwitcher } from "@/components/sidebar/sidebar-context-swi
 import { SidebarTrialCountdown } from "@/components/sidebar/sidebar-trial-countdown";
 import { SidebarCredits } from "@/components/sidebar/sidebar-credits";
 import { SidebarUpgradePrompt } from "@/components/sidebar/sidebar-upgrade-prompt";
+import { buildUpgradeHref } from "@/components/billing/upgrade/upgrade-params";
+import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page";
 import { InviteTeamMembersDialog } from "@/components/organization/InviteTeamMembersDialog";
 import { useUpdateNotification } from "@/hooks/useUpdateNotification";
 import { Button } from "@mcpjam/design-system/button";
@@ -138,6 +141,7 @@ export const SIDEBAR_RESOLVED_FLAG_KEYS = [
   "project-environments-enabled",
   "unified-sessions-enabled",
   "climbs-enabled",
+  "evaluation-reports",
   WEBMCP_INSPECTOR_FEATURE_FLAG,
   EVENTS_FEATURE_FLAG,
 ] as const;
@@ -293,6 +297,15 @@ export const navigationSections: NavSection[] = [
         url: "/sessions",
         icon: MessagesSquare,
         featureFlag: "unified-sessions-enabled",
+      },
+      {
+        // Evaluation reports for a project's servers. Route-guarded on the
+        // same flag (`ReportsRoute`).
+        title: "Reports",
+        url: "/reports",
+        icon: FileText,
+        badge: "Beta",
+        featureFlag: "evaluation-reports",
       },
       {
         title: "Climb",
@@ -535,6 +548,7 @@ export function MCPSidebar({
     "unified-sessions-enabled",
   );
   const climbsEnabled = useFeatureFlagEnabled("climbs-enabled");
+  const reportsEnabled = useFeatureFlagEnabled("evaluation-reports");
   const eventsFlag = useEventsEnabledState();
   const { data: eventsAccess, error: eventsAccessError } = useEventsAccess(
     eventsFlag && HOSTED_MODE ? projects[activeProjectId]?.sharedProjectId : null,
@@ -610,7 +624,14 @@ export function MCPSidebar({
     trialBilling?.trialStatus === "active" && !!trialBilling.trialEndsAt;
   const handleTrialUpgradeClick = () => {
     if (!activeProject?.organizationId) return;
-    appNavigate(`/organizations/${activeProject.organizationId}/billing`);
+    openUpgradePage(
+      buildUpgradeHref({
+        tier: trialBilling?.trialPlan === "team" ? "team" : "pro",
+        source: "sidebar_trial_countdown",
+        organizationId: activeProject.organizationId,
+        returnTo: `${window.location.pathname}${window.location.search}`,
+      }),
+    );
   };
 
   const handleNavClick = (url: string) => {
@@ -642,6 +663,8 @@ export function MCPSidebar({
       "unified-sessions-enabled":
         unifiedSessionsEnabled === true && isAuthenticated,
       "climbs-enabled": climbsEnabled === true && isAuthenticated,
+      // Reports belong to a project, like the rows above.
+      "evaluation-reports": reportsEnabled === true && isAuthenticated,
       // Hosted: the backend's availability answer, flag and readiness both.
       // Local: the local Browser rollout, which local guests may be in too.
       [WEBMCP_INSPECTOR_FEATURE_FLAG]: webmcpInspectorEnabled === true,
@@ -655,6 +678,7 @@ export function MCPSidebar({
       projectEnvironmentsEnabled,
       unifiedSessionsEnabled,
       climbsEnabled,
+      reportsEnabled,
       webmcpInspectorEnabled,
       eventsEnabled,
       isAuthenticated,

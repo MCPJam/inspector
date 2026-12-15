@@ -125,6 +125,12 @@ export interface TaskPhase {
   polls?: number;
   /** Hold this phase until `tasks/update` has answered all of these keys. */
   awaitInputKeys?: string[];
+  /**
+   * Keep answered keys in `inputRequests` for the rest of this phase. The ack
+   * to `tasks/update` is eventually consistent (tasks.md:377), so a client
+   * can see a request it already answered; off by default.
+   */
+  keepAnsweredInputRequests?: boolean;
   /** Hold this phase until a `tasks/cancel` arrives for the task. */
   awaitCancel?: boolean;
   /** Extra keys merged onto the emitted task object (raw-wire escape hatch). */
@@ -240,6 +246,12 @@ export interface ExtensionTasksMisbehavior {
    * is not an empty result at all (tasks.md:377).
    */
   updateAckOverride?: unknown;
+  /**
+   * Fail `tasks/update` below JSON-RPC: `"http-500"` answers HTTP 500 with a
+   * plain-text body, `"no-answer"` never answers. Either way the client gets
+   * no JSON-RPC error, so no error code.
+   */
+  updateTransportFailure?: "http-500" | "no-answer";
 }
 
 export interface ExtensionTasksFixtureOptions {
@@ -301,6 +313,10 @@ export interface ExtensionTasksFixtureOptions {
     silent?: boolean;
     /** Keep the stream open after the notifications instead of closing it. */
     keepOpen?: boolean;
+    /** Wait this long after the acknowledgment before sending the notifications. */
+    notificationsAfterMs?: number;
+    /** Answer the first declared listen with a 401, as an expired token would. */
+    unauthorizedFirst?: boolean;
   };
   /** Task ids handed out, in order. Default `ext-task-1`, `ext-task-2`, … */
   taskIds?: string[];
@@ -621,6 +637,7 @@ export async function serveExtensionTasksFixture(
   const received: ReceivedRequest[] = [];
   const store = new Map<string, TaskEntry>();
   const refusedFirstGet = new Set<string>();
+  let declaredListens = 0;
   const order: string[] = [];
   const reservedIds = [...(options.taskIds ?? [])];
   let idCounter = 0;
@@ -733,7 +750,8 @@ export async function serveExtensionTasksFixture(
         // prototype (see HOSTILE_INPUT_REQUESTS).
         task.inputRequests = Object.fromEntries(
           Object.entries(phase.inputRequests ?? DEFAULT_INPUT_REQUESTS).filter(
-            ([key]) => !entry.answered.has(key)
+            ([key]) =>
+              phase.keepAnsweredInputRequests || !entry.answered.has(key)
           )
         );
       } else if (phase.status === "completed") {
@@ -1029,6 +1047,15 @@ export async function serveExtensionTasksFixture(
         declaresTasksExtension(message.params)
       ) {
         const stream = options.taskListenStream;
+        declaredListens += 1;
+        if (stream.unauthorizedFirst && declaredListens === 1) {
+          res
+            .writeHead(401, {
+              "www-authenticate": 'Bearer error="invalid_token"',
+            })
+            .end();
+          return;
+        }
         const meta = { "io.modelcontextprotocol/subscriptionId": message.id };
         const write = (body: Record<string, unknown>) =>
           res.write(
@@ -1049,12 +1076,36 @@ export async function serveExtensionTasksFixture(
             _meta: meta,
           },
         });
-        for (const note of stream.notifications ?? []) {
-          write({ method: note.method, params: { ...note.params, _meta: meta } });
-        }
-        if (stream.keepOpen) return;
-        write({ id: message.id, result: { resultType: "complete", _meta: meta } });
-        res.end();
+        const rest = () => {
+          // The client may have closed the stream while the notifications waited.
+          if (res.destroyed) return;
+          for (const note of stream.notifications ?? []) {
+            write({
+              method: note.method,
+              params: { ...note.params, _meta: meta },
+            });
+          }
+          if (stream.keepOpen) return;
+          write({
+            id: message.id,
+            result: { resultType: "complete", _meta: meta },
+          });
+          res.end();
+        };
+        if (stream.notificationsAfterMs)
+          setTimeout(rest, stream.notificationsAfterMs);
+        else rest();
+        return;
+      }
+
+      if (
+        message.method === "tasks/update" &&
+        misbehavior.updateTransportFailure
+      ) {
+        if (misbehavior.updateTransportFailure === "http-500")
+          res
+            .writeHead(500, { "content-type": "text/plain" })
+            .end("update broke");
         return;
       }
 
@@ -1122,8 +1173,13 @@ export async function serveExtensionTasksFixture(
     close: () =>
       new Promise<void>((resolve) => {
         httpServer.close(() => resolve());
-        // A listen stream kept open would otherwise hold the server up.
-        if (options.taskListenStream) httpServer.closeAllConnections();
+        // A listen stream kept open, or an update never answered, would
+        // otherwise hold the server up.
+        if (
+          options.taskListenStream ||
+          misbehavior.updateTransportFailure === "no-answer"
+        )
+          httpServer.closeAllConnections();
       }),
   };
 }

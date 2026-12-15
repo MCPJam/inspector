@@ -85,7 +85,8 @@ any browser; answer the check yourself. The profile keeps the session for
 later runs. Add `--vendor chatgpt` to sign in to ChatGPT instead; the tracer
 itself drives Claude web only. A local Inspector runs either vendor on these
 same profiles, and signs in from the Playground, so a profile signed in here
-is already signed in there (see `web-clients-forwarding.md`).
+is already signed in there, unless you passed `--profile` a folder of its own
+(see `web-clients-forwarding.md`).
 
 ## Notes
 

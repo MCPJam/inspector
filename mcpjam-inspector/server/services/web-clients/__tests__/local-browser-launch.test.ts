@@ -237,12 +237,23 @@ describe("launchTurnBrowser", () => {
     const failure = await refusal({
       headless: true,
       installState: () => ({ status: "failed", error: "Download failed", attempts: 3 }),
-      executableExists: () => true,
+      executableExists: () => false,
     });
     expect(failure.kind).toBe("browser_not_installed");
     expect(failure.message).toBe(
       "The browser for Claude web and ChatGPT web did not install. Run npx playwright install chromium in a terminal, then send your message again.",
     );
+  });
+
+  it("launches after a failed install once someone has installed the browser by hand", async () => {
+    launchPersistentContext.mockResolvedValueOnce({ pages: () => [{}], close: vi.fn() });
+    await expect(
+      launchTurnBrowser("/home/p", {
+        headless: true,
+        installState: () => ({ status: "failed", error: "Download failed", attempts: 4 }),
+        executableExists: () => true,
+      }),
+    ).resolves.toBeDefined();
   });
 
   it("names the install command when Chromium's executable is missing", async () => {
@@ -265,8 +276,11 @@ describe("launchTurnBrowser", () => {
     expect((error as RealUiError).message).not.toContain("Executable doesn't exist");
   });
 
-  it("passes any other launch error through", async () => {
-    const crash = new Error("Target page, context or browser has been closed");
+  it.each([
+    "Target page, context or browser has been closed",
+    "Host system is missing dependencies to run browsers. Please install them with: npx playwright install-deps",
+  ])("passes any other launch error through: %s", async (message) => {
+    const crash = new Error(message);
     launchPersistentContext.mockRejectedValueOnce(crash);
     await expect(launchTurnBrowser("/home/p", { headless: true, ...ready })).rejects.toBe(crash);
   });

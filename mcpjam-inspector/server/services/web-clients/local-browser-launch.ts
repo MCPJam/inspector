@@ -28,7 +28,8 @@ const BROWSER_INSTALL_FAILED_MESSAGE =
 /**
  * Why a turn can't start Chromium, or undefined when it can. The install runs
  * in the background from server start and a turn never waits on it: hundreds
- * of megabytes would look like a hung reply.
+ * of megabytes would look like a hung reply. A failed install doesn't matter
+ * once the browser is there, as after someone installs it by hand.
  */
 export function chromiumUnavailableMessage(
   state: ChromiumInstallState,
@@ -38,9 +39,8 @@ export function chromiumUnavailableMessage(
     const progress = state.percent === undefined ? "" : ` (${Math.round(state.percent)}%)`;
     return `The browser for Claude web and ChatGPT web is still installing${progress}. Send your message again when it finishes.`;
   }
-  if (state.status === "failed") return BROWSER_INSTALL_FAILED_MESSAGE;
-  if (!executableFound) return BROWSER_NOT_INSTALLED_MESSAGE;
-  return undefined;
+  if (executableFound) return undefined;
+  return state.status === "failed" ? BROWSER_INSTALL_FAILED_MESSAGE : BROWSER_NOT_INSTALLED_MESSAGE;
 }
 
 function browserNotInstalled(message: string): RealUiError {
@@ -69,10 +69,11 @@ export async function launchTurnBrowser(
       args: [...TURN_LAUNCH_OPTIONS.args],
     });
   } catch (error) {
-    // The executable can vanish between the check and the launch; Playwright
-    // then says "Executable doesn't exist" and suggests its own install.
+    // The executable can vanish between the check and the launch. Only that
+    // error: Playwright also says "install" when Linux lacks a library, which
+    // installing Chromium again wouldn't fix.
     const message = error instanceof Error ? error.message : String(error);
-    if (/Executable doesn't exist|please run|install/i.test(message)) {
+    if (/Executable doesn't exist/i.test(message)) {
       throw browserNotInstalled(BROWSER_NOT_INSTALLED_MESSAGE);
     }
     throw error;

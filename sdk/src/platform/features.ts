@@ -66,6 +66,7 @@ export const PLATFORM_FEATURE_KEYS = [
   "github-checks",
   "scheduled-evals",
   "export-destinations",
+  "evaluation-reports",
 ] as const;
 
 export type PlatformFeatureKey = (typeof PLATFORM_FEATURE_KEYS)[number];
@@ -104,6 +105,7 @@ export const PLATFORM_FEATURES: Readonly<Record<PlatformFeatureKey, string>> = {
   "github-checks": "GitHub checks",
   "scheduled-evals": "Scheduled evals",
   "export-destinations": "Export destinations",
+  "evaluation-reports": "Evaluation reports",
 };
 
 /**
@@ -247,6 +249,12 @@ export const OPERATION_FEATURES: Readonly<Record<string, OperationFeature>> = {
   list_climbs: "climbs",
   submit_climb_round: "climbs",
   stop_climb: "climbs",
+  // Evaluation reports.
+  create_report: "evaluation-reports",
+  get_report: "evaluation-reports",
+  list_reports: "evaluation-reports",
+  continue_report: "evaluation-reports",
+  export_report: "evaluation-reports",
   // Released: no feature, or only some inputs need one (see the comment at
   // the top). Swarms, studies, conformance and readiness runs have no rollout
   // gate.

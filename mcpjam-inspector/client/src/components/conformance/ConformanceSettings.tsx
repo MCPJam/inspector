@@ -19,7 +19,6 @@ import {
   checkCatalogs,
   nothingPicked,
 } from "./ConformanceCheckPicker";
-import { useNewChecksEnabled } from "./conformance-catalogs";
 
 export function ConformanceSettings({
   serverName,
@@ -52,7 +51,6 @@ export function ConformanceSettings({
   onBack: () => void;
   backDisabled?: boolean;
 }) {
-  const newChecks = useNewChecksEnabled();
   // A timeout that is not valid holds Back, as an invalid input does. Its
   // save in flight does not (see `ConformanceTimeoutSetting`).
   const [timeoutInvalid, setTimeoutInvalid] = useState(false);
@@ -98,7 +96,7 @@ export function ConformanceSettings({
       });
   }, [draftKey, touched, inputsValid, onSave]);
   const change = (next: ConformanceSelection) => {
-    if (nothingPicked(next, checkCatalogs("auto", newChecks))) {
+    if (nothingPicked(next, checkCatalogs("auto"))) {
       toast.error("Keep at least one check selected.");
       return;
     }

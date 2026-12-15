@@ -17,7 +17,6 @@ import {
   scoreFromAppsResult,
 } from "@mcpjam/sdk";
 import { loadAppsSuiteConfig } from "../lib/config-file.js";
-import { loadNewChecksFlag, newChecksInput } from "../lib/new-checks-flag.js";
 import {
   renderConformanceForCli,
   resolveConformanceOutputFormatForCli,
@@ -195,7 +194,6 @@ export function registerAppsCommands(program: Command): void {
         "--protocol-version <version>",
         "Pin the MCP protocol version for the conformance connection (e.g. 2026-07-28). HTTP targets only.",
       )
-      // Hidden from help while its check is behind `conformance-new-checks`.
       .addOption(
         new Option(
           "--fixture-tool <name>",
@@ -205,8 +203,7 @@ export function registerAppsCommands(program: Command): void {
             ...previous,
             value,
           ])
-          .default([])
-          .hideHelp(),
+          .default([]),
       )
       .option("--upload", "Upload this suite's result into MCPJam run history")
       .option(
@@ -220,7 +217,6 @@ export function registerAppsCommands(program: Command): void {
     const collector = globalOptions.rpc
       ? createCliRpcLogCollector({ __cli__: target })
       : undefined;
-    await loadNewChecksFlag();
     const config: MCPAppsConformanceConfig = {
       ...buildAppsConformanceConfig({
         ...(options as AppsConformanceOptions),
@@ -232,7 +228,6 @@ export function registerAppsCommands(program: Command): void {
     const test = new MCPAppsConformanceTest({
       ...config,
       __suppressTelemetry: true,
-      ...newChecksInput(),
     });
     captureConformanceRunEvent("apps", "single");
     const result = await test.run();
@@ -687,7 +682,6 @@ export function registerAppsCommands(program: Command): void {
     .action(async (options, command) => {
       const reporter = parseReporterFormat(options.reporter as string | undefined);
       const globalOptions = getConformanceGlobals(command, reporter);
-      await loadNewChecksFlag();
       const config = loadAppsSuiteConfig(options.config as string);
       const target = config.target.command ?? config.target.url ?? "apps-suite";
       const collector = globalOptions.rpc
@@ -701,7 +695,6 @@ export function registerAppsCommands(program: Command): void {
         },
         // The CLI counts the run itself, under its own opt-outs.
         __suppressTelemetry: true,
-        ...newChecksInput(),
       });
       captureConformanceRunEvent("apps", "suite");
       const result = await suite.run();

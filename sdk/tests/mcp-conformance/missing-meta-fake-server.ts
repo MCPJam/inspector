@@ -9,7 +9,6 @@ import {
   MCPConformanceTest,
   type MCPCheckId,
   type MCPCheckResult,
-  type MCPConformanceConfig,
 } from "../../src/mcp-conformance/index.js";
 import {
   CLIENT_CAPABILITIES_META_KEY,
@@ -52,10 +51,6 @@ export interface FakeServerOptions {
   /** tools/list answers -32601 before `_meta` is looked at (a server with no tools). */
   noTools?: boolean;
   protocolVersion?: string;
-  /** Leave `__newChecks` out, as a host does while the flag is off. */
-  flagOff?: boolean;
-  /** What the run picks. Defaults to only this check and no advice. */
-  select?: Pick<MCPConformanceConfig, "checkIds" | "categories" | "readinessIds">;
 }
 
 export const verdict = (check: MCPCheckResult | undefined) =>
@@ -89,8 +84,8 @@ export async function runAgainstFakeServer(
   const result = await new MCPConformanceTest({
     serverUrl: "http://localhost/mcp",
     protocolVersion: options.protocolVersion ?? MODERN,
-    ...(options.select ?? { checkIds: [id], readinessIds: [] }),
-    ...(options.flagOff ? {} : { __newChecks: true }),
+    checkIds: [id],
+    readinessIds: [],
     checkTimeout: missing === "hang" ? 300 : 5_000,
     fetchFn: async (input, init) => {
       const headers = Object.fromEntries(new Headers(init?.headers).entries());
@@ -246,17 +241,6 @@ export function describeMissingMetaProbe(check: MissingMetaCheckUnderTest) {
       expect(verdict(result), protocolVersion).toBe("not-applicable");
       expect(probesOf(sent, check.probeIds), protocolVersion).toHaveLength(0);
     }
-  });
-
-  it("is left out of a default run, and refused by id, while the flag is off", async () => {
-    const { check: result } = await runAgainstFakeServer(check.id, {
-      flagOff: true,
-      select: { categories: ["protocol"], readinessIds: [] },
-    });
-    expect(result).toBeUndefined();
-    await expect(
-      runAgainstFakeServer(check.id, { flagOff: true })
-    ).rejects.toThrow(`Unknown MCP conformance check id: ${check.id}`);
   });
 
   it("C022: every request id is a string or an integer", async () => {
