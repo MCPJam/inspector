@@ -171,7 +171,8 @@ test("compare_eval_run returns the server's optional environment summary", async
       arguments: { project: "proj_1", runId: "run_1" },
     });
     assert.notEqual(result.isError, true);
-    assert.deepEqual(result.structuredContent?.compare, { environmentSummary });
+    assert.ok(result.structuredContent && "compare" in result.structuredContent);
+    assert.deepEqual(result.structuredContent.compare, { environmentSummary });
     assert.ok(Array.isArray(result.content));
     const [block] = result.content;
     assert.ok(block?.type === "text");
