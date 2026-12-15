@@ -16,11 +16,13 @@
  *              of the SDK, chat-ui, widget-react); a test that reaches one
  *              through its built `dist` is left to Main Tests. docs: only
  *              docs moved, so it runs the test files that mention `docs/`.
- *   inspector_shards  6 | 1 | 0    how many Inspector Tests shards run
+ *   inspector_shards  18 | 1 | 0   how many Inspector Tests shards run
  *   rest       full | checks | docs    the other workspaces' suites, only
  *                                the repo guards when nothing else changed,
  *                                or only their tests that mention docs/
  *                                when nothing but docs changed
+ *   rest_lanes  the machines those suites are split across (JSON): only a
+ *               full run needs more than `rest`
  *   python     true | false      the Python SDK job: python/ or what it
  *                                depends on (the SDK and evaluators) moved
  *   code       true | false      false when every file is documentation
@@ -44,11 +46,13 @@ const INSPECTOR_FULL_RUN = [
   /^mcpjam-inspector\/client\/src\/test\//,
   /^mcpjam-inspector\/server\/test\//,
 ];
-// Inspector Tests shards. Any code change runs all six: the slowest shard is
-// what a PR waits for, and with three each shard carried twice the tests
-// (3.6-5.5 min of tests per shard). A shard's setup is under a minute now
-// that it builds the SDK without declarations, so the extra shards cost little.
-const ALL_SHARDS = 6;
+// Inspector Tests shards. Any code change runs all of them: the slowest shard
+// is what a PR waits for, and the free runner fits only two Vitest workers.
+// test.yml lists the shards past the sixth by number, so change both together.
+const ALL_SHARDS = 18;
+// The package suites' lanes. test.yml runs each `sdk-N` as shard N of 3.
+const ALL_LANES = ["rest", "cli", "sdk-1", "sdk-2", "sdk-3"];
+const lanes = (rest) => (rest === "full" ? ALL_LANES : ["rest"]);
 
 /** Every workspace each workspace depends on, directly or not. */
 export function dependencyClosure(workspaces) {
@@ -74,6 +78,7 @@ const FULL = {
   inspector: "full",
   inspector_shards: ALL_SHARDS,
   rest: "full",
+  rest_lanes: lanes("full"),
   python: true,
   code: true,
   build: true,
@@ -115,6 +120,7 @@ export function ciScope({ isPullRequest, files, workspaces }) {
       inspector: "docs",
       inspector_shards: 1,
       rest: "docs",
+      rest_lanes: lanes("docs"),
       python: false,
       code: false,
       build: buildCheckedDocs,
@@ -140,6 +146,7 @@ export function ciScope({ isPullRequest, files, workspaces }) {
     inspector,
     inspector_shards,
     rest,
+    rest_lanes: lanes(rest),
     python: dirs.has("python") && affects("python"),
     code: true,
     build: true,
@@ -174,7 +181,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
         .filter(Boolean)
     : [];
   const scope = ciScope({ isPullRequest, files, workspaces: readWorkspaces(".") });
-  const lines = Object.entries(scope).map(([k, v]) => `${k}=${v}`);
+  const lines = Object.entries(scope).map(
+    ([k, v]) => `${k}=${Array.isArray(v) ? JSON.stringify(v) : v}`
+  );
   console.log(`${files.length} changed files\n${lines.join("\n")}`);
   if (process.env.GITHUB_OUTPUT)
     appendFileSync(process.env.GITHUB_OUTPUT, `${lines.join("\n")}\n`);

@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { ciScope, dependencyClosure } from "./ci-scope.mjs";
 
 const workspaces = [
@@ -18,8 +19,9 @@ const workspaces = [
 const pr = (files) => ciScope({ isPullRequest: true, files, workspaces });
 const full = {
   inspector: "full",
-  inspector_shards: 6,
+  inspector_shards: 18,
   rest: "full",
+  rest_lanes: ["rest", "cli", "sdk-1", "sdk-2", "sdk-3"],
   python: true,
   code: true,
   build: true,
@@ -47,11 +49,12 @@ test("root files, .github and non-workspace directories test everything", () => 
   }
 });
 
-test("an Inspector-only change runs the Inspector tests it affects on six shards", () => {
+test("an Inspector-only change runs the Inspector tests it affects on every shard", () => {
   assert.deepEqual(pr(["mcpjam-inspector/client/src/a.tsx"]), {
     inspector: "changed",
-    inspector_shards: 6,
+    inspector_shards: 18,
     rest: "checks",
+    rest_lanes: ["rest"],
     python: false,
     code: true,
     build: true,
@@ -75,10 +78,10 @@ test("Inspector config and test setup run the whole Inspector suite", () => {
   }
 });
 
-test("a change to an Inspector dependency runs the Inspector tests it affects on six shards", () => {
+test("a change to an Inspector dependency runs the Inspector tests it affects on every shard", () => {
   const scope = pr(["design-system/src/button.tsx"]);
   assert.equal(scope.inspector, "changed");
-  assert.equal(scope.inspector_shards, 6);
+  assert.equal(scope.inspector_shards, 18);
   assert.equal(scope.rest, "full");
 });
 
@@ -92,7 +95,7 @@ test("a workspace the Inspector does not use starts no Inspector shard", () => {
 test("an SDK change runs the Inspector tests it affects and every suite that uses the SDK", () => {
   const scope = pr(["sdk/src/index.ts", "mcpjam-inspector/server/a.ts"]);
   assert.equal(scope.inspector, "changed");
-  assert.equal(scope.inspector_shards, 6);
+  assert.equal(scope.inspector_shards, 18);
   assert.equal(scope.rest, "full");
 });
 
@@ -101,6 +104,7 @@ test("docs-only runs the docs-reading tests and skips build", () => {
     inspector: "docs",
     inspector_shards: 1,
     rest: "docs",
+    rest_lanes: ["rest"],
     python: false,
     code: false,
     build: false,
@@ -143,4 +147,25 @@ test("the Python job runs when python/ or a workspace it depends on changes", ()
   assert.equal(scope(["evaluators/src/index.ts"]).python, true);
   assert.equal(scope(["mcpjam-inspector/client/src/a.tsx"]).python, false);
   assert.equal(scope(["docs/a.md"]).python, false);
+});
+
+// The required checks only cover a shard or lane that test.yml starts.
+test("test.yml starts every shard and lane the scope can ask for", () => {
+  const workflow = readFileSync(
+    new URL("../workflows/test.yml", import.meta.url),
+    "utf8"
+  );
+  const { inspector_shards, rest_lanes } = pr([]);
+  const own = [...workflow.matchAll(/^      SHARD: (\d+)$/gm)].map((m) => +m[1]);
+  const more = JSON.parse(/^        shard: (\[.+\])$/m.exec(workflow)[1]);
+  assert.deepEqual(
+    [...own, ...more],
+    Array.from({ length: inspector_shards }, (_, i) => i + 1)
+  );
+  const fallbacks = [...workflow.matchAll(/inspector_shards \|\| (\d+) /g)];
+  assert.equal(fallbacks.length, own.length + 1);
+  for (const [, n] of fallbacks) assert.equal(+n, inspector_shards);
+  assert.ok(workflow.includes(`rest_lanes || '${JSON.stringify(rest_lanes)}'`));
+  const sdk = rest_lanes.filter((l) => l.startsWith("sdk-"));
+  assert.ok(workflow.includes(`--shard="\${LANE#sdk-}/${sdk.length}"`));
 });
