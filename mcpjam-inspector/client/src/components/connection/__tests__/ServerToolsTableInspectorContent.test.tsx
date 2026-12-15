@@ -53,6 +53,9 @@ describe("ServerToolsTableInspectorContent", () => {
       />,
     );
 
+    expect(
+      screen.getByRole("heading", { name: "Input schema" }).parentElement,
+    ).not.toHaveTextContent("object");
     expect(screen.getByText("Path to inspect.")).toBeInTheDocument();
     expect(screen.getByText("integer | null")).toBeInTheDocument();
     expect(screen.getByText("Yes")).toBeInTheDocument();
@@ -63,6 +66,41 @@ describe("ServerToolsTableInspectorContent", () => {
       '"additionalProperties": false',
     );
     expect(screen.getByTestId("raw-input-schema")).toHaveTextContent('"$defs"');
+  });
+
+  it("shows the output schema under the input schema", async () => {
+    const user = userEvent.setup();
+    render(
+      <ServerToolsTableInspectorContent
+        toolsData={makeToolsData([
+          makeTool("lookup", {
+            inputSchema: {
+              type: "object",
+              properties: { q: { type: "string" } },
+            },
+            outputSchema: {
+              type: "array",
+              items: { type: "string" },
+            },
+          }),
+        ])}
+      />,
+    );
+
+    const input = screen.getByRole("heading", { name: "Input schema" });
+    const output = screen.getByRole("heading", { name: "Output schema" });
+    expect(
+      input.compareDocumentPosition(output) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(output.parentElement).toHaveTextContent("array");
+    expect(
+      screen.queryByText("No top-level properties are declared."),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByText("Raw output schema"));
+    expect(screen.getByTestId("raw-output-schema")).toHaveTextContent(
+      '"type": "array"',
+    );
   });
 
   it("labels only root-level required fields in composed schemas", async () => {
@@ -232,12 +270,18 @@ describe("ServerToolsTableInspectorContent", () => {
     expect(
       screen.getByText("No input schema was provided."),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Input schema" }),
+    ).toBeInTheDocument();
 
     rerender(
       <ServerToolsTableInspectorContent
         toolsData={makeToolsData([makeTool("plain_tool")])}
       />,
     );
+    expect(
+      screen.getByText("No output schema was provided."),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: "Annotations" }));
     expect(
       screen.getByText("No annotations were provided for this tool."),
