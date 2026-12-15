@@ -78,6 +78,7 @@ const runEvalTestCaseMock = vi.hoisted(() => vi.fn());
 const analyticsTrackMock = vi.hoisted(() => vi.fn());
 const mockTraceViewer = vi.hoisted(() => vi.fn());
 const flagMock = vi.hoisted(() => vi.fn<() => boolean | undefined>(() => false));
+const dbUserReadyMock = vi.hoisted(() => vi.fn(() => false));
 const mockLiveRecorder = vi.hoisted(() => vi.fn());
 const getGuestBearerTokenMock = vi.hoisted(() =>
   vi.fn().mockResolvedValue("guest-token"),
@@ -328,6 +329,13 @@ vi.mock("@/lib/apis/evals-api", () => ({
   listEvalTools: vi.fn().mockResolvedValue([]),
   runEvalTestCase: (...args: unknown[]) => runEvalTestCaseMock(...args),
   streamEvalTestCase: (...args: unknown[]) => streamEvalTestCaseMock(...args),
+}));
+
+vi.mock("@/contexts/db-user-ready-context", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/contexts/db-user-ready-context")
+  >()),
+  useDbUserReady: () => dbUserReadyMock(),
 }));
 
 vi.mock("convex/react", () => ({
@@ -728,6 +736,9 @@ describe("TestTemplateEditor run view from route", () => {
     vi.clearAllMocks();
     convexClientMock.query.mockResolvedValue(null);
     flagMock.mockReturnValue(false);
+    dbUserReadyMock.mockReturnValue(false);
+    useConvexAuthMock.isAuthenticated = false;
+    useQueriesMock.mockReset();
     mockTraceViewer.mockReset();
     useMutationMock.mockImplementation((name: string) => {
       if (name === "testSuites:updateTestCase") {
@@ -3246,6 +3257,83 @@ describe("TestTemplateEditor run view from route", () => {
     expect(retry).toBeDisabled();
     act(() => retry.parentElement?.focus());
     expect(await screen.findByRole("tooltip")).toHaveTextContent("Not enough MCPJam credits");
+  });
+
+  it("gates Quick Run on the client selection an inheriting environment runs", async () => {
+    const originalQuery = useQueryMock.getMockImplementation()!;
+    // The environment inherits its client's hosted GPT-4; only the case's
+    // saved entry names an organization connection.
+    const orgSelection = {
+      modelId: "gpt-4",
+      source: "org",
+      connectionRef: { kind: "orgProvider", id: "org-openai" },
+      nativeModelId: "gpt-4",
+    };
+    useQueryMock.mockImplementation((name: string, args: unknown) => {
+      if (name === "testSuites:getTestSuite") {
+        return { _id: "suite-1", environmentIds: ["env-inherits"] };
+      }
+      if (name === "projectEnvironments:listEnvironments") {
+        return [
+          {
+            environmentId: "env-inherits",
+            hostId: "host-current",
+            serverAttachmentId: "group-1",
+          },
+        ];
+      }
+      if (name === "hosts:listHosts") {
+        return [
+          { hostId: "host-current", name: "Current client", modelId: "gpt-4" },
+        ];
+      }
+      return originalQuery(name, args);
+    });
+    useConvexAuthMock.isAuthenticated = true;
+    dbUserReadyMock.mockReturnValue(true);
+    useQueriesMock.mockImplementation((requests: unknown) =>
+      requests && typeof requests === "object" && "env-inherits" in requests
+        ? {
+            "env-inherits": {
+              servers: [],
+              hostId: "host-current",
+              modelSource: "host",
+              effectiveModelId: "gpt-4",
+              effectiveModelSelection: { modelId: "gpt-4", source: "hosted" },
+            },
+          }
+        : {},
+    );
+    activeCaseDoc = {
+      ...threeModelCompareCase,
+      models: [{ provider: "openai", model: "gpt-4", selection: orgSelection }],
+    };
+    renderWithProviders(
+      <TestTemplateEditor
+        suiteIterations={[]}
+        suiteId="suite-1"
+        selectedTestCaseId="case-1"
+        connectedServerNames={new Set(["srv"])}
+        projectId="project-1"
+        availableModels={compareAvailableModels.map((model) =>
+          model.id === "gpt-4"
+            ? {
+                ...model,
+                hosted: true,
+                disabled: true,
+                disabledReasonCode: "out_of_credits",
+              }
+            : model,
+        )}
+        outOfCreditsReason="Not enough MCPJam credits"
+      />,
+    );
+    const quickRun = await screen.findByRole("button", { name: "Quick Run" });
+    expect(quickRun).toBeDisabled();
+    await userEvent.setup().hover(quickRun.parentElement!);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Not enough MCPJam credits",
+    );
   });
 
   it("shows a saved running row after reload without offering Stop", async () => {

@@ -22,6 +22,7 @@
 import type { EnsureServersReadyResult } from "@/hooks/use-app-state";
 import type { ProjectEnvironmentView } from "@/hooks/useProjectEnvironments";
 import type { ModelSelection } from "@mcpjam/sdk/browser";
+import type { PreflightSelection } from "@/components/evaluate/suite-run-preflight-org-keys";
 import { modelTarget, sameModelTarget } from "@/lib/model-target";
 import {
   chooseTemplate,
@@ -261,20 +262,29 @@ export function planQuickRunTargets(args: {
  * The saved selection each planned target runs with: the reused
  * environment's, or the one a derivation carries. Only that selection says
  * whether the run spends MCPJam credits, since an organization model and the
- * hosted one can share an id. A target missing from the map has no known
- * selection (blocked, or the environment inherits its client's model).
+ * hosted one can share an id. A reused environment that inherits its
+ * client's model runs the client's saved selection, from `clientSelections`.
+ * A target missing from the map has no known selection.
  */
 export function plannedTargetSelections(
   plans: readonly QuickRunTargetPlan[],
   attached: readonly ProjectEnvironmentView[],
-): Map<string, ModelSelection> {
-  const selections = new Map<string, ModelSelection>();
+  clientSelections?: Readonly<Record<string, PreflightSelection>>,
+): Map<string, ModelSelection | PreflightSelection> {
+  const selections = new Map<string, ModelSelection | PreflightSelection>();
   for (const plan of plans) {
-    const selection =
+    const reused =
       plan.kind === "reuse"
         ? attached.find(
             (environment) => environment.environmentId === plan.environmentId,
-          )?.modelSelection
+          )
+        : undefined;
+    const selection =
+      plan.kind === "reuse"
+        ? (reused?.modelSelection ??
+          (reused && reused.modelId === undefined
+            ? clientSelections?.[reused.hostId]
+            : undefined))
         : plan.kind === "derive"
           ? plan.overrides.modelSelection
           : undefined;

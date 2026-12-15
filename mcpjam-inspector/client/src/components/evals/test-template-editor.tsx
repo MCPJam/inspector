@@ -129,7 +129,9 @@ import {
   allModelsOutOfCredits,
   OUT_OF_CREDITS_MODEL_REASON,
 } from "@/components/chat-v2/shared/available-models";
-import type { RemoteServer } from "@/hooks/useProjects";
+import { shouldQueryProjectId, type RemoteServer } from "@/hooks/useProjects";
+import { useDbUserReady } from "@/contexts/db-user-ready-context";
+import { useEnvironmentResolutions } from "../evaluate/suite-run-preflight";
 import {
   createInspectorCommandClientError,
   registerInspectorCommandHandler,
@@ -1589,6 +1591,19 @@ export function TestTemplateEditor({
     isAuthenticated,
     projectId: isEnvironmentSuite ? projectId : null,
   });
+  // An environment that inherits its client's model runs the client's saved
+  // selection, which the client list lacks. The suite preflight resolves it
+  // the same way; only that selection tells an organization model from
+  // MCPJam's of the same id.
+  const isUserReady = useDbUserReady();
+  const { hostModelSelections } = useEnvironmentResolutions(
+    projectId ?? "",
+    suite?.environmentIds ?? [],
+    isEnvironmentSuite &&
+      isAuthenticated &&
+      isUserReady &&
+      shouldQueryProjectId(projectId),
+  );
   const [quickRunServerGroup, setQuickRunServerGroup] = useState<string | null>(
     null,
   );
@@ -2483,6 +2498,7 @@ export function TestTemplateEditor({
         ? plannedTargetSelections(
             planEnvironmentQuickRun(attachedEnvironments, clientId, modelValues),
             attachedEnvironments,
+            hostModelSelections,
           )
         : undefined;
     return modelValues
