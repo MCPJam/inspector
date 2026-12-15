@@ -1,6 +1,7 @@
 import { messagePartPlainText } from "@/shared/plugin-message";
-import { looksLikeErrorPage } from "@/shared/error-page";
+import { errorPageTitle, looksLikeErrorPage } from "@/shared/error-page";
 import { PROVIDER_NOT_ALLOWLISTED_CODE } from "@/lib/provider-not-allowlisted";
+import { ContinuationChangedError } from "@/lib/continuation-changed";
 import {
   AUTO_TOPUP_DECLINED_CODE,
   AUTO_TOPUP_DECLINED_MESSAGE,
@@ -451,6 +452,9 @@ const DECLINED_CARD_ERROR: FormattedError = {
 
 export function formatErrorMessage(error: unknown): FormattedError | null {
   if (!error) return null;
+  if (error instanceof ContinuationChangedError) {
+    return { message: error.message, code: error.code, isRetryable: true };
+  }
 
   let errorString: string;
   if (typeof error === "string") {
@@ -704,7 +708,7 @@ function summarizeProtocolVersionPin(raw: string): FormattedError | null {
  */
 function extractErrorPageStatus(html: string): number | undefined {
   const headings = [
-    html.match(/<title[^>]*>([\s\S]{0,200}?)<\/title>/i)?.[1],
+    errorPageTitle(html),
     html.match(/<h1[^>]*>([\s\S]{0,200}?)<\/h1>/i)?.[1],
   ];
   for (const heading of headings) {

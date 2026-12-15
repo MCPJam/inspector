@@ -181,6 +181,26 @@ describe("IterationDetails full layout (trace-first)", () => {
     });
   });
 
+  it("shows tool renames from a saved trial without changing the graded calls", async () => {
+    mockGetBlob.mockResolvedValueOnce({
+      messages: [{ role: "user", content: "hello" }],
+      spans: [{
+        id: "model", category: "llm", name: "LLM", startMs: 0, endMs: 1,
+        toolRenames: [{ originalName: "cart.add", modelName: "cart_add" }],
+      }],
+    });
+    render(
+      <IterationDetails
+        layoutMode="full"
+        iteration={{ ...iteration, blob: "saved-trace" }}
+        testCase={testCase}
+      />,
+    );
+    expect(await screen.findByText("cart.add")).toBeInTheDocument();
+    expect(screen.getByText("cart_add")).toBeInTheDocument();
+    expect(screen.getByTestId("mock-trace-viewer")).toHaveAttribute("data-actual-tool-count", "1");
+  });
+
   it("places trace first when layout is full and a blob exists (tool compare lives in TraceViewer)", async () => {
     const { container } = render(
       <IterationDetails

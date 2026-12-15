@@ -31,12 +31,18 @@ import { resolveWorkosApiBaseUrl } from "./workos-api-base.js";
 const PRODUCTION_WORKOS_CLIENT_ID = "client_01K4C1TVPBE7JTBFQJF9SDW9P9";
 const LEGACY_STAGING_WORKOS_CLIENT_ID = "client_01K4C1TVA6CMQ3G32F1P301A9G";
 const STAGING_WORKOS_CLIENT_ID = "client_01KTN2EWHHJCKRB8RSR307X4SG";
+// The disposable Jamroom tenant in mcpjam-backend/scripts/agentEnv/constants.ts.
+const AGENTS_WORKOS_CLIENT_ID = "client_01M7GY3B5CJCB8VHR0K9MWTWJ2";
+const AGENTS_AUTHKIT_DOMAIN = "balanced-cactus-76-agents.authkit.app";
 const PRODUCTION_AUTHKIT_DOMAIN = "login.mcpjam.com";
 const LEGACY_STAGING_AUTHKIT_DOMAIN = "dynamic-echo-14-staging.authkit.app";
 const STAGING_AUTHKIT_DOMAIN = "deep-vanilla-68-test.authkit.app";
 const PRODUCTION_MCP_RESOURCE = "https://mcp.mcpjam.com/mcp";
 const STAGING_MCP_RESOURCE = "https://mcp-staging.mcpjam.com/mcp";
 const DEVELOPMENT_MCP_RESOURCE = "http://localhost:8787/mcp";
+const PRODUCTION_REPORTS_RESOURCE = "https://reports.mcpjam.com/mcp";
+const STAGING_REPORTS_RESOURCE = "https://reports-staging.mcpjam.com/mcp";
+const DEVELOPMENT_REPORTS_RESOURCE = "http://localhost:8789/mcp";
 
 /** Raised when the server is missing the config needed to verify (→ 500). */
 export class AuthKitConfigError extends Error {
@@ -94,6 +100,22 @@ export function resolveMcpResourceIndicator(
       return [DEVELOPMENT_MCP_RESOURCE, STAGING_MCP_RESOURCE];
     default:
       return undefined;
+  }
+}
+
+export function isReportsResource(audience: string): boolean {
+  return [PRODUCTION_REPORTS_RESOURCE, STAGING_REPORTS_RESOURCE, DEVELOPMENT_REPORTS_RESOURCE].includes(audience);
+}
+
+/** Only the dedicated Reports gateway can exchange these resource tokens. */
+export function resolveReportsResourceIndicators(clientId?: string, env: NodeJS.ProcessEnv = process.env): readonly string[] {
+  switch (clientId) {
+    case AGENTS_WORKOS_CLIENT_ID:
+      return normalizeDomain(env.AUTHKIT_DOMAIN) === AGENTS_AUTHKIT_DOMAIN ? [DEVELOPMENT_REPORTS_RESOURCE] : [];
+    case PRODUCTION_WORKOS_CLIENT_ID: return [PRODUCTION_REPORTS_RESOURCE];
+    case LEGACY_STAGING_WORKOS_CLIENT_ID: return [STAGING_REPORTS_RESOURCE];
+    case STAGING_WORKOS_CLIENT_ID: return [DEVELOPMENT_REPORTS_RESOURCE, STAGING_REPORTS_RESOURCE];
+    default: return [];
   }
 }
 
@@ -246,7 +268,7 @@ export async function verifyAuthKitToken(
     ? [deps.clientId, ...mcpResource]
     : deps.clientId;
 
-  let payload;
+  let payload: JWTPayload;
   try {
     ({ payload } = await jwtVerify(token, getKey, {
       issuer: unverifiedIssuer,
@@ -260,6 +282,9 @@ export async function verifyAuthKitToken(
     );
   }
 
+  if ((Array.isArray(payload.aud) ? payload.aud : [payload.aud]).some(aud => typeof aud === "string" && isReportsResource(aud))) {
+    throw new AuthKitVerificationError("Reports requires its dedicated gateway");
+  }
   const sub = typeof payload.sub === "string" ? payload.sub : undefined;
   if (!sub) {
     throw new AuthKitVerificationError("Verified token is missing `sub`");
@@ -347,7 +372,8 @@ export async function verifyAuthKitResourceToken(
  *   issuer, but for a different audience (the MCP worker's resource
  *   indicator, a Connect OAuth application such as the CLI). The backend
  *   accepts these on some paths, so the gateway lets them through for
- *   downstream to judge rather than rejecting a valid credential.
+ *   downstream to judge rather than rejecting a valid credential. `sub` rides
+ *   along for usage analytics only (`analyticsUserId`), never for access.
  * - `keys_unavailable` — the issuer is trusted but its signing keys could not
  *   be fetched. The gateway cannot decide; downstream still verifies.
  * - `not_authkit` — not a JWT, or not from an AuthKit issuer (MCPJam-minted
@@ -363,7 +389,7 @@ export type AuthKitBearerVerdict =
       agent?: AgentRegistrationClaim;
     }
   | { kind: "invalid"; reason: string }
-  | { kind: "foreign_audience" }
+  | { kind: "foreign_audience"; sub: string }
   | { kind: "keys_unavailable"; issuer: string; reason: string }
   | { kind: "not_authkit" };
 
@@ -550,6 +576,7 @@ export async function classifyAuthKitBearer(
       : Array.isArray(payload.aud)
         ? payload.aud
         : [];
+  if (audiences.some(aud => typeof aud === "string" && isReportsResource(aud))) return { kind: "invalid", reason: "audience" };
   // Decided on `sub` alone, before the audience split: an agent token must
   // never fall through to the user path below, where its registration id
   // would be treated as a user. `act` is not a signal on its own, because
@@ -566,6 +593,6 @@ export async function classifyAuthKitBearer(
     };
   }
   return resolved.anyAudienceIssuers.has(issuer)
-    ? { kind: "foreign_audience" }
+    ? { kind: "foreign_audience", sub }
     : { kind: "invalid", reason: "audience" };
 }

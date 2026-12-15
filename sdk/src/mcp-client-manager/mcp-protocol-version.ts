@@ -79,6 +79,10 @@ const STATEFUL_PROTOCOL_VERSIONS: ReadonlySet<string> = new Set([
   "2025-11-25",
 ]);
 
+export function isStatefulProtocolVersion(version: string): boolean {
+  return STATEFUL_PROTOCOL_VERSIONS.has(version);
+}
+
 /**
  * Membership predicate. Use this at trust boundaries to reject typo /
  * unknown values before any routing logic runs.
@@ -93,5 +97,5 @@ export function isKnownProtocolVersion(v: string): v is McpProtocolVersion {
  * strings will route as stateless.
  */
 export function isStatelessProtocolVersion(v: string): boolean {
-  return v.length > 0 && !STATEFUL_PROTOCOL_VERSIONS.has(v);
+  return v.length > 0 && !isStatefulProtocolVersion(v);
 }

@@ -12,11 +12,12 @@ import { getBillingErrorMessage } from "@/lib/billing-entitlements";
 import { isCiOwnedSuite } from "@/lib/evals/is-ci-owned-suite";
 import { useActorCanQuery } from "@/hooks/use-actor-can-query";
 import { useSuiteCapabilities } from "@/hooks/use-suite-capabilities";
-import { mintCaseId } from "@mcpjam/sdk/contract";
+import { mintCaseId, type SessionCaseSource } from "@mcpjam/sdk/contract";
 import {
   buildCaseSavePayload,
   buildCaseUpdatePayload,
   buildDraftTestCase,
+  caseAccountsChanged,
   useCaseSaveMutations,
 } from "@/components/evals/case-save-payload";
 import {
@@ -29,7 +30,9 @@ import type { EvalCase, EvalSuite } from "@/components/evals/types";
 import { isModelFree } from "@/shared/steps";
 import {
   caseHasOwnAssertion,
+  isNegativeCase,
   isToolCalledWithAssert,
+  modelFreeAssertionBlockReason,
   resolveToolsQuestion,
   UNSET_TOOLS_BLOCK_REASON,
 } from "../simple-case/simple-case-model";
@@ -63,10 +66,15 @@ function newCaseBlockReason(draft: CaseStepsDraft): string | null {
 export function useCaseStepsDraft({
   suiteId,
   testCaseId,
+  seed,
+  source,
 }: {
   suiteId: string;
   /** null = New case */
   testCaseId: string | null;
+  /** The starting draft, in place of a blank one or the stored case's. */
+  seed?: CaseStepsDraft;
+  source?: SessionCaseSource;
 }) {
   const canQuery = useActorCanQuery();
   const suite = useQuery(
@@ -106,7 +114,8 @@ export function useCaseStepsDraft({
     baseline.current = testCase;
     if (seededFor.current !== seedKey) {
       seededFor.current = seedKey;
-      if (testCase) setDraftState(seedCaseStepsDraft(testCase));
+      if (seed) setDraftState(seed);
+      else if (testCase) setDraftState(seedCaseStepsDraft(testCase));
       else {
         const blank = buildDraftTestCase("draft:prompt", testCases);
         setDraftState(blankCaseStepsDraft(blank.title, blank.runs));
@@ -118,7 +127,7 @@ export function useCaseStepsDraft({
           : current,
       );
     }
-  }, [seedKey, testCaseId, testCase, testCases]);
+  }, [seedKey, testCaseId, testCase, testCases, seed]);
 
   const setDraft = useCallback((update: DraftEdit) => {
     setDraftState((current) => (current ? update(current) : current));
@@ -147,6 +156,12 @@ export function useCaseStepsDraft({
     [draft, suite, capabilities],
   );
 
+  const stepsBlockReason = draft ? getStepsBlockReason(draft.steps) : null;
+  const isNegativeTest =
+    draft !== null && isNegativeCase(draft.steps, draft.toolsChoice);
+  const assertionBlockReason =
+    draft && !stepsBlockReason ? modelFreeAssertionBlockReason(draft) : null;
+
   const saveDraft = async (quiet: boolean): Promise<SaveResult> => {
     if (!draft || readOnly) return { ok: false };
     if (invalidField) {
@@ -154,7 +169,8 @@ export function useCaseStepsDraft({
       return { ok: false };
     }
     const blocked =
-      getStepsBlockReason(draft.steps) ??
+      stepsBlockReason ??
+      assertionBlockReason ??
       (testCaseId === null ? newCaseBlockReason(draft) : null);
     if (blocked) {
       refuseInvalidCaseSave(blocked, quiet);
@@ -163,11 +179,15 @@ export function useCaseStepsDraft({
     if (testCaseId === null) return create(draft, quiet);
     if (!testCase) return { ok: false };
     const payload = buildCaseUpdatePayload(draft, {
-      isNegativeTest: draft.toolsChoice === "noTool",
+      isNegativeTest,
       storedAdvancedConfig: testCase.advancedConfig,
     });
     try {
-      await updateTestCase({ testCaseId, ...payload });
+      await updateTestCase({
+        testCaseId,
+        ...payload,
+        ...(caseAccountsChanged(draft, testCase) ? { accounts: draft.accounts } : {}),
+      });
       track("eval_test_case_edited", {
         location: LOCATION,
         suite_id: suiteId,
@@ -198,9 +218,9 @@ export function useCaseStepsDraft({
         suiteId,
         models,
         caseId: mintCaseId(),
-        ...buildCaseSavePayload(form, {
-          isNegativeTest: form.toolsChoice === "noTool",
-        }),
+        requireUniqueTitle: true,
+        ...(source ? { source } : {}),
+        ...buildCaseSavePayload(form, { isNegativeTest }),
       });
       track("eval_test_case_created", {
         location: LOCATION,
@@ -248,6 +268,8 @@ export function useCaseStepsDraft({
     capabilities,
     save,
     saving,
+    isSaveInFlight: () => inFlight.current,
+    assertionBlockReason,
     invalidField,
     setInvalidField,
   };

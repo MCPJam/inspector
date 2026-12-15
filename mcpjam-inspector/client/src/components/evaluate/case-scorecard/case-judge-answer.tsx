@@ -1,38 +1,23 @@
 /** The selected trial’s judge answer and explicit retry control. */
 
 import { useContext, type ReactNode } from "react";
+import type { GoalJudgeResult } from "@mcpjam/sdk/contract";
 import type { EvalSuiteRun } from "@/components/evals/types";
-import { resolveIterationJudge } from "@/components/evals/goal-completion-presentation";
+import { goalJudgeIsRequired } from "@/components/evals/goal-completion-presentation";
 import {
   ModelDisplayNamesContext,
   modelDisplayName,
 } from "@/lib/model-display-name";
 import { useGoalCompletion } from "@/components/evals/use-goal-completion";
 import { GOAL_COMPLETION_DEFAULTS } from "@/shared/judge-defaults";
-import { JudgeAnswerRow, judgeAnswerState } from "./judge-answer-row";
-import { isRequiredRole } from "@mcpjam/sdk/predicates";
+import { goalJudgeDisplay } from "@/components/shared/session-quality/goal-judge-display";
+import { JudgeAnswerRow } from "./judge-answer-row";
+import { useIterationGoalJudge } from "./use-iteration-goal-judge";
 
-export function CaseJudgeAnswer({
-  run,
-  iteration,
-  isQuickRun,
-  skippedForCase,
-  hidden = false,
-  onOpenSuiteSettings,
-  children,
-}: {
+type CaseJudgeAnswerProps = {
   run: EvalSuiteRun | null;
-  iteration:
-    | {
-        _id?: string;
-        suiteRunId?: string | null;
-        iterationNumber?: number;
-        testCaseSnapshot?: { caseKey?: string } | null;
-      }
-    | null
-    | undefined;
-  isQuickRun: boolean;
-  skippedForCase: boolean;
+  /** The platform's answer for this trial. Without one, no row shows. */
+  goalJudge: GoalJudgeResult | undefined;
   /** True while a reviewer is labelling and has not revealed the verdict. */
   hidden?: boolean;
   onOpenSuiteSettings?: () => void;
@@ -43,45 +28,58 @@ export function CaseJudgeAnswer({
    * reviewer is active.
    */
   children?: ReactNode;
-}) {
+};
+
+export function CaseJudgeAnswer({
+  run,
+  goalJudge,
+  hidden = false,
+  onOpenSuiteSettings,
+  children,
+}: CaseJudgeAnswerProps) {
   const { requestGoalCompletion, canRequest } = useGoalCompletion(run);
   const models = useContext(ModelDisplayNamesContext);
-
-  const judgeConfig = run?.configSnapshot?.judgeConfig?.goalCompletion;
-  const enabled = judgeConfig?.enabled !== false;
-  const threshold =
-    run?.goalCompletion?.threshold ??
-    judgeConfig?.threshold ??
-    GOAL_COMPLETION_DEFAULTS.threshold;
-  // Either spelling: storage said `"gating"` before the rename and says
-  // `"required"` after it, and this row renders both old and new runs.
-  const gating = isRequiredRole(judgeConfig?.role);
-  const status = run?.goalCompletionStatus;
-
-  const judgeCase = resolveIterationJudge(iteration, run ? [run] : []);
-  const state = judgeAnswerState({
+  // The run supplies only what the answer doesn't carry: the judge's role,
+  // and a threshold for a verdict that saved none.
+  const state = goalJudgeDisplay(goalJudge, {
     hidden,
-    isQuickRun,
-    judgeEnabledOnSuite: enabled,
-    skippedForCase,
-    runJudgeStatus: status,
-    judgeCase,
-    threshold,
-    gating,
+    gating: goalJudgeIsRequired(run),
+    threshold:
+      run?.goalCompletion?.threshold ??
+      run?.configSnapshot?.judgeConfig?.goalCompletion?.threshold ??
+      GOAL_COMPLETION_DEFAULTS.threshold,
   });
+  if (!state) return null;
 
-  const modelUsed = run?.goalCompletion?.modelUsed;
+  const modelUsed =
+    (goalJudge?.status === "scored" ? goalJudge.verdict.model : null) ??
+    run?.goalCompletion?.modelUsed;
   return (
     <JudgeAnswerRow
       inline
       state={state}
       {...(modelUsed ? { model: modelDisplayName(modelUsed, models) } : {})}
       onRetry={
-        canRequest ? () => requestGoalCompletion(undefined, true) : undefined
+        canRequest && state.kind !== "needsOrgModel"
+          ? () => requestGoalCompletion(undefined, true)
+          : undefined
       }
       onOpenSuiteSettings={onOpenSuiteSettings}
     >
       {children}
     </JudgeAnswerRow>
+  );
+}
+
+/** The answer row for an iteration whose row doesn't carry its answer. */
+export function IterationCaseJudgeAnswer({
+  iterationId,
+  ...props
+}: Omit<CaseJudgeAnswerProps, "goalJudge"> & { iterationId: string }) {
+  return (
+    <CaseJudgeAnswer
+      {...props}
+      goalJudge={useIterationGoalJudge(iterationId)}
+    />
   );
 }

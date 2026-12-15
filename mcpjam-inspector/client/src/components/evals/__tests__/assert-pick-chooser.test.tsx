@@ -1,10 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderWithProviders, screen, userEvent } from "@/test";
-import type { ElementLocator } from "@/shared/scripted-steps";
+import {
+  MAX_SCRIPTED_STEP_TEXT_CHARS,
+  type ElementLocator,
+} from "@/shared/scripted-steps";
 import {
   AssertPickChooser,
   buildStepAssertion,
   describeLocator,
+  textToCheck,
   type AssertPick,
 } from "../assert-pick-chooser";
 
@@ -51,6 +55,16 @@ describe("buildStepAssertion", () => {
   });
 });
 
+describe("textToCheck", () => {
+  it("collapses whitespace and caps at the check's text limit", () => {
+    expect(textToCheck("  LA2045\n  ·   $412 ")).toBe("LA2045 · $412");
+    expect(textToCheck("x".repeat(MAX_SCRIPTED_STEP_TEXT_CHARS + 5))).toHaveLength(
+      MAX_SCRIPTED_STEP_TEXT_CHARS,
+    );
+    expect(textToCheck(undefined)).toBe("");
+  });
+});
+
 describe("AssertPickChooser", () => {
   it("shows the picked element description", () => {
     renderWithProviders(
@@ -91,6 +105,31 @@ describe("AssertPickChooser", () => {
       type: "textVisible",
       text: "In cart",
     });
+  });
+
+  it("starts Text visible with the clicked text, which stays editable", async () => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    renderWithProviders(
+      <AssertPickChooser
+        pick={{ ...PICK, elementText: "LA2045\n  ·  $412" }}
+        onConfirm={onConfirm}
+        onCancel={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByTestId("assert-pick-textVisible"));
+    const field = screen.getByLabelText(/text to look for/i);
+    expect(field).toHaveValue("LA2045 · $412");
+    // The clicked text is not an input's expected value.
+    await user.click(screen.getByTestId("assert-pick-inputValue"));
+    expect(screen.getByLabelText(/expected value/i)).toHaveValue("");
+
+    await user.click(screen.getByTestId("assert-pick-textVisible"));
+    await user.clear(screen.getByLabelText(/text to look for/i));
+    await user.type(screen.getByLabelText(/text to look for/i), "LA2045");
+    await user.click(screen.getByTestId("assert-pick-confirm"));
+    expect(onConfirm).toHaveBeenCalledWith({ type: "textVisible", text: "LA2045" });
   });
 
   it("does not render when no element is picked", () => {

@@ -137,6 +137,20 @@ describe("createUiAwareApprovalResponseHandler", () => {
     expect(addToolOutput).not.toHaveBeenCalled();
   });
 
+  it("says whether an approved ui_* call was taken, so a repeat isn't counted as applied", async () => {
+    const def = registerTool();
+    const handler = createUiAwareApprovalResponseHandler({
+      getMessages: () => [uiPartMessage()],
+      addToolApprovalResponse: vi.fn(),
+      addToolOutput: vi.fn(),
+    });
+
+    await expect(handler({ id: "appr-1", approved: true })).resolves.toBe(true);
+    await expect(handler({ id: "appr-1", approved: true })).resolves.toBe(false);
+    expect(def.execute).toHaveBeenCalledTimes(1);
+    expect(handler({ id: "appr-1", approved: false })).toBeUndefined();
+  });
+
   it("non-UI tool parts fall through to the plain approval response", async () => {
     const addToolApprovalResponse = vi.fn();
     const addToolOutput = vi.fn();
@@ -221,9 +235,11 @@ describe("createUiAwareApprovalResponseHandler", () => {
       addToolOutput,
     });
 
-    handler({ id: "appr-page", approved: true });
-    await flushMicrotasks();
+    await expect(handler({ id: "appr-page", approved: true })).resolves.toBe(true);
+    // Settled now, so a repeat approve doesn't take it again.
+    await expect(handler({ id: "appr-page", approved: true })).resolves.toBe(false);
 
+    expect(invoke).toHaveBeenCalledTimes(1);
     expect(invoke).toHaveBeenCalledWith(
       "https://shop.test::add_to_cart",
       {

@@ -30,12 +30,6 @@ function fail(message: string, code = 1): never {
   process.exit(code);
 }
 
-/** Where each vendor's sign-in page is, for a person signing in by hand. */
-const SIGN_IN = {
-  claude: { url: "https://claude.ai/login", site: "claude.ai" },
-  chatgpt: { url: "https://chatgpt.com/auth/login", site: "chatgpt.com" },
-} as const;
-
 async function main() {
   const { values } = parseArgs({
     options: {
@@ -58,13 +52,18 @@ async function main() {
     fail("Keep the browser profile outside the repository. Pass --profile with a folder in your home directory.");
   }
   if (values["sign-in"]) {
-    // A person signs in by hand: nothing here touches the page.
-    const { chromium } = await import("playwright");
-    const context = await chromium.launchPersistentContext(profile, { headless: false });
-    const page = context.pages()[0] ?? (await context.newPage());
-    await page.goto(SIGN_IN[vendor].url);
-    process.stdout.write(`Sign in to ${SIGN_IN[vendor].site} in the window that opened, then close the window.\n`);
-    await new Promise<void>((done) => context.on("close", () => done()));
+    // A person signs in by hand in a plain browser: no automation flags or
+    // remote control, which a site's human check would refuse.
+    // The same window a local Inspector opens; stopping this command closes it.
+    const { openSignInWindow, SIGN_IN_PAGES } = await import("../server/services/web-clients/local-browser-launch");
+    const page = SIGN_IN_PAGES[vendor];
+    try {
+      const window = await openSignInWindow({ profileDir: profile, url: page.url, parent: process });
+      process.stdout.write(`Sign in to ${page.site} in the window that opened, then close the window.\n`);
+      await window.closed;
+    } catch (error) {
+      fail(error instanceof Error ? error.message : String(error));
+    }
     process.exit(0);
   }
   const tunnel = values["tunnel-url"];

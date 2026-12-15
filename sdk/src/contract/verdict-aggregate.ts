@@ -347,6 +347,8 @@ function exclusionReasonFor(
       return "timedOut";
     case "failed":
       return "executionFailed";
+    case "left_recording":
+      return "leftRecording";
     case "completed":
       if (trial.evaluatorError) return "evaluatorError";
       // falls through to the malformed-evidence refusal below

@@ -1,3 +1,4 @@
+import { ProtocolError } from "@modelcontextprotocol/client";
 import { deepJsonSafe } from "../../json-safe.js";
 import {
   blockedByDetails,
@@ -9,7 +10,8 @@ import {
   isRequestTimeoutError,
 } from "../../conformance-timeout.js";
 import type {
-  MCPCheckSkipReason, MCPCheckEra, MCPCheckResult } from "../types.js";
+  MCPCheckSkipReason, MCPCheckEra, MCPCheckId, MCPCheckResult } from "../types.js";
+import { CHECK_ERAS, CHECK_FIRST_PROTOCOL_VERSION } from "../types.js";
 
 type CheckMetadata = Pick<
   MCPCheckResult,
@@ -146,6 +148,83 @@ export function caughtErrorResult(
   );
 }
 
+/**
+ * A list call the server answered with a JSON-RPC error. On 2026-07-28 a
+ * declared list MUST respond ("Servers that declare the `tools` capability
+ * MUST respond to `tools/list` requests"), so it fails. The 2025 revisions
+ * state no such rule, so there the list simply could not be inspected.
+ *
+ * Only a `ProtocolError` is the server's JSON-RPC answer. A timeout (the
+ * client's own, or a `TimeoutError` with its numeric DOMException code), an
+ * HTTP transport error carrying the status as its code, and a client-side
+ * refusal of a malformed result are all graded as before.
+ */
+export function listErrorResult(
+  check: CheckMetadata,
+  startedAt: number,
+  error: unknown,
+  options: { era: MCPCheckEra; method: string; timeoutMs: number },
+): MCPCheckResult {
+  if (
+    options.era === "legacy" &&
+    !isRequestTimeoutError(error) &&
+    error instanceof ProtocolError
+  ) {
+    return couldNotRunResult(
+      check,
+      `The server answered ${options.method} with JSON-RPC error ${error.code} (${errorMessage(error)}), so the list could not be inspected. Before 2026-07-28 no rule requires a declared list call to succeed.`,
+      // The server did answer, so this ends a run of timeouts.
+      { jsonRpcCode: error.code, serverAnswered: true },
+    );
+  }
+  return caughtErrorResult(check, startedAt, error, options.timeoutMs);
+}
+
+/**
+ * A list check on a server whose capabilities are known and leave out
+ * `capability`. The client does not list what the server did not declare (it
+ * returns an empty list without sending the request), so there is nothing to
+ * grade: not applicable. Undefined when the capability is declared, or when
+ * the capabilities are unknown and the check runs as before. A server that
+ * serves the feature anyway is Capabilities Consistent's to fail.
+ */
+export function undeclaredCapabilityResult(
+  check: CheckMetadata,
+  capabilities: Record<string, unknown> | undefined,
+  capability: "tools" | "prompts" | "resources"
+): MCPCheckResult | undefined {
+  if (capabilities === undefined || capabilities[capability] !== undefined) {
+    return undefined;
+  }
+  return notApplicableResult(
+    check,
+    `Server does not advertise the ${capability} capability`
+  );
+}
+
+/**
+ * The list managers turn a "method not found" answer into an empty list,
+ * whether it came as a JSON-RPC error or as an HTTP refusal such as a 501
+ * "Not implemented". For a capability the server declared, either one is a
+ * refusal of the list call, so it is kept and thrown back for
+ * {@link listErrorResult} to grade: a JSON-RPC answer by the era's rule, an
+ * HTTP refusal as a failure.
+ */
+export function declaredListRefusal(declared: boolean): {
+  onMethodUnavailable: (error: unknown) => void;
+  rethrow: () => void;
+} {
+  let refusal: { error: unknown } | undefined;
+  return {
+    onMethodUnavailable: (error) => {
+      if (declared) refusal = { error };
+    },
+    rethrow: () => {
+      if (refusal !== undefined) throw refusal.error;
+    },
+  };
+}
+
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -161,4 +240,28 @@ export function eraSkipMessage(
 ): string {
   const pin = protocolVersion ?? "default";
   return `Not applicable to the ${era} era (run pinned to ${pin})`;
+}
+
+/**
+ * Why `id` does not apply to a run, or `undefined` when it does. The era
+ * decides first ({@link CHECK_ERAS}). A rule younger than its era
+ * ({@link CHECK_FIRST_PROTOCOL_VERSION}) also needs a run version at or after
+ * the rule. `protocolVersion` is the pin or the negotiated version. Revisions
+ * are dates, so one MCPJam does not list, such as 2024-11-05, still orders
+ * correctly. With no version the era decides alone.
+ */
+export function notApplicableMessage(
+  id: MCPCheckId,
+  era: MCPCheckEra,
+  protocolVersion: string | undefined,
+): string | undefined {
+  if (!CHECK_ERAS[id].includes(era)) {
+    return eraSkipMessage(era, protocolVersion);
+  }
+  const firstVersion = CHECK_FIRST_PROTOCOL_VERSION[id];
+  return firstVersion !== undefined &&
+    protocolVersion !== undefined &&
+    protocolVersion < firstVersion
+    ? `This check applies from protocol version ${firstVersion} onward.`
+    : undefined;
 }

@@ -11,6 +11,10 @@
  */
 
 import type { McpUiStyleVariableKey } from "@modelcontextprotocol/ext-apps/app-bridge";
+import type {
+  ExtensionKey,
+  ExtensionProbeResult,
+} from "@mcpjam/sdk/host-compat";
 import {
   getMcpToolResultImageRenderPlacement,
   isMcpDirectContentImageVisible,
@@ -85,7 +89,15 @@ export const HOST_CONFIG_SECTIONS: ReadonlyArray<HostConfigSection> = [
  * than in the comparison component) so the field schema can declare enum→level
  * maps; `support-level.ts` re-exports this type for its consumers.
  */
-export type SupportLevel = "supported" | "partial" | "neutral" | "unsupported";
+export type SupportLevel =
+  | "supported"
+  | "partial"
+  | "neutral"
+  | "unsupported"
+  /** Works only with a vendor flag or preview turned on (extension probes). */
+  | "beta"
+  /** No reading yet. Never "Not supported": nobody has measured it. */
+  | "untested";
 
 /**
  * Discriminated render hint. The matrix translates this into a pill
@@ -134,6 +146,11 @@ export type HostConfigFieldKind =
    * Matrix renders a caniuse-style support chip; non-empty values still expand.
    */
   | { kind: "capability" }
+  /**
+   * One MCP extension probe result (`ExtensionProbeResult`, Kestral KES-1314)
+   * from the catalog. Absent reads as untested, never as unsupported.
+   */
+  | { kind: "extension-probe"; extension: ExtensionKey }
   /** Object/Record. Matrix shows `N keys ›` summary; click to expand. */
   | { kind: "object"; itemNoun?: string };
 
@@ -1224,7 +1241,7 @@ export const HOST_CONFIG_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
     id: "capabilities.skillsExtension",
     section: "protocol",
     subsection: "Client capabilities supported",
-    label: "Skills over MCP",
+    label: "Skills over MCP (advertised)",
     path: `clientCapabilities.extensions.${MCP_SKILLS_EXTENSION_ID}`,
     description:
       "Server-served Agent Skills (skills/list, skills/get) with mandatory digest verification.",
@@ -1269,13 +1286,12 @@ export const HOST_CONFIG_FIELDS: ReadonlyArray<HostConfigFieldDef> = [
     subsection: "Client policy",
     label: "Event delivery",
     path: `mcpProfile.extensions.${MCPJAM_EVENTS_EXTENSION_ID}`,
-    description:
-      "The MCP Events delivery modes this client accepts. Without a saved choice, its client style decides.",
+    description: "The MCP Events delivery modes this client accepts.",
     kind: { kind: "mode-set", modes: EVENT_DELIVERY_MODES, baseline: 0 },
     // The saved setting only, like Task execution above: this row is public
-    // on caniuse.dev, where a style default is not a measurement, so a client
-    // with nothing saved reads as "Not yet tested". Subscriptions still use
-    // the default (`resolveHostEventDeliveryModes`).
+    // on caniuse.dev, where a client with nothing saved reads as "Not yet
+    // tested". Subscriptions treat nothing saved as no events
+    // (`resolveHostEventDeliveryModes`).
     read: (cfg) => {
       const setting = readEventsHostSetting(cfg);
       if (setting.kind === "unset") return undefined;
@@ -1554,6 +1570,8 @@ export type HostConfigDtoWithCatalogFacts = HostConfigDtoV2 & {
     light?: Record<string, string>;
     dark?: Record<string, string>;
   };
+  /** MCP extension probe results, at most one per extension. */
+  extensionProbeResults?: ExtensionProbeResult[];
 };
 
 export interface HostComparisonSubject {

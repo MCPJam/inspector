@@ -1,4 +1,5 @@
 import { UnloadedToolCallsField } from "./UnloadedToolCallsField";
+import { ToolResultStructuredContentField } from "./ToolResultStructuredContentField";
 import { effectiveHarnessId } from "@/shared/harness-descriptors";
 import { useMemo, useState, type ReactNode } from "react";
 import { Info } from "lucide-react";
@@ -46,10 +47,14 @@ import {
   savedModelRow,
 } from "@/components/chat-v2/shared/available-models";
 import { useAvailableModels } from "@/hooks/use-available-models";
-import { isRuntimeAccountModel } from "@/shared/model-provider";
+import { isVendorAccountModel } from "@/shared/model-provider";
 import { harnessPickerModels } from "@/lib/harness-model-locks";
 import { orgKeysSavableRows } from "@/lib/org-keys-model-target";
-import { FieldRow, FocusBlock } from "./primitives";
+import {
+  FieldRow,
+  FocusBlock,
+  TRI_SELECTOR_ACTIVE_CLASSES,
+} from "./primitives";
 import { fieldsWithIssues } from "./useHostDraftValidation";
 import type { HostAttentionIssue } from "../types";
 import { findModelForStoredChoice } from "@/components/chat-v2/shared/model-selection";
@@ -72,8 +77,6 @@ import {
 // states; "Auto" preserves `undefined` so the backend dedupe hash
 // stays distinct from an explicit on/off override.
 type ProgressiveTriState = "auto" | "on" | "off";
-const TRI_SELECTOR_ACTIVE_CLASSES =
-  "data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:hover:bg-primary data-[state=on]:hover:text-primary-foreground";
 
 function progressiveValueToTri(
   value: boolean | undefined,
@@ -215,7 +218,10 @@ export function BehaviorTab({
     requireOrgKeys,
     onManageOrgProviders,
     onAddProvider,
-  } = useAvailableModels({ harnessTargets: selectedHarness ? [{ harnessId: selectedHarness }] : [] });
+  } = useAvailableModels({
+    harnessTargets: selectedHarness ? [{ harnessId: selectedHarness }] : [],
+    savedModelIds: [draft.modelId],
+  });
   // A harness client lists only what its runtime can run — the same filter as
   // the Playground picker, so a Codex client cannot be saved on a Claude model.
   // Under the organization's key policy that is only organization models on
@@ -262,7 +268,7 @@ export function BehaviorTab({
     if (
       requireOrgKeys &&
       draft.modelId &&
-      !isRuntimeAccountModel(draft.modelId)
+      !isVendorAccountModel(draft.modelId)
     ) {
       return orgKeysDisallowedRow(savedModelRow(draft.modelId));
     }
@@ -628,6 +634,15 @@ export function BehaviorTab({
             disabled={readOnly || progressiveTriValue === "off"}
             discoveryOff={progressiveTriValue === "off"}
             onChange={(value) => update({ runUnloadedToolCalls: value })}
+          />
+        )}
+
+        {/* Harness runs drop this rule and let the real CLI apply its own. */}
+        {selectedHarness ? null : (
+          <ToolResultStructuredContentField
+            policy={draft.modelVisibleMcpToolResults}
+            disabled={readOnly}
+            onChange={(next) => update({ modelVisibleMcpToolResults: next })}
           />
         )}
 

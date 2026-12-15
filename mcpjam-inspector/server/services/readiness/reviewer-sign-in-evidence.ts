@@ -91,6 +91,11 @@ export class SignInEvidence {
     if (password && !this.progressed) this.passwordOn = this.lastUrl ?? "";
   }
 
+  /** Submission evidence cannot establish a credential rejection before the password reached the browser. */
+  get passwordDelivered() {
+    return this.passwordOn !== undefined || this.movedOn;
+  }
+
   /** Whether the page moved on after the password: progress, not a sign-in. */
   get progressed() {
     return this.movedOn;

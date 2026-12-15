@@ -13,10 +13,12 @@ export function HostWorkspace({
   children,
   appPanel,
   appOpen = false,
+  forceAppTakeover = false,
 }: {
   children: ReactNode;
   appPanel?: ReactNode;
   appOpen?: boolean;
+  forceAppTakeover?: boolean;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(768);
@@ -29,7 +31,7 @@ export function HostWorkspace({
     observer.observe(element);
     return () => observer.disconnect();
   }, [Boolean(appPanel)]);
-  const takeover = width < 768;
+  const takeover = forceAppTakeover || width < 768;
   return (
     <div
       ref={root}

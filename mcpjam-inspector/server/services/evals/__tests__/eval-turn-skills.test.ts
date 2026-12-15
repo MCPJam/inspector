@@ -8,6 +8,8 @@
  * without skills stayed green. Only the engine and the local run's preparation
  * are mocked; the runner, `prepareChatV2` and the trace persist are real.
  */
+import { runningEvalRow, mockEvalCheckpoints, mockLocalEvalInstallation } from "../../../test/support/native-eval-turn.js";
+import type { RunAssistantTurnOptions } from "../../../utils/assistant-turn.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelSelection } from "@mcpjam/sdk";
 
@@ -33,7 +35,11 @@ vi.mock("../../../utils/assistant-turn.js", () => ({
 
 import type { TurnSkills } from "../../environments/turn-skills";
 import { runEvalSuiteWithAiSdk } from "../../evals-runner";
-import { preparedRunSkills } from "../../../test/support/skill-delivery";
+import {
+  preparedRunSkills,
+  SERVER_SKILL_FILE,
+  serverPinWithFile,
+} from "../../../test/support/skill-delivery";
 
 const MODEL = "anthropic/claude-sonnet-4.5";
 const ORG_ANTHROPIC: ModelSelection = {
@@ -54,6 +60,9 @@ function manager() {
     listServers: vi.fn(() => ["srv-1"]),
     getAllToolsMetadata: vi.fn(() => ({})),
     hasServer: vi.fn(() => true),
+    getInitializationInfo: vi.fn(() => undefined),
+    setPerRequestLogLevel: vi.fn(),
+    onLogMessage: vi.fn(),
     getSkillsSupport: vi.fn(() => ({ active: false })),
     executeTool: vi.fn(),
   };
@@ -63,7 +72,7 @@ function manager() {
 function recordingClient() {
   const turns: Record<string, unknown>[] = [];
   const client = {
-    query: vi.fn(async () => ({ status: "running" })),
+    query: vi.fn(runningEvalRow),
     mutation: vi.fn(async () => ({ iterationId: "iter-1" })),
     action: vi.fn(
       async (name: string, args?: { turn?: Record<string, unknown> }) => {
@@ -79,7 +88,11 @@ function recordingClient() {
   return { client, turns };
 }
 
+let checkpoint: ReturnType<typeof mockEvalCheckpoints>;
+
 beforeEach(() => {
+  checkpoint = mockEvalCheckpoints();
+  mockLocalEvalInstallation("machine-1");
   vi.stubEnv("CONVEX_HTTP_URL", "https://example.convex.site");
   localVenue.prepare.mockReset();
   localVenue.prepare.mockResolvedValue({
@@ -87,12 +100,14 @@ beforeEach(() => {
       machineId: "machine-1",
       runtimeId: "runtime-1",
       targetId: "target-1",
+      workspaceGrantId: "grant-1",
       localSessionId: "local-run-1",
     },
     cleanup: vi.fn(async () => {}),
   });
   assistantTurn.mockReset();
-  assistantTurn.mockImplementation(async (opts: { messages: unknown[] }) => ({
+  assistantTurn.mockImplementation(async (opts: RunAssistantTurnOptions) => ({
+    ...checkpoint(opts),
     messages: [...opts.messages, { role: "assistant", content: "Done." }],
     turnTrace: { spans: [] },
     usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
@@ -100,6 +115,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
 
@@ -205,6 +221,31 @@ describe("an eval run with frozen skills", () => {
         (row) => row.name,
       ),
     ).toEqual(["release-notes", "summarize", "search"]);
+  });
+
+  it("loads an existing MCP server capture and reads its frozen file", async () => {
+    const pin = await serverPinWithFile();
+    const frozen = await preparedRunSkills([pin]);
+    const turns = await runEval({}, frozen);
+    const { tools }: RunAssistantTurnOptions = assistantTurn.mock.calls[0]![0];
+    const options = { toolCallId: "probe", messages: [], context: {} };
+    const name = "docs/search";
+    const loaded = await tools.loadSkill?.execute?.({ name }, options);
+    expect(loaded).toContain("captured v2");
+    expect(loaded).toContain(pin.content);
+    expect(
+      await tools.readSkillFile?.execute?.(
+        { name, path: SERVER_SKILL_FILE.path },
+        options,
+      ),
+    ).toContain(SERVER_SKILL_FILE.content);
+    expect(turns[0]?.skillsAtTurn).toEqual([
+      expect.objectContaining({
+        contentHash: pin.contentHash,
+        aggregateHash: pin.aggregateHash,
+        serverSkillVersionId: pin.serverSkillVersionId,
+      }),
+    ]);
   });
 });
 

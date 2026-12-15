@@ -26,6 +26,8 @@
 
 export const ANALYTICS_EVENTS = {
   // One outcome per logical plugin App launch (closed vocabulary, no content).
+  app_admission_recovery: { source: "client" },
+  app_admission_failed: { source: "client" },
   extension_launch_completed: { source: "client" },
   // One outcome per form response, Settings save or App message
   // (closed vocabulary, no content; shared/extension-operation-event.ts).
@@ -75,6 +77,15 @@ export const ANALYTICS_EVENTS = {
   // --- Public API agent surface (server-authoritative; no client twin) ---
   api_agent_turn_completed: { source: "server" },
   /**
+   * One Platform API request answered, hosted only
+   * (`server/utils/v1-usage-event.ts`). Route pattern, status, error code,
+   * latency, auth method and the client's declared surface and name. Never
+   * paths, bodies, query strings, error messages or raw user agents. A request
+   * with no identity (a refused credential, a public route) sends nothing, so
+   * failure rates cover authenticated callers; auth failures stay in Axiom.
+   */
+  api_v1_request_completed: { source: "server" },
+  /**
    * One agent Playground turn finished (`POST /v1/chat-sessions/messages`).
    * Outcome/count/duration only — the messages and tool payloads on that
    * route are customer conversation content and never ride an event.
@@ -103,6 +114,9 @@ export const ANALYTICS_EVENTS = {
    * The SERVER URL IS NEVER SENT — it names somebody's private endpoint, and
    * no launch question needs it.
    */
+  directory_publishing_pack_generated_server: { source: "server" },
+  directory_publishing_pack_rehearsed_server: { source: "server" },
+  directory_publishing_pack_exported_server: { source: "server" },
   directory_readiness_run_started_server: { source: "server" },
   /**
    * A hosted readiness run reached a terminal state. Fired from the detached
@@ -175,6 +189,13 @@ export const ANALYTICS_EVENTS = {
   // `organization` group.
   billing_plans_viewed: { source: "client" },
   billing_flow_started: { source: "client" },
+  // The `/upgrade` page: plan, interval, org_state and `source`, categorical.
+  upgrade_page_viewed: { source: "client" },
+  upgrade_interval_changed: { source: "client" },
+  upgrade_payment_submitted: { source: "client" },
+  upgrade_payment_failed: { source: "client" },
+  upgrade_completed: { source: "client" },
+  upgrade_page_left: { source: "client" },
   // A handoff means Checkout or the Stripe portal opened; it does not mean
   // Stripe collected payment. Trusted payment outcomes come from the backend.
   billing_handoff_succeeded: { source: "client" },
@@ -495,7 +516,6 @@ export const ANALYTICS_EVENTS = {
   plan_limit_interval_selected: { source: "client" },
   plan_limit_upgrade_clicked: { source: "client" },
   plan_limit_upgrade_failed: { source: "client" },
-  plan_limit_upgrade_resolved: { source: "client" },
   plan_limit_upgrade_returned: { source: "client" },
   plan_limit_dialog_dismissed: { source: "client" },
   plan_limit_enterprise_cta_clicked: { source: "client" },
@@ -506,6 +526,13 @@ export const ANALYTICS_EVENTS = {
   // sign-in vs create-account conversion across control and treatment.
   plan_limit_create_account_clicked: { source: "client" },
   plan_limit_see_plans_clicked: { source: "client" },
+  // 7-day Free history window placements (BA-88): organization-scoped via the
+  // `plan_limit_` prefix. Categorical props only (`surface`, `variant`,
+  // `context`) so PostHog can compare impression -> click -> upgrade conversion
+  // per placement and retire low-performing surfaces.
+  plan_limit_history_notice_shown: { source: "client" },
+  plan_limit_history_upgrade_clicked: { source: "client" },
+  plan_limit_history_expired_link_shown: { source: "client" },
   // --- Plan confirmation step on the organization plans page ---
   // The modal that stands between an Upgrade/Change plan card and Stripe.
   // `shown` vs `submitted` measures how many confirmations are abandoned, and
@@ -539,11 +566,27 @@ export const ANALYTICS_EVENTS = {
   reconnect_server_clicked: { source: "client" },
   refresh_tools_clicked: { source: "client" },
   remove_server_clicked: { source: "client" },
+  // A hosted guest back on a new calendar day (`client/src/lib/returning-guest.ts`).
+  // visit_number, days_since_last_visit. The prompt events add prompt
+  // ("dialog"), copy_variant and page; sign-up clicks reuse
+  // `sign_up_button_clicked` with location "returning_guest_dialog".
+  returning_guest_detected: { source: "client" },
+  returning_guest_prompt_dismissed: { source: "client" },
+  returning_guest_prompt_shown: { source: "client" },
   run_all_cases_button_clicked: { source: "client" },
   run_selected_case_button_clicked: { source: "client" },
   save_api_key: { source: "client" },
   save_tool_button_clicked: { source: "client" },
   saved_request_item_loaded: { source: "client" },
+  // One impression per visible Auto OAuth dialog. Both events carry
+  // location (auto_oauth_authorization_dialog) and prompt_id (hashed by the
+  // relay). The event properties exclude server names, URLs, and credentials.
+  server_auto_oauth_prompt_shown: { source: "client" },
+  // At most one resolution per impression. decision is continue, not_now,
+  // dismiss (Escape), or superseded (Inspector canceled the attempt).
+  // Join on prompt_id and count impressions without a resolution within
+  // 30 minutes as unanswered. Report dismiss and superseded separately.
+  server_auto_oauth_prompt_resolved: { source: "client" },
   server_card_clicked: { source: "client" },
   // How a connect, reconnect or OAuth completion ended — one per attempt, from
   // `lib/connect-outcome-telemetry.ts`. Props: outcome (success | failure |
@@ -633,11 +676,13 @@ export const ANALYTICS_EVENTS = {
   ui_tool_native_registration_failed: { source: "client" },
   ui_tool_native_call_completed: { source: "client" },
 
-  // --- Header: "Onboard your agent to MCPJam" popover ---
-  // Props: location ("header"). `onboard_agent_command_copied` adds command
-  // (install | login) and copied (false when the clipboard refused);
-  // `onboard_agent_link_clicked` adds link (reference).
+  // --- Header: "Connect your agent" popover ---
+  // Props: location ("header"). `onboard_agent_setup_copied` adds agent and
+  // copied; `onboard_agent_link_clicked` adds link (setup_guide).
   onboard_agent_opened: { source: "client" },
+  onboard_agent_setup_copied: { source: "client" },
+  // Deprecated compatibility alias for the saved activation funnel. It mirrors
+  // setup-copy outcomes; legacy install/login labels no longer map to the picker.
   onboard_agent_command_copied: { source: "client" },
   onboard_agent_link_clicked: { source: "client" },
 

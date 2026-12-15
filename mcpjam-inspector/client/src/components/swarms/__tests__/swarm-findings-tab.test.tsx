@@ -7,6 +7,7 @@ import {
   WIRE_PERSONA,
 } from "./swarm-findings-wire-fixtures";
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import { getFunctionName, type FunctionReference } from "convex/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
@@ -14,7 +15,7 @@ import type {
   SwarmOverviewRun,
   SwarmWaveSignals,
 } from "@/lib/swarm-api";
-import { groupRunsIntoSwarmWaves } from "../swarm-overview-panel";
+import { swarmRunViewOf, waveOf } from "./swarm-run-fixtures";
 import {
   isLaunchFailuresUnavailable,
   SwarmFindingsTab,
@@ -65,7 +66,7 @@ const landedRun = run({
   goalScoreSummary: { gradedCount: 4, passedCount: 4, avgScore: 1 },
 });
 
-const overview: SwarmOverview = {
+const overview: Omit<SwarmOverview, "swarmRuns"> = {
   runs: [failingRun, landedRun],
   runsConsidered: 2,
   goalCompletion: {
@@ -119,17 +120,36 @@ vi.mock("@/lib/error-reporting", async (importOriginal) => ({
   reportCaught: vi.fn(),
 }));
 
+const summaryVisibility = vi.hoisted(() => ({ enabled: false }));
+vi.mock(
+  "@/components/shared/actionable-insights/run-report-findings-visibility",
+  async (importOriginal) => {
+    const actual = await importOriginal<{ SHOW_RUN_REPORT_FINDINGS: boolean }>();
+    return {
+      get SHOW_RUN_REPORT_FINDINGS() {
+        return summaryVisibility.enabled || actual.SHOW_RUN_REPORT_FINDINGS;
+      },
+    };
+  },
+);
+
 vi.mock("@/hooks/useUsageInsights", () => ({
   useGoalOutcomeDrilldown: (...args: unknown[]) =>
     mockUseGoalOutcomeDrilldown(...args),
 }));
 
 vi.mock("convex/react", () => ({
-  useQuery: (name: string, args: unknown) => {
+  useQuery: (query: string | FunctionReference<"query">, args: unknown) => {
     if (args === "skip") return undefined;
+    const name = typeof query === "string" ? query : getFunctionName(query);
     switch (name) {
       case "journeyRuns:getSwarmOverview":
-        return overview;
+        return { ...overview, swarmRuns: [] };
+      case "swarmRuns:getSwarmRun":
+        return swarmRunViewOf(
+          overview.runs,
+          (args as { swarmRunId: string }).swarmRunId,
+        );
       case "swarmWaveInsights:getWaveSignals":
         return waveSignals;
       case "journeyRuns:listRunLaunchFailures":
@@ -200,7 +220,7 @@ function renderDetail() {
 }
 
 function wave() {
-  return groupRunsIntoSwarmWaves(overview.runs)[0]!;
+  return waveOf(overview.runs);
 }
 
 beforeEach(() => {
@@ -208,6 +228,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  summaryVisibility.enabled = false;
   vi.clearAllMocks();
   mockUseGoalOutcomeDrilldown.mockReturnValue({
     drilldown: undefined,
@@ -270,7 +291,7 @@ describe("SwarmFindingsTab", () => {
 
     // Personas sort by name, so "Ada" lands ahead of both — the old
     // index-keyed selection would have jumped to Jonah's neighbor.
-    const withAda = groupRunsIntoSwarmWaves([
+    const withAda = waveOf([
       ...overview.runs,
       run({
         runId: "run-3",
@@ -278,7 +299,7 @@ describe("SwarmFindingsTab", () => {
         journeyName: "Invite a teammate",
         personaName: "Ada First",
       }),
-    ])[0]!;
+    ]);
     rerender(
       <SwarmFindingsTab
         wave={withAda}
@@ -461,7 +482,7 @@ describe("SwarmFindingsTab", () => {
     });
     render(
       <SwarmFindingsTab
-        wave={groupRunsIntoSwarmWaves([oneSession])[0]!}
+        wave={waveOf([oneSession])}
         waveSignals={waveSignals}
         personas={personas}
         onOpenSession={onOpenSession}
@@ -488,7 +509,7 @@ describe("SwarmFindingsTab", () => {
     });
     render(
       <SwarmFindingsTab
-        wave={groupRunsIntoSwarmWaves([noSessions])[0]!}
+        wave={waveOf([noSessions])}
         waveSignals={waveSignals}
         personas={personas}
         onOpenSession={vi.fn()}
@@ -505,6 +526,7 @@ describe("SwarmFindingsTab", () => {
   });
 
   it("tells a finished legacy wave that it finished", () => {
+    summaryVisibility.enabled = true;
     // No signals means no `terminal` flag, so the runs themselves have to say
     // it. Passing "unknown" here hid that the run was over.
     const { swarmRunGroupId: _drop, ...legacy } = run({
@@ -513,7 +535,7 @@ describe("SwarmFindingsTab", () => {
     });
     render(
       <SwarmFindingsTab
-        wave={groupRunsIntoSwarmWaves([legacy as SwarmOverviewRun])[0]!}
+        wave={waveOf([legacy as SwarmOverviewRun])}
         waveSignals={null}
         personas={personas}
       />,
@@ -530,16 +552,17 @@ describe("SwarmFindingsTab", () => {
     });
     render(
       <SwarmFindingsTab
-        wave={groupRunsIntoSwarmWaves(legacyRuns)[0]!}
+        wave={waveOf(legacyRuns)}
         waveSignals={null}
         personas={personas}
       />,
     );
     expect(screen.getByTestId("swarm-findings-tab")).toBeInTheDocument();
-    expect(screen.getByTestId("findings-summary-card")).toBeInTheDocument();
+    expect(screen.queryByTestId("findings-summary-card")).not.toBeInTheDocument();
   });
 
   it("renders the finding summary above the persona picker", () => {
+    summaryVisibility.enabled = true;
     render(
       <SwarmFindingsTab
         wave={wave()}
@@ -583,6 +606,7 @@ describe("SwarmFindingsTab", () => {
   });
 
   it("promotes Lane A's narration to the headline", () => {
+    summaryVisibility.enabled = true;
     render(
       <SwarmFindingsTab
         wave={wave()}
@@ -602,6 +626,7 @@ describe("SwarmFindingsTab", () => {
   });
 
   it("ellipsizes a narration the backend cut inside its first sentence", () => {
+    summaryVisibility.enabled = true;
     render(
       <SwarmFindingsTab
         wave={wave()}
@@ -618,6 +643,7 @@ describe("SwarmFindingsTab", () => {
   });
 
   it("keeps the template headline when the narration is empty or absent", () => {
+    summaryVisibility.enabled = true;
     render(
       <SwarmFindingsTab
         wave={wave()}
@@ -632,6 +658,7 @@ describe("SwarmFindingsTab", () => {
   });
 
   it("refuses a narration of a wave that never launched", () => {
+    summaryVisibility.enabled = true;
     // Lane A would be describing sessions that never existed. The template's
     // own answer is the only honest one here, so it wins.
     const deadRuns = [
@@ -642,7 +669,7 @@ describe("SwarmFindingsTab", () => {
     ];
     render(
       <SwarmFindingsTab
-        wave={groupRunsIntoSwarmWaves(deadRuns)[0]!}
+        wave={waveOf(deadRuns)}
         waveSignals={{ ...waveSignals, candidates: [] }}
         personas={personas}
         generatedSummary="The server handled every request cleanly."
@@ -665,13 +692,65 @@ describe("SwarmFindingsTab", () => {
    * about the server under test for three days.
    */
   describe("why sessions didn't run", () => {
-    const deadWave = () =>
-      groupRunsIntoSwarmWaves([
+    const deadWave = (sessionCount = 3) =>
+      waveOf([
         run({
-          report: neverStartedReport(3),
-          summary: { total: 3, succeeded: 0, failed: 3, rateLimited: 0 },
+          report: neverStartedReport(sessionCount),
+          summary: {
+            total: sessionCount,
+            succeeded: 0,
+            failed: sessionCount,
+            rateLimited: 0,
+          },
         }),
-      ])[0]!;
+      ]);
+
+    it.each([
+      {
+        errorCode: "persona_approval_unavailable",
+        errorMessage:
+          "This client requires tool approval, but persona approvals are unavailable. Ask your administrator to enable persona approvals for Swarms.",
+        guidance:
+          "Swarms can't answer this client's tool approval prompts for your account yet. Turn off Require tool approval for this client, then run the swarm again.",
+      },
+      {
+        errorCode: "sandbox_at_capacity",
+        errorMessage: "The sandbox pool is full.",
+        guidance: "MCPJam cloud is at capacity right now",
+      },
+      {
+        errorCode: "sandbox_error",
+        errorMessage: "The gateway is temporarily unavailable.",
+        guidance: "The cloud sandbox for this session hit an error while starting",
+      },
+    ])("shows specific launch guidance for $errorCode", ({
+      errorCode,
+      errorMessage,
+      guidance,
+    }) => {
+      launchFailuresState.value = [
+        {
+          runId: "run-1",
+          sessionsNotRun: 1,
+          sessionsTotal: 1,
+          reasons: [{ errorCode, errorMessage, count: 1 }],
+        },
+      ];
+      render(
+        <SwarmFindingsTab
+          wave={deadWave(1)}
+          waveSignals={{ ...waveSignals, candidates: [] }}
+          personas={personas}
+        />,
+      );
+
+      const reason = screen.getByTestId("findings-launch-reason");
+      expect(reason).toHaveTextContent(guidance);
+      expect(reason).not.toHaveTextContent("Try running the session again.");
+      if (errorMessage !== guidance) {
+        expect(reason).not.toHaveTextContent(errorMessage);
+      }
+    });
 
     it("names the refusal the attempts recorded", () => {
       launchFailuresState.value = [
@@ -702,11 +781,12 @@ describe("SwarmFindingsTab", () => {
         expect(args).toEqual({ journeyRunIds: ["run-1"] });
       const reason = screen.getByTestId("findings-launch-reason");
       expect(reason).toHaveTextContent("Why sessions didn't run");
-      expect(reason).toHaveTextContent(/invalid identity/i);
-      // The count stays where it was.
-      expect(screen.getByTestId("findings-headline").textContent).toContain(
-        "3 of 3 sessions failed to launch.",
-      );
+      expect(reason).toHaveTextContent("Try running the session again.");
+      expect(reason).not.toHaveTextContent("invalid identity");
+      expect(screen.getByText(/3 of 3 sessions failed to launch/)).toBeVisible();
+      expect(
+        screen.queryByTestId("findings-summary-card"),
+      ).not.toBeInTheDocument();
     });
 
     // What `useQuery` throws for a function the deployment does not serve:
@@ -730,22 +810,22 @@ describe("SwarmFindingsTab", () => {
         sessionsTotal: 3,
         reasons: [
           {
-            errorCode: "session_failed",
-            errorMessage: `Persona turn failed for ${runId}: 400 invalid identity`,
+            errorCode: "prerequisites_unavailable",
+            errorMessage: `Setup stopped the targets for ${runId}.`,
             count: 3,
           },
         ],
       },
     ];
     const deadWaveOf = (runId: string) =>
-      groupRunsIntoSwarmWaves([
+      waveOf([
         run({
           runId,
           journeyRefId: `journey-${runId}`,
           report: neverStartedReport(3),
           summary: { total: 3, succeeded: 0, failed: 3, rateLimited: 0 },
         }),
-      ])[0]!;
+      ]);
     const renderTab = (w: ReturnType<typeof deadWaveOf>) => (
       <SwarmFindingsTab
         wave={w}
@@ -754,15 +834,13 @@ describe("SwarmFindingsTab", () => {
       />
     );
 
-    it("leaves the summary intact, and files nothing, on a backend without the query", () => {
+    it("keeps the launch status and files nothing on a backend without the query", () => {
       launchFailuresState.value = () => {
         throw NOT_DEPLOYED;
       };
       render(renderTab(deadWave()));
 
-      expect(screen.getByTestId("findings-headline").textContent).toContain(
-        "3 of 3 sessions failed to launch.",
-      );
+      expect(screen.getByText(/3 of 3 sessions failed to launch/)).toBeVisible();
       expect(
         screen.queryByTestId("findings-launch-reason"),
       ).not.toBeInTheDocument();
@@ -890,7 +968,7 @@ describe("SwarmFindingsTab", () => {
 
       expect(launchFailuresState.calls.length).toBeGreaterThan(0);
       expect(screen.getByTestId("findings-launch-reason")).toHaveTextContent(
-        /invalid identity/i,
+        "Setup stopped the targets for run-1.",
       );
     });
 
@@ -951,7 +1029,7 @@ describe("SwarmRunDetail findings wiring", () => {
 describe("SwarmFindingsTab on shared findings", () => {
   // PLB-29: the tab ends at the persona cards. The actionable-findings list
   // ("Fix in your MCP server" and the rest) must not render below them.
-  it("renders backend findings without the actionable-findings list", () => {
+  it("keeps persona and goal details with the summary and actionable list hidden", () => {
     render(
       <SwarmFindingsTab
         wave={wave()}
@@ -964,12 +1042,16 @@ describe("SwarmFindingsTab on shared findings", () => {
     expect(
       screen.getByRole("tab", { name: new RegExp(WIRE_PERSONA.name) }),
     ).toBeInTheDocument();
+    expect(screen.getByText("Choose a persona")).toBeVisible();
+    expect(screen.getByText(WIRE_GOAL.title)).toBeVisible();
+    expect(screen.queryByTestId("findings-summary-card")).not.toBeInTheDocument();
     expect(
       screen.queryByTestId("actionable-findings-mount"),
     ).not.toBeInTheDocument();
   });
 
   it("names the cause and shows its fix on its own line", () => {
+    summaryVisibility.enabled = true;
     render(
       <SwarmFindingsTab
         wave={wave()}
@@ -993,6 +1075,7 @@ describe("SwarmFindingsTab on shared findings", () => {
   });
 
   it("names the goal, stage and persona when there is no fix to promote", () => {
+    summaryVisibility.enabled = true;
     const wire = brokenWire();
     wire.findings = wire.findings.map((row) => ({ ...row, fixPhrase: null }));
     render(
@@ -1087,7 +1170,7 @@ describe("SwarmFindingsTab on shared findings", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("still states a wire summary when the wire names no persona", () => {
+  it("keeps the no-launch status without a summary card when the wire names no persona", () => {
     const wire = brokenWire();
     wire.personas = [];
     wire.findings = [];
@@ -1101,8 +1184,7 @@ describe("SwarmFindingsTab on shared findings", () => {
       />,
     );
     expect(screen.queryByTestId("findings-empty")).not.toBeInTheDocument();
-    expect(screen.getByTestId("findings-headline").textContent).toBe(
-      "No sessions launched.",
-    );
+    expect(screen.getByText("No sessions launched.")).toBeVisible();
+    expect(screen.queryByTestId("findings-summary-card")).not.toBeInTheDocument();
   });
 });

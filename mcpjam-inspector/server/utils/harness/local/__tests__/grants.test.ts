@@ -410,6 +410,38 @@ describe("harness consent", () => {
     expect(await revokeLocalHarnessGrants()).toBe(2);
   });
 
+  it("restricts single-grant revocation to the matching user and grant", async () => {
+    const ownBinding = binding();
+    const otherBinding = binding({ userId: "user_2" });
+    const [first, second, other] = await Promise.all([
+      grantLocalHarnessConsent(ownBinding),
+      grantLocalHarnessConsent(ownBinding),
+      grantLocalHarnessConsent(otherBinding),
+    ]);
+
+    await expect(
+      revokeLocalHarnessGrants({
+        userId: ownBinding.userId,
+        grantId: other.grantId,
+      }),
+    ).resolves.toBe(0);
+    await expect(
+      revokeLocalHarnessGrants({
+        userId: ownBinding.userId,
+        grantId: first.grantId,
+      }),
+    ).resolves.toBe(1);
+    await expect(verifyLocalHarnessGrant(first.token, ownBinding)).resolves.toMatchObject({
+      ok: false,
+    });
+    await expect(verifyLocalHarnessGrant(second.token, ownBinding)).resolves.toMatchObject({
+      ok: true,
+    });
+    await expect(verifyLocalHarnessGrant(other.token, otherBinding)).resolves.toMatchObject({
+      ok: true,
+    });
+  });
+
   it("prunes expired grants", async () => {
     const now = Date.now();
     await grantLocalHarnessConsent(binding(), { ttlMs: 1_000, now });

@@ -21,13 +21,14 @@
  * slot in keep today's one-axis compose.
  */
 import type {
+  EvalServerSkillSelection,
   ProjectEnvironmentSecretSelection,
   ProjectEnvironmentServerSkillSelection,
   ProjectEnvironmentSkillScope,
   ProjectEnvironmentSkillSelection,
   ProjectEnvironmentView,
 } from "@/hooks/useProjectEnvironments";
-import { sameServerSkillSelection } from "@/components/environment-composer/server-skill-selection";
+import { sameEvalServerSkillSelection, sameServerSkillSelection } from "@/components/environment-composer/server-skill-selection";
 import { isNamedEnvironment } from "@/lib/environment-label";
 import {
   harnessChoiceRefusalReason,
@@ -144,6 +145,7 @@ export type EnvironmentStack = {
    * (`stack-skills.ts`).
    */
   serverSkillSelection?: ProjectEnvironmentServerSkillSelection | null;
+  evalServerSkillSelection?: EvalServerSkillSelection | null;
   skillScope?: ProjectEnvironmentSkillScope | null;
   computerEnvironmentId: string | null;
   /**
@@ -393,6 +395,7 @@ export function stackFromEnvironment(
     serverAttachmentId: env.serverAttachmentId ?? null,
     skillSelection: env.skillSelection ?? null,
     serverSkillSelection: env.serverSkillSelection ?? null,
+    evalServerSkillSelection: env.evalServerSkillSelection ?? null,
     skillScope: env.skillScope ?? null,
     computerEnvironmentId: env.computerEnvironmentId ?? null,
     modelSelection: {
@@ -437,6 +440,7 @@ function enabledSlotsEqual(
           a.serverSkillSelection,
           b.serverSkillSelection,
         ) &&
+        sameEvalServerSkillSelection(a.evalServerSkillSelection, b.evalServerSkillSelection) &&
         (a.skillScope ?? null) === (b.skillScope ?? null)))
   );
 }
@@ -632,6 +636,7 @@ export function composerStateFromEnvironments(
         (env) => env.serverSkillSelection ?? null,
         sameServerSkillSelection,
       ),
+      evalServerSkillSelection: sharedSlot((env) => env.evalServerSkillSelection ?? null, sameEvalServerSkillSelection),
       skillScope: sharedSlot(
         (env) => env.skillScope ?? null,
         (a, b) => a === b,
@@ -645,6 +650,7 @@ export function composerStateFromEnvironments(
     customized: !allNamed,
   };
 }
+
 
 /** Compose path: customized with clients, or clients-only with no selection. */
 export function isComposeMode(state: EnvironmentComposerState): boolean {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MockLanguageModelV4, convertArrayToReadableStream } from "ai/test";
 import {
   createToolNameAliases,
@@ -161,6 +161,29 @@ describe("withProviderSafeToolNames", () => {
     expect(names).toEqual(["cart.add", "cart.add"]);
   });
 
+  it("records only advertised aliases even when the model calls nothing", async () => {
+    const onRenames = vi.fn();
+    const long = "x".repeat(70);
+    const inner = new MockLanguageModelV4({
+      doGenerate: async () => ({
+        content: [{ type: "text", text: "done" }],
+        finishReason: { unified: "stop", raw: undefined },
+        usage,
+        warnings: [],
+      }),
+    });
+    const shown = ["cart.add", "cart/add", long, "app_c8237b33"];
+    await withProviderSafeToolNames(inner, () => shown, onRenames).doGenerate({
+      prompt: [],
+      tools: [...shown, "cart_add", "hidden.tool"].map(fn),
+    });
+    expect(onRenames).toHaveBeenCalledExactlyOnceWith([
+      { originalName: "cart.add", modelName: "cart_add_2", reasons: ["dots", "collision"] },
+      { originalName: "cart/add", modelName: "cart_add_3", reasons: ["slashes", "collision"] },
+      { originalName: long, modelName: long.slice(0, 64), reasons: ["length"] },
+    ]);
+  });
+
   it("passes a call whose names are all safe through untouched", async () => {
     let sent: CallOptions | undefined;
     const inner = new MockLanguageModelV4({
@@ -186,7 +209,9 @@ describe("withProviderSafeToolNames", () => {
       tools: [fn("x"), fn("x_2")],
     };
 
-    const result = await withProviderSafeToolNames(inner).doGenerate(params);
+    const onRenames = vi.fn();
+    const result = await withProviderSafeToolNames(inner, undefined, onRenames).doGenerate(params);
+    expect(onRenames).not.toHaveBeenCalled();
 
     expect(sent).toBe(params);
     expect(result.content).toEqual([

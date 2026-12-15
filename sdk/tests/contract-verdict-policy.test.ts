@@ -334,6 +334,7 @@ describe("verdict policy — closed vocabularies", () => {
       "timed_out",
       "setup_failed",
       "skipped",
+      "left_recording",
     ]);
     // Only ONE word appears in both vocabularies, and it means different
     // things on each side: a lifecycle `failed` trial broke mechanically and

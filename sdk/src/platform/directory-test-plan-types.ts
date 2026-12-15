@@ -20,13 +20,10 @@ import type {
 } from "../directory-readiness/observations.js";
 import type { PlatformReadinessRun } from "./types.js";
 
-/** The server's stored tool list a plan was drafted from or checked against. */
-export interface PlatformDirectoryTestPlanCatalog {
-  /** The revision of the saved server's tool catalog. */
-  revisionNumber: number;
-  /** Epoch ms of the capture. */
-  capturedAt: number;
-}
+/** The tool catalog used to draft or validate the plan, identified by its capture. */
+export type PlatformDirectoryTestPlanCatalog =
+  | { source?: "server-revision"; revisionNumber: number; capturedAt: number }
+  | { source: "live-connection"; sha256: string; capturedAt: number };
 
 /** A saved revision of a plan, without the plan. */
 export interface PlatformDirectoryTestPlanRevision {
