@@ -250,12 +250,16 @@ describe("submit_climb_round", () => {
   it.each(["tools", "skills", "both"] as const)("expands %s from the saved parent only", async (removeAll) => {
     const tool = { kind: "tool", name: "lookup" };
     const skill = { kind: "skill", name: "skill://lookup/SKILL.md" };
+    const best = { ...SETTLED_BASELINE, kind: "change", runId: "best", number: 1, mockVersion: 2 };
+    const selection = { bestRunId: best.runId, bestRound: best.number };
     const { client, requests, bodyOf } = clientWith({
       ...serversRoutes,
-      [launch]: { runId: "run-7", number: 1 },
+      ...baseRoutes(selection, [SETTLED_BASELINE, best]),
+      [launch]: { runId: "run-7", number: 2 },
       [`GET ${BASE}/mock-servers/mock-1`]: () => {
         const query = new URLSearchParams(requests.at(-1)?.key.split("?")[1]);
         if (!query.has("family")) return MOCK_READ;
+        expect(query.get("version")).toBe("2");
         const family = query.get("family");
         return {
           view: "list", family, id: "mock-1", version: Number(query.get("version")), listing: "saved",
@@ -516,7 +520,7 @@ describe("submit_climb_round", () => {
     const { client, requests } = clientWith({
       ...baseRoutes(),
       [`GET ${BASE}/climbs/climb-1`]: {
-        ...updatedHead, climb: { ...CLIMB, state: "stopped", bestRound: 2 },
+        ...updatedHead, climb: { ...CLIMB, state: "stopped", bestRound: own.number, bestRunId: own.runId },
         rounds: [SETTLED_BASELINE, other, own],
       },
     });
@@ -579,22 +583,29 @@ describe("submit_climb_round", () => {
     expect(requests.some(r => r.key.startsWith("POST"))).toBe(false);
   });
 
-  it("re-expands removeAll only against the saved parent when the best round changes", async () => {
-    const saved = { ...own, removals: [{ kind: "tool", name: "lookup" }] };
+  it.each([
+    { parentRunId: "base", expectedVersion: "1" },
+    { parentRunId: "earlier", expectedVersion: "2" },
+  ])("re-expands removeAll against $parentRunId when the best round changes", async ({ parentRunId, expectedVersion }) => {
+    const earlier = { ...SETTLED_BASELINE, kind: "change", runId: "earlier", number: 1, mockVersion: 2 };
+    const saved = { ...own, mockVersion: 3, parentRunId, removals: [{ kind: "tool", name: "lookup" }] };
+    const selection = { bestRunId: saved.runId, bestRound: saved.number };
+    const versions: (string | null)[] = [];
     const { client, requests } = clientWith({
-      ...baseRoutes({ bestRunId: saved.runId }, [SETTLED_BASELINE, saved]),
+      ...baseRoutes(selection, [SETTLED_BASELINE, earlier, saved]),
       [`GET ${BASE}/mock-servers/mock-1`]: () => {
         const params = new URLSearchParams(requests.at(-1)?.key.split("?")[1]);
         if (!params.has("family")) return MOCK_READ;
-        expect(params.get("version")).toBe("1");
+        versions.push(params.get("version"));
         return {
-          view: "list", family: "tools", id: "mock-1", version: 1, listing: "saved",
+          view: "list", family: "tools", id: "mock-1", version: Number(params.get("version")), listing: "saved",
           entries: [{ kind: "real", name: "lookup" }], page: { end: true },
         };
       },
     });
     expect(await run(submitClimbRoundOperation, { ...input, removeAll: "tools" }, client))
-      .toMatchObject({ round: 2, version: 2 });
+      .toMatchObject({ round: 2, version: 3 });
+    expect(versions).toEqual([expectedVersion]);
     expect(requests.some(r => r.key.startsWith("POST"))).toBe(false);
   });
 
