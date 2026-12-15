@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Button } from "@mcpjam/design-system/button";
-import { generatePublishingDraft, type DirectoryFlow } from "@mcpjam/sdk/browser";
+import { generatePublishingDraft, publishingHttpsUrl, type DirectoryFlow } from "@mcpjam/sdk/browser";
 import { AddPluginModal } from "@/components/plugins/AddPluginModal";
 import type { DirectorySubmissionSession } from "@/hooks/use-directory-submission";
 import type { SubmissionScope } from "@/lib/apis/directory-submissions-api";
@@ -136,6 +136,12 @@ export function Application({
   const version = session.view?.pluginVersionId;
   const pack = useSubmissionPack(scope, editingPack ? undefined : version);
   const chat = flow.directory === "openai";
+  // Older drafts may predate explicit URL selection. Use the saved endpoint
+  // for the form and handoff without overwriting an existing answer.
+  const serverKey = "connection.serverUrl";
+  const useSavedUrl = !chat && !session.values[serverKey] && url && publishingHttpsUrl(url);
+  const values = useSavedUrl ? { ...session.values, [serverKey]: url } : session.values;
+  const issues = useSavedUrl ? session.issues.filter(({ key }) => key !== serverKey) : session.issues;
   const step = flow.steps[index];
   const last = index === flow.steps.length - 1;
   const review = phase === "Submit & track";
@@ -227,6 +233,7 @@ export function Application({
         <SubmissionMaterials
           flow={flow}
           session={session}
+          values={values}
           pack={pack}
           onEdit={prepareEnabled ? edit : undefined}
         />
@@ -266,10 +273,10 @@ export function Application({
                 <div key={field.key} className="space-y-2">
                   <PortalField
                     field={field}
-                    value={session.values[field.key]}
+                    value={values[field.key]}
                     serverUrl={url}
                     serverName={name}
-                    issue={session.issues.find((issue) => issue.key === field.key)}
+                    issue={issues.find((issue) => issue.key === field.key)}
                     onChange={(value) => session.setAnswer(field.key, value)}
                   />
                   {!chat && url && ["listing.name", "listing.description"].includes(field.key) && (

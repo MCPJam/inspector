@@ -454,9 +454,12 @@ describe("ReadinessRoute", () => {
     await openLastResults();
     await userEvent.click(screen.getByRole("button", { name: "Go to Submit & track" }));
     expect(await screen.findByRole("link", { name: "Open Claude portal" })).toHaveAttribute("href", CLAUDE_CONNECTOR_FLOW.submissionUrl);
-    expect(screen.getByRole("button", { name: "Download Markdown" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Copy Server URL" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Download Markdown" }));
+    expect(downloadText.mock.lastCall?.[1]).toContain("https://mcp.example.com/mcp");
     await userEvent.click(screen.getByRole("button", { name: "Back to checks" }));
     await userEvent.click(await screen.findByRole("button", { name: "Continue to Prepare" }));
+    expect(await screen.findByText("Selected")).toBeVisible();
     await userEvent.click(await screen.findByRole("button", { name: /3. Listing/ }));
     await userEvent.click(screen.getAllByRole("button", { name: "Suggest" })[0]);
     expect(await screen.findByText("Suggested wording")).toBeVisible();

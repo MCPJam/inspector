@@ -103,11 +103,13 @@ export function portalInput(field: DirectoryFlowField) {
 export function SubmissionMaterials({
   flow,
   session,
+  values,
   pack,
   onEdit,
 }: {
   flow: DirectoryFlow;
   session: DirectorySubmissionSession;
+  values: DirectorySubmissionSession["values"];
   pack: ReturnType<typeof useSubmissionPack>;
   onEdit?: (index: number) => void;
 }) {
@@ -117,7 +119,7 @@ export function SubmissionMaterials({
     index,
     rows: step.fields.filter(portalInput).flatMap((field) => {
       const managed = field.managedBy === "package";
-      const value = session.values[field.key];
+      const value = values[field.key];
       const text = managed ? packageValue(pack.plugin, field.key) : answerText(field, value);
       if (!managed && field.pairs && Array.isArray(value) && value.length) {
         const pairs = field.pairs;
