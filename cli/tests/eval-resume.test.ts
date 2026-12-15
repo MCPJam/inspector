@@ -12,6 +12,7 @@ import {
   creditRecoveryOfCliError,
   idempotencyKeyOfErrorDetails,
   pinnedTargetsOfErrorDetails,
+  resumeOutPath,
   resumeReadsStdin,
   shellQuoteArg,
   suiteIdOfErrorDetails,
@@ -126,6 +127,44 @@ test("buildResumeCommand: stopped run keeps the launch's grading flags", () => {
   assert.equal(
     command,
     `mcpjam cloud eval run --suite s1 --project p1 --iterations 3 --min-pass-rate 80 --exclude-skills --match-options '{"toolCallOrder":"exact"}' --idempotency-key resume:run_9 --resume --resume-from run_9`,
+  );
+});
+
+test("buildResumeCommand: stopped run writes its report beside the stopped run's", () => {
+  // Replaying `--out report.xml` would replace the stopped run's partial
+  // report with one covering only the rerun cases.
+  const options = {
+    suite: "s1",
+    project: "p1",
+    wait: true,
+    reporter: "junit-xml",
+    out: "reports/report.xml",
+  };
+  assert.ok(
+    buildResumeCommand(options, { sourceRunId: "run_9" }).includes(
+      "--out reports/report.resume-run_9.xml",
+    ),
+  );
+  // A refused launch wrote no report, so its replay keeps the path.
+  assert.ok(
+    buildResumeCommand(options, { idempotencyKey: "key-1" }).includes(
+      "--out reports/report.xml",
+    ),
+  );
+});
+
+test("resumeOutPath: inserts the run id before the extension, or appends it", () => {
+  assert.equal(
+    resumeOutPath("report.json", "run_9"),
+    "report.resume-run_9.json",
+  );
+  assert.equal(
+    resumeOutPath("out/report", "run_9"),
+    "out/report.resume-run_9",
+  );
+  assert.equal(
+    resumeOutPath("out.d/report.tar.gz", "run_9"),
+    "out.d/report.tar.resume-run_9.gz",
   );
 });
 

@@ -197,6 +197,35 @@ export function hasCasesToResume(run: PlatformEvalRun): boolean {
   return parseResumeSelection(run.resumeSelection)?.caseIds.length !== 0;
 }
 
+/** The suite file `eval status` cannot know, in a resume from that file. */
+export const SUITE_FILE_PLACEHOLDER = "<suite-file>";
+
+/**
+ * What `eval status` resumes a stopped run with. The backend does not carry a
+ * run's approved approximations into a resume and refuses an unapproved one,
+ * so a run whose resume reruns an approved approximation resumes from its
+ * suite file with the approvals sent again. The run record names neither the
+ * file nor the authored case ids, so the command leaves both for the user.
+ */
+export function statusResumeOptions(
+  run: PlatformEvalRun,
+  projectId: string,
+): EvalRunLaunchOptions {
+  const selection = parseResumeSelection(run.resumeSelection);
+  // Without the backend's selection, any approved case may be rerun.
+  const approved = run.importEligibility?.approvedApproximationReceipts ?? [];
+  const reruns = approved.filter(
+    (receipt) => selection?.caseIds.includes(receipt.testCaseId) ?? true,
+  );
+  if (reruns.length === 0) return { project: projectId };
+  return {
+    project: projectId,
+    file: SUITE_FILE_PLACEHOLDER,
+    allowApproximated: ["<case-id>"],
+    approvalReason: reruns[0]!.reason,
+  };
+}
+
 /** A stopped run's block, resumed with `--resume-from` on its own suite. */
 export function stoppedRunCreditBlock(
   stop: RunCreditStop,

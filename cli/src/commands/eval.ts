@@ -208,7 +208,9 @@ import {
   refusedLaunchCreditBlock,
   refusedTargetCreditBlocks,
   receiptWithoutRepeatResumes,
+  statusResumeOptions,
   stoppedRunCreditBlock,
+  SUITE_FILE_PLACEHOLDER,
   writeCreditBlocks,
 } from "../lib/eval-credit-blocks.js";
 import { fetchAllIterations, p95Of } from "../lib/eval-iterations.js";
@@ -4716,7 +4718,13 @@ export function registerEvalCommands(program: Command): void {
         // as the source); `status` carries no launch knobs, so it is the exact
         // minimum that runs the unfinished cases. With no `resume` the SDK found
         // nothing left to run (every unfinished case was deleted), and the
-        // backend would refuse the command with RESUME_NOTHING_TO_RESUME.
+        // backend would refuse the command with RESUME_NOTHING_TO_RESUME. A
+        // run whose resume reruns an approved approximation resumes from its
+        // suite file instead, the only route that sends approvals.
+        const statusResume = statusResumeOptions(
+          result.run,
+          result.project.id
+        );
         const statusBlock =
           isCreditBlock(result.creditRecovery) && result.resume
             ? stoppedRunCreditBlock(
@@ -4727,7 +4735,7 @@ export function registerEvalCommands(program: Command): void {
                     ? { incompleteCases: result.incompleteCases }
                     : {}),
                 },
-                { project: result.project.id }
+                statusResume
               )
             : undefined;
         // The wire-shaped result is useful in JSON, but human output must not
@@ -4768,6 +4776,11 @@ export function registerEvalCommands(program: Command): void {
         );
         if (statusBlock) {
           writeCreditBlocks(globalOptions.format, [statusBlock], false);
+          if (globalOptions.format === "human" && statusResume.file) {
+            process.stdout.write(
+              `The resume reruns approximated cases this run approved, and a --suite resume can't send approvals. Replace ${SUITE_FILE_PLACEHOLDER} with the suite file the run was launched from, and pass --allow-approximated once per approved case.\n`
+            );
+          }
         } else {
           writeCreditRecovery(globalOptions.format, result.creditRecovery);
         }

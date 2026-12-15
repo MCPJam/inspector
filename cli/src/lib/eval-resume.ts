@@ -1,3 +1,4 @@
+import { extname } from "node:path";
 import {
   type CreditRecovery,
   creditRecoveryOfRefusal,
@@ -357,7 +358,13 @@ export function buildResumeArgv(
   if (options.waitTimeout !== undefined)
     push("--wait-timeout", options.waitTimeout);
   if (options.reporter !== undefined) push("--reporter", options.reporter);
-  if (options.out !== undefined) push("--out", options.out);
+  if (options.out !== undefined)
+    push(
+      "--out",
+      stoppedResume
+        ? resumeOutPath(options.out, resume.sourceRunId!)
+        : options.out,
+    );
 
   const key = stoppedResume
     ? `resume:${resume.sourceRunId}`
@@ -367,6 +374,16 @@ export function buildResumeArgv(
   if (sourceRunId !== undefined) push("--resume-from", sourceRunId);
 
   return argv;
+}
+
+/**
+ * Where a stopped run's resume writes its report: beside the stopped run's
+ * `--out`, as `<name>.resume-<runId><ext>`. Replaying the same path would
+ * replace the stopped run's report with one covering only the rerun cases.
+ */
+export function resumeOutPath(out: string, runId: string): string {
+  const ext = extname(out);
+  return `${out.slice(0, out.length - ext.length)}.resume-${runId}${ext}`;
 }
 
 /** A resume argv as one line to paste into a shell. */
