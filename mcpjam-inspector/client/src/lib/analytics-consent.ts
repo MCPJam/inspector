@@ -87,9 +87,12 @@ export function setAnalyticsConsent(
     pageChoice = consent;
     console.debug("[analytics-consent] could not store the choice", error);
     // Storage that refuses writes may still allow removal. Dropping the earlier
-    // grant keeps it from deciding the next visit.
-    if (consent === "denied") forgetStoredChoice();
-    mirrorChoiceToServer(consent, false);
+    // grant keeps it from deciding the next visit. The cookie reaches every
+    // tab's requests, so a grant held by this page alone stays out of it.
+    if (consent === "denied") {
+      forgetStoredChoice();
+      mirrorChoiceToServer(consent, false);
+    }
   }
   applyToClient(client, consent);
   notify();
@@ -99,7 +102,7 @@ export function setAnalyticsConsent(
  * The server sends its own events for some actions (`captureServerEvent`) and
  * reads the choice from this cookie (server/utils/analytics-consent.ts).
  * Without a choice it is removed, and the server applies the location's
- * default as this page does. A choice the browser would not store lasts only
+ * default as this page does. A refusal the browser would not store lasts only
  * for this browser session.
  */
 function mirrorChoiceToServer(
@@ -209,8 +212,27 @@ export function prepareAnalyticsConsentStorage(token: string): void {
     } catch (error) {
       console.debug("[analytics-consent] could not remove the SDK's stored choice", error);
     }
+    forgetSdkConsentCookie(`__ph_opt_in_out_${token}`);
   }
   if (!hasAnalyticsConsent()) forgetTabWindowId();
+}
+
+// Older posthog-js builds kept the choice in a cookie, which initialization
+// moves into localStorage. It sits on this host or, with cross-subdomain
+// cookies, on a parent domain; browsers ignore a public-suffix domain.
+function forgetSdkConsentCookie(name: string): void {
+  const labels = window.location.hostname.split(".");
+  const domains = [""];
+  for (let i = 0; i < labels.length - 1; i += 1) {
+    domains.push(`; Domain=.${labels.slice(i).join(".")}`);
+  }
+  try {
+    for (const domain of domains) {
+      document.cookie = `${name}=; Path=/; Max-Age=0${domain}`;
+    }
+  } catch (error) {
+    console.debug("[analytics-consent] could not remove the SDK's consent cookie", error);
+  }
 }
 
 /**

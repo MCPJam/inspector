@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useSyncExternalStore } from "react";
 import { usePostHog } from "posthog-js/react";
 import { Button } from "@mcpjam/design-system/button";
 import {
@@ -19,10 +19,34 @@ function consentApplies(): boolean {
   return !isPostHogDisabled && isAnalyticsConsentRequired();
 }
 
+// The app renders the banner outside the page tree, so this count tells it
+// whether the page offers the "Privacy choices" footer instead of Settings.
+let mountedFooters = 0;
+const footerListeners = new Set<() => void>();
+
+function subscribeFooters(listener: () => void): () => void {
+  footerListeners.add(listener);
+  return () => footerListeners.delete(listener);
+}
+
+// A footer subscribes for as long as it is mounted; that is the count.
+function trackFooter(): () => void {
+  mountedFooters += 1;
+  for (const listener of footerListeners) listener();
+  return () => {
+    mountedFooters -= 1;
+    for (const listener of footerListeners) listener();
+  };
+}
+
 /** Asks a visitor who must opt in whether optional analytics may run. */
 export function AnalyticsConsentBanner() {
   const posthog = usePostHog();
   const consent = useAnalyticsConsent();
+  const hasFooter = useSyncExternalStore(
+    subscribeFooters,
+    () => mountedFooters > 0,
+  );
   if (!posthog || !consentApplies() || consent !== null) return null;
 
   // Both buttons share one style: declining must be as easy as allowing.
@@ -34,7 +58,9 @@ export function AnalyticsConsentBanner() {
       <p>
         Can MCPJam use analytics and session replay to see how the app is
         used? They stay off unless you allow them. You can change this later
-        in Settings, under About.{" "}
+        {hasFooter
+          ? " from Privacy choices at the bottom of the page."
+          : " in Settings, under About."}{" "}
         <a
           href={PRIVACY_POLICY_URL}
           target="_blank"
@@ -104,6 +130,8 @@ export function AnalyticsConsentSetting() {
 export function AnalyticsConsentFooter() {
   const posthog = usePostHog();
   const consent = useAnalyticsConsent();
+  // Counted before the visitor answers, while the banner still shows.
+  useSyncExternalStore(trackFooter, () => true);
   if (!posthog || isPostHogDisabled || consent === null) return null;
 
   return (

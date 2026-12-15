@@ -29,6 +29,29 @@ it("asks once, then hides and opts out on Decline", () => {
   expect(screen.queryByRole("region", { name: "Analytics consent" })).toBeNull();
 });
 
+it("points to Settings in the app", () => {
+  window.__MCPJAM_ANALYTICS_CONSENT_REQUIRED__ = true;
+  render(<AnalyticsConsentBanner />);
+  expect(
+    screen.getByText(/You can change this later in Settings, under About\./),
+  ).toBeTruthy();
+});
+
+it("points to Privacy choices on a page with the footer", () => {
+  window.__MCPJAM_ANALYTICS_CONSENT_REQUIRED__ = true;
+  render(
+    <>
+      <AnalyticsConsentBanner />
+      <AnalyticsConsentFooter />
+    </>,
+  );
+  expect(
+    screen.getByText(
+      /You can change this later from Privacy choices at the bottom of the page\./,
+    ),
+  ).toBeTruthy();
+});
+
 it("shows nothing where consent is not required", () => {
   window.__MCPJAM_ANALYTICS_CONSENT_REQUIRED__ = false;
   const { container } = render(

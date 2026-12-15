@@ -406,6 +406,36 @@ describe("analytics consent", () => {
     expect(window.localStorage.length).toBe(0);
   });
 
+  it("stores nothing at SDK boot from a legacy SDK consent cookie before the visitor answers", async () => {
+    window.__MCPJAM_ANALYTICS_CONSENT_REQUIRED__ = true;
+    const token = "phc_consent_cookie_boot_test";
+    document.cookie = `__ph_opt_in_out_${token}=1; Path=/`;
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+
+    prepareAnalyticsConsentStorage(token);
+    const posthog = await initPostHog(token, {
+      ...sdkConfig,
+      persistence: options.persistence,
+    });
+
+    expect(posthog.is_capturing()).toBe(false);
+    expect(document.cookie).not.toContain(`__ph_opt_in_out_${token}`);
+    expect(setItem).not.toHaveBeenCalled();
+  });
+
+  it("keeps a grant this page could not store off another tab's refusal on the server", () => {
+    window.__MCPJAM_ANALYTICS_CONSENT_REQUIRED__ = true;
+    setAnalyticsConsent(client(), "denied");
+    vi.spyOn(window.localStorage, "setItem").mockImplementation(() => {
+      throw new Error("quota exceeded");
+    });
+
+    setAnalyticsConsent(client(), "granted");
+
+    expect(hasAnalyticsConsent()).toBe(true);
+    expect(document.cookie).toContain("mcpjam-analytics-consent=denied");
+  });
+
   it("removes an earlier visit's tab window id while the visitor has not answered", () => {
     window.__MCPJAM_ANALYTICS_CONSENT_REQUIRED__ = true;
     const windowIdKey = `${POSTHOG_TAB_STORAGE_KEY}_window_id`;
