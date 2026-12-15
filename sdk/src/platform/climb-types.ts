@@ -118,6 +118,10 @@ export interface PlatformClimbRound {
   aimKey?: string;
   runId: string;
   againstRunId: string;
+  parentRunId?: string;
+  requestKey?: string;
+  removals?: PlatformExperimentLaunch["removals"];
+  originalCases?: PlatformClimbCaseMove[];
   status: "running" | "settled" | "failed";
   verdict?: "kept" | "reverted" | "not_decided";
   reasons: string[];
@@ -185,7 +189,21 @@ export interface PlatformClimbMock {
 }
 
 /** A climb, the baseline run's numbers for each target (by target key), and its rounds in order. */
+export interface PlatformExperimentLaunch {
+  version: 1;
+  requestKey: string;
+  baselineRunId: string;
+  parentRunId: string;
+  mockServerId: string;
+  mockVersion: number;
+  kind: "baseline" | "change";
+  aimKey?: string;
+  summary: string;
+  removals: { kind: "tool" | "skill"; name: string }[];
+}
+
 export interface PlatformClimbRead {
+  experimentLaunchVersion?: number;
   climb: PlatformClimb;
   baseline: Record<string, unknown>;
   rounds: PlatformClimbRound[];

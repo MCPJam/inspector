@@ -22,6 +22,11 @@ import type { GetClimbChangesResult } from "@mcpjam/sdk/platform";
 import { usageError } from "../lib/output.js";
 import { addProjectOption, bindOperation, parseIntegerOption, type PlatformOptions } from "../lib/platform-command.js";
 
+function removalScope(value?: string): "tools" | "skills" | "both" | undefined {
+  if (value === undefined || value === "tools" || value === "skills" || value === "both") return value;
+  throw usageError("--remove-all expects tools, skills or both.");
+}
+
 type Options = PlatformOptions & { project?: string };
 const KINDS = ["pass_rate", "goal", "tokens", "tool_calls"] as const;
 /**
@@ -30,17 +35,8 @@ const KINDS = ["pass_rate", "goal", "tokens", "tool_calls"] as const;
  * rate limit. The 30s probe default timed out where `eval run` has 120s.
  */
 const ROUND_TIMEOUT_MS = 120_000;
-/**
- * A round starts its run, then registers itself with that run, so a timeout
- * between the two leaves a run that no round has and that spends credits
- * until it ends. The command takes no --idempotency-key, so the timeout says
- * how to find that run instead.
- */
 const ROUND_TIMEOUT_ADVICE =
-  "The round may have started its run without registering the round, and that run spends credits until it ends. " +
-  "With the same --project, read the climb with `mcpjam cloud climbs get --climb <id>` and list its suite's runs with " +
-  "`mcpjam cloud eval runs --suite <suite id>`. A run that started when you submitted and that no round has is the round's: " +
-  "cancel it with `mcpjam cloud eval cancel --run <id>`, then submit the round again. If you can't tell which run it is, ask before you cancel one.";
+  "Read the climb with mcpjam cloud climbs get --climb <id>. Retry with the same --request-key and unchanged inputs, never cancel an ordinary eval by timestamp.";
 
 /** `kind` or `finding:<findingId>`, one per --target. A finding needs its ID. */
 export function parseClimbTarget(value: string) {
@@ -176,14 +172,22 @@ export function registerClimbsCommands(cloud: Command): void {
         .requiredOption("--summary <text>", "What changed in the mock (up to 500 characters)")
         .option("--aim <key>", "The target key the change should move (required for a change round)")
         .option("--mock-version <n>", "The mock's current version, checked before the run, since a round runs the mock as it is now")
+        .option("--request-key <key>", "Reuse this key for an identical retry")
+        .option("--parent <n>", "The settled round you edited")
+        .option("--remove <entries...>", "One group of hidden tool names or skill:// URIs")
+        .option("--remove-all <scope>", "Hidden group from the parent: tools, skills or both")
         .option("--baseline", "Run the mock unchanged to measure noise")
     ),
     submitClimbRoundOperation,
-    (options: Options & { climb: string; mock: string; summary: string; aim?: string; mockVersion?: string; baseline?: boolean }) => ({
+    (options: Options & { climb: string; mock: string; summary: string; aim?: string; mockVersion?: string; baseline?: boolean; requestKey?: string; parent?: string; remove?: string[]; removeAll?: string }) => ({
       project: options.project,
       climb: options.climb,
       mock: options.mock,
       summary: options.summary,
+      requestKey: options.requestKey,
+      parent: parseIntegerOption(options.parent, "--parent", { min: 0 }),
+      removals: options.remove?.map(name => ({kind: name.startsWith("skill://") ? "skill" as const : "tool" as const, name})),
+      removeAll: removalScope(options.removeAll),
       aim: options.aim,
       version: parseIntegerOption(options.mockVersion, "--mock-version", { min: 1 }),
       kind: options.baseline ? ("baseline" as const) : ("change" as const),

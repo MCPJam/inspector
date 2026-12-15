@@ -21,6 +21,7 @@ export interface MockDialProfile {
 }
 
 export interface MockDoorContext {
+  pinnedVersion?: number;
   /** The grant the backend minted for this dialer; never sent over a wire. */
   grant: string;
   /** Set when `grant` is the person's mock token (a mock with sign-in): it goes to the token door only. */

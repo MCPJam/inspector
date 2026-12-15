@@ -24,6 +24,7 @@ type Row = Record<string, unknown>;
  * sign-in (null before any round).
  */
 export type ClimbRow = {
+  experimentLaunchVersion?: number;
   climb: Row;
   baseline: unknown;
   rounds: Row[];
@@ -58,6 +59,11 @@ export const listClimbs = async (
 
 export const stopClimb = async (c: Context, climbId: string) =>
   (await client(c)).mutation(fn.stop, { climbId });
+
+export const cancelUnregistered = async (
+  c: Context, args: { climbId: string; runId: string },
+): Promise<{ status: "registered" | "cancelled" }> =>
+  (await client(c)).mutation(makeFunctionReference<"mutation">("climbRounds:cancelUnregistered"), args);
 
 export const submitRound = async (
   c: Context,

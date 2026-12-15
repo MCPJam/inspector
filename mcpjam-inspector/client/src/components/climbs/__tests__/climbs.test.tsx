@@ -588,6 +588,21 @@ describe("Cases that changed", () => {
       .slice(1)
       .map((row) => row.textContent);
 
+  it("keeps group results separate from the original comparison", () => {
+    const result = withCases([], [broken]);
+    result.rounds = result.rounds.map((r) => r.number === 1 ? {
+      ...r, parentRunId: "r00", originalCases: [fixed],
+      removals: [{ kind: "tool", name: "lookup" }, { kind: "skill", name: "skill://docs" }],
+    } : r);
+    data["climbs:get"] = result;
+    render(<ClimbPage climbId="c1" projectId="p1" />);
+    fireEvent.click(screen.getByText("Clearer date descriptions"));
+    expect(screen.getByText(/Removed: lookup, skill:/)).toBeTruthy();
+    expect(screen.getByText(/measure the group/)).toBeTruthy();
+    expect(screen.getByRole("region", { name: /vs. Parent/ }).textContent).toContain("Worse");
+    expect(screen.getByRole("region", { name: /vs. Original/ }).textContent).toContain("Better");
+  });
+
   it("lists a round's cases worse first, marking the aim's and those that moved in the baseline round", () => {
     data["climbs:get"] = withCases([broken], [fixed, broken]);
     render(<ClimbPage climbId="c1" projectId="p1" />);

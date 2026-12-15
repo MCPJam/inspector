@@ -52,6 +52,7 @@ export interface MockAuthorized {
 
 /** What a dialer holds that the route needs: who it is and how to authorize again. */
 export interface MockDial {
+  pinnedVersion?: number;
   caller: ManagerCallerContext;
   bearerToken: string;
   projectId: string;
@@ -229,6 +230,7 @@ export function dispatchMockInProcess(
     const sink = currentMockAnswerSink();
     return handler(first.mock.mockId, new Request(input, init), {
       grant: token,
+      ...(dial.pinnedVersion !== undefined ? { pinnedVersion: dial.pinnedVersion } : {}),
       ...(signIn && { signIn: true as const }),
       bearerToken: dial.bearerToken,
       caller: dial.caller,

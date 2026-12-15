@@ -1009,6 +1009,7 @@ export type EvalRunAccountIdentity = {
 };
 
 export type EvalSuiteRun = {
+  experimentOrigin?: unknown;
   name?: string;
   tags?: string[];
   runMetadata?: Record<string, string | number | boolean>;
@@ -1698,6 +1699,7 @@ export type CommitGroup = {
 /** A history row is deliberately not a full run: snapshots are fetched on selection. */
 export type EvalSuiteRunListItem = Pick<
   EvalSuiteRun,
+  | "experimentOrigin"
   | "_id"
   | "_creationTime"
   | "suiteId"

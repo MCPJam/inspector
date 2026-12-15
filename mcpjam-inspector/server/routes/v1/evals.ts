@@ -44,6 +44,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { makeFunctionReference } from "convex/server";
 import { Hono } from "hono";
 import type { Context } from "hono";
+import { readRoundLaunch, registerRound, type ExperimentLaunch } from "./climb-launch.js";
 import { z } from "zod";
 import {
   toRunScoreIntegrity,
@@ -4357,6 +4358,7 @@ async function resolveHostAttachments(
 
 /** What a successful launch produced, in the shape both 202 receipts echo. */
 interface LaunchedEvalRun {
+  roundNumber?: number;
   runId: string;
   suiteId: string;
   /**
@@ -4393,6 +4395,7 @@ interface LaunchedEvalRun {
  * last of them settles, however each of them ended.
  */
 async function launchEvalRun(params: {
+  experiment?: import("../../services/evals/recorder.js").RoundLaunch;
   callerContext: ReturnType<typeof callerContextFromHono>;
   xaaIssuer: ReturnType<typeof resolveXaaIssuer>;
   projectId: string;
@@ -4507,6 +4510,7 @@ async function launchEvalRun(params: {
       pluginComputerRuntime: false,
       ...(connectionIdSets ? { connectionIdSets } : {}),
       serverNames,
+      ...(params.experiment ? { mockPin: params.experiment.request } : {}),
       // The issuer makes per-server XAA servers mint instead of failing with
       // 'Missing XAA issuer'. The enterprise policy now comes from the run's
       // own host, like every other launcher's.
@@ -4581,7 +4585,7 @@ async function launchEvalRun(params: {
       // the shared path resolve again — the run must be pinned to the
       // revision whose servers the manager just connected.
       ...(environmentLaunch ? { resolvedEnvironment: environmentLaunch } : {}),
-    });
+    }, params.experiment);
   } catch (error) {
     await close();
     throw error;
@@ -4602,6 +4606,7 @@ async function launchEvalRun(params: {
   });
 
   return {
+    roundNumber: prepared.recorder?.experiment?.number,
     runId: prepared.runId,
     suiteId: prepared.suiteId,
     // `running` for a launch or a replay still in flight; a replay of a
@@ -4777,13 +4782,23 @@ function describeLaunchFailure(error: unknown): {
 // Create a suite run (existing suiteId rerun and/or inline tests) and start
 // executing it in the background. Responds 202 with the runId immediately;
 // poll GET /eval-runs/:runId for progress.
-evals.post("/projects/:projectId/eval-runs", async (c) => {
+evals.post("/projects/:projectId/eval-runs", async (c) =>
+  launchSingle(c, c.req.param("projectId"), await readJsonObjectBody(c)),
+);
+
+evals.post("/projects/:projectId/climbs/:climbId/launch", async (c) => {
   const projectId = c.req.param("projectId");
+  const { launch, experiment } = await readRoundLaunch(c, projectId, c.req.param("climbId"));
+  return launchSingle(c, projectId, launch, experiment);
+});
+
+async function launchSingle(
+  c: Context, projectId: string, rawBody: Record<string, unknown>, experiment?: ExperimentLaunch,
+) {
   // Read WITHOUT injecting path params, so the strict schema sees only the
   // caller's fields. `projectId` is a declared key and is merged back in —
   // path wins over a body value, same as before.
-  const rawBody = await readJsonObjectBody(c);
-  const headerIdempotencyKey = readIdempotencyKey(c);
+  const headerIdempotencyKey = experiment ? undefined : readIdempotencyKey(c);
   const body = parseWithSchema(createEvalRunSchema, {
     ...rawBody,
     projectId,
@@ -4829,6 +4844,9 @@ evals.post("/projects/:projectId/eval-runs", async (c) => {
         ? { ephemeralEnvironment: true }
         : {}),
     });
+  if (experiment && !serverIds.includes(experiment.mockServerId)) {
+    throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, "The launch target must include the round's mock.");
+  }
   // A launch that writes the suite meets the same refusal as the case routes
   // (PLB-238), before any server connects. It takes no marker: the run path
   // writes without one, so the platform would refuse it anyway.
@@ -4922,6 +4940,10 @@ evals.post("/projects/:projectId/eval-runs", async (c) => {
 
   try {
     const launched = await launchEvalRun({
+      experiment: experiment ? {
+        request: experiment,
+        register: (runId) => registerRound(c, experiment, runId),
+      } : undefined,
       callerContext: callerContextFromHono(c),
       xaaIssuer: resolveXaaIssuer(c, HOSTED_MODE),
       projectId,
@@ -4942,6 +4964,7 @@ evals.post("/projects/:projectId/eval-runs", async (c) => {
     return v1Resource(
       c,
       {
+        ...(experiment ? { number: launched.roundNumber } : {}),
         runId: launched.runId,
         suiteId: launched.suiteId,
         // The run's REAL status. A replay of a finished run reports what it
@@ -4970,7 +4993,7 @@ evals.post("/projects/:projectId/eval-runs", async (c) => {
     // run or exclude it — so it must not escape as a 500.
     throw translateImportIneligibleError(error) ?? error;
   }
-});
+}
 
 // ── POST /v1/projects/:projectId/eval-run-groups ─────────────────────
 //

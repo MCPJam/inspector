@@ -159,6 +159,7 @@ const UNDOCUMENTED_GROUPS: ReadonlyArray<UndocumentedGroup> = [
       "get /projects/{projectId}/climbs/{climbId}",
       "get /projects/{projectId}/climbs/{climbId}/changes",
       "post /projects/{projectId}/climbs/{climbId}/stop",
+      "post /projects/{projectId}/climbs/{climbId}/launch",
       "post /projects/{projectId}/climbs/{climbId}/rounds",
     ],
   },

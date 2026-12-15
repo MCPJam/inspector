@@ -10,6 +10,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getFunctionName } from "convex/server";
+import type { RoundLaunch } from "../../../services/evals/recorder.js";
 import { Hono } from "hono";
 
 const {
@@ -90,11 +92,11 @@ const PINNED_HOST = {
   },
 };
 
-function request(body: Record<string, unknown>): Promise<Response> {
+function request(body: Record<string, unknown>, path = "eval-runs"): Promise<Response> {
   const app = new Hono();
   app.route("/api/v1", v1Routes);
   return Promise.resolve(
-    app.request(`/api/v1/projects/${PROJECT_ID}/eval-runs`, {
+    app.request(`/api/v1/projects/${PROJECT_ID}/${path}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -314,5 +316,47 @@ describe("v1 eval run — connects as the run's host", () => {
     expect(options.initializePins).toBeUndefined();
     expect(options.mcpProtocolVersionsByServerId).toBeUndefined();
     expect(options.requestTimeoutByServerId).toBeUndefined();
+  });
+});
+
+
+describe("isolated round registration", () => {
+  it.each(["registered", "cancelled"])("reconciles a lost registration: %s", async (status) => {
+    convexQueryMock.mockResolvedValueOnce({
+      climb: { projectId: PROJECT_ID, suiteId: SUITE_ID, baselineRunId: "real" },
+      experimentLaunchVersion: 1, rounds: [],
+    });
+    convexMutationMock.mockRejectedValueOnce(new Error("lost response"))
+      .mockResolvedValueOnce({ status })
+      .mockResolvedValueOnce({ number: 2 });
+    const execute = vi.fn().mockResolvedValue(undefined);
+    prepareEvalRunMock.mockImplementationOnce(async (_manager, _body, round: RoundLaunch) => {
+      const registered = await round.register("run-2");
+      return {
+        runId: "run-2", suiteId: SUITE_ID, execute,
+        recorder: { experiment: registered },
+      };
+    });
+    const response = await request({
+      launch: { suiteId: SUITE_ID, serverIds: ["srv-1"], serverNames: ["Docs"] },
+      experiment: {
+        version: 1, requestKey: "same", baselineRunId: "real", parentRunId: "base",
+        kind: "change", aimKey: "pass_rate", mockServerId: "srv-1", mockVersion: 3,
+        summary: "Remove lookup", removals: [{kind: "tool", name: "lookup"}],
+      },
+    }, "climbs/climb-1/launch");
+    expect(managerOptions()[7]?.mockPin).toMatchObject({mockServerId: "srv-1", mockVersion: 3});
+    expect(convexMutationMock.mock.calls.map(([fn]) => getFunctionName(fn))).toEqual([
+      "climbRounds:submit", "climbRounds:cancelUnregistered",
+      ...(status === "registered" ? ["climbRounds:submit"] : []),
+    ]);
+    if (status === "registered") {
+      expect(response.status).toBe(202);
+      expect(await response.json()).toMatchObject({ runId: "run-2", number: 2 });
+      expect(execute).toHaveBeenCalledOnce();
+    } else {
+      expect(response.status).toBeGreaterThanOrEqual(400);
+      expect(execute).not.toHaveBeenCalled();
+    }
   });
 });

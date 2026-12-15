@@ -43,6 +43,7 @@ import type {
 import type {
   ModelSelection,
 } from "../host-config/model-selection.js";
+import type { PlatformExperimentLaunch } from "./climb-types.js";
 import { PlatformApiError } from "./errors.js";
 import {
   DEFAULT_RATE_LIMIT_RETRIES,
@@ -2356,6 +2357,26 @@ export class PlatformApiClient extends ReportClient {
       {},
       options
     );
+  }
+
+  async launchClimbRound(
+    params: { projectId: string; climbId: string; experiment: PlatformExperimentLaunch; launch: Record<string, unknown> },
+    options?: RequestOptions
+  ): Promise<PlatformEvalRunCreated & { number: number }> {
+    const { projectId, climbId, ...body } = params;
+    const send = () => this.request<PlatformEvalRunCreated & { number: number }>(
+      "POST",
+      `/projects/${encodeURIComponent(projectId)}/climbs/${encodeURIComponent(climbId)}/launch`,
+      { body, declareLaunch: true },
+      options
+    );
+    try {
+      return await send();
+    } catch (error) {
+      if (options?.signal?.aborted || !(error instanceof PlatformApiError) ||
+          (error.status !== 0 && error.status < 500)) throw error;
+      return send();
+    }
   }
 
   /**

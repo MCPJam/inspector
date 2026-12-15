@@ -49,7 +49,7 @@ const CLIMB = {
 };
 const BASE = "/api/v1/projects/project-1";
 const FACTS = { servers: [{ serverId: "other" }, { serverId: "real" }] };
-const SETTLED_BASELINE = { number: 0, kind: "baseline", status: "settled" };
+const SETTLED_BASELINE = { mockServerId: "mock-1", mockVersion: 1, runId: "base", number: 0, kind: "baseline", status: "settled" };
 const ITERATIONS = {
   items: ["case-a", "case-b"].flatMap((testCaseId) => [1, 2].map((iterationNumber) => ({ testCaseId, iterationNumber }))),
 };
@@ -223,48 +223,75 @@ describe("get_climb_changes", () => {
 describe("submit_climb_round", () => {
   const baseRoutes = (over: Partial<typeof CLIMB> = {}, rounds: unknown[] = [SETTLED_BASELINE]): Routes => ({
     [`GET ${BASE}/servers`]: { items: SERVERS },
-    [`GET ${BASE}/climbs/climb-1`]: { climb: { ...CLIMB, ...over }, baseline: {}, rounds },
+    [`GET ${BASE}/climbs/climb-1`]: { experimentLaunchVersion: 1, climb: { ...CLIMB, ...over }, baseline: {}, rounds },
     [`GET ${BASE}/eval-runs/run-0/iterations`]: ITERATIONS,
     [`GET ${BASE}/eval-suites/suite-1/cases`]: CASES("case-a", "case-b"),
     [`GET ${BASE}/eval-runs/run-0/server-facts`]: FACTS,
     [`GET ${BASE}/mock-servers/mock-1`]: MOCK_READ,
-    [`POST ${BASE}/climbs/climb-1/rounds`]: { number: 3 },
-  });
-  const input = { climb: "climb-1", mock: "markets (mock)", aim: "pass_rate", summary: "Clearer search description" };
 
-  it("starts the suite with the server swapped for the mock when the baseline had no environment", async () => {
+  });
+  const input = { requestKey: "retry-1", climb: "climb-1", mock: "markets (mock)", aim: "pass_rate", summary: "Clearer search description" };
+
+  const launch = `POST ${BASE}/climbs/climb-1/launch`;
+  const serversRoutes = {
+    ...baseRoutes(),
+    [`GET ${BASE}/eval-runs/run-0`]: { id: "run-0", suiteId: "suite-1", status: "completed", environment: null },
+    [`GET ${BASE}/eval-suites`]: { items: [SUITE] },
+  };
+  it("requires launch support before spending", async () => {
+    const { client, requests } = clientWith({
+      ...serversRoutes,
+      [`GET ${BASE}/climbs/climb-1`]: { climb: CLIMB, rounds: [SETTLED_BASELINE] },
+    });
+    await expect(run(submitClimbRoundOperation, input, client)).rejects.toThrow(/launch/i);
+    expect(requests.filter(r => r.key.startsWith("POST"))).toEqual([]);
+  });
+
+  it.each(["tools", "skills", "both"] as const)("expands %s from the saved parent only", async (removeAll) => {
+    const tool = { kind: "tool", name: "lookup" };
+    const skill = { kind: "skill", name: "skill://lookup/SKILL.md" };
     const { client, requests, bodyOf } = clientWith({
-      ...baseRoutes(),
-      [`GET ${BASE}/eval-runs/run-0`]: { id: "run-0", suiteId: "suite-1", status: "completed", environment: null },
-      [`GET ${BASE}/eval-suites`]: { items: [SUITE] },
-      [`POST ${BASE}/eval-runs`]: { runId: "run-7", suiteId: "suite-1", status: "running", caseUpsert: {}, servers: [] },
+      ...serversRoutes,
+      [launch]: { runId: "run-7", number: 1 },
+      [`GET ${BASE}/mock-servers/mock-1`]: () => {
+        const query = new URLSearchParams(requests.at(-1)?.key.split("?")[1]);
+        if (!query.has("family")) return MOCK_READ;
+        const family = query.get("family");
+        return {
+          view: "list", family, id: "mock-1", version: Number(query.get("version")), listing: "saved",
+          entries: [
+            { kind: "real", name: family === "tools" ? tool.name : skill.name },
+            { kind: "edited", name: "hidden", hidden: true },
+            { kind: "added", name: "extra" },
+            ...(family === "resources" ? [{kind: "real", name: "file://docs"}] : []),
+          ],
+          page: {end: true},
+        };
+      },
     });
-    const result = await run(submitClimbRoundOperation, input, client);
-    // The exact run request: the baseline's servers, in order, with the climb's server replaced.
-    expect(bodyOf(`POST ${BASE}/eval-runs`)).toEqual({
-      suiteId: "suite-1",
-      serverIds: ["other", "mock-1"],
-      serverNames: ["search", "markets (mock)"],
-      iterationOverride: 2,
+    await run(submitClimbRoundOperation, { ...input, removeAll }, client);
+    expect(bodyOf(launch)).toMatchObject({ experiment: {
+      removals: removeAll === "tools" ? [tool] : removeAll === "skills" ? [skill] : [tool, skill],
+    } });
+  });
+
+  it("replays the same isolated servers request after a lost response", async () => {
+    let lost = true;
+    const { client, requests } = clientWith({
+      ...serversRoutes,
+      [launch]: () => {
+        if (lost) { lost = false; throw new TypeError("lost reply"); }
+        return { number: 3, runId: "run-7", suiteId: "suite-1", status: "running", caseUpsert: {}, servers: [] };
+      },
     });
-    expect(bodyOf(`POST ${BASE}/climbs/climb-1/rounds`)).toEqual({
-      mockServerId: "mock-1",
-      mockVersion: 4,
-      runId: "run-7",
-      kind: "change",
-      aimKey: "pass_rate",
-      summary: input.summary,
+    expect(await run(submitClimbRoundOperation, input, client)).toMatchObject({
+      climb: "climb-1", round: 3, runId: "run-7", version: 4,
     });
-    expect(result).toMatchObject({
-      climb: "climb-1",
-      round: 3,
-      runId: "run-7",
-      mock: { id: "mock-1", name: "markets (mock)" },
-      version: 4,
-    });
-    // The round is registered after the run starts, and nothing waits for the run.
-    const keys = requests.map((r) => r.key);
-    expect(keys.indexOf(`POST ${BASE}/eval-runs`)).toBeLessThan(keys.indexOf(`POST ${BASE}/climbs/climb-1/rounds`));
+    const post = { key: launch, body: {
+      launch: { suiteId: "suite-1", serverIds: ["other", "mock-1"], serverNames: ["search", "markets (mock)"], iterationOverride: 2 },
+      experiment: { version: 1, requestKey: "retry-1", baselineRunId: "run-0", parentRunId: "base", mockServerId: "mock-1", mockVersion: 4, kind: "change", aimKey: "pass_rate", summary: input.summary, removals: [] },
+    }};
+    expect(requests.filter(r => r.key.startsWith("POST"))).toEqual([post, post]);
   });
 
   const envBaseline = {
@@ -287,10 +314,10 @@ describe("submit_climb_round", () => {
     const operation = createSubmitClimbRoundOperation({
       async execute(request) {
         launched.push(request);
-        return { runId: "run-8" } as never;
+        return { runId: "run-8", roundNumber: 3 } as never;
       },
     });
-    const { client, bodyOf } = clientWith(envRoutes());
+    const { client } = clientWith(envRoutes());
     await run(operation, { ...input, version: 4, kind: "change" }, client);
     expect(launched).toEqual([
       {
@@ -309,7 +336,7 @@ describe("submit_climb_round", () => {
         },
       },
     ]);
-    expect(bodyOf(`POST ${BASE}/climbs/climb-1/rounds`)).toMatchObject({ mockVersion: 4, runId: "run-8" });
+
   });
 
   it("refuses a composed round the platform cannot repeat exactly", async () => {
@@ -361,7 +388,7 @@ describe("submit_climb_round", () => {
     const operation = createSubmitClimbRoundOperation({
       async execute(request) {
         launched.push(request as Record<string, unknown>);
-        return { runId: "run-8" } as never;
+        return { runId: "run-8", roundNumber: 3 } as never;
       },
     });
     return { launched, operation };
@@ -464,51 +491,23 @@ describe("submit_climb_round", () => {
     expect(launched).toEqual([]);
   });
 
-  it("cancels the round's run when the platform refuses the round, says when it cannot, and keeps it when no answer came", async () => {
-    const refusal = (status: number) => () =>
-      Response.json(
-        { code: "VALIDATION_ERROR", message: "The runs this climb compares rounds with were deleted.", details: { code: "CLIMB_RUNS_DELETED" } },
-        { status }
-      );
-    const answeredWith = (status: number, cancel: unknown = { id: "run-8", status: "cancelled" }) => {
-      const { launched, operation } = launcher();
-      const { client, requests } = clientWith({
-        ...baseRoutes(),
-        [`GET ${BASE}/eval-runs/run-0`]: noEnvBaseline,
-        [`POST ${BASE}/climbs/climb-1/rounds`]: refusal(status),
-        [`POST ${BASE}/eval-runs/run-8/cancel`]: cancel,
-      });
-      return { launched, cancels: () => requests.filter((r) => r.key === `POST ${BASE}/eval-runs/run-8/cancel`).length, go: () => run(operation, input, client) };
-    };
-
-    const refused = answeredWith(400);
-    expect(await fail(refused.go())).toContain("were deleted");
-    expect(refused.launched).toHaveLength(1);
-    expect(refused.cancels()).toBe(1);
-
-    const stuck = answeredWith(400, () => Response.json({ code: "INTERNAL", message: "down" }, { status: 500 }));
-    expect(await fail(stuck.go())).toMatch(/were deleted\. Its run run-8 could not be cancelled and is still running/);
-
-    const unanswered = answeredWith(503);
-    await unanswered.go().catch(() => undefined);
-    expect(unanswered.launched).toHaveLength(1);
-    expect(unanswered.cancels()).toBe(0);
+  it.each([403, 409])("never retries or cancels on a definitive %i refusal", async status => {
+    const { client, requests } = clientWith({
+      ...serversRoutes,
+      [launch]: () => Response.json({ code: "CONFLICT", message: "Launch refused" }, {status}),
+    });
+    await expect(run(submitClimbRoundOperation, input, client)).rejects.toThrow("Launch refused");
+    expect(requests.filter(r => r.key.startsWith("POST")).map(r => r.key)).toEqual([launch]);
   });
 
   it("runs a baseline round without an aim", async () => {
-    const operation = createSubmitClimbRoundOperation({ execute: async () => ({ runId: "run-9" }) as never });
     const { client, bodyOf } = clientWith({
-      ...baseRoutes(),
-      [`GET ${BASE}/eval-runs/run-0`]: { id: "run-0", suiteId: "suite-1", status: "completed", environment: null },
-      [`GET ${BASE}/climbs/climb-1`]: { climb: CLIMB, baseline: {}, rounds: [] },
+      ...serversRoutes, ...baseRoutes({}, []),
+      [launch]: { runId: "run-9", number: 0 },
     });
-    await run(operation, { climb: "climb-1", mock: "markets (mock)", summary: "Unchanged mock", kind: "baseline" }, client);
-    expect(bodyOf(`POST ${BASE}/climbs/climb-1/rounds`)).toEqual({
-      mockServerId: "mock-1",
-      mockVersion: 4,
-      runId: "run-9",
-      kind: "baseline",
-      summary: "Unchanged mock",
-    });
+    await run(submitClimbRoundOperation, { climb: "climb-1", mock: "markets (mock)", summary: "Unchanged mock", kind: "baseline" }, client);
+    expect(bodyOf(launch)).toMatchObject({experiment: {
+      mockServerId: "mock-1", mockVersion: 4, parentRunId: "run-0", kind: "baseline", summary: "Unchanged mock",
+    }});
   });
 });

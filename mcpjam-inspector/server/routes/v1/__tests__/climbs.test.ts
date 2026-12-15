@@ -460,3 +460,25 @@ describe("climb changes", () => {
     ).toBe(404);
   });
 });
+
+describe("isolated launch", () => {
+  const experiment = {
+    version: 1, requestKey: "retry-1", baselineRunId: "real", parentRunId: "base",
+    mockServerId: "mock", mockVersion: 4, kind: "change", aimKey: "pass_rate", summary: "Remove lookup",
+    removals: [{ kind: "tool", name: "lookup" }],
+  };
+  const launch = { suiteId: "suite1", serverIds: ["mock"] };
+  it("rejects a backend without support before opening the run", async () => {
+    queries["climbs:get"] = () => ({ climb: climbDoc({baselineRunId: "real"}), rounds: [] });
+    const response = await request("POST", `${BASE}/climbs/climb1/launch`, { experiment, launch });
+    expect(response.status).toBe(422);
+    expect(calls(mocks.query, "climbs:get")).toHaveLength(1);
+    expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+
+  it("never selects the trusted operation from an ordinary run field", async () => {
+    const response = await request("POST", `${BASE}/eval-runs`, { ...launch, experiment });
+    expect(response.status).toBe(400);
+    expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+});

@@ -1,3 +1,4 @@
+import { makeFunctionReference } from "convex/server";
 import type { EvalAccountPlan, EvalAccountSelection } from "./suite-account-choices.js";
 import {
   readFrozenCodeGrading,
@@ -116,10 +117,17 @@ type SuiteRunEnvironmentSnapshot = {
   }>;
 };
 
+export type ExperimentLaunch = import("@mcpjam/sdk/platform").PlatformExperimentLaunch & { climbId: string };
+export type RoundLaunch = {
+  request: ExperimentLaunch;
+  register: (runId: string) => Promise<{ number: number }>;
+};
+
 export type SuiteRunRecorder = {
   runId: string;
   suiteId: string;
   /** EFTW-90: the run's frozen code evaluators and scripts, from the start response. */
+  experiment?: ExperimentLaunch & { serverId: string; number: number };
   codeGrading?: FrozenCodeGrading;
   beginExecutionAttempt?(args: {
     caseCount: number;
@@ -671,6 +679,7 @@ export type EvalRunProvenance =
   | { source: "benchmark"; benchmarkRunId: string };
 
 export const startSuiteRunWithRecorder = async ({
+  experiment,
   convexClient,
   suiteId,
   notes,
@@ -713,6 +722,7 @@ export const startSuiteRunWithRecorder = async ({
   ciMetadata,
 }: EvalRunProvenance & {
   convexClient: ConvexHttpClient;
+  experiment?: RoundLaunch;
   suiteId: string;
   notes?: string;
   passCriteria?: {
@@ -958,13 +968,15 @@ export const startSuiteRunWithRecorder = async ({
     };
     const start = (args: Record<string, unknown>) =>
       retrySuiteStartOnConflict(() =>
-        convexClient.mutation("testSuites:startTestSuiteRun" as any, args),
+        experiment
+          ? convexClient.mutation(makeFunctionReference<"mutation">("testSuites:startExperimentRun"), { launch: args, experiment: experiment.request })
+          : convexClient.mutation("testSuites:startTestSuiteRun" as any, args),
       );
     response = await start(mutationArgs).catch((error: unknown) => {
       // A backend that predates run accounts rejects the argument outright.
       // Every run carries it, so start without it there rather than fail
       // every launch; that backend has nowhere to keep it anyway.
-      if (evalAccountPlan || runAccounts?.length || !/extra field `?accountsAtRun/.test(String(error))) {
+      if (experiment || evalAccountPlan || runAccounts?.length || !/extra field `?accountsAtRun/.test(String(error))) {
         throw error;
       }
       const { accountsAtRun: _unsupported, ...older } = mutationArgs;
@@ -1046,6 +1058,13 @@ export const startSuiteRunWithRecorder = async ({
     );
   }
 
+  const origin = response?.experimentOrigin;
+  if (experiment && (!origin?.serverId || origin.mockServerId !== experiment.request.mockServerId ||
+      origin.mockVersion !== experiment.request.mockVersion || origin.requestKey !== experiment.request.requestKey ||
+      origin.parentRunId !== experiment.request.parentRunId || origin.baselineRunId !== experiment.request.baselineRunId ||
+      origin.climbId !== experiment.request.climbId)) {
+    throw new Error("The writer did not confirm the pinned mock.");
+  }
   const runId = response?.runId as string;
   const testCases = response?.testCases as Array<Record<string, any>>;
 
@@ -1058,6 +1077,11 @@ export const startSuiteRunWithRecorder = async ({
     suiteId,
     runId,
   });
+  if (experiment) {
+    // Registration must finish before startSuiteRunIterations reserves usage.
+    const { number } = await experiment.register(runId);
+    recorder.experiment = { ...experiment.request, serverId: origin.serverId, number };
+  }
   recorder.codeGrading = readFrozenCodeGrading(response?.configSnapshot);
 
   // Pre-create all iterations

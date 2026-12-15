@@ -73,9 +73,9 @@ function clientWith(mock: unknown) {
       ],
     },
     [`GET ${BASE}/climbs/climb-1`]: {
-      climb: CLIMB,
+      experimentLaunchVersion: 1, climb: CLIMB,
       baseline: {},
-      rounds: [{ number: 0, kind: "baseline", status: "settled" }],
+      rounds: [{ runId: "base", mockServerId: "mock-1", number: 0, kind: "baseline", status: "settled" }],
       mock,
     },
     [`GET ${BASE}/eval-runs/run-0`]: {
@@ -128,7 +128,7 @@ const signal = new AbortController().signal;
 /** Submit a round whose run starts through `start`, and return the result or the error. */
 async function submit(
   mock: unknown,
-  start: () => Promise<unknown> = async () => ({ runId: "run-7" })
+  start: () => Promise<unknown> = async () => ({ runId: "run-7", roundNumber: 1 })
 ) {
   const { client, requests } = clientWith(mock);
   const execute = vi.fn(start);
@@ -179,7 +179,7 @@ describe("submit_climb_round sign-in pre-checks", () => {
     for (const mock of [mockOf(), undefined, null]) {
       const { outcome, execute } = await submit(mock);
       expect(execute).toHaveBeenCalledTimes(1);
-      expect(outcome).toMatchObject({ runId: "run-7" });
+      expect(outcome).toMatchObject({ runId: "run-7", round: 1 });
     }
   });
 });

@@ -15,7 +15,7 @@ import {
   resolveSavedServer,
   toSelectedProjectInfo,
 } from "./operation-support.js";
-import { PlatformApiError } from "./errors.js";
+import type { PlatformExperimentLaunch } from "./climb-types.js";
 import { noPermalink } from "./permalinks.js";
 import { operationInputError } from "./resource-selectors.js";
 import type { SelectedProjectInfo } from "./show-servers.js";
@@ -70,6 +70,10 @@ const changesInput = z.object({
 const listInput = z.object({ project });
 const stopInput = z.object({ project, climb });
 const submitInput = z.object({
+  requestKey: text.max(200).optional().describe("Stable key for one launch. Reuse only for an identical retry."),
+  parent: z.number().int().nonnegative().optional().describe("Settled round whose mock you edited. Defaults to the best settled round or round 0."),
+  removals: z.array(z.object({kind: z.enum(["tool", "skill"]), name: text})).optional().describe("One group hidden in this mock: tool names and full skill:// URIs. Attribute results to the group only."),
+  removeAll: z.enum(["tools", "skills", "both"]).optional().describe("Expand the selected server’s saved parent listing. Hide those entries in the candidate mock first."),
   project,
   climb,
   mock: text.describe("The mock server (name or ID) holding the change, a mock of the climb's server."),
@@ -343,13 +347,13 @@ function baselineRunAccounts(baseline: PlatformEvalRun, kept: readonly string[])
   return [...chosen].map(([serverId, accountId]) => ({ serverId, accountId: accountId! }));
 }
 
-type RunEvalSuite = Pick<PlatformOperation<RunEvalSuiteInput, RunEvalSuiteResult>, "execute">;
+type RunEvalSuite = {
+  execute(input: RunEvalSuiteInput, context: PlatformOperationContext, round: {
+    climbId: string;
+    experiment: PlatformExperimentLaunch;
+  }): Promise<RunEvalSuiteResult & { roundNumber?: number }>;
+};
 
-/**
- * `submit_climb_round` starts a run through `run_eval_suite`, so it is made
- * from that operation: `operations.ts` defines both, and this module never
- * imports it for a value.
- */
 export function createSubmitClimbRoundOperation(
   runEvalSuite: RunEvalSuite
 ): PlatformOperation<SubmitClimbRoundInput, SubmitClimbRoundResult> {
@@ -357,7 +361,7 @@ export function createSubmitClimbRoundOperation(
     name: "submit_climb_round",
     title: "Submit a climb round",
     description:
-      "Run one round of a climb. Reruns the climb's eval suite the way the baseline run ran, with the climb's server replaced by the mock you name, then registers the round with the new run. It returns at once with the round number and the run's ID; the run takes as long as the suite does, and get_climb shows the verdict once the backend has compared it. THIS STARTS AN EVAL RUN and consumes credits or provider keys. A change round needs `aim`, the key of the target the change should move; a `baseline` round runs the mock unchanged to measure noise. An iteration counts as failed unless MCPJam's own infrastructure lost it (a provider outage, a rate limit, running out of credits) or it was cancelled or skipped; a server error, a timeout and a model that ran out of context all count as failed. Refused for a stopped climb, for a change round before a baseline round has settled, while another round is running, while the mock has a fault on or asks for sign-in differently from the baseline round's version, and for a change round once 10 change rounds are kept or reverted (CLIMB_ROUND_LIMIT), since every extra round is another chance for noise to be kept. When the run is refused because your sign-in to the mock is missing or can't be used, the error's `signInUrl` opens the climb page where the person signs in: give it to them, wait, then submit again.",
+      "Run one round of a climb. Requires experimentLaunchVersion 1. Registers before execution, repeating the baseline suite with the selected server replaced by its pinned mock. Reuse requestKey only for an identical retry. Attribute any change to the complete removal group, not individual entries. A member decides Keep or Revert. It returns at once with the round number and the run's ID; the run takes as long as the suite does, and get_climb shows the verdict once the backend has compared it. THIS STARTS AN EVAL RUN and consumes credits or provider keys. A change round needs `aim`, the key of the target the change should move; a `baseline` round runs the mock unchanged to measure noise. An iteration counts as failed unless MCPJam's own infrastructure lost it (a provider outage, a rate limit, running out of credits) or it was cancelled or skipped; a server error, a timeout and a model that ran out of context all count as failed. Refused for a stopped climb, for a change round before a baseline round has settled, while another round is running, while the mock has a fault on or asks for sign-in differently from the baseline round's version, and for a change round once 10 change rounds are kept or reverted (CLIMB_ROUND_LIMIT), since every extra round is another chance for noise to be kept. When the run is refused because your sign-in to the mock is missing or can't be used, the error's `signInUrl` opens the climb page where the person signs in: give it to them, wait, then submit again.",
     readOnly: false,
     risk: "spend",
     permalink: noLink,
@@ -383,8 +387,12 @@ export function createSubmitClimbRoundOperation(
         throw operationInputError(`"${input.aim}" is not a target of this climb. Its targets are: ${keys}.`);
       }
 
+      if (read.experimentLaunchVersion !== 1) {
+        throw operationInputError("Isolated round launch is unavailable. Upgrade Inspector and enable the experiment preview before submitting.");
+      }
+      const retry = input.requestKey && read.rounds.find(r => r.requestKey === input.requestKey);
       // The backend registers one running round at a time, so a second one's paid run would go unrecorded.
-      if (read.rounds.some((round) => round.status === "running")) {
+      if (!retry && read.rounds.some((round) => round.status === "running")) {
         throw operationInputError("Another round of this climb is still running. Wait for it to settle, then submit the next.");
       }
       if (kind === "change" && !read.rounds.some((round) => round.kind === "baseline" && round.status === "settled")) {
@@ -394,7 +402,7 @@ export function createSubmitClimbRoundOperation(
       const decided = read.rounds.filter(
         (round) => round.kind === "change" && (round.verdict === "kept" || round.verdict === "reverted")
       ).length;
-      if (kind === "change" && decided >= DECIDED_CHANGE_ROUND_LIMIT) {
+      if (!retry && kind === "change" && decided >= DECIDED_CHANGE_ROUND_LIMIT) {
         throw climbRefusal(
           "CLIMB_ROUND_LIMIT",
           `This climb has kept or reverted ${decided} change rounds, the most one climb takes: every extra round is another chance for noise to be kept. Stop it and hand over what it kept. To go on, build those changes into the server, rerun the suite, and start a new climb from that run.`,
@@ -416,9 +424,7 @@ export function createSubmitClimbRoundOperation(
           `"${mock.name}" is not a mock of this climb's server, so a round on it would not test a change to that server. Name a mock made from server ${climb.serverId}, or make one with create_mock_server.`
         );
       }
-      // The run reads the mock as it is when each call happens, so a round can
-      // only run, and record, the mock's current version.
-      const version = summary.headVersion;
+      const version = retry ? retry.mockVersion : summary.headVersion;
       if (input.version !== undefined && input.version !== version) {
         throw operationInputError(
           `The mock is at version ${version}, and a round runs the mock as it is now. Submit without a version to run version ${version}, or save version ${input.version}'s definition as the mock's next version first.`
@@ -439,6 +445,19 @@ export function createSubmitClimbRoundOperation(
         }
         target = { servers };
       }
+      const parent = kind === "change" ? read.rounds.find(r =>
+        r.status === "settled" && (input.parent !== undefined ? r.number === input.parent :
+          retry ? r.runId === retry.parentRunId : r.number === (climb.bestRound ?? 0))
+      ) : undefined;
+      if (kind === "change" && !parent?.runId) throw operationInputError("Name a settled parent round.");
+      if (kind === "baseline" && (input.parent !== undefined || input.removeAll || input.removals?.length)) {
+        throw operationInputError("A baseline must use the unchanged mock.");
+      }
+      if (parent && parent.mockServerId !== mock.id) throw operationInputError("Use the same mock as the parent round.");
+      if (input.removeAll && input.removals) throw operationInputError("Choose a named group or removeAll, not both.");
+      const removals = input.removeAll && parent
+        ? await allRemovals(context, project.id, parent, input.removeAll)
+        : input.removals ?? [];
       const started = await runEvalSuite
         .execute(
           {
@@ -448,7 +467,15 @@ export function createSubmitClimbRoundOperation(
             ...(accounts ? { accounts } : {}),
             ...target,
           },
-          context
+          context,
+          {
+            climbId: climb.id,
+            experiment: {
+              version: 1, requestKey: input.requestKey ?? crypto.randomUUID(),
+              baselineRunId: climb.baselineRunId, parentRunId: parent?.runId ?? climb.baselineRunId,
+              mockServerId: mock.id, mockVersion: version, kind, aimKey: input.aim, summary: input.summary, removals,
+            },
+          }
         )
         .catch((error: unknown) => {
           throw withClimbSignInLink(error, {
@@ -458,37 +485,12 @@ export function createSubmitClimbRoundOperation(
           });
         });
       const runId = started.runId;
-      if (!runId) {
-        throw operationInputError("The suite's run did not start, so no round was registered. Try again.");
+      if (!runId || started.roundNumber === undefined) {
+        throw operationInputError("The launch response did not confirm registration. Check the climb before retrying.");
       }
-      const submitted = await client
-        .submitClimbRound(
-          {
-            projectId: project.id,
-            climbId: climb.id,
-            mockServerId: mock.id,
-            mockVersion: version,
-            runId,
-            kind,
-            aimKey: input.aim,
-            summary: input.summary,
-          },
-          { signal }
-        )
-        .catch(async (error: unknown) => {
-          // The platform refused the round, so its run would go on unrecorded at
-          // full cost. A failure without an answer may have registered it: keep that run.
-          if (!(error instanceof PlatformApiError) || error.status < 400 || error.status >= 500) throw error;
-          const cancelled = await client.cancelEvalRun({ projectId: project.id, runId }, { signal }).then(
-            () => true,
-            () => false
-          );
-          if (cancelled) throw error;
-          throw operationInputError(`${error.message} Its run ${runId} could not be cancelled and is still running: cancel it with cancel_eval_run.`);
-        });
       return {
         climb: climb.id,
-        round: submitted.number,
+        round: started.roundNumber,
         runId,
         mock: { id: mock.id, name: mock.name },
         version,
@@ -496,4 +498,35 @@ export function createSubmitClimbRoundOperation(
       };
     },
   };
+}
+
+async function allRemovals(
+  {client, signal}: PlatformOperationContext,
+  projectId: string,
+  parent: PlatformClimbRead["rounds"][number],
+  scope: "tools" | "skills" | "both"
+): Promise<PlatformExperimentLaunch["removals"]> {
+  const entries: PlatformExperimentLaunch["removals"] = [];
+  for (const family of ["tools", "resources"] as const) {
+    if (family === "tools" ? scope === "skills" : scope === "tools") continue;
+    let cursor: string | undefined;
+    for (let page = 0; ; page++) {
+      if (page >= 100) throw operationInputError("The parent listing is too large. Name a group instead.");
+      const list = await client.getMockServer({
+        projectId, mockId: parent.mockServerId, version: parent.mockVersion, family, cursor,
+      }, {signal});
+      if (list.view !== "list" || list.family !== family || list.listing !== "saved" || list.version !== parent.mockVersion || list.id !== parent.mockServerId) {
+        throw operationInputError("The complete saved parent listing is unavailable.");
+      }
+      for (const entry of list.entries) {
+        if (entry.hidden || entry.kind === "added" || (family === "resources" && !entry.name.startsWith("skill://"))) continue;
+        entries.push({kind: family === "tools" ? "tool" : "skill", name: entry.name});
+      }
+      if (list.page.end) break;
+      cursor = list.page.nextCursor;
+      if (!cursor) throw operationInputError("The saved listing is incomplete.");
+    }
+  }
+  if (!entries.length) throw operationInputError("The selected group is empty.");
+  return entries;
 }

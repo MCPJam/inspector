@@ -98,6 +98,9 @@ export type Round = {
   moves: Move[];
   // The cases whose numbers changed, once settled. Older rounds have none.
   cases?: CaseMove[];
+  parentRunId?: string;
+  originalCases?: CaseMove[];
+  removals?: { kind: "tool" | "skill"; name: string }[];
   decidedBy?: "rule" | "member";
   // Set by a member's decision, so the page can name them.
   decidedByUserId?: string;

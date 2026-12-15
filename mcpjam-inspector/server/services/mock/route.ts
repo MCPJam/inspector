@@ -211,7 +211,8 @@ async function admit(
   const resolved = await (deps.resolve ?? resolveMock)({ mockId, caller, bearerToken, grant, ...(run && { run }) });
   // A grant minted for one project opens nothing in another, whatever the
   // dialer's own context says.
-  if (door.kind === "in-process" && door.projectId !== resolved.projectId) {
+  if (door.kind === "in-process" && (door.projectId !== resolved.projectId ||
+      (door.pinnedVersion !== undefined && door.pinnedVersion !== resolved.version))) {
     throw new MockRefusal("forbidden");
   }
   return { resolved, caller, bearerToken };

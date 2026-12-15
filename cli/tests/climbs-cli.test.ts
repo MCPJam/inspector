@@ -89,7 +89,7 @@ function stubFetch(): string[] {
     if (key === `GET ${BASE}/servers`) return Response.json({ items: SERVERS });
     if (key === `GET ${BASE}/climbs/climb-1`)
       return Response.json({
-        climb: CLIMB,
+        experimentLaunchVersion: 1, climb: CLIMB,
         baseline: {},
         rounds: [],
         mock: MOCK,
@@ -130,7 +130,7 @@ function stubFetch(): string[] {
           },
         ],
       });
-    if (key === `POST ${BASE}/eval-runs`)
+    if (key === `POST ${BASE}/climbs/climb-1/launch`)
       return Response.json(REFUSAL, { status: 409 });
     throw new Error(`unexpected ${key}`);
   }) as typeof fetch;
