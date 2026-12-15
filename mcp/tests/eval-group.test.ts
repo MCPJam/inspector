@@ -15,7 +15,7 @@ import { PLATFORM_CATALOG_OPERATIONS } from "../src/tools/platformTools.js";
 
 const hosted = new Set(PLATFORM_CATALOG_OPERATIONS.map(({ name }) => name));
 const group = new Set<string>(EVAL_TOOL_NAMES);
-const preview = [
+const personaAndGoalTools = [
   "list_personas",
   "get_persona",
   "create_persona",
@@ -39,27 +39,30 @@ describe("the eval group local MCP serves", () => {
     expect(EVAL_TOOL_NAMES.filter((name) => !hosted.has(name))).toEqual([]);
   });
 
-  it("requires explicit local preview access for exactly eight hosted tools", () => {
+  it("requires explicit local preview access for persona and goal tools", () => {
     const baseline = localEvalToolNames();
-    expect(EVAL_TOOL_NAMES.filter((name) => /persona|goal/.test(name))).toEqual(
-      preview
+    const enabled = localEvalToolNames({ "evals-preview": true });
+    expect(enabled.filter((name) => /persona|goal/.test(name))).toEqual(
+      personaAndGoalTools
     );
     expect(localEvalToolNames({ "evals-preview": false })).toEqual(baseline);
-    expect(localEvalToolNames({ "evals-preview": true }).sort()).toEqual(
-      [...baseline, ...preview].sort()
-    );
-    for (const name of preview) {
+    for (const name of personaAndGoalTools) {
       expect(baseline).not.toContain(name);
       expect(isOperationAvailable(name, {})).toBe(true);
     }
   });
 
-  it("matches hosted availability outside the local preview", () => {
-    for (const features of [{}, { "github-checks": true }]) {
+  it("matches hosted availability with the additional local authoring gate", () => {
+    for (const features of [
+      {},
+      { "github-checks": true },
+      { "evals-preview": false },
+      { "evals-preview": true },
+    ]) {
       expect([...localEvalToolNames(features)].sort()).toEqual(
         EVAL_TOOL_NAMES.filter(
           (name) =>
-            !preview.includes(name) &&
+            (!personaAndGoalTools.includes(name) || features["evals-preview"]) &&
             hosted.has(name) &&
             isOperationAvailable(name, features)
         ).sort()
