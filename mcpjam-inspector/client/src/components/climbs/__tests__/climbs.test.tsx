@@ -656,7 +656,7 @@ describe("Cases that changed", () => {
     render(<ClimbPage climbId="c1" projectId="p1" />);
     fireEvent.click(screen.getByText("Clearer date descriptions"));
     expect(screen.getByText(/Removed: lookup, skill:/)).toBeTruthy();
-    expect(screen.getByText(/measure the group/)).toBeTruthy();
+    expect(screen.getByText("This round tests all removals together.")).toBeTruthy();
     expect(screen.getByRole("region", { name: /vs. Parent/ }).textContent).toContain("Worse");
     expect(screen.getByRole("region", { name: /vs. Unchanged mock/ }).textContent).toContain("Better");
   });

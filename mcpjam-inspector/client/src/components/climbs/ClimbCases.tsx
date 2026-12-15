@@ -38,7 +38,7 @@ export function RoundCases(props: Props) {
         <div className="text-sm break-words">
           Removed: {round.removals.map((item) => item.name).join(", ")}
           {round.removals.length > 1 ? (
-            <p className="text-muted-foreground">These results measure the group, not individual removals.</p>
+            <p className="text-muted-foreground">This round tests all removals together.</p>
           ) : null}
         </div>
       ) : null}
