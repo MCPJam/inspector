@@ -730,9 +730,15 @@ function buildIngestBody(
   // only the ESCAPED form of a value can appear in real content. Searching the
   // raw form here could match the document's own punctuation and produce
   // invalid JSON out of a payload that never held the secret.
-  return options.secretScrubber
+  const scrubbed = options.secretScrubber
     ? options.secretScrubber.scrubSerializedJson(body)
     : body;
+  // Optional evidence must not push a transcript past the ingest byte limit.
+  if (options.turnTrace?.claudeInventory && Buffer.byteLength(scrubbed) > 5 * 1024 * 1024) {
+    const turnTrace = { ...options.turnTrace, claudeInventory: undefined };
+    return buildIngestBody({ ...options, turnTrace }, turnTraceUpdateId);
+  }
+  return scrubbed;
 }
 
 type IngestAttemptResult =
