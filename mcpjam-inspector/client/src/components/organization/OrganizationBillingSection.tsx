@@ -182,22 +182,23 @@ function getPlanColumnCta(params: {
   const isEnterprisePlan = plan === "enterprise";
   const isEnterpriseToFree = currentPlan === "enterprise" && plan === "free";
 
+  if (isSameBundle && scheduledCancellationDate !== null) {
+    return {
+      label: scheduledCancellationDate
+        ? `Ends ${scheduledCancellationDate}`
+        : "Ending soon",
+      disabled: true,
+      variant: "outline",
+      ariaLabel: scheduledCancellationDate
+        ? `Current plan ends on ${scheduledCancellationDate}`
+        : "Current plan scheduled to end",
+      tooltip: scheduledCancellationDate
+        ? `Your current plan will end on ${scheduledCancellationDate} and return to Free.`
+        : "Your current plan will end at the end of the current billing period and return to Free.",
+    };
+  }
+
   if (isCurrentPlan) {
-    if (scheduledCancellationDate !== null) {
-      return {
-        label: scheduledCancellationDate
-          ? `Ends ${scheduledCancellationDate}`
-          : "Ending soon",
-        disabled: true,
-        variant: "outline",
-        ariaLabel: scheduledCancellationDate
-          ? `Current plan ends on ${scheduledCancellationDate}`
-          : "Current plan scheduled to end",
-        tooltip: scheduledCancellationDate
-          ? `Your current plan will end on ${scheduledCancellationDate} and return to Free.`
-          : "Your current plan will end at the end of the current billing period and return to Free.",
-      };
-    }
     return { label: "Current plan", disabled: true, variant: "outline" };
   }
 
@@ -1541,7 +1542,7 @@ export function OrganizationBillingSection({
                                     className={cn(
                                       "mx-auto flex h-full min-h-[11rem] w-full max-w-[13rem] flex-col",
                                       isV2PlanCatalog(planCatalog) &&
-                                        "h-[11rem] gap-3",
+                                        "min-h-[11rem] gap-3",
                                     )}
                                   >
                                     <div className="flex min-h-0 flex-1 flex-col items-center gap-3">
@@ -1592,7 +1593,7 @@ export function OrganizationBillingSection({
                                       <Tooltip>
                                         <TooltipTrigger asChild>
                                           <Button
-                                            className="w-full shrink-0 rounded-lg"
+                                            className="h-auto min-h-8 w-full shrink-0 whitespace-normal rounded-lg py-1.5 text-center leading-tight"
                                             size="sm"
                                             variant={cta.variant}
                                             aria-disabled={cta.disabled}
@@ -1619,7 +1620,7 @@ export function OrganizationBillingSection({
                                       </Tooltip>
                                     ) : (
                                       <Button
-                                        className="w-full shrink-0 rounded-lg"
+                                        className="h-auto min-h-8 w-full shrink-0 whitespace-normal rounded-lg py-1.5 text-center leading-tight"
                                         size="sm"
                                         variant={cta.variant}
                                         disabled={cta.disabled}

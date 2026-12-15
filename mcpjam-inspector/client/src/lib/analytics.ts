@@ -31,6 +31,38 @@ function usesOrganizationGroupOnly(event: ClientAnalyticsEventName): boolean {
   );
 }
 
+const APPROVED_BILLING_ERROR_MESSAGES: Readonly<Record<string, string>> = {
+  billing_cancellation_already_scheduled:
+    "Subscription cancellation is already scheduled.",
+  billing_popup_blocked: "Billing portal popup was blocked by the browser.",
+  billing_unavailable: "Billing service is temporarily unavailable.",
+  billing_checkout_unavailable: "Checkout is temporarily unavailable.",
+  billing_checkout_already_completed: "Checkout session was already completed.",
+  billing_checkout_rate_limited: "Too many checkout attempts.",
+  billing_catalog_plan_not_for_sale:
+    "Selected plan is not available for purchase.",
+  billing_upgrade_not_permitted:
+    "Organization role is not permitted to upgrade.",
+  billing_admin_upgrade_refused: "Billing change requires owner permission.",
+  billing_plan_change_requires_subscription:
+    "Active subscription is required to change plans.",
+  billing_plan_change_requires_support:
+    "Plan change between billing models requires support.",
+  billing_plan_change_use_scheduled:
+    "Plan change must be scheduled for the end of the billing period.",
+  billing_plan_change_scheduled: "A plan change is already scheduled.",
+  billing_plan_change_cancel_scheduled:
+    "Subscription is scheduled to cancel at the end of the billing period.",
+  billing_plan_change_stale_plan: "Plan state is stale; refresh required.",
+  billing_plan_change_pending: "Another plan change is already in progress.",
+  billing_plan_change_payment_checking:
+    "Previous payment is still being verified.",
+  billing_plan_change_noop: "Organization is already on the selected plan.",
+  billing_limit_reached: "Organization billing limit reached.",
+  billing_feature_not_included: "Feature is not included in the current plan.",
+  billing_topup_cap_reached: "Credit top-up limit reached.",
+};
+
 function isForbiddenBillingProperty(name: string): boolean {
   const normalized = name.toLowerCase();
   return (
@@ -105,8 +137,16 @@ export function track(
           ),
         )
       : rest;
+    const approvedBillingErrorMessage =
+      organizationGroupOnlyEvent &&
+      typeof eventProperties.error_code === "string"
+        ? APPROVED_BILLING_ERROR_MESSAGES[eventProperties.error_code]
+        : undefined;
     posthog.capture(event, {
       ...eventProperties,
+      ...(approvedBillingErrorMessage
+        ? { error_message: approvedBillingErrorMessage }
+        : {}),
       ...standardEventProps(location),
       // Keep the raw id in PostHog's native organization group only. An
       // explicit null prevents the registered super-property from duplicating

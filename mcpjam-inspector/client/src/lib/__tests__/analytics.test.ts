@@ -126,6 +126,39 @@ describe("track()", () => {
     expect(properties).not.toHaveProperty("stripe_customer_id");
   });
 
+  it("maps known billing error_code to approved static error_message while dropping raw error_message", () => {
+    track("billing_flow_failed", {
+      location: "organization_billing",
+      flow: "cancel_subscription",
+      failure_kind: "request_failed",
+      error_code: "billing_cancellation_already_scheduled",
+      error_message: "Raw Stripe sub_123 error with customer@example.com",
+    });
+
+    const properties = captureMock.mock.calls[0][1];
+    expect(properties).toMatchObject({
+      flow: "cancel_subscription",
+      failure_kind: "request_failed",
+      error_code: "billing_cancellation_already_scheduled",
+      error_message: "Subscription cancellation is already scheduled.",
+    });
+
+    captureMock.mockClear();
+    track("billing_flow_failed", {
+      location: "organization_billing",
+      flow: "cancel_subscription",
+      failure_kind: "request_failed",
+      error_code: "unknown_custom_code",
+      error_message: "Raw untrusted message",
+    });
+
+    const unknownProperties = captureMock.mock.calls[0][1];
+    expect(unknownProperties).toMatchObject({
+      error_code: "unknown_custom_code",
+    });
+    expect(unknownProperties).not.toHaveProperty("error_message");
+  });
+
   it("does not change organization context for unrelated events", () => {
     track("skill_viewed", { location: "skills_tab", skill_name: "x" });
 

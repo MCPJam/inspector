@@ -2277,6 +2277,19 @@ describe("OrganizationsTab billing", () => {
         name: "Downgrade",
       }),
     ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("radio", { name: /Annual/i }));
+
+    const annualEnding = within(getPlanColumn("Team")).getByRole("button", {
+      name: "Current plan ends on May 1, 2026",
+    });
+    expect(annualEnding).toHaveAttribute("aria-disabled", "true");
+    expect(annualEnding).toHaveTextContent("Ends May 1, 2026");
+    expect(
+      within(getPlanColumn("Team")).queryByRole("button", {
+        name: "Change plan",
+      }),
+    ).not.toBeInTheDocument();
   });
 
   it("shows 'First charge' copy while the subscription is trialing", () => {
@@ -3228,13 +3241,13 @@ describe("OrganizationsTab billing", () => {
       expect.objectContaining({
         flow: "cancel_subscription",
         failure_kind: "popup_blocked",
-        error_message: "Billing portal popup was blocked",
+        error_code: "billing_popup_blocked",
       }),
     );
     openSpy.mockRestore();
   });
 
-  it("includes error_code and error_message on billing_flow_failed when cancellation is rejected", async () => {
+  it("includes error_code on billing_flow_failed when cancellation is rejected", async () => {
     const refusalMessage =
       "Your plan is already set to cancel on Nov 22, 2026. Refresh the page to see your current status.";
     const openCancellationPortal = vi.fn().mockRejectedValue(
@@ -3276,7 +3289,6 @@ describe("OrganizationsTab billing", () => {
         current_plan: "pro",
         target_plan: "free",
         error_code: "billing_cancellation_already_scheduled",
-        error_message: refusalMessage,
       }),
     );
     expect(toast.error).toHaveBeenCalledWith(

@@ -593,33 +593,17 @@ function rawErrorMessage(error: unknown): string | null {
     : null;
 }
 
-const MAX_TELEMETRY_ERROR_MESSAGE_LENGTH = 200;
-
 export function getBillingFlowErrorTelemetry(error: unknown): {
   error_code?: string;
-  error_message?: string;
 } {
+  if (error instanceof Error && error.name === "BillingPopupBlockedError") {
+    return { error_code: "billing_popup_blocked" };
+  }
   const payload = extractBillingErrorPayload(error);
   const code =
     typeof payload?.code === "string" && payload.code.trim().length > 0
       ? payload.code.trim()
       : undefined;
-  const candidateMessage =
-    typeof payload?.message === "string" && payload.message.trim().length > 0
-      ? payload.message
-      : rawErrorMessage(error) ?? (typeof error === "string" ? error : null);
-  const normalizedMessage = candidateMessage
-    ? candidateMessage.replace(/\s+/g, " ").trim()
-    : "";
-  const message =
-    normalizedMessage.length === 0
-      ? undefined
-      : normalizedMessage.length > MAX_TELEMETRY_ERROR_MESSAGE_LENGTH
-        ? `${normalizedMessage.slice(0, MAX_TELEMETRY_ERROR_MESSAGE_LENGTH - 1)}…`
-        : normalizedMessage;
 
-  return {
-    ...(code ? { error_code: code } : {}),
-    ...(message ? { error_message: message } : {}),
-  };
+  return code ? { error_code: code } : {};
 }
