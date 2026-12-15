@@ -542,6 +542,30 @@ describe("org-key leases", () => {
     credentialRevision: "0123456789abcdef",
   };
 
+  it.each([
+    ["run_org", "handle", "handle"],
+    ["run_org", undefined, undefined],
+    ["run_org", " ", undefined],
+    ["other", "handle", undefined],
+  ])("only accepts a matching optional inventory handle (%s, %s)", async (runId, handle, expected) => {
+    const claudeCapture = { sessionId: "session", turnId: "turn" };
+    mockFetch((_url, init) => {
+      expect(JSON.parse(String(init.body)).claudeCapture).toEqual(claudeCapture);
+      return Response.json({ ...orgStartResponse, runId, claudeCaptureHandle: handle });
+    });
+    const result = await startHarnessModelBroker({
+      box: { kind: "computer", computerId: "c1", projectId: "p1" },
+      harnessId: "claude-code",
+      modelId: orgSelection.modelId,
+      modelSelection: orgSelection,
+      bearer: "fixture",
+      runId: "run_org",
+      claudeCapture,
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.claudeCaptureHandle).toBe(expected);
+  });
+
   it("carries the org selection and the prepared revision, and returns the confirmed binding", async () => {
     let seenBody: Record<string, unknown> = {};
     mockFetch((_url, init) => {

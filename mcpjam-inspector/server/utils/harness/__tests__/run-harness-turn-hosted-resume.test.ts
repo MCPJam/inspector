@@ -276,7 +276,7 @@ import { handleJsonRpc } from "../../../services/mcp-http-bridge.js";
 import { runHarnessTurn } from "../run-harness-turn";
 import { getCodexAppServerBootstrap } from "../codex-appserver/codex-appserver-bootstrap.js";
 import { startHostFormSandbox } from "../codex-appserver/__tests__/live/host-form-process.js";
-import { revokeHarnessModelBroker } from "../harness-model-broker.js";
+import { revokeHarnessModelBroker, startHarnessModelBroker } from "../harness-model-broker.js";
 import { MrtrSuspendedSignal } from "../../mrtr-hosted-collector.js";
 import {
   claimHarnessSessionState,
@@ -514,6 +514,58 @@ describe("runHarnessTurn hosted resume", () => {
     harnessState.nativeSandboxProvider = undefined;
     harnessState.nativeCodex = undefined;
     harnessState.afterPart = undefined;
+  });
+
+  it("refreshes the opted-in segment after revoke and saves that snapshot", async () => {
+    vi.stubEnv("CONVEX_HTTP_URL", "https://example.test");
+    const events: string[] = [];
+    const inventory = {
+      source: "hosted",
+      attempts: [{ id: crypto.randomUUID(), entries: [["inline", "fixture"]] }],
+    };
+    const start = vi.mocked(startHarnessModelBroker);
+    start.mockImplementationOnce(async ({ runId }) => ({
+      ok: true,
+      runId: runId ?? "missing",
+      expiresAt: Date.now() + 60_000,
+      protocol: "anthropic",
+      proxyBaseUrl: "https://broker.example",
+      delivery: "e2b-network-transform",
+      claudeCaptureHandle: "handle",
+    }));
+    vi.mocked(revokeHarnessModelBroker).mockImplementationOnce(async () => {
+      events.push("revoke");
+      return { ok: true };
+    });
+    const read = vi.fn(async (_url: URL, _init: RequestInit) => {
+      events.push("read");
+      return Response.json(inventory);
+    });
+    vi.stubGlobal("fetch", read);
+    const save = vi.fn<HarnessTurnCompletion>(async () => {
+      events.push("save");
+      return { outcome: "saved" };
+    });
+    try {
+      const result = await runHarnessTurn(hostedTurnOptions({
+        isGuest: false,
+        onConversationComplete: save,
+      }), "ui");
+      expect(await readHostedResponse(result)).toContain("data-claudeInventory");
+      const binding = start.mock.calls.at(-1)?.[0];
+      if (!binding) throw new Error("Expected broker start");
+      const { runId, claudeCapture } = binding;
+      expect(claudeCapture).toEqual({ sessionId: "chat-1", turnId: expect.any(String) });
+      expect(JSON.parse(String(read.mock.calls.at(-1)?.[1].body))).toEqual({
+        ...claudeCapture, runId, projectId: "project-1", handle: "handle",
+      });
+      expect(events.slice(-3)).toEqual(["revoke", "read", "save"]);
+      expect(save.mock.calls[0][1]).toMatchObject({
+        turnId: claudeCapture?.turnId, claudeInventory: inventory,
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("resumes the session from disk instead of reattaching to the last bridge", async () => {

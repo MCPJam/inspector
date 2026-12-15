@@ -50,6 +50,7 @@ export function harnessRuntimeVersionField(
 export type HarnessBrokerStartResult =
   | {
       ok: true;
+      claudeCaptureHandle?: string;
       runId: string;
       expiresAt: number;
       protocol: "anthropic" | "openai";
@@ -176,6 +177,7 @@ function httpsOrigin(value: unknown): string | undefined {
 }
 
 export async function startHarnessModelBroker(args: {
+  claudeCapture?: { sessionId: string; turnId: string };
   box: HarnessBrokerBox;
   harnessId: HarnessId;
   modelId: string;
@@ -243,6 +245,7 @@ export async function startHarnessModelBroker(args: {
         ...harnessRuntimeVersionField(args.harnessId),
         modelId: args.modelId,
         ...(args.runId ? { runId: args.runId } : {}),
+        ...(args.claudeCapture ? { claudeCapture: args.claudeCapture } : {}),
         ...(args.maxOutputTokens !== undefined
           ? { maxOutputTokens: args.maxOutputTokens }
           : {}),
@@ -329,6 +332,13 @@ export async function startHarnessModelBroker(args: {
   return {
     ...(forwarding ? { forwarding } : {}),
     ...(sessionGrantOrigin ? { sessionGrantOrigin } : {}),
+    ...(args.claudeCapture &&
+    payload.runId === args.runId &&
+    payload.protocol === "anthropic" &&
+    typeof payload.claudeCaptureHandle === "string" &&
+    payload.claudeCaptureHandle.trim().length > 0
+      ? { claudeCaptureHandle: payload.claudeCaptureHandle }
+      : {}),
     ok: true,
     runId: payload.runId,
     expiresAt: payload.expiresAt,

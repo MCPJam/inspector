@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { ClaudeTurnCapture } from "../claude-turn-capture.js";
 import { StreamTurnDriver } from "../../stream-turn-driver.js";
 
-function fixture() {
+function fixture(authorization = async () => "fixture") {
   const driver = new StreamTurnDriver({
     turnId: "turn",
     promptIndex: 0,
@@ -13,7 +13,11 @@ function fixture() {
     spans: [],
   });
   const writer = { write: vi.fn() };
-  const capture = new ClaudeTurnCapture();
+  const capture = new ClaudeTurnCapture(
+    { sessionId: "session", turnId: "turn" },
+    "project",
+    authorization,
+  );
   const send = (body: unknown) =>
     capture.observeLocal(Buffer.from(JSON.stringify(body)));
   return { driver, writer, capture, send };
@@ -96,6 +100,116 @@ it("stops after 32 observations", async () => {
   const inventory = driver.buildPersistedTrace().claudeInventory;
   expect(inventory?.attempts).toHaveLength(32);
   expect(inventory?.partial).toBe(true);
+});
+
+it("refreshes the hosted segment at finish without letting stale step reads overwrite it", async () => {
+  const { driver, writer, capture } = fixture();
+  vi.stubEnv("CONVEX_HTTP_URL", "https://example.test");
+  const attempt = { id: crypto.randomUUID(), entries: [], empty: true };
+  const final = {
+    source: "hosted",
+    attempts: [attempt, { ...attempt, id: crypto.randomUUID() }],
+  };
+  const initial = Promise.withResolvers<Response>();
+  const fetch = vi
+    .fn()
+    .mockReturnValueOnce(initial.promise)
+    .mockResolvedValueOnce(Response.json(final));
+  vi.stubGlobal("fetch", fetch);
+  capture.bindHosted("handle", "segment");
+  capture.step(driver, writer);
+  await capture.finish(driver, writer);
+  initial.resolve(Response.json({ source: "hosted", attempts: [attempt] }));
+  await initial.promise;
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(driver.buildPersistedTrace().claudeInventory).toEqual(final);
+});
+
+it("coalesces busy steps and keeps the last good list partial on a failed final read", async () => {
+  vi.stubEnv("CONVEX_HTTP_URL", "https://example.test");
+  const { driver, writer, capture } = fixture();
+  const first = Promise.withResolvers<Response>();
+  const attempt = { id: crypto.randomUUID(), entries: [], empty: true };
+  const snapshot = { source: "hosted", attempts: [attempt] };
+  const fetch = vi
+    .fn()
+    .mockReturnValueOnce(first.promise)
+    .mockResolvedValueOnce(Response.json(snapshot))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }));
+  vi.stubGlobal("fetch", fetch);
+  capture.bindHosted("handle", "segment");
+  for (let i = 0; i < 3; i++) capture.step(driver, writer);
+  first.resolve(Response.json(null));
+  await vi.waitFor(() => expect(writer.write).toHaveBeenCalledOnce());
+  expect(fetch).toHaveBeenCalledTimes(2);
+  await capture.finish(driver, writer);
+  expect(driver.buildPersistedTrace().claudeInventory).toEqual({
+    ...snapshot,
+    partial: true,
+  });
+});
+
+it("returns evidence for interrupted saves before the stream driver exists", async () => {
+  vi.stubEnv("CONVEX_HTTP_URL", "https://example.test");
+  const { capture } = fixture();
+  const snapshot = {
+    source: "hosted",
+    attempts: [{ id: crypto.randomUUID(), entries: [], empty: true }],
+  };
+  const fetch = vi.fn().mockResolvedValue(Response.json(snapshot));
+  vi.stubGlobal("fetch", fetch);
+  capture.bindHosted("handle", "segment");
+  expect(await capture.finish()).toEqual(snapshot);
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
+    projectId: "project",
+    sessionId: "session",
+    turnId: "turn",
+    handle: "handle",
+    runId: "segment",
+  });
+});
+
+it("ignores unsupported and wrong-source snapshots", async () => {
+  vi.stubEnv("CONVEX_HTTP_URL", "https://example.test");
+  for (const shape of [{ source: "local" }, { source: "hosted", version: 9 }]) {
+    const { capture, driver, writer } = fixture();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        Response.json({
+          ...shape,
+          attempts: [{ id: crypto.randomUUID(), entries: [], empty: true }],
+        }),
+      ),
+    );
+    capture.bindHosted("handle", "segment");
+    await capture.finish(driver, writer);
+    expect(writer.write).not.toHaveBeenCalled();
+    expect(driver.buildPersistedTrace().claudeInventory).toBeUndefined();
+  }
+});
+
+it("bounds cleanup authorization and never sends a late request", async () => {
+  vi.stubEnv("CONVEX_HTTP_URL", "https://example.test");
+  const auth = Promise.withResolvers<string>();
+  const { capture } = fixture(() => auth.promise);
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  capture.bindHosted("handle", "segment");
+  const timeout = new AbortController();
+  const deadline = vi
+    .spyOn(AbortSignal, "timeout")
+    .mockReturnValue(timeout.signal);
+  try {
+    const final = capture.finish();
+    timeout.abort();
+    expect(await final).toBeUndefined();
+    auth.resolve("fixture");
+    await auth.promise;
+    expect(fetch).not.toHaveBeenCalled();
+  } finally {
+    deadline.mockRestore();
+  }
 });
 
 it("keeps the saved list when the live connection closes", async () => {
