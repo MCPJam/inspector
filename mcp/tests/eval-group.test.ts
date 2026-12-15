@@ -15,6 +15,16 @@ import { PLATFORM_CATALOG_OPERATIONS } from "../src/tools/platformTools.js";
 
 const hosted = new Set(PLATFORM_CATALOG_OPERATIONS.map(({ name }) => name));
 const group = new Set<string>(EVAL_TOOL_NAMES);
+const preview = [
+  "list_personas",
+  "get_persona",
+  "create_persona",
+  "update_persona",
+  "list_goals",
+  "get_goal",
+  "create_goal",
+  "update_goal",
+];
 
 describe("the eval group local MCP serves", () => {
   it("has every eval tool this server lists, or names why not", () => {
@@ -29,11 +39,26 @@ describe("the eval group local MCP serves", () => {
     expect(EVAL_TOOL_NAMES.filter((name) => !hosted.has(name))).toEqual([]);
   });
 
-  it("serves locally what this server lists a caller with the same features", () => {
+  it("requires explicit local preview access for exactly eight hosted tools", () => {
+    const baseline = localEvalToolNames();
+    expect(localEvalToolNames({ "evals-preview": false })).toEqual(baseline);
+    expect(localEvalToolNames({ "evals-preview": true }).sort()).toEqual(
+      [...baseline, ...preview].sort()
+    );
+    for (const name of preview) {
+      expect(baseline).not.toContain(name);
+      expect(isOperationAvailable(name, {})).toBe(true);
+    }
+  });
+
+  it("matches hosted availability outside the local preview", () => {
     for (const features of [{}, { "github-checks": true }]) {
       expect([...localEvalToolNames(features)].sort()).toEqual(
         EVAL_TOOL_NAMES.filter(
-          (name) => hosted.has(name) && isOperationAvailable(name, features)
+          (name) =>
+            !preview.includes(name) &&
+            hosted.has(name) &&
+            isOperationAvailable(name, features)
         ).sort()
       );
     }
