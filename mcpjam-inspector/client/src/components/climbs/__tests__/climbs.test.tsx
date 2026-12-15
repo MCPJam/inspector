@@ -606,7 +606,7 @@ describe("Server skills", () => {
 
   it.each([null, new Error("private details")])("leaves the selected round usable on an unavailable read", (evidence) => {
     show(evidence);
-    expect(screen.getByText(/Unknown. Open the run to check whether/)).toBeTruthy();
+    expect(screen.getByText(/Skill delivery is unknown. Open the run/)).toBeTruthy();
     expect(screen.queryByText("private details")).toBeNull();
     expect(screen.getByRole("link", { name: "Open the run" })).toBeTruthy();
   });

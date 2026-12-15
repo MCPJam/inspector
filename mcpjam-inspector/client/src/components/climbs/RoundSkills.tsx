@@ -115,7 +115,7 @@ function SkillDetails({ result, round }: { result: RoundSkillDifference; round: 
   return (
     <>
       {baseline ? (
-        <p>{result.complete ? "Skills in round 0" : "Unknown. Check skill discovery in the run."}</p>
+        <p>{result.complete ? "Skills in round 0" : "Skill delivery is unknown. Open round 0 to check which skills the server listed."}</p>
       ) : (
         <div>
           <p>{summary("Parent", result.parent)}</p>
@@ -153,7 +153,7 @@ export function RoundSkills({ climbId, round }: { climbId: string; round: Round 
       {data === undefined && <p>Loading skills…</p>}
       {result && <SkillDetails result={result} round={round} />}
       {data !== undefined && !result && (
-        <p>Unknown. Open the run to check whether skill details are available.</p>
+        <p>Skill delivery is unknown. Open the run to check its recorded skills.</p>
       )}
     </section>
   );
