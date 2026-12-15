@@ -3269,6 +3269,7 @@ export interface PlatformAdhocEnvironmentEnsured {
  * always resolves to the same environment.
  */
 export interface PlatformAdhocEnvironmentBody {
+  serverSelection?: { mode: "none" };
   hostId: string;
   serverAttachmentId?: string;
   modelId?: string;

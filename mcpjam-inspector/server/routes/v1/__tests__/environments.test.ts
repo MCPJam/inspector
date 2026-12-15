@@ -1412,6 +1412,22 @@ describe("v1 project environment routes", () => {
       updatedAt: 1,
     };
 
+    it("keeps explicit none distinct from omission on the same client", async () => {
+      convexMutationMock.mockResolvedValue({ environment: ADHOC_ROW, created: true });
+      for (const selection of [{}, { serverSelection: { mode: "none" } }]) {
+        const res = await request(
+          "POST",
+          "/api/v1/projects/p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/environments/ensure-adhoc",
+          { body: { hostId: HOST_ID, ...selection } },
+        );
+        expect(res.status).toBe(200);
+        expect(convexMutationMock).toHaveBeenLastCalledWith(
+          "projectEnvironments:ensureAdhocEnvironment",
+          { projectId: ADHOC_ROW.projectId, hostId: HOST_ID, ...selection },
+        );
+      }
+    });
+
     it("forwards the stack, renames sandboxImageId, and marks the row unnamed", async () => {
       convexMutationMock.mockResolvedValue({
         environment: ADHOC_ROW,

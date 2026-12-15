@@ -585,6 +585,7 @@ const updateEnvironmentSchema = z
  */
 const ensureAdhocEnvironmentSchema = z.strictObject({
   hostId: convexIdSchema,
+  serverSelection: z.strictObject({ mode: z.literal("none") }).optional(),
   serverAttachmentId: convexIdSchema.optional(),
   modelId: z.string().trim().min(1).optional(),
   /** See the create schema: the saved selection behind `modelId`. */
@@ -593,7 +594,10 @@ const ensureAdhocEnvironmentSchema = z.strictObject({
   secretSelection: secretSelectionSchema.optional(),
   pluginVersionIds: pluginVersionIdsSchema.optional(),
   sandboxImageId: convexIdSchema.optional(),
-}).superRefine(refineSelectionMatchesModel);
+}).superRefine(refineSelectionMatchesModel).refine(
+  (body) => !(body.serverSelection && body.serverAttachmentId),
+  "Choose either a server group or no servers, not both.",
+);
 
 /**
  * Promotion of an ad-hoc row to a named one. `expectedRevision` for the same
