@@ -8,6 +8,10 @@ import {
 describe("tool name rejections", () => {
   it.each([
     ["Invalid 'tools[0].function.name': must match pattern", "characters"],
+    ["Invalid function 'tools[0].function.name': must match pattern", "characters"],
+    ['Invalid tool "tools.15.custom.name": maximum length 128', "length"],
+    ["Invalid tool `tools[1].name`: must be unique", "duplicate"],
+    ["Invalid function 'tools[0].function.parameters.name': invalid pattern", undefined],
     ["tools.0.name: String should match pattern", "characters"],
     ["tools.15.custom.name: String should match pattern '^[a-zA-Z0-9_-]{1,128}$'", "characters"],
     ["tools[0].custom.name: String should have at most 128 characters", "length"],

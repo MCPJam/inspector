@@ -37,7 +37,10 @@ function restriction(message: string) {
   const text = message
     .slice(0, 4096)
     .toLowerCase()
-    .replace(/\b(tool|function)\s+(['"`])[^'"`\n]*\2/g, "$1");
+    .replace(
+      /\b(tool|function)\s+(['"`])(?!tools(?:\[\d+\]|\.\d+)\.)[^'"`\n]*\2/g,
+      "$1"
+    );
   const field =
     /\btools(?:\[\d+\]|\.\d+)\.(?:(?:function|custom|toolspec|function_declarations\[\d+\])\.)?name\b|\b(?:tool|function)[ _-]names?\b/;
   const match = field.exec(text);
