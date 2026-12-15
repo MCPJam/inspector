@@ -421,6 +421,8 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
     "listEvalRunIterations",
   "get /projects/{projectId}/eval-runs/{runId}/iterations/{iterationId}/trace":
     "getEvalIterationTrace",
+  "get /projects/{projectId}/eval-runs/{runId}/iterations/{iterationId}/origin":
+    "getEvalIterationOrigin",
   "get /projects/{projectId}/eval-runs/{runId}/iterations/{iterationId}/steps":
     "getEvalRunSteps",
 

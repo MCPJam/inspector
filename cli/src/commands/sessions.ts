@@ -404,7 +404,12 @@ export function registerSessionsCommands(program: Command): void {
       sessions
         .command("propose-case")
         .description(
-          "Turn a Playground chat or goal-run session into a proposed eval case: its prompts, saved replies, approval rules capped at the calls the recording let run, app clicks and typing, and proposed checks. Prints { case, proposals, notes }; save it with `cloud eval cases create --json`."
+          "Propose an eval case from a Playground chat or goal-run session. Includes prompts, saved replies, approvals capped at the recorded calls, app clicks and typing, and suggested checks. " +
+            "Read-only. Prints { sessionId, projectId, case, proposals, notes }. " +
+            "After review, pass the case object to `cloud eval cases create --suite <suite> --json <case>`. " +
+            "On create only, add source.chatSessionId to that object using the returned sessionId. " +
+            "Copy --prompt to source.promptIndex (--prompt 0 means source.promptIndex: 0). Omit source.promptIndex for the whole session. " +
+            "Set source.contentTransferAcknowledged to true only with explicit consent to transfer the session content."
         )
         .requiredOption("--session <sessionId>", "The session to turn into a case")
         .option(

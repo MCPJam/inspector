@@ -222,6 +222,7 @@ import {
   selectDeliverableServerIds,
 } from "./plugin-delivery.js";
 import { logger } from "../logger.js";
+import { reportToolNameRejection } from "../tool-name-rejection.js";
 import { participantSafeStudyError } from "../scenario-runtime-config.js";
 import {
   createUiChunkProvenanceSigner,
@@ -2018,6 +2019,7 @@ export async function runHarnessTurn(
       const hostExecutedMcp: HostExecutedMcpProjection =
         !nativeMcpDelivery && (selectedServers?.length ?? 0) > 0
           ? await projectSelectedMcpServersAsHostTools({
+              toolNameTarget: { provider, modelId, harness: harnessAdapter.id },
               manager: mcpClientManager,
               selectedServerIds: selectedServers ?? [],
               serverDisplayNames: Object.fromEntries(
@@ -4101,6 +4103,9 @@ export async function runHarnessTurn(
               finishReason: turnFinishReason,
               ...stepUsage,
             };
+            if (!firstModelSpan && hostExecutedMcp.toolRenames?.length) {
+              span.toolRenames = hostExecutedMcp.toolRenames;
+            }
             firstModelSpan ??= span;
             capturedSpans.push(span);
           }
@@ -5468,6 +5473,7 @@ export async function runHarnessTurn(
       const rawErrorText = livenessFailed && !unconfirmedCheckpoint
         ? "This turn lost access to its runtime. Check any tool results before trying again."
         : harnessFailureMessageOf(err);
+      if (!livenessFailed) reportToolNameRejection(err, provider, harnessAdapter.id);
       const evidence = harnessFailureEvidenceOf(err) ?? rawProviderEvidence;
       const typedEvidence = await org.failedTurnEvidence(evidence, modelInvoked);
       const errorText = !livenessFailed && sourceType === "direct" &&

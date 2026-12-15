@@ -39,6 +39,12 @@ function withIdentityCapture(capture: () => void): void {
   });
 }
 
+export function captureToolNameRejection(tags: Record<string, string>) {
+  withIdentityCapture(() =>
+    Sentry.captureMessage("MCPJam tool name rejected", { level: "error", tags }),
+  );
+}
+
 const isVerbose = () => process.env.VERBOSE_LOGS === "true";
 const isDev = () => process.env.NODE_ENV !== "production";
 const shouldLog = () => isVerbose() || isDev();

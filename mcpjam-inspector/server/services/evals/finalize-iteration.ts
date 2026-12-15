@@ -1046,6 +1046,7 @@ export function buildIterationFinishParams(args: {
         status,
         error,
         stepError: args.stepError,
+        timeout: iterationMetadataBase.timeout,
       }),
       ...buildIterationMetadata(evaluation as never),
       // Written for EVERY trial, from the same helper the `noEndingQuestion`

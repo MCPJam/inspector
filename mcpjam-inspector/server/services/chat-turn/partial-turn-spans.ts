@@ -23,6 +23,7 @@ export interface OpenStep {
   startMs: number;
   /** When its model request went out; until then it has no model span. */
   llmStartMs?: number;
+  toolRenames?: EvalTraceSpan["toolRenames"];
   modelId?: string;
   provider?: string;
   /** Present when the model call finished before the turn ended. */
@@ -138,6 +139,7 @@ function stepSpans(
       parentId: step.spanId,
       name: formatRecordedLlmSpanName(step.modelId),
       category: "llm",
+      ...(step.toolRenames ? { toolRenames: step.toolRenames } : {}),
       ...shared,
       ...llm,
     },

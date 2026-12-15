@@ -80,6 +80,7 @@ import type {
   PlatformWidgetRender,
   PlatformDoctorReport,
   PlatformEvalIteration,
+  PlatformEvalIterationOriginResult,
   PlatformEvalRun,
   PlatformEvalRunDecisionSummary,
   PlatformEvalRouteFacts,
@@ -3107,6 +3108,21 @@ export class PlatformApiClient extends ReportClient {
         params.projectId
       )}/eval-runs/${encodeURIComponent(params.runId)}/iterations`,
       { query: { cursor: params.cursor, limit: params.limit } },
+      options
+    );
+  }
+
+  /** Verified source of the imported case used by one saved iteration. */
+  getEvalIterationOrigin(
+    params: { projectId: string; runId: string; iterationId: string },
+    options?: RequestOptions
+  ): Promise<PlatformEvalIterationOriginResult> {
+    return this.request(
+      "GET",
+      `/projects/${encodeURIComponent(params.projectId)}/eval-runs/${encodeURIComponent(
+        params.runId
+      )}/iterations/${encodeURIComponent(params.iterationId)}/origin`,
+      {},
       options
     );
   }
