@@ -122,7 +122,7 @@ function SkillDetails({ result, round }: { result: RoundSkillDifference; round: 
           <p>{summary("Unchanged mock", result.original)}</p>
         </div>
       )}
-      <p className="text-muted-foreground">A verified read shows which file the client opened. Its effect on the result is unknown.</p>
+      <p className="text-muted-foreground">A file read alone cannot show whether a skill helped.</p>
       {[...cases].sort(([a], [b]) => Number(changed.has(b)) - Number(changed.has(a))).map(([key, turns]) => (
         <Collapsible key={key}>
           <CollapsibleTrigger asChild>
@@ -150,9 +150,11 @@ export function RoundSkills({ climbId, round }: { climbId: string; round: Round 
   return (
     <section className="flex min-w-0 flex-col gap-2 text-sm" aria-label="Server skills">
       <h3 className="font-semibold">Server skills</h3>
-      {data === undefined ? <p>Loading skills…</p> : result ? (
-        <SkillDetails result={result} round={round} />
-      ) : <p>Unknown. Open the run to check whether skill details are available.</p>}
+      {data === undefined && <p>Loading skills…</p>}
+      {result && <SkillDetails result={result} round={round} />}
+      {data !== undefined && !result && (
+        <p>Unknown. Open the run to check whether skill details are available.</p>
+      )}
     </section>
   );
 }
