@@ -44,6 +44,7 @@ export type OrgAiReadinessView = {
   }>;
   operations: Array<{
     operation: string;
+    modelKind?: string;
     status: OrgAiReadinessStatus | (string & {});
     code?: string;
     reason?: string;

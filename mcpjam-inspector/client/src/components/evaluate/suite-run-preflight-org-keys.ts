@@ -120,8 +120,8 @@ export type PreflightOrgConfig = {
 };
 
 /**
- * The judge a launch requires: `default` grades on the platform default (none
- * while the organization requires its own keys: a judge must be chosen);
+ * An unpicked judge uses the organization's default under its key policy
+ * and the platform default otherwise.
  * `explicit` names a saved model.
  */
 export type PreflightJudge =
@@ -133,8 +133,7 @@ export type PreflightJudge =
     };
 
 /**
- * The problem for a required judge nobody chose, under the policy: the same
- * sentence as the judge picker's unset trigger and the backend's refusal.
+ * The judge picker's prompt when no organization default is ready.
  */
 export { CHOOSE_ORG_JUDGE_MODEL };
 export const ORG_PROVIDER_SETUP_REQUIRED = "Set up an AI provider to run this suite";
@@ -312,8 +311,13 @@ function orgKeyJudgeProblem(
   orgConfig: PreflightOrgConfig,
   judge: PreflightJudge,
 ): string | null {
-  // No default judge runs on the organization's keys: a person picks one.
-  if (judge.kind === "default") return CHOOSE_ORG_JUDGE_MODEL;
+  if (judge.kind === "default") {
+    // The judge operation only reports whether an explicit pick is possible.
+    const ready = orgConfig.aiReadiness?.operations.some(
+      (row) => row.modelKind === "default" && row.status === "ready",
+    );
+    return ready ? null : CHOOSE_ORG_JUDGE_MODEL;
+  }
   return orgKeyModelProblem(orgConfig, judgePreflightModel(judge), "The judge");
 }
 
@@ -467,8 +471,7 @@ export function orgKeyProblemsOf(
  * preflight reads it: whenever grading is on and either automatic or
  * required. Unset fields resolve to the backend's defaults, and grading is on
  * and automatic by default, so a suite that never touched its judge settings
- * still needs one. Under the policy that judge must be chosen: there is no
- * default judge on the organization's keys.
+ * still needs one.
  */
 export function preflightJudgeOf(
   suite: Pick<EvalSuite, "judgeConfig">,
