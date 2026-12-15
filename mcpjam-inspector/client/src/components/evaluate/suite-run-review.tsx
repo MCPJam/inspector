@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { convexErrMessage } from "@/lib/convex-error";
+import { OUT_OF_CREDITS_LABEL } from "@/lib/credit-usage";
 import {
   EvalServerConnectionError,
   launchReasonOf,
@@ -11,6 +12,7 @@ import {
   type AiLaunchProblem,
 } from "@/lib/ai-launch-problems";
 import { AiLaunchProblemsList } from "@/components/shared/ai-launch-problems-list";
+import { CreditRecoveryButton } from "@/components/billing/CreditRecoveryButton";
 import { Loader2, Play, Settings2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { Checkbox } from "@mcpjam/design-system/checkbox";
@@ -185,8 +187,18 @@ export function selectReviewTargets(
 
 export function SuiteRunReview(props: SuiteRunReviewProps) {
   const projectId = props.projectId ?? props.suite.projectId;
+  // Configured runs check credits for the targets selected in the sheet.
+  const configuredDisabledReason = props.disabledReason?.startsWith(
+    OUT_OF_CREDITS_LABEL,
+  )
+    ? undefined
+    : props.disabledReason;
   return projectId ? (
-    <ConfiguredSuiteRunReview {...props} projectId={projectId} />
+    <ConfiguredSuiteRunReview
+      {...props}
+      projectId={projectId}
+      disabledReason={configuredDisabledReason}
+    />
   ) : (
     <SuiteRunReviewContent {...props} />
   );
@@ -307,6 +319,8 @@ export function SuiteRunReviewContent({
   );
   const disabledReason =
     blockedReason ?? scopedPreflight?.outOfCreditsReason;
+  const hasOtherBlocker =
+    blockedReason && !blockedReason.startsWith(OUT_OF_CREDITS_LABEL);
   const launchBlocked =
     Boolean(disabledReason) ||
     matrix?.needsModelChoice === true ||
@@ -691,30 +705,40 @@ export function SuiteRunReviewContent({
                 Choose an organization model for the flagged clients.
               </p>
             )}
-          <Button
-            className="w-full"
-            disabled={
-              starting ||
-              connecting ||
-              !validCount ||
-              !selectionCount ||
-              !cases.length ||
-              launchBlocked ||
-              (Boolean(uncertainWrites?.length) && !writesChecked)
-            }
-            onClick={() => void start()}
-          >
-            {starting ? (
-              <Loader2 className="size-4 animate-spin" />
-            ) : (
-              <Play className="size-4" />
-            )}
-            {starting
-              ? "Starting run…"
-              : isCaseRun
-                ? "Run test case"
-                : "Start run"}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {!hasOtherBlocker &&
+              scopedPreflight?.outOfCreditsReason &&
+              scopedPreflight.organizationId &&
+              !starting && (
+                <CreditRecoveryButton
+                  organizationId={scopedPreflight.organizationId}
+                />
+              )}
+            <Button
+              className="flex-1"
+              disabled={
+                starting ||
+                connecting ||
+                !validCount ||
+                !selectionCount ||
+                !cases.length ||
+                launchBlocked ||
+                (Boolean(uncertainWrites?.length) && !writesChecked)
+              }
+              onClick={() => void start()}
+            >
+              {starting ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Play className="size-4" />
+              )}
+              {starting
+                ? "Starting run…"
+                : isCaseRun
+                  ? "Run test case"
+                  : "Start run"}
+            </Button>
+          </div>
         </div>
       </SheetContent>
       {serverConfiguration && (

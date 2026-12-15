@@ -1,6 +1,11 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useCreditBalance, useOutOfCredits } from "@/hooks/useCreditBalance";
+import {
+  useCreditBalance,
+  useCreditOrganizationId,
+  useOutOfCredits,
+} from "@/hooks/useCreditBalance";
+import { writeStoredActiveOrganizationId } from "@/lib/active-organization-storage";
 import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
 
 const mocks = vi.hoisted(() => ({
@@ -83,6 +88,23 @@ describe("useCreditBalance", () => {
     expect(result.current.isLoading).toBe(false);
     expect(result.current.isAuthenticated).toBe(true);
     expect(result.current.hasWorkOsUser).toBe(false);
+  });
+
+  it("uses the signed-in actor's active organization when no project is known", () => {
+    mocks.workosAuth.user = { id: "owner" };
+    writeStoredActiveOrganizationId("owner", "org-active");
+    writeStoredActiveOrganizationId("other-user", "org-other");
+
+    const { result, rerender } = renderHook(
+      ({ projectOrg }: { projectOrg?: string }) => useCreditOrganizationId(projectOrg),
+      { initialProps: {} },
+    );
+    expect(result.current).toBe("org-active");
+    rerender({ projectOrg: "org-project" });
+    expect(result.current).toBe("org-project");
+    mocks.workosAuth.user = null;
+    rerender({});
+    expect(result.current).toBeUndefined();
   });
 
   it("fetches guest balances when includeGuests is enabled without an org", () => {
