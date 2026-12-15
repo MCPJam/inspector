@@ -35,6 +35,25 @@ export function htmlOmission(
   };
 }
 
+function protectedReferences(trace: Row) {
+  const turns = row(trace.recordedContext)
+    ? rows(trace.recordedContext.turnTraces)
+    : [];
+  return new Set([
+    trace.videoBlobId,
+    ...rows(trace.widgetSnapshots)
+      .filter(row)
+      .map((s) => s.toolInputBlobId),
+    ...turns.filter(row).map((t) => t.evidenceBlobId),
+    ...[
+      ...rows(trace.widgetRenderObservations),
+      ...rows(trace.browserInteractionSteps),
+    ]
+      .filter(row)
+      .map((s) => s.screenshotBlobId),
+  ]);
+}
+
 // Local collectors may already have resolved the authorized snapshot references.
 export function omitResolvedWidgetHtml<T extends Evidence>(evidence: T): T {
   const { trace } = evidence;
@@ -50,11 +69,9 @@ export function omitResolvedWidgetHtml<T extends Evidence>(evidence: T): T {
     changes.push(htmlOmission(index, bytes(widgetHtml)));
     return rest;
   });
-  const io = new Set(
-    snapshots
-      .filter(row)
-      .flatMap((s) => [s.toolInputBlobId, s.toolOutputBlobId])
-  );
+  const io = protectedReferences(trace);
+  for (const snapshot of snapshots)
+    if (row(snapshot)) io.add(snapshot.toolOutputBlobId);
   for (const [index, snapshot] of snapshots.entries()) {
     const id = row(snapshot) && snapshot.widgetHtmlBlobId;
     if (typeof id !== "string" || io.has(id)) continue;
@@ -89,12 +106,24 @@ function failed(value: unknown): boolean {
 }
 
 type Candidate = {
+  id: unknown;
   item: string;
   text: string;
   size: number;
   replace: (value: string) => void;
   restore: () => void;
 };
+
+function resultKeys(part: Row) {
+  const fields = ["output", "result", "response"];
+  for (const key of ["text", "content"])
+    if (typeof part[key] === "string") fields.push(key);
+  return fields.filter((key) => part[key] != null);
+}
+
+function hasError(value: unknown): boolean {
+  return failed(value) || (row(value) && failed(value.value));
+}
 
 function results(trace: Row, needCuts: boolean) {
   const candidates: Candidate[] = [];
@@ -121,27 +150,93 @@ function results(trace: Row, needCuts: boolean) {
       const id = raw.toolCallId ?? raw.id;
       const part = { ...raw };
       const identity = typeof id === "string" && id ? id : part;
+      const keys = resultKeys(part);
       if (
-        [part, part.output, part.result, part.response].some(
-          (value) => failed(value) || (row(value) && failed(value.value))
-        )
+        hasError(message) ||
+        failed(part) ||
+        keys.some((k) => hasError(part[k]))
       )
         errors.add(identity);
-      if (
-        part.output !== undefined ||
-        part.result !== undefined ||
-        part.response !== undefined
-      )
-        calls.add(identity);
+      if (Array.isArray(raw.content)) {
+        part.content = raw.content.map((block: unknown, index: number) => {
+          if (!row(block)) return block;
+          if (hasError(block)) errors.add(identity);
+          if (block.type !== "text" || typeof block.text !== "string")
+            return block;
+          calls.add(identity);
+          const next = { ...block };
+          if (needCuts)
+            parts.push({
+              part: next,
+              path: path + ".content[" + index + "]",
+              id: identity,
+            });
+          return next;
+        });
+      }
+      if (keys.length) calls.add(identity);
       if (needCuts) parts.push({ part, path, id: identity });
       return part;
     });
     return { ...message, content };
   });
+  const edits: Row = {};
+  if (needCuts && row(trace.resolvedArtifactText)) {
+    const texts = { ...trace.resolvedArtifactText };
+    edits.resolvedArtifactText = texts;
+    const protectedIds = protectedReferences(trace);
+    // Never cut a blob shared with another call or another kind of evidence.
+    const owners = new Map<string, unknown>();
+    const snapshots = rows(trace.widgetSnapshots);
+    for (const snap of snapshots) {
+      if (!row(snap)) continue;
+      protectedIds.add(snap.widgetHtmlBlobId);
+      const blob = snap.toolOutputBlobId;
+      if (typeof blob !== "string") continue;
+      if (owners.has(blob) && owners.get(blob) !== snap.toolCallId)
+        protectedIds.add(blob);
+      owners.set(blob, snap.toolCallId);
+      if (failed(snap)) errors.add(snap.toolCallId);
+    }
+    for (const [index, snap] of snapshots.entries()) {
+      if (!row(snap)) continue;
+      const { toolOutputBlobId: blob, toolCallId: id } = snap;
+      if (
+        typeof blob !== "string" ||
+        typeof id !== "string" ||
+        !calls.has(id) ||
+        !owners.delete(blob)
+      )
+        continue;
+      const text = texts[blob];
+      if (typeof text !== "string") continue;
+      let value: unknown;
+      try {
+        value = JSON.parse(text);
+      } catch {
+        value = text;
+      }
+      if (hasError(value)) errors.add(id);
+      if (protectedIds.has(blob) || bytes(text) <= 192) continue;
+      candidates.push({
+        item: "widgetSnapshots[" + index + "].toolOutputBlobId",
+        size: bytes(text),
+        text,
+        restore() {
+          texts[blob] = text;
+        },
+        replace(next) {
+          texts[blob] = next;
+        },
+        id,
+      });
+    }
+  }
+
   for (const { part, path, id } of parts) {
     if (errors.has(id)) continue;
     const groups = new Map<string, string[]>();
-    for (const key of ["output", "result", "response"]) {
+    for (const key of resultKeys(part)) {
       const value = part[key];
       if (value == null) continue;
       const serialized = JSON.stringify(value);
@@ -167,6 +262,7 @@ function results(trace: Row, needCuts: boolean) {
       // A cut must save more than the disclosure and marker it adds.
       if (size * keys.length <= 192) continue;
       candidates.push({
+        id,
         item: path + "." + keys.join("+"),
         text,
         size,
@@ -182,7 +278,10 @@ function results(trace: Row, needCuts: boolean) {
   }
   return {
     messages,
-    candidates: candidates.sort((a, b) => b.size - a.size),
+    edits,
+    candidates: candidates
+      .filter((c) => !errors.has(c.id))
+      .sort((a, b) => b.size - a.size),
     toolResultCount: calls.size,
   };
 }
@@ -226,7 +325,10 @@ export function fitJudgeEvidence<T extends Evidence, R>(
     artifacts?.filter((a) => a.modality === "image" && shots.has(a.sourceId))
       .length ?? 0;
   const initial = check(evidence);
-  const { messages, candidates, toolResultCount } = results(trace, !initial);
+  const { messages, edits, candidates, toolResultCount } = results(
+    trace,
+    !initial
+  );
   const counts = { screenshotCount, toolResultCount };
   if (initial) return { evidence, request: initial, ...counts };
   const changes = [...(evidence.changes ?? [])];
@@ -250,7 +352,7 @@ export function fitJudgeEvidence<T extends Evidence, R>(
     changes[changes.length - 1] = change;
     const next = {
       ...evidence,
-      trace: { ...trace, messages },
+      trace: { ...trace, ...edits, messages },
       changes: [...changes],
     };
     const request = check(next);

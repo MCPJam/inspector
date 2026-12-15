@@ -189,3 +189,73 @@ it("drops only known HTML and unsupported video, not unrelated text or screensho
     ],
   });
 });
+it.each(["text", "content"])("counts and fits direct %s on a result", (key) => {
+  const large = "a".repeat(420000);
+  expect(
+    prepareJudgeRequest(input({ [key]: "small" }), limits, 0.7).request.manifest
+      .toolResultCount
+  ).toBe(1);
+  const { request } = prepareJudgeRequest(input({ [key]: large }), limits, 0.7);
+  expect(request.manifest.changes).toMatchObject([{ originalBytes: 420000 }]);
+  expect(request.manifest.toolResultCount).toBe(1);
+  expect(() =>
+    prepareJudgeRequest(input({ [key]: large, isError: true }), limits, 0.7)
+  ).toThrow(/remaining evidence/);
+});
+function widgetOutput(
+  value: string,
+  part: Record<string, unknown> = { output: { type: "text", value: big } }
+) {
+  const source = input(part);
+  source.evidence.trace.widgetSnapshots = [
+    { toolCallId: "0", toolOutputBlobId: "out" },
+  ];
+  source.evidence.trace.resolvedArtifactText = { out: value };
+  return source;
+}
+it.each([big, JSON.stringify({ type: "text", value: big }), "different" + big])(
+  "fits widget output beside a wrapped message result %#",
+  (value) => {
+    const source = widgetOutput(value);
+    const before = JSON.stringify(source);
+    const { request } = prepareJudgeRequest(source, limits, 0.7);
+    expect(request.manifest.toolResultCount).toBe(1);
+    expect(request.prompt).toContain("bytes removed");
+    if (value.startsWith("different"))
+      expect(request.prompt).toContain("different");
+    expect(JSON.stringify(source)).toBe(before);
+  }
+);
+it("protects widget output aliases and all fields on failed calls", () => {
+  const alias = widgetOutput(big);
+  alias.evidence.trace.widgetSnapshots = [
+    { toolCallId: "0", toolOutputBlobId: "out" },
+    { toolInputBlobId: "out" },
+  ];
+  const other = widgetOutput(big);
+  other.evidence.trace.recordedContext = {
+    turnTraces: [{ evidenceBlobId: "out" }],
+  };
+  for (const source of [
+    alias,
+    other,
+    widgetOutput(big, { output: big, isError: true }),
+    widgetOutput(JSON.stringify({ isError: true, content: big })),
+    widgetOutput(big, { input: "no result" }),
+  ])
+    expect(() => prepareJudgeRequest(source, limits, 0.7)).toThrow(
+      /remaining evidence/
+    );
+});
+it("shortens direct text blocks without dropping adjacent evidence", () => {
+  const source = input({
+    content: [
+      { type: "text", text: big },
+      { type: "image", data: "kept-data" },
+    ],
+  });
+  const { request } = prepareJudgeRequest(source, limits, 0.7);
+  expect(request.manifest.toolResultCount).toBe(1);
+  expect(request.prompt).toContain("kept-data");
+  expect(request.prompt).toContain("bytes removed");
+});
