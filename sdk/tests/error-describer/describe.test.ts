@@ -1247,3 +1247,43 @@ it("classifies failed generation without blaming the user MCP server", () => {
   expect(normalized.title).toBe("Generation failed");
   expect(normalized.origin).toBe("ambiguous");
 });
+
+it("classifies hosted egress unresolvable hostname failures as transport/enotfound", () => {
+  const dnsFailure = describeError(
+    new Error(
+      'Server URL hostname "nonexistent.invalid" could not be resolved, so it cannot be checked for a safe address.',
+    ),
+  );
+  expect(dnsFailure.slug).toBe("transport/enotfound");
+  expect(dnsFailure.title).toBe("Host not found");
+  expect(dnsFailure.likelyCauses.length).toBeGreaterThan(0);
+  expect(dnsFailure.nextSteps.length).toBeGreaterThan(0);
+
+  const privateIpRefusal = describeError(
+    new Error(
+      'Server URL hostname "internal.corp" resolves to a private or internal address that the hosted inspector will not dial.',
+    ),
+  );
+  expect(privateIpRefusal.slug).not.toBe("transport/enotfound");
+});
+
+it("preserves numeric rawCode 401 on auth class errors and 401 prose messages", () => {
+  const unauthorized = new Error("Unauthorized");
+  unauthorized.name = "UnauthorizedError";
+  expect(describeError(unauthorized)).toMatchObject({
+    slug: "auth/http_401",
+    rawCode: 401,
+  });
+
+  const mcpAuth = makeError("Auth failed", { statusCode: 401 });
+  mcpAuth.name = "MCPAuthError";
+  expect(describeError(mcpAuth)).toMatchObject({
+    slug: "auth/http_401",
+    rawCode: 401,
+  });
+
+  expect(describeError(new Error("HTTP 401 Unauthorized"))).toMatchObject({
+    slug: "auth/http_401",
+    rawCode: 401,
+  });
+});

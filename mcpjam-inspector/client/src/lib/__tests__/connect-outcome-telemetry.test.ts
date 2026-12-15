@@ -133,7 +133,7 @@ describe("connect outcome telemetry", () => {
     });
   });
 
-  it("derives error_slug when CONNECT_FAILURE omits normalized", () => {
+  it("derives error_slug and http_status when CONNECT_FAILURE omits normalized", () => {
     const { dispatch } = setup();
     dispatch({ type: "RECONNECT_REQUEST", name: "srv", config });
     dispatch({
@@ -145,6 +145,23 @@ describe("connect outcome telemetry", () => {
       outcome: "failure",
       flow: "reconnect",
       error_slug: "auth/http_401",
+      http_status: 401,
+    });
+  });
+
+  it("maps hosted egress unresolvable-hostname messages to transport/enotfound", () => {
+    const { dispatch } = setup();
+    dispatch({ type: "RECONNECT_REQUEST", name: "srv", config });
+    dispatch({
+      type: "CONNECT_FAILURE",
+      name: "srv",
+      error:
+        'Server URL hostname "nonexistent.invalid" could not be resolved, so it cannot be checked for a safe address.',
+    });
+    expect(lastProps()).toMatchObject({
+      outcome: "failure",
+      flow: "reconnect",
+      error_slug: "transport/enotfound",
     });
   });
 

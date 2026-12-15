@@ -6220,7 +6220,9 @@ export function useServerState({
         serverName,
       };
       let autoInteractiveConfirmed = false;
-      const gateAutoEscalation = async (): Promise<null | {
+      const gateAutoEscalation = async (
+        source?: unknown,
+      ): Promise<null | {
         status: "failed" | "reauth" | "superseded";
         error: string;
       }> => {
@@ -6231,10 +6233,7 @@ export function useServerState({
               type: "CONNECT_FAILURE",
               name: serverName,
               error: errorMessage,
-              normalized: resolveConnectFailureNormalized(
-                undefined,
-                errorMessage,
-              ),
+              normalized: resolveConnectFailureNormalized(source, errorMessage),
             });
           reportError(errorMessage);
           return { status, error: errorMessage };
@@ -6334,7 +6333,7 @@ export function useServerState({
             };
           }
 
-          const gated = await gateAutoEscalation();
+          const gated = await gateAutoEscalation(result);
           if (gated) return gated;
           if (isStaleOp(serverName, token)) {
             return {
@@ -6385,7 +6384,7 @@ export function useServerState({
             };
           }
 
-          const gated = await gateAutoEscalation();
+          const gated = await gateAutoEscalation(error);
           if (gated) return gated;
           if (isStaleOp(serverName, token)) {
             return {
