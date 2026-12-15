@@ -28,7 +28,7 @@ import type { ServerToolSnapshot } from "../../utils/export-helpers.js";
 import { sanitizeForConvexTransport } from "./convex-sanitize.js";
 import type { RunPinnedPluginVersion } from "./run-plugin-snapshot.js";
 import { finalizeEvalIteration } from "./finalize-iteration.js";
-import { failLiveSkillStart } from "./live-skill-start.js";
+import { assertLiveSkillRowOpen, failLiveSkillStart, LiveSkillStartError } from "./live-skill-start.js";
 import { forgetShadowMismatchRun } from "./shadow-mismatch.js";
 import { findPrecreatedIterationByCase } from "./precreated-iteration.js";
 import { retrySuiteStartOnConflict } from "./suite-start-retry.js";
@@ -402,6 +402,7 @@ export const createSuiteRunRecorder = ({
       }
 
       let claimedIterationId: string | undefined;
+      let startConfirmed = false;
       try {
         // Pair this repetition with its pre-created row.
         const response = await convexClient.query(
@@ -432,17 +433,19 @@ export const createSuiteRunRecorder = ({
           return undefined;
         }
 
+        // The start can commit even when its response never arrives.
+        if (requireRuntimeStartAck || liveSkillsEnabled) claimedIterationId = matchingIteration._id;
         // Native admission records the epoch and running status atomically below.
         if (!requireRuntimeStartAck) {
-          await convexClient.mutation("testSuites:startTestIteration" as any, {
+          if (liveSkillsEnabled) assertLiveSkillRowOpen(matchingIteration);
+          const row = await convexClient.mutation("testSuites:startTestIteration" as any, {
             iterationId: matchingIteration._id,
           });
+          if (liveSkillsEnabled) assertLiveSkillRowOpen(row);
+          startConfirmed = true;
         }
-        if (requireRuntimeStartAck || liveSkillsEnabled) {
-          claimedIterationId = matchingIteration._id;
-          if (!runtimeAttempt) {
-            throw runtimeAttemptFailure ?? new Error("The Eval could not start. Try the run again.");
-          }
+        if (claimedIterationId && !runtimeAttempt) {
+          throw runtimeAttemptFailure ?? new Error("The Eval could not start. Try the run again.");
         }
 
         if (runtimeAttempt) {
@@ -502,15 +505,13 @@ export const createSuiteRunRecorder = ({
           return claimedIterationId;
         }
 
-        if (claimedIterationId && liveSkillsEnabled && !requireRuntimeStartAck) {
+        if (error instanceof LiveSkillStartError) throw error;
+        const gone = errorMessage.includes("not found") || errorMessage.includes("unauthorized");
+        if (claimedIterationId && liveSkillsEnabled && !requireRuntimeStartAck && (startConfirmed || !gone)) {
           return failLiveSkillStart(convexClient, claimedIterationId, startedAt, error);
         }
 
-        // Check if run was deleted/not found
-        if (
-          errorMessage.includes("not found") ||
-          errorMessage.includes("unauthorized")
-        ) {
+        if (gone) {
           runDeleted = true;
           // Silently skip - run was likely cancelled/deleted
           return undefined;

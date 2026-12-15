@@ -1595,7 +1595,7 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
     };
   }
 
-  it("settles a refused live skill start and its pending repetition without replaying or touching other cases", async () => {
+  it.each(["startTestIteration", "recordEvalIterationRuntimeStart"])("settles a lost %s response and its pending repetition without replaying or touching other cases", async operation => {
     const config = buildQuickRunConfig();
     config.config.tests[0].runs = 2;
     const rows = [
@@ -1610,7 +1610,9 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
     vi.spyOn(client, "mutation").mockImplementation(async ref => {
       const name = getFunctionName(ref);
       if (name === "testSuites:startTestIteration") rows[0].status = "running";
-      if (name === "testSuites:recordEvalIterationRuntimeStart") throw new Error("attempt not found");
+      if (name === "testSuites:" + operation) {
+        throw new Error(operation === "startTestIteration" ? "response lost" : "attempt not found");
+      }
     });
     const action = vi.spyOn(client, "action").mockResolvedValue({});
     const recorder = createSuiteRunRecorder({
