@@ -1,3 +1,4 @@
+import { Dialog, DialogContent, DialogTitle } from "@mcpjam/design-system/dialog";
 import { useState } from "react";
 import { Button } from "@mcpjam/design-system/button";
 import { generatePublishingDraft, type DirectoryFlow } from "@mcpjam/sdk/browser";
@@ -143,14 +144,19 @@ export function Application({
   }
   if (editingPack)
     return (
-      <PublishingPackEditor
-        {...scope}
-        directory={chat ? "openai" : "claude"}
-        onClose={() => setEditingPack(false)}
-        pluginVersionId={version}
-        flushAnswers={session.saveNow}
-        lastRunId={session.view?.lastRunId ?? undefined}
-      />
+      <Dialog open>
+        <DialogContent className="flex h-[90vh] flex-col sm:max-w-5xl" showCloseButton={false}>
+          <DialogTitle>Review ZIP draft</DialogTitle>
+          <PublishingPackEditor
+            {...scope}
+            directory={chat ? "openai" : "claude"}
+            onClose={() => setEditingPack(false)}
+            pluginVersionId={version}
+            flushAnswers={session.saveNow}
+            lastRunId={session.view?.lastRunId ?? undefined}
+          />
+        </DialogContent>
+      </Dialog>
     );
   function edit(i: number) {
     setIndex(i);
@@ -297,7 +303,7 @@ export function Application({
                 if (field.managedBy === "package")
                   return (
                     <div key={field.key} className="break-words text-sm">
-                      <p className="text-muted-foreground">{field.label} · Source ZIP</p>
+                      <p className="text-muted-foreground">{field.label} · ZIP draft</p>
                       {packageValue(pack.plugin, field.key) || "Check your plugin ZIP"}
                     </div>
                   );
