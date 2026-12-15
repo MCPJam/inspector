@@ -25,7 +25,7 @@ beforeEach(() => {
 describe("ErrorBox hosted ChatGPT refusal", () => {
   it("shows how to use ChatGPT web locally without offering a hosted retry", () => {
     const message =
-      "ChatGPT web is unavailable in hosted MCPJam. Run it from the local MCPJam app.";
+      "ChatGPT web is unavailable in hosted MCPJam. To use it, run npx @mcpjam/inspector@latest on your computer.";
     const formatted = formatErrorMessage(
       new Error(
         JSON.stringify({
