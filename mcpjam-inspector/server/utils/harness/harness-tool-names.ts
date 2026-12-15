@@ -1,8 +1,7 @@
 /**
  * MCP tool names on harness turns, in both directions.
  *
- * MCP allows tool names such as `cad.tray`; model providers accept only
- * `[a-zA-Z0-9_-]`. On a harness turn either the runtime or MCPJam renames them:
+ * Either the runtime or MCPJam can adapt tool names such as `cad.tray`.
  *
  *  - Claude Code's own MCP client names every tool
  *    `mcp__<server>__<tool>` with each character outside `[a-zA-Z0-9_-]`
@@ -16,6 +15,7 @@
  * the names MCPJam registers, and the way back.
  */
 import { createToolNameAliases } from "@mcpjam/sdk";
+import type { EvalTraceSpan } from "@/shared/eval-trace";
 import type { Harness } from "@mcpjam/sdk/host-config/internal";
 import { hostChannelToolName, runtimeToolNameSegment } from "./mcp-config.js";
 
@@ -90,21 +90,46 @@ export interface HarnessToolIdentity {
 }
 
 /**
- * Names for host-executed tools: valid for every provider, unique within the
+ * Names for host-executed tools: adapted to the selected target, unique within the
  * turn, and recorded so a call maps back to its server and tool without
  * parsing the name (the alias may be truncated or carry a `_2` suffix).
  */
 export function registerHostToolNames(
   entries: ReadonlyArray<HarnessToolIdentity & { baseName: string }>,
+  target?: Parameters<typeof createToolNameAliases>[1],
 ): {
   wireName(serverId: string, toolName: string): string;
   registry: ReadonlyMap<string, HarnessToolIdentity>;
+  renames: NonNullable<EvalTraceSpan["toolRenames"]>;
 } {
-  const aliases = createToolNameAliases(entries.map((entry) => entry.baseName));
+  // Claude Code adds a second prefix and drops names over 128 characters.
+  // Reserve both prefixes, but only report changes to the user's tool name.
+  const names = new Map<string, { tools: string[]; reservedPrefixLength: number }>();
+  for (const { serverId, toolName, baseName } of entries) {
+    const group = names.get(serverId) ?? {
+      tools: [],
+      reservedPrefixLength: target?.harness === "claude-code"
+        ? "mcp__harness-tools__".length + baseName.length - toolName.length
+        : 0,
+    };
+    group.tools.push(toolName);
+    names.set(serverId, group);
+  }
+  const aliases = new Map(
+    [...names].map(([id, { tools, reservedPrefixLength }]) => [
+      id,
+      createToolNameAliases(tools, { ...target, reservedPrefixLength }),
+    ]),
+  );
   const byIdentity = new Map<string, string>();
   const registry = new Map<string, HarnessToolIdentity>();
+  const renames: NonNullable<EvalTraceSpan["toolRenames"]> = [];
   for (const { serverId, toolName, baseName } of entries) {
-    const wire = aliases.toWire(baseName);
+    const rename = aliases.get(serverId)?.renameFor(toolName);
+    const wire = rename
+      ? baseName.slice(0, baseName.length - toolName.length) + rename.modelName
+      : baseName;
+    if (rename) renames.push(rename);
     byIdentity.set(identityKey(serverId, toolName), wire);
     registry.set(wire, { serverId, toolName });
   }
@@ -119,6 +144,7 @@ export function registerHostToolNames(
       return wire;
     },
     registry,
+    renames,
   };
 }
 
