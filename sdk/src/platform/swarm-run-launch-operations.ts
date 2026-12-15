@@ -4,6 +4,7 @@
  * page do, for agents.
  */
 import { swarmComposeInput } from "./swarm-compose.js";
+import { operationInputError } from "./resource-selectors.js";
 import type { PlatformApiClient } from "./client.js";
 import type { PlatformProject } from "./types.js";
 import { z } from "zod";
@@ -191,17 +192,22 @@ export const planSwarmRunOperation: PlatformOperation<
   name: "plan_swarm_run",
   title: "Plan an MCPJam swarm run",
   description:
-    "What launch_swarm_run would start for the same request, worked out with nothing written: each goal with its targets, iterations and session count, the session total, every problem that would refuse the launch, and how its sessions would be funded (sponsored or from credits). An empty `problems` list means the launch can start.",
+    "Preview a launch with saved targets only. This read-only operation cannot preview compose. It returns targets, iterations, session counts, problems and funding for the requested goals.",
   readOnly: true,
   permalink: noPermalink(
     "no-addressable-resource",
     "A plan names nothing that exists yet; launch_swarm_run's result links the swarm run it starts."
   ),
-  inputSchema: planSwarmRunInput,
+  inputSchema: planSwarmRunInput.strict(),
   async execute(
     { project: selector, ...body },
     { client, signal, onScopeResolved }
   ) {
+    if ("compose" in body) {
+      throw operationInputError(
+        "Cannot preview compose without creating environments. Plan with saved environmentIds instead."
+      );
+    }
     const { project } = await resolveProjectOrThrow(
       { client, signal, onScopeResolved },
       selector

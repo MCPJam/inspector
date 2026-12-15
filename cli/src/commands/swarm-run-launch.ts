@@ -141,7 +141,7 @@ export function registerSwarmRunLaunchCommands(swarms: Command): void {
     addSelectorOptions(
       addSwarmComposeOptions(swarms.command("run"))
         .description(
-          "Launch a swarm run: every goal of a swarm, of a swarm run, or a list of goals. Returns once the first goal started; the rest start on the server. Spends credits on every session: run `swarms plan` with the same flags first to see the count."
+          "Launch a swarm run: every goal of a swarm, of a swarm run, or a list of goals. Returns once the first goal started; the rest start on the server. Every session spends credits. `swarms plan` previews saved targets only, not --compose-*."
         )
         .option(
           "--idempotency-key <key>",
