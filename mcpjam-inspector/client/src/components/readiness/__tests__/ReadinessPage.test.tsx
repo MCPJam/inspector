@@ -520,7 +520,7 @@ describe("ReadinessRoute", () => {
     renderRoute("");
     await userEvent.click(screen.getByRole("combobox", { name: "Directory" }));
     await userEvent.click(await screen.findByRole("option", { name: "ChatGPT" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Include a saved package" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Include a saved ZIP" }));
     expect(screen.getByRole("button", { name: "Run checks" })).toBeDisabled();
     await userEvent.click(await screen.findByRole("combobox", { name: "Package version" }));
     await userEvent.click(await screen.findByRole("option", { name: "1.2.0" }));
@@ -632,7 +632,7 @@ describe("ReadinessRoute", () => {
       screen.getByRole("button", { name: "Back to check setup" }),
     );
     await userEvent.click(
-      screen.getByRole("button", { name: "Include a saved package" }),
+      screen.getByRole("button", { name: "Include a saved ZIP" }),
     );
     await userEvent.click(
       screen.getByRole("combobox", { name: "Saved package" }),
