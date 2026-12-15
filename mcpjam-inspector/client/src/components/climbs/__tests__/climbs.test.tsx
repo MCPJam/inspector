@@ -611,7 +611,7 @@ describe("Cases that changed", () => {
     expect(parent.getByText("900")).toBeTruthy();
     expect(parent.getByText("700")).toBeTruthy();
     expect(parent.getByText("720")).toBeTruthy();
-    expect(parent.getByText(/Some goals or personas/)).toBeTruthy();
+    expect(parent.getByText(/goals or personas with no cases/)).toBeTruthy();
     expect(parent.getByText(/Add cases/)).toBeTruthy();
     expect(original.getByText("14 of 20")).toBeTruthy();
     expect(original.getAllByText("Unavailable")).toHaveLength(2);
@@ -647,7 +647,7 @@ describe("Cases that changed", () => {
     });
     const parent = within(view.getByRole("region", { name: /Parent/ }));
     expect(parent.getByText(/Overall results unavailable/)).toBeTruthy();
-    expect(parent.getByText(/An iteration has no grade/)).toBeTruthy();
+    expect(parent.getByText(/iteration has no grade/)).toBeTruthy();
     expect(parent.getByText(/Run both versions again/)).toBeTruthy();
     expect(parent.queryByRole("table")).toBeNull();
     fireEvent.click(parent.getByRole("button", { name: "0 matched cases" }));
