@@ -73,6 +73,8 @@ export const COVERED: Readonly<Record<string, string>> = {
  * module → a one-line reason.
  */
 export const NOT_EXPOSED: Readonly<Record<string, string>> = {
+  "featureAvailability:getProjectEvalsPreview":
+    "The browser checks its active project for navigation. Agents discover the preview through the organization feature report and the backend checks the target project on each origin read.",
   "serverSkills:listEvalServerSkillVersions":
     "Shows exact versions in the signed-in Evaluate Skills picker; shared server skill confirmation requires a user session.",
   "climbRounds:setDecision": "Only a member overrules a round.",

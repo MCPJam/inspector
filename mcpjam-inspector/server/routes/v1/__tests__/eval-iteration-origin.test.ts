@@ -15,7 +15,7 @@ vi.mock("../../../services/guest-token.js", () => ({
   validateGuestTokenDetailedAsync: vi.fn(async () => ({ valid: false })),
 }));
 vi.mock("convex/browser", () => ({
-  ConvexHttpClient: vi.fn().mockImplementation(function () {
+  ConvexHttpClient: vi.fn(function () {
     return { query, action, setAuth };
   }),
 }));
