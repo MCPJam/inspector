@@ -41,6 +41,9 @@ describe("the eval group local MCP serves", () => {
 
   it("requires explicit local preview access for exactly eight hosted tools", () => {
     const baseline = localEvalToolNames();
+    expect(EVAL_TOOL_NAMES.filter((name) => /persona|goal/.test(name))).toEqual(
+      preview
+    );
     expect(localEvalToolNames({ "evals-preview": false })).toEqual(baseline);
     expect(localEvalToolNames({ "evals-preview": true }).sort()).toEqual(
       [...baseline, ...preview].sort()

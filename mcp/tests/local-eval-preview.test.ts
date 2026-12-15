@@ -26,7 +26,10 @@ it("calls all eight preview tools through local MCP without launching a run", as
       if (init?.method === "GET" && path.endsWith("s")) {
         return Response.json({ items: [item] });
       }
-      return Response.json({ ...item, ...JSON.parse(String(init?.body ?? "{}")) });
+      return Response.json({
+        ...item,
+        ...JSON.parse(String(init?.body ?? "{}")),
+      });
     },
   });
   const handle = createMcpJamMcpServer({
@@ -48,19 +51,32 @@ it("calls all eight preview tools through local MCP without launching a run", as
       return result.structuredContent;
     };
     expect(await call("list_personas")).toMatchObject({ items: [persona] });
-    expect(await call("get_persona", { persona: "p1" })).toMatchObject({ persona });
-    expect(await call("create_persona", { name: "Lee", role: "Seller" })).toMatchObject({
+    expect(await call("get_persona", { persona: "p1" })).toMatchObject({
+      persona,
+    });
+    expect(
+      await call("create_persona", { name: "Lee", role: "Seller" })
+    ).toMatchObject({
       persona: { name: "Lee", role: "Seller" },
     });
-    expect(await call("update_persona", { persona: "p1", name: "Max" })).toMatchObject({
+    expect(
+      await call("update_persona", { persona: "p1", name: "Max" })
+    ).toMatchObject({
       persona: { name: "Max" },
     });
     expect(await call("list_goals")).toMatchObject({ items: [goal] });
     expect(await call("get_goal", { goalId: "g1" })).toMatchObject({ goal });
-    expect(await call("create_goal", {
-      persona: "p2", goal: "Sell a book", iterations: 1, maxTurns: 2,
-    })).toMatchObject({ goal: { personaId: "p2", goal: "Sell a book" } });
-    expect(await call("update_goal", { goalId: "g1", goal: "Buy a book" })).toMatchObject({
+    expect(
+      await call("create_goal", {
+        persona: "p2",
+        goal: "Sell a book",
+        iterations: 1,
+        maxTurns: 2,
+      })
+    ).toMatchObject({ goal: { personaId: "p2", goal: "Sell a book" } });
+    expect(
+      await call("update_goal", { goalId: "g1", goal: "Buy a book" })
+    ).toMatchObject({
       goal: { goal: "Buy a book" },
     });
     expect(requests).toEqual([

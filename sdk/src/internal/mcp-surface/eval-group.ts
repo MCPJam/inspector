@@ -110,6 +110,7 @@ export function localEvalToolNames(
     features["evals-preview"] === true;
   return EVAL_TOOL_NAMES.filter(
     (name) =>
-      (preview || !previewTools.has(name)) && isOperationAvailable(name, features)
+      (preview || !previewTools.has(name)) &&
+      isOperationAvailable(name, features)
   );
 }
