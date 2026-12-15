@@ -768,6 +768,28 @@ describe("chat-ingestion", () => {
       expect(await persist()).toEqual({ outcome: "duplicate", version: 12 });
     });
 
+    it.each([undefined, "revision"])("keeps inventory acknowledgment %s independent of transcript success", async (inventoryRevision) => {
+      const send = vi.fn().mockResolvedValue(jsonResponse({ ok: true, version: 1, inventoryRevision }));
+      global.fetch = send;
+      const saved = await persistChatSessionToConvex({
+        chatSessionId: "inventory",
+        modelId: "claude",
+        modelSource: "mcpjam",
+        authHeader: "Bearer fixture",
+        origin: "playground",
+        startedAt: 1,
+        turnTrace: { ...receiptTrace("turn-1"), claudeInventory: {
+          source: "local",
+          attempts: ["a", "b"].map(id => ({id, entries: [["inline", "Read"]]})),
+        }},
+      });
+      expect(send).toHaveBeenCalledTimes(1);
+      const body = JSON.parse(send.mock.calls[0][1].body);
+      expect(body.turnTraceUpdateId).toBeUndefined();
+      expect(body.turnTrace.claudeInventory.attempts[1].entries).toBe(0);
+      expect(saved).toEqual({outcome:"saved", version:1, inventoryRevision});
+    });
+
     it("retries a missing trace receipt with the identical update identity", async () => {
       vi.useFakeTimers();
       const bodies: string[] = [];
