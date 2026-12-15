@@ -1,4 +1,5 @@
 import type { RoundSkillEvidence } from "@mcpjam/sdk/mocks/definition";
+import type { PlatformClimbRoundMeasurement } from "@mcpjam/sdk/platform";
 import { makeFunctionReference } from "convex/server";
 import type { RemoteServer } from "@/hooks/useProjects";
 import type { ClimbMock } from "./climb-sign-in-api";
@@ -102,6 +103,7 @@ export type Round = {
   parentRunId?: string;
   liveSkillsEnabled?: true;
   originalCases?: CaseMove[];
+  measurement?: PlatformClimbRoundMeasurement;
   removals?: { kind: "tool" | "skill"; name: string }[];
   decidedBy?: "rule" | "member";
   // Set by a member's decision, so the page can name them.

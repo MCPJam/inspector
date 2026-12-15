@@ -1,3 +1,4 @@
+import { measurement } from "../../sdk/tests/fixtures/climb-measurement.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   getClimbChangesOperation,
@@ -68,7 +69,7 @@ const signIn = (over: Record<string, unknown>) => ({
   ...over,
 });
 
-function stubApi(mockSignIn: Record<string, unknown>, launches?: unknown[]) {
+function stubApi(mockSignIn: Record<string, unknown>, launches?: unknown[], rounds: unknown[] = []) {
   const requests: string[] = [];
   vi.stubGlobal(
     "fetch",
@@ -89,7 +90,7 @@ function stubApi(mockSignIn: Record<string, unknown>, launches?: unknown[]) {
           headVersion: 2,
           signIn: signIn(mockSignIn),
         };
-        return Response.json({ experimentLaunchVersion: 1, climb: CLIMB, baseline: {}, rounds: [], mock });
+        return Response.json({ experimentLaunchVersion: 1, climb: CLIMB, baseline: {}, rounds, mock });
       }
       if (key === `GET ${BASE}/eval-runs/run-0`)
         return Response.json({
@@ -150,6 +151,13 @@ describe("climbs and mock sign-in", () => {
       missingScopes: [],
     });
     expect(requests).toContain(`GET ${BASE}/climbs/climb-1?mock=mock-1&launchVersion=1`);
+  });
+
+  it("get_climb preserves the round measurement without adding it to older rounds", async () => {
+    const rounds = [{ number: 0 }, { number: 1, measurement }];
+    stubApi({}, undefined, rounds);
+    const result = await call(getClimbOperation, { climb: "climb-1" });
+    expect(result.structuredContent?.rounds).toEqual(rounds);
   });
 
   it("submits a round through the dedicated endpoint and returns its receipt", async () => {
