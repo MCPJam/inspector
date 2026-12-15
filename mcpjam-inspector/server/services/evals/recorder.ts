@@ -30,8 +30,11 @@ import { forgetShadowMismatchRun } from "./shadow-mismatch.js";
 import { findPrecreatedIterationByCase } from "./precreated-iteration.js";
 import { retrySuiteStartOnConflict } from "./suite-start-retry.js";
 import { rerunRefusalError } from "./rerun-refusal.js";
+import { mockSignInRefusalError } from "./mock-sign-in-refusal.js";
 import { platformFeeRefusalError } from "./platform-fee-refusal.js";
 import { localHarnessCapabilities, runnerCapabilities } from "./runner-capabilities.js";
+import { EVAL_SERVER_SKILLS_CAPABILITY } from "./server-skill-manifest.js";
+import { hasServiceCredential } from "../service-credential.js";
 import type { RunCiMetadata, RunLauncher } from "../../utils/launch-context.js";
 import type {
   IterationEffort,
@@ -690,6 +693,8 @@ export const startSuiteRunWithRecorder = async ({
   environmentId,
   runtimeVenue,
   localHarnessIds,
+  evalServerSkillObservationId,
+  suiteServerSkills,
   expectedEnvironmentRevision,
   expectedEnvironmentHostConfigId,
   expectedEnvironmentServerIds,
@@ -792,6 +797,8 @@ export const startSuiteRunWithRecorder = async ({
    * venue it stamps is the venue this runner uses.
    */
   localHarnessIds?: readonly string[];
+  evalServerSkillObservationId?: string;
+  suiteServerSkills?: boolean;
   /**
    * The environment revision `prepareEvalRun` resolved (and captured the
    * tool snapshot against). The mutation compares it to the environment's
@@ -929,6 +936,7 @@ export const startSuiteRunWithRecorder = async ({
       ...(idempotencyKey ? { idempotencyKey } : {}),
       ...(sourceHash ? { sourceHash } : {}),
       ...(skillsOverride ? { skillsOverride } : {}),
+      ...(evalServerSkillObservationId ? { evalServerSkillObservationId } : {}),
       ...(toolDescriptionOverride ? { toolDescriptionOverride } : {}),
       ...(ephemeralEnvironment === true ? { ephemeralEnvironment: true } : {}),
       ...(importApprovals && importApprovals.length ? { importApprovals } : {}),
@@ -944,6 +952,7 @@ export const startSuiteRunWithRecorder = async ({
       ...(ciMetadata ? { ciMetadata } : {}),
       runnerCapabilities: [
         ...runnerCapabilities(),
+        ...(suiteServerSkills && hasServiceCredential() ? [EVAL_SERVER_SKILLS_CAPABILITY] : []),
         ...(runtimeVenue === "local" ? localHarnessCapabilities(localHarnessIds) : []),
       ],
     };
@@ -1029,7 +1038,12 @@ export const startSuiteRunWithRecorder = async ({
     if (rerunRefusal) {
       throw rerunRefusal;
     }
-    throw codeEvaluatorRunRefusalError(error) ?? error;
+    // A mock whose sign-in the person must fix: which one, and what to fix.
+    throw (
+      mockSignInRefusalError(error) ??
+      codeEvaluatorRunRefusalError(error) ??
+      error
+    );
   }
 
   const runId = response?.runId as string;
@@ -1280,6 +1294,7 @@ export const startSuiteRunWithRecorder = async ({
     suiteId,
     config,
     recorder,
+    evalServerSkills: response?.evalServerSkills as unknown,
     /**
      * The run's FROZEN execution budgets, exactly as the launch resolved them
      * against the suite's authored values and the org's ceilings.

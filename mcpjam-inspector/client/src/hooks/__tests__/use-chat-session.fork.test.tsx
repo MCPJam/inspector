@@ -320,7 +320,7 @@ describe("useChatSession fork preservation", () => {
         mockState.sendMessage.mockReturnValueOnce(new Promise<void>((resolve) => {
           finish = resolve;
         }));
-        const { result } = renderHook(() => useChatSession(options));
+        const { result, rerender } = renderHook(() => useChatSession(options));
         await act(async () => {
           expect(await result.current.sendMessage({ text: first })).toBe(true);
           expect(await result.current.sendMessage({
@@ -330,7 +330,10 @@ describe("useChatSession fork preservation", () => {
         });
         expect(mockState.status).toBe("ready");
         expect(mockState.sendMessage).toHaveBeenCalledTimes(1);
+        rerender();
+        expect(result.current.readAppMessageReplyState()).toBe("busy");
         await act(async () => finish());
+        expect(result.current.readAppMessageReplyState()).toBe("ready");
         await act(async () => {
           expect(await result.current.sendMessage({ text: "next turn" })).toBe(true);
         });
@@ -493,7 +496,66 @@ describe("useChatSession fork preservation", () => {
         mockState.sendAutomaticallyWhen?.({ messages: settledClientToolTurn }),
       ).toBe(true);
       expect(result.current.autoResumeNotice).toBeNull();
+      act(() => result.current.setMessages(settledClientToolTurn));
+      expect(result.current.readAppMessageReplyState()).toBe("busy");
     });
+
+    it("holds queued messages until a browser tool or approval settles", () => {
+      const { result } = renderSession();
+      const [prompt, assistant] = settledClientToolTurn;
+      const [, tool] = assistant.parts;
+      act(() => {
+        mockState.onFinish?.({
+          isAbort: false,
+          message: assistant,
+          finishReason: "tool-calls",
+        });
+      });
+      for (const state of ["approval-requested", "input-available"]) {
+        act(() => {
+          result.current.setMessages([
+            prompt,
+            {
+              ...assistant,
+              parts: [{ type: "step-start" }, { ...tool, state }],
+            },
+          ]);
+        });
+        expect(result.current.readAppMessageReplyState()).toBe("busy");
+      }
+      const final = {
+        ...assistant,
+        parts: [{ type: "text" as const, text: "Done" }],
+      };
+      act(() => {
+        result.current.setMessages([prompt, final]);
+        mockState.onFinish?.({
+          isAbort: false,
+          message: final,
+          finishReason: "stop",
+        });
+      });
+      expect(result.current.readAppMessageReplyState()).toBe("ready");
+    });
+
+    it.each(["isAbort", "isError", "isDisconnect"] as const)(
+      "marks a ready turn with %s as interrupted without consuming its history outcome",
+      (reason) => {
+        const { result } = renderSession();
+        const message = settledClientToolTurn[1];
+        act(() => {
+          mockState.onFinish?.({
+            isAbort: false,
+            isError: false,
+            isDisconnect: false,
+            [reason]: true,
+            message,
+          });
+        });
+        expect(result.current.readAppMessageReplyState()).toBe("interrupted");
+        expect(result.current.consumeTurnAborted()).toBe(reason === "isAbort");
+      },
+    );
 
     it("holds back after a cut-off reply and says so", async () => {
       const { result } = renderSession();
@@ -2271,6 +2333,7 @@ describe("useChatSession fork preservation", () => {
         expect.objectContaining({ parts: expect.arrayContaining([expect.objectContaining({ toolCallId: "refresh-call" })]) }),
       ]), toolRenderOverrides: {
         "refresh-call": {
+          restoredChat: true,
           toolOutput: { content: [{ type: "text", text: "counter" }] },
         },
       },

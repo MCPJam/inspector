@@ -12,6 +12,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PlaygroundMain } from "../PlaygroundMain";
+import { setHostedModeForTest } from "@/test/mocks/hosted-mode";
 import { useSignOutStore } from "@/stores/sign-out-store";
 import { GUEST_LOCKED_MODEL_REASON } from "@/components/chat-v2/shared/available-models";
 import { usePlaygroundChatHistoryBridgeStore } from "@/components/playground/playground-chat-history-bridge";
@@ -588,6 +589,15 @@ const mockHostMutations = vi.hoisted(() => ({
 const localHarnessFixture = vi.hoisted(() => ({
   requestedTarget: "local-native" as string | null,
 }));
+const autoApproveConsent = vi.hoisted(() => ({
+  availability: vi.fn(),
+  acknowledge: vi.fn(),
+}));
+vi.mock("@/lib/local-harness-consent", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/local-harness-consent")>()),
+  fetchLocalHarnessAvailability: autoApproveConsent.availability,
+  acknowledgeLocalAutoApprove: autoApproveConsent.acknowledge,
+}));
 vi.mock("@/hooks/useLocalHarnessTarget", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useLocalHarnessTarget")>()),
   // ONLY `requestedTarget` is meaningful here — it is what the per-column
@@ -816,6 +826,11 @@ describe("PlaygroundMain — multi-host render path", () => {
     multiHostFixture.hostList = [];
     multiHostFixture.hosts = {};
     localHarnessFixture.requestedTarget = "local-native";
+    autoApproveConsent.availability.mockReset().mockResolvedValue({
+      ok: true,
+      availability: { preferredVenue: "hosted" },
+    });
+    autoApproveConsent.acknowledge.mockReset().mockResolvedValue(undefined);
     // Reset shared-app-state to the default project; the shared-project
     // test mutates this to force `convexProjectId !== activeProjectId`.
     mockSharedAppState.projects = {};
@@ -1363,12 +1378,14 @@ describe("PlaygroundMain — multi-host render path", () => {
   // What matters here is that the grid asks the question at all, per column,
   // and does not re-answer it with a copy that drifts.
   it.each([
-    { guest: true, granted: true, enabled: undefined, expected: ["browser"] },
-    { guest: true, granted: false, enabled: undefined, expected: [] },
-    { guest: true, granted: true, enabled: false, expected: [] },
-    { guest: false, granted: true, enabled: undefined, expected: ["browser"] },
-    { guest: false, granted: true, enabled: false, expected: [] },
-  ])("resolves comparison Browser tools: guest=$guest consent=$granted host=$enabled", ({ guest, granted, enabled, expected }) => {
+    { guest: true, granted: true, enabled: undefined, hosted: true, expected: [] },
+    { guest: true, granted: true, enabled: undefined, hosted: false, expected: ["browser"] },
+    { guest: true, granted: false, enabled: undefined, hosted: false, expected: [] },
+    { guest: true, granted: true, enabled: false, hosted: false, expected: [] },
+    { guest: false, granted: true, enabled: undefined, hosted: false, expected: ["browser"] },
+    { guest: false, granted: true, enabled: false, hosted: false, expected: [] },
+  ])("resolves comparison Browser tools: guest=$guest consent=$granted host=$enabled hosted=$hosted", ({ guest, granted, enabled, hosted, expected }) => {
+    setHostedModeForTest(hosted);
     browserFixture.guest = guest;
     browserFixture.granted = granted;
     multiHostFixture.hostList = [{ hostId: "h-A", name: "A" }, { hostId: "h-B", name: "B" }];
@@ -1663,7 +1680,17 @@ describe("PlaygroundMain — multi-host render path", () => {
     return byColumn;
   }
 
+  it("does not request local execution in any hosted comparison column", () => {
+    setHostedModeForTest(true);
+    seedClaudeCodeAndCodexGrid("h-cc");
+    render(<PlaygroundMain {...defaultProps} />);
+    const byColumn = requestedByColumn();
+    expect(byColumn.get("h-cc")).toBe(false);
+    expect(byColumn.get("h-codex")).toBe(false);
+  });
+
   it("asks the local-execution question per column, not once per page", () => {
+    setHostedModeForTest(false);
     seedClaudeCodeAndCodexGrid("h-cc");
 
     render(<PlaygroundMain {...defaultProps} />);
@@ -1679,6 +1706,7 @@ describe("PlaygroundMain — multi-host render path", () => {
   });
 
   it("gives the local target to the Codex column when Codex is previewed", () => {
+    setHostedModeForTest(false);
     seedClaudeCodeAndCodexGrid("h-codex");
 
     render(<PlaygroundMain {...defaultProps} />);
@@ -2312,6 +2340,116 @@ describe("PlaygroundMain — multi-host render path", () => {
     expect(broadcastsAfter.length).toBeGreaterThan(0);
     const latestBroadcast = broadcastsAfter.at(-1)!;
     expect(latestBroadcast.text).toBe("hello hosts");
+  });
+
+  it.each([
+    { harnesses: ["codex"], cancel: false },
+    { harnesses: ["codex"], cancel: true },
+    { harnesses: ["codex", "claude-code"], cancel: false },
+  ])("gates a shared send with MCPJam previewed ($harnesses, cancel=$cancel)", async ({ harnesses, cancel }) => {
+    setHostedModeForTest(false);
+    const projectId = "convex-shared-id";
+    mockSharedAppState.projects = { default: { sharedProjectId: projectId } };
+    const clients = [
+      makeHost("h-mcpjam", "MCPJam", { harness: null }),
+      makeHost("h-codex", "Codex", { harness: "codex" }),
+      ...(harnesses.length === 2
+        ? [makeHost("h-cc", "Claude Code", {
+            harness: "claude-code",
+            modelId: "anthropic/claude-sonnet-4.5",
+          })]
+        : []),
+    ];
+    multiHostFixture.hosts = Object.fromEntries(clients.map((host) => [host.hostId, host]));
+    multiHostFixture.hostList = clients.map(({ hostId, name }) => ({ hostId, name }));
+    multiHostFixture.selectedHostIds = clients.map(({ hostId }) => hostId);
+    previewedHostFixture.resolve = true;
+    savePreviewedHostId(projectId, "h-mcpjam");
+    localHarnessFixture.requestedTarget = null;
+    autoApproveConsent.availability.mockResolvedValue({
+      ok: true,
+      availability: { preferredVenue: "local", autoApproveAcknowledged: false },
+    });
+    const getInput = () => mockChatInput.mock.calls.at(-1)![0];
+    const broadcasts = () => mockMultiModelPlaygroundCard.mock.calls
+      .map(([props]) => props.broadcastRequest)
+      .filter(Boolean);
+
+    render(<PlaygroundMain {...defaultProps} />);
+    const dialogName = "Run commands without asking?";
+    expect(screen.queryByRole("dialog", { name: dialogName })).not.toBeInTheDocument();
+    await act(async () => getInput().onChange("hello local lanes"));
+    let submit: Promise<unknown> | undefined;
+    await act(async () => {
+      submit = getInput().onSubmit(new Event("submit"));
+    });
+    for (const harness of harnesses) {
+      const dialog = await screen.findByRole("dialog", { name: dialogName });
+      expect(screen.getAllByRole("dialog", { name: dialogName })).toHaveLength(1);
+      expect(dialog).toHaveTextContent(harness === "codex" ? "Codex will run" : "Claude Code will run");
+      expect(broadcasts()).toHaveLength(0);
+      expect(autoApproveConsent.availability).toHaveBeenLastCalledWith(projectId, harness);
+      fireEvent.click(within(dialog).getByRole("button", { name: cancel ? "Cancel" : "Run without asking" }));
+      if (!cancel) {
+        await waitFor(() => expect(autoApproveConsent.acknowledge).toHaveBeenLastCalledWith(projectId, harness));
+        await waitFor(() => expect(dialog).not.toBeInTheDocument());
+      }
+    }
+    await act(async () => { await submit; });
+    expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
+    if (cancel) {
+      expect(autoApproveConsent.acknowledge).not.toHaveBeenCalled();
+      expect(broadcasts()).toHaveLength(0);
+      expect(getInput().value).toBe("hello local lanes");
+    } else {
+      expect(autoApproveConsent.acknowledge.mock.calls).toEqual(harnesses.map((harness) => [projectId, harness]));
+      expect(broadcasts().at(-1)?.text).toBe("hello local lanes");
+    }
+  });
+
+  it.each([
+    { status: 404, kind: "not-found", shouldSend: true },
+    { status: 503, kind: "unavailable", shouldSend: false },
+  ])("checks shared sends when local availability returns $status", async ({ status, kind, shouldSend }) => {
+    setHostedModeForTest(false);
+    const projectId = "convex-shared-id";
+    mockSharedAppState.projects = { default: { sharedProjectId: projectId } };
+    const clients = [
+      makeHost("h-mcpjam", "MCPJam", { harness: null }),
+      makeHost("h-cc", "Claude Code", {
+        harness: "claude-code",
+        modelId: "anthropic/claude-sonnet-4.5",
+        requireToolApproval: false,
+      }),
+    ];
+    multiHostFixture.hosts = Object.fromEntries(clients.map((host) => [host.hostId, host]));
+    multiHostFixture.hostList = clients.map(({ hostId, name }) => ({ hostId, name }));
+    multiHostFixture.selectedHostIds = clients.map(({ hostId }) => hostId);
+    previewedHostFixture.resolve = true;
+    savePreviewedHostId(projectId, "h-mcpjam");
+    localHarnessFixture.requestedTarget = null;
+    autoApproveConsent.availability.mockResolvedValue({
+      ok: false, status, kind, message: status === 404 ? "Not found" : "Unavailable",
+    });
+    const getInput = () => mockChatInput.mock.calls.at(-1)![0];
+
+    render(<PlaygroundMain {...defaultProps} />);
+    await act(async () => getInput().onChange("hello comparison"));
+    await act(async () => getInput().onSubmit(new Event("submit")));
+
+    expect(autoApproveConsent.availability).toHaveBeenCalledWith(projectId, "claude-code");
+    expect(screen.queryByRole("dialog", { name: "Run commands without asking?" })).not.toBeInTheDocument();
+    expect(autoApproveConsent.acknowledge).not.toHaveBeenCalled();
+    const broadcast = mockMultiModelPlaygroundCard.mock.calls
+      .map(([props]) => props.broadcastRequest)
+      .filter(Boolean)
+      .at(-1);
+    if (shouldSend) {
+      expect(broadcast?.text).toBe("hello comparison");
+    } else {
+      expect(broadcast).toBeUndefined();
+      expect(getInput().value).toBe("hello comparison");
+    }
   });
 
   it("auto-runs its prompt as one broadcast to the compare cards", async () => {

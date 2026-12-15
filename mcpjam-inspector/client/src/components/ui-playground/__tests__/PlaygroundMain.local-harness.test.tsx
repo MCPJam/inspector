@@ -4,6 +4,7 @@ vi.mock("@/lib/local-harness-consent", async () => ({ ...(await vi.importActual(
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import { PlaygroundMain } from "../PlaygroundMain";
+import { setHostedModeForTest } from "@/test/mocks/hosted-mode";
 import { useHostContextStore } from "@/stores/client-context-store";
 import { usePlaygroundChatHistoryBridgeStore } from "@/components/playground/playground-chat-history-bridge";
 import { persistLocalHarnessConsent } from "@/lib/local-harness-consent";
@@ -280,7 +281,8 @@ vi.mock("@/hooks/use-playground-hidden-environment", () => ({
   }),
 }));
 
-vi.mock("convex/react", () => ({
+vi.mock("convex/react", async () =>
+  (await import("@/test/mocks/convex-use-queries")).withUseQueries({
   // useChatSession resolves the Convex client to submit elicitation answers
   // straight to the rendezvous table (the blocked replica isn't addressable).
   useConvex: () => ({ mutation: vi.fn().mockResolvedValue({ ok: true }) }),
@@ -844,6 +846,7 @@ describe("PlaygroundMain — local Claude Code", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    setHostedModeForTest(false);
     localControllerArgs.useRealController = false;
     localControllerArgs.current = null;
     ensureReadyMock.mockReset().mockResolvedValue({});
@@ -930,6 +933,12 @@ describe("PlaygroundMain — local Claude Code", () => {
   };
 
   describe("the chip", () => {
+    it("hides the local execution chip in the hosted app", () => {
+      setHostedModeForTest(true);
+      render(<PlaygroundMain {...defaultProps} />);
+      expect(chipData()).toBeUndefined();
+    });
+
     it("is offered on a Claude Code host", () => {
       render(<PlaygroundMain {...defaultProps} />);
       expect(chipData()).toMatchObject({ phase: "needs-consent" });
@@ -1269,7 +1278,11 @@ describe("PlaygroundMain — local Claude Code", () => {
       type("keep this draft");
       await submit();
       expect(mockUseChatSession.sendMessage).not.toHaveBeenCalled();
-      expect(ensureReadyMock).not.toHaveBeenCalled();
+      // Focusing the field can trigger the controller's background renewal.
+      // A send would make a separate call without the renewal signal.
+      for (const call of ensureReadyMock.mock.calls) {
+        expect(call).toEqual(["project-1", false, expect.any(AbortSignal), undefined, "claude-code"]);
+      }
       expect(screen.getByTestId("chat-input-field")).toHaveValue("keep this draft");
     });
 

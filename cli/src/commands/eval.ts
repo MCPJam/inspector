@@ -22,6 +22,7 @@ import {
   getEvalCaseOperation,
   cancelEvalRunOperation,
   getEvalIterationTraceOperation,
+  getEvalIterationOriginOperation,
   getEvalRunOperation,
   getEvalRunStageAnalyticsOperation,
   getEvalRunRouteFactsOperation,
@@ -1306,6 +1307,9 @@ const OUTAGE_POLICY_BY_FLAG = new Map([
 ]);
 
 /** Merge a --file/--json case body with the selectors (+ optional --title). */
+const FAIL_ON_TOOL_ERROR_OPT =
+  "Whether a tool call that returns an error fails the case (true or false; default true)";
+
 function buildCaseInput(
   options: Record<string, any>,
   opts: { requireCase: boolean }
@@ -1317,6 +1321,15 @@ function buildCaseInput(
   if (options.title !== undefined) input.title = options.title;
   if (options.inputAnswers !== undefined) {
     input.inputAnswers = parseInputAnswersOption(options.inputAnswers);
+  }
+  if (options.failOnToolError !== undefined) {
+    if (
+      options.failOnToolError !== "true" &&
+      options.failOnToolError !== "false"
+    ) {
+      throw usageError("--fail-on-tool-error takes true or false.");
+    }
+    input.failOnToolError = options.failOnToolError === "true";
   }
   return input;
 }
@@ -2597,12 +2610,14 @@ async function runEvalCompare(
   }
 
   const exitCode = evalGateExitCode(outcome.report);
+  const environmentSummary = outcome.compare?.environmentSummary;
   await writeCompareResult(
     {
       report: outcome.report,
       reporter,
       out: options.out,
       format: globalOptions.format,
+      environmentSummary,
       ...(outcome.decisionSummary
         ? { decisionSummary: outcome.decisionSummary }
         : {}),
@@ -2611,6 +2626,7 @@ async function runEvalCompare(
       ? buildRunCompareReport(outcome.compare, outcome.report, {
           flakyCases: outcome.flakyCases,
           decisionSummary: outcome.decisionSummary,
+          ...(environmentSummary ? { metadata: { environmentSummary } } : {}),
         })
       : undefined
   );
@@ -2853,6 +2869,7 @@ async function writeCompareResult(
     reporter: ReturnType<typeof parseReporterFormat>;
     out?: string;
     format: ReturnType<typeof getGlobalOptions>["format"];
+    environmentSummary?: PlatformRunCompare["environmentSummary"];
     /**
      * The COMPARE side's own decision, for the JSON document.
      *
@@ -2883,6 +2900,9 @@ async function writeCompareResult(
     {
       compare: args.report,
       exitCode: evalGateExitCode(args.report),
+      ...(args.environmentSummary
+        ? { environmentSummary: args.environmentSummary }
+        : {}),
       // JSON ONLY. `writeResult` pretty-prints this same object in human
       // format, so including it there would put the raw wire enums on the
       // terminal immediately above the label-aware block that exists to
@@ -5663,6 +5683,26 @@ export function registerEvalCommands(program: Command): void {
 
   addProjectOption(
     evals
+      .command("origin")
+      .description("Read the original session, persona and goal for a saved eval iteration")
+      .requiredOption("--run <id>", "Eval run ID (from `eval run`)")
+      .requiredOption("--iteration <id>", "Iteration ID (from `eval iterations`)")
+  ).action(
+    async (
+      options: PlatformOptions & { project?: string; run: string; iteration: string },
+      command
+    ) => {
+      const input = getEvalIterationOriginOperation.inputSchema.parse({
+        project: options.project,
+        runId: options.run,
+        iterationId: options.iteration,
+      });
+      await executeOp(getEvalIterationOriginOperation, input, options, command);
+    }
+  );
+
+  addProjectOption(
+    evals
       .command("trace")
       .description(
         "Fetch the full trace for one eval iteration (large: full message history + spans)"
@@ -6519,6 +6559,7 @@ export function registerEvalCommands(program: Command): void {
       "--input-answers <json>",
       'What the run answers when a server asks a question: a JSON array of replies, e.g. \'[{"action":"accept","content":{"name":"Ada"}}]\''
     )
+    .option("--fail-on-tool-error <bool>", FAIL_ON_TOOL_ERROR_OPT)
     .action(async (options: PlatformOptions & Record<string, any>, command) => {
       const input = validateOpInput(
         createEvalCaseOperation,
@@ -6540,6 +6581,7 @@ export function registerEvalCommands(program: Command): void {
       "--input-answers <json>",
       "Replace the replies the run gives a server's question: a JSON array of replies, or null to clear them"
     )
+    .option("--fail-on-tool-error <bool>", FAIL_ON_TOOL_ERROR_OPT)
     .action(async (options: PlatformOptions & Record<string, any>, command) => {
       const input = validateOpInput(
         updateEvalCaseOperation,

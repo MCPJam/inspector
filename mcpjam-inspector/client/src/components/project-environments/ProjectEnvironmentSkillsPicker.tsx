@@ -189,7 +189,8 @@ export function ProjectEnvironmentSkillsPicker({
   const selectedCount = across?.largestCount ?? selectedIds.size;
   const pinnedCount =
     pinnedVersionBySkillId.size +
-    (serverSkills?.value?.versionPins?.length ?? 0);
+    (serverSkills?.value?.versionPins?.length ?? 0) +
+    (serverSkills?.evalSkills?.value?.versionPins?.length ?? 0);
   const atCap = selectedCount >= MAX_ENVIRONMENT_SKILLS;
   const canAdd = (skillId: string) =>
     across ? across.canAdd(skillId) : !atCap;

@@ -135,17 +135,32 @@ export interface ConformanceProfile {
  * v2026-12-06.9 adds the S126 missing Mcp-Param header check.
  * v2026-12-06.10 adds the S147 input required only on supported requests check.
  * v2026-12-06.11 adds the S494 stream notifications belong to the request check.
+ * v2026-12-07.1 adds the S304 progress values increase check.
+ * v2026-12-07.2 adds the Audit-4 metadata key prefix format check.
+ * v2026-12-07.3 adds the Audit-5 metadata prefix label check.
+ * v2026-12-08.1 adds the Audit-7 metadata key name check.
+ * v2026-12-08.2 adds the S500 input request keys are unique check.
+ * v2026-12-08.3 adds the S123 Mcp-Param header mismatch check.
+ * v2026-12-08.4 adds the S120 Base64 Mcp-Param header check.
+ * v2026-12-08.5 adds the S048 missing MCP-Protocol-Version header check.
+ * v2026-12-09.1 adds the S128 missing Mcp-Name header error code check.
+ * v2026-12-10.1 adds the S124 mismatched Mcp-Param header check.
+ * v2026-12-13.1 scores every shipped check: the 17 the earlier versions left
+ * pending now count too, so no protocol check runs unscored.
  */
 const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
   id: "mcp-protocol",
-  version: "2026-12-06.11",
+  version: "2026-12-13.1",
   scored: [
     "server-initialize",
     "ping",
+    "meta-key-prefix-format",
+    "meta-key-prefix-label-edges",
     "logging-set-level",
     "logging-capability-declared",
     "completion-complete",
     "capabilities-consistent",
+    "meta-key-name-edges",
     "tools-list",
     "tools-input-schemas-valid",
     "tools-x-mcp-header-declarations-valid",
@@ -179,10 +194,16 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "modern-protocol-version-header-mismatch",
     "modern-method-header-mismatch",
     "modern-name-header-mismatch",
+    "modern-param-header-mismatch",
+    "modern-param-header-base64-decoded",
     "modern-param-header-missing-rejected",
+    "modern-param-header-mismatch-rejected",
+    "modern-missing-name-header-error-code",
+    "progress-values-increase",
     "modern-unsupported-version-error",
     "modern-undeclared-capability-error",
     "modern-input-requests-known-kinds",
+    "modern-input-request-keys-unique",
     "modern-removed-methods-not-found",
     "modern-resource-not-found-invalid-params",
     "modern-logs-require-log-level",
@@ -194,9 +215,28 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
     "modern-cache-hint-values-valid",
     "modern-cache-scope-stable-across-pages",
     "modern-missing-method-header-rejected",
+    "modern-missing-version-header-rejected",
     "modern-header-names-case-insensitive",
     "modern-resource-read-no-empty-contents",
     "modern-tool-output-schema-conformant",
+    // v2026-12-13.1
+    "completions-capability-declared",
+    "late-cancellation-tolerated",
+    "messages-utf8-encoded",
+    "meta-key-prefix-label-chars",
+    "modern-missing-client-capabilities-rejected",
+    "modern-missing-envelope-status-400",
+    "modern-missing-meta-rejected",
+    "modern-missing-name-header-status",
+    "modern-missing-protocol-version-rejected",
+    "modern-no-requests-on-listen-stream",
+    "modern-no-server-requests-on-stream",
+    "modern-param-header-not-expected-when-absent",
+    "modern-server-requests-use-mrtr",
+    "notification-refusal-http-error",
+    "progress-only-while-in-progress",
+    "progress-token-from-active-request",
+    "protocol-version-header-invalid-rejected",
   ] satisfies MCPCheckId[],
 };
 
@@ -243,6 +283,9 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
  * tests in CI. A run under this version has two questions fewer, and a
  * server with no tasks at all no longer collects two passed checks.
  *
+ * v2026-11-26.1 → v2026-12-13.1 scores the eight checks it left pending, so
+ * every shipped Tasks check counts and none runs unscored.
+ *
  * A SEPARATE profile rather than a section of `mcp-protocol`, which was the
  * open design question. Two reasons settled it:
  *
@@ -257,7 +300,7 @@ const MCP_PROTOCOL_PROFILE: ConformanceProfile = {
  */
 const MCP_TASKS_PROFILE: ConformanceProfile = {
   id: "mcp-tasks",
-  version: "2026-11-26.1",
+  version: "2026-12-13.1",
   scored: [
     "tasks-result-type-discipline",
     "tasks-undeclared-creation-refused",
@@ -271,6 +314,15 @@ const MCP_TASKS_PROFILE: ConformanceProfile = {
     "tasks-status-payload-shape",
     "tasks-cancel-ack-shape",
     "tasks-undeclared-capability-names-requirements",
+    // v2026-12-13.1
+    "tasks-created-task-readable",
+    "tasks-get-status-valid",
+    "tasks-input-request-key-not-reused",
+    "tasks-input-request-key-one-request",
+    "tasks-input-request-keys-unique",
+    "tasks-input-requests-complete",
+    "tasks-listen-no-progress-or-log",
+    "tasks-partial-update-keeps-unanswered",
   ] satisfies MCPTasksCheckId[],
 };
 

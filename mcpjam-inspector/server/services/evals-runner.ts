@@ -1,6 +1,8 @@
 import { executeStepsWithClientControls } from "./evals/shared-client-eval";
 import { projectSecretsFor } from "./evals/agent-step/secrets";
 import { recordingOutcome } from "./evals/recording-outcome";
+import { trackIterationCalls } from "./evals/cancelled-turn-calls";
+import { createRunLiveness, type RunLiveness } from "./evals/run-liveness";
 import { serverRefusalText } from "../utils/listing-refusal.js";
 import { credentialFailureMessage } from "../routes/web/errors.js";
 import {
@@ -23,6 +25,9 @@ import {
 import { assertNativeDiscovery } from "../utils/harness/native-discovery.js";
 import { mergeViewToolEvidence } from "./evals/view-tool-evidence.js";
 import { evalWidgetServerCall } from "./evals/view-tool-policy.js";
+import { evalToolCallTimeoutForServer } from "@/shared/eval-tool-call-timeout";
+import { buildHostConnectionPins } from "./host-connection-pins";
+import { WEB_CALL_TIMEOUT_MS } from "@/shared/hosted-web-timeouts";
 import {
   InvalidClientProfileError,
   resolveBrowserHostCapabilities,
@@ -180,9 +185,11 @@ import {
 } from "./browserd/hosted-recording.js";
 import { seedEvalCaseAttachments } from "../utils/computers/eval-attachments-seed.js";
 import { logger } from "../utils/logger";
+import { isUserServerHopFault } from "../utils/route-error-report.js";
 import { admitNativeEvalIteration } from "./evals/native-iteration-admission.js";
 import { getHarnessAdapter, isHarnessId } from "../utils/harness/registry.js";
 import {
+  describeError,
   platformExecutionBudgetCeilings,
   platformExecutionBudgetDefaults,
   resolveExecutionBudgets,
@@ -2060,6 +2067,11 @@ async function persistSetupFailedIteration(args: {
   setupAudit?: Record<string, unknown>;
   /** A refused setup step's code, for the run view (`{"code": …}`). */
   errorDetails?: string;
+  /**
+   * The refusal is the user's configuration working as designed. The
+   * backend's `eval_execution_stopped` event skips a row marked this way.
+   */
+  expectedRefusal?: boolean;
   recorder: SuiteRunRecorder | null;
   convexClient: ConvexHttpClient;
 }): Promise<void> {
@@ -2080,7 +2092,11 @@ async function persistSetupFailedIteration(args: {
     resultSource: "reported" as const,
     metadata: {
       ...args.iterationMetadataBase,
-      evalExecutionFailure: { phase: "setup", reason: "setup_failed" },
+      evalExecutionFailure: {
+        phase: "setup",
+        reason: "setup_failed",
+        ...(args.expectedRefusal ? { expectedRefusal: true } : {}),
+      },
       ...buildStageMetadata({
         ...(args.stageCase ? { stageCase: args.stageCase } : {}),
         // No real spans/prompts/messages: the analyzer reads that as
@@ -2143,6 +2159,9 @@ async function persistCaseRefusal(args: {
     args.refusal instanceof ModelResolutionRefusalError
       ? describeModelRefusalForIteration(args.refusal)
       : args.refusal.message;
+  const expectedRefusal =
+    args.refusal instanceof ModelResolutionRefusalError &&
+    isOrgConfigurationRefusal(args.refusal);
   await Promise.allSettled(
     pending.map((row) =>
       persistSetupFailedIteration({
@@ -2154,6 +2173,7 @@ async function persistCaseRefusal(args: {
               : undefined,
         runStartedAt: args.runStartedAt,
         errorMessage,
+        expectedRefusal,
         iterationMetadataBase: {},
         stageCase: buildStageAuthoredCase({
           test: args.test,
@@ -2362,6 +2382,8 @@ type RunIterationBaseParams = {
    */
   budgets: ResolvedExecutionBudgets;
   iterationDeadlineAt?: number;
+  /** When the worker last saw the run live; absent when it can't be cancelled. */
+  runLiveness?: RunLiveness;
   /**
    * Suite-level raw tool set, kept for `toolSignals` telemetry only.
    * Iteration runners route the actual tool prep through `prepareChatV2`
@@ -3286,6 +3308,7 @@ const executeTestCase = async (params: {
   suiteId?: string;
   runId: string | null;
   abortSignal?: AbortSignal;
+  runLiveness?: RunLiveness;
   /** Lifecycle abort hook: an iteration timeout aborts the whole run through it. */
   abortRun?: (error: EvalRunStoppedError) => void;
   creditStop?: RunStop;
@@ -3366,6 +3389,7 @@ const executeTestCase = async (params: {
     suiteId,
     runId,
     abortSignal,
+    runLiveness,
     abortRun,
     compareRunId,
     committedIterationIds,
@@ -3993,6 +4017,7 @@ const executeTestCase = async (params: {
         orgModelConfigTarget,
         runId,
         abortSignal,
+        ...(runLiveness ? { runLiveness } : {}),
         compareRunId,
         ...(toolDescriptionOverride ? { toolDescriptionOverride } : {}),
         precreatedIterationId,
@@ -4069,6 +4094,7 @@ const executeTestCase = async (params: {
         orgModelConfigTarget,
         runId,
         abortSignal,
+        ...(runLiveness ? { runLiveness } : {}),
         compareRunId,
         ...(toolDescriptionOverride ? { toolDescriptionOverride } : {}),
         precreatedIterationId,
@@ -4588,6 +4614,69 @@ export const runEvalSuiteWithAiSdk = async ({
     let stopControls = false;
     let stopRunDeadline: (() => void) | undefined;
 
+    // One read of the run's status. User cancellation, or a `timed_out`
+    // status set elsewhere (e.g. a sibling worker), aborts the run and rejects.
+    const stopForRunState = (currentRun: any) => {
+      if (currentRun?.status === "cancelled") {
+        abortRun(RUN_CANCELLED_ERROR);
+        throw RUN_CANCELLED_ERROR;
+      }
+      if (currentRun?.status === "timed_out") {
+        const stop = runTimeoutError(budgets.runTimeoutMs);
+        abortRun(stop);
+        throw stop;
+      }
+    };
+    const stopIfDeleted = (error: unknown) => {
+      if (isRunDeletedError(error)) {
+        abortRun(RUN_CANCELLED_ERROR);
+        throw RUN_CANCELLED_ERROR;
+      }
+    };
+    const readRunState = async (): Promise<boolean> => {
+      // An iteration write already learned the run or its suite is gone.
+      if (recorder?.isRunDeleted?.()) {
+        abortRun(RUN_CANCELLED_ERROR);
+        throw RUN_CANCELLED_ERROR;
+      }
+      try {
+        stopForRunState(
+          await convexClient.query("testSuites:getTestSuiteRun" as any, {
+            runId,
+          }),
+        );
+        return true;
+      } catch (error) {
+        if (isEvalRunStoppedError(error)) {
+          throw error;
+        }
+        stopIfDeleted(error);
+        // Production masks a missing run as a bare "Server Error", which
+        // must never cancel a run on its own (an outage looks the same).
+        // Ask once more naming the suite: a backend that can tell a
+        // purged run from a stranger's answers that readably. An older
+        // backend rejects the extra argument; that failure is ignored.
+        try {
+          stopForRunState(
+            await convexClient.query("testSuites:getTestSuiteRun" as any, {
+              runId,
+              suiteId,
+            }),
+          );
+          return true;
+        } catch (retryError) {
+          if (isEvalRunStoppedError(retryError)) {
+            throw retryError;
+          }
+          stopIfDeleted(retryError);
+          return false;
+        }
+      }
+    };
+    // Quick runs can't be cancelled, so they have no run to read.
+    const runLiveness =
+      runId === null ? undefined : createRunLiveness(readRunState);
+
     // Run tests in parallel, but cap concurrent render checks: each
     // `widget_probe` case launches a headless Chromium, so an all-render-check
     // monitoring suite would otherwise spawn one browser per case at once and
@@ -4673,6 +4762,7 @@ export const runEvalSuiteWithAiSdk = async ({
         suiteId,
         runId,
         abortSignal: abortController.signal,
+        ...(runLiveness ? { runLiveness } : {}),
         abortRun,
         creditStop,
         injectOpenAiCompat,
@@ -4800,64 +4890,11 @@ export const runEvalSuiteWithAiSdk = async ({
     // Poll the run status: user cancellation, or a `timed_out` status set
     // elsewhere (e.g. a sibling worker), both abort the run with a reason.
     const createCancellationChecker = async () => {
-      if (runId === null) return; // Quick runs can't be cancelled
-
-      const stopForRunState = (currentRun: any) => {
-        if (currentRun?.status === "cancelled") {
-          abortRun(RUN_CANCELLED_ERROR);
-          throw RUN_CANCELLED_ERROR;
-        }
-        if (currentRun?.status === "timed_out") {
-          const stop = runTimeoutError(budgets.runTimeoutMs);
-          abortRun(stop);
-          throw stop;
-        }
-      };
-      const stopIfDeleted = (error: unknown) => {
-        if (isRunDeletedError(error)) {
-          abortRun(RUN_CANCELLED_ERROR);
-          throw RUN_CANCELLED_ERROR;
-        }
-      };
-
+      if (!runLiveness) return; // Quick runs can't be cancelled
       while (!stopControls) {
         await delay(EVAL_CANCEL_POLL_MS);
         if (stopControls) return;
-        // An iteration write already learned the run or its suite is gone.
-        if (recorder?.isRunDeleted?.()) {
-          abortRun(RUN_CANCELLED_ERROR);
-          throw RUN_CANCELLED_ERROR;
-        }
-        try {
-          stopForRunState(
-            await convexClient.query("testSuites:getTestSuiteRun" as any, {
-              runId,
-            }),
-          );
-        } catch (error) {
-          if (isEvalRunStoppedError(error)) {
-            throw error;
-          }
-          stopIfDeleted(error);
-          // Production masks a missing run as a bare "Server Error", which
-          // must never cancel a run on its own (an outage looks the same).
-          // Ask once more naming the suite: a backend that can tell a
-          // purged run from a stranger's answers that readably. An older
-          // backend rejects the extra argument; that failure is ignored.
-          try {
-            stopForRunState(
-              await convexClient.query("testSuites:getTestSuiteRun" as any, {
-                runId,
-                suiteId,
-              }),
-            );
-          } catch (retryError) {
-            if (isEvalRunStoppedError(retryError)) {
-              throw retryError;
-            }
-            stopIfDeleted(retryError);
-          }
-        }
+        await runLiveness.check();
       }
     };
 
@@ -4994,8 +5031,8 @@ export const runEvalSuiteWithAiSdk = async ({
         ) {
           throw result.reason;
         }
-        // Test failed entirely - log error but continue. A refusal the
-        // organization fixes in its own settings is recorded, never paged.
+        // Test failed entirely - log error but continue. A refusal the user
+        // or organization fixes in its own settings is recorded, never paged.
         if (
           result.reason instanceof ModelResolutionRefusalError &&
           isOrgConfigurationRefusal(result.reason)
@@ -5268,6 +5305,10 @@ const runLocalIteration = async ({
 }: RunIterationAiSdkParams & {
   emit?: StreamEmit;
 }): Promise<EvalIterationOutcome> => {
+  const toolCallTimeoutForServer = evalToolCallTimeoutForServer(
+    budgets,
+    buildHostConnectionPins(suiteHostConfig ?? {}, WEB_CALL_TIMEOUT_MS).requestTimeoutByServerId,
+  );
   const resolvedTest = resolveEvalTestCase(test);
   // A stored effort matters only to a case that invokes a model: a pinned-only
   // case never does, so a legacy value on it is inert, not refused.
@@ -5558,7 +5599,7 @@ const runLocalIteration = async ({
   // try so the finally can dispose even on a mid-stream abort.
   const browser = await createBrowserSessionContext({
     enableViewTools: true,
-    callWidgetTool: evalWidgetServerCall(toolPolicyGate, mcpClientManager),
+    callWidgetTool: evalWidgetServerCall(toolPolicyGate, mcpClientManager, toolCallTimeoutForServer),
     getWorkspacePresentation: () => projectWorkspaceTranscript(acc.conversationMessages, test.hostConfigOverride?.hostContext ?? suiteHostConfig?.hostContext, workspacePresentationHostConfig(suiteHostConfig, test.hostConfigOverride)),
     // Model-free (pinned-only) iterations pass no model: no Computer Use, but
     // the harness still renders pinned widgets and records observations.
@@ -5613,10 +5654,12 @@ const runLocalIteration = async ({
   // A pinned-only case (render check) with no authored predicates defaults to
   // "the widget rendered" — the model-free equivalent of the legacy probe
   // verdict. Mirrors the former runIterationWithAiSdk post-loop. Out here so
-  // the failure path declares the same checks.
+  // the failure path declares the same checks. A frozen run's prompts become
+  // pinned calls, and a prompt case has no such default, so only a frozen case
+  // that had prompt steps goes without it.
   const effectivePredicates = test.successPredicates?.length
     ? test.successPredicates
-    : !test.frozenRun && isPinnedOnly({ caseType: test.caseType, promptTurns, steps: test.steps })
+    : !test.frozenRun?.hasPromptSteps && isPinnedOnly({ caseType: test.caseType, promptTurns, steps: test.steps })
       ? ([{ type: "widgetRendered" }] as NonNullable<
           typeof test.successPredicates
         >)
@@ -5665,6 +5708,7 @@ const runLocalIteration = async ({
         respectToolVisibility: hostPolicy?.respectToolVisibility,
         runUnloadedToolCalls: resolvedExecution.runUnloadedToolCalls,
         modelVisibleMcpToolResults: hostPolicy?.modelVisibleMcpToolResults,
+        toolCallTimeoutForServer,
         ...(resolvedExecution.harness
           ? { harness: resolvedExecution.harness }
           : {}),
@@ -5984,6 +6028,7 @@ const runLocalIteration = async ({
       // iteration clock the runner already armed, so a wedged provider call
       // costs one turn rather than the iteration's whole allowance.
       turnTimeoutMs: budgets.turnTimeoutMs,
+      toolCallTimeoutForServer,
       turnRetries: budgets.turnRetries,
       browser,
       mcpClientManager,
@@ -6828,6 +6873,7 @@ const runHostedIterationWithBrowser = async (
     convexClient,
     runId,
     abortSignal,
+    runLiveness,
     emit,
     compareRunId,
     toolDescriptionOverride,
@@ -6862,6 +6908,10 @@ const runHostedIterationWithBrowser = async (
   },
   browser: BrowserSessionContext,
 ): Promise<EvalIterationOutcome> => {
+  const toolCallTimeoutForServer = evalToolCallTimeoutForServer(
+    budgets,
+    buildHostConnectionPins(suiteHostConfig ?? {}, WEB_CALL_TIMEOUT_MS).requestTimeoutByServerId,
+  );
   const resolvedTest = resolveEvalTestCase(test);
   assertNoStoredAdvancedReasoningEffort(resolvedTest.advancedConfig);
   const toolPolicyGate = resolveEnforcementGate({
@@ -6874,7 +6924,7 @@ const runHostedIterationWithBrowser = async (
     annotations: toolAnnotations ?? new Map(),
     ...(toolPolicyWarnings ? { warnings: toolPolicyWarnings } : {}),
   });
-  browser.setWidgetToolCallPolicy(evalWidgetServerCall(toolPolicyGate, mcpClientManager));
+  browser.setWidgetToolCallPolicy(evalWidgetServerCall(toolPolicyGate, mcpClientManager, toolCallTimeoutForServer));
 
   // A web client's turns act as the run's owner on the accounts it froze.
   let webClientRun: WebClientRunContext | undefined;
@@ -7006,7 +7056,7 @@ const runHostedIterationWithBrowser = async (
   const traceMessageHistory: ModelMessage[] = [];
   const traceMessagePromptIndices = new Map<ModelMessage, number>();
   const toolsCalledByPrompt: ToolCall[][] = [];
-  const uncertainWrites: UncertainWrite[] = [];
+  const iterationCalls = trackIterationCalls(mcpClientManager);
   const runStartedAt = Date.now();
   const iterationMetadataBase: IterationMetadataBase = {};
   if (promptTurns.length > 1) {
@@ -7554,6 +7604,7 @@ const runHostedIterationWithBrowser = async (
       respectToolVisibility: hostPolicy?.respectToolVisibility,
         runUnloadedToolCalls: resolvedExecution.runUnloadedToolCalls,
       modelVisibleMcpToolResults: hostPolicy?.modelVisibleMcpToolResults,
+      toolCallTimeoutForServer,
       ...(resolvedExecution.harness
         ? { harness: resolvedExecution.harness }
         : {}),
@@ -7662,11 +7713,20 @@ const runHostedIterationWithBrowser = async (
     const setupCode = harnessFailureEvidenceOf(error)?.code;
     // A used-up trial is the plan's answer, not a fault: it stays out of Sentry.
     const trialRefused = setupCode === NATIVE_HARNESS_TRIAL_EXHAUSTED_CODE;
+    // A failure on the hop into the user's servers (`prepareChatV2` marks its
+    // tool listing) fails every iteration of the run. That is theirs to fix and
+    // must not page once per iteration; the row is written `setup_failed`
+    // either way. The mark, not the catalog origin, decides: a refused
+    // connection from our own control plane classifies as user_config too.
     if (trialRefused) {
       logger.info(
         "[evals] iteration setup refused: native harness trial used up",
         { code: setupCode },
       );
+    } else if (isUserServerHopFault(error)) {
+      logger.warn("[evals] iteration setup failed (prepareChatV2)", {
+        slug: describeError(error).slug,
+      });
     } else {
       logger.error("[evals] iteration setup failed (prepareChatV2)", error);
     }
@@ -7763,7 +7823,9 @@ const runHostedIterationWithBrowser = async (
         : undefined,
       abortSignal,
       toolCalls: toolsCalledByPrompt.flat(),
-      uncertainWrites,
+      uncertainWrites: iterationCalls.uncertainWrites(
+        runLiveness?.confirmedAt(),
+      ),
     });
     return {
       // Aborted mid-iteration — never score as passed (a pinned-only case would
@@ -7891,6 +7953,7 @@ const runHostedIterationWithBrowser = async (
     ...(webTurnVideos ? { webTurnVideos } : {}),
     // See the local path: one turn's slice of the run's frozen budget.
     turnTimeoutMs: budgets.turnTimeoutMs,
+    toolCallTimeoutForServer,
     iterationDeadlineAt,
     browser,
     prepared,
@@ -8056,7 +8119,7 @@ const runHostedIterationWithBrowser = async (
       evidenceHadHole,
       accumulatedUsage,
       toolsCalledByPrompt,
-      uncertainWrites,
+      iterationCalls,
     },
     buildSinks: hostedBuildSinks,
     // Same closure shape the local step handlers use (see runLocalIteration).
@@ -8140,6 +8203,15 @@ const runHostedIterationWithBrowser = async (
   if (isIterationBudgetAbort(undefined, abortSignal)) {
     await runIterationCleanupInto(phases, iterationMetadataBase);
     throw abortSignal?.reason;
+  }
+  // Cancel reaches this worker only at its next read of the run, and the row
+  // ignores a finished write once it is cancelled. Read it now so a write the
+  // user cancelled is recorded on the stopped row rather than dropped.
+  if (!result.cancelled && !isAborted() && iterationCalls.dispatchedWrite()) {
+    await runLiveness?.check().catch((error: unknown) => {
+      // The run is aborted with this stop; `isAborted` below acts on it.
+      if (!isEvalRunStoppedError(error)) throw error;
+    });
   }
   // The executor's own report first — see the local runner for why.
   if (result.cancelled || isAborted()) return await returnCancelled();

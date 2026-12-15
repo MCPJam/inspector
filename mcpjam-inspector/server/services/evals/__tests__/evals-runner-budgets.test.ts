@@ -1685,6 +1685,102 @@ describe("cancellation checker: deleted run", () => {
   });
 });
 
+describe("a hosted write that finishes after Cancel", () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("records the stopped row with the write as uncertain, not a finished run", async () => {
+    const write = { toolCallId: "c1", toolName: "create_item", serverId: "srv-1" };
+    // The turn's write returns and the turn finishes before the worker's next
+    // poll: only the read before the verdict can learn the run was cancelled.
+    executeStepsMock.mockImplementation(async () => {
+      const { acc } = boxSpies.buildHostedStepHandlers.mock.calls.at(-1)![0];
+      const turn = acc.iterationCalls.turn();
+      turn.call({ ...write, input: {}, stepIndex: 0, promptIndex: 0 });
+      turn.result({ toolCallId: "c1", isError: false });
+      acc.toolsCalledByPrompt[0] = [
+        { toolName: "create_item", arguments: {}, toolCallId: "c1" },
+      ];
+      runStatus = "cancelled";
+      return {};
+    });
+    let runStatus = "running";
+    const snapshot = { title: "Case", query: "Hello", model: "gpt-5-mini", provider: "openai" };
+    const row: Record<string, any> = {
+      _id: "iter-1",
+      testCaseId: "case-1",
+      iterationNumber: 1,
+      testCaseSnapshot: snapshot,
+      status: "pending",
+      result: "pending",
+    };
+    const updates: Array<Record<string, any>> = [];
+    await runEvalSuiteWithAiSdk({
+      suiteId: "suite-1",
+      runId: "run-1",
+      recorder: {
+        startIteration: vi.fn(async () => row._id),
+        beginExecutionAttempt: vi.fn(async () => {}),
+        executionAttemptIdFor: (iterationId: string) => `attempt-${iterationId}`,
+        finishIteration: vi.fn(async (args) => Object.assign(row, args)),
+        finalize: vi.fn(async () => {}),
+      },
+      config: {
+        tests: [
+          {
+            ...snapshot,
+            runs: 1,
+            testCaseId: "case-1",
+            expectedToolCalls: [],
+            promptTurns: [{ id: "turn-1", prompt: "Hello", expectedToolCalls: [] }],
+          },
+        ],
+        environment: { servers: ["srv-1"] },
+      },
+      orgModelConfigTarget: { projectId: "project-1" },
+      modelApiKeys: { openai: "sk-test" },
+      convexClient: {
+        query: vi.fn(async (name) =>
+          name === "testSuites:getTestSuiteRunDetails"
+            ? { iterations: [row] }
+            : { status: runStatus },
+        ),
+        mutation: vi.fn(async () => ({})),
+        action: vi.fn(async (name, args) => {
+          if (name === "testSuites:updateTestIteration") updates.push(args);
+        }),
+      },
+      convexHttpUrl: "https://example.convex.site",
+      convexAuthToken: "token",
+      mcpClientManager: {
+        getToolsForAiSdk: vi.fn(async () => ({})),
+        listTools: vi.fn(async () => ({ tools: [] })),
+        getAllToolAnnotations: vi.fn(() => ({})),
+        hasCachedToolAnnotations: vi.fn(() => true),
+        getConnectionStatus: vi.fn(() => "connected"),
+        listServers: vi.fn(() => ["srv-1"]),
+        getAllToolsMetadata: vi.fn(() => ({})),
+        executeTool: vi.fn(),
+      },
+      executionBudgets: defaultEvalExecutionBudgets(),
+    } as any);
+
+    expect(row.status).not.toBe("completed");
+    expect(updates).toContainEqual(
+      expect.objectContaining({
+        status: "cancelled",
+        actualToolCalls: [
+          { toolName: "create_item", arguments: {}, toolCallId: "c1" },
+        ],
+        metadata: expect.objectContaining({
+          uncertainWrites: [write],
+        }),
+      }),
+    );
+  });
+});
+
 describe("max concurrent cases across one launch", () => {
   afterEach(() => {
     harnessBoxOptionsOverride.current = undefined;
