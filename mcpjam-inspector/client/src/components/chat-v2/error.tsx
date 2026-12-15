@@ -81,6 +81,11 @@ interface ErrorBoxProps {
   /** True inside a User Testing scenario chat, where `billing_error_shown` is
    * skipped and the tester is not the paying organization. */
   isScenarioSession?: boolean;
+  /**
+   * Claude web or ChatGPT web on this computer, after the site signed out:
+   * opens the sign-in window and sends the last message again.
+   */
+  onSignInAndSend?: () => void;
 }
 
 const parseErrorDetails = (details: string | undefined) => {
@@ -113,6 +118,7 @@ export function ErrorBox({
   onChangeProtocolVersion,
   onManageOrgProviders,
   isScenarioSession,
+  onSignInAndSend,
 }: ErrorBoxProps) {
   // Only a mounted `ModelSelector` acts on the providers-tab nonce. Hosted
   // study chats run in minimal mode without one, so there the button would
@@ -563,6 +569,11 @@ export function ErrorBox({
           )}
         </div>
         <div className="ml-auto flex flex-shrink-0 flex-wrap items-center gap-2">
+          {onSignInAndSend ? (
+            <Button type="button" size="sm" onClick={onSignInAndSend}>
+              Sign in and send
+            </Button>
+          ) : null}
           {canTopUp && onTopUp ? (
             <Button type="button" onClick={onTopUp}>
               {creditActionLabel}

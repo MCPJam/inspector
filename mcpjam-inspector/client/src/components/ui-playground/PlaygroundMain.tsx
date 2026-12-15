@@ -189,6 +189,7 @@ import { useInspectorAuth } from "@/hooks/use-inspector-auth";
 import { getApiAuthorizationHeader } from "@/lib/apis/web/context";
 import type { UIMessage } from "ai";
 import { toast } from "sonner";
+import { usePlaygroundWebClientGate } from "./use-playground-web-client-gate";
 import { ModelDefinition } from "@/shared/types";
 import { cn } from "@/lib/utils";
 import { getProviderLogo } from "@/lib/provider-registry";
@@ -6014,6 +6015,20 @@ export function PlaygroundMain({
     skillResults.length > 0 ||
     fileAttachments.length > 0;
 
+  // Claude web or ChatGPT web on this computer waits for its sign-in.
+  const webClientGate = usePlaygroundWebClientGate({
+    hostConfig: previewedHost?.config,
+    compareMode: isCompareMode,
+    chatSessionId,
+    send: (text) => {
+      void composerSend.run(async (signal) => {
+        trackSendMessage({ single_model_send: true });
+        await handleSendFollowUp(text, () => !signal.aborted);
+      });
+    },
+    restore: (text) => composer.setInput(text),
+  });
+
   // Submit handler — the docked composer and the fullscreen overlays reach it
   // through `performComposerSubmit`, one submit at a time.
 
@@ -6048,6 +6063,16 @@ export function PlaygroundMain({
     // opened and was cancelled must leave the draft, the attachments and the
     // prompt/skill results exactly as they were.
     if (!(await ensureComposerLocalConsent()) || !isCurrent()) {
+      return false;
+    }
+    // Only text can wait. The server refuses a file before it opens a browser,
+    // and says why; holding it would send the text without the file.
+    const admission =
+      fileAttachments.length > 0 || !composer.input.trim()
+        ? "send"
+        : await webClientGate.admit(composer.input);
+    if (admission !== "send" || !isCurrent()) {
+      if (admission === "held" && isCurrent()) composer.setInput("");
       return false;
     }
 
@@ -6181,6 +6206,7 @@ export function PlaygroundMain({
     ensureSelectedServerReadyForChat,
     ensureThreadReadyForSend,
     ensureComposerLocalConsent,
+    webClientGate.admit,
     isCompareMode,
     displayMode,
     isWidgetFullscreen,
@@ -6467,6 +6493,10 @@ export function PlaygroundMain({
     (errorMessage?.code === UPSTREAM_ERROR_PAGE_CODE ||
       (errorMessage?.code === "user_rate_limit" &&
         errorMessage.limitKind === "concurrency"));
+  const webClientSignInAndSend = webClientGate.signInAndSendAfter(
+    errorMessage?.message,
+    lastUserMessageText,
+  );
   const errorRetryHandler =
     !isCompareMode &&
     lastUserMessageText &&
@@ -6782,7 +6812,9 @@ export function PlaygroundMain({
         }
       : { model: selectedModel },
   );
+  const webClientWaitingLine = webClientGate.waitingLine;
   const composerNotice =
+    webClientWaitingLine ||
     stoppedTurnNotice ||
     multiModelSessions.notice ||
     apiSessionNotice ||
@@ -6792,6 +6824,7 @@ export function PlaygroundMain({
     clientInitNotice ||
     signInNotice ? (
       <div className="flex flex-col gap-2">
+        {webClientWaitingLine}
         {stoppedTurnNotice}
         {multiModelSessions.notice}
         {apiSessionNotice}
@@ -7263,6 +7296,7 @@ export function PlaygroundMain({
                                 errorMessage.isMCPJamPlatformError
                               }
                               onRetry={errorRetryHandler}
+                              onSignInAndSend={webClientSignInAndSend}
                               onResetChat={handleResetAllChats}
                             />
                           </div>
@@ -7338,6 +7372,7 @@ export function PlaygroundMain({
                                 errorMessage.isMCPJamPlatformError
                               }
                               onRetry={errorRetryHandler}
+                              onSignInAndSend={webClientSignInAndSend}
                               onResetChat={handleResetAllChats}
                             />
                           </div>
@@ -7539,6 +7574,7 @@ export function PlaygroundMain({
                       isRetryable={errorMessage.isRetryable}
                       isMCPJamPlatformError={errorMessage.isMCPJamPlatformError}
                       onRetry={errorRetryHandler}
+                      onSignInAndSend={webClientSignInAndSend}
                       onResetChat={handleResetAllChats}
                     />
                   </div>
@@ -8346,6 +8382,7 @@ export function PlaygroundMain({
                                     errorMessage.isMCPJamPlatformError
                                   }
                                   onRetry={errorRetryHandler}
+                                  onSignInAndSend={webClientSignInAndSend}
                                   onResetChat={handleResetAllChats}
                                 />
                               </div>

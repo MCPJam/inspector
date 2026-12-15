@@ -569,7 +569,6 @@ describe("ErrorBox declined card", () => {
   });
 });
 
-
 describe("ErrorBox billing banner actions", () => {
   const actions = () => billingAction.mock.calls.map(([input]) => input.action);
 
@@ -653,5 +652,19 @@ describe("ErrorBox billing banner actions", () => {
     expect(billingAction).not.toHaveBeenCalled();
     expect(onTopUp).toHaveBeenCalledTimes(2);
     expect(onManageOrgProviders).toHaveBeenCalledOnce();
+  });
+});
+
+describe("ErrorBox web client sign-in", () => {
+  it("offers Sign in and send after the site signed this computer out", () => {
+    const onSignInAndSend = vi.fn();
+    render(
+      <ErrorBox
+        message="Claude web needs sign-in. claude.ai showed its sign-in page. Sign in again, then send again."
+        onSignInAndSend={onSignInAndSend}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Sign in and send" }));
+    expect(onSignInAndSend).toHaveBeenCalledOnce();
   });
 });

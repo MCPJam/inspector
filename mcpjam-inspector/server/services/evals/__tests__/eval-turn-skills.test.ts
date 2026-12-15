@@ -35,7 +35,11 @@ vi.mock("../../../utils/assistant-turn.js", () => ({
 
 import type { TurnSkills } from "../../environments/turn-skills";
 import { runEvalSuiteWithAiSdk } from "../../evals-runner";
-import { preparedRunSkills } from "../../../test/support/skill-delivery";
+import {
+  preparedRunSkills,
+  SERVER_SKILL_FILE,
+  serverPinWithFile,
+} from "../../../test/support/skill-delivery";
 
 const MODEL = "anthropic/claude-sonnet-4.5";
 const ORG_ANTHROPIC: ModelSelection = {
@@ -217,6 +221,31 @@ describe("an eval run with frozen skills", () => {
         (row) => row.name,
       ),
     ).toEqual(["release-notes", "summarize", "search"]);
+  });
+
+  it("loads an existing MCP server capture and reads its frozen file", async () => {
+    const pin = await serverPinWithFile();
+    const frozen = await preparedRunSkills([pin]);
+    const turns = await runEval({}, frozen);
+    const { tools }: RunAssistantTurnOptions = assistantTurn.mock.calls[0]![0];
+    const options = { toolCallId: "probe", messages: [], context: {} };
+    const name = "docs/search";
+    const loaded = await tools.loadSkill?.execute?.({ name }, options);
+    expect(loaded).toContain("captured v2");
+    expect(loaded).toContain(pin.content);
+    expect(
+      await tools.readSkillFile?.execute?.(
+        { name, path: SERVER_SKILL_FILE.path },
+        options,
+      ),
+    ).toContain(SERVER_SKILL_FILE.content);
+    expect(turns[0]?.skillsAtTurn).toEqual([
+      expect.objectContaining({
+        contentHash: pin.contentHash,
+        aggregateHash: pin.aggregateHash,
+        serverSkillVersionId: pin.serverSkillVersionId,
+      }),
+    ]);
   });
 });
 

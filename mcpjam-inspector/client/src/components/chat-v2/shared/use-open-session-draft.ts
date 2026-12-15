@@ -119,6 +119,7 @@ export function useOpenSessionDraft(projectId: string | null) {
       if (!suiteId) return "failed";
       setSessionCaseDraft({
         sessionId,
+        promptIndex: input.promptIndex,
         projectId: input.projectId,
         suiteId,
         serverNames,
