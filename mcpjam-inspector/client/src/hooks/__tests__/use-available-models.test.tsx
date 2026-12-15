@@ -352,7 +352,9 @@ describe("useAvailableModels", () => {
       aiReadiness: {
         requireOrgKeys: true,
         features: [],
-        operations: [],
+        operations: [
+          { operation: "agent_chat", modelKind: "default", status: "ready" },
+        ],
         eligibleConnectionIds: ["conn_anthropic"],
       },
     };
@@ -362,6 +364,7 @@ describe("useAvailableModels", () => {
     );
 
     expect(result.current.requireOrgKeys).toBe(true);
+    expect(result.current.orgDefaultReady).toBe(true);
     // An admin's pickers can offer "Add a provider".
     expect(result.current.onManageOrgProviders).toBe(manageOrgProviders);
     const offered = result.current.availableModels.filter((m) => !m.disabled);
@@ -382,6 +385,7 @@ describe("useAvailableModels", () => {
   it("reports no policy for an organization that has not turned it on", () => {
     const { result } = renderHook(() => useAvailableModels());
     expect(result.current.requireOrgKeys).toBe(false);
+    expect(result.current.orgDefaultReady).toBe(false);
     // Off the policy the pickers look as they always have: no handoff.
     expect(result.current.onManageOrgProviders).toBeUndefined();
     // Only a search with no match offers an admin "Add a provider".
