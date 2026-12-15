@@ -26,8 +26,6 @@ export {
   type MCPCheckEras,
 } from "./check-eras.js";
 
-import { NEW_MCP_CHECK_IDS } from "../conformance-new-check-ids.js";
-
 export const MCP_CHECK_IDS = [
   "server-initialize",
   "ping",
@@ -110,11 +108,13 @@ export const MCP_CHECK_IDS = [
   "progress-values-increase",
   "progress-token-from-active-request",
   "progress-only-while-in-progress",
+  "modern-param-header-mismatch-rejected",
   "modern-unsupported-version-error",
   // SEP-2243 header cases the mismatch checks above do not reach: a MISSING
   // required header is a distinct failure from a present-but-wrong one, and
   // case-insensitivity is an ACCEPTANCE MUST rather than a rejection MUST.
   "modern-missing-method-header-rejected",
+  "modern-missing-name-header-status",
   "modern-missing-version-header-rejected",
   "modern-header-names-case-insensitive",
   "modern-undeclared-capability-error",
@@ -140,15 +140,15 @@ export const MCP_CHECK_IDS = [
   // say against the revision's published JSON Schema. Both eras: each revision
   // ships its own schema, so only the document changes.
   "wire-schema-valid",
+  "modern-missing-client-capabilities-rejected",
+  "modern-missing-envelope-status-400",
+  "modern-missing-meta-rejected",
+  "modern-missing-protocol-version-rejected",
+  "notification-refusal-http-error",
+  "protocol-version-header-invalid-rejected",
 ] as const;
 
-/**
- * Every protocol check id: the main list, plus the checks behind the
- * `conformance-new-checks` flag ({@link NEW_MCP_CHECK_IDS}).
- */
-export type MCPCheckId =
-  | (typeof MCP_CHECK_IDS)[number]
-  | (typeof NEW_MCP_CHECK_IDS)[number];
+export type MCPCheckId = (typeof MCP_CHECK_IDS)[number];
 
 export type MCPCheckStatus = "passed" | "failed" | "skipped";
 
@@ -196,12 +196,6 @@ export interface MCPConformanceConfig {
    * Inspector) and by suites for their inner runs. See `captureConformanceRun`.
    */
   __suppressTelemetry?: boolean;
-  /**
-   * @internal set by a host that resolved the `conformance-new-checks` flag
-   * (the CLI, the Inspector). Absent means off: the checks in
-   * `conformance-new-check-ids.ts` are left out and refused by id.
-   */
-  __newChecks?: boolean;
   serverUrl: string;
   accessToken?: string;
   customHeaders?: Record<string, string>;
@@ -283,40 +277,68 @@ export interface MCPConformanceConfig {
      */
     level?: MCPLogLevel;
   };
-  /** Tool for S005; absent ⇒ use {@link MCPConformanceConfig.logProbe}. */
-  loggingCapabilityProbe?: MCPLoggingCapabilityProbe;
+  /**
+   * Tool for S005; absent ⇒ use {@link MCPConformanceConfig.logProbe};
+   * null ⇒ no tool: the check asks for one instead of falling back.
+   */
+  loggingCapabilityProbe?: MCPLoggingCapabilityProbe | null;
   /** S488 tool call. Unset uses fixtures; null opts out of using fixtures. */
   absentParamHeaderProbe?: MCPConformanceConfig["inputRequiredProbe"] | null;
   /**
    * Tool for S494 (`modern-stream-notifications-relate-to-request`), called
-   * once with a log level; absent ⇒ use {@link MCPConformanceConfig.logProbe}.
+   * once with a log level; absent ⇒ use {@link MCPConformanceConfig.logProbe};
+   * null ⇒ no tool: the check asks for one instead of falling back.
    */
-  streamNotificationsProbe?: MCPLoggingCapabilityProbe;
+  streamNotificationsProbe?: MCPLoggingCapabilityProbe | null;
+  /**
+   * Tool for S129 (`modern-missing-name-header-status`), called once with no
+   * `Mcp-Name` header; absent ⇒ use the first `fixtures.toolCalls` entry;
+   * null ⇒ no tool: the check asks for one instead of falling back.
+   */
+  missingNameHeaderStatusProbe?: MCPLoggingCapabilityProbe | null;
   /**
    * Tool call for S128 (`modern-missing-name-header-error-code`), sent once
-   * with no `Mcp-Name` header; absent ⇒ use the first `fixtures.toolCalls`.
+   * with no `Mcp-Name` header; absent ⇒ use the first `fixtures.toolCalls`;
+   * null ⇒ no tool: the check asks for one instead of falling back.
    */
-  missingNameHeaderErrorCodeProbe?: MCPLoggingCapabilityProbe;
+  missingNameHeaderErrorCodeProbe?: MCPLoggingCapabilityProbe | null;
   /**
    * Tool for S501 (`modern-server-requests-use-mrtr`); absent ⇒ use
-   * {@link MCPConformanceConfig.inputRequiredProbe}.
+   * {@link MCPConformanceConfig.inputRequiredProbe}; null ⇒ no tool: the check asks for one instead of falling back.
    */
-  serverRequestsProbe?: {
-    toolName: string;
-    arguments?: Record<string, unknown>;
-  };
+  serverRequestsProbe?: MCPLoggingCapabilityProbe | null;
   /**
    * Tool for S500 (`modern-input-request-keys-unique`); absent ⇒ use
-   * {@link MCPConformanceConfig.inputRequiredProbe}.
+   * {@link MCPConformanceConfig.inputRequiredProbe}; null ⇒ no tool: the check asks for one instead of falling back.
    */
-  inputRequestKeysProbe?: {
-    toolName: string;
-    arguments?: Record<string, unknown>;
-  };
+  inputRequestKeysProbe?: MCPLoggingCapabilityProbe | null;
+  /**
+   * Tool for S132 (`modern-input-requests-known-kinds`); absent ⇒ use
+   * {@link MCPConformanceConfig.inputRequiredProbe}; null ⇒ no tool: the check asks for one instead of falling back.
+   */
+  inputRequestKindsProbe?: MCPLoggingCapabilityProbe | null;
+  /**
+   * Tool for `progress-token-from-active-request`; absent ⇒ use
+   * {@link MCPConformanceConfig.progressProbe}; null ⇒ no tool: the check asks for one instead of falling back.
+   */
+  progressTokenFromActiveRequestProbe?: MCPLoggingCapabilityProbe | null;
+  /**
+   * Tool for `progress-only-while-in-progress`; absent ⇒ use
+   * {@link MCPConformanceConfig.progressProbe}; null ⇒ no tool: the check asks for one instead of falling back.
+   */
+  progressOnlyWhileInProgressProbe?: MCPLoggingCapabilityProbe | null;
+  /**
+   * Tool call for S124 (`modern-param-header-mismatch-rejected`), sent once
+   * with one `Mcp-Param-*` header that does not match the body. Its arguments
+   * must give an `x-mcp-header` argument a value. Absent ⇒ the check uses
+   * {@link MCPConformanceConfig.fixtures}' `toolCalls`; null ⇒ no tool: the check asks for one instead of falling back.
+   */
+  paramHeaderMismatchRejectedProbe?: MCPLoggingCapabilityProbe | null;
   /**
    * Tool the `readiness-log-level-filtering` advice calls instead of
    * {@link MCPConformanceConfig.logProbe}, with its own arguments and level.
-   * Same shape and the same opt-in rules. Absent ⇒ the advice uses `logProbe`.
+   * Same shape and the same opt-in rules. Absent ⇒ the advice uses `logProbe`;
+   * null ⇒ no tool: the check asks for one instead of falling back.
    * Logging conformance checks use `logProbe`; the advice may override it.
    */
   logLevelFilteringProbe?: {
@@ -324,7 +346,7 @@ export interface MCPConformanceConfig {
     arguments?: Record<string, unknown>;
     /** See {@link MCPConformanceConfig.logProbe}'s `level`. */
     level?: MCPLogLevel;
-  };
+  } | null;
   /**
    * Operator-supplied primitives that are SAFE TO EXECUTE, generalizing the
    * opt-in pattern {@link MCPConformanceConfig.inputRequiredProbe} and
@@ -371,8 +393,6 @@ export interface NormalizedMCPConformanceConfig {
   customHeaders?: Record<string, string>;
   checkTimeout: number;
   categories: MCPCheckCategory[];
-  /** See {@link MCPConformanceConfig.__newChecks}. */
-  newChecks: boolean;
   checkIds?: MCPCheckId[];
   /**
    * Checks a retired advice id stands for ({@link RETIRED_MCP_READINESS_IDS}).
@@ -404,29 +424,33 @@ export interface NormalizedMCPConformanceConfig {
     level?: MCPLogLevel;
   };
   /** See {@link MCPConformanceConfig.loggingCapabilityProbe}. */
-  loggingCapabilityProbe?: MCPLoggingCapabilityProbe;
+  loggingCapabilityProbe?: MCPLoggingCapabilityProbe | null;
   /** See {@link MCPConformanceConfig.absentParamHeaderProbe}. */
   absentParamHeaderProbe?: MCPConformanceConfig["absentParamHeaderProbe"];
   /** See {@link MCPConformanceConfig.streamNotificationsProbe}. */
-  streamNotificationsProbe?: MCPLoggingCapabilityProbe;
+  streamNotificationsProbe?: MCPLoggingCapabilityProbe | null;
+  /** See {@link MCPConformanceConfig.missingNameHeaderStatusProbe}. */
+  missingNameHeaderStatusProbe?: MCPLoggingCapabilityProbe | null;
   /** See {@link MCPConformanceConfig.missingNameHeaderErrorCodeProbe}. */
-  missingNameHeaderErrorCodeProbe?: MCPLoggingCapabilityProbe;
+  missingNameHeaderErrorCodeProbe?: MCPLoggingCapabilityProbe | null;
   /** See {@link MCPConformanceConfig.serverRequestsProbe}. */
-  serverRequestsProbe?: {
-    toolName: string;
-    arguments?: Record<string, unknown>;
-  };
+  serverRequestsProbe?: MCPLoggingCapabilityProbe | null;
   /** See {@link MCPConformanceConfig.inputRequestKeysProbe}. */
-  inputRequestKeysProbe?: {
-    toolName: string;
-    arguments?: Record<string, unknown>;
-  };
+  inputRequestKeysProbe?: MCPLoggingCapabilityProbe | null;
+  /** See {@link MCPConformanceConfig.inputRequestKindsProbe}. */
+  inputRequestKindsProbe?: MCPLoggingCapabilityProbe | null;
+  /** See {@link MCPConformanceConfig.progressTokenFromActiveRequestProbe}. */
+  progressTokenFromActiveRequestProbe?: MCPLoggingCapabilityProbe | null;
+  /** See {@link MCPConformanceConfig.progressOnlyWhileInProgressProbe}. */
+  progressOnlyWhileInProgressProbe?: MCPLoggingCapabilityProbe | null;
+  /** See {@link MCPConformanceConfig.paramHeaderMismatchRejectedProbe}. */
+  paramHeaderMismatchRejectedProbe?: MCPLoggingCapabilityProbe | null;
   /** See {@link MCPConformanceConfig.logLevelFilteringProbe}. */
   logLevelFilteringProbe?: {
     toolName: string;
     arguments?: Record<string, unknown>;
     level?: MCPLogLevel;
-  };
+  } | null;
   /**
    * See {@link MCPConformanceConfig.fixtures}. Always present after
    * normalization (with empty arrays when the caller supplied none), so a check
@@ -667,12 +691,6 @@ export interface MCPConformanceSuiteConfig {
   name?: string;
   /** @internal set by a host that counts the run itself. See `captureConformanceRun`. */
   __suppressTelemetry?: boolean;
-  /**
-   * @internal set by a host that resolved the `conformance-new-checks` flag
-   * (the CLI, the Inspector). Absent means off: the checks in
-   * `conformance-new-check-ids.ts` are left out and refused by id.
-   */
-  __newChecks?: boolean;
   serverUrl: string;
   defaults?: Partial<Omit<MCPConformanceConfig, "serverUrl">>;
   runs: Array<

@@ -10,15 +10,19 @@ import { CANIUSE_EXTENSION_ROWS } from "./caniuse-extension-probes";
 import type { HostConfigDtoV2 } from "@/lib/client-config-v2";
 
 export const PUBLIC_CAN_I_USE_INLINE_PRESET_IDS = [
-  // Ranked order for the caniuse chip row. Grouped by vendor — the two
-  // Anthropic siblings follow Claude, Codex follows ChatGPT — with VS Code and
-  // Slackbot pinned rightmost in that order.
+  // Ranked order for the caniuse chip row. Grouped by vendor — the Anthropic
+  // siblings follow Claude, the ChatGPT phone apps and Codex follow ChatGPT —
+  // with VS Code and Slackbot pinned rightmost in that order.
   //
   // FLAG_GATED_HOST_IDS controls which presets can offer a verify link.
   "preset:claude",
   "preset:claude-desktop",
+  "preset:claude-ios",
+  "preset:claude-android",
   "preset:claude-code",
   "preset:chatgpt",
+  "preset:chatgpt-ios",
+  "preset:chatgpt-android",
   "preset:codex",
   "preset:codex-cli",
   "preset:copilot",
@@ -190,11 +194,20 @@ export function clientCompareFieldsWithData(
 export const CANIUSE_EXTENSIONS: ReadonlyArray<CaniuseCapability> =
   CANIUSE_EXTENSION_ROWS;
 
+// Only the public pages consolidate these rows. Signed-in Compare still
+// exposes the underlying client settings.
+const replacements = new Map<string, CaniuseCapability>();
+for (const row of CANIUSE_EXTENSION_ROWS) {
+  if (row.replacesFieldId) replacements.set(row.replacesFieldId, row);
+}
+
 export const CANIUSE_CAPABILITIES: ReadonlyArray<CaniuseCapability> = [
-  ...PUBLIC_CAN_I_USE_FIELDS.map((field) => ({
-    slug: slugForField(field),
-    field,
-  })),
+  ...PUBLIC_CAN_I_USE_FIELDS.filter((field) => !replacements.has(field.id)).map(
+    (field) => ({
+      slug: slugForField(field),
+      field,
+    }),
+  ),
   ...CANIUSE_EXTENSIONS,
 ];
 
@@ -211,17 +224,41 @@ for (const capability of CANIUSE_CAPABILITIES) {
   capabilitiesByFieldId.set(capability.field.id, capability);
 }
 
+// Old links (`/capabilities/event-delivery`, `/capabilities/skills-extension`)
+// keep working: they resolve to the probe row that replaced them.
+for (const field of PUBLIC_CAN_I_USE_FIELDS) {
+  const replacement = replacements.get(field.id);
+  if (!replacement) continue;
+  const slug = slugForField(field);
+  if (!capabilitiesBySlug.has(slug)) capabilitiesBySlug.set(slug, replacement);
+  capabilitiesByFieldId.set(field.id, replacement);
+}
+
 export function getCaniuseCapabilityBySlug(
   slug: string | null | undefined,
 ): CaniuseCapability | null {
-  if (!slug) return null;
-  return capabilitiesBySlug.get(slug) ?? null;
+  return slug ? capabilitiesBySlug.get(slug) ?? null : null;
 }
 
 export function getCaniuseCapabilityForField(
   field: HostConfigFieldDef,
 ): CaniuseCapability | null {
   return capabilitiesByFieldId.get(field.id) ?? null;
+}
+
+/**
+ * Every row the public caniuse.dev pages list: the measured host-config rows,
+ * minus those an extension probe row replaces, then the extension rows.
+ */
+export function caniuseFieldsWithData(
+  subjects: Record<string, HostComparisonSubject>,
+): ReadonlyArray<HostConfigFieldDef> {
+  return [
+    ...publicCaniuseFieldsWithData(subjects).filter(
+      (field) => !replacements.has(field.id),
+    ),
+    ...CANIUSE_EXTENSIONS.map(({ field }) => field),
+  ];
 }
 
 export function buildCaniuseCapabilityPath(slug: string): string {

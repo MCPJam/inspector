@@ -35,6 +35,7 @@ const CLOUD_COMMAND_FILES = [
   "organizations.ts",
   "projects.ts",
   "registry.ts",
+  "reports.ts",
   "review.ts",
   "readiness-lazy-auth.ts",
   "readiness-publishing-pack.ts",

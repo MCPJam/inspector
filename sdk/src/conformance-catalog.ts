@@ -316,6 +316,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     description:
       "Progress notifications for a tool call stop once the server answers it.",
   },
+  "modern-param-header-mismatch-rejected": {
+    title: "Mismatched Mcp-Param Header Refused",
+    description:
+      "The server refuses a tools/call whose Mcp-Param header does not match the same argument in the body.",
+  },
   "modern-unsupported-version-error": {
     title: "Unsupported Envelope Version",
     description:
@@ -325,6 +330,11 @@ export const PROTOCOL_CHECK_CATALOG = {
     title: "Missing Mcp-Method Header Rejected",
     description:
       "A request that omits the required Mcp-Method header is rejected with HTTP 400 and JSON-RPC -32020.",
+  },
+  "modern-missing-name-header-status": {
+    title: "Missing Mcp-Name Header Answers 400",
+    description:
+      "The server answers HTTP 400 Bad Request when it refuses a tool call that has no Mcp-Name header.",
   },
   "modern-missing-version-header-rejected": {
     title: "Missing MCP-Protocol-Version Header Rejected",
