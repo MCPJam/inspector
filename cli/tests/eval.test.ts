@@ -6961,9 +6961,13 @@ test("eval run --suite refused for credits prints the key the SDK minted", async
     );
     assert.equal(run.result.exitCode, 6, run.stderr);
     const document = JSON.parse(run.stdout) as {
+      error: { code: string; details?: { recovery?: unknown } };
       resumeCommand: string;
       resumeArgv: string[];
     };
+    // The structured error keeps its details (and any request id in them).
+    assert.equal(document.error.code, "FORBIDDEN");
+    assert.ok(document.error.details?.recovery, run.stdout);
     // Without the minted key, two pastes of the command would start two runs.
     const [flag, key, resume] = document.resumeArgv.slice(-3);
     assert.equal(flag, "--idempotency-key");

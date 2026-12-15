@@ -30,6 +30,7 @@ export interface EvalRunLaunchOptions {
   file?: string;
   project?: string;
   server?: string[];
+  account?: string[];
   environment?: string[];
   client?: string[];
   host?: string[];
@@ -44,6 +45,7 @@ export interface EvalRunLaunchOptions {
   minPassRate?: number;
   matchOptions?: string;
   idempotencyKey?: string;
+  mode?: string;
   composeClient?: string;
   composeHost?: string;
   composeComputer?: string;
@@ -109,17 +111,36 @@ export function pinnedTargetsOfErrorDetails(
 ): { environment: string[]; client: string[] } | undefined {
   const args = resumeArguments(details);
   if (!args || typeof args !== "object") return undefined;
-  const ids = (field: "environments" | "hosts") => {
-    const value = (args as Record<string, unknown>)[field];
-    return Array.isArray(value)
-      ? value.filter((id): id is string => typeof id === "string")
-      : [];
-  };
+  const ids = (field: "environments" | "hosts") =>
+    pinnedIds(args, field) ?? [];
   const environment = ids("environments");
   const client = ids("hosts");
   return environment.length > 0 || client.length > 0
     ? { environment, client }
     : undefined;
+}
+
+/** The string ids of one array field of the replay call, or `undefined`. */
+function pinnedIds(args: object, field: string): string[] | undefined {
+  const value = (args as Record<string, unknown>)[field];
+  return Array.isArray(value)
+    ? value.filter((id): id is string => typeof id === "string")
+    : undefined;
+}
+
+/**
+ * The server and case ids the SDK pinned on the replay call, each `undefined`
+ * when it pinned none. The launch's own `--server` and `--case` values are
+ * names a rename or a second server taking the name would resolve elsewhere
+ * under the same key. The SDK drops the server override from a replay that
+ * names its targets, so only a replay call that carries `servers` keeps one.
+ */
+export function pinnedSelectorsOfErrorDetails(
+  details: unknown,
+): { server?: string[]; case?: string[] } | undefined {
+  const args = resumeArguments(details);
+  if (!args || typeof args !== "object") return undefined;
+  return { server: pinnedIds(args, "servers"), case: pinnedIds(args, "cases") };
 }
 
 /**
@@ -280,6 +301,12 @@ export function buildResumeArgv(
 
   // The server picks a stopped run's cases and target itself, and refuses
   // `--case` beside a resume, so a resume names neither.
+  // Neither is inherited by a resume: without them a frozen run's resume
+  // would call the model, and a run's chosen accounts would fall back to
+  // each server's default.
+  if (options.mode !== undefined) push("--mode", options.mode);
+  pushEach("--account", options.account);
+
   if (!resumesSource) {
     pushEach("--server", options.server);
     pushEach("--environment", options.environment);

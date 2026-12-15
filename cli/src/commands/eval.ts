@@ -82,6 +82,7 @@ import {
   cliError,
   operationalError,
   setProcessExitCode,
+  toStructuredError,
   usageError,
   writeResult,
 } from "../lib/output.js";
@@ -4109,7 +4110,7 @@ export function registerEvalCommands(program: Command): void {
             } else {
               writeResult(
                 {
-                  error: { code: error.code, message: error.message },
+                  ...toStructuredError(error),
                   creditRecovery: launchRecovery,
                   ...creditBlocksJsonFields([block], resumed, true),
                 },

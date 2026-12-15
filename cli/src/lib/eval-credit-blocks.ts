@@ -19,6 +19,7 @@ import type {
 import {
   buildResumeArgv,
   idempotencyKeyOfErrorDetails,
+  pinnedSelectorsOfErrorDetails,
   pinnedTargetsOfErrorDetails,
   projectIdOfErrorDetails,
   quoteResumeArgv,
@@ -142,11 +143,19 @@ export function refusedLaunchCreditBlock(
   const pinned = composesTarget(options)
     ? undefined
     : pinnedTargetsOfErrorDetails(details);
+  const selectors = pinnedSelectorsOfErrorDetails(details);
+  const launch: EvalRunLaunchOptions = selectors
+    ? {
+        ...options,
+        ...(composesTarget(options) ? {} : { server: selectors.server }),
+        case: selectors.case ?? options.case,
+      }
+    : options;
   const replay: EvalRunLaunchOptions = pinned
-    ? { ...options, allTargets: false, host: undefined, ...pinned }
+    ? { ...launch, allTargets: false, host: undefined, ...pinned }
     : requiresNoAttachmentsOfErrorDetails(details)
-      ? { ...options, allTargets: false, requireNoAttachments: true }
-      : options;
+      ? { ...launch, allTargets: false, requireNoAttachments: true }
+      : launch;
   return {
     target: "",
     recovery,

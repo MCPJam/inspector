@@ -289,6 +289,31 @@ test("a refused solo launch replays on the project and suite in its details", ()
   );
 });
 
+test("a refused solo launch replays the server and case ids the SDK pinned", () => {
+  // Names typed at launch could resolve to a renamed case or another server
+  // by the time the user tops up; the replay keeps what the launch resolved.
+  const block = refusedLaunchCreditBlock(
+    {
+      resume: {
+        tool: "run_eval_suite",
+        arguments: {
+          project: "proj_1",
+          suite: "suite_1",
+          idempotencyKey: "minted-1",
+          servers: ["srv_1"],
+          cases: ["case_1"],
+        },
+      },
+    },
+    RECOVERY,
+    { suite: "Smoke", server: ["github"], case: ["Login works"] },
+  );
+  assert.equal(
+    block.resumeCommand,
+    "mcpjam cloud eval run --suite suite_1 --project proj_1 --server srv_1 --case case_1 --idempotency-key minted-1 --resume",
+  );
+});
+
 test("a refused solo launch replays the key and targets the SDK pinned", () => {
   // A plain `--suite` launch has no key of its own: the SDK mints one and
   // pins what `--all-targets` resolved to, so the replay is the same launch.

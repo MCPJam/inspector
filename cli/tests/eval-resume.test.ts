@@ -129,6 +129,25 @@ test("buildResumeCommand: stopped run keeps the launch's grading flags", () => {
   );
 });
 
+test("buildResumeCommand: a resume keeps the launch's mode and accounts", () => {
+  // The backend inherits neither: a frozen run's resume would otherwise call
+  // the model, and its accounts would fall back to each server's default.
+  const options = {
+    suite: "s1",
+    project: "p1",
+    mode: "frozen",
+    account: ["srv_1=acct_1"],
+  };
+  assert.equal(
+    buildResumeCommand(options, { sourceRunId: "run_9", suiteId: "s1" }),
+    "mcpjam cloud eval run --suite s1 --project p1 --mode frozen --account srv_1=acct_1 --idempotency-key resume:run_9 --resume --resume-from run_9",
+  );
+  assert.equal(
+    buildResumeCommand({ ...options, idempotencyKey: "k1" }),
+    "mcpjam cloud eval run --suite s1 --project p1 --mode frozen --account srv_1=acct_1 --idempotency-key k1 --resume",
+  );
+});
+
 test("buildResumeCommand: a refused resume replays as that resume", () => {
   const command = buildResumeCommand(
     {
