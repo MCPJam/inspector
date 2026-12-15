@@ -643,6 +643,7 @@
 .:dialToolCall	app-internal
 .:dialToolListing	not-applicable undocumented
 .:diffAcknowledgement	not-applicable undocumented
+.:diffRoundSkills	app-internal
 .:diffServerSnapshots	app-internal
 .:directoryDecisionQuestion	not-applicable undocumented
 .:directoryDeclaresNoSignIn	app-internal
@@ -3226,6 +3227,7 @@ mocks/definition:answersItself	not-applicable undocumented
 mocks/definition:definitionHasStep	not-applicable undocumented
 mocks/definition:definitionRunsTasks	not-applicable undocumented
 mocks/definition:diffMockDefinitions	app-internal
+mocks/definition:diffRoundSkills	app-internal
 mocks/definition:handOverPrompt	app-internal
 mocks/definition:handOverRounds	app-internal
 mocks/definition:isInputStep	not-applicable undocumented

@@ -222,10 +222,10 @@ describe("built-in preview skill turns", () => {
     const { prepare } = await setup({ active: false });
     await expect(prepare()).rejects.toThrow(/does not support/);
   });
-  it("keeps exclusions out of the prompt and both file tools", async () => {
+  it.each([SKILL_URI, FILE_URI])("keeps %s exclusions out of the prompt and both file tools", async (uri) => {
     const { prepare, manager } = await setup();
     const turn = await prepare({
-      previewSkillTarget: { ...target, excludedUris: [SKILL_URI] },
+      previewSkillTarget: { ...target, excludedUris: [uri] },
     });
     expect(turn.previewSkillEvidence?.().skills[0]?.delivery).toBe("filtered");
     expect(turn.enhancedSystemPrompt).not.toContain("acme/refunds");

@@ -113,6 +113,9 @@ vi.mock("@/shared/http-tool-calls", () => ({
 vi.mock("../../../utils/chat-v2-orchestration", () => ({
   prepareChatV2: vi.fn(async (options: any) => ({
     allTools: preparedToolsOverride.current ?? {},
+    previewSkillEvidence: () => ({
+      serverName: "Asana", turnIndex: 0, discovery: "complete", skills: [], reads: [],
+    }),
     enhancedSystemPrompt: options?.systemPrompt ?? "",
     resolvedTemperature: options?.temperature,
     scrubMessages: (msgs: unknown[]) => msgs,
@@ -164,7 +167,9 @@ vi.mock("../needs-ephemeral-sandbox", async (importOriginal) => {
 import { withPluginExecutionServers } from "../plugin-execution-servers";
 import { PERSONAL, accountToolSet } from "./helpers/account-tools";
 import { HarnessToolNameCollisionError } from "../../../utils/harness/harness-tool-names";
-import type { SuiteRunRecorder } from "../recorder";
+import { ConvexHttpClient } from "convex/browser";
+import { getFunctionName } from "convex/server";
+import { createSuiteRunRecorder, type SuiteRunRecorder } from "../recorder";
 import {
   createConcurrencyLimiter,
   defaultEvalExecutionBudgets,
@@ -1589,6 +1594,84 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
       text: vi.fn().mockResolvedValue(""),
     };
   }
+
+  it.each(["startTestIteration", "recordEvalIterationRuntimeStart"])("settles a lost %s response and its pending repetition without replaying or touching other cases", async operation => {
+    const config = buildQuickRunConfig();
+    config.config.tests[0].runs = 2;
+    const rows = [
+      { _id: "first", testCaseId: "case-1", iterationNumber: 1, status: "pending" },
+      { _id: "second", testCaseId: "case-1", iterationNumber: 2, status: "pending" },
+      { _id: "unrelated", testCaseId: "case-2", iterationNumber: 1, status: "pending" },
+    ];
+    const client = new ConvexHttpClient("https://fixture.test");
+    vi.spyOn(client, "query").mockImplementation(async ref =>
+      getFunctionName(ref) === "testSuites:getTestSuiteRunDetails" ? { iterations: rows } : { status: "running" },
+    );
+    vi.spyOn(client, "mutation").mockImplementation(async ref => {
+      const name = getFunctionName(ref);
+      if (name === "testSuites:startTestIteration") rows[0].status = "running";
+      if (name === "testSuites:" + operation) {
+        throw new Error(operation === "startTestIteration" ? "response lost" : "attempt not found");
+      }
+    });
+    const action = vi.spyOn(client, "action").mockResolvedValue({});
+    const recorder = createSuiteRunRecorder({
+      convexClient: client, suiteId: config.suiteId, runId: "run", liveSkillsEnabled: true,
+    });
+    await runEvalSuiteWithAiSdk({ ...config, runId: "run", convexClient: client, recorder });
+    const updates = action.mock.calls
+      .filter(([ref]) => getFunctionName(ref) === "testSuites:updateTestIteration")
+      .map(([, args]) => args);
+    expect(updates).toEqual([
+      expect.objectContaining({ iterationId: "first", status: "setup_failed", result: "failed" }),
+      expect.objectContaining({ iterationId: "second", status: "setup_failed", result: "failed" }),
+    ]);
+    expect(streamTextMock).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["setup", "persist"])("settles hosted live skill %s failures once", async phase => {
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "fixture-service-token");
+    const config = buildQuickRunConfig();
+    const finishIteration = vi.fn().mockResolvedValue(undefined);
+    const finalize = vi.fn().mockResolvedValue(undefined);
+    const turns = [{ id: "one", prompt: "Hello" }, { id: "two", prompt: "Continue" }];
+    const requests: string[] = [];
+    fetchMock.mockImplementation(async url => {
+      const path = new URL(url).pathname;
+      requests.push(path);
+      if (path === "/stream") return createBackendStreamResponse();
+      return requests.length === 3 ? Response.json({ status: "stored" }) : new Response(null, { status: 503 });
+    });
+    try {
+      await runEvalSuiteWithAiSdk({
+        ...config, runId: "run", modelApiKeys: {},
+        config: { ...config.config, tests: [{
+          ...config.config.tests[0], model: "claude-haiku-4.5", provider: "anthropic",
+          promptTurns: turns.map(turn => ({ ...turn, expectedToolCalls: [] })),
+        }] },
+        recorder: {
+          runId: "run", suiteId: "suite-1", startIteration: async () => "iteration",
+          executionAttemptIdFor: () => phase === "setup" ? undefined : "attempt",
+          previewSkillTarget: {
+            enabled: true, serverName: "Asana", serverId: "srv-1", turnIndex: 0, excludedUris: [],
+          },
+          finishIteration, finalize,
+        },
+      });
+      const endpoint = "/internal/v1/eval-server-skills/evidence";
+      expect(requests).toEqual(phase === "setup" ? [] : ["/stream", "/stream", endpoint, endpoint]);
+      expect(finishIteration).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        iterationId: "iteration", passed: false, status: phase === "setup" ? "setup_failed" : "failed",
+        error: expect.stringContaining(phase === "setup" ? "confirm the iteration" : "record live skill evidence"),
+      }));
+      expect(finalize).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        summary: expect.objectContaining({ total: 1, passed: 0, failed: 1 }),
+      }));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 
   it("PR-2 review #5: lockEvalSession fires when fanout succeeded but updateTestIteration throws transient error", async () => {
     // Mock convexClient.action with ref-aware responses:

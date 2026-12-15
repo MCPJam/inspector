@@ -4,6 +4,7 @@
  * agent's writes came through), what it refuses before the backend is called,
  * and how a backend refusal is answered. The backend's rules are covered there.
  */
+import { roundSkills } from "../../../../../sdk/tests/fixtures/round-skills.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { getFunctionName } from "convex/server";
@@ -166,7 +167,7 @@ describe("climb routes", () => {
       mock: mockId ? mock : null,
     });
     expect(
-      (await json(request("GET", `${BASE}/climbs/climb1?mock=m1`))).mock,
+      (await json(request("GET", `${BASE}/climbs/climb1?mock=m1&launchVersion=1`))).mock,
     ).toEqual(mock);
     expect(
       (await json(request("GET", `${BASE}/climbs/climb1`))).mock,
@@ -188,7 +189,7 @@ describe("climb routes", () => {
           "A round runs on a mock of the climb's server in the same project.",
       });
     };
-    const response = await request("GET", `${BASE}/climbs/climb1?mock=m9`);
+    const response = await request("GET", `${BASE}/climbs/climb1?mock=m9&launchVersion=1`);
     expect(response.status).toBe(400);
     expect(JSON.stringify(await json(response))).toContain(
       "CLIMB_MOCK_NOT_OF_SERVER",
@@ -352,6 +353,29 @@ describe("climb changes", () => {
     });
   };
 
+  it("requests authorized skill observations only for opted-in round details", async () => {
+    setUp("run2");
+    queries["climbs:get"] = () => ({
+      climb: climbDoc({ serverId: "srv1", bestRunId: "run2" }),
+      baseline: {},
+      rounds: [round(0, "real"), round(1, "run0", { liveSkillsEnabled: true })],
+    });
+    queries["climbs:roundSkillEvidence"] = () => roundSkills();
+    const route = `${BASE}/climbs/climb1/changes?round=1`;
+    const read = await json(request("GET", route));
+    expect(read.skillEvidence).toMatchObject({
+      attribution: "unverified",
+      parent: { status: "changed", changedCases: ["search"] },
+    });
+    expect(calls(mocks.query, "climbs:roundSkillEvidence")).toEqual([{ climbId: "climb1", number: 1 }]);
+    queries["climbs:roundSkillEvidence"] = () => null;
+    expect((await json(request("GET", route))).skillEvidence).toBeNull();
+    queries["climbs:roundSkillEvidence"] = () => {
+      throw new ConvexError({ code: "NOT_FOUND", message: "Climb not found" });
+    };
+    expect((await request("GET", route)).status).toBe(404);
+  });
+
   it("hands over what the best round's mock changes, with the real values", async () => {
     setUp("run2");
     const read = await json(request("GET", `${BASE}/climbs/climb1/changes`));
@@ -458,5 +482,36 @@ describe("climb changes", () => {
     expect(
       (await request("GET", `${BASE}/climbs/climb1/changes`)).status,
     ).toBe(404);
+  });
+});
+
+describe("isolated launch", () => {
+  const experiment = {
+    version: 1, requestKey: "retry-1", baselineRunId: "real", parentRunId: "base",
+    mockServerId: "mock", mockVersion: 4, kind: "change", aimKey: "pass_rate", summary: "Remove lookup",
+    removals: [{ kind: "tool", name: "lookup" }],
+  };
+  const launch = { suiteId: "suite1", serverIds: ["mock"] };
+  it.each(["", "&launchVersion=2"])("stops incompatible preflight before any launch %s", async version => {
+    const url = `${BASE}/climbs/climb1?mock=m1${version}`;
+    const response = await request("GET", url);
+    expect(response.status).toBe(422);
+    expect(await response.text()).toContain("Upgrade your MCPJam client");
+    expect(mocks.query).not.toHaveBeenCalled();
+    expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+
+  it("rejects a backend without support before opening the run", async () => {
+    queries["climbs:get"] = () => ({ climb: climbDoc({baselineRunId: "real"}), rounds: [] });
+    const response = await request("POST", `${BASE}/climbs/climb1/launch`, { experiment, launch });
+    expect(response.status).toBe(422);
+    expect(calls(mocks.query, "climbs:get")).toHaveLength(1);
+    expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+
+  it("never selects the trusted operation from an ordinary run field", async () => {
+    const response = await request("POST", `${BASE}/eval-runs`, { ...launch, experiment });
+    expect(response.status).toBe(400);
+    expect(mocks.mutation).not.toHaveBeenCalled();
   });
 });

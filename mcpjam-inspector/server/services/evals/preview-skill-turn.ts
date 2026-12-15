@@ -216,13 +216,14 @@ export async function preparePreviewSkillTurn(args: {
       )
     )
       continue;
+    const filtered = excluded.has(uri) || files.some((file) => excluded.has(file.uri));
     if (
-      excluded.has(uri) ||
+      filtered ||
       ambiguous.has(uri) ||
       skill.unloadable ||
       !files.some((file) => file.uri === uri)
     ) {
-      if (!excluded.has(uri)) evidence.discovery = "partial";
+      if (!filtered) evidence.discovery = "partial";
       continue;
     }
     entries.push({

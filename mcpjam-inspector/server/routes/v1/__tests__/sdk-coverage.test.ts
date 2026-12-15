@@ -163,6 +163,7 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
   "get /projects/{projectId}/climbs/{climbId}": "getClimb",
   "get /projects/{projectId}/climbs/{climbId}/changes": "getClimbChanges",
   "post /projects/{projectId}/climbs/{climbId}/stop": "stopClimb",
+  "post /projects/{projectId}/climbs/{climbId}/launch": "launchClimbRound",
   "post /projects/{projectId}/climbs/{climbId}/rounds": "submitClimbRound",
   "post /projects/{projectId}/reports/{reportId}/export": "exportReport",
   "get /projects/{projectId}/servers/{serverId}/revisions":

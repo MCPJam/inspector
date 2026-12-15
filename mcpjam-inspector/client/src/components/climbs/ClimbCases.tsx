@@ -26,17 +26,44 @@ const ORDER: Record<CaseMove["change"], number> = {
 const counted = (passed: number, total: number) =>
   total === 0 ? "None counted" : `${passed} of ${total} passed`;
 
-export function RoundCases({
+type Props = { climb: ClimbDoc; round: Round; rounds: Round[] };
+
+export function RoundCases(props: Props) {
+  const { round, rounds } = props;
+  if (!round.parentRunId || round.kind === "baseline") return <CaseTable {...props} moves={round.cases} />;
+  const parent = rounds.find((r) => r.runId === round.parentRunId);
+  return (
+    <>
+      {round.removals?.length ? (
+        <div className="text-sm break-words">
+          Removed: {round.removals.map((item) => item.name).join(", ")}
+          {round.removals.length > 1 ? (
+            <p className="text-muted-foreground">These results measure the group as a whole.</p>
+          ) : null}
+        </div>
+      ) : null}
+      {round.status === "settled" || round.reasons.includes("comparison_unavailable") ? (
+        <>
+          <CaseTable {...props} moves={round.cases} label={parent ? `Parent (round ${parent.number})` : "Parent"} />
+          <CaseTable {...props} label="Unchanged mock" moves={round.originalCases} />
+        </>
+      ) : null}
+    </>
+  );
+}
+
+function CaseTable({
   climb,
   round,
   rounds,
-}: {
-  climb: ClimbDoc;
-  round: Round;
-  rounds: Round[];
-}) {
-  // Rounds settled before the platform recorded cases have none.
-  if (round.status !== "settled" || !round.cases) return null;
+  label,
+  moves: changes,
+}: Props & { label?: string; moves?: CaseMove[] }) {
+  if (!label && round.status !== "settled") return null;
+  if (!changes) return label ? (
+    <p className="text-sm text-muted-foreground">{label}: comparison unavailable.</p>
+  ) : null;
+  const heading = label ? `Cases that changed vs. ${label}` : "Cases that changed";
   const baseline = round.kind === "baseline";
   const roundZero = baseline
     ? undefined
@@ -45,11 +72,11 @@ export function RoundCases({
   const aimed = new Set(
     climb.targets.find((t) => t.key === round.aimKey)?.caseKeys ?? [],
   );
-  const cases = [...round.cases].sort((a, b) => ORDER[a.change] - ORDER[b.change]);
+  const cases = [...changes].sort((a, b) => ORDER[a.change] - ORDER[b.change]);
 
   return (
-    <section className="flex flex-col gap-2" aria-label="Cases that changed">
-      <h3 className="text-sm font-semibold">Cases that changed</h3>
+    <section className="flex flex-col gap-2" aria-label={heading}>
+      <h3 className="text-sm font-semibold">{heading}</h3>
       <p className="text-sm text-muted-foreground">
         {baseline
           ? "The unchanged mock passed these cases a different number of times than the real server. Nothing changed, so these differences are the noise."
@@ -66,7 +93,7 @@ export function RoundCases({
           <TableHeader>
             <TableRow>
               <TableHead>Case</TableHead>
-              <TableHead>{baseline ? "Real server" : "Before"}</TableHead>
+              <TableHead>{label ?? (baseline ? "Real server" : "Before")}</TableHead>
               <TableHead>{baseline ? "Unchanged mock" : "After"}</TableHead>
               <TableHead>Move</TableHead>
             </TableRow>

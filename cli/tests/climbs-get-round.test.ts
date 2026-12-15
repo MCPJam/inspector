@@ -119,7 +119,7 @@ test("get waits out the per-key burst limit rather than failing", async () => {
   assert.deepEqual(printed.rounds, [KEPT]);
 });
 
-test("round's timeout says how to find a run it may have left without a round", async () => {
+test("round's timeout advises checking registration and reusing the key", async () => {
   // Every call hangs until the client gives up.
   globalThis.fetch = ((_target: unknown, init?: RequestInit) =>
     new Promise((_resolve, reject) => {
@@ -133,12 +133,12 @@ test("round's timeout says how to find a run it may have left without a round", 
   const cloud = program.command("cloud");
   addPlatformOptions(cloud);
   registerClimbsCommands(cloud);
-  const args = ["--timeout", "50", "cloud", "climbs", "round", "--climb", "climb-1", "--mock", "m", "--summary", "No change", "--baseline"];
+  const args = ["--timeout", "50", "cloud", "climbs", "round", "--climb", "climb-1", "--mock", "m", "--summary", "No change", "--baseline", "--request-key", "retry-1"];
   await captureProcessOutput(() =>
     assert.rejects(program.parseAsync([...args, "--project", PROJECT_ID, "--api-key", "sk_test"], { from: "user" }), (error: Error) => {
       assert.match(error.message, /timed out after 50ms/);
       assert.match(error.message, /climbs get --climb/);
-      assert.match(error.message, /eval cancel --run/);
+      assert.match(error.message, /--request-key/);
       assert.doesNotMatch(error.message, /idempotency-key/);
       return true;
     }),

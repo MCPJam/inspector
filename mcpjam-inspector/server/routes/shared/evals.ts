@@ -2592,6 +2592,7 @@ async function keyedLaunchAlreadyStarted(
 export async function prepareEvalRun(
   clientManager: MCPClientManager,
   request: RunEvalsWithManagerRequest,
+  experiment?: import("../../services/evals/recorder.js").RoundLaunch,
 ): Promise<PreparedEvalRun> {
   const {
     suiteId,
@@ -2945,6 +2946,10 @@ export async function prepareEvalRun(
     evalServerSkills: committedEvalServerSkills,
   } = await startSuiteRunWithRecorder({
     convexClient,
+    ...(experiment ? { experiment } : {}),
+    ...(experiment && !environmentId ? {
+      environmentOverride: buildPersistedSuiteEnvironment({ resolvedServerIds, persistedServerRefs, serverNames }),
+    } : {}),
     suiteId: resolvedSuiteId,
     notes,
     passCriteria,
@@ -3005,7 +3010,7 @@ export async function prepareEvalRun(
     // object because the recorder's parameter list is the mutation's argument
     // list, and the backend takes the two as siblings of `source`.
     ...(launchContext?.launcher ? { launcher: launchContext.launcher } : {}),
-    ...(launchContext?.ciMetadata
+    ...(!experiment && launchContext?.ciMetadata
       ? { ciMetadata: launchContext.ciMetadata }
       : {}),
   });

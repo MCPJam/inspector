@@ -1,3 +1,4 @@
+import type { RoundSkillEvidence } from "@mcpjam/sdk/mocks/definition";
 import { makeFunctionReference } from "convex/server";
 import type { RemoteServer } from "@/hooks/useProjects";
 import type { ClimbMock } from "./climb-sign-in-api";
@@ -98,6 +99,10 @@ export type Round = {
   moves: Move[];
   // The cases whose numbers changed, once settled. Older rounds have none.
   cases?: CaseMove[];
+  parentRunId?: string;
+  liveSkillsEnabled?: true;
+  originalCases?: CaseMove[];
+  removals?: { kind: "tool" | "skill"; name: string }[];
   decidedBy?: "rule" | "member";
   // Set by a member's decision, so the page can name them.
   decidedByUserId?: string;
@@ -134,6 +139,12 @@ export const getClimb = makeFunctionReference<
   { climbId: string; mockId?: string },
   ClimbDetail
 >("climbs:get");
+
+export const roundSkillEvidence = makeFunctionReference<
+  "query",
+  { climbId: string; number: number },
+  RoundSkillEvidence | null
+>("climbs:roundSkillEvidence");
 
 export const startClimb = makeFunctionReference<
   "mutation",

@@ -2,6 +2,7 @@
  * The shapes of a climb: a series of rounds that each try one change on a mock
  * of a server and rerun the same eval suite against it.
  */
+import type { RoundSkillDifference } from "../mocks/skill-evidence.js";
 import type { RoundFieldChange, ServerChange } from "../mocks/server-changes.js";
 
 export type PlatformClimbTargetKind = "pass_rate" | "goal" | "finding" | "tokens" | "tool_calls";
@@ -118,6 +119,12 @@ export interface PlatformClimbRound {
   aimKey?: string;
   runId: string;
   againstRunId: string;
+  parentRunId?: string;
+  requestKey?: string;
+  retryOwned?: true;
+  liveSkillsEnabled?: true;
+  removals?: PlatformExperimentLaunch["removals"];
+  originalCases?: PlatformClimbCaseMove[];
   status: "running" | "settled" | "failed";
   verdict?: "kept" | "reverted" | "not_decided";
   reasons: string[];
@@ -185,7 +192,22 @@ export interface PlatformClimbMock {
 }
 
 /** A climb, the baseline run's numbers for each target (by target key), and its rounds in order. */
+export interface PlatformExperimentLaunch {
+  liveSkillsEnabled?: true;
+  version: 1;
+  requestKey: string;
+  baselineRunId: string;
+  parentRunId: string;
+  mockServerId: string;
+  mockVersion: number;
+  kind: "baseline" | "change";
+  aimKey?: string;
+  summary: string;
+  removals: { kind: "tool" | "skill"; name: string }[];
+}
+
 export interface PlatformClimbRead {
+  experimentLaunchVersion?: number;
   climb: PlatformClimb;
   baseline: Record<string, unknown>;
   rounds: PlatformClimbRound[];
@@ -269,6 +291,8 @@ export interface PlatformClimbRoundChanges {
   fromVersion: number | null;
   toVersion: number;
   changes: RoundFieldChange[];
+  /** Available only for rounds that recorded live server skills. */
+  skillEvidence?: RoundSkillDifference | null;
 }
 
 export type PlatformClimbChanges = PlatformClimbHandOver | PlatformClimbRoundChanges;

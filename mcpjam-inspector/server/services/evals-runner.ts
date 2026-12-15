@@ -311,6 +311,8 @@ import { sanitizeForConvexTransport } from "./evals/convex-sanitize.js";
 import { emitPinnedTurnSse } from "./evals/pinned-turn-sse.js";
 import { failCommittedQuickRun } from "./evals/quick-run-environment.js";
 import { type PinnedTurnSsePayload } from "./evals/pinned-turn-sse.js";
+import { previewSkillCapture } from "./evals/experiment-skill-evidence.js";
+import { LiveSkillStartError } from "./evals/live-skill-start.js";
 import { iterationTurnSkills } from "./evals/pinned-skill-source.js";
 import { reportBoxSkillsDelivered } from "./environments/skills-delivered-event.js";
 import type { PinnedSkillSource } from "./environments/turn-skills.js";
@@ -5067,6 +5069,7 @@ export const runEvalSuiteWithAiSdk = async ({
             result.reason instanceof InvalidClientProfileError ||
             result.reason instanceof SavedReplyConnectionError ||
             result.reason instanceof FrozenRunRefusalError ||
+            result.reason instanceof LiveSkillStartError ||
             isBearerRefusal(result.reason))
         ) {
           try {
@@ -5695,6 +5698,7 @@ const runLocalIteration = async ({
         null,
       );
       prepared = await prepareChatV2({
+        ...(recorder?.previewSkillTarget ? { previewSkillTarget: recorder.previewSkillTarget, abortSignal } : {}),
         mcpClientManager,
         selectedServers,
         serverNames: serverNamesForEval(selectedServers, environment),
@@ -6126,11 +6130,12 @@ const runLocalIteration = async ({
     const toolDeclarations = collectToolDeclarations(mcpClientManager, selectedServers);
     const stepState = createStepExecutionState({ ...toolDeclarations, accountRouting });
     const projectTarget = resolveOrgTargetForEval(test, orgModelConfigTarget);
+    const capture = previewSkillCapture(recorder, iterationId, prepared?.previewSkillEvidence);
     const stepOutcome = await executeStepsWithClientControls({
       steps,
       state: stepState,
       browser,
-      handlers: stepHandlers,
+      handlers: capture?.observe(stepHandlers) ?? stepHandlers,
       projectSecrets: projectSecretsFor({
         bearer: () => bearerNow(convexAuthToken),
         ...(projectTarget && "projectId" in projectTarget ? { projectId: projectTarget.projectId } : {}),
@@ -6164,6 +6169,7 @@ const runLocalIteration = async ({
       servers: selectedServers.map((id) => ({ id, name: getServerLabelForEvalError(id, environment) })),
       signal: abortSignal,
     });
+    await capture?.persist();
     // Fail-fast skipped steps (PR6) → persisted to metadata.skippedSteps.
     stepSkippedSteps = [...(test.frozenRun?.skippedSteps ?? []), ...stepState.skippedSteps];
     // One verdict row per authored step → metadata.stepResults.
@@ -7359,6 +7365,7 @@ const runHostedIterationWithBrowser = async (
     : runId === null ? iterationId : undefined);
   let nativeHostConfigId: string | undefined;
   let prepared: PrepareChatV2Result;
+  let capture: ReturnType<typeof previewSkillCapture>;
   let evalAuthContext: RunAssistantTurnAuthContext;
   try {
     // First, so the failed read records as this iteration's setup failure
@@ -7591,6 +7598,7 @@ const runHostedIterationWithBrowser = async (
     );
 
     prepared = await prepareChatV2({
+      ...(recorder?.previewSkillTarget ? { previewSkillTarget: recorder.previewSkillTarget, abortSignal } : {}),
       mcpClientManager,
       selectedServers,
       serverNames: serverNamesForEval(selectedServers, environment),
@@ -7700,6 +7708,7 @@ const runHostedIterationWithBrowser = async (
       token: `Bearer ${bearerNow(convexAuthToken)}`,
       ...(turnAuthorization ? { turnAuthorization } : {}),
     };
+    capture = previewSkillCapture(recorder, iterationId, prepared.previewSkillEvidence);
     // Last, so the agent's box (when it has one) holds what setup created.
     await runIterationSetupOrThrow(phases, evalBox?.binding.sandboxId, iterationMetadataBase);
   } catch (error) {
@@ -8144,12 +8153,13 @@ const runHostedIterationWithBrowser = async (
   const toolDeclarations = collectToolDeclarations(mcpClientManager, selectedServers);
   const stepState = createStepExecutionState({ ...toolDeclarations, accountRouting });
   let result: Awaited<ReturnType<typeof executeSteps>>;
+  let evidenceFailed = false;
   try {
     result = await executeStepsWithClientControls({
       steps,
       state: stepState,
       browser: webTurnSteps ? webTurnSteps.route(browser) : browser,
-      handlers: hostedHandlers,
+      handlers: capture?.observe(hostedHandlers) ?? hostedHandlers,
       // Read the way the readiness sign-in reads them: by name, before the steps.
       projectSecrets: projectSecretsFor({
         bearer: () => bearerNow(convexAuthToken),
@@ -8187,6 +8197,18 @@ const runHostedIterationWithBrowser = async (
       servers: selectedServers.map((id) => ({ id, name: getServerLabelForEvalError(id, environment) })),
       signal: abortSignal,
     });
+    try {
+      await capture?.persist();
+    } catch (error) {
+      // A partial write must not replay prompts or bypass cleanup. Keep the
+      // original step outcome so cancellation and the budget still take priority.
+      logger.warn("[evals] Failed to record live skill evidence", {
+        iterationId,
+        slug: describeError(error).slug,
+      });
+      evidenceFailed = true;
+      result.iterationError ??= "Could not record live skill evidence. Check the round before retrying.";
+    }
   } finally {
     // EFTW-90: the declared files come off the agent's box before it goes.
     gradingFiles = await collectDeclaredGradingFiles(phases, evalBox?.binding.sandboxId);
@@ -8376,7 +8398,7 @@ const runHostedIterationWithBrowser = async (
   const codeGrading = await finishIterationPhases(
     phases,
     {
-      ...(pinnedSetupFailure || infraError
+      ...(pinnedSetupFailure || infraError || evidenceFailed
         ? { notRun: "Not run: the iteration didn't finish." }
         : {}),
       ...(gradingFiles ? { files: gradingFiles } : {}),
@@ -8400,7 +8422,7 @@ const runHostedIterationWithBrowser = async (
     ...(gradingMode ? { gradingMode } : {}),
     scoreMatchOptions: scoreMatchOptionsFor(test),
     ...(test.isNegativeTest ? { isNegativeTest: true } : {}),
-    passed,
+    passed: passed && !evidenceFailed,
     evaluation,
     usage: accumulatedUsage,
     // Keep executed pinned results in the persisted trace even when the
@@ -8462,7 +8484,7 @@ const runHostedIterationWithBrowser = async (
     // still a completed run). Mirrors the local runner.
     status: pinnedSetupFailure
       ? "setup_failed"
-      : infraError
+      : infraError || evidenceFailed
         ? "failed"
         : "completed",
     recording: recordingOutcome({
