@@ -44,7 +44,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { makeFunctionReference } from "convex/server";
 import { Hono } from "hono";
 import type { Context } from "hono";
-import { readRoundLaunch, registerRound, type ExperimentLaunch } from "./climb-launch.js";
+import { readRoundLaunch, registerRound } from "./climb-launch.js";
+import type { RoundLaunch } from "../../services/evals/recorder.js";
 import { z } from "zod";
 import {
   toRunScoreIntegrity,
@@ -4395,7 +4396,7 @@ interface LaunchedEvalRun {
  * last of them settles, however each of them ended.
  */
 async function launchEvalRun(params: {
-  experiment?: import("../../services/evals/recorder.js").RoundLaunch;
+  experiment?: RoundLaunch;
   callerContext: ReturnType<typeof callerContextFromHono>;
   xaaIssuer: ReturnType<typeof resolveXaaIssuer>;
   projectId: string;
@@ -4788,12 +4789,16 @@ evals.post("/projects/:projectId/eval-runs", async (c) =>
 
 evals.post("/projects/:projectId/climbs/:climbId/launch", async (c) => {
   const projectId = c.req.param("projectId");
-  const { launch, experiment } = await readRoundLaunch(c, projectId, c.req.param("climbId"));
-  return launchSingle(c, projectId, launch, experiment);
+  const { launch, experiment, serverId } = await readRoundLaunch(c, projectId, c.req.param("climbId"));
+  return launchSingle(c, projectId, launch, {
+    request: experiment,
+    serverId,
+    register: (runId) => registerRound(c, experiment, runId),
+  });
 });
 
 async function launchSingle(
-  c: Context, projectId: string, rawBody: Record<string, unknown>, experiment?: ExperimentLaunch,
+  c: Context, projectId: string, rawBody: Record<string, unknown>, experiment?: RoundLaunch,
 ) {
   // Read WITHOUT injecting path params, so the strict schema sees only the
   // caller's fields. `projectId` is a declared key and is merged back in —
@@ -4844,7 +4849,7 @@ async function launchSingle(
         ? { ephemeralEnvironment: true }
         : {}),
     });
-  if (experiment && !serverIds.includes(experiment.mockServerId)) {
+  if (experiment && !serverIds.includes(experiment.request.mockServerId)) {
     throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, "The launch target must include the round's mock.");
   }
   // A launch that writes the suite meets the same refusal as the case routes
@@ -4940,10 +4945,7 @@ async function launchSingle(
 
   try {
     const launched = await launchEvalRun({
-      experiment: experiment ? {
-        request: experiment,
-        register: (runId) => registerRound(c, experiment, runId),
-      } : undefined,
+      experiment,
       callerContext: callerContextFromHono(c),
       xaaIssuer: resolveXaaIssuer(c, HOSTED_MODE),
       projectId,

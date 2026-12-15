@@ -105,6 +105,14 @@ function stubApi(mockSignIn: Record<string, unknown>) {
           headVersion: 2,
           version: 2,
         });
+      if (key === `GET ${BASE}/eval-runs/run-0/iterations`)
+        return Response.json({ items: [{ testCaseId: "case-1", iterationNumber: 1 }] });
+      if (key === `GET ${BASE}/eval-suites/suite-1/cases`)
+        return Response.json({ items: [{ id: "case-1" }] });
+      if (key === `GET ${BASE}/eval-suites`)
+        return Response.json({ items: [{ id: "suite-1", name: "Orders", projectId: project }] });
+      if (key === `POST ${BASE}/climbs/climb-1/launch`)
+        return Response.json({ runId: "r", number: 0 });
       throw new Error(`unexpected ${key}`);
     }),
   );
@@ -129,12 +137,22 @@ describe("climbs and mock sign-in", () => {
       state: "live",
       missingScopes: [],
     });
-    expect(requests).toContain(`GET ${BASE}/climbs/climb-1?mock=mock-1`);
+    expect(requests).toContain(`GET ${BASE}/climbs/climb-1?mock=mock-1&launchVersion=1`);
+  });
+
+  it("submits a round through the dedicated endpoint and returns its receipt", async () => {
+    const requests = stubApi({});
+    const result = await call(submitClimbRoundOperation, {
+      requestKey: "first", climb: "climb-1", mock: "mock-1", kind: "baseline", summary: "Unchanged",
+    });
+    expect(result.structuredContent).toMatchObject({ runId: "r", round: 0 });
+    expect(requests.filter(path => path.startsWith("POST"))).toEqual([`POST ${BASE}/climbs/climb-1/launch`]);
   });
 
   it("submit_climb_round answers a tool error for a fault that is on, before any run starts", async () => {
     const requests = stubApi({ faultsOn: ["refresh-refused"] });
     const result = await call(submitClimbRoundOperation, {
+      requestKey: "retry-1",
       climb: "climb-1",
       mock: "Acme Orders mock",
       summary: "Unchanged",

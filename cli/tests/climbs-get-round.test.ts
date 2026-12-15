@@ -133,7 +133,7 @@ test("round's timeout advises checking registration and reusing the key", async 
   const cloud = program.command("cloud");
   addPlatformOptions(cloud);
   registerClimbsCommands(cloud);
-  const args = ["--timeout", "50", "cloud", "climbs", "round", "--climb", "climb-1", "--mock", "m", "--summary", "No change", "--baseline"];
+  const args = ["--timeout", "50", "cloud", "climbs", "round", "--climb", "climb-1", "--mock", "m", "--summary", "No change", "--baseline", "--request-key", "retry-1"];
   await captureProcessOutput(() =>
     assert.rejects(program.parseAsync([...args, "--project", PROJECT_ID, "--api-key", "sk_test"], { from: "user" }), (error: Error) => {
       assert.match(error.message, /timed out after 50ms/);

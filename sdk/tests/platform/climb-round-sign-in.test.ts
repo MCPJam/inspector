@@ -118,6 +118,7 @@ function clientWith(mock: unknown) {
 }
 
 const input = {
+  requestKey: "round-key",
   climb: "climb-1",
   mock: "Acme Orders mock",
   aim: "pass_rate",
@@ -143,7 +144,7 @@ describe("submit_climb_round sign-in pre-checks", () => {
   it("reads the climb with the round's mock", async () => {
     const { outcome, requests } = await submit(mockOf({}));
     expect(outcome).toMatchObject({ round: 1, runId: "run-7" });
-    expect(requests).toContain(`GET ${BASE}/climbs/climb-1?mock=mock-1`);
+    expect(requests).toContain(`GET ${BASE}/climbs/climb-1?mock=mock-1&launchVersion=1`);
   });
 
   it("refuses a fault before the run starts, ahead of a changed sign-in", async () => {
@@ -281,7 +282,7 @@ describe("get_climb with a mock", () => {
       { climb: "climb-1", mock: "Acme Orders mock" },
       { client, signal } as never
     );
-    expect(requests).toContain(`GET ${BASE}/climbs/climb-1?mock=mock-1`);
+    expect(requests).toContain(`GET ${BASE}/climbs/climb-1?mock=mock-1&launchVersion=1`);
     expect(read.mock?.signIn?.yours.state).toBe("live");
   });
 });

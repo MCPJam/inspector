@@ -45,7 +45,7 @@ export function RoundCases(props: Props) {
       {round.status === "settled" || round.reasons.includes("comparison_unavailable") ? (
         <>
           <CaseTable {...props} moves={round.cases} label={parent ? `Parent (round ${parent.number})` : "Parent"} />
-          <CaseTable {...props} label="Original run" moves={round.originalCases} />
+          <CaseTable {...props} label="Unchanged mock" moves={round.originalCases} />
         </>
       ) : null}
     </>

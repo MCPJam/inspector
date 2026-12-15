@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { EvalAccountPlan, EvalAccountSelection } from "./suite-account-choices.js";
 import {
   readFrozenCodeGrading,
@@ -119,14 +120,15 @@ type SuiteRunEnvironmentSnapshot = {
 export type ExperimentLaunch = import("@mcpjam/sdk/platform").PlatformExperimentLaunch & { climbId: string };
 export type RoundLaunch = {
   request: ExperimentLaunch;
-  register: (runId: string) => Promise<{ number: number }>;
+  serverId: string;
+  register: (runId: string) => Promise<{ number: number; ownsExecution?: boolean }>;
 };
 
 export type SuiteRunRecorder = {
   runId: string;
   suiteId: string;
   /** EFTW-90: the run's frozen code evaluators and scripts, from the start response. */
-  experiment?: ExperimentLaunch & { serverId: string; number: number };
+  experiment?: ExperimentLaunch & { serverId: string; number: number; parentMockVersion?: number };
   codeGrading?: FrozenCodeGrading;
   beginExecutionAttempt?(args: {
     caseCount: number;
@@ -1058,7 +1060,12 @@ export const startSuiteRunWithRecorder = async ({
   }
 
   const origin = response?.experimentOrigin;
-  if (experiment && (!origin?.serverId || origin.mockServerId !== experiment.request.mockServerId ||
+  let deduped: boolean | undefined = response?.deduped;
+  if (experiment && (origin?.serverId !== experiment.serverId ||
+      origin.version !== experiment.request.version || origin.kind !== experiment.request.kind ||
+      origin.aimKey !== experiment.request.aimKey || origin.summary !== experiment.request.summary ||
+      !isDeepStrictEqual(origin.removals, experiment.request.removals) ||
+      origin.mockServerId !== experiment.request.mockServerId ||
       origin.mockVersion !== experiment.request.mockVersion || origin.requestKey !== experiment.request.requestKey ||
       origin.parentRunId !== experiment.request.parentRunId || origin.baselineRunId !== experiment.request.baselineRunId ||
       origin.climbId !== experiment.request.climbId)) {
@@ -1077,9 +1084,15 @@ export const startSuiteRunWithRecorder = async ({
     runId,
   });
   if (experiment) {
-    // Registration must finish before startSuiteRunIterations reserves usage.
-    const { number } = await experiment.register(runId);
-    recorder.experiment = { ...experiment.request, serverId: origin.serverId, number };
+    // The first writer response can be lost before anything executes.
+    // Registration elects a single executor even if a retry gets there first.
+    const { number, ownsExecution } = await experiment.register(runId);
+    if (typeof ownsExecution !== "boolean" || !Number.isInteger(number)) {
+      throw new Error("Check the climb before retrying. The server did not confirm who will run the round.");
+    }
+    deduped = !ownsExecution;
+    recorder.experiment = { ...experiment.request, serverId: origin.serverId, number,
+      parentMockVersion: origin.parentMockVersion };
   }
   recorder.codeGrading = readFrozenCodeGrading(response?.configSnapshot);
 
@@ -1090,7 +1103,7 @@ export const startSuiteRunWithRecorder = async ({
     // together used to roll the loser back whole. The action retries that
     // conflict server-side; the mutation it wraps still exists and is what
     // older inspector builds call.
-    if (response?.deduped !== true) {
+    if (deduped !== true) {
       await convexClient.action("testSuites:startSuiteRunIterations" as any, {
         runId,
       });
@@ -1343,8 +1356,8 @@ export const startSuiteRunWithRecorder = async ({
       | "suite_credentials"
       | undefined,
     /**
-     * This start was a REPLAY of an existing run (idempotency key hit, or the
-     * keyless fingerprint window), not a launch.
+     * Another request owns execution. For experiment rounds, registration
+     * determines that ownership independently of run creation.
      *
      * Absent from a backend that predates the field, which callers must read
      * as "unknown", NOT as "fresh": treating an old backend's silence as a
@@ -1352,7 +1365,7 @@ export const startSuiteRunWithRecorder = async ({
      * suite. Skew therefore keeps the old behaviour rather than gaining the
      * new refusal.
      */
-    deduped: response?.deduped as boolean | undefined,
+    deduped,
     /**
      * The mode the run row records. A replay that names no mode keeps its
      * source run's, so this can differ from the request, and the runner must

@@ -118,7 +118,7 @@ export function verdictWord(round: Pick<Round, "verdict" | "decidedBy">): string
 
 const REASONS: Record<string, string> = {
   member_decision_required: "A member decides whether to keep or revert this change.",
-  comparison_unavailable: "The run could not be compared with both the parent and the original run.",
+  comparison_unavailable: "Couldn't compare this round with both the parent and the unchanged mock. Start a new climb from a completed run.",
   kept_aim_better:
     "The target this round aimed at got better by more than the noise.",
   aim_did_not_move:

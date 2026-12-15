@@ -120,6 +120,7 @@ export interface PlatformClimbRound {
   againstRunId: string;
   parentRunId?: string;
   requestKey?: string;
+  retryOwned?: true;
   removals?: PlatformExperimentLaunch["removals"];
   originalCases?: PlatformClimbCaseMove[];
   status: "running" | "settled" | "failed";

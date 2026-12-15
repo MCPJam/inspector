@@ -29,8 +29,8 @@ import {
 const text = z.string().trim().min(1);
 const project = text.optional().describe(PROJECT_SELECTOR_DESCRIPTION);
 const climb = text.describe("The climb's ID.");
-/** The most change rounds the platform keeps or reverts in one climb; rounds left not decided are retries. */
-const DECIDED_CHANGE_ROUND_LIMIT = 10;
+/** New climbs count settled changes, including those waiting on a reviewer. */
+const CHANGE_ROUND_LIMIT = 10;
 
 const startInput = z.object({
   project,
@@ -70,7 +70,7 @@ const changesInput = z.object({
 const listInput = z.object({ project });
 const stopInput = z.object({ project, climb });
 const submitInput = z.object({
-  requestKey: text.max(200).optional().describe("Stable key for one launch. Reuse only for an identical retry."),
+  requestKey: text.max(200).describe("Stable key for one launch. Reuse only for an identical retry."),
   parent: z.number().int().nonnegative().optional().describe("Settled round whose mock you edited. Defaults to the best settled round or round 0."),
   removals: z.array(z.object({kind: z.enum(["tool", "skill"]), name: text})).optional().describe("One group hidden in this mock: tool names and full skill:// URIs. Attribute results to the group only."),
   removeAll: z.enum(["tools", "skills", "both"]).optional().describe("Expand the selected server’s saved parent listing. Hide those entries in the candidate mock first."),
@@ -361,7 +361,7 @@ export function createSubmitClimbRoundOperation(
     name: "submit_climb_round",
     title: "Submit a climb round",
     description:
-      "Run one round of a climb. Requires experimentLaunchVersion 1. Registers before execution, repeating the baseline suite with the selected server replaced by its pinned mock. Reuse requestKey only for an identical retry. Attribute any change to the complete removal group, not individual entries. A member decides Keep or Revert. It returns at once with the round number and the run's ID; the run takes as long as the suite does, and get_climb shows the verdict once the backend has compared it. THIS STARTS AN EVAL RUN and consumes credits or provider keys. A change round needs `aim`, the key of the target the change should move; a `baseline` round runs the mock unchanged to measure noise. An iteration counts as failed unless MCPJam's own infrastructure lost it (a provider outage, a rate limit, running out of credits) or it was cancelled or skipped; a server error, a timeout and a model that ran out of context all count as failed. Refused for a stopped climb, for a change round before a baseline round has settled, while another round is running, while the mock has a fault on or asks for sign-in differently from the baseline round's version, and for a change round once 10 change rounds are kept or reverted (CLIMB_ROUND_LIMIT), since every extra round is another chance for noise to be kept. When the run is refused because your sign-in to the mock is missing or can't be used, the error's `signInUrl` opens the climb page where the person signs in: give it to them, wait, then submit again.",
+      "Run one round of a climb. Requires experimentLaunchVersion 1. Registers before execution, repeating the baseline suite with the selected server replaced by its pinned mock. Reuse requestKey only for an identical retry. Attribute any change to the complete removal group, not individual entries. A member decides Keep or Revert. It returns at once with the round number and the run's ID; the run takes as long as the suite does, and get_climb shows the verdict once the backend has compared it. THIS STARTS AN EVAL RUN and consumes credits or provider keys. A change round needs `aim`, the key of the target the change should move; a `baseline` round runs the mock unchanged to measure noise. An iteration counts as failed unless MCPJam's own infrastructure lost it (a provider outage, a rate limit, running out of credits) or it was cancelled or skipped; a server error, a timeout and a model that ran out of context all count as failed. Refused for a stopped climb, for a change round before a baseline round has settled, while another round is running, while the mock has a fault on or asks for sign-in differently from the baseline round's version, and for a change round once 10 change rounds have settled (CLIMB_ROUND_LIMIT), since every extra round is another chance for noise to be kept. When the run is refused because your sign-in to the mock is missing or can't be used, the error's `signInUrl` opens the climb page where the person signs in: give it to them, wait, then submit again.",
     readOnly: false,
     risk: "spend",
     permalink: noLink,
@@ -390,7 +390,7 @@ export function createSubmitClimbRoundOperation(
       if (read.experimentLaunchVersion !== 1) {
         throw operationInputError("Isolated round launch is unavailable. Upgrade Inspector and enable the experiment preview before submitting.");
       }
-      const retry = input.requestKey && read.rounds.find(r => r.requestKey === input.requestKey);
+      const retry = input.requestKey && read.rounds.find(r => r.retryOwned && r.requestKey === input.requestKey);
       // The backend registers one running round at a time, so a second one's paid run would go unrecorded.
       if (!retry && read.rounds.some((round) => round.status === "running")) {
         throw operationInputError("Another round of this climb is still running. Wait for it to settle, then submit the next.");
@@ -398,14 +398,16 @@ export function createSubmitClimbRoundOperation(
       if (kind === "change" && !read.rounds.some((round) => round.kind === "baseline" && round.status === "settled")) {
         throw operationInputError("A change round needs a settled baseline round first. Run a round with kind `baseline` and wait for it to settle.");
       }
-      // The platform refuses a change round past its limit, so its paid run would be cancelled unrecorded.
-      const decided = read.rounds.filter(
-        (round) => round.kind === "change" && (round.verdict === "kept" || round.verdict === "reverted")
+      // Older rounds only counted after a decision. Match both writer policies.
+      const tried = read.rounds.filter(
+        (round) => round.kind === "change" && (round.parentRunId
+          ? round.status === "settled"
+          : round.verdict === "kept" || round.verdict === "reverted")
       ).length;
-      if (!retry && kind === "change" && decided >= DECIDED_CHANGE_ROUND_LIMIT) {
+      if (!retry && kind === "change" && tried >= CHANGE_ROUND_LIMIT) {
         throw climbRefusal(
           "CLIMB_ROUND_LIMIT",
-          `This climb has kept or reverted ${decided} change rounds, the most one climb takes: every extra round is another chance for noise to be kept. Stop it and hand over what it kept. To go on, build those changes into the server, rerun the suite, and start a new climb from that run.`,
+          `This climb has reached its limit of ${tried} change rounds. Review the changes or start a new climb.`,
           {}
         );
       }
@@ -471,7 +473,7 @@ export function createSubmitClimbRoundOperation(
           {
             climbId: climb.id,
             experiment: {
-              version: 1, requestKey: input.requestKey ?? crypto.randomUUID(),
+              version: 1, requestKey: input.requestKey,
               baselineRunId: climb.baselineRunId, parentRunId: parent?.runId ?? climb.baselineRunId,
               mockServerId: mock.id, mockVersion: version, kind, aimKey: input.aim, summary: input.summary, removals,
             },

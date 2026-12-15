@@ -166,7 +166,7 @@ describe("climb routes", () => {
       mock: mockId ? mock : null,
     });
     expect(
-      (await json(request("GET", `${BASE}/climbs/climb1?mock=m1`))).mock,
+      (await json(request("GET", `${BASE}/climbs/climb1?mock=m1&launchVersion=1`))).mock,
     ).toEqual(mock);
     expect(
       (await json(request("GET", `${BASE}/climbs/climb1`))).mock,
@@ -188,7 +188,7 @@ describe("climb routes", () => {
           "A round runs on a mock of the climb's server in the same project.",
       });
     };
-    const response = await request("GET", `${BASE}/climbs/climb1?mock=m9`);
+    const response = await request("GET", `${BASE}/climbs/climb1?mock=m9&launchVersion=1`);
     expect(response.status).toBe(400);
     expect(JSON.stringify(await json(response))).toContain(
       "CLIMB_MOCK_NOT_OF_SERVER",
@@ -468,6 +468,15 @@ describe("isolated launch", () => {
     removals: [{ kind: "tool", name: "lookup" }],
   };
   const launch = { suiteId: "suite1", serverIds: ["mock"] };
+  it.each(["", "&launchVersion=2"])("stops incompatible preflight before any launch %s", async version => {
+    const url = `${BASE}/climbs/climb1?mock=m1${version}`;
+    const response = await request("GET", url);
+    expect(response.status).toBe(422);
+    expect(await response.text()).toContain("Upgrade your MCPJam client");
+    expect(mocks.query).not.toHaveBeenCalled();
+    expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+
   it("rejects a backend without support before opening the run", async () => {
     queries["climbs:get"] = () => ({ climb: climbDoc({baselineRunId: "real"}), rounds: [] });
     const response = await request("POST", `${BASE}/climbs/climb1/launch`, { experiment, launch });

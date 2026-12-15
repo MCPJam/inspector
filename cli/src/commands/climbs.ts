@@ -165,21 +165,21 @@ export function registerClimbsCommands(cloud: Command): void {
       climbs
         .command("round")
         .description(
-          "Run one round: rerun the climb's suite with the mock in place of its server. Starts an eval run and returns at once. A climb takes at most 10 kept or reverted change rounds"
+          "Run one round: rerun the climb's suite with the mock in place of its server. Starts an eval run and returns at once. A climb takes at most 10 settled change rounds"
         )
         .requiredOption("--climb <id>", "The climb's ID")
         .requiredOption("--mock <id-or-name>", "The mock server holding the change")
         .requiredOption("--summary <text>", "What changed in the mock (up to 500 characters)")
         .option("--aim <key>", "The target key the change should move (required for a change round)")
         .option("--mock-version <n>", "The mock's current version, checked before the run, since a round runs the mock as it is now")
-        .option("--request-key <key>", "Reuse this key for an identical retry")
+        .requiredOption("--request-key <key>", "Choose a unique key and reuse it for an identical retry")
         .option("--parent <n>", "The settled round you edited")
         .option("--remove <entries...>", "One group of hidden tool names or skill:// URIs")
         .option("--remove-all <scope>", "Hidden group from the parent: tools, skills or both")
         .option("--baseline", "Run the mock unchanged to measure noise")
     ),
     submitClimbRoundOperation,
-    (options: Options & { climb: string; mock: string; summary: string; aim?: string; mockVersion?: string; baseline?: boolean; requestKey?: string; parent?: string; remove?: string[]; removeAll?: string }) => ({
+    (options: Options & { climb: string; mock: string; summary: string; aim?: string; mockVersion?: string; baseline?: boolean; requestKey: string; parent?: string; remove?: string[]; removeAll?: string }) => ({
       project: options.project,
       climb: options.climb,
       mock: options.mock,
