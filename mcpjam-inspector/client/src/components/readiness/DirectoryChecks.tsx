@@ -383,7 +383,16 @@ export function DirectoryChecks({
             <Button variant="ghost" size="sm" className="-ml-2" onClick={() => void changeSetup()}>
               <ArrowLeft aria-hidden /> Back to check setup
             </Button>
-            <Button variant="ghost" size="sm" onClick={onSubmissions}>All submissions</Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={session.pluginSaving}
+              onClick={async () => {
+                if (await session.saveNow()) onSubmissions();
+              }}
+            >
+              All submissions
+            </Button>
           </div>
           <header className="mb-5 flex flex-wrap items-end justify-between gap-3">
             <div className="min-w-0 space-y-2">
