@@ -75,9 +75,8 @@ describe("the gateway's front door", () => {
       resolvePeerPid: async () => { started.resolve(); return peer.promise; },
       isSupervisedPid: () => true,
     });
-    const first = vi.fn();
-    const next = vi.fn();
-    g.observeClaude?.(first);
+    const observe = vi.fn();
+    g.observeClaude?.(observe);
     const send = async (suffix = "") => (await fetch(g.baseUrl + "/v1/messages" + suffix, {
       method: "POST",
       headers: { "x-api-key": g.sessionCapability },
@@ -85,15 +84,32 @@ describe("the gateway's front door", () => {
     })).text();
     const crossing = send();
     await started.promise;
+    g.hold();
     g.rebind(fakeLease("next"));
-    g.observeClaude?.(next);
+    g.observeClaude?.(observe);
     peer.resolve(1);
     await crossing;
     await send("/count_tokens");
-    expect(first).not.toHaveBeenCalled();
-    expect(next).not.toHaveBeenCalled();
+    expect(observe).not.toHaveBeenCalled();
     await send();
-    expect(next).toHaveBeenCalledWith(Buffer.from('{"tools":[]}'));
+    expect(observe).toHaveBeenCalledWith(Buffer.from('{"tools":[]}'));
+    g.hold();
+    g.rebind(fakeLease("last"));
+    await send();
+    expect(observe).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves the upstream response if the observer fails", async () => {
+    const g = await gateway();
+    g.observeClaude?.(() => {
+      throw new Error("fixture");
+    });
+    const response = await fetch(g.baseUrl + "/v1/messages", {
+      method: "POST",
+      headers: { "x-api-key": g.sessionCapability },
+      body: '{"tools":[]}',
+    });
+    expect(await response.json()).toEqual({ ok: true });
   });
 
   it("keeps only first-generation counts, skipping count_tokens", async () => {

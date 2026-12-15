@@ -494,7 +494,16 @@ export async function startLocalModelGateway(
     },
     stats: () => ({ ...stats }),
     firstGeneration: () => firstGeneration && { ...firstGeneration },
-    observeClaude: (observe) => { observeClaude = observe; },
+    observeClaude: (observe) => {
+      // A resumed runtime may register the same callback on a new lease.
+      observeClaude = (body) => {
+        try {
+          observe(body);
+        } catch {
+          logger.warn("[local-harness] inventory observer unavailable");
+        }
+      };
+    },
     resetFirstGeneration: () => {
       firstGeneration = undefined;
     },
