@@ -2,6 +2,7 @@ import { roundSkills } from "../../../../../../sdk/tests/fixtures/round-skills.j
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
+import { measurement } from "../../../../../../sdk/tests/fixtures/climb-measurement.js";
 import type { CaseMove, ClimbDetail, ClimbDoc } from "../climb-api";
 
 const data: Record<string, unknown> = {};
@@ -646,6 +647,72 @@ describe("Cases that changed", () => {
       .slice(1)
       .map((row) => row.textContent);
 
+  const measured = (value = measurement) => {
+    const result = withCases([], []);
+    result.rounds = result.rounds.map((r) => r.number === 2 ? {
+      ...r, parentRunId: "r1", againstRunId: "r1", originalCases: [fixed, broken],
+      measurement: value, summary: "Remove lookup", aimKey: value.target,
+      removals: [{ kind: "tool", name: "lookup" }], status: "settled",
+      verdict: "not_decided", reasons: ["member_decision_required"],
+    } : r);
+    data["climbs:get"] = result;
+    render(<ClimbPage climbId="c1" projectId="p1" />);
+    return within(screen.getByRole("region", { name: "Round measurements" }));
+  };
+
+  it("shows both comparisons, with the reason and next action beside the raw numbers", () => {
+    const view = measured();
+    expect(view.getByText(/Target · Tokens per task/)).toBeTruthy();
+    const parent = within(view.getByRole("region", { name: /Parent/ }));
+    const original = within(view.getByRole("region", { name: "Unchanged mock" }));
+    expect(parent.getAllByText("17 of 20")).toHaveLength(2);
+    expect(parent.getByText("900")).toBeTruthy();
+    expect(parent.getByText("700")).toBeTruthy();
+    expect(parent.getByText("720")).toBeTruthy();
+    expect(parent.getByText(/Some goals or personas/)).toBeTruthy();
+    expect(parent.getByText(/Add cases/)).toBeTruthy();
+    expect(original.getByText("14 of 20")).toBeTruthy();
+    expect(original.getAllByText("Unavailable")).toHaveLength(2);
+    expect(original.getByText(/missing token counts/)).toBeTruthy();
+    expect(parent.queryByText("Mixed results")).toBeNull();
+    fireEvent.click(parent.getByRole("button", { name: "1 matched case" }));
+    expect(parent.getByText(/Independent case groups · 1/)).toBeTruthy();
+    expect(parent.getByText("Mixed results")).toBeTruthy();
+    expect(parent.getByText("200")).toBeTruthy();
+    expect(original.queryByText("Mixed results")).toBeNull();
+  });
+
+  it("shows the suggested repeat without treating descriptive results as a verdict", () => {
+    const view = measured({
+      ...measurement,
+      parent: { ...measurement.parent, status: "descriptive", reasons: [], next: "repeat_unstable" },
+    });
+    const parent = within(view.getByRole("region", { name: "Parent (round 1)" }));
+    expect(parent.queryByText(/Insufficient evidence/)).toBeNull();
+    expect(parent.getByText(/Repeat the cases/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Keep" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Revert" })).toBeTruthy();
+  });
+
+  it("leaves a missing parent unavailable even when the original has results", () => {
+    const view = measured({
+      ...measurement, target: "pass_rate",
+      parent: {
+        ...measurement.parent, reasons: ["dataset_changed", "ungraded"],
+        next: "rerun_both", cases: [], missingCases: ["dates"], repeat: [],
+        before: null, after: null, independentFamilies: null,
+      },
+    });
+    const parent = within(view.getByRole("region", { name: /Parent/ }));
+    expect(parent.getByText(/Overall results unavailable/)).toBeTruthy();
+    expect(parent.getByText(/An iteration has no grade/)).toBeTruthy();
+    expect(parent.getByText(/Run both versions again/)).toBeTruthy();
+    expect(parent.queryByRole("table")).toBeNull();
+    fireEvent.click(parent.getByRole("button", { name: "0 matched cases" }));
+    expect(parent.getByText(/Finds next week's dates/)).toBeTruthy();
+    expect(view.getByText("14 of 20")).toBeTruthy();
+  });
+
   it("keeps group results separate from the original comparison", () => {
     const result = withCases([], [broken]);
     result.rounds = result.rounds.map((r) => r.number === 1 ? {
@@ -657,6 +724,7 @@ describe("Cases that changed", () => {
     fireEvent.click(screen.getByText("Clearer date descriptions"));
     expect(screen.getByText(/Removed: lookup, skill:/)).toBeTruthy();
     expect(screen.getByText(/measure the group/)).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Round measurements" })).toBeNull();
     expect(screen.getByRole("region", { name: /vs. Parent/ }).textContent).toContain("Worse");
     expect(screen.getByRole("region", { name: /vs. Unchanged mock/ }).textContent).toContain("Better");
   });

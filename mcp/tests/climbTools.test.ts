@@ -1,3 +1,4 @@
+import { measurement } from "../../sdk/tests/fixtures/climb-measurement.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   getClimbChangesOperation,
@@ -150,6 +151,18 @@ describe("climbs and mock sign-in", () => {
       missingScopes: [],
     });
     expect(requests).toContain(`GET ${BASE}/climbs/climb-1?mock=mock-1&launchVersion=1`);
+  });
+
+  it("get_climb preserves the round measurement without adding it to older rounds", async () => {
+    const rounds = [{ number: 0 }, { number: 1, measurement }];
+    vi.stubGlobal("fetch", vi.fn(async (input: unknown) => {
+      const { pathname } = new URL(String(input));
+      if (pathname.endsWith("/projects")) return Response.json({ items: [PROJECT] });
+      if (pathname === `${BASE}/climbs/climb-1`) return Response.json({ climb: CLIMB, rounds, baseline: {} });
+      throw new Error(`Unexpected read: ${pathname}`);
+    }));
+    const result = await call(getClimbOperation, { climb: "climb-1" });
+    expect(result.structuredContent?.rounds).toEqual(rounds);
   });
 
   it("submits a round through the dedicated endpoint and returns its receipt", async () => {

@@ -159,9 +159,10 @@ climbs.get("/projects/:projectId/climbs/:climbId/changes", async (c) => {
   }
 });
 
-// How often the backend polled a round's run is bookkeeping, not part of the round.
+// Only the comparison result belongs in a read. Keep the launch plan internal.
 const publicRound = ({
   pollAttempts: _polls,
+  measurementPlan: _plan,
   ...round
 }: Record<string, unknown>) => publicDoc(round);
 
