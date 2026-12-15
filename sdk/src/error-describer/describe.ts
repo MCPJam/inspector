@@ -594,7 +594,17 @@ function resolveSlug(error: unknown): {
   // (b) Auth class detector (MCPAuthError, UnauthorizedError, AUTH_ERROR).
   const authClass = classifyMcpError(error);
   if (authClass) {
-    const status = httpStatusOf(error);
+    const streamableCause =
+      error && typeof error === "object"
+        ? (error as { streamableCause?: unknown }).streamableCause
+        : undefined;
+    const streamableStatus =
+      streamableCause !== undefined ? httpStatusOf(streamableCause) : undefined;
+    const status =
+      (streamableStatus !== undefined &&
+      classifyHttpStatus(streamableStatus) !== undefined
+        ? streamableStatus
+        : undefined) ?? httpStatusOf(error);
     if (status !== undefined) {
       return { slug: classifyHttpStatus(status) ?? authClass, rawCode: status };
     }
