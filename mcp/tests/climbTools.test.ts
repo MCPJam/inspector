@@ -1,5 +1,7 @@
+import { measurement } from "../../sdk/tests/fixtures/climb-measurement.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  getClimbChangesOperation,
   getClimbOperation,
   submitClimbRoundOperation,
 } from "@mcpjam/sdk/platform";
@@ -77,6 +79,8 @@ function stubApi(mockSignIn: Record<string, unknown>, launches?: unknown[]) {
       requests.push(key + url.search);
       if (url.pathname.endsWith("/projects"))
         return Response.json({ items: [PROJECT] });
+      if (key === `GET ${BASE}/climbs/climb-1/changes`)
+        return Response.json({ view: "round", skillEvidence: { attribution: "unverified", parent: { status: "unknown" } } });
       if (key === `GET ${BASE}/servers`)
         return Response.json({ items: SERVERS });
       if (key === `GET ${BASE}/climbs/climb-1`) {
@@ -129,6 +133,13 @@ const call = async (
 afterEach(() => vi.unstubAllGlobals());
 
 describe("climbs and mock sign-in", () => {
+  it("get_climb_changes preserves unknown skill evidence on a selected round", async () => {
+    const requests = stubApi({});
+    const result = await call(getClimbChangesOperation, { climb: "climb-1", round: 1 });
+    expect(requests).toContain(`GET ${BASE}/climbs/climb-1/changes?round=1`);
+    expect(result.structuredContent?.skillEvidence).toMatchObject({ parent: { status: "unknown" } });
+  });
+
   it("get_climb reads the climb with the mock it names", async () => {
     const requests = stubApi({});
     const result = await call(getClimbOperation, {
@@ -140,6 +151,18 @@ describe("climbs and mock sign-in", () => {
       missingScopes: [],
     });
     expect(requests).toContain(`GET ${BASE}/climbs/climb-1?mock=mock-1&launchVersion=1`);
+  });
+
+  it("get_climb preserves the round measurement without adding it to older rounds", async () => {
+    const rounds = [{ number: 0 }, { number: 1, measurement }];
+    vi.stubGlobal("fetch", vi.fn(async (input: unknown) => {
+      const { pathname } = new URL(String(input));
+      if (pathname.endsWith("/projects")) return Response.json({ items: [PROJECT] });
+      if (pathname === `${BASE}/climbs/climb-1`) return Response.json({ climb: CLIMB, rounds, baseline: {} });
+      throw new Error(`Unexpected read: ${pathname}`);
+    }));
+    const result = await call(getClimbOperation, { climb: "climb-1" });
+    expect(result.structuredContent?.rounds).toEqual(rounds);
   });
 
   it("submits a round through the dedicated endpoint and returns its receipt", async () => {

@@ -69,8 +69,17 @@ export function formatClimbChanges(result: GetClimbChangesResult): string {
   }
   const against = result.against === null ? "the real server" : `round ${result.against}`;
   const versions = result.fromVersion === null ? `version ${result.toVersion}` : `version ${result.fromVersion} to ${result.toVersion}`;
-  if (result.changes.length === 0) return `Round ${result.round} changed nothing compared with ${against} (${versions}).`;
+  if (result.changes.length === 0 && result.skillEvidence === undefined) return `Round ${result.round} changed nothing compared with ${against} (${versions}).`;
   const lines = [`Round ${result.round} compared with ${against}, ${versions} of the mock:`];
+  if (result.skillEvidence !== undefined) {
+    const observed = result.skillEvidence;
+    if (result.round === 0) {
+      lines.push(`Server skills: ${observed?.complete ? "recorded" : "unknown"}.`);
+    } else {
+      lines.push(`Server skills vs. parent: ${observed?.parent?.status ?? "unknown"}. Against round 0: ${observed?.original?.status ?? "unknown"}.`);
+    }
+    lines.push("Use --format json to inspect delivery and verified reads by case.");
+  }
   for (const change of result.changes) {
     lines.push("", `- ${change.summary}`);
     if (change.before !== undefined) lines.push(`  Before${change.beforeFrom === "server" ? " (real server)" : ""}:`, indented(shown(change.before)));

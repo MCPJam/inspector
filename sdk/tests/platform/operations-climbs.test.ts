@@ -1,3 +1,4 @@
+import { measurement } from "../fixtures/climb-measurement.js";
 import { describe, expect, it, vi } from "vitest";
 import {
   PlatformApiClient,
@@ -156,6 +157,7 @@ describe("climb operations", () => {
   it("get_climb carries the run's client and models, and a member's reason and time, as the platform answers them", async () => {
     const runContext = { hostConfigId: "host-1", clientName: "Cursor", models: ["model-a"] };
     const decided = {
+      measurement,
       climbId: "climb-1",
       number: 1,
       kind: "change",
@@ -183,6 +185,8 @@ describe("climb operations", () => {
     const read = await run(getClimbOperation, { climb: "climb-1" }, client);
     expect(read.climb.runContext).toEqual(runContext);
     expect(read.rounds[1]).toEqual(decided);
+    expect(read.rounds[0]).not.toHaveProperty("measurement");
+    expect(read.rounds[1]?.measurement?.parent.next).toBe("add_matched_cases");
     // A climb from before the platform recorded them reads without them.
     const listed = await run(listClimbsOperation, {}, client);
     expect(listed.climbs.map((c) => c.runContext)).toEqual([runContext, undefined]);
@@ -205,7 +209,10 @@ describe("get_climb_changes", () => {
       changes: [{ target: "tool", name: "search", path: "tools.search.description", instruction: "Change it.", now: "a", to: "b" }],
       prompt: "Change the MCP server",
     };
-    const roundView = { view: "round", climbId: "climb-1", round: 1, against: 0, changes: [] };
+    const roundView = {
+      view: "round", climbId: "climb-1", round: 1, against: 0, changes: [],
+      skillEvidence: { attribution: "unverified", parent: { status: "changed", changedCases: ["search"] } },
+    };
     const { client, requests } = clientWith({
       [`GET ${BASE}/climbs/climb-1/changes`]: (/* the query is checked below */) => requests.at(-1)?.key.includes("round=") ? roundView : handOver,
     });
