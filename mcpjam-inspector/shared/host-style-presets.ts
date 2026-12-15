@@ -295,6 +295,43 @@ export const HOST_STYLE_CAPABILITIES = {
       serverResources: { listChanged: false },
     },
   },
+  "github-copilot": {
+    mcpAppsCapabilities: {
+      ...MCP_APPS_NO_CLAIMS_SURFACE,
+      ...{
+        hostContextChanged: true,
+        resourceTeardown: true,
+        toolInfo: true,
+        openLinks: true,
+        serverTools: true,
+        serverResources: true,
+        logging: true,
+        updateModelContext: true,
+        message: true,
+        sandboxPermissions: true,
+        cspFrameDomains: true,
+        cspBaseUriDomains: true,
+        downloadFile: true,
+        requestTeardown: true,
+        safeAreaInsets: true,
+        availableDisplayModes: ["inline", "fullscreen"],
+        widgetDisplayModeRequests: "accept",
+        toolResult: {
+          structuredContent: true,
+          content: {
+            text: true,
+            image: true,
+            audio: true,
+            resource: true,
+            resourceLink: true,
+          },
+        },
+      },
+    },
+    hostCapabilitiesReplacement: {
+      updateModelContext: { text: {}, structuredContent: {} },
+    },
+  },
   "copilot-cli": { mcpAppsCapabilities: MCP_APPS_NO_CLAIMS_SURFACE },
   "cursor-cli": {
     mcpAppsCapabilities: MCP_APPS_NO_CLAIMS_SURFACE,
