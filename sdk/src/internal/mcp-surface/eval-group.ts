@@ -60,6 +60,7 @@ export const EVAL_TOOL_NAMES = [
   "get_eval_gate_waiver",
   "list_eval_run_iterations",
   "get_eval_iteration_trace",
+  "get_eval_iteration_origin",
   "get_eval_run_steps",
   "cancel_eval_run",
   "backtest_eval_run",

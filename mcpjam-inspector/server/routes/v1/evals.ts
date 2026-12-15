@@ -41,6 +41,7 @@ import {
  * project reads as NOT_FOUND.
  */
 import { createHash, randomUUID } from "node:crypto";
+import { makeFunctionReference } from "convex/server";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { z } from "zod";
@@ -6674,6 +6675,35 @@ evals.get("/projects/:projectId/eval-runs/:runId/iterations", async (c) => {
     page.isDone ? undefined : page.continueCursor,
   );
 });
+
+const evalIterationOriginQuery = makeFunctionReference<
+  "query",
+  { projectId: string; runId: string; iterationId: string },
+  { sourceSessionId: string; journeyRunId: string; personaName: string; goal: string } | null
+>("testSuites:getPublicEvalIterationOrigin");
+
+evals.get(
+  "/projects/:projectId/eval-runs/:runId/iterations/:iterationId/origin",
+  async (c) => {
+    const projectId = evalIdParam(c, "projectId", "Project");
+    const runId = evalIdParam(c, "runId", "Eval run");
+    const iterationId = evalIdParam(c, "iterationId", "Eval iteration");
+    const convex = createConvexClient(await getConvexBearerForRequest(c));
+    try {
+      const saved = await convex.query(evalIterationOriginQuery, { projectId, runId, iterationId });
+      return v1Resource(c, {
+        origin: saved && {
+          sourceSessionId: saved.sourceSessionId,
+          goalRunId: saved.journeyRunId,
+          personaName: saved.personaName,
+          goal: saved.goal,
+        },
+      });
+    } catch (error) {
+      throw translateConvexReadError(error, scopedEvalReadOptions("Eval iteration not found"));
+    }
+  },
+);
 
 // GET /v1/projects/:projectId/eval-runs/:runId/iterations/:iterationId/trace
 // Full trace envelope (messages + spans) for one iteration.

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -13,6 +14,8 @@ import {
   operationDescription,
 } from "@mcpjam/sdk/internal/mcp-surface";
 import { createMcpJamMcpServer } from "../src/lib/mcp-server.js";
+import { featureCachePath } from "../src/lib/feature-cache.js";
+import { runCli } from "./support/cli-run.js";
 import {
   EVAL_TOOLS_SIGN_IN_MESSAGE,
   localEvalToolOperations,
@@ -213,5 +216,86 @@ test("with no sign-in, an eval tool says how to sign in and debugging still work
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
+  }
+});
+
+test("local MCP and cloud eval origin read the same saved iteration", async () => {
+  const body = {
+    origin: {
+      sourceSessionId: "session-1",
+      goalRunId: "goal-run-1",
+      personaName: "Original persona",
+      goal: "Original goal",
+    },
+  };
+  const originPath = "/api/v1/projects/project-1/eval-runs/run-1/iterations/iteration-1/origin";
+  const requests: string[] = [];
+  const server = createServer((req, res) => {
+    const pathname = new URL(req.url ?? "/", "http://fixture").pathname;
+    requests.push(pathname);
+    res.setHeader("content-type", "application/json");
+    if (pathname === "/api/v1/projects") {
+      res.end(JSON.stringify({ items: [{ id: "project-1", name: "Fixture" }] }));
+    } else if (pathname === originPath) {
+      res.end(JSON.stringify(body));
+    } else {
+      res.writeHead(404).end(JSON.stringify({ code: "NOT_FOUND", message: pathname }));
+    }
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const apiUrl = `http://127.0.0.1:${address.port}/api/v1`;
+  const dir = await mkdtemp(path.join(tmpdir(), "mcpjam-origin-"));
+  const priorAuthFile = process.env.MCPJAM_AUTH_FILE;
+  process.env.MCPJAM_AUTH_FILE = path.join(dir, "auth.json");
+  try {
+    await writeFile(process.env.MCPJAM_AUTH_FILE, JSON.stringify({
+      version: 1,
+      issuer: "https://login.example.test",
+      clientId: "client_fixture",
+      tokenEndpoint: "https://login.example.test/oauth2/token",
+      apiUrl,
+      accessToken: "fixture-token",
+      refreshToken: "fixture-refresh-token",
+      expiresAt: Date.now() + 3_600_000,
+    }));
+    await writeFile(featureCachePath(), JSON.stringify({
+      apiUrl,
+      savedAt: Date.now(),
+      enabled: ["evals-preview"],
+    }));
+
+    const client = new PlatformApiClient({ baseUrl: apiUrl, getAuth: () => "sk_fixture" });
+    const session = await connect({
+      evals: true,
+      resolveEvalClient: () => ({ client, appOrigin: new URL(apiUrl).origin }),
+    });
+    try {
+      const result = await session.client.callTool({
+        name: "get_eval_iteration_origin",
+        arguments: { project: "project-1", runId: "run-1", iterationId: "iteration-1" },
+      });
+      assert.notEqual(result.isError, true, JSON.stringify(result));
+      assert.deepEqual(result.structuredContent, { ...body, permalinks: [] });
+    } finally {
+      await session.close();
+    }
+
+    const cli = await runCli([
+      "cloud", "eval", "origin", "--project", "project-1", "--run", "run-1",
+      "--iteration", "iteration-1", "--api-url", apiUrl, "--api-key", "sk_fixture",
+      "--format", "json",
+    ]);
+    assert.equal(cli.exitCode, 0, cli.stderr);
+    assert.deepEqual(JSON.parse(cli.stdout), body);
+    assert.deepEqual(requests.filter((pathname) => pathname !== "/api/v1/projects"), [
+      originPath, originPath,
+    ]);
+  } finally {
+    if (priorAuthFile === undefined) delete process.env.MCPJAM_AUTH_FILE;
+    else process.env.MCPJAM_AUTH_FILE = priorAuthFile;
+    await rm(dir, { recursive: true, force: true });
+    await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });

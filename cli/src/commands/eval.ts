@@ -22,6 +22,7 @@ import {
   getEvalCaseOperation,
   cancelEvalRunOperation,
   getEvalIterationTraceOperation,
+  getEvalIterationOriginOperation,
   getEvalRunOperation,
   getEvalRunStageAnalyticsOperation,
   getEvalRunRouteFactsOperation,
@@ -5672,6 +5673,26 @@ export function registerEvalCommands(program: Command): void {
         await runEvalPull(options, command);
       }
     );
+
+  addProjectOption(
+    evals
+      .command("origin")
+      .description("Read the original session, persona and goal for a saved eval iteration")
+      .requiredOption("--run <id>", "Eval run ID (from `eval run`)")
+      .requiredOption("--iteration <id>", "Iteration ID (from `eval iterations`)")
+  ).action(
+    async (
+      options: PlatformOptions & { project?: string; run: string; iteration: string },
+      command
+    ) => {
+      const input = getEvalIterationOriginOperation.inputSchema.parse({
+        project: options.project,
+        runId: options.run,
+        iterationId: options.iteration,
+      });
+      await executeOp(getEvalIterationOriginOperation, input, options, command);
+    }
+  );
 
   addProjectOption(
     evals
