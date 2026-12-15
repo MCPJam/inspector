@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { isAgentConnectionError } from "../connection-error";
+import {
+  describeAgentConnectionError,
+  isAgentConnectionError,
+} from "../connection-error";
 
 describe("isAgentConnectionError", () => {
   it.each([
@@ -21,5 +24,17 @@ describe("isAgentConnectionError", () => {
     new Error(JSON.stringify({ code: "guest_input_too_large" })),
   ])("ignores %s", (error) => {
     expect(isAgentConnectionError(error)).toBe(false);
+  });
+});
+
+describe("describeAgentConnectionError", () => {
+  it("keeps only the transport text, not the route body", () => {
+    const body = JSON.stringify({
+      code: "INTERNAL_ERROR",
+      message: "fetch failed",
+      details: { url: "https://internal.example/path?token=secret" },
+    });
+    const card = describeAgentConnectionError(new Error(body), true);
+    expect(card.rawMessage).toBe("fetch failed");
   });
 });

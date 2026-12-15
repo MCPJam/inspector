@@ -29,16 +29,24 @@ export function describeAgentConnectionError(
     docsAnchor: "/troubleshooting/error-codes#fetch-failed",
     severity: "error",
     origin: "ambiguous",
-    rawMessage: error.message,
+    // Only the matched transport text, never the route's response body.
+    rawMessage: connectionFailureText(error) ?? "",
   };
+}
+
+/** The transport failure's own text, or null when the turn failed otherwise. */
+function connectionFailureText(error: Error | undefined): string | null {
+  if (!error) return null;
+  const message = error.message.trim();
+  if (CONNECTION_FAILURE.test(message)) return message;
+  // A route error carries the same text inside its JSON envelope.
+  const formatted = formatErrorMessage(error)?.message?.trim();
+  return formatted !== undefined && CONNECTION_FAILURE.test(formatted)
+    ? formatted
+    : null;
 }
 
 /** True when the turn never reached MCPJam or its connection dropped. */
 export function isAgentConnectionError(error: Error | undefined): boolean {
-  if (!error) return false;
-  const message = error.message.trim();
-  if (CONNECTION_FAILURE.test(message)) return true;
-  // A route error carries the same text inside its JSON envelope.
-  const formatted = formatErrorMessage(error)?.message?.trim();
-  return formatted !== undefined && CONNECTION_FAILURE.test(formatted);
+  return connectionFailureText(error) !== null;
 }
