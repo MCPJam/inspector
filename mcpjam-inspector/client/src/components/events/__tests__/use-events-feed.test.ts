@@ -57,8 +57,10 @@ const feedEntry = (seq: number) =>
 
 async function openStream(onNewEntries?: (entries: unknown[]) => void) {
   mockFetchToken.mockResolvedValue(token());
-  const hook = renderHook(() =>
-    useEventsFeed({ hosted: true, projectId: "p1", enabled: true, onNewEntries }),
+  const hook = renderHook(
+    (projectId: string) =>
+      useEventsFeed({ hosted: true, projectId, enabled: true, onNewEntries }),
+    { initialProps: "p1" },
   );
   await act(async () => {
     await vi.advanceTimersByTimeAsync(0);
@@ -124,6 +126,43 @@ describe("useEventsFeed (hosted)", () => {
     expect(result.current.entries.map((entry) => entry.seq)).toEqual(
       Array.from({ length: 120 }, (_, index) => index + 1),
     );
+  });
+
+  it("drops a pending batch on project change and deduplicates within the new feed", async () => {
+    const onNewEntries = vi.fn();
+    const { result, stream, rerender } = await openStream(onNewEntries);
+    act(() => {
+      stream.onmessage?.({ data: feedEntry(1) });
+      stream.onmessage?.({ data: feedEntry(2) });
+    });
+    rerender("p2");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(onNewEntries).not.toHaveBeenCalled();
+    expect(result.current.entries).toEqual([]);
+
+    const next = FakeEventSource.instances[1]!;
+    await act(async () => {
+      next.onmessage?.({ data: feedEntry(1) });
+      next.onmessage?.({ data: feedEntry(1) });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(onNewEntries).toHaveBeenCalledTimes(1);
+    expect(result.current.entries.map((entry) => entry.seq)).toEqual([1]);
+  });
+
+  it("resumes after the pending entry when the inbox asks to resync", async () => {
+    const { result, stream } = await openStream();
+    await act(async () => {
+      stream.onmessage?.({ data: feedEntry(7) });
+      stream.listeners.get("resync")?.({ data: "{}" });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    const next = FakeEventSource.instances[1]!;
+    expect(new URL(next.url).searchParams.get("after")).toBe("7");
+    expect(result.current.entries.map((entry) => entry.seq)).toEqual([7]);
   });
 
   it("applies a dispatch update to an entry from the same burst", async () => {
