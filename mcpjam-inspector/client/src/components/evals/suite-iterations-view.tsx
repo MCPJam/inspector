@@ -2667,6 +2667,7 @@ export function SuiteIterationsView({
                           currentSuiteJudgeConfig={suite.judgeConfig}
                           onEditJudge={editJudge}
                           requireOrgKeys={requireOrgKeys}
+                          orgDefaultReady={orgDefaultReady}
                           onManageOrgProviders={onManageOrgProviders}
                           onAddProvider={onAddProvider}
                         />
