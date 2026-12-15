@@ -32,7 +32,12 @@ export const toolNameTags = {
 // Require a verdict on the name itself. A tool's input schema can also
 // contain fields called "name", patterns and length constraints.
 function restriction(message: string) {
-  const text = message.slice(0, 4096).toLowerCase();
+  // A schema error can quote a tool whose literal name is "tool_name".
+  // Ignore the identifier while keeping diagnostic paths like 'tools[0].name'.
+  const text = message
+    .slice(0, 4096)
+    .toLowerCase()
+    .replace(/\b(tool|function)\s+(['"`])[^'"`\n]*\2/g, "$1");
   const field =
     /\btools(?:\[\d+\]|\.\d+)\.(?:(?:function|custom|toolspec|function_declarations\[\d+\])\.)?name\b|\b(?:tool|function)[ _-]names?\b/;
   const match = field.exec(text);
