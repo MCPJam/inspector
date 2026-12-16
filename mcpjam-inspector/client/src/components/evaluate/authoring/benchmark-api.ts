@@ -5,6 +5,7 @@ import type {
   EvalSuiteRunListItem,
 } from "@/components/evals/types";
 import type { BenchmarkCase } from "./journey-pin-api";
+import type { ScenarioContent } from "./authoring-api";
 
 export const benchmarkApi = {
   overview: makeFunctionReference<
@@ -31,6 +32,8 @@ export const benchmarkApi = {
       suiteId: string;
       title: string;
       query: string;
+      expectedOutput: string;
+      steps: ScenarioContent["caseDefinition"]["steps"];
       models: [];
       idempotencyKey: string;
     },

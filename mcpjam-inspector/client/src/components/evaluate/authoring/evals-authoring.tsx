@@ -163,6 +163,13 @@ function AuthoringWorkspace({ projectId }: { projectId: string }) {
         benchmarkId={search.get("benchmark") ?? undefined}
         caseId={search.get("case") ?? undefined}
         onResult={(suiteId, runId) => navigate(previewRunPath(suiteId, runId))}
+        onCaseSelected={(suiteId, caseId) => {
+          const params = new URLSearchParams(search);
+          params.set("benchmark", suiteId);
+          if (caseId) params.set("case", caseId);
+          else params.delete("case");
+          setSearch(params, { replace: true });
+        }}
         onSaved={(id) =>
           setSearch(previewEditorSearch(search, goal._id, id), { replace: true })
         }
@@ -189,7 +196,7 @@ function AuthoringWorkspace({ projectId }: { projectId: string }) {
             </p>
           </div>
         </div>
-        <PreviewNavigation projectId={projectId} activeTab={activeTab} personaCount={personas.length} />
+        <PreviewNavigation projectId={projectId} activeTab={activeTab} personaCount={personas.length} benchmarkId={search.get("benchmark")} />
       </header>
       {activeTab === "benchmarks" ? (
         <PreviewBenchmarks projectId={projectId} benchmarkId={search.get("benchmark")} onSelect={selectBenchmark} openEditor={openEditor} />

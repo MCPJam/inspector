@@ -198,6 +198,9 @@ function BenchmarkDetail({
     const key = JSON.stringify([
       revision.persona.personaRefId,
       revision.journeyId,
+      revision.persona.name,
+      revision.persona.role,
+      revision.goal.goal,
     ]);
     const group = groups.get(key) ?? { revision, rows: [] };
     group.rows.push({ row, revision });

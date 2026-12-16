@@ -23,7 +23,7 @@ export function BenchmarkRuns({
         <Skeleton className="h-16 w-full" />
       ) : (
         <>
-          {!history.results.length && (
+          {history.status === "Exhausted" && !history.results.length && (
             <p className="text-sm text-muted-foreground">
               No runs yet. Run a pinned Journey after reviewing its environment
               and estimate.

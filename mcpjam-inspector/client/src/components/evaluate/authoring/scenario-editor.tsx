@@ -33,6 +33,7 @@ export function ScenarioEditor({
   benchmarkId,
   caseId,
   onResult,
+  onCaseSelected,
 }: {
   projectId: string;
   goal: Goal;
@@ -43,6 +44,7 @@ export function ScenarioEditor({
   benchmarkId?: string;
   caseId?: string;
   onResult?: (suiteId: string, runId: string) => void;
+  onCaseSelected?: (suiteId: string, caseId?: string) => void;
 }) {
   const save = useMutation(authoringApi.save);
   const { url } = useConvex();
@@ -155,7 +157,7 @@ export function ScenarioEditor({
                   .replaceAll("scenario", "journey");
                 setError(
                   message.startsWith("Journey changed.")
-                    ? "Journey changed. Copy your draft, then use Back to goals to reopen the latest revision."
+                    ? "Journey changed. Copy your draft, then use Back to Preview to reopen the latest revision."
                     : message,
                 );
               } finally {
@@ -288,6 +290,7 @@ export function ScenarioEditor({
                 initialSuiteId={benchmarkId}
                 initialCaseId={caseId}
                 onResult={onResult}
+                onCaseSelected={onCaseSelected}
               />
               <JourneyPinDialog
                 key={`run-${runnableRevision._id}`}
@@ -298,6 +301,7 @@ export function ScenarioEditor({
                 initialSuiteId={benchmarkId}
                 initialCaseId={caseId}
                 onResult={onResult}
+                onCaseSelected={onCaseSelected}
               />
             </>
           ) : (
