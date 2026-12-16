@@ -653,6 +653,18 @@ export function registerTestCommand(
             report: applyUploadOutcomeToReport(result.report, outcome),
             upload: outcome,
           };
+          if (artifactPath && options.out) {
+            try {
+              await writeReporterArtifact(
+                artifactPath,
+                reporter ?? "json-summary",
+                result.report
+              );
+            } catch (error) {
+              artifactWriteFailed = true;
+              writeError(error, globalOptions.format);
+            }
+          }
           for (const line of formatPostPromptUploadOutcome(outcome)) {
             process.stderr.write(`${line}\n`);
           }
