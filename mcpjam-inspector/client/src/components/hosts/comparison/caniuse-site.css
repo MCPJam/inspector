@@ -9,7 +9,7 @@
 /* Public caniuse.dev surfaces and their portaled dialogs. */
 .dark.caniuse-site,
 .dark.caniuse-dialog,
-.caniuse-intro {
+.dark.caniuse-intro {
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.96 0.01 86);
   --card: oklch(0.175 0 0);
@@ -31,6 +31,46 @@
   --caniuse-status-fill-tint: 25%;
   --caniuse-status-border-tint: 55%;
   --caniuse-status-text-tint: 35%;
+}
+
+/* Portaled hints don't inherit the site's color roles. */
+.light.caniuse-site,
+.light.caniuse-dialog,
+.light.caniuse-intro,
+body:has(.caniuse-site.light) [data-slot="tooltip-content"] {
+  color-scheme: light;
+  --background: #fff;
+  --foreground: #231f1b;
+  --card: var(--background);
+  --card-foreground: var(--foreground);
+  --popover: var(--background);
+  --popover-foreground: var(--foreground);
+  --muted: #f2f0ed;
+  --muted-foreground: #5d564e;
+  --border: #bdb7af;
+  --input: var(--border);
+  --primary: #b64100;
+  --primary-foreground: var(--background);
+  --ring: var(--primary);
+  --accent: #ffebdc;
+  --accent-foreground: var(--primary);
+  --secondary: var(--muted);
+  --secondary-foreground: var(--foreground);
+  --success: #087456;
+  --warning: #955c00;
+  --destructive: #b52643;
+  --caniuse-compare-background: var(--background);
+  --caniuse-status-fill-tint: 10%;
+  --caniuse-status-border-tint: 55%;
+  --caniuse-status-text-tint: 95%;
+}
+
+.light .caniuse-hero input::placeholder {
+  color: var(--primary);
+}
+
+.light .caniuse-hero .border-b {
+  border-bottom-color: color-mix(in srgb, var(--primary) 75%, transparent);
 }
 
 .caniuse-site,
@@ -147,6 +187,11 @@
 .caniuse-dialog,
 .caniuse-client-tooltip {
   box-shadow: 0 0 50px color-mix(in oklab, var(--primary) 19%, transparent);
+}
+
+.light.caniuse-dialog,
+.light.caniuse-client-tooltip {
+  box-shadow: 0 10px 36px color-mix(in srgb, var(--foreground) 14%, transparent);
 }
 
 .caniuse-dialog [data-slot="dialog-close"] {

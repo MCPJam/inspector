@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useCaniuseTheme } from "@/lib/use-caniuse-theme";
 import { cn } from "@/lib/utils";
 import { getSpinnerAnimationDelay } from "./LoadingScreen";
 
@@ -6,6 +7,7 @@ import { getSpinnerAnimationDelay } from "./LoadingScreen";
 const SHOW_AFTER_MS = 1000;
 
 export default function CaniuseLoadingScreen() {
+  const { mode } = useCaniuseTheme();
   const [delays] = useState(() => ({
     // Measured from navigation so a remounted loader doesn't restart the wait.
     reveal: Math.max(0, SHOW_AFTER_MS - performance.now()),
@@ -13,7 +15,7 @@ export default function CaniuseLoadingScreen() {
   }));
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-black">
+    <div className={cn("flex min-h-screen items-center justify-center", mode === "dark" ? "bg-black" : "bg-white")}>
       <div
         role="status"
         className={cn(
@@ -27,7 +29,10 @@ export default function CaniuseLoadingScreen() {
       >
         <div
           aria-hidden="true"
-          className="size-6 animate-spin rounded-full border-2 border-white/15 border-t-white/70"
+          className={cn(
+            "size-6 animate-spin rounded-full border-2",
+            mode === "dark" ? "border-white/15 border-t-white/70" : "border-black/20 border-t-primary-strong",
+          )}
           style={{ animationDelay: delays.spin }}
         />
         <span className="sr-only">Loading</span>
