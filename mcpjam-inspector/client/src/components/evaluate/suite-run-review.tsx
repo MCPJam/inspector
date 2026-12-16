@@ -61,7 +61,10 @@ import {
 } from "./suite-run-account-preflight";
 import { SharedServerAccountRows } from "../evals/shared-account-pickers";
 import type { SharedEvalAccountSelection } from "@/lib/evals/eval-accounts";
-import { onlyModelFreeCases } from "@/lib/evals/case-run-steps";
+import {
+  onlyModelFreeCases,
+  supportsLiveSkillCases,
+} from "@/lib/evals/case-run-steps";
 
 type ReviewEnvironment = Pick<
   ProjectEnvironmentView,
@@ -308,7 +311,8 @@ export function SuiteRunReviewContent({
   const serverNames = scopedPreflight?.serverNames;
   const serverName = serverNames?.length === 1 ? serverNames[0] : undefined;
   const serverId = serverName && mode === "live" && !isCaseRun &&
-    !configLocked && !modelFree && selectionCount === 1 && isHostedMode()
+    !configLocked && selectionCount === 1 && isHostedMode() &&
+    supportsLiveSkillCases(cases)
     ? scopedPreflight?.serverConnection?.(serverName)?.serverId
     : undefined;
   const live = liveSkillsEnabled && serverId && serverId === liveServer;
