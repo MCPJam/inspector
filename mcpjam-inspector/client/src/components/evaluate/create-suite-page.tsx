@@ -456,7 +456,7 @@ export function CreateSuitePage({
           toast.error(
             err instanceof Error
               ? err.message
-              : `Couldn't attach ${pendingServer.name}.`,
+              : `Couldn't attach ${pendingServer.name}. Try again, or pick a server from the menu.`,
           );
           setIsSaving(false);
           return;
