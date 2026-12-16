@@ -17,6 +17,9 @@ import {
   useJourneyRunCostEstimate,
 } from "@/hooks/use-run-cost-estimate";
 import { isHostedMode } from "@/lib/apis/mode-client";
+import { isModelFree, type TestStep } from "@/shared/steps";
+import { resolveCaseSuccessPredicates } from "@/shared/eval-matching";
+import type { BenchmarkCase } from "./authoring/journey-pin-api";
 import {
   journeyRunAttemptScope,
   journeyRunSelection,
@@ -32,6 +35,8 @@ export function JourneyRunReview({
   revisionId,
   revision,
   pinned,
+  steps,
+  caseChecks,
   onStartingChange,
   onBack,
   onResult,
@@ -42,6 +47,8 @@ export function JourneyRunReview({
   revisionId: string;
   revision: number;
   pinned: boolean;
+  steps: TestStep[];
+  caseChecks?: Pick<BenchmarkCase, "predicates" | "successPredicates" | "suppressedSuiteStandardCheckIds">;
   onStartingChange: (starting: boolean) => void;
   onBack: () => void;
   onResult?: (suiteId: string, runId: string) => void;
@@ -49,6 +56,12 @@ export function JourneyRunReview({
   const environmentLabel = useId();
   const hosted = isHostedMode();
   const canReview = hosted && pinned;
+  const hasEffectiveChecks = Boolean(resolveCaseSuccessPredicates({
+    suiteDefaults: suite.defaultPredicates,
+    envelope: caseChecks?.predicates,
+    legacyCase: caseChecks?.successPredicates,
+    suppressedSuiteStandardCheckIds: caseChecks?.suppressedSuiteStandardCheckIds,
+  })?.length);
   const environments = useProjectEnvironments(canReview ? projectId : null);
   const targets = environments?.filter(
     ({ environmentId }) => suite.environmentIds?.includes(environmentId),
@@ -206,6 +219,12 @@ export function JourneyRunReview({
             </div>
           )}
         </dl>
+        {canReview && !awaitingConfirmation && !hasEffectiveChecks &&
+          isModelFree(steps) && steps.some((step) => step.kind === "toolCall") && (
+            <p className="text-sm text-muted-foreground">
+              Without case or Benchmark checks, this Journey must display a widget to pass.
+            </p>
+          )}
         {capability && !awaitingConfirmation && (
           <p className="rounded-md border bg-muted p-3 text-sm">
             {"reference" in capability

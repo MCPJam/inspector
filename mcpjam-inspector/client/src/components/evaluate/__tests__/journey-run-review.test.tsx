@@ -2,6 +2,9 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { EvalSuite } from "@/components/evals/types";
+import type { TestStep } from "@/shared/steps";
+import type { ComponentProps } from "react";
+import type { Predicate } from "@/shared/eval-matching";
 import { journeyRunSelection, saveJourneyRunAttempt } from "@/lib/evals/journey-run-selection";
 import { JourneyRunReview } from "../journey-run-review";
 
@@ -42,6 +45,7 @@ const props = {
   revisionId: "r1",
   revision: 1,
   pinned: true,
+  steps: [{ id: "prompt", kind: "prompt", prompt: "Find a hotel" }] satisfies TestStep[],
   onBack: vi.fn(),
   onStartingChange: vi.fn(),
 };
@@ -74,6 +78,60 @@ beforeEach(() => {
   mocks.quote.mockImplementation((current) =>
     current ? quote : { status: "idle", error: null, estimate: null },
   );
+});
+
+const toolSteps: TestStep[] = [{
+  id: "tool",
+  kind: "toolCall",
+  serverId: "hotels",
+  serverName: "Hotels",
+  toolName: "search",
+  arguments: { location: "Paris" },
+}];
+const widgetDefaultHint = "Without case or Benchmark checks, this Journey must display a widget to pass.";
+
+it("explains the widget default only while reviewing a pinned tool-only Journey", async () => {
+  const view = render(<JourneyRunReview {...props} steps={toolSteps} />);
+  await chooseTarget();
+  expect(screen.getByText(widgetDefaultHint)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Run" })).toBeEnabled();
+  view.rerender(<JourneyRunReview {...props} steps={toolSteps} pinned={false} />);
+  expect(screen.queryByText(widgetDefaultHint)).toBeNull();
+});
+
+it.each([
+  ["prompted", props.steps],
+  ["mixed tool and prompt", [...toolSteps, ...props.steps]],
+  ["no tool call", [{ id: "assert", kind: "assert", assertion: { type: "widgetRendered" } }] satisfies TestStep[]],
+])("does not show the widget default for a %s Journey", async (_label, steps) => {
+  render(<JourneyRunReview {...props} steps={steps} />);
+  await chooseTarget();
+  expect(screen.queryByText(widgetDefaultHint)).toBeNull();
+});
+
+const noToolErrors: Predicate = { type: "noToolErrors" };
+it.each<{
+  name: string;
+  defaults?: Predicate[];
+  caseChecks?: ComponentProps<typeof JourneyRunReview>["caseChecks"];
+}>([
+  { name: "case", caseChecks: { predicates: { mode: "replace", list: [noToolErrors] } } },
+  { name: "Benchmark", defaults: [noToolErrors] },
+  { name: "legacy case", caseChecks: { successPredicates: [noToolErrors] } },
+])("does not claim the widget default with effective $name noToolErrors checks", async ({ defaults, caseChecks }) => {
+  render(<JourneyRunReview {...props} steps={toolSteps}
+    suite={{ ...suite, defaultPredicates: defaults }} caseChecks={caseChecks} />);
+  await chooseTarget();
+  expect(screen.queryByText(widgetDefaultHint)).toBeNull();
+  expect(screen.getByRole("button", { name: "Run" })).toBeEnabled();
+});
+
+it("explains the widget default when the case explicitly clears Benchmark checks", async () => {
+  render(<JourneyRunReview {...props} steps={toolSteps}
+    suite={{ ...suite, defaultPredicates: [noToolErrors] }}
+    caseChecks={{ predicates: { mode: "replace", list: [] } }} />);
+  await chooseTarget();
+  expect(screen.getByText(widgetDefaultHint)).toBeVisible();
 });
 
 it("shows the quote before Run and submits the same selection once", async () => {
