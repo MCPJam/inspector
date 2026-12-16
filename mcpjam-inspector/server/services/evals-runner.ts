@@ -1296,14 +1296,24 @@ function serverNamesForEval(
   environment: RunEvalSuiteOptions["config"]["environment"] | undefined,
   climbLabel?: ClimbServerInstructionLabel,
 ): Record<string, string> {
-  return Object.fromEntries(
-    serverIds.map((id) => [
-      id,
-      climbLabel?.serverId === id
-        ? climbLabel.label
-        : getServerLabelForEvalError(id, environment),
-    ]),
+  const names = Object.fromEntries(
+    serverIds.map((id) => [id, getServerLabelForEvalError(id, environment)]),
   );
+  if (!climbLabel || !Object.hasOwn(names, climbLabel.serverId)) return names;
+
+  const { serverId, label } = climbLabel;
+  const taken = Object.entries(names).some(
+    ([id, name]) => id !== serverId && (name.trim() || id) === label.trim(),
+  );
+  if (taken) {
+    logger.warn(
+      "[evals] Climb server instruction label is in use by another selected server",
+      { mockServerId: serverId },
+    );
+    return names;
+  }
+  names[serverId] = label;
+  return names;
 }
 
 function isMissingRuntimeServerError(error: unknown): boolean {
