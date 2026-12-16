@@ -121,7 +121,10 @@ import {
   buildHostedStepHandlers,
 } from "./evals/step-handlers";
 import { buildHostedEvalSinks } from "./evals/hosted-eval-sinks";
-import { withCaseArgumentMatching } from "./evals/tool-assertion-matching";
+import {
+  scoreMatchOptionsFor,
+  withCaseArgumentMatching,
+} from "./evals/tool-assertion-matching";
 import {
   buildStepResultRecords,
   buildStepScriptedCheckFailures,
@@ -208,11 +211,13 @@ import {
   buildLlmRuntimeConfigFromOrgConfig,
   deriveOrgProviderKey,
   isLocalRuntimeEligible,
+  matchOrgProviderForModelId,
   orgRequiresOwnKeys,
   resolveOrgProviderRuntimeForTarget,
   type ResolveOrgModelConfigTarget,
   type ResolvedOrgModelConfig,
 } from "../utils/org-model-config";
+import { providerForModelId } from "@/shared/model-provider";
 import { admitEachLocalOrgAttempt } from "../utils/local-org-attempt-admission.js";
 import {
   getCanonicalModelId,
@@ -259,7 +264,6 @@ import {
   summarizeRenderObservations,
   widgetToolCallsByPromptIndex,
   SKILL_TOOL_NAMES,
-  resolveMatchOptions,
   type PredicateResult,
   type ToolErrorRecord,
 } from "@/shared/eval-matching";
@@ -385,6 +389,7 @@ import {
 } from "./evals/run-concurrency.js";
 import { iterationConcurrencyFor, runIterationPool } from "./evals/iteration-pool.js";
 import { joinCaseJob, startRunDeadline } from "./evals/case-jobs.js";
+import { admitSandbox, caseAdmission, CAPACITY_TIMEOUT, CASE_WAIT_MS, type SandboxWait } from "./evals/sandbox-admission.js";
 
 export { createConcurrencyLimiter } from "./evals/run-concurrency.js";
 
@@ -466,6 +471,7 @@ export function resolveEnforcementGate(args: {
 }
 
 export type EvalTestCase = {
+  useResolvedMatchOptions?: boolean;
   acceptancePolicy?: import("@mcpjam/sdk/contract").CaseAcceptancePolicy;
   title: string;
   query: string;
@@ -563,40 +569,6 @@ export type EvalTestCase = {
   /** Pinned tool call for `widget_probe` cases. */
   probeConfig?: import("@/shared/probe-config").ProbeConfig;
 };
-
-/**
- * The match options the `toolCalls:match` score definition hashes over.
- *
- * RESOLVED, not authored. The matcher applies `MATCH_OPTIONS_DEFAULTS` to
- * whatever the case declared, so hashing the sparse authored object would give
- * two cases that grade identically two different `implementationHash`es — and
- * would leave a case that declares nothing hashing `{}` while actually being
- * graded order-agnostic with partial argument matching. The digest is supposed
- * to answer "would this scorer decide differently?", and only the resolved
- * options can answer that.
- */
-/**
- * The resolved match options to hash into the `toolCalls:match` definition.
- *
- * MUST STAY IN LOCKSTEP with what the matcher is actually handed. Today both
- * this and `evaluateMultiTurnResults` resolve as
- * `resolveMatchOptions(undefined, test.matchOptions)` at the same call sites,
- * so the digest honestly describes the options the verdict was produced under.
- *
- * If a future path starts threading suite-level `defaultMatchOptions` into the
- * matcher without threading them here, the two silently diverge: the scorer's
- * `implementationHash` would describe options the matcher never applied, and
- * the second pass would rebuild the definition under a hash the first pass
- * never wrote. Change both, or neither.
- */
-function scoreMatchOptionsFor(
-  test: Pick<EvalTestCase, "matchOptions">,
-): Record<string, unknown> {
-  return resolveMatchOptions(undefined, test.matchOptions) as unknown as Record<
-    string,
-    unknown
-  >;
-}
 
 export type RunEvalSuiteOptions = {
   suiteId: string;
@@ -1241,6 +1213,7 @@ export function describeEvalSandboxRefusal(refusal: {
   if (refusal.code && DESKTOP_SETUP_REFUSAL_CODES.has(refusal.code)) {
     return refusal.error;
   }
+  if (refusal.code === "at_capacity" && refusal.error === CAPACITY_TIMEOUT) return CAPACITY_TIMEOUT;
   if (refusal.status === 503) {
     return refusal.resource === "desktop"
       ? `Waiting on desktop (browser) capacity for this organization: ${refusal.error}`
@@ -1715,7 +1688,7 @@ function resolveEvalTestCase(test: EvalTestCase): ResolvedEvalTestCase {
   // execution loops still consume `PromptTurn[]`, so bridge steps → turns here
   // (the single resolver every loop reads). Falls back to the legacy
   // promptTurns/probe path when a case carries no steps.
-  const promptTurns = resolveCasePromptTurns(test);
+  const promptTurns = resolveCasePromptTurns(test, test.useResolvedMatchOptions);
   const legacy = deriveLegacyPromptFields(promptTurns);
   return {
     promptTurns,
@@ -2416,6 +2389,7 @@ type RunIterationBaseParams = {
    */
   budgets: ResolvedExecutionBudgets;
   iterationDeadlineAt?: number;
+  sandboxWait?: SandboxWait;
   /** When the worker last saw the run live; absent when it can't be cancelled. */
   runLiveness?: RunLiveness;
   /**
@@ -2608,8 +2582,34 @@ function parseCustomProviderName(modelId: string): string | undefined {
 }
 
 export const buildModelDefinition = (
-  test: Pick<EvalTestCase, "title" | "model" | "provider">,
+  test: Pick<
+    EvalTestCase,
+    "title" | "model" | "provider" | "selection" | "legacySelection"
+  >,
+  context?: Pick<
+    RunEvalSuiteOptions,
+    "projectEnvironmentId" | "orgModelConfig" | "modelApiKeys"
+  >,
 ): ModelDefinition => {
+  // Environment projection can only guess a bare id's provider. Use chat's
+  // matcher on the config already loaded for this run, not a second fetch.
+  if (
+    context?.projectEnvironmentId &&
+    context.orgModelConfig &&
+    !test.selection &&
+    !hasExplicitModelApiKeys(context.modelApiKeys) &&
+    test.provider !== "custom" &&
+    test.provider !== "bedrock" &&
+    test.provider !== "cursor" &&
+    test.provider === providerForModelId(test.model) &&
+    decideTurnRail({
+      selection: test.legacySelection,
+      model: { id: test.model, provider: test.provider },
+    }) !== "hosted"
+  ) {
+    const match = matchOrgProviderForModelId(context.orgModelConfig, test.model);
+    if (match) return match;
+  }
   const supportedModel = getModelById(test.model);
   if (supportedModel?.provider.toLowerCase() === test.provider.toLowerCase()) {
     return supportedModel;
@@ -3252,7 +3252,7 @@ async function markIterationStopped(args: {
  * row to a product failure.
  */
 export async function runIterationUnderBudget<T>(args: {
-  run: (iterationSignal: AbortSignal, deadlineAt: number) => Promise<T>;
+  run: (iterationSignal: AbortSignal, deadlineAt: number, clock: SandboxWait["clock"]) => Promise<T>;
   /** Parent: the run signal (cancel poller ∧ run deadline ∧ shutdown). */
   runSignal: AbortSignal | undefined;
   unitTimeoutMs: number;
@@ -3266,7 +3266,7 @@ export async function runIterationUnderBudget<T>(args: {
   // Started ONCE and held. Racing `args.run(...)` again would launch a second
   // iteration of the same trial — a second model call, a second sandbox, a
   // second set of rows — which is the opposite of what a timeout is for.
-  const running = args.run(handle.signal, Date.now() + args.unitTimeoutMs).then(
+  const running = args.run(handle.signal, Date.now() + args.unitTimeoutMs, handle).then(
     (value) => ({ kind: "settled" as const, value }),
     (error) => ({ kind: "threw" as const, error }),
   );
@@ -3332,6 +3332,7 @@ function whenAborted(signal: AbortSignal): Promise<void> {
 }
 
 const executeTestCase = async (params: {
+  admission?: SandboxWait["admission"];
   test: EvalTestCase;
   tools: ToolSet;
   selectedServers: string[];
@@ -3491,6 +3492,7 @@ const executeTestCase = async (params: {
       iterationSignal: AbortSignal,
       deadlineAt: number,
       onIterationStarted: (iterationId: string) => void,
+      sandboxWait?: SandboxWait,
     ) => Promise<T>,
     precreatedIterationId: string | undefined,
     runIndex: number,
@@ -3526,10 +3528,18 @@ const executeTestCase = async (params: {
     const runAndCheckCredits = async (
       signal: AbortSignal,
       deadline: number,
+      clock: SandboxWait["clock"],
     ) => {
       const outcome = await withInputAnswerResolverScope(
         inputAnswerResolverOf(mcpClientManager),
-        () => runner(signal, deadline, noteIterationStarted),
+        () => runner(signal, deadline, noteIterationStarted, params.admission ? {
+          admission: params.admission,
+          checkRun: runLiveness?.check,
+          clock,
+          client: convexClient,
+          attemptIdFor: recorder?.executionAttemptIdFor,
+          bearer: () => bearerNow(convexAuthToken),
+        } : undefined),
       );
       if (outcome.creditsExhausted && !creditStop.exhausted) {
         creditStop.exhausted = true;
@@ -3736,7 +3746,11 @@ const executeTestCase = async (params: {
   // a non-sentinel on an external-account harness and refused a run it had
   // already admitted. A per-case model is normal in evals, so that refusal hit
   // legitimate Cursor suites.
-  const caseModel = buildModelDefinition(test);
+  const caseModel = buildModelDefinition(test, {
+    projectEnvironmentId,
+    orgModelConfig,
+    modelApiKeys,
+  });
   // Only an external-account host (Cursor) promotes its model, and its runtime
   // runs the case on the customer's own vendor account: neither MCPJam's spend
   // nor an org provider's. The org's key is checked at launch and at the box.
@@ -4090,10 +4104,11 @@ const executeTestCase = async (params: {
         ...(benchmarkWriteGuard ? { benchmarkWriteGuard } : {}),
       };
       const iterationOutcome = await runSingleIteration(
-        (iterationSignal, iterationDeadlineAt, onIterationStarted) =>
+        (iterationSignal, iterationDeadlineAt, onIterationStarted, sandboxWait) =>
           runHostedIteration({
             ...backendParams,
             managerSetupMs,
+            sandboxWait,
             abortSignal: iterationSignal,
             iterationDeadlineAt,
             onIterationStarted,
@@ -4168,10 +4183,11 @@ const executeTestCase = async (params: {
         ...(benchmarkWriteGuard ? { benchmarkWriteGuard } : {}),
       };
       const iterationOutcome = await runSingleIteration(
-        (iterationSignal, iterationDeadlineAt, onIterationStarted) =>
+        (iterationSignal, iterationDeadlineAt, onIterationStarted, sandboxWait) =>
           runHostedIteration({
             ...backendParams,
             managerSetupMs,
+            sandboxWait,
             abortSignal: iterationSignal,
             iterationDeadlineAt,
             onIterationStarted,
@@ -4231,9 +4247,10 @@ const executeTestCase = async (params: {
       ...(benchmarkWriteGuard ? { benchmarkWriteGuard } : {}),
     };
     const iterationOutcome = await runSingleIteration(
-      (iterationSignal, iterationDeadlineAt, onIterationStarted) =>
+      (iterationSignal, iterationDeadlineAt, onIterationStarted, sandboxWait) =>
         runLocalIteration({
           ...localParams,
+          sandboxWait,
           abortSignal: iterationSignal,
           iterationDeadlineAt,
           onIterationStarted,
@@ -4746,7 +4763,11 @@ export const runEvalSuiteWithAiSdk = async ({
             .map((test) => {
               const { modelDefinition } = resolveEvalCaseModelDefinition({
                 hostConfig: suiteHostConfig,
-                caseModel: buildModelDefinition(test),
+                caseModel: buildModelDefinition(test, {
+                  projectEnvironmentId,
+                  orgModelConfig,
+                  modelApiKeys,
+                }),
               });
               const provider = modelDefinition.provider;
               const model = getCanonicalModelId(
@@ -4787,6 +4808,7 @@ export const runEvalSuiteWithAiSdk = async ({
         resolvedSetupAudit,
       } = setup;
       return runTestCase({
+        ...(runId ? { admission: caseAdmission(caseLane) } : {}),
         test,
         managerSetupMs: setup.managerSetupMs,
         budgets,
@@ -5311,6 +5333,7 @@ const runLocalIteration = async ({
   runIndex,
   budgets,
   iterationDeadlineAt = Date.now() + budgets.unitTimeoutMs,
+  sandboxWait,
   // Suite-level raw set retained for `toolSignals`; per-iteration tool prep
   // is delegated to prepareChatV2 below.
   tools: _suiteTools,
@@ -5850,18 +5873,18 @@ const runLocalIteration = async ({
           "This eval needs its selected computer image",
         );
         if (unavailable) throw new Error(unavailable);
-        const capacityBudgetMs = Math.min(
+        const capacityBudgetMs = sandboxWait ? CASE_WAIT_MS : Math.min(
           EVAL_SANDBOX_CAPACITY_POLICY.totalBudgetMs,
           Math.max(0, iterationDeadlineAt - Date.now()),
         );
         const capacityStartedAt = Date.now();
-        evalSandbox = await provisionEvalSandbox({
+        evalSandbox = await admitSandbox(sandboxWait, {
           timeoutMs: capacityBudgetMs,
           bearer: bearerNow(convexAuthToken),
           runId: String(runId),
           ...(iterationId ? { iterationId: String(iterationId) } : {}),
           ...(abortSignal ? { signal: abortSignal } : {}),
-        });
+        }, phases);
         if (!evalSandbox.ok) {
           const error = new Error(describeEvalSandboxRefusal(evalSandbox));
           if (
@@ -6421,7 +6444,7 @@ const runLocalIteration = async ({
       // THIS pass (it used to be visible only to the judge second pass, which
       // reads the run row) and so a run can reach `enforce` at all.
       ...(gradingMode ? { gradingMode } : {}),
-      scoreMatchOptions: scoreMatchOptionsFor(test),
+      scoreMatchOptions: scoreMatchOptionsFor(test.matchOptions, promptTurns),
       ...(test.isNegativeTest ? { isNegativeTest: true } : {}),
       passed,
       evaluation,
@@ -6784,7 +6807,7 @@ const runLocalIteration = async ({
         : {}),
       ...(runId !== null ? { runId: String(runId) } : {}),
       ...(gradingMode ? { gradingMode } : {}),
-      scoreMatchOptions: scoreMatchOptionsFor(test),
+      scoreMatchOptions: scoreMatchOptionsFor(test.matchOptions, promptTurns),
       ...(test.isNegativeTest ? { isNegativeTest: true } : {}),
       passed: false,
       evaluation,
@@ -6914,6 +6937,7 @@ const runHostedIterationWithBrowser = async (
     runIndex,
     budgets,
     iterationDeadlineAt = Date.now() + budgets.unitTimeoutMs,
+    sandboxWait,
     // Suite-level raw set retained for `toolSignals`; per-iteration tool prep
     // is delegated to prepareChatV2 below.
     tools: _suiteTools,
@@ -7503,7 +7527,7 @@ const runHostedIterationWithBrowser = async (
         });
         if (singleCaseRefusal) throw new Error(singleCaseRefusal);
       }
-      const capacityBudgetMs = Math.min(
+      const capacityBudgetMs = sandboxWait ? CASE_WAIT_MS : Math.min(
         EVAL_SANDBOX_CAPACITY_POLICY.totalBudgetMs,
         Math.max(0, iterationDeadlineAt - Date.now()),
       );
@@ -7516,7 +7540,7 @@ const runHostedIterationWithBrowser = async (
         // harness (so terminal).
         surface: runId ? "eval" : "single-case",
         provision: async () => {
-          const result = await provisionEvalSandbox({
+          const result = await admitSandbox(sandboxWait, {
             timeoutMs: capacityBudgetMs,
             bearer: bearerNow(convexAuthToken),
             ...(runId
@@ -7535,7 +7559,7 @@ const runHostedIterationWithBrowser = async (
                 }
               : { iterationId: String(iterationId) }),
             ...(abortSignal ? { signal: abortSignal } : {}),
-          });
+          }, phases);
           return result.ok
             ? {
                 ok: true as const,
@@ -7779,6 +7803,8 @@ const runHostedIterationWithBrowser = async (
     // Release any sandbox provisioned before a later line in the try threw.
     await releaseEvalSandboxIfAny();
     await runIterationCleanupInto(phases, iterationMetadataBase);
+    // The budget wrapper records cancellation. Never overwrite it with a setup failure.
+    abortSignal?.throwIfAborted();
     if (isIterationBudgetAbort(error, abortSignal)) {
       throw abortSignal?.reason ?? error;
     }
@@ -8030,7 +8056,7 @@ const runHostedIterationWithBrowser = async (
     // See the local path: one turn's slice of the run's frozen budget.
     turnTimeoutMs: budgets.turnTimeoutMs,
     toolCallTimeoutForServer,
-    iterationDeadlineAt,
+    iterationDeadlineAt: sandboxWait ? Date.now() + sandboxWait.clock.remainingMs() : iterationDeadlineAt,
     browser,
     prepared,
     modelDefinition,
@@ -8492,7 +8518,7 @@ const runHostedIterationWithBrowser = async (
     ...(codeGrading ? { codeGrading } : {}),
     ...(runId !== null ? { runId: String(runId) } : {}),
     ...(gradingMode ? { gradingMode } : {}),
-    scoreMatchOptions: scoreMatchOptionsFor(test),
+    scoreMatchOptions: scoreMatchOptionsFor(test.matchOptions, promptTurns),
     ...(test.isNegativeTest ? { isNegativeTest: true } : {}),
     passed: passed && !evidenceFailed,
     evaluation,

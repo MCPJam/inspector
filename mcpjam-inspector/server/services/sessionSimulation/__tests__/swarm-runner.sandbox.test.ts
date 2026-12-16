@@ -67,6 +67,8 @@ vi.mock("../../../utils/org-model-config.js", async () => {
   >("../../../utils/org-model-config.js");
   return {
     ...actual,
+    resolveHostModelDefinition: async ({ modelId }: { modelId: string }) =>
+      actual.buildSyntheticModelDefinition(modelId),
     resolveSyntheticModelSource: (...args: unknown[]) =>
       resolveSyntheticModelSourceMock(...args),
   };

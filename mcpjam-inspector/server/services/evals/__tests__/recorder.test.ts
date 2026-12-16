@@ -10,6 +10,38 @@ import {
 } from "../recorder.js";
 
 describe("startSuiteRunWithRecorder", () => {
+  it("takes matching rules and the execution decision from the stored response on retry", async () => {
+    const client = new ConvexHttpClient("https://replay.test");
+    const matchOptions = { argumentMatching: "exact" };
+    const response = {
+      runId: "match-run",
+      useResolvedMatchOptions: true,
+      configSnapshot: { defaultPredicates: [] },
+      testCases: [{
+        title: "Echo",
+        query: "Echo the fixture",
+        models: [{ model: "test-model", provider: "openai" }],
+        matchOptions,
+      }],
+    };
+    vi.spyOn(client, "mutation")
+      .mockResolvedValueOnce(response)
+      .mockResolvedValueOnce({ ...response, deduped: true });
+    const startIterations = vi.spyOn(client, "action").mockResolvedValue(undefined);
+    const launch = (argumentMatching: "exact" | "partial") => startSuiteRunWithRecorder({
+      convexClient: client,
+      suiteId: "suite",
+      idempotencyKey: "match-fixture",
+      matchOptionsOverride: { argumentMatching },
+    });
+    const first = await launch("exact");
+    const retry = await launch("partial");
+    expect(first.config.tests).toMatchObject([{ matchOptions, useResolvedMatchOptions: true }]);
+    expect(retry.config.tests).toEqual(first.config.tests);
+    expect(retry.deduped).toBe(true);
+    expect(startIterations).toHaveBeenCalledOnce();
+  });
+
   it("registers a pinned experiment before reserving usage, without generic fallback", async () => {
     const client = new ConvexHttpClient("https://experiment.test");
     const request = {

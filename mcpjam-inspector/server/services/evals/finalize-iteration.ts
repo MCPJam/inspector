@@ -343,6 +343,7 @@ function narrowMatcherTurn(
     const value = turn[key];
     return Array.isArray(value) ? value : undefined;
   };
+  const comparisons = turn.argumentComparisons;
   return {
     ...(typeof turn.promptIndex === "number"
       ? { promptIndex: turn.promptIndex }
@@ -354,6 +355,19 @@ function narrowMatcherTurn(
     ...(list("unexpected") ? { unexpected: list("unexpected") } : {}),
     ...(list("argumentMismatches")
       ? { argumentMismatches: list("argumentMismatches") }
+      : {}),
+    ...(typeof comparisons === "object" &&
+    comparisons !== null &&
+    "expected" in comparisons &&
+    typeof comparisons.expected === "number" &&
+    "compared" in comparisons &&
+    typeof comparisons.compared === "number"
+      ? {
+          argumentComparisons: {
+            expected: comparisons.expected,
+            compared: comparisons.compared,
+          },
+        }
       : {}),
   };
 }
