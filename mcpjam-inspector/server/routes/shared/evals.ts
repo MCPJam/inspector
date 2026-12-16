@@ -2928,6 +2928,7 @@ export async function prepareEvalRun(
   if (!environmentId && venueProjectId) {
     localAvailable = await shouldUseLocalHarness(harnessOfHostConfig(launchHostConfig), bearerNow(convexAuthToken), venueProjectId, { scope: "unattended" });
   }
+  let manualStartClient: ConvexHttpClient | undefined;
   if (request.manualSkills) {
     const { serverId } = request.manualSkills;
     if (!request.sharedSkillBearer || !suiteId || !idempotencyKey ||
@@ -2937,6 +2938,9 @@ export async function prepareEvalRun(
         "Sign in and start a new live run with a saved suite, selected server and request key.");
     }
     checkSkillRunner(launchHostConfig);
+    // Background renewal can switch to a delegated actor before start.
+    // Only the member can opt in; keep the renewing client for execution.
+    manualStartClient = createConvexClients(request.sharedSkillBearer).convexClient;
     const managers = new Set([clientManager]);
     if (request.evalAccounts) {
       for (const row of request.evalAccounts.plan) {
@@ -2990,7 +2994,7 @@ export async function prepareEvalRun(
   } = await startSuiteRunWithRecorder({
     convexClient,
     ...(experiment ? { experiment } : {}),
-    ...(request.manualSkills ? { manualSkills: request.manualSkills } : {}),
+    ...(request.manualSkills ? { manualSkills: request.manualSkills, manualStartClient } : {}),
     ...(experiment && !environmentId ? {
       environmentOverride: buildPersistedSuiteEnvironment({ resolvedServerIds, persistedServerRefs, serverNames }),
     } : {}),
