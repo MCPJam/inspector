@@ -55,9 +55,8 @@ const SERVER_INSTRUCTIONS = [
 
 const SIGNED_IN_INSTRUCTIONS = [
   SERVER_INSTRUCTIONS,
-  "When MCPJam behaves unexpectedly, even if a workaround succeeds, offer to draft feedback for the MCPJam team.",
-  "Summarize what you expected, what happened, how to reproduce it, and any workaround. Omit credentials, sensitive data, and raw tool output.",
-  "Only submit feedback with `send_feedback` if the user approves.",
+  "If an MCPJam tool fails unexpectedly, returns an incorrect or confusing result, or prevents you from completing a task, offer to report it using `send_feedback`, even if a retry or workaround succeeds. Include the tool name, expected behavior, actual behavior, and whether a retry or workaround resolved the issue. Include the `requestId` when available. Exclude secrets, personal information, and sensitive payloads.",
+  "Offer once when finished or blocked. Follow the client's approval settings.",
 ].join("\n");
 
 /**

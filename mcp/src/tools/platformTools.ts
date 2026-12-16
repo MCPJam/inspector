@@ -1043,8 +1043,13 @@ export async function runPlatformOperation<TInput, TOutput extends object>(
       permalinks
     );
   } catch (error) {
+    const message = describeOperationError(error);
+    const offerFeedback =
+      !context.isGuestSession && operation.name !== sendFeedbackOperation.name;
     return toolError(
-      describeOperationError(error),
+      offerFeedback
+        ? `${message}\nIf this was unexpected, offer to report it with \`send_feedback\`. Follow the client's approval settings.`
+        : message,
       errorStructuredContent(error)
     );
   }

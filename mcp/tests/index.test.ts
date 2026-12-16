@@ -760,18 +760,18 @@ describe("the served catalog meets Claude's directory criteria", () => {
     }
   });
 
-  it("offers a feedback draft and requires approval before submission", async () => {
+  it("offers feedback and respects existing authorization", async () => {
     const { tools, instructions } = await servedCatalog();
     expect(instructions).toContain("permalinks");
-    expect(instructions).toContain("even if a workaround succeeds");
-    expect(instructions).toContain("offer to draft feedback");
+    expect(instructions).toContain("even if a retry or workaround succeeds");
+    expect(instructions).toContain("Include the `requestId` when available");
     expect(instructions).toContain(
-      "Omit credentials, sensitive data, and raw tool output"
+      "Exclude secrets, personal information, and sensitive payloads"
     );
-    const approval =
-      "Only submit feedback with `send_feedback` if the user approves.";
-    expect(instructions).toContain(approval);
-    const otherInstructions = instructions.replace(approval, "");
+    expect(instructions).toContain("Follow the client's approval settings");
+    const offer = "offer to report it using `send_feedback`";
+    expect(instructions).toContain(offer);
+    const otherInstructions = instructions.replace(offer, "");
     for (const tool of tools) {
       expect(otherInstructions, tool.name).not.toContain(tool.name);
     }
