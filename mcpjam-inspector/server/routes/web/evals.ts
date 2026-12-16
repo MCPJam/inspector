@@ -197,7 +197,8 @@ evals.post("/run", async (c) =>
       }
       const sharedSkillBearer = journey ? undefined : evalSkillSessionBearer(c);
       const preflightEnvironment = await resolveHostedSuiteEnvironment(c, rawBody, {
-        suiteServerSkills: Boolean(sharedSkillBearer), mockServerId: mockPin?.mockServerId,
+        suiteServerSkills: Boolean(sharedSkillBearer),
+        journeyServerId: journey?.reference?.serverId ?? mockPin?.mockServerId,
       });
       const open = (sets?: ConnectionIdSets) => createManualHostedConnection(
         c,
@@ -206,6 +207,7 @@ evals.post("/run", async (c) =>
         {
           pluginComputerRuntime: false,
           ...(mockPin && { mockPin, journeyBinding: journey?.binding }),
+          ...(journey?.reference && { journeyReferencePin: journey.reference }),
           // The host THIS run executes under, so the manager negotiates as that
           // host. An environment pins its own, and the browser's pins come from
           // whichever host it had ACTIVE — without this a run could take its

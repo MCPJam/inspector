@@ -46,6 +46,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { checkSkillConnection, checkSkillRunner } from "../../services/evals/experiment-skill-evidence.js";
 import { readRoundLaunch, registerRound } from "./climb-launch.js";
+import { gatedFeatureRefusal } from "./gated-feature-errors.js";
 import type { RoundLaunch } from "../../services/evals/recorder.js";
 import { z } from "zod";
 import {
@@ -4495,6 +4496,11 @@ async function launchEvalRun(params: {
     onSettled,
   } = params;
 
+  const reference = params.experiment?.journeyReference;
+  if (reference && (!HOSTED_MODE || serverIds.length !== 1 || serverIds[0] !== params.experiment?.request.mockServerId)) {
+    throw new WebRouteError(409, ErrorCode.FEATURE_NOT_SUPPORTED, "Use the hosted Journey reference mock as the only round server.");
+  }
+
   // Manual connection lifecycle (mirrors the web stream-test-case route):
   // the manager must outlive this request — it is the background task's MCP
   // transport — so `withManager`'s request-scoped teardown can't be used.
@@ -4553,6 +4559,7 @@ async function launchEvalRun(params: {
       ...(connectionIdSets ? { connectionIdSets } : {}),
       serverNames,
       ...(params.experiment ? { mockPin: params.experiment.request } : {}),
+      ...(reference && { journeyReferenceBase: reference }),
       ...(params.experiment?.request.liveSkillsEnabled ? { advertiseSkillsExtension: true } : {}),
       // The issuer makes per-server XAA servers mint instead of failing with
       // 'Missing XAA issuer'. The enterprise policy now comes from the run's
@@ -4836,10 +4843,11 @@ evals.post("/projects/:projectId/eval-runs", async (c) =>
 
 evals.post("/projects/:projectId/climbs/:climbId/launch", async (c) => {
   const projectId = c.req.param("projectId");
-  const { launch, experiment, serverId } = await readRoundLaunch(c, projectId, c.req.param("climbId"));
+  const { launch, experiment, serverId, journeyReference } = await readRoundLaunch(c, projectId, c.req.param("climbId"));
   return launchSingle(c, projectId, launch, {
     request: experiment,
     serverId,
+    ...(journeyReference && { journeyReference }),
     register: (runId) => registerRound(c, experiment, runId),
   });
 });
@@ -5040,7 +5048,11 @@ async function launchSingle(
     releaseSlotOnce();
     // An import refusal is actionable BY THE CALLER — approve the case for this
     // run or exclude it — so it must not escape as a 500.
-    throw translateImportIneligibleError(error) ?? error;
+    throw (
+      (experiment ? gatedFeatureRefusal(error) : undefined) ??
+      translateImportIneligibleError(error) ??
+      error
+    );
   }
 }
 
