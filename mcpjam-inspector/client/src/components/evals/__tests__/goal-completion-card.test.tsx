@@ -509,6 +509,44 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
     hosted: false,
   };
 
+  it("clears a capped override when switching back to the suite judge", async () => {
+    const onRun = vi.fn();
+    const user = userEvent.setup();
+    const run = makeRun({
+      goalCompletionStatus: "failed",
+      goalCompletionErrorCode: "judge_job_cap_reached",
+      judgeConfigOverride: { goalCompletion: { judgeModel: "openai/gpt-5.5" } },
+      configSnapshot: {
+        tests: [],
+        environment: { servers: [] },
+        judgeConfig: {
+          goalCompletion: {
+            enabled: true,
+            judgeModel: hosted.id,
+            judgeSelection: {
+              source: "hosted",
+              modelId: hosted.id,
+              fallback: { provider: "none", model: "none" },
+            },
+          },
+        },
+      },
+    });
+    render(
+      <GoalCompletionCard
+        {...baseProps}
+        run={run}
+        failedGeneration
+        availableModels={[hosted]}
+        onRun={onRun}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Judge model" }));
+    await user.click(screen.getByRole("option", { name: /Claude Haiku/ }));
+    await user.click(screen.getByRole("button", { name: "Regrade all" }));
+    expect(onRun).toHaveBeenCalledWith({ runOverride: undefined }, true);
+  });
+
   it("runs with an override for the picked judge-eligible hosted model", async () => {
     const onRun = vi.fn();
     const user = userEvent.setup();

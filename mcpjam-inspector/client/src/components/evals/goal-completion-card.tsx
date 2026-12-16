@@ -298,7 +298,7 @@ export function GoalCompletionCard({
     (selectedSelection ? selectionConfigKey(selectedSelection) : "") !==
       (initialSelection ? selectionConfigKey(initialSelection) : "");
 
-  const regradeAll = requireOrgKeys && failed && changedJudge;
+  const regradeAll = (requireOrgKeys || capped) && failed && changedJudge;
 
   const handleRun = (force: boolean) => {
     if (requireOrgKeys) {
@@ -341,7 +341,9 @@ export function GoalCompletionCard({
     onRun(
       {
         runOverride: hostedOverride,
-        ...(failed && !hostedOverride ? { scope: "failed" as const } : {}),
+        ...(failed && !hostedOverride && !regradeAll
+          ? { scope: "failed" as const }
+          : {}),
       },
       force,
     );
