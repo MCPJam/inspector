@@ -1,3 +1,5 @@
+import { pluginHostBindingDigest } from "../../../services/plugin-host/bindings.js";
+import { createPluginInstanceControlPort } from "../../../services/plugin-host/instance-store.js";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const f = vi.hoisted(() => ({
@@ -1160,6 +1162,78 @@ describe("owned App source receipts", () => {
       const cleared = await request("activation/open", input);
       expect(cleared.status).toBe(400);
       expect(await cleared.json()).toMatchObject({ code: "PLUGIN_DEEP_LINK_PLUGIN_UNKNOWN" });
+    });
+  });
+
+  it("reopens Bits & Bolts after switching from Codex to MCPJam and reuses the winner", async () => {
+    await withReceiptSigning(async () => {
+      const { PluginInstanceRegistry } = await vi.importActual<
+        typeof import("../../../services/plugin-host/instances.js")
+      >("../../../services/plugin-host/instances.js");
+      const registry = new PluginInstanceRegistry();
+      const open: typeof registry.openActivationPersistent = (
+        actor,
+        binding,
+        signal,
+        _,
+        attempt,
+      ) =>
+        registry.openActivationPersistent(
+          actor,
+          binding,
+          signal,
+          createPluginInstanceControlPort(actor, { env: {}, hosted: false }),
+          attempt,
+        );
+      const entry = {
+        ...tool,
+        name: "cad.browse",
+        _meta: { ...tool._meta, "openai/ui": { entrypoints: [{ type: "global" }] } },
+      };
+      f.read.mockResolvedValue({
+        contents: [
+          {
+            uri: "ui://fixture",
+            mimeType: "text/html;profile=mcp-app",
+            text: html,
+            _meta: { ui: { csp } },
+          },
+        ],
+      });
+      const launch = async (harness: string) => {
+        f.catalog.mockResolvedValue({
+          tools: [entry],
+          manager,
+          bindingId: "binding",
+          runtime: harness === "codex" ? "codex" : "chatgpt",
+          hostRevision: pluginHostBindingDigest({ harness, hostId: body.hostId }),
+          serverIdentity: { kind: "standalone", serverId: body.serverId },
+        });
+        const response = await request("activation/open", {
+          ...body,
+          threadId: "thread",
+          toolName: entry.name,
+          kind: "global",
+        });
+        const result = await response.json();
+        expect(result).not.toHaveProperty("code");
+        expect(response.status).toBe(200);
+        return result;
+      };
+      await f.open.withImplementation(open, async () => {
+        const first = await launch("codex");
+        const fresh = await launch("mcpjam");
+        expect(f.admission).toHaveBeenCalledTimes(3);
+        expect(f.catalog).toHaveBeenCalledTimes(3);
+        expect(fresh.replacedInstanceId).toBe(first.instanceId);
+        expect(fresh.operationId).not.toBe(first.operationId);
+        expect(fresh.instanceToken).not.toBe(first.instanceToken);
+        expect(await launch("mcpjam")).toMatchObject({
+          instanceToken: fresh.instanceToken,
+          operationId: fresh.operationId,
+        });
+        expect(f.close).not.toHaveBeenCalled();
+      });
     });
   });
 

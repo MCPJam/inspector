@@ -1,8 +1,4 @@
 import { refreshAuthorization } from "../oauth/browser-auth.js";
-import {
-  NEW_OAUTH_CHECK_IDS,
-  isNewCheckId,
-} from "../conformance-new-checks.js";
 import { captureConformanceRun } from "../telemetry.js";
 import {
   captureOpenAIProfile,
@@ -76,6 +72,10 @@ import {
 import { gradeRecordedMetadata } from "./recorded-metadata.js";
 import { gradeAuthorizationServerEndpoints } from "./checks/oauth-as-endpoints-https.js";
 import {
+  advertisedResource,
+  gradeResourceServerUrls,
+} from "./checks/oauth-resource-urls-https.js";
+import {
   ISS_ADVERTISED_WHEN_SENT,
   gradeIssAdvertisedWhenSent,
 } from "./checks/oauth-iss-advertised-when-sent.js";
@@ -90,7 +90,6 @@ import type { HttpServerConfig } from "../mcp-client-manager/index.js";
 import { withEphemeralClient, listTools } from "../operations.js";
 import {
   CONFORMANCE_CHECK_METADATA,
-  OAUTH_PENDING_CHECK_IDS,
   OAUTH_TOKEN_VALIDATION_CHECK_ID,
   type ConformanceStepId,
   type ClientCredentialsResult,
@@ -246,10 +245,6 @@ function isConformanceCheckId(
   step: ConformanceStepId,
 ): step is OAuthConformanceCheckId {
   return step in CONFORMANCE_CHECK_METADATA;
-}
-
-function isScoredOAuthStep({ step }: StepResult): boolean {
-  return !isConformanceCheckId(step) || !OAUTH_PENDING_CHECK_IDS.has(step);
 }
 
 function resolveStepInfo(step: ConformanceStepId): OAuthStepInfo {
@@ -472,16 +467,12 @@ export function deriveOAuthRunOutcome(input: {
     return { outcome: "failed" };
   }
   const verdict = decideConformanceOutcome(
-    input.steps
-      .filter(
-        (step) => isScoredOAuthStep(step) && step.step !== OAUTH_TOKEN_VALIDATION_CHECK_ID,
-      )
-      .map((step) => ({
-        id: step.step,
-        status: step.status,
-        ...(step.skipReason ? { skipReason: step.skipReason } : {}),
-        ...(step.error?.message ? { error: { message: step.error.message } } : {}),
-      })),
+    input.steps.map((step) => ({
+      id: step.step,
+      status: step.status,
+      ...(step.skipReason ? { skipReason: step.skipReason } : {}),
+      ...(step.error?.message ? { error: { message: step.error.message } } : {}),
+    })),
   );
   return verdict.outcome === "incomplete"
     ? { outcome: "incomplete", incompleteReason: verdict.incompleteReason }
@@ -569,8 +560,6 @@ export class OAuthConformanceTest {
   private readonly config: NormalizedOAuthConformanceConfig;
   private readonly deps: OAuthConformanceRunnerDependencies;
   private readonly suppressTelemetry: boolean;
-  /** Whether the checks behind the `conformance-new-checks` flag may run. */
-  private readonly newChecks: boolean;
 
   constructor(
     config: OAuthConformanceConfig,
@@ -580,7 +569,6 @@ export class OAuthConformanceTest {
     this.deps = deps;
     // The normalized config drops it, so read it from the caller's config.
     this.suppressTelemetry = config.__suppressTelemetry === true;
-    this.newChecks = config.__newChecks === true;
   }
 
   async run(): Promise<ConformanceResult> {
@@ -623,10 +611,6 @@ export class OAuthConformanceTest {
       execute: () => Promise<CheckVerdict | CheckVerdict[]>,
     ) => {
       this.config.signal?.throwIfAborted();
-      // A check behind the flag does not run and leaves no row while it is off.
-      const hidden = (step: StepResult["step"]) =>
-        !this.newChecks && isNewCheckId(step, NEW_OAUTH_CHECK_IDS);
-      if (hidden(fallbackStep)) return;
       const beforeHistory = state.httpHistory?.length ?? 0;
       activeCollector = { attempts: [] };
 
@@ -634,7 +618,6 @@ export class OAuthConformanceTest {
         const verdicts = await execute();
         const attempts = resolveAttempts(activeCollector, beforeHistory, state);
         for (const outcome of Array.isArray(verdicts) ? verdicts : [verdicts]) {
-          if (hidden(outcome.step)) continue;
           const step = buildStepResult(
             outcome.step,
             outcome.status,
@@ -721,7 +704,8 @@ export class OAuthConformanceTest {
           };
           historyEntry.duration = Date.now() - historyEntry.timestamp;
           if (
-            historyEntry.step === "request_authorization_server_metadata" &&
+            (historyEntry.step === "request_authorization_server_metadata" ||
+              historyEntry.step === "request_resource_metadata") &&
             response.url &&
             response.url !== request.url
           ) {
@@ -820,8 +804,10 @@ export class OAuthConformanceTest {
         strictConformance: true,
         // Fail the discovery step on unusable OR RFC 9728-noncompliant PRM
         // resource metadata so downstream negative-test results aren't
-        // produced against a broken baseline. Connect surfaces intentionally
-        // retain a looser interoperability posture.
+        // produced against a broken baseline. A plain-http resource is the
+        // one gap that does not stop the flow: `oauth_resource_urls_https`
+        // grades it. Connect surfaces intentionally retain a looser
+        // interoperability posture.
         resourceIndicatorEnforcement: "reject-rfc9728",
       });
 
@@ -1502,6 +1488,31 @@ export class OAuthConformanceTest {
         });
       }
 
+      // Graded from the URLs alone, so an http server fails here even when
+      // sign-in never finished. 2025-03-26 has no resource metadata.
+      const resourceCheckId = "oauth_resource_urls_https";
+      if (notApplicableReason) {
+        steps.push(buildSkippedStepResult(
+          resourceCheckId,
+          "not-applicable",
+          "The MCP server does not use OAuth.",
+        ));
+      } else {
+        const legacy = wireVersion === "2025-03-26";
+        const resourceMetadataUrl = legacy ? undefined : state.resourceMetadataUrl;
+        const grade = gradeResourceServerUrls({
+          serverUrl: this.config.serverUrl,
+          resourceMetadataUrl,
+          resourceMetadataLandingUrl: resourceMetadataUrl
+            ? metadataLandingUrls.get(resourceMetadataUrl)
+            : undefined,
+          resource: legacy ? undefined : advertisedResource(state),
+        });
+        steps.push(
+          buildStepResult(resourceCheckId, grade.status, 0, [], [], grade.error),
+        );
+      }
+
       // S091 and S092 read the same callback, so they share why it is missing.
       const callbackNotApplicable = notApplicableReason
         ? "The server did not require sign-in, so there was no authorization callback."
@@ -1733,7 +1744,7 @@ export class OAuthConformanceTest {
 
     let summary = buildSummary(
       gradingConfig,
-      steps.filter(isScoredOAuthStep),
+      steps,
       outcome
     );
     if (

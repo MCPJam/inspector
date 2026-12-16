@@ -1,7 +1,11 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { logger } from "../../utils/logger.js";
-import { PLUGIN_MODEL_APP_META } from "../../../shared/plugin-model-app.js";
+import { signModelAppReplay } from "./model-app-replay.js";
+import {
+  PLUGIN_MODEL_APP_META,
+  type PluginModelApp,
+} from "../../../shared/plugin-model-app.js";
 import {
   PLUGIN_INSTANCE_CONTROL_BYTES,
   type DurablePluginInstanceControl,
@@ -112,62 +116,24 @@ export async function publishModelApp(
     // A tool without a valid UI declaration has no App to publish.
     return result;
   }
-  const token = randomBytes(32).toString("base64url");
-  // Only the owner fields the control keeps: never the credential subject.
-  const {
-    actorId,
-    projectId,
-    workspaceId,
-    generation,
-    serverId,
-    bindingId,
-    placement,
-  } = source.owner;
-  const owner = {
-    actorId,
-    projectId,
-    workspaceId,
-    instanceId: randomUUID(),
-    generation,
-    serverId,
-    bindingId,
-    placement,
-  };
+  const actor = modelAppIdentity(source);
+  const binding = { hostId: source.hostId, serverId: source.owner.serverId };
+  const entry = { toolName: input.toolName, revision: input.revision };
+  let marker: PluginModelApp;
   try {
-    const snapshotJson = JSON.stringify(
-      modelAppControlSchema.parse({
-        version: 1,
-        kind: "model-app",
-        expiresAt: input.expiresAt,
-        instance: {
-          owner,
-          hostId: source.hostId,
-          hostRevision: source.hostRevision,
-          serverIdentity: source.serverIdentity,
-          toolName: input.toolName,
-          revision: input.revision,
-          resourceUri,
-        },
-      }),
-    );
-    if (Buffer.byteLength(snapshotJson) > PLUGIN_INSTANCE_CONTROL_BYTES)
-      throw new PluginInvocationError("INSTANCE_CONTROL_TOO_LARGE");
-    const port = portFor(modelAppIdentity(source));
-    if (!port) throw new PluginInvocationError("INSTANCE_STORE_UNAVAILABLE");
-    await port.issue(
-      token,
+    marker = await issueModelAppControl(
+      actor,
       {
-        snapshotJson,
-        ownerHash: pluginInvocationOwnerHash(owner, source.subject),
-        expiresAt: input.expiresAt,
-        contextToken: token,
-        modelToken: token,
-        modelThreadHash: pluginReceiptHash([
-          "model-thread-v1",
-          owner.workspaceId,
-        ]),
+        ...binding,
+        ...entry,
+        resourceUri,
+        bindingId: source.owner.bindingId,
+        hostRevision: source.hostRevision,
+        serverIdentity: source.serverIdentity,
       },
+      input.expiresAt,
       input.signal,
+      portFor,
     );
   } catch (error) {
     // The completed result stands and is recorded as is; only its App is
@@ -178,11 +144,63 @@ export async function publishModelApp(
     });
     return withMarker(result, { unavailable: true });
   }
-  return withMarker(result, {
-    instanceToken: token,
-    projectId: source.owner.projectId,
-    workspaceId: source.owner.workspaceId,
-    hostId: source.hostId,
-    serverId: source.owner.serverId,
-  });
+  try {
+    const replay = signModelAppReplay(actor, binding, entry);
+    if (replay) marker.replay = replay;
+  } catch {
+    // Local key storage can be unavailable on read-only installations.
+    logger.warn("Could not sign the saved App. Its live instance is still available.");
+  }
+  return withMarker(result, marker);
+}
+
+/** Each new view owns independent context, invocation receipts and lifetime. */
+export async function issueModelAppControl(
+  actor: PluginInstanceIdentity,
+  source: Omit<ModelAppControl["instance"], "owner"> & {
+    serverId: string;
+    bindingId: string;
+  },
+  expiresAt: number,
+  signal: AbortSignal,
+  portFor: (identity: PluginInstanceIdentity) => PluginInstanceControlPort | undefined,
+): Promise<PluginModelApp> {
+  const token = randomBytes(32).toString("base64url");
+  const { actorId, projectId, workspaceId } = actor;
+  const { serverId, bindingId, ...entry } = source;
+  const owner = {
+    actorId,
+    projectId,
+    workspaceId,
+    instanceId: randomUUID(),
+    generation: 1 as const,
+    serverId,
+    bindingId,
+    placement: "interactive" as const,
+  };
+  const snapshotJson = JSON.stringify(
+    modelAppControlSchema.parse({
+      version: 1,
+      kind: "model-app",
+      expiresAt,
+      instance: { owner, ...entry },
+    }),
+  );
+  if (Buffer.byteLength(snapshotJson) > PLUGIN_INSTANCE_CONTROL_BYTES)
+    throw new PluginInvocationError("INSTANCE_CONTROL_TOO_LARGE");
+  const port = portFor(actor);
+  if (!port) throw new PluginInvocationError("INSTANCE_STORE_UNAVAILABLE");
+  await port.issue(
+    token,
+    {
+      snapshotJson,
+      ownerHash: pluginInvocationOwnerHash(owner, actor.subject),
+      expiresAt,
+      contextToken: token,
+      modelToken: token,
+      modelThreadHash: pluginReceiptHash(["model-thread-v1", workspaceId]),
+    },
+    signal,
+  );
+  return { instanceToken: token, projectId, workspaceId, hostId: entry.hostId, serverId };
 }

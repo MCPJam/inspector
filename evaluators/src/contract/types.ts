@@ -185,6 +185,15 @@ export type JudgeEvidenceProvenance = {
   evidenceManifest?: {
     version: 1;
     traceComplete: true;
+    screenshotCount?: number;
+    toolResultCount?: number;
+    changes?: Array<{
+      item: string;
+      action: "omitted" | "shortened";
+      reason: "widget_html" | "context_limit" | "unsupported_media";
+      originalBytes: number;
+      sentBytes: number;
+    }>;
     traceFields: string[];
     messageCount: number;
     spanCount: number;

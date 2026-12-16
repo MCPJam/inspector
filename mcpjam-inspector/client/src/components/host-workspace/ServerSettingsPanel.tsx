@@ -29,11 +29,13 @@ export function ServerSettingsPanel({
   scope,
   serverId,
   serverName,
+  reopenKey,
   launchProfile,
 }: {
   scope: ThreadAppScope;
   serverId: string;
   serverName: string;
+  reopenKey?: string;
   launchProfile?: ExtensionLaunchProfile;
 }) {
   const host = useWidgetHost();
@@ -166,6 +168,7 @@ export function ServerSettingsPanel({
         <ServerSettingsView
           onAppActiveChange={setAppActive}
           scope={panelScope}
+          reopenKey={reopenKey}
           serverId={serverId}
           serverName={serverName}
           approve={approve}

@@ -736,6 +736,8 @@ export interface SwarmSessionMetricsPoint {
   avgToolCallsPerSession: number | null;
   latencyP50Ms: number | null;
   latencyP95Ms: number | null;
+  maxTurnLatencyP50Ms?: number | null;
+  maxTurnLatencyP95Ms?: number | null;
   avgTokensPerSession: number | null;
 }
 
@@ -757,6 +759,8 @@ export interface SwarmSessionMetrics {
   avgToolCallsPerSession: number | null;
   latencyP50Ms: number | null;
   latencyP95Ms: number | null;
+  maxTurnLatencyP50Ms?: number | null;
+  maxTurnLatencyP95Ms?: number | null;
   avgTokensPerSession: number | null;
   tokenSampleCount: number;
   trend: SwarmSessionMetricsPoint[];

@@ -436,6 +436,8 @@ const WORKSPACE_OPERATIONS: ReadonlyArray<PlatformOperation<any, unknown>> = [
  * throw: a drifted list should fail the build, not refuse to boot the server.
  */
 export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
+  get_eval_iteration_origin:
+    "The Evals preview limits source session lookup to the iteration view and agent APIs.",
   get_chat_turn_approvals:
     "Only the project API credential that started a durable turn can read its approvals.",
   create_reviewer_handoff:

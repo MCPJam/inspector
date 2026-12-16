@@ -30,7 +30,14 @@ import {
   type ReactElement,
 } from "react";
 import { useInspectorAuth } from "@/hooks/use-inspector-auth";
-import { AlertTriangle, Loader2, MessageSquare, Users } from "lucide-react";
+import { useIsMobile } from "@/hooks/use-mobile";
+import {
+  AlertTriangle,
+  Loader2,
+  MessageSquare,
+  PanelLeft,
+  Users,
+} from "lucide-react";
 import { toast } from "@/lib/toast";
 import { fetchServerSecrets } from "@/lib/apis/server-secrets-api";
 import { MCPJamLimitDialog } from "./components/mcpjam-limit-dialog";
@@ -46,7 +53,10 @@ import { useLauncherAttach } from "./hooks/use-launcher-attach";
 import { isSignOutInProgress } from "./lib/auth/sign-out-latch";
 import { useAuthExitCleanup } from "./hooks/use-sign-out";
 import { PendingOrganizationDeletions } from "./components/organization/PendingOrganizationDeletions";
-import { UnavailableOrganizationDialog } from "./components/organization/UnavailableOrganizationDialog";
+import {
+  isOrganizationRouteMemberAuthenticated,
+  UnavailableOrganizationDialog,
+} from "./components/organization/UnavailableOrganizationDialog";
 import { SessionRefreshBanner } from "./components/session-refresh-banner";
 import { GuestSessionRefusedBanner } from "./components/guest-session-refused-banner";
 import { PastDueBanner } from "./components/billing/PastDueBanner";
@@ -137,6 +147,8 @@ import { parseCommandInput } from "@/lib/command-input";
 import { listTools } from "@/lib/apis/mcp-tools-api";
 import { ProfileTab } from "./components/ProfileTab";
 import { BillingUpsellGate } from "./components/billing/BillingUpsellGate";
+import { buildUpgradeHref } from "./components/billing/upgrade/upgrade-params";
+import { openUpgradePage } from "./components/billing/upgrade/open-upgrade-page";
 import { OrganizationsTab } from "./components/OrganizationsTab";
 import { SupportTab } from "./components/SupportTab";
 import { RegistryTab } from "./components/RegistryTab";
@@ -177,6 +189,7 @@ import {
 import { useAppState, type ServerWithName } from "./hooks/use-app-state";
 import { useActorKey } from "./hooks/use-actor-key";
 import { useIsMemberActor } from "./hooks/use-is-member-actor";
+import { EvalsAuthoring } from "./components/evaluate/authoring/evals-authoring";
 import { FeedbackReporterProvider } from "./components/support/FeedbackReporterContext";
 import {
   PreferencesStoreProvider,
@@ -212,6 +225,7 @@ import {
   setTelemetryIdentity,
 } from "./lib/telemetry-context";
 import { usePostHogOrgContext } from "./hooks/usePostHogOrgContext";
+import { setBillingErrorContext } from "./lib/billing-error-telemetry";
 import { PostHogThemeContext } from "./hooks/usePostHogThemeContext";
 import { DarkDefaultNudge } from "./components/DarkDefaultNudge";
 import { useSentryOrgContext } from "./hooks/useSentryOrgContext";
@@ -316,6 +330,7 @@ import { type ProjectSignInReturnRecoveryIntent } from "./lib/project-route-reco
 import {
   captureAppSignInReturnPath,
   isAccessRequestPathname,
+  readAppSignInReturnPath,
   writeAppSignInReturnPath,
 } from "./lib/app-signin-return-path";
 import { isHostedTabBlocked } from "./lib/hosted-tab-policy";
@@ -826,9 +841,22 @@ function ActiveBillingUpsellGate() {
       upgradePlan={upgradePlanForActiveTab}
       canManageBilling={shellBillingStatus?.canManageBilling ?? false}
       onNavigateToBilling={() => {
-        if (billingOrganizationId) {
+        if (!billingOrganizationId) return;
+        if (
+          upgradePlanForActiveTab !== "pro" &&
+          upgradePlanForActiveTab !== "team"
+        ) {
           navigateToTarget(`organizations/${billingOrganizationId}/billing`);
+          return;
         }
+        openUpgradePage(
+          buildUpgradeHref({
+            tier: upgradePlanForActiveTab,
+            source: "upsell_gate",
+            organizationId: billingOrganizationId,
+            returnTo: window.location.pathname,
+          }),
+        );
       }}
     />
   );
@@ -1664,6 +1692,7 @@ export function EvaluateRoute() {
 }
 
 function EvaluateRouteContent() {
+  const pathname = useCurrentPathname();
   const {
     activeTabBillingLocked,
     activeTabBillingFeature,
@@ -1674,6 +1703,10 @@ function EvaluateRouteContent() {
   } = useAppRouteContext();
   if (activeTabBillingLocked && activeTabBillingFeature) {
     return <ActiveBillingUpsellGate />;
+  }
+
+  if (pathname.includes("/evaluate/preview")) {
+    return <EvalsAuthoring projectId={convexProjectId} />;
   }
 
   return (
@@ -3021,6 +3054,8 @@ export default function App() {
     setOptimisticallyDeletedOrganizationIds,
   ] = useState<string[]>([]);
   const [playgroundOnboarding, setPlaygroundOnboarding] = useState(false);
+  const [settingsMobileOpen, setSettingsMobileOpen] = useState(false);
+  const isMobileViewport = useIsMobile();
   const homeChecklistShown = useChecklistChromeStore((s) => s.checklistShown);
   const [firstRunOverlayDismissed, setFirstRunOverlayDismissed] =
     useState(false);
@@ -3153,6 +3188,12 @@ export default function App() {
   // Gates the error card's "Report this": reports need an account, and the
   // identity Convex holds (not WorkOS's) is the one the write would run as.
   const isFeedbackMember = useIsMemberActor();
+  const isMemberAuthenticated = isOrganizationRouteMemberAuthenticated({
+    isConvexAuthenticated: isAuthenticated,
+    isWorkOsLoading,
+    hasWorkOsUser: Boolean(workOsUser),
+    isMemberActor: isFeedbackMember,
+  });
   const currentUser = useQuery(
     "users:getCurrentUser" as any,
     isAuthenticated ? ({} as any) : "skip",
@@ -3216,6 +3257,7 @@ export default function App() {
     isCaniuseSite ||
     barePathname === routePaths.embedHostCompare ||
     barePathname === routePaths.embedScore ||
+    barePathname === routePaths.upgrade ||
     barePathname === routePaths.embedBench ||
     // `/embed/bench/<runId>` is the same chrome-less screen resumed, so the
     // deep link has to clear the shell and the NUX redirect too — otherwise
@@ -3651,10 +3693,17 @@ export default function App() {
       !!readBillingSignInReturnPath() &&
       !workOsUser;
     // Convex can still be authenticated as a guest while AuthKit settles.
-    // Preserve the scenario destination until the account sign-in completes.
+    // Preserve the scenario and generic app return destinations until the
+    // account sign-in completes.
     const isScenarioReturnWaitingForWorkOs =
       !!readScenarioSignInReturnPath() && (!workOsUser || isWorkOsLoading);
-    if (isBillingReturnWaitingForWorkOs || isScenarioReturnWaitingForWorkOs)
+    const isAppReturnWaitingForWorkOs =
+      !!readAppSignInReturnPath() && (!workOsUser || isWorkOsLoading);
+    if (
+      isBillingReturnWaitingForWorkOs ||
+      isScenarioReturnWaitingForWorkOs ||
+      isAppReturnWaitingForWorkOs
+    )
       return;
 
     // Select the return exactly once after AuthKit + Convex auth settle. A
@@ -4990,6 +5039,13 @@ export default function App() {
   } = useOrganizationBilling(isAuthenticated ? billingOrganizationId : null, {
     projectId: billingProjectId,
   });
+  // Plain assignment, like the refs above: billing refusals read it later.
+  setBillingErrorContext({
+    organizationId: billingOrganizationId,
+    plan: shellBillingStatus?.effectivePlan ?? shellBillingStatus?.plan,
+    role: effectiveOrganizations.find((org) => org._id === billingOrganizationId)
+      ?.myRole,
+  });
   setFreeHistoryAccessState({
     organizationId: billingOrganizationId ?? null,
     isLimited: isFreeHistoryAccessLimited(organizationPremiumness),
@@ -6226,9 +6282,8 @@ export default function App() {
    * `activeProjectId` is derived from the organization-FILTERED project map,
    * which does not contain a project in the org being moved to.
    *
-   * Local fallback is the exception, and the only reason the switch is not
-   * purely a navigation: a local id is a UUID, which `buildProjectPath` refuses
-   * to put in the canonical position, so no URL can name the project and state
+   * Local project creation is the exception: a local id is a UUID, which
+   * `buildProjectPath` refuses to put in the canonical position, so state
    * is the only thing that can select it. That selection has to happen INSIDE
    * `handleCreateProject`, atomically with the create — calling
    * `handleSwitchProject` afterwards does not work, because it validates the id
@@ -6754,6 +6809,8 @@ export default function App() {
         />
         <SettingsNavigation
           enabled={settingsShellActive}
+          mobileOpen={settingsMobileOpen}
+          onMobileOpenChange={setSettingsMobileOpen}
           context={{
             organizationId: activeOrganizationId,
             projectId: settingsProject?.sharedProjectId ?? settingsProject?.id,
@@ -6800,6 +6857,21 @@ export default function App() {
               activeServerSelectorProps={activeServerSelectorProps}
               clientBootstrapProps={clientBootstrapProps}
             />
+            {settingsShellActive && isMobileViewport ? (
+              <div className="flex items-center gap-2 border-b border-border/50 bg-sidebar px-3 py-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 gap-2 px-2 text-sidebar-foreground"
+                  onClick={() => setSettingsMobileOpen(true)}
+                  aria-label="Open settings navigation"
+                >
+                  <PanelLeft className="h-4 w-4" />
+                  <span>Settings</span>
+                </Button>
+              </div>
+            ) : null}
             {/* The header spans the working panel and the Ask dock, so its
               actions stay in the top-right corner while chat is open. */}
             <div className="relative flex min-h-0 min-w-0 flex-1 flex-row">
@@ -6877,8 +6949,13 @@ export default function App() {
               onClick={() => {
                 setTrialModalDismissedForOrg(billingOrganizationId ?? null);
                 if (billingOrganizationId) {
-                  navigateToTarget(
-                    `organizations/${billingOrganizationId}/billing`,
+                  openUpgradePage(
+                    buildUpgradeHref({
+                      tier: "team",
+                      source: "trial_ended",
+                      organizationId: billingOrganizationId,
+                      returnTo: window.location.pathname,
+                    }),
                   );
                 }
               }}
@@ -6986,13 +7063,14 @@ export default function App() {
             <Toaster />
             <DarkDefaultNudge enabled={announcementsEnabled} />
             <MCPJamLimitDialog />
-            <PlanLimitDialog />
+            {/* /upgrade is where the ticket's payment happens, not where it returns. */}
+            {barePathname !== routePaths.upgrade && <PlanLimitDialog />}
             <AccountCreatedToast />
             <StdioCommandApprovalDialog />
             <AutoOAuthAuthorizationDialog />
             <LauncherProjectChoiceDialog />
             <UnavailableOrganizationDialog
-              isAuthenticated={isAuthenticated}
+              isAuthenticated={isMemberAuthenticated}
               routeTab={activeTab}
               routeOrganizationId={routeOrganizationId}
               isLoadingOrganizations={isLoadingOrganizations}

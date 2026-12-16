@@ -592,3 +592,18 @@ function rawErrorMessage(error: unknown): string | null {
     ? error.message
     : null;
 }
+
+export function getBillingFlowErrorTelemetry(error: unknown): {
+  error_code?: string;
+} {
+  if (error instanceof Error && error.name === "BillingPopupBlockedError") {
+    return { error_code: "billing_popup_blocked" };
+  }
+  const payload = extractBillingErrorPayload(error);
+  const code =
+    typeof payload?.code === "string" && payload.code.trim().length > 0
+      ? payload.code.trim()
+      : undefined;
+
+  return code ? { error_code: code } : {};
+}

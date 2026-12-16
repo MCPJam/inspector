@@ -1,8 +1,8 @@
+import { AdmissionTransport } from "./admission-transport";
 import { useRef, useState, useEffect } from "react";
 import { SandboxedIframe, SandboxedIframeHandle } from "./sandboxed-iframe";
 import {
   AppBridge,
-  PostMessageTransport,
   type McpUiHostCapabilities,
   type McpUiHostContext,
   type McpUiResourceCsp,
@@ -133,7 +133,14 @@ export interface McpAppsModalProps {
   onCspApplied: (event: MessageEvent) => void;
 }
 
-export function McpAppsModal({
+export function McpAppsModal(props: McpAppsModalProps) {
+  const [attempt, setAttempt] = useState(0);
+  return <McpAppsModalAttempt key={attempt} {...props} retrying={attempt > 0} retryAdmission={() => setAttempt(n => n + 1)} />;
+}
+
+function McpAppsModalAttempt({
+  retryAdmission,
+  retrying,
   open,
   onOpenChange,
   title,
@@ -168,7 +175,7 @@ export function McpAppsModal({
   addUiLog,
   onCspViolation,
   onCspApplied,
-}: McpAppsModalProps) {
+}: McpAppsModalProps & { retryAdmission: () => void; retrying: boolean }) {
   const host = useWidgetHost();
   const appToolsRegistry = useAppToolsRegistryApi();
   const Modal = host.components?.Modal;
@@ -352,7 +359,7 @@ export function McpAppsModal({
     const pendingRpcMethods = new Map<string | number, string>();
 
     const transport = new LoggingTransport(
-      new PostMessageTransport(iframe.contentWindow, iframe.contentWindow),
+      new AdmissionTransport(() => !modalSandboxRef.current || Boolean(modalSandboxRef.current?.blocked?.()), iframe.contentWindow),
       {
         onSend: (message) => {
           const request = message as { id?: string | number; method?: string };
@@ -498,7 +505,10 @@ export function McpAppsModal({
           <SandboxedIframe
             ref={modalSandboxRef}
             html={modalHtml}
+            onRetryAdmission={retryAdmission}
             viewAdmission={host.services.prepareSandboxView ? {
+              retrying,
+              reportRecovery: host.services.reportRecovery,
               services: host.services,
               request: {
                 source: sandboxSource, sourceReceipt, html: modalHtml,

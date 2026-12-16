@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { Hono } from "hono";
+import {
+  MCP_APPS_CHECK_IDS,
+  MCP_CHECK_IDS,
+  MCP_TASKS_CHECK_IDS,
+  MCP_TASKS_TOOL_CHECK_IDS,
+} from "@mcpjam/sdk";
 
 const {
   runAppsConformanceMock,
@@ -212,6 +218,44 @@ describe("POST /api/mcp/conformance/protocol advice picks", () => {
   });
 });
 
+describe("POST /api/mcp/conformance check picks", () => {
+  const SUITES = [
+    ["protocol", MCP_CHECK_IDS, runProtocolConformanceMock],
+    ["apps", MCP_APPS_CHECK_IDS, runAppsConformanceMock],
+    ["tasks", MCP_TASKS_CHECK_IDS, runTasksConformanceMock],
+  ] as const;
+
+  function post(suite: string, body: Record<string, unknown>) {
+    return createTestApp().request(`/api/mcp/conformance/${suite}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ serverId: "test-server", ...body }),
+    });
+  }
+
+  beforeEach(() => {
+    for (const run of [runAppsConformanceMock, runTasksConformanceMock]) {
+      run.mockReset();
+      run.mockResolvedValue({ result: { checks: [] } });
+    }
+  });
+
+  it.each(SUITES)("%s runs any check the suite has", async (suite, ids, run) => {
+    const res = await post(suite, { checkIds: ids });
+    expect(res.status).toBe(200);
+    expect(run.mock.calls[0]?.[0].checkIds).toEqual(ids);
+  });
+
+  it.each(SUITES)(
+    "%s refuses a check id the suite does not have",
+    async (suite, _ids, run) => {
+      const res = await post(suite, { checkIds: ["no-such-check"] });
+      expect(res.status).toBe(400);
+      expect(run).not.toHaveBeenCalled();
+    },
+  );
+});
+
 describe("POST /api/mcp/conformance tasks and oauth advice picks", () => {
   function post(path: string, body: Record<string, unknown>) {
     return createTestApp().request(`/api/mcp/conformance/${path}`, {
@@ -316,6 +360,17 @@ describe("POST /api/mcp/conformance/tasks task tool", () => {
       expect.objectContaining({ checkOverrides }),
     );
   });
+
+  it("forwards a tool for every Tasks check that calls one", async () => {
+    const checkOverrides = Object.fromEntries(
+      MCP_TASKS_TOOL_CHECK_IDS.map((id) => [id, { toolName: "job" }]),
+    );
+    expect((await postTasks({ checkOverrides })).status).toBe(200);
+    expect(runTasksConformanceMock).toHaveBeenCalledWith(
+      expect.objectContaining({ checkOverrides }),
+    );
+  });
+
   it.each([
     { unknown: { toolName: "job" } },
     { "tasks-invalid-task-id-rejected": { toolName: "job" } },

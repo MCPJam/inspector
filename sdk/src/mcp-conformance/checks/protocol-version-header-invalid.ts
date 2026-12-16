@@ -147,6 +147,11 @@ export async function runInvalidVersionHeaderCheck(
       // The status is the whole verdict, so a stream the server holds open
       // is read only as far as its first message.
       observeSse: () => true,
+      // The answer refuses the header, not the message: the rule asks only
+      // for HTTP 400, and this check grades it. Kept out of the wire record
+      // so `wire-schema-valid` does not grade that refusal's body too (the
+      // official TypeScript SDK sends it with `id: null`).
+      record: false,
     });
     return gradeInvalidVersionHeaderAnswer(response, startedAt);
   } catch (error) {

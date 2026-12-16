@@ -1,7 +1,7 @@
 /**
  * `tasks-partial-update-keeps-unanswered` (S269), run end to end against the
  * extension fixture over a real socket. One test per rubric row, plus the
- * setup gaps and the `conformance-new-checks` gate.
+ * setup gaps.
  */
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -89,7 +89,6 @@ async function grade(
     pollTimeoutMs: 3_000,
     checkIds: [ID],
     inputResponses: NAME,
-    __newChecks: true,
     ...overrides,
   } as never).run();
   const found = result.checks.find((entry) => entry.id === ID);
@@ -415,7 +414,6 @@ describe("tasks-partial-update-keeps-unanswered", () => {
         timeout: 5_000,
         toolName: TASK_TOOL_NAME,
         checkIds: [ID, "tasks-ttl-shape"],
-        __newChecks: true,
       } as never).run();
       // The older checks keep the suite's login verdict.
       expect(
@@ -451,26 +449,7 @@ describe("tasks-partial-update-keeps-unanswered", () => {
       timeout: 5_000,
       toolName: TASK_TOOL_NAME,
       checkIds: [ID],
-      __newChecks: true,
     } as never).run();
     expect(result.checks.map((entry) => entry.status)).toEqual(["failed"]);
-  });
-});
-
-describe("tasks-partial-update-keeps-unanswered behind conformance-new-checks", () => {
-  it("is left out of a default run and refused by id without the flag", async () => {
-    const fixture = await serve(asksTwo());
-    const config = {
-      url: fixture.url,
-      mcpProtocolVersion: EXTENSION_PROTOCOL_VERSION,
-      timeout: 10_000,
-      toolName: TASK_TOOL_NAME,
-      pollTimeoutMs: 2_000,
-    };
-    const byDefault = await new MCPTasksConformanceTest(config as never).run();
-    expect(byDefault.checks.map((entry) => entry.id)).not.toContain(ID);
-    expect(
-      () => new MCPTasksConformanceTest({ ...config, checkIds: [ID] } as never)
-    ).toThrow(`Unknown MCP Tasks conformance check id: ${ID}`);
   });
 });

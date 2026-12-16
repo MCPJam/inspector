@@ -84,7 +84,7 @@ describe("Tasks execution plans", () => {
       inputResponses: { answer: true },
       checkIds: [...MCP_TASKS_TOOL_CHECK_IDS],
     });
-    expect(groups).toHaveLength(5);
+    expect(groups).toHaveLength(7);
     expect(
       groups.find((g) =>
         g.checkIds.includes("tasks-undeclared-capability-rejected")
@@ -93,6 +93,11 @@ describe("Tasks execution plans", () => {
       "tasks-undeclared-capability-rejected",
       "tasks-undeclared-capability-names-requirements",
     ]);
+    expect(
+      groups.find((g) =>
+        g.checkIds.includes("tasks-listen-no-progress-or-log")
+      )?.checkIds
+    ).toEqual(["tasks-listen-no-progress-or-log"]);
     expect(
       groups.filter((g) => g.inputResponses).map((g) => g.checkIds)
     ).toEqual([
@@ -103,8 +108,15 @@ describe("Tasks execution plans", () => {
         "tasks-mcp-name-routing",
         "tasks-status-payload-shape",
         "tasks-ttl-integer-shape",
+        "tasks-created-task-readable",
+        "tasks-get-status-valid",
+        "tasks-input-request-key-not-reused",
+        "tasks-input-request-key-one-request",
+        "tasks-input-request-keys-unique",
+        "tasks-input-requests-complete",
       ],
       ["tasks-update-ack-shape"],
+      ["tasks-partial-update-keeps-unanswered"],
     ]);
   });
   it("keeps shared, custom, and unanswered polling setups separate for the same tool", () => {
@@ -263,7 +275,6 @@ describe("group report aggregation", () => {
     const id = "tasks-partial-update-keeps-unanswered";
     const inputResponses = { name: { action: "accept" } };
     const groups = planTasksConformance({
-      newChecks: true,
       toolName: "job",
       inputResponses,
       checkIds: ["tasks-update-ack-shape", id, "tasks-inline-result"],
@@ -274,16 +285,12 @@ describe("group report aggregation", () => {
     expect(
       validateTaskOverrides({ [id]: { toolName: "job", inputResponses } })
     ).toEqual({ [id]: { toolName: "job", inputResponses } });
-    expect(() => planTasksConformance({ checkIds: [id] })).toThrow(
-      `Unknown MCP Tasks check: ${id}`
-    );
   });
   it("puts the partial-update check on the shared task when it has no answers", () => {
     // With no answers it can only skip, so a task of its own would call the
     // tool again for nothing.
     const id = "tasks-partial-update-keeps-unanswered";
     const groups = planTasksConformance({
-      newChecks: true,
       toolName: "job",
       checkIds: ["tasks-ttl-shape", "tasks-update-ack-shape", id],
     });
@@ -294,7 +301,6 @@ describe("group report aggregation", () => {
   it("gives the listen check its own task", () => {
     const id = "tasks-listen-no-progress-or-log";
     const groups = planTasksConformance({
-      newChecks: true,
       toolName: "job",
       checkIds: ["tasks-ttl-shape", id, "tasks-inline-result"],
     });
@@ -302,8 +308,5 @@ describe("group report aggregation", () => {
       ["tasks-ttl-shape", "tasks-inline-result"],
       [id],
     ]);
-    expect(() => planTasksConformance({ checkIds: [id] })).toThrow(
-      `Unknown MCP Tasks check: ${id}`
-    );
   });
 });

@@ -72,6 +72,7 @@ export interface CaseStepsEditorProps {
   onDraftChange: (update: (current: CaseStepsDraft) => CaseStepsDraft) => void;
   card: CaseScorecard;
   suite: {
+    defaultAcceptancePolicy?: "expectedOutcome";
     name: string;
     judgeConfig?: EvalJudgeConfig;
     defaultPredicates: Predicate[];
@@ -89,6 +90,7 @@ export interface CaseStepsEditorProps {
   openKey: string | null;
   onOpenKeyChange: (key: string | null) => void;
   onOpenSuiteSettings: (tab: SuiteSettingsTab) => void;
+  suiteSettingsDisabled?: boolean;
   onDraftValidityChange?: (invalid: boolean) => void;
   /**
    * False for a draft not in the suite yet: it stores no judge opt-out or tool
@@ -119,6 +121,7 @@ export function CaseStepsEditor({
   openKey,
   onOpenKeyChange,
   onOpenSuiteSettings,
+  suiteSettingsDisabled,
   onDraftValidityChange,
   caseOverrides = true,
   proposed,
@@ -392,6 +395,8 @@ export function CaseStepsEditor({
             onEdit={edit}
           />
           <CaseOutcome
+            outcomePolicy={suite.defaultAcceptancePolicy === "expectedOutcome"}
+            suiteChecks={suite.defaultPredicates}
             ordinal={groups.outcomeOrdinal}
             draft={draft}
             card={card}
@@ -399,6 +404,7 @@ export function CaseStepsEditor({
             caseOverrides={caseOverrides}
             onEdit={edit}
             onOpenSuiteSettings={openSettings}
+            suiteSettingsDisabled={suiteSettingsDisabled}
           />
           <CaseAfterRun
             ordinal={groups.afterRunOrdinal}
@@ -415,6 +421,7 @@ export function CaseStepsEditor({
             onOpen={onOpenKeyChange}
             onEdit={edit}
             onOpenSuiteSettings={openSettings}
+            suiteSettingsDisabled={suiteSettingsDisabled}
           />
         </div>
       </CheckDraftBoundary>
