@@ -271,6 +271,7 @@ export type EvalSuiteEnvironmentTarget = {
 };
 
 export type EvalSuite = {
+  defaultAcceptancePolicy?: "expectedOutcome";
   _id: string;
   accounts?: import("@/lib/evals/eval-accounts").SharedEvalAccountSelection[];
   createdBy: string;
@@ -612,6 +613,7 @@ export type EvalIteration = {
   testCaseId?: string;
   projectId?: string;
   testCaseSnapshot?: {
+    acceptancePolicy?: import("@mcpjam/sdk/contract").CaseAcceptancePolicy;
     caseKey?: string;
     judgeConfigOverride?: EvalJudgeConfigOverride;
     title: string;

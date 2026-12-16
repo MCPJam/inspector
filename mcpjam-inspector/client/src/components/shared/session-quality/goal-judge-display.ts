@@ -20,7 +20,7 @@ export type JudgeAnswerState =
       gating: boolean;
     }
   | { kind: "judging" }
-  | { kind: "failed" }
+  | { kind: "failed"; notGraded?: boolean }
   | { kind: "needsOrgModel"; gating: boolean }
   | { kind: "notRun" }
   | { kind: "quickRun" }
@@ -33,6 +33,7 @@ export type JudgeAnswerState =
 export type GoalJudgeDisplayOverlay = {
   /** Withhold a score while a reviewer labels the trial blind. */
   hidden?: boolean;
+  requiredCase?: boolean;
   /** Whether the run's judge decides its verdict. */
   gating: boolean;
   /** For a verdict that saved no threshold of its own. */
@@ -77,7 +78,9 @@ export function goalJudgeDisplay(
     case "error":
       return result.errorCode === "org_keys_required"
         ? { kind: "needsOrgModel", gating: overlay.gating }
-        : { kind: "failed" };
+        : overlay.requiredCase
+          ? { kind: "failed", notGraded: true }
+          : { kind: "failed" };
     default:
       return newerStatus(result);
   }

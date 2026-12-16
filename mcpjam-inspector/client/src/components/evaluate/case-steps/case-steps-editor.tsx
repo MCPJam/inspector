@@ -72,6 +72,7 @@ export interface CaseStepsEditorProps {
   onDraftChange: (update: (current: CaseStepsDraft) => CaseStepsDraft) => void;
   card: CaseScorecard;
   suite: {
+    defaultAcceptancePolicy?: "expectedOutcome";
     name: string;
     judgeConfig?: EvalJudgeConfig;
     defaultPredicates: Predicate[];
@@ -394,6 +395,8 @@ export function CaseStepsEditor({
             onEdit={edit}
           />
           <CaseOutcome
+            outcomePolicy={suite.defaultAcceptancePolicy === "expectedOutcome"}
+            suiteChecks={suite.defaultPredicates}
             ordinal={groups.outcomeOrdinal}
             draft={draft}
             card={card}

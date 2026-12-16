@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
+import { getFunctionName, type FunctionReference } from "convex/server";
 
 // `failOnToolError` per case: a top-level boolean on every shape a case is
 // created through (`POST …/cases`, `POST …/cases/batch`, a `POST /eval-suites`
@@ -123,12 +124,15 @@ beforeEach(() => {
   process.env.CONVEX_URL = "https://convex.example.com";
   process.env.CONVEX_HTTP_URL = "https://convex-http.example.com";
   validateGuestTokenMock.mockResolvedValue({ valid: false });
-  convexQueryMock.mockImplementation(async (name: string) => {
-    if (name === "testSuites:getTestSuite") return SUITE;
-    if (name === "testSuites:getTestCase") return storedCase;
-    if (name === "testSuites:listTestCases") return [storedCase];
-    return null;
-  });
+  convexQueryMock.mockImplementation(
+    async (ref: string | FunctionReference<"query">) => {
+      const name = typeof ref === "string" ? ref : getFunctionName(ref);
+      if (name === "testSuites:getTestSuite") return activeSuite;
+      if (name === "testSuites:getTestCase") return storedCase;
+      if (name === "testSuites:listTestCases") return [storedCase];
+      return null;
+    },
+  );
   convexMutationMock.mockImplementation(async (name: string, args?: any) => {
     if (name === "testSuites:createTestCases") {
       return {
@@ -160,6 +164,47 @@ beforeEach(() => {
     suiteId: SUITE_ID,
     suiteName: "Fresh suite",
     caseUpsert: { committed: [{ name: "Lists tools" }], failed: [] },
+  });
+});
+
+let activeSuite: typeof SUITE & { defaultAcceptancePolicy?: string } = SUITE;
+
+describe("expected outcome policy", () => {
+  beforeEach(() => {
+    activeSuite = { ...SUITE, defaultAcceptancePolicy: "expectedOutcome" };
+    return () => {
+      activeSuite = SUITE;
+    };
+  });
+
+  it("stores an explicit requirement and reads back ownership, not the fallback", async () => {
+    expect((await readBack(undefined)).failOnToolError).toBe(false);
+    const res = await request("POST", SUITE_PATH + "/cases", {
+      ...CASE_BODY,
+      failOnToolError: true,
+    });
+    expect(res.status).toBe(201);
+    expect(createdItem().predicates).toEqual({
+      mode: "extend",
+      list: [{ type: "noToolErrors", role: "required" }],
+    });
+  });
+
+  it("removes only the required whole-case check", async () => {
+    const advisory = { type: "noToolErrors", role: "advisory" };
+    storedCase = {
+      ...CASE_DOC,
+      predicates: {
+        mode: "replace",
+        list: [advisory, { type: "noToolErrors" }],
+      },
+    };
+    const res = await request("PATCH", CASE_PATH, { failOnToolError: false });
+    expect(res.status).toBe(200);
+    expect(patchArgs().predicates).toEqual({
+      mode: "replace",
+      list: [advisory],
+    });
   });
 });
 

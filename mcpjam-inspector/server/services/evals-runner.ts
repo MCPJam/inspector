@@ -462,6 +462,7 @@ export function resolveEnforcementGate(args: {
 }
 
 export type EvalTestCase = {
+  acceptancePolicy?: import("@mcpjam/sdk/contract").CaseAcceptancePolicy;
   title: string;
   query: string;
   runs: number;
@@ -6217,7 +6218,10 @@ const runLocalIteration = async ({
       stepState,
       steps,
     );
-    const failOnToolError = failsOnToolError(advancedConfig);
+    const failOnToolError = failsOnToolError(
+      advancedConfig,
+      test.acceptancePolicy,
+    );
     const traceForGate =
       acc.capturedSpans.length > 0 || acc.conversationMessages.length > 0
         ? {
@@ -6696,7 +6700,10 @@ const runLocalIteration = async ({
       // The same platform rows a finished iteration declares, so this case's
       // evaluation config does not change between iterations of one run.
       platformGates: {
-        failOnToolError: failsOnToolError(advancedConfig),
+        failOnToolError: failsOnToolError(
+          advancedConfig,
+          test.acceptancePolicy,
+        ),
         trace: { messages: failMessages, spans: acc.capturedSpans },
         pinnedToolErrors: acc.pinnedToolErrors,
         iterationError: errorMessage ?? acc.iterationError ?? "iteration failed",
@@ -8281,7 +8288,10 @@ const runHostedIterationWithBrowser = async (
     mergeViewToolEvidence(toolsCalledByPrompt, browser.viewToolCalls ?? []),
     widgetToolCallsByPromptIndex(browser.browserInteractionSteps),
   );
-  const failOnToolError = failsOnToolError(advancedConfig);
+  const failOnToolError = failsOnToolError(
+    advancedConfig,
+    test.acceptancePolicy,
+  );
   // Which transcript the predicate gate reads. EVIDENCE grading gets the
   // trace transcript (raw results and reconstructed wire-only calls are what
   // evidence-aware predicates are for); narration grading keeps the model

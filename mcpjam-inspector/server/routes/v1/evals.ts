@@ -293,6 +293,8 @@ import { GOAL_COMPLETION_DEFAULTS } from "@/shared/judge-defaults";
 import { iterationFinishedAt } from "@/shared/eval-iteration-times";
 import {
   failsOnToolError,
+  ownsToolCheck,
+  withToolCheck,
   withFailOnToolError,
 } from "@/shared/tool-error-policy";
 import {
@@ -2372,7 +2374,11 @@ function toPublicCaseImportClaim(
   };
 }
 
-function toCaseDto(testCase: CaseDoc, vocabulary: EvalVocabulary = 1) {
+function toCaseDto(
+  testCase: CaseDoc,
+  vocabulary: EvalVocabulary,
+  suite: SuiteDoc | null,
+) {
   const importClaim = toPublicCaseImportClaim(testCase.import);
   const accounts = accountSelectionsForRead(testCase.accounts);
   return {
@@ -2475,7 +2481,10 @@ function toCaseDto(testCase: CaseDoc, vocabulary: EvalVocabulary = 1) {
     ...(Array.isArray(testCase.toolApprovals)
       ? { toolApprovals: testCase.toolApprovals }
       : {}),
-    failOnToolError: failsOnToolError(testCase.advancedConfig),
+    failOnToolError:
+      suite?.defaultAcceptancePolicy === "expectedOutcome"
+        ? ownsToolCheck(testCase.predicates)
+        : failsOnToolError(testCase.advancedConfig),
     createdAt: testCase.createdAt ?? null,
     updatedAt: testCase.updatedAt ?? null,
   };
@@ -2484,6 +2493,11 @@ function toCaseDto(testCase: CaseDoc, vocabulary: EvalVocabulary = 1) {
 // ── Suite-detail DTO ─────────────────────────────────────────────────
 
 type SuiteDoc = Record<string, any>;
+const suiteForCase = makeFunctionReference<
+  "query",
+  { suiteId: string },
+  SuiteDoc | null
+>("testSuites:getTestSuite");
 
 /**
  * Judge slots a suite can store that this API does not write. A PATCH carries
@@ -3352,11 +3366,16 @@ function parseCreateCasesBatchBody(
  * policy role), then the field spellings are renamed on top — one pipeline,
  * in that order. `vocabularyOf` has already appended `Vary`.
  */
-function caseResource(c: Context, doc: CaseDoc, status = 200) {
+function caseResource(
+  c: Context,
+  doc: CaseDoc,
+  suite: SuiteDoc | null,
+  status = 200,
+) {
   const vocabulary = vocabularyOf(c);
   return v1Resource(
     c,
-    projectCaseDto(toCaseDto(doc, vocabulary), vocabulary),
+    projectCaseDto(toCaseDto(doc, vocabulary, suite), vocabulary),
     status,
   );
 }
@@ -3901,6 +3920,8 @@ function buildCaseMutationArgs(
     existingProbeConfig?: any;
     /** The persisted case's advancedConfig, so a PATCH keeps its other settings. */
     existingAdvancedConfig?: Record<string, unknown>;
+    suite: SuiteDoc | null;
+    existingChecks?: z.infer<typeof casePredicatesSchema>;
     /**
      * What the request negotiated. Defaults to 1 — today's contract — so a
      * caller that forgets to thread it gets the conservative behaviour rather
@@ -4045,7 +4066,17 @@ function buildCaseMutationArgs(
   // `undefined` is the only "leave it alone", exactly as the mutation reads it.
   if (body.import !== undefined) args.import = body.import;
   if (opts.forCreate && body.source !== undefined) args.source = body.source;
-  if (body.failOnToolError !== undefined) {
+  if (
+    body.failOnToolError !== undefined &&
+    opts.suite?.defaultAcceptancePolicy === "expectedOutcome"
+  ) {
+    const checks =
+      body.checks === undefined
+        ? opts.existingChecks
+        : casePredicatesSchema.nullable().parse(args.predicates ?? null);
+    const updated = withToolCheck(checks, body.failOnToolError);
+    if (updated !== checks) args.predicates = updated;
+  } else if (body.failOnToolError !== undefined) {
     // An update that leaves nothing sends `{}`: an absent advancedConfig
     // reads as "leave it", which would keep a stored `false`.
     args.advancedConfig =
@@ -5519,7 +5550,12 @@ evals.post("/projects/:projectId/eval-suites", async (c) => {
   // source goes back on its test here. `POST /eval-runs` takes none.
   const authoredTests = normalizedTests.map((test, index) => {
     const source = body.tests[index]?.source;
-    return source === undefined ? test : { ...test, source };
+    const failOnToolError = body.tests[index]?.failOnToolError;
+    return {
+      ...test,
+      ...(source !== undefined && { source }),
+      ...(failOnToolError !== undefined && { failOnToolError }),
+    };
   });
 
   // Reject unrunnable models up front, with a pointer to valid ids — same
@@ -9560,7 +9596,10 @@ evals.get("/projects/:projectId/eval-suites/:suiteId/cases", async (c) => {
     // Arrow, not a bare `.map(toCaseDto)`: `Array.prototype.map` passes the
     // INDEX as the second argument, which would have become the vocabulary.
     (cases ?? []).map((testCase) =>
-      projectCaseDto(toCaseDto(testCase, listVocabulary), listVocabulary),
+      projectCaseDto(
+        toCaseDto(testCase, listVocabulary, suite),
+        listVocabulary,
+      ),
     ),
   );
 });
@@ -9606,7 +9645,11 @@ evals.get(
       caseId,
       "preflight",
     );
-    return caseResource(c, testCase);
+    return caseResource(
+      c,
+      testCase,
+      await convex.query(suiteForCase, { suiteId }),
+    );
   },
 );
 
@@ -9644,6 +9687,7 @@ evals.post("/projects/:projectId/eval-suites/:suiteId/cases", async (c) => {
       ? await defaultCaseModels(readClient, suiteId)
       : [];
   const args = buildCaseMutationArgs(body, {
+    suite,
     forCreate: true,
     defaultModels,
     vocabulary: vocabularyOf(c),
@@ -9683,7 +9727,7 @@ evals.post("/projects/:projectId/eval-suites/:suiteId/cases", async (c) => {
     String(committed.testCaseId),
     "authorized",
   );
-  return caseResource(c, created, 201);
+  return caseResource(c, created, suite, 201);
 });
 
 // POST /v1/projects/:projectId/eval-suites/:suiteId/cases/batch
@@ -9765,6 +9809,7 @@ evals.post(
     const items = withMintedCaseIds<EvalCaseBatchItem>(
       body.cases.map((testCase, index) => {
         const args = buildCaseMutationArgs(testCase, {
+          suite,
           forCreate: true,
           defaultModels,
           vocabulary: batchVocabulary,
@@ -9877,6 +9922,8 @@ evals.patch(
       );
     }
     const args = buildCaseMutationArgs(body, {
+      suite,
+      existingChecks: existing.predicates,
       forCreate: false,
       existingCaseType:
         typeof existing.caseType === "string" ? existing.caseType : undefined,
@@ -9916,7 +9963,7 @@ evals.patch(
         "authorized",
       );
     }
-    return caseResource(c, updated);
+    return caseResource(c, updated, suite);
   },
 );
 
@@ -10565,6 +10612,7 @@ async function completeGeneratedAuthoringJob(
       ...saved.committed.map((entry) => entry.testCaseId),
     ]),
   ];
+  const createdSuite = await convex.query(suiteForCase, { suiteId });
   const reads = await Promise.allSettled(
     ids.map((testCaseId) =>
       convex.query("testSuites:getTestCase" as any, { testCaseId }),
@@ -10586,7 +10634,7 @@ async function completeGeneratedAuthoringJob(
     status: job.status,
     generationModel: "anthropic/claude-haiku-4.5",
     created: docs.map((doc) =>
-      projectCaseDto(toCaseDto(doc, vocabulary), vocabulary),
+      projectCaseDto(toCaseDto(doc, vocabulary, createdSuite), vocabulary),
     ),
     counts: {
       normal: docs.filter((doc) => !doc.isNegativeTest).length,
