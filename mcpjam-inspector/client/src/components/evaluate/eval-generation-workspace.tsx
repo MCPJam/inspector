@@ -19,7 +19,7 @@ import {
 } from "./eval-generated-drafts";
 import { navigateApp, routePaths } from "@/lib/app-navigation";
 import {
-  isUnreachableGenerationServerError,
+  isGenerationServerDiscoveryError,
   isUnretryableGenerationScope,
 } from "@/shared/eval-generation-errors";
 import { useIsMemberActor } from "@/hooks/use-is-member-actor";
@@ -160,7 +160,7 @@ function MemberEvalGenerationWorkspace({
     ? describeEvalDraftError(error, { retrying: running })
     : undefined;
   const scopeIsUnfixableByRetry = isUnretryableGenerationScope(error);
-  const serverUnreachable = isUnreachableGenerationServerError(error);
+  const serverDiscoveryFailed = isGenerationServerDiscoveryError(error);
   /**
    * An empty list reads as "nothing was generated", but the usual way to
    * reach it is the opposite: every draft was saved or discarded, and the
@@ -230,10 +230,11 @@ function MemberEvalGenerationWorkspace({
                 {errorText}
               </p>
             )}
-            {/* Unreachable servers need reconnection or a different server.
-                Retrying a scope the servers cannot satisfy fails identically
-                every time. Offer the action that would fix it instead. */}
-            {serverUnreachable ? (
+            {/* Server discovery failures need reconnection, server fixes, or a
+                different server. Retrying a scope the servers cannot satisfy
+                fails identically every time. Offer the action that would fix
+                it instead. */}
+            {serverDiscoveryFailed ? (
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   variant="outline"

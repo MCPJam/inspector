@@ -39,15 +39,28 @@ export function isUnretryableGenerationScope(
 }
 
 const UNREACHABLE_SERVER_PREFIX = "Couldn't reach ";
+const LIST_TOOLS_REFUSAL_PREFIX = "Couldn't list tools from ";
 const UNREACHABLE_SERVER_SUFFIX_SINGULAR =
   ". Reconnect it in Servers or pick another server in Suite settings.";
 const UNREACHABLE_SERVER_SUFFIX_PLURAL =
   ". Reconnect them in Servers or pick another server in Suite settings.";
+const COMBINED_DISCOVERY_SUFFIX =
+  "Reconnect or pick another server in Suite settings.";
 
 function formatServerList(serverNames: readonly string[]): string {
   if (serverNames.length === 1) return serverNames[0];
   if (serverNames.length === 2) return `${serverNames[0]} and ${serverNames[1]}`;
   return `${serverNames.slice(0, -1).join(", ")}, and ${serverNames[serverNames.length - 1]}`;
+}
+
+function ensureSentence(text: string): string {
+  const trimmed = text.trim();
+  return /[.!?…]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+}
+
+export interface GenerationToolListingRefusal {
+  serverName: string;
+  reason: string;
 }
 
 /**
@@ -69,13 +82,52 @@ export function formatUnreachableGenerationServersMessage(
   return `${UNREACHABLE_SERVER_PREFIX}${formatServerList(names)}${suffix}`;
 }
 
-export function isUnreachableGenerationServerError(
+export function formatGenerationServerDiscoveryError(options: {
+  unreachableServers: readonly string[];
+  refusedServers: readonly GenerationToolListingRefusal[];
+}): string {
+  const unreachableNames = [
+    ...new Set(options.unreachableServers.map((n) => n.trim()).filter(Boolean)),
+  ];
+  const refusals = options.refusedServers
+    .map((entry) => ({
+      serverName: entry.serverName.trim(),
+      reason: entry.reason.trim(),
+    }))
+    .filter((entry) => entry.serverName && entry.reason);
+
+  if (refusals.length === 0) {
+    return formatUnreachableGenerationServersMessage(unreachableNames);
+  }
+  if (unreachableNames.length === 0 && refusals.length === 1) {
+    return `${LIST_TOOLS_REFUSAL_PREFIX}${refusals[0].serverName}: ${refusals[0].reason}`;
+  }
+  const parts: string[] = [];
+  if (unreachableNames.length > 0) {
+    parts.push(
+      `${UNREACHABLE_SERVER_PREFIX}${formatServerList(unreachableNames)}.`,
+    );
+  }
+  for (const refusal of refusals) {
+    parts.push(
+      `${LIST_TOOLS_REFUSAL_PREFIX}${refusal.serverName}: ${ensureSentence(refusal.reason)}`,
+    );
+  }
+  if (unreachableNames.length > 0) {
+    parts.push(COMBINED_DISCOVERY_SUFFIX);
+  }
+  return parts.join(" ");
+}
+
+export function isGenerationServerDiscoveryError(
   message: string | undefined,
 ): boolean {
   if (!message) return false;
+  if (message.startsWith(LIST_TOOLS_REFUSAL_PREFIX)) return true;
+  if (!message.startsWith(UNREACHABLE_SERVER_PREFIX)) return false;
   return (
-    message.startsWith(UNREACHABLE_SERVER_PREFIX) &&
-    (message.endsWith(UNREACHABLE_SERVER_SUFFIX_SINGULAR) ||
-      message.endsWith(UNREACHABLE_SERVER_SUFFIX_PLURAL))
+    message.endsWith(UNREACHABLE_SERVER_SUFFIX_SINGULAR) ||
+    message.endsWith(UNREACHABLE_SERVER_SUFFIX_PLURAL) ||
+    message.endsWith(COMBINED_DISCOVERY_SUFFIX)
   );
 }

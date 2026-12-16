@@ -32,7 +32,7 @@ import {
 } from "../../services/environments/resolve.js";
 
 import {
-  formatUnreachableGenerationServersMessage,
+  formatGenerationServerDiscoveryError,
   NO_READ_ONLY_TOOLS_MESSAGE,
 } from "../../../shared/eval-generation-errors.js";
 import { readOnlyGenerationSnapshot } from "../../services/eval-generation-coverage.js";
@@ -227,40 +227,47 @@ export async function handleEvalAuthoring(c: Context, local: boolean) {
               return name ? [[id, name] as const] : [];
             }),
           );
-          const refused = failedServers
-            .map((server) => ({
-              serverId: server.serverId,
-              captureError: server.captureError,
-              refusal: server.captureError
-                ? serverRefusalText(new Error(server.captureError))
-                : undefined,
-            }))
-            .find((entry) => Boolean(entry.refusal));
-          if (refused?.refusal) {
+          const unreachableServers: Array<{
+            serverId: string;
+            serverName: string;
+          }> = [];
+          const refusedServers: Array<{
+            serverId: string;
+            serverName: string;
+            reason: string;
+            cause: string;
+          }> = [];
+          for (const server of failedServers) {
             const serverName =
-              serverNamesById.get(refused.serverId) ?? refused.serverId;
-            throw new WebRouteError(
-              502,
-              ErrorCode.SERVER_UNREACHABLE,
-              `Couldn't list tools from ${serverName}: ${refused.refusal}`,
-              {
-                serverId: refused.serverId,
+              serverNamesById.get(server.serverId) ?? server.serverId;
+            const refusal = server.captureError
+              ? serverRefusalText(new Error(server.captureError))
+              : undefined;
+            if (refusal && server.captureError) {
+              refusedServers.push({
+                serverId: server.serverId,
                 serverName,
-                cause: refused.captureError,
-              },
-            );
+                reason: refusal,
+                cause: server.captureError,
+              });
+            } else {
+              unreachableServers.push({
+                serverId: server.serverId,
+                serverName,
+              });
+            }
           }
-          const unreachableServers = failedServers.map((server) => ({
-            serverId: server.serverId,
-            serverName: serverNamesById.get(server.serverId) ?? server.serverId,
-          }));
           throw new WebRouteError(
             502,
             ErrorCode.SERVER_UNREACHABLE,
-            formatUnreachableGenerationServersMessage(
-              unreachableServers.map((server) => server.serverName),
-            ),
-            { unreachableServers },
+            formatGenerationServerDiscoveryError({
+              unreachableServers: unreachableServers.map((s) => s.serverName),
+              refusedServers,
+            }),
+            {
+              ...(unreachableServers.length > 0 ? { unreachableServers } : {}),
+              ...(refusedServers.length > 0 ? { refusedServers } : {}),
+            },
           );
         }
       }

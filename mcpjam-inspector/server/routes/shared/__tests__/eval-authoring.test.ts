@@ -302,6 +302,47 @@ it("surfaces a connected server's tool-listing refusal instead of calling it unr
   expect(mocks.fetch).not.toHaveBeenCalled();
 });
 
+it("names both servers and what happened with each when one is down and another refuses listTools", async () => {
+  mocks.fetchSuiteRunServerSelection.mockResolvedValue({
+    serverIds: ["srv_down", "srv_mock"],
+    serverNames: ["booking-demo", "booking-mock"],
+  });
+  mocks.captureToolSnapshot.mockResolvedValue({
+    toolSnapshot: {
+      servers: [
+        {
+          serverId: "srv_down",
+          tools: [],
+          captureError: "getaddrinfo ENOTFOUND booking-demo.example",
+        },
+        {
+          serverId: "srv_mock",
+          tools: [],
+          captureError: 'MCP error -32602: The mock edits "book_room", which the server does not expose.',
+        },
+      ],
+    },
+  });
+  const response = await post(
+    JSON.stringify({
+      operation: "start",
+      input: {
+        projectId: "p",
+        suiteId: "s",
+        requestKey: "key",
+        source: "generation",
+        instructions: "Generate cases",
+      },
+    }),
+  );
+  expect(response.status).toBe(502);
+  const body = await response.json();
+  expect(body.message).toBe(
+    'Couldn\'t reach booking-demo. Couldn\'t list tools from booking-mock: The mock edits "book_room", which the server does not expose. Reconnect or pick another server in Suite settings.',
+  );
+  expect(mocks.fetch).not.toHaveBeenCalled();
+});
+
 it("still allows markdown imports when a server failed tool discovery", async () => {
   mocks.fetchSuiteRunServerSelection.mockResolvedValue({
     serverIds: ["srv_booking"],

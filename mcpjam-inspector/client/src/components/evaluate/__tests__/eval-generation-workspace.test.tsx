@@ -10,6 +10,7 @@ import {
 } from "@/lib/mcpjam-agent/eval-workspace";
 import { EvalGenerationWorkspace } from "../eval-generation-workspace";
 import {
+  formatGenerationServerDiscoveryError,
   formatUnreachableGenerationServersMessage,
   NO_READ_ONLY_CASES_MESSAGE,
   NO_READ_ONLY_TOOLS_MESSAGE,
@@ -366,6 +367,55 @@ it("offers reconnect and suite settings actions when a server is unreachable", (
   expect(onChangeServers).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("button", { name: "Retry generation" })).toBeEnabled();
 });
+
+it.each([
+  [
+    "tool-listing refusal",
+    formatGenerationServerDiscoveryError({
+      unreachableServers: [],
+      refusedServers: [
+        {
+          serverName: "booking-mock",
+          reason:
+            'The mock edits "book_room", which the server does not expose.',
+        },
+      ],
+    }),
+  ],
+  [
+    "combined unreachable server and tool-listing refusal",
+    formatGenerationServerDiscoveryError({
+      unreachableServers: ["booking-demo"],
+      refusedServers: [
+        {
+          serverName: "booking-mock",
+          reason:
+            'The mock edits "book_room", which the server does not expose.',
+        },
+      ],
+    }),
+  ],
+])(
+  "offers Open servers and Suite settings on %s",
+  (_label, message) => {
+    const onChangeServers = vi.fn();
+    seed("error", [], message);
+    renderWithProviders(
+      <EvalGenerationWorkspace
+        {...target}
+        autoStart={false}
+        onChangeServers={onChangeServers}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
+    expect(screen.getByRole("button", { name: "Open servers" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Suite settings" }));
+    expect(onChangeServers).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByRole("button", { name: "Retry generation" }),
+    ).toBeEnabled();
+  },
+);
 
 it("clears the previous job and hides stale job retry when a fresh attempt finds a server unreachable", async () => {
   const unregister = registerEvalSuite(target, {
