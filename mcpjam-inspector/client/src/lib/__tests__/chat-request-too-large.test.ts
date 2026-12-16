@@ -1,0 +1,135 @@
+import { describe, expect, it } from "vitest";
+import type { UIMessage } from "ai";
+import {
+  DEFAULT_CHAT_REQUEST_LIMIT_BYTES,
+  describeRequestBodyTooLarge,
+  extractLimitBytesFromDetails,
+  extractRejectedChatTurn,
+  isRequestBodyTooLargeError,
+  REQUEST_BODY_TOO_LARGE_CODE,
+} from "../chat-request-too-large";
+
+function userMessage(id: string, text: string): UIMessage {
+  return {
+    id,
+    role: "user",
+    parts: [{ type: "text", text }],
+  };
+}
+
+function assistantToolMessage(id: string, output: string): UIMessage {
+  return {
+    id,
+    role: "assistant",
+    parts: [
+      {
+        type: "dynamic-tool",
+        toolName: "search_flights",
+        toolCallId: `call-${id}`,
+        state: "output-available",
+        input: { origin: "SFO" },
+        output,
+      },
+    ],
+  };
+}
+
+describe("chat-request-too-large", () => {
+  it("recognizes typed request_body_too_large and legacy body-limit messages", () => {
+    expect(
+      isRequestBodyTooLargeError({ code: REQUEST_BODY_TOO_LARGE_CODE }),
+    ).toBe(true);
+    expect(
+      isRequestBodyTooLargeError({
+        code: "VALIDATION_ERROR",
+        message: "Request body exceeds 1MB limit",
+      }),
+    ).toBe(true);
+    expect(
+      isRequestBodyTooLargeError({
+        message: "Chat request body exceeds 5MB limit",
+      }),
+    ).toBe(true);
+    expect(
+      isRequestBodyTooLargeError({
+        code: "VALIDATION_ERROR",
+        message: "Invalid server id",
+      }),
+    ).toBe(false);
+  });
+
+  it("extracts limitBytes from JSON details and falls back to 5MB", () => {
+    expect(
+      extractLimitBytesFromDetails(JSON.stringify({ limitBytes: 4 * 1024 * 1024 })),
+    ).toBe(4 * 1024 * 1024);
+    expect(extractLimitBytesFromDetails("not json")).toBe(
+      DEFAULT_CHAT_REQUEST_LIMIT_BYTES,
+    );
+    expect(extractLimitBytesFromDetails(undefined)).toBe(
+      DEFAULT_CHAT_REQUEST_LIMIT_BYTES,
+    );
+  });
+
+  it("allows editing the last message when prior history fits under the cap", () => {
+    const history: UIMessage[] = [
+      userMessage("u1", "Hello"),
+      assistantToolMessage("a1", "short output"),
+    ];
+    const oversizedPrompt = userMessage("u2", "x".repeat(200_000));
+
+    const turn = extractRejectedChatTurn(
+      [...history, oversizedPrompt],
+      512 * 1024,
+    );
+    expect(turn).toEqual({
+      canEditLastMessage: true,
+      historyExceedsLimit: false,
+      priorMessages: history,
+      draftText: "x".repeat(200_000),
+    });
+  });
+
+  it("flags history as exceeding the cap when prior tool results already fill it", () => {
+    const history: UIMessage[] = [
+      userMessage("u1", "Search flights"),
+      assistantToolMessage("a1", "x".repeat(500_000)),
+    ];
+    const tinyFollowUp = userMessage("u2", "***");
+
+    const turn = extractRejectedChatTurn(
+      [...history, tinyFollowUp],
+      512 * 1024,
+    );
+    expect(turn).toEqual({
+      canEditLastMessage: false,
+      historyExceedsLimit: true,
+      priorMessages: history,
+      draftText: "***",
+    });
+  });
+
+  it("flags history as exceeding the cap when tools already ran on the last user turn", () => {
+    const messages: UIMessage[] = [
+      userMessage("u1", "Run tool"),
+      assistantToolMessage("a1", "done"),
+    ];
+
+    const turn = extractRejectedChatTurn(messages, DEFAULT_CHAT_REQUEST_LIMIT_BYTES);
+    expect(turn?.canEditLastMessage).toBe(false);
+    expect(turn?.historyExceedsLimit).toBe(true);
+  });
+
+  it("returns distinct DESIGN.md-compliant copy for prompt vs history causes", () => {
+    const promptCaused = describeRequestBodyTooLarge({
+      historyExceedsLimit: false,
+    });
+    expect(promptCaused.title).toBe("Couldn't send this message");
+    expect(promptCaused.oneLine).toContain("Shorten it");
+
+    const historyCaused = describeRequestBodyTooLarge({
+      historyExceedsLimit: true,
+    });
+    expect(historyCaused.title).toBe("Couldn't send this message");
+    expect(historyCaused.oneLine).toContain("Edit an earlier message");
+  });
+});

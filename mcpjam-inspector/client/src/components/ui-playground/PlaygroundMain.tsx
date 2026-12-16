@@ -193,6 +193,11 @@ import { usePlaygroundWebClientGate } from "./use-playground-web-client-gate";
 import { ModelDefinition } from "@/shared/types";
 import { cn } from "@/lib/utils";
 import { getProviderLogo } from "@/lib/provider-registry";
+import {
+  extractLimitBytesFromDetails,
+  extractRejectedChatTurn,
+  isRequestBodyTooLargeError,
+} from "@/lib/chat-request-too-large";
 import { Thread } from "@/components/chat-v2/thread";
 import { ChatInput } from "@/components/chat-v2/chat-input";
 import { collectInputHistory } from "@/components/chat-v2/chat-input/input-history";
@@ -1574,6 +1579,7 @@ export function PlaygroundMain({
     mcpToolsTokenCount,
     mcpToolsTokenCountLoading,
     mcpToolsTokenCountErrors,
+    clearError,
     resetChat,
     startChatWithMessages,
     detachToLocalFork,
@@ -6505,6 +6511,25 @@ export function PlaygroundMain({
       studyTransientFailure)
       ? handleRetryLastMessage
       : undefined;
+  const requestTooLargeTurn = useMemo(
+    () =>
+      !isCompareMode && isRequestBodyTooLargeError(errorMessage)
+        ? extractRejectedChatTurn(
+            messages,
+            extractLimitBytesFromDetails(errorMessage?.details),
+          )
+        : null,
+    [errorMessage, isCompareMode, messages],
+  );
+  const handleEditOversizedMessage = useCallback(() => {
+    if (!requestTooLargeTurn?.canEditLastMessage) return;
+    setMessages(requestTooLargeTurn.priorMessages);
+    clearError();
+    if (requestTooLargeTurn.draftText) composer.setInput(requestTooLargeTurn.draftText);
+  }, [clearError, composer, requestTooLargeTurn, setMessages]);
+  const requestTooLargeEditHandler = requestTooLargeTurn?.canEditLastMessage
+    ? handleEditOversizedMessage
+    : undefined;
 
   // Starter chips render in both empty states (compare grid and single-model
   // hero), so route by mode like `submitAgentToolPrompt`: compare mode feeds
@@ -7571,6 +7596,10 @@ export function PlaygroundMain({
                       isRetryable={errorMessage.isRetryable}
                       isMCPJamPlatformError={errorMessage.isMCPJamPlatformError}
                       onRetry={errorRetryHandler}
+                      onEditLastMessage={requestTooLargeEditHandler}
+                      requestTooLargeHistoryExceeded={
+                        requestTooLargeTurn?.historyExceedsLimit
+                      }
                       onSignInAndSend={webClientSignInAndSend}
                       onResetChat={handleResetAllChats}
                     />
@@ -7930,6 +7959,10 @@ export function PlaygroundMain({
                           isRetryable={errorMessage.isRetryable}
                           isMCPJamPlatformError={
                             errorMessage.isMCPJamPlatformError
+                          }
+                          onEditLastMessage={requestTooLargeEditHandler}
+                          requestTooLargeHistoryExceeded={
+                            requestTooLargeTurn?.historyExceedsLimit
                           }
                           onResetChat={handleResetAllChats}
                         />

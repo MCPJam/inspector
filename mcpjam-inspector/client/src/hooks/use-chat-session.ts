@@ -948,6 +948,7 @@ export interface UseChatSessionReturn {
       },
   ) => Promise<{ previousChatSessionId: string } | null>;
   stop: () => void;
+  clearError: () => void;
   status: "submitted" | "streaming" | "ready" | "error";
   error: Error | undefined;
   /**
@@ -4830,6 +4831,7 @@ export function useChatSession(
     messages,
     sendMessage: baseSendMessage,
     stop,
+    clearError,
     status,
     error,
     setMessages: baseSetMessages,
@@ -7752,6 +7754,7 @@ export function useChatSession(
     addToolApprovalResponse,
 
     // Actions
+    clearError,
     resetChat,
     startChatWithMessages,
     detachToLocalFork,
