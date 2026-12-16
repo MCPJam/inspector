@@ -383,6 +383,20 @@ async function executeSuiteFile(
       usedClientProfile: Boolean(plan.host), signal: runController.signal,
     });
     progress({ type: "identity", organizationId: started.organizationId, projectId: started.projectId });
+    if (!resolvedMcpjam && started.connection) {
+      const { auth, baseUrl } = started.connection;
+      addHeaderSecrets(secrets, auth.headers);
+      resolvedMcpjam = {
+        baseUrl,
+        projectId: started.projectId,
+        getAuth: async () => {
+          const token = await auth.getAuth();
+          secrets.add(token);
+          return token;
+        },
+        ...(auth.headers ? { headers: auth.headers } : {}),
+      };
+    }
 
     manager = runtime.createClientManager
       ? runtime.createClientManager()
