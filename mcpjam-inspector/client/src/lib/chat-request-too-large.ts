@@ -102,6 +102,7 @@ export interface RejectedChatTurn {
   historyExceedsLimit: boolean;
   priorMessages: UIMessage[];
   draftText: string;
+  rejectedMessageId: string;
 }
 
 function isPrependedTurnContextMessage(message: UIMessage): boolean {
@@ -134,6 +135,7 @@ export function extractRejectedChatTurn(
 
   const priorMessages = messages.slice(0, turnStart);
   const draftText = extractUserText(messages[index]);
+  const rejectedMessageId = messages[index].id;
 
   if (toolsRanAfter(messages, index)) {
     return {
@@ -141,6 +143,7 @@ export function extractRejectedChatTurn(
       historyExceedsLimit: true,
       priorMessages,
       draftText,
+      rejectedMessageId,
     };
   }
 
@@ -154,30 +157,45 @@ export function extractRejectedChatTurn(
     historyExceedsLimit,
     priorMessages,
     draftText,
+    rejectedMessageId,
   };
+}
+
+export function formatChatSizeLimit(limitBytes?: number): string {
+  const bytes =
+    typeof limitBytes === "number" &&
+    Number.isFinite(limitBytes) &&
+    limitBytes > 0
+      ? limitBytes
+      : DEFAULT_CHAT_REQUEST_LIMIT_BYTES;
+  const mb = bytes / (1024 * 1024);
+  if (mb >= 1) {
+    return `${Number.isInteger(mb) ? mb : mb.toFixed(1)} MB`;
+  }
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
 export function describeRequestBodyTooLarge(options?: {
   historyExceedsLimit?: boolean;
+  limitBytes?: number;
 }): {
   title: string;
   oneLine: string;
   nextSteps: readonly string[];
 } {
   const catalogEntry = ERROR_CATALOG["chat/request_too_large"];
+  const limitLabel = formatChatSizeLimit(options?.limitBytes);
   if (options?.historyExceedsLimit === true) {
     return {
       title: catalogEntry.title,
-      oneLine:
-        "This chat and its tool results exceed the chat size limit. Edit an earlier message or start a new chat to continue.",
+      oneLine: `This chat and its tool results exceed the ${limitLabel} chat size limit. Edit an earlier message or start a new chat to continue.`,
       nextSteps: [],
     };
   }
   if (options?.historyExceedsLimit === false) {
     return {
       title: catalogEntry.title,
-      oneLine:
-        "This message exceeds the chat size limit. Shorten it or remove large attachments, then send again.",
+      oneLine: `This message exceeds the ${limitLabel} chat size limit. Shorten it or remove large attachments, then send again.`,
       nextSteps: [],
     };
   }

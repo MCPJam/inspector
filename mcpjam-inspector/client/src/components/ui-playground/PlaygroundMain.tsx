@@ -7554,6 +7554,11 @@ export function PlaygroundMain({
                         : handleEditUserMessage
                     }
                     editDisabled={sendBlocked || needsConversationTargetAck}
+                    disabledEditMessageId={
+                      requestTooLargeTurn?.historyExceedsLimit
+                        ? requestTooLargeTurn.rejectedMessageId
+                        : undefined
+                    }
                     renderUserMessageActions={
                       !tester && chatSessionId && convexProjectId
                         ? (message) => {

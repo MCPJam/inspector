@@ -12,6 +12,7 @@ import {
 } from "@/lib/context-length-exceeded";
 import {
   describeRequestBodyTooLarge,
+  extractLimitBytesFromDetails,
   isRequestBodyTooLargeError,
 } from "@/lib/chat-request-too-large";
 import {
@@ -324,6 +325,7 @@ export function ErrorBox({
   ) {
     const described = describeRequestBodyTooLarge({
       historyExceedsLimit: requestTooLargeHistoryExceeded,
+      limitBytes: extractLimitBytesFromDetails(errorDetails),
     });
     return (
       <div

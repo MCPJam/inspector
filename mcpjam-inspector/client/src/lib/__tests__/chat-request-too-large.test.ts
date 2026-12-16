@@ -5,6 +5,7 @@ import {
   describeRequestBodyTooLarge,
   extractLimitBytesFromDetails,
   extractRejectedChatTurn,
+  formatChatSizeLimit,
   isRequestBodyTooLargeError,
   REQUEST_BODY_TOO_LARGE_CODE,
 } from "../chat-request-too-large";
@@ -86,6 +87,7 @@ describe("chat-request-too-large", () => {
       historyExceedsLimit: false,
       priorMessages: history,
       draftText: "x".repeat(200_000),
+      rejectedMessageId: "u2",
     });
   });
 
@@ -107,6 +109,7 @@ describe("chat-request-too-large", () => {
       historyExceedsLimit: false,
       priorMessages: history,
       draftText: "Run this",
+      rejectedMessageId: "u2",
     });
   });
 
@@ -123,6 +126,7 @@ describe("chat-request-too-large", () => {
       historyExceedsLimit: false,
       priorMessages: [earlierPrompt],
       draftText: "Latest oversized prompt",
+      rejectedMessageId: "u2",
     });
   });
 
@@ -157,6 +161,7 @@ describe("chat-request-too-large", () => {
       historyExceedsLimit: true,
       priorMessages: history,
       draftText: "***",
+      rejectedMessageId: "u2",
     });
   });
 
@@ -171,21 +176,30 @@ describe("chat-request-too-large", () => {
     expect(turn?.historyExceedsLimit).toBe(true);
   });
 
-  it("returns distinct DESIGN.md-compliant copy for prompt vs history causes", () => {
+  it("formats chat size limits and includes the limit in DESIGN.md-compliant copy", () => {
+    expect(formatChatSizeLimit(5 * 1024 * 1024)).toBe("5 MB");
+    expect(formatChatSizeLimit(1024 * 1024)).toBe("1 MB");
+    expect(formatChatSizeLimit(512 * 1024)).toBe("512 KB");
+    expect(formatChatSizeLimit(undefined)).toBe("5 MB");
+
     const promptCaused = describeRequestBodyTooLarge({
       historyExceedsLimit: false,
+      limitBytes: 5 * 1024 * 1024,
     });
     expect(promptCaused.title).toBe(
       "Couldn't send because the request is too large",
     );
+    expect(promptCaused.oneLine).toContain("5 MB chat size limit");
     expect(promptCaused.oneLine).toContain("Shorten it");
 
     const historyCaused = describeRequestBodyTooLarge({
       historyExceedsLimit: true,
+      limitBytes: 5 * 1024 * 1024,
     });
     expect(historyCaused.title).toBe(
       "Couldn't send because the request is too large",
     );
+    expect(historyCaused.oneLine).toContain("5 MB chat size limit");
     expect(historyCaused.oneLine).toContain("Edit an earlier message");
   });
 });

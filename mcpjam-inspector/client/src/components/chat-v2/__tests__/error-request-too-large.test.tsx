@@ -60,6 +60,7 @@ describe("request_body_too_large error formatting and ErrorBox", () => {
     expect(alert).toHaveTextContent(
       "Couldn't send because the request is too large",
     );
+    expect(alert).toHaveTextContent("5 MB chat size limit");
     expect(alert).toHaveTextContent("Shorten it or remove large attachments");
     expect(alert).not.toHaveTextContent("Request body exceeds");
 
