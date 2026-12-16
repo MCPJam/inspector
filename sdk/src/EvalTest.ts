@@ -1021,7 +1021,9 @@ export class EvalTest {
           options.mcpjam?.failOnToolError
         );
         this.lastEvaluationConfig = evaluationConfig;
-        const mcpjamFallbackAuth = toMcpjamFallbackAuth(runContext.connection);
+        const mcpjamFallbackAuth = runContext
+          ? toMcpjamFallbackAuth(runContext.connection)
+          : undefined;
 
         const runSingleIteration = async (
           iterationIndex: number
