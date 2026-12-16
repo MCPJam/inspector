@@ -431,6 +431,43 @@ describe("native selection identity and stream fields", () => {
       model: native, modelSelection: selection, nativeModelId: undefined,
     });
   });
+  it("matches only the same org gateway row on the org stream", () => {
+    const id = "custom:custom-provider:qa-qwen";
+    const selection = org("custom:custom-provider/qa-qwen", id);
+    const model = { id, provider: "custom" };
+    expect(
+      streamSelectionFields(selection, model, "/stream/org"),
+    ).toMatchObject({
+      model: id,
+      modelSelection: selection,
+    });
+    expect(() => streamSelectionFields(selection, model, "/stream")).toThrow();
+    for (const conflict of [
+      { provider: "openai" },
+      { customProviderName: "other" },
+      { id: "custom:other:qa-qwen" },
+      { nativeModelId: "other" },
+      { orgProvider: { providerKey: "custom:other", id: "conn-1" } },
+      { orgProvider: { providerKey: "custom:custom-provider", id: "other" } },
+    ]) {
+      expect(() =>
+        streamSelectionFields(
+          selection,
+          { ...model, ...conflict },
+          "/stream/org",
+        ),
+      ).toThrow();
+    }
+    for (const canonical of [
+      "custom:other/qa-qwen",
+      "custom:custom-provider/other",
+    ]) {
+      expect(() =>
+        streamSelectionFields(org(canonical, id), model, "/stream/org"),
+      ).toThrow();
+    }
+  });
+
   it("refuses contradictory provider, native id and connection evidence", () => {
     const selection = org("anthropic/claude-sonnet-4.5", "claude-sonnet-4-5");
     for (const model of [

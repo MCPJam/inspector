@@ -74,6 +74,45 @@ function reloaded(entry: CompareCaseModelEntry) {
 }
 
 describe("an organization model picked for a case under the policy", () => {
+  it("reopens a saved gateway row and launches its canonical org selection", () => {
+    const models = buildAvailableModelsFromOrgConfig(
+      {
+        ...strictOrgConfig,
+        providers: [
+          {
+            ...strictOrgConfig.providers[0],
+            providerKey: "custom:acme",
+            id: "orgprov_acme",
+            baseUrl: "https://gateway.example",
+            modelIds: ["team/qwen"],
+            hasSecret: false,
+          },
+        ],
+      },
+      [],
+    );
+    const value = "custom/custom:acme:team/qwen";
+    const saved = caseModelEntry(parseModelValue(value), models, true, {
+      orgCanonicalIds: true,
+    });
+    const reopened = reloaded(saved);
+    expect(caseModelEntryValue(reopened, models)).toBe(value);
+    expect(reopened).toMatchObject({
+      provider: "custom",
+      model: "custom:acme/team/qwen",
+      selection: {
+        source: "org",
+        connectionRef: { kind: "orgProvider", id: "orgprov_acme" },
+        modelId: "custom:acme/team/qwen",
+        nativeModelId: "custom:acme:team/qwen",
+      },
+    });
+    expect(parseModelValue(`${reopened.provider}/${reopened.model}`)).toEqual({
+      provider: "custom",
+      model: "custom:acme/team/qwen",
+    });
+  });
+
   it("is offered as the org row, not MCPJam's", () => {
     const { models, row } = strictOrgModels();
     expect(row.orgProvider).toEqual({

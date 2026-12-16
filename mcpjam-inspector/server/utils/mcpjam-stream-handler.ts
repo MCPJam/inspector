@@ -5629,7 +5629,13 @@ export async function runChatEngineLoop(
     ...(options.reasoningEffort !== undefined ? { reasoningEffort: options.reasoningEffort } : {}),
     ...streamSelectionFields(
       options.modelSelection ?? callerExtraBodyFields?.modelSelection,
-      { id: modelId, provider },
+      {
+        id: modelId,
+        provider,
+        ...(typeof callerExtraBodyFields?.providerKey === "string"
+          ? { orgProvider: { providerKey: callerExtraBodyFields.providerKey } }
+          : {}),
+      },
       endpointPath ?? "/stream",
       options.modelSelectionOrigin,
     ),

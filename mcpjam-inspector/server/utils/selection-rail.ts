@@ -115,6 +115,22 @@ export function routingSelectionForModel(
     selection.source === "legacy" || selection.source === "hosted" ||
     selection.nativeModelId !== id
   ) return undefined;
+  // A gateway picker row uses a colon where its saved selection uses a
+  // slash. Only that separator can differ; the model itself may contain both.
+  if (selection.source === "org" && id.startsWith("custom:")) {
+    const row = /^custom:([^:/]+):(.+)$/.exec(id);
+    if (!row) return undefined;
+    const [, slug, name] = row;
+    const key = `custom:${slug}`;
+    if (
+      (model.provider && model.provider !== "custom") ||
+      (model.customProviderName && model.customProviderName !== slug) ||
+      (model.orgProvider && model.orgProvider.providerKey !== key) ||
+      selection.modelId !== `${key}/${name}`
+    )
+      return undefined;
+    return selection;
+  }
   // A native id cannot override a known canonical identity or provider.
   if (
     canonical !== id || id.startsWith(`${model.provider}/`) || (model.provider &&

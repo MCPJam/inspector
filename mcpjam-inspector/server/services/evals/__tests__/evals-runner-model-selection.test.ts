@@ -10,6 +10,8 @@
  *
  * Mocks mirror `evals-runner.test.ts`.
  */
+import { ConvexHttpClient } from "convex/browser";
+import { startSuiteRunWithRecorder } from "../recorder";
 import { logger } from "../../../utils/logger";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -1115,6 +1117,84 @@ describe("eval runner reads saved model selections", () => {
         id: "orgprov_openrouter_1",
       });
     });
+
+    it.each(["custom:acme", "custom:other"])(
+      "only streams the saved gateway row if the resolved provider agrees (%s)",
+      async (resolvedKey) => {
+        const providerKey = "custom:acme";
+        const selection: ModelSelection = {
+          modelId: "custom:acme/team/qwen",
+          nativeModelId: "custom:acme:team/qwen",
+          source: "org",
+          connectionRef: { kind: "orgProvider", id: "orgprov_acme" },
+          fallback: { provider: "none", model: "none" },
+        };
+        const projectId = `project-${resolvedKey}`;
+        const client = new ConvexHttpClient("https://example.convex.cloud");
+        vi.spyOn(client, "mutation").mockResolvedValue({
+          runId: "run-1",
+          configSnapshot: { defaultPredicates: [] },
+          testCases: [
+            {
+              _id: "case-1",
+              title: "Gateway",
+              query: "Hello",
+              models: [
+                { provider: "custom", model: selection.modelId, selection },
+              ],
+            },
+          ],
+        });
+        vi.spyOn(client, "action").mockResolvedValue({ iterationIds: [] });
+        const { config } = await startSuiteRunWithRecorder({
+          convexClient: client,
+          suiteId: "suite-1",
+          serverIds: ["srv-1"],
+        });
+        expect(config.tests[0]).toMatchObject({
+          model: selection.modelId,
+          provider: "custom",
+          selection,
+        });
+        fetchMock.mockImplementation(async (url: string) =>
+          url.endsWith("/stream/org/resolve")
+            ? Response.json({
+                ok: true,
+                runtimeLocation: "cloud",
+                providerKey: resolvedKey,
+              })
+            : createBackendStreamResponse(),
+        );
+        await run(config.tests[0], {
+          orgModelConfigTarget: { projectId },
+          orgModelConfig: {
+            aiKeyPolicy: { requireOrgKeys: true },
+            providers: [
+              {
+                id: "orgprov_acme",
+                providerKey,
+                modelIds: ["team/qwen"],
+                policyEligibility: { eligible: true },
+              },
+            ],
+          },
+        });
+        const request = {
+          providerKey,
+          model: selection.nativeModelId,
+          modelSelection: selection,
+          projectId,
+        };
+        expect(requestTo("/stream/org/resolve")).toMatchObject(request);
+        if (resolvedKey === providerKey) {
+          expect(requestTo("/stream/org")).toMatchObject(request);
+        } else {
+          expect(requestTo("/stream/org")).toBeNull();
+        }
+        expect(requestTo("/stream")).toBeNull();
+        expect(createLlmModelMock).not.toHaveBeenCalled();
+      },
+    );
 
     it("org on a local-runtime-eligible provider → /stream/org/resolve carries it too", async () => {
       const ORG_OLLAMA: ModelSelection = {
