@@ -152,10 +152,11 @@ describe("SuiteScorerTable rubric checks", () => {
   it("authors questions in one place: the library, not the card", async () => {
     const user = userEvent.setup();
     renderTable({ capabilities: withRubricChecks(true, true) });
+    expect(screen.queryByRole("button", { name: "Add assertion" })).toBeNull();
     const card = within(screen.getByTestId("suite-judge-card-rubricChecks"));
     expect(card.queryByRole("button", { name: "Yes/no" })).toBeNull();
     expect(card.queryByRole("button", { name: "Choice" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "From library" }));
+    await user.click(screen.getByRole("button", { name: "Add evaluator" }));
     await user.click(
       screen.getByRole("button", { name: "Decision questions" }),
     );
@@ -166,7 +167,7 @@ describe("SuiteScorerTable rubric checks", () => {
   it("offers only choice and score where yes/no is not listed", async () => {
     const user = userEvent.setup();
     renderTable({ capabilities: withRubricChecks(true) });
-    await user.click(screen.getByRole("button", { name: "From library" }));
+    await user.click(screen.getByRole("button", { name: "Add evaluator" }));
     await user.click(
       screen.getByRole("button", { name: "Decision questions" }),
     );
