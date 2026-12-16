@@ -199,6 +199,11 @@ import {
   installRegistryDirectoryServerOperation,
   installRegistryServerOperation,
   uninstallRegistryServerOperation,
+  createReportOperation,
+  getReportOperation,
+  listReportsOperation,
+  continueReportOperation,
+  exportReportOperation,
   type PlatformApiClient,
   type PlatformOperation,
 } from "@mcpjam/sdk/platform";
@@ -410,6 +415,13 @@ const WORKSPACE_OPERATIONS: ReadonlyArray<PlatformOperation<any, unknown>> = [
   installRegistryDirectoryServerOperation,
   installRegistryServerOperation,
   uninstallRegistryServerOperation,
+  // Evaluation reports (beta). Starting one and answering its checkpoints
+  // change state, so chat asks before each; the reads never ask.
+  createReportOperation,
+  getReportOperation,
+  listReportsOperation,
+  continueReportOperation,
+  exportReportOperation,
 ];
 
 /**
@@ -424,6 +436,8 @@ const WORKSPACE_OPERATIONS: ReadonlyArray<PlatformOperation<any, unknown>> = [
  * throw: a drifted list should fail the build, not refuse to boot the server.
  */
 export const EXCLUDED_FROM_WORKSPACE: Readonly<Record<string, string>> = {
+  get_eval_iteration_origin:
+    "The Evals preview limits source session lookup to the iteration view and agent APIs.",
   get_chat_turn_approvals:
     "Only the project API credential that started a durable turn can read its approvals.",
   create_reviewer_handoff:

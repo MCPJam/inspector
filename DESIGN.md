@@ -356,12 +356,10 @@ drawing. Do not reuse them as a general accent palette.
 **Readiness forms** use MCPJam role tokens in both light and dark mode while
 retaining the directory submission layouts.
 
-**caniuse.dev loads on black.** The server paints caniuse.dev pages black in the
-HTML (`mcpjam-inspector/server/utils/caniuse-meta-tags.ts`), and
-`CaniuseLoadingScreen` keeps that black with a white spinner until the page
-renders. Both run before the caniuse.dev styles load, when role tokens still hold
-the app's light theme, so they use literal black and white. Use them only on
-that loading screen.
+**caniuse.dev follows the browser** unless the visitor chose Light or Dark.
+The server head and loading screen use literal white and black before the site
+palette loads. Keep the Paper and dark roles scoped to the site and its portals.
+The exported comparison image remains dark.
 
 **Two syntax palettes, and they are not interchangeable.** The `json-*` tokens
 belong to the JSON viewer alone. The `code-*` tokens serve multi-language code —
@@ -465,6 +463,16 @@ App-wide notices (a failed payment, an expired session) use `AppBanner`: left
 aligned, a warning tint when the reader must act, a quiet dismissible bordered
 box when they can't, and the action at the right edge. A quiet notice still
 names the reader's step: "Ask an owner to update the card."
+
+### Showing JSON
+
+Show a JSON value (tool arguments, results, request and response bodies,
+config) with `JsonEditor` from `@/components/ui/json-editor`, never a `<pre>`
+holding `JSON.stringify(...)`. `viewOnly` with `collapsible` and
+`defaultExpandDepth={2}` is the read-only viewer: it highlights keys and
+values, folds objects and arrays, and truncates long strings. Drop `viewOnly`
+for the toolbar with copy and the view and edit toggle. Its Storybook page is
+Components/JSON viewer, and the slop check counts new `<pre>` JSON blocks.
 
 Docs equivalents follow the product: buttons match the app's Add Server button,
 tables are bottom-hairline only, callouts are left-rail editorial marks.

@@ -7,7 +7,8 @@ import type {
 } from "./chat-turn-approval-types.js";
 import { MCPJAM_CLOUD_API_URL } from "../deployment/address.js";
 import { widgetSessionPath } from "./widget-session-types.js";
-import { ToolErrorsClient } from "./tool-errors-client.js";
+import { getAuthBeforeDeadline } from "./request-auth.js";
+import { ReportClient } from "./report-client.js";
 import type { PlatformFeatureReport } from "./features.js";
 import type {
   PlatformWidgetSessionTarget,
@@ -42,6 +43,7 @@ import type {
 import type {
   ModelSelection,
 } from "../host-config/model-selection.js";
+import type { PlatformExperimentLaunch } from "./climb-types.js";
 import { PlatformApiError } from "./errors.js";
 import {
   DEFAULT_RATE_LIMIT_RETRIES,
@@ -79,6 +81,7 @@ import type {
   PlatformWidgetRender,
   PlatformDoctorReport,
   PlatformEvalIteration,
+  PlatformEvalIterationOriginResult,
   PlatformEvalRun,
   PlatformEvalRunDecisionSummary,
   PlatformEvalRouteFacts,
@@ -752,7 +755,7 @@ function isBrowserPage(): boolean {
   return scope.window !== undefined && scope.document !== undefined;
 }
 
-export class PlatformApiClient extends ToolErrorsClient {
+export class PlatformApiClient extends ReportClient {
   private readonly baseUrl: string;
   private readonly getAuth: () => string | Promise<string>;
   private readonly fetchFn: typeof fetch;
@@ -2356,6 +2359,26 @@ export class PlatformApiClient extends ToolErrorsClient {
     );
   }
 
+  async launchClimbRound(
+    params: { projectId: string; climbId: string; experiment: PlatformExperimentLaunch; launch: Record<string, unknown> },
+    options?: RequestOptions
+  ): Promise<PlatformEvalRunCreated & { number: number }> {
+    const { projectId, climbId, ...body } = params;
+    const send = () => this.request<PlatformEvalRunCreated & { number: number }>(
+      "POST",
+      `/projects/${encodeURIComponent(projectId)}/climbs/${encodeURIComponent(climbId)}/launch`,
+      { body, declareLaunch: true },
+      options
+    );
+    try {
+      return await send();
+    } catch (error) {
+      if (options?.signal?.aborted || !(error instanceof PlatformApiError) ||
+          (error.status !== 0 && error.status < 500)) throw error;
+      return send();
+    }
+  }
+
   /**
    * `POST /projects/{p}/eval-runs` — validates and creates the run, then
    * detaches execution and responds 202. Poll `getEvalRun` until terminal.
@@ -3106,6 +3129,21 @@ export class PlatformApiClient extends ToolErrorsClient {
         params.projectId
       )}/eval-runs/${encodeURIComponent(params.runId)}/iterations`,
       { query: { cursor: params.cursor, limit: params.limit } },
+      options
+    );
+  }
+
+  /** Verified source of the imported case used by one saved iteration. */
+  getEvalIterationOrigin(
+    params: { projectId: string; runId: string; iterationId: string },
+    options?: RequestOptions
+  ): Promise<PlatformEvalIterationOriginResult> {
+    return this.request(
+      "GET",
+      `/projects/${encodeURIComponent(params.projectId)}/eval-runs/${encodeURIComponent(
+        params.runId
+      )}/iterations/${encodeURIComponent(params.iterationId)}/origin`,
+      {},
       options
     );
   }
@@ -6720,6 +6758,7 @@ export class PlatformApiClient extends ToolErrorsClient {
     options?: RequestOptions
   ): Promise<T> {
     const timeoutMs = Math.max(this.timeoutMs, init.minTimeoutMs ?? 0);
+    const timeout = { ms: timeoutMs, at: Date.now() + timeoutMs };
     const url = resolvePlatformRequestUrl(`${this.baseUrl}${path}`);
     for (const [name, value] of Object.entries(init.query ?? {})) {
       if (value !== undefined) {
@@ -6731,7 +6770,7 @@ export class PlatformApiClient extends ToolErrorsClient {
     // owns, and each must survive whatever the caller supplied.
     const headers: Record<string, string> = {
       ...(this.extraHeaders ?? {}),
-      authorization: `Bearer ${await this.getAuth()}`,
+      authorization: `Bearer ${await getAuthBeforeDeadline(this.getAuth, path, timeout, options?.signal)}`,
     };
     if (init.body !== undefined) {
       headers["content-type"] = "application/json";
@@ -6779,7 +6818,6 @@ export class PlatformApiClient extends ToolErrorsClient {
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
       onStatus: init.onStatus,
     };
-    const timeout = { ms: timeoutMs, at: Date.now() + timeoutMs };
     for (let retriesLeft = this.rateLimitRetries; ; retriesLeft -= 1) {
       try {
         return await this.send<T>(method, url, path, headers, sent, timeout, options);
@@ -6838,6 +6876,16 @@ export class PlatformApiClient extends ToolErrorsClient {
     let response: Response;
     let raw: string;
     try {
+      externalSignal?.throwIfAborted();
+      // Synchronous work, including serialization, can exhaust the budget
+      // before the timer can run. A timed-out write must never be dispatched.
+      if (Date.now() >= timeout.at) {
+        throw new PlatformApiError(
+          `Request to ${path} timed out after ${timeoutMs}ms`,
+          "TIMEOUT",
+          { status: 0, endpoint: path }
+        );
+      }
       try {
         response = await this.fetchFn(url, {
           method,

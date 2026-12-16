@@ -136,6 +136,7 @@ export type CaseSpineProps = {
   suiteJudgeRubric?: EvalJudgeRubric;
   /** Whether a tool error fails this case; the switch shows with a handler. */
   failOnToolError?: boolean;
+  outcomePolicy?: boolean;
   onFailOnToolErrorChange?: (next: boolean) => void;
   capabilities?: SuiteCapabilities | null;
   onOpenSuiteSettings?: () => void;
@@ -198,6 +199,7 @@ export function CaseSpine({
   suiteJudgeConfig,
   suiteJudgeRubric,
   failOnToolError = true,
+  outcomePolicy,
   onFailOnToolErrorChange,
   capabilities,
   evalValidationBorderClass,
@@ -321,6 +323,7 @@ export function CaseSpine({
         expectedOutput,
         judgeConfigOverride,
         suiteJudgeConfig,
+        outcomePolicy,
         judgePolicy: capabilities?.judges?.goalCompletion.policy,
         suiteJudgeRubric,
         numbering: "action",
@@ -339,6 +342,7 @@ export function CaseSpine({
       judgeConfigOverride,
       capabilities?.judges?.goalCompletion.policy,
       suiteJudgeConfig,
+      outcomePolicy,
       suiteJudgeRubric,
     ],
   );
@@ -1197,6 +1201,8 @@ export function CaseSpine({
             ) : null}
             {!readOnly && onFailOnToolErrorChange ? (
               <ToolErrorSwitch
+                outcomePolicy={outcomePolicy}
+                suiteChecks={suiteDefaultPredicates}
                 checked={failOnToolError}
                 onCheckedChange={onFailOnToolErrorChange}
               />

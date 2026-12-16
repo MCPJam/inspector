@@ -102,6 +102,8 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
   "get /models": "listModels",
   "get /organizations": "listOrganizations",
   "get /me/features": "getMyFeatures",
+  "get /report-preferences": "getReportPreferences",
+  "patch /report-preferences": "updateReportPreferences",
   "get /chat-sessions": "listChatSessions",
 
   // Registry (directory + curated cards)
@@ -161,7 +163,9 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
   "get /projects/{projectId}/climbs/{climbId}": "getClimb",
   "get /projects/{projectId}/climbs/{climbId}/changes": "getClimbChanges",
   "post /projects/{projectId}/climbs/{climbId}/stop": "stopClimb",
+  "post /projects/{projectId}/climbs/{climbId}/launch": "launchClimbRound",
   "post /projects/{projectId}/climbs/{climbId}/rounds": "submitClimbRound",
+  "post /projects/{projectId}/reports/{reportId}/export": "exportReport",
   "get /projects/{projectId}/servers/{serverId}/revisions":
     "listServerRevisions",
   "get /projects/{projectId}/servers/{serverId}/revisions/{revisionNumber}":
@@ -418,6 +422,8 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
     "listEvalRunIterations",
   "get /projects/{projectId}/eval-runs/{runId}/iterations/{iterationId}/trace":
     "getEvalIterationTrace",
+  "get /projects/{projectId}/eval-runs/{runId}/iterations/{iterationId}/origin":
+    "getEvalIterationOrigin",
   "get /projects/{projectId}/eval-runs/{runId}/iterations/{iterationId}/steps":
     "getEvalRunSteps",
 
@@ -530,6 +536,14 @@ const ROUTE_TO_SDK: Readonly<Record<string, string>> = {
     "dismissSwarmFinding",
   "post /projects/{projectId}/journey-findings/{findingId}/undismiss":
     "undismissSwarmFinding",
+  // Evaluation reports (beta).
+  "get /report-event-status": "getReportEventStatus",
+  "post /projects/{projectId}/reports/{reportId}/event-subscriptions": "subscribeReportEvents",
+  "post /projects/{projectId}/reports/{reportId}/event-subscriptions/unsubscribe": "unsubscribeReportEvents",
+  "post /projects/{projectId}/reports": "createReport",
+  "get /projects/{projectId}/reports": "listReports",
+  "get /projects/{projectId}/reports/{reportId}": "getReport",
+  "post /projects/{projectId}/reports/{reportId}/continue": "continueReport",
   "post /projects/{projectId}/eval-runs/{runId}/insights":
     "requestEvalRunInsights",
   "delete /projects/{projectId}/eval-runs/{runId}/insights":

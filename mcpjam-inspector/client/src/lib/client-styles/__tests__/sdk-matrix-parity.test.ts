@@ -1,3 +1,4 @@
+import { HOST_STYLE_CAPABILITIES } from "@/shared/host-style-capabilities";
 import { describe, expect, it } from "vitest";
 import {
   MCP_APPS_CHATGPT_SURFACE,
@@ -55,6 +56,20 @@ describe("SDK-sourced MCP Apps matrices are complete resolved surfaces", () => {
       ).toBe(true);
     });
   }
+
+  it("limits the toolInfo change to regular ChatGPT web and desktop", () => {
+    for (const id of ["chatgpt", "chatgpt-desktop"] as const) {
+      expect(HOST_STYLE_CAPABILITIES[id].mcpAppsCapabilities.toolInfo).toBe(false);
+    }
+    for (const id of [
+      "chatgpt-ios",
+      "chatgpt-android",
+      "chatgpt-work",
+      "chatgpt-work-desktop",
+    ] as const) {
+      expect(HOST_STYLE_CAPABILITIES[id].mcpAppsCapabilities.toolInfo).toBe(true);
+    }
+  });
 
   it("keeps subtype evidence host-specific", () => {
     expect(MCP_APPS_CLAUDE_SURFACE.cspConnectDomains).toEqual({

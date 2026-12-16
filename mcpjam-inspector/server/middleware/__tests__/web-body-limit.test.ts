@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import {
   webBodyLimit,
   DEFAULT_WEB_BODY_LIMIT,
+  CHAT_V2_WEB_BODY_LIMIT,
   AUDIO_WEB_BODY_LIMIT,
   PLUGIN_CONTEXT_WEB_BODY_LIMIT,
 } from "../web-body-limit";
@@ -27,6 +28,9 @@ function buildApp() {
   app.put("/api/web/apps/mcp-apps/view-admissions", readBody);
   app.post("/api/web/apps/mcp-apps/view-admissions/other", readBody);
   app.post("/api/web/audio/transcriptions", readBody);
+  app.post("/api/web/chat-v2", readBody);
+  app.put("/api/web/chat-v2", readBody);
+  app.post("/api/web/chat-v2/other", readBody);
   return app;
 }
 
@@ -188,5 +192,40 @@ describe("webBodyLimit", () => {
       body: "x".repeat(2 * 1024 * 1024),
     });
     expect(res.status).toBe(400);
+  });
+
+  it("admits POST /api/web/chat-v2 bodies up to 5MB", async () => {
+    const res = await buildApp().request("/api/web/chat-v2", {
+      method: "POST",
+      body: "x".repeat(2 * 1024 * 1024),
+    });
+    expect(res.status).toBe(200);
+  });
+
+  it("rejects POST /api/web/chat-v2 bodies past 5MB with typed 413", async () => {
+    const res = await buildApp().request("/api/web/chat-v2", {
+      method: "POST",
+      body: "x".repeat(CHAT_V2_WEB_BODY_LIMIT + 1),
+    });
+    expect(res.status).toBe(413);
+    expect(await res.json()).toMatchObject({
+      code: "request_body_too_large",
+      limitBytes: CHAT_V2_WEB_BODY_LIMIT,
+      isRetryable: false,
+    });
+  });
+
+  it("keeps the 1MB cap on non-POST /api/web/chat-v2 and sibling paths", async () => {
+    for (const [path, method] of [
+      ["/api/web/chat-v2", "PUT"],
+      ["/api/web/chat-v2/other", "POST"],
+    ]) {
+      const res = await buildApp().request(path, { method, body: OVERSIZED });
+      expect(res.status, `${method} ${path}`).toBe(400);
+      expect(await res.json()).toMatchObject({
+        code: "VALIDATION_ERROR",
+        message: "Request body exceeds 1MB limit",
+      });
+    }
   });
 });

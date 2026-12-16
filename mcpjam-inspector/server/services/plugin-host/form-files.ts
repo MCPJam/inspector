@@ -118,6 +118,12 @@ export async function describePluginFormFiles(
             },
           }
         : {}),
+      ...(options.includeOperation &&
+      current.extensions?.capabilities.forms !== false &&
+      service.source.origin === "model" &&
+      service.source.parent.kind === "legacy"
+        ? { toolCallId: service.source.invocationId }
+        : {}),
       userResources: available,
       userResourceKinds: available
         ? ["file" as const, "directory" as const]

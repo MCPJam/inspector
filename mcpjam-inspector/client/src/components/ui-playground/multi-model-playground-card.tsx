@@ -1395,6 +1395,7 @@ export function MultiModelPlaygroundCard({
               statusCode={errorMessage.statusCode}
               isRetryable={errorMessage.isRetryable}
               isMCPJamPlatformError={errorMessage.isMCPJamPlatformError}
+              isScenarioSession={Boolean(hostedContext?.scenarioId)}
               onChangeProtocolVersion={changeProtocolVersionHandler}
             />
           </div>
@@ -1413,6 +1414,7 @@ export function MultiModelPlaygroundCard({
         <CompareLaneWorkspace
           active={active}
           apps={laneScope ? laneApps : null}
+          hostProfile={extensionBinding?.profile}
           showDiagnostics={showTraceDiagnosticsShell}
           diagnostics={
           <div className="flex min-h-0 flex-1 flex-col">

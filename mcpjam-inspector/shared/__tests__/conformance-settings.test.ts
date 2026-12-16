@@ -5,8 +5,10 @@ import {
   type MCPCheckId,
 } from "@mcpjam/sdk/browser";
 import {
+  checkToolProbe,
   conformanceSuiteConfigs,
   isSelected,
+  pickCheckTool,
   probeInputStatus,
   probesAfterRun,
   protocolProbeFields,
@@ -28,10 +30,9 @@ const echo = { toolName: "echo", arguments: { text: "hi" } };
 const createTask = { toolName: "create_task", arguments: { n: 1 } };
 
 describe("prompt selection input status", () => {
-  it("marks setup only when prompts are advertised and no selection exists", () => {
-    expect(promptSelectionInputStatus(false, undefined)).toBeUndefined();
-    expect(promptSelectionInputStatus(false, {})).toBe("missing");
-    expect(promptSelectionInputStatus(true, {})).toBeUndefined();
+  it("needs a prompt until one is picked", () => {
+    expect(promptSelectionInputStatus(false)).toBe("missing");
+    expect(promptSelectionInputStatus(true)).toBeUndefined();
   });
 });
 
@@ -400,7 +401,7 @@ describe("stored probes", () => {
     ).toEqual({ promptOverrides: {} });
   });
 
-  it("sends and reads each Tasks check's own tool only with the new checks flag", () => {
+  it("saves and reads each Tasks check's own tool", () => {
     const probes: ConformanceProbes = {
       tasksOverrides: {
         "tasks-inline-result": { toolName: "finish", arguments: { a: 1 } },
@@ -409,13 +410,43 @@ describe("stored probes", () => {
     const saved = {
       "tasks-inline-result": { toolName: "finish", arguments: '{"a":1}' },
     };
-    // Off, as on a backend that does not know the field: the key is absent.
-    expect(encodeStoredProbes(probes)).toEqual({ promptOverrides: {} });
-    expect(encodeStoredProbes(probes)).not.toHaveProperty("tasksOverrides");
-    expect(decodeStoredProbes({ tasksOverrides: saved })).toEqual({});
-    expect(encodeStoredProbes(probes, true).tasksOverrides).toEqual(saved);
-    expect(encodeStoredProbes({}, true).tasksOverrides).toEqual({});
-    expect(decodeStoredProbes({ tasksOverrides: saved }, true)).toEqual(probes);
+    expect(encodeStoredProbes(probes)).toEqual({
+      promptOverrides: {},
+      tasksOverrides: saved,
+    });
+    expect(decodeStoredProbes({ tasksOverrides: saved })).toEqual(probes);
+  });
+
+  it("leaves the Tasks picks out of a save without them, so the backend keeps its own", () => {
+    expect(encodeStoredProbes({})).toEqual({ promptOverrides: {} });
+    expect(encodeStoredProbes({})).not.toHaveProperty("tasksOverrides");
+  });
+
+  it("sends an empty Tasks picks map, which clears the saved one", () => {
+    expect(encodeStoredProbes({ tasksOverrides: {} })).toEqual({
+      promptOverrides: {},
+      tasksOverrides: {},
+    });
+    // A check with no tool chosen yet is not saved; the map is still sent.
+    expect(
+      encodeStoredProbes({
+        tasksOverrides: { "tasks-ttl-shape": { toolName: " " } },
+      }),
+    ).toEqual({ promptOverrides: {}, tasksOverrides: {} });
+  });
+
+  it("reads a saved empty Tasks picks map as a clear, and no map as none saved", () => {
+    expect(decodeStoredProbes({ tasksOverrides: {} })).toEqual({
+      tasksOverrides: {},
+    });
+    expect(decodeStoredProbes({})).toEqual({});
+    expect(decodeStoredProbes({})).not.toHaveProperty("tasksOverrides");
+    expect(decodeStoredProbes({ tasksProbe: { toolName: "job" } })).toEqual({
+      tasksProbe: { toolName: "job" },
+    });
+    expect(
+      decodeStoredProbes({ tasksProbe: { toolName: "job" } }),
+    ).not.toHaveProperty("tasksOverrides");
   });
 
   it("does not save the missing Mcp-Name check's own field left on Not set", () => {
@@ -451,6 +482,62 @@ describe("stored probes", () => {
         toolCallProbe: { toolName: "echo", arguments: "[1]" },
       }),
     ).toBeInstanceOf(Error);
+  });
+});
+
+describe("the checks added last to each suite", () => {
+  const PROTOCOL = "modern-missing-meta-rejected";
+  const APPS = "ui-tool-result-content-present";
+  const TASKS = "tasks-created-task-readable";
+  const selection = {
+    protocol: [PROTOCOL],
+    apps: [APPS],
+    tasks: [TASKS],
+  } as ConformanceSelection;
+
+  it("are kept in saved defaults and handed to a run with their own tool", () => {
+    expect(storedSelection({ defaultChecks: selection })).toEqual(selection);
+    const configs = conformanceSuiteConfigs(
+      {
+        selection,
+        probes: { tasksOverrides: { [TASKS]: { toolName: "own-tool" } } },
+      },
+      "2026-07-28",
+    );
+    expect(configs.protocol.checkIds).toEqual([PROTOCOL]);
+    expect(configs.apps).toEqual({ checkIds: [APPS] });
+    expect(configs.tasks).toEqual({
+      checkIds: [TASKS],
+      checkOverrides: { [TASKS]: { toolName: "own-tool" } },
+    });
+  });
+
+  it("run with the whole Tasks suite", () => {
+    expect(withoutTaskAnswersCheck(undefined).tasks).toContain(TASKS);
+  });
+
+  it("hand the saved UI tool to the Apps check only while it runs", () => {
+    const uiTool = { toolName: "show-widget", arguments: { id: 1 } };
+    const runs = (apps: ConformanceSelection["apps"]) =>
+      conformanceSuiteConfigs(
+        { selection: { apps }, probes: { uiToolResultProbe: uiTool } },
+        "2026-07-28",
+      ).apps;
+
+    expect(runs([APPS])).toEqual({
+      checkIds: [APPS],
+      fixtures: { toolCalls: [uiTool] },
+    });
+    expect(runs(undefined)).toEqual({ fixtures: { toolCalls: [uiTool] } });
+    expect(runs(["ui-tool-metadata-valid"])).toEqual({
+      checkIds: ["ui-tool-metadata-valid"],
+    });
+    expect(
+      conformanceSuiteConfigs(
+        { selection: { apps: [APPS] }, probes: {} },
+        "2026-07-28",
+      ).apps,
+    ).toEqual({ checkIds: [APPS] });
   });
 });
 
@@ -919,9 +1006,14 @@ describe("the missing Mcp-Name error code check's own tool", () => {
 
   it("saves the output tool in use when this check ran with it", () => {
     const draft = { toolCallProbe: { toolName: "echo" } };
+    // S129 and S124 did not run, so they keep the tool they called.
     expect(
       probesAfterRun({ toolCallProbe }, draft, { protocol: [S128] }, "2026-07-28"),
-    ).toEqual(draft);
+    ).toEqual({
+      ...draft,
+      missingNameHeaderStatusProbe: toolCallProbe,
+      paramHeaderMismatchRejectedProbe: toolCallProbe,
+    });
   });
 
   it("does not send its tool when it is not picked", () => {
@@ -1087,5 +1179,96 @@ describe("the mismatched Mcp-Param header check's own tool (S124)", () => {
     );
     expect(protocol).not.toHaveProperty("paramHeaderMismatchRejectedProbe");
     expect(protocol).not.toHaveProperty("fixtures");
+  });
+});
+
+describe("a tool per check", () => {
+  const LEAD = "progress-values-increase";
+  const TOKEN = "progress-token-from-active-request";
+  const WHILE = "progress-only-while-in-progress";
+  const slow = { toolName: "slow", arguments: { n: 3 } };
+  const fast = { toolName: "fast" };
+
+  it("shows the lead's tool on a check with no tool of its own", () => {
+    expect(checkToolProbe({ progressProbe: slow }, TOKEN)).toEqual(slow);
+    expect(
+      checkToolProbe({ progressProbe: slow, progressTokenFromActiveRequestProbe: null }, TOKEN),
+    ).toBeUndefined();
+  });
+
+  it("never changes the probes it is given", () => {
+    const probes = {};
+    expect(pickCheckTool(probes, LEAD, slow)).not.toBe(probes);
+    expect(probes).toEqual({});
+  });
+
+  it("fills the empty checks of the group with the first pick", () => {
+    expect(pickCheckTool({}, TOKEN, slow)).toEqual({
+      progressProbe: slow,
+      progressTokenFromActiveRequestProbe: slow,
+      progressOnlyWhileInProgressProbe: slow,
+    });
+  });
+
+  it("changes only the picked check once the others have a tool", () => {
+    const probes = pickCheckTool({}, TOKEN, slow);
+    expect(pickCheckTool(probes, WHILE, fast)).toEqual({
+      ...probes,
+      progressOnlyWhileInProgressProbe: fast,
+    });
+  });
+
+  it("keeps the others on the old tool when the lead changes on old saved data", () => {
+    expect(pickCheckTool({ progressProbe: slow }, LEAD, fast)).toEqual({
+      progressProbe: fast,
+      progressTokenFromActiveRequestProbe: slow,
+      progressOnlyWhileInProgressProbe: slow,
+    });
+  });
+
+  it("marks Not set on one check alone, so it needs input", () => {
+    const probes = pickCheckTool(pickCheckTool({}, LEAD, slow), TOKEN, undefined);
+    expect(probes.progressTokenFromActiveRequestProbe).toBeNull();
+    expect(probeInputStatus(TOKEN, probes)).toBe("missing");
+    expect(probeInputStatus(WHILE, probes)).toBe("set");
+    expect(probeInputStatus(LEAD, probes)).toBe("set");
+  });
+
+  it("fills an empty Not set check with the next pick", () => {
+    const probes = pickCheckTool({}, TOKEN, undefined);
+    expect(pickCheckTool(probes, WHILE, fast)).toMatchObject({
+      progressProbe: fast,
+      progressTokenFromActiveRequestProbe: fast,
+      progressOnlyWhileInProgressProbe: fast,
+    });
+  });
+
+  it("does not fill a check the tool does not fit", () => {
+    expect(
+      pickCheckTool({}, "modern-missing-name-header-status", fast, (id) =>
+        id !== "modern-tool-output-schema-conformant",
+      ),
+    ).not.toHaveProperty("toolCallProbe");
+  });
+
+  it("sends Not set as null, so the check does not use the lead's tool", () => {
+    const { protocol } = conformanceSuiteConfigs(
+      {
+        selection: { protocol: [LEAD, TOKEN], protocolAdvice: [] },
+        probes: { progressProbe: slow, progressTokenFromActiveRequestProbe: null },
+      },
+      "2026-07-28",
+    );
+    expect(protocol).toMatchObject({
+      progressProbe: slow,
+      progressTokenFromActiveRequestProbe: null,
+    });
+  });
+
+  it("saves Not set while the lead has a tool, and reads it back", () => {
+    const probes = { progressProbe: slow, progressTokenFromActiveRequestProbe: null };
+    const stored = encodeStoredProbes(probes);
+    expect(stored).toMatchObject({ progressTokenFromActiveRequestProbe: null });
+    expect(decodeStoredProbes(stored)).toMatchObject(probes);
   });
 });
