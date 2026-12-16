@@ -385,6 +385,14 @@ export function GoalCompletionCard({
   const ungraded = (goalCompletion?.cases ?? []).filter(
     (c) => c.status === "error" || c.status === "skipped",
   );
+  const otherUngraded = ungraded
+    .filter((c) => !cappedCount || !isCappedCase(c))
+    .map((c) => (
+      <li key={c.iterationId ?? c.gradingKey ?? c.caseKey}>
+        {c.status === "skipped" ? "Skipped" : "Couldn’t grade"}:{" "}
+        {c.reason}
+      </li>
+    ));
   const cases = (goalCompletion?.cases ?? []).filter(
     (c) => c.status === undefined || c.status === "scored",
   );
@@ -618,6 +626,9 @@ export function GoalCompletionCard({
                 capped || cappedCount > 0,
                 Boolean(onEditJudge),
               )}
+              {cappedCount > 0 && otherUngraded.length > 0 ? (
+                <ul className="mt-2">{otherUngraded}</ul>
+              ) : null}
             </div>
           ) : error ? (
             <div className="px-3 py-4 text-sm text-destructive">{error}</div>
@@ -658,14 +669,7 @@ export function GoalCompletionCard({
                       {countMessage} {JUDGE_JOB_CAP_MESSAGE}
                     </li>
                   ) : null}
-                  {ungraded
-                    .filter((c) => !cappedCount || !isCappedCase(c))
-                    .map((c) => (
-                      <li key={c.iterationId ?? c.gradingKey ?? c.caseKey}>
-                        {c.status === "skipped" ? "Skipped" : "Couldn’t grade"}:{" "}
-                        {c.reason}
-                      </li>
-                    ))}
+                  {otherUngraded}
                 </ul>
               ) : null}
               {goalCompletion.summary?.trim() ? (

@@ -284,7 +284,18 @@ describe("GoalCompletionCard", () => {
             judgeConfig: { goalCompletion: { role: "required" } },
           },
         })}
-        goalCompletion={partial}
+        goalCompletion={{
+          ...partial,
+          cases: [
+            ...partial.cases,
+            {
+              ...capped,
+              caseKey: "third",
+              errorCode: "judge_context_limit",
+              reason: "Trace too long",
+            },
+          ],
+        }}
         onEditJudge={vi.fn()}
       />,
     );
@@ -292,6 +303,8 @@ describe("GoalCompletionCard", () => {
       screen.getByText(/1 iteration wasn’t graded.*start a new run/),
     ).toBeVisible();
     expect(screen.queryByRole("button", { name: "Retry grading" })).toBeNull();
+    expect(screen.getByText(/Trace too long/)).toBeVisible();
+    expect(screen.queryByText(/Repeated limit reason/)).toBeNull();
     expect(screen.queryByText(/advisory/i)).toBeNull();
   });
 
