@@ -71,17 +71,25 @@ export function SessionMetricsStripView({
   );
   const series = useMemo(() => {
     const trend = metrics?.trend ?? [];
+    const slowestTurnPoints = trend.flatMap((p) =>
+      p.maxTurnLatencyP50Ms != null && p.maxTurnLatencyP95Ms != null
+        ? [
+            {
+              label: formatDay(p.dayStartMs),
+              p50: p.maxTurnLatencyP50Ms,
+              p95: p.maxTurnLatencyP95Ms,
+            },
+          ]
+        : [],
+    );
     return {
       toolErrorPct: trend.map((p) => (p.toolErrorRate ?? 0) * 100),
       latencyP50: trend.map((p) => p.latencyP50Ms ?? 0),
       latencyP95: trend.map((p) => p.latencyP95Ms ?? 0),
-      maxTurnLatencyP50: trend.map((p) => p.maxTurnLatencyP50Ms ?? 0),
-      maxTurnLatencyP95: trend.map((p) => p.maxTurnLatencyP95Ms ?? 0),
-      hasSlowestTurnTrend:
-        trend.filter(
-          (p) =>
-            p.maxTurnLatencyP50Ms != null || p.maxTurnLatencyP95Ms != null,
-        ).length >= MIN_TREND_POINTS,
+      maxTurnLatencyP50: slowestTurnPoints.map((p) => p.p50),
+      maxTurnLatencyP95: slowestTurnPoints.map((p) => p.p95),
+      maxTurnPointLabels: slowestTurnPoints.map((p) => p.label),
+      hasSlowestTurnTrend: slowestTurnPoints.length >= MIN_TREND_POINTS,
       toolCalls: trend.map((p) => p.avgToolCallsPerSession ?? 0),
       tokens: trend.map((p) => p.avgTokensPerSession ?? 0),
     };
@@ -161,7 +169,7 @@ export function SessionMetricsStripView({
         p95={maxTurnLatencyP95Ms ?? null}
         p50Series={series.maxTurnLatencyP50}
         p95Series={series.maxTurnLatencyP95}
-        pointLabels={pointLabels}
+        pointLabels={series.maxTurnPointLabels}
         showTrend={showTrend && series.hasSlowestTurnTrend}
         subLabel="per session"
         testId={`${testIdPrefix}-metric-strip-slowest-turn`}
