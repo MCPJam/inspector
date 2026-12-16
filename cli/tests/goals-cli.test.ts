@@ -526,3 +526,153 @@ test("goals and swarms CLI enforce 1-5 iterations, 1-20 max-turns, 1-10 environm
     );
   }
 });
+
+test("goals create target combinations: compose only, environments only, neither, and both", async () => {
+  // 1. Compose only
+  {
+    const requests = captureRequests();
+    await buildProgram().parseAsync(
+      [
+        "cloud",
+        "goals",
+        "create",
+        "--goal",
+        "buy",
+        "--persona",
+        "p1",
+        "--iterations",
+        "2",
+        "--max-turns",
+        "8",
+        "--compose-client",
+        "Client",
+        "--compose-server-group",
+        "group",
+        "--compose-model",
+        "m1",
+        "--api-key",
+        "sk_test",
+      ],
+      { from: "user" }
+    );
+    const create = requests.find((r) => r.url.endsWith("/goals"));
+    assert.ok(create, "compose-only should POST /goals");
+    assert.deepEqual(JSON.parse(String(create.init?.body)).environmentIds, [
+      "env-m1",
+    ]);
+  }
+
+  // 2. Environments only
+  {
+    const requests = captureRequests();
+    await buildProgram().parseAsync(
+      [
+        "cloud",
+        "goals",
+        "create",
+        "--goal",
+        "buy",
+        "--persona",
+        "p1",
+        "--iterations",
+        "2",
+        "--max-turns",
+        "8",
+        "--environment",
+        "env-1",
+        "--api-key",
+        "sk_test",
+      ],
+      { from: "user" }
+    );
+    const create = requests.find((r) => r.url.endsWith("/goals"));
+    assert.ok(create, "environment-only should POST /goals");
+    assert.deepEqual(JSON.parse(String(create.init?.body)).environmentIds, [
+      "env-1",
+    ]);
+  }
+
+  // 3. Neither
+  {
+    const requests = captureRequests();
+    await assert.rejects(
+      buildProgram().parseAsync(
+        [
+          "cloud",
+          "goals",
+          "create",
+          "--goal",
+          "buy",
+          "--persona",
+          "p1",
+          "--iterations",
+          "2",
+          "--max-turns",
+          "8",
+          "--api-key",
+          "sk_test",
+        ],
+        { from: "user" }
+      ),
+      (error: unknown) => {
+        const err = error as Error & { code?: string; exitCode?: number };
+        assert.match(
+          err.message,
+          /Provide at least one --environment <id> or --compose-client with --compose-server\./
+        );
+        assert.equal(err.code, "USAGE_ERROR");
+        assert.equal(err.exitCode, 2);
+        return true;
+      }
+    );
+    assert.equal(
+      requests.filter((r) => r.init?.method === "POST").length,
+      0
+    );
+  }
+
+  // 4. Both (preserves main behavior)
+  {
+    const requests = captureRequests();
+    await assert.rejects(
+      buildProgram().parseAsync(
+        [
+          "cloud",
+          "goals",
+          "create",
+          "--goal",
+          "buy",
+          "--persona",
+          "p1",
+          "--iterations",
+          "2",
+          "--max-turns",
+          "8",
+          "--environment",
+          "env-1",
+          "--compose-client",
+          "Client",
+          "--compose-server-group",
+          "group",
+          "--api-key",
+          "sk_test",
+        ],
+        { from: "user" }
+      ),
+      (error: unknown) => {
+        const err = error as Error & { code?: string; exitCode?: number };
+        assert.match(
+          err.message,
+          /Use either --environment or --compose-\* flags, not both\./
+        );
+        assert.equal(err.code, "USAGE_ERROR");
+        assert.equal(err.exitCode, 2);
+        return true;
+      }
+    );
+    assert.equal(
+      requests.filter((r) => r.init?.method === "POST").length,
+      0
+    );
+  }
+});

@@ -4147,4 +4147,80 @@ describe("goal, journey, and swarm text limits", () => {
       );
     }
   });
+
+  it("create_goal target combinations: compose only, environments only, neither, and both", async () => {
+    const compose = { client: "Client", serverGroup: "sg_1" };
+
+    // 1. Compose only
+    expect(
+      createGoalOperation.inputSchema.safeParse({
+        goal: "buy",
+        persona: "p1",
+        compose,
+        iterations: 1,
+        maxTurns: 8,
+      }).success
+    ).toBe(true);
+
+    // 2. Environments only
+    expect(
+      createGoalOperation.inputSchema.safeParse({
+        goal: "buy",
+        persona: "p1",
+        environmentIds: ["env_1"],
+        iterations: 1,
+        maxTurns: 8,
+      }).success
+    ).toBe(true);
+
+    // 3. Neither
+    const neither = createGoalOperation.inputSchema.safeParse({
+      goal: "buy",
+      persona: "p1",
+      iterations: 1,
+      maxTurns: 8,
+    });
+    expect(neither.success).toBe(false);
+    if (!neither.success) {
+      expect(neither.error.issues[0]?.message).toBe(
+        "Provide environmentIds (at least one environment ID) or compose."
+      );
+    }
+
+    // 4. Both (schema accepts, execute rejects with main's error)
+    const bothParsed = createGoalOperation.inputSchema.safeParse({
+      goal: "buy",
+      persona: "p1",
+      environmentIds: ["env_1"],
+      compose,
+      iterations: 1,
+      maxTurns: 8,
+    });
+    expect(bothParsed.success).toBe(true);
+    if (bothParsed.success) {
+      const client = {
+        listProjects: vi.fn(async () => ({
+          items: [
+            {
+              id: "proj_1",
+              name: "P",
+              description: null,
+              icon: null,
+              organizationId: "org_1",
+              visibility: null,
+              createdAt: 1,
+              updatedAt: 2,
+            },
+          ],
+        })),
+        createGoal: vi.fn(),
+      };
+      await expect(
+        createGoalOperation.execute(bothParsed.data, {
+          client: client as never,
+        })
+      ).rejects.toThrow("Pass either environmentIds or compose, not both.");
+      expect(client.createGoal).not.toHaveBeenCalled();
+    }
+  });
 });
