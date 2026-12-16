@@ -133,20 +133,17 @@ it("replays an accepted payment when fetch rejects from a different realm", asyn
   expect(result.iterationDetails[0].billingPaymentId).toBe("accepted-payment");
 });
 
-it("reports pre-cancelled iterations without admission or payment", async () => {
-  const fetch = vi.fn();
+it("keeps pre-cancelled standalone results local with strict auto-save", async () => {
+  const fetch = vi.fn(async () =>
+    Response.json({ code: "UNEXPECTED_REQUEST" }, { status: 400 })
+  );
   vi.stubGlobal("fetch", fetch);
   const execute = vi.fn(async () => {});
-  const capture = vi.spyOn(reporting, "captureEvalReporting").mockResolvedValue({
-    receipt: {
-      schemaVersion: 1,
-      state: "persisted",
-      acceptedIterations: 3,
-      acknowledgedIterations: 3,
-      pendingIterations: 0,
-    },
+  const test = new EvalTest({
+    id: "case_a",
+    name: "cancelled before start",
+    execute,
   });
-  const test = new EvalTest({ id: "case_a", name: "cancelled before start", execute });
 
   const result = await test.run(executor(), {
     ...options,
@@ -157,14 +154,15 @@ it("reports pre-cancelled iterations without admission or payment", async () => 
 
   expect(result).toMatchObject({ iterations: 3, failures: 3 });
   expect(test.getResults()).toBe(result);
+  expect(result.iterationDetails).toHaveLength(3);
   for (const row of result.iterationDetails) {
     expect(row.status).toBe("cancelled");
     expect(row.billingPaymentId).toBeUndefined();
   }
-  expect(capture).toHaveBeenCalledWith(expect.objectContaining({
-    expectedIterations: 3,
-    results: expect.arrayContaining([expect.objectContaining({ passed: false })]),
-  }));
+  expect(test.getReportingReceipt()).toMatchObject({
+    state: "not_requested",
+    acceptedIterations: 0,
+  });
   expect(fetch).not.toHaveBeenCalled();
   expect(execute).not.toHaveBeenCalled();
 });

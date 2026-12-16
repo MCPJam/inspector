@@ -886,6 +886,8 @@ export class EvalTest {
     this.running = true;
     const externalSignal = options.signal;
     const cancelledBeforeRun = externalSignal?.aborted === true;
+    const cancelledBeforeAdmission =
+      cancelledBeforeRun && !options.__evalRunContext;
     const controller = new AbortController();
     const cancel = () => controller.abort(externalSignal?.reason);
     if (cancelledBeforeRun) cancel();
@@ -904,6 +906,7 @@ export class EvalTest {
     const identityOptions = options;
     try {
       if (
+        !cancelledBeforeAdmission &&
         !options.__suppressMcpjamAutoSave &&
         options.mcpjam?.enabled !== false
       ) {
@@ -922,13 +925,13 @@ export class EvalTest {
               ...options.mcpjam,
               apiKey: options.mcpjam?.apiKey ?? process.env.MCPJAM_API_KEY ?? "",
             }),
-            cancelledBeforeRun ? undefined : controller.signal
+            controller.signal
           ),
         };
       }
-      // Pre-cancelled cases still report cancelled results and telemetry.
-      // They do not need admission, even if a containing suite has started.
-      const runContext = cancelledBeforeRun
+      // Keep never-admitted cancellation results local. Receiptless uploads
+      // can reserve quota and charge for their iterations.
+      const runContext = cancelledBeforeAdmission
         ? undefined
         : (options.__evalRunContext ??
           (await startEvalRun({
@@ -1384,7 +1387,8 @@ export class EvalTest {
         if (options.onProgress || options.onFailure)
           runResult.observerErrors = observerErrors;
         try {
-          await this.autoSaveRunIfConfigured(runResult, options, agent);
+          if (runContext)
+            await this.autoSaveRunIfConfigured(runResult, options, agent);
         } catch (error) {
           // Reporting diagnostics remain in the receipt; preserve the execution refusal.
           if (billingState.error === undefined) throw error;
