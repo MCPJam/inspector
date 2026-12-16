@@ -219,7 +219,13 @@ export * from "./tool-errors-operations.js";
 export type * from "./tool-errors-types.js";
 export { mergeToolErrorPages } from "./tool-errors-types.js";
 export type { ToolErrorsRunInput } from "./tool-errors-client.js";
-export * from "./swarm-run-launch-operations.js";
+export type * from "./swarm-run-launch-operations.js";
+export {
+  launchSwarmRunKeyedInput,
+  planSwarmRunOperation,
+  resumeSwarmRunOperation,
+  stopSwarmRunOperation,
+} from "./swarm-run-launch-operations.js";
 export type * from "./swarm-run-launch-types.js";
 export * from "./swarm-run-judge-operations.js";
 export type * from "./swarm-run-judge-types.js";
@@ -295,6 +301,8 @@ export type {
   PlatformEvalReplayVideoMeta,
   PlatformEvalInfraError,
   PlatformEvalIteration,
+  PlatformEvalIterationOrigin,
+  PlatformEvalIterationOriginResult,
   PlatformJudgeResults,
   PlatformMuseReadinessStartBody,
   PlatformOpenAIReadinessStartBody,
@@ -651,6 +659,7 @@ export {
   getClientOperation,
   getHostOperation,
   getEvalIterationTraceOperation,
+  getEvalIterationOriginOperation,
   compareEvalRunOperation,
   waiveEvalGateOperation,
   getEvalGateWaiverOperation,
@@ -715,6 +724,7 @@ export {
   listGoalRunSessionsOperation,
   launchJourneyRunOperation,
   launchGoalRunOperation,
+  launchSwarmRunOperation,
   cancelJourneyRunOperation,
   cancelGoalRunOperation,
   publishScenarioOperation,

@@ -50,6 +50,46 @@ afterEach(() => {
 });
 
 describe("IterationCaseJudgeAnswer", () => {
+  it.each([undefined, "advisory"] as const)(
+    "trusts the unresolved gate over the iteration role %s",
+    (goalRole) => {
+      useQueriesMock.mockReturnValue({
+        goalJudge: {
+          status: "error",
+          errorCode: "judge_gate_unresolved",
+          stageDelivery: null,
+        },
+      });
+      render(
+        <IterationCaseJudgeAnswer
+          run={null}
+          iterationId="it-1"
+          goalRole={goalRole}
+        />,
+      );
+      expect(screen.getByText("Not graded")).toBeVisible();
+      expect(screen.getByText(/missing or invalid/)).toBeVisible();
+    },
+  );
+  it.each([
+    ["judge_job_cap_reached", /judge spending limit.*smaller judge model/],
+    ["judge_gate_unresolved", /missing or invalid/],
+    ["judge_context_limit", /context limit/],
+  ] as const)("shows Not graded and a reason for %s", (errorCode, reason) => {
+    useQueriesMock.mockReturnValue({
+      goalJudge: { status: "error", errorCode, stageDelivery: null },
+    });
+    render(
+      <IterationCaseJudgeAnswer
+        run={null}
+        iterationId="it-1"
+        goalRole="required"
+      />,
+    );
+    expect(screen.getByText("Not graded")).toBeVisible();
+    expect(screen.getByText(reason)).toBeVisible();
+    expect(screen.queryByTestId("judge-answer-word")).toBeNull();
+  });
   it("shows the platform's answer for the selected iteration", () => {
     useQueriesMock.mockReturnValue({ goalJudge: scored });
     render(<IterationCaseJudgeAnswer run={null} iterationId="it-1" />);

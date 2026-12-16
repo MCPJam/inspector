@@ -15,6 +15,7 @@ import { JudgeAnswerRow } from "./judge-answer-row";
 import { useIterationGoalJudge } from "./use-iteration-goal-judge";
 
 type CaseJudgeAnswerProps = {
+  goalRole?: "required" | "advisory";
   run: EvalSuiteRun | null;
   /** The platform's answer for this trial. Without one, no row shows. */
   goalJudge: GoalJudgeResult | undefined;
@@ -31,6 +32,7 @@ type CaseJudgeAnswerProps = {
 };
 
 export function CaseJudgeAnswer({
+  goalRole,
   run,
   goalJudge,
   hidden = false,
@@ -43,7 +45,8 @@ export function CaseJudgeAnswer({
   // and a threshold for a verdict that saved none.
   const state = goalJudgeDisplay(goalJudge, {
     hidden,
-    gating: goalJudgeIsRequired(run),
+    gating: goalRole ? goalRole === "required" : goalJudgeIsRequired(run),
+    requiredCase: goalRole === "required",
     threshold:
       run?.goalCompletion?.threshold ??
       run?.configSnapshot?.judgeConfig?.goalCompletion?.threshold ??
@@ -61,7 +64,7 @@ export function CaseJudgeAnswer({
       {...(modelUsed ? { model: modelDisplayName(modelUsed, models) } : {})}
       onRetry={
         canRequest && state.kind !== "needsOrgModel"
-          ? () => requestGoalCompletion(undefined, true)
+          ? () => requestGoalCompletion({ scope: "failed" }, true)
           : undefined
       }
       onOpenSuiteSettings={onOpenSuiteSettings}

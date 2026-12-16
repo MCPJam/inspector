@@ -1,6 +1,11 @@
 import { messagePartPlainText } from "@/shared/plugin-message";
 import { errorPageTitle, looksLikeErrorPage } from "@/shared/error-page";
 import { PROVIDER_NOT_ALLOWLISTED_CODE } from "@/lib/provider-not-allowlisted";
+import {
+  describeRequestBodyTooLarge,
+  isRequestBodyTooLargeError,
+  REQUEST_BODY_TOO_LARGE_CODE,
+} from "@/lib/chat-request-too-large";
 import { ContinuationChangedError } from "@/lib/continuation-changed";
 import {
   AUTO_TOPUP_DECLINED_CODE,
@@ -529,6 +534,22 @@ export function formatErrorMessage(error: unknown): FormattedError | null {
         );
       }
 
+      if (
+        isRequestBodyTooLargeError({
+          code,
+          message,
+          statusCode: parsed.statusCode,
+        })
+      ) {
+        return {
+          message: describeRequestBodyTooLarge().oneLine,
+          details: details ?? errorString,
+          code: REQUEST_BODY_TOO_LARGE_CODE,
+          statusCode: parsed.statusCode ?? 413,
+          isRetryable: false,
+        };
+      }
+
       const emptyResponse = summarizeEmptyModelResponse(message);
       if (emptyResponse)
         return {
@@ -614,6 +635,15 @@ export function formatErrorMessage(error: unknown): FormattedError | null {
 
   const protocolPin = summarizeProtocolVersionPin(errorString);
   if (protocolPin) return protocolPin;
+
+  if (isRequestBodyTooLargeError({ message: errorString })) {
+    return {
+      message: describeRequestBodyTooLarge().oneLine,
+      details: errorString,
+      code: REQUEST_BODY_TOO_LARGE_CODE,
+      isRetryable: false,
+    };
+  }
 
   const emptyResponse = summarizeEmptyModelResponse(errorString);
   if (emptyResponse) return emptyResponse;

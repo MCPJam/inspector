@@ -31,12 +31,14 @@ import {
 } from "@mcpjam/design-system/dialog";
 import {
   pluginModelAppSchema,
+  type PluginModelApp,
   PLUGIN_MODEL_APP_META,
   withoutModelAppControl,
 } from "@/shared/plugin-model-app";
 import { authFetch } from "@/lib/session-token";
 import { useWidgetHost } from "../chat-v2/thread/mcp-apps/use-widget-host";
 import type { PluginMessageIntent } from "@/shared/plugin-message";
+import type { AppMessageSender } from "@/lib/app-message-dispatch";
 import type { ContextAttachment } from "../chat-v2/chat-input/attachments/context-attachment-chip";
 import { withAppMessages, prepareNewAppMessage } from "./app-message";
 import { useAppContext, withAppContext } from "./use-app-context";
@@ -82,10 +84,7 @@ export interface OwnedModelAppPorts {
     /** Shown in the composer but kept out of turns (see `useAppContext`). */
     options?: { detached?: boolean },
   ) => void;
-  sendMessage: (
-    intent: PluginMessageIntent,
-    isLive: () => boolean,
-  ) => Promise<boolean>;
+  sendMessage: AppMessageSender;
   /** The client's display behavior when the App opened (presentation only). */
   displayBehavior?: DisplayBehavior;
   /** Compare lanes publish context without accepting App-initiated messages. */
@@ -174,9 +173,9 @@ export function useOwnedModelAppWorkspace(
     [identity, epoch],
   );
   const dispatch = useCallback<OwnedModelAppPorts["sendMessage"]>(
-    (intent, isLive) => {
+    (intent, isLive, signal) => {
       const live = () => !!scope && current.current.epoch === epoch && isLive();
-      return live() ? sendMessage(intent, live) : Promise.resolve(false);
+      return live() ? sendMessage(intent, live, signal) : Promise.resolve(false);
     },
     [sendMessage, identity, epoch],
   );
@@ -276,27 +275,70 @@ function without(tokens: ReadonlySet<string>, token: string) {
 export function OwnedModelApp({
   marker,
   renderProps,
+  replay,
 }: {
   marker: unknown;
   renderProps: MCPAppsRendererProps;
+  replay?: boolean;
 }) {
   const parsed = pluginModelAppSchema.safeParse(marker);
   if (!parsed.success) return <div role="alert">This App is unavailable.</div>;
   return (
     <ModelApp
       key={parsed.data.instanceToken}
-      marker={parsed.data}
+      initialMarker={parsed.data}
+      restoreOnMount={!!(replay && parsed.data.replay)}
       renderProps={renderProps}
     />
   );
 }
+
+async function replayModelApp(saved: PluginModelApp, signal: AbortSignal) {
+  const { projectId, workspaceId, hostId, serverId, replay } = saved;
+  const response = await authFetch("/api/web/apps/plugin-instances/model/replay", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      projectId,
+      pluginWorkspace: { version: 1, workspaceId },
+      hostId,
+      serverId,
+      replay,
+    }),
+    signal,
+  });
+  if (!response.ok) throw new Error("App unavailable");
+  const fresh = pluginModelAppSchema.parse(await response.json());
+  if (
+    fresh.instanceToken === saved.instanceToken ||
+    fresh.projectId !== projectId ||
+    fresh.workspaceId !== workspaceId ||
+    fresh.hostId !== hostId ||
+    fresh.serverId !== serverId
+  )
+    throw new Error("App unavailable");
+  return fresh;
+}
+
 function ModelApp({
-  marker,
+  initialMarker,
+  restoreOnMount,
   renderProps,
 }: {
-  marker: ReturnType<typeof pluginModelAppSchema.parse>;
+  initialMarker: PluginModelApp;
+  restoreOnMount: boolean;
   renderProps: MCPAppsRendererProps;
 }) {
+  // Same-chat hydration can mark an already live widget as restored.
+  // Only a new mount should decide whether to mint a replay instance.
+  const [{ initial, restore }] = useState({ initial: initialMarker, restore: restoreOnMount });
+  const [opened, setOpened] = useState<{
+    marker: PluginModelApp;
+    handle: ThreadAppHandle;
+    launch?: ExtensionLaunchObservation;
+  }>();
+  const marker = opened?.marker ?? initial;
+  const handle = opened?.handle;
   const base = useWidgetHost();
   const currentPorts = useContext(ModelAppPortsContext);
   // A retained leaf keeps its original workspace admission. Changing chat or
@@ -305,15 +347,13 @@ function ModelApp({
   const files = useWorkspaceFileActions();
   const currentFiles = useRef(files);
   useLayoutEffect(() => { currentFiles.current = files; }, [files]);
-  const launch = useMemo(() => ports?.observeLaunch?.(marker.instanceToken), [ports, marker.instanceToken]);
-  const [handle, setHandle] = useState<ThreadAppHandle | null>(null);
   const [error, setError] = useState(false);
   const [approval, setApproval] = useState<{
     value: AppApproval;
     finish: (answer: boolean) => void;
   } | null>(null);
   const mounted = useRef(false);
-  const lifetime = useMemo(() => new AbortController(), []);
+  const [lifetime] = useState(() => new AbortController());
   const scope = useMemo(
     () => ({
       projectId: marker.projectId,
@@ -328,68 +368,81 @@ function ModelApp({
       renderProps.chatSessionId,
     ],
   );
-  const invokeGate = useRef(ports?.canInvoke);
-  const api = useMemo(
-    () =>
-      createThreadAppApi(
-        scope,
-        "model/",
-        () => invokeGate.current?.() ?? true,
-        () => ports?.profile,
-      ),
-    [scope, ports],
+  // The thread can receive its chat ID after opening. The lease still
+  // belongs to the original project and workspace.
+  const [api] = useState(() =>
+    createThreadAppApi(
+      scope,
+      "model/",
+      () => ports?.canInvoke?.() ?? true,
+      () => ports?.profile,
+    ),
   );
   useEffect(() => {
     mounted.current = true;
-    launch?.awaitingReadiness();
-    void authFetch("/api/web/apps/plugin-instances/model/open", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        projectId: scope.projectId,
-        pluginWorkspace: scope.pluginWorkspace,
-        instanceToken: marker.instanceToken,
-      }),
-      signal: lifetime.signal,
-    })
-      .then(async (response) => {
-        const value = await response.json();
-        if (!response.ok) {
-          if (value?.code === "APPROVAL_DENIED" || value?.code === "PLUGIN_EXTENSION_DISABLED")
-            launch?.exclude();
-          throw new Error("App unavailable");
-        }
-        if (
-          !value ||
-          value.instanceToken !== marker.instanceToken ||
-          typeof value.widgetContent?.html !== "string" ||
-          typeof value.resourceUri !== "string"
-        )
-          throw new Error("App unavailable");
-        if (mounted.current) setHandle({ ...value, serverId: marker.serverId });
-      })
-      .catch(() => {
-        if (mounted.current && !lifetime.signal.aborted) {
-          launch?.fail("execution");
-          setError(true);
-        }
+    let owner = restore ? undefined : initial;
+    let launch: ExtensionLaunchObservation | undefined;
+    let cancelled = false;
+    async function open() {
+      if (restore) {
+        // StrictMode tears down the first mount before this continuation.
+        await Promise.resolve();
+        if (cancelled) return;
+        owner = await replayModelApp(initial, lifetime.signal);
+      }
+      if (!owner || cancelled) return;
+      launch = ports?.observeLaunch?.(owner.instanceToken);
+      launch?.awaitingReadiness();
+      const response = await authFetch("/api/web/apps/plugin-instances/model/open", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectId: initial.projectId,
+          pluginWorkspace: { version: 1, workspaceId: initial.workspaceId },
+          instanceToken: owner.instanceToken,
+        }),
+        signal: lifetime.signal,
       });
+      const value = await response.json();
+      if (!response.ok) {
+        if (value?.code === "APPROVAL_DENIED" || value?.code === "PLUGIN_EXTENSION_DISABLED")
+          launch?.exclude();
+        throw new Error("App unavailable");
+      }
+      if (
+        !value ||
+        value.instanceToken !== owner.instanceToken ||
+        typeof value.widgetContent?.html !== "string" ||
+        typeof value.resourceUri !== "string"
+      )
+        throw new Error("App unavailable");
+      if (!cancelled)
+        setOpened({ marker: owner, handle: { ...value, serverId: owner.serverId }, launch });
+    }
+    void open().catch(() => {
+      if (!cancelled) {
+        launch?.fail("execution");
+        setError(true);
+      }
+    });
     return () => {
+      cancelled = true;
       mounted.current = false;
       queueMicrotask(() => {
         if (!mounted.current) {
           launch?.exclude();
           lifetime.abort();
+          if (!owner) return;
           void api
             .close(
-              { instanceToken: marker.instanceToken } as ThreadAppHandle,
+              { instanceToken: owner.instanceToken } as ThreadAppHandle,
               new AbortController().signal,
             )
             .catch(() => {});
         }
       });
     };
-  }, [api, lifetime, marker.instanceToken, scope]);
+  }, [api, initial, lifetime, ports, restore]);
   const iconSources = useServerIconSources(marker.serverId);
   // Its fullscreen header, side-panel tab and context chip name the saved
   // server, never its raw id.
@@ -418,6 +471,7 @@ function ModelApp({
   const hasContext =
     !!handle?.contextEnabled && !error && context.snapshot.state != null;
   useEffect(() => {
+    if (!handle) return;
     ports?.publishContext(
       marker.instanceToken,
       hasContext ? context.attachments : null,
@@ -427,6 +481,7 @@ function ModelApp({
     return () => ports?.publishContext(marker.instanceToken, null, marker);
   }, [
     ports,
+    handle,
     marker.instanceToken,
     context.attachments,
     hasContext,
@@ -510,6 +565,7 @@ function ModelApp({
       ? withAppMessages(withFiles, base, handle, {
           threadId: scope.threadId,
           isLive: () => mounted.current && !lifetime.signal.aborted,
+          signal: lifetime.signal,
           send: ports.sendMessage,
           profile: ports.profile,
         })
@@ -556,7 +612,7 @@ function ModelApp({
         This App is unavailable. Its server or permissions may have changed.
       </div>
     );
-  if (!handle || !host) return <div role="status">Opening App…</div>;
+  if (!opened || !handle || !host) return <div role="status">Opening App…</div>;
   const { [PLUGIN_MODEL_APP_META]: _control, ...guestMetadata } =
     renderProps.toolResponseMetadata ?? {};
   return (
@@ -573,8 +629,8 @@ function ModelApp({
           resourceUri={handle.resourceUri}
           toolMetadata={handle.toolMetadata}
           onInitialRenderOutcome={(outcome) => {
-            if (outcome === "ready") launch?.ready();
-            else launch?.fail("rendering");
+            if (outcome === "ready") opened.launch?.ready();
+            else opened.launch?.fail("rendering");
             renderProps.onInitialRenderOutcome?.(outcome);
           }}
           onCallTool={(name, args, context) =>

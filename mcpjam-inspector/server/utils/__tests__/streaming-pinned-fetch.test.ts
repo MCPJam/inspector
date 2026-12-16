@@ -77,6 +77,16 @@ describe("createStreamingPinnedFetch", () => {
     ).rejects.toBeInstanceOf(BlockedEgressTargetError);
   });
 
+  it("supports a pinned local connection with private networking enabled", async () => {
+    const local = createStreamingPinnedFetch({
+      hosted: true,
+      allowPrivateNetwork: true,
+    });
+    await expect(local("http://127.0.0.1:9/mcp")).rejects.not.toBeInstanceOf(
+      BlockedEgressTargetError,
+    );
+  });
+
   it("refuses loopback in hosted mode without the opt-in", async () => {
     const guarded = createStreamingPinnedFetch({ hosted: true });
     await expect(guarded("http://127.0.0.1:9/mcp")).rejects.toBeInstanceOf(

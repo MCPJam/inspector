@@ -1,3 +1,4 @@
+import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const generateTextMock = vi.hoisted(() => vi.fn());
@@ -500,6 +501,8 @@ describe.each(["local", "hosted"] as const)(
         runDeadline?: boolean;
         turnTimeout?: boolean;
         capacity?: boolean;
+        cancelOnGrant?: boolean;
+        slowQueueClear?: boolean;
         capacityAbort?: boolean;
         modelFree?: boolean;
         attemptId?: string;
@@ -561,10 +564,11 @@ describe.each(["local", "hosted"] as const)(
         query: vi.fn(async (name) =>
           name === "testSuites:getTestSuiteRunDetails"
             ? { iterations: rows }
-            : { status: "running" },
+            : { status: options.capacity && abortController.signal.aborted ? "cancelled" : "running" },
         ),
         mutation: vi.fn(async () => ({})),
-        action: vi.fn(async (name, args) => {
+        action: vi.fn(async (ref, args) => {
+          const name = getFunctionName(ref);
           const lifecycleWrite =
             name === "testSuites:updateTestIteration" &&
             (args.status === "timed_out" || args.status === "cancelled");
@@ -587,6 +591,8 @@ describe.each(["local", "hosted"] as const)(
           }
           if (name === "testSuites:updateTestIteration")
             Object.assign(row, args);
+          if (options.slowQueueClear && args.metadata?.waitingForSandbox === false)
+            await new Promise((resolve) => setTimeout(resolve, 1500));
         }),
       };
       const manager = {
@@ -661,6 +667,25 @@ describe.each(["local", "hosted"] as const)(
           ),
         );
       }
+      const releases: string[] = [];
+      if (options.cancelOnGrant) {
+        let refused = false;
+        vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+          if (url.endsWith("/release")) {
+            releases.push(JSON.parse(String(init.body)).sandboxRowId);
+            return Response.json({});
+          }
+          if (options.slowQueueClear && !refused) {
+            refused = true;
+            return Response.json({ error: "full", code: "at_capacity" }, { status: 503 });
+          }
+          abortController.abort();
+          return Response.json({
+            sandboxId: "box", sandboxRowId: "row",
+            browser: { sandboxId: "browser", sandboxRowId: "paired", runtimeKind: "desktop-browser" },
+          });
+        });
+      }
       if (options.capacityAbort) {
         vi.stubGlobal(
           "fetch",
@@ -720,12 +745,19 @@ describe.each(["local", "hosted"] as const)(
           ...defaultEvalExecutionBudgets(),
           turnTimeoutMs: options.turnTimeout ? 20 : 1000,
           unitTimeoutMs: 100,
-          runTimeoutMs: options.runDeadline ? 50 : 1000,
+          runTimeoutMs: options.runDeadline ? 50 : options.capacityAbort ? 120_000 : 1000,
         },
       } as any);
-      await vi.advanceTimersByTimeAsync(options.capacityAbort ? 350 : 150);
+      if (options.cancel && options.capacity) {
+        await vi.advanceTimersByTimeAsync(500);
+        expect(rows[0].metadata.waitingForSandbox).toBe(true);
+        abortController.abort(new Error("Run cancelled by user"));
+      }
+      await vi.advanceTimersByTimeAsync(
+        options.capacity ? 30 * 60_000 + 150 : options.capacityAbort ? 91_000 : 150,
+      );
       await pending;
-      return { rows, recorder, convexClient };
+      return { rows, recorder, convexClient, releases };
     }
 
     // Each iteration's plan, keyed by its own row, reaches the handlers that
@@ -775,20 +807,39 @@ describe.each(["local", "hosted"] as const)(
       }
     });
 
+    it.each([false, true])("records cancellation on grant and releases both boxes (slow queue clear: %s)", async (slowQueueClear) => {
+      const { rows, releases, convexClient } = await startRun({ capacity: true, cancelOnGrant: true, slowQueueClear });
+      if (slowQueueClear) expect(convexClient.action).toHaveBeenCalledWith(
+        expect.anything(), expect.objectContaining({ metadata: { waitingForSandbox: false } }),
+      );
+      expect(rows[0].status).toBe("cancelled");
+      expect(releases).toEqual(expect.arrayContaining(["row", "paired"]));
+    });
+
+    it("records cancellation, never setup failure, during sandbox backoff", async () => {
+      const { rows, convexClient } = await startRun({ capacity: true, cancel: true });
+      expect(rows[0].status).toBe("cancelled");
+      expect(convexClient.action.mock.calls).not.toContainEqual([
+        expect.anything(),
+        expect.objectContaining({ status: "setup_failed" }),
+      ]);
+    });
+
     it("persists sandbox capacity exhaustion as a setup failure", async () => {
       const { rows } = await startRun({ capacity: true });
       for (const row of rows) {
         expect(row.status).toBe("setup_failed");
         expect(row.metadata.timeout.clock).toBe("sandboxCapacity");
-        expect(row.metadata.timeout.budgetMs).toBeLessThanOrEqual(100);
+        expect(row.metadata.timeout.budgetMs).toBe(30 * 60_000);
+        expect(row.error).toContain("30 minutes");
       }
     });
 
-    it("records iteration timeout when provisioning consumes the remaining unit budget", async () => {
+    it("bounds a stalled provision request separately from iteration time", async () => {
       const { rows } = await startRun({ capacityAbort: true });
       for (const row of rows) {
-        expect(row.status).toBe("timed_out");
-        expect(row.metadata.timeout.clock).toBe("iteration");
+        expect(row.status).toBe("setup_failed");
+        expect(row.metadata.timeout).toBeUndefined();
       }
     });
 
@@ -797,7 +848,6 @@ describe.each(["local", "hosted"] as const)(
         iterationId === "iter-2" ? "attempt-current" : undefined,
       );
       const { convexClient } = await startRun({
-        capacityAbort: true,
         attemptIdForIteration,
       });
       const timeoutWrites = convexClient.action.mock.calls.filter(
@@ -824,7 +874,6 @@ describe.each(["local", "hosted"] as const)(
         iterationId === "iter-2" ? "attempt-old" : "attempt-current",
       );
       const { convexClient, rows } = await startRun({
-        capacityAbort: true,
         attemptIdForIteration,
         activeAttemptId: "attempt-current",
         replacementVerdictOnStaleWrite: true,
@@ -882,7 +931,7 @@ describe.each(["local", "hosted"] as const)(
         status: "cancelled",
       });
 
-      const legacyRun = await startRun({ capacityAbort: true });
+      const legacyRun = await startRun();
       const legacyTimeout = legacyRun.convexClient.action.mock.calls.find(
         (call) =>
           call[0] === "testSuites:updateTestIteration" &&
@@ -1479,11 +1528,7 @@ describe("hosted Browser run with more cases than its box budget", () => {
     expect(setupFailed).toEqual([]);
   });
 
-  it("falls back to the capacity retry when a released box stays counted", async () => {
-    // The documented limit: a lost release leaves three slots for four
-    // cases until the backend stops counting the box, so some of the fourth
-    // case's iterations exhaust the retry. Each iteration either gets a box
-    // or fails on capacity, nothing else.
+  it("waits past the old retry cap when a released box stays counted", async () => {
     const { rows, wire, setupFailed } = await runBrowserSuite({
       cases: 8,
       runsPerCase: 4,
@@ -1493,11 +1538,8 @@ describe("hosted Browser run with more cases than its box budget", () => {
     expect(rows.size).toBe(32);
     expect(wire.refused).toBeGreaterThan(0);
     expect(wire.peak).toBe(4);
-    expect(setupFailed.length).toBeGreaterThan(0);
-    expect(wire.booted + setupFailed.length).toBe(32);
-    for (const row of setupFailed) {
-      expect(row.error).toMatch(/^Waiting on sandbox capacity:/);
-    }
+    expect(setupFailed).toHaveLength(0);
+    expect(wire.booted).toBe(rows.size);
   });
 });
 

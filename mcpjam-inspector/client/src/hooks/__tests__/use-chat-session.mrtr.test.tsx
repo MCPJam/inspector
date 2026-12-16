@@ -236,19 +236,15 @@ vi.mock("@ai-sdk/react", () => ({
   }),
 }));
 
-vi.mock("ai", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("ai")>();
-  return {
-    DefaultChatTransport: class MockTransport {
-      constructor(options: { body?: () => Record<string, unknown> }) { mockState.chatBody = options.body ?? null; }
-    },
-    generateId: vi.fn(() => nextSessionId()),
-    lastAssistantMessageIsCompleteWithApprovalResponses: vi.fn(),
-    isToolUIPart: actual.isToolUIPart,
-    getToolName: actual.getToolName,
-    convertToModelMessages: vi.fn(async () => []),
-  };
-});
+vi.mock("ai", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("ai")>()),
+  DefaultChatTransport: class MockTransport {
+    constructor(options: { body?: () => Record<string, unknown> }) { mockState.chatBody = options.body ?? null; }
+  },
+  generateId: vi.fn(() => nextSessionId()),
+  lastAssistantMessageIsCompleteWithApprovalResponses: vi.fn(),
+  convertToModelMessages: vi.fn(async () => []),
+}));
 
 async function renderChatSession() {
   const rendered = renderHook(() =>

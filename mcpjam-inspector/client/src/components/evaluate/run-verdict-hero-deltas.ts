@@ -192,6 +192,7 @@ export function previousCompletedRunOf(
 ): EvalSuiteRunListItem | null {
   return (
     [...suiteRuns]
+      .filter((run) => run.experimentOrigin === undefined)
       .filter(
         (run) =>
           run._id !== current._id &&
@@ -389,6 +390,7 @@ export function previousLaunchRuns(
   previousRunId?: string | null,
 ): EvalSuiteRunListItem[] | null {
   if (selectedRuns.length === 0) return null;
+  suiteRuns = suiteRuns.filter((run) => run.experimentOrigin === undefined);
   const currentIds = new Set(selectedRuns.map((run) => run._id));
   const newest = [...selectedRuns].sort((a, b) =>
     compareRunsBySequence(b, a),
@@ -448,7 +450,8 @@ export function previousHeroIterations({
 
   const launch = previousLaunchRuns(selectedRuns, suiteRuns, previousRunId);
   let previousIds = launch?.map((run) => run._id) ?? [];
-  if (previousIds.length === 0 && previousRunId) {
+  if (previousIds.length === 0 && previousRunId &&
+      !suiteRuns.some((run) => run._id === previousRunId && run.experimentOrigin !== undefined)) {
     previousIds = [previousRunId];
   }
   if (matchSelectedPairings && launch) {

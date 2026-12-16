@@ -64,6 +64,17 @@ const envelopeFor = (catalog: HostCompatCatalog, extra?: object) => ({
 });
 
 describe("bundledHostCompatCatalog", () => {
+  it.each(["chatgpt-work", "chatgpt-work-desktop"])(
+    "does not offer %s even from an old catalog",
+    (id) => {
+      const catalog = { hostsById: { [id]: minimalHost(id) } };
+      expect(getCatalogHosts(catalog)).toEqual([]);
+      expect(getCatalogTemplate(catalog, id)).toBeUndefined();
+      expect(buildHostProfilesFromCatalog(catalog)).toEqual([]);
+      expect(bundledHostCompatCatalog().hostsById[id]).toBeUndefined();
+    }
+  );
+
   it("is deep-frozen and stable across calls", () => {
     const catalog = bundledHostCompatCatalog();
     expect(catalog).toBe(bundledHostCompatCatalog());

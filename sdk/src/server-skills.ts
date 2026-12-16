@@ -62,6 +62,7 @@ import {
 } from "./mcp-client-manager/skills-integrity.js";
 import {
   listAllServerSkills,
+  type ListAllServerSkillsParams,
   type SkillListingCacheAttributes,
 } from "./operations.js";
 import {
@@ -459,12 +460,9 @@ function toSummary(
 export async function listServerSkillCatalog(
   manager: MCPClientManager,
   serverId: string,
-  options: { signal?: AbortSignal } = {}
+  options: Omit<ListAllServerSkillsParams, "serverId"> = {}
 ): Promise<ServerSkillListing> {
-  const drained = await listAllServerSkills(manager, {
-    serverId,
-    signal: options.signal,
-  });
+  const drained = await listAllServerSkills(manager, { ...options, serverId });
   const skills: ServerSkillSummary[] = [];
   const rejected: ServerSkillListing["rejected"] = [];
   const duplicates = new Set(drained.duplicateUris);
@@ -513,9 +511,10 @@ async function readResourceText(
   maxBytes: number,
   read?: ServerSkillFileReader
 ): Promise<string> {
+  // The digest cache missed; the MCP cache may still hold older bytes for this URI.
   const result = (await (read
     ? read(uri)
-    : manager.readResource(serverId, { uri }))) as {
+    : manager.readResource(serverId, { uri }, { cacheMode: "refresh" }))) as {
     contents?: Array<{ text?: string; blob?: string; mimeType?: string }>;
   };
   const first = result.contents?.[0];

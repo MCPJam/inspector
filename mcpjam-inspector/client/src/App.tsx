@@ -30,7 +30,14 @@ import {
   type ReactElement,
 } from "react";
 import { useInspectorAuth } from "@/hooks/use-inspector-auth";
-import { AlertTriangle, Loader2, MessageSquare, Users } from "lucide-react";
+import { useIsMobile } from "@/hooks/use-mobile";
+import {
+  AlertTriangle,
+  Loader2,
+  MessageSquare,
+  PanelLeft,
+  Users,
+} from "lucide-react";
 import { toast } from "@/lib/toast";
 import { fetchServerSecrets } from "@/lib/apis/server-secrets-api";
 import { MCPJamLimitDialog } from "./components/mcpjam-limit-dialog";
@@ -3035,6 +3042,8 @@ export default function App() {
     setOptimisticallyDeletedOrganizationIds,
   ] = useState<string[]>([]);
   const [playgroundOnboarding, setPlaygroundOnboarding] = useState(false);
+  const [settingsMobileOpen, setSettingsMobileOpen] = useState(false);
+  const isMobileViewport = useIsMobile();
   const homeChecklistShown = useChecklistChromeStore((s) => s.checklistShown);
   const [firstRunOverlayDismissed, setFirstRunOverlayDismissed] =
     useState(false);
@@ -6765,6 +6774,8 @@ export default function App() {
         />
         <SettingsNavigation
           enabled={settingsShellActive}
+          mobileOpen={settingsMobileOpen}
+          onMobileOpenChange={setSettingsMobileOpen}
           context={{
             organizationId: activeOrganizationId,
             projectId: settingsProject?.sharedProjectId ?? settingsProject?.id,
@@ -6811,6 +6822,21 @@ export default function App() {
               activeServerSelectorProps={activeServerSelectorProps}
               clientBootstrapProps={clientBootstrapProps}
             />
+            {settingsShellActive && isMobileViewport ? (
+              <div className="flex items-center gap-2 border-b border-border/50 bg-sidebar px-3 py-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 gap-2 px-2 text-sidebar-foreground"
+                  onClick={() => setSettingsMobileOpen(true)}
+                  aria-label="Open settings navigation"
+                >
+                  <PanelLeft className="h-4 w-4" />
+                  <span>Settings</span>
+                </Button>
+              </div>
+            ) : null}
             {/* The header spans the working panel and the Ask dock, so its
               actions stay in the top-right corner while chat is open. */}
             <div className="relative flex min-h-0 min-w-0 flex-1 flex-row">

@@ -7,6 +7,7 @@
  * says the same.
  */
 import type { Context } from "hono";
+import { diffRoundSkills } from "@mcpjam/sdk";
 import {
   handOverPrompt,
   handOverRounds,
@@ -24,7 +25,7 @@ import type {
   PlatformClimbRoundChanges,
 } from "@mcpjam/sdk/platform";
 import { ErrorCode, WebRouteError } from "../web/errors.js";
-import { readServerName, type ClimbRow } from "./climb-io.js";
+import { readRoundSkillEvidence, readServerName, type ClimbRow } from "./climb-io.js";
 import { readMock, type MockRow } from "./mock-server-io.js";
 
 type ClimbFields = {
@@ -59,15 +60,19 @@ const listedRound = (round: HandOverRoundRecord): PlatformClimbHandOverRound => 
   ...(round.decidedBy ? { decidedBy: round.decidedBy } : {}),
 });
 
-async function roundView(c: Context, projectId: string, climb: ClimbFields, rounds: HandOverRoundRecord[], number: number): Promise<PlatformClimbRoundChanges> {
+async function roundView(c: Context, projectId: string, climb: ClimbFields, rounds: (HandOverRoundRecord & Record<string, unknown>)[], number: number): Promise<PlatformClimbRoundChanges> {
   const round = rounds.find((r) => r.number === number);
   if (!round) throw new WebRouteError(404, ErrorCode.NOT_FOUND, `This climb has no round ${number}. Read the climb to see its rounds.`);
   // Round 0 is measured against the real server, which the mock follows wherever it states nothing.
   const against = round.kind === "change" ? rounds.find((r) => r.runId === round.againstRunId) : undefined;
   const after = await version(c, projectId, round);
   const before = against ? await version(c, projectId, against) : undefined;
+  const evidence = round.liveSkillsEnabled === true && round.status !== "running"
+    ? await readRoundSkillEvidence(c, String(climb._id), number)
+    : undefined;
   return {
     view: "round",
+    ...(evidence !== undefined ? { skillEvidence: evidence && diffRoundSkills(evidence) } : {}),
     climbId: String(climb._id),
     round: round.number,
     against: against?.number ?? null,

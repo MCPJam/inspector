@@ -26,13 +26,12 @@ const ALL_IDS: HostTemplateId[] = [
   "chatgpt-desktop",
   "chatgpt-ios",
   "chatgpt-android",
-  "chatgpt-work",
-  "chatgpt-work-desktop",
   "mistral",
   "goose",
   "slack",
   "cursor",
   "cursor-cli",
+  "github-copilot",
   "copilot-cli",
   "codex",
   "codex-cli",
@@ -50,6 +49,15 @@ const ALL_IDS: HostTemplateId[] = [
 ];
 
 describe("seedHostTemplate", () => {
+  it.each([
+    ["chatgpt-work", "chatgpt"],
+    ["chatgpt-work-desktop", "chatgpt-desktop"],
+  ])("rejects %s and recommends %s", (id, replacement) => {
+    expect(() => seedHostTemplate(id as HostTemplateId)).toThrow(
+      `Choose "${replacement}" instead.`
+    );
+  });
+
   it("exposes one HOST_TEMPLATES entry per id", () => {
     expect(HOST_TEMPLATES.map((t) => t.id).sort()).toEqual([...ALL_IDS].sort());
   });
@@ -126,8 +134,6 @@ describe("seedHostTemplate", () => {
       "chatgpt-desktop": { toolResultAuthChallenge: "prompt" },
       "chatgpt-ios": { toolResultAuthChallenge: "prompt" },
       "chatgpt-android": { toolResultAuthChallenge: "prompt" },
-      "chatgpt-work": { toolResultAuthChallenge: "prompt" },
-      "chatgpt-work-desktop": { toolResultAuthChallenge: "prompt" },
     };
     for (const id of ALL_IDS) {
       const seeded = seedHostTemplate(id);
@@ -174,8 +180,6 @@ describe("seedHostTemplate", () => {
       "chatgpt-desktop",
       "chatgpt-ios",
       "chatgpt-android",
-      "chatgpt-work",
-      "chatgpt-work-desktop",
       "codex-cli",
       "opencode",
       "cursor",
@@ -369,8 +373,6 @@ describe("seedHostTemplate", () => {
         },
       },
     });
-    // Form only: URL elicitation failed with -32600 on 2026-10-12.
-    expect(config.clientCapabilities?.elicitation).toEqual({ form: {} });
     expect(config.mcpProfile?.apps?.mcpAppsOverrides).toMatchObject({
       cspConnectDomains: { fetch: true, xhr: true, websocket: true },
     });
@@ -475,6 +477,21 @@ describe("seedHostTemplate", () => {
     }
   });
 
+  it.each(["codex", "chatgpt", "chatgpt-desktop"] as const)(
+    "matches the %s catalog handshake and widget host",
+    (id) => {
+      const seed = seedHostTemplate(id);
+      const host = BUNDLED_HOST_COMPAT_CATALOG.hostsById[id];
+      expect(seed.clientCapabilities).toEqual(host.clientCapabilities);
+      expect(seed.mcpProfile?.initialize?.clientInfo).toEqual(
+        host.mcpProfile.initialize.clientInfo
+      );
+      expect(seed.mcpProfile?.apps?.uiInitialize).toEqual(
+        host.mcpProfile.apps.uiInitialize
+      );
+    }
+  );
+
   it("keeps ChatGPT raw host capabilities faithful to the probe", () => {
     const config = seedHostTemplate("chatgpt", { theme: "dark" });
 
@@ -510,9 +527,8 @@ describe("seedHostTemplate", () => {
         media: true,
       },
     });
-    // Every undeclared CDN origin is blocked on connect and resource loads, so
-    // only the frame directive is in the baseline.
     expect(config.mcpProfile?.apps?.sandbox?.csp?.cspDirectives).toEqual({
+      "base-uri": ["'none'"],
       "frame-src": ["'self'", "data:", "blob:"],
     });
   });
