@@ -136,12 +136,14 @@ export type CaseSpineProps = {
   suiteJudgeRubric?: EvalJudgeRubric;
   /** Whether a tool error fails this case; the switch shows with a handler. */
   failOnToolError?: boolean;
+  outcomePolicy?: boolean;
   onFailOnToolErrorChange?: (next: boolean) => void;
   capabilities?: SuiteCapabilities | null;
   onOpenSuiteSettings?: () => void;
   evalValidationBorderClass?: string;
   autoFocusPrompt?: boolean;
   validationAttempted?: boolean;
+  assertionBlockReason?: string | null;
   recording?: boolean;
   onStartRecording?: () => void;
   onStopRecording?: () => void;
@@ -197,11 +199,13 @@ export function CaseSpine({
   suiteJudgeConfig,
   suiteJudgeRubric,
   failOnToolError = true,
+  outcomePolicy,
   onFailOnToolErrorChange,
   capabilities,
   evalValidationBorderClass,
   autoFocusPrompt,
   validationAttempted = false,
+  assertionBlockReason,
   trialIteration,
   trialChain,
   onPredicatesChange,
@@ -319,6 +323,7 @@ export function CaseSpine({
         expectedOutput,
         judgeConfigOverride,
         suiteJudgeConfig,
+        outcomePolicy,
         judgePolicy: capabilities?.judges?.goalCompletion.policy,
         suiteJudgeRubric,
         numbering: "action",
@@ -337,6 +342,7 @@ export function CaseSpine({
       judgeConfigOverride,
       capabilities?.judges?.goalCompletion.policy,
       suiteJudgeConfig,
+      outcomePolicy,
       suiteJudgeRubric,
     ],
   );
@@ -1125,6 +1131,9 @@ export function CaseSpine({
               renderAction(first!, following),
             )}
           </ul>
+          {assertionBlockReason && !readOnly ? (
+            <p className="text-sm text-destructive">{assertionBlockReason}</p>
+          ) : null}
 
           {/* One outcome for the whole case, not one per prompt. It sits AFTER
           the last action because the judge grades the end state of the run:
@@ -1192,6 +1201,8 @@ export function CaseSpine({
             ) : null}
             {!readOnly && onFailOnToolErrorChange ? (
               <ToolErrorSwitch
+                outcomePolicy={outcomePolicy}
+                suiteChecks={suiteDefaultPredicates}
                 checked={failOnToolError}
                 onCheckedChange={onFailOnToolErrorChange}
               />

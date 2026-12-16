@@ -151,12 +151,60 @@ describe("code evaluator rows on the scorecard", () => {
     expect(
       screen.getByText("unresolved, left out of the pass rate"),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/required evaluators passed/)).toBeNull();
+    expect(screen.queryByText(/passed · Must pass/)).toBeNull();
     const ledger = row("Totals match the ledger");
     expect(ledger).toHaveTextContent("Stopped at its time limit.");
     expect(ledger).toHaveTextContent("Not counted as a failure.");
     // An evaluator error is not styled as the reason the iteration failed.
     expect(ledger.className).not.toContain("border-destructive");
+  });
+
+  it("fails the iteration when another Required row scored low beside an error", () => {
+    const refundMissed = finalizeScoreResult(resolved(ASSERTION), {
+      kind: "scored",
+      value: 0,
+    });
+    renderScores([passed, timedOut, refundMissed]);
+    // A measured failure is final: the errored evaluator doesn't hide it.
+    expect(
+      screen.getByText("1 / 3 required evaluators passed"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/unresolved, left out/)).toBeNull();
+    expect(row("refund is mentioned").className).toContain(
+      "border-destructive",
+    );
+    expect(row("Totals match the ledger").className).not.toContain(
+      "border-destructive",
+    );
+  });
+
+  it("keeps an unresolved label when every counted row passed or errored", () => {
+    renderScores([passed, timedOut, assertionPassed]);
+    expect(
+      screen.getByText("unresolved, left out of the pass rate"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/required evaluators passed/)).toBeNull();
+  });
+
+  it("keeps a code row's logs when its definition can't be found", () => {
+    render(
+      <ScoresList
+        scores={[passed]}
+        evaluationConfig={null}
+        codeEvaluatorLogs={LOGS}
+      />,
+    );
+    // The scorer id is the row's own label here, so find it by its reason.
+    const unmatched = screen
+      .getByText(/No definition in this run/)
+      .closest("li")!;
+    expect(unmatched).toHaveTextContent("UNRESOLVED");
+    // Still treated as failing the gate, with its output beside the reason.
+    expect(unmatched).toHaveTextContent("treated as failing the gate");
+    expect(unmatched).toHaveTextContent("Logs check_totals.py");
+    expect(unmatched.querySelector("pre")).toHaveTextContent(
+      "Checked 2 invoices",
+    );
   });
 
   it("says every code evaluator error isn't counted as a failure", () => {
@@ -170,7 +218,7 @@ describe("code evaluator rows on the scorecard", () => {
     );
     // An Advisory error leaves the count alone.
     expect(
-      screen.getByText("1 / 1 required evaluators passed"),
+      screen.getByText("1 / 1 passed · Must pass"),
     ).toBeInTheDocument();
   });
 
@@ -181,7 +229,7 @@ describe("code evaluator rows on the scorecard", () => {
     });
     renderScores([low]);
     expect(
-      screen.getByText("0 / 1 required evaluators passed"),
+      screen.getByText("0 / 1 passed · Must pass"),
     ).toBeInTheDocument();
     expect(row("Invoice totals add up").className).toContain(
       "border-destructive",

@@ -1,4 +1,8 @@
-import { getInitialThemePreference, updateThemeMode } from "@/lib/theme-utils";
+import {
+  getInitialThemePreference,
+  updateThemeMode,
+  updateThemePreset,
+} from "@/lib/theme-utils";
 import { resolveThemeMode } from "@/lib/theme-mode";
 import { createContext, useContext, useEffect, useRef } from "react";
 
@@ -43,6 +47,9 @@ export const PreferencesStoreProvider = ({
     apply();
     const unsubscribe = store.subscribe((state, previous) => {
       if (state.themePreference !== previous.themePreference) apply();
+      if (state.themePreset !== previous.themePreset) {
+        updateThemePreset(state.themePreset);
+      }
     });
     const onSystemChange = () => {
       if (store.getState().themePreference === "system") apply();

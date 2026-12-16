@@ -1098,6 +1098,48 @@ describe("useServerForm", () => {
     expect(result.current.buildFormData().oauthProtocolMode).toBe("auto");
   });
 
+  it("keeps hasChanges false when stored OAuth tokens carry a runtime client_id without preregistered credentials", async () => {
+    const serverName = "OAuth server with runtime token client_id";
+    const serverUrl = "https://example.com/mcp";
+    localStorage.setItem(`mcp-serverUrl-${serverName}`, serverUrl);
+    localStorage.setItem(
+      `mcp-tokens-${serverName}`,
+      JSON.stringify({
+        access_token: "stale-token",
+        token_type: "Bearer",
+        client_id: "dcr-runtime-client-id",
+      }),
+    );
+
+    const server = {
+      name: serverName,
+      config: {
+        url: serverUrl,
+      },
+      useOAuth: true,
+      registrationMode: "auto",
+      lastConnectionTime: new Date(),
+      connectionStatus: "disconnected",
+      retryCount: 0,
+      enabled: true,
+    } as any;
+
+    try {
+      const { result } = renderHook(() => useServerForm(server));
+
+      await waitFor(() => {
+        expect(result.current.authType).toBe("oauth");
+      });
+
+      expect(result.current.useCustomClientId).toBe(false);
+      expect(result.current.clientId).toBe("");
+      expect(result.current.hasChanges).toBe(false);
+    } finally {
+      localStorage.removeItem(`mcp-serverUrl-${serverName}`);
+      localStorage.removeItem(`mcp-tokens-${serverName}`);
+    }
+  });
+
   it("normalizes invalid stored OAuth registration strategies back to auto", async () => {
     const server = {
       name: "Existing OAuth server",

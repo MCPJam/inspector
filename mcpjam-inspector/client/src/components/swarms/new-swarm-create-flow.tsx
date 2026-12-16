@@ -23,6 +23,7 @@ import {
 } from "@/components/swarms/describe-attachment";
 import { SwarmTargetComposer } from "@/components/swarms/swarm-target-composer";
 import {
+  backendErrorMessage,
   resolveSwarmJourneyPayload,
   SwarmTargetMaterializeError,
   type CreateProjectEnvironmentFn,
@@ -268,8 +269,7 @@ function errorMessageOf(err: unknown, fallback: string): string {
   // shared copy for its code.
   const refused = aiLaunchRefusalSentence(err);
   if (refused) return refused;
-  if (err instanceof Error && err.message) return err.message;
-  return fallback;
+  return backendErrorMessage(err) ?? fallback;
 }
 
 interface NewSwarmCreateFlowProps {
@@ -579,7 +579,7 @@ function NewSwarmCreateFlowSession({
   // restoring a Describe step that looks like the user never pressed Continue.
   const [describeStepError, setDescribeStepError] = useState<unknown | null>(
     restoredDraft?.generatingSince != null
-      ? "Persona generation was interrupted when this view reloaded. Nothing was saved — press Continue to generate again."
+      ? "Persona generation was interrupted when this view reloaded. Nothing was saved. Select Continue to generate again."
       : null,
   );
   // Interrupted before the server replied: the launch may have begun, and
@@ -971,7 +971,7 @@ function NewSwarmCreateFlowSession({
         if (!isUserReady) {
           return isEnsuringUser
             ? "Finishing account setup…"
-            : "Account setup did not finish — refresh and try again.";
+            : "Account setup did not finish. Refresh and try again.";
         }
         return "Pick clients to generate against.";
       }
@@ -1802,7 +1802,7 @@ function NewSwarmCreateFlowSession({
           (created > 0
             ? ` The ${
                 created === 1 ? "goal was" : `${created} goals were`
-              } created — retrying only launches ${
+              } created. Retrying launches only ${
                 created === 1 ? "it" : "them"
               }.`
             : ""),
@@ -1961,7 +1961,7 @@ function NewSwarmCreateFlowSession({
     if (hadDraft) {
       toast.info(
         keptGoals
-          ? "New swarm draft discarded — created goals were kept"
+          ? "Swarm draft discarded. Goals you created were kept."
           : "New swarm draft discarded",
       );
     }

@@ -4,6 +4,7 @@ import type {
   HostConfigFieldDef,
 } from "@/lib/host-config-field-schema";
 import { getCaniuseSupportLevel } from "./caniuse-capability-catalog";
+import { fieldExtensionEvidence } from "./caniuse-extension-probes";
 import { NOT_SUPPORTED } from "@/lib/host-config-field-schema";
 
 const BASELINE = "preset:mcpjam";
@@ -45,7 +46,7 @@ export function capabilityResults(
           ? "unsupported"
           : value != null && value !== ""
             ? "supported"
-            : "unknown";
+            : "untested";
       return { subject, status } as const;
     }
     if (
@@ -59,10 +60,14 @@ export function capabilityResults(
           : "unsupported"
         : value === NOT_SUPPORTED
           ? "unsupported"
-          : "unknown";
+          : "untested";
       return { subject, status } as const;
     }
-    return { subject, status: getCaniuseSupportLevel(field, subject.config) };
+    return {
+      subject,
+      status: getCaniuseSupportLevel(field, subject.config),
+      evidence: fieldExtensionEvidence(field, subject.config),
+    };
   });
   return { rows, reporting, eventsMode };
 }
@@ -78,9 +83,10 @@ export function capabilityCoverage(
     slice,
   );
   const { reporting, eventsMode } = results;
-  const rows = results.rows.map(({ subject, status }) => ({
-    subject,
-    status: status === "neutral" ? ("unsupported" as const) : status,
+  const rows = results.rows.map((row) => ({
+    subject: row.subject,
+    status: row.status === "neutral" ? ("unsupported" as const) : row.status,
+    evidence: "evidence" in row ? row.evidence : null,
   }));
   // Provenance identifies clients we've probed. An individual capability
   // can still have no published result for a client in that cohort.
@@ -90,7 +96,7 @@ export function capabilityCoverage(
   );
   const probed = probedRows.length;
   const full = probedRows.filter(({ status }) => status === "supported").length;
-  const published = probedRows.filter(({ status }) => status !== "unknown").length;
+  const published = probedRows.filter(({ status }) => status !== "untested").length;
   return {
     rows,
     probedRows,
@@ -125,7 +131,7 @@ export function eventsSupportSummary({ full, probed, eventsMode }: CapabilityCov
 
 export function caniuseTitle(field: HostConfigFieldDef) {
   if (field.id === PROTOCOL) return "Protocol versions";
-  if (field.id === EVENTS) return "MCP Events";
+  if (field.id === EVENTS) return "Event delivery";
   if (field.id === "capabilities.uiExtension") return "MCP Apps";
   return field.label;
 }
@@ -145,9 +151,11 @@ export function publicClientIdentity(subject: HostComparisonSubject) {
             : id;
   const cli = id.endsWith("-cli") || id === "claude-code" || id === "opencode";
   const desktop = id.includes("-desktop") || id === "goose";
+  const mobile = id.endsWith("-ios") || id.endsWith("-android");
   const web =
     !cli &&
     !desktop &&
+    !mobile &&
     ["claude", "claude-code", "chatgpt", "codex", "gemini", "mistral"].includes(
       family,
     );
@@ -156,11 +164,13 @@ export function publicClientIdentity(subject: HostComparisonSubject) {
     ? "CLI"
     : desktop
       ? "Desktop"
-      : web
-        ? "Web"
-        : ide
-          ? "IDE"
-          : "Apps & platforms";
+      : mobile
+        ? "Mobile"
+        : web
+          ? "Web"
+          : ide
+            ? "IDE"
+            : "Apps & platforms";
   const mode =
     family === "chatgpt"
       ? id.includes("-work")
@@ -175,7 +185,7 @@ export function publicClientIdentity(subject: HostComparisonSubject) {
 }
 
 export function orderPublicClients(subjects: readonly HostComparisonSubject[]) {
-  const order = ["Web", "Desktop", "IDE", "CLI", "Apps & platforms"];
+  const order = ["Web", "Desktop", "Mobile", "IDE", "CLI", "Apps & platforms"];
   return [...subjects].sort((a, b) => {
     const first = publicClientIdentity(a),
       second = publicClientIdentity(b);

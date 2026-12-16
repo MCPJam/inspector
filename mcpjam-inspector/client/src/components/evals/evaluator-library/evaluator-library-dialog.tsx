@@ -17,11 +17,12 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@mcpjam/design-system/dialog";
-import { ArrowLeft, Library } from "lucide-react";
+import { ArrowLeft, Plus } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { formatCriterion } from "@/shared/predicate-kinds";
+import { ROLE_LEGEND } from "../suite-scorer-table-model";
 import { CUSTOM_JUDGE_COST_COPY } from "./custom-judges-model";
 import {
   EvaluatorLibraryBrowse,
@@ -80,16 +81,18 @@ const SAVED_STATUS = "Added to your unsaved changes. Save settings to keep it.";
 
 /**
  * Opens the evaluator library from suite settings. Adding an evaluator hands
- * what the suite does not have yet to `onAdd`, which saves it like "Add
- * assertion" does. Renders nothing unless the evaluator-library flag is on
- * and this deployment can add a preset or author an evaluator.
+ * what the suite does not have yet to `onAdd`. Keep assertion authoring
+ * available while the library is disabled or unavailable.
  */
-export function EvaluatorLibraryButton(props: LibraryProps) {
+export function EvaluatorLibraryButton({
+  fallback = null,
+  ...props
+}: LibraryProps & { fallback?: ReactNode }) {
   const enabled = useEvaluatorLibraryEnabled();
   const anyAuthorable =
     LIBRARY_EVALUATORS.some((e) => isAuthorable(e, props.support)) ||
     Object.values(props.authoring.methods).some((reason) => reason === null);
-  if (!enabled || !anyAuthorable) return null;
+  if (!enabled || !anyAuthorable) return fallback;
   return <EvaluatorLibraryDialog {...props} />;
 }
 
@@ -194,9 +197,9 @@ function EvaluatorLibraryDialog({
       }}
     >
       <DialogTrigger asChild>
-        <Button type="button" variant="outline">
-          <Library aria-hidden />
-          From library
+        <Button type="button" size="sm">
+          <Plus className="size-3.5" aria-hidden />
+          Add evaluator
         </Button>
       </DialogTrigger>
       <DialogContent
@@ -357,7 +360,9 @@ function EvaluatorDetail({
                 goal-completion judge.
               </span>
             </span>
-            <span className="text-xs text-muted-foreground">Advisory</span>
+            <span className="text-xs text-muted-foreground">
+              {ROLE_LEGEND.advisory.label}
+            </span>
           </li>
         ))}
         {taggedJudges(evaluator).map((j) => (
@@ -374,7 +379,9 @@ function EvaluatorDetail({
                 {CUSTOM_JUDGE_COST_COPY}
               </span>
             </span>
-            <span className="text-xs text-muted-foreground">Advisory</span>
+            <span className="text-xs text-muted-foreground">
+              {ROLE_LEGEND.advisory.label}
+            </span>
           </li>
         ))}
         {evaluator.checks.map((check) => (
@@ -384,7 +391,8 @@ function EvaluatorDetail({
           >
             {formatCriterion({ predicate: check })}
             <span className="text-xs text-muted-foreground">
-              {check.role === "advisory" ? "Advisory" : "Required"}
+              {ROLE_LEGEND[check.role === "advisory" ? "advisory" : "required"]
+                .label}
             </span>
           </li>
         ))}

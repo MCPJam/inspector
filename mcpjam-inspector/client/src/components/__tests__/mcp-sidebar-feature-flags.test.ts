@@ -94,19 +94,53 @@ describe("filterByFeatureFlags", () => {
   });
 
   it("ships Evaluate as one flat, unflagged item (Runs is an in-page mode)", () => {
-    // Runs used to be a nested subnav item gated by `evaluate-ci`. Both lenses
-    // now live under one Evaluate entry and switch in the page header, so the
-    // sidebar carries no eval sub-items and no eval flag.
-    const evalsItems = navigationSections
-      .flatMap((section) => section.items)
-      .filter((item) => item.url.startsWith("/evaluate"));
-    expect(evalsItems).toHaveLength(1);
-    expect(evalsItems[0]).toMatchObject({
+    const items = navigationSections.flatMap((section) => section.items);
+    const evaluate = items.filter((item) => item.url === "/evaluate");
+    expect(evaluate).toHaveLength(1);
+    expect(evaluate[0]).toMatchObject({
       title: "Evaluate",
       url: "/evaluate",
       billingFeature: "evals",
     });
-    expect(evalsItems[0].featureFlag).toBeUndefined();
+    expect(evaluate[0].featureFlag).toBeUndefined();
+    expect(evaluate[0].hiddenByFlag).toBeUndefined();
+    expect(evaluate[0]).not.toHaveProperty("items");
+    expect(
+      items.some(({ url }) => /^\/(evaluate|evals)\/runs(?:\/|$)/.test(url)),
+    ).toBe(false);
+  });
+
+  it("declares Evals Preview as a gated sibling of Evaluate", () => {
+    const section = navigationSections.find(({ items }) =>
+      items.some(({ url }) => url === "/evaluate"),
+    );
+    expect(
+      section?.items.filter(({ url }) => url === "/evaluate/preview"),
+    ).toMatchObject([
+      {
+        title: "Evals Preview",
+        url: "/evaluate/preview",
+        featureFlag: "evals-preview",
+      },
+    ]);
+  });
+
+  it.each([
+    ["off", false],
+    ["unresolved", undefined],
+    ["enabled", true],
+  ] as const)("filters the real Evaluate items when Preview is %s", (_label, flag) => {
+    const visible = filterByFeatureFlags(
+      navigationSections,
+      flag === undefined ? {} : { "evals-preview": flag },
+    )
+      .flatMap(({ items }) => items)
+      .filter(({ url }) => /^\/evaluate(?:\/|$)/.test(url))
+      .map(({ title, url }) => ({ title, url }));
+    expect(visible).toEqual([
+      { title: "Evaluate", url: "/evaluate" },
+      ...(flag ? [{ title: "Evals Preview", url: "/evaluate/preview" }] : []),
+    ]);
   });
 
   it("hides Compatibility when the feature flag is off", () => {
@@ -569,5 +603,33 @@ describe("Climb nav item", () => {
     });
     expect(on?.[on.indexOf("Sessions") + 1]).toBe("Climb");
     expect(titlesUnder({ "climbs-enabled": false })).not.toContain("Climb");
+  });
+});
+
+describe("Reports nav item", () => {
+  const measureItems = (flags: Record<string, boolean>) =>
+    filterByFeatureFlags(navigationSections, flags).find(
+      (section) => section.id === "measure",
+    )?.items ?? [];
+
+  it("sits between Sessions and Climb under Measure, only with evaluation-reports", () => {
+    const on = measureItems({
+      "unified-sessions-enabled": true,
+      "evaluation-reports": true,
+      "climbs-enabled": true,
+    }).map((item) => item.title);
+    expect(
+      on.slice(on.indexOf("Sessions"), on.indexOf("Sessions") + 3),
+    ).toEqual(["Sessions", "Reports", "Climb"]);
+    expect(
+      measureItems({ "evaluation-reports": false }).map((item) => item.title),
+    ).not.toContain("Reports");
+  });
+
+  it("links to /reports with a Beta badge", () => {
+    const reports = measureItems({ "evaluation-reports": true }).find(
+      (item) => item.title === "Reports",
+    );
+    expect(reports).toMatchObject({ url: "/reports", badge: "Beta" });
   });
 });

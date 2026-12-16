@@ -17,6 +17,7 @@ import {
   type ReactNode,
 } from "react";
 import { SuiteRunReview, type SuiteRunReviewProps } from "./suite-run-review";
+import { JourneyRunFacts } from "./journey-run-facts";
 import { UncertainWritesLine } from "./uncertain-writes-notice";
 import { uncertainWriteToolNames } from "@/shared/eval-uncertain-writes";
 import type { RunVerdictHeroView } from "./run-verdict-hero-model";
@@ -44,6 +45,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
+import { ManualSkillReport } from "../evals/manual-skill-report";
 import { ProjectLinkShareButton } from "@/components/sharing/project-link-share";
 import { buildEvaluatePath } from "@/lib/app-navigation";
 import { cn } from "@/lib/utils";
@@ -62,6 +64,8 @@ import type {
 import { EvaluateRunCompare } from "./evaluate-run-compare";
 import { ReviewView } from "../review/review-view";
 import { RunPageTabs } from "../review/run-page-tabs";
+import { ClimbFromRunAction } from "../climbs/ClimbFromRunButton";
+import { JourneyClimbFromRunAction } from "../climbs/JourneyClimbFromRunAction";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { trackRunViewed } from "./run-result-pages/run-view-events";
 import { resolveHostLogo } from "@/lib/host-logo";
@@ -176,6 +180,25 @@ export function EvaluateRunPage({
 }) {
   const reviewTab =
     useFeatureFlagEnabled("session-review-enabled") === true && onViewChange;
+  // A climb starts from a completed run, so a finished run offers one here,
+  // not only at the end of its review.
+  const journeyRevisionId =
+    run.configSnapshot?.tests?.find((test) => test.evalScenarioRevisionId)?.evalScenarioRevisionId ??
+    iterations?.find((row) => row.suiteRunId === run._id && row.testCaseSnapshot?.evalScenarioRevisionId)
+      ?.testCaseSnapshot?.evalScenarioRevisionId;
+  const referenceServerId = run.configSnapshot?.journeyReference?.serverId;
+  const isJourneyRun = Boolean(journeyRevisionId || referenceServerId);
+  const journeyClimbAction = isJourneyRun ? (
+    <JourneyClimbFromRunAction
+      projectId={run.projectId}
+      runId={run._id}
+      completed={run.status === "completed"}
+      referenceServerId={referenceServerId}
+    />
+  ) : undefined;
+  const climbFromRun =
+    useFeatureFlagEnabled("climbs-enabled") === true &&
+    run.status === "completed";
   const [comparing, setComparing] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const runActionsTrigger = useRef<HTMLButtonElement>(null);
@@ -207,7 +230,11 @@ export function EvaluateRunPage({
   const [headerActions, setHeaderActions] =
     useState<EvaluateRunPageHeaderActions | null>(null);
   const [, setHeaderVerdict] = useState<HeaderVerdict | null>(null);
-  const canCompare = otherRuns.length >= 1;
+  const comparisonRuns = run.manualSkills
+    ? otherRuns.filter(other => run.status === "completed" &&
+        other.status === "completed" && other.suiteId === run.suiteId && !other.experimentOrigin)
+    : otherRuns;
+  const canCompare = comparisonRuns.length >= 1;
   const showRanAs =
     useEvalAccountSelectionEnabled() && launchAccounts(targets) !== null;
 
@@ -260,6 +287,12 @@ export function EvaluateRunPage({
                   {concurrencyLimitLine(concurrencyLimit, targets.length)}
                 </p>
               ) : null}
+              {journeyRevisionId && import.meta.env.VITE_MCPJAM_PRIVATE_EVAL_AUTHORING === "true" && (
+                <JourneyRunFacts
+                  projectId={run.projectId ?? launchReview?.projectId ?? undefined}
+                  revisionId={journeyRevisionId}
+                />
+              )}
               <UncertainWritesLine tools={uncertainWrites} />
             </div>
             <div className="flex min-w-0 flex-wrap items-center gap-1">
@@ -283,7 +316,7 @@ export function EvaluateRunPage({
                   canCompare ? "Compare two runs" : "Need at least two runs"
                 }
                 onClick={() =>
-                  onOpenComparison ? onOpenComparison() : setComparing(true)
+                  onOpenComparison && !run.manualSkills ? onOpenComparison() : setComparing(true)
                 }
                 data-testid="evaluate-run-compare-open"
               >
@@ -293,6 +326,7 @@ export function EvaluateRunPage({
               <ProjectLinkShareButton
                 target={{
                   projectId: run.projectId ?? launchReview?.projectId,
+                  resourceType: "eval run",
                   resourceName: [
                     suiteName,
                     run.runNumber
@@ -336,7 +370,7 @@ export function EvaluateRunPage({
                   )}
                   Cancel run
                 </Button>
-              ) : launchReview ? (
+              ) : launchReview && !isJourneyRun ? (
                 <Button
                   type="button"
                   variant="default"
@@ -349,6 +383,15 @@ export function EvaluateRunPage({
                   Run again
                 </Button>
               ) : null}
+              {climbFromRun && (journeyClimbAction ?? (
+                <ClimbFromRunAction
+                  projectId={
+                    (run.projectId ?? launchReview?.projectId) || undefined
+                  }
+                  runId={run._id}
+                  serverNames={run.configSnapshot?.environment?.servers}
+                />
+              ))}
               {(onShareReport ||
                 headerActions?.onImprove ||
                 headerActions?.onOpenFailingTrace) && (
@@ -403,12 +446,13 @@ export function EvaluateRunPage({
               )}
             </div>
           </header>
+          {run.manualSkills && !comparing && <ManualSkillReport runId={run._id} />}
 
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-card">
             {comparing ? (
               <EvaluateRunCompare
                 thisRun={run}
-                otherRuns={otherRuns}
+                otherRuns={comparisonRuns}
                 defaultOtherRunId={defaultCompareRunId}
                 hostNamesById={hostNamesById}
                 onSelect={(baseRunId) => {
@@ -432,6 +476,7 @@ export function EvaluateRunPage({
                     runId={run._id}
                     projectId={run.projectId}
                     serverNames={run.configSnapshot?.environment?.servers}
+                    journeyClimbAction={journeyClimbAction}
                   />
                 ) : (
                   children

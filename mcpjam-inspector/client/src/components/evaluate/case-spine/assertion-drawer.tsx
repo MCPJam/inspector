@@ -1,6 +1,7 @@
 import { createContext, useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
+import { ROLE_LEGEND } from "@/components/evals/suite-scorer-table-model";
 import { useEvalRecordedCasesEnabled } from "@/hooks/use-decision-recording";
 import { Button } from "@mcpjam/design-system/button";
 import { Input } from "@mcpjam/design-system/input";
@@ -96,7 +97,7 @@ export function EvalAddDrawer({
       !kinds.includes(item.choice.predicateKind)
     )
       return false;
-    return `${item.label} ${item.section} ${item.key} ${item.scope === "whole-run" || wholeRunOnly ? "After the run" : "After this action"} ${item.advisory ? "Advisory" : ""} ${reason(item) ?? ""}`
+    return `${item.label} ${item.section} ${item.key} ${item.scope === "whole-run" || wholeRunOnly ? "After the run" : "After this action"} ${item.advisory ? ROLE_LEGEND.advisory.label : ""} ${reason(item) ?? ""}`
       .toLowerCase()
       .includes(search.trim().toLowerCase());
   });
@@ -205,7 +206,9 @@ export function EvalAddDrawer({
                                           item.scope === "whole-run"
                                         ? "After the run"
                                         : "After this action")}
-                              {item.advisory ? " · Advisory only" : ""}
+                              {item.advisory
+                                ? ` · ${ROLE_LEGEND.advisory.label}`
+                                : ""}
                             </span>
                           </span>
                         </button>

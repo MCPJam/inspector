@@ -52,7 +52,7 @@ describe("ConformanceAdvice", () => {
     });
     // Closed, with the count, so the score is what a run shows first.
     expect(header).toHaveAttribute("aria-expanded", "false");
-    expect(header).toHaveTextContent("Additional enhancements6");
+    expect(header).toHaveTextContent("Additional enhancements6 suggested");
     expect(
       screen.queryByText(/A deprecation notice means the spec/),
     ).not.toBeInTheDocument();
@@ -113,7 +113,9 @@ describe("ConformanceAdvice passed advice", () => {
     const header = screen.getByRole("button", {
       name: /^Additional enhancements/,
     });
-    expect(header).toHaveTextContent("Additional enhancements13 passed");
+    expect(header).toHaveTextContent(
+      "Additional enhancements1 suggested3 passed",
+    );
     fireEvent.click(header);
 
     const rows = screen.getAllByRole("listitem");

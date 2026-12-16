@@ -182,20 +182,19 @@ async function inParallel() {
   );
 }
 
-/** One refresh, with a wait bounded by the call's duration. */
+/** One refresh of about the handler's delay, inside the call. */
 function expectOneRefresh(
   out: Called,
-  { failed = false, minimumWaitMs = REFRESH_DELAY_MS - 5 } = {}
+  failed = false,
+  floorMs = REFRESH_DELAY_MS - 5
 ) {
   expect(out.summary.authRefresh).toEqual({
     count: 1,
     ms: expect.any(Number),
     ...(failed ? { failed: true } : {}),
   });
-  const waitMs = out.summary.authRefresh!.ms;
-  expect(waitMs).toBeGreaterThanOrEqual(minimumWaitMs);
-  expect(waitMs).toBeLessThanOrEqual(out.durationMs);
-  return waitMs;
+  expect(out.summary.authRefresh!.ms).toBeGreaterThanOrEqual(floorMs);
+  expect(out.summary.authRefresh!.ms).toBeLessThanOrEqual(out.durationMs);
 }
 
 function expectOrders(out: Called) {
@@ -275,11 +274,14 @@ describe("a refresh the call waited on", () => {
     const { onUnauthorized } = await connectExpired();
     const both = await inParallel();
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
-    // The call that joins the in-flight refresh only waits for its remainder.
-    const waits = both.map((out) => {
+    for (const out of both) {
       expectOrders(out);
-      return expectOneRefresh(out, { minimumWaitMs: 0 });
-    });
+      expectOneRefresh(out, false, 0);
+    }
+    // Each call times its own wait. The call that joins the refresh after it
+    // started waits less than the refresh took, so only the longer wait has
+    // to cover the handler's delay.
+    const waits = both.map((out) => out.summary.authRefresh!.ms);
     expect(Math.max(...waits)).toBeGreaterThanOrEqual(REFRESH_DELAY_MS - 5);
   });
 });
@@ -297,7 +299,7 @@ describe("a refresh that gave no token", () => {
     const out = await call("get_my_orders");
     expect(out.error).toBe(refused);
     expect(out.summary.mcpRequestCount).toBe(1);
-    expectOneRefresh(out, { failed: true });
+    expectOneRefresh(out, true);
     expect(out.described).toMatchObject({ authChallenge: CHALLENGE_401 });
   });
 
@@ -329,16 +331,28 @@ describe("a refresh still running when the call stopped", () => {
   ])(
     "records its count and time so far, without `failed`, when %s",
     async (_, runsOn) => {
+      const stop = new AbortController();
+      let finishRefresh!: () => void;
+      const pendingRefresh = new Promise<void>((resolve) => {
+        finishRefresh = resolve;
+      });
       const { server, onUnauthorized } = await connectExpired({
-        onUnauthorized: (mint) => freshToken(mint, 400),
+        onUnauthorized: (mint) =>
+          vi.fn<UnauthorizedRefreshHandler>(async () => {
+            // Measure time spent refreshing, independent of how long the 401 took.
+            setTimeout(() => stop.abort(), 100);
+            await pendingRefresh;
+            return { accessToken: mint() };
+          }),
       });
       const tools = await manager!.getToolsForAiSdk(
         "fx",
         runsOn ? { toolCallCancellation: { legacy: false, modern: false } } : {}
       );
-      const stop = new AbortController();
-      setTimeout(() => stop.abort(), 100);
-      const out = await call("get_my_orders", { signal: stop.signal, tools });
+      const out = await call("get_my_orders", {
+        signal: stop.signal,
+        tools,
+      }).finally(finishRefresh);
       expect(out.error).toBeDefined();
       expect(out.summary.authRefresh).toEqual({
         count: 1,

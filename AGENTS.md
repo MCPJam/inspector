@@ -95,8 +95,10 @@ feature PRs.
 
 ## UI and generated files
 
-- Read DESIGN.md before UI work. Use `@mcpjam/design-system/*` primitives and
-  role tokens, except for the documented chat-ui trace palette.
+- Before editing or reviewing UI, read [DESIGN.md](DESIGN.md) and check the
+  matching Storybook pattern. Use `@mcpjam/design-system/*` primitives and role
+  tokens, except for the documented chat-ui trace palette. Put new surface
+  styles in a shared primitive or variant and use it from the feature.
 - For status or failure UI, choose the shared surface using
   [Results and outcomes](DESIGN.md#results-and-outcomes) or
   [Where the message goes](DESIGN.md#where-the-message-goes).

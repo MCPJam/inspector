@@ -389,32 +389,39 @@ describe("POST /guest-session", () => {
 
   // The browser treats a revoke as final and drops the guest's promotion
   // marker; a 403 that says nothing about the guest must not look like one.
-  it("answers a 403 that is not a revoke as a 503", async () => {
-    global.fetch = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ error: "Forbidden" }), {
-        status: 403,
-        headers: { "Content-Type": "application/json" },
-      }),
-    ) as typeof fetch;
+  it.each(["lookup_only", "lookup_or_create"])(
+    "keeps an unknown 403 retryable for %s",
+    async (mode) => {
+      global.fetch = vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error: "Forbidden" }), {
+          status: 403,
+          headers: { "Content-Type": "application/json" },
+        }),
+      ) as typeof fetch;
 
-    const res = await app.request(`${HOSTED}/guest-session`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-forwarded-for": "10.0.98.2",
-      },
-      body: JSON.stringify({ mode: "lookup_only" }),
-    });
-    expect(res.status).toBe(503);
-    expect(res.headers.get("x-mcpjam-guest-refusal")).toBeNull();
-    const body = (await res.json()) as { details?: Record<string, unknown> };
-    expect(body.details).toMatchObject({
-      reason: "upstream_status",
-      upstreamStatus: 403,
-    });
-  });
+      const res = await app.request(`${HOSTED}/guest-session`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-forwarded-for": "10.0.98.2",
+        },
+        body: JSON.stringify({ mode }),
+      });
+      expect(res.status).toBe(503);
+      expect(res.headers.get("x-mcpjam-guest-refusal")).toBeNull();
+      const body = (await res.json()) as { details?: Record<string, unknown> };
+      expect(body.details).toMatchObject({
+        reason: "upstream_status",
+        upstreamStatus: 403,
+      });
+    },
+  );
 
   it.each([
+    [
+      "a deployment with guest access off",
+      { error: "Guest access is off. Sign in to continue." },
+    ],
     [
       "the backend's non-production lockdown",
       { error: "Guest access is disabled in non-production environments" },
@@ -435,6 +442,8 @@ describe("POST /guest-session", () => {
 
       const res = await app.request(`${HOSTED}/guest-session`, {
         method: "POST",
+        headers: { "x-forwarded-for": "10.0.98.3" },
+        body: JSON.stringify({ mode: "lookup_or_create" }),
       });
       expect(res.status).toBe(403);
       const data = await res.json();

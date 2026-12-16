@@ -39,6 +39,45 @@ beforeEach(() => {
 });
 
 describe("local built-in goal completion", () => {
+  it.each([
+    { model: "openai/gpt-5.5" },
+    {
+      model: "openai/gpt-5.5",
+      baseUrls: { openai: "https://provider.example/v1" },
+    },
+    {
+      model: "custom/vision",
+      customProviders: {
+        custom: {
+          name: "custom",
+          protocol: "openai-compatible" as const,
+          baseUrl: "https://provider.example/v1",
+          modelIds: ["vision"],
+        },
+      },
+    },
+  ])("grades three images without explicit token counts: %o", async (route) => {
+    const scorer = goalCompletionScorer({
+      ...options,
+      ...route,
+      modelLimits: { ...options.modelLimits, supportedModalities: ["image"] },
+    });
+    const content = ["AQID", "BAUG", "BwgJ"].map((data) => ({
+      type: "image" as const,
+      image: "data:image/png;base64," + data,
+    }));
+    const result = await scorer.score({
+      ...context,
+      trace: { messages: [{ role: "user", content }] },
+    });
+    expect(result.kind).toBe("scored");
+    expect(mocks.generate.mock.calls[0][0].messages[0].content).toEqual(
+      expect.arrayContaining(
+        content.map((part) => expect.objectContaining(part))
+      )
+    );
+  });
+
   it("forwards renewable credentials and the caller's project and lease owner without changing identity", async () => {
     let token = "first";
     const auth = { getAuth: async () => token };
@@ -170,7 +209,7 @@ it("sends captured images as model parts and preserves provenance through the pu
   );
   expect(fromEvaluatorResult(toEvaluatorResult(finalized))).toEqual(finalized);
   expect(finalized).toMatchObject({
-    judgeTemplateVersion: 4,
+    judgeTemplateVersion: 15,
     evidenceHash: expect.any(String),
     evidenceManifest: {
       artifactSources: [
@@ -182,4 +221,68 @@ it("sends captured images as model parts and preserves provenance through the pu
       ],
     },
   });
+});
+
+it("hashes the fitted evidence actually delivered to the provider", async () => {
+  const { sha256Hex } = await import("../src/contract/canonical.js");
+  const scorer = goalCompletionScorer({
+    ...options,
+    modelLimits: { ...options.modelLimits, maxRequestBytes: 6500 },
+    evidence: () => ({
+      version: 1,
+      trace: {
+        widgetSnapshots: [{ widgetHtml: "界".repeat(20000) }],
+        messages: [
+          {
+            role: "tool",
+            content: [{ type: "tool-result", output: "word ".repeat(4000) }],
+          },
+        ],
+      },
+    }),
+  });
+  const result = await scorer.score(context);
+  const prompt = mocks.generate.mock.calls[0][0].messages[0].content[0].text;
+  const sent = JSON.parse(
+    prompt.split("<JUDGE_EVIDENCE>")[1].split("</JUDGE_EVIDENCE>")[0]
+  );
+  expect(prompt).not.toContain("界");
+  expect(prompt).toContain("bytes removed");
+  expect(result).toMatchObject({
+    evidenceHash: sha256Hex(
+      JSON.stringify({
+        version: sent.version,
+        trace: sent.trace,
+        artifacts: [],
+        changes: sent.changes,
+      })
+    ),
+    evidenceManifest: {
+      toolResultCount: 1,
+      changes: [
+        { reason: "widget_html", originalBytes: 60000 },
+        { reason: "context_limit" },
+      ],
+    },
+  });
+});
+
+it("does not charge the original attachment budget after withholding every image", async () => {
+  const scorer = goalCompletionScorer({
+    ...options,
+    modelLimits: { ...options.modelLimits, artifactInputTokens: 100000 },
+  });
+  const result = await scorer.score({
+    ...context,
+    trace: {
+      messages: [
+        {
+          role: "user",
+          content: [{ type: "image", image: "data:image/png;base64,AQID" }],
+        },
+      ],
+    },
+  });
+  expect(result.kind).toBe("scored");
+  expect(mocks.generate.mock.calls[0][0].messages[0].content).toHaveLength(1);
 });

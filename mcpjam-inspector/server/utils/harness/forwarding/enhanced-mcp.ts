@@ -48,6 +48,7 @@ export async function enhancedMcpResponse(args: {
   respectVisibility: boolean;
   settle?: (value: Settlement) => Promise<void>;
   tasks?: ToolTaskSeamOptions;
+  toolCallTimeoutMs?: number;
   modelOutput?: Parameters<typeof enhancedModelOutput>[2];
 }): Promise<Response> {
   if (
@@ -80,6 +81,7 @@ export async function enhancedMcpResponse(args: {
           "adapter",
           {
             signal: args.signal,
+            toolCallTimeoutMs: args.toolCallTimeoutMs,
             downstreamProtocolVersion: downstreamProtocolVersionOf(args.message),
           },
         );

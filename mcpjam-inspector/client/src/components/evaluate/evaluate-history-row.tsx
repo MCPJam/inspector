@@ -387,6 +387,7 @@ export function EvaluateHistoryRow({
               projectId: onOpen
                 ? (representative.runSummary?.projectId ?? projectId)
                 : null,
+              resourceType: "eval run",
               resourceName: [
                 representative.suiteName,
                 `Run #${representative.runNumber}`,
