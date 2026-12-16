@@ -32,9 +32,6 @@ vi.mock("../../../utils/ui-resource-meta.js", () => ({
   canSkipListingLookup: () => true,
   findListingMetaForUri: vi.fn(),
 }));
-vi.mock("../../../utils/view-origin-label.js", () => ({
-  viewOriginLabelForConfig: () => undefined,
-}));
 import { pluginModelAppRoutes } from "../plugin-model-apps.js";
 import { modelApps } from "../../../services/plugin-host/model-apps.js";
 import { PLUGIN_MODEL_APP_META, pluginModelAppSchema } from "../../../../shared/plugin-model-app.js";

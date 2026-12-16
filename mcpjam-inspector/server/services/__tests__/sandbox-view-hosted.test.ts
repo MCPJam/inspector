@@ -16,7 +16,7 @@ import {
   sandboxDigest,
 } from "../sandbox-view-policy.js";
 
-const owner = sandboxDigest("owner");
+const owner = { ownerHash: sandboxDigest("owner"), originOwner: sandboxDigest("origin owner") };
 const input = () =>
   prepareSandboxViewSchema.parse({
     viewInstanceId: "639f5fd0-f977-4813-b90f-d57cf2bf7c46",
@@ -112,6 +112,63 @@ describe("hosted App document lease client", () => {
           init.redirect === "error",
       ),
     ).toBe(true);
+  });
+
+  it("renews a pre-change lease without moving it to the new origin", async () => {
+    const request = input();
+    const keyHash = sandboxDigest(JSON.stringify([owner.ownerHash, request.viewInstanceId]));
+    const oldOrigin = `https://v-${keyHash.slice(0, 16)}.sandbox.example`;
+    let legacyLease: SandboxViewLease | undefined;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith("/read") && !legacyLease) {
+        return Response.json({}, { status: 409 });
+      }
+      if (url.endsWith("/create")) {
+        const fields = { ...JSON.parse(String(init.body)), generation: "first" };
+        const modernLease = {
+          ...fields,
+          identityHash: sandboxViewIdentity(fields),
+          expiresAt: Date.now() + 1000,
+        };
+        const legacyFields = { ...fields, viewOrigin: oldOrigin };
+        legacyLease = {
+          ...legacyFields,
+          identityHash: sandboxViewIdentity(legacyFields),
+          expiresAt: Date.now() + 1000,
+        };
+        return Response.json({ lease: modernLease });
+      }
+      return Response.json({ lease: legacyLease });
+    }));
+    const modern = await prepareHostedSandboxView(request, owner);
+    expect(new URL(modern.proxyUrl).origin).not.toBe(oldOrigin);
+    const renewed = await prepareHostedSandboxView(
+      { ...request, admissionId: modern.admissionId }, owner,
+    );
+    expect(new URL(renewed.proxyUrl).origin).toBe(oldOrigin);
+  });
+
+  it("shares the same origin after sign-in for a saved replay", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith("/read")) return Response.json({}, { status: 409 });
+      const fields = { ...JSON.parse(String(init.body)), generation: "generation" };
+      return Response.json({ lease: {
+        ...fields,
+        identityHash: sandboxViewIdentity(fields),
+        expiresAt: Date.now() + 1000,
+      } });
+    }));
+    const request = input();
+    const live = await prepareHostedSandboxView(request, owner);
+    const replay = await prepareHostedSandboxView({
+      ...request, viewInstanceId: crypto.randomUUID(), html: "<p>saved version</p>",
+    }, { ...owner, ownerHash: sandboxDigest("another session") });
+    expect(new URL(replay.proxyUrl).origin).toBe(new URL(live.proxyUrl).origin);
+    expect(replay.proxyUrl).not.toBe(live.proxyUrl);
+    const otherScope = await prepareHostedSandboxView(request, {
+      ...owner, originOwner: sandboxDigest("another viewer or project"),
+    });
+    expect(new URL(otherScope.proxyUrl).origin).not.toBe(new URL(live.proxyUrl).origin);
   });
 
   it.each([

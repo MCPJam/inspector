@@ -1,6 +1,6 @@
 import { authFetch } from "@/lib/session-token";
 import { HOSTED_MODE } from "@/lib/config";
-import { buildServerRequest } from "@/lib/apis/web/context";
+import { buildServerRequest, getCurrentProjectId, getHostedProjectId } from "@/lib/apis/web/context";
 import {
   MCPJAM_AGENT_WIDGET_CONTENT_PATH,
   MCPJAM_PLATFORM_SERVER_ID,
@@ -84,13 +84,6 @@ export interface FetchMcpAppsWidgetContentResponse {
    */
   declaredDomain?: string;
   /**
-   * Subdomain label for this server's dedicated view origin
-   * (`<label>.sandbox.mcpjam.com`), derived from the server's identity. Absent
-   * when the server identifies nothing to derive from; the view then renders
-   * on the default sandbox origin.
-   */
-  viewOriginLabel?: string;
-  /**
    * Server-confirmed compat-runtime flag — echoes what the route
    * decided after applying its `injectOpenAiCompat === true` gate.
    * Caller can persist this alongside cached HTML to remove ambiguity
@@ -131,7 +124,7 @@ export async function fetchMcpAppsWidgetContent(
   const payload =
     useWebEndpoint && !isAgentPlatformServer
       ? { ...buildServerRequest(request.serverId) }
-      : { serverId: request.serverId };
+      : { serverId: request.serverId, projectId: isAgentPlatformServer ? getHostedProjectId() : getCurrentProjectId() };
 
   const response = await authFetch(endpoint, {
     method: "POST",

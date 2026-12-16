@@ -1,7 +1,7 @@
 /**
  * Local App documents on the Inspector's own port.
  *
- * Each admitted MCP App gets a `<uuid>.localhost` origin on the port the
+ * Each MCP App uses a scoped `<label>.localhost` origin on the port the
  * browser already uses for the Inspector, so it loads wherever that one port
  * is forwarded (Docker, SSH tunnels, devcontainers). Mounted ahead of every
  * other middleware and route: a `localhost` subdomain answers its admitted

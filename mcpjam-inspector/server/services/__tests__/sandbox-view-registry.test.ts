@@ -2,13 +2,14 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { generateSessionToken } from "../session-token.js";
 import {
+  issueSandboxSourceReceipt,
   prepareSandboxViewSchema,
   sandboxDigest,
   SANDBOX_VIEW_LEASE_MS,
 } from "../sandbox-view-policy.js";
 import { SandboxViewRegistry } from "../sandbox-view-registry.js";
 
-const owner = sandboxDigest("owner");
+const owner = { ownerHash: sandboxDigest("owner"), originOwner: sandboxDigest("origin owner") };
 const input = () =>
   prepareSandboxViewSchema.parse({
     viewInstanceId: "639f5fd0-f977-4813-b90f-d57cf2bf7c46",
@@ -53,7 +54,7 @@ describe("local App document leases", () => {
     const request = input();
     const view = await registry.prepare(request, owner, "6274");
     const url = new URL(view.proxyUrl);
-    expect(url.hostname).toBe(`${view.admissionId}.localhost`);
+    expect(url.hostname).toMatch(/^[a-f0-9]{16}\.localhost$/);
     expect(url.port).toBe("6274");
     const response = respond(view.proxyUrl);
     expect(response.status).toBe(200);
@@ -71,14 +72,16 @@ describe("local App document leases", () => {
 
   it("answers every other request to an App host with a restrictive 404", async () => {
     const view = await registry.prepare(input(), owner, "6274");
+    const { hostname } = new URL(view.proxyUrl);
     const denied = [
       ...["/", "/api/session-token", "/health", "/assets/script.js"].map(
         (path) => respond(new URL(path, view.proxyUrl)),
       ),
       respond(view.proxyUrl, { method: "POST" }),
       respond(view.proxyUrl, { method: "HEAD" }),
-      respond(view.proxyUrl, { host: `${view.admissionId}.localhost:8080` }),
-      respond(view.proxyUrl, { host: `${view.admissionId}.localhost.:6274` }),
+      respond(view.proxyUrl, { host: `${hostname}:8080` }),
+      respond(view.proxyUrl, { host: `${hostname}.:6274` }),
+      respond("http://0000000000000000.localhost:6274/api/session-token"),
       respond(`http://${crypto.randomUUID()}.localhost:6274/api/session-token`),
       respond(`${new URL(view.proxyUrl).origin}/api/apps/mcp-apps/sandbox-proxy`),
     ];
@@ -110,9 +113,7 @@ describe("local App document leases", () => {
 
   it("omits a default port from the App origin", async () => {
     const view = await registry.prepare(input(), owner, "");
-    expect(new URL(view.proxyUrl).origin).toBe(
-      `http://${view.admissionId}.localhost`,
-    );
+    expect(new URL(view.proxyUrl).origin).toMatch(/^http:\/\/[a-f0-9]{16}\.localhost$/);
     expect(respond(view.proxyUrl).status).toBe(200);
     await expect(
       registry.prepare({ ...input(), viewInstanceId: crypto.randomUUID() }, owner, "x"),
@@ -137,20 +138,48 @@ describe("local App document leases", () => {
     expect(renewed.expiresAt).toBe(now + SANDBOX_VIEW_LEASE_MS);
     registry.dispose(first.admissionId, sandboxDigest("wrong-owner"));
     expect(respond(first.proxyUrl).status).toBe(200);
-    registry.dispose(first.admissionId, owner);
+    registry.dispose(first.admissionId, owner.ownerHash);
     expect(respond(first.proxyUrl).status).toBe(404);
   });
 
-  it("gives a new admission a new origin and refuses the old capability", async () => {
+  it("reuses the origin across restarts and refuses the old capability", async () => {
     const first = await registry.prepare(input(), owner, "6274");
     registry = new SandboxViewRegistry(() => now);
     const next = await registry.prepare(input(), owner, "6274");
-    expect(new URL(next.proxyUrl).origin).not.toBe(new URL(first.proxyUrl).origin);
+    expect(new URL(next.proxyUrl).origin).toBe(new URL(first.proxyUrl).origin);
     expect(respond(next.proxyUrl).status).toBe(200);
     expect(respond(first.proxyUrl).status).toBe(404);
     const oldCapability = new URL(next.proxyUrl);
     oldCapability.search = new URL(first.proxyUrl).search;
     expect(respond(oldCapability).status).toBe(404);
+  });
+
+  it("shares the live origin with a replay but serves and releases each lease separately", async () => {
+    const request = input();
+    const sourceReceipt = issueSandboxSourceReceipt(
+      owner.ownerHash, request.source, request.html, undefined,
+    );
+    const live = await registry.prepare({ ...request, sourceReceipt }, owner, "6274");
+    const replay = await registry.prepare({
+      ...request,
+      viewInstanceId: crypto.randomUUID(),
+      html: "<p>saved version</p>",
+    }, owner, "6274");
+    expect(new URL(replay.proxyUrl).origin).toBe(new URL(live.proxyUrl).origin);
+    expect(await respond(live.proxyUrl).text()).toContain(live.htmlSha256);
+    expect(await respond(replay.proxyUrl).text()).toContain(replay.htmlSha256);
+    registry.dispose(live.admissionId, owner.ownerHash);
+    expect(respond(live.proxyUrl).status).toBe(404);
+    expect(respond(replay.proxyUrl).status).toBe(200);
+    const otherServer = await registry.prepare({
+      ...request,
+      viewInstanceId: crypto.randomUUID(),
+      source: { ...request.source, serverId: "another-server" },
+    }, owner, "6274");
+    expect(new URL(otherServer.proxyUrl).origin).not.toBe(new URL(live.proxyUrl).origin);
+    const wrongHost = new URL(replay.proxyUrl);
+    wrongHost.host = new URL(otherServer.proxyUrl).host;
+    expect(respond(wrongHost).status).toBe(404);
   });
 
   it("refuses changed admission bytes and leaves expired documents closed", async () => {

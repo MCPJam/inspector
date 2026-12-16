@@ -10,7 +10,7 @@ import type {
 import { authFetch } from "@/lib/session-token";
 import { HOSTED_MODE } from "@/lib/config";
 import { MCPJAM_PLATFORM_SERVER_ID } from "@/shared/mcpjam-agent-widgets.js";
-import { buildServerRequest } from "@/lib/apis/web/context";
+import { buildServerRequest, getCurrentProjectId, getHostedProjectId } from "@/lib/apis/web/context";
 
 const preparedViewSchema = z.object({
   admissionId: z.string().min(1).max(128),
@@ -33,7 +33,9 @@ export function createSandboxViewServices(
     const platform = request.source.serverId === MCPJAM_PLATFORM_SERVER_ID;
     const web = HOSTED_MODE || forceWeb() || platform;
     const endpoint = `/api/${web ? "web/apps" : "apps"}/mcp-apps/view-admissions`;
-    const server = web && !platform ? serverContext(request.source.serverId) : {};
+    const server: Record<string, unknown> = web && !platform
+      ? serverContext(request.source.serverId)
+      : { projectId: platform ? getHostedProjectId() : getCurrentProjectId() };
     const source = {
       ...request.source,
       serverId: typeof server.serverId === "string" ? server.serverId : request.source.serverId,
@@ -80,8 +82,9 @@ export function createSandboxViewServices(
       const prepared = preparedViewSchema.parse(value);
       if (prepared.expiresAt <= Date.now()) throw failure(response.status, "expired_response");
       const url = new URL(prepared.proxyUrl);
-      const isolatedLocalhost = z.uuid().safeParse(prepared.admissionId).success &&
-        url.hostname === `${prepared.admissionId}.localhost`;
+      const isolatedLocalhost = /^[0-9a-f]{16}\.localhost$/.test(url.hostname) ||
+        (z.uuid().safeParse(prepared.admissionId).success &&
+          url.hostname === `${prepared.admissionId}.localhost`);
       const loopback = isolatedLocalhost || ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
       if (
         (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) ||

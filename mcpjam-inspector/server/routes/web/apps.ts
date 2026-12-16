@@ -14,7 +14,6 @@ import {
   resolveUiResourceMeta,
   uiDisplayHintFields,
 } from "../../utils/ui-resource-meta.js";
-import { viewOriginLabelForConfig } from "../../utils/view-origin-label.js";
 import {
   projectServerSchema,
   withEphemeralConnection,
@@ -210,9 +209,6 @@ export async function buildMcpAppsWidgetContent(manager: MCPClientManager, body:
         ),
         ...uiDisplayHintFields(uiDisplayHints),
         declaredDomain,
-        viewOriginLabel: viewOriginLabelForConfig(
-          manager.getServerConfig?.(body.serverId),
-        ),
         injectedOpenAiCompat: shouldInjectOpenAiCompat,
         injectedOpenAiCompatCapabilities:
           shouldInjectOpenAiCompat &&
