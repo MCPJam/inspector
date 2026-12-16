@@ -2598,6 +2598,7 @@ contract:normalizeSuiteGatePolicy	app-internal
 contract:normalizeSuppressedStandardCheckIds	app-internal
 contract:notApplicableEvaluatorResult	not-applicable undocumented
 contract:notApplicableScoreResult	app-internal
+contract:omitUnsupportedJudgeArtifacts	not-applicable undocumented
 contract:opaqueIdSchema	app-internal
 contract:parseEvalRunServerFacts	not-applicable undocumented
 contract:parseSuiteGatePolicyForAuthoring	app-internal
@@ -2608,6 +2609,7 @@ contract:planEvalGradingPolicyEdit	not-applicable undocumented
 contract:platformExecutionBudgetCeilings	app-internal
 contract:platformExecutionBudgetDefaults	app-internal
 contract:predicateScoreDefinition	app-internal
+contract:prepareJudgeRequest	not-applicable undocumented
 contract:projectFrictionSignals	app-internal
 contract:projectRecordedAppTrace	app-internal
 contract:projectStageDerivation	app-internal
