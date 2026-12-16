@@ -1,8 +1,10 @@
 import {
   EvalBillingError,
+  EvalPaymentError,
   billingAttemptError,
   validateBillableSteps,
 } from "./eval-iteration-payment.js";
+import { awaitWithSignal } from "./abort-signal.js";
 import {
   wrapAgentWithAbortSignal,
   wrapBillableExecutor,
@@ -870,15 +872,37 @@ export class EvalTest {
       const value = options[canonical] ?? options[legacy];
       if (value !== undefined) integer(canonical, value);
     }
-    if (options.runTimeoutMs !== undefined)
+    if (options.runTimeoutMs !== undefined) {
       integer("runTimeoutMs", options.runTimeoutMs);
+      if (options.runTimeoutMs > 2_147_483_647)
+        throw new TypeError(
+          "runTimeoutMs must be a positive timer-sized integer"
+        );
+    }
     for (const evaluator of this.effectiveEvaluators) {
       if (evaluator.timeoutMs !== undefined)
         integer("evaluator timeoutMs", evaluator.timeoutMs);
     }
     this.running = true;
-    const identityOptions = { ...options };
+    const externalSignal = options.signal;
+    const controller = new AbortController();
+    const cancel = () => controller.abort(externalSignal?.reason);
+    if (externalSignal?.aborted) cancel();
+    else externalSignal?.addEventListener("abort", cancel, { once: true });
+    let started = false;
+    const deadline =
+      options.runTimeoutMs === undefined
+        ? undefined
+        : setTimeout(() => {
+            const message = started
+              ? "Eval run deadline exceeded"
+              : "Eval run deadline exceeded before start. Nothing ran.";
+            controller.abort(new Error(message));
+          }, options.runTimeoutMs);
+    options = { ...options, signal: controller.signal };
+    const identityOptions = options;
     try {
+      controller.signal.throwIfAborted();
       if (
         !options.__suppressMcpjamAutoSave &&
         options.mcpjam?.enabled !== false
@@ -893,10 +917,13 @@ export class EvalTest {
         }
         options = {
           ...options,
-          mcpjam: await prepareReportingConfig({
-            ...options.mcpjam,
-            apiKey: options.mcpjam?.apiKey ?? process.env.MCPJAM_API_KEY ?? "",
-          }),
+          mcpjam: await awaitWithSignal(
+            prepareReportingConfig({
+              ...options.mcpjam,
+              apiKey: options.mcpjam?.apiKey ?? process.env.MCPJAM_API_KEY ?? "",
+            }),
+            controller.signal
+          ),
         };
       }
       const runContext =
@@ -906,23 +933,9 @@ export class EvalTest {
           plannedIterations: options.iterations,
           providers: executorProviders(executor),
         }));
+      controller.signal.throwIfAborted();
+      started = true;
       this.lastReportingReceipt = notRequestedReceipt("disabled");
-      const controller = new AbortController();
-      const cancel = () =>
-        controller.abort(
-          externalSignal?.reason ?? new Error("Eval run cancelled")
-        );
-      const externalSignal = options.signal;
-      if (externalSignal?.aborted) cancel();
-      else externalSignal?.addEventListener("abort", cancel, { once: true });
-      const deadline =
-        options.runTimeoutMs === undefined
-          ? undefined
-          : setTimeout(
-              () => controller.abort(new Error("Eval run deadline exceeded")),
-              options.runTimeoutMs
-            );
-      options = { ...options, signal: controller.signal };
       const observerErrors: NonNullable<EvalRunResult["observerErrors"]> = [];
       const observe = (
         callback: "onProgress" | "onFailure",
@@ -947,7 +960,6 @@ export class EvalTest {
       const runTelemetry = options.__suppressTelemetry
         ? undefined
         : startSdkRunTelemetry("eval_test", { iterations: options.iterations });
-      this.running = true;
       try {
         // Internal alias kept short so the iteration loop reads cleanly; the
         // public-facing parameter name is `executor`.
@@ -1378,6 +1390,8 @@ export class EvalTest {
           }
         }
 
+        if (billingState.error instanceof EvalPaymentError)
+          throw billingState.error.withProgress(runResult.iterations, total);
         if (billingState.error !== undefined) throw billingState.error;
         void runTelemetry?.finish(
           controller.signal.aborted
@@ -1392,11 +1406,10 @@ export class EvalTest {
         void runTelemetry?.finish(
           controller.signal.aborted ? "aborted" : "errored"
         );
-        this.running = false;
-        if (deadline) clearTimeout(deadline);
-        externalSignal?.removeEventListener("abort", cancel);
       }
     } finally {
+      clearTimeout(deadline);
+      externalSignal?.removeEventListener("abort", cancel);
       this.running = false;
     }
   }

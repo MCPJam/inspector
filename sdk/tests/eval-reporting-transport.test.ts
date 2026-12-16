@@ -117,6 +117,46 @@ it("retries identical bytes after a lost committed response", async () => {
   await start({ ...config, retryDelaysMs: [1] });
   expect(fetch.mock.calls[0][1].body).toBe(fetch.mock.calls[1][1].body);
 });
+it.each(["credentials", "validation"])("does not retry an arbitrary TypeError from %s", async (phase) => {
+  const error = new TypeError("unexpected local failure");
+  const prepare = vi.fn(async () => {
+    if (phase === "credentials") throw error;
+    return {};
+  });
+  const validate = vi.fn(() => { throw error; });
+  const fetch = vi.fn(async () => response({}));
+  vi.stubGlobal("fetch", fetch);
+  await expect(reportingRequest(
+    { ...config, retryDelaysMs: [1, 1] }, "http://localhost", {}, validate,
+    () => true, undefined, prepare
+  )).rejects.toBe(error);
+  expect(prepare).toHaveBeenCalledTimes(1);
+  expect(fetch).toHaveBeenCalledTimes(phase === "validation" ? 1 : 0);
+});
+it("retries a broken response stream, but refuses completed malformed JSON", async () => {
+  const disconnected = new Response(new ReadableStream({
+    pull(controller) { controller.error(new TypeError("stream disconnected")); },
+  }));
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(disconnected)
+    .mockResolvedValueOnce(new Response("{", { status: 200 }));
+  vi.stubGlobal("fetch", fetch);
+  await expect(start({ ...config, retryDelaysMs: [1, 1] })).rejects.toThrow("malformed JSON");
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+it("rejects a success when validation reaches the absolute deadline", async () => {
+  vi.useFakeTimers();
+  try {
+    const end = Date.now() + 20;
+    vi.stubGlobal("fetch", vi.fn(async () => response({})));
+    await expect(reportingRequest(
+      { ...config, deadlineAt: end }, "http://localhost", {},
+      (body) => { vi.setSystemTime(end); return body; }, () => false
+    )).rejects.toMatchObject({ name: "TimeoutError" });
+  } finally {
+    vi.useRealTimers();
+  }
+});
 it("bounds Retry-After by the overall budget", async () => {
   const fetch = vi.fn(async () =>
     response({ error: "busy" }, 503, { "retry-after": "3600" })

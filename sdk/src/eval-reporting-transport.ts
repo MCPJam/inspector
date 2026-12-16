@@ -1,4 +1,11 @@
+import { awaitWithSignal } from "./abort-signal.js";
 import { backendFetch } from "./deployment/address.js";
+import {
+  extractNodeErrno,
+  RETRYABLE_NODE_ERROR_CODES,
+} from "./error-describer/node-errno.js";
+import { PlatformAuthConnectionError } from "./platform-auth-errors.js";
+import { waitUnlessAborted } from "./platform/rate-limit-retry.js";
 
 /**
  * Every caller of this transport sends to MCPJam's own API, so a redirect is
@@ -9,6 +16,7 @@ const sendToMcpjam = backendFetch();
 /** Shared bounded transport for ingestion and artifact uploads. */
 export interface ReportingTransportOptions {
   timeoutMs: number;
+  retryTimeoutMs?: number;
   retryDelaysMs: number[];
   operationTimeoutMs?: number;
   /** Optional caller-provided absolute ceiling, in addition to the per-request budget. */
@@ -20,14 +28,35 @@ export interface ReportingTransportOptions {
 }
 
 export class ReportingProtocolError extends Error {}
+class ReportingConnectionError extends Error {}
 export class ReportingHttpError extends Error {
   constructor(
     public readonly status: number,
     public readonly body: Record<string, unknown>,
-    public readonly retryAfterMs?: number
+    public readonly retryAfterMs?: number,
+    public readonly bodyReadable = true
   ) {
     super(`Reporting request failed with status ${status}`);
   }
+}
+
+export function isTemporaryReportingRateLimit(error: ReportingHttpError): boolean {
+  return (
+    error.status === 429 &&
+    (error.bodyReadable || error.retryAfterMs !== undefined) &&
+    error.body.details === undefined &&
+    (error.body.code === undefined || error.body.code === "RATE_LIMITED")
+  );
+}
+
+export function shouldRetryEvalRequest(
+  error: ReportingHttpError,
+  deadlineAt: number
+): boolean {
+  return (
+    (error.status >= 500 || isTemporaryReportingRateLimit(error)) &&
+    (error.retryAfterMs ?? 0) < deadlineAt - Date.now()
+  );
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -46,15 +75,31 @@ export function retryAfterMs(
   return Number.isFinite(result) && result >= 0 ? result : undefined;
 }
 
-function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) return Promise.reject(signal.reason);
-  return new Promise((resolve, reject) => {
-    const abort = () => reject(signal.reason);
-    signal.addEventListener("abort", abort, { once: true });
-    work
-      .then(resolve, reject)
-      .finally(() => signal.removeEventListener("abort", abort));
-  });
+async function sendReportingRequest(
+  url: string,
+  init: RequestInit
+): Promise<Response> {
+  try {
+    return await sendToMcpjam(url, init);
+  } catch (error) {
+    // Fetch can reject with a TypeError from outside the runner's realm.
+    const code = extractNodeErrno(error);
+    if (
+      (record(error) && error.name === "TypeError") ||
+      (code !== undefined && RETRYABLE_NODE_ERROR_CODES.has(code))
+    )
+      throw new ReportingConnectionError("Could not reach MCPJam", {
+        cause: error,
+      });
+    throw error;
+  }
+}
+
+function reportingTimeout(scope: "operation" | "request"): DOMException {
+  return new DOMException(
+    `Reporting ${scope} deadline exceeded`,
+    "TimeoutError"
+  );
 }
 
 async function readBody(
@@ -73,7 +118,11 @@ async function readBody(
     let size = 0;
     try {
       for (;;) {
-        const next = await reader.read();
+        const next = await reader.read().catch((error: unknown) => {
+          throw new ReportingConnectionError("MCPJam response was interrupted", {
+            cause: error,
+          });
+        });
         if (next.done) break;
         size += next.value.byteLength;
         if (size > maxBytes)
@@ -117,19 +166,20 @@ export async function reportingRequest<T>(
   onAttempt?: (attempt: number) => void,
   prepareRequest?: () => Promise<RequestInit>
 ): Promise<T> {
+  options.signal?.throwIfAborted();
+  const beganAt = Date.now();
   const configuredBudget = options.operationTimeoutMs ?? 60_000;
-  const budget =
-    options.deadlineAt === undefined
-      ? configuredBudget
-      : Math.min(configuredBudget, Math.ceil(options.deadlineAt - Date.now()));
-  if (budget <= 0)
-    throw new DOMException(
-      "Reporting operation deadline exceeded",
-      "TimeoutError"
-    );
+  const endAt = Math.min(
+    beganAt + configuredBudget,
+    options.deadlineAt ?? Infinity
+  );
+  const budget = Math.ceil(endAt - beganAt);
+  const operationTimeout = reportingTimeout("operation");
+  if (budget <= 0) throw operationTimeout;
   const maxBytes = options.maxResponseBytes ?? 4 * 1024 * 1024;
   for (const [name, value] of Object.entries({
     timeoutMs: options.timeoutMs,
+    retryTimeoutMs: options.retryTimeoutMs ?? options.timeoutMs,
     operationTimeoutMs: budget,
     maxResponseBytes: maxBytes,
   })) {
@@ -160,53 +210,39 @@ export async function reportingRequest<T>(
   const cancel = () => operation.abort(options.signal?.reason);
   if (options.signal?.aborted) cancel();
   options.signal?.addEventListener("abort", cancel, { once: true });
-  const deadline = setTimeout(
-    () =>
-      operation.abort(
-        new DOMException(
-          "Reporting operation deadline exceeded",
-          "TimeoutError"
-        )
-      ),
-    budget
-  );
+  const deadline = setTimeout(() => operation.abort(operationTimeout), budget);
+  const remaining = () => {
+    operation.signal.throwIfAborted();
+    const time = Math.ceil(endAt - Date.now());
+    if (time <= 0) throw operationTimeout;
+    return time;
+  };
   try {
     for (let attempt = 0; ; attempt++) {
-      if (operation.signal.aborted) throw operation.signal.reason;
+      const timeout = Math.min(
+        remaining(),
+        attempt === 0 ? options.timeoutMs : (options.retryTimeoutMs ?? options.timeoutMs)
+      );
+      const attemptEndAt = Date.now() + timeout;
       onAttempt?.(attempt + 1);
       const controller = new AbortController();
       const cancelAttempt = () => controller.abort(operation.signal.reason);
       if (operation.signal.aborted) cancelAttempt();
       operation.signal.addEventListener("abort", cancelAttempt, { once: true });
-      const timer = setTimeout(
-        () =>
-          controller.abort(
-            new DOMException(
-              "Reporting request deadline exceeded",
-              "TimeoutError"
-            )
-          ),
-        options.timeoutMs
-      );
+      const requestTimeout = reportingTimeout("request");
+      const timer = setTimeout(() => controller.abort(requestTimeout), timeout);
       let retryDelay: number | undefined;
-      let fetchFailed = false;
       try {
-        return await abortable(
+        const result = await awaitWithSignal(
           (async () => {
             const prepared = await prepare();
-            if (controller.signal.aborted) throw controller.signal.reason;
-            const response = await sendToMcpjam(url, {
+            remaining();
+            controller.signal.throwIfAborted();
+            if (Date.now() >= attemptEndAt) throw requestTimeout;
+            const response = await sendReportingRequest(url, {
               ...init,
               ...prepared,
               signal: controller.signal,
-            }).catch((error: unknown) => {
-              // Node fetch can reject with a TypeError from outside Jest's realm.
-              fetchFailed =
-                typeof error === "object" &&
-                error !== null &&
-                "name" in error &&
-                error.name === "TypeError";
-              throw error;
             });
             let body: Record<string, unknown>;
             try {
@@ -216,9 +252,14 @@ export async function reportingRequest<T>(
                 throw new ReportingHttpError(
                   response.status,
                   {},
-                  retryAfterMs(response.headers?.get("retry-after"))
+                  retryAfterMs(response.headers?.get("retry-after")),
+                  false
                 );
-              if (error instanceof ReportingProtocolError) throw error;
+              if (
+                error instanceof ReportingProtocolError ||
+                error instanceof ReportingConnectionError
+              )
+                throw error;
               throw new ReportingProtocolError(
                 "Invalid reporting response: malformed JSON"
               );
@@ -233,44 +274,47 @@ export async function reportingRequest<T>(
           })(),
           controller.signal
         );
+        remaining();
+        controller.signal.throwIfAborted();
+        if (Date.now() >= attemptEndAt) throw requestTimeout;
+        return result;
       } catch (error) {
+        // The caller and the overall deadline outrank an attempt timer or a
+        // transport failure arriving at the same time.
+        remaining();
         const retryable =
           error instanceof ReportingHttpError
             ? shouldRetryHttp(error)
-            : fetchFailed ||
-              error instanceof TypeError ||
-              (error instanceof Error && error.name === "TimeoutError");
-        if (
-          operation.signal.aborted ||
-          !retryable ||
-          attempt >= options.retryDelaysMs.length
-        )
+            : error === requestTimeout ||
+              controller.signal.reason === requestTimeout ||
+              error instanceof ReportingConnectionError ||
+              error instanceof PlatformAuthConnectionError;
+        if (!retryable || attempt >= options.retryDelaysMs.length)
           throw error;
         const base = options.retryDelaysMs[attempt];
-        retryDelay =
-          error instanceof ReportingHttpError &&
-          error.retryAfterMs !== undefined
-            ? error.retryAfterMs
-            : Math.max(
-                0,
-                base + Math.floor((Math.random() * 2 - 1) * base * 0.2)
-              );
+        const advertised =
+          error instanceof ReportingHttpError ? error.retryAfterMs : undefined;
+        if (advertised !== undefined) {
+          const spread = Math.max(
+            0,
+            Math.min(base * 0.2, remaining() - advertised - 1)
+          );
+          retryDelay = advertised + Math.floor(Math.random() * spread);
+        } else {
+          retryDelay = Math.max(
+            0,
+            base + Math.floor((Math.random() * 2 - 1) * base * 0.2)
+          );
+        }
       } finally {
         clearTimeout(timer);
         controller.abort();
         operation.signal.removeEventListener("abort", cancelAttempt);
       }
-      let backoff: ReturnType<typeof setTimeout> | undefined;
-      try {
-        await abortable(
-          new Promise<void>((resolve) => {
-            backoff = setTimeout(resolve, Math.min(retryDelay ?? 0, budget));
-          }),
-          operation.signal
-        );
-      } finally {
-        clearTimeout(backoff);
-      }
+      await waitUnlessAborted(
+        Math.min(retryDelay ?? 0, remaining()),
+        operation.signal
+      );
     }
   } finally {
     clearTimeout(deadline);

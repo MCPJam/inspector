@@ -2,4 +2,4 @@
 "@mcpjam/sdk": patch
 ---
 
-Retry a disconnected eval payment request in Jest with the original payment key before running the iteration.
+Recover from brief connection failures when starting evals or paying for iterations in Jest. Payment retries reuse the original iteration key, and payment failures report how many iterations completed.

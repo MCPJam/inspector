@@ -4,6 +4,9 @@ import { SdkError } from "./errors.js";
 import {
   reportingRequest,
   ReportingHttpError,
+  ReportingProtocolError,
+  isTemporaryReportingRateLimit,
+  shouldRetryEvalRequest,
 } from "./eval-reporting-transport.js";
 import type { EvalRunContext } from "./eval-run-start.js";
 
@@ -11,6 +14,15 @@ export class EvalBillingError extends SdkError {
   constructor(message: string, code: string, cause?: unknown) {
     super(message, code, { cause });
     this.name = "EvalBillingError";
+  }
+}
+
+export class EvalPaymentError extends EvalBillingError {
+  private readonly paymentMessage = this.message;
+
+  withProgress(completed: number, planned: number): this {
+    this.message = `${this.paymentMessage} Iteration payment stopped the run after ${completed} of ${planned} iterations completed.`;
+    return this;
   }
 }
 const receiptSchema = z.object({
@@ -32,6 +44,7 @@ export async function payEvalIteration(
     return await reportingRequest(
       {
         timeoutMs: 3000,
+        retryTimeoutMs: 6000,
         operationTimeoutMs: 10_000,
         deadlineAt,
         retryDelaysMs: [100, 300],
@@ -47,18 +60,14 @@ export async function payEvalIteration(
           receipt.iterationKey !== request.iterationKey ||
           receipt.billableSteps !== request.billableSteps
         ) {
-          throw new EvalBillingError(
+          throw new EvalPaymentError(
             "MCPJam returned a different iteration payment. Start a new eval run.",
             "INVALID_PAYMENT_RESPONSE"
           );
         }
         return receipt.paymentId;
       },
-      (error) =>
-        error.status >= 500 ||
-        (error.status === 429 &&
-          error.body.details === undefined &&
-          (error.retryAfterMs ?? 0) < deadlineAt - Date.now()),
+      (error) => shouldRetryEvalRequest(error, deadlineAt),
       undefined,
       async () => {
         const headers = new Headers(connection.auth.headers);
@@ -85,16 +94,23 @@ export async function payEvalIteration(
           : typeof error.body.code === "string"
             ? error.body.code
             : "PLATFORM_FEE_REQUIRED";
-      throw new EvalBillingError(
+      const fallback = isTemporaryReportingRateLimit(error)
+        ? "MCPJam is receiving too many iteration payment requests. Wait a moment and run the eval again."
+        : "MCPJam refused this iteration payment. Check your credits and organization limits.";
+      throw new EvalPaymentError(
         typeof error.body.message === "string"
           ? error.body.message
-          : "MCPJam refused this iteration payment. Check your credits and organization limits.",
+          : fallback,
         reason,
         error
       );
     }
-    throw new EvalBillingError(
-      "Platform billing is unavailable. Try again shortly.",
+    const invalid =
+      error instanceof ReportingProtocolError || error instanceof z.ZodError;
+    throw new EvalPaymentError(
+      invalid
+        ? "MCPJam returned an invalid iteration payment response. Start a new eval run."
+        : "Platform billing is unavailable. Check your connection and try again shortly.",
       "PLATFORM_FEE_UNAVAILABLE",
       error
     );
