@@ -20,7 +20,7 @@ export type MetricStripHints = {
 /** A section label, with its ⓘ only when the caller explains it. */
 function MetricLabel({ label, hint, aligned }: { label: string; hint?: string; aligned?: boolean }) {
   return (
-    <div className={cn("flex items-center gap-1", aligned && "h-5")}>
+    <div className={cn("flex items-center gap-1", aligned && "h-5 whitespace-nowrap")}>
       <span className="text-[9px] leading-none font-semibold uppercase tracking-wider text-muted-foreground">{label}</span>
       {hint && (
         <InfoHint label={`About ${label}`} className="border border-border bg-muted/50">
@@ -99,7 +99,7 @@ export function LatencyTrendMetric({
   className?: string;
 }) {
   const valueClass = cn(
-    "font-semibold leading-none tabular-nums tracking-tight text-foreground",
+    "font-semibold leading-none tabular-nums tracking-tight text-foreground", valuesFirst && "leading-5!",
     matrixCell ? "text-[12px]" : compact ? "text-[15px]" : "text-[17px]",
   );
 
@@ -241,7 +241,7 @@ export function TrendMetric({
         <MetricLabel label={label} hint={hint} aligned={aligned} />
         <div
           className={cn(
-            "mt-1 font-semibold leading-none tabular-nums tracking-tight text-foreground",
+            "mt-1 font-semibold leading-none tabular-nums tracking-tight text-foreground", aligned && "leading-5!",
             matrixCell
               ? "truncate text-[12px]"
               : compact

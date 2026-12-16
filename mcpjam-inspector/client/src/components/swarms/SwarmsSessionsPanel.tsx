@@ -467,7 +467,7 @@ export function SwarmsSessionsPanel({
     >
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         {byRun ? (
-          <div className="relative min-w-40 flex-[1_1_12rem]">
+          <div className="relative min-w-40 flex-[1_1_12rem] max-sm:basis-full">
             <Search
               aria-hidden
               className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
@@ -485,7 +485,7 @@ export function SwarmsSessionsPanel({
             />
           </div>
         ) : (
-          <div className="mr-auto text-sm font-semibold text-card-foreground">
+          <div className="mr-auto max-sm:basis-full text-sm font-semibold text-card-foreground">
             {isLoadingSessions ? <span role="status">Loading sessions…</span> : (
               <SwarmSessionsGroupCount groups={groups} canLoadMore={canLoadMore} unit={groupBy} />
             )}
