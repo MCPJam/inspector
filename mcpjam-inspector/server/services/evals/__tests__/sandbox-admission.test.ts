@@ -133,17 +133,46 @@ it("accepts a timely grant even if clearing Queued crosses the deadline", async 
     "fetch",
     vi.fn().mockImplementationOnce(full).mockImplementation(grant),
   );
-  const { launch, admission, writes } = fixture();
+  const { launch, admission, writes, clock, lane } = fixture();
+  const expire = vi.fn();
+  const stop = startRunDeadline(lane, 100, expire);
   admission.remainingMs = 10_010;
   writes
     .mockResolvedValueOnce(null)
     .mockImplementationOnce(
-      () => new Promise((resolve) => setTimeout(() => resolve(null), 20)),
+      () => new Promise((resolve) => setTimeout(() => resolve(null), 500)),
     );
   const pending = launch();
-  await vi.advanceTimersByTimeAsync(10_020);
-  expect(await pending).toMatchObject({ ok: true });
+  const granted = expect(pending).resolves.toMatchObject({ ok: true });
+  await vi.advanceTimersByTimeAsync(10_500);
+  await granted;
   expect(admission.remainingMs).toBe(10);
+  expect(clock.remainingMs()).toBe(100);
+  expect(expire).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(100);
+  expect(expire).toHaveBeenCalledOnce();
+  expect(clock.firedClock()).toBe("iteration");
+  stop();
+});
+
+it("releases immediately when cancelled during a delayed queue clear", async () => {
+  const fetch = vi.fn().mockImplementationOnce(full).mockImplementation(grant);
+  vi.stubGlobal("fetch", fetch);
+  const { launch, writes, controller } = fixture();
+  writes
+    .mockResolvedValueOnce(null)
+    .mockImplementationOnce(
+      () => new Promise((resolve) => setTimeout(() => resolve(null), 500)),
+    );
+  const pending = launch();
+  await vi.advanceTimersByTimeAsync(10_010);
+  controller.abort(new Error("cancelled"));
+  const cancelled = expect(pending).rejects.toThrow("cancelled");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  await vi.advanceTimersByTimeAsync(500);
+  await cancelled;
+  expect(fetch).toHaveBeenCalledTimes(3);
 });
 
 it("charges lane time to the same budget and never sends an expired retry", async () => {

@@ -157,38 +157,60 @@ export async function admitSandbox(
     }
     return result;
   }
-  let result: Result;
-  try {
-    const stopped = new Promise<Result>((resolve) => {
-      deadline.signal.addEventListener("abort", () => resolve(exhausted()), {
-        once: true,
+  async function acquire(wait: SandboxWait): Promise<Result> {
+    try {
+      const stopped = new Promise<Result>((resolve) => {
+        deadline.signal.addEventListener("abort", () => resolve(exhausted()), {
+          once: true,
+        });
       });
-    });
-    result = await Promise.race([provision(wait), stopped]);
-  } catch (error) {
-    clock.signal.throwIfAborted();
-    if (deadline.remainingMs() === 0) return exhausted();
-    throw error;
-  } finally {
-    deadline.dispose();
-    lane.leave();
-    const elapsed = Date.now() - started;
-    admission.remainingMs = Math.max(0, admission.remainingMs - elapsed);
-    if (phases) phases.deadlineAt += elapsed;
-    resumeCase?.();
-    resumeIteration();
+      return await Promise.race([provision(wait), stopped]);
+    } catch (error) {
+      clock.signal.throwIfAborted();
+      if (deadline.remainingMs() === 0) return exhausted();
+      throw error;
+    } finally {
+      deadline.dispose();
+      lane.leave();
+      admission.remainingMs = Math.max(
+        0,
+        admission.remainingMs - (Date.now() - started),
+      );
+    }
   }
-  // The grant ends admission. Updating the display cannot turn it into a timeout.
-  if (result.ok && resumeCase && request.iterationId && !clock.signal.aborted) {
-    await markWaiting(wait, request.iterationId, false);
-  }
+  let result: Result | undefined;
   try {
+    try {
+      result = await acquire(wait);
+      clock.signal.throwIfAborted();
+      // Admission ends at grant. Keep the clear ordered before terminal writes
+      // without charging either execution clock or delaying cancellation.
+      if (result.ok && resumeCase && request.iterationId) {
+        let onAbort: (() => void) | undefined;
+        const stopped = new Promise<void>((resolve) => {
+          onAbort = resolve;
+          clock.signal.addEventListener("abort", onAbort, { once: true });
+        });
+        try {
+          await Promise.race([
+            markWaiting(wait, request.iterationId, false),
+            stopped,
+          ]);
+        } finally {
+          if (onAbort) clock.signal.removeEventListener("abort", onAbort);
+        }
+      }
+    } finally {
+      if (phases) phases.deadlineAt += Date.now() - started;
+      resumeCase?.();
+      resumeIteration();
+    }
     clock.signal.throwIfAborted();
     // A grant can beat the next cancellation poll.
     if (result.ok) await wait.checkRun?.();
     clock.signal.throwIfAborted();
   } catch (error) {
-    if (result.ok) await releaseLate(result.value);
+    if (result?.ok) await releaseLate(result.value);
     throw error;
   }
   return result;

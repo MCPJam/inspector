@@ -502,6 +502,7 @@ describe.each(["local", "hosted"] as const)(
         turnTimeout?: boolean;
         capacity?: boolean;
         cancelOnGrant?: boolean;
+        slowQueueClear?: boolean;
         capacityAbort?: boolean;
         modelFree?: boolean;
         attemptId?: string;
@@ -590,6 +591,8 @@ describe.each(["local", "hosted"] as const)(
           }
           if (name === "testSuites:updateTestIteration")
             Object.assign(row, args);
+          if (options.slowQueueClear && args.metadata?.waitingForSandbox === false)
+            await new Promise((resolve) => setTimeout(resolve, 1500));
         }),
       };
       const manager = {
@@ -666,10 +669,15 @@ describe.each(["local", "hosted"] as const)(
       }
       const releases: string[] = [];
       if (options.cancelOnGrant) {
+        let refused = false;
         vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
           if (url.endsWith("/release")) {
             releases.push(JSON.parse(String(init.body)).sandboxRowId);
             return Response.json({});
+          }
+          if (options.slowQueueClear && !refused) {
+            refused = true;
+            return Response.json({ error: "full", code: "at_capacity" }, { status: 503 });
           }
           abortController.abort();
           return Response.json({
@@ -799,8 +807,11 @@ describe.each(["local", "hosted"] as const)(
       }
     });
 
-    it("rechecks cancellation on grant before the next poll and releases both boxes", async () => {
-      const { rows, releases } = await startRun({ capacity: true, cancelOnGrant: true });
+    it.each([false, true])("records cancellation on grant and releases both boxes (slow queue clear: %s)", async (slowQueueClear) => {
+      const { rows, releases, convexClient } = await startRun({ capacity: true, cancelOnGrant: true, slowQueueClear });
+      if (slowQueueClear) expect(convexClient.action).toHaveBeenCalledWith(
+        expect.anything(), expect.objectContaining({ metadata: { waitingForSandbox: false } }),
+      );
       expect(rows[0].status).toBe("cancelled");
       expect(releases).toEqual(expect.arrayContaining(["row", "paired"]));
     });
