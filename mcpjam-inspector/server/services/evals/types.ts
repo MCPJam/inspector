@@ -5,6 +5,7 @@ import {
   markFailedToolCalls,
   resolveExtrasCap,
   type EvalMatchOptions,
+  type EvalToolCallMatchResult,
   type EvalToolCallRetry,
   type ToolCall,
   type ToolErrorRecord,
@@ -99,6 +100,7 @@ export type EvaluationResult = {
   missing: ToolCall[];
   unexpected: ToolCall[];
   argumentMismatches: ArgumentMismatch[];
+  argumentComparisons?: EvalToolCallMatchResult["argumentComparisons"];
   /**
    * Failed calls graded as part of a later identical call; indexes are into
    * `toolsCalled`. Absent ⇒ none, which keeps a run without retries
@@ -117,6 +119,7 @@ export type PromptTurnEvaluation = {
   missing: ToolCall[];
   unexpected: ToolCall[];
   argumentMismatches: ArgumentMismatch[];
+  argumentComparisons?: EvaluationResult["argumentComparisons"];
   /** As on {@link EvaluationResult}; indexes are into `actualToolCalls`. */
   retries?: EvalToolCallRetry[];
   passed: boolean;
@@ -172,6 +175,9 @@ export const evaluateResults = (
     missing: result.missing,
     unexpected: result.extra.map(original),
     argumentMismatches: result.argumentMismatches,
+    ...(result.argumentComparisons && {
+      argumentComparisons: result.argumentComparisons,
+    }),
     ...(result.retries.length ? { retries: result.retries } : {}),
     passed: result.passed,
   };
@@ -324,6 +330,9 @@ export const evaluateMultiTurnResults = (
         missing: evaluation.missing,
         unexpected: evaluation.unexpected,
         argumentMismatches: evaluation.argumentMismatches,
+        ...(evaluation.argumentComparisons && {
+          argumentComparisons: evaluation.argumentComparisons,
+        }),
         ...retriesInTurn(
           evaluation.retries,
           matchableToolCalls,

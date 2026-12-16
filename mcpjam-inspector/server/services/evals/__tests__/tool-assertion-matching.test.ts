@@ -4,6 +4,7 @@ import { isWidgetAssertion, resolveCasePromptTurns, type TestStep } from "@/shar
 import type { EvalMatchOptions } from "@mcpjam/sdk/matchers";
 import { expect, it } from "vitest";
 import { buildEvalIterationVerdict } from "../iteration-verdict";
+import { HOSTED_TOOL_ARGUMENTS_SCORER_ID } from "../score-definitions";
 import { buildHostedScoreContract } from "../score-rows";
 import { buildStepCheckResults } from "../step-verdict-adapters";
 import { scoreMatchOptionsFor, withCaseArgumentMatching } from "../tool-assertion-matching";
@@ -160,6 +161,15 @@ it.each<MatchingFixture>([
   expect(passed).toBe(passes);
   const toolScores = contract.scores.filter((row) => row.scorerId.startsWith("toolCalls:"));
   expect(toolScores.every((row) => row.passed === true)).toBe(passes);
+  const checksArguments = !advisory && (explicit ?? inherited) !== "ignore";
+  expect(
+    toolScores.some((row) => row.scorerId === HOSTED_TOOL_ARGUMENTS_SCORER_ID),
+  ).toBe(checksArguments);
+  expect(
+    contract.evaluationConfig.definitions.some(
+      (row) => row.scorerId === HOSTED_TOOL_ARGUMENTS_SCORER_ID,
+    ),
+  ).toBe(checksArguments);
   for (const score of toolScores) {
     const definition = contract.evaluationConfig.definitions.find(
       (row) => row.scorerId === score.scorerId,
