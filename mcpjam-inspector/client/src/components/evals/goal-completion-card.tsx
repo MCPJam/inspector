@@ -21,6 +21,7 @@ import {
 import { groupRunIterationsByTestCase } from "./run-case-groups";
 import { JudgeModelPicker } from "./judge-model-picker";
 import { useSelectedRun } from "./use-selected-run";
+import { useIsMemberActor } from "@/hooks/use-is-member-actor";
 import { findModelForStoredChoice } from "@/components/chat-v2/shared/model-selection";
 import { judgeModelOptions } from "@/components/chat-v2/shared/available-models";
 import { judgeModelPatch } from "./judges-section";
@@ -96,17 +97,30 @@ export function SavedRunJudgeRecovery(
   >,
 ) {
   const [recovering, setRecovering] = useState(false);
+  const member = useIsMemberActor();
   const live = useSelectedRun(props.run.suiteId, props.run._id);
   const run = live.run ?? props.run;
   const needsOrgModel = goalJudgeNeedsOrgModel(run);
-  const request = useGoalCompletion(recovering || needsOrgModel ? run : null);
-  if (
-    request.unavailable ||
-    live.isUnavailable ||
-    (!recovering && !needsOrgModel)
-  ) {
-    return null;
-  }
+  // History may still show an earlier grade while the live run is regrading.
+  const canRegrade =
+    live.run?.status === "completed" &&
+    run.goalCompletionStatus === "completed" &&
+    run.goalCompletionStageFanout !== "pending" &&
+    run.goalCompletion?.cases.some(
+      (c) => c.status === "scored" || c.status === undefined,
+    ) &&
+    !goalJudgeIsRequired(run) &&
+    run.judgeConfigOverride?.goalCompletion?.enabled !== false &&
+    run.configSnapshot?.judgeConfig?.goalCompletion?.enabled !== false &&
+    props.currentSuiteJudgeConfig?.goalCompletion?.enabled !== false;
+  const visible =
+    member &&
+    !live.isUnavailable &&
+    (needsOrgModel ||
+      (recovering && run.goalCompletionStatus === "pending") ||
+      canRegrade);
+  const request = useGoalCompletion(visible ? run : null);
+  if (!visible || request.unavailable) return null;
   return (
     <GoalCompletionCard
       {...props}
@@ -117,7 +131,7 @@ export function SavedRunJudgeRecovery(
       failedGeneration={request.failedGeneration}
       error={request.error}
       onRun={(args, force) => {
-        setRecovering(true);
+        if (needsOrgModel) setRecovering(true);
         request.requestGoalCompletion(args, force);
       }}
     />
@@ -279,8 +293,7 @@ export function GoalCompletionCard({
       judgeOptions.currentIneligible ||
       judgeOptions.current.disabled === true);
   const needsOrgModel = goalJudgeNeedsOrgModel(run);
-  const finalVerdict =
-    (requireOrgKeys || needsOrgModel) && goalJudgeIsRequired(run);
+  const finalVerdict = goalJudgeIsRequired(run);
   const requiresNewRun = needsOrgModel && finalVerdict;
   const failed =
     failedGeneration || goalCompletion?.cases.some((c) => c.status === "error");
@@ -289,10 +302,10 @@ export function GoalCompletionCard({
     (selectedSelection ? selectionConfigKey(selectedSelection) : "") !==
       (initialSelection ? selectionConfigKey(initialSelection) : "");
 
-  const regradeAll = requireOrgKeys && failed && changedJudge;
+  const regradeAll = failed && changedJudge;
 
   const handleRun = (force: boolean) => {
-    if (requireOrgKeys) {
+    if (requireOrgKeys || goalCompletion) {
       if (failed && !changedJudge) {
         onRun({ scope: "failed" }, true);
       } else if (changedJudge) {
@@ -412,7 +425,10 @@ export function GoalCompletionCard({
           <Button type="button" variant="ghost" size="sm" onClick={onEditJudge}>
             Open suite settings
           </Button>
-        ) : (error || failedGeneration) && !finalVerdict && !regradeAll ? (
+        ) : failedGeneration &&
+          isJudgeConfigured &&
+          !finalVerdict &&
+          !regradeAll ? (
           <Button
             type="button"
             variant="ghost"

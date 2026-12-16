@@ -166,6 +166,8 @@ export type GoalJudgeConfigOverride = {
 /** Per-run exploration override; persists on the run for transparency. */
 export type GoalJudgeRunOverride = {
   goalCompletion?: {
+    enabled?: boolean;
+    severity?: "warn";
     judgeModel?: string;
     /** The judge's selection for this run (effort included). */
     judgeSelection?: ModelSelection;
