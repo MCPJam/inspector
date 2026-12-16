@@ -37,7 +37,7 @@ import {
   type MetricStripData,
 } from "./metric-strip-data";
 import {
-  buildSuiteRunHistoryRows,
+  buildSuiteRunHistoryRowsFromMetrics,
   formatRunHistoryDate,
   formatRunHistoryMetric,
   type SuiteRunHistoryRow,
@@ -543,13 +543,10 @@ export function ProjectRunsTable({
     const historyRuns = [...history.details.values()].map(
       (detail) => detail.run,
     );
-    const historyIterations = [...history.details.values()].flatMap(
-      (detail) => detail.iterations,
-    );
     const historyRows = new Map(
-      buildSuiteRunHistoryRows(
+      buildSuiteRunHistoryRowsFromMetrics(
         historyRuns,
-        historyIterations,
+        metrics.metricsByRun,
         {},
         hostNamesById,
         projectEnvironmentsEnabled,
@@ -794,6 +791,7 @@ export function ProjectRunsTable({
     sourceAndSuiteRows,
     platformFilters,
     history.details,
+    metrics.metricsByRun,
     rawRunServers,
     suiteServersById,
     hosts,
