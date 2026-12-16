@@ -45,7 +45,7 @@ describe("request_body_too_large error formatting and ErrorBox", () => {
     render(
       <ErrorBox
         code={REQUEST_BODY_TOO_LARGE_CODE}
-        message="This conversation and its tool results exceed the chat size limit."
+        message="This chat and its tool results exceed the chat size limit."
         errorDetails={JSON.stringify({
           code: "request_body_too_large",
           limitBytes: 5 * 1024 * 1024,
@@ -77,7 +77,7 @@ describe("request_body_too_large error formatting and ErrorBox", () => {
     render(
       <ErrorBox
         code={REQUEST_BODY_TOO_LARGE_CODE}
-        message="This conversation and its tool results exceed the chat size limit."
+        message="This chat and its tool results exceed the chat size limit."
         requestTooLargeHistoryExceeded={true}
         onEditLastMessage={onEditLastMessage}
         onResetChat={onResetChat}

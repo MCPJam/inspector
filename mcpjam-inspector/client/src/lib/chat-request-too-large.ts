@@ -169,7 +169,7 @@ export function describeRequestBodyTooLarge(options?: {
     return {
       title: catalogEntry.title,
       oneLine:
-        "This conversation and its tool results exceed the chat size limit. Edit an earlier message or start a new chat to continue.",
+        "This chat and its tool results exceed the chat size limit. Edit an earlier message or start a new chat to continue.",
       nextSteps: [],
     };
   }
