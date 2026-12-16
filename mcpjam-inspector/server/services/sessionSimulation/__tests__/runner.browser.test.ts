@@ -552,7 +552,7 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
         await new Promise((_, reject) => gate.signal.addEventListener("abort", () => reject(gate.failure)));
       });
       const run = runSyntheticHostSession({
-        ...args, startupServerIds: ["server-1"],
+        ...args, startupServerLabels: () => ["stateless"],
         managerFactory: async () => {
           await new Promise(resolve => setTimeout(resolve, 10_000));
           return { ...await args.managerFactory(), dispose };
@@ -565,7 +565,7 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
       await vi.advanceTimersByTimeAsync(1);
       await expect(run).resolves.toMatchObject({
         outcome: "failed", errorReason: "server_not_connected",
-        errorMessage: expect.stringContaining("Server One (pending)"),
+        errorMessage: expect.stringContaining("stateless (pending)"),
       });
       expect(dispose).toHaveBeenCalledOnce();
       expect(args.nextPersonaTurn).not.toHaveBeenCalled();
@@ -579,7 +579,7 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     createBrowserSessionContextMock.mockReturnValue(buildFakeBrowserContext({ computerUse: false }));
     const args = baseAdapter({ runtime: { harness: "claude-code" } });
     beforeFirstPrompt.mockRejectedValueOnce(Object.assign(
-      new Error("Claude Code: Server One (pending)"),
+      new Error("Claude Code: stateless (pending)"),
       { details: { reason: "server_not_connected" } },
     ));
     const result = await runSyntheticHostSession(args);

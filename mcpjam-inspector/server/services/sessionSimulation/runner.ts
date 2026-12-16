@@ -546,7 +546,7 @@ export interface SyntheticHostSessionAdapter {
    */
   authHeader: string;
   managerFactory: SimulationManagerFactory;
-  startupServerIds?: string[];
+  startupServerLabels?: () => readonly string[];
   abortSignal?: AbortSignal;
   enablePersonaAppClicks?: boolean;
   /** The Swarm target's approval presentation passed rollout admission. */
@@ -977,7 +977,7 @@ export async function runSyntheticHostSession(
       // A factory that settles LATE still owns a live manager and a browser
       // context. Nothing downstream will dispose it, because the session has
       // already unwound — so the loser of the race tears down its own work.
-      withinStartup(harnessDeadlineAt, harness, adapter.startupServerIds ?? [],
+      withinStartup(harnessDeadlineAt, harness, adapter.startupServerLabels ?? [],
         () => clientDriver ? managerFactory(clientDriver) : managerFactory(),
         async value => value.dispose(),
       ).then((value) => {
@@ -1220,8 +1220,9 @@ export async function runSyntheticHostSession(
       selectedServerIds,
       selectedServerNames,
     );
+    const readinessNames = buildServerNamesById(selectedServerIds, adapter.startupServerLabels?.()) ?? serverNames;
     const prepared = await withinStartup(harnessDeadlineAt, harness,
-      selectedServerIds.map(id => serverNames?.[id] ?? id), () => prepareChatV2({
+      selectedServerIds.map(id => readinessNames?.[id] ?? id), () => prepareChatV2({
       mcpClientManager: built.manager,
       selectedServers: selectedServerIds,
       ...(serverNames ? { serverNames } : {}),
@@ -1656,7 +1657,7 @@ export async function runSyntheticHostSession(
             discoveryState: prepared.discoveryState,
             mcpClientManager: manager!,
             selectedServers: selectedServerIds,
-            harnessServerNames: serverNames,
+            harnessServerNames: readinessNames,
             harnessDeadlineAt,
             requireToolApproval,
             ...(harness ? { harness } : {}),

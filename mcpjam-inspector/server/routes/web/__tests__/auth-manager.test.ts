@@ -1,6 +1,6 @@
 import { admitWarmChatManager, isWarmChatManager, warmApprovalBindings } from "../../../utils/harness/warm-approval-binding";
 import { assertPendingPolicy, nativePolicyDigest, stampNativeForwardingPolicy } from "../../../utils/harness/forwarding/native-policy";
-import { getManagerResourceSnapshot, setManagerResourceHostConfig } from "../../../utils/mcp-connections";
+import { managerServerLabel, getManagerResourceSnapshot, setManagerResourceHostConfig } from "../../../utils/mcp-connections";
 import { taskOwnerScope } from "../../../../shared/task-owner.js";
 import { taskConnectionKey } from "../../../utils/task-connection-key.js";
 import { mockTransportOf } from "../../../utils/mock-servers.js";
@@ -773,6 +773,7 @@ describe("web auth manager batching", () => {
       { ...(callerNames ? { serverNames: ["A", "B", "C"] } : {}), tolerateServerRefusals: true },
     );
     expect(result.serverNamesById).toEqual({ "server-a": "A", "server-b": "B", "server-c": "C" });
+    expect(managerServerLabel(result.manager, "server-a")).toBe("A");
 
     // Each refusal is the error the server's own request would have thrown.
     expect(result.refusedServers?.["server-a"]).toMatchObject({

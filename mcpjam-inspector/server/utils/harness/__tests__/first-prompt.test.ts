@@ -202,16 +202,21 @@ it("deducts shared Eval discovery and iteration setup without charging time in t
 it("disposes a manager that connects after the shared deadline", async () => {
   vi.useFakeTimers();
   const late = Promise.withResolvers<string>();
+  let names = ["opaque"];
   const dispose = vi.fn(async () => {});
   const result = expect(
     withinStartup(
       startupDeadline(),
       "claude-code",
-      ["proxy"],
+      () => names,
       () => late.promise,
       dispose,
     ),
-  ).rejects.toMatchObject({ code: "server_not_connected" });
+  ).rejects.toMatchObject({
+    code: "server_not_connected",
+    message: expect.stringContaining("stateless (pending)"),
+  });
+  names = ["stateless"];
   await vi.advanceTimersByTimeAsync(30_000);
   await result;
   late.resolve("manager");

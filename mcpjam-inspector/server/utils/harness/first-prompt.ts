@@ -37,20 +37,22 @@ export function startupDeadline(startedAt = Date.now(), priorSetupMs = 0) {
 export async function withinStartup<T>(
   deadlineAt: number | undefined,
   client: string | null | undefined,
-  selected: readonly string[],
+  selected: readonly string[] | (() => readonly string[]),
   start: () => Promise<T>,
   disposeLate?: (value: T) => Promise<void>,
 ): Promise<T> {
-  if (!deadlineAt || !client || !needsFirstPromptGate(client, selected.length))
+  const names = () => (typeof selected === "function" ? selected() : selected);
+  if (!deadlineAt || !client || !needsFirstPromptGate(client, names().length))
     return start();
   const remaining = deadlineAt - Date.now();
-  const failure = new ServerNotConnected(
-    client === "codex" ? "Codex" : "Claude Code",
-    selected.map((name) => ({ name, status: "pending", listed: false })),
-  );
-  if (remaining <= 0) throw failure;
+  const failure = () =>
+    new ServerNotConnected(
+      client === "codex" ? "Codex" : "Claude Code",
+      names().map((name) => ({ name, status: "pending", listed: false })),
+    );
+  if (remaining <= 0) throw failure();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(failure), remaining);
+  const timer = setTimeout(() => controller.abort(failure()), remaining);
   try {
     return await withAbort(
       start().then(async (value) => {

@@ -43,7 +43,7 @@ import { ConvexError } from "convex/values";
 import { assertOrgModelAllowed } from "@mcpjam/sdk/model-factory";
 import { buildGuardedOrgModel } from "../utils/guarded-org-model.js";
 import { modelWorkloadFor } from "../utils/model-workload.js";
-import { listBaseServers } from "../utils/mcp-connections.js";
+import { listBaseServers, managerServerLabel } from "../utils/mcp-connections.js";
 import type { LiveChatTraceRequestPayloadEntry } from "@/shared/live-chat-trace";
 import { isCreditExhaustion } from "../../shared/credit-exhaustion.js";
 import { NATIVE_HARNESS_TRIAL_EXHAUSTED_CODE } from "../../shared/native-harness-trial.js";
@@ -1290,6 +1290,11 @@ function getServerLabelForEvalError(
       entry.projectServerId?.toLowerCase() === serverId.toLowerCase(),
   );
   return binding?.serverName || serverId;
+}
+
+function readinessLabel(manager: MCPClientManager, id: string, environment: RunEvalSuiteOptions["config"]["environment"] | undefined) {
+  const label = getServerLabelForEvalError(id, environment);
+  return label === id ? managerServerLabel(manager, id) || id : label;
 }
 
 /** Each selected server's name from the run's bindings, for prompt headings. */
@@ -4476,7 +4481,7 @@ export const runEvalSuiteWithAiSdk = async ({
       // Without this, getToolsForAiSdk pre-strips app-only tools and the policy
       // sees a partial set — drops are reported as 0 even when tools were hidden.
       const tools = await withinStartup(startupDeadline(managerStartedAt), harnessOfHostConfig(suiteHostConfig),
-        serverIds.map(id => getServerLabelForEvalError(id, config.environment)), () => getEvalToolsForAiSdkOrThrow({
+        serverIds.map(id => readinessLabel(manager, id, config.environment)), () => getEvalToolsForAiSdkOrThrow({
         mcpClientManager: manager,
         serverIds,
         includeAppOnly: Boolean(hostExecutionPolicy),
@@ -7631,7 +7636,7 @@ const runHostedIterationWithBrowser = async (
     );
 
     prepared = await withinStartup(harnessDeadlineAt, resolvedExecution.harness,
-      selectedServers.map(id => getServerLabelForEvalError(id, environment)), () => prepareChatV2({
+      selectedServers.map(id => readinessLabel(mcpClientManager, id, environment)), () => prepareChatV2({
       ...(recorder?.previewSkillTarget ? { previewSkillTarget: recorder.previewSkillTarget, abortSignal } : {}),
       mcpClientManager,
       selectedServers,
@@ -8041,7 +8046,7 @@ const runHostedIterationWithBrowser = async (
     // `runHarnessTurn` throws without one whenever servers are selected, which
     // for an eval suite is always.
     ...(harnessMcpProxy ? { harnessMcpProxy } : {}),
-    harnessServerNames: serverNamesForEval(selectedServers, environment),
+    harnessServerNames: Object.fromEntries(selectedServers.map(id => [id, readinessLabel(mcpClientManager, id, environment)])),
     harnessDeadlineAt,
     ...(harnessExecutionTarget ? { harnessExecutionTarget } : {}),
     // The iteration this run's harness turns record evidence against. Sent
