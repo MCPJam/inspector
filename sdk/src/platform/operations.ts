@@ -1,7 +1,6 @@
 import {
   swarmComposeInput,
   validateQuickServers,
-  validateSwarmModels,
 } from "./swarm-compose.js";
 import { getChatTurnApprovalsOperation } from "./chat-approval-operations.js";
 import { summarizeRecordedAppActionsOperation } from "./recorded-app-operations.js";
@@ -3224,9 +3223,6 @@ async function composeRunCells(
       "`hostServers` is no longer supported for eval runs: an eval run takes its servers from a server group alone, so following the client's list would run with no servers. Pass `server`/`servers` (resolved to a server group) or `serverGroup` instead."
     );
   }
-  if (kind === "Swarm") {
-    await validateSwarmModels(client, choices, signal);
-  }
   // Once, before the fan-out: every model cell shares one server group, and
   // resolving inside the loop would re-list (and race to create) per cell.
   const pinned = await materializeComposeServers(
@@ -3261,6 +3257,7 @@ async function composeRunCells(
       },
       signal
     );
+    if (kind === "Swarm" && choice.modelId) body.validateSwarmModel = true;
     const ensured = await client.ensureAdhocEnvironment(
       { projectId: project.id, body },
       { signal }

@@ -44,6 +44,11 @@ import { ConvexHttpClient } from "convex/browser";
 import type { RequestedModelSelection } from "@mcpjam/sdk";
 import { parseWithSchema, ErrorCode, WebRouteError } from "../web/errors.js";
 import { looksLikeConvexId, requireProjectIdArg } from "./convex-id-param.js";
+import { isHostedCatalogModel } from "../../services/hosted-model-catalog.js";
+import {
+  matchOrgProviderForModelId,
+  resolveOrgModelConfig,
+} from "../../utils/org-model-config.js";
 import { getConvexBearerForRequest } from "../../utils/v1-convex-token.js";
 import { v1PageJson, v1Resource } from "./envelope.js";
 import { translateConvexWriteError } from "./convex-errors.js";
@@ -584,6 +589,7 @@ const updateEnvironmentSchema = z
  * translator can only answer with a 500.
  */
 const ensureAdhocEnvironmentSchema = z.strictObject({
+  validateSwarmModel: z.boolean().optional(),
   hostId: convexIdSchema,
   serverSelection: z.strictObject({ mode: z.literal("none") }).optional(),
   serverAttachmentId: convexIdSchema.optional(),
@@ -853,12 +859,19 @@ environments.post(
     const body = pinSelectionModel(
       parseWithSchema(ensureAdhocEnvironmentSchema, await readJsonObjectBody(c)),
     );
-    const convexClient = createConvexClient(await getConvexBearerForRequest(c));
-
-    // Same boundary rename as create: the public `sandboxImageId` is the
-    // internal `computerEnvironmentId`, and the spread must not forward the
-    // public name.
-    const { sandboxImageId, ...stack } = body;
+    const bearerToken = await getConvexBearerForRequest(c);
+    const { validateSwarmModel, sandboxImageId, ...stack } = body;
+    if (validateSwarmModel && stack.modelId && !isHostedCatalogModel(stack.modelId)) {
+      const config = await resolveOrgModelConfig({ projectId }, { bearerToken });
+      if (!matchOrgProviderForModelId(config, stack.modelId)) {
+        throw new WebRouteError(
+          400,
+          ErrorCode.VALIDATION_ERROR,
+          `Model "${stack.modelId}" is unavailable. Choose a hosted model or one configured by your organization.`,
+        );
+      }
+    }
+    const convexClient = createConvexClient(bearerToken);
     let result: { environment: EnvironmentRow; created: boolean };
     try {
       result = (await convexClient.mutation(

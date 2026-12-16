@@ -55,9 +55,6 @@ function captureRequests(): { url: string; init?: RequestInit }[] {
     const url = String(target);
     requests.push({ url, init });
     if (/\/projects(\?|$)/.test(url)) return Response.json(PROJECT_PAGE);
-    if (url.endsWith("/models")) {
-      return Response.json({ items: [{ id: "a" }, { id: "b" }] });
-    }
     if (/\/hosts(\?|$)/.test(url)) {
       return Response.json({ items: [{ id: "h", name: "Client" }] });
     }
@@ -93,8 +90,8 @@ test("goal creation and both launch commands send ordered IDs, not compose field
     ], { from: "user" });
     const cells = requests.filter((r) => r.url.endsWith("/ensure-adhoc"));
     assert.deepEqual(cells.map((r) => JSON.parse(String(r.init?.body))), [
-      { hostId: "h", serverAttachmentId: "group", modelId: "b" },
-      { hostId: "h", serverAttachmentId: "group", modelId: "a" },
+      { hostId: "h", serverAttachmentId: "group", validateSwarmModel: true, modelId: "b" },
+      { hostId: "h", serverAttachmentId: "group", validateSwarmModel: true, modelId: "a" },
     ]);
     const last = requests.at(-1)!;
     const body = JSON.parse(String(last.init?.body));

@@ -144,9 +144,6 @@ function makeClient(fixture: Fixture = {}) {
     const method = init?.method ?? "GET";
     if (path === "/api/v1/projects") return Response.json({ items: [PROJECT] });
     if (path.endsWith("/swarm-runs") && method === "POST") return Response.json({ swarmRunId: "run" });
-    if (path.endsWith("/models")) {
-      return Response.json({ items: [{ id: "a" }, { id: "b" }] });
-    }
     if (/\/hosts$/.test(path)) return Response.json({ items: HOSTS });
     if (/\/images$/.test(path)) return Response.json({ items: IMAGES });
     if (/\/servers$/.test(path) && method === "GET") {
@@ -267,7 +264,13 @@ function makeClient(fixture: Fixture = {}) {
           { status: 400 },
         );
       }
-      const body = JSON.parse(String(init?.body)) as { modelId?: string };
+      const body = JSON.parse(String(init?.body)) as { modelId?: string; validateSwarmModel?: boolean };
+      if (body.validateSwarmModel && body.modelId === "missing/model") {
+        return Response.json(
+          { code: "VALIDATION_ERROR", message: "Model missing/model is unavailable" },
+          { status: 400 },
+        );
+      }
       const id = body.modelId
         ? `env-adhoc-${body.modelId.replace(/[^a-z0-9]+/gi, "-")}`
         : ADHOC_ENVIRONMENT.id;
@@ -369,16 +372,34 @@ describe("Swarm composition", () => {
     )).toHaveLength(1);
   });
 
-  it("rejects an unknown second model before setup even if ensure would accept it", async () => {
-    const { client, fetchMock } = makeClient();
-    await expect(
-      launchSwarmRunOperation.execute(
-        { ...request, compose: { ...compose, models: ["a", "missing/model"] } },
-        { client },
-      ),
-    ).rejects.toThrow(/missing\/model/);
-    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+  it("lets Inspector validate an organization model without consulting the public list", async () => {
+    const { client } = makeClient();
+    const launch = vi.spyOn(client, "launchSwarmRun");
+    const ensure = vi.spyOn(client, "ensureAdhocEnvironment");
+    await launchSwarmRunOperation.execute(
+      { ...request, compose: { ...compose, models: ["custom:team:chat"] } },
+      { client },
+    );
+    expect(ensure.mock.calls[0]?.[0].body).toMatchObject({
+      modelId: "custom:team:chat", validateSwarmModel: true,
+    });
+    expect(launch).toHaveBeenCalledOnce();
   });
+
+  it.each([["missing/model"], ["a", "missing/model"]].map((models) => ({ models })))(
+    "never launches when Inspector rejects a model in $models",
+    async ({ models }) => {
+      const { client } = makeClient();
+      const launch = vi.spyOn(client, "launchSwarmRun");
+      await expect(
+        launchSwarmRunOperation.execute(
+          { ...request, compose: { ...compose, models } },
+          { client },
+        ),
+      ).rejects.toThrow(/missing\/model/);
+      expect(launch).not.toHaveBeenCalled();
+    },
+  );
 
   it("never launches a partial set when the second ensure fails", async () => {
     const { client } = makeClient();

@@ -57,6 +57,12 @@ vi.mock("convex/browser", () => ({
   }),
 }));
 
+vi.mock("../../../utils/org-model-config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../utils/org-model-config.js")>()),
+  resolveOrgModelConfig: vi.fn(),
+}));
+
+import { resolveOrgModelConfig } from "../../../utils/org-model-config.js";
 import v1Routes from "../index.js";
 
 function makeApp(): Hono {
@@ -1411,6 +1417,39 @@ describe("v1 project environment routes", () => {
       createdAt: 1,
       updatedAt: 1,
     };
+
+    it.each([
+      ["openai/gpt-5-nano", 200],
+      ["custom:team:chat", 200],
+      ["vendor/router", 200],
+      ["local:latest", 200],
+      ["custom:team:unknown", 400],
+      ["missing/model", 400],
+    ] as const)("checks Swarm model %s before ensuring", async (modelId, status) => {
+      vi.mocked(resolveOrgModelConfig).mockResolvedValue({
+        providers: [
+          { providerKey: "custom:team", modelIds: ["chat"] },
+          { providerKey: "openrouter", selectedModels: ["vendor/router"] },
+          { providerKey: "ollama", modelIds: ["local:latest"] },
+        ],
+      });
+      convexMutationMock.mockResolvedValue({ environment: ADHOC_ROW, created: true });
+      const res = await request(
+        "POST",
+        "/api/v1/projects/p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/environments/ensure-adhoc",
+        { body: { hostId: HOST_ID, modelId, validateSwarmModel: true } },
+      );
+      expect(res.status).toBe(status);
+      if (status === 400) {
+        expect(await res.text()).toContain(modelId);
+        expect(convexMutationMock).not.toHaveBeenCalled();
+      } else {
+        expect(convexMutationMock).toHaveBeenCalledWith(
+          "projectEnvironments:ensureAdhocEnvironment",
+          { projectId: ADHOC_ROW.projectId, hostId: HOST_ID, modelId },
+        );
+      }
+    });
 
     it("keeps explicit none distinct from omission on the same client", async () => {
       convexMutationMock.mockResolvedValue({ environment: ADHOC_ROW, created: true });
