@@ -644,6 +644,7 @@ export function SwarmRunDetail({
               personas={personas}
               onOpenSession={handleOpenSession}
               projectId={projectId ?? undefined}
+              swarmRunGroupId={waveGroupId}
               generatedSummary={generatedWaveSummary}
               narration={narration}
               journeyFindings={findingsEnvelope?.journeyFindings}

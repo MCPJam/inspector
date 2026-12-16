@@ -102,6 +102,8 @@ export const SWARM_MUTATIONS = {
   /** Kick off Lane A generation for a terminal wave (`force` to regenerate). */
   requestWaveInsights: "swarmWaveInsights:requestWaveInsights",
   cancelWaveInsights: "swarmWaveInsights:cancelWaveInsights",
+  /** Start or retry shared swarm journey findings analysis for a terminal wave. */
+  requestJourneyFindings: "swarmJourneyFindings:requestJourneyFindings",
   /** Sentry-ignore a finding; survives the finding re-firing in later waves. */
   dismissFinding: "swarmWaveInsights:dismissFinding",
   undismissFinding: "swarmWaveInsights:undismissFinding",

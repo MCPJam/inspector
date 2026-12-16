@@ -25,6 +25,7 @@
  */
 import { useQuery } from "convex/react";
 import { useEffect, useCallback } from "react";
+import { Button } from "@mcpjam/design-system/button";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { SHOW_RUN_REPORT_FINDINGS } from "@/components/shared/actionable-insights/run-report-findings-visibility";
 import { notAnalyzedLine } from "@/lib/org-keys-refusal";
@@ -69,6 +70,8 @@ import { FindingsPersonaTabs } from "./findings-persona-tabs";
 import { FindingsPersonaCard } from "./findings-persona-card";
 import { SentimentPill } from "./findings-sentiment-pill";
 import { PersonaPixelAvatar } from "../persona-pixel-avatar";
+import { useRetryJourneyFindings } from "./use-retry-journey-findings";
+import { shouldQueryProjectId } from "@/hooks/useProjects";
 
 type SwarmFindingsTabProps = {
   wave: SwarmWave;
@@ -76,6 +79,7 @@ type SwarmFindingsTabProps = {
   personas: ReadonlyArray<FindingsPersonaDoc>;
   onOpenSession?: (sessionId: string) => void;
   projectId?: string;
+  swarmRunGroupId?: string;
   /** Lane A's completed wave narration, else null. Never requested here. */
   generatedSummary?: string | null;
   journeyFindings?: SwarmJourneyFindings | null;
@@ -125,6 +129,7 @@ export function SwarmFindingsTab(props: SwarmFindingsTabProps) {
   return (
     <SwarmFindingsView
       {...props}
+      allowRetry
       funnels={funnels}
       launchFailures={
         launchFailures?.runKey === runKey ? launchFailures.value : null
@@ -175,14 +180,18 @@ export function SwarmFindingsView({
   personas,
   onOpenSession,
   projectId,
+  swarmRunGroupId,
   generatedSummary,
   journeyFindings,
   journeyFindingsJob,
   overview = false,
+  allowRetry = false,
   funnels,
   launchFailures,
   reads,
 }: SwarmFindingsTabProps & {
+  /** True on live views (`SwarmFindingsTab`); omitted on saved reports. */
+  allowRetry?: boolean;
   /** Each run's stage funnel by run id, for a wave without shared findings. */
   funnels: Readonly<Record<string, ChatSessionStageFunnel | null>>;
   /** Why this wave's sessions did not start, else null. */
@@ -294,19 +303,43 @@ export function SwarmFindingsView({
       ? stageChoice.stage
       : expandedGoal?.defaultStage ?? "value";
 
-  const jobStatus = journeyFindingsJob &&
-    journeyFindingsJob.status !== "completed" && (
+  const resolvedSwarmRunGroupId =
+    swarmRunGroupId ??
+    wave.runs[0]?.swarmRunGroupId ??
+    wave.anchor?.swarmRunGroupId;
+  const orgKeysNotice = journeyFindingsJob
+    ? notAnalyzedLine(journeyFindingsJob.errorCode)
+    : undefined;
+  const canMountRetry =
+    allowRetry &&
+    journeyFindingsJob?.status === "failed" &&
+    !orgKeysNotice &&
+    shouldQueryProjectId(projectId) &&
+    Boolean(resolvedSwarmRunGroupId);
+
+  const jobStatus =
+    journeyFindingsJob &&
+    journeyFindingsJob.status !== "completed" &&
+    (journeyFindingsJob.status === "pending" ? (
       <p className="mb-3 text-sm text-muted-foreground">
-        {journeyFindingsJob.status === "pending"
-          ? "Reading session evidence…"
-          : // The organization's AI key policy kept it from running: "Not
-            // analyzed", never a failure, and never a retry it can't use.
-            (notAnalyzedLine(journeyFindingsJob.errorCode) ??
-            (journeyFindingsJob.status === "failed"
-              ? "Session analysis did not complete."
-              : "Session analysis was skipped."))}
+        Reading session evidence…
       </p>
-    );
+    ) : canMountRetry && projectId && resolvedSwarmRunGroupId ? (
+      <FailedFindingsRetryStatus
+        projectId={projectId}
+        swarmRunGroupId={resolvedSwarmRunGroupId}
+        job={journeyFindingsJob}
+      />
+    ) : (
+      <p className="mb-3 text-sm text-muted-foreground">
+        {/* The organization's AI key policy kept it from running: "Not
+            analyzed", never a failure, and never a retry it can't use. */}
+        {orgKeysNotice ??
+          (journeyFindingsJob.status === "failed"
+            ? "Session analysis did not complete."
+            : "Session analysis was skipped.")}
+      </p>
+    ));
 
   const summaryCard = SHOW_RUN_REPORT_FINDINGS ? (
     <FindingsSummaryCard
@@ -508,4 +541,61 @@ function RunFunnelRead({
     if (value !== undefined) onRead(runId, value);
   }, [runId, value, onRead]);
   return null;
+}
+
+function FailedFindingsRetryStatus({
+  projectId,
+  swarmRunGroupId,
+  job,
+}: {
+  projectId: string;
+  swarmRunGroupId: string;
+  job: SwarmJourneyFindingsJob;
+}) {
+  const retry = useRetryJourneyFindings({
+    projectId,
+    swarmRunGroupId,
+    job,
+  });
+
+  if (retry.pending) {
+    return (
+      <p className="mb-3 text-sm text-muted-foreground">
+        Reading session evidence…
+      </p>
+    );
+  }
+
+  if (!retry.canRetry) {
+    return (
+      <p className="mb-3 text-sm text-muted-foreground">
+        Session analysis did not complete.
+      </p>
+    );
+  }
+
+  return (
+    <div className="mb-3 space-y-1.5">
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-sm text-muted-foreground">
+        <span>Session analysis did not complete.</span>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={retry.onRetry}
+          disabled={retry.pending}
+        >
+          Try again
+        </Button>
+        <span className="text-xs text-muted-foreground">
+          Uses one of your organization&apos;s daily analysis runs.
+        </span>
+      </div>
+      {retry.error ? (
+        <p role="alert" className="text-sm text-destructive">
+          {retry.error}
+        </p>
+      ) : null}
+    </div>
+  );
 }
