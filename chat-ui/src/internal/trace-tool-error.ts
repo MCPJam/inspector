@@ -98,12 +98,13 @@ export function buildTraceToolErrorLookup(
       if (!isRecord(raw)) continue;
       const toolCallId = nonEmpty(raw.toolCallId);
       if (!toolCallId) continue;
+      const prev = spansByToolCallId.get(toolCallId);
       spansByToolCallId.set(toolCallId, {
         toolCallId,
-        serverId: nonEmpty(raw.serverId),
-        mcpServerName: nonEmpty(raw.mcpServerName),
-        errorSource: nonEmpty(raw.errorSource),
-        errorType: nonEmpty(raw.errorType),
+        serverId: nonEmpty(raw.serverId) ?? prev?.serverId,
+        mcpServerName: nonEmpty(raw.mcpServerName) ?? prev?.mcpServerName,
+        errorSource: nonEmpty(raw.errorSource) ?? prev?.errorSource,
+        errorType: nonEmpty(raw.errorType) ?? prev?.errorType,
       });
     }
   }

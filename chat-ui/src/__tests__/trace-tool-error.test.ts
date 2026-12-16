@@ -142,4 +142,32 @@ describe("trace-tool-error display enrichment", () => {
       "Tool error: fetch failed",
     );
   });
+
+  it("merges sibling error spans without losing mcpServerName from the tool span", () => {
+    const { messages } = adaptTraceToUiMessages({
+      trace: {
+        messages: baseMessages,
+        spans: [
+          {
+            toolCallId: "tc-1",
+            serverId: "srv-orders",
+            mcpServerName: "server-a",
+            errorSource: "client",
+            errorType: "timeout",
+          },
+          {
+            toolCallId: "tc-1",
+            serverId: "srv-orders",
+            mcpServerName: null,
+            errorSource: "client",
+            errorType: "timeout",
+          },
+        ],
+      },
+    });
+    const textPart = messages[0]?.parts.find((p) => p.type === "text");
+    expect(textPart && "text" in textPart ? textPart.text : "").toBe(
+      "server-a (timed out): fetch failed",
+    );
+  });
 });
