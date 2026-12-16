@@ -50,6 +50,27 @@ afterEach(() => {
 });
 
 describe("IterationCaseJudgeAnswer", () => {
+  it.each([undefined, "advisory"] as const)(
+    "trusts the unresolved gate over the iteration role %s",
+    (goalRole) => {
+      useQueriesMock.mockReturnValue({
+        goalJudge: {
+          status: "error",
+          errorCode: "judge_gate_unresolved",
+          stageDelivery: null,
+        },
+      });
+      render(
+        <IterationCaseJudgeAnswer
+          run={null}
+          iterationId="it-1"
+          goalRole={goalRole}
+        />,
+      );
+      expect(screen.getByText("Not graded")).toBeVisible();
+      expect(screen.getByText(/missing or invalid/)).toBeVisible();
+    },
+  );
   it.each([
     ["judge_job_cap_reached", /grading budget/],
     ["judge_gate_unresolved", /missing or invalid/],

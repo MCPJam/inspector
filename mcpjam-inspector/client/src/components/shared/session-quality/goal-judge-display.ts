@@ -78,7 +78,7 @@ export function goalJudgeDisplay(
     case "error":
       return result.errorCode === "org_keys_required"
         ? { kind: "needsOrgModel", gating: overlay.gating }
-        : overlay.requiredCase
+        : overlay.requiredCase || result.errorCode === "judge_gate_unresolved"
           ? {
               kind: "failed",
               notGradedReason:
