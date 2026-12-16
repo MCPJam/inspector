@@ -231,8 +231,7 @@ export function Application({
           >
             Review ZIP draft
           </Button>
-          Saved ZIP edits override matching source fields when you download. Review listing copy and test
-          prompts here.
+          Review the listing and test prompts before downloading. The ZIP uses your saved edits.
         </div>
       )}
       {review || last ? (
