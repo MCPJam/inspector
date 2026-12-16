@@ -186,10 +186,10 @@ export function SwarmJudgeSection({
           variant="ghost"
           className="h-auto min-w-0 flex-col items-start justify-start gap-0 self-start px-3 py-2.5 text-left font-normal whitespace-normal"
         >
-          <span className="flex h-5 items-center gap-1 text-[9px] leading-none font-semibold tracking-wider text-muted-foreground uppercase">
+          <span className="flex h-5 items-center gap-1 whitespace-nowrap text-[9px] leading-none font-semibold tracking-wider text-muted-foreground uppercase">
             <span>Goal score</span> <Info aria-hidden className="size-3 shrink-0" />
           </span>
-          <span className="mt-[7px] text-[15px] leading-none font-semibold tabular-nums tracking-tight">
+          <span className="mt-1 text-[15px] leading-none font-semibold tabular-nums tracking-tight">
             {value}
           </span>
           {verdict && (

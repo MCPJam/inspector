@@ -69,11 +69,18 @@ for (const theme of ["light", "dark"] as const) {
         await expect(goalScore).toBeFocused();
         const metrics = page.getByRole("region", { name: "Session metrics" });
         await expect(metrics.getByText("P95", { exact: true })).toHaveCount(2);
+        await page.evaluate(() => document.fonts.ready.then(() => undefined));
         const labels = await Promise.all(
           ["Tool errors", "Agent time", "Slowest turn", "Tool calls", "Tokens", "Goal score"].map(
             (label) => metrics.getByText(label, { exact: true }).boundingBox(),
           ),
         );
+        const values = await Promise.all(
+          ["33%", "1.20s", "2.40s", "600", "30%"].map((value) =>
+            metrics.getByText(value, { exact: true }).boundingBox(),
+          ),
+        );
+        expect(new Set(values.map((value) => value?.y)).size).toBe(1);
         expect(new Set(labels.map((label) => label?.y)).size).toBe(1);
       }
       await captureApp(page, testInfo, screen, theme, failures);
