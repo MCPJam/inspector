@@ -788,7 +788,13 @@ async function executeSuiteFile(
       })),
     },
     results: observed.outcomes.flatMap((outcome) =>
-      outcome.evalResults.map((entry) => secrets.scrubDeep(entry))
+      outcome.evalResults.map((entry) => ({
+        ...secrets.scrubDeep(entry),
+        caseTitle: entry.caseTitle,
+        ...(entry.caseId !== undefined ? { caseId: entry.caseId } : {}),
+        ...(entry.provider !== undefined ? { provider: entry.provider } : {}),
+        ...(entry.model !== undefined ? { model: entry.model } : {}),
+      }))
     ),
   };
 
