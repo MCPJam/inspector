@@ -465,6 +465,14 @@ export function GoalCompletionCard({
                 availableModels={availableModels}
                 managedDefaultModelId={DEFAULT_JUDGE_MODEL}
                 onChange={(row) => {
+                  if (
+                    row.hosted &&
+                    row.id === suiteModel &&
+                    (!suiteSelection || suiteSelection.source === "hosted")
+                  ) {
+                    setEdit({ modelId: suiteModel, selection: suiteSelection });
+                    return;
+                  }
                   // The picked row's selection, keeping the effort when the
                   // new model offers it (an effort belongs to its model).
                   const patch = judgeModelPatch(

@@ -509,43 +509,63 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
     hosted: false,
   };
 
-  it("clears a capped override when switching back to the suite judge", async () => {
-    const onRun = vi.fn();
-    const user = userEvent.setup();
-    const run = makeRun({
-      goalCompletionStatus: "failed",
-      goalCompletionErrorCode: "judge_job_cap_reached",
-      judgeConfigOverride: { goalCompletion: { judgeModel: "openai/gpt-5.5" } },
-      configSnapshot: {
-        tests: [],
-        environment: { servers: [] },
-        judgeConfig: {
-          goalCompletion: {
-            enabled: true,
-            judgeModel: hosted.id,
-            judgeSelection: {
-              source: "hosted",
-              modelId: hosted.id,
-              fallback: { provider: "none", model: "none" },
+  const mini: ModelDefinition = {
+    id: "openai/gpt-5.4-mini",
+    name: "GPT-5.4 Mini",
+    provider: "openai",
+    hosted: true,
+  };
+  it.each([
+    { model: hosted, explicit: true },
+    { model: hosted, explicit: false },
+    { model: mini, explicit: true },
+    { model: mini, explicit: false },
+  ])(
+    "clears a capped override on return to $model.name (explicit: $explicit)",
+    async ({ model, explicit }) => {
+      const onRun = vi.fn();
+      const user = userEvent.setup();
+      const run = makeRun({
+        goalCompletionStatus: "failed",
+        goalCompletionErrorCode: "judge_job_cap_reached",
+        judgeConfigOverride: {
+          goalCompletion: { judgeModel: "openai/gpt-5.5" },
+        },
+        configSnapshot: {
+          tests: [],
+          environment: { servers: [] },
+          judgeConfig: {
+            goalCompletion: {
+              enabled: true,
+              judgeModel: model.id,
+              judgeSelection: explicit
+                ? {
+                    source: "hosted",
+                    modelId: model.id,
+                    fallback: { provider: "none", model: "none" },
+                  }
+                : undefined,
             },
           },
         },
-      },
-    });
-    render(
-      <GoalCompletionCard
-        {...baseProps}
-        run={run}
-        failedGeneration
-        availableModels={[hosted]}
-        onRun={onRun}
-      />,
-    );
-    await user.click(screen.getByRole("button", { name: "Judge model" }));
-    await user.click(screen.getByRole("option", { name: /Claude Haiku/ }));
-    await user.click(screen.getByRole("button", { name: "Regrade all" }));
-    expect(onRun).toHaveBeenCalledWith({ runOverride: undefined }, true);
-  });
+      });
+      render(
+        <GoalCompletionCard
+          {...baseProps}
+          run={run}
+          failedGeneration
+          availableModels={[model]}
+          onRun={onRun}
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "Judge model" }));
+      await user.click(
+        screen.getByRole("option", { name: new RegExp(model.name) }),
+      );
+      await user.click(screen.getByRole("button", { name: "Regrade all" }));
+      expect(onRun).toHaveBeenCalledWith({ runOverride: undefined }, true);
+    },
+  );
 
   it("runs with an override for the picked judge-eligible hosted model", async () => {
     const onRun = vi.fn();
