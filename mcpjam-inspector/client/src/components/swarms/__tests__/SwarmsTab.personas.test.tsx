@@ -446,9 +446,24 @@ describe("SwarmsTab — persona create/edit", () => {
     await user.clear(goal);
     await user.type(goal, "Reconcile last month's payouts");
     const save = within(form).getByRole("button", { name: "Save changes" });
-    updateJourneyMutation.mockRejectedValueOnce(new Error("Try again"));
+    updateJourneyMutation.mockRejectedValueOnce({
+      data: {
+        code: "VALIDATION",
+        message:
+          "This goal has 26 parts, but the limit is 25. Shorten or split it into separate goals.",
+      },
+    });
     await user.click(save);
     await waitFor(() => expect(save).toBeEnabled());
+    expect(within(form).getByRole("alert")).toHaveTextContent(
+      "This goal has 26 parts, but the limit is 25. Shorten or split it into separate goals.",
+    );
+    updateJourneyMutation.mockRejectedValueOnce(new Error("Connection dropped"));
+    await user.click(save);
+    await waitFor(() => expect(save).toBeEnabled());
+    expect(within(form).getByRole("alert")).toHaveTextContent(
+      "Couldn’t save goal changes. Try again.",
+    );
     expect(goal).toHaveValue("Reconcile last month's payouts");
     await user.click(save);
     expect(updateJourneyMutation).toHaveBeenCalledWith({
