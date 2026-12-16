@@ -11,6 +11,8 @@ import {
 } from "../swarm-agent";
 import { logger } from "../../utils/logger";
 import { withDeadline } from "../../utils/run-supervisor/deadline";
+import { abortableSleep } from "../../utils/run-supervisor/backoff";
+import { withSetupSlot } from "./setup-concurrency";
 import type { JourneyManagerFactory } from "./swarm-runner";
 import { abortable, probeReadOnlyTools } from "./target-discovery";
 import { runSwarmSetupTurn, SwarmSetupError } from "./swarm-setup-turn";
@@ -34,6 +36,7 @@ export async function prepareTargetGrounding(args: {
   signal: AbortSignal;
   /** The target has sponsored conversations (setup and grounding are sponsored). */
   sponsored?: boolean;
+  swarmMcpTraffic?: { swarmRunId: string; requestsPerMinute?: number };
 }) {
   if (!args.target.targetId || args.signal.aborted) return;
   const identity = {
@@ -62,24 +65,31 @@ export async function prepareTargetGrounding(args: {
   };
   if (args.setupWrites) {
     const setupArgs = { ...args, authHeader: `Bearer ${args.bearer}` };
+    const slotArgs = {
+      swarmRunId: args.swarmMcpTraffic?.swarmRunId,
+      serverIds: args.target.serverIds ?? [],
+      requestsPerMinute: args.swarmMcpTraffic?.requestsPerMinute,
+      signal: args.signal,
+    };
+    const NON_RETRYABLE_REASONS = new Set([
+      "queue_full",
+      "queue_wait_exhausted",
+    ]);
     let platformFailure: SponsoredPlatformFailure | undefined;
     let cause: unknown;
     let fromTargetServer = false;
     try {
-      setup = await runSwarmSetupTurn(setupArgs);
+      setup = await withSetupSlot(slotArgs, () => runSwarmSetupTurn(setupArgs));
     } catch (error) {
       if (!(error instanceof SwarmSetupError)) throw error;
       setup = error.partial;
       platformFailure = error.platformFailure;
       cause = error.cause;
       fromTargetServer = error.fromTargetServer;
-      // A refused server sign-in is not retried: a second setup turn signs in
-      // again, and an authorization server that refused (or throttled) the
-      // first request refuses the second the same way. A sign-in that may
-      // clear on the next try (a timeout, say) keeps its retry.
       if (
         !args.signal.aborted &&
         !error.platformFailure &&
+        !NON_RETRYABLE_REASONS.has(setup.reason ?? "") &&
         !isStandingXaaFailure(
           xaaConnectFailureReasonOf(cause),
           xaaAuthorizationServerStatusOf(cause),
@@ -87,7 +97,15 @@ export async function prepareTargetGrounding(args: {
         setup.writeCallsDispatched === 0
       ) {
         try {
-          setup = await runSwarmSetupTurn({ ...setupArgs, retried: true });
+          if (setup.reason === "queue_unavailable") {
+            await abortableSleep(
+              2_000 + Math.floor(Math.random() * 1_000),
+              args.signal,
+            );
+          }
+          setup = await withSetupSlot(slotArgs, () =>
+            runSwarmSetupTurn({ ...setupArgs, retried: true }),
+          );
           cause = undefined;
           fromTargetServer = false;
         } catch (retryError) {

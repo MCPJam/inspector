@@ -12,7 +12,14 @@ import {
   type SponsoredPlatformFailure,
 } from "../../../shared/swarm-sponsorship";
 import { spendRefusalOf } from "./admission-retry";
-import { withDeadline } from "../../utils/run-supervisor/deadline";
+import {
+  runWithQueueWaitObserver,
+  withPausableDeadline,
+} from "../../utils/run-supervisor/pausable-deadline";
+import {
+  McpAdmissionError,
+  type McpAdmissionErrorCode,
+} from "../../utils/mcp-backpressure";
 import { prepareChatV2 } from "../../utils/chat-v2-orchestration";
 import { drainAssistantTurn } from "./runner";
 import { HOSTED_STEP_MAX_OUTPUT_TOKENS } from "../hosted-step-limits";
@@ -57,12 +64,28 @@ export class SwarmSetupError extends Error {
  */
 export const SETUP_PLATFORM_STOPPED_MESSAGE =
   "MCPJam couldn't run setup for this target, so its conversations didn't run. Run it again later.";
+const SETUP_TOTAL_MS = 15 * 60_000;
+
 /** The sentence stored on a target's attempts when its setup turn stopped them. */
 export function setupFailureMessage(
   setup: SetupRecord,
   platformFailure?: SponsoredPlatformFailure,
+  requestsPerMinute?: number,
 ): string {
   if (platformFailure) return SETUP_PLATFORM_STOPPED_MESSAGE;
+  if (setup.reason === "queue_full") {
+    return requestsPerMinute
+      ? `Setup didn't reach your MCP server because too many requests were queued under this swarm's ${requestsPerMinute} requests/min limit, so this target's conversations didn't run. Raise the requests/min limit or run fewer goals at once, then run it again.`
+      : "Setup didn't reach your MCP server because MCPJam's request queue was full, so this target's conversations didn't run. Run fewer goals at once, then run it again.";
+  }
+  if (setup.reason === "queue_wait_exhausted") {
+    return requestsPerMinute
+      ? `Setup waited in MCPJam's request queue under your ${requestsPerMinute} requests/min limit and timed out before reaching your MCP server, so this target's conversations didn't run. Raise the requests/min limit or run fewer goals at once, then run it again.`
+      : "Setup waited in MCPJam's request queue and timed out before reaching your MCP server, so this target's conversations didn't run. Run fewer goals at once, then run it again.";
+  }
+  if (setup.reason === "queue_unavailable") {
+    return "Setup couldn't start because MCPJam's request-queuing service didn't respond, so this target's conversations didn't run. Your MCP server wasn't contacted — try again in a moment.";
+  }
   if (setup.reason === "timeout")
     return "Setup ran out of time before this target's test data was ready, so its conversations didn't run. Run it again.";
   if (setup.reason === "transport_failed")
@@ -76,6 +99,30 @@ export function setupFailureMessage(
   if (setup.reason === "call_record_limit")
     return "Setup made more tool calls than it can track, so this target's conversations didn't run.";
   return "Setup couldn't create this target's test data, so its conversations didn't run. Run it again.";
+}
+
+function admissionCodeOf(error: unknown): McpAdmissionErrorCode | undefined {
+  let cur: unknown = error;
+  for (let i = 0; i < 6 && cur; i++) {
+    if (cur instanceof McpAdmissionError) return cur.code;
+    cur = cur instanceof Error ? cur.cause : undefined;
+  }
+  if (error instanceof Error) {
+    if (
+      error.message.includes(
+        "The request was not sent because the MCP server wait exceeded the request budget.",
+      )
+    ) {
+      return "mcp_admission_wait_exhausted";
+    }
+    if (error.message.includes("mcp_admission_queue_full")) {
+      return "mcp_admission_queue_full";
+    }
+    if (error.message.includes("mcp_admission_unavailable")) {
+      return "mcp_admission_unavailable";
+    }
+  }
+  return undefined;
 }
 /**
  * The model turn itself failed. Matched by name, as `spendRefusalOf` does,
@@ -161,7 +208,11 @@ export async function runSwarmSetupTurn(args: {
   /** The target has sponsored conversations: the setup turn carries the claim. */
   sponsored?: boolean;
 }): Promise<SetupRecord> {
-  const deadline = withDeadline(args.signal, GROUNDING_LIMITS.setupMs, "setup");
+  const deadline = withPausableDeadline(args.signal, {
+    activeMs: GROUNDING_LIMITS.setupMs,
+    totalMs: SETUP_TOTAL_MS,
+    label: "setup",
+  });
   const setup: SetupRecord = {
     status: "failed",
     readiness: "unavailable",
@@ -189,6 +240,7 @@ export async function runSwarmSetupTurn(args: {
     reachingTargetServer = true;
   };
   try {
+    return await runWithQueueWaitObserver(deadline, async () => {
     deadline.signal.throwIfAborted();
     connection = await abortable(
       args.managerFactory(args.target, { onConnecting }).then(async (built) => {
@@ -312,6 +364,7 @@ Set ready false when any required prerequisite is missing. If nothing needs crea
     setup.status = "completed";
     Object.assign(setup, judgeReadiness(setup, report));
     return setup;
+    });
   } catch (error) {
     Object.assign(
       setup,
@@ -327,15 +380,23 @@ Set ready false when any required prerequisite is missing. If nothing needs crea
     // sentence leaves out the "Run it again" a timeout or lost connection
     // gives: another run creates another batch. A failed model turn is the
     // engine's own error (`RecordedAssistantTurnError`), not the server's.
+    const admissionCode = admissionCodeOf(error);
     setup.reason = setup.createdEntitiesTruncated
       ? "entity_record_limit"
       : setup.toolCallsTruncated
         ? "call_record_limit"
-        : deadline.signal.aborted
-          ? "timeout"
-          : isModelTurnFailure(error)
-            ? "model_failed"
-            : "transport_failed";
+        : admissionCode === "mcp_admission_queue_full"
+          ? "queue_full"
+          : admissionCode === "mcp_admission_wait_exhausted" ||
+              deadline.timedOutInQueue()
+            ? "queue_wait_exhausted"
+            : admissionCode === "mcp_admission_unavailable"
+              ? "queue_unavailable"
+              : deadline.signal.aborted
+                ? "timeout"
+                : isModelTurnFailure(error)
+                  ? "model_failed"
+                  : "transport_failed";
     const platformFailure = args.sponsored
       ? sponsoredPlatformFailure({
           code:

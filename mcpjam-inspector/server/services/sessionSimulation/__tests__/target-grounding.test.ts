@@ -202,4 +202,69 @@ describe("target preparation", () => {
     expect(mocks.setup).not.toHaveBeenCalled();
     expect(mocks.report).not.toHaveBeenCalled();
   });
+
+  it("does not retry into the same queue when queue_full or queue_wait_exhausted stops setup", async () => {
+    for (const reason of ["queue_full", "queue_wait_exhausted"] as const) {
+      mocks.setup.mockReset();
+      mocks.setup.mockRejectedValue(
+        new SwarmSetupError({
+          ...empty,
+          status: "failed",
+          readiness: "unavailable",
+          reason,
+        }),
+      );
+      await expect(prepareTargetGrounding(args())).rejects.toThrow();
+      expect(mocks.setup).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("retries once after a short wait when queue_unavailable stops setup", async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.setup
+        .mockRejectedValueOnce(
+          new SwarmSetupError({
+            ...empty,
+            status: "failed",
+            readiness: "unavailable",
+            reason: "queue_unavailable",
+          }),
+        )
+        .mockResolvedValueOnce(empty);
+      const pending = prepareTargetGrounding(args());
+      await vi.advanceTimersByTimeAsync(3_500);
+      await pending;
+      expect(mocks.setup).toHaveBeenCalledTimes(2);
+      expect(mocks.setup.mock.calls[1][0].retried).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops waiting setups immediately when the run is aborted", async () => {
+    const ac = new AbortController();
+    let releaseFirst!: () => void;
+    mocks.setup.mockImplementationOnce(
+      () =>
+        new Promise<SetupRecord>((resolve) => {
+          releaseFirst = () => resolve(empty);
+        }),
+    );
+    const shared = {
+      ...args(),
+      target: { hostId: "h", targetId: "env-a", serverIds: ["srv-1"] },
+      signal: ac.signal,
+      swarmMcpTraffic: { swarmRunId: "sr-abort-test", requestsPerMinute: 10 },
+    } as unknown as Parameters<typeof prepareTargetGrounding>[0];
+
+    const first = prepareTargetGrounding(shared);
+    const second = prepareTargetGrounding(shared);
+    await Promise.resolve();
+    ac.abort(new DOMException("Run stopped", "AbortError"));
+    await expect(second).rejects.toThrow("Run stopped");
+    expect(mocks.setup).toHaveBeenCalledTimes(1);
+    releaseFirst();
+    await first;
+  });
 });

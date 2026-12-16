@@ -364,6 +364,7 @@ export type JourneyManagerFactory = (
 
 export interface StartJourneyRunOptions {
   setupWrites?: boolean;
+  swarmMcpTraffic?: { swarmRunId: string; requestsPerMinute?: number };
   goal?: string;
   runId: string;
   projectId: string;
@@ -1239,6 +1240,7 @@ async function runJourneyFanOut(
           bearer,
           signal: targetSignal,
           sponsored: targetSponsored,
+          swarmMcpTraffic: opts.swarmMcpTraffic,
         });
       }
 
@@ -2422,7 +2424,11 @@ async function runJourneyFanOut(
         webAccountFailure ??
         signInMessage ??
         (err instanceof SwarmSetupError && !signInFailure
-          ? setupFailureMessage(err.partial, err.platformFailure)
+          ? setupFailureMessage(
+              err.partial,
+              err.platformFailure,
+              opts.swarmMcpTraffic?.requestsPerMinute,
+            )
           : undefined);
       const failureCode = webAccountFailure
         ? "web_account_unavailable"
