@@ -7,6 +7,11 @@ import { NativeHarnessLimitDialog } from "../NativeHarnessLimitDialog";
 
 const trackMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/analytics", () => ({ track: trackMock }));
+const billingError = vi.hoisted(() => ({ shown: vi.fn(), action: vi.fn() }));
+vi.mock("@/lib/billing-error-telemetry", () => ({
+  trackBillingErrorShown: billingError.shown,
+  trackBillingErrorAction: billingError.action,
+}));
 
 const upgradeOrganizationIds = vi.hoisted(() => vi.fn());
 const upgradeState = vi.hoisted(() => ({
@@ -22,7 +27,6 @@ vi.mock("@/hooks/use-upgrade-checkout", () => ({
       ...upgradeState,
       organizationName: "Acme Robotics",
       teamName: "Pro",
-      isStarting: false,
       isLoadingPrices: false,
     };
   },
@@ -66,6 +70,8 @@ const description = () =>
 
 beforeEach(() => {
   trackMock.mockReset();
+  billingError.shown.mockReset();
+  billingError.action.mockReset();
   upgradeOrganizationIds.mockReset();
   upgradeState.canManageBilling = true;
   upgradeState.isLoadingBilling = false;
@@ -95,6 +101,51 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => useNativeHarnessLimitDialogStore.getState().close());
+});
+
+describe("NativeHarnessLimitDialog billing_error events", () => {
+  const actions = () => billingError.action.mock.calls.map(([{ action }]) => action);
+
+  it("reports the refusal once, then each next step", async () => {
+    switchState.switchCount = 2;
+    upgradeState.start.mockResolvedValue({ shouldDismiss: false });
+    useNativeHarnessLimitDialogStore.getState().open({});
+    render(<NativeHarnessLimitDialog />);
+    expect(billingError.shown).toHaveBeenCalledExactlyOnceWith({
+      errorCode: "native_harness_trial_exhausted",
+      backendCode: "native_harness_trial_exhausted",
+      limitKind: "native_harness",
+      display: "dialog",
+      organizationId: "org_active",
+      plan: "free",
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Upgrade" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Switch 2 clients/ }));
+    await userEvent.click(screen.getByRole("button", { name: /close/i }));
+    expect(actions()).toEqual(["upgrade", "switch_client", "dismissed"]);
+  });
+
+  it("reports a refusal that replaces the open notice", () => {
+    const { open } = useNativeHarnessLimitDialogStore.getState();
+    open({}, ["run:a"]);
+    render(<NativeHarnessLimitDialog />);
+    act(() => open({ organizationId: "org_other" }, ["run:b"]));
+    expect(billingError.shown.mock.calls.map(([r]) => r.organizationId)).toEqual(
+      ["org_active", "org_other"],
+    );
+    // The dialog impression stays once per opening, as before.
+    expect(
+      trackMock.mock.calls.filter(([name]) => name === "plan_limit_dialog_shown"),
+    ).toHaveLength(1);
+  });
+
+  it("reports a member's request to the owners", async () => {
+    upgradeState.canManageBilling = false;
+    useNativeHarnessLimitDialogStore.getState().open({});
+    render(<NativeHarnessLimitDialog />);
+    await userEvent.click(screen.getByTestId("request-upgrade-mail"));
+    expect(actions()).toEqual(["request_owner"]);
+  });
 });
 
 describe("NativeHarnessLimitDialog", () => {
@@ -146,49 +197,24 @@ describe("NativeHarnessLimitDialog", () => {
     expect(trackMock).not.toHaveBeenCalled();
   });
 
-  it("starts checkout for a billing manager and closes once it is on its way", async () => {
-    upgradeState.start.mockResolvedValue({
-      redirected: false,
-      shouldDismiss: true,
-    });
+  it("starts checkout for a billing manager", async () => {
+    upgradeState.start.mockResolvedValue({ redirected: true, shouldDismiss: false });
     useNativeHarnessLimitDialogStore.getState().open({});
     render(<NativeHarnessLimitDialog />);
 
     await userEvent.click(screen.getByRole("button", { name: "Upgrade" }));
 
     expect(upgradeState.start).toHaveBeenCalledTimes(1);
-    await waitFor(() =>
-      expect(useNativeHarnessLimitDialogStore.getState().notice).toBeNull(),
-    );
   });
 
-  it("leaves a newer notice open when an earlier checkout finishes", async () => {
-    let finishCheckout!: (result: {
-      redirected: boolean;
-      shouldDismiss: boolean;
-    }) => void;
-    upgradeState.start.mockReturnValue(
-      new Promise((resolve) => {
-        finishCheckout = resolve;
-      }),
-    );
-    useNativeHarnessLimitDialogStore.getState().open({}, ["run:run_a"]);
+  it("closes once the desktop app hands checkout to the browser", async () => {
+    upgradeState.start.mockResolvedValue({ redirected: true, shouldDismiss: true });
+    useNativeHarnessLimitDialogStore.getState().open({});
     render(<NativeHarnessLimitDialog />);
+
     await userEvent.click(screen.getByRole("button", { name: "Upgrade" }));
 
-    act(() => {
-      useNativeHarnessLimitDialogStore.getState().close();
-      useNativeHarnessLimitDialogStore
-        .getState()
-        .open({ organizationId: "org_b" }, ["run:run_b"]);
-    });
-    await act(async () =>
-      finishCheckout({ redirected: false, shouldDismiss: true }),
-    );
-
-    expect(useNativeHarnessLimitDialogStore.getState().notice).toEqual({
-      organizationId: "org_b",
-    });
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("gives a member the request to the owners", () => {

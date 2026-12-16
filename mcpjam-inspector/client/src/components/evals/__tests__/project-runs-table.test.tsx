@@ -718,6 +718,55 @@ describe("ProjectRunsTable", () => {
     );
   });
 
+  it("keeps older runs reachable when a page has only hidden benchmark runs", async () => {
+    const user = userEvent.setup();
+    const view = () => (
+      <ProjectRunsTable
+        projectId="proj_1"
+        onSelectRun={vi.fn()}
+        evaluateLayout
+      />
+    );
+    setRows([], "CanLoadMore");
+    const loadMore = mocks.paginated.current.loadMore;
+    const { rerender } = render(view());
+    expect(screen.queryByText("No runs yet")).toBeNull();
+    expect(screen.queryByText("No runs match these filters.")).toBeNull();
+    expect(loadMore).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: /Load more/ }));
+    expect(loadMore).toHaveBeenCalledExactlyOnceWith(PROJECT_RUNS_PAGE_SIZE);
+
+    mocks.paginated.current.status = "LoadingMore";
+    rerender(view());
+    expect(screen.getByText("Loading more…")).toBeVisible();
+    expect(screen.queryByText("No runs yet")).toBeNull();
+
+    setRows([makeRow({ suiteName: "Older suite" })]);
+    rerender(view());
+    expect(inTable().getByText("Older suite")).toBeVisible();
+  });
+
+  it("waits until the last empty page to show the supplied empty state", async () => {
+    const view = () => (
+      <ProjectRunsTable
+        projectId="proj_1"
+        onSelectRun={vi.fn()}
+        emptyState={<div>Start here</div>}
+      />
+    );
+    setRows([], "CanLoadMore");
+    const { rerender } = render(view());
+    expect(screen.queryByText("Start here")).toBeNull();
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: /Load more/ }));
+    expect(mocks.paginated.current.loadMore).toHaveBeenCalledOnce();
+    setRows([]);
+    rerender(view());
+    expect(screen.queryByText(/Load more/)).toBeNull();
+    expect(screen.getByText("Start here")).toBeVisible();
+  });
+
   it("shows an empty state before any run exists", () => {
     setRows([]);
     render(<ProjectRunsTable projectId="proj_1" onSelectRun={vi.fn()} />);

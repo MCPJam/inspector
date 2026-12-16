@@ -338,6 +338,40 @@ describe("/widget-content — SEP-1865 metadata precedence", () => {
     );
   });
 
+  it("returns a declared CSP domain the sandbox cannot admit as a validation error", async () => {
+    const sessionToken = generateSessionToken();
+    const manager = makeMockManager({
+      contentMeta: {
+        ui: {
+          csp: {
+            resourceDomains: ["https://fonts.googleapis.com/css2?family=Inter"],
+          },
+        },
+      },
+    });
+
+    const res = await postWidgetContent(
+      buildApp(manager),
+      "widget-declared",
+      sessionToken,
+    );
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error:
+        "The App's declared CSP is invalid (resourceDomains.0: CSP domains must be individual source expressions). Fix _meta.ui.csp on the resource and reopen the App.",
+      code: "VALIDATION_ERROR",
+    });
+    expect(reportRouteFailureMock).toHaveBeenCalledWith(
+      "[MCP Apps] Error fetching resource",
+      expect.objectContaining({ status: 400, code: "VALIDATION_ERROR" }),
+      expect.objectContaining({
+        source: "apps.mcp-apps.widget-content",
+        hop: "user_server_hop",
+      }),
+    );
+  });
+
   it("keeps genuine internal failures at 500", async () => {
     const sessionToken = generateSessionToken();
     const manager = {

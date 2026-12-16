@@ -292,8 +292,8 @@ export function TrialScorecardRow({
         {row.evidence?.frozenRole && !withheld && (
           <p className="text-xs text-muted-foreground">
             Graded as{" "}
-            {isRequiredRole(row.evidence.frozenRole) ? "required" : "advisory"}{" "}
-            — this scorer's role has changed since the run.
+            {isRequiredRole(row.evidence.frozenRole) ? "required" : "advisory"}.
+            This evaluator's role has changed since the run.
           </p>
         )}
         {/* While withheld, the panel that lifts the mask sits below. */}
@@ -392,9 +392,8 @@ export function TrialScorecardRow({
           {row.evidence?.frozenRole ? (
             <p className="text-[11px] text-muted-foreground/80">
               Graded as{" "}
-              {isRequiredRole(row.evidence.frozenRole) ? "required" : "advisory"}{" "}
-              —
-              this scorer's role has changed since the run.
+              {isRequiredRole(row.evidence.frozenRole) ? "required" : "advisory"}.
+              This evaluator's role has changed since the run.
             </p>
           ) : null}
         </div>

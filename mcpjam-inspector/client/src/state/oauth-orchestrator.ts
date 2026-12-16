@@ -222,6 +222,7 @@ function buildReconnectOAuthOptions(
    */
   resourceMetadataUrl?: string,
   onTraceUpdate?: (trace: OAuthTrace) => void,
+  requestEverySupportedScope?: boolean,
 ): BuiltOAuthRequest {
   const oauthConfig = readStoredOAuthConfig(server.name);
   const storedClientInfo = readStoredClientInfo(server.name);
@@ -292,6 +293,7 @@ function buildReconnectOAuthOptions(
       // Preserve `undefined` as the default so a non-step-up reconnect never
       // pins an override and discovery keeps deriving the URL as it does today.
       resourceMetadataUrl: nonEmptyString(resourceMetadataUrl),
+      requestEverySupportedScope,
     },
   );
 }
@@ -339,6 +341,8 @@ export async function ensureAuthorizedForReconnect(
      * explicit Connect click.
      */
     forceInteractiveFlow?: boolean;
+    /** See `MCPOAuthOptions.requestEverySupportedScope`: a mock's sign-in. */
+    requestEverySupportedScope?: boolean;
     /** See `MCPOAuthOptions.onAuthorizationRedirect`. */
     onAuthorizationRedirect?: (flow: {
       state?: string;
@@ -406,6 +410,7 @@ export async function ensureAuthorizedForReconnect(
         options?.stepUpScopes,
         options?.resourceMetadataUrl,
         options?.onTraceUpdate,
+        options?.requestEverySupportedScope,
       );
     } catch (error) {
       return {

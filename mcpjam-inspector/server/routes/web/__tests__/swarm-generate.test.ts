@@ -125,6 +125,26 @@ describe("web routes — swarm generation proxy", () => {
     });
   });
 
+  it("drops searchDocs: the app keeps today's generation", async () => {
+    generateSwarmJourneysMock.mockResolvedValue({ journeys: [{ goal: "g" }] });
+
+    const response = await postJson(
+      app,
+      "/api/web/swarm/generate/journeys",
+      {
+        projectId: "proj-1",
+        serverAttachmentId: "att-1",
+        persona: { name: "P", role: "R" },
+        searchDocs: true,
+      },
+      token
+    );
+
+    expect(response.status).toBe(200);
+    const args = generateSwarmJourneysMock.mock.calls[0]![2] as any;
+    expect(args).not.toHaveProperty("searchDocs");
+  });
+
   it("routes to the batch generator only when personaCount is present", async () => {
     generateSwarmPersonaBatchMock.mockResolvedValue({
       personas: [

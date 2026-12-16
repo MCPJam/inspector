@@ -144,6 +144,7 @@ describe("strict PostHog reconstruction", () => {
         outcome: "failure",
         failure_stage: "execution",
         deployment,
+        environment: "staging",
         source: "client",
         operationId: secret,
         serverId: secret,
@@ -167,6 +168,7 @@ describe("strict PostHog reconstruction", () => {
         outcome: "failure",
         failure_stage: "execution",
         deployment,
+        environment: "staging",
         source: "client",
       },
     });
@@ -418,4 +420,50 @@ describe("strict app launches", () => {
     expect(result?.properties).not.toHaveProperty("policy_wait_ms");
     expect(JSON.stringify(result)).not.toContain("SENTINEL");
   });
+});
+
+describe("strict billing errors", () => {
+  it("keeps a refusal's closed fields and drops the organization and the tab", () => {
+    const shown = rebuildStrictPostHogEvent({
+      event: "billing_error_shown",
+      properties: {
+        error_code: "credits_exhausted",
+        backend_code: "user_rate_limit",
+        limit_kind: "credits",
+        surface: "web",
+        activity: "host-compare",
+        display: "dialog",
+        plan: "free",
+        role: "member",
+        $groups: { organization: secret },
+      },
+    });
+    expect(shown?.properties).toMatchObject({
+      error_code: "credits_exhausted",
+      backend_code: "user_rate_limit",
+      limit_kind: "credits",
+      surface: "web",
+      display: "dialog",
+      plan: "free",
+      role: "member",
+    });
+    expect(shown?.properties).not.toHaveProperty("activity");
+    expect(JSON.stringify(shown)).not.toContain("SENTINEL");
+
+    const action = rebuildStrictPostHogEvent({
+      event: "billing_error_action",
+      properties: { error_code: "credits_exhausted", action: "dismissed", activity: "chat" },
+    });
+    expect(action?.properties).toMatchObject({ action: "dismissed", activity: "chat" });
+  });
+});
+
+it("keeps only bounded App admission failure fields", () => {
+  const properties = { reason: "receipt_expired", phase: "open", status: 400 };
+  const event = "app_admission_failed";
+  const row = rebuildStrictPostHogEvent({ event, properties: { ...properties, message: secret } });
+  expect(row?.properties).toMatchObject(properties);
+  expect(JSON.stringify(row)).not.toContain(secret);
+  expect(rebuildStrictPostHogEvent({ event, properties: { ...properties, reason: secret } })?.properties)
+    .not.toHaveProperty("reason");
 });

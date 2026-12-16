@@ -2300,6 +2300,44 @@ describe("App hosted OAuth callback handling", () => {
     });
   });
 
+  it("waits for the WorkOS user before restoring a generic app return path on callback", async () => {
+    clearHostedOAuthPendingState();
+    clearScenarioSession();
+    sessionStorage.clear();
+    writeAppSignInReturnPath("/organizations/org-1/billing");
+    window.history.replaceState({}, "", "/callback?code=oauth-code");
+    mockConvexAuthState.isAuthenticated = true;
+    mockWorkOsAuthState.user = null;
+    mockUseQuery.mockImplementation((name: string) => {
+      if (name === "organizations:getMyOrganizations") {
+        return [
+          {
+            _id: "org-1",
+            name: "Org One",
+            updatedAt: 1,
+            createdAt: 1,
+            createdBy: "user-1",
+            myRole: "owner",
+          },
+        ];
+      }
+      return name === "users:getCurrentUser" ? existingConvexUser : undefined;
+    });
+
+    const view = render(<App />);
+
+    expect(window.location.pathname).toBe("/callback");
+    expect(readAppSignInReturnPath()).toBe("/organizations/org-1/billing");
+
+    mockWorkOsAuthState.user = { id: "workos-user-1" };
+    view.rerender(<App />);
+
+    await waitFor(() =>
+      expect(window.location.pathname).toBe("/organizations/org-1/billing"),
+    );
+    expect(readAppSignInReturnPath()).toBeNull();
+  });
+
   it("falls back to the default callback destination when billing session intent is missing", async () => {
     clearHostedOAuthPendingState();
     clearScenarioSession();
@@ -3411,6 +3449,7 @@ describe("App hosted OAuth callback handling", () => {
     clearHostedOAuthPendingState();
     clearScenarioSession();
     window.history.replaceState({}, "", "/organizations/org-gone");
+    mockWorkOsAuthState.user = { id: "user-1" };
 
     mockUseAppState.mockImplementation(() => ({
       ...createAppStateMock(),
@@ -5989,6 +6028,61 @@ describe("App hosted OAuth callback handling", () => {
       expect(screen.getByTestId("hosted-oauth-loading")).toBeInTheDocument();
     });
 
+    expect(screen.queryByTestId("home-tab")).not.toBeInTheDocument();
+  });
+
+  // Deleting your only org leaves no project to wait for: the project state
+  // pins the id to "none" once the org list is known to be empty.
+  it("renders Home for a signed-in user whose organization list loaded empty", async () => {
+    clearHostedOAuthPendingState();
+    clearScenarioSession();
+    window.history.replaceState({}, "", "/");
+    mockWorkOsAuthState.user = { id: "workos-user-1" };
+    mockUseQuery.mockImplementation((ref: string) =>
+      ref === "users:getCurrentUser"
+        ? existingConvexUser
+        : ref === "organizations:getMyOrganizations"
+          ? []
+          : undefined,
+    );
+    mockUseAppState.mockImplementation(() => ({
+      ...createAppStateMock(),
+      projects: {},
+      activeProjectId: "none",
+    }));
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("home-tab")).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByTestId("hosted-oauth-loading"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps holding Home for a guest whose project is still provisioning", async () => {
+    clearHostedOAuthPendingState();
+    clearScenarioSession();
+    window.history.replaceState({}, "", "/");
+    mockUseQuery.mockImplementation((ref: string) =>
+      ref === "users:getCurrentUser"
+        ? { ...existingConvexUser, isAnonymous: true }
+        : ref === "organizations:getMyOrganizations"
+          ? []
+          : undefined,
+    );
+    mockUseAppState.mockImplementation(() => ({
+      ...createAppStateMock(),
+      projects: {},
+      activeProjectId: "none",
+    }));
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("hosted-oauth-loading")).toBeInTheDocument();
+    });
     expect(screen.queryByTestId("home-tab")).not.toBeInTheDocument();
   });
 

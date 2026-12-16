@@ -100,6 +100,7 @@ const GRADED_ON_THE_REJECTION: MCPCheckId[] = [
   "modern-protocol-version-header-mismatch",
   "modern-method-header-mismatch",
   "modern-missing-method-header-rejected",
+  "modern-missing-version-header-rejected",
   "modern-removed-methods-not-found",
 ];
 

@@ -1,10 +1,11 @@
-import { bundledHostCompatCatalog } from "@mcpjam/sdk/host-compat";
+import { bundledHostCompatCatalog, type ExtensionProbeResult } from "@mcpjam/sdk/host-compat";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hostConfigField } from "@/lib/host-config-field-schema";
 import {
   capabilityCoverage,
   type CapabilityCoverage,
 } from "../caniuse-coverage";
+import { CANIUSE_EXTENSION_FIELDS } from "../caniuse-extension-probes";
 import { drawCaniuseReportCard } from "../caniuse-report-card";
 import { buildPresetCompareEntries } from "../host-compare-presets";
 
@@ -179,6 +180,78 @@ describe("caniuse report card", () => {
     expect(labels.filter((label) => label.includes("caniuse.dev"))).toEqual([
       "caniuse.dev",
     ]);
+  });
+
+  describe("clients behind a flag", () => {
+    const skills = CANIUSE_EXTENSION_FIELDS.find(({ id }) => id === "extensions.skills")!;
+    const probed = capabilityCoverage(skills, clients).probedRows.map(({ subject }) => subject);
+
+    async function draw(levels: readonly ExtensionProbeResult["level"][]) {
+      const coverage = capabilityCoverage(
+        skills,
+        levels.map((level, index) => ({
+          ...probed[index],
+          config: {
+            ...probed[index].config,
+            extensionProbeResults: [
+              {
+                extension: "skills",
+                specRevision: "abc1234",
+                client: null,
+                advertised: true,
+                checks: [],
+                level,
+                deviations: [],
+                betaFlag: level === "beta" ? "Labs" : null,
+                testedAt: "2026-12-08T12:00:00.000Z",
+                runUrl: null,
+              } satisfies ExtensionProbeResult,
+            ],
+          },
+        })),
+      );
+      const canvas = document.createElement("canvas");
+      const ctx = canvas.getContext("2d")!;
+      const labels: string[] = [];
+      const flags: unknown[] = [];
+      ctx.fillText = (value) => void labels.push(value);
+      // Only the flag icon strokes a path object; borders stroke without one.
+      ctx.stroke = ((path?: unknown) => {
+        if (path) flags.push(path);
+      }) as typeof ctx.stroke;
+      await drawCaniuseReportCard(canvas, skills.label, "", coverage, new AbortController().signal);
+      return { labels, flags: flags.length };
+    }
+
+    beforeEach(() => vi.stubGlobal("Path2D", class {}));
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("flags only those clients and says what the flag means", async () => {
+      const { labels, flags } = await draw(["beta", "supported"]);
+      // One on the client's tile, one in the legend.
+      expect(flags).toBe(2);
+      expect(labels).toContain("1 client needs a setting turned on");
+    });
+
+    it("counts flagged clients folded into the overflow tile", async () => {
+      const { labels } = await draw(Array(6).fill("beta"));
+      expect(labels).toContain("+3 more");
+      expect(labels).toContain("6 clients need a setting turned on");
+    });
+
+    it("draws no flag or legend when support needs no setting", async () => {
+      const { labels, flags } = await draw(["supported", "supported"]);
+      expect(flags).toBe(0);
+      expect(labels.some((label) => label.includes("setting turned on"))).toBe(false);
+    });
+  });
+
+  it("features the Not supported clients when none support it", async () => {
+    const coverage = capabilityCoverage({ ...events, read: () => [] }, clients);
+    expect(
+      coverage.probedRows.some(({ status }) => status === "supported" || status === "partial"),
+    ).toBe(false);
+    expect(await cardText(coverage)).toContain("Claude");
   });
 
   it("keeps an unmeasured capability distinct from measured zero support", async () => {

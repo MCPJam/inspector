@@ -1504,9 +1504,7 @@ describe("useChatSession hosted mode", () => {
     });
 
     expect(toastError).toHaveBeenCalledWith(
-      expect.stringContaining(
-        "isn't allowed here. Choose an organization model.",
-      ),
+      "Choose a model from an organization provider.",
     );
     await expect(sent).resolves.toBe(false);
     expect(mockState.authFetch).not.toHaveBeenCalled();
@@ -2412,6 +2410,9 @@ describe("useChatSession hosted mode", () => {
       expect(
         result.current.restoredToolRenderOverrides["tool-call-1"]?.toolOutput,
       ).toEqual(toolOutput);
+      expect(
+        result.current.restoredToolRenderOverrides["tool-call-1"]?.restoredChat,
+      ).toBe(true);
     });
 
     fetchSpy.mockRestore();

@@ -17,6 +17,7 @@ import { z } from "zod";
 import type { ToolSet } from "ai";
 import { isVisibleToModelOnly } from "@mcpjam/sdk/widget-runtime";
 import { personaDeniedCallResult, refusedCallResult } from "@/shared/tool-approval";
+import { emulatedPersonaApprovalResult } from "../../utils/emulated-approval-trace.js";
 import { findCurrentTool } from "../../utils/browser-harness/current-tool.js";
 
 type InputReply = ReturnType<typeof inputAnswerResult>;
@@ -99,9 +100,7 @@ export function withPersonaToolApprovals(
                 input,
               ))
             ) {
-              return driver.deniedByPersona(options?.toolCallId)
-                ? personaDeniedCallResult()
-                : refusedCallResult();
+              return emulatedPersonaApprovalResult(driver.deniedByPersona(options?.toolCallId));
             }
             options?.abortSignal?.throwIfAborted();
             return driver.withInvocation(
@@ -120,6 +119,7 @@ export function createPersonaWidgetToolCallPolicy(options: {
   selectedServerIds: readonly string[];
   driver?: PersonaClientDriver;
   requireToolApproval: boolean;
+  onApprovalUnanswered?: (tool: { serverId: string; toolName: string }) => void;
   turnSignal?: () => AbortSignal | undefined;
 }) {
   const selected = new Set(options.selectedServerIds);
@@ -156,9 +156,11 @@ export function createPersonaWidgetToolCallPolicy(options: {
           input,
         )))
     ) {
-      return options.driver?.deniedByPersona(invocationId)
-        ? personaDeniedCallResult()
-        : widgetToolApprovalDenied();
+      if (options.driver?.deniedByPersona(invocationId)) return personaDeniedCallResult();
+      signal?.throwIfAborted();
+      if (isCurrentView && !isCurrentView()) return inactiveWidgetAction();
+      options.onApprovalUnanswered?.({ serverId, toolName });
+      return widgetToolApprovalDenied();
     }
     signal?.throwIfAborted();
     if (isCurrentView && !isCurrentView()) return inactiveWidgetAction();

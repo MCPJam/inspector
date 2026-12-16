@@ -18,8 +18,10 @@
  * without one those checks could not run either.
  *
  * Protocol defaults for saved servers live in Convex; their drafts stay in
- * session. Tasks defaults and overrides, and the advice's own log tool, also
- * persist in browser storage.
+ * session. The Tasks suite default and the advice's own log tool also persist
+ * in browser storage. Each Tasks check's own tool is saved with the server in
+ * Convex. Older builds kept those picks in browser storage: they are still
+ * read, and removed only once a save has moved them to Convex.
  */
 import { useCallback, useRef, useState } from "react";
 import {
@@ -39,14 +41,21 @@ import {
 // Which checks call which tool, and what a run sends, are shared with the
 // hosted executor; this module adds the browser's own storage.
 export {
+  INPUT_REQUEST_KEYS_CHECK,
   LOGGING_CAPABILITY_CHECK,
   LOG_LEVEL_ADVICE,
   LOGS_CHECK,
+  MISSING_NAME_HEADER_ERROR_CODE_CHECK,
+  MISSING_NAME_HEADER_STATUS_CHECK,
+  PARAM_HEADER_MISMATCH_REJECTED_CHECK,
   PROBE_CHECKS,
   PROBE_KEYS,
+  OWN_INPUT_PROBES,
+  SERVER_REQUESTS_CHECK,
   STREAM_NOTIFICATIONS_CHECK,
   TASK_ANSWERS_CHECK,
-  logLevelOverrideApplies,
+  checkToolProbe,
+  pickCheckTool,
   probeInputStatus,
   promptSelectionInputStatus,
   probeKeyFor,
@@ -67,15 +76,21 @@ export type {
 
 const STORAGE_PREFIX = "mcpjam.conformance.probes.v1:";
 
-function isProbe(
-  value: unknown,
-  allowEmptyTool = false,
-): value is ConformanceProbe {
+/** A pick with an empty tool name, which older builds saved for "Not set". */
+function isBlankPick(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.toolName === "string" &&
+    value.toolName.trim() === ""
+  );
+}
+
+function isProbe(value: unknown): value is ConformanceProbe {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const probe = value as { toolName?: unknown; arguments?: unknown };
   return (
     typeof probe.toolName === "string" &&
-    (allowEmptyTool || probe.toolName.trim() !== "") &&
+    probe.toolName.trim() !== "" &&
     (probe.arguments === undefined ||
       (typeof probe.arguments === "object" &&
         probe.arguments !== null &&
@@ -114,19 +129,23 @@ export function readStoredProbes(serverName: string): ConformanceProbes {
     const raw = window.localStorage.getItem(STORAGE_PREFIX + serverName);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as Record<string, unknown>;
+    // Picks an older build kept here. Read only, so the next save moves them
+    // to Convex; `dropStoredTasksOverrides` removes them once it succeeds.
     const tasksOverrides: NonNullable<ConformanceProbes["tasksOverrides"]> = {};
     if (isRecord(parsed.tasksOverrides))
       for (const [id, value] of Object.entries(parsed.tasksOverrides)) {
-        if (isTasksToolCheck(id) && isProbe(value, true))
+        if (isTasksToolCheck(id) && isProbe(value))
           tasksOverrides[id] = withOwnExtras(value, "tasksProbe");
       }
-    const logLevelOverride = isProbe(parsed.logLevelOverride, true)
+    // The advice's own tool. `null` is "Not set", and so is a blank pick an
+    // older build saved: either way the advice has no tool and must not fall
+    // back to the shared log tool.
+    const logLevelOverride = isProbe(parsed.logLevelOverride)
       ? withOwnExtras(parsed.logLevelOverride, "logProbe")
-      : undefined;
-    const loggingCapabilityProbe = isProbe(
-      parsed.loggingCapabilityProbe,
-      true,
-    )
+      : parsed.logLevelOverride === null || isBlankPick(parsed.logLevelOverride)
+        ? null
+        : undefined;
+    const loggingCapabilityProbe = isProbe(parsed.loggingCapabilityProbe)
       ? withOwnExtras(parsed.loggingCapabilityProbe, "loggingCapabilityProbe")
       : undefined;
     return {
@@ -137,7 +156,7 @@ export function readStoredProbes(serverName: string): ConformanceProbes {
         }),
       ),
       ...(Object.keys(tasksOverrides).length ? { tasksOverrides } : {}),
-      ...(logLevelOverride ? { logLevelOverride } : {}),
+      ...(logLevelOverride !== undefined ? { logLevelOverride } : {}),
       ...(loggingCapabilityProbe ? { loggingCapabilityProbe } : {}),
     } as ConformanceProbes;
   } catch {
@@ -146,12 +165,38 @@ export function readStoredProbes(serverName: string): ConformanceProbes {
   }
 }
 
+/** The Tasks picks an older build left in this entry, if it holds any. */
+function oldStoredTasksOverrides(
+  key: string,
+): Record<string, unknown> | undefined {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return undefined;
+    const parsed: unknown = JSON.parse(raw);
+    return isRecord(parsed) &&
+      isRecord(parsed.tasksOverrides) &&
+      Object.keys(parsed.tasksOverrides).length > 0
+      ? parsed.tasksOverrides
+      : undefined;
+  } catch {
+    // A corrupt entry holds nothing to keep.
+    return undefined;
+  }
+}
+
+/**
+ * Each Tasks check's own tool is saved with the server in Convex, so the
+ * picks in `probes` are never written here. Picks an older build left here
+ * stay until a save moves them to Convex (`dropStoredTasksOverrides`), so a
+ * save that fails loses none.
+ */
 function writeStoredProbes(serverName: string, probes: ConformanceProbes) {
   try {
     const key = STORAGE_PREFIX + serverName;
+    const tasksOverrides = oldStoredTasksOverrides(key);
     if (
       PROBE_KEYS.every((name) => !probes[name]) &&
-      !Object.keys(probes.tasksOverrides ?? {}).length &&
+      tasksOverrides === undefined &&
       !probes.logLevelOverride &&
       !probes.loggingCapabilityProbe
     ) {
@@ -161,7 +206,7 @@ function writeStoredProbes(serverName: string, probes: ConformanceProbes) {
         key,
         JSON.stringify({
           tasksProbe: probes.tasksProbe,
-          tasksOverrides: probes.tasksOverrides,
+          tasksOverrides,
           logLevelOverride: probes.logLevelOverride,
           loggingCapabilityProbe: probes.loggingCapabilityProbe,
         }),
@@ -169,6 +214,28 @@ function writeStoredProbes(serverName: string, probes: ConformanceProbes) {
     }
   } catch {
     // Unwritable storage: the choice still applies to this session's runs.
+  }
+}
+
+/**
+ * Removes the Tasks picks an older build left for `serverName`, once a save
+ * has moved them to Convex. The entry goes too when nothing else is left.
+ * Returns false when storage could not be read or written: the picks then
+ * stay and are read as before, which is harmless, since Convex holds them.
+ */
+export function dropStoredTasksOverrides(serverName: string): boolean {
+  try {
+    const key = STORAGE_PREFIX + serverName;
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return true;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed) || !Object.hasOwn(parsed, "tasksOverrides")) return true;
+    const { tasksOverrides: _moved, ...rest } = parsed;
+    if (Object.keys(rest).length === 0) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, JSON.stringify(rest));
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -211,12 +278,17 @@ export function useConformanceProbeStore(): {
 }
 
 /** Only selected inputs can block Run, including a default used by at least one check. */
-export function taskProbePartIsSelected(part: string, probes: ConformanceProbes, selected?: readonly string[]): boolean {
+export function taskProbePartIsSelected(
+  part: string,
+  probes: ConformanceProbes,
+  selected?: readonly string[],
+): boolean {
   if (part === "tasksProbe" || part === "tasksProbeAnswers") {
-    return MCP_TASKS_TOOL_CHECK_IDS.some(id =>
-      (!selected || selected.includes(id)) &&
-      !probes.tasksOverrides?.[id] &&
-      (part === "tasksProbe" || taskCheckUsesInput(id))
+    return MCP_TASKS_TOOL_CHECK_IDS.some(
+      (id) =>
+        (!selected || selected.includes(id)) &&
+        !probes.tasksOverrides?.[id] &&
+        (part === "tasksProbe" || taskCheckUsesInput(id)),
     );
   }
   const check = part.replace(/:answers$/, "");

@@ -191,6 +191,8 @@ export interface UseMcpjamAgentSessionResult {
    */
   submit: (text: string) => Promise<void>;
   editRejectedMessage: () => string | null;
+  /** Resend the turn that failed, as if the user had sent it again. */
+  retry: () => void;
   /** Stop in-flight generation. */
   stop: ReturnType<typeof useChat>["stop"];
   /** Resolved active model — exposed for headers / debugging. */
@@ -300,6 +302,7 @@ export function useMcpjamAgentSession(
   const [hydrating, setHydrating] = useState<boolean>(
     Boolean(providedSessionId),
   );
+  const [rehydrateCount, setRehydrateCount] = useState(0);
 
   useEffect(() => {
     if (!providedSessionId) {
@@ -308,7 +311,20 @@ export function useMcpjamAgentSession(
       return;
     }
     let cancelled = false;
-    setHydrating(true);
+    // A retry keeps the empty thread on screen rather than a loading state.
+    if (rehydrateCount === 0) setHydrating(true);
+    // A chat started in another tab has no saved transcript until its first
+    // turn is stored, so an empty thread looks again when this tab comes back.
+    const retry = () => {
+      if (document.visibilityState !== "visible") return;
+      const { chat: current, config: currentConfig } =
+        getOrCreateAgentChat(providedSessionId);
+      if (currentConfig.seeded || current.messages.length > 0) return;
+      if (current.status !== "ready") return;
+      setRehydrateCount((count) => count + 1);
+    };
+    document.addEventListener("visibilitychange", retry);
+    window.addEventListener("focus", retry);
     (async () => {
       try {
         const detail = await getChatHistoryDetail({
@@ -350,8 +366,10 @@ export function useMcpjamAgentSession(
     })();
     return () => {
       cancelled = true;
+      document.removeEventListener("visibilitychange", retry);
+      window.removeEventListener("focus", retry);
     };
-  }, [providedSessionId, projectId]);
+  }, [providedSessionId, projectId, rehydrateCount]);
 
   // Transport, `onToolCall` (WebMCP UI tool fulfillment), and
   // `sendAutomaticallyWhen` are wired at instance creation in
@@ -364,6 +382,7 @@ export function useMcpjamAgentSession(
     stop,
     setMessages,
     clearError,
+    regenerate,
   } = useChat({ chat });
 
   // Lifecycle telemetry — track each user message round-trip so we can read
@@ -528,6 +547,10 @@ export function useMcpjamAgentSession(
     return rejected.text;
   }, [chat, setMessages, clearError]);
 
+  const retry = useCallback(() => {
+    void regenerate();
+  }, [regenerate]);
+
   const submit = useCallback(
     async (text: string) => {
       const trimmed = text.trim();
@@ -630,6 +653,7 @@ export function useMcpjamAgentSession(
     autoResumeNotice,
     submit,
     editRejectedMessage,
+    retry,
     stop: stopWithPendingQuestions,
     model: resolvedModel,
     hydrating,
