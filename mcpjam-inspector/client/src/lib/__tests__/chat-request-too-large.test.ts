@@ -159,13 +159,17 @@ describe("chat-request-too-large", () => {
     const promptCaused = describeRequestBodyTooLarge({
       historyExceedsLimit: false,
     });
-    expect(promptCaused.title).toBe("Couldn't send this message");
+    expect(promptCaused.title).toBe(
+      "Couldn't send because the request is too large",
+    );
     expect(promptCaused.oneLine).toContain("Shorten it");
 
     const historyCaused = describeRequestBodyTooLarge({
       historyExceedsLimit: true,
     });
-    expect(historyCaused.title).toBe("Couldn't send this message");
+    expect(historyCaused.title).toBe(
+      "Couldn't send because the request is too large",
+    );
     expect(historyCaused.oneLine).toContain("Edit an earlier message");
   });
 });

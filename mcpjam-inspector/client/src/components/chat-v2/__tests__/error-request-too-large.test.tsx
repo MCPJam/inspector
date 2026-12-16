@@ -57,7 +57,9 @@ describe("request_body_too_large error formatting and ErrorBox", () => {
     );
 
     const alert = screen.getByTestId("chat-error-request-too-large");
-    expect(alert).toHaveTextContent("Couldn't send this message");
+    expect(alert).toHaveTextContent(
+      "Couldn't send because the request is too large",
+    );
     expect(alert).toHaveTextContent("Shorten it or remove large attachments");
     expect(alert).not.toHaveTextContent("Request body exceeds");
 
@@ -83,7 +85,9 @@ describe("request_body_too_large error formatting and ErrorBox", () => {
     );
 
     const alert = screen.getByTestId("chat-error-request-too-large");
-    expect(alert).toHaveTextContent("Couldn't send this message");
+    expect(alert).toHaveTextContent(
+      "Couldn't send because the request is too large",
+    );
     expect(alert).toHaveTextContent(
       "Edit an earlier message or start a new chat to continue.",
     );
