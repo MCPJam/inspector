@@ -1030,6 +1030,25 @@ describe("v1 client routes", () => {
   });
 
   describe("POST duplicate", () => {
+    it("refuses to duplicate a saved Work client", async () => {
+      mockQuery({
+        "hosts:getHost": {
+          ...DETAIL_ROW,
+          config: { ...DETAIL_ROW.config, hostStyle: "chatgpt-work" },
+        },
+      });
+      const res = await request(
+        "POST",
+        "/api/v1/projects/p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/clients/h1/duplicate",
+        { body: {} },
+      );
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({
+        message: expect.stringContaining("ChatGPT Work"),
+      });
+      expect(convexMutationMock).not.toHaveBeenCalled();
+    });
+
     it("refuses to duplicate a modelless host (400)", async () => {
       // Duplication MINTS a host, so it is held to the same invariant as
       // create — otherwise copying a legacy row is a supported way to keep
