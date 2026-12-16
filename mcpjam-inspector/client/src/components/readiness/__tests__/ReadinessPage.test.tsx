@@ -297,6 +297,16 @@ describe("ReadinessRoute", () => {
     flag.value = true;
   });
 
+  it("shows a failed first submission load on check setup", async () => {
+    api.listServerSubmissions.mockResolvedValue([submission()]);
+    api.getDirectorySubmission.mockRejectedValueOnce(new Error("Unable to load the saved submission."));
+    renderRoute("");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Unable to load the saved submission.");
+    expect(screen.getByRole("button", { name: "Run checks" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "View last results" })).toBeNull();
+  });
+
   it("opens the linked submission and selects its server without visiting the picker", async () => {
     context.selectedServerEntry = null;
     renderRoute("?submission=sub_1&project=proj_1");
