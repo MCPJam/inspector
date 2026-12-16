@@ -10,6 +10,7 @@ import { getFunctionName } from "convex/server";
 import { MemoryRouter } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 import { PreviewBenchmarks } from "../preview-benchmarks";
+import { GOAL_COMPLETION_DEFAULTS } from "@/shared/judge-defaults";
 import type { EvalSuite } from "@/components/evals/types";
 import type { Revision } from "../authoring-api";
 
@@ -113,6 +114,11 @@ it("creates the first real Benchmark and keeps Journeys reachable when empty", a
   expect(mocks.create).toHaveBeenCalledWith({
     projectId,
     name: "Travel",
+    verdictPolicyVersion: 2,
+    verdictPolicyDefaults: { repetitions: 1, passThreshold: 1 },
+    verdictPolicyRolloutMode: "enforce",
+    gradingEngine: { mode: "enforce" },
+    judgeConfig: { goalCompletion: GOAL_COMPLETION_DEFAULTS },
     idempotencyKey: expect.any(String),
   });
 });
