@@ -56,6 +56,22 @@ const agentPluginsRoot = {
 
 describe("package evidence in a saved ChatGPT rehearsal", () => {
   const listing = { ...presentation, capabilities: [], logo: "./logo.png", composerIcon: "./icon.png" };
+  it("keeps private import compatibility separate from public MCP layout", async () => {
+    const direct = { notes: { url: "https://example.org/mcp", extensions: { "com.openai": { auth: { type: "none" } } } } };
+    const packageEvidence = await readOpenAIPluginPackage(new InMemoryOpenAIPackageSource({
+      ".codex-plugin/plugin.json": manifestJson({ interface: listing, mcpServers: "./.mcp.json" }),
+      ".mcp.json": JSON.stringify(direct),
+      "logo.png": squarePng(128),
+      "icon.png": squarePng(128),
+    }));
+    expect(packageEvidence.manifest?.mcpServerNames).toEqual(["notes"]);
+    const result = gradeOpenAIReadiness({
+      target: "https://example.org/mcp", mode: "mcp-uploaded-skills", authMode: "headless",
+      capabilities: [], startedAt: stamp, evaluatedAt: stamp, durationMs: 0, package: packageEvidence,
+    });
+    expect(result.findings.find(f => f.id === "openai.package.public-submission")?.remediation)
+      .toContain("top-level mcpServers");
+  });
   it.each(["logo", "composerIcon"])("requires the referenced %s file", async (field) => {
     const result = await grade({ interface: { ...listing, [field]: "./missing.png" } }, false, undefined, { type: "none" });
     const check = result.findings.find(f => f.id === "openai.package.public-submission");
@@ -75,7 +91,7 @@ describe("package evidence in a saved ChatGPT rehearsal", () => {
     [{ ...oauth, client: { mode: "dcr" }, registrationUrl: "https://example.org/register" }, "satisfied"],
     [{ type: "none" }, "satisfied"],
   ] as const)("checks public authentication %j", async (auth, status) => {
-    const result = await grade({ interface: listing }, false, undefined, auth);
+    const result = await grade({ interface: listing, mcpServers: "./.mcp.json" }, false, undefined, auth);
     expect(result.findings.find(f => f.id === "openai.package.public-submission")?.status).toBe(status);
   });
 

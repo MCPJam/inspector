@@ -125,6 +125,9 @@ export function checkPublicPackage(
       (reason) => "MCP server " + (i + 1) + ": " + reason
     )
   );
+  if (manifest.mcpConfig && manifest.mcpConfig.document.mcpServers === undefined) {
+    problems.push("Wrap the MCP server declarations in a top-level mcpServers object.");
+  }
   if (!entries.length)
     problems.push("Include the remote MCP server in the initial ZIP.");
   if (!nonempty(ui.category)) problems.push("Choose a listing category.");
@@ -139,6 +142,10 @@ export function checkPublicPackage(
     }
   }
   if (manifest.location.path !== "plugin.json") {
+    if (manifest.mcpConfig?.path !== ".mcp.json" ||
+        typeof manifest.raw?.mcpServers !== "string") {
+      problems.push("Set mcpServers to ./.mcp.json and include that file at the Codex plugin root.");
+    }
     if (!nonempty(ui.logo))
       problems.push("Add a primary listing logo before submission.");
     if (!Array.isArray(ui.capabilities))
