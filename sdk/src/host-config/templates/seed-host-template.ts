@@ -1999,12 +1999,11 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       // policy and does not appear in the MCP initialize handshake.
       base.progressiveToolDiscovery = true;
 
-      // Goose's captured `ui/initialize` response only advertised
-      // `openLinks`. It rendered the View and supplied rich HostContext,
-      // but did not claim serverTools, resources, logging, message, or
-      // updateModelContext.
+      // Emulate only verified actions. A message declaration alone does
+      // not tell us whether a widget can deliver text into the conversation.
       base.hostCapabilitiesOverride = {
         openLinks: {},
+        serverTools: {},
       };
 
       base.hostContext = {
@@ -2015,7 +2014,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         locale: "en-US",
         timeZone: "America/Los_Angeles",
         userAgent:
-          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Goose/1.38.0 Chrome/146.0.7680.65 Electron/41.0.0 Safari/537.36",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Goose/1.63.0 Chrome/156.0.8078.100 Electron/45.4.1 Safari/537.36",
         platform: GOOSE_PLATFORM,
         deviceCapabilities: { touch: false, hover: true },
         safeAreaInsets: { top: 0, right: 0, bottom: 0, left: 0 },
@@ -2033,7 +2032,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
         },
         initialize: {
           supportedProtocolVersions: ["2025-03-26"],
-          clientInfo: { name: "goose-desktop", version: "1.38.0" },
+          clientInfo: { name: "goose-app", version: "1.63.0" },
         },
         apps: {
           uiInitialize: {
@@ -2043,11 +2042,11 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             availableDisplayModes: ["inline", "fullscreen", "pip"],
             toolInputPartial: false,
             toolCancelled: false,
-            hostContextChanged: false,
+            hostContextChanged: true,
             resourceTeardown: false,
             toolInfo: true,
             openLinks: true,
-            serverTools: false,
+            serverTools: true,
             serverResources: false,
             logging: false,
             updateModelContext: false,
@@ -2066,6 +2065,16 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
               font: false,
               media: false,
             },
+            toolResult: {
+              structuredContent: true,
+              content: {
+                text: true,
+                image: true,
+                audio: true,
+                resource: true,
+                resourceLink: true,
+              },
+            },
             resourcePrefersBorder: true,
             downloadFile: false,
             requestTeardown: false,
@@ -2073,6 +2082,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
           },
           compatRuntime: { openaiApps: false },
           sandbox: {
+            sameOriginAppIframe: true,
             csp: {
               mode: "declared",
               cspDirectives: {

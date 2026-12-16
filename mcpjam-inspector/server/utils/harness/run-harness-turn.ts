@@ -1070,11 +1070,15 @@ export async function runHarnessTurn(
   const turnStartedAt = Date.now();
   const turnId = crypto.randomUUID();
   let resumedApprovalContinuation = false;
-  const currentAuthorization = options.turnAuthorization?.getAuthorization ?? (async () => {
+  const runtimeAuthorization = options.turnAuthorization?.getAuthorization ?? (async () => {
     if (!authHeader) throw new Error("Harness authorization is unavailable");
     return authHeader;
   });
-  const cleanupAuthorization = options.turnAuthorization?.getCleanupAuthorization ?? currentAuthorization;
+  // Use the last normal runtime send for reads. Capture never mints or renews.
+  let lastAuthorization = "";
+  const remember = (authorization: string) => (lastAuthorization = authorization);
+  const currentAuthorization = () => runtimeAuthorization().then(remember);
+  const cleanupAuthorization = () => (options.turnAuthorization?.getCleanupAuthorization ?? runtimeAuthorization)().then(remember);
   // A stopped turn is saved under its request ID, so a resent Stop cannot add
   // a second turn.
   const interruptedRequestId =
@@ -1086,7 +1090,7 @@ export async function runHarnessTurn(
     options.isGuest === false && authHeader && chatSessionId && projectId &&
     !scenarioId && !evalIterationId && !journeyRunId &&
     (!executionScope || (executionScope.kind === "project" && executionScope.projectId === projectId))
-    ? new ClaudeTurnCapture()
+    ? new ClaudeTurnCapture({ sessionId: chatSessionId, turnId: interruptedRequestId ?? turnId }, projectId, async () => lastAuthorization, options.claudeEvidence)
     : undefined;
   // A captured Claude turn uses that request ID from the start. Live Raw and
   // every save of the turn, including a Stop save, then agree on one turn.
@@ -3209,6 +3213,8 @@ export async function runHarnessTurn(
         reportStartup("authorization");
         brokerRunId = turnRunId;
         const broker = await org.start({
+          ...(claudeCapture && options.claudeEvidence && harnessSandboxBinding
+            ? { claudeCapture: claudeCapture.binding, claudeEvidence: options.claudeEvidence } : {}),
           ...(useNativeForwarding ? { nativeForwarding: nativeForwardingSelection({ manager: mcpClientManager, laneId: continuity?.laneId, hostId, serverIds: selectedServers ?? [], connections: accountGroups }) } : {}),
           ...(sessionGrantOrigin && continuity?.laneId
             ? { sessionGrant: { laneId: continuity.laneId, leaseId: continuity.leaseId } }
@@ -3227,6 +3233,9 @@ export async function runHarnessTurn(
           bearer: await currentAuthorization(),
           ...(abortSignal ? { signal: abortSignal } : {}),
         });
+        if (broker.ok && broker.claudeCaptureHandle) {
+          claudeCapture?.bindHosted(broker.claudeCaptureHandle, broker.runId);
+        }
         await settleMcpConfig();
         if (!broker.ok) {
           // Throws propagate to the turn's outer catch; onFinishEngine frees the
@@ -5649,7 +5658,10 @@ export async function runHarnessTurn(
         logger.warn("[harness] broker cleanup deferred to expiry", { error });
       });
     }
-    const finalInventory = claudeCapture?.finish(driver, receiptWriter);
+    // With no driver, a Stop saves this trace, so its proof binds the same fields.
+    const finalInventory = await claudeCapture?.finish(driver, receiptWriter, {
+      turnId: traceTurnId, promptIndex, traceBaseMs: turnStartedAt,
+    });
     // The box was claimed but never leased — preparation failed, or the turn was
     // aborted during it. Hand the box back now; the reservation's TTL would
     // otherwise make the next turn wait minutes for a box nobody is using.

@@ -23,6 +23,8 @@ const { requestJudgeMock, requestAutomaticJudgeMock, checkRunsMock, toastMock } 
 }));
 
 vi.mock("convex/react", () => ({
+  useConvexAuth: () => ({ isAuthenticated: false, isLoading: false }),
+  useQueries: () => ({}),
   useAction: (action: unknown) => {
     const actionPath =
       action && typeof action === "object"

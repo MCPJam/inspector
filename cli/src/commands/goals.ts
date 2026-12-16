@@ -1,3 +1,8 @@
+import {
+  addSwarmComposeOptions,
+  swarmComposeField,
+  type SwarmComposeOptions,
+} from "../lib/compose.js";
 import { swarmVerdictLabel } from "@mcpjam/sdk/contract";
 import type { Command } from "commander";
 import {
@@ -226,8 +231,7 @@ export function registerGoalsCommands(program: Command): Command {
       }
     );
 
-  goals
-    .command("run")
+  addSwarmComposeOptions(goals.command("run"))
     .description(
       "Launch a goal. Returns as soon as the run exists — poll `goals status` for progress."
     )
@@ -255,7 +259,7 @@ export function registerGoalsCommands(program: Command): Command {
     )
     .action(
       async (
-        options: PlatformOptions & {
+        options: PlatformOptions & SwarmComposeOptions & {
           project?: string;
           goalId?: string;
           journey?: string;
@@ -287,6 +291,7 @@ export function registerGoalsCommands(program: Command): Command {
               {
                 project: resolveCloudProjectArgs(options).project,
                 goalId: goalIdOf(options),
+                ...swarmComposeField(options),
                 ...(options.idempotencyKey
                   ? { idempotencyKey: options.idempotencyKey }
                   : {}),

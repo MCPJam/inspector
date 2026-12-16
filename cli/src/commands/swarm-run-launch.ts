@@ -7,6 +7,11 @@
  * goals again) or `--goal` alone (exactly those goals). With a swarm or a
  * swarm run, `--goal` narrows which of its goals launch.
  */
+import {
+  addSwarmComposeOptions,
+  swarmComposeField,
+  type SwarmComposeOptions,
+} from "../lib/compose.js";
 import { randomUUID } from "node:crypto";
 import type { Command } from "commander";
 import {
@@ -141,10 +146,9 @@ function selectorInput(options: SelectorOptions, swarm: string | undefined) {
 export function registerSwarmRunLaunchCommands(swarms: Command): void {
   bindOperation(
     addSelectorOptions(
-      swarms
-        .command("run")
+      addSwarmComposeOptions(swarms.command("run"))
         .description(
-          "Launch a swarm run: every goal of a swarm, of a swarm run, or a list of goals. Returns once the first goal started; the rest start on the server. Spends credits on every session: run `swarms plan` with the same flags first to see the count."
+          "Launch a swarm run: every goal of a swarm, of a swarm run, or a list of goals. Returns once the first goal started; the rest start on the server. Every session spends credits. `swarms plan` previews saved targets only, not --compose-*."
         )
         .option(
           "--idempotency-key <key>",
@@ -153,7 +157,7 @@ export function registerSwarmRunLaunchCommands(swarms: Command): void {
     ),
     launchSwarmRunOperation,
     (
-      options: SelectorOptions & { idempotencyKey?: string },
+      options: SelectorOptions & SwarmComposeOptions & { idempotencyKey?: string },
       swarm?: string
     ) => {
       const input = selectorInput(options, swarm);
@@ -165,7 +169,7 @@ export function registerSwarmRunLaunchCommands(swarms: Command): void {
           `Swarm launch idempotency key: ${idempotencyKey} (pass --idempotency-key ${idempotencyKey} to retry it)\n`
         );
       }
-      return { ...input, idempotencyKey };
+      return { ...input, ...swarmComposeField(options), idempotencyKey };
     }
   );
 

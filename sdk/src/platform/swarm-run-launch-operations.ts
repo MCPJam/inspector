@@ -3,6 +3,10 @@
  * written, and stopping and resuming one: what Run again and the swarm run
  * page do, for agents.
  */
+import { swarmComposeInput } from "./swarm-compose.js";
+import { operationInputError } from "./resource-selectors.js";
+import type { PlatformApiClient } from "./client.js";
+import type { PlatformProject } from "./types.js";
 import { z } from "zod";
 import {
   MAX_SWARM_ENVIRONMENTS,
@@ -110,6 +114,7 @@ const KEY_DESCRIPTION =
   "The same key answers with the same launch instead of starting a second one, and resumes it once it was stopped or interrupted.";
 
 const launchSwarmRunInput = planSwarmRunInput.extend({
+  compose: swarmComposeInput.optional(),
   idempotencyKey: idempotencyKey
     .optional()
     .describe(
@@ -121,7 +126,7 @@ const launchSwarmRunInput = planSwarmRunInput.extend({
  * The launch input with the key required, for a surface whose caller retries
  * a call it believes failed: the MCP catalog lists `launch_swarm_run` with it.
  */
-export const launchSwarmRunKeyedInput = planSwarmRunInput.extend({
+export const launchSwarmRunKeyedInput = launchSwarmRunInput.extend({
   idempotencyKey: idempotencyKey.describe(
     `Retry key. Choose one and send it again unchanged on a retry. ${KEY_DESCRIPTION}`
   ),
@@ -155,33 +160,41 @@ const swarmRunPermalink = derivePermalinks<
   { type: "goal_run", id: result.swarmRunId, projectId: result.project?.id },
 ]);
 
-export const launchSwarmRunOperation: PlatformOperation<
-  LaunchSwarmRunInput,
-  LaunchSwarmRunResult
-> = {
-  name: "launch_swarm_run",
-  risk: "spend",
-  title: "Launch an MCPJam swarm run",
-  description:
-    "Launch a swarm run in one call: the goals of a swarm run again (`swarmRun`), of a swarm's latest swarm run (`swarm`), or of an explicit list (`goals`). It replies once the first goal has started; the rest start in the background, and get_swarm_run reports their progress. Repeating the call with the same idempotencyKey answers with the same launch, and resumes it if it was stopped or interrupted. Sessions = goals x targets x iterations, and each one spends. plan_swarm_run returns that count, and any problem that would refuse the launch, with nothing launched.",
-  readOnly: false,
-  permalink: swarmRunPermalink,
-  inputSchema: launchSwarmRunInput,
-  async execute(
-    { project: selector, idempotencyKey: key, ...body },
-    { client, signal, onScopeResolved }
-  ) {
-    const { project } = await resolveProjectOrThrow(
-      { client, signal, onScopeResolved },
-      selector
-    );
-    const launched = await client.launchSwarmRun(
-      { projectId: project.id, body },
-      { signal, ...(key ? { idempotencyKey: key } : {}) }
-    );
-    return { project: toSelectedProjectInfo(project), ...launched };
-  },
-};
+export function makeLaunchSwarmRunOperation(
+  targets: (
+    client: PlatformApiClient,
+    project: PlatformProject,
+    input: LaunchSwarmRunInput,
+    signal: AbortSignal | undefined
+  ) => Promise<string[] | undefined>
+): PlatformOperation<LaunchSwarmRunInput, LaunchSwarmRunResult> {
+  return {
+    name: "launch_swarm_run",
+    risk: "spend",
+    title: "Launch an MCPJam swarm run",
+    description:
+      "Launch a swarm run in one call: the goals of a swarm run again (`swarmRun`), of a swarm's latest swarm run (`swarm`), or of an explicit list (`goals`). It replies once the first goal has started; the rest start in the background, and get_swarm_run reports their progress. Repeating the call with the same idempotencyKey answers with the same launch, and resumes it if it was stopped or interrupted. Sessions = goals x targets x iterations, and each one spends. plan_swarm_run returns that count, and any problem that would refuse the launch, with nothing launched.",
+    readOnly: false,
+    permalink: swarmRunPermalink,
+    inputSchema: launchSwarmRunInput,
+    async execute(
+      { project: selector, idempotencyKey: key, compose, ...body },
+      { client, signal, onScopeResolved }
+    ) {
+      const { project } = await resolveProjectOrThrow(
+        { client, signal, onScopeResolved },
+        selector
+      );
+      const ids = await targets(client, project, { ...body, compose }, signal);
+      if (ids) body.environmentIds = ids;
+      const launched = await client.launchSwarmRun(
+        { projectId: project.id, body },
+        { signal, ...(key ? { idempotencyKey: key } : {}) }
+      );
+      return { project: toSelectedProjectInfo(project), ...launched };
+    },
+  };
+}
 
 export const planSwarmRunOperation: PlatformOperation<
   PlanSwarmRunInput,
@@ -190,17 +203,22 @@ export const planSwarmRunOperation: PlatformOperation<
   name: "plan_swarm_run",
   title: "Plan an MCPJam swarm run",
   description:
-    "What launch_swarm_run would start for the same request, worked out with nothing written: each goal with its targets, iterations and session count, the session total, every problem that would refuse the launch, and how its sessions would be funded (sponsored or from credits). An empty `problems` list means the launch can start.",
+    "Preview a launch with saved targets only. This read-only operation cannot preview compose. It returns targets, iterations, session counts, problems and funding for the requested goals.",
   readOnly: true,
   permalink: noPermalink(
     "no-addressable-resource",
     "A plan names nothing that exists yet; launch_swarm_run's result links the swarm run it starts."
   ),
-  inputSchema: planSwarmRunInput,
+  inputSchema: planSwarmRunInput.strict(),
   async execute(
     { project: selector, ...body },
     { client, signal, onScopeResolved }
   ) {
+    if ("compose" in body) {
+      throw operationInputError(
+        "Cannot preview compose without creating environments. Plan with saved environmentIds instead."
+      );
+    }
     const { project } = await resolveProjectOrThrow(
       { client, signal, onScopeResolved },
       selector
