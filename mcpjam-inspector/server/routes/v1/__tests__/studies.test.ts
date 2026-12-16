@@ -1017,10 +1017,82 @@ describe("study routes and their deprecated aliases", () => {
   });
 
   it("refuses a study in another project on BOTH bases, identically", async () => {
-    for (const base of [BASE, LEGACY_BASE]) {
+    for (const [base, expectedMessage] of [
+      [BASE, "Study not found"],
+      [LEGACY_BASE, "Scenario not found"],
+    ] as const) {
       answerQueries({ getScenario: scenarioRow("proj_other") });
       const res = await call(studies, "GET", `${base}/metrics`);
       expect(res.status).toBe(404);
+      expect(await res.json()).toMatchObject({
+        code: "NOT_FOUND",
+        message: expectedMessage,
+      });
+    }
+  });
+
+  it("answers GET /studies/:studyId with the exact same 'Study not found' 404 for missing and cross-project IDs", async () => {
+    vi.stubEnv("CONVEX_HTTP_URL", "https://convex-http.test");
+    const validProjectId = "p".repeat(32);
+    const otherProjectId = "q".repeat(32);
+    const detailPath = `/api/v1/projects/${validProjectId}/studies/${SCENARIO}`;
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ code: "NOT_FOUND", message: "Scenario not found" }),
+        { status: 404, headers: { "content-type": "application/json" } },
+      ),
+    );
+    const missing = await call(studies, "GET", detailPath);
+    expect(missing.status).toBe(404);
+    const missingBody = (await missing.json()) as Record<string, unknown>;
+    expect(missingBody).toMatchObject({
+      code: "NOT_FOUND",
+      message: "Study not found",
+    });
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ id: SCENARIO, projectId: otherProjectId }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+    const crossProject = await call(studies, "GET", detailPath);
+    expect(crossProject.status).toBe(404);
+    const crossProjectBody = (await crossProject.json()) as Record<
+      string,
+      unknown
+    >;
+    expect(crossProjectBody).toMatchObject({
+      code: "NOT_FOUND",
+      message: "Study not found",
+    });
+  });
+
+  it("names 'Study not found' on canonical /studies routes for malformed, missing, and cross-project IDs", async () => {
+    const cases: Array<() => void> = [
+      () =>
+        queryMock.mockRejectedValue(
+          new Error("ArgumentValidationError: Value does not match validator"),
+        ),
+      () => answerQueries({ getScenario: null }),
+      () => answerQueries({ getScenario: scenarioRow(OTHER_PROJECT) }),
+    ];
+
+    for (const setup of cases) {
+      setup();
+      for (const [method, suffix, body] of [
+        ["PATCH", "", { name: "Renamed" }],
+        ["GET", "/sessions", undefined],
+        ["POST", "/insights", {}],
+      ] as const) {
+        const res = await call(studies, method, `${BASE}${suffix}`, body);
+        expect(res.status).toBe(404);
+        expect(await res.json()).toMatchObject({
+          code: "NOT_FOUND",
+          message: "Study not found",
+        });
+      }
     }
   });
 });
