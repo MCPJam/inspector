@@ -135,6 +135,8 @@ export type EvalToolCallMatchResult = {
   extra: EvalToolCall[];
   outOfOrder: EvalOutOfOrderToolCall[];
   argumentMismatches: EvalArgumentMismatch[];
+  /** Argument-checking expectations and their paired calls, for per-call modes. */
+  argumentComparisons?: { expected: number; compared: number };
   /** Failed attempts graded as part of their retry; empty for a negative test. */
   retries: EvalToolCallRetry[];
   passed: boolean;
@@ -704,16 +706,23 @@ export function evaluateToolCalls(
     };
   }
 
+  const modeFor = (index: number) =>
+    expectedArgumentModes?.[index] ?? argumentMatching;
+  const argumentComparisons = expectedArgumentModes && {
+    expected: normalizedExpected.filter(
+      (_, index) => modeFor(index) !== "ignore",
+    ).length,
+    compared: 0,
+  };
+
   if (normalizedActual.length === 0) {
-    // Positive test: matches today's inspector behavior — any empty-actual
-    // positive run fails, including the both-empty case. Callers that want
-    // "no expected + no actual = pass" should mark the case as negative or
-    // pass `argumentMatching: "ignore"` and check counts themselves.
+    // A positive test fails without actual calls, even with empty expectations.
     return {
       missing: normalizedExpected,
       extra: [],
       outOfOrder: [],
       argumentMismatches: [],
+      ...(argumentComparisons && { argumentComparisons }),
       retries: [],
       passed: false,
     };
@@ -735,12 +744,15 @@ export function evaluateToolCalls(
     normalizedExpected,
     graded,
     toolCallOrder,
-    expectedArgumentModes
-      ? (index) => expectedArgumentModes[index] ?? argumentMatching
-      : argumentMatching,
+    expectedArgumentModes ? modeFor : argumentMatching,
   );
   const matchedExpectedIndices = new Set<number>(expectedToActual.keys());
   const matchedActualIndices = new Set<number>(expectedToActual.values());
+  if (argumentComparisons) {
+    argumentComparisons.compared = [...matchedExpectedIndices].filter(
+      (index) => modeFor(index) !== "ignore",
+    ).length;
+  }
   const argumentMismatches: EvalArgumentMismatch[] =
     argumentMismatchExpected.map((ei) => ({
       toolName: normalizedExpected[ei].toolName,
@@ -778,6 +790,7 @@ export function evaluateToolCalls(
     extra,
     outOfOrder,
     argumentMismatches,
+    ...(argumentComparisons && { argumentComparisons }),
     retries,
     passed,
   };

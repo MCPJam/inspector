@@ -4276,7 +4276,7 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
     // it grades the tool calls and nothing else. Both runner paths once set
     // `evaluation.passed` to the gated verdict BEFORE building the score rows,
     // so every gate leaked into this row.
-    const matchedCallMessages = [
+    const matchedCallMessages: ModelMessage[] = [
       {
         role: "assistant",
         content: [
@@ -4340,7 +4340,10 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
       expect(updateCall).toBeDefined();
       const payload = updateCall![1] as {
         result?: string;
-        metadata?: { scores?: Array<Record<string, unknown>> };
+        metadata?: {
+          scores?: Array<Record<string, unknown>>;
+          evaluationConfig?: { definitions: Array<{ scorerId: string }> };
+        };
       };
       const matchRow = payload.metadata?.scores?.find(
         (row) => row.scorerId === "toolCalls:match",
@@ -4501,6 +4504,99 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
         runAssistantTurnSpy.mockRestore();
       }
     });
+
+    it.each([true, false])(
+      "does not score ignored arguments on the hosted path (tool present: %s)",
+      async (toolPresent) => {
+        const assistantTurn = await import("../../../utils/assistant-turn");
+        const runTurn = vi
+          .spyOn(assistantTurn, "runAssistantTurn")
+          .mockResolvedValueOnce({
+            messages: [
+              { role: "user", content: "Hello" },
+              ...(toolPresent
+                ? matchedCallMessages
+                : matchedCallMessages.slice(-1)),
+            ],
+            assistantMessages: [],
+            toolCalls: [],
+            toolResults: [],
+            turnTrace: {
+              turnId: "t_1",
+              promptIndex: 0,
+              startedAt: 0,
+              endedAt: 10,
+              modelId: "anthropic/claude-haiku-4.5",
+              spans: [],
+            },
+          });
+
+        try {
+          const result = await runEvalSuiteWithAiSdk({
+            suiteId: "suite-1",
+            runId: null,
+            gradingMode: "dual_write",
+            config: {
+              tests: [
+                {
+                  title: "Required lookup with ignored arguments",
+                  query: "Hello",
+                  runs: 1,
+                  model: "claude-haiku-4.5",
+                  provider: "anthropic",
+                  testCaseId: "case-match-row",
+                  useResolvedMatchOptions: true,
+                  matchOptions: { argumentMatching: "exact" },
+                  steps: [
+                    { id: "prompt", kind: "prompt", prompt: "Hello" },
+                    {
+                      id: "lookup",
+                      kind: "assert",
+                      assertion: {
+                        type: "toolCalledWith",
+                        role: "required",
+                        toolName: "lookup",
+                        args: { args: { id: 1 }, argumentMatching: "ignore" },
+                      },
+                    },
+                  ],
+                },
+              ],
+              environment: { servers: ["srv-1"] },
+            },
+            modelApiKeys: {},
+            convexClient,
+            convexHttpUrl: "https://example.convex.site",
+            convexAuthToken: "token",
+            mcpClientManager,
+            testCaseId: "case-match-row",
+          });
+
+          expect(runTurn).toHaveBeenCalledOnce();
+          const { payload, matchRow } = persisted();
+          expect(payload.result).toBe(toolPresent ? "passed" : "failed");
+          expect(matchRow).toMatchObject({ passed: toolPresent });
+          expect(
+            result?.quickRunIterationOutcomes?.[0].evaluation
+              .promptSummaries[0],
+          ).toMatchObject({
+            passed: toolPresent,
+          });
+          const ids = (rows: Array<{ scorerId?: unknown }> | undefined) =>
+            rows?.map(({ scorerId }) => scorerId);
+          const definitionIds = ids(
+            payload.metadata?.evaluationConfig?.definitions,
+          );
+          expect(definitionIds).toContain("toolCalls:match");
+          expect(definitionIds).not.toContain("toolCalls:arguments");
+          expect(ids(payload.metadata?.scores)).not.toContain(
+            "toolCalls:arguments",
+          );
+        } finally {
+          runTurn.mockRestore();
+        }
+      },
+    );
   });
 
   it("records iteration failure when streamText returns no new messages (PR 4b)", async () => {
