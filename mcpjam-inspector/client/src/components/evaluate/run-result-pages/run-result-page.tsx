@@ -1,7 +1,14 @@
 import { useEffect, useMemo } from "react";
-import { withPreviewResultOrigin } from "../authoring/preview-result-navigation";
+import {
+  previewResultOrigin,
+  withPreviewResultOrigin,
+} from "../authoring/preview-result-navigation";
 import { isEvalRunTerminalStatus } from "@mcpjam/sdk/contract";
-import { navigateApp, useCurrentLocationState } from "@/lib/app-navigation";
+import {
+  navigateApp,
+  useCurrentLocationParts,
+  useCurrentLocationState,
+} from "@/lib/app-navigation";
 import type { RunResultPageRoute } from "@/lib/eval-route-types";
 import { evalRunDecisionRevision } from "@/lib/evals/eval-decision-summary-store";
 import { useEvalRunDecisionDetail } from "@/hooks/use-eval-run-decision-summary";
@@ -84,6 +91,7 @@ export function RunResultPage({
   const enabled = useRunResultPagesEnabled();
   const { caseKey, iterationId } = resultPage;
   const runRef = useResultRunRef(suiteId, runId);
+  const { search } = useCurrentLocationParts();
   const surface = iterationId ? "iteration_page" : "case_page";
 
   const rewrite = resultLinkRewrite({
@@ -96,8 +104,12 @@ export function RunResultPage({
   });
   useEffect(() => {
     if (!rewrite) return;
-    navigateApp(runRef.origin ? withPreviewResultOrigin(rewrite, runRef.origin) : rewrite, { replace: true });
-  }, [rewrite, runRef]);
+    // Same-suite replacements can precede access checks. Keep hints out of runRef.
+    const origin = runRef.origin ?? previewResultOrigin(search, suiteId);
+    navigateApp(origin ? withPreviewResultOrigin(rewrite, origin) : rewrite, {
+      replace: true,
+    });
+  }, [rewrite, runRef.origin, search, suiteId]);
 
   const matrix = useMemo(
     () =>

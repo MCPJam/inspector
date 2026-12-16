@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { withDataRouter } from "./settings-sheet-harness";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { useResultNavigation } from "../use-result-navigation";
+import { previewResultOrigin } from "../../evaluate/authoring/preview-result-navigation";
 import userEvent from "@testing-library/user-event";
 import { SuiteIterationsView } from "../suite-iterations-view";
 import type { EvalSuite } from "../types";
@@ -14,6 +16,7 @@ vi.mock("@/components/chat-v2/chat-input/model/provider-logo", () => ({
 
 const mocks = vi.hoisted(() => ({
   origin: vi.fn(),
+  navigate: vi.fn(),
   insights: vi.fn(),
   savedRuns: new Map<string, unknown>(),
   diff: vi.fn(async () => new Promise<never>(() => {})),
@@ -31,6 +34,10 @@ const mocks = vi.hoisted(() => ({
   ),
 }));
 
+vi.mock("@/lib/app-navigation", async (original) => ({
+  ...(await original<typeof import("@/lib/app-navigation")>()),
+  useAppNavigate: () => mocks.navigate,
+}));
 vi.mock("../../evaluate/authoring/use-preview-result-origin", () => ({
   useVerifiedPreviewResultOrigin: mocks.origin,
 }));
@@ -1260,7 +1267,80 @@ describe("SuiteIterationsView suiteDetailOverview", () => {
         });
       }
     });
-    afterEach(() => mocks.savedRuns.clear());
+    afterEach(() => {
+      mocks.savedRuns.clear();
+      mocks.origin.mockReset();
+      mocks.navigate.mockReset();
+      mocks.insights.mockReset();
+    });
+
+    it.each([
+      ["unverified", null, "suite-1"],
+      ["different suite", previewResultOrigin("previewTab=experiments&climb=c1", "suite-1"), "suite-2"],
+    ] as const)("uses ordinary Compare navigation for %s", (_, origin, suiteId) => {
+      const navigation = { ...noopNav, toRunDetail: vi.fn() };
+      const { result } = renderHook(() => useResultNavigation("suite-1", origin, navigation));
+      result.current(suiteId, "run-1", undefined, { comparison: true });
+      expect(navigation.toRunDetail).toHaveBeenCalledWith(suiteId, "run-1", undefined, { comparison: true });
+      expect(mocks.navigate).not.toHaveBeenCalled();
+    });
+
+    it.each(["previewTab=benchmarks&benchmark=suite-1", "previewTab=experiments&climb=c1"])(
+      "keeps %s through Compare runs, open run and Back",
+      async (search) => {
+        mocks.origin.mockReturnValue({ search, label: "Back to Preview" });
+        mocks.insights.mockReturnValue({ status: "completed", findings: [] });
+        const run = { ...route, runId: "run-1" };
+        const path = "/evaluate/suite/suite-1/runs/run-1";
+        const result = renderOverview({ ...page, route: run });
+        await waitFor(() => expect(screen.getByText("Findings (0)")).toBeVisible());
+        await userEvent.click(screen.getByTestId("evaluate-run-compare-open"));
+        expect(mocks.navigate).toHaveBeenCalledWith(`${path}/compare?${search}`);
+        result.unmount();
+        const comparison = renderOverview({ ...page, route: { ...run, comparison: true } });
+        expect(screen.queryByText("Findings (0)")).toBeNull();
+        const table = within(screen.getByTestId("run-comparison-page"));
+        const sibling = table.getAllByRole("row").find(
+          (row) => row.closest("tbody") && !row.hasAttribute("aria-current"),
+        );
+        if (!sibling) throw new Error("Expected another run in Compare");
+        await userEvent.click(within(sibling).getByRole("button"));
+        expect(mocks.navigate).toHaveBeenLastCalledWith(`/evaluate/suite/suite-1/runs/run-0?${search}`);
+        await userEvent.click(screen.getByRole("button", { name: "Back to run" }));
+        expect(mocks.navigate).toHaveBeenLastCalledWith(`${path}?${search}`);
+        comparison.unmount();
+        renderOverview({ ...page, route: run });
+        await waitFor(() => expect(screen.getByText("Findings (0)")).toBeVisible());
+      },
+    );
+
+    it.each(["previewTab=benchmarks&benchmark=suite-1", "previewTab=experiments&climb=c1"])(
+      "keeps %s through manual skill Compare and Back",
+      async (search) => {
+        mocks.origin.mockReturnValue({ search, label: "Back to Preview" });
+        mocks.insights.mockReturnValue({ status: "completed", findings: [] });
+        const run = { ...route, runId: "run-1" };
+        const path = "/evaluate/suite/suite-1/runs/run-1";
+        const manual = { ...detailRun, manualSkills: { serverId: "server", excludedUris: [] } };
+        mocks.savedRuns.set(run.runId, manual);
+        const props = { ...page, runs: [otherRun, manual] };
+        const result = renderOverview({ ...props, route: run });
+        await userEvent.click(screen.getByTestId("evaluate-run-compare-open"));
+        expect(screen.queryByText("Findings (0)")).toBeNull();
+        await userEvent.click(screen.getByTestId("evaluate-run-compare-option-run-0"));
+        await userEvent.click(screen.getByTestId("evaluate-run-compare-confirm"));
+        expect(mocks.navigate).toHaveBeenCalledWith(`${path}?compareTo=run-0&${search}`);
+        result.unmount();
+        mocks.diff.mockRejectedValueOnce(new Error("Diff unavailable"));
+        const diff = renderOverview({ ...props, route: { ...run, compareToRunId: "run-0" } });
+        expect(screen.queryByText("Findings (0)")).toBeNull();
+        await userEvent.click(await screen.findByRole("button", { name: "Back to run" }));
+        expect(mocks.navigate).toHaveBeenLastCalledWith(`${path}?insights=1&${search}`);
+        diff.unmount();
+        renderOverview({ ...props, route: run });
+        await waitFor(() => expect(screen.getByText("Findings (0)")).toBeVisible());
+      },
+    );
 
     it("opens a round on the real result with scoped Back and saved findings", async () => {
       mocks.origin.mockImplementation(({ experimentsAvailable }) => experimentsAvailable && ({

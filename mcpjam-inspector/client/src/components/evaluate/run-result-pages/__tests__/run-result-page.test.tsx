@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, renderHook, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
 import type {
   EvalIteration,
   EvalSuiteRun,
@@ -151,6 +152,7 @@ function renderPage(
   resultPage: RunResultPageRoute,
   overrides: Partial<Parameters<typeof RunResultPage>[0]> = {},
   search = "",
+  initialUrl?: string,
 ) {
   const onEditCase = vi.fn();
   const onCrumbsChange = vi.fn();
@@ -170,7 +172,15 @@ function renderPage(
       onCrumbsChange={onCrumbsChange}
       {...overrides}
     />,
-    { wrapper: ({ children }) => <PreviewResultSearch.Provider value={search}>{children}</PreviewResultSearch.Provider> },
+    {
+      wrapper: ({ children }) => (
+        <PreviewResultSearch.Provider value={search}>
+          {initialUrl ? (
+            <MemoryRouter initialEntries={[initialUrl]}>{children}</MemoryRouter>
+          ) : children}
+        </PreviewResultSearch.Provider>
+      ),
+    },
   );
   return { ...view, onEditCase, onCrumbsChange };
 }
@@ -187,6 +197,52 @@ beforeEach(() => {
 });
 
 describe("RunResultPage", () => {
+  it.each(["previewTab=experiments&climb=c1", "previewTab=benchmarks&benchmark=suite"])(
+    "preserves only %s during a cached rewrite before access resolves",
+    (hint) => {
+      const path = "/evaluate/suite/suite/runs/one";
+      renderPage(
+        { caseKey: "refund", iterationId: "it1" },
+        { fromOldLink: true },
+        "",
+        `${path}?case=refund&iteration=it1&${hint}&extra=discard`,
+      );
+      expect(mocks.navigateApp).toHaveBeenCalledWith(
+        `${path}/cases/refund/iterations/it1?${hint}`,
+        { replace: true },
+      );
+    },
+  );
+
+  it.each(["", "previewTab=benchmarks&benchmark=suite"])(
+    "preserves Benchmark metadata on sibling fallback with verified search '%s'",
+    (verified) => {
+      mocks.flag.value = false;
+      const hint = "previewTab=benchmarks&benchmark=suite";
+      renderPage(
+        { caseKey: "refund", iterationId: "it2" },
+        {},
+        verified,
+        `/evaluate/suite/suite/runs/one/cases/refund/iterations/it2?${hint}`,
+      );
+      expect(mocks.navigateApp).toHaveBeenCalledWith(
+        `/evaluate/suite/suite/runs/two?iteration=it2&case=refund&${hint}`,
+        { replace: true },
+      );
+    },
+  );
+
+  it("does not grant Back navigation from an unverified hint", () => {
+    const { onCrumbsChange } = renderPage(
+      { caseKey: "refund" },
+      {},
+      "",
+      "/evaluate/suite/suite/runs/one/cases/refund?previewTab=experiments&climb=c1",
+    );
+    onCrumbsChange.mock.lastCall?.[0].onOpenRun();
+    expect(mocks.navigateApp.mock.lastCall?.[0]).toBe("/evaluate/suite/suite/runs/one");
+  });
+
   it.each(["previewTab=experiments&climb=c1", "previewTab=benchmarks&benchmark=suite"])(
     "keeps %s on grid, case, iteration, rewrite and Back",
     (search) => {

@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from "react";
 import { useMutation } from "convex/react";
+import type { FunctionArgs } from "convex/server";
 import { Button } from "@mcpjam/design-system/button";
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
@@ -21,6 +22,7 @@ import {
 } from "@mcpjam/design-system/select";
 import { useProjectEnvironments } from "@/hooks/useProjectEnvironments";
 import { convexErrMessage } from "@/lib/convex-error";
+import { GOAL_COMPLETION_DEFAULTS } from "@/shared/judge-defaults";
 import { benchmarkApi } from "./benchmark-api";
 
 export function CreateBenchmarkDialog({
@@ -71,10 +73,15 @@ export function CreateBenchmarkDialog({
             const payload = {
               projectId,
               name: name.trim(),
+              verdictPolicyVersion: 2,
+              verdictPolicyDefaults: { repetitions: 1, passThreshold: 1 },
+              verdictPolicyRolloutMode: "enforce",
+              gradingEngine: { mode: "enforce" },
+              judgeConfig: { goalCompletion: GOAL_COMPLETION_DEFAULTS },
               ...(environmentId !== "later"
                 ? { environmentIds: [environmentId] }
                 : {}),
-            };
+            } satisfies Omit<FunctionArgs<typeof benchmarkApi.create>, "idempotencyKey">;
             const fingerprint = JSON.stringify(payload);
             if (request.current?.fingerprint !== fingerprint)
               request.current = { fingerprint, key: crypto.randomUUID() };
