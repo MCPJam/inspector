@@ -93,10 +93,6 @@ import {
   type RecorderStepEvent,
 } from "@/components/chat-v2/thread/recorder-types";
 import {
-  MAX_SCRIPTED_STEP_TEXT_CHARS,
-  MAX_SCRIPTED_WAIT_MS,
-  trimmedField,
-  type ElementLocator,
   type ScriptedStep,
   type StepAssertion,
 } from "@/shared/scripted-steps";
@@ -160,7 +156,6 @@ import { PROBE_TOOL_NAME_PLACEHOLDER } from "@/shared/probe-config";
 import {
   deriveExpectedToolCalls,
   isAssertStep,
-  isInteractStep,
   isModelFree,
   isPromptStep,
   isToolCallStep,
@@ -174,16 +169,15 @@ import {
   lastStepIdOfTurn,
   newStepId,
   stepTurnIndices,
-  WIDGET_ASSERTION_LABELS,
   type InteractAction,
-  type InteractStep,
   type TestStep,
   type ToolCallStep,
-  type WidgetAssertion,
 } from "@/shared/steps";
 import { appendScenarioPredicatesAsAssertSteps } from "@/shared/predicate-migration";
 import {
   failsOnToolError,
+  ownsToolCheck,
+  withToolCheck,
   withFailOnToolError,
 } from "@/shared/tool-error-policy";
 
@@ -309,7 +303,7 @@ import { SimpleCaseForm } from "../evaluate/simple-case/simple-case-form";
 import { CaseSpine } from "../evaluate/case-spine/case-spine";
 import { DescribeCaseSteps } from "../evaluate/case-steps/draft-case-steps";
 import { ToolErrorSwitch } from "../evaluate/tool-error-switch";
-import { CaseJudgeAnswer } from "../evaluate/case-scorecard/case-judge-answer";
+import { IterationCaseJudgeAnswer } from "../evaluate/case-scorecard/case-judge-answer";
 import {
   buildCaseScorecard,
   type CaseScorecardInput,
@@ -359,7 +353,7 @@ import { TrialScorecard } from "../evaluate/case-scorecard/trial-scorecard";
 import type { ToolCatalogStatus } from "../evaluate/case-scorecard/route-row";
 import { IterationReportScorecard } from "../evaluate/case-scorecard/iteration-report-subscriber";
 import { authoredForTrial } from "../evaluate/case-scorecard/trial-authored";
-import { agentStepGap } from "../evaluate/case-steps/agent-step-model";
+import { getWidgetStepGap } from "./widget-step-validation";
 
 type TestTemplate = CaseSaveForm;
 
@@ -649,145 +643,6 @@ function isToolCallStepIncomplete(step: ToolCallStep): boolean {
     !step.toolName?.trim() ||
     step.toolName === PROBE_TOOL_NAME_PLACEHOLDER
   );
-}
-
-/**
- * The authoring gap in a widget step (`interact`, or an `assert` carrying a
- * `WidgetAssertion`), or null when it is complete — phrased for the blocked
- * Save/Run tooltip.
- *
- * These mirror the backend `assertValidSteps` rules (mcpjam-backend
- * `convex/lib/steps.ts`). The editor seeds every widget step with placeholder
- * fields it cannot fill for the user — `toolName: ""`, `target: { testId: "" }`
- * — so without this gate an untouched step reaches `createTestCase` and the
- * mutation rejects the whole save with a raw `ConvexError` (Sentry CONVEX-1PD,
- * CONVEX-1P2). Keep in lockstep with `assertValidInteractStep` /
- * `assertValidWidgetAssertion`.
- */
-function getWidgetStepGap(step: TestStep): string | null {
-  if (step.kind === "agent") return agentStepGap(step);
-  if (isInteractStep(step)) return getInteractStepGap(step);
-  if (
-    isAssertStep(step) &&
-    typeof step.assertion === "object" &&
-    step.assertion !== null &&
-    isWidgetAssertion(step.assertion)
-  ) {
-    return getWidgetAssertionGap(step.assertion);
-  }
-  return null;
-}
-
-const tooLong = (value: unknown): boolean =>
-  typeof value === "string" && value.length > MAX_SCRIPTED_STEP_TEXT_CHARS;
-
-/**
- * Mirrors the discriminants of `interactActionSchema` (`@mcpjam/sdk/contract`).
- */
-const INTERACT_ACTION_KINDS: readonly InteractAction["kind"][] = [
-  "click",
-  "type",
-  "key",
-  "scroll",
-  "wait",
-];
-
-function getInteractStepGap(step: InteractStep): string | null {
-  // Stored blobs reach the editor cast, never parsed, so `action` can arrive
-  // missing or carrying a kind this editor has no fields for. Settle that
-  // before the label reads `action.kind`.
-  const a = step.action as InteractAction | undefined;
-  if (!a || typeof a !== "object" || !INTERACT_ACTION_KINDS.includes(a.kind)) {
-    return "Pick an action for the interact step.";
-  }
-  const label = `${a.kind} step`;
-  if (!trimmedField(step.toolName)) {
-    return `Pick a view (tool) for the ${label}.`;
-  }
-  switch (a.kind) {
-    case "click":
-      return getLocatorGap(a.target, label);
-    case "type":
-      return (
-        getLocatorGap(a.target, label) ??
-        (tooLong(a.text)
-          ? `Shorten the typed text to ${MAX_SCRIPTED_STEP_TEXT_CHARS} characters or fewer.`
-          : null)
-      );
-    case "key":
-      return trimmedField(a.key) ? null : "Enter a key for the key step.";
-    case "scroll":
-      return a.amount === undefined ||
-        (Number.isInteger(a.amount) && a.amount >= 1)
-        ? null
-        : "Scroll amount must be a whole number of 1 or more.";
-    case "wait":
-      return Number.isInteger(a.ms) && a.ms >= 1 && a.ms <= MAX_SCRIPTED_WAIT_MS
-        ? null
-        : `Wait must be a whole number of milliseconds between 1 and ${MAX_SCRIPTED_WAIT_MS}.`;
-  }
-}
-
-function getWidgetAssertionGap(a: WidgetAssertion): string | null {
-  // `isWidgetAssertion` only asserts that `kind` is a string, so an unknown one
-  // has no label — and would otherwise fall past the switch as "complete".
-  const name = WIDGET_ASSERTION_LABELS[a.kind];
-  if (!name) return "Pick a type for the widget assertion.";
-  const label = name.toLowerCase();
-  if (!trimmedField(a.toolName)) {
-    return `Pick a view (tool) for the ${label} assertion.`;
-  }
-  switch (a.kind) {
-    case "textVisible":
-      if (!trimmedField(a.text))
-        return "Enter the text the assertion looks for.";
-      return tooLong(a.text)
-        ? `Shorten the expected text to ${MAX_SCRIPTED_STEP_TEXT_CHARS} characters or fewer.`
-        : null;
-    case "elementVisible":
-    case "elementHidden":
-      return getLocatorGap(a.target, `${label} assertion`);
-    case "inputValue":
-      return (
-        getLocatorGap(a.target, `${label} assertion`) ??
-        (tooLong(a.equals)
-          ? `Shorten the expected value to ${MAX_SCRIPTED_STEP_TEXT_CHARS} characters or fewer.`
-          : null)
-      );
-    case "widgetToolCalled":
-      return trimmedField(a.calledToolName)
-        ? null
-        : "Enter the tool name the view is expected to call.";
-  }
-}
-
-/**
- * A locator needs at least one reference point, and every field it does carry
- * must be non-empty. Both halves matter: `{}` fails the backend's
- * "at least one of" check, while `{ testId: "" }` (the editor's placeholder) and
- * `{ role: { role: "" } }` clear that check and fail its per-field non-empty
- * ones — a truthy `role` object satisfies the bundle but an empty ARIA role
- * string does not.
- */
-function getLocatorGap(
-  loc: ElementLocator | undefined,
-  label: string,
-): string | null {
-  const gap = `Pick an element target for the ${label}.`;
-  if (!loc || typeof loc !== "object") return gap;
-  for (const value of [loc.text, loc.css, loc.testId]) {
-    if (value !== undefined && !trimmedField(value)) return gap;
-  }
-  if (loc.role !== undefined) {
-    if (typeof loc.role !== "object" || loc.role === null) return gap;
-    if (!trimmedField(loc.role.role)) return gap;
-  }
-  // Past those checks a present field is a usable one, so "carries at least
-  // one" is just "at least one is set".
-  const hasReferencePoint = [loc.role, loc.text, loc.css, loc.testId].some(
-    (value) => value !== undefined,
-  );
-  return hasReferencePoint ? null : gap;
 }
 
 const validateSteps = (steps: TestStep[]): boolean => {
@@ -2525,16 +2380,30 @@ export function TestTemplateEditor({
     setEditForm((current) => (current ? { ...current, steps: next } : current));
   }, []);
 
-  const setFailOnToolError = useCallback((next: boolean) => {
-    setEditForm((current) =>
-      current
-        ? {
-            ...current,
-            advancedConfig: withFailOnToolError(current.advancedConfig, next),
-          }
-        : current,
-    );
-  }, []);
+  const outcomePolicy = suite?.defaultAcceptancePolicy === "expectedOutcome";
+  const setFailOnToolError = useCallback(
+    (next: boolean) => {
+      setEditForm((current) =>
+        current
+          ? {
+              ...current,
+              ...(outcomePolicy
+                ? {
+                    predicates:
+                      withToolCheck(current.predicates, next) ?? undefined,
+                  }
+                : {
+                    advancedConfig: withFailOnToolError(
+                      current.advancedConfig,
+                      next,
+                    ),
+                  }),
+            }
+          : current,
+      );
+    },
+    [outcomePolicy],
+  );
 
   // Latest `steps` mirrored into a ref so the recorder's append (a stable
   // callback) can read the current step list without putting `editForm` in its
@@ -5756,9 +5625,12 @@ export function TestTemplateEditor({
                       }
                       suiteJudgeConfig={suite?.judgeConfig}
                       suiteJudgeRubric={suite?.judgeRubric}
-                      failOnToolError={failsOnToolError(
-                        editForm.advancedConfig,
-                      )}
+                      outcomePolicy={outcomePolicy}
+                      failOnToolError={
+                        outcomePolicy
+                          ? ownsToolCheck(editForm.predicates)
+                          : failsOnToolError(editForm.advancedConfig)
+                      }
                       onFailOnToolErrorChange={setFailOnToolError}
                       capabilities={caseCapabilities.capabilities}
                       evalValidationBorderClass={evalValidationBorderClass}
@@ -6041,11 +5913,6 @@ export function TestTemplateEditor({
                               )
                             : null
                       }
-                      run={workspaceTrialRun}
-                      judgeCase={resolveIterationJudge(
-                        selectedTrialIteration(workspaceSelectedTrial),
-                        suiteRuns,
-                      )}
                       iterations={recentIterations}
                       suiteRuns={suiteRuns}
                       hostNamesById={hostNamesById}
@@ -6201,15 +6068,15 @@ export function TestTemplateEditor({
                                 // The tab owns launch-triggered judging; this
                                 // row owns presentation and the review control.
                                 useSpine ? (
-                                  <CaseJudgeAnswer
-                                    run={workspaceTrialRun ?? null}
-                                    iteration={workspacePersistedIteration}
-                                    isQuickRun={
-                                      !workspacePersistedIteration.suiteRunId
+                                  <IterationCaseJudgeAnswer
+                                    goalRole={
+                                      workspacePersistedIteration
+                                        .testCaseSnapshot?.acceptancePolicy
+                                        ?.goalCompletion.role
                                     }
-                                    skippedForCase={
-                                      editForm?.judgeConfigOverride
-                                        ?.goalCompletion?.enabled === false
+                                    run={workspaceTrialRun ?? null}
+                                    iterationId={
+                                      workspacePersistedIteration._id
                                     }
                                     onOpenSuiteSettings={onEditJudge}
                                     hidden={Boolean(
@@ -6235,7 +6102,7 @@ export function TestTemplateEditor({
                                         }
                                       />
                                     ) : null}
-                                  </CaseJudgeAnswer>
+                                  </IterationCaseJudgeAnswer>
                                 ) : ctx.reviewActive &&
                                   resolveIterationJudge(
                                     workspacePersistedIteration,
@@ -6346,7 +6213,13 @@ export function TestTemplateEditor({
                       ) : null}
                       {editForm && !readOnly ? (
                         <ToolErrorSwitch
-                          checked={failsOnToolError(editForm.advancedConfig)}
+                          outcomePolicy={outcomePolicy}
+                          suiteChecks={suite?.defaultPredicates}
+                          checked={
+                            outcomePolicy
+                              ? ownsToolCheck(editForm.predicates)
+                              : failsOnToolError(editForm.advancedConfig)
+                          }
                           onCheckedChange={setFailOnToolError}
                         />
                       ) : null}
@@ -6850,6 +6723,7 @@ function RunColumn({
   scorecardSlot?: ReactNode;
 }) {
   const themeMode = usePreferencesStore((state) => state.themeMode);
+  const themePreset = usePreferencesStore((state) => state.themePreset);
   const globalPreferenceHostStyle = usePreferencesStore(
     (state) => state.hostStyle,
   );
@@ -7412,6 +7286,7 @@ function RunColumn({
                   themeMode === "dark" && "dark",
                 )}
                 data-host-style={hostStyle}
+                data-theme-preset={themePreset}
                 style={shellStyle}
               >
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden p-3">

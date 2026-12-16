@@ -48,6 +48,7 @@ interface CreditBalanceCardProps {
   organizationId?: string | null;
   organizationName?: string;
   canManageCredits?: boolean;
+  billingConfigured?: boolean;
   pricingVersion?: "v1" | "v2";
   /** Optional override for the chat session id used by the top-up flow. */
   chatSessionId?: string;
@@ -57,6 +58,7 @@ export function CreditBalanceCard({
   organizationId,
   organizationName,
   canManageCredits = false,
+  billingConfigured = true,
   chatSessionId,
   pricingVersion,
 }: CreditBalanceCardProps = {}) {
@@ -77,7 +79,7 @@ export function CreditBalanceCard({
   const nativeTrial = useNativeHarnessTrial(
     nativeHarnessEnabled ? organizationId : null,
   );
-  const topUpEligible = balance?.topUpEligible !== false;
+  const topUpEligible = billingConfigured && balance?.topUpEligible !== false;
   const [isTopupOpen, setIsTopupOpen] = useState(false);
   const [isAutoManageOpen, setIsAutoManageOpen] = useState(false);
   const [topupSource, setTopupSource] =
@@ -324,7 +326,9 @@ export function CreditBalanceCard({
           >
             Monthly credits used.{" "}
             {formatMonthlyResetText(balance?.monthlyResetAt)}
-            {canManageCredits ? " — or top up to keep going." : "."}
+            {billingConfigured && canManageCredits
+              ? " — or top up to keep going."
+              : "."}
           </p>
         ) : null}
 
@@ -454,6 +458,7 @@ export function CreditBalanceCard({
           </p>
         ) : null}
         {!topUpEligible ? (
+          billingConfigured &&
           !balance?.walletLocked && (
             <p className="text-sm text-muted-foreground">
               {organizationId ? (

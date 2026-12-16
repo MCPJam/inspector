@@ -11,8 +11,9 @@ import { track } from "@/lib/analytics";
 import { getBillingErrorMessage } from "@/lib/billing-entitlements";
 import { isCiOwnedSuite } from "@/lib/evals/is-ci-owned-suite";
 import { useActorCanQuery } from "@/hooks/use-actor-can-query";
+import { useSoftQuery } from "@/hooks/use-soft-query";
 import { useSuiteCapabilities } from "@/hooks/use-suite-capabilities";
-import { mintCaseId } from "@mcpjam/sdk/contract";
+import { mintCaseId, type SessionCaseSource } from "@mcpjam/sdk/contract";
 import {
   buildCaseSavePayload,
   buildCaseUpdatePayload,
@@ -67,18 +68,21 @@ export function useCaseStepsDraft({
   suiteId,
   testCaseId,
   seed,
+  source,
 }: {
   suiteId: string;
   /** null = New case */
   testCaseId: string | null;
   /** The starting draft, in place of a blank one or the stored case's. */
   seed?: CaseStepsDraft;
+  source?: SessionCaseSource;
 }) {
   const canQuery = useActorCanQuery();
-  const suite = useQuery(
-    "testSuites:getTestSuite" as never,
-    canQuery ? ({ suiteId } as never) : "skip",
-  ) as EvalSuite | null | undefined;
+  const suiteQuery = useSoftQuery<EvalSuite | null>(
+    "testSuites:getTestSuite",
+    canQuery ? { suiteId } : "skip",
+  );
+  const suite = suiteQuery.error ? null : suiteQuery.data;
   const testCases = useQuery(
     "testSuites:listTestCases" as never,
     canQuery ? ({ suiteId } as never) : "skip",
@@ -218,6 +222,7 @@ export function useCaseStepsDraft({
         models,
         caseId: mintCaseId(),
         requireUniqueTitle: true,
+        ...(source ? { source } : {}),
         ...buildCaseSavePayload(form, { isNegativeTest }),
       });
       track("eval_test_case_created", {
@@ -266,6 +271,7 @@ export function useCaseStepsDraft({
     capabilities,
     save,
     saving,
+    isSaveInFlight: () => inFlight.current,
     assertionBlockReason,
     isNegativeTest,
     invalidField,

@@ -19,7 +19,8 @@ const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: false, isLoading: false }),
-  useQueries: () => ({}),
+  useQueries: (requests: Record<string, unknown>) =>
+    requests.result ? { result: state.suite } : {},
   useQuery: (name: string, args?: unknown) => {
     if (args === "skip") return undefined;
     return name === "testSuites:getTestSuite" ? state.suite : state.cases;
@@ -277,13 +278,11 @@ describe("CaseStepsPage", () => {
     if (savedOutcome) await user.clear(outcome);
     if (draftOutcome) await user.type(outcome, draftOutcome);
     if (draftOutcome) {
-      expect(
-        screen.getByText(/the judge grades it after the run/i),
-      ).toBeVisible();
+      expect(screen.getByText("Report only")).toBeVisible();
     } else {
-      expect(screen.getByText(/no AI grading/i)).toBeVisible();
+      expect(outcome).toHaveAccessibleDescription(/no AI grading/i);
       expect(
-        screen.queryByText(/the judge grades it after the run/i),
+        screen.queryByText(/^(Must pass|Report only|On request)$/),
       ).toBeNull();
     }
     await user.click(screen.getByRole("button", { name: "Run" }));
@@ -311,10 +310,12 @@ describe("CaseStepsPage", () => {
       },
     ];
     renderPage();
-    await screen.findByRole("textbox", { name: "Expected outcome" });
-    expect(
-      screen.getByText(/the judge grades it after the run/i),
-    ).toBeVisible();
+    const outcome = await screen.findByRole("textbox", {
+      name: "Expected outcome",
+    });
+    expect(outcome).toHaveAccessibleDescription(
+      /how well the response met the goal/i,
+    );
     expect(screen.queryByText(/no AI grading/i)).toBeNull();
   });
 

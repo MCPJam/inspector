@@ -139,6 +139,7 @@ export type CaseSpineProps = {
   suiteJudgeRubric?: EvalJudgeRubric;
   /** Whether a tool error fails this case; the switch shows with a handler. */
   failOnToolError?: boolean;
+  outcomePolicy?: boolean;
   onFailOnToolErrorChange?: (next: boolean) => void;
   capabilities?: SuiteCapabilities | null;
   onOpenSuiteSettings?: () => void;
@@ -202,6 +203,7 @@ export function CaseSpine({
   suiteJudgeConfig,
   suiteJudgeRubric,
   failOnToolError = true,
+  outcomePolicy,
   onFailOnToolErrorChange,
   capabilities,
   evalValidationBorderClass,
@@ -327,6 +329,7 @@ export function CaseSpine({
         isNegativeTest,
         judgeConfigOverride,
         suiteJudgeConfig,
+        outcomePolicy,
         judgePolicy: capabilities?.judges?.goalCompletion.policy,
         suiteJudgeRubric,
         numbering: "action",
@@ -347,6 +350,7 @@ export function CaseSpine({
       judgeConfigOverride,
       capabilities?.judges?.goalCompletion.policy,
       suiteJudgeConfig,
+      outcomePolicy,
       suiteJudgeRubric,
     ],
   );
@@ -1206,6 +1210,8 @@ export function CaseSpine({
             ) : null}
             {!readOnly && onFailOnToolErrorChange ? (
               <ToolErrorSwitch
+                outcomePolicy={outcomePolicy}
+                suiteChecks={suiteDefaultPredicates}
                 checked={failOnToolError}
                 onCheckedChange={onFailOnToolErrorChange}
               />
@@ -1215,11 +1221,11 @@ export function CaseSpine({
           {(wholeCaseRows.length > 0 || noToolsCheck || exactOrderCheck) && (
             <section
               className="space-y-2"
-              aria-label="After run checks"
+              aria-label="After-run evaluators"
               data-testid="spine-after-run-checks"
             >
               <h3 className="text-base leading-6 font-semibold text-card-foreground">
-                After run checks
+                After-run evaluators
               </h3>
               {(noToolsCheck || exactOrderCheck) && (
                 <ul className="overflow-hidden rounded-xl border border-border bg-card">

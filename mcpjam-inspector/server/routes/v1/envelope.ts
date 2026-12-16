@@ -27,6 +27,7 @@ import {
   type V1ErrorCode,
 } from "./contract.js";
 import { translateStructuredConvexRefusal } from "./convex-errors.js";
+import { v1EvalLaunchRefusal } from "./eval-launch-refusal.js";
 
 /** Canonical error response. */
 export function v1Error(
@@ -302,6 +303,7 @@ export function mapErrorToV1(
       captured: routeError.captured === true,
     };
   }
+  const launchRefusal = v1EvalLaunchRefusal(routeError.code);
   return {
     // Inspector-only, so mapped here like the two above: this device has not
     // approved a stdio server's command. The credential is valid and
@@ -309,9 +311,9 @@ export function mapErrorToV1(
     code:
       routeError.code === ErrorCode.STDIO_COMMAND_APPROVAL_REQUIRED
         ? "FORBIDDEN"
-        : mapInternalCode(routeError.code),
-    message: routeError.message,
-    details: routeError.details,
+        : launchRefusal?.code ?? mapInternalCode(routeError.code),
+    message: launchRefusal?.message ?? routeError.message,
+    details: launchRefusal?.details ?? routeError.details,
     headers: routeError.headers,
     origin: routeError.origin,
     slug: routeError.normalized?.slug,
@@ -390,8 +392,11 @@ export function v1OnError(
   // no Ask MCPJam alert, while `captured: true` kept the backstop off it too.
   const mapped = mapErrorToV1(error, {
     boundary: "mcpjam_internal",
+    // The turn routes relay a disconnect into the same controller as their
+    // wall clock; only the request's own signal tells the two apart.
+    requestSignal: c.req.raw.signal,
     ...(isAgentRequestPath(c.req.path)
-      ? { capture: agentRouteCapture("v1.agent") }
+      ? { capture: agentRouteCapture("v1.agent", c.req.raw) }
       : {}),
   });
   const { headers, origin, slug, captured } = mapped;

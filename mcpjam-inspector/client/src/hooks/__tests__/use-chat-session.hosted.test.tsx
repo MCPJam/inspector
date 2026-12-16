@@ -2410,6 +2410,9 @@ describe("useChatSession hosted mode", () => {
       expect(
         result.current.restoredToolRenderOverrides["tool-call-1"]?.toolOutput,
       ).toEqual(toolOutput);
+      expect(
+        result.current.restoredToolRenderOverrides["tool-call-1"]?.restoredChat,
+      ).toBe(true);
     });
 
     fetchSpy.mockRestore();

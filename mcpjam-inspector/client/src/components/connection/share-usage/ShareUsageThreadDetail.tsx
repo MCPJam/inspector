@@ -47,6 +47,7 @@ import { hasReplayArtifacts } from "@/components/evals/browser-step-replay";
 import {
   expectedTurnTraceSpanCount,
   hydrateTurnTraceSpans,
+  SAVED_CONVERSATION_LOAD_ERROR,
   SPAN_LOAD_FAILURE,
   SPAN_LOAD_FAILURE_CONSEQUENCE,
   turnTraceWallClockRange,
@@ -86,7 +87,9 @@ import {
   useSwarmJudgeAutomaticPolicy,
   useSwarmJudgeRequest,
 } from "./use-swarm-judge";
+import { swarmJudgeDisplayReason } from "./swarm-judge-display-reason";
 import {
+  isSwarmJudgeRetryable,
   SwarmJudgeFindings,
   swarmJudgeFailureMessage,
   useSwarmJudgeFindings,
@@ -152,7 +155,7 @@ export function SwarmJudgeSection({
   );
 
   return (
-    <div className="shrink-0 space-y-1.5 px-4 pt-2">
+    <div className="max-h-[50%] shrink-0 overflow-y-auto space-y-1.5 px-4 pt-2">
       {judging ? (
         <div className="flex items-center gap-2 rounded-lg border border-border/50 bg-muted/15 px-3 py-2 text-xs text-muted-foreground">
           <Loader2 className="size-3.5 animate-spin" aria-hidden />
@@ -183,10 +186,11 @@ export function SwarmJudgeSection({
         <div className="flex items-start gap-1.5">
           <div className="min-w-0 flex-1">
             <JudgeVerdictCard
+              source={goalScore.generationId ? {sessionId:threadId,generationId:goalScore.generationId} : undefined}
               verdict={{
                 score: goalScore.score,
                 passed: goalScore.passed,
-                reason: goalScore.reason,
+                reason: swarmJudgeDisplayReason(goalScore.reason),
               }}
             />
           </div>
@@ -211,20 +215,21 @@ export function SwarmJudgeSection({
             />
             <span className="font-medium">Ungraded</span>
             <span className="min-w-0 flex-1 text-muted-foreground">
-              {swarmJudgeFailureMessage(partial?.reasonCodes)}
+              {swarmJudgeFailureMessage(partial?.reasonCodes, goalScore.error)}
             </span>
-            {!requestError && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => void rerun()}
-                disabled={manualRequestPending}
-              >
-                <RotateCcw className="mr-1.5 size-3.5" />
-                Retry
-              </Button>
-            )}
+            {!requestError &&
+              isSwarmJudgeRetryable(partial?.reasonCodes, goalScore.error) && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void rerun()}
+                  disabled={manualRequestPending}
+                >
+                  <RotateCcw className="mr-1.5 size-3.5" />
+                  Retry
+                </Button>
+              )}
           </div>
           {partial && partial.findings.length > 0 && (
             <SwarmJudgeFindings
@@ -432,9 +437,7 @@ export function ShareUsageThreadDetail({
         if (!isActive) return;
         if (err instanceof DOMException && err.name === "AbortError") return;
         console.error("Failed to load thread messages:", err);
-        setError(
-          err instanceof Error ? err.message : "Failed to load messages",
-        );
+        setError(SAVED_CONVERSATION_LOAD_ERROR);
       } finally {
         if (isActive) {
           setIsLoadingMessages(false);

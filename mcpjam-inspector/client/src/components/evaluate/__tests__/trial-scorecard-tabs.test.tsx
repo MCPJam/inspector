@@ -90,7 +90,6 @@ function renderInspector(
       authored={authored}
       iteration={iteration()}
       steps={steps}
-      presentation="inspector"
       {...overrides}
     />,
   );
@@ -128,7 +127,7 @@ describe("TrialScorecard inspector and chain views", () => {
     );
     const tabsHeader = screen.getByRole("tablist", { name: "Scorecard views" });
     expect(tabsHeader).toHaveClass("max-w-full", "overflow-x-auto");
-    expect(tabsHeader.parentElement).toHaveClass("flex-col", "sm:flex-row");
+    expect(tabsHeader.parentElement).toHaveClass("flex-col", "@min-[32rem]:flex-row");
     const options = screen.getAllByTestId("evaluator-result-option");
     const countLabel = screen.getByTestId("scorecard-view-count");
     expect(countLabel).toHaveClass("self-end", "shrink-0");
@@ -136,7 +135,7 @@ describe("TrialScorecard inspector and chain views", () => {
       `${options.length} evaluator ${options.length === 1 ? "result" : "results"}`,
     );
     const requiredStates = options
-      .filter((option) => option.textContent?.includes("Required"))
+      .filter((option) => option.textContent?.includes("Must pass"))
       .map((option) => option.getAttribute("data-result-state"));
     const countedRequired = requiredStates.filter((state) =>
       ["passed", "failed", "error"].includes(state ?? ""),
@@ -148,16 +147,14 @@ describe("TrialScorecard inspector and chain views", () => {
     const requiredCount = screen.getByTestId("required-evaluator-count");
     if (countedRequired.length > 0) {
       expect(requiredCount).toHaveTextContent(
-        `${passedRequired.length} / ${countedRequired.length} required evaluator results passed`,
+        `${passedRequired.length} / ${countedRequired.length} passed · Must pass`,
       );
     } else {
-      expect(requiredCount).toHaveTextContent(
-        "No measured required evaluator results",
-      );
+      expect(requiredCount).toHaveTextContent("No measured Must pass results");
     }
     expect(notMeasuredRequired.length).toBeGreaterThan(0);
     expect(screen.getByTestId("iteration-verdict-band")).toHaveTextContent(
-      `${notMeasuredRequired.length} required not measured`,
+      `${notMeasuredRequired.length} not measured (Must pass)`,
     );
     const selectedOption = options[options.length - 1];
     fireEvent.click(selectedOption);
@@ -177,7 +174,7 @@ describe("TrialScorecard inspector and chain views", () => {
       selectedOption.getAttribute("data-result-state"),
     );
     const metadata = within(inspector).getByTestId("selected-evaluator-metadata");
-    expect(metadata.textContent).toMatch(/Required|Advisory/);
+    expect(metadata).toHaveTextContent("Report only");
     expect(
       metadata.querySelector(
         `[data-provenance="${selectedOption.getAttribute("data-provenance")}"]`,
@@ -186,7 +183,7 @@ describe("TrialScorecard inspector and chain views", () => {
     expect(screen.getByTestId("evaluator-inspector-panel")).toHaveClass(
       "rounded-lg",
       "border",
-      "md:grid",
+      "@min-[42rem]:grid",
     );
     expect(
       screen
@@ -258,7 +255,6 @@ describe("TrialScorecard inspector and chain views", () => {
         iteration={iteration("it2")}
         steps={evaluatorSteps}
         chain={chain()}
-        presentation="inspector"
       />,
     );
     expect(screen.getAllByTestId("evaluator-result-option")[0]).toHaveAttribute(

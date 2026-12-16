@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { PlatformApiClient } from "../../src/platform/client.js";
-import { proposeEvalCaseOperation } from "../../src/platform/propose-eval-case-operation.js";
+import { createEvalCaseOperation } from "../../src/platform/operations.js";
+import {
+  compileSessionRead,
+  proposeEvalCaseOperation,
+  readSessionForCase,
+} from "../../src/platform/propose-eval-case-operation.js";
 
 const messages = [
   { index: 0, role: "user", content: [{ type: "text", text: "Book me a flight to Lima" }] },
@@ -72,8 +77,17 @@ function setup(
         ? { ...message, content: [{ type: "text", text: prompt }] }
         : message
     );
-  const requests = vi.fn(async (target: unknown) => {
+  const requests = vi.fn(async (target: unknown, init?: RequestInit) => {
     const url = new URL(String(target));
+    if (url.pathname.endsWith("/projects")) {
+      return Response.json({ items: [{ id: "project-1", name: "Trips" }] });
+    }
+    if (url.pathname.endsWith("/eval-suites")) {
+      return Response.json({ items: [{ id: "suite-1", name: "Flights", projectId: "project-1" }] });
+    }
+    if (url.pathname.endsWith("/cases") && init?.method === "POST") {
+      return Response.json({ id: "case-1" }, { status: 201 });
+    }
     if (url.pathname.endsWith("/servers")) {
       return Response.json({
         items: [
@@ -130,6 +144,40 @@ function setup(
 }
 
 describe("propose_eval_case", () => {
+  it("documents the create-only source fields", () => {
+    expect(proposeEvalCaseOperation.description).toContain("source.chatSessionId");
+    expect(proposeEvalCaseOperation.description).toContain("source.promptIndex");
+  });
+
+  it.each([0, undefined])("saves the reviewed proposal with promptIndex %s", async (promptIndex) => {
+    const { client, requests } = setup();
+    const proposal = await proposeEvalCaseOperation.execute({ session: "session-1", promptIndex }, { client });
+    expect(requests.mock.calls.every(([, init]) => (init?.method ?? "GET") === "GET")).toBe(true);
+    expect(proposal.case).not.toHaveProperty("source");
+
+    const input = createEvalCaseOperation.inputSchema.parse({
+      suite: "Flights",
+      ...proposal.case,
+      source: {
+        chatSessionId: proposal.sessionId,
+        ...(promptIndex !== undefined && { promptIndex }),
+      },
+    });
+    await createEvalCaseOperation.execute(input, { client });
+
+    const posts = requests.mock.calls.filter(([, init]) => init?.method === "POST");
+    expect(posts).toHaveLength(1);
+    const [url, init] = posts[0]!;
+    expect(String(url)).toMatch(/\/eval-suites\/suite-1\/cases$/);
+    expect(JSON.parse(String(init?.body))).toEqual({
+      ...proposal.case,
+      source:
+        promptIndex === undefined
+          ? { chatSessionId: "session-1" }
+          : { chatSessionId: "session-1", promptIndex: 0 },
+    });
+  });
+
   it("reads the transcript, every turn's spans and the receipts, and proposes the case", async () => {
     const { client, requests } = setup();
     const result = await proposeEvalCaseOperation.execute({ session: "session-1" }, { client });
@@ -394,5 +442,29 @@ describe("propose_eval_case", () => {
     expect(proposeEvalCaseOperation.name).toBe("propose_eval_case");
     expect(proposeEvalCaseOperation.readOnly).toBe(true);
     expect(proposeEvalCaseOperation.inputSchema.safeParse({ session: "s", promptIndex: -1 }).success).toBe(false);
+  });
+});
+
+describe("the session reader propose_eval_cases shares", () => {
+  it("counts the messages cut where a replay needs them whole: a prompt or a tool call's arguments", async () => {
+    const transcript = [
+      { ...messages[0], truncated: true },
+      { ...messages[1], truncated: true, truncatedFields: [{ path: "content[0].input.city", reason: "length" }] },
+      { ...messages[2], truncated: true, truncatedFields: [{ path: "content[0].text", reason: "length" }] },
+      // The same reply stored as a plain string is cut at `content`.
+      { role: "assistant", content: "Sunny.", truncated: true, truncatedFields: [{ path: "content", reason: "length" }] },
+    ];
+    const { client } = setup(undefined, { transcript });
+    const read = await readSessionForCase({ client }, "session-1", undefined);
+    expect(read.cutMessages).toBe(2);
+    expect(read.goalRunId).toBeNull();
+  });
+
+  it("codes every note, the read's own included", async () => {
+    const { client } = setup(undefined, { turns: [turns[1]], receipts: [] });
+    const read = await readSessionForCase({ client }, "session-1", undefined);
+    const compiled = compileSessionRead(read, {});
+    expect(compiled.issues.map((issue) => issue.code)).toEqual(["server_unnamed", "spans_partial"]);
+    expect(compiled.issues.map((issue) => issue.message)).toEqual(compiled.notes);
   });
 });

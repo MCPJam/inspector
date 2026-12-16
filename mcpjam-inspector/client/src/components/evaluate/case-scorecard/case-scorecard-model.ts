@@ -1,5 +1,9 @@
 import type { GoalJudgePolicy } from "@/shared/judge-defaults";
-import { filterSuppressedSuiteAssertions } from "@mcpjam/sdk/contract";
+import {
+  filterSuppressedSuiteAssertions,
+  resolveCaseAcceptancePolicy,
+} from "@mcpjam/sdk/contract";
+import { ownsToolCheck } from "@/shared/tool-error-policy";
 /**
  * One case's scorers, in the order the chain grades them.
  *
@@ -290,12 +294,12 @@ export function inactiveJudgeReason(judge: JudgeFacts): string | undefined {
 
 export const RUBRIC_SOURCE_HINT: Record<RubricSource, string> = {
   expected_output:
-    "The judge grades against this sentence. Suite criteria also apply.",
+    "The judge uses the expected outcome and any suite criteria.",
   assertions:
-    "No goal sentence. The judge grades against the expected route. Add a sentence to grade the answer itself.",
+    "The judge uses the expected tool route. Add an outcome to grade the answer itself.",
   suite_criteria:
-    "No goal sentence or route. The judge grades against the suite's criteria.",
-  objective: `No rubric. The judge grades against the request itself, with its score capped at ${OBJECTIVE_MODE_SCORE_CAP}.`,
+    "The judge uses the suite criteria.",
+  objective: `The judge uses the prompt when the outcome is blank. Scores are capped at ${OBJECTIVE_MODE_SCORE_CAP}.`,
 };
 
 export const JUDGE_MODE_WORD: Record<JudgeMode, string> = {
@@ -402,6 +406,8 @@ export type CaseScorecardInput = {
   isNegativeTest?: boolean;
   judgeConfigOverride?: EvalJudgeConfigOverride;
   suiteJudgeConfig?: EvalJudgeConfig;
+  outcomePolicy?: boolean;
+  frozenGoalRole?: ScorerUiRole;
   judgePolicy?: GoalJudgePolicy;
   suiteJudgeRubric?: EvalJudgeRubric;
   /**
@@ -1022,7 +1028,22 @@ export function buildCaseScorecard(input: CaseScorecardInput): CaseScorecard {
         }
       : null;
 
-  const judgeRole = roleOfJudgeSlot("goalCompletion", input.suiteJudgeConfig);
+  const policy = resolveCaseAcceptancePolicy({
+    defaultAcceptancePolicy: input.outcomePolicy ? "expectedOutcome" : undefined,
+    expectedOutput: input.expectedOutput,
+    enabled: facts.runsForCase,
+    autoRun: facts.suiteMode === "automatic",
+    suiteRole: input.suiteJudgeConfig?.goalCompletion?.role,
+    suiteRequiresNoToolErrors: ownsToolCheck({
+      mode: "extend",
+      list: input.suiteDefaultPredicates ?? [],
+    }),
+    caseRequiresNoToolErrors: ownsToolCheck(input.predicates),
+  });
+  const judgeRole =
+    input.frozenGoalRole ??
+    policy?.goalCompletion.role ??
+    roleOfJudgeSlot("goalCompletion", input.suiteJudgeConfig);
   const judgeRow: ScorecardRow = {
     key: "judge:goalCompletion",
     stage: "userValue",

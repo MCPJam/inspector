@@ -30,7 +30,7 @@ import type { ManagerCallerContext } from "../routes/web/auth.js";
 import { currentMockAnswerSink } from "../services/mock/answer-marks.js";
 import { mockServerAddress } from "../services/mock/address.js";
 import { IN_APP_REFUSAL_MESSAGES, mockRefusalResponse, type MockRefusalKind } from "../services/mock/refusal.js";
-import { getMockInProcessHandler, type MockDialProfile } from "../services/mock/registry.js";
+import { getMockInProcessHandler, type MockDialProfile, type MockRunBinding } from "../services/mock/registry.js";
 import { logger } from "./logger.js";
 
 /** `serverConfig.mock` on an authorize entry for a mock's id. */
@@ -52,6 +52,9 @@ export interface MockAuthorized {
 
 /** What a dialer holds that the route needs: who it is and how to authorize again. */
 export interface MockDial {
+  journeyBinding?: MockRunBinding;
+  pinnedVersion?: number;
+  advertiseSkillsExtension?: true;
   caller: ManagerCallerContext;
   bearerToken: string;
   projectId: string;
@@ -68,6 +71,7 @@ export interface MockDial {
  * sends can put one here.
  */
 const mockDispatchers = new WeakMap<object, typeof fetch>();
+const servedVersions = new WeakMap<object, number>();
 /** The hosted address of each mock with sign-in, by its in-process transport. */
 const signInAddresses = new WeakMap<object, string>();
 
@@ -75,6 +79,12 @@ const signInAddresses = new WeakMap<object, string>();
 export function mockTransportOf(config: object): typeof fetch | undefined {
   const transport = "baseFetch" in config ? config.baseFetch : undefined;
   return typeof transport === "function" ? mockDispatchers.get(transport) : undefined;
+}
+
+export function servedMockVersion(config: object | undefined): number | undefined {
+  const transport = config && mockTransportOf(config);
+  const version = transport && servedVersions.get(transport);
+  return version || undefined;
 }
 
 /** The hosted address of a mock with sign-in behind `config`, which the OAuth checks grade; else `undefined`. */
@@ -166,7 +176,7 @@ function entryOf(authorized: MockAuthorized): { token: string; mock: MockAuthori
 export function dispatchMockInProcess(
   config: HttpServerConfig,
   authorized: MockAuthorized,
-  profile: Omit<MockDialProfile, "xaaIssuer">,
+  profile: Omit<MockDialProfile, "xaaIssuer" | "advertiseSkillsExtension">,
   dial: MockDial | undefined,
 ): HttpServerConfig {
   if (!dial) {
@@ -218,7 +228,7 @@ export function dispatchMockInProcess(
     if (!handler) return mockRefusalResponse("unavailable");
     let token: string;
     try {
-      token = await renew(false);
+      token = dial.journeyBinding?.run ? grant.token : await renew(false);
     } catch (error) {
       logger.warn("[mock-dial] renewing a mock's grant failed", {
         error: error instanceof Error ? error.name : typeof error,
@@ -227,15 +237,27 @@ export function dispatchMockInProcess(
     }
     // Reported to whichever tool call is running in this async chain, if any.
     const sink = currentMockAnswerSink();
-    return handler(first.mock.mockId, new Request(input, init), {
+    const response = await handler(first.mock.mockId, new Request(input, init), {
       grant: token,
+      ...(dial.pinnedVersion !== undefined ? { pinnedVersion: dial.pinnedVersion } : {}),
       ...(signIn && { signIn: true as const }),
-      bearerToken: dial.bearerToken,
+      bearerToken: dial.journeyBinding?.bearer() ?? dial.bearerToken,
+      ...(dial.journeyBinding && { journeyRun: dial.journeyBinding.run }),
       caller: dial.caller,
       projectId: dial.projectId,
       ...(sink ? { onCall: (mark) => sink([mark]) } : {}),
-      profile: { ...profile, ...(dial.xaaIssuer ? { xaaIssuer: dial.xaaIssuer } : {}) },
+      profile: {
+        ...profile,
+        ...(dial.xaaIssuer ? { xaaIssuer: dial.xaaIssuer } : {}),
+        ...(dial.advertiseSkillsExtension ? { advertiseSkillsExtension: true } : {}),
+      },
     });
+    const version = Number(response.headers.get("x-mcpjam-mock-version"));
+    if (response.ok && Number.isSafeInteger(version) && version > 0) {
+      const previous = servedVersions.get(baseFetch);
+      servedVersions.set(baseFetch, previous === undefined || previous === version ? version : 0);
+    }
+    return response;
   };
 
   mockDispatchers.set(baseFetch, baseFetch);
@@ -291,7 +313,7 @@ export function pointAtMockRoute<T extends MCPServerConfig>(
 export function dialMockOr(
   config: HttpServerConfig,
   authorized: MockAuthorized,
-  profile: Omit<MockDialProfile, "xaaIssuer">,
+  profile: Omit<MockDialProfile, "xaaIssuer" | "advertiseSkillsExtension">,
   dial: MockDial | undefined,
 ): HttpServerConfig {
   return authorized.serverConfig?.mock

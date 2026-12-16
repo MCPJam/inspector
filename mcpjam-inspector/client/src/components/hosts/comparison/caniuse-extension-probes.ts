@@ -18,6 +18,7 @@ import { formatVerifiedAt } from "../verified-at";
  */
 
 interface ExtensionRow {
+  replacesFieldId?: string;
   extension: ExtensionKey;
   /** Public URL. Tasks keeps the slug it shipped with. */
   slug: string;
@@ -34,12 +35,14 @@ const EXTENSION_ROWS: ReadonlyArray<ExtensionRow> = [
   },
   {
     extension: "skills",
+    replacesFieldId: "capabilities.skillsExtension",
     slug: "skills-over-mcp",
     label: "Skills over MCP",
     description: "Load and use the Agent Skills a server serves.",
   },
   {
     extension: "events",
+    replacesFieldId: "eventsDeliveryModes",
     slug: "mcp-events",
     label: "Events",
     description: "Subscribe to events a server publishes and act on them.",
@@ -76,32 +79,56 @@ export function readExtensionProbe(
   return latest;
 }
 
+// A completed Tasks probe takes precedence over a client declaration.
+export function usesTasksDeclaration(cfg: HostConfigDtoV2): boolean {
+  const result = readExtensionProbe(cfg, "tasks");
+  if (result && result.level !== "untested") return false;
+  if (result?.advertised != null) return result.advertised;
+
+  const extensions = cfg.clientCapabilities?.extensions;
+  if (
+    !extensions ||
+    typeof extensions !== "object" ||
+    !("io.modelcontextprotocol/tasks" in extensions)
+  ) {
+    return false;
+  }
+  const tasks = extensions["io.modelcontextprotocol/tasks"];
+  return tasks !== null && typeof tasks === "object" && !Array.isArray(tasks);
+}
+
 export const CANIUSE_EXTENSION_ROWS: ReadonlyArray<{
   slug: string;
   field: HostConfigFieldDef;
-}> = EXTENSION_ROWS.map(({ extension, slug, label, description }) => ({
-  slug,
-  field: {
-    id: extensionFieldId(extension),
-    section: "protocol",
-    subsection: "Extensions",
-    label,
-    path: `extensionProbeResults[${extension}]`,
-    description,
-    kind: { kind: "extension-probe", extension },
-    read: (cfg) => readExtensionProbe(cfg, extension),
-  },
-}));
+  replacesFieldId?: string;
+}> = EXTENSION_ROWS.map(
+  ({ extension, slug, label, description, replacesFieldId }) => ({
+    replacesFieldId,
+    slug,
+    field: {
+      id: extensionFieldId(extension),
+      section: "protocol",
+      subsection: "Extensions",
+      label,
+      path: `extensionProbeResults[${extension}]`,
+      description,
+      kind: { kind: "extension-probe", extension },
+      read: (cfg) => readExtensionProbe(cfg, extension),
+    },
+  }),
+);
 
 export const CANIUSE_EXTENSION_FIELDS: ReadonlyArray<HostConfigFieldDef> =
   CANIUSE_EXTENSION_ROWS.map(({ field }) => field);
 
+// A client that supports an extension behind a flag counts as supporting it.
+// The flag shows as a caveat on the result instead of a level of its own.
 const PROBE_LEVEL_TO_SUPPORT: Readonly<
   Record<ExtensionSupportLevel, SupportLevel>
 > = {
   supported: "supported",
   partial: "partial",
-  beta: "beta",
+  beta: "supported",
   unsupported: "unsupported",
   untested: "untested",
 };
@@ -115,7 +142,7 @@ export function extensionSupportLevel(
 
 /**
  * The "how does it differ" notes for a cell: each deviation for a partial
- * result, the flag for a beta one. Empty otherwise.
+ * result, the flag for one behind a flag. Empty otherwise.
  */
 export function extensionProbeNotes(
   result: ExtensionProbeResult | undefined,
@@ -123,8 +150,8 @@ export function extensionProbeNotes(
   if (!result) return [];
   if (result.level === "beta") {
     const flag = result.betaFlag
-      ? `Needs ${result.betaFlag} turned on.`
-      : "Needs a vendor flag turned on.";
+      ? `This feature needs ${result.betaFlag} turned on.`
+      : "This feature needs a vendor flag turned on.";
     return [flag, ...result.deviations];
   }
   if (result.level === "partial") return [...result.deviations];
@@ -133,10 +160,13 @@ export function extensionProbeNotes(
 
 export interface ExtensionProbeEvidence {
   level: SupportLevel;
+  /** Works only with a vendor flag or preview turned on. */
+  behindFlag: boolean;
   /** Client version from initialize, or null when the client sent none. */
   clientVersion: string | null;
   /** Formatted test date. */
   testedOn: string;
+  dateLabel: string;
   runUrl: string | null;
   notes: string[];
 }
@@ -149,20 +179,25 @@ export interface ExtensionProbeEvidence {
 export const PROBE_RUN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
- * What a tested cell shows beside its chip. `null` for an untested cell:
- * there is no version or date to show without a run.
+ * A host run can finish without exercising this extension. Keep its evidence
+ * even after the link expires, but omit untested placeholders without a run.
  */
 export function extensionProbeEvidence(
   result: ExtensionProbeResult | undefined,
   now = Date.now(),
 ): ExtensionProbeEvidence | null {
-  if (!result || result.level === "untested") return null;
+  if (!result || (result.level === "untested" && !result.runUrl)) return null;
   const testedAt = Date.parse(result.testedAt);
   const runLive = Number.isFinite(testedAt) && now - testedAt < PROBE_RUN_TTL_MS;
+  const testedOn = formatVerifiedAt(
+    Number.isFinite(testedAt) ? testedAt : undefined,
+  );
   return {
     level: extensionSupportLevel(result),
+    behindFlag: result.level === "beta",
     clientVersion: result.client?.version || null,
-    testedOn: formatVerifiedAt(Number.isFinite(testedAt) ? testedAt : undefined),
+    testedOn,
+    dateLabel: result.level === "untested" ? `Run ${testedOn}` : `Tested ${testedOn}`,
     runUrl: runLive ? result.runUrl : null,
     notes: extensionProbeNotes(result),
   };

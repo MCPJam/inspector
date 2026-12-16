@@ -86,6 +86,7 @@ import {
   SelectItem,
   SelectTrigger,
 } from "@mcpjam/design-system/select";
+import { HistoryAccessNotice } from "@/components/billing/HistoryAccessNotice";
 import { cn } from "@/lib/utils";
 import { formatDuration, formatRunId, formatTime } from "./helpers";
 import { CiMetadataDisplay } from "./ci-metadata-display";
@@ -868,23 +869,33 @@ export function ProjectRunsTable({
     );
   }
 
-  if (rows.length === 0 && !isLoadingFirstPage && !isFiltering) {
+  // Benchmark runs are hidden after pagination. An empty page can still have a cursor.
+  const emptyPage = rows.length === 0 && !isLoadingFirstPage && !isFiltering;
+  if (emptyPage && status === "Exhausted") {
     if (emptyState) {
-      return emptyState;
+      return (
+        <div className="flex flex-1 flex-col">
+          <HistoryAccessNotice surface="evals" context="empty" className="mb-3" />
+          {emptyState}
+        </div>
+      );
     }
     return (
-      <div className="flex flex-1 items-center justify-center">
-        <div className="mx-auto max-w-md p-6 text-center">
-          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-muted">
-            <GitBranch className="h-7 w-7 text-muted-foreground" />
+      <div className="flex flex-1 flex-col">
+        <HistoryAccessNotice surface="evals" context="empty" className="mx-6 mt-5" />
+        <div className="flex flex-1 items-center justify-center">
+          <div className="mx-auto max-w-md p-6 text-center">
+            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-muted">
+              <GitBranch className="h-7 w-7 text-muted-foreground" />
+            </div>
+            <h2 className="mb-2 text-lg font-semibold text-foreground">
+              No runs yet
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              Runs from the SDK, the app, schedules, and GitHub checks all land
+              here.
+            </p>
           </div>
-          <h2 className="mb-2 text-lg font-semibold text-foreground">
-            No runs yet
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            Runs from the SDK, the app, schedules, and GitHub checks all land
-            here.
-          </p>
         </div>
       </div>
     );
@@ -897,7 +908,7 @@ export function ProjectRunsTable({
         !embedded && "h-full min-h-0 overflow-y-auto px-6 pb-6 pt-5",
       )}
     >
-      {evaluateLayout && (
+      {evaluateLayout && !emptyPage && (
         <SuiteHealth
           key={projectId}
           rows={rows}
@@ -1113,6 +1124,7 @@ export function ProjectRunsTable({
             )}
           </div>
         </div>
+        <HistoryAccessNotice surface="evals" className="mb-3" />
         {!historyMetricsEnabled && (
           <RunHistorySummary aria-label="Filtered run summary">
             <RunHistoryStat value={filtered.length} label="runs shown" />
@@ -1283,11 +1295,13 @@ export function ProjectRunsTable({
                     }
                     className="h-24 text-center text-sm text-muted-foreground"
                   >
-                    {history.loading &&
-                    (clientFilter !== ALL_EVAL_FILTER_VALUES ||
-                      serverFilter !== ALL_EVAL_FILTER_VALUES)
-                      ? "Loading matching runs…"
-                      : "No runs match these filters."}
+                    {emptyPage
+                      ? "No runs to show on this page."
+                      : history.loading &&
+                          (clientFilter !== ALL_EVAL_FILTER_VALUES ||
+                            serverFilter !== ALL_EVAL_FILTER_VALUES)
+                        ? "Loading matching runs…"
+                        : "No runs match these filters."}
                   </TableCell>
                 </TableRow>
               ) : evaluateLayout ? (
