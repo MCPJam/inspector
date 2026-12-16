@@ -179,6 +179,7 @@ import { toast } from "@/lib/toast";
 import { SwarmLiveStreamPane } from "../journey-run-results";
 import {
   NewSwarmRunningStep,
+  slotView,
   swarmCellHeadline,
   swarmRunGoalLabel,
   swarmRunningTitle,
@@ -1496,6 +1497,46 @@ describe("NewSwarmRunningStep — frame copy", () => {
         goal: "Verify echo",
         hasTranscript: true,
       }),
+    ).toBe("Ended early: Verify echo");
+  });
+
+  it("uses live stream message count before Convex messageCount lands", () => {
+    expect(
+      slotView({
+        liveStatus: "failed",
+        session: null,
+        runStatus: "running",
+        goal: "Verify echo",
+        liveMessageCount: 2,
+      }).headline,
+    ).toBe("Ended early: Verify echo");
+
+    expect(
+      slotView({
+        liveStatus: "failed",
+        session: null,
+        runStatus: "running",
+        goal: "Verify echo",
+        liveMessageCount: 0,
+      }).headline,
+    ).toBe("Didn't run: Verify echo");
+
+    expect(
+      slotView({
+        liveStatus: "failed",
+        session: {
+          ...failedSessionFixture,
+          messageCount: 0,
+          verdict: {
+            lifecycle: "broke",
+            verdict: "passed",
+            grading: { state: "settled" },
+          },
+        },
+        runStatus: "running",
+        goal: "Verify echo",
+        liveMessageCount: 3,
+      }).headline,
     ).toBe("Ended early: Verify echo");
   });
 

@@ -509,8 +509,14 @@ export function slotView(args: {
   attempt?: SwarmAttemptOutcome | null;
   runStatus: string;
   goal: string;
+  liveMessageCount?: number;
 }): CellView {
-  const { liveStatus, session, attempt, runStatus, goal } = args;
+  const { liveStatus, session, attempt, runStatus, goal, liveMessageCount } =
+    args;
+  const recordedMessageCount = Math.max(
+    session?.messageCount ?? 0,
+    liveMessageCount ?? 0,
+  );
   const outcome = resolveSwarmCellOutcome({
     liveStatus,
     session,
@@ -530,7 +536,7 @@ export function slotView(args: {
     } as const;
     const mapped = execution[verdict.lifecycle];
     const hasTranscript =
-      (session.messageCount ?? 0) > 0 && verdict.reason !== "executionFailed";
+      recordedMessageCount > 0 && verdict.reason !== "executionFailed";
     return {
       outcome: mapped,
       headline: swarmCellHeadline({
@@ -585,18 +591,6 @@ export function slotView(args: {
       }),
     };
   }
-  if (outcome === "failed" && (session?.messageCount ?? 0) === 0) {
-    return {
-      outcome: "failed",
-      headline: swarmCellHeadline({
-        outcome: "failed",
-        primary: "failed",
-        goal,
-        hasTranscript: false,
-      }),
-    };
-  }
-
   if (outcome === "failed") {
     return {
       outcome: "failed",
@@ -604,7 +598,7 @@ export function slotView(args: {
         outcome: "failed",
         primary: "failed",
         goal,
-        hasTranscript: true,
+        hasTranscript: recordedMessageCount > 0,
       }),
     };
   }
@@ -681,6 +675,10 @@ function collectSessionSlots(args: {
       attemptByTargetSlot.get(`${columnKey}#${index}`) ??
       null;
 
+    const streamSession = snap.stream.sessions[chatSessionId] ?? fromEnvelope;
+    const liveMessageCount =
+      liveSessionTrace(streamSession)?.messages?.length ?? 0;
+
     slots.push({
       runId: run.runId,
       personaId: run.personaId,
@@ -697,6 +695,7 @@ function collectSessionSlots(args: {
         attempt,
         runStatus: snap.status,
         goal,
+        liveMessageCount,
       }),
     });
   }
