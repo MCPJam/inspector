@@ -176,7 +176,9 @@ it("requires review when the target and grading change at the same environment r
   expect(screen.getByText("Mock version 1")).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Run" }));
 
-  expect(screen.getByRole("alert")).toHaveTextContent("target or grading changed");
+  expect(screen.getByRole("alert").textContent).toBe(
+    "The environment or grading changed. Review the updated estimate before selecting Run.",
+  );
   expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
   expect(screen.queryByText("Mock version 1")).toBeNull();
   expect(mocks.quote.mock.lastCall).toEqual([selection, 2, 1]);
@@ -255,11 +257,11 @@ it.each([
   ["JOURNEY_ACCESS_DENIED", "access"],
   ["JOURNEY_STALE_PIN", "case changed"],
   ["JOURNEY_REQUIRED_JUDGE_UNAVAILABLE", "Required goal grading"],
-  ["JOURNEY_ISOLATION_BUSY", "busy"],
-  ["JOURNEY_ISOLATION_UNAVAILABLE", "isolation"],
+  ["JOURNEY_ISOLATION_BUSY", /^This environment is busy\. Wait for the other run to finish or choose another environment\.$/],
+  ["JOURNEY_ISOLATION_UNAVAILABLE", /^Couldn’t set up isolation for this environment\. Choose another environment or try again later\.$/],
   ["JOURNEY_UNSUPPORTED_LAUNCH", "doesn’t support"],
   ["IDEMPOTENCY_CONFLICT", "run history"],
-])("explains %s and unlocks the selector after a refused launch", async (code, hint) => {
+] as const)("explains %s and unlocks the selector after a refused launch", async (code, hint) => {
   mocks.start.mockRejectedValueOnce(Object.assign(new Error("Private detail"), { code }));
   render(<JourneyRunReview {...props} />);
   await chooseTarget();

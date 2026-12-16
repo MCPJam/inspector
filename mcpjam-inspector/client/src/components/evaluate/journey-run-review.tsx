@@ -22,8 +22,8 @@ const launchRefusals = new Map([
   ["JOURNEY_REQUIRED_JUDGE_UNAVAILABLE", "Required goal grading is unavailable. Choose another environment or restore grading."],
   ["JOURNEY_ACCESS_DENIED", "You don’t have access to run this Journey. Ask a project admin for access."],
   ["JOURNEY_UNSUPPORTED_LAUNCH", "This setup doesn’t support this Journey. Choose another environment or scripted Journey."],
-  ["JOURNEY_ISOLATION_BUSY", "This target is busy. Wait for the other run to finish or choose another environment."],
-  ["JOURNEY_ISOLATION_UNAVAILABLE", "Couldn’t set up isolation for this target. Choose another environment or try again later."],
+  ["JOURNEY_ISOLATION_BUSY", "This environment is busy. Wait for the other run to finish or choose another environment."],
+  ["JOURNEY_ISOLATION_UNAVAILABLE", "Couldn’t set up isolation for this environment. Choose another environment or try again later."],
   ["IDEMPOTENCY_CONFLICT", "This request conflicts with an earlier launch. Check the Benchmark run history before starting another run."],
 ]);
 
@@ -37,7 +37,7 @@ function launchRefusal(error: unknown) {
   }
   if (!("code" in error) || typeof error.code !== "string") return;
   if (error.code === "JOURNEY_STALE_PIN" && "reason" in error && error.reason === "JOURNEY_CAPABILITY_CHANGED") {
-    return "The target or grading changed. Review the updated estimate before selecting Run.";
+    return "The environment or grading changed. Review the updated estimate before selecting Run.";
   }
   return launchRefusals.get(error.code);
 }
