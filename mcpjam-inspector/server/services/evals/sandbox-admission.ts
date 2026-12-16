@@ -96,6 +96,7 @@ export async function admitSandbox(
   wait: SandboxWait | undefined,
   request: Request,
   phases?: { deadlineAt: number },
+  onCapacityWait?: (ms: number) => void,
 ): Promise<Result> {
   if (!wait) return provisionEvalSandbox(request);
   const { admission, clock } = wait;
@@ -139,7 +140,12 @@ export async function admitSandbox(
             response.code === "at_capacity" &&
             !signal.aborted
           ) {
-            resumeCase = admission.lane.suspend();
+            const resume = admission.lane.suspend();
+            const queuedAt = Date.now();
+            resumeCase = () => {
+              resume();
+              onCapacityWait?.(Date.now() - queuedAt);
+            };
             if (request.iterationId)
               await markWaiting(wait, request.iterationId, true);
           }

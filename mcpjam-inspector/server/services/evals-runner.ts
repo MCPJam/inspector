@@ -7570,7 +7570,9 @@ const runHostedIterationWithBrowser = async (
                 }
               : { iterationId: String(iterationId) }),
             ...(abortSignal ? { signal: abortSignal } : {}),
-          }, phases);
+          }, phases, (waitMs) => {
+            if (harnessDeadlineAt !== undefined) harnessDeadlineAt += waitMs;
+          });
           return result.ok
             ? {
                 ok: true as const,
