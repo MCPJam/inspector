@@ -19,7 +19,7 @@ import {
 import { BookOpen, Check, WandSparkles } from "lucide-react";
 import { cn } from "@mcpjam/design-system/cn";
 import { ReadinessCheckStatus } from "./ReadinessCheckStatus";
-import { prepareEnabled, type Phase } from "./PhaseNav";
+import type { Phase } from "./PhaseNav";
 
 function Suggest({
   scope,
@@ -181,7 +181,7 @@ export function Application({
           </p>
         </div>
       )}
-      {chat && (!review || !prepareEnabled) && (
+      {chat && !review && (
         <div className="flex flex-wrap items-center gap-3 text-sm">
           {version && (
             <span className="break-all">
@@ -241,7 +241,7 @@ export function Application({
           session={session}
           values={values}
           pack={pack}
-          onEdit={prepareEnabled ? edit : undefined}
+          onEdit={edit}
         />
       ) : (
         <div className="grid items-start gap-6 @[48rem]:grid-cols-[14rem_minmax(0,1fr)]">

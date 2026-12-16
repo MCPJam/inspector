@@ -1,8 +1,6 @@
 import { ClipboardCheck, FileText, Route } from "lucide-react";
 import { cn } from "@mcpjam/design-system/cn";
 
-export const prepareEnabled = true;
-
 const stages = [
   { name: "Check server", icon: ClipboardCheck, hint: "Test the live server" },
   { name: "Prepare", icon: FileText, hint: "Complete the application" },
@@ -23,7 +21,6 @@ export function PhaseNav({
   return (
     <ol aria-label="Submission phases" className="flex overflow-hidden rounded-xl border bg-border">
       {stages.map(({ name, icon: Icon, hint }) => {
-        if (name === "Prepare" && !prepareEnabled) return null;
         return (
           <li
             key={name}
