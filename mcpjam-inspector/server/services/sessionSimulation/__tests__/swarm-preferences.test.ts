@@ -226,6 +226,20 @@ it("records only current App dispatches and never echoes a forged marker", async
   ]);
 });
 
+it("keeps the preference across prompts but not a new session on the same client", async () => {
+  const first = fixture();
+  await first.read("first");
+  first.driver.resetPreferenceEvidence();
+  await first.read("later");
+  expect(first.choose).toHaveBeenCalledOnce();
+  expect(first.driver.preferenceEvidence.calls.has("later")).toBe(true);
+  const next = fixture();
+  next.binding.generation = first.binding.generation;
+  await next.read("first");
+  expect(next.choose).toHaveBeenCalledOnce();
+  expect(next.driver.preferenceEvidence.calls.size).toBe(0);
+});
+
 it("never carries a local yes into or back from a separately authorized proxy", async () => {
   const { driver, choose } = managerFixture();
   await driver.approve("lookup", "s", "local");
