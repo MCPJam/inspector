@@ -57,6 +57,11 @@ vi.mock("../../case-scorecard/iteration-report-subscriber", () => ({
     />
   ),
 }));
+vi.mock("../source-session-action", () => ({
+  SourceSessionAction: ({ iterationId }: { iterationId: string }) => (
+    <span data-testid="source-session-action">{iterationId}</span>
+  ),
+}));
 
 const run = {
   _id: "run-1",
@@ -165,6 +170,9 @@ describe("IterationReport", () => {
       "data-presentation",
       "inspector",
     );
+    expect(screen.getByTestId("source-session-action")).toHaveTextContent(
+      row._id,
+    );
 
     rerender(<IterationReport iteration={row} target={targetFor(row)} />);
     expect(screen.getByTestId("iteration-details")).toHaveAttribute(
@@ -175,6 +183,7 @@ describe("IterationReport", () => {
       "data-presentation",
       "legacy",
     );
+    expect(screen.queryByTestId("source-session-action")).toBeNull();
   });
 
   it("renders a Claude web run's chat in Claude's host", () => {

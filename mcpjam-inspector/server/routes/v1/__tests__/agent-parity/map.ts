@@ -73,6 +73,8 @@ export const COVERED: Readonly<Record<string, string>> = {
  * module → a one-line reason.
  */
 export const NOT_EXPOSED: Readonly<Record<string, string>> = {
+  "testSuites:getTestIterationImportOrigin":
+    "Private member-only source-session provenance in Evals Preview. Public API has its own project-scoped origin read.",
   "serverSkills:manualSkillReport":
     "Signed-in manual Preview results only. Agent launches do not opt into live skill discovery.",
   "featureAvailability:getProjectEvalsPreview":
