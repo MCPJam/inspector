@@ -2623,6 +2623,7 @@ contract:recordedAppTraceSchema	not-applicable undocumented
 contract:recordedToolCallSchema	app-internal
 contract:referenceWindowShare	app-internal
 contract:renderGoalJudgeTemplate	not-applicable undocumented
+contract:resolveCaseAcceptancePolicy	app-internal
 contract:resolveEvalGradingIterations	not-applicable undocumented
 contract:resolveEvalGradingValidityPolicy	not-applicable undocumented
 contract:resolveEvaluatorDefinition	not-applicable undocumented
