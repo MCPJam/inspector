@@ -1345,14 +1345,14 @@ describe("SuiteIterationsView suiteDetailOverview", () => {
     it("opens a round on the real result with scoped Back and saved findings", async () => {
       mocks.origin.mockImplementation(({ experimentsAvailable }) => experimentsAvailable && ({
         path: "/evaluate/preview?tab=experiments&climb=c1",
-        label: "Back to Experiments",
+        label: "Back to Climb",
         search: "previewTab=experiments&climb=c1",
       }));
       mocks.insights.mockReturnValue({ status: "completed", findings: [] });
       try {
         renderOverview({ route: { ...route, runId: "round-1" } });
         await waitFor(() => expect(screen.getByTestId("evaluate-run-page")).toBeVisible());
-        expect(screen.getByRole("button", { name: "Back to Experiments" })).toBeVisible();
+        expect(screen.getByRole("button", { name: "Back to Climb" })).toBeVisible();
         expect(screen.getByRole("button", { name: "Findings (0)" })).toBeVisible();
         expect(mocks.insights).toHaveBeenCalledWith({ kind: "eval_run", suiteRunId: "round-1" });
       } finally {
