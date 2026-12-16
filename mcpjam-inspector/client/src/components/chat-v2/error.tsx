@@ -11,6 +11,11 @@ import {
   isContextLengthExceededCode,
 } from "@/lib/context-length-exceeded";
 import {
+  describeRequestBodyTooLarge,
+  extractLimitBytesFromDetails,
+  isRequestBodyTooLargeError,
+} from "@/lib/chat-request-too-large";
+import {
   AUTO_TOPUP_DECLINED_CODE,
   AUTO_TOPUP_DECLINED_MESSAGE,
   AUTO_TOPUP_DECLINED_TITLE,
@@ -36,6 +41,12 @@ interface ErrorBoxProps {
   message: string;
   errorDetails?: string;
   onResetChat?: () => void;
+  /** Restore the rejected last user turn into the composer and drop it from
+   * history so the user can shorten or remove attachments without wiping chat. */
+  onEditLastMessage?: () => void;
+  /** Whether prior conversation/tool history already exceeds the request cap,
+   * so editing only the latest message would fail again. */
+  requestTooLargeHistoryExceeded?: boolean;
   // New props for enhanced error display
   code?: string;
   statusCode?: number;
@@ -94,6 +105,8 @@ export function ErrorBox({
   message,
   errorDetails,
   onResetChat,
+  onEditLastMessage,
+  requestTooLargeHistoryExceeded,
   code,
   statusCode: _statusCode,
   isRetryable,
@@ -299,6 +312,64 @@ export function ErrorBox({
             ) : null}
           </div>
         </div>
+      </div>
+    );
+  }
+
+  if (
+    isRequestBodyTooLargeError({
+      code: refusalCode,
+      message,
+      statusCode: _statusCode,
+    })
+  ) {
+    const described = describeRequestBodyTooLarge({
+      historyExceedsLimit: requestTooLargeHistoryExceeded,
+      limitBytes: extractLimitBytesFromDetails(errorDetails),
+    });
+    return (
+      <div
+        role="alert"
+        data-testid="chat-error-request-too-large"
+        className="flex flex-col gap-3 rounded border border-warning bg-warning/20 p-4 text-warning-foreground"
+      >
+        <div className="flex items-start gap-3">
+          <CircleAlert className="h-6 w-6 flex-shrink-0 text-warning" />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium leading-6">{described.title}</p>
+            <p className="text-sm leading-6 opacity-90">{described.oneLine}</p>
+            {described.nextSteps.length > 0 ? (
+              <ul className="mt-1 list-disc pl-5 text-xs leading-5 opacity-90">
+                {described.nextSteps.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+          <div className="ml-auto flex flex-shrink-0 flex-wrap items-center gap-2">
+            {!requestTooLargeHistoryExceeded && onEditLastMessage ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={onEditLastMessage}
+              >
+                Edit message
+              </Button>
+            ) : null}
+            {onResetChat ? (
+              <Button type="button" variant="outline" onClick={onResetChat}>
+                Start new chat
+              </Button>
+            ) : null}
+          </div>
+        </div>
+        {errorDetails ? (
+          <ErrorDetailsPanel
+            details={errorDetails}
+            detailsJson={errorDetailsJson}
+            tone="warning"
+          />
+        ) : null}
       </div>
     );
   }

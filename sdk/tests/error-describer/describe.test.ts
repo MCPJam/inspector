@@ -940,6 +940,7 @@ describe("MCPJam containment refusals", () => {
   it.each([
     ["platform_free_budget_exhausted", "provider/mcpjam_platform_budget"],
     ["account_suspended", "account/suspended"],
+    ["request_body_too_large", "chat/request_too_large"],
   ])("preserves %s without reporting provider authentication failure", (code, slug) => {
     expect(describeError({ code, message: "Forbidden" }).slug).toBe(slug);
     expect(describeError({ data: { code }, message: "Forbidden" }).slug).toBe(slug);
