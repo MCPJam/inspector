@@ -20,12 +20,13 @@ All models use the format `provider/model-id`:
 
 ## MCPJam-hosted (no provider key)
 
-Prefix a model with `mcpjam/` and MCPJam calls the provider for you, billing your organization's credits. The only secret you need is an MCPJam API key, which is usually already in your CI for saving results.
+Prefix a model with `mcpjam/` and MCPJam calls the provider for you, billing your organization's credits.
 
 | Property | Value |
 |----------|-------|
 | Prefix | `mcpjam/` |
 | Environment Variable | `MCPJAM_API_KEY` (an `sk_…` key from Settings → API keys) |
+| Local eval suites | Falls back to a saved `mcpjam cloud login` inside `EvalSuite` / `EvalTest` |
 
 ```typescript
 const agent = new HostRunner({
@@ -36,7 +37,8 @@ const agent = new HostRunner({
 });
 ```
 
-`apiKey` falls back to `MCPJAM_API_KEY`, so in CI you can leave it out entirely.
+- **Inside `EvalSuite` / `EvalTest`:** `mcpjam/` inference uses the runner's explicit `mcpjamAuth` or `apiKey` first, then `MCPJAM_API_KEY`, then the run's saved `mcpjam cloud login`.
+- **Standalone `HostRunner`:** Calls outside `EvalSuite` / `EvalTest` never read the saved CLI login. Pass `apiKey` (or `mcpjamAuth`) or set `MCPJAM_API_KEY`.
 
 #### Available models
 

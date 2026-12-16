@@ -1,0 +1,277 @@
+/**
+ * Verifies MCPJam-hosted (`mcpjam/*`) credential resolution inside
+ * `EvalSuite` / `EvalTest` vs standalone `HostRunner`:
+ *
+ *   1. Inside a suite/test: explicit `mcpjamAuth`/`apiKey` on the runner,
+ *      then `MCPJAM_API_KEY`, then the saved `mcpjam cloud login`.
+ *   2. Standalone `HostRunner`: stays key-only (never reads the saved CLI login)
+ *      and keeps today's missing-key error message.
+ *   3. Inside a suite with no credential at all: missing-key error mentions
+ *      `mcpjam cloud login`.
+ */
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+vi.unmock("../src/eval-run-start.js");
+import { EvalSuite } from "../src/EvalSuite.js";
+import { EvalTest } from "../src/EvalTest.js";
+import { HostRunner } from "../src/HostRunner.js";
+import { releaseMcpjamModelLeases } from "../src/mcpjam-model-lease.js";
+import { createModelFromString } from "../src/model-factory.js";
+
+const PLATFORM_BASE = "https://platform.example.test";
+const PROXY_BASE = "https://proxy.example.test/web/harness/model-proxy/anthropic";
+
+type Sent = { url: string; headers: Record<string, string>; body: string };
+
+const tempDirs: string[] = [];
+
+function writeSavedCliLogin(accessToken: string): string {
+  const dir = mkdtempSync(join(tmpdir(), "mcpjam-cli-login-test-"));
+  tempDirs.push(dir);
+  const authFile = join(dir, "auth.json");
+  writeFileSync(
+    authFile,
+    JSON.stringify({
+      version: 1,
+      issuer: "https://auth.example.test",
+      clientId: "mcpjam-cli",
+      tokenEndpoint: "https://auth.example.test/oauth/token",
+      apiUrl: `${PLATFORM_BASE}/api/v1`,
+      accessToken,
+      refreshToken: "cli_refresh_token",
+      expiresAt: Date.now() + 3_600_000,
+    })
+  );
+  return authFile;
+}
+
+function stubPlatformAndProxy(): Sent[] {
+  const sent: Sent[] = [];
+  let mints = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url;
+      const headers: Record<string, string> = {};
+      new Headers(init?.headers).forEach((value, key) => {
+        headers[key] = value;
+      });
+      const body = String(init?.body ?? "");
+      sent.push({ url, headers, body });
+
+      if (url.includes("/start")) {
+        const parsed = body ? JSON.parse(body) : {};
+        return Response.json({
+          ok: true,
+          runStartId: parsed.runStartId,
+          organizationId: "org_test",
+          projectId: "proj_test",
+        });
+      }
+      if (url.includes("/pay")) {
+        const parsed = body ? JSON.parse(body) : {};
+        return Response.json({
+          ok: true,
+          runStartId: parsed.runStartId,
+          iterationKey: parsed.iterationKey,
+          paymentId: "pay_test_1",
+          billableSteps: 1,
+        });
+      }
+      if (url.endsWith("/model-leases")) {
+        mints += 1;
+        return Response.json({
+          lease: `lease_${mints}`,
+          protocol: "anthropic",
+          proxyBaseUrl: PROXY_BASE,
+          expiresAt: Date.now() + 30 * 60_000,
+          runId: `run_${mints}`,
+        });
+      }
+      if (url.endsWith("/model-leases/revoke")) {
+        return Response.json({ ok: true, revoked: 1 });
+      }
+      if (url.startsWith(PROXY_BASE)) {
+        return Response.json({
+          id: "msg_1",
+          type: "message",
+          role: "assistant",
+          model: "anthropic/claude-haiku-4.5",
+          content: [{ type: "text", text: "Note 7 says hello." }],
+          stop_reason: "end_turn",
+          stop_sequence: null,
+          usage: { input_tokens: 4, output_tokens: 5 },
+        });
+      }
+      return Response.json({ ok: true, suiteId: "s_1", runId: "r_1" });
+    })
+  );
+  return sent;
+}
+
+afterEach(async () => {
+  await releaseMcpjamModelLeases();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  while (tempDirs.length > 0) {
+    rmSync(tempDirs.pop()!, { recursive: true, force: true });
+  }
+});
+
+describe("SDK eval CLI login fallback for mcpjam/* models", () => {
+  it("runs an mcpjam/* model inside EvalSuite using only a saved CLI login", async () => {
+    const authFile = writeSavedCliLogin("cli_oauth_token");
+    vi.stubEnv("MCPJAM_AUTH_FILE", authFile);
+    vi.stubEnv("MCPJAM_API_KEY", "");
+    const sent = stubPlatformAndProxy();
+
+    const runner = new HostRunner({
+      tools: {},
+      model: "mcpjam/anthropic/claude-haiku-4.5",
+      apiKey: "",
+    });
+    const suite = new EvalSuite({ name: "cli-login-suite" });
+    suite.add(
+      new EvalTest({
+        id: "c_cli_login",
+        name: "runs with cli login",
+        test: async (a) => {
+          const r = await a.run("What does note 7 say?");
+          expect(r.getError()).toBeUndefined();
+          return r.text.includes("hello");
+        },
+      })
+    );
+
+    const res = await suite.run(runner, {
+      iterations: 1,
+      mcpjam: { baseUrl: PLATFORM_BASE, enabled: false },
+    });
+
+    const it = res.tests.get("runs with cli login")?.iterationDetails[0];
+    expect(it?.error).toBeUndefined();
+    expect(it?.passed).toBe(true);
+    const mint = sent.find((req) => req.url.endsWith("/model-leases"));
+    expect(mint?.headers.authorization).toBe("Bearer cli_oauth_token");
+  });
+
+  it("keeps standalone HostRunner key-only even when a saved CLI login exists", async () => {
+    const authFile = writeSavedCliLogin("cli_oauth_token");
+    vi.stubEnv("MCPJAM_AUTH_FILE", authFile);
+    vi.stubEnv("MCPJAM_API_KEY", "");
+    const sent = stubPlatformAndProxy();
+
+    const runner = new HostRunner({
+      tools: {},
+      model: "mcpjam/anthropic/claude-haiku-4.5",
+      apiKey: "",
+    });
+    const prompt = await runner.run("What does note 7 say?");
+
+    expect(prompt.getError()).toBe(
+      'An MCPJam API key is required for "mcpjam/anthropic/claude-haiku-4.5". ' +
+        "Set MCPJAM_API_KEY, or pass it as the runner's apiKey."
+    );
+    expect(sent.find((req) => req.url.endsWith("/model-leases"))).toBeUndefined();
+  });
+
+  it("prefers MCPJAM_API_KEY over a saved CLI login inside EvalSuite", async () => {
+    const authFile = writeSavedCliLogin("cli_oauth_token");
+    vi.stubEnv("MCPJAM_AUTH_FILE", authFile);
+    vi.stubEnv("MCPJAM_API_KEY", "sk_env_wins");
+    const sent = stubPlatformAndProxy();
+
+    const runner = new HostRunner({
+      tools: {},
+      model: "mcpjam/anthropic/claude-haiku-4.5",
+      apiKey: "",
+    });
+    const suite = new EvalSuite({ name: "env-wins-suite" });
+    suite.add(
+      new EvalTest({
+        id: "c_env_wins",
+        name: "env wins over cli login",
+        test: async (a) => {
+          const r = await a.run("What does note 7 say?");
+          return r.getError() === undefined;
+        },
+      })
+    );
+
+    const res = await suite.run(runner, {
+      iterations: 1,
+      mcpjam: { baseUrl: PLATFORM_BASE, enabled: false },
+    });
+
+    expect(
+      res.tests.get("env wins over cli login")?.iterationDetails[0]?.passed
+    ).toBe(true);
+    const mint = sent.find((req) => req.url.endsWith("/model-leases"));
+    expect(mint?.headers.authorization).toBe("Bearer sk_env_wins");
+  });
+
+  it("prefers explicit runner apiKey over MCPJAM_API_KEY and saved CLI login", async () => {
+    const authFile = writeSavedCliLogin("cli_oauth_token");
+    vi.stubEnv("MCPJAM_AUTH_FILE", authFile);
+    vi.stubEnv("MCPJAM_API_KEY", "sk_env_key");
+    const sent = stubPlatformAndProxy();
+
+    const runner = new HostRunner({
+      tools: {},
+      model: "mcpjam/anthropic/claude-haiku-4.5",
+      apiKey: "sk_runner_explicit",
+    });
+    const suite = new EvalSuite({ name: "explicit-wins-suite" });
+    suite.add(
+      new EvalTest({
+        id: "c_explicit_wins",
+        name: "explicit apiKey wins",
+        test: async (a) => {
+          const r = await a.run("What does note 7 say?");
+          return r.getError() === undefined;
+        },
+      })
+    );
+
+    const res = await suite.run(runner, {
+      iterations: 1,
+      mcpjam: { baseUrl: PLATFORM_BASE, enabled: false },
+    });
+
+    expect(
+      res.tests.get("explicit apiKey wins")?.iterationDetails[0]?.passed
+    ).toBe(true);
+    const mint = sent.find((req) => req.url.endsWith("/model-leases"));
+    expect(mint?.headers.authorization).toBe("Bearer sk_runner_explicit");
+  });
+
+  it("mentions mcpjam cloud login in missing-key error inside a suite, but not standalone", () => {
+    vi.stubEnv("MCPJAM_API_KEY", "");
+
+    expect(() =>
+      createModelFromString("mcpjam/anthropic/claude-haiku-4.5", {
+        apiKey: "",
+        mcpjamBaseUrl: PLATFORM_BASE,
+      })
+    ).toThrow(
+      'An MCPJam API key is required for "mcpjam/anthropic/claude-haiku-4.5". ' +
+        "Run `mcpjam cloud login`, set MCPJAM_API_KEY, or pass it as the runner's apiKey."
+    );
+
+    expect(() =>
+      createModelFromString("mcpjam/anthropic/claude-haiku-4.5", {
+        apiKey: "",
+      })
+    ).toThrow(
+      'An MCPJam API key is required for "mcpjam/anthropic/claude-haiku-4.5". ' +
+        "Set MCPJAM_API_KEY, or pass it as the runner's apiKey."
+    );
+  });
+});

@@ -71,6 +71,12 @@ export interface CreateModelOptions {
    * ahead of `baseUrls.mcpjam`, so a run's key never goes to another server.
    */
   mcpjamBaseUrl?: string;
+  /**
+   * @internal Eval-run fallback credential from `EvalSuite` / `EvalTest`.
+   * Used for `mcpjam/…` models only after explicit `mcpjamAuth`/`apiKey`,
+   * a bound lease scope, and `MCPJAM_API_KEY`.
+   */
+  mcpjamFallbackAuth?: McpjamAuthContext;
   apiKey: string;
   baseUrls?: BaseUrls;
   /** Custom providers registry (name -> config) */
@@ -443,12 +449,12 @@ export function createModelFromString(
     case "mcpjam": {
       const slash = model.indexOf("/");
       const vendor = slash === -1 ? model : model.slice(0, slash);
-      const auth = options.mcpjamAuth ?? options.mcpjamLeaseScope?.auth;
+      const explicitAuth = options.mcpjamAuth ?? options.mcpjamLeaseScope?.auth;
       const mcpjamBaseUrl = resolveMcpjamBaseUrl(
         options.mcpjamBaseUrl ?? baseUrls?.mcpjam
       );
       let client;
-      if (auth) {
+      if (explicitAuth) {
         // Two credential sources would make WHO a lease is minted and billed
         // as depend on an unwritten precedence. The env fallback is not a
         // source here: it applies only when the caller named none.
@@ -461,32 +467,49 @@ export function createModelFromString(
         client = getMcpjamLeaseClient(
           {
             baseUrl: mcpjamBaseUrl,
-            getAuth: auth.getAuth,
-            ...(auth.headers ? { headers: auth.headers } : {}),
+            getAuth: explicitAuth.getAuth,
+            ...(explicitAuth.headers ? { headers: explicitAuth.headers } : {}),
             project: resolveMcpjamProject(mcpjamProject),
             model,
           },
           options.mcpjamLeaseScope
         );
       } else {
-        // `apiKey` first so an explicit key always wins; the env fallback is
-        // what makes `MCPJAM_API_KEY` alone enough in CI.
+        // Precedence: explicit `apiKey`, then `MCPJAM_API_KEY`, then the eval
+        // run's credential (e.g. saved CLI login inside EvalSuite / EvalTest).
         const mcpjamApiKey = apiKey || readEnvVar("MCPJAM_API_KEY") || "";
-        if (!mcpjamApiKey) {
+        if (mcpjamApiKey) {
+          client = getMcpjamLeaseClient(
+            {
+              baseUrl: mcpjamBaseUrl,
+              apiKey: mcpjamApiKey,
+              project: resolveMcpjamProject(mcpjamProject),
+              model,
+            },
+            options.mcpjamLeaseScope
+          );
+        } else if (options.mcpjamFallbackAuth) {
+          client = getMcpjamLeaseClient(
+            {
+              baseUrl: mcpjamBaseUrl,
+              getAuth: options.mcpjamFallbackAuth.getAuth,
+              ...(options.mcpjamFallbackAuth.headers
+                ? { headers: options.mcpjamFallbackAuth.headers }
+                : {}),
+              project: resolveMcpjamProject(mcpjamProject),
+              model,
+            },
+            options.mcpjamLeaseScope
+          );
+        } else {
           throw new Error(
-            `An MCPJam API key is required for "mcpjam/${model}". ` +
-              "Set MCPJAM_API_KEY, or pass it as the runner's apiKey."
+            options.mcpjamBaseUrl
+              ? `An MCPJam API key is required for "mcpjam/${model}". ` +
+                  "Run `mcpjam cloud login`, set MCPJAM_API_KEY, or pass it as the runner's apiKey."
+              : `An MCPJam API key is required for "mcpjam/${model}". ` +
+                  "Set MCPJAM_API_KEY, or pass it as the runner's apiKey."
           );
         }
-        client = getMcpjamLeaseClient(
-          {
-            baseUrl: mcpjamBaseUrl,
-            apiKey: mcpjamApiKey,
-            project: resolveMcpjamProject(mcpjamProject),
-            model,
-          },
-          options.mcpjamLeaseScope
-        );
       }
 
       // The FULL vendor id is what reaches the wire, so the proxy's model
