@@ -13,23 +13,24 @@ export type PreviewTab =
 const tabs = [
   { id: "benchmarks", label: "Benchmarks", path: "/evaluate/preview" },
   { id: "personas", label: "Personas", path: "/evaluate/preview/personas" },
-  { id: "coverage", label: "Goals", path: "/evaluate/preview?tab=coverage" },
-  { id: "experiments", label: "Climbs", path: "/evaluate/preview?tab=experiments" },
-  { id: "journeys", label: "Journeys", path: "/evaluate/preview?tab=journeys" },
+  { id: "coverage", label: "Coverage", path: "/evaluate/preview?tab=coverage" },
+  { id: "experiments", label: "Experiments", path: "/evaluate/preview?tab=experiments" },
 ] as const;
 
 export function PreviewNavigation({
   projectId,
   activeTab,
   personaCount,
+  showExperiments = false,
 }: {
   projectId: string;
   activeTab: PreviewTab;
   personaCount?: number;
+  showExperiments?: boolean;
 }) {
   return (
     <nav aria-label="Evals Preview" className="flex flex-wrap gap-2 border-b pb-3">
-      {tabs.map(({ id, label, path }) => (
+      {tabs.filter(({ id }) => id !== "experiments" || showExperiments === true).map(({ id, label, path }) => (
         <Button key={id} variant={activeTab === id ? "secondary" : "ghost"} size="sm" asChild>
           <Link to={buildProjectPath(projectId, path)} aria-current={activeTab === id ? "page" : undefined}>
             {label}{" "}
@@ -56,5 +57,6 @@ export function previewPanelSearch(search: URLSearchParams) {
   const next = new URLSearchParams(search);
   next.delete("goal");
   next.delete("revision");
+  next.delete("case");
   return next;
 }

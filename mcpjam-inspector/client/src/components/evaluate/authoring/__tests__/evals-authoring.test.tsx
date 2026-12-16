@@ -22,6 +22,7 @@ vi.mock("@/hooks/useEvalsPreview", () => ({
   useEvalsPreviewStatus: () => ({ enabled: mocks.enabled, error: mocks.gateError }),
 }));
 vi.mock("@/lib/app-navigation", () => ({ useAppNavigate: () => mocks.navigate }));
+vi.mock("../create-benchmark-dialog", () => ({ CreateBenchmarkDialog: () => <button>New Benchmark</button> }));
 vi.mock("convex/react", () => ({
   useQuery: (ref: Parameters<typeof getFunctionName>[0]) =>
     mocks.read(getFunctionName(ref)),
@@ -61,7 +62,7 @@ it.each(["LoadingMore", "Exhausted"])(
       return [];
     });
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={["/evaluate/preview?tab=journeys"]}>
         <EvalsAuthoring projectId={PROJECT_ID} />
       </MemoryRouter>,
     );
@@ -117,7 +118,7 @@ it("shows multiple journeys under their goal without mixing another goal's journ
     },
   ];
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={["/evaluate/preview?tab=journeys"]}>
       <EvalsAuthoring projectId={PROJECT_ID} />
     </MemoryRouter>,
   );
@@ -175,7 +176,7 @@ it("offers a dedicated Personas page with the real creation action", () => {
 it("fails closed on an access error and offers retry and Back to Evaluate", () => {
   mocks.enabled = false;
   mocks.gateError = new Error("Backend response");
-  render(<MemoryRouter><EvalsAuthoring projectId={PROJECT_ID} /></MemoryRouter>);
+  render(<MemoryRouter initialEntries={["/evaluate/preview?tab=journeys"]}><EvalsAuthoring projectId={PROJECT_ID} /></MemoryRouter>);
   expect(screen.getByRole("alert")).toHaveTextContent("Retry or go back to Evaluate");
   expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
   fireEvent.click(screen.getByRole("button", { name: "Back to Evaluate" }));
@@ -190,7 +191,16 @@ it("recovers from an exact revision read failure without opening another revisio
   render(<MemoryRouter initialEntries={["/evaluate/preview?goal=goal&revision=r1"]}><EvalsAuthoring projectId={PROJECT_ID} /></MemoryRouter>);
   expect(screen.getByRole("alert")).toHaveTextContent("Retry or choose a saved revision from Goals");
   expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
-  fireEvent.click(screen.getByRole("button", { name: "Back to goals" }));
-  expect(mocks.navigate).toHaveBeenCalledWith("/evaluate/preview");
+  fireEvent.click(screen.getByRole("button", { name: "Back to Preview" }));
+  expect(screen.getByRole("heading", { name: "Create your first Benchmark" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Save journey" })).not.toBeInTheDocument();
+});
+
+it("keeps an unavailable Experiments destination out of the nav and offers working recovery", () => {
+  mocks.read.mockReturnValue([]);
+  render(<MemoryRouter initialEntries={["/evaluate/preview?tab=experiments"]}><EvalsAuthoring projectId={PROJECT_ID} /></MemoryRouter>);
+  expect(screen.queryByRole("link", { name: "Experiments" })).not.toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Experiments are unavailable" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Back to Benchmarks" }));
+  expect(mocks.navigate).toHaveBeenCalledWith("/evaluate/preview");
 });

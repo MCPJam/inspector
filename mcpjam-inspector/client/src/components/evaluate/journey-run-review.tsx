@@ -34,6 +34,7 @@ export function JourneyRunReview({
   pinned,
   onStartingChange,
   onBack,
+  onResult,
 }: {
   projectId: string;
   suite: EvalSuite;
@@ -43,6 +44,7 @@ export function JourneyRunReview({
   pinned: boolean;
   onStartingChange: (starting: boolean) => void;
   onBack: () => void;
+  onResult?: (suiteId: string, runId: string) => void;
 }) {
   const environmentLabel = useId();
   const hosted = isHostedMode();
@@ -66,7 +68,7 @@ export function JourneyRunReview({
   const [failure, setFailure] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const lock = useRef(false);
-  const launch = useJourneyRunLaunch(projectId);
+  const launch = useJourneyRunLaunch(projectId, onResult);
   const blockedReason = !hosted
     ? "Open this Journey on hosted MCPJam to run it."
     : !pinned

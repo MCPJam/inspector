@@ -30,6 +30,9 @@ export function ScenarioEditor({
   persona,
   onBack,
   onSaved,
+  benchmarkId,
+  caseId,
+  onResult,
 }: {
   projectId: string;
   goal: Goal;
@@ -37,6 +40,9 @@ export function ScenarioEditor({
   persona: Persona | undefined;
   onBack: () => void;
   onSaved: (revisionId: string) => void;
+  benchmarkId?: string;
+  caseId?: string;
+  onResult?: (suiteId: string, runId: string) => void;
 }) {
   const save = useMutation(authoringApi.save);
   const { url } = useConvex();
@@ -93,7 +99,7 @@ export function ScenarioEditor({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Button variant="ghost" size="sm" onClick={back} disabled={saving}>
           <ArrowLeft />
-          Back to goals
+          Back to Preview
         </Button>
         <div className="flex items-center gap-3">
           {savedRevision && (
@@ -242,8 +248,8 @@ export function ScenarioEditor({
               rows={4}
             />
             <p className="text-xs text-muted-foreground">
-              Stored with this revision. Simulation and launching are not
-              available in this preview.
+              Stored with this revision. Scripted Journeys can run after pinning.
+              Simulated conversations cannot run in this preview.
             </p>
             {content.continueSimulation && (
               <p className="text-xs text-muted-foreground">
@@ -279,6 +285,9 @@ export function ScenarioEditor({
                 projectId={projectId}
                 revision={runnableRevision}
                 disabled={dirty || invalidDraft || saving}
+                initialSuiteId={benchmarkId}
+                initialCaseId={caseId}
+                onResult={onResult}
               />
               <JourneyPinDialog
                 key={`run-${runnableRevision._id}`}
@@ -286,6 +295,9 @@ export function ScenarioEditor({
                 revision={runnableRevision}
                 disabled={dirty || invalidDraft || saving}
                 intent="run"
+                initialSuiteId={benchmarkId}
+                initialCaseId={caseId}
+                onResult={onResult}
               />
             </>
           ) : (
