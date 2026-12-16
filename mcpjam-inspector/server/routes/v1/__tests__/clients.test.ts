@@ -466,6 +466,26 @@ describe("v1 client routes", () => {
       expect(convexMutationMock).not.toHaveBeenCalled();
     });
 
+    it.each(["chatgpt-work", "chatgpt-work-desktop"])(
+      "rejects %s by template and imported config",
+      async (id) => {
+        for (const source of [
+          { template: id },
+          { config: { hostStyle: id, modelId: "gpt-4o-mini" } },
+        ]) {
+          const res = await request("POST", "/api/v1/projects/p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/clients", {
+            body: { name: "New client", ...source },
+          });
+          expect(res.status).toBe(400);
+          expect(await res.json()).toMatchObject({
+            code: "VALIDATION_ERROR",
+            message: expect.stringContaining(`Choose "${id.replace("-work", "")}"`),
+          });
+          expect(convexMutationMock).not.toHaveBeenCalled();
+        }
+      },
+    );
+
     it("rejects a body with neither template nor config (400)", async () => {
       const res = await request("POST", "/api/v1/projects/p1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/clients", {
         body: { name: "Alpha" },

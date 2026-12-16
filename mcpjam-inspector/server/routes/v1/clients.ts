@@ -52,6 +52,7 @@ import {
   getCatalogTemplate,
   type HostCompatCatalog,
 } from "@mcpjam/sdk/host-compat";
+import { retiredTemplateError } from "@mcpjam/sdk/host-config/templates";
 // DERIVED, not re-listed: the wire enum is the SDK's own harness list, so a
 // harness added to HARNESS_IDS is accepted here without a second hand-edit
 // nobody would think to make (this route accepts no unknown-harness value, so
@@ -849,6 +850,11 @@ async function createHandler(c: Context, surface: Surface) {
   const body = parseWithSchema(createClientSchema, await readJsonObjectBody(c));
   const token = await getConvexBearerForRequest(c);
   const convexClient = createConvexClient(token);
+
+  const retired = retiredTemplateError(body.template ?? body.config?.hostStyle);
+  if (retired) {
+    throw new WebRouteError(400, ErrorCode.VALIDATION_ERROR, retired);
+  }
 
   // Trim on BOTH branches: the normalization belongs to the write boundary, not
   // to one of the two ways of reaching it. A template is authored data too, and

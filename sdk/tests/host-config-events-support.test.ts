@@ -222,11 +222,11 @@ describe("hashes and parity", () => {
     expect(await computeHostConfigHashV2(base())).toBe(absent);
   });
 
-  it("matches the conformance profiles for ChatGPT Work and MCPJam", () => {
+  it("matches the conformance profiles for saved Work clients and MCPJam", () => {
     const catalog = bundledHostCompatCatalog();
     for (const id of ["chatgpt-work", "chatgpt-work-desktop"]) {
       expect(
-        resolveHostEventDeliveryModes(getCatalogTemplate(catalog, id))
+        resolveHostEventDeliveryModes(saved({ webhook: true }, id))
       ).toEqual(CHATGPT_PROFILE.deliveryModes.value);
     }
     expect(
