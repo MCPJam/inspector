@@ -2998,6 +2998,7 @@ host-config/templates:DEFAULT_HOST_STYLE_V2	app-internal
 host-config/templates:DEFAULT_HOST_TEMPLATE_ID	app-internal
 host-config/templates:DEFAULT_REQUEST_TIMEOUT_MS	not-applicable undocumented
 host-config/templates:DEFAULT_TEMPLATE_MODEL_ID	app-internal
+host-config/templates:GITHUB_COPILOT_FONT_CSS	app-internal
 host-config/templates:GOOSE_FONT_CSS	app-internal
 host-config/templates:GOOSE_PLATFORM	app-internal
 host-config/templates:HOST_TEMPLATES	app-internal
@@ -3013,6 +3014,7 @@ host-config/templates:getMcpJamStyleVariables	app-internal
 host-config/templates:getMistralStyleVariables	app-internal
 host-config/templates:getSlackStyleVariables	app-internal
 host-config/templates:getVscodeStyleVariables	app-internal
+host-config/templates:retiredTemplateError	app-internal
 host-config/templates:seedFromHostTemplate	app-internal
 host-config/templates:seedHostTemplate	app-internal
 host-config:EVENT_DELIVERY_MODES	not-applicable undocumented

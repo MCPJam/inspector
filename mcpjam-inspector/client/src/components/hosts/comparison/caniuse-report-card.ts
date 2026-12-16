@@ -12,7 +12,7 @@ function reportThumbnails(clients: readonly Client[]) {
   const byLogo = new Map<string, Client>();
   const repeats: Client[] = [];
   for (const client of clients) {
-    const logo = clientLogo(client);
+    const logo = clientLogo(client, "dark");
     if (byLogo.has(logo)) repeats.push(client);
     else byLogo.set(logo, client);
   }

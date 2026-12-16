@@ -22,11 +22,13 @@ type Report = {
   }[];
 };
 
-function revisions(report: Report) {
+function observedCatalogs(report: Report) {
   return new Set(
-    report.turns.flatMap((turn) =>
-      turn.skills.map((skill) =>
-        JSON.stringify([skill.uri, skill.manifestDigest]),
+    report.turns.map(({ skills }) =>
+      JSON.stringify(
+        skills
+          .map(({ uri, manifestDigest }) => JSON.stringify([uri, manifestDigest]))
+          .sort(),
       ),
     ),
   );
@@ -43,10 +45,12 @@ export function compareManifests(base: Report, current: Report) {
     )
   )
     return "Incomplete evidence. Revisions can’t be compared.";
-  const before = revisions(base);
-  const after = revisions(current);
-  return before.size === after.size &&
-    [...before].every((key) => after.has(key))
+  const before = observedCatalogs(base);
+  const after = observedCatalogs(current);
+  if (before.size !== 1 || after.size !== 1) {
+    return "Skill revisions varied within a run. Compare runs with stable skill listings.";
+  }
+  return before.values().next().value === after.values().next().value
     ? "Same skill revisions"
     : "Skill revisions changed";
 }

@@ -1,11 +1,7 @@
 /**
  * HarnessBuiltinToolsSection
  *
- * Selectable list of a harness's NATIVE built-in tools (Bash, Read, Edit, …) in
- * the Playground Tools panel. Selecting a row behaves like selecting a server
- * tool: the panel collapses the list and shows the tool's detail view + the top
- * "Run" button. For built-ins, "Run" asks the agent to call the tool (see
- * `useBuiltinToolRun`) — there is no API to fire a built-in tool call directly.
+ * Static adapter reference for building prompts, not a runtime tool list.
  *
  * Shared by both Tools-panel surfaces: `ToolList` (zero-server) and
  * `MultiServerToolsPaneInner` (active-server).
@@ -18,21 +14,9 @@ import { ToolSourceHeader } from "./ToolSourceHeader";
 
 interface HarnessBuiltinToolsSectionProps {
   tools: HarnessBuiltinToolInfo[];
-  /** Shared with the panel's search box so built-in rows filter together. */
   searchQuery: string;
   selectedKey: string | null;
   onSelect: (key: string) => void;
-  /**
-   * Is this host's harness running on the USER'S machine?
-   *
-   * The label is a statement about containment, and getting it wrong is the
-   * one mistake `targets.ts` forbids by name: `local-native` has no host
-   * containment boundary at all, so calling it a sandbox tells the user their
-   * files are protected by something that does not exist. Defaults to false,
-   * which keeps the cloud wording for every surface that has not been taught
-   * to answer.
-   */
-  localExecution?: boolean;
 }
 
 export function HarnessBuiltinToolsSection({
@@ -40,7 +24,6 @@ export function HarnessBuiltinToolsSection({
   searchQuery,
   selectedKey,
   onSelect,
-  localExecution = false,
 }: HarnessBuiltinToolsSectionProps) {
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -52,20 +35,13 @@ export function HarnessBuiltinToolsSection({
     );
   }, [tools, searchQuery]);
 
-  if (tools.length === 0) return null;
   if (filtered.length === 0) return null;
 
   return (
-    <div>
-      <ToolSourceHeader
-        title="Built-in tools"
-        chip={localExecution ? "runs on this machine" : "runs in sandbox"}
-        chipTitle={
-          localExecution
-            ? "These execute on this computer, as your user account, via the agent's own loop. MCPJam can't call them directly — Run asks the agent to."
-            : "These execute inside the harness sandbox via the agent's own loop. MCPJam can't call them directly — Run asks the agent to."
-        }
-      >
+    <ToolSourceHeader title="Agent tool reference" defaultOpen={false}>
+      <p className="px-3 py-1 text-xs text-muted-foreground">
+        Tool examples. MCPJam can't verify which tools the agent can use.
+      </p>
       <div className="space-y-0.5">
         {filtered.map((tool) => {
           const isSelected = selectedKey === tool.key;
@@ -102,7 +78,6 @@ export function HarnessBuiltinToolsSection({
           );
         })}
       </div>
-      </ToolSourceHeader>
-    </div>
+    </ToolSourceHeader>
   );
 }
