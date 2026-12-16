@@ -64,6 +64,8 @@ export type EvalArgumentMismatch = {
   toolName: string;
   expectedArgs: Record<string, unknown>;
   actualArgs: Record<string, unknown>;
+  /** Explicit mode on this expected call when it has one. */
+  argumentMatching?: NonNullable<EvalMatchOptions["argumentMatching"]>;
 };
 
 export type EvalOutOfOrderToolCall = {
@@ -402,9 +404,7 @@ function comparesNoArguments(
 /**
  * How arguments are compared: one mode for every expected call, or a resolver
  * that picks the mode of expected call `i`. The resolver form exists so a
- * caller that carries a mode per expectation (`tool-expectations`) pairs
- * through this same code instead of a copy of it; `evaluateToolCalls` always
- * passes the single-mode form.
+ * Callers that carry a mode per expectation use the same pairing code.
  */
 export type EvalArgumentMatchingSpec =
   | NonNullable<EvalMatchOptions["argumentMatching"]>
@@ -668,6 +668,9 @@ export function evaluateToolCalls(
   expected: EvalToolCall[],
   actual: EvalToolCall[],
   options?: EvalMatchOptions & { isNegativeTest?: boolean },
+  expectedArgumentModes?: Partial<
+    Record<number, NonNullable<EvalMatchOptions["argumentMatching"]>>
+  >,
 ): EvalToolCallMatchResult {
   const normalizedExpected = Array.isArray(expected) ? expected : [];
   const normalizedActual = Array.isArray(actual) ? actual : [];
@@ -732,7 +735,9 @@ export function evaluateToolCalls(
     normalizedExpected,
     graded,
     toolCallOrder,
-    argumentMatching,
+    expectedArgumentModes
+      ? (index) => expectedArgumentModes[index] ?? argumentMatching
+      : argumentMatching,
   );
   const matchedExpectedIndices = new Set<number>(expectedToActual.keys());
   const matchedActualIndices = new Set<number>(expectedToActual.values());
@@ -741,6 +746,9 @@ export function evaluateToolCalls(
       toolName: normalizedExpected[ei].toolName,
       expectedArgs: normalizedExpected[ei].arguments ?? {},
       actualArgs: graded[expectedToActual.get(ei)!].arguments ?? {},
+      ...(expectedArgumentModes?.[ei] && {
+        argumentMatching: expectedArgumentModes[ei],
+      }),
     }));
 
   // Order analysis is folded into the per-mode primitive: `strict` only

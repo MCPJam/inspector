@@ -89,6 +89,7 @@ type ArgumentMismatchLike = {
   toolName?: unknown;
   expectedArgs?: unknown;
   actualArgs?: unknown;
+  argumentMatching?: unknown;
 };
 
 export type ToolArgumentsOutcome = {
@@ -150,7 +151,8 @@ function mismatchedKeys(
 ): string[] {
   const expected = recordOf(mismatch.expectedArgs);
   const actual = recordOf(mismatch.actualArgs);
-  const exact = matchOptions?.argumentMatching === "exact";
+  const exact =
+    (mismatch.argumentMatching ?? matchOptions?.argumentMatching) === "exact";
   const keys = exact
     ? [...new Set([...Object.keys(expected), ...Object.keys(actual)])]
     : Object.keys(expected);
