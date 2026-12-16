@@ -457,14 +457,20 @@ export function toTranscriptToolInventory(
       : undefined;
     const annotations = isRecord(tool?.annotations)
       ? tool.annotations
-      : isRecord(matchedDecl?.annotations)
-        ? matchedDecl.annotations
+      : matchedDecl !== undefined
+        ? isRecord(matchedDecl.annotations)
+          ? matchedDecl.annotations
+          : undefined
         : (annotationsByTool?.[name] ?? annotationsByTool?.[bareName]);
+    const description =
+      typeof matchedDecl?.description === "string"
+        ? matchedDecl.description
+        : typeof tool?.description === "string"
+          ? tool.description
+          : undefined;
     return {
       name,
-      ...(typeof tool?.description === "string"
-        ? { description: tool.description }
-        : {}),
+      ...(description !== undefined ? { description } : {}),
       ...(inputSchema !== undefined ? { inputSchema } : {}),
       ...(isRecord(annotations)
         ? {
@@ -522,8 +528,11 @@ export function annotateToolCallsWithInventoryKeys(
   const recordModelCall = (modelToolName: string, toolCallId?: string) => {
     const route = accountRouting.get(modelToolName);
     if (!route || route.serverToolName === modelToolName) return;
-    if (toolCallId && !byId.has(toolCallId)) {
-      byId.set(toolCallId, modelToolName);
+    if (toolCallId) {
+      if (!byId.has(toolCallId)) {
+        byId.set(toolCallId, modelToolName);
+      }
+      return;
     }
     const queue = byServerName.get(route.serverToolName) ?? [];
     queue.push(modelToolName);
