@@ -6,6 +6,8 @@ export const JOURNEY_REFERENCE_VERSION = "echo-add-v1";
 const REFERENCE_URL = "https://journey-reference.mcpjam.invalid/mcp";
 const boundVersion = Symbol("Journey reference server version");
 
+export type JourneyReferencePin = { serverId: string; version: string };
+
 export function usesJourneyReferenceAddress(url: string | URL): boolean {
   try {
     const hostname = new URL(url).hostname.replace(/\.$/, "");
@@ -49,6 +51,7 @@ export function bindJourneyReferenceServer(
         {
           description: "Return the supplied message.",
           inputSchema: { message: z.string().max(4096) },
+          annotations: { readOnlyHint: true },
         },
         async ({ message }) => ({
           content: [{ type: "text" as const, text: `echo: ${message}` }],
@@ -59,6 +62,7 @@ export function bindJourneyReferenceServer(
         {
           description: "Add two numbers.",
           inputSchema: { a: z.number(), b: z.number() },
+          annotations: { readOnlyHint: true },
         },
         async ({ a, b }) => ({
           content: [{ type: "text" as const, text: String(a + b) }],

@@ -8,6 +8,7 @@ import { HOSTED_MODE } from "../../config.js";
 import { ErrorCode, WebRouteError } from "../../routes/web/errors.js";
 import { getServiceCredential } from "../service-credential.js";
 import type { MockRunBinding } from "../mock/registry.js";
+import { JOURNEY_REFERENCE_VERSION } from "./journey-reference-server.js";
 import { runnerCapabilities } from "./runner-capabilities.js";
 
 export const scriptedJourneySelectionSchema = z.strictObject({
@@ -51,11 +52,14 @@ type JourneyStartArgs = JourneyEstimateArgs &
     "idempotencyKey" | "matchOptionsOverride"
   >;
 
-const capabilitySchema = z.object({
-  available: z.literal(true),
-  mockId: z.string(),
-  mockVersion: z.number().int().positive(),
+export const journeyReferenceSchema = z.object({
+  serverId: z.string().min(1),
+  version: z.literal(JOURNEY_REFERENCE_VERSION),
 });
+const capabilitySchema = z.union([
+  z.object({ available: z.literal(true), mockId: z.string(), mockVersion: z.number().int().positive() }),
+  z.object({ available: z.literal(true), reference: journeyReferenceSchema }),
+]);
 const estimateJourneyLaunch = makeFunctionReference<
   "query",
   JourneyEstimateArgs,
@@ -71,6 +75,7 @@ export const journeyMockRunSchema = z.object({
 export type HostedJourneyLaunch = {
   subject: string;
   mockVersion: number;
+  reference?: z.infer<typeof journeyReferenceSchema>;
   admissionClient: ConvexHttpClient;
   binding: MockRunBinding;
 };
@@ -88,7 +93,7 @@ function hostedJourneyCredential(subject?: string) {
 }
 
 export function signJourneyLaunch(
-  launch: Pick<HostedJourneyLaunch, "subject" | "mockVersion">,
+  launch: Pick<HostedJourneyLaunch, "subject" | "mockVersion" | "reference">,
   args: {
     suiteId: string;
     environmentId?: string;
@@ -134,9 +139,11 @@ export function signJourneyLaunch(
     args.expectedEnvironmentRevision,
     args.expectedEnvironmentHostConfigId,
     args.expectedEnvironmentServerIds,
+    ...(launch.reference ? [launch.reference.serverId, launch.reference.version] : []),
   ]);
   return {
     mockVersion: launch.mockVersion,
+    ...(launch.reference && { reference: launch.reference }),
     expiresAt,
     signature: createHmac("sha256", credential).update(message).digest("hex"),
   };
@@ -272,16 +279,23 @@ export async function prepareHostedJourneyLaunch(
         return { concurrent };
       });
     if ("concurrent" in readiness) return { retry: readiness.concurrent };
-    const { journeyCapability } = readiness;
-    if (!journeyCapability?.available) throw missingJourneyIsolation();
-    const { mockId: mockServerId, mockVersion } = journeyCapability;
+    const capability = capabilitySchema.safeParse(readiness.journeyCapability);
+    if (!capability.success) throw missingJourneyIsolation();
+    const target = capability.data;
     const journey: HostedJourneyLaunch = {
       subject,
-      mockVersion,
+      ...("reference" in target
+        ? { reference: target.reference, mockVersion: 1 }
+        : { mockVersion: target.mockVersion }),
       admissionClient: convex,
       binding: { run: null, bearer: () => bearer },
     };
-    return { journey, mockPin: { mockServerId, mockVersion } };
+    return {
+      journey,
+      mockPin: "mockId" in target
+        ? { mockServerId: target.mockId, mockVersion: target.mockVersion }
+        : undefined,
+    };
   } catch (error) {
     throw asJourneyRefusal(error) ?? error;
   }

@@ -52,6 +52,7 @@ export interface MockAuthorized {
 
 /** What a dialer holds that the route needs: who it is and how to authorize again. */
 export interface MockDial {
+  journeyReferenceBase?: import("../services/evals/journey-reference-server.js").JourneyReferencePin;
   journeyBinding?: MockRunBinding;
   pinnedVersion?: number;
   advertiseSkillsExtension?: true;
@@ -236,6 +237,7 @@ export function dispatchMockInProcess(
       ...(signIn && { signIn: true as const }),
       bearerToken: dial.journeyBinding?.bearer() ?? dial.bearerToken,
       ...(dial.journeyBinding && { journeyRun: dial.journeyBinding.run }),
+      ...(dial.journeyReferenceBase && { journeyReferenceBase: dial.journeyReferenceBase }),
       caller: dial.caller,
       projectId: dial.projectId,
       ...(sink ? { onCall: (mark) => sink([mark]) } : {}),
