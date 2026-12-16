@@ -78,6 +78,7 @@ export const saveEvalJourneyOperation = {
   description:
     "Save a scripted Evals Journey revision. Confirm the goal and scripted case with the user before saving. Saving consumes no model credits.",
   readOnly: false,
+  risk: "none",
   permalink,
   inputSchema: saveInput,
   async execute({ project: selector, ...body }, context) {
@@ -112,6 +113,7 @@ export const adoptEvalJourneyOperation = {
   description:
     "After the user confirms, pin an exact scripted Journey revision to one Benchmark case using its current case revision number and previous pin. This operation consumes no model credits.",
   readOnly: false,
+  risk: "none",
   permalink,
   inputSchema: adoptInput,
   async execute({ project: selector, suiteId, caseId, ...body }, context) {
