@@ -48,7 +48,8 @@ import {
 import { Button } from "@mcpjam/design-system/button";
 import { ManualSkillReport } from "../evals/manual-skill-report";
 import { ProjectLinkShareButton } from "@/components/sharing/project-link-share";
-import { buildEvaluatePath } from "@/lib/app-navigation";
+import { buildEvaluatePath, useCurrentLocationParts } from "@/lib/app-navigation";
+import { previewResultOrigin } from "./authoring/preview-result-navigation";
 import { cn } from "@/lib/utils";
 import {
   DropdownMenu,
@@ -181,9 +182,12 @@ export function EvaluateRunPage({
   ciTarget?: { projectId: string; suiteId: string };
   children: ReactNode;
 }) {
-  const reviewTab =
-    useFeatureFlagEnabled("session-review-enabled") === true && onViewChange;
-  const blindPreview = preview && reviewTab && view === "review";
+  const reviewEnabled = useFeatureFlagEnabled("session-review-enabled");
+  const reviewTab = reviewEnabled === true && onViewChange;
+  const { search } = useCurrentLocationParts();
+  // A URL hint can hide outcomes before access resolves, never grant Preview.
+  const blindPreview =
+    view === "review" && (preview || !!previewResultOrigin(search, run.suiteId));
   // A climb starts from a completed run, so a finished run offers one here,
   // not only at the end of its review.
   const journeyRevisionId =
@@ -250,6 +254,19 @@ export function EvaluateRunPage({
   const showRanAs =
     useEvalAccountSelectionEnabled() && launchAccounts(targets) !== null;
 
+  if (blindPreview && !reviewTab) {
+    if (reviewEnabled === undefined) return <div role="status">Loading review…</div>;
+    return (
+      <div className="p-5" role="status">
+        Review is unavailable.
+        {onViewChange && (
+          <Button variant="link" onClick={() => onViewChange(undefined)}>
+            Show results
+          </Button>
+        )}
+      </div>
+    );
+  }
   return (
     <HeaderActionsContext.Provider value={setHeaderActions}>
       <HeaderVerdictContext.Provider value={setHeaderVerdict}>
@@ -453,7 +470,7 @@ export function EvaluateRunPage({
           {!blindPreview && run.manualSkills && !comparing && <ManualSkillReport runId={run._id} />}
 
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-card">
-            {comparing ? (
+            {comparing && !blindPreview ? (
               <EvaluateRunCompare
                 thisRun={run}
                 otherRuns={comparisonRuns}

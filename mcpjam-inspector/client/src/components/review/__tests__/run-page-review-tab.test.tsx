@@ -4,8 +4,25 @@ import userEvent from "@testing-library/user-event";
 import { EvaluateRunPage } from "../../evaluate/evaluate-run-page";
 import type { EvalSuiteRun } from "../../evals/types";
 
-const flag = vi.hoisted(() => ({ on: true }));
-vi.mock("posthog-js/react", () => ({ useFeatureFlagEnabled: () => flag.on }));
+import { MemoryRouter } from "react-router";
+import { useVerifiedPreviewResultOrigin } from "../../evaluate/authoring/use-preview-result-origin";
+
+const flag = vi.hoisted(() => ({
+  on: true as boolean | undefined,
+  access: true as boolean | undefined,
+  climbs: true as boolean | undefined,
+}));
+vi.mock("posthog-js/react", () => ({
+  useFeatureFlagEnabled: (key: string) => key === "climbs-enabled" ? flag.climbs : flag.on,
+}));
+vi.mock("@/hooks/useEvalsPreview", () => ({
+  useEvalsPreview: () => flag.access,
+  useEvalsPreviewStatus: () => ({ enabled: flag.access }),
+}));
+vi.mock("../../evaluate/journey-run-facts", () => ({ JourneyRunFacts: () => null }));
+vi.mock("../../evals/manual-skill-report", () => ({
+  ManualSkillReport: () => <div>Skill outcomes</div>,
+}));
 vi.mock("@/hooks/useProjectEnvironmentsEnabled", () => ({
   useProjectEnvironmentsEnabled: () => false,
 }));
@@ -63,9 +80,68 @@ const page = (view?: "review", onViewChange = vi.fn(), preview = false, selected
 beforeEach(() => {
   envelope.mockReset();
   flag.on = true;
+  flag.climbs = true;
+  flag.access = true;
 });
 
 describe("Review tab on the run page", () => {
+  it("keeps cached Journey outcomes blind while access resolves and after revocation", () => {
+    vi.stubEnv("VITE_MCPJAM_PRIVATE_EVAL_AUTHORING", "true");
+    const projectId = "a".repeat(32);
+    const cached = {
+      ...run,
+      projectId,
+      manualSkills: { serverId: "server", excludedUris: [] },
+      configSnapshot: {
+        ...run.configSnapshot,
+        tests: [{ title: "Visit", query: "Book", runs: 1, expectedToolCalls: [], evalScenarioRevisionId: "rev" }],
+      },
+    };
+    const changeView = vi.fn();
+    function CachedReview() {
+      const origin = useVerifiedPreviewResultOrigin({
+        projectId,
+        suite: { _id: run.suiteId, projectId },
+        experimentsAvailable: true,
+      });
+      return <>{origin?.label}{page("review", changeView, !!origin, cached)}</>;
+    }
+    const review = () => (
+      <MemoryRouter initialEntries={[`/p/${projectId}/evaluate?view=review&previewTab=experiments&climb=c1`]}>
+        <CachedReview />
+      </MemoryRouter>
+    );
+    try {
+      flag.access = undefined;
+      flag.on = undefined;
+      const { rerender } = render(review());
+      expect(screen.queryByText("results body")).toBeNull();
+      expect(screen.queryByTestId("evaluate-run-header")).toBeNull();
+      flag.on = true;
+      for (const [access, climbs] of [[undefined, true], [true, undefined], [true, true], [true, false], [true, true], [false, true]]) {
+        flag.access = access;
+        flag.climbs = climbs;
+        rerender(review());
+        expect(!!screen.queryByText("Back to Experiments")).toBe(!!(access && climbs));
+        expect(screen.getByText("review of run-1")).toBeVisible();
+        expect(screen.queryByTestId("evaluate-run-header")).toBeNull();
+        expect(screen.queryByText("Skill outcomes")).toBeNull();
+        expect(envelope).not.toHaveBeenCalled();
+      }
+      flag.access = true;
+      flag.on = false;
+      rerender(review());
+      expect(screen.queryByText("results body")).toBeNull();
+      expect(screen.queryByTestId("evaluate-run-header")).toBeNull();
+      expect(screen.queryByText("Skill outcomes")).toBeNull();
+      expect(envelope).not.toHaveBeenCalled();
+      screen.getByRole("button", { name: "Show results" }).click();
+      expect(changeView).toHaveBeenCalledWith(undefined);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("uses ordinary eligibility in Preview but never falls back for a Journey without a reference", () => {
     const { rerender } = render(page(undefined, undefined, true));
     expect(screen.getByText("Ordinary server picker")).toBeVisible();
@@ -136,6 +212,7 @@ describe("Review tab on the run page", () => {
 
   it("renders the review when the route says so", () => {
     render(page("review"));
+    expect(screen.getByTestId("evaluate-run-header")).toBeVisible();
     expect(screen.getByText("review of run-1")).toBeTruthy();
     expect(screen.queryByText("results body")).toBeNull();
   });
