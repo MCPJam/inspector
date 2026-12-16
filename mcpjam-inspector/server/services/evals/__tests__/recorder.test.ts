@@ -100,6 +100,13 @@ describe("startSuiteRunWithRecorder", () => {
       .mockResolvedValueOnce({ ...response, deduped: true })
       .mockResolvedValueOnce({ ...response, deduped: false });
     const action = vi.spyOn(client, "action").mockResolvedValue(undefined);
+    const query = vi.spyOn(client, "query").mockResolvedValue({
+      configSnapshot: {
+        environment: {
+          serverBindings: [{ projectServerId: "real", serverName: "Original name" }],
+        },
+      },
+    });
     const register = vi.fn()
       .mockResolvedValueOnce({ number: 0, ownsExecution: true })
       .mockResolvedValueOnce({ number: 0, ownsExecution: false });
@@ -109,6 +116,13 @@ describe("startSuiteRunWithRecorder", () => {
     await expect(start()).rejects.toThrow("Writer reply lost");
     const results = await Promise.all([start(), start()]);
     expect(results.map(r => r.deduped)).toEqual([false, true]);
+    expect(results.map(r => r.recorder.climbServerInstructionLabel)).toEqual([
+      { serverId: "mock", label: "Original name" },
+      undefined,
+    ]);
+    expect(query).toHaveBeenCalledOnce();
+    expect(getFunctionName(query.mock.calls[0][0])).toBe("testSuites:getTestSuiteRun");
+    expect(query.mock.calls[0][1]).toEqual({ runId: "source" });
     expect(action).toHaveBeenCalledExactlyOnceWith("testSuites:startSuiteRunIterations", { runId: "r" });
     expect(register.mock.invocationCallOrder[0]).toBeLessThan(action.mock.invocationCallOrder[0]);
     expect(mutation.mock.calls.map(([fn]) => getFunctionName(fn)))

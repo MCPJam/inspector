@@ -1,4 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
+import {
+  readClimbServerInstructionLabel,
+  type ClimbServerInstructionLabel,
+} from "./climb-server-instruction-label.js";
 import { liveSkillTarget, previewTrace, type ManualSkills, type PreviewSkillTarget } from "./experiment-skill-evidence.js";
 import type { EvalAccountPlan, EvalAccountSelection } from "./suite-account-choices.js";
 import {
@@ -139,6 +143,7 @@ export type SuiteRunRecorder = {
   suiteId: string;
   /** EFTW-90: the run's frozen code evaluators and scripts, from the start response. */
   experiment?: ExperimentLaunch & { serverId: string; number: number; parentMockVersion?: number };
+  climbServerInstructionLabel?: ClimbServerInstructionLabel;
   previewSkillTarget?: PreviewSkillTarget;
   codeGrading?: FrozenCodeGrading;
   beginExecutionAttempt?(args: {
@@ -1136,6 +1141,12 @@ export const startSuiteRunWithRecorder = async ({
     deduped = !ownsExecution;
     recorder.experiment = { ...experiment.request, serverId: origin.serverId, number,
       parentMockVersion: origin.parentMockVersion };
+    if (ownsExecution) {
+      recorder.climbServerInstructionLabel = await readClimbServerInstructionLabel(
+        convexClient,
+        recorder.experiment,
+      );
+    }
   }
   recorder.codeGrading = readFrozenCodeGrading(response?.configSnapshot);
 

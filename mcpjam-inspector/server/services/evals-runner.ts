@@ -249,6 +249,7 @@ import {
 import { buildLocalExecutionRecord } from "../utils/local-execution-record.js";
 import { postLocalUsage } from "../utils/org-model-stream-handler.js";
 import type { LocalModelCallSettled } from "./evals/drive-local-eval-turn.js";
+import type { ClimbServerInstructionLabel } from "./evals/climb-server-instruction-label.js";
 import {
   extractToolErrors,
   hasSkillTools,
@@ -1289,13 +1290,19 @@ function getServerLabelForEvalError(
   return binding?.serverName || serverId;
 }
 
-/** Each selected server's name from the run's bindings, for prompt headings. */
+/** Each selected server's name for the model's server instructions. */
 function serverNamesForEval(
   serverIds: readonly string[],
   environment: RunEvalSuiteOptions["config"]["environment"] | undefined,
+  climbLabel?: ClimbServerInstructionLabel,
 ): Record<string, string> {
   return Object.fromEntries(
-    serverIds.map((id) => [id, getServerLabelForEvalError(id, environment)]),
+    serverIds.map((id) => [
+      id,
+      climbLabel?.serverId === id
+        ? climbLabel.label
+        : getServerLabelForEvalError(id, environment),
+    ]),
   );
 }
 
@@ -5706,7 +5713,11 @@ const runLocalIteration = async ({
         ...(recorder?.previewSkillTarget ? { previewSkillTarget: recorder.previewSkillTarget, abortSignal } : {}),
         mcpClientManager,
         selectedServers,
-        serverNames: serverNamesForEval(selectedServers, environment),
+        serverNames: serverNamesForEval(
+          selectedServers,
+          environment,
+          recorder?.climbServerInstructionLabel,
+        ),
         modelDefinition,
         systemPrompt: system,
         temperature,
@@ -7621,7 +7632,11 @@ const runHostedIterationWithBrowser = async (
       ...(recorder?.previewSkillTarget ? { previewSkillTarget: recorder.previewSkillTarget, abortSignal } : {}),
       mcpClientManager,
       selectedServers,
-      serverNames: serverNamesForEval(selectedServers, environment),
+      serverNames: serverNamesForEval(
+        selectedServers,
+        environment,
+        recorder?.climbServerInstructionLabel,
+      ),
       modelDefinition,
       systemPrompt,
       temperature,
