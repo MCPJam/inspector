@@ -52,7 +52,11 @@ describe("buildMarketHostProfiles", () => {
   it("attaches a capability matrix only to rendering hosts", () => {
     expect(profileFor("claude")?.capabilities).toBeDefined();
     expect(profileFor("cursor")?.capabilities?.message).toBe(false);
-    expect(profileFor("goose")?.capabilities?.serverTools).toBe(false);
+    expect(profileFor("goose")?.capabilities).toMatchObject({
+      serverTools: true,
+      hostContextChanged: true,
+      message: false,
+    });
     // Codex gained a matrix with the 2026-08-19 probe: it renders MCP Apps
     // via the same runtime as ChatGPT, so it is no longer headless.
     expect(profileFor("codex")?.capabilities).toBeDefined();

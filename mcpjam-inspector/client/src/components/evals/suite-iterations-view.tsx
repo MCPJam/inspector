@@ -88,6 +88,7 @@ import { shouldShowRunAccuracyHero } from "./run-insight-rail";
 import { RunTestCaseDetailView } from "./run-test-case-detail-view";
 import type { RunCaseGroup } from "./run-case-groups";
 import { RunDiffView } from "./run-diff-view";
+import { ManualSkillReport } from "./manual-skill-report";
 import { TestTemplateEditor } from "./test-template-editor";
 import { useEvalRunIterationChains } from "@/hooks/use-eval-run-iteration-chains";
 import { PassCriteriaSelector } from "./pass-criteria-selector";
@@ -678,8 +679,13 @@ export function SuiteIterationsView({
   } = useRunGroupSummaries(suite._id, listedRuns);
   const runs = useMemo(() => {
     if (route.type !== "run-detail") return listedRuns;
-    if (!selectedRunDetails) return groupRuns;
-    return [selectedRunDetails, ...groupRuns.filter((run) => run._id !== selectedRunDetails._id)];
+    // An authorized round has its own detail, not ordinary suite peers.
+    if (selectedRunDetails?.experimentOrigin !== undefined) return [];
+    const peers = groupRuns.filter(
+      (run) =>
+        run.experimentOrigin === undefined && run._id !== selectedRunDetails?._id,
+    );
+    return selectedRunDetails ? [selectedRunDetails, ...peers] : peers;
   }, [route.type, listedRuns, groupRuns, selectedRunDetails]);
   const appState = useSharedAppState();
   // Derive view state from route
@@ -1425,7 +1431,11 @@ export function SuiteIterationsView({
   });
 
   const selectedCompareBaseRunId =
-    route.type === "run-detail" ? (route.compareToRunId ?? null) : null;
+    route.type === "run-detail" && selectedRunDetails?.experimentOrigin === undefined
+      ? (route.compareToRunId ?? null)
+      : null;
+  // A pair URL can name a base outside the loaded history pages.
+  const compareBase = useSelectedRun(suite._id, selectedCompareBaseRunId);
 
   // Resolve namedHostId → display name for any run-detail / list views
   // that want to surface which host a run was triggered against. The project
@@ -2540,6 +2550,7 @@ export function SuiteIterationsView({
               </div>
             ) : showEvaluateRunPage &&
               selectedRunDetails &&
+              selectedRunDetails.experimentOrigin === undefined &&
               route.type === "run-detail" &&
               route.comparison ? (
               <RunComparisonPage
@@ -2946,9 +2957,13 @@ export function SuiteIterationsView({
                   )}
                 </motion.div>
               )
-            ) : viewMode === "run-detail" && selectedRunState.isLoading ? (
+            ) : viewMode === "run-detail" &&
+              (selectedRunState.isLoading || compareBase.isLoading) ? (
               <RowsLoading key={contentKey} label="Loading run..." />
-            ) : viewMode === "run-detail" && selectedRunState.isUnavailable ? (
+            ) : viewMode === "run-detail" &&
+              (selectedRunState.isUnavailable ||
+                compareBase.isUnavailable ||
+                compareBase.run?.experimentOrigin !== undefined) ? (
               <div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">
                 Run unavailable.
               </div>
@@ -2968,6 +2983,9 @@ export function SuiteIterationsView({
                 }
                 className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
               >
+                {selectedCompareBaseRunId && selectedRunDetails.manualSkills && (
+                  <ManualSkillReport baseRunId={selectedCompareBaseRunId} runId={selectedRunDetails._id} />
+                )}
                 {selectedCompareBaseRunId ? (
                   <RunDiffView
                     baseRunId={selectedCompareBaseRunId}

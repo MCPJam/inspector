@@ -73,6 +73,8 @@ export const COVERED: Readonly<Record<string, string>> = {
  * module → a one-line reason.
  */
 export const NOT_EXPOSED: Readonly<Record<string, string>> = {
+  "serverSkills:manualSkillReport":
+    "Signed-in manual Preview results only. Agent launches do not opt into live skill discovery.",
   "featureAvailability:getProjectEvalsPreview":
     "Follows the active project in Inspector. Agents discover organization flags through /v1/me/features, and preview handlers check access to the target project.",
   "serverSkills:listEvalServerSkillVersions":
@@ -118,6 +120,10 @@ export const NOT_EXPOSED: Readonly<Record<string, string>> = {
     "Past iterations to try a custom judge draft on, behind the evaluator-library flag; a v1 route follows with custom judge authoring",
   "customJudgePreview:previewCustomJudge":
     "Tries an unsaved custom judge draft on a past iteration, behind the evaluator-library flag; a v1 route follows with custom judge authoring",
+  "goalCompletion:judgeEvidenceSummary":
+    "The grade disclosure is app-only until verified evidence is available through the public API",
+  "goalCompletionAction:judgeEvidenceText":
+    "On-demand trace replay for the grade viewer, pending a public verified evidence read",
   "swarmJudge:requestSwarmSessionAutomaticJudge":
     "Automatic grading is a persisted run-policy side effect, not an operation agents initiate from a session view",
   "swarmJudge:requestSwarmSessionJudge":

@@ -2623,6 +2623,7 @@ contract:recordedAppTraceSchema	not-applicable undocumented
 contract:recordedToolCallSchema	app-internal
 contract:referenceWindowShare	app-internal
 contract:renderGoalJudgeTemplate	not-applicable undocumented
+contract:resolveCaseAcceptancePolicy	app-internal
 contract:resolveEvalGradingIterations	not-applicable undocumented
 contract:resolveEvalGradingValidityPolicy	not-applicable undocumented
 contract:resolveEvaluatorDefinition	not-applicable undocumented
@@ -3012,6 +3013,7 @@ host-config/templates:getMcpJamStyleVariables	app-internal
 host-config/templates:getMistralStyleVariables	app-internal
 host-config/templates:getSlackStyleVariables	app-internal
 host-config/templates:getVscodeStyleVariables	app-internal
+host-config/templates:retiredTemplateError	app-internal
 host-config/templates:seedFromHostTemplate	app-internal
 host-config/templates:seedHostTemplate	app-internal
 host-config:EVENT_DELIVERY_MODES	not-applicable undocumented

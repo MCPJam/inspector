@@ -596,6 +596,7 @@ function recordSkippedSteps(
  * verdict stays correct: a halted run can't have passed the steps it never ran.
  */
 export async function executeSteps(args: ExecuteStepsArgs): Promise<StepExecutorResult> {
+  if (args.setupFailure) return notRun(args, args.setupFailure);
   const secrets = await resolveCaseSecrets({
     steps: args.steps,
     ...(args.inputAnswers && { inputAnswers: args.inputAnswers }),
@@ -620,6 +621,7 @@ function notRun(args: ExecuteStepsArgs, reason: string, from = 0): StepExecutorR
 }
 
 export type ExecuteStepsArgs = {
+  setupFailure?: string;
   steps: TestStep[];
   state: StepExecutionState;
   browser: Pick<

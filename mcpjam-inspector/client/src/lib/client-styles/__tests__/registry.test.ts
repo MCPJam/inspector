@@ -22,11 +22,20 @@ import {
   getHostStyleOrDefault,
   isKnownHostStyleId,
   listHostStyles,
+  listSelectableHostStyles,
   registerHostStyle,
   type HostStyleDefinition,
 } from "..";
 
 describe("host-styles registry", () => {
+  it.each(["chatgpt-work", "chatgpt-work-desktop"])(
+    "only shows %s when it is the saved style",
+    (id) => {
+      expect(listSelectableHostStyles().map((style) => style.id)).not.toContain(id);
+      expect(listSelectableHostStyles(id).map((style) => style.id)).toContain(id);
+    },
+  );
+
   it("registers built-in host styles by id", () => {
     expect(findHostStyle("mcpjam")).toBe(MCPJAM_HOST_STYLE);
     expect(findHostStyle("claude")).toBe(CLAUDE_HOST_STYLE);
@@ -214,9 +223,10 @@ describe("host-styles registry", () => {
     expect(getHostCapabilitiesForStyle("perplexity")).toEqual({});
   });
 
-  it("keeps Goose to its probed openLinks-only advertised surface", () => {
+  it("enables verified Goose tool calls without enabling messaging", () => {
     expect(getHostCapabilitiesForStyle("goose")).toEqual({
       openLinks: {},
+      serverTools: {},
     });
   });
 

@@ -136,6 +136,11 @@ export function IterationReport({
                       "Judge unavailable"
                     ) : (
                       <CaseJudgeAnswer
+                        iterationId={iteration._id}
+                        goalRole={
+                          iteration.testCaseSnapshot?.acceptancePolicy
+                            ?.goalCompletion.role
+                        }
                         run={fullRun}
                         goalJudge={goalJudge}
                         hidden={context.reviewActive && context.judgeHidden}

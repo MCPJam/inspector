@@ -133,6 +133,29 @@ describe("GoalCompletionCard", () => {
     ).toBeVisible();
   });
 
+  it("shows the judge limit and model picker for a capped saved run", () => {
+    const run = makeRun({
+      goalCompletionStatus: "failed",
+      goalCompletionErrorCode: "judge_job_cap_reached",
+    });
+    selectedRun.mockReturnValue({ run });
+    render(
+      <SavedRunJudgeRecovery
+        run={run}
+        iterations={baseProps.iterations}
+        availableModels={[]}
+        onAddProvider={null}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "This run reached its judge spending limit. Try again with a smaller judge model.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Judge model" })).toBeVisible();
+    expect(screen.queryByText(/billing|credits/i)).toBeNull();
+  });
+
   it("offers a Run judge control before any run", () => {
     render(<GoalCompletionCard {...baseProps} onRun={vi.fn()} />);
     expect(screen.getByText("LLM as Judge")).toBeInTheDocument();
@@ -485,6 +508,65 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
     provider: "openai",
     hosted: false,
   };
+
+  const mini: ModelDefinition = {
+    id: "openai/gpt-5.4-mini",
+    name: "GPT-5.4 Mini",
+    provider: "openai",
+    hosted: true,
+  };
+  it.each([
+    { model: hosted, explicit: true, error: "judge_job_cap_reached" },
+    { model: hosted, explicit: false, error: "judge_job_cap_reached" },
+    { model: mini, explicit: true, error: "judge_job_cap_reached" },
+    { model: mini, explicit: false, error: "judge_job_cap_reached" },
+    { model: hosted, explicit: false, error: "judge_context_limit" },
+  ])(
+    "clears the override after $error on return to $model.name (explicit: $explicit)",
+    async ({ model, explicit, error }) => {
+      const onRun = vi.fn();
+      const user = userEvent.setup();
+      const run = makeRun({
+        goalCompletionStatus: "failed",
+        goalCompletionErrorCode: error,
+        judgeConfigOverride: {
+          goalCompletion: { judgeModel: "openai/gpt-5.5" },
+        },
+        configSnapshot: {
+          tests: [],
+          environment: { servers: [] },
+          judgeConfig: {
+            goalCompletion: {
+              enabled: true,
+              judgeModel: model.id,
+              judgeSelection: explicit
+                ? {
+                    source: "hosted",
+                    modelId: model.id,
+                    fallback: { provider: "none", model: "none" },
+                  }
+                : undefined,
+            },
+          },
+        },
+      });
+      render(
+        <GoalCompletionCard
+          {...baseProps}
+          run={run}
+          failedGeneration
+          availableModels={[model]}
+          onRun={onRun}
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "Judge model" }));
+      await user.click(
+        screen.getByRole("option", { name: new RegExp(model.name) }),
+      );
+      await user.click(screen.getByRole("button", { name: "Regrade all" }));
+      expect(onRun).toHaveBeenCalledWith({ runOverride: undefined }, true);
+    },
+  );
 
   it("runs with an override for the picked judge-eligible hosted model", async () => {
     const onRun = vi.fn();
@@ -896,31 +978,41 @@ describe("GoalCompletionCard judge model picker (purpose: judge)", () => {
     expect(screen.queryByText(/Grading needs an organization judge model/)).toBeNull();
   });
 
-  it("requires a new run rather than offering to regrade a finalized required judge", () => {
-    const onEditJudge = vi.fn();
-    render(
-      <GoalCompletionCard
-        {...baseProps}
-        requireOrgKeys
-        failedGeneration
-        onEditJudge={onEditJudge}
-        run={makeRun({
-          goalCompletionStatus: "failed",
-          goalCompletionErrorCode: "org_keys_required",
-          configSnapshot: {
-            tests: [],
-            environment: { servers: [] },
-            judgeConfig: { goalCompletion: { role: "required" } },
-          },
-        })}
-      />,
-    );
-    expect(screen.getByText(/then start a new run/)).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Judge model" })).toBeNull();
-    screen.getByRole("button", { name: "Open suite settings" }).click();
-    expect(onEditJudge).toHaveBeenCalledOnce();
-  });
+  it.each([
+    ["org_keys_required", true],
+    ["judge_job_cap_reached", true],
+    ["judge_job_cap_reached", false],
+  ] as const)(
+    "requires a new run for a finalized required judge: %s, org keys: %s",
+    (errorCode, requireOrgKeys) => {
+      const onEditJudge = vi.fn();
+      render(
+        <GoalCompletionCard
+          {...baseProps}
+          requireOrgKeys={requireOrgKeys}
+          failedGeneration
+          onEditJudge={onEditJudge}
+          run={makeRun({
+            goalCompletionStatus: "failed",
+            goalCompletionErrorCode: errorCode,
+            configSnapshot: {
+              tests: [],
+              environment: { servers: [] },
+              judgeConfig: { goalCompletion: { role: "required" } },
+            },
+          })}
+        />,
+      );
+      expect(screen.getByText(/then start a new run/)).toBeVisible();
+      if (errorCode === "judge_job_cap_reached") {
+        expect(screen.getByText(/smaller judge model in suite settings/)).toBeVisible();
+      }
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Judge model" })).toBeNull();
+      screen.getByRole("button", { name: "Open suite settings" }).click();
+      expect(onEditJudge).toHaveBeenCalledOnce();
+    },
+  );
 
   it("shows the suite judge's effort; running it unchanged sends no override", async () => {
     const judge: ModelDefinition = {
