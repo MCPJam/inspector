@@ -1,6 +1,7 @@
 import type { ConvexReactClient } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import { authoringApi, type Revision } from "./authoring-api";
+import type { CasePredicates, Predicate } from "@/shared/eval-matching";
 
 export type BenchmarkCase = {
   _id: string;
@@ -9,6 +10,9 @@ export type BenchmarkCase = {
   caseKey?: string;
   lastSdkWriteAt?: number;
   evalScenarioRevisionId?: string;
+  predicates?: CasePredicates;
+  successPredicates?: Predicate[];
+  suppressedSuiteStandardCheckIds?: string[];
   judgeConfigOverride?: { goalCompletion?: { enabled?: boolean } };
 };
 

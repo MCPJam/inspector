@@ -50,12 +50,7 @@ vi.mock("../../../evals/iteration-details", () => ({
   ),
 }));
 vi.mock("../../case-scorecard/iteration-report-subscriber", () => ({
-  IterationReportScorecard: (props: { presentation?: string }) => (
-    <div
-      data-testid="iteration-report-scorecard"
-      data-presentation={props.presentation}
-    />
-  ),
+  IterationReportScorecard: () => <div data-testid="iteration-report-scorecard" />,
 }));
 vi.mock("../source-session-action", () => ({
   SourceSessionAction: ({ iterationId }: { iterationId: string }) => (
@@ -153,7 +148,7 @@ describe("IterationReport", () => {
     );
   });
 
-  it("opts into the inspector and larger tabs only on the full iteration page", () => {
+  it("renders the shared scorecard with trace tabs sized for each surface", () => {
     const row = iteration({});
     const { rerender } = render(
       <IterationReport
@@ -166,10 +161,7 @@ describe("IterationReport", () => {
       "data-tab-appearance",
       "result",
     );
-    expect(screen.getByTestId("iteration-report-scorecard")).toHaveAttribute(
-      "data-presentation",
-      "inspector",
-    );
+    expect(screen.getByTestId("iteration-report-scorecard")).toBeVisible();
     expect(screen.getByTestId("source-session-action")).toHaveTextContent(
       row._id,
     );
@@ -179,10 +171,7 @@ describe("IterationReport", () => {
       "data-tab-appearance",
       "segment",
     );
-    expect(screen.getByTestId("iteration-report-scorecard")).toHaveAttribute(
-      "data-presentation",
-      "legacy",
-    );
+    expect(screen.getByTestId("iteration-report-scorecard")).toBeVisible();
     expect(screen.queryByTestId("source-session-action")).toBeNull();
   });
 

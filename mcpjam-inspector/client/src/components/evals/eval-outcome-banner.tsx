@@ -35,7 +35,7 @@ export function EvalOutcomeBanner({
       {glyph && (
         <glyph.Icon className={cn("mt-0.5 size-4 shrink-0", glyph.cls)} aria-hidden />
       )}
-      <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:justify-between">
+      <div className="flex min-w-0 flex-1 flex-col gap-2 @min-[32rem]:flex-row @min-[32rem]:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">{heading}</div>
           {description && (

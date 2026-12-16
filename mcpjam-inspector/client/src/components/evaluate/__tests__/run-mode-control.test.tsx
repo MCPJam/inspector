@@ -80,11 +80,11 @@ describe("frozen availability", () => {
       note: null,
     });
     expect(frozenAvailability([{ steps: unrecorded }]).blocked).toBe(
-      "This case has no recorded tool calls to replay.",
+      "Add a tool call step or record a run with tool calls to use Frozen.",
     );
     expect(
       frozenAvailability([{ steps: withAgent }, { steps: unrecorded }]).blocked,
-    ).toBe("These cases have agent steps or no recorded tool calls to replay.");
+    ).toBe("These cases have Agent steps or lack tool calls to replay.");
     expect(
       frozenAvailability([{ steps: recorded }, { steps: withAgent }]),
     ).toEqual({
