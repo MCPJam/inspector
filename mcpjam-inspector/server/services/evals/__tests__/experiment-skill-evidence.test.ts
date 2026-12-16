@@ -48,6 +48,14 @@ function fixture() {
   const client = new ConvexHttpClient("https://fixture.test");
   const mutation = vi.spyOn(client, "mutation").mockResolvedValue(writer);
   const action = vi.spyOn(client, "action").mockResolvedValue(undefined);
+  // Keep the baseline lookup off the fetch stub that counts evidence posts.
+  vi.spyOn(client, "query").mockResolvedValue({
+    configSnapshot: {
+      environment: {
+        serverBindings: [{ serverName: "Source", projectServerId: "source" }],
+      },
+    },
+  });
   const register = vi.fn(async () => ({ number: 1, ownsExecution: true }));
   const start = () =>
     startSuiteRunWithRecorder({
@@ -55,13 +63,113 @@ function fixture() {
       suiteId: "s",
       experiment: { request, register, serverId: "source" },
     });
-  return { start, action, mutation, register };
+  return { start, action, mutation, register, client };
 }
 
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+});
+
+describe("manual suite discovery", () => {
+  const manualSkills = { serverId: "real", excludedUris: ["skill://private/file"] };
+  const saved = {
+    ...writer,
+    experimentOrigin: undefined,
+    manualSkills,
+    configSnapshot: {
+      ...configSnapshot,
+      environment: {
+        servers: ["Selected"],
+        serverBindings: [{ ...binding, projectServerId: "real" }],
+      },
+    },
+  };
+  it.each([
+    ["error", false, "failed"],
+    ["error", true, "timed out"],
+    ["partial", false, "incomplete"],
+    ["complete", false, undefined],
+  ] as const)("manual %s listing (timeout %s)", async (discovery, timedOut, reason) => {
+    const { mutation, client } = fixture();
+    mutation.mockResolvedValueOnce(saved);
+    const { recorder } = await startSuiteRunWithRecorder({
+      convexClient: client, suiteId: "s", idempotencyKey: "key", manualSkills,
+    });
+    const capture = previewSkillCapture(
+      { ...recorder, executionAttemptIdFor: () => "attempt" },
+      "iteration",
+      () => ({ serverName:"Selected", turnIndex:0, discovery, skills:[], reads:[],
+        ...(timedOut ? { timedOut: true } : {}) }),
+    );
+    if (!reason) {
+      expect(capture?.setupFailure).toBeUndefined();
+      return;
+    }
+    expect(capture?.setupFailure).toContain("Ungraded: listing skills on Selected");
+    expect(capture?.setupFailure).toContain(reason);
+    vi.stubEnv("CONVEX_HTTP_URL", "https://fixture.test");
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "fixture-service-token");
+    const post = vi.fn(async (_url: URL, _init: RequestInit) => Response.json({status:"duplicate"}));
+    vi.stubGlobal("fetch",post);
+    await capture?.persist();
+    expect(JSON.parse(String(post.mock.calls[0]![1].body)).evidence).toEqual({
+      discovery, serverName:"Selected", turnIndex:0, skills:[], reads:[],
+    });
+  });
+
+  it("starts manual discovery as the signed-in member after background renewal", async () => {
+    const session = fixture();
+    const background = fixture();
+    session.mutation.mockResolvedValueOnce(saved);
+    background.mutation.mockRejectedValue(new Error("EVAL_SERVER_SKILL_DENIED"));
+
+    const { recorder } = await startSuiteRunWithRecorder({
+      convexClient: background.client,
+      manualStartClient: session.client,
+      suiteId: "s",
+      idempotencyKey: "key",
+      manualSkills,
+    });
+
+    expect(session.mutation).toHaveBeenCalledWith(
+      "testSuites:startTestSuiteRun",
+      expect.objectContaining({ manualSkills, idempotencyKey: "key" }),
+    );
+    expect(session.action).not.toHaveBeenCalled();
+    expect(background.action).toHaveBeenCalledOnce();
+    expect(recorder.previewSkillTarget?.manual).toBe(true);
+  });
+
+  it("uses only the confirmed run binding and exclusions", async () => {
+    const { action, mutation, client } = fixture();
+    mutation.mockResolvedValueOnce(saved);
+    const { recorder } = await startSuiteRunWithRecorder({
+      convexClient: client, suiteId: "s", idempotencyKey: "key", manualSkills,
+    });
+    expect(mutation).toHaveBeenCalledWith("testSuites:startTestSuiteRun",
+      expect.objectContaining({ manualSkills }));
+    expect(recorder.previewSkillTarget).toEqual({
+      ...manualSkills, manual: true, enabled: true, serverName: "Selected", turnIndex: 0,
+    });
+    expect(recorder.experiment).toBeUndefined();
+    expect(action).toHaveBeenCalledOnce();
+  });
+  it.each([
+    { manualSkills: undefined },
+    { manualSkills: { ...manualSkills, excludedUris: [] } },
+    { configSnapshot },
+    { mode: "frozen" },
+    { pinnedSkills: [{ serverSkillVersionId: "pin" }] },
+  ])("refuses a different snapshot before reservation %j", async (patch) => {
+    const { action, mutation, client } = fixture();
+    mutation.mockResolvedValueOnce({ ...saved, ...patch });
+    await expect(startSuiteRunWithRecorder({
+      convexClient: client, suiteId: "s", idempotencyKey: "key", manualSkills,
+    })).rejects.toThrow();
+    expect(action).not.toHaveBeenCalled();
+  });
 });
 
 describe("live skill registration", () => {

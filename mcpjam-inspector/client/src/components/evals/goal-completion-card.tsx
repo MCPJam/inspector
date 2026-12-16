@@ -1,3 +1,7 @@
+import {
+  JUDGE_JOB_CAP_MESSAGE,
+  requiredJudgeRecoveryMessage,
+} from "@/components/shared/session-quality/goal-judge-display";
 import { useId, useMemo, useState } from "react";
 import { Loader2, RotateCw } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
@@ -80,6 +84,13 @@ export interface GoalCompletionCardProps {
   onAddProvider: (() => void) | null;
 }
 
+function judgeJobCapReached(run: EvalSuiteRun) {
+  return (
+    run.goalCompletionStatus === "failed" &&
+    run.goalCompletionErrorCode === "judge_job_cap_reached"
+  );
+}
+
 export function SavedRunJudgeRecovery(
   props: Pick<
     GoalCompletionCardProps,
@@ -98,13 +109,10 @@ export function SavedRunJudgeRecovery(
   const [recovering, setRecovering] = useState(false);
   const live = useSelectedRun(props.run.suiteId, props.run._id);
   const run = live.run ?? props.run;
-  const needsOrgModel = goalJudgeNeedsOrgModel(run);
-  const request = useGoalCompletion(recovering || needsOrgModel ? run : null);
-  if (
-    request.unavailable ||
-    live.isUnavailable ||
-    (!recovering && !needsOrgModel)
-  ) {
+  const showRecovery =
+    recovering || goalJudgeNeedsOrgModel(run) || judgeJobCapReached(run);
+  const request = useGoalCompletion(showRecovery ? run : null);
+  if (request.unavailable || live.isUnavailable || !showRecovery) {
     return null;
   }
   return (
@@ -279,9 +287,10 @@ export function GoalCompletionCard({
       judgeOptions.currentIneligible ||
       judgeOptions.current.disabled === true);
   const needsOrgModel = goalJudgeNeedsOrgModel(run);
-  const finalVerdict =
-    (requireOrgKeys || needsOrgModel) && goalJudgeIsRequired(run);
-  const requiresNewRun = needsOrgModel && finalVerdict;
+  const capped = judgeJobCapReached(run);
+  const required = goalJudgeIsRequired(run);
+  const requiresNewRun = required && (needsOrgModel || capped);
+  const finalVerdict = requiresNewRun || (required && requireOrgKeys);
   const failed =
     failedGeneration || goalCompletion?.cases.some((c) => c.status === "error");
   const changedJudge =
@@ -289,7 +298,7 @@ export function GoalCompletionCard({
     (selectedSelection ? selectionConfigKey(selectedSelection) : "") !==
       (initialSelection ? selectionConfigKey(initialSelection) : "");
 
-  const regradeAll = requireOrgKeys && failed && changedJudge;
+  const regradeAll = failed && changedJudge;
 
   const handleRun = (force: boolean) => {
     if (requireOrgKeys) {
@@ -332,7 +341,9 @@ export function GoalCompletionCard({
     onRun(
       {
         runOverride: hostedOverride,
-        ...(failed && !hostedOverride ? { scope: "failed" as const } : {}),
+        ...(failed && !hostedOverride && !regradeAll
+          ? { scope: "failed" as const }
+          : {}),
       },
       force,
     );
@@ -454,6 +465,14 @@ export function GoalCompletionCard({
                 availableModels={availableModels}
                 managedDefaultModelId={DEFAULT_JUDGE_MODEL}
                 onChange={(row) => {
+                  if (
+                    row.hosted &&
+                    row.id === suiteModel &&
+                    (!suiteSelection || suiteSelection.source === "hosted")
+                  ) {
+                    setEdit({ modelId: suiteModel, selection: suiteSelection });
+                    return;
+                  }
                   // The picked row's selection, keeping the effort when the
                   // new model offers it (an effort belongs to its model).
                   const patch = judgeModelPatch(
@@ -561,12 +580,14 @@ export function GoalCompletionCard({
             </div>
           ) : requiresNewRun ? (
             <div className="px-3 py-4 text-sm text-muted-foreground">
-              {onEditJudge
-                ? "Grading needs an organization judge model. Choose one in suite settings, then start a new run."
-                : "Grading needs an organization judge model. Ask a suite editor to choose one before starting a new run."}
+              {requiredJudgeRecoveryMessage(capped, Boolean(onEditJudge))}
             </div>
           ) : error ? (
             <div className="px-3 py-4 text-sm text-destructive">{error}</div>
+          ) : capped ? (
+            <div className="px-3 py-4 text-sm text-muted-foreground">
+              {JUDGE_JOB_CAP_MESSAGE}
+            </div>
           ) : isJudgeConfigured && needsOrgModel && requireOrgKeys ? (
             <div className="px-3 py-4 text-sm text-muted-foreground">
               {judgeUnset

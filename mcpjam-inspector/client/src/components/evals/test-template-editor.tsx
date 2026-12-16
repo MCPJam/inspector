@@ -183,6 +183,8 @@ import {
 import { appendScenarioPredicatesAsAssertSteps } from "@/shared/predicate-migration";
 import {
   failsOnToolError,
+  ownsToolCheck,
+  withToolCheck,
   withFailOnToolError,
 } from "@/shared/tool-error-policy";
 
@@ -2524,16 +2526,30 @@ export function TestTemplateEditor({
     setEditForm((current) => (current ? { ...current, steps: next } : current));
   }, []);
 
-  const setFailOnToolError = useCallback((next: boolean) => {
-    setEditForm((current) =>
-      current
-        ? {
-            ...current,
-            advancedConfig: withFailOnToolError(current.advancedConfig, next),
-          }
-        : current,
-    );
-  }, []);
+  const outcomePolicy = suite?.defaultAcceptancePolicy === "expectedOutcome";
+  const setFailOnToolError = useCallback(
+    (next: boolean) => {
+      setEditForm((current) =>
+        current
+          ? {
+              ...current,
+              ...(outcomePolicy
+                ? {
+                    predicates:
+                      withToolCheck(current.predicates, next) ?? undefined,
+                  }
+                : {
+                    advancedConfig: withFailOnToolError(
+                      current.advancedConfig,
+                      next,
+                    ),
+                  }),
+            }
+          : current,
+      );
+    },
+    [outcomePolicy],
+  );
 
   // Latest `steps` mirrored into a ref so the recorder's append (a stable
   // callback) can read the current step list without putting `editForm` in its
@@ -5742,9 +5758,12 @@ export function TestTemplateEditor({
                       }
                       suiteJudgeConfig={suite?.judgeConfig}
                       suiteJudgeRubric={suite?.judgeRubric}
-                      failOnToolError={failsOnToolError(
-                        editForm.advancedConfig,
-                      )}
+                      outcomePolicy={outcomePolicy}
+                      failOnToolError={
+                        outcomePolicy
+                          ? ownsToolCheck(editForm.predicates)
+                          : failsOnToolError(editForm.advancedConfig)
+                      }
                       onFailOnToolErrorChange={setFailOnToolError}
                       capabilities={caseCapabilities.capabilities}
                       evalValidationBorderClass={evalValidationBorderClass}
@@ -6183,6 +6202,11 @@ export function TestTemplateEditor({
                                 // row owns presentation and the review control.
                                 useSpine ? (
                                   <IterationCaseJudgeAnswer
+                                    goalRole={
+                                      workspacePersistedIteration
+                                        .testCaseSnapshot?.acceptancePolicy
+                                        ?.goalCompletion.role
+                                    }
                                     run={workspaceTrialRun ?? null}
                                     iterationId={
                                       workspacePersistedIteration._id
@@ -6322,7 +6346,13 @@ export function TestTemplateEditor({
                       ) : null}
                       {editForm && !readOnly ? (
                         <ToolErrorSwitch
-                          checked={failsOnToolError(editForm.advancedConfig)}
+                          outcomePolicy={outcomePolicy}
+                          suiteChecks={suite?.defaultPredicates}
+                          checked={
+                            outcomePolicy
+                              ? ownsToolCheck(editForm.predicates)
+                              : failsOnToolError(editForm.advancedConfig)
+                          }
                           onCheckedChange={setFailOnToolError}
                         />
                       ) : null}

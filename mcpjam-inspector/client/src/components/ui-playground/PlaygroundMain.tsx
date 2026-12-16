@@ -193,6 +193,11 @@ import { usePlaygroundWebClientGate } from "./use-playground-web-client-gate";
 import { ModelDefinition } from "@/shared/types";
 import { cn } from "@/lib/utils";
 import { getProviderLogo } from "@/lib/provider-registry";
+import {
+  extractLimitBytesFromDetails,
+  extractRejectedChatTurn,
+  isRequestBodyTooLargeError,
+} from "@/lib/chat-request-too-large";
 import { Thread } from "@/components/chat-v2/thread";
 import { ChatInput } from "@/components/chat-v2/chat-input";
 import { collectInputHistory } from "@/components/chat-v2/chat-input/input-history";
@@ -246,6 +251,7 @@ import type { SkillResult } from "@/components/chat-v2/chat-input/skills/skill-t
 import {
   type FileAttachment,
   attachmentsToFileUIParts,
+  createFileAttachment,
   revokeFileAttachmentUrls,
 } from "@/components/chat-v2/chat-input/attachments/file-utils";
 import { keepUnsent, keepUnsentText } from "@/components/chat-v2/composer-sent";
@@ -316,7 +322,7 @@ import {
   type ComposerExecutionTarget,
   type ConversationExecutionTarget,
 } from "@/lib/conversation-execution-target";
-import { useHarnessBuiltinTools } from "@/hooks/useHarnessBuiltinTools";
+import { harnessTargetOfHost } from "@/lib/harness-model-locks";
 import { useComputersEnabled } from "@/hooks/useComputersEnabled";
 import { useBrowserTools } from "@/hooks/useBrowserTools";
 import { useComputerAttachmentUpload } from "@/hooks/useComputerAttachmentUpload";
@@ -415,6 +421,7 @@ import {
 import type { CompareLaneLocalConsentScope } from "./compare-lane-local-consent";
 import type { EnsureServersReadyResult } from "@/hooks/use-app-state";
 import type { EvalChatHandoff } from "@/lib/eval-chat-handoff";
+import { claudeRawViewer, matchesClaudeHistory } from "./claude-raw-access";
 import { shouldRunPreview } from "./preview-autorun";
 import { usePlaygroundAutoRun } from "./use-compare-auto-run";
 import {
@@ -1272,12 +1279,9 @@ export function PlaygroundMain({
       previewedHost?.config?.modelVisibleMcpToolResults,
     ],
   );
-  // Native built-in tools for the previewed harness (if any) — fed into the Raw
-  // tab so a harness host's empty `tools` is annotated rather than confusing.
-  // `harnessId` is non-null exactly when this chat executes inside a harness
-  // runtime (Claude Code, Codex), which is what gates the edit affordance below.
-  const { tools: harnessBuiltinTools, harnessId: previewedHarnessId } =
-    useHarnessBuiltinTools(previewedHostId);
+  const previewedHarnessId = previewedHost
+    ? (harnessTargetOfHost(previewedHost)?.harnessId ?? null)
+    : null;
 
   // Hoisted above the local-harness controller below, which needs the acting
   // user: an approval captured by one human does not describe what would
@@ -1537,6 +1541,25 @@ export function PlaygroundMain({
     (...args) => pluginMessageDispatchRef.current(...args),
     [],
   );
+  const { activeMembers: senderActiveMembers } = useProjectMembers({
+    isAuthenticated: isConvexAuthenticated,
+    projectId: convexProjectId ?? null,
+  });
+  const rawActorId = isSignedInMember && !isConvexAuthLoading
+    ? currentUserForSender?._id : undefined;
+  const claudeRawScope = !tester && previewedHarnessId === "claude-code"
+    ? claudeRawViewer({
+        actorId: rawActorId,
+        projectId: convexProjectId,
+        rowId: activeHistorySessionId,
+        hostId: previewedHostId,
+        role: senderActiveMembers.find(member =>
+          member.userId === rawActorId && member.projectId === convexProjectId &&
+          member.hasAccess && member.revokedAt == null
+        )?.role,
+        visibility: pendingDirectVisibility,
+      })
+    : undefined;
   const {
     messages,
     setMessages,
@@ -1574,6 +1597,7 @@ export function PlaygroundMain({
     mcpToolsTokenCount,
     mcpToolsTokenCountLoading,
     mcpToolsTokenCountErrors,
+    discardRejectedTurn,
     resetChat,
     startChatWithMessages,
     detachToLocalFork,
@@ -1582,6 +1606,7 @@ export function PlaygroundMain({
     readAppMessageReplyState,
     liveTraceEnvelope,
     requestPayloadHistory,
+    claudeRaw,
     hasTraceSnapshot,
     hasLiveTimelineContent,
     traceViewsSupported,
@@ -1614,6 +1639,7 @@ export function PlaygroundMain({
     harnessStartupPhase,
     harnessBoxPreparation,
   } = useChatSession({
+    claudeRawScope,
     onLocalElicitationEvent: playgroundLocalElicitation.handleEvent,
     // Read when called: the adapter is created further down this component.
     onMrtrRoundAnswered: (round, responses, origin) =>
@@ -3926,13 +3952,22 @@ export function PlaygroundMain({
     enabled: isConvexAuthenticated && !!activeHistorySessionId && !isStreaming,
   });
 
+  const showLiveClaude = !apiSessionViewOnly && !loadingHistorySessionId &&
+    (isStreaming || !activeHistorySessionId);
+  const claudeHistoryId =
+    claudeRawScope && !apiSessionViewOnly && !loadingHistorySessionId &&
+    !isStreaming && activeHistorySessionId && reactiveHistorySession &&
+    matchesClaudeHistory(reactiveHistorySession, {
+        actorId: rawActorId,
+        projectId: convexProjectId,
+        visibility: pendingDirectVisibility,
+        sessionId: activeHistorySessionId,
+        chatSessionId,
+      }) ? activeHistorySessionId : null;
+
   // Shared-session sender attribution: only active for project-visible
   // threads. Members load via Convex for authenticated users with a
   // projectId; private sessions skip the avatar entirely.
-  const { activeMembers: senderActiveMembers } = useProjectMembers({
-    isAuthenticated: isConvexAuthenticated,
-    projectId: convexProjectId ?? null,
-  });
   const senderProfileByUserId = useMemo(
     () => buildProjectOwnerProfileByUserId(senderActiveMembers),
     [senderActiveMembers],
@@ -6179,6 +6214,12 @@ export function PlaygroundMain({
         left,
       });
       if (!sent) return false;
+      lastSubmittedExtrasRef.current = {
+        draftText: composerText,
+        files: fileAttachments.map((a) => a.file),
+        mcpPromptResults,
+        skillResults,
+      };
       composerMentions.discard(composerMentions.selections);
       appMessageDraft.discard(draftItems);
       setModelContextQueue(keepUnsent(modelContextQueue));
@@ -6505,6 +6546,37 @@ export function PlaygroundMain({
       studyTransientFailure)
       ? handleRetryLastMessage
       : undefined;
+  const lastSubmittedExtrasRef = useRef<{
+    draftText: string;
+    files: File[];
+    mcpPromptResults: MCPPromptResult[];
+    skillResults: SkillResult[];
+  } | null>(null);
+  const requestTooLargeTurn = useMemo(
+    () =>
+      !isCompareMode && isRequestBodyTooLargeError(errorMessage)
+        ? extractRejectedChatTurn(
+            messages,
+            extractLimitBytesFromDetails(errorMessage?.details),
+          )
+        : null,
+    [errorMessage, isCompareMode, messages],
+  );
+  const handleEditOversizedMessage = useCallback(() => {
+    if (!requestTooLargeTurn?.canEditLastMessage) return;
+    discardRejectedTurn(requestTooLargeTurn.priorMessages);
+    if (requestTooLargeTurn.draftText) composer.setInput(requestTooLargeTurn.draftText);
+    const extras = lastSubmittedExtrasRef.current;
+    lastSubmittedExtrasRef.current = null;
+    if (extras && extras.draftText === requestTooLargeTurn.draftText) {
+      if (extras.files.length) setFileAttachments(extras.files.map(createFileAttachment));
+      if (extras.mcpPromptResults.length) setMcpPromptResults(extras.mcpPromptResults);
+      if (extras.skillResults.length) setSkillResults(extras.skillResults);
+    }
+  }, [composer, discardRejectedTurn, requestTooLargeTurn]);
+  const requestTooLargeEditHandler = requestTooLargeTurn?.canEditLastMessage
+    ? handleEditOversizedMessage
+    : undefined;
 
   // Starter chips render in both empty states (compare grid and single-model
   // hero), so route by mode like `submitAgentToolPrompt`: compare mode feeds
@@ -7510,6 +7582,11 @@ export function PlaygroundMain({
                         : handleEditUserMessage
                     }
                     editDisabled={sendBlocked || needsConversationTargetAck}
+                    disabledEditMessageId={
+                      requestTooLargeTurn?.priorHistoryExceedsLimit
+                        ? requestTooLargeTurn.rejectedMessageId
+                        : undefined
+                    }
                     renderUserMessageActions={
                       !tester && chatSessionId && convexProjectId
                         ? (message) => {
@@ -7571,6 +7648,10 @@ export function PlaygroundMain({
                       isRetryable={errorMessage.isRetryable}
                       isMCPJamPlatformError={errorMessage.isMCPJamPlatformError}
                       onRetry={errorRetryHandler}
+                      onEditLastMessage={requestTooLargeEditHandler}
+                      requestTooLargeHistoryExceeded={
+                        requestTooLargeTurn?.historyExceedsLimit
+                      }
                       onSignInAndSend={webClientSignInAndSend}
                       onResetChat={handleResetAllChats}
                     />
@@ -7930,6 +8011,10 @@ export function PlaygroundMain({
                           isRetryable={errorMessage.isRetryable}
                           isMCPJamPlatformError={
                             errorMessage.isMCPJamPlatformError
+                          }
+                          onEditLastMessage={requestTooLargeEditHandler}
+                          requestTooLargeHistoryExceeded={
+                            requestTooLargeTurn?.historyExceedsLimit
                           }
                           onResetChat={handleResetAllChats}
                         />
@@ -8358,7 +8443,17 @@ export function PlaygroundMain({
                             entries: requestPayloadHistory,
                             hasUiMessages: !isThreadEmpty,
                           }}
-                          harnessBuiltinTools={harnessBuiltinTools}
+                          claudeRaw={claudeRaw && {
+                            ...claudeRaw,
+                            turns: showLiveClaude
+                              ? claudeRaw.turns
+                              : claudeRaw.turns.map(({ turnId }) => ({ turnId })),
+                            sessionId: claudeHistoryId,
+                            scope: JSON.stringify([
+                              claudeRawScope, compareAuthUser?.id,
+                              chatSessionId, reactiveHistorySession?.version,
+                            ]),
+                          }}
                           rawEmptyTestId="playground-live-raw-pending"
                           timelineEmptyTestId="playground-live-trace-pending"
                           nonRawShellClassName="flex-1 min-h-0 overflow-hidden px-4 py-4"

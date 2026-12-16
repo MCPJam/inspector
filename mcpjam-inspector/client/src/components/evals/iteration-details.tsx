@@ -5,8 +5,9 @@ import { IterationRecordingSummary } from "./iteration-recording-summary";
 import { parseCodeEvaluatorLogs } from "./code-grading/code-evaluator-score-logs";
 import { ToolRenameNotice } from "@/components/chat-v2/tool-rename-notice";
 import { TranscriptEmptyState } from "@/components/chat-v2/transcript-empty-state";
-import { useAction, useQuery } from "convex/react";
+import { useAction } from "convex/react";
 import { useActorCanQuery } from "@/hooks/use-actor-can-query";
+import { useSoftQuery } from "@/hooks/use-soft-query";
 import { hostedCustomJudgeScorerIds } from "@/components/evaluate/case-scorecard/custom-judge-iteration-rows";
 import { useEvaluatorLibraryEnabled } from "./evaluator-library/evaluator-library-flag";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -409,12 +410,12 @@ export function IterationDetails({
   // row exists (direct guests, which never get one, keep reading) — the same
   // gate the suite list upstream uses.
   const canQuerySuiteConfig = useActorCanQuery();
-  const suiteHostConfigDto = useQuery(
-    "hostConfigsV2:getSuiteConfig" as any,
+  const { data: suiteHostConfigDto } = useSoftQuery<HostConfigDtoV2 | null>(
+    "hostConfigsV2:getSuiteConfig",
     canQuerySuiteConfig && testCase?.testSuiteId
-      ? ({ suiteId: testCase.testSuiteId } as any)
+      ? { suiteId: testCase.testSuiteId }
       : "skip",
-  ) as HostConfigDtoV2 | null | undefined;
+  );
   const mcpToolResultImageRendering = useMemo(
     () =>
       gateMcpToolResultImageRenderingByModelVisibility(

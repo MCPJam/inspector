@@ -271,6 +271,7 @@ export type EvalSuiteEnvironmentTarget = {
 };
 
 export type EvalSuite = {
+  defaultAcceptancePolicy?: "expectedOutcome";
   _id: string;
   accounts?: import("@/lib/evals/eval-accounts").SharedEvalAccountSelection[];
   createdBy: string;
@@ -612,6 +613,7 @@ export type EvalIteration = {
   testCaseId?: string;
   projectId?: string;
   testCaseSnapshot?: {
+    acceptancePolicy?: import("@mcpjam/sdk/contract").CaseAcceptancePolicy;
     caseKey?: string;
     judgeConfigOverride?: EvalJudgeConfigOverride;
     title: string;
@@ -1009,6 +1011,7 @@ export type EvalRunAccountIdentity = {
 };
 
 export type EvalSuiteRun = {
+  manualSkills?: { serverId: string; excludedUris: string[] };
   experimentOrigin?: unknown;
   name?: string;
   tags?: string[];
@@ -1760,6 +1763,8 @@ export type EvalSuiteRunListItem = Pick<
 
 /** One-case suite launch, with the same transient setup as the suite sheet. */
 export type CaseRunLaunchOptions = {
+  manualSkills?: { serverId: string; excludedUris: string[] };
+  idempotencyKey?: string;
   caseLaunchId?: string;
   runAccounts?: import("@/lib/evals/eval-accounts").SharedEvalAccountSelection[];
   iterationOverride?: number;
