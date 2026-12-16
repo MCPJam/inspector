@@ -93,6 +93,7 @@ const session = {
   hostId: "host-1",
   personaRefId: "persona-1",
   journeyRunId: "run-1",
+  swarmRunGroupId: "shared-launch",
   journeyRefId: "journey-1",
   status: "active",
   modelId: "anthropic/claude-haiku-4.5",
@@ -667,6 +668,19 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
     expect(transcript).toHaveAttribute("data-thread-id", "thread-xyz");
     expect(within(transcript).getByText("14.0s")).toBeInTheDocument();
     expect(within(transcript).queryByText("31.0s")).toBeNull();
+  });
+
+  it("keeps two runs under one launch and separates a repeated launch", async () => {
+    additionalProjectSessions = [
+      { ...session, id: "second", journeyRunId: "run-2" },
+      { ...session, id: "third", journeyRunId: "run-3", swarmRunGroupId: "other" },
+    ];
+    render(<SwarmsSessionsPanel projectId="proj-1" personas={[persona]}
+      personaRefId={null} onPersonaRefIdChange={() => {}} />);
+    fireEvent.click(screen.getByRole("combobox", { name: "Group sessions by" }));
+    fireEvent.click(await screen.findByRole("option", { name: "By session" }));
+    expect(screen.getByTestId("swarm-session-group-shared-launch")).toHaveTextContent("2 runs · 2 conversations");
+    expect(screen.getByTestId("swarm-session-group-other")).toHaveTextContent("1 run · 1 conversation");
   });
 
   it("opens the specific run named in a run-only deep link", async () => {

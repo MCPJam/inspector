@@ -16,12 +16,20 @@ function formatPercent(rate: number): string {
 function CollapsedMetricChip({
   label,
   value,
+  tone,
 }: {
   label: string;
   value: string;
+  tone?: "default" | "warn";
 }) {
   return (
-    <span className="inline-flex items-baseline gap-1 rounded-md bg-muted/50 px-1.5 py-0.5 dark:bg-muted/30">
+    <span
+      className={cn(
+        "inline-flex items-baseline gap-1 rounded-md px-1.5 py-0.5",
+        "bg-muted/50 dark:bg-muted/30",
+        tone === "warn" && "text-destructive",
+      )}
+    >
       <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
         {label}
       </span>
@@ -32,7 +40,11 @@ function CollapsedMetricChip({
   );
 }
 
-function CollapsedMetricsSummary({ metrics }: { metrics: SessionMetricsAggregate }) {
+function CollapsedMetricsSummary({
+  metrics,
+}: {
+  metrics: SessionMetricsAggregate;
+}) {
   const {
     toolErrorRate,
     latencyP50Ms,
@@ -42,14 +54,25 @@ function CollapsedMetricsSummary({ metrics }: { metrics: SessionMetricsAggregate
   } = metrics;
 
   return (
-    <div className="hidden min-w-0 flex-1 flex-wrap items-center justify-start gap-1.5 sm:flex">
+    <div
+      className="hidden min-w-0 flex-1 flex-wrap items-center justify-start gap-1.5 sm:flex"
+      aria-hidden={false}
+    >
       <CollapsedMetricChip
         label="Errors"
         value={
           toolErrorRate != null ? formatPercent(toolErrorRate) : "—"
         }
+        tone={
+          toolErrorRate != null && toolErrorRate >= 0.1 ? "warn" : "default"
+        }
       />
-      <CollapsedMetricChip label="Agent time" value={latencyP50Ms != null ? formatDurationMs(latencyP50Ms) : "—"} />
+      <CollapsedMetricChip
+        label="Agent time"
+        value={
+          latencyP50Ms != null ? formatDurationMs(latencyP50Ms) : "—"
+        }
+      />
       <CollapsedMetricChip
         label="Slowest turn"
         value={
@@ -91,14 +114,11 @@ export function CollapsibleSessionMetricsShell({
 }: {
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
-  metrics?: SessionMetricsAggregate;
+  metrics: SessionMetricsAggregate;
   testIdPrefix: string;
   children: ReactNode;
 }) {
   const toggleLabel = expanded ? "Hide session metrics" : "Show session metrics";
-  const panelId = `${testIdPrefix}-sessions-metric-panel`;
-
-  if (!metrics) return null;
 
   return (
     <div
@@ -114,7 +134,7 @@ export function CollapsibleSessionMetricsShell({
           expanded && "border-b border-border/40 dark:border-border/30",
         )}
         aria-expanded={expanded}
-        aria-controls={panelId}
+        aria-controls={`${testIdPrefix}-sessions-metric-panel`}
         data-testid={`${testIdPrefix}-sessions-metric-toggle`}
         onClick={() => onExpandedChange(!expanded)}
       >
@@ -140,7 +160,7 @@ export function CollapsibleSessionMetricsShell({
       </button>
 
       <div
-        id={panelId}
+        id={`${testIdPrefix}-sessions-metric-panel`}
         // Collapsed content is only visually clipped, so it stays reachable by
         // screen readers and keyboard focus unless marked aria-hidden + inert.
         aria-hidden={!expanded}

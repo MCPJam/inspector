@@ -17,7 +17,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@mcpjam/design-system/select";
-import { sessionCountLabel } from "@/components/connection/share-usage/session-list-format";
 import { ShareUsageThreadDetail } from "@/components/connection/share-usage/ShareUsageThreadDetail";
 import {
   SwarmSessionsGroupedList,
@@ -33,6 +32,7 @@ import {
   DEFAULT_PAGE_SIZE,
   SWARM_QUERIES,
   groupSwarmSessionsByGoal,
+  groupSwarmSessionsByLaunch,
   groupSwarmSessionsByRun,
   type JourneySessionRow,
 } from "@/lib/swarm-api";
@@ -251,7 +251,9 @@ export function SwarmsSessionsPanel({
         : null,
     [allRows, hostFilter],
   );
-  const goalGroups = useMemo(() => groupSwarmSessionsByGoal(rows), [rows]);
+  const groups = useMemo(() => groupBy === "session"
+    ? groupSwarmSessionsByLaunch(rows)
+    : groupSwarmSessionsByGoal(rows), [groupBy, rows]);
   const byRun = groupBy === "run";
   const labelForRun = (group: (typeof runGroups)[number]) =>
     swarmSessionRunLabel(
@@ -382,9 +384,7 @@ export function SwarmsSessionsPanel({
   const listCountLabel =
     isLoadingSessions
       ? <span role="status">Loading sessions…</span>
-      : groupBy === "run" || groupBy === "goal"
-        ? null
-        : sessionCountLabel(rows.length, { canLoadMore });
+      : null;
 
   const activeFilterCount = Number(Boolean(personaRefId)) + Number(Boolean(hostFilter));
   const personaAndClientFilters = (
@@ -492,9 +492,9 @@ export function SwarmsSessionsPanel({
           <div className="mr-auto text-sm font-semibold text-card-foreground">
             {listCountLabel ?? (
               <SwarmSessionsGroupCount
-                groups={goalGroups}
+                groups={groups}
                 canLoadMore={canLoadMore}
-                unit="goal"
+                unit={groupBy}
               />
             )}
           </div>
@@ -549,7 +549,7 @@ export function SwarmsSessionsPanel({
           )}
         >
           {isLoadingSessions ? (
-            <SwarmSessionListSkeleton grouped={groupBy !== "session"} />
+            <SwarmSessionListSkeleton grouped />
           ) : byRun ? (
             <SwarmSessionsRunHistory
               groups={visibleRuns}
@@ -562,16 +562,14 @@ export function SwarmsSessionsPanel({
                 setSelectedThreadId(null);
               }}
             />
-          ) : groupBy === "goal" ? (
+          ) : (
             <SwarmSessionsGroupedList
-              groups={goalGroups}
+              groups={groups}
               renderRow={renderRow}
               selectedThreadId={selectedThreadId}
-              runLabels={goalLabels}
-              groupUnit="goal"
+              runLabels={groupBy === "goal" ? goalLabels : undefined}
+              groupUnit={groupBy}
             />
-          ) : (
-            <ScrollArea className="h-full">{rows.map((row) => renderRow(row))}</ScrollArea>
           )}
         </div>
         <div

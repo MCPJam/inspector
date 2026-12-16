@@ -95,10 +95,10 @@ export function SwarmSessionsMetricStripView({
     );
   }
 
-  return <SwarmSessionsMetricsCard metrics={sessionMetrics} />;
+  return sessionMetrics ? <SwarmSessionsMetricsCard metrics={sessionMetrics} /> : null;
 }
 
-function SwarmSessionsMetricsCard({ metrics }: { metrics: SwarmSessionMetrics | undefined }) {
+function SwarmSessionsMetricsCard({ metrics }: { metrics: SwarmSessionMetrics }) {
   const [expanded, setExpanded] = usePersistedBoolean(
     collapsibleSessionMetricsStorageKey(),
     true,

@@ -124,5 +124,4 @@ describe("CollapsibleSessionMetricsShell", () => {
     expect(collapsedPanel).toHaveAttribute("aria-hidden", "true");
     expect(collapsedPanel).toHaveAttribute("inert");
   });
-
 });

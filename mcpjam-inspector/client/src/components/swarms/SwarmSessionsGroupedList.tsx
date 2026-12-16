@@ -24,8 +24,8 @@ interface SwarmSessionsGroupedListProps {
    * supply them. Fresh page loads fall back to a short id suffix.
    */
   runLabels?: ReadonlyMap<string, string>;
-  /** "run" | "goal" — drives ungrouped/fallback copy and test ids. */
-  groupUnit?: "run" | "goal";
+  /** "run" | "goal" | "session" — drives ungrouped/fallback copy and test ids. */
+  groupUnit?: "run" | "goal" | "session";
 }
 
 export const savedGoalQuery = makeFunctionReference<
@@ -37,10 +37,14 @@ export const savedGoalQuery = makeFunctionReference<
 function groupLabel(
   group: SwarmSessionRunGroup,
   runLabels: ReadonlyMap<string, string> | undefined,
-  groupUnit: "run" | "goal",
+  groupUnit: "run" | "goal" | "session",
   savedGoal?: string,
 ): string {
   if (!group.runId) return "Ungrouped sessions";
+  if (groupUnit === "session") {
+    const start = Math.min(...group.rows.map(row => row.runStartedAt ?? row.startedAt));
+    return `${group.rows[0].swarmName || "Session"} · ${new Date(start).toLocaleString()}`;
+  }
   const known = runLabels?.get(group.runId);
   if (known) return known;
   if (groupUnit === "goal") return savedGoal || "Goal";
@@ -49,7 +53,7 @@ function groupLabel(
 
 function groupTestId(
   group: SwarmSessionRunGroup,
-  groupUnit: "run" | "goal",
+  groupUnit: "run" | "goal" | "session",
 ): string {
   return group.runId
     ? `swarm-${groupUnit}-group-${group.runId}`
@@ -66,12 +70,15 @@ function SwarmSessionGroupSection({
 }: {
   group: SwarmSessionRunGroup;
   defaultOpen: boolean;
-  groupUnit: "run" | "goal";
+  groupUnit: "run" | "goal" | "session";
   runLabels?: ReadonlyMap<string, string>;
   renderRow: SwarmSessionsGroupedListProps["renderRow"];
   selectedThreadId: string | null;
 }) {
-  const sessionLabel = `${group.rows.length} session${
+  const runs = new Set(group.rows.map(row => row.journeyRunId).filter(Boolean)).size;
+  const sessionLabel = groupUnit === "session"
+    ? `${runs} run${runs === 1 ? "" : "s"} · ${group.rows.length} conversation${group.rows.length === 1 ? "" : "s"}`
+    : `${group.rows.length} session${
     group.rows.length === 1 ? "" : "s"
   }`;
   const sectionTestId = groupTestId(group, groupUnit);
@@ -149,7 +156,7 @@ function SwarmSessionGroupSection({
               <Popover>
                 <PopoverTrigger asChild>
                   <Button type="button" variant="link" size="sm" className="relative h-7 px-0">
-                    {groupUnit === "goal" ? "View full goal" : "View full run name"}
+                    {groupUnit === "session" ? "View full session name" : groupUnit === "goal" ? "View full goal" : "View full run name"}
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent
@@ -224,20 +231,20 @@ export function SwarmSessionsGroupCount({
 }: {
   groups: SwarmSessionRunGroup[];
   canLoadMore: boolean;
-  unit?: "run" | "goal";
+  unit?: "run" | "goal" | "session";
 }) {
   const sessionCount = groups.reduce(
     (total, group) => total + group.rows.length,
     0,
   );
-  const unitLabel = unit === "goal" ? "goal" : "run";
+  const unitLabel = unit;
   return (
     <span className="truncate">
       {groups.length}
       {canLoadMore ? "+" : ""} {unitLabel}
       {groups.length === 1 ? "" : "s"} ·{" "}
       {sessionCount}
-      {canLoadMore ? "+" : ""} total session{sessionCount === 1 ? "" : "s"}
+      {canLoadMore ? "+" : ""} total {unit === "session" ? "conversation" : "session"}{sessionCount === 1 ? "" : "s"}
     </span>
   );
 }
