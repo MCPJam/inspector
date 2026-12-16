@@ -122,7 +122,7 @@ beforeEach(() => {
 describe("Review tab on the run page", () => {
   it.each([
     ["benchmarks&benchmark=suite-1", "Back to Benchmark"],
-    ["experiments&climb=c1", "Back to Experiments"],
+    ["experiments&climb=c1", "Back to Climb"],
   ])("keeps cached Journey outcomes blind through access changes for %s", async (hint, back) => {
     vi.stubEnv("VITE_MCPJAM_PRIVATE_EVAL_AUTHORING", "true");
     const projectId = "a".repeat(32);

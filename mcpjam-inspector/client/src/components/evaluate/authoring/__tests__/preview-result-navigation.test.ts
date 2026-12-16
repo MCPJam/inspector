@@ -25,8 +25,11 @@ describe("Preview result URL origin", () => {
       previewResultOrigin(
         "?previewTab=experiments&climb=c1&returnTo=https://evil.example",
         "suite1",
-      )?.path,
-    ).toBe("/evaluate/preview?tab=experiments&climb=c1");
+      ),
+    ).toMatchObject({
+      path: "/evaluate/preview?tab=experiments&climb=c1",
+      label: "Back to Climb",
+    });
     expect(
       previewResultOrigin(
         "?previewTab=experiments&climb=https://evil.example",

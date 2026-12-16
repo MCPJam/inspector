@@ -438,7 +438,12 @@ function ReviewBody({
       <div className="flex min-h-0 flex-1 @max-[960px]/blind:flex-col">{body}</div>
       {blind && (
         <AlertDialog open={confirmSort} onOpenChange={setConfirmSort}>
-          <AlertDialogContent>
+          <AlertDialogContent
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              viewRef.current?.focus();
+            }}
+          >
             <AlertDialogHeader>
               <AlertDialogTitle>Reveal suggestions and sort notes?</AlertDialogTitle>
               <AlertDialogDescription>

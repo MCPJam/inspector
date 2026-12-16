@@ -84,6 +84,34 @@ beforeEach(() => {
 });
 
 describe("ReviewView", () => {
+  it.each(["cancel", "escape", "confirm"])(
+    "keeps shortcuts working after Sort %s",
+    async (exit) => {
+      const user = userEvent.setup();
+      render(<ReviewView runId="r1" blind />);
+      const view = screen.getByTestId("review-view");
+      view.focus();
+      await user.keyboard("s");
+      expect(screen.getByRole("alertdialog")).toBeVisible();
+      if (exit === "escape") await user.keyboard("{Escape}");
+      else {
+        const name = exit === "cancel" ? "Keep reading" : "Reveal suggestions";
+        await user.click(screen.getByRole("button", { name }));
+      }
+      await waitFor(() => expect(view).toHaveFocus());
+      if (exit === "confirm") {
+        await user.keyboard("a");
+        expect(mutations.calls).toContainEqual([
+          "reviewFindings:decide",
+          expect.objectContaining({ decision: "accept" }),
+        ]);
+      } else {
+        await user.keyboard("j");
+        expect(screen.getByRole("heading", { name: "Case s1" })).toBeVisible();
+      }
+    },
+  );
+
   it("keeps the blind sample in session order across rows, reading and shortcuts", async () => {
     state.queue = {
       total: 3,
