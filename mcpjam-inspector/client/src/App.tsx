@@ -30,7 +30,14 @@ import {
   type ReactElement,
 } from "react";
 import { useInspectorAuth } from "@/hooks/use-inspector-auth";
-import { AlertTriangle, Loader2, MessageSquare, Users } from "lucide-react";
+import { useIsMobile } from "@/hooks/use-mobile";
+import {
+  AlertTriangle,
+  Loader2,
+  MessageSquare,
+  PanelLeft,
+  Users,
+} from "lucide-react";
 import { toast } from "@/lib/toast";
 import { fetchServerSecrets } from "@/lib/apis/server-secrets-api";
 import { MCPJamLimitDialog } from "./components/mcpjam-limit-dialog";
@@ -137,6 +144,8 @@ import { parseCommandInput } from "@/lib/command-input";
 import { listTools } from "@/lib/apis/mcp-tools-api";
 import { ProfileTab } from "./components/ProfileTab";
 import { BillingUpsellGate } from "./components/billing/BillingUpsellGate";
+import { buildUpgradeHref } from "./components/billing/upgrade/upgrade-params";
+import { openUpgradePage } from "./components/billing/upgrade/open-upgrade-page";
 import { OrganizationsTab } from "./components/OrganizationsTab";
 import { SupportTab } from "./components/SupportTab";
 import { RegistryTab } from "./components/RegistryTab";
@@ -826,9 +835,22 @@ function ActiveBillingUpsellGate() {
       upgradePlan={upgradePlanForActiveTab}
       canManageBilling={shellBillingStatus?.canManageBilling ?? false}
       onNavigateToBilling={() => {
-        if (billingOrganizationId) {
+        if (!billingOrganizationId) return;
+        if (
+          upgradePlanForActiveTab !== "pro" &&
+          upgradePlanForActiveTab !== "team"
+        ) {
           navigateToTarget(`organizations/${billingOrganizationId}/billing`);
+          return;
         }
+        openUpgradePage(
+          buildUpgradeHref({
+            tier: upgradePlanForActiveTab,
+            source: "upsell_gate",
+            organizationId: billingOrganizationId,
+            returnTo: window.location.pathname,
+          }),
+        );
       }}
     />
   );
@@ -3021,6 +3043,8 @@ export default function App() {
     setOptimisticallyDeletedOrganizationIds,
   ] = useState<string[]>([]);
   const [playgroundOnboarding, setPlaygroundOnboarding] = useState(false);
+  const [settingsMobileOpen, setSettingsMobileOpen] = useState(false);
+  const isMobileViewport = useIsMobile();
   const homeChecklistShown = useChecklistChromeStore((s) => s.checklistShown);
   const [firstRunOverlayDismissed, setFirstRunOverlayDismissed] =
     useState(false);
@@ -3216,6 +3240,7 @@ export default function App() {
     isCaniuseSite ||
     barePathname === routePaths.embedHostCompare ||
     barePathname === routePaths.embedScore ||
+    barePathname === routePaths.upgrade ||
     barePathname === routePaths.embedBench ||
     // `/embed/bench/<runId>` is the same chrome-less screen resumed, so the
     // deep link has to clear the shell and the NUX redirect too — otherwise
@@ -6753,6 +6778,8 @@ export default function App() {
         />
         <SettingsNavigation
           enabled={settingsShellActive}
+          mobileOpen={settingsMobileOpen}
+          onMobileOpenChange={setSettingsMobileOpen}
           context={{
             organizationId: activeOrganizationId,
             projectId: settingsProject?.sharedProjectId ?? settingsProject?.id,
@@ -6799,6 +6826,21 @@ export default function App() {
               activeServerSelectorProps={activeServerSelectorProps}
               clientBootstrapProps={clientBootstrapProps}
             />
+            {settingsShellActive && isMobileViewport ? (
+              <div className="flex items-center gap-2 border-b border-border/50 bg-sidebar px-3 py-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 gap-2 px-2 text-sidebar-foreground"
+                  onClick={() => setSettingsMobileOpen(true)}
+                  aria-label="Open settings navigation"
+                >
+                  <PanelLeft className="h-4 w-4" />
+                  <span>Settings</span>
+                </Button>
+              </div>
+            ) : null}
             {/* The header spans the working panel and the Ask dock, so its
               actions stay in the top-right corner while chat is open. */}
             <div className="relative flex min-h-0 min-w-0 flex-1 flex-row">
@@ -6876,8 +6918,13 @@ export default function App() {
               onClick={() => {
                 setTrialModalDismissedForOrg(billingOrganizationId ?? null);
                 if (billingOrganizationId) {
-                  navigateToTarget(
-                    `organizations/${billingOrganizationId}/billing`,
+                  openUpgradePage(
+                    buildUpgradeHref({
+                      tier: "team",
+                      source: "trial_ended",
+                      organizationId: billingOrganizationId,
+                      returnTo: window.location.pathname,
+                    }),
                   );
                 }
               }}
@@ -6985,7 +7032,8 @@ export default function App() {
             <Toaster />
             <DarkDefaultNudge enabled={announcementsEnabled} />
             <MCPJamLimitDialog />
-            <PlanLimitDialog />
+            {/* /upgrade is where the ticket's payment happens, not where it returns. */}
+            {barePathname !== routePaths.upgrade && <PlanLimitDialog />}
             <AccountCreatedToast />
             <StdioCommandApprovalDialog />
             <AutoOAuthAuthorizationDialog />

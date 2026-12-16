@@ -105,6 +105,7 @@ export const routePaths = {
   caniuseCompare: "/compare",
   /** Chrome-less conformance-score runner for score.mcpjam.com. */
   embedScore: "/embed/score",
+  upgrade: "/upgrade",
   /** Chrome-less Connector Bench runner. `/<runId>` resumes an in-flight run. */
   embedBench: "/embed/bench",
   /** Result of one score run, addressable only by its secret link token. */

@@ -61,7 +61,6 @@ const LEGACY_EM_DASH_COPY = new Map<string, number>([
   ["components/computer/SandboxImagesDrawer.tsx", 2],
   ["components/conformance/ScoreHeadline.tsx", 1],
   ["components/connection/ServerConnectionCard.tsx", 2],
-  ["components/connection/ServerInfoContent.tsx", 1],
   ["components/connection/share-usage/ShareUsageDialog.tsx", 1],
   ["components/connection/share-usage/ShareUsageThreadDetail.tsx", 1],
   ["components/connection/shared/AuthenticationSection.tsx", 3],

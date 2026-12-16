@@ -16,7 +16,11 @@ import { Gavel } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@/lib/utils";
 import { RoleChip } from "@/components/evals/scorer-role-control";
-import type { JudgeAnswerState } from "@/components/shared/session-quality/goal-judge-display";
+import {
+  JUDGE_JOB_CAP_MESSAGE,
+  requiredJudgeRecoveryMessage,
+  type JudgeAnswerState,
+} from "@/components/shared/session-quality/goal-judge-display";
 
 /** The band a score falls in, in the words a reader would use. */
 function answerWord(passed: boolean, score: number, threshold: number): string {
@@ -122,15 +126,22 @@ function Body({
   if (state.kind === "judging") {
     return <span className="text-xs text-muted-foreground">Judging…</span>;
   }
-  if (state.kind === "needsOrgModel") {
+  if (state.kind === "needsOrgModel" || state.kind === "jobCapReached") {
+    const capped = state.kind === "jobCapReached";
+    const message = state.gating
+      ? requiredJudgeRecoveryMessage(capped, Boolean(onOpenSuiteSettings))
+      : capped
+        ? JUDGE_JOB_CAP_MESSAGE
+        : "Grading needs an organization judge model. Choose one on the run results to grade this run.";
     return (
       <>
         <span className="text-xs text-muted-foreground">
-          {!state.gating
-            ? "Grading needs an organization judge model. Choose one on the run results to grade this run."
-            : onOpenSuiteSettings
-              ? "Grading needs an organization judge model. Choose one in suite settings, then start a new run."
-              : "Grading needs an organization judge model. Ask a suite editor to choose one before starting a new run."}
+          {capped ? (
+            <>
+              <span>Not graded</span>:{" "}
+            </>
+          ) : null}
+          {message}
         </span>
         {state.gating && onOpenSuiteSettings ? (
           <Button
@@ -150,7 +161,13 @@ function Body({
     return (
       <>
         <span className="text-xs text-muted-foreground">
-          The judge could not grade this iteration
+          {state.notGradedReason ? (
+            <>
+              <span>Not graded</span>: {state.notGradedReason}
+            </>
+          ) : (
+            "The judge could not grade this iteration"
+          )}
         </span>
         {onRetry ? <RetryButton onRetry={onRetry} /> : null}
       </>

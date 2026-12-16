@@ -236,7 +236,8 @@ vi.mock("@ai-sdk/react", () => ({
   }),
 }));
 
-vi.mock("ai", () => ({
+vi.mock("ai", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("ai")>()),
   DefaultChatTransport: class MockTransport {
     constructor(options: { body?: () => Record<string, unknown> }) { mockState.chatBody = options.body ?? null; }
   },

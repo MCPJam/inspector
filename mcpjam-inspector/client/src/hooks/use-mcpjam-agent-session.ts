@@ -191,6 +191,8 @@ export interface UseMcpjamAgentSessionResult {
    */
   submit: (text: string) => Promise<void>;
   editRejectedMessage: () => string | null;
+  /** Resend the turn that failed, as if the user had sent it again. */
+  retry: () => void;
   /** Stop in-flight generation. */
   stop: ReturnType<typeof useChat>["stop"];
   /** Resolved active model — exposed for headers / debugging. */
@@ -380,6 +382,7 @@ export function useMcpjamAgentSession(
     stop,
     setMessages,
     clearError,
+    regenerate,
   } = useChat({ chat });
 
   // Lifecycle telemetry — track each user message round-trip so we can read
@@ -544,6 +547,10 @@ export function useMcpjamAgentSession(
     return rejected.text;
   }, [chat, setMessages, clearError]);
 
+  const retry = useCallback(() => {
+    void regenerate();
+  }, [regenerate]);
+
   const submit = useCallback(
     async (text: string) => {
       const trimmed = text.trim();
@@ -646,6 +653,7 @@ export function useMcpjamAgentSession(
     autoResumeNotice,
     submit,
     editRejectedMessage,
+    retry,
     stop: stopWithPendingQuestions,
     model: resolvedModel,
     hydrating,

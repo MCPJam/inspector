@@ -118,6 +118,7 @@ import {
   nameEnvironmentOperation,
   getEvalCaseOperation,
   getEvalIterationTraceOperation,
+  getEvalIterationOriginOperation,
   compareEvalRunOperation,
   waiveEvalGateOperation,
   getEvalGateWaiverOperation,
@@ -2005,6 +2006,7 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
   },
   { operation: getEvalGateWaiverOperation, tier: "direct" },
   { operation: listEvalRunIterationsOperation, tier: "direct" },
+  { operation: getEvalIterationOriginOperation, tier: "direct" },
   { operation: getEvalRunStepsOperation, tier: "direct" },
   {
     operation: getEvalIterationTraceOperation,
@@ -2642,7 +2644,7 @@ export const AGENT_OP_REGISTRY: readonly AgentOpEntry[] = [
       target: swarmRunTarget,
     },
     promptNotes: [
-      "- A swarm run launches many goals at once, and every session spends. Before proposing `launch_swarm_run`, call `plan_swarm_run` with the same request and state its goals x targets x iterations, the session total it returns, in the message around the proposal. A plan with `problems` cannot launch: say what they are instead of proposing.",
+      "- Every swarm session spends. Before proposing `launch_swarm_run`, call `plan_swarm_run` with the same saved targets and state its goals x targets x iterations and session total. A plan with `problems` cannot launch. For compose, ask for saved environment IDs to preview instead. Never quote a saved-target count for a composed launch.",
     ],
   },
   {

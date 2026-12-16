@@ -55,12 +55,12 @@ describe("local runs take the catalog row's client rule (KES-1007)", () => {
       ])
       .filter(([, rule]) => rule !== undefined);
     expect(Object.fromEntries(rules)).toEqual({
+      chatgpt: "preferred",
+      claude: "fallback",
       "claude-desktop": "fallback",
       "claude-code": "preferred",
       "codex-cli": "preferred",
       "github-copilot": "both",
-      chatgpt: "preferred",
-      claude: "fallback",
       grokbot: "both",
       opencode: "fallback",
     });

@@ -14,6 +14,7 @@ import { AiLaunchProblemsList } from "@/components/shared/ai-launch-problems-lis
 import { Loader2, Play, Settings2 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { Checkbox } from "@mcpjam/design-system/checkbox";
+import { isHostedMode } from "@/lib/apis/mode-client";
 import { RunIterationControl } from "./run-iteration-control";
 import { RunModeControl, type RunMode } from "./run-mode-control";
 import { rememberIterations, suiteRunIterations } from "./suite-run-iterations";
@@ -60,7 +61,10 @@ import {
 } from "./suite-run-account-preflight";
 import { SharedServerAccountRows } from "../evals/shared-account-pickers";
 import type { SharedEvalAccountSelection } from "@/lib/evals/eval-accounts";
-import { onlyModelFreeCases } from "@/lib/evals/case-run-steps";
+import {
+  onlyModelFreeCases,
+  supportsLiveSkillCases,
+} from "@/lib/evals/case-run-steps";
 
 type ReviewEnvironment = Pick<
   ProjectEnvironmentView,
@@ -193,6 +197,7 @@ export function SuiteRunReview(props: SuiteRunReviewProps) {
 }
 
 export function SuiteRunReviewContent({
+  liveSkillsEnabled,
   projectId,
   suite,
   cases,
@@ -210,6 +215,7 @@ export function SuiteRunReviewContent({
   uncertainWrites,
   matrix,
 }: SuiteRunReviewProps & {
+  liveSkillsEnabled?: boolean;
   matrix?: {
     needsModelChoice?: boolean;
     targets?: CaseLaunchTarget[];
@@ -301,6 +307,15 @@ export function SuiteRunReviewContent({
           selectedIds,
         );
   const sharedServers = scopedPreflight?.sharedServers;
+  const [liveServer, setLiveServer] = useState<string>();
+  const serverNames = scopedPreflight?.serverNames;
+  const serverName = serverNames?.length === 1 ? serverNames[0] : undefined;
+  const serverId = serverName && mode === "live" && !isCaseRun &&
+    !configLocked && selectionCount === 1 && isHostedMode() &&
+    supportsLiveSkillCases(cases)
+    ? scopedPreflight?.serverConnection?.(serverName)?.serverId
+    : undefined;
+  const live = liveSkillsEnabled && serverId && serverId === liveServer;
   const sharedServerName = scopedPreflight?.sharedServerName;
   const unavailableRunAccounts = runAccounts.filter((account) =>
     !sharedServers?.some((server) => server.serverId === account.serverId),
@@ -386,6 +401,10 @@ export function SuiteRunReviewContent({
         {
           iterationOverride: count,
           throwOnFailure: true,
+          ...(live && serverId ? {
+            manualSkills: { serverId, excludedUris: [] },
+            idempotencyKey: crypto.randomUUID(),
+          } : {}),
           ...(runAccounts.length ? { runAccounts } : {}),
           ...modeOption,
         },
@@ -622,6 +641,16 @@ export function SuiteRunReviewContent({
             onChange={setMode}
             disabled={starting}
           />
+          {liveSkillsEnabled && serverId && (
+            <label className="flex items-center gap-3 text-sm">
+              <Checkbox
+                checked={live === true}
+                disabled={starting}
+                onCheckedChange={(checked) => setLiveServer(checked ? serverId : undefined)}
+              />
+              Use live skills from {serverName} for this run (Preview)
+            </label>
+          )}
         </div>
         <div className="space-y-4 border-t border-border bg-muted/20 p-6">
           <div className="flex items-baseline justify-between gap-4">

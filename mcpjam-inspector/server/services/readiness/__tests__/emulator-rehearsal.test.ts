@@ -153,8 +153,8 @@ describe("reviewer emulator checks", () => {
         const result =
           method === "tools/call"
             ? {
-                content: [{ type: "text", text: "Blue" }],
-                structuredContent: repaired ? { count: 1, color: "Blue" } : { count: "bad" },
+                content: [{ type: "text", text: "Color selected" }],
+                structuredContent: { color: "Blue", count: repaired ? 1 : "bad" },
                 _meta: { local: 5 },
               }
             : {
@@ -202,7 +202,10 @@ describe("reviewer emulator checks", () => {
             _meta: { ui: { resourceUri: uri } },
             outputSchema: {
               type: "object",
-              properties: { count: { type: "integer" } },
+              properties: {
+                color: { type: "string" },
+                count: { type: "integer" },
+              },
             },
           },
           args: {},
@@ -220,8 +223,7 @@ describe("reviewer emulator checks", () => {
       expect(collection.widgets[0]?.renderStatus).toBe("rendered");
       expect(collection.widgets[0]).toMatchObject({
         outputSchema: "failed",
-        // ChatGPT selects the JSON, which lacks the expected color until repaired.
-        withoutWidget: "failed",
+        withoutWidget: "passed",
         network: {
           violations: [
             { directive: "connect", origin: "https://127.0.0.1:43140" },

@@ -539,6 +539,7 @@ export function RunDetailView({
   const {
     availableModels,
     requireOrgKeys,
+    orgDefaultReady,
     onManageOrgProviders,
     onAddProvider,
   } = useAvailableModels({
@@ -783,6 +784,7 @@ export function RunDetailView({
         onEditJudge={onEditJudge}
         embedded={embeddedInResultsSplit}
         requireOrgKeys={requireOrgKeys}
+        orgDefaultReady={orgDefaultReady}
         onManageOrgProviders={onManageOrgProviders}
         onAddProvider={onAddProvider}
       />
