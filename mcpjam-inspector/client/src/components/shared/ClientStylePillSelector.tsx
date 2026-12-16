@@ -6,7 +6,7 @@ import {
   getHostLogoSrc,
   type ScenarioHostStyle,
 } from "@/lib/scenario-client-style";
-import { listHostStyles } from "@/lib/client-styles";
+import { listSelectableHostStyles } from "@/lib/client-styles";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 import { cn } from "@/lib/utils";
 
@@ -42,7 +42,7 @@ export function ClientStylePillSelector({
         aria-label="Client style"
         className="relative flex w-full rounded-full bg-transparent p-0"
       >
-        {listHostStyles().map((host) => (
+        {listSelectableHostStyles(value).map((host) => (
           <ToggleGroupItem
             key={host.id}
             value={host.id}

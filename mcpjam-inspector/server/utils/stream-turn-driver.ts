@@ -30,6 +30,7 @@ import type { ModelMessage } from "@ai-sdk/provider-utils";
 import type { FinishReason, UIMessageChunk } from "ai";
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import type { PersistedTurnTrace } from "./chat-ingestion.js";
+import { compactInventory, type ClaudeInventory } from "@/shared/claude-inventory";
 import type { HarnessMcpAtTurn } from "@mcpjam/sdk/host-config/internal";
 import type { EventAtTurn } from "@/shared/event-at-turn";
 import {
@@ -232,9 +233,26 @@ export class StreamTurnDriver {
     });
   }
 
+  private claudeInventory?: ClaudeInventory;
+
+  publishClaudeInventory(writer: ChunkWriter, inventory: ClaudeInventory): void {
+    if (JSON.stringify(inventory) === JSON.stringify(this.claudeInventory)) return;
+    this.claudeInventory = inventory;
+    try {
+      writer.write({
+        type: "data-claudeInventory",
+        transient: true,
+        data: { turnId: this.turnId, claudeInventory: compactInventory(inventory) },
+      });
+    } catch {
+      logger.warn("[stream-turn-driver] inventory stream unavailable");
+    }
+  }
+
   /** Assemble the `PersistedTurnTrace` from the accumulated spans + usage. */
   buildPersistedTrace(): PersistedTurnTrace {
     return {
+      ...(this.claudeInventory?.source === "local" ? { claudeInventory: this.claudeInventory } : {}),
       turnId: this.turnId,
       startedAt: this.traceBaseMs,
       promptIndex: this.promptIndex,
