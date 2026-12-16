@@ -1370,7 +1370,7 @@ describe("the suite's evaluators on the spine", () => {
     const toggle = within(fold).getByRole("button");
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(toggle).toHaveTextContent(
-      "2 suite evaluators · 1 required · 1 advisory",
+      "2 suite evaluators · 1 must pass · 1 report only",
     );
     expect(within(fold).queryAllByTestId("case-scorecard-row")).toHaveLength(0);
     await user.click(toggle);

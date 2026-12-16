@@ -1,37 +1,55 @@
 import { useId, useRef, useState } from "react";
+import { ConvexError } from "convex/values";
 import { Button } from "@mcpjam/design-system/button";
 import { DialogFooter } from "@mcpjam/design-system/dialog";
 import { Label } from "@mcpjam/design-system/label";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@mcpjam/design-system/select";
 import { useJourneyRunLaunch } from "@/components/evals/use-eval-handlers";
 import type { EvalSuite } from "@/components/evals/types";
 import { useProjectEnvironments } from "@/hooks/useProjectEnvironments";
-import {
-  formatRunCostEstimate,
-  useJourneyRunCostEstimate,
-} from "@/hooks/use-run-cost-estimate";
+import { formatRunCostEstimate, useJourneyRunCostEstimate } from "@/hooks/use-run-cost-estimate";
 import { isHostedMode } from "@/lib/apis/mode-client";
+import { isModelFree, type TestStep } from "@/shared/steps";
+import { resolveCaseSuccessPredicates } from "@/shared/eval-matching";
+import type { BenchmarkCase } from "./authoring/journey-pin-api";
+import { getBillingErrorMessage } from "@/lib/billing-entitlements";
 import {
-  journeyRunAttemptScope,
-  journeyRunSelection,
-  readJourneyRunAttempt,
-  saveJourneyRunAttempt,
-  type JourneyRunAttempt,
+  journeyRunAttemptScope, journeyRunSelection, type JourneyRunAttempt,
+  readJourneyRunAttempt, saveJourneyRunAttempt,
 } from "@/lib/evals/journey-run-selection";
 
+const launchRefusals = new Map([
+  ["JOURNEY_STALE_PIN", "The Benchmark case changed. Go back and choose a pinned case."],
+  ["JOURNEY_REQUIRED_JUDGE_UNAVAILABLE", "Required goal grading is unavailable. Choose another environment or restore grading."],
+  ["JOURNEY_ACCESS_DENIED", "You don’t have access to run this Journey. Ask a project admin for access."],
+  ["JOURNEY_UNSUPPORTED_LAUNCH", "This setup doesn’t support this Journey. Choose another environment or scripted Journey."],
+  ["JOURNEY_ISOLATION_BUSY", "This environment is busy. Wait for the other run to finish or choose another environment."],
+  ["JOURNEY_ISOLATION_UNAVAILABLE", "Couldn’t set up isolation for this environment. Choose another environment or try again later."],
+  ["IDEMPOTENCY_CONFLICT", "This request conflicts with an earlier launch. Check the Benchmark run history before starting another run."],
+]);
+
+function launchRefusal(error: unknown) {
+  if (!(error instanceof Error)) return;
+  const data = error instanceof ConvexError ? error.data : null;
+  if (data?.code === "billing_limit_reached" || data?.code === "billing_feature_not_included") {
+    // The shared formatter falls back to the payload message for incomplete billing details.
+    const message = "This plan doesn’t allow this run. Check Billing or ask an organization owner.";
+    return getBillingErrorMessage(new ConvexError({ ...data, message }), message);
+  }
+  if (!("code" in error) || typeof error.code !== "string") return;
+  if (error.code === "JOURNEY_STALE_PIN" && "reason" in error && error.reason === "JOURNEY_CAPABILITY_CHANGED") {
+    return "The environment or grading changed. Review the updated estimate before selecting Run.";
+  }
+  return launchRefusals.get(error.code);
+}
+
 export function JourneyRunReview({
-  projectId,
-  suite,
-  caseId,
-  revisionId,
-  revision,
+  projectId, suite, caseId, revisionId, revision,
   pinned,
+  steps,
+  caseChecks,
   onStartingChange,
   onBack,
   onResult,
@@ -42,6 +60,8 @@ export function JourneyRunReview({
   revisionId: string;
   revision: number;
   pinned: boolean;
+  steps: TestStep[];
+  caseChecks?: Pick<BenchmarkCase, "predicates" | "successPredicates" | "suppressedSuiteStandardCheckIds">;
   onStartingChange: (starting: boolean) => void;
   onBack: () => void;
   onResult?: (suiteId: string, runId: string) => void;
@@ -49,10 +69,14 @@ export function JourneyRunReview({
   const environmentLabel = useId();
   const hosted = isHostedMode();
   const canReview = hosted && pinned;
-  const environments = useProjectEnvironments(canReview ? projectId : null);
-  const targets = environments?.filter(
-    ({ environmentId }) => suite.environmentIds?.includes(environmentId),
-  );
+  const hasEffectiveChecks = Boolean(resolveCaseSuccessPredicates({
+    suiteDefaults: suite.defaultPredicates,
+    envelope: caseChecks?.predicates,
+    legacyCase: caseChecks?.successPredicates,
+    suppressedSuiteStandardCheckIds: caseChecks?.suppressedSuiteStandardCheckIds,
+  })?.length);
+  const environments = useProjectEnvironments(canReview ? projectId : null, { includeAdhoc: true });
+  const targets = environments?.filter((row) => suite.environmentIds?.includes(row.environmentId));
   const scope = journeyRunAttemptScope(projectId, suite._id, caseId, revisionId);
   const [attempt, setAttempt] = useState(() => readJourneyRunAttempt(scope));
   const [environmentId, setEnvironmentId] = useState(attempt?.environmentId ?? "");
@@ -78,7 +102,9 @@ export function JourneyRunReview({
         : !targets.length
           ? "Add a saved environment with a supported Journey target to this Benchmark."
           : !target
-            ? "Choose one environment to review its setup."
+            ? attempt
+              ? "The original environment isn’t available. Discard the attempt to choose another."
+              : "Choose one environment to review its setup."
             : quote.error ??
               (quote.status === "error" || (quote.status === "ready" && capability?.available !== true)
                 ? "Couldn’t confirm Journey support for this environment. Select Refresh estimate."
@@ -91,61 +117,45 @@ export function JourneyRunReview({
     saveJourneyRunAttempt(scope, next);
     setAttempt(next);
   };
-  const perform = async (action: () => Promise<void>) => {
-    if (lock.current) return;
+  const perform = async (action: "check" | "run") => {
+    if (lock.current || !hosted) return;
     lock.current = true;
     setStarting(true);
     onStartingChange(true);
     setFailure(null);
+    setCheckedKey(null);
     try {
-      await action();
+      if (action === "check") {
+        if (!attempt) return;
+        if (!(await launch.recover(suite._id, attempt.key))) {
+          setCheckedKey(attempt.key);
+          setRefresh((value) => value + 1);
+          return;
+        }
+      } else {
+        if (awaitingConfirmation || !canStart || !selection || !capability) return;
+        const next = attempt ?? { environmentId: selection.environmentId, key: crypto.randomUUID() };
+        remember(next);
+        await launch.start(selection, next.key, capability);
+      }
+      remember(null);
+    } catch (error) {
+      if (action === "check") {
+        return setFailure("Couldn’t check for the run. Verify your Benchmark access, then select Check for run again.");
+      }
+      const refusal = launchRefusal(error);
+      if (!refusal) return setFailure("Couldn’t confirm the launch. Select Check for run to look it up.");
+      // A refused retry doesn't settle the original launch.
+      if (attempt) setCheckedKey(attempt.key);
+      else remember(null);
+      setRefresh((value) => value + 1);
+      setFailure(refusal);
     } finally {
       lock.current = false;
       setStarting(false);
       onStartingChange(false);
     }
   };
-
-  const checkForRun = () => perform(async () => {
-    if (!hosted || !attempt) return;
-    try {
-      if (await launch.recover(suite._id, attempt.key)) {
-        remember(null);
-      } else {
-        setCheckedKey(attempt.key);
-        setRefresh((value) => value + 1);
-        setFailure("No run found yet. Select Check for run again, or review a new estimate before selecting Run.");
-      }
-    } catch {
-      setFailure("Couldn’t check for the run. Verify your Benchmark access, then select Check for run again.");
-    }
-  });
-
-  const start = () => perform(async () => {
-    if (awaitingConfirmation || !canStart || !selection || !capability) return;
-    const next = attempt ?? { environmentId: selection.environmentId, key: crypto.randomUUID() };
-    remember(next);
-    setCheckedKey(null);
-    try {
-      await launch.start(selection, next.key, capability);
-      remember(null);
-    } catch (error) {
-      const code = error instanceof Error && "code" in error ? error.code : undefined;
-      const reason = error instanceof Error && "reason" in error ? error.reason : undefined;
-      if (code === "JOURNEY_STALE_PIN" || code === "JOURNEY_REQUIRED_JUDGE_UNAVAILABLE") {
-        if (attempt) setCheckedKey(next.key);
-        else remember(null);
-        setRefresh((value) => value + 1);
-        setFailure(reason === "JOURNEY_CAPABILITY_CHANGED"
-          ? "The target or grading changed. Review the updated estimate before selecting Run."
-          : code === "JOURNEY_REQUIRED_JUDGE_UNAVAILABLE"
-            ? "Required goal grading is unavailable. Select Refresh estimate once grading is available."
-            : "The Benchmark case changed. Go back and choose a pinned case.");
-      } else {
-        setFailure("Couldn’t confirm the launch. Select Check for run to look it up.");
-      }
-    }
-  });
 
   return (
     <>
@@ -206,6 +216,12 @@ export function JourneyRunReview({
             </div>
           )}
         </dl>
+        {canReview && !awaitingConfirmation && !hasEffectiveChecks &&
+          isModelFree(steps) && steps.some((step) => step.kind === "toolCall") && (
+            <p className="text-sm text-muted-foreground">
+              Without case or Benchmark checks, this Journey must display a widget to pass.
+            </p>
+          )}
         {capability && !awaitingConfirmation && (
           <p className="rounded-md border bg-muted p-3 text-sm">
             {"reference" in capability
@@ -216,6 +232,19 @@ export function JourneyRunReview({
         {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
         {awaitingConfirmation && !starting && !failure && (
           <p role="status" className="text-sm">Select Check for run to see if your launch started.</p>
+        )}
+        {attempt && !awaitingConfirmation && (
+          <div className="space-y-2">
+            <p role="status" className="text-sm">
+              No run found yet. Discarding this attempt won’t cancel it. A new run could create a duplicate.
+            </p>
+            <Button variant="outline" size="sm" disabled={starting} onClick={() => {
+              remember(null);
+              setEnvironmentId("");
+              setFailure(null);
+              setRefresh((value) => value + 1);
+            }}>Discard attempt</Button>
+          </div>
         )}
         {blockedReason && !awaitingConfirmation && (
           <div className="space-y-2">
@@ -231,14 +260,12 @@ export function JourneyRunReview({
         )}
       </div>
       <DialogFooter>
-        <Button variant="outline" disabled={starting} onClick={onBack}>
-          Back
-        </Button>
+        <Button variant="outline" disabled={starting} onClick={onBack}>Back</Button>
         {hosted && attempt && (
-          <Button variant="outline" disabled={starting} onClick={checkForRun}>Check for run</Button>
+          <Button variant="outline" disabled={starting} onClick={() => perform("check")}>Check for run</Button>
         )}
         {!awaitingConfirmation && (
-          <Button onClick={start} disabled={starting || !canStart}>Run</Button>
+          <Button onClick={() => perform("run")} disabled={starting || !canStart}>Run</Button>
         )}
       </DialogFooter>
     </>

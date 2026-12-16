@@ -1,7 +1,7 @@
-import { FieldError } from "@mcpjam/design-system/field-error";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, Ellipsis, MessageSquare, Plus, Sparkles, Trash2, UserRound } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
+import { FieldError } from "@mcpjam/design-system/field-error";
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
 import {
@@ -32,6 +32,7 @@ import { TextareaAutosize } from "@/components/ui/textarea-autosize";
 import { toast } from "@/lib/toast";
 import { PersonaAvatarLookPicker } from "./persona-avatar-look-picker";
 import { PersonaPixelAvatar } from "./persona-pixel-avatar";
+import { PERSONA_TEXT_LIMITS, textLimitError } from "./swarm-text-limits";
 
 const personaTabClassName =
   "relative -mb-px h-10 flex-none rounded-none border-0 border-b-2 px-1 py-2 text-muted-foreground hover:text-foreground data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-primary dark:data-[state=active]:bg-transparent";
@@ -71,12 +72,17 @@ export function PersonaProfileForm({
   const [saveError, setSaveError] = useState<{ personaId: string; message: string }>();
   const draft = drafts[persona._id];
   const fields = { ...persona, notes: persona.notes ?? "", ...draft };
-  const errors = validate?.(fields);
-  const validation = errors && Object.values(errors).some(Boolean);
+  const customErrors = validate?.(fields);
   const error = saveError?.personaId === persona._id && saveError.message;
   const changed = (["name", "role", "notes"] as const).filter(
     (field) => fields[field].trim() !== (persona[field] ?? "").trim(),
   );
+  const fieldErrors = {
+    name: customErrors?.name || textLimitError(fields.name, PERSONA_TEXT_LIMITS.name),
+    role: customErrors?.role || textLimitError(fields.role, PERSONA_TEXT_LIMITS.role),
+    notes: customErrors?.notes || textLimitError(fields.notes, PERSONA_TEXT_LIMITS.notes),
+  };
+  const overLimit = Object.values(fieldErrors).some(Boolean);
   const setField = (field: keyof SwarmPersonaIdentity, value: string) => {
     setSaveError(undefined);
     setDraft({ ...draft, [field]: value });
@@ -96,7 +102,7 @@ export function PersonaProfileForm({
       onSubmit={async (event) => {
         event.preventDefault();
         const submittedForm = event.currentTarget;
-        if (saving || validation || !changed.length || !fields.name.trim()) return;
+        if (saving || !changed.length || !fields.name.trim() || overLimit) return;
         if (changed.includes("role") && !fields.role.trim()) {
           setSaveError({ personaId: persona._id, message: "Enter a role before saving." });
           return;
@@ -125,32 +131,32 @@ export function PersonaProfileForm({
                 {field === "name" ? "Name" : "Role"}
               </Label>
               <Input
-                aria-invalid={errors?.[field] ? true : undefined}
-                aria-describedby={errors?.[field] ? `${formId}-${field}-error` : undefined}
                 id={`${formId}-${field}`}
                 value={fields[field]}
                 autoFocus={field === "name" && autoEditName}
                 required={field === "name"}
+                aria-invalid={fieldErrors[field] !== null}
+                aria-describedby={fieldErrors[field] ? `${formId}-${field}-error` : undefined}
                 onChange={(event) => setField(field, event.target.value)}
               />
-              <FieldError id={`${formId}-${field}-error`}>{errors?.[field]}</FieldError>
+              <FieldError id={`${formId}-${field}-error`}>{fieldErrors[field]}</FieldError>
             </div>
           ))}
         </div>
         <div className="space-y-1.5">
           <Label htmlFor={`${formId}-context`}>Use cases &amp; context</Label>
           <TextareaAutosize
-            aria-invalid={errors?.notes ? true : undefined}
-            aria-describedby={errors?.notes ? `${formId}-context-error` : undefined}
             id={`${formId}-context`}
             aria-label="Use cases and context"
             value={fields.notes}
+            aria-invalid={fieldErrors.notes !== null}
+            aria-describedby={fieldErrors.notes ? `${formId}-context-error` : undefined}
             onChange={(event) => setField("notes", event.target.value)}
             minRows={3}
             maxRows={10}
             className="resize-none text-sm leading-relaxed"
           />
-          <FieldError id={`${formId}-context-error`}>{errors?.notes}</FieldError>
+          <FieldError id={`${formId}-context-error`}>{fieldErrors.notes}</FieldError>
         </div>
       </fieldset>
       {error && (
@@ -172,7 +178,7 @@ export function PersonaProfileForm({
           <Button
             type="submit"
             size="sm"
-            disabled={saving || !!validation || !fields.name.trim()}
+            disabled={saving || !fields.name.trim() || overLimit}
           >
             {saving ? "Saving…" : "Save changes"}
           </Button>
@@ -350,7 +356,7 @@ export function SwarmPersonaWorkspace({
         >
           <AlertDialogHeader>
             <AlertDialogTitle>Delete persona?</AlertDialogTitle>
-            <AlertDialogDescription>
+            <AlertDialogDescription className="[overflow-wrap:anywhere]">
               {persona.name} and its goals will be hidden. Past runs will remain
               available in Sessions.
             </AlertDialogDescription>

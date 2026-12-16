@@ -43,13 +43,25 @@ it("uses the run’s exact saved revision and hides it when Preview access is lo
   expect(screen.queryByText("Return the original echo.")).toBeNull();
 });
 
-it("offers to reload when the saved revision cannot be read", () => {
-  mocks.query.mockReturnValue({ error: new Error("Private backend detail") });
+it("waits for the revision query before suggesting recovery", () => {
+  mocks.query.mockReturnValue({ data: undefined });
+  render(<JourneyRunFacts projectId={projectId} revisionId="r1" />);
+  expect(screen.getByRole("status")).toHaveTextContent("Loading saved Journey revision…");
+});
+
+it.each([
+  { error: new Error("Private backend detail") },
+  { data: null },
+  { data: { _id: "another-revision" } },
+])("offers recovery when the saved revision cannot be read (%j)", (result) => {
+  mocks.query.mockReturnValue(result);
   render(
     <MemoryRouter>
       <JourneyRunFacts projectId={projectId} revisionId="r1" />
     </MemoryRouter>,
   );
-  expect(screen.getByRole("status")).toHaveTextContent("Reload the page to try again.");
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Couldn’t load the saved Journey revision. Reload the page or choose another run.",
+  );
   expect(screen.queryByText("Private backend detail")).toBeNull();
 });

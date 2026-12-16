@@ -7,6 +7,8 @@ import type { IterationDetails } from "../../../evals/iteration-details";
 import { buildRunResultsMatrix } from "../../run-results-matrix-model";
 import { IterationReport } from "../iteration-report";
 
+vi.mock("@/hooks/use-actor-can-query", () => ({ useActorCanQuery: () => true }));
+vi.mock("convex/react", () => ({ useQueries: () => ({}) }));
 const requestGoalCompletion = vi.hoisted(() => vi.fn());
 vi.mock("../../../evals/use-goal-completion", () => ({
   useGoalCompletion: () => ({ canRequest: true, requestGoalCompletion }),
@@ -252,6 +254,43 @@ it("shows a failed judge separately from a failed outcome", () => {
   expect(requestGoalCompletion.mock.calls).toStrictEqual([
     [{ scope: "failed" }, true],
   ]);
+});
+
+it("explains the judge limit instead of retrying the same model", () => {
+  const outcome = openReport(
+    false,
+    undefined,
+    judged({ status: "error", errorCode: "judge_job_cap_reached" }),
+  );
+  expect(
+    outcome.getByText(/judge spending limit.*smaller judge model/),
+  ).toBeVisible();
+  expect(outcome.queryByRole("button", { name: "Retry" })).toBeNull();
+});
+
+it("routes a capped required judge to suite settings and a new run", () => {
+  selected.run = {
+    ...run,
+    goalCompletionStatus: "failed",
+    goalCompletionErrorCode: "judge_job_cap_reached",
+    configSnapshot: {
+      tests: [],
+      judgeConfig: { goalCompletion: { role: "required" } },
+    },
+  };
+  const onEditJudge = vi.fn();
+  const outcome = openReport(
+    true,
+    onEditJudge,
+    judged({ status: "error", errorCode: "judge_job_cap_reached" }),
+  );
+  expect(
+    outcome.getByText(/smaller judge model in suite settings.*new run/),
+  ).toBeVisible();
+  expect(outcome.queryByRole("button", { name: "Retry" })).toBeNull();
+  fireEvent.click(outcome.getByRole("button", { name: "Open suite settings" }));
+  expect(onEditJudge).toHaveBeenCalledOnce();
+  expect(requestGoalCompletion).not.toHaveBeenCalled();
 });
 
 it("routes an organization-judge refusal to suite settings instead of retrying", () => {
