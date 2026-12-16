@@ -85,7 +85,7 @@ function Observations({ report }: { report: Report }) {
           ))}
         </div>
       ))}
-      {report.truncated && <p>Only the first 64 records are shown.</p>}
+      {report.truncated && <p>Only part of the saved evidence is shown.</p>}
     </>
   );
 }
