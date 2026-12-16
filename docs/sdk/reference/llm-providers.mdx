@@ -72,7 +72,7 @@ await McpjamModelLeaseScope.run(
 
 #### Which project pays
 
-By default the API key's organization Default project, which is also where results are saved, so nothing extra to configure. Set `MCPJAM_PROJECT_ID` to bill a specific project.
+By default, an `sk_` API key bills its organization's Default project (where auto-saved results also land), and a saved `mcpjam cloud login` inside `EvalSuite` / `EvalTest` bills your default organization's Default project without auto-saving results. Set `MCPJAM_PROJECT_ID` (or pass `mcpjamProject` on the runner or `project` in the run's `mcpjam` config) to bill a specific project.
 
 #### Cost
 

@@ -100,7 +100,13 @@ A hosted run started from the CLI uses the same models and credits as one starte
     });
     ```
 
-    Hosted `mcpjam/` models are `mcpjam/anthropic/claude-*` and `mcpjam/openai/gpt-5*`. Inside `EvalSuite` / `EvalTest`, `mcpjam/` inference resolves credentials in this order: explicit `mcpjamAuth` or `apiKey` on the runner, then `MCPJAM_API_KEY`, then the saved `mcpjam cloud login`. Standalone `HostRunner` calls outside a suite or test do not read the saved CLI login and require an explicit `apiKey`/`mcpjamAuth` or `MCPJAM_API_KEY`. `mcpjam/` inference spends the run organization's MCPJam credits, never a server credential; server credentials remain whatever you pass to `MCPClientManager`. See [LLM providers](/sdk/reference/llm-providers) and [eval identity](/cli/local-evals#eval-identity-and-local-data).
+    Hosted `mcpjam/` models are `mcpjam/anthropic/claude-*` and `mcpjam/openai/gpt-5*`:
+
+    - **Inside `EvalSuite` / `EvalTest`:** Inference resolves credentials in order: explicit `mcpjamAuth` or `apiKey` on the runner, then `MCPJAM_API_KEY`, then the saved `mcpjam cloud login`.
+    - **Standalone `HostRunner`:** Calls outside a suite or test never read the saved CLI login and require an explicit `mcpjamAuth` or `apiKey`, or `MCPJAM_API_KEY`.
+    - **Billing vs. server auth:** `mcpjam/` inference spends the run organization's MCPJam credits, not a server credential. Server credentials come from what you pass to `MCPClientManager`.
+
+    See [LLM providers](/sdk/reference/llm-providers) and [eval identity](/cli/local-evals#eval-identity-and-local-data).
   </Tab>
 </Tabs>
 
