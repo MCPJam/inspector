@@ -8296,10 +8296,15 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "cspBaseUriDomains": true,
           "cspConnectDomains": {
             "fetch": true,
+            "xhr": true,
           },
           "cspFrameDomains": true,
           "cspResourceDomains": {
+            "font": true,
+            "image": true,
+            "media": true,
             "script": true,
+            "stylesheet": true,
           },
           "downloadFile": true,
           "hostContextChanged": true,
@@ -8531,10 +8536,15 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "cspBaseUriDomains": true,
           "cspConnectDomains": {
             "fetch": true,
+            "xhr": true,
           },
           "cspFrameDomains": true,
           "cspResourceDomains": {
+            "font": true,
+            "image": true,
+            "media": true,
             "script": true,
+            "stylesheet": true,
           },
           "downloadFile": true,
           "hostContextChanged": true,

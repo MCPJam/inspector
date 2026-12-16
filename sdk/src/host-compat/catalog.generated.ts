@@ -5737,9 +5737,14 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             resourcePrefersBorder: true,
             cspConnectDomains: {
               fetch: true,
+              xhr: true,
             },
             cspResourceDomains: {
               script: true,
+              stylesheet: true,
+              image: true,
+              font: true,
+              media: true,
             },
             hostContextChanged: true,
             resourceTeardown: true,
