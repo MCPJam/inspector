@@ -217,6 +217,34 @@ describe("describeLaunchFailures", () => {
       ]),
     ).toBeNull();
   });
+
+  it("explains persona_ended_before_start instead of collapsing to a generic retry", () => {
+    const reason = describeLaunchFailures([
+      run("a", 1, [
+        {
+          errorCode: "persona_ended_before_start",
+          errorMessage:
+            "The simulated user ended the session before sending the first message. The assistant was not tested. Re-run this attempt.",
+          count: 1,
+        },
+      ]),
+    ]);
+    expect(reason).toBe(
+      "The simulated user ended the session before sending the first message, so your server was not tested. Run the session again.",
+    );
+    expect(reason).not.toBe("Try running the session again.");
+
+    const codeOnly = describeLaunchFailures([
+      run("a", 1, [
+        {
+          errorCode: "persona_ended_before_start",
+          errorMessage: null,
+          count: 1,
+        },
+      ]),
+    ]);
+    expect(codeOnly).toBe(reason);
+  });
 });
 
 describe("NeverRanTag", () => {

@@ -179,7 +179,11 @@ export function swarmRunningTitle(args: {
   const shown =
     !args.allTerminal || args.succeeded > 0 ? args.done : args.succeeded;
   const count = args.total > 0 ? ` ${shown} of ${args.total} sessions` : "";
-  if (!args.allTerminal) return `Swarm running${count}`;
+  if (!args.allTerminal) {
+    return args.total > 0
+      ? `Swarm running: ${shown} of ${args.total} sessions finished`
+      : "Swarm running";
+  }
   if (args.stopped) return `Swarm stopped${count}`;
   if (args.succeeded > 0) return `Swarm finished${count}`;
   if (args.rateLimited > 0) return `Swarm could not run${count}`;
@@ -190,6 +194,8 @@ export function swarmCellHeadline(args: {
   outcome: CellView["outcome"];
   primary: string;
   goal: string;
+  /** Whether the session recorded any conversation before failing. */
+  hasTranscript?: boolean;
 }): string {
   const goal = args.goal.trim() || "session";
   if (args.outcome === "queued" || args.outcome === "pending") {
@@ -210,7 +216,7 @@ export function swarmCellHeadline(args: {
       : "Execution limited";
   }
   if (args.outcome === "failed") {
-    return `Broke: ${goal}`;
+    return args.hasTranscript ? `Failed: ${goal}` : `Didn't run: ${goal}`;
   }
   return goal;
 }
@@ -523,12 +529,15 @@ export function slotView(args: {
       withdrawn: "failed",
     } as const;
     const mapped = execution[verdict.lifecycle];
+    const hasTranscript =
+      (session.messageCount ?? 0) > 0 && verdict.reason !== "executionFailed";
     return {
       outcome: mapped,
       headline: swarmCellHeadline({
         outcome: mapped,
         primary: mapped,
         goal,
+        hasTranscript,
       }),
       verdict,
     };
@@ -583,6 +592,7 @@ export function slotView(args: {
         outcome: "failed",
         primary: "failed",
         goal,
+        hasTranscript: false,
       }),
     };
   }
@@ -594,6 +604,7 @@ export function slotView(args: {
         outcome: "failed",
         primary: "failed",
         goal,
+        hasTranscript: true,
       }),
     };
   }

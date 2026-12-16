@@ -116,7 +116,7 @@ it("keeps completed ungraded and broken passed create-flow cells distinct", () =
     expect(view.outcome).toBe(v.lifecycle === "broke" ? "failed" : "succeeded");
     expect(view.verdict).toBe(v);
     expect(view.headline).toMatch(
-      v.lifecycle === "broke" ? /^Broke:/ : /^Run completed:/,
+      v.lifecycle === "broke" ? /^Failed:/ : /^Run completed:/,
     );
   }
   expect(verdictBadge().label).toBe("Unknown");
