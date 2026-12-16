@@ -1025,7 +1025,14 @@ export class EvalTest {
                       ...(runContext.connection.auth
                         ? {
                             mcpjamFallbackAuth: {
-                              ...runContext.connection.auth,
+                              getAuth: () =>
+                                runContext.connection.auth.getAuth(),
+                              ...(runContext.connection.auth.headers
+                                ? {
+                                    headers:
+                                      runContext.connection.auth.headers,
+                                  }
+                                : {}),
                               ...(runContext.connection.project
                                 ? { project: runContext.connection.project }
                                 : {}),
