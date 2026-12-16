@@ -1,4 +1,5 @@
 import { UnloadedToolCallsField } from "./UnloadedToolCallsField";
+import { ToolResultEvidence } from "../../comparison/ToolResultEvidence";
 import { ToolResultStructuredContentField } from "./ToolResultStructuredContentField";
 import { effectiveHarnessId } from "@/shared/harness-descriptors";
 import { useMemo, useState, type ReactNode } from "react";
@@ -637,6 +638,13 @@ export function BehaviorTab({
           />
         )}
 
+        <details className="border-t border-border/60 pt-2.5">
+          <summary className="cursor-pointer text-xs font-medium">Model visibility and output limits</summary>
+          <p className="my-2 text-xs text-muted-foreground">
+            Reference measurements for the client style. Custom settings can change what reaches the model.
+          </p>
+          <ToolResultEvidence clients={[{ id: draft.hostStyle, name: draft.hostStyle }]} />
+        </details>
         {/* Harness runs drop this rule and let the real CLI apply its own. */}
         {selectedHarness ? null : (
           <ToolResultStructuredContentField

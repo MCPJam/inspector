@@ -64,6 +64,15 @@ describe("CaniuseComparePage", () => {
     }
   });
 
+  it("shows evidence for selected presets independently of the capability matrix", async () => {
+    render(<MemoryRouter initialEntries={["/compare?hosts=preset:chatgpt,preset:cursor"]}>
+      <CaniuseComparePage />
+    </MemoryRouter>);
+    await userEvent.click(screen.getByText("Model visibility and output limits"));
+    expect(await screen.findByRole("button", { name: "ChatGPT · structuredContent · Observed" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Cursor · Fallback behavior · JSON not observed" })).toBeVisible();
+  });
+
   it("fades the intro out after its last prompt", async () => {
     vi.resetModules();
     const { CaniuseComparePage: FreshPage } = await import("../CaniuseComparePage");

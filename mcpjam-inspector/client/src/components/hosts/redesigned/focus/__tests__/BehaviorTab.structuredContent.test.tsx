@@ -68,86 +68,22 @@ function renderTab(policy: ModelVisibleMcpToolResults | undefined) {
   };
 }
 
-async function toggle(part: string) {
-  const user = userEvent.setup();
-  const group = screen.getByRole("toolbar", { name: LABEL });
-  await user.click(within(group).getByRole("button", { name: part }));
-}
-
-function selectedParts() {
-  const group = screen.getByRole("toolbar", { name: LABEL });
-  return within(group)
-    .getAllByRole("button", { pressed: true })
-    .map((button) => button.textContent);
-}
-
 describe("BehaviorTab tool results sent to the model", () => {
-  it("selects all three parts for a client with no rule", () => {
-    renderTab(imageFlags);
-    expect(selectedParts()).toEqual(["content", "structuredContent", "_meta"]);
-    expect(
-      screen.getByText(
-        "The model gets content, structuredContent and _meta as one escaped JSON string.",
-      ),
-    ).toBeInTheDocument();
-  });
-
-  it.each([
-    ["_meta", "both", ["content", "structuredContent"], /each once/],
-    [
-      "content",
-      "preferred",
-      ["structuredContent"],
-      /or content when there is none/,
-    ],
-    [
-      "structuredContent",
-      "fallback",
-      ["content"],
-      /or structuredContent when content is empty/,
-    ],
-  ] as const)(
-    "deselecting %s from the default stores %s and keeps the image flags",
-    async (part, rule, parts, description) => {
-      const { lastPolicy } = renderTab(imageFlags);
-      await toggle(part);
+  it("preserves image flags when changing rules and restoring defaults", async () => {
+    const user = userEvent.setup();
+    const { lastPolicy } = renderTab(imageFlags);
+    const group = within(screen.getByLabelText(LABEL));
+    expect(group.queryByText("_meta")).toBeNull();
+    for (const [label, rule] of [
+      ["Both", "both"],
+      ["Text first", "fallback"],
+      ["JSON first", "preferred"],
+    ]) {
+      await user.click(group.getByText(label));
       expect(lastPolicy()).toEqual({ ...imageFlags, structuredContent: rule });
-      expect(selectedParts()).toEqual(parts);
-      expect(screen.getByText(description)).toBeInTheDocument();
-    },
-  );
-
-  it("selecting _meta selects all three and removes only the rule", async () => {
-    const { lastPolicy } = renderTab({
-      ...imageFlags,
-      structuredContent: "preferred",
-    });
-    expect(selectedParts()).toEqual(["structuredContent"]);
-    await toggle("_meta");
-    expect(selectedParts()).toEqual(["content", "structuredContent", "_meta"]);
+    }
+    await user.click(group.getByText("Default"));
     expect(lastPolicy()).toEqual(imageFlags);
-    expect(lastPolicy()).not.toHaveProperty("structuredContent");
-  });
-
-  it("going back to the default clears a policy that held only the rule", async () => {
-    const { lastPolicy, drafts } = renderTab({ structuredContent: "both" });
-    await toggle("_meta");
-    expect(drafts.length).toBeGreaterThan(0);
-    expect(lastPolicy()).toBeUndefined();
-  });
-
-  it("selecting a second part sends both", async () => {
-    const { lastPolicy } = renderTab({ structuredContent: "fallback" });
-    await toggle("structuredContent");
-    expect(lastPolicy()).toEqual({ structuredContent: "both" });
-    expect(selectedParts()).toEqual(["content", "structuredContent"]);
-  });
-
-  it("keeps the last selected part", async () => {
-    const { drafts } = renderTab({ structuredContent: "fallback" });
-    await toggle("content");
-    expect(drafts).toHaveLength(0);
-    expect(selectedParts()).toEqual(["content"]);
   });
 
   it.each([
@@ -169,9 +105,7 @@ describe("BehaviorTab tool results sent to the model", () => {
     expect(
       screen.getByRole("radiogroup", { name: "Render tool images" }),
     ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("toolbar", { name: LABEL }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(LABEL)).not.toBeInTheDocument();
   });
 
   it("is disabled when the tab is read-only", () => {
@@ -183,8 +117,8 @@ describe("BehaviorTab tool results sent to the model", () => {
         readOnly
       />,
     );
-    const group = screen.getByRole("toolbar", { name: LABEL });
-    for (const button of within(group).getAllByRole("button")) {
+    const group = screen.getByLabelText(LABEL);
+    for (const button of within(group).getAllByRole("radio")) {
       expect(button).toBeDisabled();
     }
   });
