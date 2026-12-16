@@ -390,6 +390,7 @@ export type CaseScorecardInput = {
   judgeConfigOverride?: EvalJudgeConfigOverride;
   suiteJudgeConfig?: EvalJudgeConfig;
   outcomePolicy?: boolean;
+  frozenGoalRole?: ScorerUiRole;
   judgePolicy?: GoalJudgePolicy;
   suiteJudgeRubric?: EvalJudgeRubric;
   /**
@@ -1026,6 +1027,7 @@ export function buildCaseScorecard(input: CaseScorecardInput): CaseScorecard {
     caseRequiresNoToolErrors: ownsToolCheck(input.predicates),
   });
   const judgeRole =
+    input.frozenGoalRole ??
     policy?.goalCompletion.role ??
     roleOfJudgeSlot("goalCompletion", input.suiteJudgeConfig);
   const judgeRow: ScorecardRow = {
