@@ -244,44 +244,57 @@ describe("GoalCompletionCard", () => {
     expect(onRun).toHaveBeenCalledWith({ scope: "failed" }, true);
   });
 
-  it("uses the frozen required role of a capped trial without a suite role", () => {
-    const iteration = makeIteration();
-    render(
-      <GoalCompletionCard
-        {...baseProps}
-        run={makeRun({ goalCompletionStatus: "completed" })}
-        iterations={[
-          makeIteration({
-            _id: "graded",
-            resultSource: "reported",
-            result: "failed",
-            testCaseSnapshot: {
-              ...iteration.testCaseSnapshot!,
-              caseKey: "first",
+  it.each([undefined, "advisory"] as const)(
+    "uses a capped trial’s frozen required role with snapshot role %s",
+    (role) => {
+      const iteration = makeIteration();
+      render(
+        <GoalCompletionCard
+          {...baseProps}
+          run={makeRun({
+            goalCompletionStatus: "completed",
+            configSnapshot: {
+              tests: [],
+              environment: { servers: [] },
+              judgeConfig: { goalCompletion: { role } },
             },
-          }),
-          makeIteration({
-            testCaseSnapshot: {
-              ...iteration.testCaseSnapshot!,
-              acceptancePolicy: {
-                goalCompletion: { role: "required" },
-                toolExecution: { role: "advisory" },
+          })}
+          iterations={[
+            makeIteration({
+              _id: "graded",
+              resultSource: "reported",
+              result: "failed",
+              testCaseSnapshot: {
+                ...iteration.testCaseSnapshot!,
+                caseKey: "first",
               },
-            },
-          }),
-        ]}
-        goalCompletion={{
-          ...partial,
-          cases: [scored, { ...capped, iterationId: iteration._id }],
-        }}
-        onEditJudge={vi.fn()}
-      />,
-    );
-    expect(screen.getByText(scored.reason)).toBeVisible();
-    expect(screen.getByText(/start a new run/)).toBeVisible();
-    expect(screen.getByText(partial.summary)).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Retry grading" })).toBeNull();
-  });
+            }),
+            makeIteration({
+              testCaseSnapshot: {
+                ...iteration.testCaseSnapshot!,
+                acceptancePolicy: {
+                  goalCompletion: { role: "required" },
+                  toolExecution: { role: "advisory" },
+                },
+              },
+            }),
+          ]}
+          goalCompletion={{
+            ...partial,
+            cases: [scored, { ...capped, iterationId: iteration._id }],
+          }}
+          onEditJudge={vi.fn()}
+        />,
+      );
+      expect(screen.queryByRole("button", { name: "Judge model" })).toBeNull();
+      expect(screen.getByText(scored.reason)).toBeVisible();
+      expect(screen.getByText(/start a new run/)).toBeVisible();
+      expect(screen.getByText(partial.summary)).toBeVisible();
+      expect(
+        screen.queryByRole("button", { name: "Retry grading" }),
+      ).toBeNull();
+    },
+  );
 
   it("does not claim agreement after a required grade changes the trial to failed", () => {
     render(

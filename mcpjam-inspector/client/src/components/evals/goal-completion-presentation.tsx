@@ -52,16 +52,18 @@ export function goalJudgeIsRequired(
   run: EvalSuiteRun | null,
   iterations: readonly EvalIteration[] = [],
 ): boolean {
-  const role =
-    run?.judgeConfigOverride?.goalCompletion?.role ??
-    run?.configSnapshot?.judgeConfig?.goalCompletion?.role;
-  return role != null
-    ? isRequiredRole(role)
-    : iterations.some((iteration) =>
-        isRequiredRole(
-          iteration.testCaseSnapshot?.acceptancePolicy?.goalCompletion.role,
-        ),
-      );
+  const override = run?.judgeConfigOverride?.goalCompletion?.role;
+  if (override != null) return isRequiredRole(override);
+
+  // The suite snapshot may include a legacy advisory default added after launch.
+  const suiteRole = run?.configSnapshot?.judgeConfig?.goalCompletion?.role;
+  if (!iterations.length) return isRequiredRole(suiteRole);
+  return iterations.some((iteration) =>
+    isRequiredRole(
+      iteration.testCaseSnapshot?.acceptancePolicy?.goalCompletion.role ??
+        suiteRole,
+    ),
+  );
 }
 
 /**
