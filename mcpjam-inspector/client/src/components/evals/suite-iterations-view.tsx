@@ -138,6 +138,7 @@ import { ShareDialog } from "@/components/sharing/ShareDialog";
 import { ResourceSharePanel } from "@/components/sharing/ResourceSharePanel";
 import { buildEvalSharePath, buildEvaluatePath, useAppNavigate } from "@/lib/app-navigation";
 import { useVerifiedPreviewResultOrigin } from "../evaluate/authoring/use-preview-result-origin";
+import { PreviewResultSearch } from "../evaluate/run-result-pages/result-page-links";
 import { withPreviewResultOrigin } from "../evaluate/authoring/preview-result-navigation";
 import { ProjectLinkShareButton } from "@/components/sharing/project-link-share";
 import {
@@ -2503,7 +2504,7 @@ export function SuiteIterationsView({
               (route.resultPage ||
                 (resultPagesEnabled === true &&
                   (route.testCaseId || route.iteration))) &&
-              suiteDetailOverview &&
+              (suiteDetailOverview || previewOrigin) &&
               !selectedRunState.isUnavailable ? (
               <RunResultPage
                 key={`${contentKey}-result`}
@@ -3696,6 +3697,8 @@ export function SuiteIterationsView({
       {content}
     </SharedSettingsGate>
   ) : (
-    content
+    <PreviewResultSearch.Provider value={previewOrigin?.search ?? ""}>
+      {content}
+    </PreviewResultSearch.Provider>
   );
 }

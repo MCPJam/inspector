@@ -111,7 +111,9 @@ describe("Review tab on the run page", () => {
     rerender(page(undefined, undefined, true, { ...run, status: "running" }));
     rerender(page("review", undefined, true));
     expect(envelope).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("evaluate-run-header")).toBeNull();
     rerender(page(undefined, undefined, true));
+    expect(screen.getByTestId("evaluate-run-header")).toBeVisible();
     expect(envelope).toHaveBeenCalledWith({ kind: "eval_run", suiteRunId: "run-1" });
     await userEvent.click(screen.getByRole("button", { name: "Findings (1)" }));
     expect(screen.getByText("Calendar rejects dates")).toBeVisible();

@@ -183,6 +183,7 @@ export function EvaluateRunPage({
 }) {
   const reviewTab =
     useFeatureFlagEnabled("session-review-enabled") === true && onViewChange;
+  const blindPreview = preview && reviewTab && view === "review";
   // A climb starts from a completed run, so a finished run offers one here,
   // not only at the end of its review.
   const journeyRevisionId =
@@ -256,7 +257,7 @@ export function EvaluateRunPage({
           className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background"
           data-testid="evaluate-run-page"
         >
-          <header
+          {!blindPreview && <header
             className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-4"
             data-testid="evaluate-run-header"
           >
@@ -448,8 +449,8 @@ export function EvaluateRunPage({
                 </DropdownMenu>
               )}
             </div>
-          </header>
-          {run.manualSkills && !comparing && <ManualSkillReport runId={run._id} />}
+          </header>}
+          {!blindPreview && run.manualSkills && !comparing && <ManualSkillReport runId={run._id} />}
 
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-card">
             {comparing ? (

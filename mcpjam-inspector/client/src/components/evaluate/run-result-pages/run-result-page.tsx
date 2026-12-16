@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from "react";
+import { withPreviewResultOrigin } from "../authoring/preview-result-navigation";
 import { isEvalRunTerminalStatus } from "@mcpjam/sdk/contract";
 import { navigateApp, useCurrentLocationState } from "@/lib/app-navigation";
 import type { RunResultPageRoute } from "@/lib/eval-route-types";
@@ -21,6 +22,7 @@ import {
   BACK_TO_GRID_STATE,
   findTarget,
   openResult,
+  useResultRunRef,
   targetParam,
   viaFromState,
   type MatrixTarget,
@@ -81,7 +83,7 @@ export function RunResultPage({
 }) {
   const enabled = useRunResultPagesEnabled();
   const { caseKey, iterationId } = resultPage;
-  const runRef = useMemo(() => ({ suiteId, runId }), [suiteId, runId]);
+  const runRef = useResultRunRef(suiteId, runId);
   const surface = iterationId ? "iteration_page" : "case_page";
 
   const rewrite = resultLinkRewrite({
@@ -93,8 +95,9 @@ export function RunResultPage({
     iterations: allIterations,
   });
   useEffect(() => {
-    if (rewrite) navigateApp(rewrite, { replace: true });
-  }, [rewrite]);
+    if (!rewrite) return;
+    navigateApp(runRef.origin ? withPreviewResultOrigin(rewrite, runRef.origin) : rewrite, { replace: true });
+  }, [rewrite, runRef]);
 
   const matrix = useMemo(
     () =>

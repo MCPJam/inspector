@@ -1,4 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { ClimbsRoute } from "@/components/climbs/ClimbsRoute";
 import { getFunctionName } from "convex/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { ClimbDetail } from "@/components/climbs/climb-api";
@@ -9,6 +11,9 @@ const state = vi.hoisted(() => ({
   navigate: vi.fn(),
   query: vi.fn(),
   mutate: vi.fn(),
+}));
+vi.mock("@/lib/app-route-context", () => ({
+  useAppRouteContext: () => ({ convexProjectId: projectId }),
 }));
 vi.mock("convex/react", () => ({
   useQuery: (ref: never, args: unknown) =>
@@ -132,6 +137,15 @@ it("recovers from denied access without showing a decision", () => {
   state.query.mockImplementation((name) => name === "climbs:get" ? detail : undefined);
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(screen.getByText("More failures")).toBeVisible();
+});
+
+it("keeps ordinary Climb and baseline destinations outside Preview", () => {
+  render(<MemoryRouter initialEntries={["/climbs"]}><ClimbsRoute /></MemoryRouter>);
+  expect(screen.getByRole("link", { name: "Baseline run" })).toHaveAttribute(
+    "href", "/evaluate/suite/s1/runs/source",
+  );
+  fireEvent.click(screen.getByRole("row", { name: /Unknown server/ }));
+  expect(state.navigate).toHaveBeenCalledWith("/climbs/c1");
 });
 
 it("withholds a linked climb belonging to a different project", () => {
