@@ -244,7 +244,10 @@ function toolMatchDeclared(inputs: HostedScoreRowInputs): boolean {
 function comparesArguments(
   matchOptions: Record<string, unknown> | undefined,
 ): boolean {
-  return matchOptions?.argumentMatching !== "ignore";
+  return (
+    matchOptions?.argumentMatching !== "ignore" ||
+    Array.isArray(matchOptions?.explicitArgumentModes)
+  );
 }
 
 /**

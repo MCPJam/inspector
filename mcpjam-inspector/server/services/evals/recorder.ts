@@ -1302,6 +1302,9 @@ export const startSuiteRunWithRecorder = async ({
   const config = {
     tests: testCases.flatMap((tc: any) => {
       const savedDecisions = {
+        ...(response.useResolvedMatchOptions === true && {
+          useResolvedMatchOptions: true,
+        }),
         ...(tc.acceptancePolicy && { acceptancePolicy: tc.acceptancePolicy }),
         ...(tc.inputAnswers !== undefined && {
           inputAnswers: inputAnswersSchema.parse(tc.inputAnswers),

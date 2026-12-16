@@ -151,6 +151,7 @@ export const evaluateResults = (
   isNegativeTest?: boolean,
   matchOptions?: EvalMatchOptions,
   toolErrors?: EvalMatchContext["toolErrors"],
+  expectedArgumentModes?: PromptTurn["expectedArgumentModes"],
 ): EvaluationResult => {
   const normalizedExpected = Array.isArray(expectedToolCalls)
     ? expectedToolCalls
@@ -158,10 +159,12 @@ export const evaluateResults = (
   const normalizedCalled = Array.isArray(toolsCalled) ? toolsCalled : [];
   const { graded, original } = markForGrading(normalizedCalled, toolErrors);
 
-  const result = evaluateToolCalls(normalizedExpected, graded, {
-    ...matchOptions,
-    isNegativeTest,
-  });
+  const result = evaluateToolCalls(
+    normalizedExpected,
+    graded,
+    { ...matchOptions, isNegativeTest },
+    expectedArgumentModes,
+  );
 
   return {
     expectedToolCalls: normalizedExpected,
@@ -310,6 +313,7 @@ export const evaluateMultiTurnResults = (
         undefined,
         matchOptions,
         evalContext?.toolErrors,
+        turn.expectedArgumentModes,
       );
       return {
         promptIndex,
