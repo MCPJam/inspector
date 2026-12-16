@@ -3476,10 +3476,7 @@ export async function runHarnessTurn(
                 if (proxyDecidesCaseTools && caseApproval.applies(serverId, toolName)) return APPROVE_NATIVE_REQUEST;
                 return nativeCaseApprovalAnswer(await caseApproval.decide(decision));
               }
-              const answer = await savedApprovalDriver?.({
-                ...decision,
-                ...(nativeMcpDelivery && !localMcpPlane && { unboundProxy: true }),
-              });
+              const answer = await savedApprovalDriver?.(decision);
               if (answer === "denied") nativePersonaDenials.add(request.toolCallId);
               return answer === true ? APPROVE_NATIVE_REQUEST : answer === "denied" ? DENIED_BY_PERSONA : DENY_UNANSWERED;
             }, { pendingApprovalIds: answeredByPerson, onAnswer: logNativeAnswer("client-driver"), onClientDenial: rememberClientDenial })

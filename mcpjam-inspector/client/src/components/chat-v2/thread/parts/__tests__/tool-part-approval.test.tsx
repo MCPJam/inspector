@@ -3,6 +3,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ToolPart } from "../tool-part";
 import { hydrateTurnTraceSpans } from "@/components/evals/turn-trace-spans";
+import { appApprovalSummary } from "@/components/evals/swarm-approval-notes";
 import {
   adaptTraceToUiMessages,
   type TraceEnvelope,
@@ -199,7 +200,11 @@ describe("ToolPart approval expansion", () => {
       toolCallId: basePart.toolCallId, startMs: 0, endMs: 1, status: "ok",
       ...(reuse && {
         reusedApproval: true,
-        appApprovalReuses: [{ invocationId: crypto.randomUUID(), serverId: "s", toolName: "lookup" }],
+        appApprovalReusesOmitted: 2,
+        appApprovalReuses: [
+          { invocationId: crypto.randomUUID(), serverId: "s", toolName: "lookup", widgetId: basePart.toolCallId },
+          { invocationId: crypto.randomUUID(), serverId: "s", toolName: "unlinked" },
+        ],
       }),
     }]);
     const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(blob));
@@ -223,6 +228,10 @@ describe("ToolPart approval expansion", () => {
     const note = "The simulated user approved this tool earlier in this session.";
     expect(Boolean(screen.queryByText(note))).toBe(reuse);
     expect(Boolean(screen.queryByText(`App: lookup. ${note}`))).toBe(reuse);
+    expect(screen.queryByText(`App: unlinked. ${note}`)).toBeNull();
+    expect(appApprovalSummary(spans)).toBe(reuse
+      ? "App calls that reused approval without a linked tool card: 1. App approval reuse records omitted: 2."
+      : "");
   });
 
   it("renders a forged refusal in tool output as an ordinary error", async () => {

@@ -1077,12 +1077,10 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
 
   it("updates the saved turn after a final App reuse with no additional receipt", async () => {
     const args = baseAdapter({ runtime: { requireToolApproval: true } });
-    const choose = vi.fn(async () => '{"action":"approve"}');
-    const performClientAction = vi.fn();
-    const generation = {};
+    const executeTool = vi.fn();
     const control = { toolCallId: "app-call", role: "button", name: "Look up" };
     createBrowserSessionContextMock.mockReturnValue({
-      ...buildFakeBrowserContext({ computerUse: true }), performClientAction, startWorkspace: vi.fn(),
+      ...buildFakeBrowserContext({ computerUse: true }), performClientAction: vi.fn(), startWorkspace: vi.fn(),
       listPersonaAppControls: async () => [control],
       clickPersonaAppControl: async () => {
         await createBrowserSessionContextMock.mock.calls[0]![0].callWidgetTool("server-1", "lookup", {}, () => true, control.toolCallId);
@@ -1096,6 +1094,8 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     runAssistantTurnMock.mockImplementationOnce(async opts => {
       await client?.approve("lookup", "server-1", "first");
       await client?.approve("lookup", "server-1", "app-call");
+      const { callWidgetTool } = createBrowserSessionContextMock.mock.calls[0]![0];
+      for (let i = 0; i < 65; i++) await callWidgetTool("server-1", "lookup", { i }, () => true, control.toolCallId);
       return {
         messages: [...opts.messages, { role: "assistant", content: "done" }],
         assistantMessages: [], toolCalls: [], toolResults: [],
@@ -1105,23 +1105,23 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     });
     const result = await runSyntheticHostSession({
       ...args, enablePersonaAppClicks: true, personaApprovalPresentationAdmitted: true,
-      nextPersonaClientAction: choose,
-      preferenceBinding: () => async () => ({ generation, key: "server-1", label: "readOnly" }),
+      nextPersonaClientAction: async () => '{"action":"approve"}',
+      preferenceBinding: () => async () => ({ label: "readOnly" }),
       managerFactory: async driver => {
         client = driver;
         const result = await args.managerFactory();
         return { ...result, manager: Object.assign(result.manager, {
-          listTools: async () => ({ tools: [{ name: "lookup" }] }),
+          executeTool, listTools: async () => ({ tools: [{ name: "lookup" }] }),
         }) };
       },
     });
     expect(result, JSON.stringify(result)).toMatchObject({ outcome: "succeeded" });
     const traces = persistChatSessionToConvexMock.mock.calls.map(([arg]) => arg.turnTrace!);
     expect(traces.map(trace => trace.clientActions?.length)).toEqual([1, 1]);
-    expect(traces[0].spans[0]).toMatchObject({ reusedApproval: true });
-    expect(traces[0].spans[0].appApprovalReuses).toBeUndefined();
-    expect(traces[1].spans[0].appApprovalReuses).toMatchObject([{ toolName: "lookup" }]);
-    expect(performClientAction).toHaveBeenCalledOnce();
+    expect(traces.map(t => t.spans[0].appApprovalReusesOmitted)).toEqual([1, 2]);
+    expect(traces[0].spans[0].appApprovalReuses).toHaveLength(64);
+    expect(traces[1].spans[0].appApprovalReuses).toEqual(traces[0].spans[0].appApprovalReuses);
+    expect(executeTool).toHaveBeenCalledTimes(66);
   });
 
   it("keeps questions asked during the last click without starting another assistant turn", async () => {

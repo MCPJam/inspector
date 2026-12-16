@@ -24,6 +24,7 @@ import type {
 } from "@/shared/eval-trace";
 import { evalTraceVideoMetaZ } from "@/shared/eval-trace";
 import { isHiddenTimelineSpan } from "./turn-trace-spans";
+import { appApprovalSummary } from "./swarm-approval-notes";
 import { extractToolErrors, markFailedToolCalls } from "@/shared/eval-matching";
 import type { ToolServerMap } from "@/lib/apis/mcp-tools-api";
 import { Thread, TRANSCRIPT_COLUMN_CLASS } from "@/components/chat-v2/thread";
@@ -507,6 +508,7 @@ export function TraceViewer({
   );
   const effectiveViewMode = forcedViewMode ?? viewMode;
   const recordedSpans = useMemo(() => getRecordedSpans(trace, true), [trace]);
+  const approvalSummary = useMemo(() => appApprovalSummary(getRecordedSpans(trace)), [trace]);
   // Marked from the trace's own failure records, so the diff reads an
   // identical call after a failed one as its retry, as the verdict did.
   const gradedActualToolCalls = useMemo(
@@ -1151,6 +1153,7 @@ export function TraceViewer({
               )}
               data-testid="trace-viewer-chat"
             >
+              {approvalSummary && <p className="px-4 py-2 text-xs text-muted-foreground">{approvalSummary}</p>}
               {(() => {
                 // With no explicit host inputs, inherit the caller's providers.
                 const threadEl = (

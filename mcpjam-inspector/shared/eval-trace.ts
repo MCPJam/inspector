@@ -121,6 +121,7 @@ export type EvalTraceSpan = {
   /** MCPJam refused the call because no one could approve it: not the server's answer. */
   clientDenial?: "refused";
   reusedApproval?: true;
+  appApprovalReusesOmitted?: number;
   appApprovalReuses?: { invocationId: string; serverId: string; toolName: string; widgetId?: string }[];
   /** Inspector recorded a client refusal at the approval gate. */
   clientRefused?: true;
@@ -650,6 +651,7 @@ export const evalTraceSpanZ = z.object({
     .catch(undefined),
   clientDenial: z.literal("refused").optional().catch(undefined),
   reusedApproval: z.literal(true).optional().catch(undefined),
+  appApprovalReusesOmitted: z.number().int().positive().optional().catch(undefined),
   appApprovalReuses: z.array(z.object({
     widgetId: z.string().max(256).optional(),
     invocationId: z.string().uuid(),

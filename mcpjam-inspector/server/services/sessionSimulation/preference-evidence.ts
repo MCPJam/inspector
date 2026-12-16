@@ -12,7 +12,7 @@ export function preferenceSpans(
   for (const span of spans) {
     if (span.category === "tool" && span.toolCallId) anchor = span;
   }
-  return spans.map(({ reusedApproval, appApprovalReuses, ...span }, index) => ({
+  return spans.map(({ reusedApproval, appApprovalReuses, appApprovalReusesOmitted, ...span }, index) => ({
     ...span,
     ...(span.category === "tool" &&
     span.toolCallId &&
@@ -21,6 +21,9 @@ export function preferenceSpans(
       : {}),
     ...(spans[index] === anchor && evidence.apps.length
       ? { appApprovalReuses: [...evidence.apps] }
+      : {}),
+    ...(spans[index] === anchor && evidence.appsOmitted
+      ? { appApprovalReusesOmitted: evidence.appsOmitted }
       : {}),
   }));
 }

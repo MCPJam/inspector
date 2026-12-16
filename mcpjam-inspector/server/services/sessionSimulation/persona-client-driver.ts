@@ -209,6 +209,7 @@ export function createPersonaClientDriver(options: {
   const preferences = options.preferenceBinding && options.present
     ? new SwarmPreferences(options.preferenceBinding) : undefined;
   const reused = new Set<string>();
+  let appsOmitted = 0;
   const appReuses: Array<{ invocationId: string; serverId: string; toolName: string; widgetId?: string }> = [];
   const seenApprovals = new Set<string>();
   const personaDenials = new Set<string>();
@@ -463,17 +464,20 @@ export function createPersonaClientDriver(options: {
       }, ask, () => reused.add(invocationId));
     },
     recordAppDispatch(invocationId: string, serverId: string, toolName: string, widgetId?: string) {
-      if (reused.delete(invocationId) && appReuses.length < 64 &&
-          serverId.length <= 256 && toolName.length <= 256) {
-        appReuses.push({ invocationId, serverId, toolName, ...(widgetId && widgetId.length <= 256 && { widgetId }) });
+      if (!reused.delete(invocationId)) return;
+      if (appsOmitted || appReuses.length >= 64 || serverId.length > 256 || toolName.length > 256) {
+        appsOmitted++;
+        return;
       }
+      appReuses.push({ invocationId, serverId, toolName, ...(widgetId && widgetId.length <= 256 && { widgetId }) });
     },
     resetPreferenceEvidence() {
       reused.clear();
       appReuses.length = 0;
+      appsOmitted = 0;
     },
     get preferenceEvidence() {
-      return { calls: reused, apps: appReuses };
+      return { calls: reused, apps: appReuses, appsOmitted };
     },
     /** The persona was asked and said no, rather than never answering. */
     deniedByPersona(invocationId: string | undefined): boolean {

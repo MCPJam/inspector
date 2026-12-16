@@ -21,7 +21,7 @@ export function swarmApprovalNotes(spans: EvalTraceSpan[]) {
   }
   for (const span of spans) {
     for (const action of span.appApprovalReuses ?? []) {
-      const id = action.widgetId ?? span.toolCallId;
+      const id = action.widgetId;
       if (!id) continue;
       const lines = notes.get(id) ?? [];
       lines.push(`App: ${action.toolName}. ${explanation}`);
@@ -29,4 +29,19 @@ export function swarmApprovalNotes(spans: EvalTraceSpan[]) {
     }
   }
   return notes;
+}
+
+export function appApprovalSummary(spans: EvalTraceSpan[] = []) {
+  let omitted = 0;
+  let unlinked = 0;
+  for (const span of spans) {
+    omitted += span.appApprovalReusesOmitted ?? 0;
+    for (const action of span.appApprovalReuses ?? []) {
+      if (!action.widgetId) unlinked++;
+    }
+  }
+  return [
+    unlinked && `App calls that reused approval without a linked tool card: ${unlinked}.`,
+    omitted && `App approval reuse records omitted: ${omitted}.`,
+  ].filter(Boolean).join(" ");
 }

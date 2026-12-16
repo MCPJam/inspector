@@ -15,7 +15,7 @@ function fixture() {
   const choose = vi.fn(async () => yes);
   const present = vi.fn(async () => {});
   const turn = new AbortController();
-  const binding = { generation: {}, account: "a", key: "s", label: "readOnly" };
+  const binding = { account: "a", key: "s", label: "readOnly" };
   const driver = createPersonaClientDriver({
     choose,
     present,
@@ -86,14 +86,14 @@ it.each(["{}", '{"action":"deny"}', '{"action":"approve","extra":1}'])(
 it("rechecks the binding after presentation and never applies stale answers", async () => {
   const { binding, read, choose, present, execute } = fixture();
   present.mockImplementationOnce(async () => {
-    binding.generation = {};
+    binding.account = "changed";
   });
   await read("first");
   present.mockRejectedValueOnce(new Error("closed"));
   await read("second");
   await read("third");
   expect(choose).toHaveBeenCalledTimes(3);
-  expect(execute).toHaveBeenCalledOnce();
+  expect(execute).toHaveBeenCalledTimes(2);
 });
 
 it("cancels a queued read before the first answer and expires the in-flight approval", async () => {
@@ -202,7 +202,7 @@ it("checks metadata, connection, input and server on every invocation", async ()
   }
   listTools.mockResolvedValue(normal);
   await approve("d");
-  expect(choose).toHaveBeenCalledTimes(10);
+  expect(choose).toHaveBeenCalledTimes(9);
   selected.length = 0;
   expect(await approve("e")).toBe(false);
 });
@@ -234,28 +234,29 @@ it("keeps the preference across prompts but not a new session on the same client
   expect(first.choose).toHaveBeenCalledOnce();
   expect(first.driver.preferenceEvidence.calls.has("later")).toBe(true);
   const next = fixture();
-  next.binding.generation = first.binding.generation;
   await next.read("first");
   expect(next.choose).toHaveBeenCalledOnce();
   expect(next.driver.preferenceEvidence.calls.size).toBe(0);
 });
 
-it("never carries a local yes into or back from a separately authorized proxy", async () => {
-  const { driver, choose } = managerFixture();
-  await driver.approve("lookup", "s", "local");
-  for (const id of ["remote", "remote2"]) {
-    expect(
-      await driver.approve(
-        "lookup",
-        "s",
-        id,
-        undefined,
-        {},
-        { unboundProxy: true },
-      ),
-    ).toBe(true);
+it("asks on failed label lookups and keeps an explicit answer without caching it", async () => {
+  const { driver, choose, listTools } = managerFixture();
+  const approve = (id: string) => driver.approve("lookup", "s", id);
+  listTools.mockRejectedValueOnce(new Error("unavailable"));
+  expect(await approve("before")).toBe(true);
+  listTools.mockResolvedValueOnce(await listTools()).mockRejectedValueOnce(new Error("offline"));
+  expect(await approve("after")).toBe(true);
+  expect(await approve("retry")).toBe(true);
+  expect(choose).toHaveBeenCalledTimes(3);
+});
+
+it("asks for every native call without an unambiguous account", async () => {
+  const { manager, driver, choose } = managerFixture();
+  setManagerConnections(manager, {
+    s: ["s", "other"].map(key => ({ serverId: "s", key, label: key, connectionId: key })),
+  });
+  for (const id of ["first", "second"]) {
+    expect(await driver.approve("lookup", "s", id)).toBe(true);
   }
-  await driver.approve("lookup", "s", "back");
-  expect(choose).toHaveBeenCalledTimes(4);
-  expect(driver.preferenceEvidence.calls.size).toBe(0);
+  expect(choose).toHaveBeenCalledTimes(2);
 });

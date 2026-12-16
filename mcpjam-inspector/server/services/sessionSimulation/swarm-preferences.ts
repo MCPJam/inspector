@@ -12,7 +12,6 @@ export type ApprovalRoute = {
   connectionForInput?: ConnectionToolMetadata["_connectionForInput"];
   app?: boolean;
   isCurrentView?: () => boolean;
-  unboundProxy?: boolean;
 };
 type Call = ApprovalRoute & {
   serverId: string;
@@ -21,22 +20,18 @@ type Call = ApprovalRoute & {
   signal: AbortSignal;
 };
 type Binding = {
-  generation: object | undefined;
   account?: string;
-  key: string;
   label: string;
-  hints?: string;
 };
-export type PreferenceBinding = (call: Call) => Promise<Binding | undefined>;
+export type PreferenceBinding = (call: Call) => Promise<Binding | undefined | null>;
 
-function same(left: Binding | undefined, right: Binding) {
-  return (
-    left?.generation === right.generation &&
-    left?.key === right.key &&
-    left.account === right.account &&
-    left.label === right.label &&
-    left.hints === right.hints
-  );
+// An unresolved label or account asks fresh. An explicitly invalid route stays blocked.
+async function lookup(resolve: PreferenceBinding, call: Call) {
+  try {
+    return await resolve(call);
+  } catch {
+    return undefined;
+  }
 }
 
 export function swarmPreferenceBinding(
@@ -52,50 +47,39 @@ export function swarmPreferenceBinding(
     app,
   }) => {
     const manager = managerForSession();
-    if (!manager || !selected().includes(serverId)) return;
+    if (!selected().includes(serverId)) return null;
+    if (!manager) return;
     function current(manager: MCPClientManager) {
       const group = getManagerConnections(manager)?.[serverId];
       const route = connectionForInput?.(input);
       if (connectionForInput && !route) return;
-      const key = route?.key ?? serverId;
+      if (!route && group && group.length !== 1) return;
+      const key = route?.key ?? group?.[0]?.key ?? serverId;
       const connection = group?.find((c) => c.key === key);
-      if (group && !connection) return;
+      if (group && !connection) return null;
       if (
         route &&
         (route.serverId !== serverId ||
           route.connectionId !== connection?.connectionId)
       )
-        return;
+        return null;
       const account =
         connection?.connectionId ??
         managerAccountsAtRun(manager).find(
           (entry) => entry.serverId === serverId,
         )?.connectionIds[0];
-      return { generation: manager.getManagedClient(key), key, account };
+      return { key, account };
     }
     const before = current(manager);
-    if (!before) return;
+    if (!before) return before;
     const tool = await findCurrentTool(manager, before.key, toolName, {
       cacheMode: "bypass",
       signal,
     });
     const after = current(manager);
-    if (
-      !after ||
-      !tool ||
-      !selected().includes(serverId) ||
-      before.generation !== after.generation ||
-      before.key !== after.key ||
-      before.account !== after.account ||
-      (app && isVisibleToModelOnly(tool._meta))
-    )
-      return;
-    const hints = tool.annotations;
-    return {
-      ...after,
-      label: classifyToolSafety(hints),
-      hints: JSON.stringify([hints?.readOnlyHint, hints?.destructiveHint]),
-    };
+    if (!selected().includes(serverId) || after === null || (app && tool && isVisibleToModelOnly(tool._meta))) return null;
+    if (!after || !tool || before.account !== after.account) return;
+    return { account: after.account, label: classifyToolSafety(tool.annotations) };
   };
 }
 
@@ -129,41 +113,28 @@ export class SwarmPreferences {
     await previous;
     if (signal.aborted) return false;
     try {
-      // The remote proxy can replace its connection independently of this manager.
-      if (call.unboundProxy) {
-        this.answers.delete(key);
-        return await ask();
-      }
-      const before = await this.resolve(call);
+      const before = await lookup(this.resolve, call);
       signal.throwIfAborted();
-      if (!before || call.isCurrentView?.() === false) {
+      if (before === null || call.isCurrentView?.() === false) {
         this.answers.delete(key);
         return false;
       }
-      if (
-        before.generation &&
-        before.label === "readOnly" &&
-        same(this.answers.get(key), before)
-      ) {
+      const saved = this.answers.get(key);
+      if (saved && before?.label === "readOnly" && saved.account === before.account) {
         mark();
         return true;
       }
       this.answers.delete(key);
       if (!(await ask())) return false;
       signal.throwIfAborted();
-      const after = await this.resolve(call);
-      if (
-        signal.aborted ||
-        !after ||
-        !same(before, after) ||
-        call.isCurrentView?.() === false
-      )
-        return false;
-      if (before.generation && before.label === "readOnly")
-        this.answers.set(key, before);
+      if (before?.label === "readOnly") {
+        const after = await lookup(this.resolve, call);
+        if (after === null || signal.aborted || call.isCurrentView?.() === false) return false;
+        if (after?.label === "readOnly" && before.account === after.account)
+          this.answers.set(key, before);
+      }
       return true;
     } catch {
-      // An interrupted or unverifiable binding cannot supply an answer.
       this.answers.delete(key);
       return false;
     }

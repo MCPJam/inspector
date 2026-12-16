@@ -7,7 +7,6 @@ export type NativeMcpApprovalDriver = (request: {
   invocationId: string;
   input: unknown;
   connectionForInput?: ConnectionToolMetadata["_connectionForInput"];
-  unboundProxy?: boolean;
   signal?: AbortSignal;
 }) => Promise<boolean | "denied">;
 
