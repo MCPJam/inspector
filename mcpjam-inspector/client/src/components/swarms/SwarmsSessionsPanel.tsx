@@ -384,7 +384,7 @@ export function SwarmsSessionsPanel({
 
   const activeFilterCount = Number(Boolean(personaRefId)) + Number(Boolean(hostFilter));
   const personaAndClientFilters = (
-    <>
+    <SwarmFilters activeCount={activeFilterCount}>
       <Select
         value={personaRefId ?? "all"}
         onValueChange={(value) =>
@@ -431,7 +431,7 @@ export function SwarmsSessionsPanel({
           </SelectContent>
         </Select>
       )}
-    </>
+    </SwarmFilters>
   );
 
   if (runIdSet) {
@@ -439,7 +439,6 @@ export function SwarmsSessionsPanel({
       <ScopedSwarmSessions
         rows={rows}
         filters={personaAndClientFilters}
-        activeFilterCount={activeFilterCount}
         loading={isLoadingSessions}
         canLoadMore={canLoadMore}
         emptyCopy={emptyListCopy}
@@ -516,7 +515,7 @@ export function SwarmsSessionsPanel({
             <SelectItem value="goal">By goal</SelectItem>
           </SelectContent>
         </Select>
-        <SwarmFilters activeCount={activeFilterCount}>{personaAndClientFilters}</SwarmFilters>
+        {personaAndClientFilters}
         {status === "CanLoadMore" && !autoPagingAllowed ? (
           <Button
             type="button"

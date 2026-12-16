@@ -11,13 +11,11 @@ import {
 import { Input } from "@mcpjam/design-system/input";
 import type { JourneySessionRow } from "@/lib/swarm-api";
 import { cn } from "@/lib/utils";
-import { SwarmFilters } from "./swarm-filters";
 import { SwarmSessionDetailSkeleton, SwarmSessionListSkeleton } from "./swarm-sessions-skeleton";
 
 export function ScopedSwarmSessions(props: {
   rows: JourneySessionRow[];
   filters: ReactNode;
-  activeFilterCount: number;
   loading: boolean;
   canLoadMore: boolean;
   emptyCopy: string;
@@ -76,7 +74,7 @@ export function ScopedSwarmSessions(props: {
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>
-        <SwarmFilters activeCount={props.activeFilterCount}>{props.filters}</SwarmFilters>
+        {props.filters}
       </div>
       <div className="flex min-h-0 flex-1 overflow-hidden rounded-xl border">
         <section
