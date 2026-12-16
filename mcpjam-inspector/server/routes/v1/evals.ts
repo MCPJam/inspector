@@ -4070,10 +4070,18 @@ function buildCaseMutationArgs(
     body.failOnToolError !== undefined &&
     opts.suite?.defaultAcceptancePolicy === "expectedOutcome"
   ) {
-    const checks =
-      body.checks === undefined
-        ? opts.existingChecks
-        : casePredicatesSchema.nullable().parse(args.predicates ?? null);
+    let checks = opts.existingChecks;
+    if (body.checks !== undefined) {
+      const parsed = casePredicatesSchema.nullish().safeParse(args.predicates);
+      if (!parsed.success) {
+        throw new WebRouteError(
+          400,
+          ErrorCode.VALIDATION_ERROR,
+          "Invalid checks: " + parsed.error.issues[0].message,
+        );
+      }
+      checks = parsed.data ?? undefined;
+    }
     const updated = withToolCheck(checks, body.failOnToolError);
     if (updated !== checks) args.predicates = updated;
   } else if (body.failOnToolError !== undefined) {

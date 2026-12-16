@@ -190,6 +190,14 @@ describe("expected outcome policy", () => {
     });
   });
 
+  it("rejects malformed checks alongside a tool error setting", async () => {
+    const res = await request("PATCH", CASE_PATH, {
+      failOnToolError: true,
+      checks: { mode: "extend", list: [{ type: "toolCalledAtLeastOnce" }] },
+    });
+    expect(res.status).toBe(400);
+  });
+
   it("removes only the required whole-case check", async () => {
     const advisory = { type: "noToolErrors", role: "advisory" };
     storedCase = {
