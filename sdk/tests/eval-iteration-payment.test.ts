@@ -1,3 +1,4 @@
+import { runInNewContext } from "node:vm";
 import { afterEach, expect, it, vi } from "vitest";
 vi.unmock("../src/eval-run-start.js");
 vi.unmock("../src/eval-iteration-payment.js");
@@ -101,6 +102,34 @@ it("pays once before callbacks and reuses payment across retries", async () => {
     "iterationKey",
     "runStartId",
   ]);
+});
+
+it("replays an accepted payment when fetch rejects from a different realm", async () => {
+  const disconnected: unknown = runInNewContext(
+    'new TypeError("fetch failed")'
+  );
+  const receipts = new Map<unknown, string>();
+  const payments = online((body) => {
+    const key = body.iterationKey;
+    const receipt = receipts.get(key);
+    if (!receipt) {
+      receipts.set(key, "accepted-payment");
+      return Promise.reject(disconnected);
+    }
+    return Response.json({ ok: true, ...body, paymentId: receipt });
+  });
+  const execute = vi.fn(async () => {
+    expect(payments).toHaveLength(2);
+  });
+  const test = new EvalTest({ id: "case_a", name: "lost payment", execute });
+
+  const result = await test.run(executor(), options);
+
+  expect(payments).toHaveLength(2);
+  expect(payments[1]).toEqual(payments[0]);
+  expect(receipts.size).toBe(1);
+  expect(execute).toHaveBeenCalledTimes(1);
+  expect(result.iterationDetails[0].billingPaymentId).toBe("accepted-payment");
 });
 
 it.each([false, true])(

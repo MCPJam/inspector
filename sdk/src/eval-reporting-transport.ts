@@ -189,6 +189,7 @@ export async function reportingRequest<T>(
         options.timeoutMs
       );
       let retryDelay: number | undefined;
+      let fetchFailed = false;
       try {
         return await abortable(
           (async () => {
@@ -198,6 +199,14 @@ export async function reportingRequest<T>(
               ...init,
               ...prepared,
               signal: controller.signal,
+            }).catch((error: unknown) => {
+              // Node fetch can reject with a TypeError from outside Jest's realm.
+              fetchFailed =
+                typeof error === "object" &&
+                error !== null &&
+                "name" in error &&
+                error.name === "TypeError";
+              throw error;
             });
             let body: Record<string, unknown>;
             try {
@@ -228,7 +237,8 @@ export async function reportingRequest<T>(
         const retryable =
           error instanceof ReportingHttpError
             ? shouldRetryHttp(error)
-            : error instanceof TypeError ||
+            : fetchFailed ||
+              error instanceof TypeError ||
               (error instanceof Error && error.name === "TimeoutError");
         if (
           operation.signal.aborted ||
