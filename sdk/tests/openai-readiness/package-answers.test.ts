@@ -5,6 +5,7 @@ import { readOpenAIPluginPackage } from "../../src/openai-readiness/package/read
 import {
   InMemoryOpenAIPackageSource,
   manifestJson,
+  squarePng,
 } from "./package-fixtures.js";
 
 const stamp = "2026-11-17T00:00:00Z";
@@ -16,6 +17,8 @@ async function grade(
   headers?: Record<string, string>,
 ) {
   const source = new InMemoryOpenAIPackageSource({
+    "logo.png": squarePng(128),
+    "icon.png": squarePng(128),
     ".codex-plugin/plugin.json": typeof raw === "string" ? raw : manifestJson(raw),
     ...(root ? { "plugin.json": JSON.stringify(root) } : {}),
     ".mcp.json": JSON.stringify({
@@ -53,6 +56,12 @@ const agentPluginsRoot = {
 
 describe("package evidence in a saved ChatGPT rehearsal", () => {
   const listing = { ...presentation, capabilities: [], logo: "./logo.png", composerIcon: "./icon.png" };
+  it.each(["logo", "composerIcon"])("requires the referenced %s file", async (field) => {
+    const result = await grade({ interface: { ...listing, [field]: "./missing.png" } }, false, undefined, { type: "none" });
+    const check = result.findings.find(f => f.id === "openai.package.public-submission");
+    expect(check?.status).toBe("violated");
+    expect(check?.remediation).toContain(field);
+  });
   const oauth = { type: "oauth", authorizationUrl: "https://example.org/auth", tokenUrl: "https://example.org/token" };
   it.each([
     [undefined, "violated"],

@@ -285,7 +285,7 @@ export function runOpenAIPackageChecks(
   // rather than disappearing into a passing archive finding.
   if (shape.hasUploadedPackage && evidence.package) {
     if (shape.hasMcpServer && evidence.package.manifest?.raw) {
-      findings.push(checkPublicPackage(evidence.package.manifest, stamp));
+      findings.push(checkPublicPackage(evidence.package.manifest, evidence.package.assets, stamp));
     }
     for (const gap of evidence.package.gaps) {
       findings.push(

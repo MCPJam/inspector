@@ -1,5 +1,7 @@
 import { openaiPolicySource } from "../manifest.js";
 import { selectPluginMcpServerMap } from "../../plugin-bundle/mcp-config.js";
+import { resolveContainedPath } from "../../plugin-bundle/paths.js";
+import type { OpenAIPackageAsset } from "../package/reader.js";
 import type { OpenAIPackageManifest } from "../package/reader.js";
 import { HTTPS_URL } from "../portal-codes/define.js";
 import {
@@ -100,6 +102,7 @@ function serverProblems(server: Record<string, unknown>) {
 // The private importer and draft upload accept more than public review does.
 export function checkPublicPackage(
   manifest: OpenAIPackageManifest,
+  assets: readonly OpenAIPackageAsset[],
   stamp: OpenAICheckStamp
 ) {
   const definition: OpenAICheckDefinition = {
@@ -127,6 +130,14 @@ export function checkPublicPackage(
   if (!nonempty(ui.category)) problems.push("Choose a listing category.");
   if (!nonempty(ui.developerName))
     problems.push("Enter the publisher’s developer name.");
+  for (const key of ["logo", "composerIcon", "logoDark", "composerIconDark"]) {
+    const ref = ui[key];
+    if (ref === undefined) continue;
+    const resolved = typeof ref === "string" && resolveContainedPath("", ref);
+    if (!resolved || !resolved.ok || !assets.some(asset => asset.path === resolved.path)) {
+      problems.push("Include the image referenced by " + key + " in the ZIP.");
+    }
+  }
   if (manifest.location.path !== "plugin.json") {
     if (!nonempty(ui.logo))
       problems.push("Add a primary listing logo before submission.");
