@@ -55,6 +55,49 @@ function makeRun(
 const hostNamesById = new Map<string, string | null>([["host-1", "Claude"]]);
 
 describe("EvaluateRunPage", () => {
+  it("cancels only the pinned run and keeps Climb unavailable for its mock", async () => {
+    const onCancelRun = vi.fn();
+    const run = makeRun({
+      _id: "journey-run",
+      status: "running",
+      configSnapshot: {
+        tests: [{
+          title: "Pinned Journey",
+          query: "",
+          runs: 1,
+          expectedToolCalls: [],
+          evalScenarioRevisionId: "r1",
+        }],
+        environment: { servers: ["standalone-mock"] },
+      },
+    });
+    const props = {
+      hostNamesById,
+      otherRuns: [],
+      defaultCompareRunId: null,
+      onCompareWithRun: vi.fn(),
+      onCancelRun,
+    };
+    const { rerender } = render(
+      <EvaluateRunPage run={run} {...props}>Result</EvaluateRunPage>,
+    );
+    await userEvent.setup().click(screen.getByRole("button", { name: "Cancel run" }));
+    expect(onCancelRun).toHaveBeenCalledExactlyOnceWith(["journey-run"]);
+
+    flags.on.add("climbs-enabled");
+    try {
+      rerender(
+        <EvaluateRunPage run={{ ...run, status: "completed" }} {...props}>
+          Result
+        </EvaluateRunPage>,
+      );
+      expect(screen.getByText(/Climb cannot use the standalone mock/)).toBeVisible();
+      expect(screen.queryByRole("button", { name: /^Climb from/ })).toBeNull();
+    } finally {
+      flags.on.delete("climbs-enabled");
+    }
+  });
+
   it("records a run view on mount and again for another run", () => {
     track.mockClear();
     const props = {
