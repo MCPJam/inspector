@@ -1000,6 +1000,24 @@ describe("platform tool registration", () => {
       registrations.find((registration) => registration.name === name)?.config
         .annotations;
     for (const name of [
+      "list_eval_journeys",
+      "get_eval_journey_revision",
+      "get_eval_journey_pin",
+    ]) {
+      expect(annotationsOf(name), name).toMatchObject({
+        readOnlyHint: true,
+        destructiveHint: false,
+        openWorldHint: false,
+      });
+    }
+    for (const name of ["save_eval_journey", "adopt_eval_journey"]) {
+      expect(annotationsOf(name), name).toMatchObject({
+        readOnlyHint: false,
+        destructiveHint: true,
+        openWorldHint: false,
+      });
+    }
+    for (const name of [
       "call_server_tool",
       "run_eval_suite",
       "run_eval_case",
