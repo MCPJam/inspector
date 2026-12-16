@@ -1887,6 +1887,11 @@ export function resolveGenerationEnvironmentRequest(
         }.`,
       };
     }
+    if (match.deletedServerNames && match.deletedServerNames.length > 0) {
+      return {
+        error: formatDeletedServerActionReason(match.deletedServerNames),
+      };
+    }
     if (match.serverNames.length === 0 && match.pluginVersionCount === 0) {
       return {
         error: `its environment "${environmentTargetLabel(

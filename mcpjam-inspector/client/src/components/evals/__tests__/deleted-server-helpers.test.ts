@@ -5,7 +5,10 @@ import {
   isDeletedServerError,
   suiteDeletedServerNames,
 } from "../deleted-server-helpers";
-import { generationEnvironmentTarget } from "../helpers";
+import {
+  generationEnvironmentTarget,
+  resolveGenerationEnvironmentRequest,
+} from "../helpers";
 
 describe("deleted-server-helpers", () => {
   it("collects deduplicated deleted server names from live environment targets", () => {
@@ -140,6 +143,38 @@ describe("generationEnvironmentTarget with deleted servers", () => {
     ).toEqual({
       kind: "environment",
       environmentId: "env_ok",
+    });
+  });
+
+  it("refuses an explicitly requested partially deleted environment instead of substituting a healthy sibling", () => {
+    expect(
+      resolveGenerationEnvironmentRequest(
+        {
+          environmentIds: ["env_broken", "env_ok"],
+          environmentTargets: [
+            {
+              environmentId: "env_broken",
+              name: "Broken Env",
+              hostName: "Claude",
+              serverNames: ["live-server"],
+              deletedServerNames: ["billing"],
+              pluginVersionCount: 0,
+            },
+            {
+              environmentId: "env_ok",
+              name: "Healthy Env",
+              hostName: "Claude",
+              serverNames: ["search"],
+              pluginVersionCount: 0,
+            },
+          ],
+        },
+        "Broken Env",
+        undefined,
+      ),
+    ).toEqual({
+      error:
+        'Server "billing" in this suite\'s server group was deleted. Pick another server or group in suite settings.',
     });
   });
 });
