@@ -252,6 +252,15 @@ describe("GoalCompletionCard", () => {
         run={makeRun({ goalCompletionStatus: "completed" })}
         iterations={[
           makeIteration({
+            _id: "graded",
+            resultSource: "reported",
+            result: "failed",
+            testCaseSnapshot: {
+              ...iteration.testCaseSnapshot!,
+              caseKey: "first",
+            },
+          }),
+          makeIteration({
             testCaseSnapshot: {
               ...iteration.testCaseSnapshot!,
               acceptancePolicy: {
@@ -268,7 +277,9 @@ describe("GoalCompletionCard", () => {
         onEditJudge={vi.fn()}
       />,
     );
+    expect(screen.getByText(scored.reason)).toBeVisible();
     expect(screen.getByText(/start a new run/)).toBeVisible();
+    expect(screen.getByText(partial.summary)).toBeVisible();
     expect(screen.queryByRole("button", { name: "Retry grading" })).toBeNull();
   });
 
@@ -302,6 +313,7 @@ describe("GoalCompletionCard", () => {
     expect(
       screen.getByText(/1 iteration wasn’t graded.*start a new run/),
     ).toBeVisible();
+    expect(screen.getByText(partial.summary)).toBeVisible();
     expect(screen.queryByRole("button", { name: "Retry grading" })).toBeNull();
     expect(screen.getByText(/Trace too long/)).toBeVisible();
     expect(screen.queryByText(/Repeated limit reason/)).toBeNull();

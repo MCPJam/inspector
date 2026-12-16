@@ -619,16 +619,9 @@ export function GoalCompletionCard({
                 ? `Processed ${run.goalCompletionProgress.completed} of ${run.goalCompletionProgress.total} iterations…`
                 : "Grading recorded traces…"}
             </div>
-          ) : requiresNewRun ? (
+          ) : requiresNewRun && !cappedCount ? (
             <div className="px-3 py-4 text-sm text-muted-foreground">
-              {cappedCount > 0 ? `${countMessage} ` : null}
-              {requiredJudgeRecoveryMessage(
-                capped || cappedCount > 0,
-                Boolean(onEditJudge),
-              )}
-              {cappedCount > 0 && otherUngraded.length > 0 ? (
-                <ul className="mt-2">{otherUngraded}</ul>
-              ) : null}
+              {requiredJudgeRecoveryMessage(capped, Boolean(onEditJudge))}
             </div>
           ) : error ? (
             <div className="px-3 py-4 text-sm text-destructive">{error}</div>
@@ -666,7 +659,13 @@ export function GoalCompletionCard({
                 <ul className="px-3 py-2 text-sm text-muted-foreground">
                   {cappedCount > 0 ? (
                     <li>
-                      {countMessage} {JUDGE_JOB_CAP_MESSAGE}
+                      {countMessage}{" "}
+                      {required
+                        ? requiredJudgeRecoveryMessage(
+                            true,
+                            Boolean(onEditJudge),
+                          )
+                        : JUDGE_JOB_CAP_MESSAGE}
                     </li>
                   ) : null}
                   {otherUngraded}
@@ -720,8 +719,9 @@ export function GoalCompletionCard({
               ) : null}
               <p className="px-3 py-2 text-[11px] text-muted-foreground/70">
                 Judged by {goalCompletion.modelUsed} · pass when score ≥{" "}
-                {goalCompletion.threshold}. Advisory only. This grade never
-                changes the run&apos;s pass/fail.
+                {goalCompletion.threshold}.
+                {!required &&
+                  " Advisory only. This grade never changes the run’s pass/fail."}
               </p>
             </>
           )}
