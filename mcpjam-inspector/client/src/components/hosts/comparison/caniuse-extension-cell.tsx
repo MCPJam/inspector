@@ -15,7 +15,7 @@ import {
   extensionFieldId,
   fieldExtensionEvidence,
   readExtensionProbe,
-  usesCopilotTasksDeclaration,
+  usesTasksDeclaration,
 } from "./caniuse-extension-probes";
 import { readEventsHostSetting } from "@mcpjam/sdk/browser";
 import { getSupportLevel } from "./support-level";
@@ -23,7 +23,7 @@ import { SupportChip } from "./support-chip";
 import { useTouchTooltip } from "./use-touch-tooltip";
 
 function extensionDetail(fieldId: string, { config }: HostComparisonSubject) {
-  if (fieldId === extensionFieldId("tasks") && usesCopilotTasksDeclaration(config)) {
+  if (fieldId === extensionFieldId("tasks") && usesTasksDeclaration(config)) {
     return "Advertised by client";
   }
   if (fieldId === extensionFieldId("skills")) {

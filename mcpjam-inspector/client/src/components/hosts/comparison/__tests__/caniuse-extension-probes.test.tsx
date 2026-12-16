@@ -80,6 +80,31 @@ describe("extension probe level mapping", () => {
     expect(getCaniuseSupportLevel(TASKS, withoutDeclaration)).toBe("untested");
   });
 
+  it("uses the Tasks declaration regardless of rendering style", () => {
+    const config = {
+      ...claude.config,
+      clientCapabilities: { extensions: { "io.modelcontextprotocol/tasks": {} } },
+    };
+    expect(getCaniuseSupportLevel(TASKS, config)).toBe("supported");
+    const otherStyle = { ...config, hostStyle: presets.subjects["preset:cursor"].config.hostStyle };
+    expect(getCaniuseSupportLevel(TASKS, otherStyle)).toBe("supported");
+    expect(getCaniuseSupportLevel(SKILLS, config)).toBe("untested");
+    const denied = withResults({ ...claude, config }, [
+      result({ level: "unsupported", advertised: false }),
+    ]);
+    expect(getCaniuseSupportLevel(TASKS, denied.config)).toBe("unsupported");
+  });
+
+  it("uses a recorded declaration when the Tasks run has no verdict", () => {
+    const subject = withResults(claude, [
+      result({ level: "untested", advertised: true }),
+    ]);
+    expect(getCaniuseSupportLevel(TASKS, subject.config)).toBe("supported");
+    render(<ExtensionProbeCell field={TASKS} subject={subject} />);
+    expect(screen.getByText("Advertised by client")).toBeVisible();
+    expect(screen.getByText("Supported")).toBeVisible();
+  });
+
   it("omits Work from Can I Use and comparisons", () => {
     expect(presets.subjects["preset:chatgpt-work"]).toBeUndefined();
     expect(presets.subjects["preset:chatgpt-work-desktop"]).toBeUndefined();

@@ -17,7 +17,7 @@ import type { HostConfigDtoV2 } from "@/lib/client-config-v2";
 import {
   extensionProbeNotes,
   extensionSupportLevel,
-  usesCopilotTasksDeclaration,
+  usesTasksDeclaration,
 } from "./caniuse-extension-probes";
 import type { ExtensionProbeResult } from "@mcpjam/sdk/host-compat";
 import {
@@ -103,7 +103,7 @@ export function getSupportLevel(
       return map[value] ?? "neutral";
     }
     case "extension-probe":
-      if (field.kind.extension === "tasks" && usesCopilotTasksDeclaration(cfg)) {
+      if (field.kind.extension === "tasks" && usesTasksDeclaration(cfg)) {
         return "supported";
       }
       return extensionSupportLevel(value as ExtensionProbeResult | undefined);
