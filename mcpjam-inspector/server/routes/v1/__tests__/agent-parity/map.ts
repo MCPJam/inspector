@@ -73,6 +73,12 @@ export const COVERED: Readonly<Record<string, string>> = {
  * module → a one-line reason.
  */
 export const NOT_EXPOSED: Readonly<Record<string, string>> = {
+  "testSuites:listEvalScenarios":
+    "Private member-only Evals Preview authoring index; B1 scenario revisions are deliberately unavailable to delegated API actors.",
+  "testSuites:getEvalScenarioRevision":
+    "Private member-only Evals Preview authoring read; includes private plans which are deliberately unavailable to delegated API actors.",
+  "testSuites:saveEvalScenarioRevision":
+    "Private member-only Evals Preview authoring save; does not launch or adopt revisions into suites.",
   "testSuites:getTestIterationImportOrigin":
     "Private member-only source-session provenance in Evals Preview. Public API has its own project-scoped origin read.",
   "serverSkills:manualSkillReport":

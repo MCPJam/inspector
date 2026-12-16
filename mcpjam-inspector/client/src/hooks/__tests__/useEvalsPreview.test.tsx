@@ -38,7 +38,7 @@ describe("useEvalsPreview", () => {
     expect(result.current).toBe(false);
   });
 
-  it("treats an older backend as off and skips the guest or local project", () => {
+  it("withholds an older backend without treating errors as explicit denial; skips guest/local projects", () => {
     mocks.useIsMemberActor.mockReturnValue(true);
     mocks.useQueries.mockReturnValue({
       result: new Error("Function unavailable"),
@@ -47,7 +47,7 @@ describe("useEvalsPreview", () => {
       ({ projectId }) => useEvalsPreview(projectId),
       { initialProps: { projectId: "enabled-project" } },
     );
-    expect(result.current).toBe(false);
+    expect(result.current).toBeUndefined();
     rerender({ projectId: "local_project" });
     expect(mocks.useQueries).toHaveBeenLastCalledWith({});
 

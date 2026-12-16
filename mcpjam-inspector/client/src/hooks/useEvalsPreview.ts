@@ -16,7 +16,8 @@ export function useEvalsPreview(
       : "skip",
   );
 
-  if (!hasProject || isMember === false || error) return false;
+  if (!hasProject || isMember === false) return false;
+  if (error) return undefined;
   if (isMember === undefined || data === undefined) return undefined;
   return data === true;
 }
