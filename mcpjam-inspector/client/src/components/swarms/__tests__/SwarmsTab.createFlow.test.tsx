@@ -3345,6 +3345,49 @@ describe("SwarmsTab — Confirm personas (Production Redesign)", () => {
     );
   });
 
+  it.each([
+    { label: "Persona name", max: 120, message: "Shorten this to 120 characters or fewer. It has 121 now." },
+    { label: "Persona role", max: 120, message: "Shorten this to 120 characters or fewer. It has 121 now." },
+    { label: "Use cases and context", max: 2_000, message: "Shorten this to 2,000 characters or fewer. It has 2,001 now." },
+    { label: "Goal", max: 1_000, message: "Shorten this to 1,000 characters or fewer. It has 1,001 now." },
+  ])("holds Save and Start swarm while a proposed $label is past its limit", async ({ label, max, message }) => {
+    await reachConfirm();
+    editReviewedPersona();
+    const detail = await screen.findByTestId("new-swarm-persona-detail");
+    const input = within(detail).getAllByLabelText(label)[0]!;
+    const save = within(detail).getByTestId("new-swarm-persona-save");
+
+    fireEvent.change(input, { target: { value: "x".repeat(max + 1) } });
+    expect(input).toHaveAccessibleDescription(message);
+    expect(save).toBeDisabled();
+
+    // Escape closes the editor and keeps a proposed persona's text, so the
+    // launch itself has to refuse it.
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.queryByTestId("new-swarm-persona-detail")).toBeNull();
+    expect(screen.getByTestId("new-swarm-launch")).toBeDisabled();
+
+    editReviewedPersona();
+    const reopened = await screen.findByTestId("new-swarm-persona-detail");
+    fireEvent.change(within(reopened).getAllByLabelText(label)[0]!, {
+      target: { value: "x".repeat(max) },
+    });
+    expect(within(reopened).queryByRole("alert")).toBeNull();
+    expect(within(reopened).getByTestId("new-swarm-persona-save")).toBeEnabled();
+    expect(screen.getByTestId("new-swarm-launch")).toBeEnabled();
+  });
+
+  it("ignores long text in a persona with no goals, which the launch skips", async () => {
+    await reachConfirm();
+    fireEvent.click(screen.getByRole("button", { name: "Add persona" }));
+    fireEvent.click(screen.getByRole("button", { name: "New persona" }));
+    const name = screen.getByDisplayValue("New persona");
+    fireEvent.change(name, { target: { value: "x".repeat(121) } });
+    fireEvent.keyDown(name, { key: "Escape" });
+
+    expect(screen.getByTestId("new-swarm-launch")).toBeEnabled();
+  });
+
   it("adds an existing persona from this step, and stops offering it once added", async () => {
     existingPersonas = [
       { _id: "p-9", personaId: "p9", name: "Zoe", role: "Support", notes: "" },
@@ -3527,6 +3570,27 @@ describe("SwarmsTab — a reused persona whose save fails", () => {
     expect(message).not.toMatch(/\b[45]\d{2}\b/);
   });
 
+  it("blocks an existing persona's goal past its limit and saves it at the limit", async () => {
+    const detail = await openReusedPersona();
+    const goal = within(detail).getByLabelText("Goal");
+    const save = within(detail).getByTestId("new-swarm-persona-save");
+
+    fireEvent.change(goal, { target: { value: "g".repeat(1_001) } });
+    expect(goal).toHaveAccessibleDescription(
+      "Shorten this to 1,000 characters or fewer. It has 1,001 now.",
+    );
+    fireEvent.click(save);
+    expect(updateJourneyMock).not.toHaveBeenCalled();
+
+    fireEvent.change(goal, { target: { value: "g".repeat(1_000) } });
+    fireEvent.click(save);
+    await vi.waitFor(() =>
+      expect(updateJourneyMock).toHaveBeenCalledWith({
+        journeyRefId: "j-existing",
+        goal: "g".repeat(1_000),
+      }),
+    );
+  });
   it("reports a failed goal write and keeps the draft on screen", async () => {
     updateJourneyMock.mockRejectedValue(new Error("goal rejected"));
     const detail = await openReusedPersona();

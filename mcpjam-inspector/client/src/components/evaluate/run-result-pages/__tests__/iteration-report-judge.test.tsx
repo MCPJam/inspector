@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { GoalJudgeResult } from "@mcpjam/sdk/contract";
 import type { EvalIteration, EvalSuiteRun } from "../../../evals/types";
@@ -113,6 +113,7 @@ function openReport(
   fullIterationPage = false,
   onEditJudge?: () => void,
   shown: EvalIteration = iteration,
+  sourceProjectId?: string,
 ) {
   const target = buildRunResultsMatrix({
     run,
@@ -126,6 +127,7 @@ function openReport(
       iteration={shown}
       target={target}
       onEditJudge={onEditJudge}
+      sourceProjectId={sourceProjectId}
     />,
   );
   if (fullIterationPage) {
@@ -142,6 +144,7 @@ beforeEach(() => {
   requestGoalCompletion.mockClear();
   selected.run = run;
 });
+afterEach(() => vi.unstubAllEnvs());
 
 it("shows the selected iteration's judge result without score rows", () => {
   const outcome = openReport();
@@ -176,6 +179,13 @@ it("shows the judge score and reason on the full iteration page", () => {
   const outcome = openReport(true);
   expect(outcome.getByText(/100%/)).toBeVisible();
   expect(outcome.getByText("Reported the tool-provided 42.")).toBeVisible();
+});
+
+it.each(["false", "true"])("keeps the signed-out judge report usable with Source build switch %s", (buildSwitch) => {
+  vi.stubEnv("VITE_MCPJAM_EVAL_SOURCE_SESSION", buildSwitch);
+  const outcome = openReport(true, undefined, iteration, "shared-project");
+  expect(outcome.getByText("Reported the tool-provided 42.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "View source session" })).not.toBeInTheDocument();
 });
 
 it("shows no answer when the platform sent none", () => {

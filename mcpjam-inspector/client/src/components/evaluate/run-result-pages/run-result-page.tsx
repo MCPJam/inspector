@@ -249,6 +249,7 @@ export function RunResultPage({
           key={iteration._id}
           iteration={iteration}
           iterationNumber={iterationNumber}
+          sourceProjectId={target.run.projectId ?? run?.projectId ?? projectId}
           target={target}
           diagnostic={detail.diagnostics.find(
             (item) => item.iterationId === iteration._id,

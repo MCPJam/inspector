@@ -186,6 +186,7 @@ import {
 import { useAppState, type ServerWithName } from "./hooks/use-app-state";
 import { useActorKey } from "./hooks/use-actor-key";
 import { useIsMemberActor } from "./hooks/use-is-member-actor";
+import { EvalsAuthoring } from "./components/evaluate/authoring/evals-authoring";
 import { FeedbackReporterProvider } from "./components/support/FeedbackReporterContext";
 import {
   PreferencesStoreProvider,
@@ -221,6 +222,7 @@ import {
   setTelemetryIdentity,
 } from "./lib/telemetry-context";
 import { usePostHogOrgContext } from "./hooks/usePostHogOrgContext";
+import { setBillingErrorContext } from "./lib/billing-error-telemetry";
 import { PostHogThemeContext } from "./hooks/usePostHogThemeContext";
 import { DarkDefaultNudge } from "./components/DarkDefaultNudge";
 import { useSentryOrgContext } from "./hooks/useSentryOrgContext";
@@ -1686,6 +1688,7 @@ export function EvaluateRoute() {
 }
 
 function EvaluateRouteContent() {
+  const pathname = useCurrentPathname();
   const {
     activeTabBillingLocked,
     activeTabBillingFeature,
@@ -1696,6 +1699,10 @@ function EvaluateRouteContent() {
   } = useAppRouteContext();
   if (activeTabBillingLocked && activeTabBillingFeature) {
     return <ActiveBillingUpsellGate />;
+  }
+
+  if (pathname.includes("/evaluate/preview")) {
+    return <EvalsAuthoring projectId={convexProjectId} />;
   }
 
   return (
@@ -5014,6 +5021,13 @@ export default function App() {
     isOpeningPortal: isOpeningShellBillingPortal,
   } = useOrganizationBilling(isAuthenticated ? billingOrganizationId : null, {
     projectId: billingProjectId,
+  });
+  // Plain assignment, like the refs above: billing refusals read it later.
+  setBillingErrorContext({
+    organizationId: billingOrganizationId,
+    plan: shellBillingStatus?.effectivePlan ?? shellBillingStatus?.plan,
+    role: effectiveOrganizations.find((org) => org._id === billingOrganizationId)
+      ?.myRole,
   });
   setFreeHistoryAccessState({
     organizationId: billingOrganizationId ?? null,

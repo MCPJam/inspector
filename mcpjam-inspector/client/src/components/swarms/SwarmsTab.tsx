@@ -39,6 +39,7 @@ import { useQuery, useMutation } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import { Plus, Sparkles } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
+import { FieldError } from "@mcpjam/design-system/field-error";
 import { HistoryAccessNotice } from "@/components/billing/HistoryAccessNotice";
 import { Sheet, SheetContent, SheetTitle } from "@mcpjam/design-system/sheet";
 import { Label } from "@mcpjam/design-system/label";
@@ -57,6 +58,7 @@ import { newGoalErrorMessage } from "./new-goal-server-setup";
 import { SwarmPersonaWorkspace, type SwarmPersona as Persona } from "./swarm-persona-workspace";
 import { SwarmPersonaGoals } from "./swarm-persona-goals";
 import { SwarmPersonaConversations } from "./swarm-persona-conversations";
+import { GOAL_MAX_CHARS, textLimitError } from "./swarm-text-limits";
 import {
   launchJourneyRun,
   LaunchJourneyRunError,
@@ -1441,6 +1443,7 @@ function NewJourneyForm({
   goalSeed: string;
 }) {
   const [goal, setGoal] = useState(goalSeed);
+  const limitError = textLimitError(goal, GOAL_MAX_CHARS);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const goalsLoading = siblingGoals === undefined;
@@ -1476,8 +1479,11 @@ function NewJourneyForm({
             setError(null);
           }}
           rows={2}
+          aria-invalid={limitError !== null}
+          aria-describedby={limitError ? "swarm-journey-goal-error" : undefined}
           className="min-h-[56px] resize-none leading-relaxed"
         />
+        <FieldError id="swarm-journey-goal-error">{limitError}</FieldError>
       </div>
 
       {error ? (
@@ -1501,7 +1507,7 @@ function NewJourneyForm({
         <Button
           type="button"
           size="sm"
-          disabled={!goal.trim() || goalsLoading || saving}
+          disabled={!goal.trim() || limitError !== null || goalsLoading || saving}
           onClick={async () => {
             setSaving(true);
             setError(null);

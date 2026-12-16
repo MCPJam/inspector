@@ -1,10 +1,13 @@
 import { randomUUID } from "node:crypto";
+import { awaitWithSignal } from "./abort-signal.js";
 import { V1_ERROR_STATUS } from "./public-api/index.js";
 import { z } from "zod";
 import { isMcpjamDeploymentError } from "./deployment/address.js";
 import {
   reportingRequest,
   ReportingHttpError,
+  ReportingProtocolError,
+  shouldRetryEvalRequest,
 } from "./eval-reporting-transport.js";
 import {
   EvalRunStartError,
@@ -55,12 +58,17 @@ export async function startEvalRun(
     signal?: AbortSignal;
   }
 ): Promise<EvalRunContext> {
-  const credential = await resolveEvalRunCredential({
-    ...options,
-    apiKey: options.apiKey ?? options.mcpjam?.apiKey,
-    baseUrl: options.mcpjam?.baseUrl,
-    project: options.mcpjam?.project,
-  });
+  const deadlineAt = Date.now() + 60_000;
+  options.signal?.throwIfAborted();
+  const credential = await awaitWithSignal(
+    resolveEvalRunCredential({
+      ...options,
+      apiKey: options.apiKey ?? options.mcpjam?.apiKey,
+      baseUrl: options.mcpjam?.baseUrl,
+      project: options.mcpjam?.project,
+    }).catch(withStartFailure),
+    options.signal
+  );
   const runStartId = randomUUID();
   const body = {
     runStartId,
@@ -73,12 +81,12 @@ export async function startEvalRun(
   const url = `${credential.baseUrl}/api/v1/projects/${encodeURIComponent(
     credential.project
   )}/eval-ingest/start-run`;
-  const deadlineAt = Date.now() + 10_000;
   try {
     const receipt = await reportingRequest(
       {
-        timeoutMs: 3000,
-        operationTimeoutMs: 10_000,
+        timeoutMs: 20_000,
+        operationTimeoutMs: 60_000,
+        enforceElapsedDeadline: true,
         deadlineAt,
         retryDelaysMs: [100, 300],
         maxResponseBytes: 16_384,
@@ -95,8 +103,7 @@ export async function startEvalRun(
           );
         return receipt;
       },
-      (error) => error.status >= 500 ||
-        (error.status === 429 && (error.retryAfterMs ?? 0) < deadlineAt - Date.now()),
+      (error) => shouldRetryEvalRequest(error, deadlineAt),
       undefined,
       async () => {
         const headers = new Headers(credential.auth.headers);
@@ -114,7 +121,7 @@ export async function startEvalRun(
     return { ...receipt, connection: credential };
   } catch (error) {
     if (options.signal?.aborted) throw options.signal.reason;
-    if (error instanceof EvalRunStartError) throw error;
+    if (error instanceof EvalRunStartError) withStartFailure(error);
     if (isMcpjamDeploymentError(error)) throw error;
     if (error instanceof ReportingHttpError && error.status < 500) {
       const details = error.body.details;
@@ -124,19 +131,34 @@ export async function startEvalRun(
         : undefined;
       const code = detailCode ?? (typeof error.body.code === "string" ? error.body.code
         : Object.entries(V1_ERROR_STATUS).find(([, status]) => status === error.status)?.[0] ?? "INTERNAL_ERROR");
+      const message = refusalMessages[code] ??
+        "MCPJam refused to start the eval. Check your credentials and try again.";
       throw new EvalRunStartError(
-        refusalMessages[code] ??
-          "MCPJam refused to start the eval. Check your credentials and try again.",
+        `${message} Nothing ran.`,
         code,
         error
       );
     }
+    const invalid =
+      error instanceof ReportingProtocolError || error instanceof z.ZodError;
     throw new EvalRunStartError(
-      "Could not reach MCPJam to start the eval. Check your connection and try again. Nothing was run.",
+      invalid
+        ? "MCPJam returned an invalid eval start response. Start a new eval run. Nothing ran."
+        : "Could not reach MCPJam to start the eval. Check your connection and try again. Nothing was run.",
       "PLATFORM_UNAVAILABLE",
       error
     );
   }
+}
+
+function withStartFailure(error: unknown): never {
+  if (error instanceof EvalRunStartError)
+    throw new EvalRunStartError(
+      `${error.message} Nothing ran.`,
+      error.code,
+      error.cause
+    );
+  throw error;
 }
 
 export function executorProviders(executor: HostExecutor): string[] {
