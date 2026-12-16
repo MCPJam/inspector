@@ -2497,7 +2497,14 @@ describe("ServerPicker — pending bare server", () => {
     expect(mockState.createSpy).not.toHaveBeenCalled();
 
     await userEvent.click(trigger);
-    expect(await serverRow("srv_1")).toHaveAttribute("aria-current", "true");
+    const row = await serverRow("srv_1");
+    expect(row).toHaveAttribute("aria-current", "true");
     expect(mockState.createSpy).not.toHaveBeenCalled();
+
+    // Clicking the already-current pending server closes the popover without
+    // minting a group, so a subsequent Cancel leaves no stray row behind.
+    await userEvent.click(row);
+    expect(mockState.createSpy).not.toHaveBeenCalled();
+    expect(screen.queryByRole("tab", { name: "Servers" })).toBeNull();
   });
 });

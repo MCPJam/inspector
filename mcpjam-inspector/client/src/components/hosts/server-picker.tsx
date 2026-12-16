@@ -556,6 +556,10 @@ export function ServerPicker({
       // `onChange`, and a mint against a list we have not been handed writes
       // the duplicate the backend then rejects on its name.
       if (writing.current || creating || !attachmentsKnown) return;
+      if (!value && pendingServer?.id === serverId) {
+        setOpen(false);
+        return;
+      }
 
       // Taken before the branch, not inside the mint: reporting a selection
       // while a create is in flight is the same defect from the other side —
@@ -601,7 +605,9 @@ export function ServerPicker({
       createServerAttachment,
       creating,
       onChange,
+      pendingServer?.id,
       project,
+      value,
     ],
   );
 
