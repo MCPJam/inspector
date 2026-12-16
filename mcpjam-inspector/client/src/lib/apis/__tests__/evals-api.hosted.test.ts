@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { journeyRunSelection } from "@/lib/evals/journey-run-selection";
 import { createFetchResponse } from "@/test";
 import { useMCPJamLimitDialogStore } from "@/stores/mcpjam-limit-dialog-store";
 
@@ -28,6 +29,7 @@ import {
   generateNegativeEvalTests,
   listEvalTools,
   runEvals,
+  runPinnedJourney,
   runEvalTestCase,
   streamEvalTestCase,
 } from "../evals-api";
@@ -91,6 +93,27 @@ describe("evals-api hosted mode", () => {
       storageServerIds: ["Server A", "Server B"],
     });
     expect(body).not.toHaveProperty("convexAuthToken");
+  });
+
+  it("launches the exact quoted pin with the strict hosted body", async () => {
+    const selection = journeyRunSelection("suite-1", "env-a", "case-1", "r1");
+    authFetchMock.mockResolvedValue(
+      createFetchResponse({ success: true, suiteId: "suite-1", runId: "run-1" }, 202),
+    );
+
+    await expect(runPinnedJourney("project-1", selection, "click-1")).resolves.toBe("run-1");
+
+    expect(authFetchMock).toHaveBeenCalledTimes(1);
+    const [route, request] = authFetchMock.mock.calls[0];
+    expect(route).toBe("/api/web/evals/run");
+    expect(JSON.parse(request.body)).toStrictEqual({
+      ...selection,
+      projectId: "project-1",
+      tests: [],
+      suiteRerun: true,
+      idempotencyKey: "click-1",
+    });
+    expect(buildServerBatchRequestMock).not.toHaveBeenCalled();
   });
 
   it("sends an ordinary one-case environment run with one iteration", async () => {

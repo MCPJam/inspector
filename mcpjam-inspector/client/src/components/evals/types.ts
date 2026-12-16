@@ -211,6 +211,7 @@ export type RunClientDescriptor = {
 };
 
 export type EvalSuiteConfigTest = {
+  evalScenarioRevisionId?: string;
   title: string;
   query: string;
   /** Persisted cases use models; singular fields support older snapshots. */
@@ -613,6 +614,7 @@ export type EvalIteration = {
   testCaseId?: string;
   projectId?: string;
   testCaseSnapshot?: {
+    evalScenarioRevisionId?: string;
     acceptancePolicy?: import("@mcpjam/sdk/contract").CaseAcceptancePolicy;
     caseKey?: string;
     judgeConfigOverride?: EvalJudgeConfigOverride;

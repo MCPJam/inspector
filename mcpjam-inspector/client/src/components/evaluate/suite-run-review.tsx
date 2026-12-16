@@ -66,6 +66,8 @@ import {
   supportsLiveSkillCases,
 } from "@/lib/evals/case-run-steps";
 
+export { JourneyRunReview } from "./journey-run-review";
+
 type ReviewEnvironment = Pick<
   ProjectEnvironmentView,
   | "environmentId"

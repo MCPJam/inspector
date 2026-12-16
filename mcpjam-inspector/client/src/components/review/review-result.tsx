@@ -12,6 +12,7 @@ export function ResultStep({
   projectId,
   runId,
   serverNames,
+  climbUnavailableReason,
 }: {
   cards: SortCard[];
   noteCount: number;
@@ -19,6 +20,7 @@ export function ResultStep({
   projectId?: string;
   runId: string;
   serverNames?: string[];
+  climbUnavailableReason?: string;
 }) {
   const accepted = cards.filter((c) => c.status === "accepted");
   const dismissed = cards.filter((c) => c.status === "dismissed");
@@ -75,7 +77,11 @@ export function ResultStep({
           <Button variant="outline" size="sm" onClick={onBackToSort}>
             <ArrowLeft /> Back to sorting
           </Button>
-          <ClimbFromRunAction projectId={projectId} runId={runId} serverNames={serverNames} />
+          {climbUnavailableReason ? (
+            <p className="text-sm text-muted-foreground">{climbUnavailableReason}</p>
+          ) : (
+            <ClimbFromRunAction projectId={projectId} runId={runId} serverNames={serverNames} />
+          )}
         </div>
       </div>
     </div>

@@ -15,7 +15,7 @@ import {
 import { aiLaunchRefusalSentence } from "@/lib/ai-launch-problems";
 import { track } from "@/lib/analytics";
 import { isMCPJamProvidedModel } from "@/shared/types";
-import { buildEvaluatePath, navigateApp } from "@/lib/app-navigation";
+import { buildEvaluatePath, navigateApp, useAppNavigate } from "@/lib/app-navigation";
 import type { EvalRoute, SuiteOverviewView } from "@/lib/eval-route-types";
 import type {
   EvalCase,
@@ -56,6 +56,7 @@ import {
   getEvalApiEndpoints,
   rethrowIfBillingError,
   runEvals,
+  runPinnedJourney,
   runEvalTestCase,
   type GenerationOptions,
 } from "@/lib/apis/evals-api";
@@ -76,6 +77,25 @@ import {
   resolveQuickRunEnvironments,
 } from "./environment-quick-run";
 import type { EnsureServersReadyResult } from "@/hooks/use-app-state";
+
+export function useJourneyRunLaunch(projectId: string) {
+  const navigate = useAppNavigate();
+  const pending = useRef(false);
+  const start = useCallback(
+    async (selection: Parameters<typeof runPinnedJourney>[1], idempotencyKey: string) => {
+      if (pending.current) return;
+      pending.current = true;
+      try {
+        const runId = await runPinnedJourney(projectId, selection, idempotencyKey);
+        navigate(buildEvaluatePath({ type: "run-detail", suiteId: selection.suiteId, runId }));
+      } finally {
+        pending.current = false;
+      }
+    },
+    [navigate, projectId],
+  );
+  return start;
+}
 
 /**
  * What a suite launch produced. `runIds` are the run documents that were

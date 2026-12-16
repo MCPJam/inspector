@@ -40,11 +40,13 @@ export function ReviewView({
   runId,
   projectId,
   serverNames,
+  climbUnavailableReason,
 }: {
   runId: string;
   projectId?: string;
   /** The names of the servers the run used, so Climb offers only those. */
   serverNames?: string[];
+  climbUnavailableReason?: string;
 }) {
   return (
     <ErrorBoundary
@@ -67,6 +69,7 @@ export function ReviewView({
         runId={runId}
         projectId={projectId}
         serverNames={serverNames}
+        climbUnavailableReason={climbUnavailableReason}
       />
     </ErrorBoundary>
   );
@@ -76,10 +79,12 @@ function ReviewBody({
   runId,
   projectId,
   serverNames,
+  climbUnavailableReason,
 }: {
   runId: string;
   projectId?: string;
   serverNames?: string[];
+  climbUnavailableReason?: string;
 }) {
   const run = useMemo(() => ({ runKind: "eval" as const, runId }), [runId]);
   const queue = useQuery(getQueue, { runId });
@@ -323,6 +328,7 @@ function ReviewBody({
         projectId={projectId}
         runId={runId}
         serverNames={serverNames}
+        climbUnavailableReason={climbUnavailableReason}
       />
     ) : (
       <>
