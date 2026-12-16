@@ -240,8 +240,6 @@ describe("seed templates", () => {
         "chatgpt-desktop",
         "chatgpt-ios",
         "chatgpt-android",
-        "chatgpt-work",
-        "chatgpt-work-desktop",
       ].includes(template.id);
       // Codex CLI saves `false`: the CLI sends no OpenAI extension claims,
       // although the Codex harness would turn them on.

@@ -26,8 +26,6 @@ const ALL_IDS: HostTemplateId[] = [
   "chatgpt-desktop",
   "chatgpt-ios",
   "chatgpt-android",
-  "chatgpt-work",
-  "chatgpt-work-desktop",
   "mistral",
   "goose",
   "slack",
@@ -51,6 +49,15 @@ const ALL_IDS: HostTemplateId[] = [
 ];
 
 describe("seedHostTemplate", () => {
+  it.each([
+    ["chatgpt-work", "chatgpt"],
+    ["chatgpt-work-desktop", "chatgpt-desktop"],
+  ])("rejects %s and recommends %s", (id, replacement) => {
+    expect(() => seedHostTemplate(id as HostTemplateId)).toThrow(
+      `Choose "${replacement}" instead.`
+    );
+  });
+
   it("exposes one HOST_TEMPLATES entry per id", () => {
     expect(HOST_TEMPLATES.map((t) => t.id).sort()).toEqual([...ALL_IDS].sort());
   });
@@ -127,8 +134,6 @@ describe("seedHostTemplate", () => {
       "chatgpt-desktop": { toolResultAuthChallenge: "prompt" },
       "chatgpt-ios": { toolResultAuthChallenge: "prompt" },
       "chatgpt-android": { toolResultAuthChallenge: "prompt" },
-      "chatgpt-work": { toolResultAuthChallenge: "prompt" },
-      "chatgpt-work-desktop": { toolResultAuthChallenge: "prompt" },
     };
     for (const id of ALL_IDS) {
       const seeded = seedHostTemplate(id);
@@ -175,8 +180,6 @@ describe("seedHostTemplate", () => {
       "chatgpt-desktop",
       "chatgpt-ios",
       "chatgpt-android",
-      "chatgpt-work",
-      "chatgpt-work-desktop",
       "codex-cli",
       "opencode",
       "cursor",

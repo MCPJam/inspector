@@ -48,6 +48,14 @@ function fixture() {
   const client = new ConvexHttpClient("https://fixture.test");
   const mutation = vi.spyOn(client, "mutation").mockResolvedValue(writer);
   const action = vi.spyOn(client, "action").mockResolvedValue(undefined);
+  // Keep the baseline lookup off the fetch stub that counts evidence posts.
+  vi.spyOn(client, "query").mockResolvedValue({
+    configSnapshot: {
+      environment: {
+        serverBindings: [{ serverName: "Source", projectServerId: "source" }],
+      },
+    },
+  });
   const register = vi.fn(async () => ({ number: 1, ownsExecution: true }));
   const start = () =>
     startSuiteRunWithRecorder({
@@ -109,6 +117,29 @@ describe("manual suite discovery", () => {
     expect(JSON.parse(String(post.mock.calls[0]![1].body)).evidence).toEqual({
       discovery, serverName:"Selected", turnIndex:0, skills:[], reads:[],
     });
+  });
+
+  it("starts manual discovery as the signed-in member after background renewal", async () => {
+    const session = fixture();
+    const background = fixture();
+    session.mutation.mockResolvedValueOnce(saved);
+    background.mutation.mockRejectedValue(new Error("EVAL_SERVER_SKILL_DENIED"));
+
+    const { recorder } = await startSuiteRunWithRecorder({
+      convexClient: background.client,
+      manualStartClient: session.client,
+      suiteId: "s",
+      idempotencyKey: "key",
+      manualSkills,
+    });
+
+    expect(session.mutation).toHaveBeenCalledWith(
+      "testSuites:startTestSuiteRun",
+      expect.objectContaining({ manualSkills, idempotencyKey: "key" }),
+    );
+    expect(session.action).not.toHaveBeenCalled();
+    expect(background.action).toHaveBeenCalledOnce();
+    expect(recorder.previewSkillTarget?.manual).toBe(true);
   });
 
   it("uses only the confirmed run binding and exclusions", async () => {

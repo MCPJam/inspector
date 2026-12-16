@@ -322,7 +322,7 @@ import {
   type ComposerExecutionTarget,
   type ConversationExecutionTarget,
 } from "@/lib/conversation-execution-target";
-import { useHarnessBuiltinTools } from "@/hooks/useHarnessBuiltinTools";
+import { harnessTargetOfHost } from "@/lib/harness-model-locks";
 import { useComputersEnabled } from "@/hooks/useComputersEnabled";
 import { useBrowserTools } from "@/hooks/useBrowserTools";
 import { useComputerAttachmentUpload } from "@/hooks/useComputerAttachmentUpload";
@@ -421,6 +421,7 @@ import {
 import type { CompareLaneLocalConsentScope } from "./compare-lane-local-consent";
 import type { EnsureServersReadyResult } from "@/hooks/use-app-state";
 import type { EvalChatHandoff } from "@/lib/eval-chat-handoff";
+import { claudeRawViewer, matchesClaudeHistory } from "./claude-raw-access";
 import { shouldRunPreview } from "./preview-autorun";
 import { usePlaygroundAutoRun } from "./use-compare-auto-run";
 import {
@@ -1278,12 +1279,9 @@ export function PlaygroundMain({
       previewedHost?.config?.modelVisibleMcpToolResults,
     ],
   );
-  // Native built-in tools for the previewed harness (if any) — fed into the Raw
-  // tab so a harness host's empty `tools` is annotated rather than confusing.
-  // `harnessId` is non-null exactly when this chat executes inside a harness
-  // runtime (Claude Code, Codex), which is what gates the edit affordance below.
-  const { tools: harnessBuiltinTools, harnessId: previewedHarnessId } =
-    useHarnessBuiltinTools(previewedHostId);
+  const previewedHarnessId = previewedHost
+    ? (harnessTargetOfHost(previewedHost)?.harnessId ?? null)
+    : null;
 
   // Hoisted above the local-harness controller below, which needs the acting
   // user: an approval captured by one human does not describe what would
@@ -1543,6 +1541,25 @@ export function PlaygroundMain({
     (...args) => pluginMessageDispatchRef.current(...args),
     [],
   );
+  const { activeMembers: senderActiveMembers } = useProjectMembers({
+    isAuthenticated: isConvexAuthenticated,
+    projectId: convexProjectId ?? null,
+  });
+  const rawActorId = isSignedInMember && !isConvexAuthLoading
+    ? currentUserForSender?._id : undefined;
+  const claudeRawScope = !tester && previewedHarnessId === "claude-code"
+    ? claudeRawViewer({
+        actorId: rawActorId,
+        projectId: convexProjectId,
+        rowId: activeHistorySessionId,
+        hostId: previewedHostId,
+        role: senderActiveMembers.find(member =>
+          member.userId === rawActorId && member.projectId === convexProjectId &&
+          member.hasAccess && member.revokedAt == null
+        )?.role,
+        visibility: pendingDirectVisibility,
+      })
+    : undefined;
   const {
     messages,
     setMessages,
@@ -1589,6 +1606,7 @@ export function PlaygroundMain({
     readAppMessageReplyState,
     liveTraceEnvelope,
     requestPayloadHistory,
+    claudeRaw,
     hasTraceSnapshot,
     hasLiveTimelineContent,
     traceViewsSupported,
@@ -1621,6 +1639,7 @@ export function PlaygroundMain({
     harnessStartupPhase,
     harnessBoxPreparation,
   } = useChatSession({
+    claudeRawScope,
     onLocalElicitationEvent: playgroundLocalElicitation.handleEvent,
     // Read when called: the adapter is created further down this component.
     onMrtrRoundAnswered: (round, responses, origin) =>
@@ -3933,13 +3952,22 @@ export function PlaygroundMain({
     enabled: isConvexAuthenticated && !!activeHistorySessionId && !isStreaming,
   });
 
+  const showLiveClaude = !apiSessionViewOnly && !loadingHistorySessionId &&
+    (isStreaming || !activeHistorySessionId);
+  const claudeHistoryId =
+    claudeRawScope && !apiSessionViewOnly && !loadingHistorySessionId &&
+    !isStreaming && activeHistorySessionId && reactiveHistorySession &&
+    matchesClaudeHistory(reactiveHistorySession, {
+        actorId: rawActorId,
+        projectId: convexProjectId,
+        visibility: pendingDirectVisibility,
+        sessionId: activeHistorySessionId,
+        chatSessionId,
+      }) ? activeHistorySessionId : null;
+
   // Shared-session sender attribution: only active for project-visible
   // threads. Members load via Convex for authenticated users with a
   // projectId; private sessions skip the avatar entirely.
-  const { activeMembers: senderActiveMembers } = useProjectMembers({
-    isAuthenticated: isConvexAuthenticated,
-    projectId: convexProjectId ?? null,
-  });
   const senderProfileByUserId = useMemo(
     () => buildProjectOwnerProfileByUserId(senderActiveMembers),
     [senderActiveMembers],
@@ -8415,7 +8443,17 @@ export function PlaygroundMain({
                             entries: requestPayloadHistory,
                             hasUiMessages: !isThreadEmpty,
                           }}
-                          harnessBuiltinTools={harnessBuiltinTools}
+                          claudeRaw={claudeRaw && {
+                            ...claudeRaw,
+                            turns: showLiveClaude
+                              ? claudeRaw.turns
+                              : claudeRaw.turns.map(({ turnId }) => ({ turnId })),
+                            sessionId: claudeHistoryId,
+                            scope: JSON.stringify([
+                              claudeRawScope, compareAuthUser?.id,
+                              chatSessionId, reactiveHistorySession?.version,
+                            ]),
+                          }}
                           rawEmptyTestId="playground-live-raw-pending"
                           timelineEmptyTestId="playground-live-trace-pending"
                           nonRawShellClassName="flex-1 min-h-0 overflow-hidden px-4 py-4"
