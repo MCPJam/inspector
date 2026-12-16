@@ -404,8 +404,7 @@ export function GoalCompletionCard({
   // — the actionable cases. Compute the deterministic verdict per case from the
   // iterations, then keep just the disagreements. (Full per-case reason + rubric
   // live in the case drill-in.)
-  const disagreements = useMemo(() => {
-    if (cases.length === 0) return [];
+  const deterministicByCaseKey = useMemo(() => {
     const deterministicByCaseKey = new Map<string, boolean | null>();
     for (const group of groupRunIterationsByTestCase(iterations, "test")) {
       const caseKey = caseKeyForGroup(group);
@@ -413,13 +412,20 @@ export function GoalCompletionCard({
         deterministicByCaseKey.set(caseKey, deterministicCasePassed(group));
       }
     }
-    return cases.filter((c) =>
-      judgeDisagreesWithVerdict(
-        deterministicByCaseKey.get(c.caseKey) ?? null,
-        c.passed,
-      ),
-    );
-  }, [cases, iterations]);
+    return deterministicByCaseKey;
+  }, [iterations]);
+  const disagreements = cases.filter((c) =>
+    judgeDisagreesWithVerdict(
+      deterministicByCaseKey.get(c.caseKey) ?? null,
+      c.passed,
+    ),
+  );
+  // A required judge can overwrite the trial result during fanout.
+  const canConfirmAgreement =
+    !goalJudgeIsRequired(run, iterations) &&
+    cases.length > 0 &&
+    cases.every((c) => deterministicByCaseKey.get(c.caseKey) != null);
+
   // Treat an in-flight request (clicked, before the run doc flips to `pending`)
   // as a grading state, so a re-run doesn't keep showing the previous run's
   // stale scores/counts as if they were current.
@@ -710,7 +716,7 @@ export function GoalCompletionCard({
                     })}
                   </ul>
                 </>
-              ) : cases.length > 0 ? (
+              ) : canConfirmAgreement ? (
                 <p className="px-3 py-2.5 text-[13px] text-muted-foreground">
                   {cases.length === 1
                     ? "The graded case agrees with the deterministic pass/fail result."

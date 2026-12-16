@@ -283,6 +283,35 @@ describe("GoalCompletionCard", () => {
     expect(screen.queryByRole("button", { name: "Retry grading" })).toBeNull();
   });
 
+  it("does not claim agreement after a required grade changes the trial to failed", () => {
+    render(
+      <GoalCompletionCard
+        {...baseProps}
+        run={makeRun({
+          goalCompletionStatus: "completed",
+          configSnapshot: {
+            tests: [],
+            environment: { servers: [] },
+            judgeConfig: { goalCompletion: { role: "required" } },
+          },
+        })}
+        iterations={[
+          makeIteration({ result: "failed", resultSource: "reported" }),
+        ]}
+        goalCompletion={{
+          ...partial,
+          summary: "One graded iteration missed the goal.",
+          cases: [
+            { ...scored, caseKey: "ck-1", score: 0, passed: false },
+            capped,
+          ],
+        }}
+      />,
+    );
+    expect(screen.getByText(/One graded iteration missed/)).toBeVisible();
+    expect(screen.queryByText(/agrees? with the deterministic/i)).toBeNull();
+  });
+
   it("requires a new run for a partial required judge", () => {
     render(
       <GoalCompletionCard
