@@ -14,7 +14,10 @@ vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 const selectedRun = vi.hoisted(() => vi.fn());
 vi.mock("../use-selected-run", () => ({ useSelectedRun: selectedRun }));
 vi.mock("../use-goal-completion", () => ({
-  useGoalCompletion: () => ({ failedGeneration: true }),
+  useGoalCompletion: (run: EvalSuiteRun | null) => ({
+    failedGeneration: run?.goalCompletionStatus === "failed",
+    result: run?.goalCompletion,
+  }),
 }));
 
 // Whether the deployment stores saved selections. Most tests run against one
@@ -154,6 +157,114 @@ describe("GoalCompletionCard", () => {
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "Judge model" })).toBeVisible();
     expect(screen.queryByText(/billing|credits/i)).toBeNull();
+  });
+
+  const scored = {
+    caseKey: "first",
+    score: 1,
+    passed: true,
+    reason: "Answered",
+    rubricHits: [],
+  };
+  const capped = {
+    ...scored,
+    caseKey: "second",
+    status: "error" as const,
+    errorCode: "judge_job_cap_reached",
+    score: 0,
+    passed: false,
+    reason: "Repeated limit reason",
+  };
+  const partial = {
+    summary: "One graded iteration met the goal.",
+    generatedAt: 1,
+    modelUsed: "openai/gpt-5.4-mini",
+    threshold: 0.7,
+    cases: [scored, capped],
+  };
+
+  it("reopens saved partial grading and counts only the capped iterations", () => {
+    const run = makeRun({
+      goalCompletionStatus: "completed",
+      goalCompletion: partial,
+    });
+    selectedRun.mockReturnValue({ run });
+    render(
+      <SavedRunJudgeRecovery
+        run={run}
+        iterations={baseProps.iterations}
+        availableModels={[]}
+        onAddProvider={null}
+      />,
+    );
+    expect(
+      screen.getByText(/1 iteration wasn’t graded.*judge spending limit/),
+    ).toBeVisible();
+  });
+
+  it("groups capped results and retries missing grades without changing a saved override", async () => {
+    const onRun = vi.fn();
+    const goalCompletion = {
+      ...partial,
+      cases: [
+        ...partial.cases,
+        { ...capped, caseKey: "third" },
+        {
+          ...capped,
+          caseKey: "fourth",
+          errorCode: "judge_context_limit",
+          reason: "Trace too long",
+        },
+      ],
+    };
+    render(
+      <GoalCompletionCard
+        {...baseProps}
+        run={makeRun({
+          goalCompletionStatus: "completed",
+          judgeConfigOverride: {
+            goalCompletion: { judgeModel: "openai/gpt-5.5" },
+          },
+        })}
+        goalCompletion={goalCompletion}
+        onRun={onRun}
+      />,
+    );
+    expect(
+      screen.getByText(/2 iterations weren’t graded.*judge spending limit/),
+    ).toBeVisible();
+    expect(screen.getByText(/1 of 1 graded case met the goal/)).toBeVisible();
+    expect(screen.getByText(/Trace too long/)).toBeVisible();
+    expect(
+      screen.queryByText(/Repeated limit reason|billing|credits/i),
+    ).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Retry grading" }),
+    );
+    expect(onRun).toHaveBeenCalledWith({ scope: "failed" }, true);
+  });
+
+  it("requires a new run for a partial required judge", () => {
+    render(
+      <GoalCompletionCard
+        {...baseProps}
+        run={makeRun({
+          goalCompletionStatus: "completed",
+          configSnapshot: {
+            tests: [],
+            environment: { servers: [] },
+            judgeConfig: { goalCompletion: { role: "required" } },
+          },
+        })}
+        goalCompletion={partial}
+        onEditJudge={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByText(/1 iteration wasn’t graded.*start a new run/),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Retry grading" })).toBeNull();
+    expect(screen.queryByText(/advisory/i)).toBeNull();
   });
 
   it("offers a Run judge control before any run", () => {
@@ -316,7 +427,7 @@ describe("GoalCompletionCard", () => {
       />,
     );
     expect(
-      screen.getByText(/agree with the deterministic pass\/fail/i),
+      screen.getByText(/The graded case agrees with the deterministic pass\/fail/i),
     ).toBeInTheDocument();
     expect(
       screen.queryByText(/Disagrees with pass\/fail/),

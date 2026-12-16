@@ -84,6 +84,16 @@ export interface GoalCompletionCardProps {
   onAddProvider: (() => void) | null;
 }
 
+function isCappedCase(
+  c: NonNullable<EvalSuiteRun["goalCompletion"]>["cases"][number],
+) {
+  return c.status === "error" && c.errorCode === "judge_job_cap_reached";
+}
+
+function cappedIterations(result: EvalSuiteRun["goalCompletion"] | null) {
+  return (result?.cases ?? []).filter(isCappedCase).length;
+}
+
 function judgeJobCapReached(run: EvalSuiteRun) {
   return (
     run.goalCompletionStatus === "failed" &&
@@ -110,7 +120,11 @@ export function SavedRunJudgeRecovery(
   const live = useSelectedRun(props.run.suiteId, props.run._id);
   const run = live.run ?? props.run;
   const showRecovery =
-    recovering || goalJudgeNeedsOrgModel(run) || judgeJobCapReached(run);
+    recovering ||
+    goalJudgeNeedsOrgModel(run) ||
+    judgeJobCapReached(run) ||
+    (run.goalCompletionStatus === "completed" &&
+      cappedIterations(run.goalCompletion) > 0);
   const request = useGoalCompletion(showRecovery ? run : null);
   if (request.unavailable || live.isUnavailable || !showRecovery) {
     return null;
@@ -288,8 +302,17 @@ export function GoalCompletionCard({
       judgeOptions.current.disabled === true);
   const needsOrgModel = goalJudgeNeedsOrgModel(run);
   const capped = judgeJobCapReached(run);
+  const cappedCount =
+    run.goalCompletionStatus === "completed"
+      ? cappedIterations(goalCompletion)
+      : 0;
+  const countMessage =
+    cappedCount === 1
+      ? "1 iteration wasn’t graded."
+      : `${cappedCount} iterations weren’t graded.`;
   const required = goalJudgeIsRequired(run);
-  const requiresNewRun = required && (needsOrgModel || capped);
+  const requiresNewRun =
+    required && (needsOrgModel || capped || cappedCount > 0);
   const finalVerdict = requiresNewRun || (required && requireOrgKeys);
   const failed =
     failedGeneration || goalCompletion?.cases.some((c) => c.status === "error");
@@ -301,6 +324,10 @@ export function GoalCompletionCard({
   const regradeAll = failed && changedJudge;
 
   const handleRun = (force: boolean) => {
+    if (cappedCount && !changedJudge) {
+      onRun({ scope: "failed" }, true);
+      return;
+    }
     if (requireOrgKeys) {
       if (failed && !changedJudge) {
         onRun({ scope: "failed" }, true);
@@ -391,7 +418,7 @@ export function GoalCompletionCard({
     if (!isJudgeConfigured) return "Disabled";
     if (!goalCompletion) return "Not run yet";
     if (cases.length === 0) return "Couldn’t grade";
-    return `${advisoryPassed}/${cases.length} meet goal (advisory)`;
+    return `${advisoryPassed} of ${cases.length} graded ${cases.length === 1 ? "case" : "cases"} met the goal${required ? "" : " (advisory)"}`;
   })();
 
   const runLabel = regradeAll
@@ -580,7 +607,11 @@ export function GoalCompletionCard({
             </div>
           ) : requiresNewRun ? (
             <div className="px-3 py-4 text-sm text-muted-foreground">
-              {requiredJudgeRecoveryMessage(capped, Boolean(onEditJudge))}
+              {cappedCount > 0 ? `${countMessage} ` : null}
+              {requiredJudgeRecoveryMessage(
+                capped || cappedCount > 0,
+                Boolean(onEditJudge),
+              )}
             </div>
           ) : error ? (
             <div className="px-3 py-4 text-sm text-destructive">{error}</div>
@@ -616,12 +647,19 @@ export function GoalCompletionCard({
             <>
               {ungraded.length > 0 ? (
                 <ul className="px-3 py-2 text-sm text-muted-foreground">
-                  {ungraded.map((c) => (
-                    <li key={c.iterationId ?? c.gradingKey ?? c.caseKey}>
-                      {c.status === "skipped" ? "Skipped" : "Couldn’t grade"}:{" "}
-                      {c.reason}
+                  {cappedCount > 0 ? (
+                    <li>
+                      {countMessage} {JUDGE_JOB_CAP_MESSAGE}
                     </li>
-                  ))}
+                  ) : null}
+                  {ungraded
+                    .filter((c) => !cappedCount || !isCappedCase(c))
+                    .map((c) => (
+                      <li key={c.iterationId ?? c.gradingKey ?? c.caseKey}>
+                        {c.status === "skipped" ? "Skipped" : "Couldn’t grade"}:{" "}
+                        {c.reason}
+                      </li>
+                    ))}
                 </ul>
               ) : null}
               {goalCompletion.summary?.trim() ? (
@@ -663,14 +701,13 @@ export function GoalCompletionCard({
                     })}
                   </ul>
                 </>
-              ) : (
+              ) : cases.length > 0 ? (
                 <p className="px-3 py-2.5 text-[13px] text-muted-foreground">
-                  All {cases.length} graded{" "}
-                  {cases.length === 1 ? "case" : "cases"} agree with the
-                  deterministic pass/fail ({advisoryPassed}/{cases.length} meet
-                  goal). Per-case scores are inline on each case.
+                  {cases.length === 1
+                    ? "The graded case agrees with the deterministic pass/fail result."
+                    : `All ${cases.length} graded cases agree with their deterministic pass/fail results.`}
                 </p>
-              )}
+              ) : null}
               <p className="px-3 py-2 text-[11px] text-muted-foreground/70">
                 Judged by {goalCompletion.modelUsed} · pass when score ≥{" "}
                 {goalCompletion.threshold}. Advisory only. This grade never

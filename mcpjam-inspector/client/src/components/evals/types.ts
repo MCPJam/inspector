@@ -1440,6 +1440,7 @@ export type EvalSuiteRun = {
        * non-answer rather than a low grade.
        */
       status?: "scored" | "error" | "skipped";
+      errorCode?: string;
       /** The rubric this verdict was graded against. */
       rubricHash?: string;
       rubricSource?: "expected_output" | "assertions" | "suite_criteria";
