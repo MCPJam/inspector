@@ -215,6 +215,11 @@ export function ThreadCard({
         {preview ? (
           <p className="truncate text-xs text-muted-foreground">{preview}</p>
         ) : null}
+        <SessionServerAvailabilityBadges
+          entries={thread.serverAvailability}
+          compact
+          className="mt-1"
+        />
       </div>
       <div className="flex shrink-0 items-center gap-1">
         <SessionFeedbackMark thread={thread} />
@@ -224,10 +229,6 @@ export function ThreadCard({
             aria-label="Needs review"
           />
         ) : null}
-        <SessionServerAvailabilityBadges
-          entries={thread.serverAvailability}
-          compact
-        />
         <SessionGoalScoreBadge goalScore={thread.goalScore} />
       </div>
       <span className="w-7 shrink-0 text-right text-[10px] leading-none text-muted-foreground">

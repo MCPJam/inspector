@@ -224,7 +224,7 @@ export function SessionServerAvailabilityBadges({
             "call",
           )})`}
           className={cn(
-            "inline-flex max-w-[14rem] items-center gap-1 rounded-md border border-warning/40 bg-warning/10 font-medium text-warning",
+            "inline-flex max-w-full items-center gap-1 rounded-md border border-warning/40 bg-warning/10 font-medium text-warning",
             compact ? "px-1.5 py-0.5 text-[10px] leading-none" : "px-2 py-0.5 text-xs",
           )}
         >
