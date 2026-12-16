@@ -1,10 +1,12 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Pencil } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
+import { FieldError } from "@mcpjam/design-system/field-error";
 import { Textarea } from "@mcpjam/design-system/textarea";
 import { readEnvironmentErrorPayload } from "@/lib/environment-error";
 import { toast } from "@/lib/toast";
 import type { JourneyListJourney } from "./journey-list";
+import { GOAL_MAX_CHARS, textLimitError } from "./swarm-text-limits";
 
 const DEFAULT_SAVE_ERROR = "Couldn’t save goal changes. Try again.";
 
@@ -57,6 +59,7 @@ function EditGoal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const restoreFocus = useRef(false);
+  const errorId = useId();
   const close = () => {
     restoreFocus.current = true;
     setError(null);
@@ -85,13 +88,15 @@ function EditGoal({
     );
   }
   const goal = draft.trim();
+  const limitError = textLimitError(draft, GOAL_MAX_CHARS);
+  const fieldError = limitError ?? error;
   return (
     <form
       aria-label="Edit goal"
       className="space-y-2"
       onSubmit={async (event) => {
         event.preventDefault();
-        if (saving || !goal || goal === opened) return;
+        if (saving || !goal || goal === opened || limitError) return;
         setSaving(true);
         setError(null);
         try {
@@ -111,7 +116,6 @@ function EditGoal({
     >
       <Textarea
         aria-label="Goal"
-        aria-invalid={error ? true : undefined}
         autoFocus
         value={draft}
         onChange={(event) => {
@@ -120,12 +124,10 @@ function EditGoal({
         }}
         readOnly={saving}
         required
+        aria-invalid={fieldError !== null}
+        aria-describedby={fieldError ? errorId : undefined}
       />
-      {error && (
-        <p role="alert" className="text-xs text-destructive">
-          {error}
-        </p>
-      )}
+      <FieldError id={errorId}>{fieldError}</FieldError>
       <div className="flex justify-end gap-2">
         <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={close}>
           Cancel
@@ -133,7 +135,7 @@ function EditGoal({
         <Button
           type="submit"
           size="sm"
-          disabled={saving || !goal || goal === opened}
+          disabled={saving || !goal || goal === opened || limitError !== null}
         >
           {saving ? "Saving…" : "Save changes"}
         </Button>

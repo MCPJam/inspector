@@ -253,6 +253,32 @@ describe("SwarmsTab — persona create/edit", () => {
     expect(notes).toHaveValue("Review disputed payouts");
   });
 
+  it.each([
+    { label: "Name", field: "name", max: 120, shown: "120", over: "121" },
+    { label: "Role", field: "role", max: 120, shown: "120", over: "121" },
+    { label: "Use cases and context", field: "notes", max: 2_000, shown: "2,000", over: "2,001" },
+  ])("blocks $field past its limit and saves it at the limit", async ({ label, field, max, shown, over }) => {
+    renderPersonasTab();
+    const input = await screen.findByLabelText(label);
+    fireEvent.change(input, { target: { value: "x".repeat(max + 1) } });
+    expect(input).toHaveAccessibleDescription(
+      `Shorten this to ${shown} characters or fewer. It has ${over} now.`,
+    );
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+    fireEvent.submit(screen.getByRole("form", { name: "Persona profile" }));
+    expect(updatePersonaMutation).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: "x".repeat(max) } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() =>
+      expect(updatePersonaMutation).toHaveBeenCalledWith({
+        personaRefId: "persona-1",
+        [field]: "x".repeat(max),
+      }),
+    );
+  });
+
   it("uses the selected persona as the toolbar label and updates the roster after deletion", async () => {
     const user = userEvent.setup();
     const second = {
@@ -306,6 +332,11 @@ describe("SwarmsTab — persona create/edit", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Delete persona" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(deletePersonaMutation).not.toHaveBeenCalled();
+    // jsdom has no layout, so this pins the class: `break-words` would not do,
+    // because it leaves the dialog's grid column as wide as an unbroken name.
+    expect(within(dialog).getByText(/and its goals will be hidden/)).toHaveClass(
+      "[overflow-wrap:anywhere]",
+    );
     await user.click(within(dialog).getByRole("button", { name: "Delete persona" }));
     await user.click(await switcher(third.name));
     expect(within(await screen.findByRole("menu")).getByText("2 personas")).toBeVisible();

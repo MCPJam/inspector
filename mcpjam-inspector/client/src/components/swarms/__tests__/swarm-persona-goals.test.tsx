@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { toast } from "@/lib/toast";
@@ -29,6 +29,36 @@ describe("SwarmPersonaGoals", () => {
     expect(save).toBeEnabled();
     await user.click(save);
     expect(onSave).toHaveBeenCalledWith("journey-1", "Reconcile payouts now");
+  });
+
+  it("blocks a goal past its limit and saves one at the limit", async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(
+      <SwarmPersonaGoals
+        journeys={[{ _id: "journey-1", goal: "Reconcile payouts" }]}
+        onSave={onSave}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /edit goal/i }));
+    const form = screen.getByRole("form", { name: "Edit goal" });
+    const input = within(form).getByRole("textbox", { name: "Goal" });
+    const save = within(form).getByRole("button", { name: "Save changes" });
+
+    fireEvent.change(input, { target: { value: "g".repeat(1_001) } });
+    expect(input).toHaveAccessibleDescription(
+      "Shorten this to 1,000 characters or fewer. It has 1,001 now.",
+    );
+    expect(save).toBeDisabled();
+    fireEvent.submit(form);
+    expect(onSave).not.toHaveBeenCalled();
+
+    // Outer whitespace is trimmed before the backend counts.
+    fireEvent.change(input, { target: { value: ` ${"g".repeat(1_000)} ` } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith("journey-1", "g".repeat(1_000)),
+    );
   });
 
   it("keeps the draft open on a failed save and retries cleanly", async () => {
