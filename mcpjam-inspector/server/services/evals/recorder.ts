@@ -274,6 +274,7 @@ function isSuiteRunEnvironmentSnapshot(
 
 export const createSuiteRunRecorder = ({
   liveSkillsEnabled,
+  recordClimbEvidence,
   convexClient,
   suiteId,
   runId,
@@ -282,6 +283,7 @@ export const createSuiteRunRecorder = ({
   suiteId: string;
   runId: string;
   liveSkillsEnabled?: true;
+  recordClimbEvidence?: boolean;
 }): SuiteRunRecorder => {
   let runDeleted = false; // Track if run was deleted
   let runtimeAttempt:
@@ -483,6 +485,8 @@ export const createSuiteRunRecorder = ({
           if (requireRuntimeStartAck || liveSkillsEnabled) {
             const acknowledgement = await runtimeStartWrite;
             if (!acknowledgement.ok) throw acknowledgement.error;
+          } else if (recordClimbEvidence) {
+            await runtimeStartWrite;
           } else {
             trackRuntimeWrite(runtimeStartWrite);
           }
@@ -1119,6 +1123,7 @@ export const startSuiteRunWithRecorder = async ({
 
   const recorder = createSuiteRunRecorder({
     liveSkillsEnabled: manualSkills ? true : experiment?.request.liveSkillsEnabled,
+    recordClimbEvidence: Boolean(experiment),
     convexClient,
     suiteId,
     runId,

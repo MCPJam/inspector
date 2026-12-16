@@ -72,6 +72,7 @@ export interface MockDial {
  * sends can put one here.
  */
 const mockDispatchers = new WeakMap<object, typeof fetch>();
+const servedVersions = new WeakMap<object, number>();
 /** The hosted address of each mock with sign-in, by its in-process transport. */
 const signInAddresses = new WeakMap<object, string>();
 
@@ -79,6 +80,12 @@ const signInAddresses = new WeakMap<object, string>();
 export function mockTransportOf(config: object): typeof fetch | undefined {
   const transport = "baseFetch" in config ? config.baseFetch : undefined;
   return typeof transport === "function" ? mockDispatchers.get(transport) : undefined;
+}
+
+export function servedMockVersion(config: object | undefined): number | undefined {
+  const transport = config && mockTransportOf(config);
+  const version = transport && servedVersions.get(transport);
+  return version || undefined;
 }
 
 /** The hosted address of a mock with sign-in behind `config`, which the OAuth checks grade; else `undefined`. */
@@ -231,7 +238,7 @@ export function dispatchMockInProcess(
     }
     // Reported to whichever tool call is running in this async chain, if any.
     const sink = currentMockAnswerSink();
-    return handler(first.mock.mockId, new Request(input, init), {
+    const response = await handler(first.mock.mockId, new Request(input, init), {
       grant: token,
       ...(dial.pinnedVersion !== undefined ? { pinnedVersion: dial.pinnedVersion } : {}),
       ...(signIn && { signIn: true as const }),
@@ -247,6 +254,12 @@ export function dispatchMockInProcess(
         ...(dial.advertiseSkillsExtension ? { advertiseSkillsExtension: true } : {}),
       },
     });
+    const version = Number(response.headers.get("x-mcpjam-mock-version"));
+    if (response.ok && Number.isSafeInteger(version) && version > 0) {
+      const previous = servedVersions.get(baseFetch);
+      servedVersions.set(baseFetch, previous === undefined || previous === version ? version : 0);
+    }
+    return response;
   };
 
   mockDispatchers.set(baseFetch, baseFetch);
