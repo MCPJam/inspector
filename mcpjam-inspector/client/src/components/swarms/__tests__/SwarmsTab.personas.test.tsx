@@ -446,7 +446,13 @@ describe("SwarmsTab — persona create/edit", () => {
     await user.clear(goal);
     await user.type(goal, "Reconcile last month's payouts");
     const save = within(form).getByRole("button", { name: "Save changes" });
-    updateJourneyMutation.mockRejectedValueOnce(new Error("Try again"));
+    updateJourneyMutation.mockRejectedValueOnce({
+      data: {
+        code: "VALIDATION",
+        message:
+          "This goal has 26 parts, but the limit is 25. Shorten or split it into separate goals.",
+      },
+    });
     await user.click(save);
     await waitFor(() => expect(save).toBeEnabled());
     expect(goal).toHaveValue("Reconcile last month's payouts");

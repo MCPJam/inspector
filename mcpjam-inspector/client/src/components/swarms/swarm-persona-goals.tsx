@@ -4,6 +4,7 @@ import { Button } from "@mcpjam/design-system/button";
 import { Textarea } from "@mcpjam/design-system/textarea";
 import { toast } from "@/lib/toast";
 import type { JourneyListJourney } from "./journey-list";
+import { newGoalErrorMessage } from "./new-goal-server-setup";
 
 type PersonaGoal = Pick<JourneyListJourney, "_id" | "goal">;
 
@@ -84,8 +85,8 @@ function EditGoal({
         try {
           await onSave(journey._id, goal);
           close();
-        } catch {
-          toast.error("Couldn’t save goal changes. Try again.");
+        } catch (err) {
+          toast.error(newGoalErrorMessage(err));
         } finally {
           setSaving(false);
         }

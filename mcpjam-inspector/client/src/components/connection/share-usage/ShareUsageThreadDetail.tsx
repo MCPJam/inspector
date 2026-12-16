@@ -88,6 +88,7 @@ import {
 } from "./use-swarm-judge";
 import { swarmJudgeDisplayReason } from "./swarm-judge-display-reason";
 import {
+  isSwarmJudgeRetryable,
   SwarmJudgeFindings,
   swarmJudgeFailureMessage,
   useSwarmJudgeFindings,
@@ -212,20 +213,21 @@ export function SwarmJudgeSection({
             />
             <span className="font-medium">Ungraded</span>
             <span className="min-w-0 flex-1 text-muted-foreground">
-              {swarmJudgeFailureMessage(partial?.reasonCodes)}
+              {swarmJudgeFailureMessage(partial?.reasonCodes, goalScore.error)}
             </span>
-            {!requestError && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => void rerun()}
-                disabled={manualRequestPending}
-              >
-                <RotateCcw className="mr-1.5 size-3.5" />
-                Retry
-              </Button>
-            )}
+            {!requestError &&
+              isSwarmJudgeRetryable(partial?.reasonCodes, goalScore.error) && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void rerun()}
+                  disabled={manualRequestPending}
+                >
+                  <RotateCcw className="mr-1.5 size-3.5" />
+                  Retry
+                </Button>
+              )}
           </div>
           {partial && partial.findings.length > 0 && (
             <SwarmJudgeFindings
