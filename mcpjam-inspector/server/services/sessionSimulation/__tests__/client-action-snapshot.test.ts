@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { appendClientActions } from "../client-action-snapshot";
+import { TurnClientActions } from "../client-action-snapshot";
 
 it("bounds UTF-8 bytes and counts omitted receipts across late App updates", () => {
   const receipts = Array.from({ length: 200 }, (_, order) => ({
@@ -13,11 +13,9 @@ it("bounds UTF-8 bytes and counts omitted receipts across late App updates", () 
     elapsedMs: 1,
     toolName: "語".repeat(256),
   }));
-  const first = appendClientActions(undefined, receipts.slice(1, 180));
-  const snapshot = appendClientActions(first, [
-    receipts[0],
-    ...receipts.slice(180),
-  ]);
+  const turn = new TurnClientActions();
+  turn.append(receipts.slice(1, 180));
+  const snapshot = turn.append([receipts[0], ...receipts.slice(180)]);
   const count = snapshot.clientActions.length;
   expect(snapshot.clientActions).toEqual(receipts.slice(0, count));
   expect(snapshot.clientActionsOmitted).toBe(200 - count);
@@ -32,7 +30,7 @@ it("bounds UTF-8 bytes and counts omitted receipts across late App updates", () 
 it("preserves an omitted-only prefix even when later records would fit", () => {
   const first = {
     id: crypto.randomUUID(),
-    order: 0,
+    order: 1,
     actor: "persona" as const,
     surface: "client" as const,
     kind: "approval" as const,
@@ -41,11 +39,22 @@ it("preserves an omitted-only prefix even when later records would fit", () => {
     elapsedMs: 1,
     toolName: "a".repeat(128 * 1024),
   };
-  const snapshot = appendClientActions(undefined, [first]);
+  const turn = new TurnClientActions();
+  const snapshot = turn.append([first]);
   expect(snapshot).toEqual({ clientActions: [], clientActionsOmitted: 1 });
+  const earlier = {
+    ...first,
+    order: 0,
+    id: crypto.randomUUID(),
+    toolName: "lookup",
+  };
   expect(
-    appendClientActions(snapshot, [
-      { ...first, order: 1, id: crypto.randomUUID(), toolName: "lookup" },
+    turn.append([
+      { ...first, order: 2, id: crypto.randomUUID(), toolName: "lookup" },
     ]),
   ).toEqual({ clientActions: [], clientActionsOmitted: 2 });
+  expect(turn.append([earlier])).toEqual({
+    clientActions: [earlier],
+    clientActionsOmitted: 2,
+  });
 });

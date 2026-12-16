@@ -161,7 +161,7 @@ import {
   isScreenshotOnlyComputerAction,
   markInternalComputerScreenshotSpans,
 } from "../../utils/computer-use-tool.js";
-import { appendClientActions, type ClientActionSnapshot } from "./client-action-snapshot.js";
+import { TurnClientActions, type ClientActionSnapshot } from "./client-action-snapshot.js";
 import type { BrowserArtifactOutbox } from "../browser-artifact-outbox.js";
 import { finalizeWithBrowserArtifacts } from "../browser-artifact-finalize.js";
 import {
@@ -886,13 +886,13 @@ export async function runSyntheticHostSession(
     sessionRowEnsured = true;
   };
 
-  let actionSnapshot: ClientActionSnapshot | undefined;
+  let turnActions = new TurnClientActions();
   function drainClientActions() {
     const actions = clientDriver?.takeReceipts();
     if (!actions?.length) return;
-    actionSnapshot = appendClientActions(actionSnapshot, actions);
-    browserArtifacts?.enqueueClientActions?.(lastPromptIndex, actionSnapshot);
-    return actionSnapshot;
+    const snapshot = turnActions.append(actions);
+    browserArtifacts?.enqueueClientActions?.(lastPromptIndex, snapshot);
+    return snapshot;
   }
 
   const updateLastPersistedTurnAppEvidence = async (
@@ -1533,7 +1533,7 @@ export async function runSyntheticHostSession(
       // be advertised/targeted before this turn's own MCP App tool runs
       // (same per-turn hygiene as the eval runners).
       lastPromptIndex = turn;
-      actionSnapshot = undefined;
+      turnActions = new TurnClientActions();
       browser.setActivePromptIndex(turn);
       if (!clickMessages) await browser.dismissCarriedWidget();
       const harnessBuiltInTools = buildSwarmNativeBuiltInTools({
@@ -1804,7 +1804,7 @@ export async function runSyntheticHostSession(
                   ),
                 }
               : {}),
-            ...actionSnapshot,
+            ...turnActions.snapshot,
             ...(sessionSkills.skillsAtTurn
               ? { skillsAtTurn: sessionSkills.skillsAtTurn }
               : {}),
