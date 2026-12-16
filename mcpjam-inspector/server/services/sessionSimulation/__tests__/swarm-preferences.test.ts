@@ -260,3 +260,35 @@ it("asks for every native call without an unambiguous account", async () => {
   }
   expect(choose).toHaveBeenCalledTimes(2);
 });
+
+it.each(["before", "after"])("bounds a hung lookup %s a yes and releases queued calls", async (phase) => {
+  vi.useFakeTimers();
+  try {
+    const { driver, choose, listTools } = managerFixture();
+    if (phase === "after") listTools.mockResolvedValueOnce(await listTools());
+    let rejectLate!: (error: Error) => void;
+    listTools.mockImplementationOnce(() => new Promise((_, reject) => { rejectLate = reject; }));
+    const first = driver.approve("lookup", "s", "first");
+    const second = driver.approve("lookup", "s", "second");
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(choose).toHaveBeenCalledTimes(2);
+    expect(await Promise.all([first, second])).toEqual([true, true]);
+    expect(driver.preferenceEvidence.calls.size).toBe(0);
+    rejectLate(new Error("late failure"));
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("releases a hung lookup immediately on caller abort", async () => {
+  const { driver, choose, listTools } = managerFixture();
+  listTools.mockImplementationOnce(() => new Promise(() => {}));
+  const caller = new AbortController();
+  const first = driver.approve("lookup", "s", "first", caller.signal);
+  await vi.waitFor(() => expect(listTools).toHaveBeenCalledOnce());
+  caller.abort();
+  expect(await first).toBe(false);
+  expect(await driver.approve("lookup", "s", "next")).toBe(true);
+  expect(choose).toHaveBeenCalledOnce();
+}, 1000);

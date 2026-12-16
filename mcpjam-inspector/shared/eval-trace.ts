@@ -1,3 +1,4 @@
+import { swarmApprovalEvidence, type SwarmApprovalEvidence } from "./swarm-approval-evidence";
 import type { PluginWorkspaceRecording } from "./plugin-workspace-recording";
 import type { ModelMessage } from "ai";
 import { z } from "zod";
@@ -120,12 +121,9 @@ export type EvalTraceSpan = {
   evidenceStatus?: "complete" | "incomplete";
   /** MCPJam refused the call because no one could approve it: not the server's answer. */
   clientDenial?: "refused";
-  reusedApproval?: true;
-  appApprovalReusesOmitted?: number;
-  appApprovalReuses?: { invocationId: string; serverId: string; toolName: string; widgetId?: string }[];
   /** Inspector recorded a client refusal at the approval gate. */
   clientRefused?: true;
-} & McpCallSpanFields &
+} & SwarmApprovalEvidence & McpCallSpanFields &
   ToolSkillSpanField;
 
 /**
@@ -650,14 +648,7 @@ export const evalTraceSpanZ = z.object({
     .optional()
     .catch(undefined),
   clientDenial: z.literal("refused").optional().catch(undefined),
-  reusedApproval: z.literal(true).optional().catch(undefined),
-  appApprovalReusesOmitted: z.number().int().positive().optional().catch(undefined),
-  appApprovalReuses: z.array(z.object({
-    widgetId: z.string().max(256).optional(),
-    invocationId: z.string().uuid(),
-    serverId: z.string().max(256),
-    toolName: z.string().max(256),
-  })).max(64).optional().catch(undefined),
+  ...swarmApprovalEvidence.shape,
   clientRefused: z.literal(true).optional().catch(undefined),
   // Harness evidence provenance — see EvalTraceSpan for what each claims.
   outputSource: z

@@ -1,3 +1,5 @@
+import { runWithDeadline } from "../../utils/run-supervisor/deadline.js";
+import { abortable } from "./target-discovery.js";
 import { aborted } from "node:util";
 import type { ConnectionToolMetadata, MCPClientManager } from "@mcpjam/sdk";
 import { classifyToolSafety } from "@mcpjam/sdk/contract";
@@ -28,7 +30,9 @@ export type PreferenceBinding = (call: Call) => Promise<Binding | undefined | nu
 // An unresolved label or account asks fresh. An explicitly invalid route stays blocked.
 async function lookup(resolve: PreferenceBinding, call: Call) {
   try {
-    return await resolve(call);
+    return await runWithDeadline(call.signal, 1500, "discovery", ({ signal }) =>
+      abortable(resolve({ ...call, signal }), signal),
+    );
   } catch {
     return undefined;
   }
