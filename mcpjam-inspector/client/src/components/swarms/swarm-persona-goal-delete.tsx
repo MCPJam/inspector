@@ -43,6 +43,9 @@ export function DeleteGoalDialog({
   onCloseAutoFocus: (event: Event) => void;
 }) {
   const [deleting, setDeleting] = useState(false);
+  // Keep the last goal on screen while the dialog fades out after it closes.
+  const [shown, setShown] = useState(goal);
+  if (goal && goal !== shown) setShown(goal);
   return (
     <AlertDialog
       open={goal !== null}
@@ -54,7 +57,7 @@ export function DeleteGoalDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Delete goal?</AlertDialogTitle>
           <AlertDialogDescription className="[overflow-wrap:anywhere]">
-            “{goalPreview(goal?.goal ?? "")}” will be hidden from this persona
+            “{goalPreview(shown?.goal ?? "")}” will be hidden from this persona
             and new swarms. Past runs will remain available in Sessions.
           </AlertDialogDescription>
         </AlertDialogHeader>
