@@ -225,16 +225,7 @@ describe("ExtensionProbeCell", () => {
   });
 
   it("shows configured delivery even before an Events run", () => {
-    const subject: HostComparisonSubject = {
-      ...claude,
-      config: {
-        ...claude.config,
-        mcpProfile: {
-          profileVersion: 1,
-          extensions: { "com.mcpjam/events": { webhook: true } },
-        },
-      },
-    };
+    const subject = presets.subjects["preset:chatgpt"];
     render(<ExtensionProbeCell field={EVENTS} subject={subject} />);
     expect(screen.getByText("Configured for webhook delivery")).toBeVisible();
     expect(screen.getByText("Not yet tested")).toBeVisible();

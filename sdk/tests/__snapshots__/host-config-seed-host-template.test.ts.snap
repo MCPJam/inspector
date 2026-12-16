@@ -693,7 +693,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         },
       },
       "extensions": {
-        "com.mcpjam/events": {},
+        "com.mcpjam/events": {
+          "webhook": true,
+        },
       },
       "initialize": {
         "clientInfo": {
@@ -886,7 +888,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         },
       },
       "extensions": {
-        "com.mcpjam/events": {},
+        "com.mcpjam/events": {
+          "webhook": true,
+        },
       },
       "initialize": {
         "clientInfo": {
@@ -1513,7 +1517,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         },
       },
       "extensions": {
-        "com.mcpjam/events": {},
+        "com.mcpjam/events": {
+          "webhook": true,
+        },
       },
       "initialize": {
         "clientInfo": {
@@ -1706,7 +1712,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         },
       },
       "extensions": {
-        "com.mcpjam/events": {},
+        "com.mcpjam/events": {
+          "webhook": true,
+        },
       },
       "initialize": {
         "clientInfo": {

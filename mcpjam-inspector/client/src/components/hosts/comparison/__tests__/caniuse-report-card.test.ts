@@ -121,11 +121,7 @@ describe("caniuse report card", () => {
   });
 
   it.each([false, true])("keeps wide supporting text in the left column (stacked: %s)", async (stacked) => {
-    // Exercise the positive layout even when no public preset accepts events.
-    const coverage = capabilityCoverage(
-      { ...events, read: () => ["webhook"] },
-      clients,
-    );
+    const coverage = capabilityCoverage(events, clients);
     expect(coverage.full).toBeGreaterThan(0);
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d")!;

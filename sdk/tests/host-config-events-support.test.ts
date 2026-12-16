@@ -236,13 +236,13 @@ describe("hashes and parity", () => {
     ).toEqual([...DRAFT_PROFILE.deliveryModes.value].sort());
   });
 
-  it("saves no events for personal ChatGPT, which receives none", () => {
+  it("defaults ChatGPT Web and Desktop to webhook delivery", () => {
     const catalog = bundledHostCompatCatalog();
     for (const id of ["chatgpt", "chatgpt-desktop"]) {
       const template = getCatalogTemplate(catalog, id);
       expect(readEventsHostSetting(template)).toEqual({
         kind: "valid",
-        modes: [],
+        modes: ["webhook"],
       });
     }
   });

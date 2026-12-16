@@ -1511,12 +1511,9 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       // an MCP app can never reach a domain ChatGPT itself wouldn't allow.
       base.mcpProfile = {
         profileVersion: 1,
-        // MCPJam policy, never sent to a server: personal ChatGPT receives no
-        // MCP Events (OpenAI: Events work only in Work chats). Saved as `{}`,
-        // not left out, so caniuse.dev shows "none" rather than "Not yet
-        // tested".
+        // MCPJam's default delivery policy, independent of the server handshake.
         extensions: {
-          [MCPJAM_EVENTS_EXTENSION_ID]: {},
+          [MCPJAM_EVENTS_EXTENSION_ID]: { webhook: true },
         },
         mcpProtocolVersion: "auto",
         // The 2026-08-24 prober capture (2026-07-28 lane) walked `nextCursor`
@@ -1723,9 +1720,9 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       };
       base.mcpProfile = {
         profileVersion: 1,
-        // MCPJam policy: no MCP Events, as on the `chatgpt` template.
+        // MCPJam's default delivery policy, independent of the server handshake.
         extensions: {
-          [MCPJAM_EVENTS_EXTENSION_ID]: {},
+          [MCPJAM_EVENTS_EXTENSION_ID]: { webhook: true },
         },
         mcpProtocolVersion: "auto",
         // From OpenAI's published Apps SDK auth docs, as on the chatgpt

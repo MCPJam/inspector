@@ -2634,7 +2634,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       mcpProfile: {
         profileVersion: 1,
         extensions: {
-          "com.mcpjam/events": {},
+          "com.mcpjam/events": {
+            webhook: true,
+          },
         },
         mcpProtocolVersion: "auto",
         paginationTraversal: "full",
@@ -3006,7 +3008,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       mcpProfile: {
         profileVersion: 1,
         extensions: {
-          "com.mcpjam/events": {},
+          "com.mcpjam/events": {
+            webhook: true,
+          },
         },
         mcpProtocolVersion: "auto",
         toolResultAuthChallenge: "prompt",
