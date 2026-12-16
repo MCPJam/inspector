@@ -554,6 +554,71 @@ it("bulk applies only the picked models across goals, preserves per-goal judge s
   ]);
 });
 
+it("shows each failed goal with its own reason when multiple bulk saves fail", async () => {
+  const user = userEvent.setup();
+  mocks.models = [orgModelA];
+  const onDone = vi.fn();
+  const makeGoal = (index: number): RerunGoal => ({
+    ...goal,
+    runId: `run-${index}`,
+    journeyRefId: `journey-${index}`,
+    name: `Goal ${index}`,
+    updatedAt: index,
+    problems: [
+      {
+        dependency: "persona",
+        label: "Simulated user",
+        reason: "Choose an organization model.",
+      },
+    ],
+  });
+  const goals = [makeGoal(1), makeGoal(2), makeGoal(3)];
+
+  mocks.mutation.mockImplementation((_ref, args: { journeyRefId: string }) => {
+    if (args.journeyRefId === "journey-2") {
+      return Promise.reject(
+        Object.assign(new Error("ConvexError"), {
+          data: { message: "Goal 2 setup changed." },
+        }),
+      );
+    }
+    if (args.journeyRefId === "journey-3") {
+      return Promise.reject(
+        Object.assign(new Error("ConvexError"), {
+          data: { message: "Goal 3 connection was removed." },
+        }),
+      );
+    }
+    return Promise.resolve({ journeyRefId: `${args.journeyRefId}-repaired` });
+  });
+
+  render(
+    <SwarmRerunRepairDialog
+      projectId="project"
+      goal={goals[0]}
+      matchingGoals={goals}
+      progress={{ current: 1, total: 3 }}
+      onDone={onDone}
+    />,
+  );
+
+  await user.click(screen.getByTestId("swarm-rerun-persona-model-trigger"));
+  await user.click(await screen.findByRole("option", { name: /Connection A/ }));
+  await user.click(
+    screen.getByRole("checkbox", {
+      name: "Apply these choices to all 3 goals with the same blocked models",
+    }),
+  );
+  await user.click(screen.getByRole("button", { name: "Save replacements" }));
+
+  await waitFor(() =>
+    expect(onDone).toHaveBeenCalledWith(
+      true,
+      "Saved 1 goal. Could not save 2 goals. Goal 2: Goal 2 setup changed.; Goal 3: Goal 3 connection was removed.",
+    ),
+  );
+});
+
 it("shows admin and non-admin empty states when no organization models are allowed", async () => {
   const user = userEvent.setup();
   const openProviders = vi.fn();

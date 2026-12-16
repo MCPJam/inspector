@@ -211,8 +211,10 @@ function formatGoalFailures(
   if (failures.length === 1) {
     return `Could not save ${failures[0].goalName}: ${failures[0].message}`;
   }
-  const names = failures.map((f) => f.goalName).join(", ");
-  return `Could not save ${failures.length} goals (${names}): ${failures[0].message}`;
+  const details = failures
+    .map((failure) => `${failure.goalName}: ${failure.message}`)
+    .join("; ");
+  return `Could not save ${failures.length} goals. ${details}`;
 }
 
 function formatPartialFailureNotice(
