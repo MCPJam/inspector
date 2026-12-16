@@ -27,6 +27,15 @@ function renderCapability(slug: string, search = "") {
 }
 
 describe("CaniuseCapabilityPage", () => {
+  it("groups sandbox proxy observations for widget clients without offering emulation", () => {
+    renderCapability("sandbox-proxy");
+    for (const [name, count] of [["Yes", 16], ["No", 3], ["No result", 2]] as const) {
+      const group = screen.getByRole("region", { name });
+      expect(within(group).getAllByRole("listitem")).toHaveLength(count);
+    }
+    expect(screen.queryByRole("link", { name: "Test this capability" })).toBeNull();
+  });
+
   it("shows the Client map and catalog dates on old reference links", () => {
     renderCapability("sampling", "?view=reference");
     expect(screen.getByRole("heading", { name: "Sampling" })).toBeVisible();

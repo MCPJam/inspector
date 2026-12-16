@@ -77,9 +77,14 @@ export function capabilityCoverage(
   subjects: readonly HostComparisonSubject[],
   slice?: string,
 ) {
+  const sandboxProxy = field.id === "sandbox.doubleIframed";
   const results = capabilityResults(
     field,
-    subjects.filter(({ hostId }) => hostId !== BASELINE),
+    subjects.filter(({ hostId, config }) =>
+      sandboxProxy
+        ? (config as HostConfigDtoWithCatalogFacts).rendersMcpApps === true
+        : hostId !== BASELINE,
+    ),
     slice,
   );
   const { reporting, eventsMode } = results;
@@ -99,6 +104,7 @@ export function capabilityCoverage(
   const published = probedRows.filter(({ status }) => status !== "untested").length;
   return {
     rows,
+    sandboxProxy,
     probedRows,
     full,
     probed,

@@ -23,6 +23,25 @@ import {
 } from "@/lib/host-config-field-schema";
 
 describe("caniuse capability catalog", () => {
+  it("keeps sandbox proxy results separate from iframe origin and missing data", () => {
+    const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
+    const field = hostConfigField("sandbox.doubleIframed");
+    expect(getCaniuseCapabilityBySlug("sandbox-proxy")?.field).toBe(field);
+    for (const [id, result] of [
+      ["chatgpt", "Yes"],
+      ["goose", "Yes"],
+      ["mcpjam", "Yes"],
+      ["chatgpt-desktop", "No"],
+      ["codex", "No"],
+      ["github-copilot", "No"],
+      ["grokbot", "Not yet tested"],
+      ["mistral", "Not yet tested"],
+    ]) {
+      const level = getCaniuseSupportLevel(field, subjects[`preset:${id}`].config);
+      expect(getCaniuseSupportLabel(level, field.id), id).toBe(result);
+    }
+  });
+
   it("reports all three storage APIs on GitHub Copilot Desktop", () => {
     const { subjects } = buildPresetCompareEntries(bundledHostCompatCatalog());
     const { config } = subjects["preset:github-copilot"];
