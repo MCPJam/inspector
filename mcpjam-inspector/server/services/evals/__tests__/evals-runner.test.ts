@@ -2913,8 +2913,9 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
     "uses the frozen Climb heading for the target only on the %s path",
     async (venue) => {
       const config = buildQuickRunConfig("mock");
+      const mockBinding = { projectServerId: "mock", serverName: "Stateless (renamed mock)" };
       const serverBindings = [
-        { projectServerId: "mock", serverName: "Stateless (renamed mock)" },
+        mockBinding,
         { projectServerId: "second", serverName: "Second server" },
       ];
       config.config.environment = { servers: ["mock", "second"], serverBindings };
@@ -2922,7 +2923,7 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
       if (venue === "hosted") {
         config.config.tests[0].provider = "anthropic";
         config.config.tests[0].model = "claude-haiku-4.5";
-        fetchMock.mockResolvedValue(createBackendStreamResponse());
+        fetchMock.mockImplementation(async () => createBackendStreamResponse());
       }
       const { prepareChatV2 } = await import("../../../utils/chat-v2-orchestration");
       const prepare = vi.mocked(prepareChatV2);
@@ -2948,6 +2949,19 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
       expect(config.config.environment.serverBindings).toBe(serverBindings);
       expect(serverBindings[0]?.serverName).toBe("Stateless (renamed mock)");
 
+      config.config.environment.serverBindings = [
+        mockBinding,
+        { projectServerId: "second", serverName: " Original stateless " },
+      ];
+      prepare.mockClear();
+      await runEvalSuiteWithAiSdk({ ...args, recorder });
+      expect(prepare).toHaveBeenLastCalledWith(expect.objectContaining({
+        selectedServers: ["mock", "second"],
+        serverNames: { mock: "Stateless (renamed mock)", second: " Original stateless " },
+      }));
+
+      config.config.environment.serverBindings = serverBindings;
+      prepare.mockClear();
       await runEvalSuiteWithAiSdk({
         ...args,
         recorder: { ...recorder, climbServerInstructionLabel: undefined },
