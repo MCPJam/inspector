@@ -18,6 +18,22 @@ async function toZip(files: Record<string, string>) {
 }
 
 describe("publishing pack artifacts", () => {
+  it("preserves the portable fallback listing when writing a namespaced edit", async () => {
+    const files = samplePackageFiles();
+    const doc = JSON.parse(files["plugin.json"]);
+    doc.interface = doc.extensions["com.openai"].interface;
+    delete doc.extensions["com.openai"].interface;
+    files["plugin.json"] = JSON.stringify(doc);
+    const original = await toZip(files);
+    const plugin = await inspectPublishingPlugin(original);
+    const draft = editPublishingDraft(generatePublishingDraft({ ...source, plugin }), {
+      listing: { description: "Revised description" },
+    });
+    const artifact = await buildPublishingArtifacts(draft, { sourcePluginZip: original });
+    expect(await inspectPublishingPlugin(artifact.pluginZip!)).toMatchObject({
+      category: "Productivity", listing: { publisher: "Sample Publisher", description: "Revised description" },
+    });
+  });
   it("reads and edits the effective namespaced Codex listing", async () => {
     const original = await toZip({
       ".codex-plugin/plugin.json": JSON.stringify({

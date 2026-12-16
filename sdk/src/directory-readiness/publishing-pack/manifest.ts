@@ -37,7 +37,7 @@ export async function inspectPublishingPlugin(bytes: Uint8Array, serverUrl?: str
   const identity = readDocument(files, manifestPath);
   const manifest = overlayPath ? readDocument(files, overlayPath) : identity;
   const ext = openai(manifest);
-  const ui = record(ext.interface ?? manifest.interface);
+  const ui = record(ext.interface ?? manifest.interface ?? identity.interface);
   const publication = record(ext.publication);
   const listing: Partial<PublishingPackListing> = { displayName: text(ui.displayName) || parsed.manifest.name };
   for (const [key, mapped] of Object.entries(listingFields)) {
@@ -111,7 +111,7 @@ export function fillPublishingManifest(files: PackFiles, draft: PublishingPackDr
   const l = draft.listing;
   const change = (key: string) => fresh || draft.editedFields.includes(key);
   const namespaced = (portable && !overlayPath) || ext.interface !== undefined;
-  const ui = record(namespaced ? ext.interface : target.interface);
+  const ui = record(ext.interface ?? target.interface ?? doc.interface);
   if (change("version")) doc.version = l.version;
   if (change("description")) doc.description = l.description;
   for (const [key, mapped] of Object.entries(listingFields)) {
