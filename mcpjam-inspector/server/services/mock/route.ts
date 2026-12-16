@@ -184,6 +184,7 @@ async function admit(
   if (door.kind === "anonymous") return admitAnonymous(request, mockId, deps.anonymous);
   const caller = identityOf(door.caller);
   if (door.kind === "in-process" && door.signIn) {
+    if (door.journeyRun !== undefined) throw new MockRefusal("forbidden");
     // MCPJam's own dialer holds the person's stored sign-in: the token door
     // names them, and the dialer's own bearer serves them.
     const admitted = await admitMockToken(
@@ -203,11 +204,12 @@ async function admit(
     }
     return { ...admitted, caller, bearerToken: door.bearerToken };
   }
-  // A test run's URL (external clients only) names the run to serve; the
-  // backend checks it, and its owner and epoch, on this and every request.
-  const run = door.kind === "http" ? runOfUrl(request.url) : undefined;
+  // The URL or the hosted runner's private binding selects a run. The backend
+  // checks ownership and epoch on every request.
+  const journeyRun = door.kind === "in-process" ? door.journeyRun : undefined;
+  const run = door.kind === "http" ? runOfUrl(request.url) : journeyRun;
   if (run === "incomplete") throw new MockRefusal("run_url_invalid");
-  const grant = door.kind === "in-process" ? door.grant : undefined;
+  const grant = door.kind === "in-process" && !journeyRun ? door.grant : undefined;
   const { bearerToken } = door;
   const resolved = await (deps.resolve ?? resolveMock)({ mockId, caller, bearerToken, grant, ...(run && { run }) });
   // A grant minted for one project opens nothing in another, whatever the
@@ -215,6 +217,10 @@ async function admit(
   if (door.kind === "in-process") {
     if (door.projectId !== resolved.projectId) throw new MockRefusal("forbidden");
     if (door.pinnedVersion !== undefined && (resolved.mockId !== mockId || resolved.version !== door.pinnedVersion)) {
+      throw new MockRefusal("forbidden");
+    }
+    if (journeyRun !== undefined && (resolved.baseServerId ||
+        (journeyRun && (resolved.run?.runId !== journeyRun.runId || resolved.run.epoch !== journeyRun.epoch)))) {
       throw new MockRefusal("forbidden");
     }
   }
@@ -227,6 +233,13 @@ export async function serveMock(
   door: MockDoor,
   deps: MockRouteDeps = {},
 ): Promise<Response> {
+  const journeyRun = door.kind === "in-process" ? door.journeyRun : undefined;
+  const journey = journeyRun !== undefined;
+  const journeyFacts = journey ? await readRequestFacts(request) : undefined;
+  if (journeyFacts && !["initialize", "notifications/initialized", "ping", "tools/list", "resources/list", "resources/templates/list", "prompts/list"].includes(journeyFacts.method ?? "") &&
+      !(journeyRun && journeyFacts.method === "tools/call" && !journeyFacts.taskCall)) {
+    return mockRefusalResponse("forbidden");
+  }
   let admitted: AdmittedCaller;
   try {
     const answer = await admit(request, mockId, door, deps);
@@ -243,6 +256,7 @@ export async function serveMock(
     return mockRefusalResponse("unavailable");
   }
   const { resolved, caller, bearerToken } = admitted;
+  const facts = journeyFacts ?? await readRequestFacts(request);
   const anonymous = door.kind === "anonymous";
   // A mock token never goes past the token door.
   const grant = door.kind === "in-process" && !door.signIn ? door.grant : undefined;
@@ -263,7 +277,6 @@ export async function serveMock(
           grant,
           signal,
         });
-  const facts = await readRequestFacts(request);
   // An ordinary connection works on the version's shared records; a run's URL on the run's own copy.
   const context: MockStateContext = resolved.run
     ? { scope: "run", runId: resolved.run.runId, epoch: resolved.run.epoch }
@@ -355,7 +368,7 @@ export async function serveMock(
       },
       ...(admitted.auth && { auth: admitted.auth }),
       tasks: {
-        store: anonymous ? INERT_TASKS : (deps.taskStore ?? taskStoreFor)({ mockId, door, bearer }),
+        store: anonymous || journey ? INERT_TASKS : (deps.taskStore ?? taskStoreFor)({ mockId, door, bearer }),
         owner: caller.workosUserId ?? actorDigest(caller, bearerToken),
         onError: (error) =>
           logger.warn("[mock-route] a mock task could not be stored", {
