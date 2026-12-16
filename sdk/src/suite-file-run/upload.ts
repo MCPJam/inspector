@@ -50,52 +50,30 @@ export type LocalEvalRunReporter = (
 ) => Promise<ReportEvalResultsOutput>;
 
 function quoteShellArg(value: string): string {
-  return /[\s"'\\$`]/.test(value) ? `'${value.replace(/'/g, "'\\''")}'` : value;
+  return /\s|"/.test(value) ? JSON.stringify(value) : value;
 }
 
-export function buildRegisterSuiteCommand(
-  filePath?: string,
-  projectId?: string
-): string {
-  const target = filePath?.trim()
-    ? quoteShellArg(filePath.trim())
-    : "<suite-file>";
-  const projectFlag =
-    projectId && projectId !== "default"
-      ? ` --project ${quoteShellArg(projectId)}`
-      : "";
+export function buildRegisterSuiteCommand(filePath?: string, projectId?: string): string {
+  const target = filePath?.trim() ? quoteShellArg(filePath.trim()) : "<suite-file>";
+  const projectFlag = projectId && projectId !== "default" ? ` --project ${quoteShellArg(projectId)}` : "";
   return `mcpjam cloud eval run --file ${target}${projectFlag}`;
 }
 
-export function buildEvalTraceCommand(
-  runId: string,
-  projectId?: string
-): string {
-  const projectFlag =
-    projectId && projectId !== "default" ? ` --project ${projectId}` : "";
+export function buildEvalTraceCommand(runId: string, projectId?: string): string {
+  const projectFlag = projectId && projectId !== "default" ? ` --project ${projectId}` : "";
   return `mcpjam cloud eval trace --run ${runId} --iteration <iteration-id>${projectFlag}`;
 }
 
-export function buildEvalIterationsCommand(
-  runId: string,
-  projectId?: string
-): string {
-  const projectFlag =
-    projectId && projectId !== "default" ? ` --project ${projectId}` : "";
+export function buildEvalIterationsCommand(runId: string, projectId?: string): string {
+  const projectFlag = projectId && projectId !== "default" ? ` --project ${projectId}` : "";
   return `mcpjam cloud eval iterations --run ${runId}${projectFlag}`;
 }
 
 function isDeclaredSuiteNotFound(error: unknown): boolean {
   if (error instanceof EvalReportingError) {
-    return (
-      error.statusCode === 404 ||
-      error.message.includes("DECLARED_SUITE_NOT_FOUND")
-    );
+    return error.statusCode === 404 || error.message.includes("DECLARED_SUITE_NOT_FOUND");
   }
-  return (
-    error instanceof Error &&
-    error.message.includes("DECLARED_SUITE_NOT_FOUND")
-  );
+  return error instanceof Error && error.message.includes("DECLARED_SUITE_NOT_FOUND");
 }
 
 /**
@@ -189,37 +167,20 @@ export function applyUploadOutcomeToReport(
   report: LocalEvalRunReport,
   outcome: LocalEvalRunUploadOutcome
 ): LocalEvalRunReport {
-  if (outcome.status === "uploaded") {
-    return {
-      ...report,
-      metadata: {
-        ...report.metadata,
-        upload: {
-          requested: true,
-          status: "uploaded",
-          declaredReportingMode: report.metadata.upload.declaredReportingMode,
+  const declaredReportingMode = report.metadata.upload.declaredReportingMode;
+  const upload =
+    outcome.status === "uploaded"
+      ? {
+          requested: true as const, status: "uploaded" as const, declaredReportingMode,
           note: `Uploaded to project ${outcome.projectId} (run ${outcome.runId}).`,
-          runId: outcome.runId,
-          suiteId: outcome.suiteId,
-          projectId: outcome.projectId,
+          runId: outcome.runId, suiteId: outcome.suiteId, projectId: outcome.projectId,
           ...(outcome.url ? { url: outcome.url } : {}),
           traceCommand: outcome.traceCommand,
-        },
-      },
-    };
-  }
-  return {
-    ...report,
-    metadata: {
-      ...report.metadata,
-      upload: {
-        requested: true,
-        status: "keptLocal",
-        declaredReportingMode: report.metadata.upload.declaredReportingMode,
-        note: outcome.message,
-        reason: outcome.reason,
-        ...(outcome.fixCommand ? { fixCommand: outcome.fixCommand } : {}),
-      },
-    },
-  };
+        }
+      : {
+          requested: true as const, status: "keptLocal" as const, declaredReportingMode,
+          note: outcome.message, reason: outcome.reason,
+          ...(outcome.fixCommand ? { fixCommand: outcome.fixCommand } : {}),
+        };
+  return { ...report, metadata: { ...report.metadata, upload } };
 }
