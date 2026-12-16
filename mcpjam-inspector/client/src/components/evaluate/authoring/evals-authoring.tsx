@@ -14,6 +14,8 @@ import { authoringApi, type Revision } from "./authoring-api";
 
 import { JourneyLibrary } from "./journey-library";
 import { PreviewBenchmarks } from "./preview-benchmarks";
+import { PreviewExperimentsPanel } from "./preview-experiments-panel";
+import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { PreviewNavigation, previewEditorSearch, previewPanelSearch, type PreviewTab } from "./preview-navigation";
 import { previewRunPath } from "./preview-result-navigation";
 
@@ -82,6 +84,7 @@ export function EvalsAuthoring({
 }
 
 function AuthoringWorkspace({ projectId }: { projectId: string }) {
+  const climbs = useFeatureFlagEnabled("climbs-enabled");
   const navigate = useAppNavigate();
   const location = useLocation();
   const [search, setSearch] = useSearchParams();
@@ -196,10 +199,18 @@ function AuthoringWorkspace({ projectId }: { projectId: string }) {
             </p>
           </div>
         </div>
-        <PreviewNavigation projectId={projectId} activeTab={activeTab} personaCount={personas.length} benchmarkId={search.get("benchmark")} />
+        <PreviewNavigation
+          projectId={projectId}
+          activeTab={activeTab}
+          personaCount={personas.length}
+          benchmarkId={search.get("benchmark")}
+          showExperiments={climbs === true}
+        />
       </header>
       {activeTab === "benchmarks" ? (
         <PreviewBenchmarks projectId={projectId} benchmarkId={search.get("benchmark")} onSelect={selectBenchmark} openEditor={openEditor} />
+      ) : activeTab === "experiments" && climbs !== false ? (
+        <PreviewExperimentsPanel projectId={projectId} climbId={search.get("climb") || undefined} />
       ) : activeTab === "experiments" ? (
         <section className="space-y-3"><h2 className="font-semibold">Climbs are unavailable</h2><p className="text-sm text-muted-foreground">Return to Benchmarks to review Journeys and runs.</p><Button variant="outline" onClick={() => selectBenchmark(null)}>Back to Benchmarks</Button></section>
       ) : (

@@ -138,7 +138,8 @@ import { ShareDialog } from "@/components/sharing/ShareDialog";
 import { ResourceSharePanel } from "@/components/sharing/ResourceSharePanel";
 import { buildEvalSharePath, buildEvaluatePath, useAppNavigate } from "@/lib/app-navigation";
 import { useVerifiedPreviewResultOrigin } from "../evaluate/authoring/use-preview-result-origin";
-import { withPreviewResultOrigin } from "../evaluate/authoring/preview-result-navigation";
+import { PreviewResultSearch } from "../evaluate/run-result-pages/result-page-links";
+import { useResultNavigation } from "./use-result-navigation";
 import { ProjectLinkShareButton } from "@/components/sharing/project-link-share";
 import {
   useSuiteData,
@@ -781,8 +782,9 @@ export function SuiteIterationsView({
   const routeContext = useAppRouteContext() as
     | ReturnType<typeof useAppRouteContext>
     | undefined;
-  const previewOrigin = useVerifiedPreviewResultOrigin({ projectId, suite });
+  const previewOrigin = useVerifiedPreviewResultOrigin({ projectId, suite, experimentsAvailable: true });
   const navigatePreview = useAppNavigate();
+  const openResult = useResultNavigation(suite._id, previewOrigin, navigation);
 
   // ── CASE AUTHORING, WITHHELD RATHER THAN GATED ────────────────────────────
   //
@@ -1598,14 +1600,14 @@ export function SuiteIterationsView({
       navigation.toTestEdit(route.suiteId, group.testCaseId);
       return;
     }
-    navigation.toRunDetail(route.suiteId, route.runId, undefined, {
+    openResult(route.suiteId, route.runId, undefined, {
       testCaseId: group.testCaseId,
     });
   };
 
   const handleBackToRunOverview = () => {
     if (route.type !== "run-detail") return;
-    navigation.toRunDetail(route.suiteId, route.runId, undefined, {
+    openResult(route.suiteId, route.runId, undefined, {
       insightsFocus: true,
     });
   };
@@ -1630,7 +1632,7 @@ export function SuiteIterationsView({
     }
     const iter = caseGroupsForSelectedRun.find((i) => i._id === iterationId);
     if (editingDisabled && !evaluateCaseEditor) {
-      navigation.toRunDetail(route.suiteId, route.runId, iterationId, {
+      openResult(route.suiteId, route.runId, iterationId, {
         testCaseId: selectedRunTestCaseId ?? iter?.testCaseId ?? undefined,
       });
       return;
@@ -1641,7 +1643,7 @@ export function SuiteIterationsView({
         iteration: iterationId,
       });
     } else {
-      navigation.toRunDetail(route.suiteId, route.runId, iterationId);
+      openResult(route.suiteId, route.runId, iterationId);
     }
   };
 
@@ -1691,7 +1693,7 @@ export function SuiteIterationsView({
   };
 
   const handleRunClick = (runId: string) => {
-    navigation.toRunDetail(suite._id, runId, undefined, {
+    openResult(suite._id, runId, undefined, {
       insightsFocus: true,
     });
   };
@@ -1702,11 +1704,11 @@ export function SuiteIterationsView({
   // offered and doing nothing; a suite with a single run opens it uncompared.
   const handleCompareRuns = useCallback(
     (baseRunId: string, compareRunId: string) => {
-      navigation.toRunDetail(suite._id, compareRunId, undefined, {
+      openResult(suite._id, compareRunId, undefined, {
         compareToRunId: baseRunId,
       });
     },
-    [navigation, suite._id],
+    [openResult, suite._id],
   );
 
   const handleBackToOverview = () => {
@@ -1888,7 +1890,7 @@ export function SuiteIterationsView({
     (test) => test.evalScenarioRevisionId,
   );
   const showEvaluateRunPage =
-    (pinnedJourneyResult || (suiteDetailOverview && hideRunActions && !caseListInSidebar)) &&
+    (previewOrigin || pinnedJourneyResult || (suiteDetailOverview && hideRunActions && !caseListInSidebar)) &&
     !isEditMode &&
     viewMode === "run-detail" &&
     Boolean(selectedRunDetails) &&
@@ -2065,7 +2067,7 @@ export function SuiteIterationsView({
       onCompareWithRun={(baseRunId) =>
         handleCompareRuns(baseRunId, selectedRunDetails._id)
       }
-      onSelectRun={(runId) => navigation.toRunDetail(suite._id, runId)}
+      onSelectRun={(runId) => openResult(suite._id, runId)}
       kpiPlacement={
         showSuiteHeader && viewMode === "run-detail" && !foldRunDetail
           ? "header"
@@ -2080,7 +2082,7 @@ export function SuiteIterationsView({
       onOpenRunInsights={
         !omitRunIterationList && route.type === "run-detail"
           ? () =>
-              navigation.toRunDetail(route.suiteId, route.runId, undefined, {
+              openResult(route.suiteId, route.runId, undefined, {
                 insightsFocus: true,
               })
           : undefined
@@ -2491,7 +2493,7 @@ export function SuiteIterationsView({
                         navigation.toSuiteOverview(suite._id, "test-cases")
                       }
                       onViewRun={(runId) =>
-                        navigation.toRunDetail(suite._id, runId, undefined, {
+                        openResult(suite._id, runId, undefined, {
                           insightsFocus: true,
                         })
                       }
@@ -2503,7 +2505,7 @@ export function SuiteIterationsView({
               (route.resultPage ||
                 (resultPagesEnabled === true &&
                   (route.testCaseId || route.iteration))) &&
-              suiteDetailOverview &&
+              (suiteDetailOverview || previewOrigin) &&
               !selectedRunState.isUnavailable ? (
               <RunResultPage
                 key={`${contentKey}-result`}
@@ -2567,9 +2569,9 @@ export function SuiteIterationsView({
                 hostNamesById={hostNamesById}
                 passThreshold={resolveSuitePassThreshold(suite)}
                 onBack={() =>
-                  navigation.toRunDetail(suite._id, selectedRunDetails._id)
+                  openResult(suite._id, selectedRunDetails._id)
                 }
-                onOpenRun={(runId) => navigation.toRunDetail(suite._id, runId)}
+                onOpenRun={(runId) => openResult(suite._id, runId)}
               />
             ) : showEvaluateRunPage && selectedRunDetails && runRowsPending ? (
               <RowsLoading key={contentKey} label="Loading run..." />
@@ -2586,6 +2588,7 @@ export function SuiteIterationsView({
               >
                 {previewOrigin && <Button className="self-start" size="sm" variant="ghost" onClick={() => navigatePreview(previewOrigin.path)}>{previewOrigin.label}</Button>}
                 <EvaluateRunPage
+                  preview={!!previewOrigin}
                   suiteName={suite.name}
                   ciTarget={
                     projectId
@@ -2594,7 +2597,7 @@ export function SuiteIterationsView({
                   }
                   onShareReport={onShareReport}
                   onOpenComparison={() =>
-                    navigation.toRunDetail(
+                    openResult(
                       suite._id,
                       selectedRunDetails._id,
                       undefined,
@@ -2620,9 +2623,7 @@ export function SuiteIterationsView({
                   run={selectedRunDetails}
                   view={route.type === "run-detail" ? route.view : undefined}
                   onViewChange={(view) =>
-                    previewOrigin
-                      ? navigatePreview(withPreviewResultOrigin(buildEvaluatePath({ type: "run-detail", suiteId: suite._id, runId: selectedRunDetails._id, view }), previewOrigin))
-                      : navigation.toRunDetail(suite._id, selectedRunDetails._id, undefined, { view })
+                    openResult(suite._id, selectedRunDetails._id, undefined, { view })
                   }
                   onCancelRun={onCancelRun}
                   cancellingRunId={cancellingRunId}
@@ -2999,7 +3000,7 @@ export function SuiteIterationsView({
                     baseRunId={selectedCompareBaseRunId}
                     compareRunId={selectedRunDetails._id}
                     onBackToRun={() =>
-                      navigation.toRunDetail(
+                      openResult(
                         suite._id,
                         selectedRunDetails._id,
                         undefined,
@@ -3007,7 +3008,7 @@ export function SuiteIterationsView({
                       )
                     }
                     onOpenIteration={(runId, iterationId) =>
-                      navigation.toRunDetail(suite._id, runId, iterationId)
+                      openResult(suite._id, runId, iterationId)
                     }
                   />
                 ) : selectedRunTestCaseId && selectedRunDetails ? (
@@ -3695,6 +3696,8 @@ export function SuiteIterationsView({
       {content}
     </SharedSettingsGate>
   ) : (
-    content
+    <PreviewResultSearch.Provider value={previewOrigin?.search ?? ""}>
+      {content}
+    </PreviewResultSearch.Provider>
   );
 }
