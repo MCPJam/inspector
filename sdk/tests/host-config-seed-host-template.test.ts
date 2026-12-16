@@ -49,12 +49,14 @@ const ALL_IDS: HostTemplateId[] = [
 ];
 
 describe("seedHostTemplate", () => {
-  it.each(["chatgpt-work", "chatgpt-work-desktop"])(
-    "rejects %s instead of silently seeding MCPJam",
-    (id) => {
-      expect(() => seedHostTemplate(id as HostTemplateId)).toThrow(/Choose "chatgpt/);
-    }
-  );
+  it.each([
+    ["chatgpt-work", "chatgpt"],
+    ["chatgpt-work-desktop", "chatgpt-desktop"],
+  ])("rejects %s and recommends %s", (id, replacement) => {
+    expect(() => seedHostTemplate(id as HostTemplateId)).toThrow(
+      `Choose "${replacement}" instead.`
+    );
+  });
 
   it("exposes one HOST_TEMPLATES entry per id", () => {
     expect(HOST_TEMPLATES.map((t) => t.id).sort()).toEqual([...ALL_IDS].sort());

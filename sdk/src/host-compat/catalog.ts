@@ -167,11 +167,19 @@ export function getTemplateMcpAppsCapabilities(
   catalog: HostCompatCatalog,
   hostStyle: string
 ): McpAppsCapabilities | undefined {
-  const host = getCatalogHost(catalog, hostStyle);
+  // Saved clients can inherit App permissions even after their template
+  // leaves the public catalog. Keep this fallback out of template seeding.
+  const savedOnly =
+    catalog === cachedBundledCatalog && retiredTemplateError(hostStyle);
+  const host = getCatalogHost(
+    savedOnly ? BUNDLED_HOST_COMPAT_CATALOG : catalog,
+    hostStyle
+  );
   const apps = host?.mcpProfile?.apps as
     | { mcpAppsOverrides?: McpAppsCapabilities }
     | undefined;
-  return apps?.mcpAppsOverrides;
+  const overrides = apps?.mcpAppsOverrides;
+  return savedOnly && overrides ? cloneJson(overrides) : overrides;
 }
 
 export function getCatalogHost(
