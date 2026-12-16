@@ -3,6 +3,7 @@ import type {
   EvalSuite,
   EvalSuiteOverviewEntry,
   EvalSuiteRunListItem,
+  EvalJudgeConfig,
 } from "@/components/evals/types";
 import type { BenchmarkCase } from "./journey-pin-api";
 import type { ScenarioContent } from "./authoring-api";
@@ -23,6 +24,11 @@ export const benchmarkApi = {
       name: string;
       idempotencyKey: string;
       environmentIds?: string[];
+      verdictPolicyVersion: 2;
+      verdictPolicyDefaults: { repetitions: number; passThreshold: number };
+      verdictPolicyRolloutMode: "enforce";
+      gradingEngine: { mode: "enforce" };
+      judgeConfig: EvalJudgeConfig;
     },
     EvalSuite | null
   >("testSuites:createTestSuite"),
