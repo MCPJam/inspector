@@ -261,10 +261,23 @@ describe("Evaluate saved run judge", () => {
     ]);
   });
 
-  it.each([false, true])(
-    "existing panel restores suite threshold only on explicit suite selection (reset: %s)",
-    async (reset) => {
-      const override = { judgeModel: "openai/gpt-5.4-mini", threshold: 0.9 };
+  it.each([
+    { reset: false, thresholdOnly: false },
+    { reset: true, thresholdOnly: false },
+    { reset: false, thresholdOnly: true },
+    { reset: true, thresholdOnly: true },
+  ])(
+    "restores suite threshold only on explicit selection (reset: $reset, threshold only: $thresholdOnly)",
+    async ({ reset, thresholdOnly }) => {
+      const mini: ModelDefinition = {
+        id: "openai/gpt-5.4-mini",
+        name: "GPT-5.4 Mini",
+        provider: "openai",
+        hosted: true,
+      };
+      const override = thresholdOnly
+        ? { threshold: 0.9 }
+        : { judgeModel: "openai/gpt-5.4-mini", threshold: 0.9 };
       const saved = makeRun({
         ...run,
         configSnapshot: {
@@ -286,11 +299,17 @@ describe("Evaluate saved run judge", () => {
           {...baseProps}
           run={saved}
           goalCompletion={grade}
-          availableModels={[judge]}
+          availableModels={[judge, mini]}
           onRun={onRun}
           onAddProvider={null}
         />,
       );
+      if (reset && thresholdOnly) {
+        await userEvent.click(
+          screen.getByRole("button", { name: "Judge model" }),
+        );
+        await userEvent.click(screen.getByRole("option", { name: /Mini/i }));
+      }
       if (reset) await pickJudge();
       await userEvent.click(
         screen.getByRole("button", { name: "Re-run judge" }),

@@ -204,6 +204,7 @@ export function GoalCompletionCard({
   const [edit, setEdit] = useState<{
     modelId: string;
     selection?: ModelSelection;
+    pickedModel?: boolean;
   }>();
   const selectedModelId = edit?.modelId ?? initialModel;
 
@@ -323,9 +324,20 @@ export function GoalCompletionCard({
   const requiresNewRun = finalVerdict && (needsOrgModel || capped);
   const failed =
     failedGeneration || goalCompletion?.cases.some((c) => c.status === "error");
+  const selectedKey = selectedSelection
+    ? selectionConfigKey(selectedSelection)
+    : "";
+  const resetToSuite =
+    !requireOrgKeys &&
+    !needsOrgModel &&
+    selectedModelId === suiteModel &&
+    selectedKey === (suiteSelection ? selectionConfigKey(suiteSelection) : "");
   const changedJudge =
+    (edit?.pickedModel &&
+      resetToSuite &&
+      overrideThresholdValue !== undefined) ||
     selectedModelId !== initialModel ||
-    (selectedSelection ? selectionConfigKey(selectedSelection) : "") !==
+    selectedKey !==
       (initialSelection ? selectionConfigKey(initialSelection) : "");
 
   const regradeAll = failed && changedJudge;
@@ -341,11 +353,7 @@ export function GoalCompletionCard({
       return;
     }
 
-    const matchesSuite =
-      selectedModelId === suiteModel &&
-      (selectedSelection ? selectionConfigKey(selectedSelection) : "") ===
-        (suiteSelection ? selectionConfigKey(suiteSelection) : "");
-    if (!requireOrgKeys && !needsOrgModel && matchesSuite) {
+    if (resetToSuite) {
       // Restore the suite model and threshold without undoing a run's
       // explicit enable or turning an advisory run back into a gate.
       const policy = {
@@ -497,7 +505,11 @@ export function GoalCompletionCard({
                     row.id === suiteModel &&
                     (!suiteSelection || suiteSelection.source === "hosted")
                   ) {
-                    setEdit({ modelId: suiteModel, selection: suiteSelection });
+                    setEdit({
+                      modelId: suiteModel,
+                      selection: suiteSelection,
+                      pickedModel: true,
+                    });
                     return;
                   }
                   // The picked row's selection, keeping the effort when the
@@ -512,6 +524,7 @@ export function GoalCompletionCard({
                   setEdit({
                     modelId: patch.judgeModel ?? String(row.id),
                     selection: fullSelection(patch.judgeSelection),
+                    pickedModel: true,
                   });
                 }}
                 disabled={inFlight}
