@@ -601,7 +601,7 @@ function V2ComparisonRow({
   return (
     <>
       <TableRow className="border-b hover:bg-transparent">
-        <TableCell className="sticky left-0 z-10 whitespace-normal bg-card p-0 text-base font-normal">
+        <TableCell className="whitespace-normal bg-card p-0 text-base font-normal sm:sticky sm:left-0 sm:z-10">
           <button
             type="button"
             className="flex min-h-[62px] w-full items-center gap-3 rounded-sm px-3 py-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -1437,7 +1437,7 @@ export function OrganizationBillingSection({
                           <TableRow className="border-b hover:bg-transparent [&_th]:align-top [&_th]:h-full">
                             <TableHead
                               style={{ width: `${LABEL_COLUMN_WIDTH_PCT}%` }}
-                              className="sticky left-0 z-20 h-full min-h-0 whitespace-normal bg-card text-left shadow-[1px_0_0_0_hsl(var(--border))] px-4 pt-5 pb-4 align-top"
+                              className="h-full min-h-0 whitespace-normal bg-card px-4 pt-5 pb-4 text-left align-top shadow-[1px_0_0_0_hsl(var(--border))] sm:sticky sm:left-0 sm:z-20"
                             >
                               <span className="sr-only">Feature</span>
                             </TableHead>
@@ -1668,7 +1668,7 @@ export function OrganizationBillingSection({
                                     key={`${section.title}-${rowIndex}-${row.label}`}
                                     className="border-b"
                                   >
-                                    <TableCell className="sticky left-0 z-10 max-w-[14rem] whitespace-normal bg-card py-3 pl-4 text-sm font-medium shadow-[1px_0_0_0_hsl(var(--border))] sm:max-w-none">
+                                    <TableCell className="max-w-[14rem] whitespace-normal bg-card py-3 pl-4 text-sm font-medium shadow-[1px_0_0_0_hsl(var(--border))] sm:sticky sm:left-0 sm:z-10 sm:max-w-none">
                                       <ComparePlanRowLabel
                                         label={row.label}
                                         tooltipKey={row.tooltipKey}
