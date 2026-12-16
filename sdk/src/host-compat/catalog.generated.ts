@@ -5592,7 +5592,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       label: "GitHub Copilot Desktop",
       provenance: "probe",
       rendersMcpApps: true,
-      verifiedAt: 1797120000000,
+      verifiedAt: 1797292800000,
       supportedProtocolVersions: ["2025-11-25", "2026-07-28"],
       modelVisibleMcpToolResults: {
         directContent: {
@@ -5767,6 +5767,10 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             openaiApps: false,
           },
           sandbox: {
+            browserStorage: {
+              localStorage: true,
+            },
+            sameOriginAppIframe: true,
             csp: {
               mode: "declared",
             },
@@ -5775,6 +5779,20 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             },
           },
           mcpAppsOverrides: {
+            toolCancelled: true,
+            resourcePrefersBorder: true,
+            cspConnectDomains: {
+              fetch: true,
+              xhr: true,
+              websocket: true,
+            },
+            cspResourceDomains: {
+              script: true,
+              stylesheet: true,
+              image: true,
+              font: true,
+              media: true,
+            },
             hostContextChanged: true,
             resourceTeardown: true,
             toolInfo: true,

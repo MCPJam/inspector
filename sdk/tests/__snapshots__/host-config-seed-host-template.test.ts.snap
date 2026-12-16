@@ -8374,18 +8374,32 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "fullscreen",
           ],
           "cspBaseUriDomains": true,
+          "cspConnectDomains": {
+            "fetch": true,
+            "websocket": true,
+            "xhr": true,
+          },
           "cspFrameDomains": true,
+          "cspResourceDomains": {
+            "font": true,
+            "image": true,
+            "media": true,
+            "script": true,
+            "stylesheet": true,
+          },
           "downloadFile": true,
           "hostContextChanged": true,
           "logging": true,
           "message": true,
           "openLinks": true,
           "requestTeardown": true,
+          "resourcePrefersBorder": true,
           "resourceTeardown": true,
           "safeAreaInsets": true,
           "sandboxPermissions": true,
           "serverResources": true,
           "serverTools": true,
+          "toolCancelled": true,
           "toolInfo": true,
           "toolResult": {
             "content": {
@@ -8401,12 +8415,16 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "widgetDisplayModeRequests": "accept",
         },
         "sandbox": {
+          "browserStorage": {
+            "localStorage": true,
+          },
           "csp": {
             "mode": "declared",
           },
           "permissions": {
             "mode": "resource-declared",
           },
+          "sameOriginAppIframe": true,
         },
         "uiInitialize": {
           "hostInfo": {
@@ -8597,18 +8615,32 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "fullscreen",
           ],
           "cspBaseUriDomains": true,
+          "cspConnectDomains": {
+            "fetch": true,
+            "websocket": true,
+            "xhr": true,
+          },
           "cspFrameDomains": true,
+          "cspResourceDomains": {
+            "font": true,
+            "image": true,
+            "media": true,
+            "script": true,
+            "stylesheet": true,
+          },
           "downloadFile": true,
           "hostContextChanged": true,
           "logging": true,
           "message": true,
           "openLinks": true,
           "requestTeardown": true,
+          "resourcePrefersBorder": true,
           "resourceTeardown": true,
           "safeAreaInsets": true,
           "sandboxPermissions": true,
           "serverResources": true,
           "serverTools": true,
+          "toolCancelled": true,
           "toolInfo": true,
           "toolResult": {
             "content": {
@@ -8624,12 +8656,16 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "widgetDisplayModeRequests": "accept",
         },
         "sandbox": {
+          "browserStorage": {
+            "localStorage": true,
+          },
           "csp": {
             "mode": "declared",
           },
           "permissions": {
             "mode": "resource-declared",
           },
+          "sameOriginAppIframe": true,
         },
         "uiInitialize": {
           "hostInfo": {
