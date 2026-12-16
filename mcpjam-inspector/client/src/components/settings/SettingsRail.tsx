@@ -420,7 +420,7 @@ export function SettingsRail({
       <Sheet open={mobileOpen} onOpenChange={onMobileOpenChange}>
         <SheetContent
           side="left"
-          className="w-64 max-w-[85vw] bg-sidebar p-0 text-sidebar-foreground [&>button]:hidden"
+          className="w-64 max-w-[85vw] bg-sidebar p-0 text-sidebar-foreground"
         >
           <SheetHeader className="sr-only">
             <SheetTitle>Settings</SheetTitle>
