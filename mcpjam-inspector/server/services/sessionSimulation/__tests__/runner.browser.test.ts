@@ -16,6 +16,7 @@
  * capture-before-teardown ordering is only correct if the CORE owns it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { firstPromptGate } from "../../../utils/harness/first-prompt.js";
 import { build } from "esbuild";
 import { MCPClientManager } from "@mcpjam/sdk";
 import type {
@@ -179,8 +180,8 @@ vi.mock("../../../utils/assistant-turn.js", async () => {
   >("../../../utils/assistant-turn.js");
   return {
     ...actual,
-    runAssistantTurn: async (opts: { firstPersonaMessage?: () => Promise<string> }) => {
-      if (opts.firstPersonaMessage) await beforeFirstPrompt();
+    runAssistantTurn: async (opts: RunAssistantTurnOptions) => {
+      if (opts.firstPersonaMessage) await beforeFirstPrompt(opts);
       await opts.firstPersonaMessage?.();
       return runAssistantTurnMock(opts);
     },
@@ -538,6 +539,42 @@ afterEach(() => {
 });
 
 describe("runSyntheticHostSession — browser pipeline wiring", () => {
+  it("uses the same 30 seconds for a slow manager and stalled native discovery", async () => {
+    vi.useFakeTimers();
+    try {
+      createBrowserSessionContextMock.mockReturnValue(buildFakeBrowserContext({ computerUse: false }));
+      const args = baseAdapter({ runtime: { harness: "claude-code" } });
+      const dispose = vi.fn(async () => {});
+      const start = Date.now();
+      beforeFirstPrompt.mockImplementationOnce(async (opts: RunAssistantTurnOptions) => {
+        const gate = firstPromptGate("Claude Code", ["server-1"], opts.firstPersonaMessage,
+          opts.harnessServerNames, opts.harnessDeadlineAt);
+        await new Promise((_, reject) => gate.signal.addEventListener("abort", () => reject(gate.failure)));
+      });
+      const run = runSyntheticHostSession({
+        ...args, startupServerIds: ["server-1"],
+        managerFactory: async () => {
+          await new Promise(resolve => setTimeout(resolve, 10_000));
+          return { ...await args.managerFactory(), dispose };
+        },
+      });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(beforeFirstPrompt).toHaveBeenCalledWith(expect.objectContaining({ harnessDeadlineAt: start + 30_000 }));
+      await vi.advanceTimersByTimeAsync(19_999);
+      expect(dispose).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(run).resolves.toMatchObject({
+        outcome: "failed", errorReason: "server_not_connected",
+        errorMessage: expect.stringContaining("Server One (pending)"),
+      });
+      expect(dispose).toHaveBeenCalledOnce();
+      expect(args.nextPersonaTurn).not.toHaveBeenCalled();
+      expect(runAssistantTurnMock).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("never starts the persona or assistant when the client cannot load tools", async () => {
     createBrowserSessionContextMock.mockReturnValue(buildFakeBrowserContext({ computerUse: false }));
     const args = baseAdapter({ runtime: { harness: "claude-code" } });

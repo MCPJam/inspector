@@ -1726,6 +1726,7 @@ async function runJourneyFanOut(
             authHeader: `Bearer ${bearer}`,
             // Each attempt gets a fresh manager + browser context, scoped to THIS
             // target's pinned required servers.
+            startupServerIds: [...(target.serverIds ?? []), ...(target.pluginServerIds ?? [])],
             managerFactory: (clientDriver) => managerFactory(target, { clientDriver }),
             // Thread the run-level stop signal (composed with shutdown/cancel) so a
             // spend-cap short-circuit cancels this host's in-flight turns.

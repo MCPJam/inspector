@@ -27,12 +27,50 @@ export function needsFirstPromptGate(
   return count > 0 && (client === "claude-code" || client === "codex");
 }
 
+const READINESS_MS = 30_000;
+
+export function startupDeadline(startedAt = Date.now(), priorSetupMs = 0) {
+  return startedAt + READINESS_MS - priorSetupMs;
+}
+
+/** Bound non-cancellable manager work too, and dispose a late connection. */
+export async function withinStartup<T>(
+  deadlineAt: number | undefined,
+  client: string | null | undefined,
+  selected: readonly string[],
+  start: () => Promise<T>,
+  disposeLate?: (value: T) => Promise<void>,
+): Promise<T> {
+  if (!deadlineAt || !client || !needsFirstPromptGate(client, selected.length))
+    return start();
+  const remaining = deadlineAt - Date.now();
+  const failure = new ServerNotConnected(
+    client === "codex" ? "Codex" : "Claude Code",
+    selected.map((name) => ({ name, status: "pending", listed: false })),
+  );
+  if (remaining <= 0) throw failure;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(failure), remaining);
+  try {
+    return await withAbort(
+      start().then(async (value) => {
+        if (controller.signal.aborted) await disposeLate?.(value);
+        return value;
+      }),
+      controller.signal,
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** One deadline from turn setup through discovery, not through persona generation. */
 export function firstPromptGate(
   client: string,
   selected: string[],
   generate?: () => Promise<string>,
   names?: Record<string, string>,
+  deadlineAt = startupDeadline(),
 ) {
   const controller = new AbortController();
   const label = (id: string) => names?.[id] ?? id;
@@ -43,10 +81,13 @@ export function firstPromptGate(
   }));
   let failure: ServerNotConnected | undefined;
   let released = false;
-  const timer = setTimeout(() => {
+  const expire = () => {
     failure = new ServerNotConnected(client, pending);
     controller.abort(failure);
-  }, 30_000);
+  };
+  const remaining = deadlineAt - Date.now();
+  const timer = remaining > 0 ? setTimeout(expire, remaining) : undefined;
+  if (remaining <= 0) expire();
   return {
     signal: controller.signal,
     dispose: () => clearTimeout(timer),
@@ -60,6 +101,7 @@ export function firstPromptGate(
       projected = false,
     ) {
       signal.throwIfAborted();
+      if (Date.now() >= deadlineAt && !released) expire();
       controller.signal.throwIfAborted();
       if (released) throw new Error("Duplicate client inventory");
       const servers = inventory.parse(rows);

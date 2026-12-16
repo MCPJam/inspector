@@ -253,6 +253,7 @@ export interface RunAssistantTurnOptions
   harnessMcpProxy?: MCPJamHandlerOptions["harnessMcpProxy"];
   firstPersonaMessage?: MCPJamHandlerOptions["firstPersonaMessage"];
   harnessServerNames?: MCPJamHandlerOptions["harnessServerNames"];
+  harnessDeadlineAt?: number;
 
   /**
    * Resolved per-server `toolPolicy` decisions and the sink for the calls the
@@ -528,6 +529,7 @@ function buildHandlerOptions(
     ...(opts.harnessMcpProxy ? { harnessMcpProxy: opts.harnessMcpProxy } : {}),
     ...(opts.firstPersonaMessage ? { firstPersonaMessage: opts.firstPersonaMessage } : {}),
     ...(opts.harnessServerNames ? { harnessServerNames: opts.harnessServerNames } : {}),
+    ...(opts.harnessDeadlineAt ? { harnessDeadlineAt: opts.harnessDeadlineAt } : {}),
     ...evalHarnessTurnOptionsFrom(opts),
     toolTraceContext: opts.toolTraceContext,
     ...webTurnOptions(opts),

@@ -1,4 +1,4 @@
-import { needsFirstPromptGate } from "../../utils/harness/first-prompt.js";
+import { needsFirstPromptGate, startupDeadline, withinStartup } from "../../utils/harness/first-prompt.js";
 import { sharedInterfaceAppsEnabled, sharedInterfaceEnabled } from "../../utils/shared-client-rollout";
 import { projectWorkspaceTranscript } from "../../../shared/unattended-workspace";
 import type { RunAppCatalogHost } from "../run-app-catalog";
@@ -546,6 +546,7 @@ export interface SyntheticHostSessionAdapter {
    */
   authHeader: string;
   managerFactory: SimulationManagerFactory;
+  startupServerIds?: string[];
   abortSignal?: AbortSignal;
   enablePersonaAppClicks?: boolean;
   /** The Swarm target's approval presentation passed rollout admission. */
@@ -704,6 +705,7 @@ export async function runSyntheticHostSession(
       await sharedInterfaceEnabled(authHeader));
   const presentClientDecisions = !!nextPersonaClientAction && sharedWorkspaceEnabled;
   const sessionStartedAt = Date.now();
+  const harnessDeadlineAt = persist.sourceType === "swarm" ? startupDeadline(sessionStartedAt) : undefined;
   // The session's clock, nested under whatever the caller passed (the run's
   // stop signal, composed with cancel and the spend cap). `withDeadline`
   // COMPOSES rather than replaces, so everything downstream still sees one
@@ -975,7 +977,10 @@ export async function runSyntheticHostSession(
       // A factory that settles LATE still owns a live manager and a browser
       // context. Nothing downstream will dispose it, because the session has
       // already unwound — so the loser of the race tears down its own work.
-      (clientDriver ? managerFactory(clientDriver) : managerFactory()).then((value) => {
+      withinStartup(harnessDeadlineAt, harness, adapter.startupServerIds ?? [],
+        () => clientDriver ? managerFactory(clientDriver) : managerFactory(),
+        async value => value.dispose(),
+      ).then((value) => {
         if (sessionSignal.aborted) {
           void Promise.resolve(value.dispose()).catch(() => undefined);
         }
@@ -1215,8 +1220,9 @@ export async function runSyntheticHostSession(
       selectedServerIds,
       selectedServerNames,
     );
-    const prepared = await prepareChatV2({
-      mcpClientManager: manager,
+    const prepared = await withinStartup(harnessDeadlineAt, harness,
+      selectedServerIds.map(id => serverNames?.[id] ?? id), () => prepareChatV2({
+      mcpClientManager: built.manager,
       selectedServers: selectedServerIds,
       ...(serverNames ? { serverNames } : {}),
       modelDefinition,
@@ -1237,7 +1243,7 @@ export async function runSyntheticHostSession(
         : {}),
       ...(builtInTools ? { builtInTools } : {}),
       skills: sessionSkills.skills,
-    });
+    }));
 
     if (skillsFetchFailed) {
       logger.warn("[sessionSimulation.runner] skills catalog fetch failed", {
@@ -1651,6 +1657,7 @@ export async function runSyntheticHostSession(
             mcpClientManager: manager!,
             selectedServers: selectedServerIds,
             harnessServerNames: serverNames,
+            harnessDeadlineAt,
             requireToolApproval,
             ...(harness ? { harness } : {}),
             agentLoop,
@@ -2991,6 +2998,7 @@ export async function drainAssistantTurn(
     ...(harnessMcpProxy ? { harnessMcpProxy } : {}),
     ...(args.firstPersonaMessage ? { firstPersonaMessage: args.firstPersonaMessage } : {}),
     harnessServerNames: args.harnessServerNames,
+    harnessDeadlineAt: args.harnessDeadlineAt,
     // Swarm continuity identity → the harness `swarm-chat` owner lane. Both are
     // set only on the swarm surface; the harness owner mapping needs them to
     // key on (journeyRunId, hostId, chatSessionId) instead of direct-chat.

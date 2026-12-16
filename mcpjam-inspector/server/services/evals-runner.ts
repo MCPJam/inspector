@@ -1,3 +1,5 @@
+import { startupDeadline, withinStartup } from "../utils/harness/first-prompt.js";
+import { ServerNotConnected } from "../utils/harness/client-readiness.js";
 import { executeStepsWithClientControls } from "./evals/shared-client-eval";
 import { projectSecretsFor } from "./evals/agent-step/secrets";
 import { recordingOutcome } from "./evals/recording-outcome";
@@ -2056,6 +2058,7 @@ class HarnessIterationRecordError extends Error {}
  * runners, which lack the outer try/catch the AI-SDK runners have.
  */
 async function persistSetupFailedIteration(args: {
+  incompleteToolListing?: boolean;
   iterationId: string | undefined;
   runStartedAt: number;
   errorMessage: string;
@@ -2094,6 +2097,7 @@ async function persistSetupFailedIteration(args: {
     // says the harness never got to the question, which is what validity
     // aggregation needs in order to withhold a verdict instead of inventing one.
     status: "setup_failed" as const,
+    ...(args.incompleteToolListing ? { incompleteToolListing: true } : {}),
     startedAt: args.runStartedAt,
     error: args.errorMessage,
     ...(args.errorDetails ? { errorDetails: args.errorDetails } : {}),
@@ -2556,6 +2560,8 @@ type EvalOrgLocalUsageContext = {
 };
 
 type RunIterationBackendParams = RunIterationBaseParams & {
+  managerSetupMs?: number;
+  harnessDeadlineAt?: number;
   harnessExecutionTarget?: LocalHarnessExecutionTarget;
   convexHttpUrl: string;
   convexAuthToken: RunBearer;
@@ -2947,6 +2953,9 @@ async function resolveOrgByokEvalRuntime(args: {
 const runHostedIteration = async (
   params: RunIterationBackendParams & { emit?: StreamEmit },
 ): Promise<EvalIterationOutcome> => {
+  // Shared discovery consumes budget once per client. Time queued behind
+  // other iterations is not part of this client's startup.
+  params = { ...params, harnessDeadlineAt: startupDeadline(Date.now(), params.managerSetupMs) };
   // First pinned turn's per-call render-budget override (mirrors the local
   // runner's harness creation).
   const pinnedRenderTimeoutMs = resolveEvalTestCase(
@@ -3349,6 +3358,7 @@ const executeTestCase = async (params: {
   gradingMode?: GradingEngineMode;
   /** The run's frozen execution budgets (see RunEvalSuiteOptions). */
   budgets: ResolvedExecutionBudgets;
+  managerSetupMs?: number;
   /** Pre-computed tool exposure signals for metadata stamping. */
   toolSignals?: ToolExposureSignals;
   setupSignals?: StageSetupSignals;
@@ -3409,6 +3419,7 @@ const executeTestCase = async (params: {
     gradingMode,
     budgets,
     toolSignals,
+    managerSetupMs,
     setupSignals,
     setupSpans,
     setupAudit,
@@ -4060,6 +4071,7 @@ const executeTestCase = async (params: {
         (iterationSignal, iterationDeadlineAt, onIterationStarted) =>
           runHostedIteration({
             ...backendParams,
+            managerSetupMs,
             abortSignal: iterationSignal,
             iterationDeadlineAt,
             onIterationStarted,
@@ -4137,6 +4149,7 @@ const executeTestCase = async (params: {
         (iterationSignal, iterationDeadlineAt, onIterationStarted) =>
           runHostedIteration({
             ...backendParams,
+            managerSetupMs,
             abortSignal: iterationSignal,
             iterationDeadlineAt,
             onIterationStarted,
@@ -4453,6 +4466,7 @@ export const runEvalSuiteWithAiSdk = async ({
       manager: MCPClientManager,
       observer: RunSetupObserver,
     ) => {
+      const managerStartedAt = Date.now();
       const evalTasksSeam = resolveEvalTasks(manager);
       let resolvedToolPolicyWarnings: string[] | undefined;
       // When a host policy is present we need the full tool set (including
@@ -4461,7 +4475,8 @@ export const runEvalSuiteWithAiSdk = async ({
       //   2. Keep app-only tools when the host opted out of visibility filtering.
       // Without this, getToolsForAiSdk pre-strips app-only tools and the policy
       // sees a partial set — drops are reported as 0 even when tools were hidden.
-      const tools = await getEvalToolsForAiSdkOrThrow({
+      const tools = await withinStartup(startupDeadline(managerStartedAt), harnessOfHostConfig(suiteHostConfig),
+        serverIds.map(id => getServerLabelForEvalError(id, config.environment)), () => getEvalToolsForAiSdkOrThrow({
         mcpClientManager: manager,
         serverIds,
         includeAppOnly: Boolean(hostExecutionPolicy),
@@ -4476,7 +4491,7 @@ export const runEvalSuiteWithAiSdk = async ({
         ...(descriptionOverrides
           ? { toolDescriptionOverrides: descriptionOverrides }
           : {}),
-      });
+      }));
       const toolAnnotations: ToolAnnotationsLookup = new Map();
       if (toolPolicy) {
         const uncachedServerIds = serverIds.filter(
@@ -4559,6 +4574,7 @@ export const runEvalSuiteWithAiSdk = async ({
       return {
         tools,
         evalTasksSeam,
+        managerSetupMs: Date.now() - managerStartedAt,
         toolAnnotations,
         resolvedToolPolicyWarnings,
         resolvedToolSignals,
@@ -4750,6 +4766,7 @@ export const runEvalSuiteWithAiSdk = async ({
       } = setup;
       return runTestCase({
         test,
+        managerSetupMs: setup.managerSetupMs,
         budgets,
         tools,
         selectedServers: serverIds,
@@ -6865,6 +6882,7 @@ const runLocalIteration = async ({
 // runIterationViaBackendWithBrowser + streamIterationViaBackendWithBrowser pair.
 const runHostedIterationWithBrowser = async (
   {
+    harnessDeadlineAt,
     harnessExecutionTarget,
     test,
     runIndex,
@@ -7612,7 +7630,8 @@ const runHostedIterationWithBrowser = async (
       browserSandboxBinding,
     );
 
-    prepared = await prepareChatV2({
+    prepared = await withinStartup(harnessDeadlineAt, resolvedExecution.harness,
+      selectedServers.map(id => getServerLabelForEvalError(id, environment)), () => prepareChatV2({
       ...(recorder?.previewSkillTarget ? { previewSkillTarget: recorder.previewSkillTarget, abortSignal } : {}),
       mcpClientManager,
       selectedServers,
@@ -7652,7 +7671,7 @@ const runHostedIterationWithBrowser = async (
       skills: turnSkills.skills,
       priorMessages: [],
       ...(builtInTools ? { builtInTools } : {}),
-    });
+    }));
     // PR 4d review fix (Codex P2 / Cursor Medium): same persistence
     // prefix shape as the non-stream backend runner.
     backendEnhancedSystemPromptForPersist = prepared.enhancedSystemPrompt;
@@ -7734,7 +7753,8 @@ const runHostedIterationWithBrowser = async (
       throw abortSignal?.reason ?? error;
     }
     const errorMessage = error instanceof Error ? error.message : String(error);
-    const setupCode = harnessFailureEvidenceOf(error)?.code;
+    const incompleteToolListing = error instanceof ServerNotConnected;
+    const setupCode = incompleteToolListing ? error.code : harnessFailureEvidenceOf(error)?.code;
     // A used-up trial is the plan's answer, not a fault: it stays out of Sentry.
     const trialRefused = setupCode === NATIVE_HARNESS_TRIAL_EXHAUSTED_CODE;
     // A failure on the hop into the user's servers (`prepareChatV2` marks its
@@ -7763,6 +7783,7 @@ const runHostedIterationWithBrowser = async (
     }
     // The epoch-checked backend settlement already owns a refused native start.
     if (!startRefusal) await persistSetupFailedIteration({
+      incompleteToolListing,
       iterationId,
       runStartedAt,
       errorMessage,
@@ -7808,6 +7829,7 @@ const runHostedIterationWithBrowser = async (
     failedEvaluation.passed = false;
     return {
       creditsExhausted: isCreditExhaustion(error),
+      incompleteToolListing,
       ...(trialRefused ? { nativeHarnessTrialRefusal: errorMessage } : {}),
       evaluation: failedEvaluation,
       iterationId,
@@ -8020,6 +8042,7 @@ const runHostedIterationWithBrowser = async (
     // for an eval suite is always.
     ...(harnessMcpProxy ? { harnessMcpProxy } : {}),
     harnessServerNames: serverNamesForEval(selectedServers, environment),
+    harnessDeadlineAt,
     ...(harnessExecutionTarget ? { harnessExecutionTarget } : {}),
     // The iteration this run's harness turns record evidence against. Sent
     // only on the harness path with a real iteration row: a quick run has no

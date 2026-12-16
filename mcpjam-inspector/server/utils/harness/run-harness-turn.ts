@@ -1082,7 +1082,7 @@ export async function runHarnessTurn(
   const promptIndex = getPromptIndex(messages);
   const gate = streamSink === "none" && promptIndex === 0 && (sourceType === "eval" || sourceType === "swarm") &&
     selectedServers && needsFirstPromptGate(harness, selectedServers.length)
-      ? firstPromptGate(harnessAdapter.displayName, selectedServers, options.firstPersonaMessage, options.harnessServerNames)
+      ? firstPromptGate(harnessAdapter.displayName, selectedServers, options.firstPersonaMessage, options.harnessServerNames, options.harnessDeadlineAt)
       : undefined;
   const abortSignal = gate ? AbortSignal.any([gate.signal, ...(callerSignal ? [callerSignal] : [])]) : callerSignal;
   let aborted = false;
@@ -1401,6 +1401,7 @@ export async function runHarnessTurn(
     const caseApproval = evalCaseApprovalForTurn();
     onStreamWriterReady?.(writer);
     options.turnAuthorization?.start(turnId, writer);
+    if (gate?.failure) return;
     if (effectiveAbortSignal.aborted) {
       aborted = true;
       return;

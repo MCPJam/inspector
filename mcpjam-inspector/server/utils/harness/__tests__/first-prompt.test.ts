@@ -1,6 +1,10 @@
 import { EventEmitter } from "node:events";
 import { afterEach, expect, it, vi } from "vitest";
-import { firstPromptGate } from "../first-prompt.js";
+import {
+  firstPromptGate,
+  startupDeadline,
+  withinStartup,
+} from "../first-prompt.js";
 import { createClaudeCodeHarness } from "../claude-code-bootstrap.js";
 
 afterEach(() => vi.useRealTimers());
@@ -174,6 +178,45 @@ it("keeps direct chat on the unmodified prompt path", async () => {
   await vi.advanceTimersByTimeAsync(0);
   expect(f.status).not.toHaveBeenCalled();
   expect(f.calls).toEqual([{ message: { content: "eval" } }]);
+});
+
+it("deducts shared Eval discovery and iteration setup without charging time in the queue", async () => {
+  vi.useFakeTimers();
+  const sharedMs = 8_000;
+  await vi.advanceTimersByTimeAsync(60_000);
+  const deadline = startupDeadline(Date.now(), sharedMs);
+  await vi.advanceTimersByTimeAsync(2_000);
+  const gate = firstPromptGate(
+    "Codex",
+    ["proxy"],
+    undefined,
+    undefined,
+    deadline,
+  );
+  await vi.advanceTimersByTimeAsync(19_999);
+  expect(gate.signal.aborted).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(gate.failure?.code).toBe("server_not_connected");
+});
+
+it("disposes a manager that connects after the shared deadline", async () => {
+  vi.useFakeTimers();
+  const late = Promise.withResolvers<string>();
+  const dispose = vi.fn(async () => {});
+  const result = expect(
+    withinStartup(
+      startupDeadline(),
+      "claude-code",
+      ["proxy"],
+      () => late.promise,
+      dispose,
+    ),
+  ).rejects.toMatchObject({ code: "server_not_connected" });
+  await vi.advanceTimersByTimeAsync(30_000);
+  await result;
+  late.resolve("manager");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(dispose).toHaveBeenCalledExactlyOnceWith("manager");
 });
 
 it("times out a hung status read on the setup clock", async () => {
