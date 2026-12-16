@@ -16,6 +16,9 @@ function SavedFindings({ runId }: { runId: string }) {
   if (envelope.currentFindings == null && envelope.status !== "completed")
     return null;
   const findings = selectCurrentFindings(envelope);
+  const { observationState } = envelope;
+  const incomplete =
+    observationState === "partial" || observationState === "unavailable";
 
   return (
     <Collapsible className="shrink-0 border-b px-5 py-1">
@@ -26,11 +29,19 @@ function SavedFindings({ runId }: { runId: string }) {
         </Button>
       </CollapsibleTrigger>
       <CollapsibleContent className="max-h-[40vh] overflow-y-auto">
-        <ActionableFindingsList
-          findings={findings}
-          envelope={envelope}
-          context={{ rerunLabel: "this Benchmark" }}
-        />
+        {findings.length === 0 && incomplete ? (
+          <p className="px-3 py-2 text-xs text-muted-foreground">
+            {observationState === "unavailable"
+              ? "There isn’t enough recorded evidence to explain this run."
+              : "No findings saved for this run. Evidence is incomplete."}
+          </p>
+        ) : (
+          <ActionableFindingsList
+            findings={findings}
+            envelope={envelope}
+            context={{ rerunLabel: "this Benchmark" }}
+          />
+        )}
       </CollapsibleContent>
     </Collapsible>
   );

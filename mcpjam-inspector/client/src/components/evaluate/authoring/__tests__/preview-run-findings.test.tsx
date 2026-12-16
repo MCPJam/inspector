@@ -39,6 +39,23 @@ it.each(["completed", "pending", "failed", "not_requested"])(
   },
 );
 
+it.each([
+  ["partial", "Evidence is incomplete."],
+  ["unavailable", "There isn’t enough recorded evidence to explain this run."],
+])("avoids a clean verdict when evidence is %s", (observationState, reason) => {
+  query.mockReturnValue({
+    ...legacy,
+    status: "completed",
+    currentFindings: [],
+    observationState,
+  });
+  render(<PreviewRunFindings runId="run" />);
+  fireEvent.click(screen.getByRole("button", { name: "Findings (0)" }));
+  expect(screen.queryByText(/Nothing here needs a change/)).toBeNull();
+  expect(screen.getByText(reason, { exact: false })).toBeVisible();
+  expect(screen.queryByText(finding.title)).toBeNull();
+});
+
 it("shows legacy findings only after completion and removes them on clear", () => {
   query.mockReturnValue({ ...legacy, status: "pending" });
   const { rerender } = render(<PreviewRunFindings runId="run" />);
