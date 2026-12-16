@@ -5,6 +5,7 @@ import { EVAL_CODE_EVALUATORS_FLAG } from "@/components/evals/code-grading/code-
 import { CaseEvaluatorLibraryButton } from "@/components/evals/evaluator-library/evaluator-library-dialog";
 import { useEvaluatorLibraryEnabled } from "@/components/evals/evaluator-library/evaluator-library-flag";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
+import { isModelFree } from "@/shared/steps";
 import { EvalAddChoices, EvalAddDrawer } from "../case-spine/assertion-drawer";
 import { CaseAssertionForm } from "./case-assertion-form";
 import type { DraftEdit, EditResult } from "./case-step-edits";
@@ -34,6 +35,7 @@ export function CaseEvaluatorPicker({
   const codeEnabled = useFeatureFlagEnabled(EVAL_CODE_EVALUATORS_FLAG) === true;
   const rail = placement.kind === "rail";
   const afterRun = placement.kind === "afterRun";
+  const allowRouteChecks = (rail || afterRun) && !isModelFree(editor.draft.steps);
   const stepNumber =
     placement.kind === "step"
       ? placement.number
@@ -89,7 +91,7 @@ export function CaseEvaluatorPicker({
               : `Graded after step ${stepNumber}.`
         }
         className={rail ? ADD_WIDE : ADD_SMALL}
-        allowRouteChecks={rail || afterRun}
+        allowRouteChecks={allowRouteChecks}
         agentSteps={rail}
         filter={rail ? undefined : filter}
         authorableKinds={authorableKinds}
@@ -127,7 +129,7 @@ export function CaseEvaluatorPicker({
               createEdit={createEdit}
               inlineLabel={inlineLabel}
               filter={filter}
-              allowRouteChecks={rail || afterRun}
+              allowRouteChecks={allowRouteChecks}
               authorableKinds={authorableKinds}
               onDirtyChange={onDirtyChange}
               onAdd={(edit) => {

@@ -1,6 +1,6 @@
 import { COMPLETED_TURN_RETRY_TTL_MS, HOSTED_PERSIST_RETRY_PREFIX } from "../../shared/persist-receipt.js";
 import type { UIMessageChunk } from "ai";
-import { completedTurnPersistence } from "../services/completed-turn-persistence.js";
+import { completedTurnPersistence, type LocalRecoveryFinalizer } from "../services/completed-turn-persistence.js";
 import {
   writePersistReceipt,
   type PersistChatOutcome,
@@ -14,6 +14,7 @@ export async function finishPendingPersist(
   writer: { write: (chunk: UIMessageChunk) => void } | undefined,
   context: { chatSessionId: string; turnId?: string },
   signal?: AbortSignal,
+  finalizeRecovery?: LocalRecoveryFinalizer,
 ): Promise<PersistChatOutcome | void> {
   if (outcome?.outcome !== "failed" || !outcome.retryHandle) return outcome;
   // A hosted retry can land on another replica; its receipt completes on the client.
@@ -29,8 +30,9 @@ export async function finishPendingPersist(
   }
   signal?.addEventListener("abort", cancel, { once: true });
   try {
+    const result = completedTurnPersistence.wait(outcome.retryHandle, finalizeRecovery);
     writePersistReceipt(writer, outcome, context);
-    return await completedTurnPersistence.wait(outcome.retryHandle);
+    return await result;
   } finally {
     signal?.removeEventListener("abort", cancel);
   }

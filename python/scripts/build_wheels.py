@@ -7,6 +7,11 @@ stages Node, ``sdk/driver-dist/driver.mjs`` and the version files in
 ``MCPJAM_WHEEL_PLATFORM`` set, so ``hatch_build.py`` tags it. A wheel over
 60 MB stops the build.
 
+Before anything is built, every npm package bundled into ``driver.mjs`` is
+license-checked (``third_party.py``); one outside the allowlist stops the
+build. Each wheel carries ``THIRD_PARTY_NOTICES``, and a CycloneDX SBOM of the
+wheels is written to ``--sbom`` (outside ``--out``, which goes to PyPI as is).
+
     uv run python scripts/build_wheels.py [--platform win_amd64 ...]
 
 The checksum list's signature is always checked, against the Node release
@@ -32,10 +37,14 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from third_party import Package, bundled_packages, license_problems, notices, python_dependencies, sbom
+
 PYTHON = Path(__file__).resolve().parents[1]
 REPO = PYTHON.parent
 BUNDLE = PYTHON / "src" / "mcpjam" / "_driver"
 DRIVER = REPO / "sdk" / "driver-dist" / "driver.mjs"
+#: esbuild's record of what went into driver.mjs (tsup's `metafile` option).
+DRIVER_META = REPO / "sdk" / "driver-dist" / "metafile-esm.json"
 MAX_WHEEL_BYTES = 60 * 1024 * 1024
 
 #: The nodejs/release-keys commit whose ``gpg-only-active-keys/pubring.kbx``
@@ -136,7 +145,12 @@ def node_binary(version: str, node_platform: str, sums: dict[str, str]) -> tuple
         return binary.read(), license_file.read()
 
 
-def stage(platform: str, version: str, sums: dict[str, str]) -> None:
+def write_notices(bundle: Path, packages: list[Package], version: str, node_license: str) -> None:
+    """Writes ``THIRD_PARTY_NOTICES`` as UTF-8: license texts aren't all ASCII."""
+    (bundle / "THIRD_PARTY_NOTICES").write_text(notices(packages, version, node_license), encoding="utf-8")
+
+
+def stage(platform: str, version: str, sums: dict[str, str], packages: list[Package]) -> None:
     shutil.rmtree(BUNDLE, ignore_errors=True)
     node_dir = BUNDLE / "node"
     (node_dir / "bin").mkdir(parents=True)
@@ -145,6 +159,7 @@ def stage(platform: str, version: str, sums: dict[str, str]) -> None:
     target.write_bytes(binary)
     target.chmod(0o755)
     (node_dir / "LICENSE").write_bytes(license_text)
+    write_notices(BUNDLE, packages, version, license_text.decode())
     shutil.copy2(DRIVER, BUNDLE / "driver.mjs")
     (BUNDLE / "NODE_VERSION").write_text(version + "\n", encoding="utf-8")
     engine = json.loads((REPO / "sdk" / "package.json").read_text(encoding="utf-8"))["version"]
@@ -172,22 +187,38 @@ def main() -> None:
         "--skip-signature", action="store_true", help="don't check the checksum list's signature (local builds only)"
     )
     parser.add_argument("--out", type=Path, default=PYTHON / "dist")
+    parser.add_argument("--sbom", type=Path, default=PYTHON / "sbom" / "mcpjam.cdx.json", help="where the SBOM goes")
     args = parser.parse_args()
-    if not DRIVER.is_file():
-        raise SystemExit(f"Build the driver first: npm run build:driver -w @mcpjam/sdk (missing {DRIVER}).")
+    for needed in (DRIVER, DRIVER_META):
+        if not needed.is_file():
+            raise SystemExit(f"Build the driver first: npm run build:driver -w @mcpjam/sdk (missing {needed}).")
+    packages = bundled_packages(DRIVER_META, REPO / "sdk")
+    problems = license_problems(packages)
+    if problems:
+        raise SystemExit(
+            "These packages bundled into driver.mjs have a license outside third_party.ALLOWED_LICENSES:\n  "
+            + "\n  ".join(problems)
+        )
     version = (PYTHON / ".node-version").read_text(encoding="utf-8").strip().lstrip("v")
     args.out.mkdir(parents=True, exist_ok=True)
     work = args.out / ".node-download"
     work.mkdir(exist_ok=True)
     keyring: Path | None = None if args.skip_signature else args.keyring or pinned_keyring(work)
     sums = checksums(version, keyring, work)
+    wheels: list[Path] = []
     try:
         for platform in args.platform or PLATFORMS:
-            stage(platform, version, sums)
-            build(platform, args.out)
+            stage(platform, version, sums, packages)
+            wheels.append(build(platform, args.out))
     finally:
         shutil.rmtree(BUNDLE, ignore_errors=True)
         shutil.rmtree(work, ignore_errors=True)
+    # The wheel's name carries the PEP 440 version hatch_build.py derived.
+    package_version = wheels[0].name.split("-")[1]
+    args.sbom.parent.mkdir(parents=True, exist_ok=True)
+    document = sbom(package_version, version, packages, python_dependencies(PYTHON / "uv.lock"))
+    args.sbom.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    print(f"SBOM: {args.sbom} ({len(document['components'])} components)")
 
 
 if __name__ == "__main__":

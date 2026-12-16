@@ -472,6 +472,14 @@ export function humanizeSwarmAttemptError(
         "The runner stopped reporting progress, so this run was marked interrupted. Sessions may have run before the interruption; inspect their saved traces. The reason contact was lost was not recorded.",
     };
   }
+  if (errorCode === "persona_approval_unavailable") {
+    return {
+      code: errorCode,
+      hasUserFacingMessage: true,
+      message:
+        "Swarms can't answer this client's tool approval prompts for your account yet. Turn off Require tool approval for this client, then run the swarm again.",
+    };
+  }
   if (errorCode && isOrgKeyPolicyRefusalCode(errorCode)) {
     return orgKeyPolicyRefusalInfo(errorCode);
   }

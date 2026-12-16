@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   compareExports,
   compareMemberTables,
+  deferredItems,
   deferredSummary,
   parseExportsList,
 } from "../scripts/export-classification.js";
@@ -68,5 +69,24 @@ describe("deferredSummary", () => {
     const summary = deferredSummary([".:Host (deferred PS-1)"]);
     expect(summary).toContain("1 deferred items");
     expect(summary).toContain("- `.:Host (deferred PS-1)`");
+  });
+});
+
+describe("deferredItems", () => {
+  it("lists deferred exports and members, and nothing else", () => {
+    const list = parseExportsList(
+      ".:Host\tdeferred PS-1\n.:HostRunner\tpython\n.:helper\tapp-internal\n"
+    );
+    const members = {
+      HostRunner: {
+        instance: { run: "python", getModel: "deferred PS-1" },
+        static: { fromConfig: "deferred PS-2" },
+      },
+    };
+    expect(deferredItems(list, members)).toEqual([
+      ".:Host (deferred PS-1)",
+      "HostRunner#getModel (deferred PS-1)",
+      "HostRunner.fromConfig (deferred PS-2)",
+    ]);
   });
 });

@@ -16,6 +16,7 @@
  * Identity and org-binding lookups stay mocked: both are HTTP calls to the
  * Convex backend, which is a different service and out of scope.
  */
+import "../../test/support/legacy-api-key-backend.js";
 import {
   afterAll,
   beforeAll,

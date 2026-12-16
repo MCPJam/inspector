@@ -1,6 +1,8 @@
 import { build } from "esbuild";
 import { chromium } from "playwright";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { buildWidgetToolVerbs } from "../../services/widget-tool-verbs.js";
+import { readNativeAppHandoff } from "../harness/shared/app-handoff.js";
 import { McpAppBrowserHarness } from "../mcp-app-browser-harness.js";
 import { McpAppViewTools } from "../mcp-app-view-tools.js";
 import { ViewReplacedError } from "../webmcp-view/action-queue.js";
@@ -27,11 +29,17 @@ beforeAll(async () => {
     await app.connect();
     document.body.textContent = 'Board';
     if (document.modelContext) await document.modelContext.registerTool({
-      name:'move',description:'Move',inputSchema:{type:'object',properties:{move:{type:'string'},delay:{type:'number'},hang:{type:'boolean'}},required:['move']},
+      name:'move',description:'Move',inputSchema:{type:'object',properties:{move:{type:'string'},delay:{type:'number'},hang:{type:'boolean'},oversize:{type:'boolean'}},required:['move']},
       execute: async (input, {signal}) => {
         if(input.hang) return new Promise(()=>{});
         if(input.delay) await new Promise(resolve => setTimeout(resolve,input.delay));
         await app.callServerTool({name:'record',arguments:{move:input.move}});
+        if (input.oversize) {
+          await app.sendMessage({role:'user',content:[{type:'text',text:'App follow-up'}]}).catch(error => {
+            if (app.getHostCapabilities()?.message) throw error;
+          });
+          return {move:'x'.repeat(256 * 1024)};
+        }
         return {move:input.move};
       }
     });`,
@@ -62,10 +70,13 @@ afterEach(async () => {
   for (const harness of harnesses.splice(0)) await harness.dispose();
 });
 
-function fixture(enabled = true) {
+function fixture(enabled = true, allowMessages = true) {
   const calls: string[] = [];
+  const followUps: string[] = [];
   const harness = new McpAppBrowserHarness({
     enableViewTools: enabled,
+    ...(allowMessages ? {} : { hostCapabilities: { serverTools: {} } }),
+    onFollowUp: async (text) => { followUps.push(text); },
     getWorkspacePresentation: () => ({ hostStyle: "chatgpt" }),
     readResource: async () => ({ contents: [] }),
     callTool: async (_server, _name, args) => {
@@ -87,7 +98,7 @@ function fixture(enabled = true) {
       html,
       keepMounted: true,
     });
-  return { harness, calls, render };
+  return { harness, calls, followUps, render };
 }
 describe("harness view tools", () => {
   it("lists, validates, executes and attributes real view tools", async () => {
@@ -118,6 +129,26 @@ describe("harness view tools", () => {
       },
     ]);
   }, 30000);
+  it.each([true, false])("keeps an admitted App message when the result is oversized (admitted: %s)", async (allowMessages) => {
+    const { harness, calls, followUps, render } = fixture(true, allowMessages);
+    expect((await render("A")).status).toBe("rendered");
+    const execute = buildWidgetToolVerbs(() => harness, true).widget_call_tool.execute!;
+    const call = () => execute({
+      viewId: "A", name: "move", arguments: { move: "once", oversize: true },
+    }, { toolCallId: "call", messages: [], context: undefined });
+    expect(readNativeAppHandoff(await call())).toEqual({
+      queued: allowMessages,
+      result: {
+        isError: true,
+        content: [{ type: "text", text: expect.stringMatching(/256 KiB|limit/i) }],
+      },
+    });
+    expect(harness.viewTools.drainRecords()).toMatchObject([{ ok: false, followUps }]);
+    expect(followUps).toEqual(allowMessages ? ["App follow-up"] : []);
+    await render("B");
+    await expect(call()).rejects.toThrow("replaced");
+    expect(calls).toEqual(["once"]);
+  }, 30_000);
   it("serializes two calls and refuses old views after replacement", async () => {
     const { harness, calls, render } = fixture();
     await render("A");

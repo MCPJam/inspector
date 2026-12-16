@@ -31,10 +31,17 @@
 
 import { CLIENT_CAPABILITIES_META_KEY } from "@modelcontextprotocol/client";
 import { MCP_TASKS_EXTENSION_ID } from "../mcp-client-manager/tasks-dispatch.js";
-import type { RawExchange } from "./raw-capture.js";
+import type { RawExchange, RawSseEvent } from "./raw-capture.js";
 
 /** A JSON-RPC id as it appeared on the wire — including illegal values. */
 export type ObservedRequestId = string | number | null | undefined;
+
+export interface SseStreamOrigin {
+  requestMethod?: string;
+  /** The id of the request the stream answers, to find its final response. */
+  requestId?: ObservedRequestId;
+  protocolVersion?: string;
+}
 
 export interface ObservedWireMessage {
   /** The message verbatim, before any normalization. */
@@ -78,6 +85,11 @@ export interface ObservedWireMessage {
    */
   requestDeclaresTasks?: true;
   /**
+   * The `MCP-Protocol-Version` header of the request this message answers.
+   * Only a result to a 2026-07-28 request must carry `resultType`.
+   */
+  requestProtocolVersion?: string;
+  /**
    * Set when the message carries a non-null id that is not the id of the
    * request it came back to, including an id on the answer to a frame that
    * had none (a notification). Such a response cannot be tied to the request
@@ -85,6 +97,12 @@ export interface ObservedWireMessage {
    * request id could not be detected.
    */
   unmatchedId?: true;
+  /**
+   * Set when the message came on an SSE stream answering a POST: the method
+   * and `MCP-Protocol-Version` header of that POST. On 2026-07-28 such a
+   * stream may not carry a server request.
+   */
+  sseStream?: SseStreamOrigin;
   /** Human-readable provenance, e.g. `POST tools/list`. Never a verdict. */
   origin: string;
 }
@@ -164,8 +182,56 @@ function idEchoMismatchOf(
   return { sent, echoed };
 }
 
+/** March 2025 also allows a batch of messages. */
+function isRpcPayload(value: unknown): boolean {
+  return Array.isArray(value)
+    ? value.some((item) => asRecord(item)?.jsonrpc === "2.0")
+    : asRecord(value)?.jsonrpc === "2.0";
+}
+
 export class WireObservationRecorder {
+  // A live stream updates the same flag as more chunks arrive.
+  private readonly encodings = new Map<{ invalid: boolean }, string>();
+
+  get invalidUtf8On(): string | undefined {
+    for (const [utf8, method] of this.encodings) {
+      if (utf8.invalid) return method;
+    }
+    return undefined;
+  }
+
+  private sawEncodedMessage = false;
+
+  get hasUtf8Reply(): boolean {
+    return this.sawEncodedMessage;
+  }
+
+  // A JSON-RPC error is still a message, even on HTTP 401. An HTML login
+  // page is not. Live streams can gain frames after the headers arrive.
+  recordEncoding(
+    method: string,
+    response: {
+      utf8?: { invalid: boolean };
+      json?: unknown;
+      sse?: readonly RawSseEvent[];
+      status: number;
+    }
+  ): void {
+    const { utf8, json, sse, status } = response;
+    if (!utf8) return;
+    const isMessage = isRpcPayload(json) || sse?.some((event) => isRpcPayload(event.json));
+    if (isMessage) this.sawEncodedMessage = true;
+    if (isMessage || (status >= 200 && status < 300 && sse)) {
+      this.encodings.set(utf8, method);
+    }
+  }
+
   private readonly entries: ObservedWireMessage[] = [];
+  private readonly streams: SseStreamOrigin[] = [];
+  private readonly liveStreams = new WeakMap<
+    RawExchange,
+    { sseStream: SseStreamOrigin; origin?: string }
+  >();
 
   /** First response with a session header. Keep the method, never the ID itself. */
   sessionIdObservedOn?: string;
@@ -185,7 +251,47 @@ export class WireObservationRecorder {
     const request = asRecord(exchange.request.json);
     const requestMethod =
       typeof request?.method === "string" ? request.method : undefined;
+    this.recordEncoding(requestMethod ?? exchange.request.method, exchange.response);
     this.recordResponseHeaders(requestMethod ?? exchange.request.method, exchange.response.headers);
+    const requestId = request?.id as ObservedRequestId;
+    const sseStream: SseStreamOrigin | undefined =
+      exchange.request.method === "POST" && exchange.response.sse
+        ? {
+            requestMethod,
+            requestId,
+            protocolVersion: exchange.request.headers["mcp-protocol-version"],
+          }
+        : undefined;
+    if (sseStream) {
+      this.streams.push(sseStream);
+      this.liveStreams.set(exchange, { sseStream, origin });
+    }
+    this.recordMessages(exchange, responseMessages(exchange), sseStream, origin);
+  }
+
+  /** A frame read off an SSE answer after its exchange was recorded. */
+  recordSseFrame(exchange: RawExchange, frame: RawSseEvent): void {
+    const live = this.liveStreams.get(exchange);
+    if (exchange.response.utf8 && isRpcPayload(frame.json)) {
+      this.sawEncodedMessage = true;
+      this.encodings.set(
+        exchange.response.utf8,
+        live?.sseStream.requestMethod ?? exchange.request.method
+      );
+    }
+    if (!live || frame.json === undefined) return;
+    this.recordMessages(exchange, [frame.json], live.sseStream, live.origin);
+  }
+
+  private recordMessages(
+    exchange: RawExchange,
+    messages: readonly unknown[],
+    sseStream: SseStreamOrigin | undefined,
+    origin: string | undefined
+  ): void {
+    const request = asRecord(exchange.request.json);
+    const requestMethod =
+      typeof request?.method === "string" ? request.method : undefined;
     const requestId = request?.id as ObservedRequestId;
     // A body that did not parse, or parsed without an `id`, gives the server
     // nothing to echo. `null` counts as undeterminable too: it is what a
@@ -196,7 +302,7 @@ export class WireObservationRecorder {
       origin ??
       `${exchange.request.method} ${requestMethod ?? exchange.request.url}`;
 
-    for (const message of responseMessages(exchange)) {
+    for (const message of messages) {
       const record = asRecord(message);
       const id = record?.id as ObservedRequestId;
       this.entries.push({
@@ -217,6 +323,15 @@ export class WireObservationRecorder {
         declaresTasks(request)
           ? { requestDeclaresTasks: true as const }
           : {}),
+        ...(record !== undefined &&
+        "id" in record &&
+        sameId(id, requestId) &&
+        exchange.request.headers["mcp-protocol-version"] !== undefined
+          ? {
+              requestProtocolVersion:
+                exchange.request.headers["mcp-protocol-version"],
+            }
+          : {}),
         ...(record !== undefined && "id" in record ? { id } : {}),
         ...(record !== undefined &&
         "id" in record &&
@@ -230,6 +345,7 @@ export class WireObservationRecorder {
               return mismatch ? { idEchoMismatch: mismatch } : {};
             })()
           : {}),
+        ...(sseStream ? { sseStream } : {}),
         origin: label,
       });
     }
@@ -242,7 +358,12 @@ export class WireObservationRecorder {
    */
   recordStreamMessages(
     messages: readonly unknown[],
-    options: { origin: string; requestMethod?: string; requestId?: ObservedRequestId },
+    options: {
+      origin: string;
+      requestMethod?: string;
+      requestId?: ObservedRequestId;
+      sseStream?: SseStreamOrigin;
+    },
   ): void {
     for (const message of messages) {
       const record = asRecord(message);
@@ -274,6 +395,7 @@ export class WireObservationRecorder {
               return mismatch ? { idEchoMismatch: mismatch } : {};
             })()
           : {}),
+        ...(options.sseStream ? { sseStream: options.sseStream } : {}),
         origin: options.origin,
       });
     }
@@ -281,6 +403,11 @@ export class WireObservationRecorder {
 
   get observations(): readonly ObservedWireMessage[] {
     return this.entries;
+  }
+
+  /** Every SSE answer to a POST, recorded even when it closed before any frame. */
+  get sseStreams(): readonly SseStreamOrigin[] {
+    return this.streams;
   }
 
   get size(): number {

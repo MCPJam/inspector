@@ -23,6 +23,12 @@ function toolsRanAfter(messages: UIMessage[], index: number): boolean {
     );
 }
 
+/** Tools acted after the last user message, so resending it would repeat them. */
+export function lastTurnRanTools(messages: UIMessage[]): boolean {
+  const index = lastUserTurn(messages);
+  return index >= 0 && toolsRanAfter(messages, index);
+}
+
 export function rejectedInputTurn(
   messages: UIMessage[],
   errorMessage: string | undefined,

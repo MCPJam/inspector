@@ -26,9 +26,18 @@ test("the message round-trips the label, options and requester", () => {
   assert.doesNotMatch(message, /@mcpjam\/cli/);
   assert.deepEqual(parseReleaseCommit(message), {
     label: "3.22.0",
-    options: { deploy_backend_prod: true, deploy_webapp: true, skip_verify: false },
+    options: { deploy_backend_prod: true, deploy_webapp: true, skip_verify: false, python_ignore_deferred: false },
     requestedBy: "octocat",
   });
+});
+
+test("python_ignore_deferred rides in its own trailer, so a retry keeps it", () => {
+  const message = releaseCommitMessage({ releases, options: { python_ignore_deferred: true }, requestedBy: "octocat" });
+  assert.match(message, /^Release-Python-Ignore-Deferred: true$/m);
+  assert.equal(parseReleaseCommit(message).options.python_ignore_deferred, true);
+  // A version commit written before the trailer existed reads as false.
+  const older = message.replace(/^Release-Python-Ignore-Deferred: true\n/m, "");
+  assert.equal(parseReleaseCommit(older).options.python_ignore_deferred, false);
 });
 
 test("a packages-only release is labelled by its packages", () => {
@@ -45,7 +54,12 @@ test("other commits and malformed options never read as a deploy", () => {
   const parsed = parseReleaseCommit(
     "chore(release): version packages (1.0.0)\n\nRelease-Versions: 1.0.0\nRelease-Deploy-Webapp: yes\n"
   );
-  assert.deepEqual(parsed.options, { deploy_backend_prod: false, deploy_webapp: false, skip_verify: false });
+  assert.deepEqual(parsed.options, {
+    deploy_backend_prod: false,
+    deploy_webapp: false,
+    skip_verify: false,
+    python_ignore_deferred: false,
+  });
 });
 
 function repo() {

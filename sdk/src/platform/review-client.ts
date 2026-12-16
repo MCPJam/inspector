@@ -1,0 +1,94 @@
+/**
+ * The session review methods of `PlatformApiClient`, kept out of `client.ts`
+ * like the mock server methods: the client extends this class and implements
+ * `request`.
+ */
+import { MockServerClient } from "./mock-client.js";
+import type {
+  PlatformReviewAnchor,
+  PlatformReviewFinding,
+  PlatformReviewFindingInput,
+  PlatformReviewQueue,
+  PlatformReviewSuggestion,
+  PlatformSessionNote,
+} from "./review-types.js";
+
+type Options = { signal?: AbortSignal };
+
+const project = (projectId: string) => `/projects/${encodeURIComponent(projectId)}`;
+
+export abstract class ReviewClient extends MockServerClient {
+  /** The sessions of an eval run worth reading, each with a digest. */
+  getReviewQueue(
+    params: { projectId: string; runId: string },
+    options?: Options
+  ): Promise<PlatformReviewQueue> {
+    const path = `${project(params.projectId)}/eval-runs/${encodeURIComponent(params.runId)}/review-queue`;
+    return this.request("GET", path, {}, options);
+  }
+
+  /** The notes on one session, or on every session of a run. */
+  listSessionNotes(
+    params: { projectId: string; sessionId?: string; runId?: string },
+    options?: Options
+  ): Promise<{ notes: PlatformSessionNote[] }> {
+    const { projectId, sessionId, runId } = params;
+    return this.request(
+      "GET",
+      `${project(projectId)}/session-notes`,
+      { query: { session: sessionId, run: runId } },
+      options
+    );
+  }
+
+  addSessionNote(
+    params: {
+      projectId: string;
+      sessionId: string;
+      kind?: "note" | "nothing_to_note";
+      anchor: PlatformReviewAnchor;
+      body: string;
+    },
+    options?: Options
+  ): Promise<{ id: string }> {
+    const { projectId, ...body } = params;
+    return this.request("POST", `${project(projectId)}/session-notes`, { body }, options);
+  }
+
+  /** Changes the body of a note the caller wrote through an agent. */
+  updateSessionNote(
+    params: { projectId: string; noteId: string; body: string },
+    options?: Options
+  ): Promise<{ id: string; updated: true }> {
+    const path = `${project(params.projectId)}/session-notes/${encodeURIComponent(params.noteId)}`;
+    return this.request("PATCH", path, { body: { body: params.body } }, options);
+  }
+
+  /** Removes a note the caller wrote through an agent. */
+  removeSessionNote(params: { projectId: string; noteId: string }, options?: Options): Promise<{ id: string; removed: true }> {
+    const path = `${project(params.projectId)}/session-notes/${encodeURIComponent(params.noteId)}`;
+    return this.request("DELETE", path, {}, options);
+  }
+
+  proposeReviewFindings(
+    params: { projectId: string; runId: string; findings: PlatformReviewFindingInput[] },
+    options?: Options
+  ): Promise<{ findingIds: string[] }> {
+    const path = `${project(params.projectId)}/eval-runs/${encodeURIComponent(params.runId)}/review-findings`;
+    return this.request("POST", path, { body: { findings: params.findings } }, options);
+  }
+
+  /** A run's findings and suggestions, or (with `status: "accepted"`) the project's accepted findings. */
+  listReviewFindings(
+    params: { projectId: string; runId?: string; status?: "accepted" },
+    options?: Options
+  ): Promise<{ findings: PlatformReviewFinding[]; suggestions?: PlatformReviewSuggestion[] }> {
+    const { projectId, runId, status } = params;
+    return this.request(
+      "GET",
+      `${project(projectId)}/review-findings`,
+      { query: { run: runId, status } },
+      options
+    );
+  }
+}

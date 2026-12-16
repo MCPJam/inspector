@@ -17,6 +17,7 @@ import type { CasePredicates } from "@/shared/eval-matching";
 import { newStepId } from "@/shared/steps";
 import {
   initialToolsChoice,
+  isNegativeCase,
   readSimpleCase,
 } from "../simple-case/simple-case-model";
 import type { CaseStepsDraft } from "./case-step-edits";
@@ -105,7 +106,10 @@ export function isCaseStepsDirty(
     [draft.expectedOutput.trim(), (testCase.expectedOutput ?? "").trim()],
     [draft.kind, testCase.kind],
     [draft.judgeConfigOverride, testCase.judgeConfigOverride],
-    [draft.toolsChoice === "noTool", testCase.isNegativeTest ?? false],
+    [
+      isNegativeCase(draft.steps, draft.toolsChoice),
+      testCase.isNegativeTest ?? false,
+    ],
     [draft.inputAnswers ?? [], testCase.inputAnswers ?? []],
     [draft.toolApprovals ?? [], testCase.toolApprovals ?? []],
   ];

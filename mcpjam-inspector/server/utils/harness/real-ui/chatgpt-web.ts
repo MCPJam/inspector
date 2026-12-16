@@ -9,11 +9,11 @@
  *
  * Observed on the live site, in a signed-in hosted browser: the composer and
  * plugin controls this module uses, and a turn that reached ChatGPT's
- * connector setup, which hasn't completed there yet. No live turn has called
- * a tool through a connector, so the approval prompt, the reply signals and
- * the saved chat below are unverified against the live site until a "live
- * vendor" run records them; a missing control ends the run as
- * `page_changed`, never as a server failure.
+ * connector setup. Since then a local turn has called a tool through MCPJam's
+ * plugin, and the reply signals below follow the live page: its "Stop"
+ * button, and the turn it marks in progress while a reply streams. The
+ * approval prompt is still unverified against the live site; a missing
+ * control ends the run as `page_changed`, never as a server failure.
  *
  * ChatGPT sends no tool use id with its MCP calls, so its calls are matched
  * to the wire by time only.
@@ -22,20 +22,26 @@ import {
   WEB_CLIENT_PAGE_MODULE_VERSIONS,
   WEB_CLIENT_SITES,
 } from "@/shared/web-clients";
-import type { PageDriver } from "./page-driver.js";
+import { PageDriverError, type PageDriver } from "./page-driver.js";
 import {
+  ACCOUNT_ELEMENTS,
   RealUiError,
   answerRunApproval,
+  cssString,
+  captureSafeOn,
   commonBlocker,
   needsSignIn,
   pageChanged,
   requirePlaywrightSelectors,
-  type ConversationToolCall,
+  siteNoticeSays,
   type RealUiPageModule,
   type SavedConversation,
   type StepContext,
+  type VendorApp,
 } from "./page-module.js";
+import type { A11yNode } from "./a11y-tree.js";
 import {
+  VendorStatusError,
   createdSince,
   list,
   readVendorJson,
@@ -44,16 +50,86 @@ import {
 } from "./vendor-json.js";
 
 import {
-  CHATGPT_CHALLENGE as CHALLENGE, CHATGPT_COMPOSER as COMPOSER,
-  ensureChatGptPlugin, exactRole, readChatGptAccount, waitForControl as waitVisible,
+  CHATGPT_CHECKS, CHATGPT_COMPOSER as COMPOSER,
+  exactRole, readChatGptAccount, waitForControl as waitVisible,
 } from "./chatgpt-controls.js";
+import { ensureChatGptPlugin } from "./chatgpt-plugins.js";
+import {
+  chatgptLatestTurn, chatgptMessages, chatgptReply, chatgptToolCalls, chatgptUserPrompt,
+} from "./chatgpt-conversation.js";
+import { messageAt, shownMessages } from "./chatgpt-chat.js";
 
 const ORIGIN = "https://chatgpt.com";
+/** ChatGPT web stays off the hosted browser; a hosted turn is refused before it opens one, too. */
+export const CHATGPT_HOSTED_REFUSAL =
+  "ChatGPT web is unavailable in hosted MCPJam. To use it, run npx @mcpjam/inspector@latest on your computer.";
 
-const STOP = 'button[aria-label="Stop generating"], [data-testid="stop-button"]';
-const USER_MESSAGE = '[data-message-author-role="user"]';
-const ASSISTANT = '[data-message-author-role="assistant"]';
+/** The composer's stop control while a reply streams; the live site labels it "Stop". */
+const STOP =
+  'button[aria-label="Stop"], button[aria-label="Stop generating"], button[aria-label="Stop streaming"], [data-testid="stop-button"]';
+/** A turn the site is still writing, as the live site marks it. */
+const STREAMING = '[data-talvt-turn-state="in_progress"], [data-d-streaming-reveal]';
+/** Shown once the composer holds text; the empty composer shows Start Voice. */
+const SEND = '[data-testid="send-button"], button[aria-label="Send prompt"], button[aria-label="Send"]';
+// Either markup chatgpt.com uses for a message.
+const USER_MESSAGE = '[data-message-author-role="user"], [data-user-message-bubble="true"]';
+const ASSISTANT = '[data-chatgpt-assistant-response], [data-message-author-role="assistant"]';
 const CHAT_PATH = /^\/c\/([0-9a-f-]{36})$/;
+/**
+ * The account's own chrome, hidden from evidence: the sidebar, which holds
+ * the chat history (its `nav`) and, below it, the profile button with the
+ * account's name and avatar. The live site puts that button in
+ * the sidebar's `aside` but outside `nav`, so the whole `aside` is hidden.
+ */
+const ACCOUNT_CHROME = [
+  "#app-shell-sidebar",
+  "aside",
+  "nav",
+  "#stage-slideover-sidebar",
+  '[data-testid="accounts-profile-button"]',
+] as const;
+
+/**
+ * chatgpt.com keeps closed dialogs in the page (one holds the chat's title),
+ * so only a dialog, sign-in or code field that shows stops a capture.
+ */
+const SHOWN_ACCOUNT_ELEMENTS = ACCOUNT_ELEMENTS.map((selector) => `${selector} >> visible=true`);
+
+/**
+ * ChatGPT draws an App as a frame holding the App's own frame, under a status
+ * that names the tool's title ("Opened Draw Diagram"), not its name. Each App
+ * is the inner frame's tree, so a step's locator can't reach ChatGPT's own
+ * controls; with no tool name, a step runs on the newest App.
+ */
+export function chatgptAppFrames(tree: readonly A11yNode[]): VendorApp[] {
+  const apps: VendorApp[] = [];
+  const visit = (nodes: readonly A11yNode[]) => {
+    for (const node of nodes) {
+      const inner = node.children[0];
+      if (node.role === "iframe" && node.children.length === 1 && inner?.role === "iframe") {
+        apps.push({ root: inner });
+        continue;
+      }
+      visit(node.children);
+    }
+  };
+  visit(tree);
+  return apps;
+}
+
+/** A plugin mentioned in the composer, as choosing it in the menu puts it there. */
+const mention = (name: string) => `${COMPOSER} [app-mention-display-name="${cssString(name)}"]`;
+
+/**
+ * The text ends with `prompt`, after any plugin mentions ChatGPT shows ahead
+ * of it ("@\nMCPJam … 2bd68d84 <prompt>").
+ */
+export function holdsPrompt(text: string | undefined, prompt: string): boolean {
+  if (text === undefined) return false;
+  const shown = text.trim();
+  const wanted = prompt.trim();
+  return shown === wanted || (shown.endsWith(wanted) && /\s$/.test(shown.slice(0, shown.length - wanted.length)));
+}
 
 const PLAN_LIMIT =
   /you(?:'|’)ve (?:reached|hit) (?:the|your) .*(?:limit|cap)|usage cap/i;
@@ -127,25 +203,37 @@ export const chatgptWebPageModule: RealUiPageModule = {
     };
   },
 
+  async captureSafe(driver, picture) {
+    return captureSafeOn(driver, {
+      origin: ORIGIN,
+      newChatPaths: ["/"],
+      chatPath: CHAT_PATH,
+      blocker: (page) => this.blocker(page),
+      accountChrome: ACCOUNT_CHROME,
+      // A browser that reads CSS only can't tell a shown dialog from a closed one.
+      ...(driver.playwrightSelectors ? { accountElements: SHOWN_ACCOUNT_ELEMENTS } : {}),
+    }, picture);
+  },
+
+  appFrames: chatgptAppFrames,
+
   async blocker(driver) {
-    const found = await commonBlocker(driver, {
-      challengeSelectors: [CHALLENGE],
-      step: "reply",
-    });
+    const found = await commonBlocker(driver, { ...CHATGPT_CHECKS, step: "reply" });
     if (found) return found;
-    const body = (await driver.readText("main")) ?? "";
-    return PLAN_LIMIT.test(body)
+    // Only ChatGPT's own notice: the chat can quote a usage cap's words.
+    return (await siteNoticeSays(driver, PLAN_LIMIT))
       ? { kind: "plan_limit", step: "reply", message: "The ChatGPT account has reached its plan's limit." }
       : undefined;
   },
 
   async ensureConnector(driver, connector, ctx) {
     requirePlaywrightSelectors(driver, "connector", "chatgpt.com");
-    // Plugins, then Add, then "Add custom MCP server", as the live site
-    // showed it. A server already added under this name is reused once its
-    // address checks out, never added twice.
-    await driver.navigate(`${ORIGIN}/`);
-    await waitVisible(driver, COMPOSER, ctx, "the chat composer", "connector");
+    // The prompt goes in after the plugin's mention, which only a browser
+    // that can type at the end of a field keeps. One that can't is refused
+    // here, before any plugin on the account changes.
+    if (!driver.typeAtEnd) {
+      throw new RealUiError({ kind: "driver", step: "connector", message: CHATGPT_HOSTED_REFUSAL });
+    }
     await ensureChatGptPlugin(driver, connector, ctx);
   },
 
@@ -157,28 +245,83 @@ export const chatgptWebPageModule: RealUiPageModule = {
     }
   },
 
+  async openConversation(driver, conversationUrl, ctx) {
+    const url = new URL(conversationUrl);
+    const id = CHAT_PATH.exec(url.pathname)?.[1];
+    if (url.origin !== ORIGIN || !id) return false;
+    // Asked of this one chat only: the account's others are never listed. A
+    // browser that can't ask finds out by opening it.
+    if (driver.canEvaluate) {
+      const token = text((await session(driver)).accessToken);
+      if (!token) throw needsSignIn("signed_out", "new_chat", "The ChatGPT account is signed out.");
+      try {
+        await readVendorJson(driver, `${ORIGIN}/backend-api/conversation/${id}`, {
+          authorization: `Bearer ${token}`,
+        });
+      } catch (error) {
+        if (error instanceof VendorStatusError && (error.status === 404 || error.status === 403)) return false;
+        throw error;
+      }
+    }
+    await driver.navigate(`${ORIGIN}/c/${id}`);
+    // The site sends a chat it can't show to a new one, or shows no messages.
+    let open = false;
+    try {
+      await driver.waitFor(
+        async () => {
+          const blocked = await commonBlocker(driver, { ...CHATGPT_CHECKS, step: "new_chat" });
+          if (blocked) throw new RealUiError(blocked);
+          const shown = new URL(await driver.url());
+          if (shown.origin !== ORIGIN || CHAT_PATH.exec(shown.pathname)?.[1] !== id) return true;
+          open =
+            (await driver.readText(COMPOSER)) !== undefined &&
+            (await messageAt(driver, USER_MESSAGE, 0)) !== undefined;
+          return open;
+        },
+        { timeoutMs: ctx.timeoutMs, signal: ctx.signal, what: "the chat to reopen" },
+      );
+    } catch (error) {
+      // A chat the site just confirmed it has is slow, not gone: starting a
+      // new one would lose the conversation.
+      if (driver.canEvaluate || !(error instanceof PageDriverError && error.code === "timeout")) throw error;
+    }
+    return open;
+  },
+
   async enableConnector(driver, name, ctx) {
+    // Choosing a plugin in the composer's menu mentions it in the prompt,
+    // which is what makes ChatGPT use it in this chat.
     await driver.click(exactRole("button", "Add files and more"));
     const plugin = exactRole("button", `${name} ${name}`);
     await waitVisible(driver, plugin, ctx, "the installed plugin in the composer", "enable_connector");
     await driver.click(plugin);
+    await waitVisible(driver, mention(name), ctx, "the plugin's mention in the composer", "enable_connector");
   },
 
   async send(driver, prompt, ctx) {
-    await driver.type(COMPOSER, prompt);
-    await driver.click(exactRole("button", "Send"));
+    // A continued chat already shows earlier turns: the prompt is the next
+    // message, and the reply the next one after those.
+    const promptsBefore = await shownMessages(driver, USER_MESSAGE);
+    const repliesBefore = await shownMessages(driver, ASSISTANT);
+    // After the plugins' mentions, which replacing the field would drop.
+    if (driver.typeAtEnd) await driver.typeAtEnd(COMPOSER, prompt);
+    else await driver.type(COMPOSER, prompt);
+    if (!holdsPrompt(await driver.readText(COMPOSER), prompt)) {
+      throw pageChanged("send", "The composer did not take the exact prompt; nothing was sent.");
+    }
+    await driver.click(SEND);
     let conversationUrl: string | undefined;
     await driver.waitFor(
       async () => {
         const url = new URL(await driver.url());
         if (!CHAT_PATH.test(url.pathname)) return false;
-        if ((await driver.readText(USER_MESSAGE)) !== prompt) return false;
+        if (!holdsPrompt(await messageAt(driver, USER_MESSAGE, promptsBefore), prompt)) return false;
         conversationUrl = `${url.origin}${url.pathname}`;
         return true;
       },
       { timeoutMs: ctx.timeoutMs, signal: ctx.signal, what: "chatgpt.com to open the chat" },
     );
-    return { conversationUrl };
+    return { conversationUrl, repliesBefore };
   },
 
   async findSent(driver, prompt, _ctx, since) {
@@ -210,12 +353,15 @@ export const chatgptWebPageModule: RealUiPageModule = {
     });
   },
 
-  async replySignals(driver) {
+  async replySignals(driver, since) {
     const signals: string[] = [];
+    // In a continued chat an earlier turn's reply is already there, finished.
+    const reply = await messageAt(driver, ASSISTANT, since?.repliesBefore ?? 0);
     if ((await driver.readText(STOP)) === undefined) signals.push("no stop button");
-    if ((await driver.readText(ASSISTANT)) !== undefined) signals.push("an assistant message");
+    if ((await driver.readText(STREAMING)) === undefined) signals.push("nothing streaming");
+    if (reply !== undefined) signals.push("an assistant message");
     if ((await driver.readText(COMPOSER)) !== undefined) signals.push("the composer is back");
-    return { finished: signals.length === 3, signals };
+    return { finished: signals.length === 4, signals };
   },
 
   async readConversation(driver, conversationUrl, ctx) {
@@ -229,41 +375,16 @@ export const chatgptWebPageModule: RealUiPageModule = {
         authorization: `Bearer ${token}`,
       }),
     );
-    const messages = Object.values(record(saved.mapping))
-      .map((node) => record(record(node).message))
-      .filter((message) => Object.keys(message).length > 0)
-      .sort((a, b) => Number(a.create_time ?? 0) - Number(b.create_time ?? 0));
-    const textOf = (message: Record<string, unknown>) =>
-      list(record(message.content).parts)
-        .filter((part): part is string => typeof part === "string")
-        .join("\n")
-        .trim();
-    const roleOf = (message: Record<string, unknown>) => text(record(message.author).role);
-    const toolCalls: ConversationToolCall[] = messages
-      .filter((message) => roleOf(message) === "assistant" && text(message.recipient) && message.recipient !== "all")
-      .map((message) => ({
-        toolName: String(message.recipient).split(".").pop() ?? String(message.recipient),
-        ...(typeof message.create_time === "number"
-          ? { at: new Date(message.create_time * 1000).toISOString() }
-          : {}),
-      }));
-    // The first prompt the person sees: ChatGPT files the account's custom
-    // instructions as a hidden user message ahead of it.
-    const human = messages.find(
-      (message) =>
-        roleOf(message) === "user" &&
-        record(message.content).content_type === "text" &&
-        record(message.metadata).is_visually_hidden_from_conversation !== true,
-    );
-    const assistant = [...messages]
-      .reverse()
-      .find((message) => roleOf(message) === "assistant" && (!message.recipient || message.recipient === "all"));
+    const messages = chatgptMessages(saved);
+    const userPrompt = chatgptUserPrompt(messages);
+    // The chat's first prompt, and the reply and calls of its latest turn.
+    const turn = chatgptLatestTurn(messages);
     return {
       conversationId: id,
       url: `${ORIGIN}/c/${id}`,
-      ...(human ? { userPrompt: textOf(human) } : {}),
-      replyText: assistant ? textOf(assistant) : "",
-      toolCalls,
+      ...(userPrompt !== undefined ? { userPrompt } : {}),
+      replyText: chatgptReply(turn),
+      toolCalls: chatgptToolCalls(turn),
     };
   },
 };

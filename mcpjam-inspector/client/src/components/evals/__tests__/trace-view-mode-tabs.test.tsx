@@ -269,3 +269,20 @@ it("does not highlight Chat while the Scorecard tab is selected", () => {
     "bg-accent",
   );
 });
+
+it("wraps default-layout segment tabs without shrinking labels", () => {
+  const { container } = render(
+    <TraceViewModeTabs
+      mode="tools"
+      onModeChange={vi.fn()}
+      showToolsTab
+      showStepsTab
+      showScorecardTab
+      appearance="segment"
+    />,
+  );
+  expect(container.firstElementChild).toHaveClass("flex-wrap");
+  for (const button of screen.getAllByRole("button")) {
+    expect(button).toHaveClass("shrink-0");
+  }
+});

@@ -188,6 +188,7 @@ export function classifyHarnessTurnResult(input: TurnLifecycle & {
   evidence?: HarnessFinalizationEvidence;
   pausedForScopeStepUp: boolean;
   scopeStepUpResumable: boolean;
+  unobservedInterruptedAction?: boolean;
 }): TurnResult {
   if (!input.evidence) {
     return { state: "failed", dispatch: "unknown" };
@@ -213,7 +214,7 @@ export function classifyHarnessTurnResult(input: TurnLifecycle & {
     (toolCallId) =>
       !completedIds.has(toolCallId) && !notDispatchedIds.has(toolCallId),
   );
-  const unconfirmedAction = unresolvedAction || uncertainAction;
+  const unconfirmedAction = unresolvedAction || uncertainAction || input.unobservedInterruptedAction;
   const approvalBindings = evidence.pendingApprovalBindings.map(({ approvalId, toolCallId }) =>
     JSON.stringify([approvalId, toolCallId]),
   );
@@ -245,7 +246,7 @@ export function classifyHarnessTurnResult(input: TurnLifecycle & {
 
 export function classifyFinalizedHarnessTurn(
   evidence: HarnessFinalizationEvidence | undefined,
-  state: TurnLifecycle & { pausedForScopeStepUp: boolean },
+  state: TurnLifecycle & { pausedForScopeStepUp: boolean; unobservedInterruptedAction?: boolean },
 ): TurnResult {
   return classifyHarnessTurnResult({
     evidence,
@@ -264,9 +265,10 @@ export function classifyStreamTurnResult(input: {
   scopeStepUpDispatch: TurnDispatchState;
   unresolvedToolCalls: boolean;
   hasToolResult: boolean;
+  hasUncertainToolResult?: boolean;
 }): TurnResult {
   const unresolvedAction = input.unresolvedToolCalls;
-  const dispatch: TurnDispatchState = unresolvedAction ? "unknown" : input.hasToolResult ? "confirmed" : "not-started";
+  const dispatch: TurnDispatchState = unresolvedAction || input.hasUncertainToolResult ? "unknown" : input.hasToolResult ? "confirmed" : "not-started";
   const awaiting = input.awaitingApproval
     ? {
         reason: "approval" as const,
@@ -277,7 +279,7 @@ export function classifyStreamTurnResult(input: {
         ? {
             reason: "scope-step-up" as const,
             resumable: input.scopeStepUpResumable && !unresolvedAction,
-            dispatch: unresolvedAction
+            dispatch: unresolvedAction || input.hasUncertainToolResult
               ? ("unknown" as const)
               : input.scopeStepUpDispatch,
         }

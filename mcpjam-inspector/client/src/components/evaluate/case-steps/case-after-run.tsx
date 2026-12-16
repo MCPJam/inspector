@@ -57,6 +57,7 @@ export function CaseAfterRun({
   onOpen,
   onEdit,
   onOpenSuiteSettings,
+  suiteSettingsDisabled,
 }: {
   ordinal: number;
   section: AfterRunSection;
@@ -74,6 +75,7 @@ export function CaseAfterRun({
   onOpen: (key: string | null) => void;
   onEdit: (edit: DraftEdit) => void;
   onOpenSuiteSettings: () => void;
+  suiteSettingsDisabled?: boolean;
 }) {
   const toolNames = [...new Set(availableTools.map((tool) => tool.name))];
   const route = section.route;
@@ -187,6 +189,7 @@ export function CaseAfterRun({
                 menu={menu(s.label, [
                   {
                     label: "Edit in suite settings",
+                    disabled: suiteSettingsDisabled,
                     onSelect: onOpenSuiteSettings,
                   },
                   {
@@ -200,8 +203,9 @@ export function CaseAfterRun({
                   {`Set in suite settings and applied to every case in ${suiteName}. `}
                   <button
                     type="button"
+                    disabled={suiteSettingsDisabled}
                     onClick={onOpenSuiteSettings}
-                    className="text-primary underline-offset-4 hover:underline"
+                    className="text-primary underline-offset-4 enabled:hover:underline disabled:opacity-50"
                   >
                     Open suite settings
                   </button>

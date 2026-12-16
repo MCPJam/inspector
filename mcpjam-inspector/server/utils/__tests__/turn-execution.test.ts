@@ -364,6 +364,15 @@ describe("runUnifiedAssistantTurn", () => {
       expect(order).toEqual(["traceContext", "consume"]);
     });
 
+    it.each([false, true])("reports a stored direct stream error as failed (onStreamPart=%s)", async (full) => {
+      runDirectChatTurnMock.mockReturnValue({ handle: true });
+      const result = { ...headlessResult([asstMsg]), streamError: new Error("Provider failed") };
+      consumeDirectChatTurnHeadlessMock.mockResolvedValue(result);
+      consumeDirectChatTurnFullStreamMock.mockResolvedValue(result);
+      const run = await runDirect(full ? { onStreamPart: vi.fn() } : {});
+      expect(run.turnResult).toEqual({ state: "failed", dispatch: "not-started" });
+    });
+
     it("consumes part by part under onStreamPart and returns the raw step data", async () => {
       const handle = { handle: true };
       runDirectChatTurnMock.mockReturnValue(handle);

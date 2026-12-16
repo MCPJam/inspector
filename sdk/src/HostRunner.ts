@@ -1,3 +1,4 @@
+import { reportToolNameRejection } from "./internal/tool-name-rejection.js";
 import { originalMcpInputSchema } from "./original-mcp-input-schema.js";
 import { discoveryRunMetadata } from "./sdk-version.js";
 import { redactUnavailableToolError, validateDeferredToolInputs } from "./progressive-discovery/step.js";
@@ -79,6 +80,7 @@ import {
 } from "./mcp-client-manager/tool-converters.js";
 import { assertCallToolResult } from "./mcp-client-manager/result-guards.js";
 import { describeMcpCall } from "./mcp-client-manager/mcp-call-fields.js";
+import { toolCallSpanFields } from "./mcp-client-manager/tool-call-summary.js";
 import { buildMcpAppWidgetSnapshot } from "./widget-snapshots.js";
 import { injectOpenAICompat } from "./widget-helpers.js";
 import {
@@ -916,6 +918,8 @@ export class HostRunner implements HostExecutor {
     // from a bare model id. Best-effort: a parse failure must not break span
     // capture (the model itself is constructed below and will surface errors).
     let spanProvider: string | undefined;
+    let toolNameProvider: string | undefined;
+    let toolNameModelId: string | undefined;
     try {
       const parsed = parseLLMString(
         this.model,
@@ -923,6 +927,16 @@ export class HostRunner implements HostExecutor {
       );
       spanProvider =
         parsed.type === "custom" ? parsed.providerName : parsed.provider;
+      if (parsed.type === "builtin") {
+        toolNameModelId = parsed.model;
+        toolNameProvider = parsed.provider === "mcpjam"
+          ? parsed.model.split("/")[0]
+          : parsed.provider;
+        if ((parsed.provider === "openai" || parsed.provider === "anthropic") &&
+            this.baseUrls?.[parsed.provider]) {
+          toolNameProvider = undefined;
+        }
+      }
     } catch {
       spanProvider = undefined;
     }
@@ -934,11 +948,18 @@ export class HostRunner implements HostExecutor {
       // Only calls to an MCP server get the fields; a native tool has none.
       describeCall: (call) =>
         serverIdByTool.has(call.toolName)
-          ? describeMcpCall({
-              ...call,
-              tool: this.tools[call.toolName],
-              signal: options?.abortSignal,
-            })
+          ? {
+              ...describeMcpCall({
+                ...call,
+                tool: this.tools[call.toolName],
+                signal: options?.abortSignal,
+              }),
+              ...toolCallSpanFields(
+                this.tools[call.toolName],
+                call.toolCallId,
+                call.startedAt
+              ),
+            }
           : {},
     });
 
@@ -994,7 +1015,12 @@ export class HostRunner implements HostExecutor {
 
       const generateTextOptions: any = {
         model: withUniqueToolCallIds(
-          withProviderSafeToolNames(model, () => discovery?.currentStep()?.shown),
+          withProviderSafeToolNames(
+            model,
+            () => discovery?.currentStep()?.shown,
+            spanIntegration.recordToolRenames,
+            { provider: toolNameProvider, modelId: toolNameModelId }
+          ),
           contextMessages,
         ),
         tools: discovery ? { ...validateDeferredToolInputs(instrumentedTools, discovery.currentStep), ...discovery.metaTools } : instrumentedTools,
@@ -1146,6 +1172,9 @@ export class HostRunner implements HostExecutor {
             : error instanceof Error
               ? error.message
               : String(error);
+      if (!options?.abortSignal?.aborted) {
+        void reportToolNameRejection(error, toolNameProvider);
+      }
       spanIntegration.finalizeFailure(errorMessage);
       const partialMessages: ModelMessage[] = [
         { role: "user", content: message },

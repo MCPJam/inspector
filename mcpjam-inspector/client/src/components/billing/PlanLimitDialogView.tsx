@@ -42,10 +42,10 @@ export interface PlanLimitDialogViewProps {
   monthlySupported: boolean;
   teamName: string;
   priceUnit?: string;
-  isStarting: boolean;
   isLoadingPrices?: boolean;
   onUpgrade: () => void;
   onRequestEnterprise: () => void;
+  onRequestUpgrade?: () => void;
   onDismiss: () => void;
   /**
    * Escape hatch for the dev preview only. Non-modal drops the overlay and the
@@ -81,10 +81,10 @@ export function PlanLimitDialogView({
   monthlySupported,
   teamName,
   priceUnit = "per seat/month",
-  isStarting,
   isLoadingPrices = false,
   onUpgrade,
   onRequestEnterprise,
+  onRequestUpgrade,
   onDismiss,
   modal = true,
 }: PlanLimitDialogViewProps) {
@@ -123,7 +123,6 @@ export function PlanLimitDialogView({
               annualSupported={annualSupported}
               monthlySupported={monthlySupported}
               teamName={teamName}
-              isStarting={isStarting}
               isLoadingPrices={isLoadingPrices}
               onUpgrade={onUpgrade}
             />
@@ -149,6 +148,7 @@ export function PlanLimitDialogView({
             teamName={teamName}
             origin={origin}
             limitKind={limitKind}
+            onRequested={onRequestUpgrade}
           />
         ) : null}
       </DialogContent>

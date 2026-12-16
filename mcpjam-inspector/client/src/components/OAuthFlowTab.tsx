@@ -12,6 +12,7 @@ import { OAuthSequenceDiagram } from "@/components/oauth/OAuthSequenceDiagram";
 import { OAuthAuthorizationModal } from "@/components/oauth/OAuthAuthorizationModal";
 import type { OAuthCallbackMessage } from "@/lib/oauth/popup-handoff";
 import { providerErrorMessage } from "@/lib/oauth/provider-error-message";
+import { httpWarningsForFlow, showHttpWarnings } from "@/lib/oauth/http-url-toast";
 
 function issuerCheckInputs(state: OAuthFlowState) {
   return {
@@ -425,6 +426,15 @@ export const OAuthFlowTab = ({
         return;
       }
       updateOAuthFlowState(updates);
+      if (updates.currentStep && updates.currentStep !== "idle") {
+        showHttpWarnings(
+          httpWarningsForFlow({
+            serverUrl: updates.serverUrl,
+            resourceMetadataUrl: updates.resourceMetadataUrl,
+            authorizationServerUrl: updates.authorizationServerUrl,
+          }),
+        );
+      }
     },
     [updateOAuthFlowState],
   );
@@ -496,6 +506,11 @@ export const OAuthFlowTab = ({
       state: oauthFlowStateRef.current,
       getState: () => oauthFlowStateRef.current,
       updateState: machineUpdaterForGeneration(flowGeneration),
+      onHttpWarnings: (warnings) => {
+        if (flowGeneration === flowGenerationRef.current) {
+          showHttpWarnings(warnings);
+        }
+      },
       serverUrl: profile.serverUrl,
       serverName: serverIdentifier,
       customScopes: profile.scopes.trim() || undefined,
@@ -1156,6 +1171,7 @@ export const OAuthFlowTab = ({
           onOpenChange={setIsAuthModalOpen}
           reopenRequest={authPopupReopenRequest}
           authorizationUrl={oauthFlowState.authorizationUrl}
+          onInvalidUrl={(error) => updateOAuthFlowState({ error })}
           onCallback={handlePopupCallback}
         />
       )}

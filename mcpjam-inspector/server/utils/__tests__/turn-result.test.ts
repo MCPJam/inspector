@@ -130,6 +130,20 @@ describe("buildTurnResult", () => {
     ).toEqual({ state: "finished", dispatch: "not-started" });
   });
 
+  it("preserves unknown dispatch when a tool returned an execution error", () => {
+    expect(classifyStreamTurnResult({
+      completed: true,
+      cancelled: false,
+      awaitingApproval: false,
+      awaitingScopeStepUp: false,
+      scopeStepUpResumable: false,
+      scopeStepUpDispatch: "not-started",
+      unresolvedToolCalls: false,
+      hasToolResult: false,
+      hasUncertainToolResult: true,
+    })).toEqual({ state: "finished", dispatch: "unknown" });
+  });
+
   it("blocks the next prompt unless the previous turn finished", () => {
     expect(() =>
       assertTurnFinished(

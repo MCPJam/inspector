@@ -18,6 +18,7 @@ import {
   DECISION_SUMMARY_BADGE_LIMIT,
   DECISION_SUMMARY_DETAIL_LIMIT,
   decisionSummaryKey,
+  evalRunDecisionRevision,
   isTerminalEvalRunStatus,
 } from "../eval-decision-summary-store";
 import { EvalRunDecisionSummaryError } from "@/lib/apis/eval-run-decision-summary-api";
@@ -524,4 +525,19 @@ describe("EvalDecisionSummaryStore", () => {
     expect(one).toHaveBeenCalled();
     expect(two).not.toHaveBeenCalled();
   });
+});
+
+it.each([
+  "goalCompletionStageFanout",
+  "metadataAttributionStageFanout",
+] as const)("refreshes cached chains when %s finishes", (field) => {
+  const run = {
+    status: "completed",
+    goalCompletionStatus: "completed",
+    goalCompletionStageFanout: "completed",
+    metadataAttributionStageFanout: "completed",
+  };
+  expect(evalRunDecisionRevision({ ...run, [field]: "pending" })).not.toBe(
+    evalRunDecisionRevision(run),
+  );
 });

@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, renderHook, screen, fireEvent, waitFor } from "@testing-library/react";
 import { ConvexError } from "convex/values";
 import { SuiteRunReview } from "../suite-run-review";
+import { useSuiteRunModelDraft } from "../use-suite-run-model-draft";
 import {
   inEnvironmentBatches,
   plannedPreflight,
@@ -12,6 +13,9 @@ import {
   suiteRunClients,
 } from "../suite-run-matrix";
 import type { EvalSuite, EvalCase } from "../../evals/types";
+import { replaceRunModelSelection } from "../suite-run-inherited-model";
+import type { ModelSelection as SavedModelSelection } from "@mcpjam/sdk/browser";
+import type { ModelDefinition } from "@/shared/types";
 const {
   ensure,
   query,
@@ -21,6 +25,7 @@ const {
   groups,
   projectDefault,
   availableModels,
+  orgConfig,
   useQueries,
   projectServers,
   userReady,
@@ -42,7 +47,8 @@ const {
   projectEnvironments: { value: [] as unknown[] | undefined },
   groups: { value: [] as unknown[] },
   projectDefault: { value: null as { id?: string } | null | undefined },
-  availableModels: { value: [] as Array<{ id: string }> },
+  availableModels: { value: [] as ModelDefinition[], pending: false, strict: false },
+  orgConfig: { strict: false },
 }));
 // Where each harness client runs; each test sets Start's reason.
 const venueBlock = vi.hoisted(() => ({ reason: null as string | null }));
@@ -89,7 +95,18 @@ vi.mock("@/hooks/useClients", () => ({
   }),
 }));
 vi.mock("@/hooks/use-available-models", () => ({
-  useAvailableModels: () => ({ availableModels: availableModels.value }),
+  useAvailableModels: () => ({
+    availableModels: availableModels.value,
+    pending: availableModels.pending,
+    requireOrgKeys: availableModels.strict,
+    modelSelectionsSupported: availableModels.strict,
+  }),
+}));
+vi.mock("@/hooks/use-hosted-org-model-config", async (original) => ({
+  ...(await original<typeof import("@/hooks/use-hosted-org-model-config")>()),
+  useHostedOrgModelConfig: () => orgConfig.strict
+    ? { aiKeyPolicy: { requireOrgKeys: true }, providers: [] }
+    : undefined,
 }));
 vi.mock("@/hooks/useProjectEnvironments", () => ({
   useEnsureAdhocEnvironments: () => ensure,
@@ -123,15 +140,24 @@ vi.mock("@/components/hosts/server-picker", () => ({
     onChange,
     emptyTriggerLabel,
     disabled,
+    triggerId,
+    "aria-invalid": ariaInvalid,
+    "aria-describedby": ariaDescribedBy,
   }: {
     value: string | null;
     onChange: (id: string) => void;
     emptyTriggerLabel?: string;
     disabled?: boolean;
+    triggerId?: string;
+    "aria-invalid"?: boolean;
+    "aria-describedby"?: string;
   }) => (
     <button
       data-testid="server-picker"
+      id={triggerId}
       disabled={disabled}
+      aria-invalid={ariaInvalid}
+      aria-describedby={ariaDescribedBy}
       onClick={() => onChange("picked-group")}
     >
       {value ?? emptyTriggerLabel}
@@ -140,21 +166,29 @@ vi.mock("@/components/hosts/server-picker", () => ({
 }));
 vi.mock("../eval-target-matrix", () => ({
   EvalTargetMatrix: ({
+    onHostsChange,
     onModelSelectionChange,
     modelSelectionsByHost,
     disabled,
   }: {
+    onHostsChange: (ids: string[]) => void;
     onModelSelectionChange: (id: string, value: unknown) => void;
-    modelSelectionsByHost: unknown;
+    modelSelectionsByHost: Record<string, unknown>;
     disabled: boolean;
   }) => (
     <>
       <output data-testid="matrix">
         {JSON.stringify(modelSelectionsByHost)}
       </output>
+      <button
+        disabled={disabled}
+        onClick={() => onHostsChange([...Object.keys(modelSelectionsByHost), "mcpjam"])}
+      >
+        Add second client
+      </button>
       <button disabled={disabled} onClick={() => onModelSelectionChange("mcpjam", {
         includeClientDefaults: false, explicitTargets: [{ modelId: "sonnet" }],
-      })}>Add second client</button>
+      })}>Choose second client model</button>
       <button
         disabled={disabled}
         onClick={() =>
@@ -186,6 +220,20 @@ const environments = [
   },
 ];
 const cases = [{ _id: "case", runs: 1, models: [] }] as unknown as EvalCase[];
+const renderCases: EvalCase[] = [
+  {
+    ...cases[0],
+    steps: [
+      {
+        kind: "toolCall",
+        id: "call",
+        serverName: "Excalidraw",
+        toolName: "draw",
+        arguments: {},
+      },
+    ],
+  },
+];
 it("seeds model overrides and preserves existing environment ids", () => {
   const selection = seedRunMatrix(suite, environments);
   expect(selection).toEqual({
@@ -218,6 +266,49 @@ it("keeps inherited models and preserves server scope for a new model", () => {
 });
 
 describe("reasoning effort in the run matrix", () => {
+  it("derives each inherited environment independently and reuses an explicit target", () => {
+    const rows = [
+      { environmentId: "first", revision: 2, hostId: "claude", serverAttachmentId: "group-a" },
+      { environmentId: "second", revision: 7, hostId: "claude", serverAttachmentId: "group-b" },
+      { environmentId: "saved", revision: 1, hostId: "claude", modelId: "sonnet", serverAttachmentId: "group-c" },
+    ];
+    const configured = { ...suite, environmentIds: rows.map((row) => row.environmentId) };
+    const selections = seedRunMatrix(configured, rows);
+    const modelId = "openai/gpt-5";
+    const selection: SavedModelSelection = {
+      modelId,
+      source: "org",
+      connectionRef: { kind: "orgProvider", id: "test-connection" },
+      fallback: { provider: "none", model: "none" },
+    };
+    const plan = planRunMatrix(configured, rows, selections, {
+      lossless: true,
+      modelSelections: true,
+      inheritedOverrides: { claude: { modelId, selection } },
+    });
+    expect(plan.map((cell) => cell.derive ?? cell.environmentId)).toEqual([
+      { sourceEnvironmentId: "first", expectedRevision: 2, overrides: { hostId: "claude", modelId, modelSelection: selection } },
+      { sourceEnvironmentId: "second", expectedRevision: 7, overrides: { hostId: "claude", modelId, modelSelection: selection } },
+      "saved",
+    ]);
+    expect(planRunMatrix(configured, rows, selections).map((cell) => cell.environmentId))
+      .toEqual(["first", "second", "saved"]);
+    const sharedTargetRows = rows.map((row) =>
+      row.environmentId === "saved" ? { ...row, modelId, modelSelection: selection } : row,
+    );
+    const { claude } = seedRunMatrix(configured, sharedTargetRows);
+    const manual = replaceRunModelSelection(
+      claude,
+      { ...claude, includeClientDefaults: false },
+      { previousKey: null, target: { modelId, selection } },
+    );
+    expect(
+      planRunMatrix(configured, sharedTargetRows, { claude: manual }, {
+        lossless: true,
+        modelSelections: true,
+      }).map((cell) => cell.derive ?? cell.environmentId),
+    ).toEqual(["saved", plan[0].derive, plan[1].derive]);
+  });
   const selectionWith = (effort?: string) => ({
     modelId: "sonnet",
     source: "hosted" as const,
@@ -567,7 +658,7 @@ describe("with the backend's answer", () => {
       env: { servers: [{ serverId: "srv-plugin", name: "plugin-tools" }] },
     }));
     renderReview();
-    expect(screen.queryByText(/plugin-tools/)).toBeNull();
+    expect(screen.queryByText(/no longer in this project/)).toBeNull();
     expect(screen.getByRole("button", { name: "Start run" })).toHaveProperty(
       "disabled",
       false,
@@ -641,7 +732,68 @@ it("resolves changed combinations only at launch without modifying the suite", a
   expect(suite.environmentIds).toEqual(["env"]);
 });
 
+it("restores one-run overrides over current suite models and clears them on dismissal", () => {
+  const onEditSettings = vi.fn();
+  const review = (secondModel: string) => (
+    <SuiteRunReview
+      projectId="project"
+      suite={{ ...suite, environmentIds: ["env", "second-env"] }}
+      cases={cases}
+      environments={[
+        ...environments,
+        { ...environments[0], environmentId: "second-env", hostId: "mcpjam", modelId: secondModel },
+      ]}
+      hostNamesById={new Map()}
+      onStart={vi.fn()}
+      onClose={vi.fn()}
+      onEditSettings={onEditSettings}
+    />
+  );
+
+  const first = render(review("second-old"));
+  fireEvent.click(screen.getByRole("button", { name: "Change model" }));
+  expect(screen.getByTestId("matrix")).toHaveTextContent('"modelId":"opus"');
+  fireEvent.click(screen.getByRole("button", { name: "Suite settings" }));
+  expect(onEditSettings).toHaveBeenCalledOnce();
+  first.unmount();
+
+  const reopened = render(review("second-new"));
+  expect(screen.getByTestId("matrix")).toHaveTextContent('"modelId":"opus"');
+  expect(screen.getByTestId("matrix")).toHaveTextContent('"modelId":"second-new"');
+  expect(screen.getByTestId("matrix")).not.toHaveTextContent('"modelId":"second-old"');
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  reopened.unmount();
+
+  render(review("second-new"));
+  expect(screen.getByTestId("matrix")).toHaveTextContent('"modelId":"sonnet"');
+});
+
+it("restores explicit run picks over suite client additions and removals", () => {
+  const model = (modelId: string) => ({
+    includeClientDefaults: false,
+    explicitTargets: [{ modelId }],
+  });
+  const defaults = { edited: model("one"), untouched: model("two"), removed: model("three") };
+  const first = renderHook(() => useSuiteRunModelDraft("matrix", defaults));
+  act(() => first.result.current[1]({
+    edited: model("run-edit"),
+    untouched: defaults.untouched,
+    added: model("run-add"),
+  }));
+  first.unmount();
+
+  const current = { replacement: model("new-suite"), removed: model("three") };
+  const reopened = renderHook(() => useSuiteRunModelDraft(
+    "matrix", current, new Set(["replacement", "removed", "edited"]),
+  ));
+  expect(reopened.result.current[0]).toEqual({
+    replacement: current.replacement,
+    edited: model("run-edit"),
+  });
+});
+
 beforeEach(() => {
+  sessionStorage.clear();
   useQueries.mockImplementation(() => ({}));
   useQueries.mockClear();
   projectServers.value = undefined;
@@ -656,6 +808,98 @@ beforeEach(() => {
   groups.value = [];
   projectDefault.value = null;
   availableModels.value = [];
+  availableModels.pending = false;
+  availableModels.strict = false;
+  orgConfig.strict = false;
+});
+
+it("waits for organization models before showing provider recovery for a tools-locked catalog", () => {
+  orgConfig.strict = true;
+  availableModels.pending = true;
+  availableModels.value = [{
+    id: "openai/gpt-5",
+    name: "GPT-5",
+    provider: "openai",
+    orgProvider: { id: "connection", providerKey: "openai" },
+    hosted: false,
+    catalogObservedAt: 1,
+  }];
+  const review = () => (
+    <SuiteRunReview
+      projectId="project"
+      suite={suite}
+      cases={cases}
+      environments={[{ ...environments[0], modelId: "openai/gpt-5-mini" }]}
+      hostNamesById={new Map()}
+      onStart={vi.fn()}
+      onClose={vi.fn()}
+    />
+  );
+  const { rerender } = render(review());
+  expect(screen.getByText("Checking organization models…")).toBeVisible();
+  expect(screen.queryByTestId("preflight-notice")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+
+  availableModels.pending = false;
+  rerender(review());
+  expect(screen.queryByText("Checking organization models…")).not.toBeInTheDocument();
+  expect(screen.getByTestId("preflight-notice")).toHaveTextContent(
+    "This suite needs an organization AI provider",
+  );
+  expect(screen.getByText(/Ask an organization admin to add one\./)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+});
+
+it("shows model-choice guidance only after reading the client successfully", () => {
+  availableModels.strict = true;
+  orgConfig.strict = true;
+  capabilities.value = { ephemeralEnvironmentLaunch: true, environmentDerivation: true };
+  const model: ModelDefinition = {
+    id: "gpt-5",
+    name: "GPT-5",
+    provider: "openai",
+    orgProvider: { id: "connection", providerKey: "openai" },
+  };
+  availableModels.value = [model];
+  let host: object | null | undefined;
+  useQueries.mockImplementation((queries: Record<string, unknown>) =>
+    "claude" in queries ? { claude: host } : {},
+  );
+  const review = () => (
+    <SuiteRunReview
+      projectId="project"
+      suite={suite}
+      cases={cases}
+      environments={[{ ...environments[0], modelId: undefined, revision: 1 }]}
+      hostNamesById={new Map()}
+      onStart={vi.fn()}
+      onClose={vi.fn()}
+    />
+  );
+  const { rerender } = render(review());
+  expect(screen.getByText("Loading clients and models…")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+
+  host = new Error("Host read failed");
+  rerender(review());
+  expect(screen.getByText(/Couldn't load client settings for Claude/)).toBeVisible();
+  expect(screen.queryByText(/Choose an organization model for/)).not.toBeInTheDocument();
+
+  host = null;
+  rerender(review());
+  expect(screen.getByText("A selected client is no longer available. Choose another client.")).toBeVisible();
+  expect(screen.queryByText(/Choose an organization model for/)).not.toBeInTheDocument();
+
+  host = { config: { modelId: "anthropic/claude-haiku-5.5" } };
+  rerender(review());
+  expect(screen.queryByText(/Choose an organization model for/)).not.toBeInTheDocument();
+  expect(sessionStorage.length).toBe(0);
+
+  availableModels.value = [model, { ...model, id: "gpt-5-mini", name: "GPT-5 mini" }];
+  rerender(review());
+  expect(screen.getByText("Choose an organization model for the flagged clients.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+  expect(sessionStorage.length).toBe(0);
 });
 
 it("launches saved pairings without a temporary-environment flag or capability probe", async () => {
@@ -705,13 +949,16 @@ it("keeps unsupported temporary pairings out of launch requests", async () => {
   expect(onStart).not.toHaveBeenCalled();
 });
 
-it("blocks a client default when the client has no model", () => {
+it.each([
+  ["prompt-only", cases],
+  ["mixed", [...renderCases, ...cases]],
+] as const)("requires a model for a %s suite", (_label, suiteCases) => {
   const onStart = vi.fn();
   render(
     <SuiteRunReview
       projectId="project"
       suite={{ ...suite, environmentIds: ["env-blank"] }}
-      cases={cases}
+      cases={suiteCases}
       environments={[
         {
           ...environments[0],
@@ -728,6 +975,69 @@ it("blocks a client default when the client has no model", () => {
   expect(
     screen.getByText("Choose at least one client and model."),
   ).toBeVisible();
+  expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+});
+
+it("runs render checks on their configured environments without a model picker", async () => {
+  const onStart = vi.fn();
+  useQueries.mockImplementation((queries) =>
+    Object.hasOwn(queries, "env-2")
+      ? {
+          "env-2": new ConvexError({
+            code: "ENV_NO_SERVERS",
+            message: "This setup has no servers.",
+          }),
+        }
+      : {},
+  );
+  const alternate = {
+    ...environments[0],
+    environmentId: "env-2",
+    modelId: "opus",
+    name: "Secondary",
+    serverAttachmentId: undefined,
+  };
+  render(
+    <SuiteRunReview
+      projectId="project"
+      suite={{ ...suite, environmentIds: ["env", "env-2"] }}
+      cases={renderCases}
+      environments={[{ ...environments[0], modelId: undefined }, alternate]}
+      hostNamesById={new Map([["claude", "Claude"]])}
+      onStart={onStart}
+      onClose={vi.fn()}
+    />,
+  );
+  expect(screen.queryByTestId("matrix")).not.toBeInTheDocument();
+  expect(screen.queryByText("sonnet")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+  expect(screen.getByText("This setup has no servers.")).toBeVisible();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Claude · Secondary" }));
+  fireEvent.click(screen.getByRole("button", { name: "Start run" }));
+  await waitFor(() =>
+    expect(onStart).toHaveBeenCalledWith(
+      expect.objectContaining({ environmentIds: ["env"] }),
+      { iterationOverride: expect.any(Number), throwOnFailure: true },
+    ),
+  );
+  expect(ensure).not.toHaveBeenCalled();
+});
+
+it("keeps the one-run override for a render setup with no launchable model", () => {
+  render(
+    <SuiteRunReview
+      projectId="project"
+      suite={suite}
+      cases={renderCases}
+      environments={[
+        { ...environments[0], hostId: "mcpjam", modelId: undefined },
+      ]}
+      hostNamesById={new Map()}
+      onStart={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+  expect(screen.getByTestId("matrix")).toBeVisible();
   expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
 });
 
@@ -914,7 +1224,7 @@ describe("a suite without environments", () => {
       },
     ];
     projectDefault.value = { id: "cfg-mcpjam" };
-    availableModels.value = [{ id: "haiku" }];
+    availableModels.value = [{ id: "haiku", name: "Haiku", provider: "anthropic", hosted: false }];
   });
 
   // Its cells run on the server group picked here, not on the servers the
@@ -922,7 +1232,10 @@ describe("a suite without environments", () => {
   it("preflights the picked group's servers, not the suite's own", () => {
     projectServers.value = [{ _id: "server-1", name: "Excalidraw (App)" }];
     renderLegacy({ environment: { servers: ["gone-from-project"] } } as never);
-    expect(screen.getByText(/Excalidraw \(App\) isn't connected/)).toBeTruthy();
+    expect(screen.getByTestId("run-review-servers")).toHaveTextContent(
+      "Excalidraw (App)",
+    );
+    expect(screen.queryByTestId("preflight-notice")).not.toBeInTheDocument();
     expect(screen.queryByText(/gone-from-project/)).toBeNull();
     expect(screen.getByRole("button", { name: "Start run" })).toHaveProperty(
       "disabled",
@@ -930,6 +1243,54 @@ describe("a suite without environments", () => {
     );
   });
 
+  it("launches a configured render-only suite without composing a model cell", async () => {
+    const onStart = vi.fn();
+    render(
+      <SuiteRunReview
+        projectId="project"
+        suite={legacy}
+        cases={renderCases}
+        hostNamesById={new Map()}
+        onStart={onStart}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.queryByTestId("matrix")).not.toBeInTheDocument();
+    const setup = screen.getByRole("checkbox", { name: "Suite configuration" });
+    const start = screen.getByRole("button", { name: "Start run" });
+    fireEvent.click(setup);
+    expect(screen.getByText("Select at least one run setup.")).toBeVisible();
+    expect(start).toBeDisabled();
+    fireEvent.click(setup);
+    expect(start).toBeEnabled();
+    fireEvent.click(start);
+    await waitFor(() =>
+      expect(onStart).toHaveBeenCalledWith(legacy, {
+        iterationOverride: expect.any(Number),
+        throwOnFailure: true,
+      }),
+    );
+    expect(ensure).not.toHaveBeenCalled();
+  });
+
+  it("keeps the replacement server group picker when a legacy render server is gone", () => {
+    projectServers.value = [{ _id: "replacement", name: "Replacement" }];
+    render(
+      <SuiteRunReview
+        projectId="project"
+        suite={{
+          ...legacy,
+          serverAttachmentId: undefined,
+          environment: { ...legacy.environment, servers: ["removed"] },
+        }}
+        cases={renderCases}
+        hostNamesById={new Map()}
+        onStart={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("server-picker")).toBeEnabled();
+  });
   it("pre-fills its servers, the project's default client and the cases' models, then runs one-run cells", async () => {
     ensure.mockResolvedValue([{ environment: { environmentId: "one-run" } }]);
     const onStart = vi.fn();
@@ -993,14 +1354,18 @@ describe("a suite without environments", () => {
     groups.value = [];
     renderLegacy();
     const start = screen.getByRole("button", { name: "Start run" });
-    expect(screen.getByTestId("server-picker")).toHaveTextContent(
-      "Pick a server group",
-    );
-    expect(
-      screen.getByText("Pick a server group to run this suite."),
-    ).toBeVisible();
+    const picker = screen.getByRole("button", { name: "Servers" });
+    const message = "Pick a server group to run this suite.";
+    expect(picker).toHaveTextContent("Pick a server group");
+    expect(picker).toHaveAttribute("aria-invalid", "true");
+    expect(picker).toHaveAccessibleDescription(message);
+    const error = screen.getByText(message);
+    expect(error).toBeVisible();
+    expect(error.parentElement).toContainElement(picker);
     expect(start).toBeDisabled();
-    fireEvent.click(screen.getByTestId("server-picker"));
+    fireEvent.click(picker);
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
+    expect(picker).not.toHaveAttribute("aria-invalid");
     expect(start).toBeEnabled();
   });
 
@@ -1292,6 +1657,7 @@ it("uses the same ephemeral matrix for a single case across clients", async () =
     caseTitle="Find my account" initialIterations={3} environments={environments}
     hostNamesById={new Map()} onStart={onStart} onClose={vi.fn()} />);
   fireEvent.click(screen.getByRole("button", { name: "Add second client" }));
+  fireEvent.click(screen.getByRole("button", { name: "Choose second client model" }));
   fireEvent.click(screen.getByRole("button", { name: "Run test case" }));
   await waitFor(() => expect(onStart).toHaveBeenCalledWith(
     expect.objectContaining({ environmentIds: ["env", "second-client-env"] }),
@@ -1326,6 +1692,7 @@ it("saves the case before deriving the environments it runs in", async () => {
     />,
   );
   fireEvent.click(screen.getByRole("button", { name: "Add second client" }));
+  fireEvent.click(screen.getByRole("button", { name: "Choose second client model" }));
   fireEvent.click(screen.getByRole("button", { name: "Run test case" }));
   await waitFor(() => expect(onStart).toHaveBeenCalledOnce());
   expect(saveBeforeRun).toHaveBeenCalledOnce();
