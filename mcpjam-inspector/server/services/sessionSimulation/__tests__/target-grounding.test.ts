@@ -267,4 +267,47 @@ describe("target preparation", () => {
     releaseFirst();
     await first;
   });
+
+  it("serializes setups that share only a plugin server under a rate limit", async () => {
+    let active = 0;
+    let peak = 0;
+    let releaseFirst!: () => void;
+    mocks.setup
+      .mockImplementationOnce(
+        () =>
+          new Promise<SetupRecord>((resolve) => {
+            active++;
+            peak = Math.max(peak, active);
+            releaseFirst = () => {
+              active--;
+              resolve(empty);
+            };
+          }),
+      )
+      .mockImplementationOnce(async () => {
+        active++;
+        peak = Math.max(peak, active);
+        active--;
+        return empty;
+      });
+    const sharedPlugin = {
+      ...args(),
+      target: {
+        hostId: "h",
+        targetId: "env-plugin",
+        serverIds: [],
+        pluginServerIds: ["plugin-srv-1"],
+      },
+      swarmMcpTraffic: { swarmRunId: "sr-plugin-slot", requestsPerMinute: 10 },
+    } as unknown as Parameters<typeof prepareTargetGrounding>[0];
+
+    const p1 = prepareTargetGrounding(sharedPlugin);
+    const p2 = prepareTargetGrounding(sharedPlugin);
+    await Promise.resolve();
+    expect(mocks.setup).toHaveBeenCalledTimes(1);
+    releaseFirst();
+    await Promise.all([p1, p2]);
+    expect(peak).toBe(1);
+    expect(mocks.setup).toHaveBeenCalledTimes(2);
+  });
 });

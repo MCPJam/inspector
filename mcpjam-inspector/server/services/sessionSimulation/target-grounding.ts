@@ -67,7 +67,10 @@ export async function prepareTargetGrounding(args: {
     const setupArgs = { ...args, authHeader: `Bearer ${args.bearer}` };
     const slotArgs = {
       swarmRunId: args.swarmMcpTraffic?.swarmRunId,
-      serverIds: args.target.serverIds ?? [],
+      serverIds: [
+        ...(args.target.serverIds ?? []),
+        ...(args.target.pluginServerIds ?? []),
+      ],
       requestsPerMinute: args.swarmMcpTraffic?.requestsPerMinute,
       signal: args.signal,
     };
@@ -86,6 +89,10 @@ export async function prepareTargetGrounding(args: {
       platformFailure = error.platformFailure;
       cause = error.cause;
       fromTargetServer = error.fromTargetServer;
+      // A refused server sign-in is not retried: a second setup turn signs in
+      // again, and an authorization server that refused (or throttled) the
+      // first request refuses the second the same way. A sign-in that may
+      // clear on the next try (a timeout, say) keeps its retry.
       if (
         !args.signal.aborted &&
         !error.platformFailure &&
