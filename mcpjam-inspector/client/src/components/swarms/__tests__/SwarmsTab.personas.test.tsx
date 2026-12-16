@@ -1,6 +1,7 @@
 /**
  * Personas configuration, roster navigation and conversation review.
  */
+import { ConvexError } from "convex/values";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ProjectLinkTarget } from "@/components/sharing/project-link-share";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -129,6 +130,7 @@ vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
+import { toast } from "@/lib/toast";
 import { SwarmsTab } from "../SwarmsTab";
 import { openPersonasTab } from "./swarms-tab-test-helpers";
 
@@ -459,5 +461,68 @@ describe("SwarmsTab — persona create/edit", () => {
     await user.click(edit());
     await user.keyboard("{Escape}");
     expect(edit()).toHaveFocus();
+  });
+
+  it("formats create-persona errors for ConvexError and plain server errors", async () => {
+    personaRows.current = [];
+    const user = userEvent.setup();
+    renderPersonasTab();
+
+    createPersonaMutation.mockRejectedValueOnce(
+      new ConvexError("This project has reached its persona limit"),
+    );
+    await user.click(await screen.findByRole("button", { name: "New persona" }));
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        "This project has reached its persona limit",
+      );
+    });
+
+    vi.mocked(toast.error).mockClear();
+    createPersonaMutation.mockRejectedValueOnce(
+      new Error(
+        "[CONVEX M(personas:createPersona)] [Request ID: da0bbc6cf9261481] Server Error\n  Called by client",
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "New persona" }));
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledTimes(1);
+    });
+    const message = String(vi.mocked(toast.error).mock.calls[0]?.[0] ?? "");
+    expect(message).not.toContain("[CONVEX");
+    expect(message).not.toContain("Called by client");
+    expect(message).not.toMatch(/\b[45]\d{2}\b/);
+  });
+
+  it("formats avatar-update errors for ConvexError and plain server errors", async () => {
+    const user = userEvent.setup();
+    renderPersonasTab();
+
+    await user.click(await screen.findByRole("button", { name: "Edit persona look" }));
+
+    updatePersonaMutation.mockRejectedValueOnce(
+      new ConvexError("You don't have permission to edit this persona."),
+    );
+    await user.click(screen.getByRole("button", { name: "Next form" }));
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        "You don't have permission to edit this persona.",
+      );
+    });
+
+    vi.mocked(toast.error).mockClear();
+    updatePersonaMutation.mockRejectedValueOnce(
+      new Error(
+        "[CONVEX M(personas:updatePersona)] [Request ID: da0bbc6cf9261481] Server Error\n  Called by client",
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "Next form" }));
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledTimes(1);
+    });
+    const message = String(vi.mocked(toast.error).mock.calls[0]?.[0] ?? "");
+    expect(message).not.toContain("[CONVEX");
+    expect(message).not.toContain("Called by client");
+    expect(message).not.toMatch(/\b[45]\d{2}\b/);
   });
 });

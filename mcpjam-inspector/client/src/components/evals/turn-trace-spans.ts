@@ -156,6 +156,10 @@ export async function hydrateTurnTraceSpans(
 export const SPAN_LOAD_FAILURE =
   "Could not load the recorded trace for this session";
 
+/** Shared user-facing copy when a saved conversation transcript cannot be fetched. */
+export const SAVED_CONVERSATION_LOAD_ERROR =
+  "Couldn't load this saved conversation. Reload the page to try again.";
+
 /** Follows {@link SPAN_LOAD_FAILURE} next to the timeline it qualifies. */
 export const SPAN_LOAD_FAILURE_CONSEQUENCE =
   "the timeline below is empty for that reason, not because none was recorded";

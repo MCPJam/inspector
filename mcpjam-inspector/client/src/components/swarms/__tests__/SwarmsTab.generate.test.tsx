@@ -3,6 +3,7 @@
  * ordinary mutations, partial-journey-failure copy, and inline quota (429)
  * rendering.
  */
+import { ConvexError } from "convex/values";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -479,6 +480,43 @@ describe("SwarmsTab — generate persona", () => {
     );
     expect(screen.queryByRole("alert")).toBeNull();
     expect(createPersonaMutation).not.toHaveBeenCalled();
+  });
+
+  it("shows readable inline copy for ConvexError and plain server errors after generating", async () => {
+    generatePersonaMock.mockResolvedValue({
+      persona: { name: "Generated", role: "Analyst" },
+      journeys: [{ goal: "Check invoices" }],
+    });
+    createPersonaMutation.mockRejectedValueOnce(
+      new ConvexError("This project has reached its persona limit"),
+    );
+
+    await openGeneratePersona();
+    fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
+
+    const convexAlert = await screen.findByRole("alert");
+    expect(convexAlert).toHaveTextContent(
+      "This project has reached its persona limit",
+    );
+    expect(convexAlert.textContent).not.toContain("[CONVEX");
+    expect(convexAlert.textContent).not.toContain("Called by client");
+
+    createPersonaMutation.mockRejectedValueOnce(
+      new Error(
+        "[CONVEX M(personas:createPersona)] [Request ID: da0bbc6cf9261481] Server Error\n  Called by client",
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).not.toHaveTextContent(
+        "This project has reached its persona limit",
+      );
+    });
+    const serverAlert = screen.getByRole("alert");
+    expect(serverAlert.textContent).not.toContain("[CONVEX");
+    expect(serverAlert.textContent).not.toContain("Called by client");
+    expect(serverAlert.textContent).not.toMatch(/\b[45]\d{2}\b/);
   });
 });
 

@@ -41,6 +41,7 @@ import {
 } from "@/lib/swarm-api";
 import { track } from "@/lib/analytics";
 import { toast } from "@/lib/toast";
+import { convexErrMessage } from "@/lib/convex-error";
 
 const DEFAULT_JOURNEY_COUNT = 3;
 
@@ -268,7 +269,12 @@ export function GenerateSwarmDialog({
         if (created === 0 && result.journeys.length > 0) {
           setErrorMessage(
             `Created the persona, but no goals could be saved. ${
-              firstError?.message ?? "The goal writes were rejected."
+              firstError
+                ? convexErrMessage(
+                    firstError,
+                    "Couldn't save the generated goals.",
+                  )
+                : "Couldn't save the generated goals."
             } Close this dialog and use Generate goals on the new persona to retry.`,
           );
           return;
@@ -338,9 +344,14 @@ export function GenerateSwarmDialog({
       // 429 (quota/wallet) and other 4xx carry backend copy worth showing
       // inline rather than as a transient toast.
       setErrorMessage(
-        error instanceof SwarmGenerateError || error instanceof Error
+        error instanceof SwarmGenerateError
           ? error.message
-          : "Generation failed",
+          : convexErrMessage(
+              error,
+              mode === "persona"
+                ? "Couldn't generate a persona. Try again."
+                : "Couldn't generate goals. Try again.",
+            ),
       );
     } finally {
       generateInFlightRef.current = false;

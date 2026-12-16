@@ -44,6 +44,7 @@ import { Sheet, SheetContent, SheetTitle } from "@mcpjam/design-system/sheet";
 import { Label } from "@mcpjam/design-system/label";
 import { Textarea } from "@mcpjam/design-system/textarea";
 import { toast } from "@/lib/toast";
+import { convexErrMessage } from "@/lib/convex-error";
 import { isNamedEnvironment } from "@/lib/environment-label";
 import { cn } from "@/lib/utils";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
@@ -369,7 +370,7 @@ export function SwarmsTab({
         await updatePersona({ personaRefId, ...patch } as any);
       } catch (error) {
         toast.error(
-          error instanceof Error ? error.message : "Failed to update persona",
+          convexErrMessage(error, "Couldn't update this persona. Try again."),
         );
         throw error;
       }
@@ -435,7 +436,7 @@ export function SwarmsTab({
       setSelectedPersonaId(row._id);
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Failed to create persona",
+        convexErrMessage(error, "Couldn't create a persona. Try again."),
       );
     } finally {
       setCreatingPersona(false);

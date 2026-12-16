@@ -47,6 +47,7 @@ import { hasReplayArtifacts } from "@/components/evals/browser-step-replay";
 import {
   expectedTurnTraceSpanCount,
   hydrateTurnTraceSpans,
+  SAVED_CONVERSATION_LOAD_ERROR,
   SPAN_LOAD_FAILURE,
   SPAN_LOAD_FAILURE_CONSEQUENCE,
   turnTraceWallClockRange,
@@ -434,9 +435,7 @@ export function ShareUsageThreadDetail({
         if (!isActive) return;
         if (err instanceof DOMException && err.name === "AbortError") return;
         console.error("Failed to load thread messages:", err);
-        setError(
-          err instanceof Error ? err.message : "Failed to load messages",
-        );
+        setError(SAVED_CONVERSATION_LOAD_ERROR);
       } finally {
         if (isActive) {
           setIsLoadingMessages(false);
