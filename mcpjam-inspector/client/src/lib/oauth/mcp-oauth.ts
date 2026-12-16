@@ -1,6 +1,10 @@
 import { recordDesktopActivity } from "@/lib/desktop-diagnostics";
+import { requireWebAuthorizationUrl } from "./authorization-url";
 import { persistRequestedScopes } from "./requested-scopes";
-import { captureHostedOAuthConnection } from "@/lib/apis/web/oauth-connections";
+import {
+  captureHostedOAuthConnection,
+  notifyOAuthConnectionsChanged,
+} from "@/lib/apis/web/oauth-connections";
 /**
  * Production OAuth implementation using the SDK state-machine runner with trace support.
  */
@@ -41,6 +45,13 @@ import type {
 import type { HttpServerConfig } from "@mcpjam/sdk/browser";
 import { generateRandomString } from "./pkce";
 import { buildOAuthFlowSummary, rememberOAuthFlowSummary } from "./flow-summary";
+import {
+  httpWarningsForFlow,
+  httpWarningsForResponse,
+  showHttpWarnings,
+  type HttpWarning,
+  type OAuthResponseObserver,
+} from "./http-url-toast";
 import {
   hasIssuerKeyedVersionMarker,
   isIssuerKeyedStore,
@@ -211,6 +222,8 @@ interface OAuthRoutingConfig {
 
 interface StoredOAuthFlowSession {
   version: 1;
+  /** Keep only warning categories across navigation, never redirect URLs. */
+  httpWarnings?: HttpWarning[];
   /** Set for a saved-secret flow: who redeems its code (never the secret). */
   tokenExchange?: TokenExchangePlan;
   protocolVersion: OAuthProtocolVersion;
@@ -374,6 +387,17 @@ function serializeOAuthRequestBody(
   }
 
   return JSON.stringify(body);
+}
+
+function showHttpWarningsForSession(
+  serverUrl: string,
+  session?: StoredOAuthFlowSession
+) {
+  showHttpWarnings(
+    Array.isArray(session?.httpWarnings)
+      ? session.httpWarnings
+      : httpWarningsForFlow({ ...session?.state, serverUrl })
+  );
 }
 
 function saveOAuthFlowSession(
@@ -736,7 +760,11 @@ function assertFinalResponseUrlAllowed(
   }
 }
 
-function createOAuthRequestExecutor(fetchFn: typeof fetch, serverUrl?: string) {
+function createOAuthRequestExecutor(
+  fetchFn: typeof fetch,
+  serverUrl?: string,
+  onResponse?: OAuthResponseObserver
+) {
   return async (request: HttpHistoryEntry["request"]) => {
     let response:
       | {
@@ -773,6 +801,7 @@ function createOAuthRequestExecutor(fetchFn: typeof fetch, serverUrl?: string) {
         body: await parseOAuthResponseBody(directResponse),
         ok: directResponse.ok,
       };
+      onResponse?.(request.url, finalUrl, response.status, response.body);
     } catch (error) {
       if (!shouldRetryMcpRequestViaProxy(request, serverUrl)) {
         throw error;
@@ -2304,8 +2333,9 @@ export class MCPOAuthProvider implements OAuthClientProvider {
   }
 
   async redirectToAuthorization(authorizationUrl: URL) {
-    recordDesktopActivity({ kind: "oauth_authorize", phase: "start" });
     const authorizationUrlString = authorizationUrl.toString();
+    requireWebAuthorizationUrl(authorizationUrlString);
+    recordDesktopActivity({ kind: "oauth_authorize", phase: "start" });
     captureServerDetailModalOAuthResume(this.serverName);
     // Store server name for callback recovery
     localStorage.setItem(OAUTH_PENDING_STORAGE_KEY, this.serverName);
@@ -2789,10 +2819,36 @@ export async function initiateOAuth(
     }
     const protocolVersion = authorizationPlan.protocolVersion;
     const registrationStrategy = authorizationPlan.registrationStrategy;
+    // A full-page redirect would hide a toast. Collect discoveries until
+    // the callback returns, or show them here if the flow stays on this page.
+    const observed = new Set<HttpWarning>();
     const requestExecutor = createOAuthRequestExecutor(
       fetchFn,
-      options.serverUrl
+      options.serverUrl,
+      (url, finalUrl, status, body) => {
+        const warnings = httpWarningsForResponse(
+          getState().currentStep,
+          url,
+          finalUrl,
+          status,
+          body
+        );
+        for (const warning of warnings) observed.add(warning);
+      }
     );
+    const collectWarnings = (flow: OAuthFlowState) => {
+      const fallback = flow.infoLogs?.some(
+        (log) => log.id === "fallback-endpoints"
+      );
+      const warnings = httpWarningsForFlow({
+        ...flow,
+        serverUrl: options.serverUrl,
+        authorizationServerMetadata: fallback
+          ? undefined
+          : flow.authorizationServerMetadata,
+      });
+      return [...new Set([...warnings, ...observed])];
+    };
 
     // Store server URL for callback recovery
     localStorage.setItem(
@@ -2898,6 +2954,7 @@ export async function initiateOAuth(
       },
       onAuthorizationRequest: async ({ authorizationUrl }) => {
         assertCurrent();
+        requireWebAuthorizationUrl(authorizationUrl);
         const electronAuthorization =
           buildElectronMcpAuthorizationRequest(authorizationUrl);
         const resourceMetadata = getState().resourceMetadata as
@@ -2965,6 +3022,7 @@ export async function initiateOAuth(
         assertCurrent();
         saveOAuthFlowSession(options.serverName, {
           version: 1,
+          httpWarnings: collectWarnings(getState()),
           ...(tokenExchange.savedSecretTarget ? { tokenExchange } : {}),
           protocolVersion,
           registrationStrategy,
@@ -2990,6 +3048,9 @@ export async function initiateOAuth(
     });
 
     const trace = emitTraceFromState(flowResult.state);
+    if (!flowResult.redirected && (control?.shouldContinue?.() ?? true)) {
+      showHttpWarnings(collectWarnings(flowResult.state));
+    }
 
     if (flowResult.error) {
       return {
@@ -3414,11 +3475,13 @@ export async function completeHostedOAuthCallback(
       : mergeHostedCallbackTrace(result.oauthTrace);
     publishOAuthTraceUpdate(serverName, mergedTrace, options.onTraceUpdate);
     clearOAuthFlowSession(serverName);
+    showHttpWarningsForSession(serverUrl, storedSession);
     const completedProtocolVersion =
       result.protocolVersion ??
       storedSession?.protocolVersion ??
       storedOAuthConfig.protocolVersion;
 
+    if (context.surface === "project") notifyOAuthConnectionsChanged();
     void captureHostedOAuthConnection(
       context.projectId,
       context.serverId,
@@ -3695,6 +3758,7 @@ export async function handleOAuthCallback(
         localStorage.removeItem(OAUTH_PENDING_STORAGE_KEY);
         return { success: false, error: security.error, serverName };
       }
+      showHttpWarningsForSession(serverUrl, storedSession);
       // A browser exchange with the project's saved secret reads it now, for
       // this exchange only, after the callback has proven it is this flow's.
       const savedSecretTarget = storedSession.tokenExchange?.savedSecretTarget;

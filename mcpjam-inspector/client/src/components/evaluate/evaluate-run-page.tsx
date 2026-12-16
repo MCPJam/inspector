@@ -44,6 +44,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
+import { ManualSkillReport } from "../evals/manual-skill-report";
 import { ProjectLinkShareButton } from "@/components/sharing/project-link-share";
 import { buildEvaluatePath } from "@/lib/app-navigation";
 import { cn } from "@/lib/utils";
@@ -62,6 +63,7 @@ import type {
 import { EvaluateRunCompare } from "./evaluate-run-compare";
 import { ReviewView } from "../review/review-view";
 import { RunPageTabs } from "../review/run-page-tabs";
+import { ClimbFromRunAction } from "../climbs/ClimbFromRunButton";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import { trackRunViewed } from "./run-result-pages/run-view-events";
 import { resolveHostLogo } from "@/lib/host-logo";
@@ -176,6 +178,11 @@ export function EvaluateRunPage({
 }) {
   const reviewTab =
     useFeatureFlagEnabled("session-review-enabled") === true && onViewChange;
+  // A climb starts from a completed run, so a finished run offers one here,
+  // not only at the end of its review.
+  const climbFromRun =
+    useFeatureFlagEnabled("climbs-enabled") === true &&
+    run.status === "completed";
   const [comparing, setComparing] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const runActionsTrigger = useRef<HTMLButtonElement>(null);
@@ -207,7 +214,11 @@ export function EvaluateRunPage({
   const [headerActions, setHeaderActions] =
     useState<EvaluateRunPageHeaderActions | null>(null);
   const [, setHeaderVerdict] = useState<HeaderVerdict | null>(null);
-  const canCompare = otherRuns.length >= 1;
+  const comparisonRuns = run.manualSkills
+    ? otherRuns.filter(other => run.status === "completed" &&
+        other.status === "completed" && other.suiteId === run.suiteId && !other.experimentOrigin)
+    : otherRuns;
+  const canCompare = comparisonRuns.length >= 1;
   const showRanAs =
     useEvalAccountSelectionEnabled() && launchAccounts(targets) !== null;
 
@@ -283,7 +294,7 @@ export function EvaluateRunPage({
                   canCompare ? "Compare two runs" : "Need at least two runs"
                 }
                 onClick={() =>
-                  onOpenComparison ? onOpenComparison() : setComparing(true)
+                  onOpenComparison && !run.manualSkills ? onOpenComparison() : setComparing(true)
                 }
                 data-testid="evaluate-run-compare-open"
               >
@@ -350,6 +361,15 @@ export function EvaluateRunPage({
                   Run again
                 </Button>
               ) : null}
+              {climbFromRun ? (
+                <ClimbFromRunAction
+                  projectId={
+                    (run.projectId ?? launchReview?.projectId) || undefined
+                  }
+                  runId={run._id}
+                  serverNames={run.configSnapshot?.environment?.servers}
+                />
+              ) : null}
               {(onShareReport ||
                 headerActions?.onImprove ||
                 headerActions?.onOpenFailingTrace) && (
@@ -404,12 +424,13 @@ export function EvaluateRunPage({
               )}
             </div>
           </header>
+          {run.manualSkills && !comparing && <ManualSkillReport runId={run._id} />}
 
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-card">
             {comparing ? (
               <EvaluateRunCompare
                 thisRun={run}
-                otherRuns={otherRuns}
+                otherRuns={comparisonRuns}
                 defaultOtherRunId={defaultCompareRunId}
                 hostNamesById={hostNamesById}
                 onSelect={(baseRunId) => {

@@ -468,6 +468,7 @@ describe("the route registry is the type list", () => {
       chat_session: `/sessions?session=id-1&project=${PROJECT}`,
       playground_conversation: `/playground?conversation=id-1&project=${PROJECT}`,
       conformance_run: `/conformance/runs/id-1?project=${PROJECT}`,
+      evaluation_report: `/reports/id-1?project=${PROJECT}`,
       goal_run: `/swarms/id-1?project=${PROJECT}`,
       study: `/user-testing/id-1?project=${PROJECT}`,
       // The pre-rename keys, resolving to the SAME paths. A permalink minted

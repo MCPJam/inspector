@@ -235,10 +235,10 @@ export async function captureException(
 
 export async function captureMessage(
   message: string,
-  context: CaptureContext = {}
+  context: CaptureContext & { level?: SdkSentryBreadcrumb["level"] } = {}
 ): Promise<void> {
   await withScope(context, (scope) => {
-    scope.captureMessage(message);
+    scope.captureMessage(message, context.level);
   });
 }
 

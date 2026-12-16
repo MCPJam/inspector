@@ -26,6 +26,11 @@ import { HOSTED_MODE } from "@/lib/config";
 import { tryResolveProjectServer } from "@/lib/apis/web/context";
 import { fetchOAuthClientSecret } from "@/lib/apis/hosted-oauth-client-secret-api";
 import { savedClientSecretCheckError } from "./saved-client-secret";
+import {
+  httpWarningsForResponse,
+  type HttpWarning,
+  type OAuthResponseObserver,
+} from "./http-url-toast";
 import { sanitizeStepError } from "./trace-redaction";
 import { errorPageTitle, looksLikeErrorPage } from "@/shared/error-page";
 
@@ -48,6 +53,7 @@ export interface InspectorOAuthStateMachineConfig {
   state: OAuthFlowState;
   getState?: () => OAuthFlowState;
   updateState: (updates: Partial<OAuthFlowState>) => void;
+  onHttpWarnings?: (warnings: HttpWarning[]) => void;
   serverUrl: string;
   serverName: string;
   customScopes?: string;
@@ -186,6 +192,7 @@ function diagnosticUrl(value: string): string {
 
 export function createDebugRequestExecutor(
   onProxyFailure?: (failure: ProxyFailureContext | undefined) => void,
+  onResponse?: OAuthResponseObserver,
 ): OAuthRequestExecutor {
   return async (request) => {
     onProxyFailure?.(undefined);
@@ -234,6 +241,7 @@ export function createDebugRequestExecutor(
     }
 
     const data = await proxyResponse.json();
+    onResponse?.(request.url, data.finalUrl, data.status, data.body);
     return {
       status: data.status,
       statusText: data.statusText,
@@ -479,6 +487,7 @@ export function createInspectorOAuthStateMachine(
     preregisteredClientId,
     preregisteredClientSecret,
     hasClientSecret,
+    onHttpWarnings,
     ...machineConfig
   } = config;
   // Preserve the exact typed secret — trimming would silently change one
@@ -509,9 +518,17 @@ export function createInspectorOAuthStateMachine(
     // continue, and only because this surface asked for it by name.
     requiredMetadataEnforcement: "observe",
     redirectUrl: getDebugRedirectUrl(),
-    requestExecutor: createDebugRequestExecutor((failure) => {
-      proxyFailure = failure;
-    }),
+    requestExecutor: createDebugRequestExecutor(
+      (failure) => {
+        proxyFailure = failure;
+      },
+      (url, finalUrl, status, body) => {
+        const step = (config.getState?.() ?? config.state).currentStep;
+        onHttpWarnings?.(
+          httpWarningsForResponse(step, url, finalUrl, status, body),
+        );
+      },
+    ),
     // The debugger is a local-dev inspection surface: when the server under
     // test is itself loopback (e.g. a `127.0.0.1` dev MCP server), its metadata
     // fetches must be permitted. Mirror the Connect flow — allow loopback only

@@ -36,13 +36,14 @@ export function isPromptOverrideCheck(
   return PROMPT_OVERRIDE_CHECK_IDS.some((id) => id === checkId);
 }
 
+/**
+ * A prompt check needs a prompt picked before it runs, like every check that
+ * needs an input: until then it starts unchecked, whatever the server lists.
+ */
 export function promptSelectionInputStatus(
   hasSelection: boolean,
-  promptsCapability: unknown,
 ): "missing" | undefined {
-  return !hasSelection && promptsCapability !== undefined
-    ? "missing"
-    : undefined;
+  return hasSelection ? undefined : "missing";
 }
 
 function hasPromptName(

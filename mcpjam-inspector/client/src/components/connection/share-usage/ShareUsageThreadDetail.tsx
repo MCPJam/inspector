@@ -86,6 +86,7 @@ import {
   useSwarmJudgeAutomaticPolicy,
   useSwarmJudgeRequest,
 } from "./use-swarm-judge";
+import { swarmJudgeDisplayReason } from "./swarm-judge-display-reason";
 import {
   SwarmJudgeFindings,
   swarmJudgeFailureMessage,
@@ -152,7 +153,7 @@ export function SwarmJudgeSection({
   );
 
   return (
-    <div className="shrink-0 space-y-1.5 px-4 pt-2">
+    <div className="max-h-[50%] shrink-0 overflow-y-auto space-y-1.5 px-4 pt-2">
       {judging ? (
         <div className="flex items-center gap-2 rounded-lg border border-border/50 bg-muted/15 px-3 py-2 text-xs text-muted-foreground">
           <Loader2 className="size-3.5 animate-spin" aria-hidden />
@@ -183,10 +184,11 @@ export function SwarmJudgeSection({
         <div className="flex items-start gap-1.5">
           <div className="min-w-0 flex-1">
             <JudgeVerdictCard
+              source={goalScore.generationId ? {sessionId:threadId,generationId:goalScore.generationId} : undefined}
               verdict={{
                 score: goalScore.score,
                 passed: goalScore.passed,
-                reason: goalScore.reason,
+                reason: swarmJudgeDisplayReason(goalScore.reason),
               }}
             />
           </div>

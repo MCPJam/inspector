@@ -128,7 +128,6 @@ describe("useServerState connecting a mock that asks for sign-in", () => {
         oauthProjectIds: new Set(["ws_1"]),
         isAuthLoading: false,
         isLoadingProjects: false,
-        useLocalFallback: false,
         effectiveProjects: { ws_1: project },
         effectiveActiveProjectId: "ws_1",
         activeProjectServersFlat: [mockServerRow],
@@ -291,7 +290,11 @@ describe("useServerState connecting a mock that asks for sign-in", () => {
       error: "Sign-in failed.",
       oauthTrace: trace,
     });
-    expect(failure.normalized).toBeUndefined();
+    expect(failure.normalized).toMatchObject({
+      slug: "internal/unknown",
+      rawMessage: "Sign-in failed.",
+    });
+    expect(failure.normalized?.slug).not.toBe("auth/consent_required");
   });
 
   describe("through the real orchestrator", () => {

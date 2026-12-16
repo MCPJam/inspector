@@ -70,6 +70,27 @@ export interface ProposedAssertion {
   satisfied: boolean;
 }
 
+/** Why a note was written, so a caller can act on it without reading it. */
+export type SessionCaseIssueCode =
+  | "no_prompt"
+  | "server_unnamed"
+  | "calls_over_cap"
+  | "steps_over_cap"
+  | "approval_unplaced"
+  | "approval_times_widened"
+  | "unnamed_secret"
+  | "app_action_dropped"
+  | "reply_unrecorded"
+  | "replies_over_cap"
+  // Raised by the session reader (`compileSessionRead`), not the compiler.
+  | "spans_partial"
+  | "transcript_unread";
+
+export interface SessionCaseIssue {
+  code: SessionCaseIssueCode;
+  message: string;
+}
+
 export interface CompiledSessionCase {
   case: {
     title: string;
@@ -80,6 +101,14 @@ export interface CompiledSessionCase {
   proposals: ProposedAssertion[];
   /** What couldn't be compiled, in words an author can act on. */
   notes: string[];
+  /** The same notes, in order, each with its code. */
+  issues: SessionCaseIssue[];
+}
+
+const NO_PROMPT = "This session has no prompt typed by a person to start a case from.";
+
+function note(notes: SessionCaseIssue[], code: SessionCaseIssueCode, message: string) {
+  notes.push({ code, message });
 }
 
 const EVENT_TURN_PREFIX = "Standing instruction:\n";
@@ -103,7 +132,7 @@ interface Turn {
 export function compileSessionCase(
   input: CompileSessionCaseInput
 ): CompiledSessionCase {
-  const notes: string[] = [];
+  const notes: SessionCaseIssue[] = [];
   const followUps = new Set(
     (input.interactions ?? []).flatMap((row) => row.followUps ?? [])
   );
@@ -112,7 +141,8 @@ export function compileSessionCase(
     return {
       case: { title: input.title, steps: [] },
       proposals: [],
-      notes: ["This session has no prompt typed by a person to start a case from."],
+      notes: [NO_PROMPT],
+      issues: [{ code: "no_prompt", message: NO_PROMPT }],
     };
   }
   const promptIndexes = new Set(turns.flatMap((turn) => turn.promptIndexes));
@@ -141,7 +171,7 @@ export function compileSessionCase(
     for (const call of turn.calls) {
       const serverName = serverOf(call.toolCallId);
       if (!serverName) {
-        notes.push(
+        note(notes, "server_unnamed",
           `The server behind the ${call.toolName} call isn't recorded, so a frozen run can't replay it.`
         );
         continue;
@@ -149,7 +179,7 @@ export function compileSessionCase(
       recorded.push({ serverName, toolName: call.toolName, arguments: call.arguments });
     }
     if (recorded.length > MAX_RECORDED_TOOL_CALLS) {
-      notes.push(
+      note(notes, "calls_over_cap",
         `A prompt made ${recorded.length} tool calls; a frozen run replays the first ${MAX_RECORDED_TOOL_CALLS}.`
       );
     }
@@ -211,7 +241,7 @@ export function compileSessionCase(
   }
 
   if (steps.length > MAX_TEST_STEPS) {
-    notes.push(`The recording needs ${steps.length} steps; a case holds ${MAX_TEST_STEPS}, so the rest were left out.`);
+    note(notes, "steps_over_cap", `The recording needs ${steps.length} steps; a case holds ${MAX_TEST_STEPS}, so the rest were left out.`);
   }
   return {
     case: {
@@ -223,7 +253,8 @@ export function compileSessionCase(
     proposals: proposals.filter((proposal) =>
       steps.slice(0, MAX_TEST_STEPS).some((step) => step.id === proposal.stepId)
     ),
-    notes,
+    notes: notes.map((issue) => issue.message),
+    issues: notes,
   };
 }
 
@@ -335,7 +366,7 @@ function receiptInScope(
 function placeApprovals(
   decisions: readonly ClientActionReceipt[],
   otherTurns: readonly Turn[] | undefined,
-  notes: string[]
+  notes: SessionCaseIssue[]
 ): ClientActionReceipt[] {
   if (!otherTurns) return [...decisions];
   const elsewhere = new Set(
@@ -357,7 +388,7 @@ function placeApprovals(
     return false;
   });
   for (const [tool, count] of unplaced) {
-    notes.push(
+    note(notes, "approval_unplaced",
       count === 1
         ? `A ${tool} approval doesn't name its call, and other prompts called ${tool} too, so it was left out. Add an approval rule if this prompt needs one.`
         : `${count} ${tool} approvals don't name their calls, and other prompts called ${tool} too, so they were left out. Add an approval rule if this prompt needs one.`
@@ -371,7 +402,7 @@ function groupInteractions(
   rows: readonly SessionCaseInteraction[],
   promptIndexes: ReadonlySet<number>,
   callTool: ReadonlyMap<string, string>,
-  notes: string[]
+  notes: SessionCaseIssue[]
 ): Map<number, InteractStep[]> {
   const byPrompt = new Map<number, InteractStep[]>();
   const sorted = [...rows]
@@ -401,12 +432,12 @@ function groupInteractions(
     byPrompt.set(row.promptIndex, steps);
   }
   if (unnamedSecrets) {
-    notes.push(
+    note(notes, "unnamed_secret",
       `${unnamedSecrets === 1 ? "A value typed in an app was" : `${unnamedSecrets} values typed in apps were`} recorded as a secret. Replace {{secret:?}} with {{secret:NAME}}, naming a project secret, before running the case.`
     );
   }
   if (skipped) {
-    notes.push(
+    note(notes, "app_action_dropped",
       skipped === 1
         ? "1 app action had no element to target and was left out."
         : `${skipped} app actions had no element to target and were left out.`
@@ -418,7 +449,7 @@ function groupInteractions(
 /** A saved reply for each answered question, matched by server and tool (decision 13). */
 function compileReplies(
   decisions: readonly ClientActionReceipt[],
-  notes: string[]
+  notes: SessionCaseIssue[]
 ): { answers: InputAnswer[]; proposals: StepAssertionPayload[] } {
   const questions = decisions.filter((receipt) => receipt.kind === "question");
   const answers: InputAnswer[] = [];
@@ -437,7 +468,7 @@ function compileReplies(
       ? `"${receipt.asked.message}"`
       : "a question";
     if (replyAction === "accept" && !receipt.reply) {
-      notes.push(
+      note(notes, "reply_unrecorded",
         `The reply to ${question} wasn't recorded. Add it before saving.`
       );
       continue;
@@ -491,7 +522,7 @@ function compileReplies(
           (value) => typeof value === "string" && value.includes(UNNAMED_SECRET)
         ).length;
       if (secrets) {
-        notes.push(
+        note(notes, "unnamed_secret",
           `${secrets === 1 ? "A value" : `${secrets} values`} in the reply to ${question} ${secrets === 1 ? "was" : "were"} recorded as a secret. Replace {{secret:?}} with {{secret:NAME}}, naming a project secret, before running the case.`
         );
       }
@@ -507,7 +538,7 @@ function compileReplies(
   }
   const all = [...ahead, ...answers];
   if (all.length > MAX_INPUT_ANSWERS) {
-    notes.push(
+    note(notes, "replies_over_cap",
       `The recording has ${all.length} replies; a case holds ${MAX_INPUT_ANSWERS}, so the rest were left out.`
     );
   }
@@ -590,7 +621,7 @@ function compileApprovals(
   calls: readonly ToolCall[],
   ran: ReadonlySet<string>,
   serverOf: (toolCallId: string | undefined) => string | undefined,
-  notes: string[]
+  notes: SessionCaseIssue[]
 ): ToolApproval[] {
   const callTool = new Map(
     calls.map((call) => [call.toolCallId, call.toolName])
@@ -658,7 +689,7 @@ function compileApprovals(
     const before = Math.max(0, unasked - named.unnamed);
     if (!before) continue;
     rule.times = Math.min((rule.times ?? 0) + before, MAX_TOOL_APPROVAL_TIMES);
-    notes.push(
+    note(notes, "approval_times_widened",
       `${before} ${rule.tool} ${before === 1 ? "call" : "calls"} ran before Tool Approval was on, so its approval rule allows ${rule.times} ${rule.times === 1 ? "call" : "calls"}.`
     );
   }

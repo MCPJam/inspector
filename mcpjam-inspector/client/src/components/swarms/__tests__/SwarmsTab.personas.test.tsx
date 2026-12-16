@@ -367,11 +367,13 @@ describe("SwarmsTab — persona create/edit", () => {
     expect(screen.getByRole("columnheader", { name: "Date" })).toBeVisible();
     expect(screen.getByText("Saved server")).toBeVisible();
     expect(screen.getAllByText("Completed")).toHaveLength(2);
+    await user.click(screen.getByRole("button", { name: "Filters" }));
     await user.click(screen.getByRole("combobox", { name: "Status filter" }));
     await user.click(await screen.findByRole("option", { name: "Completed" }));
     expect(screen.getByRole("button", { name: "Second goal" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Third goal" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "First goal" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Filters, 1 active" })).toBeVisible();
     await user.click(screen.getByRole("combobox", { name: "Status filter" }));
     await user.click(await screen.findByRole("option", { name: "Any status" }));
     await user.click(screen.getByRole("tab", { name: "Configuration" }));
@@ -379,6 +381,7 @@ describe("SwarmsTab — persona create/edit", () => {
     await user.click(screen.getByRole("tab", { name: "Conversations" }));
     expect(screen.getByRole("table", { name: "Persona conversations" })).toBeVisible();
 
+    await user.click(screen.getByRole("button", { name: "Filters" }));
     await user.click(screen.getByRole("combobox", { name: "Client filter" }));
     await user.click(await screen.findByRole("option", { name: "Client B" }));
     expect(screen.queryByRole("button", { name: "First goal" })).not.toBeInTheDocument();

@@ -150,6 +150,18 @@ describe("launch_swarm_run", () => {
 });
 
 describe("plan_swarm_run", () => {
+  it("never previews a two-model compose request as the saved targets", async () => {
+    const input = {
+      swarm: "s",
+      compose: { client: "client", server: "tools", models: ["a", "b"] },
+    };
+    expect(planSwarmRunOperation.inputSchema.safeParse(input).success).toBe(false);
+    const { client, sent } = clientWith({});
+    await expect(planSwarmRunOperation.execute(input, { client, ...CONTEXT }))
+      .rejects.toThrow(/compose/);
+    expect(sent).toHaveLength(0);
+  });
+
   it("posts the same request to the plan route and returns the plan", async () => {
     const plan = {
       swarmId: null,

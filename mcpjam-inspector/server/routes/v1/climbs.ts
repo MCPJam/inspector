@@ -22,6 +22,8 @@ import {
   stopClimb,
   submitRound,
 } from "./climb-io.js";
+import { readClimbChanges } from "./climb-changes.js";
+import { reportRouteFailure } from "../../utils/route-error-report.js";
 
 const climbs = new Hono();
 
@@ -47,6 +49,9 @@ const roundBody = z.strictObject({
   summary: z.string().trim().min(1).max(500),
 });
 
+const changesQuery = z.object({
+  round: z.coerce.number().int().min(0).optional(),
+});
 const readQuery = z.object({ mock: text.optional() });
 
 function projectIdOf(c: Context): string {
@@ -79,11 +84,34 @@ climbs.post("/projects/:projectId/climbs", async (c) => {
       serverId: body.serverId,
       targets: body.targets,
     });
-    return v1Resource(c, { id: String(id) }, 201);
+    return v1Resource(
+      c,
+      { id: String(id), ...(await startedRunContext(c, String(id))) },
+      201,
+    );
   } catch (error) {
     throw gatedWriteError(error, "Climb");
   }
 });
+
+/**
+ * The client and models a climb just started will run every round with, so
+ * `climbs start` can warn when that client sends every tool. The climb has
+ * started either way: a failed read leaves this out rather than failing.
+ */
+async function startedRunContext(c: Context, climbId: string) {
+  try {
+    const { runContext } = (await readClimb(c, climbId)).climb;
+    return runContext ? { runContext } : {};
+  } catch (error) {
+    reportRouteFailure("[v1.climbs] couldn't read a started climb's run context", error, {
+      source: "v1.climbs.startedRunContext",
+      hop: "mcpjam_internal",
+      context: { climbId },
+    });
+    return {};
+  }
+}
 
 // GET /v1/projects/:projectId/climbs
 climbs.get("/projects/:projectId/climbs", async (c) => {
@@ -100,6 +128,15 @@ climbs.get("/projects/:projectId/climbs", async (c) => {
 // GET /v1/projects/:projectId/climbs/:climbId?mock=<mockId>
 climbs.get("/projects/:projectId/climbs/:climbId", async (c) => {
   const { mock } = parseWithSchema(readQuery, { mock: c.req.query("mock") });
+  // Older clients launch an ordinary, billable run after this read.
+  // Refusing at registration would leave that run in suite history.
+  if (mock && c.req.query("launchVersion") !== "1") {
+    throw new WebRouteError(
+      422,
+      ErrorCode.FEATURE_NOT_SUPPORTED,
+      "Upgrade your MCPJam client to check a mock or start a round. Omit the mock to read climb history.",
+    );
+  }
   const read = await climbOf(c, projectIdOf(c), mock);
   return v1Resource(c, {
     ...read,
@@ -108,9 +145,24 @@ climbs.get("/projects/:projectId/climbs/:climbId", async (c) => {
   });
 });
 
-// How often the backend polled a round's run is bookkeeping, not part of the round.
+// GET /v1/projects/:projectId/climbs/:climbId/changes
+// The hand-over, or with ?round= what that round changed on the mock.
+climbs.get("/projects/:projectId/climbs/:climbId/changes", async (c) => {
+  const projectId = projectIdOf(c);
+  const { round } = parseWithSchema(changesQuery, c.req.query());
+  const read = await climbOf(c, projectId);
+  try {
+    return v1Resource(c, await readClimbChanges(c, projectId, read, round));
+  } catch (error) {
+    if (error instanceof WebRouteError) throw error;
+    throw gatedReadError(error, "Climb", "v1.climbs");
+  }
+});
+
+// Only the comparison result belongs in a read. Keep the launch plan internal.
 const publicRound = ({
   pollAttempts: _polls,
+  measurementPlan: _plan,
   ...round
 }: Record<string, unknown>) => publicDoc(round);
 

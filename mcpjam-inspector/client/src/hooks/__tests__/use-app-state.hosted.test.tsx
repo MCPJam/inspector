@@ -24,7 +24,6 @@ const {
     effectiveProjects: {},
     setConvexActiveProjectId: vi.fn(),
     clearConvexActiveProjectSelection: vi.fn(),
-    useLocalFallback: false,
     remoteProjects: [],
     isLoadingRemoteProjects: false,
     effectiveActiveProjectId: "none",

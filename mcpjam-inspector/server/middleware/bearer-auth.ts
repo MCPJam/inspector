@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { handleReportsBearer } from "./reports-bearer.js";
 import type { Context, Next } from "hono";
 import { ErrorCode, hostedOnlyResponse } from "../routes/web/errors.js";
 import { validateGuestTokenDetailedAsync } from "../services/guest-token.js";
@@ -405,6 +407,9 @@ export async function bearerAuthMiddleware(
     return next();
   }
 
+  const reports = await handleReportsBearer(c, next, token);
+  if (reports !== null) return reports;
+
   // Try validating as a guest token
   try {
     const result = await validateGuestTokenDetailedAsync(token);
@@ -444,6 +449,12 @@ export async function bearerAuthMiddleware(
       if (refusal) return refusal;
     }
     c.set("authMethod", "authkit_jwt");
+    if (verdict.appSession && verdict.sid && c.req.path === "/api/web/chat-v2") {
+      setRequestLocal(c, "verifiedAppSession", {
+        ...verdict.appSession, sub: verdict.sub, sid: verdict.sid,
+        bearerHash: createHash("sha256").update(token).digest("hex"),
+      });
+    }
     c.set("workosUserId", verdict.sub);
     if (verdict.sid) c.set("workosSessionId", verdict.sid);
     return next();

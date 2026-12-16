@@ -21,6 +21,12 @@ vi.mock("@/lib/session-token", () => ({ authFetch: vi.fn() }));
 vi.mock("lucide-react", () => {
   const s = (props: any) => <div {...props} />;
   return {
+    BookOpen: s,
+    CircleAlert: s,
+    FileText: s,
+    List: s,
+    Search: s,
+    Wrench: s,
     Box: s,
     Check: s,
     ChevronDown: s,
@@ -134,6 +140,36 @@ describe("ToolPart approval expansion", () => {
 
     expect(screen.getByText(label)).toBeInTheDocument();
     expect(screen.queryByText(absent)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [undefined, true],
+    ["Stopped by user.", false],
+  ])("keeps the approval card after a denial with reason %s: %s", (reason, kept) => {
+    const { container } = render(<ToolPart
+      part={{
+        ...basePart,
+        type: "tool-test",
+        state: "output-denied",
+        approval: { id: "approval", approved: false, reason },
+      }}
+    />);
+
+    expect(!!container.querySelector('[data-slot="tool-approval"]')).toBe(kept);
+  });
+
+  it("keeps a denied card when the denial settles as approval-responded", () => {
+    const { container } = render(<ToolPart
+      part={{
+        ...basePart,
+        type: "tool-test",
+        state: "approval-responded",
+        approval: { id: "approval", approved: false },
+      }}
+    />);
+
+    expect(container.querySelector('[data-slot="tool-approval"]')).not.toBeNull();
+    expect(screen.getByText("Denied")).toBeInTheDocument();
   });
 
   it.each([
