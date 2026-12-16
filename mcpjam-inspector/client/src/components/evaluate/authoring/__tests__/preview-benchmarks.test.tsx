@@ -1,0 +1,190 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { getFunctionName } from "convex/server";
+import { MemoryRouter } from "react-router";
+import { beforeEach, expect, it, vi } from "vitest";
+import { PreviewBenchmarks } from "../preview-benchmarks";
+import type { EvalSuite } from "@/components/evals/types";
+import type { Revision } from "../authoring-api";
+
+const mocks = vi.hoisted(() => ({
+  read: vi.fn(),
+  revisions: {},
+  create: vi.fn(),
+  navigate: vi.fn(),
+  runDialog: vi.fn(),
+}));
+vi.mock("convex/react", () => ({
+  useQuery: (ref: Parameters<typeof getFunctionName>[0]) =>
+    mocks.read(getFunctionName(ref)),
+  useQueries: () => mocks.revisions,
+  useMutation: () => mocks.create,
+  usePaginatedQuery: () => ({ results: [], status: "Exhausted" }),
+}));
+vi.mock("@/hooks/useProjectEnvironments", () => ({
+  useProjectEnvironments: () => [],
+}));
+vi.mock("@/lib/app-navigation", async (original) => ({
+  ...(await original<typeof import("@/lib/app-navigation")>()),
+  useAppNavigate: () => mocks.navigate,
+}));
+vi.mock("../journey-pin-dialog", () => ({
+  JourneyPinDialog: (props: object) => {
+    mocks.runDialog(props);
+    return <button>Run journey</button>;
+  },
+}));
+const projectId = "k5700000000000000000000000a";
+const suite: EvalSuite = {
+  _id: "benchmark",
+  projectId,
+  createdBy: "tester",
+  name: "Travel",
+  description: "Synthetic travel checks",
+  configRevision: "1",
+  environment: { servers: [] },
+  createdAt: 0,
+  updatedAt: 0,
+};
+const revision: Revision = {
+  _id: "r1",
+  scenarioId: "s1",
+  journeyId: "goal1",
+  revision: 1,
+  persona: {
+    personaRefId: "p1",
+    personaId: "jules",
+    name: "Jules",
+    role: "Planner",
+    notes: "Synthetic",
+  },
+  goal: { goal: "Find a hotel" },
+  content: {
+    caseDefinition: {
+      title: "Trip",
+      steps: [{ id: "prompt", kind: "prompt", prompt: "Find a hotel" }],
+    },
+    userPlan: "",
+    continueSimulation: false,
+  },
+};
+const props = () => ({
+  projectId,
+  benchmarkId: null as string | null,
+  onSelect: vi.fn(),
+  openEditor: vi.fn(),
+});
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.read.mockReturnValue([]);
+  mocks.revisions = {};
+});
+it("creates the first real Benchmark and keeps Journeys reachable when empty", async () => {
+  const callbacks = props();
+  mocks.create.mockResolvedValue(suite);
+  render(
+    <MemoryRouter>
+      <PreviewBenchmarks {...callbacks} />
+    </MemoryRouter>,
+  );
+  expect(
+    screen.getByRole("heading", { name: "Create your first Benchmark" }),
+  ).toBeVisible();
+  expect(screen.getByRole("link", { name: "Journeys" })).toHaveAttribute(
+    "href",
+    `/p/${projectId}/evaluate/preview?tab=journeys`,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "New Benchmark" }));
+  await user.type(
+    screen.getByRole("textbox", { name: "Benchmark name" }),
+    "Travel",
+  );
+  await user.click(screen.getByRole("button", { name: "Create Benchmark" }));
+  await waitFor(() =>
+    expect(callbacks.onSelect).toHaveBeenCalledWith(suite._id),
+  );
+  expect(mocks.create).toHaveBeenCalledWith({
+    projectId,
+    name: "Travel",
+    idempotencyKey: expect.any(String),
+  });
+});
+it("retains the creation request after an uncertain failure without opening a different Benchmark", async () => {
+  const callbacks = props();
+  mocks.create
+    .mockRejectedValueOnce(new Error("Connection lost"))
+    .mockResolvedValueOnce(suite);
+  render(
+    <MemoryRouter>
+      <PreviewBenchmarks {...callbacks} />
+    </MemoryRouter>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "New Benchmark" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Benchmark name" }), {
+    target: { value: "Travel" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Create Benchmark" }));
+  expect(await screen.findByRole("alert")).toBeVisible();
+  expect(callbacks.onSelect).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Create Benchmark" }));
+  await waitFor(() =>
+    expect(callbacks.onSelect).toHaveBeenCalledWith(suite._id),
+  );
+  expect(mocks.create.mock.calls[1][0]).toEqual(mocks.create.mock.calls[0][0]);
+});
+it("groups exact pinned revisions by their saved Goal and Persona and carries the case into launch", () => {
+  mocks.read.mockImplementation((name: string) =>
+    name.endsWith("getTestSuitesOverview")
+      ? [{ suite }]
+      : [
+          {
+            _id: "case1",
+            testSuiteId: suite._id,
+            title: "Trip",
+            evalScenarioRevisionId: "r1",
+          },
+          { _id: "legacy", testSuiteId: suite._id, title: "Legacy case" },
+        ],
+  );
+  mocks.revisions = { r1: revision };
+  const callbacks = props();
+  render(
+    <MemoryRouter>
+      <PreviewBenchmarks {...callbacks} benchmarkId={suite._id} />
+    </MemoryRouter>,
+  );
+  expect(screen.getByText("Jules · Planner")).toBeVisible();
+  expect(screen.getByText("Find a hotel")).toBeVisible();
+  expect(screen.getByText("Pinned revision 1")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Trip" }));
+  expect(callbacks.openEditor).toHaveBeenCalledWith("goal1", "r1", "case1");
+  expect(mocks.runDialog).toHaveBeenCalledWith(
+    expect.objectContaining({
+      revision,
+      initialSuiteId: suite._id,
+      initialCaseId: "case1",
+      intent: "run",
+    }),
+  );
+  expect(screen.getByRole("button", { name: "Legacy case" })).toBeEnabled();
+  expect(screen.getByRole("link", { name: "Add a Journey" })).toHaveAttribute(
+    "href",
+    `/p/${projectId}/evaluate/preview?tab=journeys&benchmark=${suite._id}`,
+  );
+});
+it("does not open a Benchmark from another project", () => {
+  mocks.read.mockReturnValue([{ suite: { ...suite, projectId: "other" } }]);
+  render(
+    <MemoryRouter>
+      <PreviewBenchmarks {...props()} benchmarkId={suite._id} />
+    </MemoryRouter>,
+  );
+  expect(
+    screen.getByRole("heading", { name: "Benchmark unavailable" }),
+  ).toBeVisible();
+  expect(screen.queryByText(suite.name)).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Back to Benchmarks" }),
+  ).toBeEnabled();
+});
