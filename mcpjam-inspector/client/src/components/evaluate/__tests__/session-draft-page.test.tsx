@@ -23,7 +23,8 @@ const state = vi.hoisted(() => ({ create: vi.fn(), chatFails: false }));
 
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: false, isLoading: false }),
-  useQueries: () => ({}),
+  useQueries: (requests: Record<string, unknown>) =>
+    requests.result ? { result: suite } : {},
   useQuery: (name: string, args?: unknown) => {
     if (args === "skip") return undefined;
     if (name === "testSuites:getTestSuite") return suite;

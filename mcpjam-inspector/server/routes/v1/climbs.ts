@@ -128,6 +128,15 @@ climbs.get("/projects/:projectId/climbs", async (c) => {
 // GET /v1/projects/:projectId/climbs/:climbId?mock=<mockId>
 climbs.get("/projects/:projectId/climbs/:climbId", async (c) => {
   const { mock } = parseWithSchema(readQuery, { mock: c.req.query("mock") });
+  // Older clients launch an ordinary, billable run after this read.
+  // Refusing at registration would leave that run in suite history.
+  if (mock && c.req.query("launchVersion") !== "1") {
+    throw new WebRouteError(
+      422,
+      ErrorCode.FEATURE_NOT_SUPPORTED,
+      "Upgrade your MCPJam client to check a mock or start a round. Omit the mock to read climb history.",
+    );
+  }
   const read = await climbOf(c, projectIdOf(c), mock);
   return v1Resource(c, {
     ...read,
@@ -150,9 +159,10 @@ climbs.get("/projects/:projectId/climbs/:climbId/changes", async (c) => {
   }
 });
 
-// How often the backend polled a round's run is bookkeeping, not part of the round.
+// Only the comparison result belongs in a read. Keep the launch plan internal.
 const publicRound = ({
   pollAttempts: _polls,
+  measurementPlan: _plan,
   ...round
 }: Record<string, unknown>) => publicDoc(round);
 

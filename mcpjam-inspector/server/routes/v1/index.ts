@@ -186,6 +186,7 @@ for (const family of ["tools", "resources", "prompts"] as const) {
  * the mounts, so a refused launch reaches no router.
  */
 export const V1_EVAL_LAUNCH_ROUTES = [
+  "/projects/:projectId/climbs/:climbId/launch",
   "/projects/:projectId/eval-runs",
   "/projects/:projectId/eval-run-groups",
   "/projects/:projectId/eval-runs/:runId/rerun",

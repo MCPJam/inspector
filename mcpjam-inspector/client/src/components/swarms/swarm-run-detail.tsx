@@ -18,6 +18,7 @@ import { DetailPageHeader } from "@/components/shared/detail-page-header";
 import { ProjectLinkShareButton } from "@/components/sharing/project-link-share";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
+import { backendErrorMessage } from "./swarm-target-materialize";
 import {
   buildSwarmPath,
   parseSwarmDetailTab,
@@ -310,9 +311,7 @@ export function SwarmRunDetail({
           : undefined,
       );
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Could not start swarm run",
-      );
+      toast.error(backendErrorMessage(err) ?? "Could not start swarm run");
     } finally {
       setRunAgainBusy(false);
     }

@@ -30,6 +30,7 @@ export interface NativeHarnessLimitDialogViewProps {
   isSwitching?: boolean;
   onUpgrade: () => void;
   onSwitch?: () => void;
+  onRequestUpgrade?: () => void;
   onDismiss: () => void;
   modal?: boolean;
 }
@@ -65,6 +66,7 @@ export function NativeHarnessLimitDialogView({
   isSwitching = false,
   onUpgrade,
   onSwitch,
+  onRequestUpgrade,
   onDismiss,
   modal = true,
 }: NativeHarnessLimitDialogViewProps) {
@@ -120,6 +122,7 @@ export function NativeHarnessLimitDialogView({
               origin="native_harness"
               limitKind="native_harness_turns"
               organizationId={organizationId}
+              onRequested={onRequestUpgrade}
             />
           )}
           {canSwitch ? (

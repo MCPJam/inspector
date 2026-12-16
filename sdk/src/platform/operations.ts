@@ -1,3 +1,7 @@
+import {
+  swarmComposeInput,
+  validateQuickServers,
+} from "./swarm-compose.js";
 import { getChatTurnApprovalsOperation } from "./chat-approval-operations.js";
 import { summarizeRecordedAppActionsOperation } from "./recorded-app-operations.js";
 import { proposeEvalCaseOperation } from "./propose-eval-case-operation.js";
@@ -53,6 +57,7 @@ import {
   pickGoalLineage,
 } from "./goal-lineage.js";
 import { stableStringifyJson } from "../widget-runtime/json-utils.js";
+import { retiredTemplateError } from "../host-config/templates/retired.js";
 import { comparisonKey } from "../host-config/reasoning-effort.js";
 import { opaqueIdSchema } from "../contract/identity.js";
 import { caseCreateSourceSchema } from "../contract/case-source.js";
@@ -276,7 +281,7 @@ import {
 } from "./swarm-run-read-operations.js";
 import { getToolErrorsOperation } from "./tool-errors-operations.js";
 import {
-  launchSwarmRunOperation,
+  makeLaunchSwarmRunOperation,
   planSwarmRunOperation,
   resumeSwarmRunOperation,
   stopSwarmRunOperation,
@@ -2634,7 +2639,13 @@ export * from "./eval-run-insights-operations.js";
 export * from "./session-export-operations.js";
 export * from "./export-destination-operations.js";
 export * from "./swarm-run-read-operations.js";
-export * from "./swarm-run-launch-operations.js";
+export type * from "./swarm-run-launch-operations.js";
+export {
+  launchSwarmRunKeyedInput,
+  planSwarmRunOperation,
+  resumeSwarmRunOperation,
+  stopSwarmRunOperation,
+} from "./swarm-run-launch-operations.js";
 export * from "./swarm-run-judge-operations.js";
 export * from "./tool-errors-operations.js";
 
@@ -3187,49 +3198,19 @@ function composedCellsNote(
   }; retrying is safe — it will reuse them.)`;
 }
 
-/**
- * Turn a composed stack into runnable target cells: ensure one ad-hoc
- * environment per model choice (host-major inherit-then-explicit).
- *
- * DEFAULT IS EPHEMERAL — mint and launch without mutating the suite. Attach
- * is opt-in (`saveTargets` / `--save-targets`) because permanently appending
- * on every compose experiment accumulates toward the 10-cap.
- *
- * When attach is requested, the union `|existing ∪ newCells|` is checked
- * before the first attach, so the suite is never grown past the cap and never
- * left half-appended by it. Note what that check CANNOT be: exact before the
- * cells exist. Ad-hoc ids are content-addressed by the backend, so whether a
- * cell is new or resolves onto a row the suite already has is not knowable
- * client-side — an `existing + choices` estimate would reject re-composing a
- * stack that is already attached, which fits fine. Minting first and checking
- * the real union keeps the answer exact; the cost is ad-hoc rows that no
- * suite references, which is the standing posture for them anyway (content-
- * addressed, hidden from lists, reused on the next identical compose).
- */
-async function composeRunEnvironment(
+type RunStack = z.infer<typeof composeRunTargetInput> & { host: string };
+
+async function composeRunCells(
   client: PlatformApiClient,
   project: PlatformProject,
-  suite: PlatformEvalSuite,
-  stack: {
-    host: string;
-    serverGroup?: string;
-    server?: string;
-    servers?: string[];
-    hostServers?: boolean;
-    model?: string;
-    models?: string[];
-    modelSelection?: ModelSelection;
-    modelSelections?: ModelSelection[];
-    includeClientDefault?: boolean;
-    saveTargets?: boolean;
-    computer?: string;
-    skills?: PlatformEnvironmentSkillSelection;
-    secrets?: PlatformEnvironmentSecretSelection;
-    pluginVersionIds?: string[];
-  },
+  stack: RunStack,
   signal: AbortSignal | undefined,
-  options: { attach: boolean } = { attach: true }
-): Promise<ComposedRunEnvironment> {
+  kind: "eval" | "Swarm"
+): Promise<ComposedCell[]> {
+  const choices = expandComposeModelChoices(stack);
+  if (choices.length > 10) {
+    throw operationInputError("A run supports at most 10 environments.");
+  }
   // `hostServers` used to mean "run against the client's current server
   // list". Eval runs no longer have such a list: since the backend made eval
   // launches group-only, an environment without a server group resolves to NO
@@ -3260,10 +3241,9 @@ async function composeRunEnvironment(
   // one, as a server group.
   if (!pinnedGroup) {
     throw operationInputError(
-      "A composed eval run must say which servers to test: pass `server`/`servers` (resolved to a server group) or `serverGroup`."
+      "A composed " + kind + " run must say which servers to test: pass `server`/`servers` (resolved to a server group) or `serverGroup`."
     );
   }
-  const choices = expandComposeModelChoices(pinned);
   const cells: ComposedCell[] = [];
   for (const choice of choices) {
     const body = await resolveComposeStack(
@@ -3278,6 +3258,7 @@ async function composeRunEnvironment(
       },
       signal
     );
+    if (kind === "Swarm" && choice.modelId) body.validateSwarmModel = true;
     const ensured = await client.ensureAdhocEnvironment(
       { projectId: project.id, body },
       { signal }
@@ -3289,6 +3270,64 @@ async function composeRunEnvironment(
     });
   }
 
+  return cells;
+}
+
+async function swarmTargets(
+  client: PlatformApiClient,
+  project: PlatformProject,
+  input: {
+    compose?: z.infer<typeof swarmComposeInput>;
+    environmentIds?: string[];
+    goals?: { environmentIds?: string[] }[];
+  },
+  signal: AbortSignal | undefined
+) {
+  if ((input.environmentIds?.length ?? 0) > 10) {
+    throw operationInputError("A run supports at most 10 environments.");
+  }
+  const { compose } = foldComposeClientSelector(input);
+  if (!compose) return input.environmentIds;
+  if (
+    input.environmentIds !== undefined ||
+    input.goals?.some((goal) => goal.environmentIds !== undefined)
+  ) {
+    throw operationInputError("Pass either environmentIds or compose, not both.");
+  }
+  const cells = await composeRunCells(client, project, compose, signal, "Swarm");
+  return cells.map((cell) => cell.id);
+}
+
+export const launchSwarmRunOperation = makeLaunchSwarmRunOperation(swarmTargets);
+
+/**
+ * Turn a composed stack into runnable target cells: ensure one ad-hoc
+ * environment per model choice (host-major inherit-then-explicit).
+ *
+ * DEFAULT IS EPHEMERAL — mint and launch without mutating the suite. Attach
+ * is opt-in (`saveTargets` / `--save-targets`) because permanently appending
+ * on every compose experiment accumulates toward the 10-cap.
+ *
+ * When attach is requested, the union `|existing ∪ newCells|` is checked
+ * before the first attach, so the suite is never grown past the cap and never
+ * left half-appended by it. Note what that check CANNOT be: exact before the
+ * cells exist. Ad-hoc ids are content-addressed by the backend, so whether a
+ * cell is new or resolves onto a row the suite already has is not knowable
+ * client-side — an `existing + choices` estimate would reject re-composing a
+ * stack that is already attached, which fits fine. Minting first and checking
+ * the real union keeps the answer exact; the cost is ad-hoc rows that no
+ * suite references, which is the standing posture for them anyway (content-
+ * addressed, hidden from lists, reused on the next identical compose).
+ */
+async function composeRunEnvironment(
+  client: PlatformApiClient,
+  project: PlatformProject,
+  suite: PlatformEvalSuite,
+  stack: RunStack,
+  signal: AbortSignal | undefined,
+  options: { attach: boolean } = { attach: true }
+): Promise<ComposedRunEnvironment> {
+  const cells = await composeRunCells(client, project, stack, signal, "eval");
   let attached = false;
   if (options.attach) {
     const detail = await client.getEvalSuite(
@@ -4446,6 +4485,8 @@ export type RunEvalSuiteResult = {
   caseUpsert?: PlatformEvalRunCreated["caseUpsert"];
 };
 
+type RoundLaunch = { climbId: string; experiment: import("./climb-types.js").PlatformExperimentLaunch };
+
 export const runEvalSuiteOperation: PlatformOperation<
   RunEvalSuiteInput,
   RunEvalSuiteResult
@@ -4481,10 +4522,14 @@ export const runEvalSuiteOperation: PlatformOperation<
         ];
   }),
   inputSchema: runEvalSuiteInput,
-  async execute(
-    rawInput,
-    { client, signal, onScopeResolved, onDisclosure, onDisclosureUnavailable }
-  ) {
+  execute: (input, context) => executeSuite(input, context),
+};
+
+async function executeSuite(
+    rawInput: RunEvalSuiteInput,
+    { client, signal, onScopeResolved, onDisclosure, onDisclosureUnavailable }: PlatformOperationContext,
+    round?: RoundLaunch
+  ): Promise<RunEvalSuiteResult & { roundNumber?: number }> {
     // One selector before anything reads one: `client`/`clients` fold onto
     // `host`/`hosts`, and both spellings of one selector is a refusal.
     const input = foldComposeClientSelector(foldClientSelectors(rawInput));
@@ -4776,11 +4821,7 @@ export const runEvalSuiteOperation: PlatformOperation<
     const suiteInfo = { id: suite.id, name: suite.name };
 
     if (plan.kind === "single") {
-      const created = await createEvalRunOrReportCompose(composed, () =>
-        client.createEvalRun(
-          {
-            projectId: project.id,
-            body: {
+      const body = {
               suiteId: suite.id,
               ...(plan.serverIds ? { serverIds: plan.serverIds } : {}),
               // Paired with `serverIds` by index. A launch that re-authors the
@@ -4797,10 +4838,11 @@ export const runEvalSuiteOperation: PlatformOperation<
               ...(input.refreshSnapshot ? { refreshSnapshot: true } : {}),
               ...(ephemeralLaunch ? { ephemeralEnvironment: true } : {}),
               ...knobs,
-            },
-          },
-          { signal }
-        )
+      };
+      const created = await createEvalRunOrReportCompose(composed, () =>
+        round
+          ? client.launchClimbRound({ projectId: project.id, ...round, launch: body }, { signal })
+          : client.createEvalRun({ projectId: project.id, body }, { signal })
       );
       const servers =
         overrideServers?.map((server) => ({
@@ -4818,6 +4860,7 @@ export const runEvalSuiteOperation: PlatformOperation<
       return {
         project: projectInfo,
         suite: suiteInfo,
+        ...("number" in created && typeof created.number === "number" ? { roundNumber: created.number } : {}),
         outcome: "started",
         startedCount: 1,
         failedCount: 0,
@@ -4846,6 +4889,7 @@ export const runEvalSuiteOperation: PlatformOperation<
       };
     }
 
+    if (round) throw operationInputError("A round needs exactly one target.");
     const group = await createEvalRunOrReportCompose(composed, () =>
       createEvalRunGroupOrExplain(
         client,
@@ -4940,8 +4984,7 @@ export const runEvalSuiteOperation: PlatformOperation<
           }
         : {}),
     };
-  },
-};
+}
 
 const runEvalCaseInput = z
   .object({
@@ -7376,9 +7419,9 @@ export type GetEvalRunResult = {
   decisionSummary?: PlatformEvalRunDecisionSummary;
 };
 
-/** Registers a climb round after starting its eval run through `run_eval_suite`. */
+/** Launches a round through the isolated single-target path. */
 export const submitClimbRoundOperation =
-  createSubmitClimbRoundOperation(runEvalSuiteOperation);
+  createSubmitClimbRoundOperation({ execute: executeSuite });
 
 export const getEvalRunOperation: PlatformOperation<
   GetEvalRunInput,
@@ -10342,6 +10385,38 @@ export const getClientOperation: PlatformOperation<
   },
 };
 
+function refineClientCreation(
+  value: { template?: string; config?: Record<string, unknown> },
+  ctx: z.RefinementCtx
+) {
+  const hasConfig =
+    value.config !== undefined && Object.keys(value.config).length > 0;
+  if ((value.template ? 1 : 0) + (hasConfig ? 1 : 0) !== 1) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Provide exactly one of `template` or a non-empty `config`.",
+    });
+    return;
+  }
+  const retired = retiredTemplateError(value.template ?? value.config?.hostStyle);
+  if (retired) {
+    ctx.addIssue({ code: "custom", message: retired });
+    return;
+  }
+  // Mirrors the v1 route's forward-client invariant. Enforced here too so an
+  // SDK/agent caller is told by the schema rather than by a 400 the published
+  // contract never predicted.
+  const modelId = hasConfig ? value.config!.modelId : undefined;
+  if (hasConfig && !(typeof modelId === "string" && modelId.trim())) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["config", "modelId"],
+      message:
+        '`config.modelId` is required and must be a non-empty model id (e.g. "anthropic/claude-sonnet-4.5").',
+    });
+  }
+}
+
 const createClientInput = z
   .object({
     project: z
@@ -10378,29 +10453,7 @@ const createClientInput = z
   // Counting the branch from a NON-EMPTY config makes `{}` read as "you picked
   // neither branch", and the early return keeps the model check off a request
   // that has no config branch to pin a model on.
-  .superRefine((value, ctx) => {
-    const hasConfig =
-      value.config !== undefined && Object.keys(value.config).length > 0;
-    if ((value.template ? 1 : 0) + (hasConfig ? 1 : 0) !== 1) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Provide exactly one of `template` or a non-empty `config`.",
-      });
-      return;
-    }
-    // Mirrors the v1 route's forward-client invariant. Enforced here too so an
-    // SDK/agent caller is told by the schema rather than by a 400 the published
-    // contract never predicted.
-    const modelId = hasConfig ? value.config!.modelId : undefined;
-    if (hasConfig && !(typeof modelId === "string" && modelId.trim())) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["config", "modelId"],
-        message:
-          '`config.modelId` is required and must be a non-empty model id (e.g. "anthropic/claude-sonnet-4.5").',
-      });
-    }
-  });
+  .superRefine(refineClientCreation);
 export type CreateClientInput = z.infer<typeof createClientInput>;
 
 export const createClientOperation: PlatformOperation<
@@ -11047,26 +11100,7 @@ const createHostInput = z
     theme: z.enum(["light", "dark"]).optional(),
     config: z.record(z.string(), z.unknown()).optional(),
   })
-  .superRefine((value, ctx) => {
-    const hasConfig =
-      value.config !== undefined && Object.keys(value.config).length > 0;
-    if ((value.template ? 1 : 0) + (hasConfig ? 1 : 0) !== 1) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Provide exactly one of `template` or a non-empty `config`.",
-      });
-      return;
-    }
-    const modelId = hasConfig ? value.config!.modelId : undefined;
-    if (hasConfig && !(typeof modelId === "string" && modelId.trim())) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["config", "modelId"],
-        message:
-          '`config.modelId` is required and must be a non-empty model id (e.g. "anthropic/claude-sonnet-4.5").',
-      });
-    }
-  });
+  .superRefine(refineClientCreation);
 /** @deprecated Use {@link CreateClientInput}. */
 export type CreateHostInput = z.infer<typeof createHostInput>;
 
@@ -11568,7 +11602,7 @@ const createEnvironmentInput = z.object({
     .min(1)
     .optional()
     .describe(
-      "Optional standalone server group to pin. Omit to fall back to the host config's own servers."
+      "Optional standalone server group to pin. Eval and Swarm runs do not inherit the client's servers."
     ),
   modelId: z
     .string()
@@ -11694,7 +11728,7 @@ const composeStackFields = {
     .min(1)
     .optional()
     .describe(
-      "Standalone server group to pin (by ID). Omit to use the host's own servers."
+      "Standalone server group to pin (by ID). Alternatively, name servers with server or servers."
     ),
   server: z
     .string()
@@ -11742,6 +11776,8 @@ const ensureAdhocEnvironmentInput = z
       .optional()
       .describe(PROJECT_SELECTOR_DESCRIPTION),
     ...composeStackFields,
+    serverSelection: z.strictObject({ mode: z.literal("none") }).optional()
+      .describe("Explicitly select no servers. Swarms cannot launch without servers."),
   })
   .superRefine(refineComposeServerSelectors);
 export type EnsureAdhocEnvironmentInput = z.infer<
@@ -11994,7 +12030,7 @@ export const ensureAdhocEnvironmentOperation: PlatformOperation<
   name: "ensure_adhoc_environment",
   title: "Compose an MCPJam environment without naming it",
   description:
-    "Get or create an UNNAMED environment for a composed stack — a host plus an optional server group, model, computer image, pinned skills and granted project secrets. Deduplicated by CONTENT: the same stack always returns the same environment, and `created` is false on every call after the first. An unnamed environment is for running a combination; it does not add a permanent entry to the project's environment list. Naming one is done in the MCPJam app.",
+    "Get or create an UNNAMED environment for a composed stack — a host with servers, a server group, plugin pins or an explicit no-server selection. Optionally pin a model, computer image, skills and project secrets. Deduplicated by CONTENT: the same stack always returns the same environment, and `created` is false on every call after the first. An unnamed environment is for running a combination; it does not add a permanent entry to the project's environment list. Naming one is done in the MCPJam app.",
   readOnly: false,
   risk: "none",
   permalink: noPermalink(
@@ -12003,6 +12039,7 @@ export const ensureAdhocEnvironmentOperation: PlatformOperation<
   ),
   inputSchema: ensureAdhocEnvironmentInput,
   async execute(input, { client, signal, onScopeResolved }) {
+    validateQuickServers(input);
     const { project } = await resolveProjectOrThrow(
       { client, signal, onScopeResolved },
       input.project
@@ -12014,6 +12051,7 @@ export const ensureAdhocEnvironmentOperation: PlatformOperation<
       signal
     );
     const body = await resolveComposeStack(client, project, stack, signal);
+    if (input.serverSelection) body.serverSelection = input.serverSelection;
     if (body.modelSelection !== undefined) {
       await assertEnvironmentModelSelectionsSupported(
         client,
@@ -13474,8 +13512,10 @@ const launchGoalRunInput = z.object({
     .max(64)
     .optional()
     .describe("Opaque id linking the sibling runs of one co-launched batch."),
+  compose: swarmComposeInput.optional(),
   environmentIds: z
     .array(z.string().trim().min(1))
+    .max(10)
     .optional()
     .describe(
       "Fan out across these project environments instead of the goal's authored targets."
@@ -13520,14 +13560,13 @@ export const launchGoalRunOperation: PlatformOperation<
       { client, signal, onScopeResolved },
       input.project
     );
+    const environmentIds = await swarmTargets(client, project, input, signal);
     const run = await client.launchGoalRun(
       {
         projectId: project.id,
         goalId,
         ...(input.swarmRunId ? { swarmRunId: input.swarmRunId } : {}),
-        ...(input.environmentIds?.length
-          ? { environmentIds: input.environmentIds }
-          : {}),
+        ...(environmentIds?.length ? { environmentIds } : {}),
         ...(input.expectedSponsored !== undefined
           ? { expectedSponsored: input.expectedSponsored }
           : {}),
@@ -13705,9 +13744,11 @@ const createGoalInput = z.object({
     .min(1)
     .optional()
     .describe("Swarm container id. Authoring provenance only."),
+  compose: swarmComposeInput.optional(),
   environmentIds: z
     .array(z.string().min(1))
     .min(1)
+    .max(10)
     .optional()
     .describe("Environments to fan out across, in order."),
   iterations: z
@@ -13760,6 +13801,7 @@ export const createGoalOperation: PlatformOperation<
       { client, signal, onScopeResolved },
       input.project
     );
+    const environmentIds = await swarmTargets(client, project, input, signal);
     const goal_ = await client.createGoal(
       {
         projectId: project.id,
@@ -13772,9 +13814,7 @@ export const createGoalOperation: PlatformOperation<
           : {}),
         ...(input.name !== undefined ? { name: input.name } : {}),
         ...(input.swarm !== undefined ? { swarmId: input.swarm } : {}),
-        ...(input.environmentIds !== undefined
-          ? { environmentIds: input.environmentIds }
-          : {}),
+        ...(environmentIds?.length ? { environmentIds } : {}),
         ...(input.judge !== undefined ? { judge: input.judge } : {}),
         ...pickGoalLineage(input),
       },

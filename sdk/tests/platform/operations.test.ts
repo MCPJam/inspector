@@ -5,6 +5,7 @@ import {
   sendFeedbackOperation,
   closeTunnelOperation,
   createEvalSuiteOperation,
+  createClientOperation,
   createHostOperation,
   cancelEvalRunOperation,
   listEvalCheckReposOperation,
@@ -2564,7 +2565,7 @@ describe("operation catalog consistency", () => {
     get_climb: { climb: "c" },
     get_climb_changes: { climb: "c" },
     list_climbs: {},
-    submit_climb_round: { climb: "c", mock: "m", aim: "pass_rate", summary: "s" },
+    submit_climb_round: { requestKey: "key", climb: "c", mock: "m", aim: "pass_rate", summary: "s" },
     stop_climb: { climb: "c" },
     create_report: {
       server: "s",
@@ -3474,6 +3475,21 @@ describe("getProjectServerOperation", () => {
 });
 
 describe("createHostOperation input", () => {
+  it.each(["chatgpt-work", "chatgpt-work-desktop"])(
+    "refuses %s in both current and legacy creation requests",
+    (id) => {
+      for (const op of [createClientOperation, createHostOperation]) {
+        for (const source of [
+          { template: id },
+          { config: { hostStyle: id, modelId: "gpt-4o-mini" } },
+        ]) {
+          const input = { name: "New client", ...source };
+          expect(() => op.inputSchema.parse(input)).toThrow(/ChatGPT Work/);
+        }
+      }
+    }
+  );
+
   const CONFIG = { hostStyle: "claude", systemPrompt: "" } as const;
 
   it("requires a pinned model on the config branch", () => {

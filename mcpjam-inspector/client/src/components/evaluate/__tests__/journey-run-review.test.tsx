@@ -1,0 +1,385 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { ConvexError } from "convex/values";
+import { beforeEach, expect, it, vi } from "vitest";
+import type { EvalSuite } from "@/components/evals/types";
+import { journeyRunSelection, saveJourneyRunAttempt } from "@/lib/evals/journey-run-selection";
+import { JourneyRunReview } from "../journey-run-review";
+
+const mocks = vi.hoisted(() => ({
+  start: vi.fn(),
+  recover: vi.fn(),
+  quote: vi.fn(),
+}));
+vi.mock("@/components/evals/use-eval-handlers", () => ({
+  useJourneyRunLaunch: () => mocks,
+}));
+vi.mock("@/components/project-environments/use-environment-label-context", () => ({
+  useEnvironmentLabelContext: () => ({
+    hostName: (id: string) => id === "host-1" ? "Checkout client" : undefined,
+    modelName: (id: string) => id === "model-1" ? "Test model" : undefined,
+  }),
+}));
+vi.mock("@/hooks/useProjectEnvironments", () => ({
+  useProjectEnvironments: (projectId: string, options?: { includeAdhoc?: boolean }) => [
+    { environmentId: "env-a", name: "Standalone sandbox", revision: 2 },
+    { environmentId: "env-b", name: "Other environment", revision: 1 },
+    ...(projectId === "project-1" && options?.includeAdhoc ? [
+      { environmentId: "composed", origin: "adhoc", hostId: "host-1", modelId: "model-1", revision: 3 },
+      { environmentId: "unrelated", name: "Other composition", revision: 4 },
+    ] : []),
+  ],
+}));
+vi.mock("@/lib/apis/mode-client", () => ({
+  isHostedMode: () => true,
+}));
+vi.mock("@/hooks/use-run-cost-estimate", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/hooks/use-run-cost-estimate")>(),
+  useJourneyRunCostEstimate: mocks.quote,
+}));
+
+const suite = {
+  _id: "suite-1",
+  name: "Checkout",
+  environment: { servers: [] },
+  environmentIds: ["env-a"],
+} as EvalSuite;
+const selection = journeyRunSelection("suite-1", "env-a", "case-1", "r1");
+const attemptScope = 'journey-run:["project-1","suite-1","case-1","r1"]';
+const props = {
+  projectId: "project-1",
+  suite,
+  caseId: "case-1",
+  revisionId: "r1",
+  revision: 1,
+  pinned: true,
+  onBack: vi.fn(),
+  onStartingChange: vi.fn(),
+};
+const quote = {
+  status: "ready",
+  estimate: {
+    credits: 12,
+    confidence: "heuristic",
+    coverage: "full",
+    journeyCapability: {
+      available: true,
+      mockId: "mock-1",
+      mockVersion: 1,
+      goalCompletion: { role: "required", threshold: 0.8 },
+    },
+  },
+  error: null,
+};
+async function chooseTarget() {
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("combobox", { name: "Environment" }));
+  expect(screen.queryByRole("option", { name: "Other environment" })).toBeNull();
+  await user.click(screen.getByRole("option", { name: "Standalone sandbox" }));
+}
+
+beforeEach(() => {
+  saveJourneyRunAttempt(attemptScope, null);
+  mocks.start.mockReset();
+  mocks.recover.mockReset();
+  mocks.quote.mockImplementation((current) =>
+    current ? quote : { status: "idle", error: null, estimate: null },
+  );
+});
+
+it("quotes and launches only the composition saved on this Benchmark", async () => {
+  render(<JourneyRunReview {...props} suite={{ ...suite, environmentIds: ["composed"] }} />);
+  await userEvent.click(screen.getByRole("combobox"));
+  expect(screen.getAllByRole("option")).toHaveLength(1);
+  await userEvent.click(screen.getByRole("option", { name: "Checkout client · Test model" }));
+  expect(screen.getByText("Checkout client · Test model · revision 3")).toBeVisible();
+  const composed = { ...selection, environmentId: "composed" };
+  expect(mocks.quote.mock.lastCall).toEqual([composed, 3, 0]);
+  await userEvent.click(screen.getByRole("button", { name: "Run" }));
+  expect(mocks.start).toHaveBeenCalledExactlyOnceWith(
+    composed, expect.any(String), quote.estimate.journeyCapability,
+  );
+});
+
+it("shows the quote before Run and submits the same selection once", async () => {
+  render(<JourneyRunReview {...props} />);
+  expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+  await chooseTarget();
+  expect(screen.getByText("Revision 1")).toBeVisible();
+  expect(screen.getByText("Standalone sandbox · revision 2")).toBeVisible();
+  expect(screen.getByText(/Required · 80% threshold/)).toBeVisible();
+  expect(screen.getByText(/12 credits/)).toBeVisible();
+  expect(screen.getByText(/can write to its isolated mock/)).toBeVisible();
+  expect(mocks.quote.mock.lastCall?.[0]).toEqual(selection);
+  expect(mocks.start).not.toHaveBeenCalled();
+
+  let finish: (() => void) | undefined;
+  mocks.start.mockImplementation(() => new Promise<void>((resolve) => { finish = resolve; }));
+  const run = screen.getByRole("button", { name: "Run" });
+  fireEvent.click(run);
+  fireEvent.click(run);
+  expect(mocks.start).toHaveBeenCalledExactlyOnceWith(
+    selection, expect.any(String), quote.estimate.journeyCapability,
+  );
+  await act(async () => finish?.());
+});
+
+it("clears eligibility when the pin changes during review", async () => {
+  const { rerender } = render(<JourneyRunReview {...props} />);
+  await chooseTarget();
+  rerender(<JourneyRunReview {...props} pinned={false} />);
+  expect(mocks.quote.mock.lastCall?.[0]).toBeNull();
+  expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+  expect(screen.getByText(/no longer uses the selected revision/)).toBeVisible();
+  expect(mocks.start).not.toHaveBeenCalled();
+});
+
+it("reviews the reference target from the estimate without launching it", async () => {
+  mocks.quote.mockReturnValue({
+    ...quote,
+    estimate: {
+      ...quote.estimate,
+      journeyCapability: {
+        available: true,
+        reference: { serverId: "saved-reference", version: "echo-add-v1" },
+        goalCompletion: { role: "required", threshold: 0.8 },
+      },
+    },
+  });
+  render(<JourneyRunReview {...props} />);
+  await chooseTarget();
+  expect(screen.getByText("This run uses the saved Journey reference server.")).toBeVisible();
+  expect(screen.queryByText(/can write to its isolated mock/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Run" })).toBeEnabled();
+  expect(mocks.start).not.toHaveBeenCalled();
+});
+
+it("requires review when the target and grading change at the same environment revision", async () => {
+  const updatedCapability = {
+    ...quote.estimate.journeyCapability,
+    mockVersion: 2,
+    goalCompletion: { role: "advisory", threshold: 0.95 },
+  };
+  const updatedQuote = {
+    ...quote,
+    estimate: { ...quote.estimate, journeyCapability: updatedCapability },
+  };
+  const refused = Object.assign(new Error("Reviewed capability changed"), {
+    code: "JOURNEY_STALE_PIN",
+    reason: "JOURNEY_CAPABILITY_CHANGED",
+  });
+  let publishQuote: (() => void) | undefined;
+  mocks.start.mockRejectedValueOnce(refused);
+  const review = render(<JourneyRunReview {...props} />);
+  mocks.quote.mockImplementation((current, _revision, refresh) => {
+    if (!current) return { status: "idle", error: null, estimate: null };
+    if (!refresh) return quote;
+    publishQuote = () => {
+      mocks.quote.mockReturnValue(updatedQuote);
+      review.rerender(<JourneyRunReview {...props} />);
+    };
+    return { status: "loading", error: null, estimate: null };
+  });
+  await chooseTarget();
+  expect(screen.getByText("Mock version 1")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Run" }));
+
+  expect(screen.getByRole("alert").textContent).toBe(
+    "The environment or grading changed. Review the updated estimate before selecting Run.",
+  );
+  expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+  expect(screen.queryByText("Mock version 1")).toBeNull();
+  expect(mocks.quote.mock.lastCall).toEqual([selection, 2, 1]);
+  expect(mocks.start).toHaveBeenCalledExactlyOnceWith(
+    selection, expect.any(String), quote.estimate.journeyCapability,
+  );
+
+  act(() => publishQuote?.());
+  expect(screen.getByText("Mock version 2")).toBeVisible();
+  expect(screen.getByText(/Advisory · 95% threshold/)).toBeVisible();
+  expect(mocks.start).toHaveBeenCalledTimes(1);
+  await userEvent.click(screen.getByRole("button", { name: "Run" }));
+  expect(mocks.start).toHaveBeenLastCalledWith(selection, expect.any(String), updatedCapability);
+  expect(mocks.start.mock.calls[1][1]).not.toBe(mocks.start.mock.calls[0][1]);
+});
+
+it("recovers an admitted run by the original key after dismissal even if estimating would be busy", async () => {
+  const review = render(<JourneyRunReview {...props} />);
+  await chooseTarget();
+  mocks.start.mockImplementationOnce(async () => {
+    mocks.quote.mockImplementation((current) => current
+      ? { status: "error", error: "JOURNEY_ISOLATION_BUSY", estimate: null }
+      : { status: "idle", error: null, estimate: null });
+    throw new TypeError("Lost the launch response");
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Run" }));
+  const originalKey = mocks.start.mock.calls[0][1];
+  expect(screen.getByRole("alert")).toHaveTextContent("Check for run");
+  expect(mocks.quote.mock.lastCall?.[0]).toBeNull();
+  expect(JSON.parse(sessionStorage.getItem(attemptScope) ?? "null"))
+    .toEqual({ environmentId: "env-a", key: originalKey });
+
+  review.unmount();
+  render(<JourneyRunReview {...props} />);
+  expect(mocks.recover).not.toHaveBeenCalled();
+  expect(mocks.start).toHaveBeenCalledTimes(1);
+  expect(mocks.quote.mock.lastCall?.[0]).toBeNull();
+  expect(screen.queryByRole("button", { name: "Run" })).toBeNull();
+
+  mocks.recover.mockRejectedValueOnce(new Error("Permission lost"));
+  await userEvent.click(screen.getByRole("button", { name: "Check for run" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("Verify your Benchmark access");
+  mocks.recover.mockResolvedValueOnce(true);
+  await userEvent.click(screen.getByRole("button", { name: "Check for run" }));
+  expect(mocks.recover.mock.calls).toEqual([["suite-1", originalKey], ["suite-1", originalKey]]);
+  expect(mocks.start).toHaveBeenCalledTimes(1);
+  expect(sessionStorage.getItem(attemptScope)).toBeNull();
+});
+
+it("requires a fresh estimate and explicit Run with the same key after a lookup miss", async () => {
+  mocks.start.mockRejectedValueOnce(new TypeError("Lost the launch response"));
+  mocks.recover.mockResolvedValueOnce(false);
+  render(<JourneyRunReview {...props} />);
+  await chooseTarget();
+  await userEvent.click(screen.getByRole("button", { name: "Run" }));
+  const originalKey = mocks.start.mock.calls[0][1];
+  mocks.quote.mockImplementation((current, _revision, refresh) =>
+    current && refresh
+      ? { status: "error", error: "Isolation is busy. Select Refresh estimate.", estimate: null }
+      : { status: "idle", error: null, estimate: null },
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Check for run" }));
+  expect(mocks.recover).toHaveBeenCalledExactlyOnceWith("suite-1", originalKey);
+  expect(mocks.start).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Check for run" })).toBeEnabled();
+
+  mocks.quote.mockReturnValue(quote);
+  await userEvent.click(screen.getByRole("button", { name: "Refresh estimate" }));
+  expect(mocks.start).toHaveBeenCalledTimes(1);
+  await userEvent.click(screen.getByRole("button", { name: "Run" }));
+  expect(mocks.start).toHaveBeenLastCalledWith(selection, originalKey, quote.estimate.journeyCapability);
+});
+
+it.each([
+  ["JOURNEY_ACCESS_DENIED", "access"],
+  ["JOURNEY_STALE_PIN", "case changed"],
+  ["JOURNEY_REQUIRED_JUDGE_UNAVAILABLE", "Required goal grading"],
+  ["JOURNEY_ISOLATION_BUSY", /^This environment is busy\. Wait for the other run to finish or choose another environment\.$/],
+  ["JOURNEY_ISOLATION_UNAVAILABLE", /^Couldn’t set up isolation for this environment\. Choose another environment or try again later\.$/],
+  ["JOURNEY_UNSUPPORTED_LAUNCH", "doesn’t support"],
+  ["IDEMPOTENCY_CONFLICT", "run history"],
+] as const)("explains %s and unlocks the selector after a refused launch", async (code, hint) => {
+  mocks.start.mockRejectedValueOnce(Object.assign(new Error("Private detail"), { code }));
+  render(<JourneyRunReview {...props} />);
+  await chooseTarget();
+  await userEvent.click(screen.getByRole("button", { name: "Run" }));
+  expect(screen.getByRole("alert")).toHaveTextContent(hint);
+  expect(screen.queryByText(/Private detail/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Check for run" })).toBeNull();
+  expect(screen.getByRole("combobox")).toBeEnabled();
+  expect(sessionStorage.getItem(attemptScope)).toBeNull();
+  expect(mocks.quote.mock.lastCall).toEqual([selection, 2, 1]);
+  expect(mocks.start).toHaveBeenCalledTimes(1);
+});
+
+const quota = new ConvexError({
+  code: "billing_limit_reached", limit: "maxEvalIterationsPerMonth",
+  allowedValue: 25, message: "Private detail",
+});
+
+it("does not infer a billing refusal from unstructured text", async () => {
+  mocks.start.mockRejectedValueOnce(new Error(JSON.stringify(quota.data)));
+  render(<JourneyRunReview {...props} />);
+  await chooseTarget();
+  await userEvent.click(screen.getByRole("button", { name: "Run" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("Check for run");
+  expect(screen.queryByText(/Private detail/)).toBeNull();
+  expect(sessionStorage.getItem(attemptScope)).not.toBeNull();
+});
+
+it.each([
+  [quota, "eval iteration limit (25). Upgrade to continue."],
+  [new ConvexError({
+    code: "billing_feature_not_included", feature: "evals", plan: "free",
+    upgradePlan: "team", message: "Private detail",
+  }), "Upgrade to Team to continue."],
+  [new ConvexError({ code: "billing_limit_reached", message: "Private detail" }), "Check Billing"],
+] as const)("explains a structured billing refusal without starting recovery: %s", async (error, hint) => {
+  mocks.start.mockRejectedValueOnce(error);
+  render(<JourneyRunReview {...props} />);
+  await chooseTarget();
+  await userEvent.click(screen.getByRole("button", { name: "Run" }));
+  expect(screen.getByRole("alert")).toHaveTextContent(hint);
+  expect(screen.queryByText(/Private detail/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Check for run" })).toBeNull();
+  expect(screen.getByRole("combobox")).toBeEnabled();
+  expect(sessionStorage.getItem(attemptScope)).toBeNull();
+});
+
+it.each([
+  [Object.assign(new Error(), { code: "JOURNEY_ISOLATION_BUSY" }), "busy"],
+  [quota, "eval iteration limit"],
+] as const)("keeps the original key when a retry is refused after a miss: %s", async (error, hint) => {
+  saveJourneyRunAttempt(attemptScope, { environmentId: "env-a", key: "original" });
+  mocks.recover.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  mocks.start.mockRejectedValueOnce(error);
+  render(<JourneyRunReview {...props} />);
+  const check = screen.getByRole("button", { name: "Check for run" });
+  await userEvent.click(check);
+  await userEvent.click(screen.getByRole("button", { name: "Run" }));
+  expect(screen.getByRole("alert")).toHaveTextContent(hint);
+  expect(screen.getByRole("button", { name: "Discard attempt" })).toBeEnabled();
+  expect(mocks.start).toHaveBeenCalledExactlyOnceWith(selection, "original", quote.estimate.journeyCapability);
+  await userEvent.click(check);
+  expect(mocks.recover.mock.calls).toEqual([["suite-1", "original"], ["suite-1", "original"]]);
+  expect(sessionStorage.getItem(attemptScope)).toBeNull();
+});
+
+it("keeps an unknown launch recoverable until a lookup miss and explicit reset", async () => {
+  mocks.start.mockRejectedValueOnce(Object.assign(new Error("Unknown"), { code: "INTERNAL_ERROR" }));
+  const review = render(<JourneyRunReview {...props} />);
+  await chooseTarget();
+  await userEvent.click(screen.getByRole("button", { name: "Run" }));
+  const key = mocks.start.mock.calls[0][1];
+  review.unmount();
+  render(<JourneyRunReview {...props} suite={{ ...suite, environmentIds: ["env-b"] }} />);
+  const reset = () => screen.queryByRole("button", { name: "Discard attempt" });
+  expect(reset()).toBeNull();
+  expect(screen.getByRole("combobox")).toBeDisabled();
+  mocks.recover.mockRejectedValueOnce(new Error("Offline")).mockResolvedValueOnce(false);
+  const check = screen.getByRole("button", { name: "Check for run" });
+  await userEvent.click(check);
+  expect(reset()).toBeNull();
+  await userEvent.click(check);
+  expect(mocks.recover).toHaveBeenLastCalledWith("suite-1", key);
+  expect(screen.getByText(/original environment isn’t available/)).toBeVisible();
+  expect(screen.getByText(/duplicate/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+  await userEvent.click(screen.getByRole("button", { name: "Discard attempt" }));
+  expect(sessionStorage.getItem(attemptScope)).toBeNull();
+  expect(mocks.quote.mock.lastCall?.[0]).toBeNull();
+  await userEvent.click(screen.getByRole("combobox"));
+  await userEvent.click(screen.getByRole("option", { name: "Other environment" }));
+  const other = journeyRunSelection("suite-1", "env-b", "case-1", "r1");
+  expect(mocks.quote.mock.lastCall?.[0]).toEqual(other);
+  expect(screen.getByText(/12 credits/)).toBeVisible();
+  expect(mocks.start).toHaveBeenCalledTimes(1);
+  await userEvent.click(screen.getByRole("button", { name: "Run" }));
+  expect(mocks.start).toHaveBeenLastCalledWith(other, expect.any(String), quote.estimate.journeyCapability);
+  expect(mocks.start.mock.calls[1][1]).not.toBe(key);
+});
+
+it("disables Run when required goal grading is unavailable", async () => {
+  mocks.quote.mockImplementation((current) => ({
+    status: current ? "error" : "idle",
+    estimate: null,
+    error: current ? "Required goal grading is unavailable." : null,
+  }));
+  render(<JourneyRunReview {...props} />);
+  await chooseTarget();
+  expect(screen.getByRole("alert")).toHaveTextContent("Required goal grading is unavailable.");
+  expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Refresh estimate" })).toBeEnabled();
+  expect(mocks.start).not.toHaveBeenCalled();
+});

@@ -37,7 +37,9 @@ export function ClimbStart({
   const prompt = `Run climb ${climbId} in project ${projectId} with the climb-an-mcp-server skill: make a new mock of ${serverName ?? "its server"} for this climb, run the baseline round, then one change a round.`;
   const makeMock = `mcpjam cloud mocks create --project ${project} --name ${mock} --server ${shellWord(serverId)} --definition '{}'`;
   const checkForwarding = `mcpjam cloud mocks policy get --project ${project} --mock ${mock}`;
-  const runBaseline = `mcpjam cloud climbs round --project ${project} --climb ${shellWord(climbId)} --mock ${mock} --summary 'No change, to measure noise' --baseline`;
+  // Each climb has one baseline. Keep its key stable if the user copies the command again.
+  const requestKey = shellWord(`baseline-${climbId}`);
+  const runBaseline = `mcpjam cloud climbs round --project ${project} --climb ${shellWord(climbId)} --mock ${mock} --summary 'No change, to measure noise' --baseline --request-key ${requestKey}`;
 
   return (
     <Card className="gap-3 px-5 py-4 shadow-none" role="region" aria-labelledby={headingId}>
