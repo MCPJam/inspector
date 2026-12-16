@@ -8296,6 +8296,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "cspBaseUriDomains": true,
           "cspConnectDomains": {
             "fetch": true,
+            "websocket": true,
             "xhr": true,
           },
           "cspFrameDomains": true,
@@ -8536,6 +8537,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "cspBaseUriDomains": true,
           "cspConnectDomains": {
             "fetch": true,
+            "websocket": true,
             "xhr": true,
           },
           "cspFrameDomains": true,

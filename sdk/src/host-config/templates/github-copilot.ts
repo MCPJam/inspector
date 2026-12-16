@@ -102,8 +102,7 @@ export const githubCopilotTemplate: HostTemplate = {
         mcpAppsOverrides: {
           toolCancelled: true,
           resourcePrefersBorder: true,
-          // Copilot Desktop 1.8.0 on macOS left the WebSocket control inconclusive.
-          cspConnectDomains: { fetch: true, xhr: true },
+          cspConnectDomains: { fetch: true, xhr: true, websocket: true },
           cspResourceDomains: {
             script: true,
             stylesheet: true,

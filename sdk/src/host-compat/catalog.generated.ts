@@ -5738,6 +5738,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             cspConnectDomains: {
               fetch: true,
               xhr: true,
+              websocket: true,
             },
             cspResourceDomains: {
               script: true,
