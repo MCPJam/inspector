@@ -84,6 +84,7 @@ function resultsBody(report: EvaluationReport): Html {
   const extra = (
     [
       ["Errored", "errored"],
+      ["Didn't run", "notRun"],
       ["Not graded", "notGraded"],
       ["Judge errors", "judgeErrors"],
     ] as const
@@ -336,7 +337,7 @@ export type PrintOptions = {
 function cover(report: EvaluationReport, options: PrintOptions): Html {
   const { report: header } = report;
   const { total } = resultsByClient(report);
-  const ran = report.runs.length + report.exclusions.length;
+  const ran = total.counted + report.exclusions.length;
   return markup`<section class="cover">
     <p class="brand">MCPJam</p>
     <p class="eyebrow">Evaluation report</p>

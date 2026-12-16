@@ -42,6 +42,42 @@ const rowTexts = (table: HTMLElement) =>
     .filter((cells) => cells.length > 0);
 
 describe("ReportSections", () => {
+  it("shows a limited session as Didn't run alongside a 100% pass rate", async () => {
+    const report = acmeNotesSwarmDraft();
+    report.runs = report.runs.filter((run) => run.clientId === "client-a");
+    const blocked = report.runs[1]!;
+    blocked.judge = {
+      ...blocked.judge,
+      status: "not_applicable",
+      reason: "notRun",
+      assessment: "",
+    };
+    renderDocument(report);
+    const table = screen.getByRole("table", { name: "Results by client" });
+    expect(rowTexts(table).at(-1)).toEqual([
+      "All clients",
+      "",
+      "1",
+      "1",
+      "0",
+      "1",
+      "100%",
+    ]);
+    const details = screen
+      .getByText("Session verdicts (2)")
+      .closest("details")!;
+    details.open = true;
+    fireEvent(details, new Event("toggle"));
+    const verdicts = await screen.findByRole("table", {
+      name: "Session verdicts",
+    });
+    expect(rowTexts(verdicts).map((row) => row[2])).toEqual([
+      "Passed",
+      "Didn't run",
+    ]);
+    expect(verdicts).not.toHaveTextContent("notRun");
+  });
+
   it("numbers the eleven sections in reading order", () => {
     renderDocument();
     const headings = screen.getAllByRole("heading", { level: 2 });

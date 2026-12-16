@@ -21,6 +21,7 @@ import {
   resultsByGoal,
   resultsProse,
   sessionFlow,
+  sessionDidNotRun,
   sessionNames,
   sessionRun,
   toolErrorsByCause,
@@ -81,6 +82,7 @@ export function ResultsSection({
   const { rows, total } = resultsByClient(report);
   const optional = [
     { head: "Errored", key: "errored" },
+    { head: "Didn't run", key: "notRun" },
     { head: "Not graded", key: "notGraded" },
     { head: "Judge error", key: "judgeErrors" },
   ] as const;
@@ -224,7 +226,7 @@ function sessionRows(
       client: names.get(run.id) ?? null,
       model: null,
       result,
-      resultLabel,
+      resultLabel: sessionDidNotRun(run) ? "Didn't run" : resultLabel,
       canOpen: true,
     };
   }
