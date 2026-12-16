@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { placeDirectoryResults, type DirectoryFlow } from "@mcpjam/sdk/browser";
-import { Application, PhaseNav, prepareEnabled, type Phase } from "./SubmissionPhases";
+import { Application, PhaseNav, type Phase } from "./SubmissionPhases";
 import { Button } from "@mcpjam/design-system/button";
 import {
   knownDirectoryFieldIssues,
@@ -558,14 +558,12 @@ export function DirectoryChecks({
           {checking && hasResults && !running && (
             <footer className="flex flex-wrap justify-end gap-2 border-t pt-4">
               <Button
-                variant={prepareEnabled ? "outline" : "default"}
+                variant="outline"
                 onClick={() => void go("Submit & track")}
               >
                 Go to Submit &amp; track
               </Button>
-              {prepareEnabled && (
-                <Button onClick={() => void go("Prepare")}>Continue to Prepare</Button>
-              )}
+              <Button onClick={() => void go("Prepare")}>Continue to Prepare</Button>
             </footer>
           )}
         </div>

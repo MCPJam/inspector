@@ -121,7 +121,7 @@ export function SubmissionMaterials({
   session: DirectorySubmissionSession;
   values: DirectorySubmissionSession["values"];
   pack: ReturnType<typeof useSubmissionPack>;
-  onEdit?: (index: number) => void;
+  onEdit: (index: number) => void;
 }) {
   const chat = flow.directory === "openai";
   const sections = flow.steps.map((step, index) => ({
@@ -204,7 +204,7 @@ export function SubmissionMaterials({
             </span>
             <div className="flex items-start justify-between gap-3">
               <h3 className="font-medium leading-7">{step.title}</h3>
-              {onEdit && index < sections.length - 1 && (
+              {index < sections.length - 1 && (
                 <Button size="sm" variant="ghost" onClick={() => onEdit(index)}>
                   Edit
                 </Button>

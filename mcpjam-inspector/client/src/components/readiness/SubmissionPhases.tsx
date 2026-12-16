@@ -16,7 +16,6 @@ import {
   useSubmissionPack,
 } from "./SubmissionMaterials";
 
-export const prepareEnabled = true;
 export type Phase = "Check server" | "Prepare" | "Submit & track";
 
 export function PhaseNav({
@@ -28,9 +27,7 @@ export function PhaseNav({
   go: (phase: Phase) => void;
   disabled: boolean;
 }) {
-  const phases: Phase[] = prepareEnabled
-    ? ["Check server", "Prepare", "Submit & track"]
-    : ["Check server", "Submit & track"];
+  const phases: Phase[] = ["Check server", "Prepare", "Submit & track"];
   return (
     <ol aria-label="Submission phases" className="flex flex-wrap gap-2 border-b py-3">
       {phases.map((name, index) => (
@@ -241,7 +238,7 @@ export function Application({
           session={session}
           values={values}
           pack={pack}
-          onEdit={prepareEnabled ? edit : undefined}
+          onEdit={edit}
         />
       ) : (
         <div className="grid items-start gap-6 md:grid-cols-[14rem_minmax(0,1fr)]">
