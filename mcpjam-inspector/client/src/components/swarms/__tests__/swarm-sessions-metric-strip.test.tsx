@@ -162,6 +162,9 @@ describe("SwarmSessionsMetricStrip", () => {
       screen.getByRole("button", { name: "About Agent time" }),
     ).toBeTruthy();
     expect(screen.getByText("Slowest turn")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "About Slowest turn" }),
+    ).toBeTruthy();
     expect(screen.getByText("Tool calls")).toBeTruthy();
     expect(screen.getByText("Tokens")).toBeTruthy();
     expect(screen.getAllByText("P50")).toHaveLength(2);

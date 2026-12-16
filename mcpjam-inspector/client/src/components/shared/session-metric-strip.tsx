@@ -49,7 +49,9 @@ function formatPercent(rate: number): string {
 }
 
 const AGENT_TIME_TOOLTIP =
-  "Time the agent spent on all its replies in a session. Setup and the simulated user are not counted.";
+  "Time the agent spent on all its replies in a session. Setup and the time between messages are not counted.";
+const SLOWEST_TURN_TOOLTIP =
+  "The agent's longest single reply in each session.";
 
 export function SessionMetricsStripView({
   metrics,
@@ -164,7 +166,10 @@ export function SessionMetricsStripView({
         sparklineTestId={`${testIdPrefix}-metric-sparkline-agent-time`}
       />
       <LatencyTrendMetric
+        divider={false}
+        className="border-t border-border/60 sm:border-t-0 sm:border-l"
         label="Slowest turn"
+        hint={SLOWEST_TURN_TOOLTIP}
         p50={maxTurnLatencyP50Ms ?? null}
         p95={maxTurnLatencyP95Ms ?? null}
         p50Series={series.maxTurnLatencyP50}
@@ -176,6 +181,7 @@ export function SessionMetricsStripView({
         sparklineTestId={`${testIdPrefix}-metric-sparkline-slowest-turn`}
       />
       <TrendMetric
+        className="border-t border-border/60 sm:border-t-0"
         label="Tool calls"
         value={
           avgToolCallsPerSession != null
@@ -195,6 +201,8 @@ export function SessionMetricsStripView({
         }
       />
       <TrendMetric
+        divider={false}
+        className="col-span-2 border-t border-border/60 sm:col-span-1 sm:border-t-0 sm:border-l"
         label="Tokens"
         value={
           avgTokensPerSession != null

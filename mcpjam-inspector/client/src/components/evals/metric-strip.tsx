@@ -55,6 +55,7 @@ export function LatencyTrendMetric({
   divider,
   bars = false,
   hint,
+  className,
 }: {
   p50: number | null;
   p95: number | null;
@@ -75,6 +76,7 @@ export function LatencyTrendMetric({
   divider?: boolean;
   bars?: boolean;
   hint?: string;
+  className?: string;
 }) {
   const valueClass = cn(
     "font-semibold leading-none tabular-nums tracking-tight text-foreground",
@@ -98,6 +100,7 @@ export function LatencyTrendMetric({
         "flex min-w-0 flex-col justify-between",
         (divider ?? layout === "horizontal") && "border-l border-border/60",
         matrixCell ? "px-2 py-2" : compact ? "px-3 py-2.5" : "px-4 py-3.5",
+        className,
       )}
       data-testid={testId}
     >
@@ -186,6 +189,7 @@ export function TrendMetric({
   matrixCell = false,
   divider,
   hint,
+  className,
 }: {
   label: string;
   value: string;
@@ -197,6 +201,7 @@ export function TrendMetric({
   /** Draw the left divider. Defaults to the horizontal-layout behavior. */
   divider?: boolean;
   hint?: string;
+  className?: string;
 }) {
   return (
     <div
@@ -204,6 +209,7 @@ export function TrendMetric({
         "flex min-w-0 flex-col justify-between",
         (divider ?? layout === "horizontal") && "border-l border-border/60",
         matrixCell ? "px-2 py-2" : compact ? "px-3 py-2.5" : "px-4 py-3.5",
+        className,
       )}
     >
       <div className="min-w-0">
