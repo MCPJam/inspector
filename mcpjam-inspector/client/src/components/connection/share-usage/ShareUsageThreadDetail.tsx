@@ -913,7 +913,7 @@ export function ShareUsageThreadDetail({
           {actionMenuPortal}
           {header}
           <SessionServerAvailabilityBadges
-            entries={serverAvailability ?? thread.serverAvailability}
+            entries={serverAvailability}
             className="shrink-0 px-4 pt-2"
           />
           <SwarmJudgeSection
@@ -1041,7 +1041,7 @@ export function ShareUsageThreadDetail({
       {thread.sourceType === "swarm" ? (
         <>
           <SessionServerAvailabilityBadges
-            entries={serverAvailability ?? thread.serverAvailability}
+            entries={serverAvailability}
             className="shrink-0 px-4 pt-2"
           />
           <SwarmJudgeSection
