@@ -1,5 +1,8 @@
 import { Monitor, Moon, Sun } from "lucide-react";
-import { ToggleGroup, ToggleGroupItem } from "@mcpjam/design-system/toggle-group";
+import {
+  ToggleGroup,
+  ToggleGroupItem,
+} from "@mcpjam/design-system/toggle-group";
 import { CaniuseTheme, type useCaniuseTheme } from "@/lib/use-caniuse-theme";
 import type { ThemeMode } from "@/types/preferences/theme";
 import { useEffect, useRef, type ReactNode } from "react";
@@ -9,7 +12,10 @@ import type { HostComparisonSubject } from "@/lib/host-config-field-schema";
 import { routePaths } from "@/lib/app-navigation";
 import { isCaniuseLandingHost } from "@/lib/vanity-landing-hosts";
 import { useServerSupportsFeature } from "@/lib/server-capabilities";
-import { NotifyButton, ReportInconsistencyDialog } from "./HostConfigCompareView";
+import {
+  NotifyButton,
+  ReportInconsistencyDialog,
+} from "./HostConfigCompareView";
 import "./caniuse-site.css";
 
 const themeOptions = [
@@ -99,7 +105,13 @@ export function CaniuseSite({
             onValueChange={theme.choose}
           >
             {themeOptions.map(({ value, label, Icon }) => (
-              <ToggleGroupItem key={value} value={value} aria-label={label} title={label} className="w-8 flex-none sm:w-auto sm:gap-1.5 sm:px-3">
+              <ToggleGroupItem
+                key={value}
+                value={value}
+                aria-label={label}
+                title={label}
+                className="w-8 flex-none sm:w-auto sm:gap-1.5 sm:px-3"
+              >
                 <Icon aria-hidden />
                 <span className="hidden sm:inline">{label}</span>
               </ToggleGroupItem>
@@ -123,7 +135,12 @@ export function CaniuseSite({
               className="ml-auto inline-flex items-center gap-1.5 rounded-sm text-sm hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
             >
               <span>By</span>
-              <img src={`/mcp_jam_${theme.mode}.png`} alt="" width="84" height="14" />
+              <img
+                src={`/mcp_jam_${theme.mode}.png`}
+                alt=""
+                width="84"
+                height="14"
+              />
             </a>
           </div>
         </footer>

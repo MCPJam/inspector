@@ -10,7 +10,9 @@ function Page() {
   const theme = useCaniuseTheme();
   return (
     <MemoryRouter>
-      <CaniuseSite theme={theme} current="compare">Compare clients</CaniuseSite>
+      <CaniuseSite theme={theme} current="compare">
+        Compare clients
+      </CaniuseSite>
     </MemoryRouter>
   );
 }
@@ -26,10 +28,13 @@ it("tracks system changes until overridden, restores the choice and resets to Sy
   vi.stubGlobal("matchMedia", () => media);
   const page = render(<Page />);
   const site = () => screen.getByRole("main").closest(".caniuse-site");
-  const select = (name: string) => fireEvent.click(screen.getByRole("radio", { name }));
+  const select = (name: string) =>
+    fireEvent.click(screen.getByRole("radio", { name }));
   expect(site()).toHaveClass("light");
   media.matches = true;
-  act(() => { media.dispatchEvent(new Event("change")); });
+  act(() => {
+    media.dispatchEvent(new Event("change"));
+  });
   expect(site()).toHaveClass("dark");
   select("Light");
   expect(site()).toHaveClass("light");
@@ -42,7 +47,9 @@ it("tracks system changes until overridden, restores the choice and resets to Sy
   select("Dark");
   expect(localStorage.getItem(CANIUSE_THEME_KEY)).toBe("dark");
   media.matches = false;
-  act(() => { media.dispatchEvent(new Event("change")); });
+  act(() => {
+    media.dispatchEvent(new Event("change"));
+  });
   expect(site()).toHaveClass("dark");
   select("System");
   expect(localStorage.getItem(CANIUSE_THEME_KEY)).toBeNull();
@@ -51,8 +58,12 @@ it("tracks system changes until overridden, restores the choice and resets to Sy
 
 it("allows an override when storage is blocked", () => {
   vi.stubGlobal("localStorage", {
-    getItem() { throw new Error("disabled"); },
-    setItem() { throw new Error("disabled"); },
+    getItem() {
+      throw new Error("disabled");
+    },
+    setItem() {
+      throw new Error("disabled");
+    },
   });
   render(<Page />);
   fireEvent.click(screen.getByRole("radio", { name: "Dark" }));

@@ -69,14 +69,9 @@ describe("caniuse-meta-tags", () => {
 
   it("splices cleanly into a document ending in </head>", () => {
     const document = `<html><head>${DEFAULT_DOCUMENT_TITLE_TAG}</head><body></body></html>`;
-    const withTitle = document.replace(
-      CANIUSE_THEME_SCRIPT,
-  DEFAULT_DOCUMENT_TITLE_TAG,
-      getCaniuseTitleTag()
-    );
-    const withMeta = withTitle.replace(
-      "</head>",
-      `${getCaniuseMetaTagsHtml()}</head>`
+    const withMeta = document.replace(
+      DEFAULT_DOCUMENT_TITLE_TAG,
+      getCaniuseTitleTag() + getCaniuseMetaTagsHtml() + CANIUSE_THEME_SCRIPT
     );
 
     expect(withMeta).toContain(getCaniuseTitleTag());

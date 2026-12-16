@@ -1,4 +1,9 @@
-import { createContext, useContext, useState, useSyncExternalStore } from "react";
+import {
+  createContext,
+  useContext,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { CANIUSE_THEME_KEY } from "@/shared/caniuse-theme";
 import type { ThemeMode, ThemePreference } from "@/types/preferences/theme";
 import { isCaniuseLandingHost } from "./vanity-landing-hosts";
@@ -28,13 +33,16 @@ function subscribe(onChange: () => void) {
 
 export function useCaniuseTheme() {
   const [preference, setPreference] = useState(initialPreference);
-  const mode = useSyncExternalStore(subscribe, () => resolveThemeMode(preference));
+  const mode = useSyncExternalStore(subscribe, () =>
+    resolveThemeMode(preference),
+  );
 
   function choose(value: string) {
     if (value !== "system" && value !== "light" && value !== "dark") return;
     setPreference(value);
     if (isCaniuseLandingHost(window.location.hostname)) {
-      document.documentElement.style.colorScheme = value === "system" ? "" : value;
+      document.documentElement.style.colorScheme =
+        value === "system" ? "" : value;
     }
     try {
       if (value === "system") localStorage.removeItem(CANIUSE_THEME_KEY);

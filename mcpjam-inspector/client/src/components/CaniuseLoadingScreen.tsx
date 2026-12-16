@@ -15,7 +15,12 @@ export default function CaniuseLoadingScreen() {
   }));
 
   return (
-    <div className={cn("flex min-h-screen items-center justify-center", mode === "dark" ? "bg-black" : "bg-white")}>
+    <div
+      className={cn(
+        "flex min-h-screen items-center justify-center",
+        mode === "dark" ? "bg-black" : "bg-white",
+      )}
+    >
       <div
         role="status"
         className={cn(
@@ -31,7 +36,9 @@ export default function CaniuseLoadingScreen() {
           aria-hidden="true"
           className={cn(
             "size-6 animate-spin rounded-full border-2",
-            mode === "dark" ? "border-white/15 border-t-white/70" : "border-black/20 border-t-primary-strong",
+            mode === "dark"
+              ? "border-white/15 border-t-white/70"
+              : "border-black/20 border-t-primary-strong",
           )}
           style={{ animationDelay: delays.spin }}
         />
