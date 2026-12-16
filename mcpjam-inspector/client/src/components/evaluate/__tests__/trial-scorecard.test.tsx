@@ -396,7 +396,7 @@ describe("TrialScorecard", () => {
     const row = rowFor("Catch an empty answer");
     expect(row).toHaveAttribute("data-state", "failed");
     expect(row).toHaveAttribute("data-role", "advisory");
-    expect(within(row).getByText("Missed · advisory")).toBeInTheDocument();
+    expect(within(row).getByText("Missed · Report only")).toBeInTheDocument();
   });
 
   it("keeps the score-row view reachable but out of the way", () => {
