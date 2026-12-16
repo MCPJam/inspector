@@ -63,6 +63,16 @@ function draw(entries: PlacedFinding[]) {
 }
 
 describe("evidence status on a result", () => {
+  it("does not tell reviewers to retry a check they can skip", () => {
+    const reason = "If sign-in is not required, skip this check.";
+    draw(placed([finding("both.reviewer.identity", {
+      status: "not-evaluated",
+      notEvaluatedReason: "blocked: " + reason,
+      details: { ungatheredEvidence: "reviewerAccount" },
+    })]));
+    expect(screen.getByText(reason)).toBeVisible();
+    expect(screen.queryByText(/once that is fixed/)).toBeNull();
+  });
   it("established: the badge alone", () => {
     const entries = placed([finding("claude.submission.use-cases", {})]);
     expect(entries[0]?.evidenceStatus).toBe("established");
