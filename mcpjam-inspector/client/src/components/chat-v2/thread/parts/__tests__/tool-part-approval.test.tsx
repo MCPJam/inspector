@@ -227,8 +227,8 @@ describe("ToolPart approval expansion", () => {
     render(<ToolPart part={part} />);
     const note = "The simulated user approved this tool earlier in this session.";
     expect(Boolean(screen.queryByText(note))).toBe(reuse);
-    expect(Boolean(screen.queryByText(`App: lookup. ${note}`))).toBe(reuse);
-    expect(screen.queryByText(`App: unlinked. ${note}`)).toBeNull();
+    expect(Boolean(screen.queryByText(`The app called lookup. ${note}`))).toBe(reuse);
+    expect(screen.queryByText(`The app called unlinked. ${note}`)).toBeNull();
     expect(appApprovalSummary(spans)).toBe(reuse
       ? "App calls that reused approval without a linked tool card: 1. App approval reuse records omitted: 2."
       : "");

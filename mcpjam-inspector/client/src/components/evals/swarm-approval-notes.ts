@@ -24,7 +24,7 @@ export function swarmApprovalNotes(spans: EvalTraceSpan[]) {
       const id = action.widgetId;
       if (!id) continue;
       const lines = notes.get(id) ?? [];
-      lines.push(`App: ${action.toolName}. ${explanation}`);
+      lines.push(`The app called ${action.toolName}. ${explanation}`);
       notes.set(id, lines);
     }
   }
