@@ -1005,7 +1005,10 @@ export const startSuiteRunWithRecorder = async ({
         ...(runtimeVenue === "local" ? localHarnessCapabilities(localHarnessIds) : []),
       ],
     };
-    const startClient = manualSkills && manualStartClient ? manualStartClient : convexClient;
+    // Journey and manual skill admission require the member's interactive
+    // credential, even if the worker's delegated bearer has already renewed.
+    const startClient = journey?.admissionClient ??
+      (manualSkills && manualStartClient ? manualStartClient : convexClient);
     const start = (args: Record<string, unknown>) =>
       retrySuiteStartOnConflict(() =>
         experiment
