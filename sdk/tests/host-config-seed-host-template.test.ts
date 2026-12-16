@@ -627,6 +627,7 @@ describe("seedHostTemplate", () => {
     expect(config.hostCapabilitiesOverride).toEqual({
       openLinks: {},
       serverTools: {},
+      message: { text: {} },
     });
     expect(apps?.sandbox?.sameOriginAppIframe).toBe(true);
     expect(apps?.mcpAppsOverrides).toMatchObject({
@@ -646,7 +647,7 @@ describe("seedHostTemplate", () => {
       serverResources: false,
       logging: false,
       updateModelContext: false,
-      message: false,
+      message: true,
       sandboxPermissions: false,
       cspFrameDomains: false,
       cspBaseUriDomains: false,

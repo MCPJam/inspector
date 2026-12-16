@@ -1999,11 +1999,11 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
       // policy and does not appear in the MCP initialize handshake.
       base.progressiveToolDiscovery = true;
 
-      // Emulate only verified actions. A message declaration alone does
-      // not tell us whether a widget can deliver text into the conversation.
+      // Goose accepted text ui/message in MZTT-MB84. Delivery mode is unknown.
       base.hostCapabilitiesOverride = {
         openLinks: {},
         serverTools: {},
+        message: { text: {} },
       };
 
       base.hostContext = {
@@ -2050,7 +2050,7 @@ export const HOST_TEMPLATES: readonly HostTemplate[] = [
             serverResources: false,
             logging: false,
             updateModelContext: false,
-            message: false,
+            message: true,
             sandboxPermissions: false,
             cspFrameDomains: false,
             cspBaseUriDomains: false,

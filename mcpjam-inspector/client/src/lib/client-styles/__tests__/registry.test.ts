@@ -223,10 +223,11 @@ describe("host-styles registry", () => {
     expect(getHostCapabilitiesForStyle("perplexity")).toEqual({});
   });
 
-  it("enables verified Goose tool calls without enabling messaging", () => {
+  it("enables verified Goose tool calls and text messaging", () => {
     expect(getHostCapabilitiesForStyle("goose")).toEqual({
       openLinks: {},
       serverTools: {},
+      message: { text: {} },
     });
   });
 

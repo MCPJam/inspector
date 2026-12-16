@@ -4773,7 +4773,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       provenance: "probe",
       rendersMcpApps: true,
       supportedProtocolVersions: ["2025-03-26"],
-      verifiedAt: 1797292800000,
+      verifiedAt: 1797379200000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: true,
@@ -4972,7 +4972,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             serverResources: false,
             logging: false,
             updateModelContext: false,
-            message: false,
+            message: true,
             sandboxPermissions: false,
             cspFrameDomains: false,
             cspBaseUriDomains: false,

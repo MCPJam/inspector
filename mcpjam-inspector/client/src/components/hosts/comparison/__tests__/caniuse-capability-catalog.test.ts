@@ -29,6 +29,7 @@ describe("caniuse capability catalog", () => {
     for (const id of [
       "appsCap.serverTools",
       "appsCap.hostContextChanged",
+      "appsCap.message",
       "sandbox.sameOriginAppIframe",
       "toolResult.structuredContent",
       "toolResult.content.text",

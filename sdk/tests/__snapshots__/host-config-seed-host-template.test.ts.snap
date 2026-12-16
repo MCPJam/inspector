@@ -7995,6 +7995,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     },
     "harness": undefined,
     "hostCapabilitiesOverride": {
+      "message": {
+        "text": {},
+      },
       "openLinks": {},
       "serverTools": {},
     },
@@ -8164,7 +8167,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "downloadFile": false,
           "hostContextChanged": true,
           "logging": false,
-          "message": false,
+          "message": true,
           "openLinks": true,
           "requestTeardown": false,
           "resourcePrefersBorder": true,
@@ -8263,6 +8266,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     },
     "harness": undefined,
     "hostCapabilitiesOverride": {
+      "message": {
+        "text": {},
+      },
       "openLinks": {},
       "serverTools": {},
     },
@@ -8432,7 +8438,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "downloadFile": false,
           "hostContextChanged": true,
           "logging": false,
-          "message": false,
+          "message": true,
           "openLinks": true,
           "requestTeardown": false,
           "resourcePrefersBorder": true,
