@@ -110,10 +110,25 @@ describe("chat-request-too-large", () => {
     });
   });
 
-  it("flags history as exceeding the cap when prior tool results already fill it", () => {
+  it("allows editing when history is within 64 KiB of the cap but still has room", () => {
     const history: UIMessage[] = [
       userMessage("u1", "Search flights"),
       assistantToolMessage("a1", "x".repeat(500_000)),
+    ];
+    const largePrompt = userMessage("u2", "y".repeat(40_000));
+
+    const turn = extractRejectedChatTurn(
+      [...history, largePrompt],
+      512 * 1024,
+    );
+    expect(turn?.canEditLastMessage).toBe(true);
+    expect(turn?.historyExceedsLimit).toBe(false);
+  });
+
+  it("flags history as exceeding the cap when prior tool results already fill it", () => {
+    const history: UIMessage[] = [
+      userMessage("u1", "Search flights"),
+      assistantToolMessage("a1", "x".repeat(522_000)),
     ];
     const tinyFollowUp = userMessage("u2", "***");
 

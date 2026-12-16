@@ -4,11 +4,10 @@ import { ERROR_CATALOG } from "@mcpjam/sdk/browser";
 export const REQUEST_BODY_TOO_LARGE_CODE = "request_body_too_large";
 export const DEFAULT_CHAT_REQUEST_LIMIT_BYTES = 5 * 1024 * 1024;
 
-// Conservative allowance for non-message fields sent alongside `messages[]`
-// (system prompt, model config, tool metadata). When the prior history alone
-// reaches `limitBytes - REQUEST_ENVELOPE_RESERVE_BYTES`, trimming only the
-// latest prompt won't get the next POST under the cap.
-const REQUEST_ENVELOPE_RESERVE_BYTES = 64 * 1024;
+// Tight allowance for non-message fields sent alongside `messages[]`
+// (model config, selected servers, system prompt). Keeping this small avoids
+// hiding "Edit message" when a shorter prompt can still fit under the cap.
+const REQUEST_ENVELOPE_RESERVE_BYTES = 4 * 1024;
 
 const LEGACY_BODY_LIMIT_PATTERN =
   /^(?:chat )?request body exceeds \d+(?:\.\d+)?\s*(?:b|bytes|kb|kib|mb|mib)\s+limit$/i;
