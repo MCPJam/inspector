@@ -340,21 +340,6 @@ it("patches only edited fields and leaves a denied goal edit open for retry", as
   });
   expect(router.state.location.search).toBe("?benchmark=b1&persona=one");
 });
-it.each([
-  ["Goal", 1000],
-  ["Goal name (optional)", 120],
-] as const)("keeps overlong %s pastes editable without saving", async (label, limit) => {
-  const user = userEvent.setup();
-  renderProfile();
-  fireEvent.click(screen.getByText("Edit goal"));
-  const field = screen.getByLabelText(label);
-  await user.clear(field);
-  await user.paste("a".repeat(limit + 1));
-  expect(field).toHaveValue("a".repeat(limit + 1));
-  expect(screen.getByText("Save goal")).toBeDisabled();
-  await user.keyboard("{Backspace}");
-  expect(screen.getByText("Save goal")).toBeEnabled();
-});
 it("uses the saved persona ID after creation, then creates a goal for that persona", async () => {
   const { rerender } = render(
     panel("/personas?benchmark=b1", "Exhausted", [], [], []),

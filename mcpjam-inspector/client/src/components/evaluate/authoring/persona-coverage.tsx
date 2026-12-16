@@ -58,21 +58,6 @@ function DraftGuard({
   return null;
 }
 
-function Profile({ persona }: { persona: Persona }) {
-  const update = useMutation(authoringApi.updatePersona);
-  return (
-    <PersonaProfileForm
-      persona={persona}
-      draftGuard={(discard, saving) => (
-        <DraftGuard discard={discard} saving={saving} />
-      )}
-      onSave={async (patch) => {
-        await update({ personaRefId: persona._id, ...patch });
-      }}
-    />
-  );
-}
-
 export function PersonaCoverage({
   projectId,
   personas,
@@ -82,6 +67,7 @@ export function PersonaCoverage({
   openEditor,
 }: Props) {
   const navigate = useNavigate();
+  const update = useMutation(authoringApi.updatePersona);
   const [search, setSearch] = useSearchParams();
   const isPersonas = useLocation().pathname.endsWith("/personas");
   const id = isPersonas ? search.get("persona") : null;
@@ -148,7 +134,16 @@ export function PersonaCoverage({
             </div>
             {newPersona}
           </div>
-          <Profile key={profile._id} persona={profile} />
+          <PersonaProfileForm
+            key={profile._id}
+            persona={profile}
+            draftGuard={(discard, saving) => (
+              <DraftGuard discard={discard} saving={saving} />
+            )}
+            onSave={async (patch) => {
+              await update({ personaRefId: profile._id, ...patch });
+            }}
+          />
         </>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -214,36 +209,34 @@ export function PersonaCoverage({
       )}
       {(profile || !isPersonas) &&
         (personas.length > 0 || goals.length > 0) && (
-          <>
-            <GoalCoverage
-              personas={personas}
-              goals={goals}
-              scenarios={scenarios}
-              profile={profile}
-              byGoal={!profile && filters.has("by")}
-              gaps={!profile && filters.has("gaps")}
-              query={query}
-              setFilter={(key, value) => {
-                const next = new URLSearchParams(search);
-                if (value) next.set(key, value);
-                else next.delete(key);
-                setSearch(next, { replace: key === "q" });
-              }}
-              actions={{
-                openEditor,
-                edit: (persona, goal) => setForm({ persona, goal }),
-                profileLink: (persona) => (
-                  <Link
-                    className="inline-flex min-w-0 items-center gap-2 hover:underline"
-                    to={profilePath(persona)}
-                  >
-                    <Avatar persona={persona} />
-                    <span className="wrap-anywhere">{persona.name}</span>
-                  </Link>
-                ),
-              }}
-            />
-          </>
+          <GoalCoverage
+            personas={personas}
+            goals={goals}
+            scenarios={scenarios}
+            profile={profile}
+            byGoal={!profile && filters.has("by")}
+            gaps={!profile && filters.has("gaps")}
+            query={query}
+            setFilter={(key, value) => {
+              const next = new URLSearchParams(search);
+              if (value) next.set(key, value);
+              else next.delete(key);
+              setSearch(next, { replace: key === "q" });
+            }}
+            actions={{
+              openEditor,
+              edit: (persona, goal) => setForm({ persona, goal }),
+              profileLink: (persona) => (
+                <Link
+                  className="inline-flex min-w-0 items-center gap-2 hover:underline"
+                  to={profilePath(persona)}
+                >
+                  <Avatar persona={persona} />
+                  <span className="wrap-anywhere">{persona.name}</span>
+                </Link>
+              ),
+            }}
+          />
         )}
       {form && (
         <AuthoringForm

@@ -57,7 +57,9 @@ export function AuthoringForm({
       ? "Shorten the goal name to 120 characters or fewer."
       : persona && description.trim().length > 1000
         ? "Shorten the goal to 1,000 characters or fewer."
-        : "";
+        : !persona && description.trim().length > 2000
+          ? "Shorten the background to 2,000 characters or fewer."
+          : "";
   return (
     <Dialog
       open
