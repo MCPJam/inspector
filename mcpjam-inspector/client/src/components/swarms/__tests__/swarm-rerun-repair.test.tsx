@@ -651,7 +651,9 @@ it("shows admin and non-admin empty states when no organization models are allow
   expect(
     screen.getByRole("button", { name: "Save replacements" }),
   ).toBeDisabled();
-  await user.click(screen.getByRole("button", { name: "Open AI providers" }));
+  await user.click(
+    screen.getByRole("button", { name: "Open organization AI providers" }),
+  );
   expect(openProviders).toHaveBeenCalledTimes(1);
 
   mocks.onManageOrgProviders = undefined;

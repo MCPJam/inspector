@@ -513,7 +513,7 @@ export function SwarmRerunRepairDialog({
                 size="sm"
                 onClick={models.onManageOrgProviders}
               >
-                Open AI providers
+                Open organization AI providers
               </Button>
             </div>
           ) : (
