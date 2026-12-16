@@ -41,7 +41,7 @@ export function appApprovalSummary(spans: EvalTraceSpan[] = []) {
     }
   }
   return [
-    unlinked && `App calls that reused approval without a linked tool card: ${unlinked}.`,
-    omitted && `App approval reuse records omitted: ${omitted}.`,
+    unlinked && `This chat doesn’t show ${unlinked} app ${unlinked === 1 ? "call" : "calls"} that used an earlier approval.`,
+    omitted && `We didn’t save approval details for ${omitted} app ${omitted === 1 ? "call" : "calls"}.`,
   ].filter(Boolean).join(" ");
 }

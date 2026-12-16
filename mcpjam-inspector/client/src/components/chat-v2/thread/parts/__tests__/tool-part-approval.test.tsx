@@ -230,7 +230,7 @@ describe("ToolPart approval expansion", () => {
     expect(Boolean(screen.queryByText(`The app called lookup. ${note}`))).toBe(reuse);
     expect(screen.queryByText(`The app called unlinked. ${note}`)).toBeNull();
     expect(appApprovalSummary(spans)).toBe(reuse
-      ? "App calls that reused approval without a linked tool card: 1. App approval reuse records omitted: 2."
+      ? "This chat doesn’t show 1 app call that used an earlier approval. We didn’t save approval details for 2 app calls."
       : "");
   });
 
