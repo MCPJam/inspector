@@ -5,6 +5,7 @@ import { RouterProvider } from "react-router/dom";
 import { describe, expect, it, vi } from "vitest";
 import { AnnouncementQueueProvider, useAnnouncementSlot } from "@/components/announcement-slot";
 import { CaniuseComparePage } from "../CaniuseComparePage";
+import * as comparisonCard from "../caniuse-comparison-card";
 
 const { captureSnapshot } = vi.hoisted(() => ({ captureSnapshot: vi.fn() }));
 vi.mock("@/lib/webmcp/use-surface-agent-bridge", () => ({
@@ -19,6 +20,34 @@ vi.mock("@/lib/host-compat/use-host-catalog", async () => {
 });
 
 describe("CaniuseComparePage", () => {
+  it("redraws the open comparison artwork when the system theme changes", async () => {
+    const media = Object.assign(new EventTarget(), { matches: false });
+    vi.stubGlobal("matchMedia", () => media);
+    const draw = vi.spyOn(comparisonCard, "drawCaniuseComparisonCard").mockResolvedValue(undefined);
+    try {
+      render(
+        <MemoryRouter initialEntries={["/compare?q=Events"]}>
+          <CaniuseComparePage />
+        </MemoryRouter>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Share comparison" }));
+      const card = screen.getByRole("img", { name: /Compare MCP client capability support/ });
+      const download = screen.getByRole("button", { name: "Download image" });
+      await vi.waitFor(() => expect(download).toBeEnabled());
+      expect(card).toHaveClass("light", "caniuse-artwork");
+      expect(draw.mock.lastCall?.[5]).toBe("light");
+
+      media.matches = true;
+      act(() => { media.dispatchEvent(new Event("change")); });
+      await vi.waitFor(() => expect(download).toBeEnabled());
+      expect(card).toHaveClass("dark", "caniuse-artwork");
+      expect(draw.mock.lastCall?.[5]).toBe("dark");
+    } finally {
+      draw.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("plays the intro only on the initial Compare load", () => {
     vi.useFakeTimers();
     try {
