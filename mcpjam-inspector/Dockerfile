@@ -209,6 +209,9 @@ RUN if [ -n "$VITE_STRIPE_PUBLISHABLE_KEY" ]; then export VITE_STRIPE_PUBLISHABL
     if [ -n "$VITE_MCPJAM_SANDBOX_ORIGIN" ]; then export VITE_MCPJAM_SANDBOX_ORIGIN; fi; \
     if [ -n "$VITE_MCPJAM_VIEW_MOUNT" ]; then export VITE_MCPJAM_VIEW_MOUNT; fi; \
     if [ -n "$VITE_MCPJAM_VIEW_SUBDOMAINS" ]; then export VITE_MCPJAM_VIEW_SUBDOMAINS; fi; \
+    if [ "$VITE_ENVIRONMENT" = "preview" ] && [ "$VITE_MCPJAM_HOSTED_MODE" = "true" ]; then \
+        export VITE_MCPJAM_PRIVATE_EVAL_AUTHORING=true VITE_MCPJAM_EVAL_SOURCE_SESSION=true; \
+    fi; \
     MCPJAM_BUILD_SURFACE="$MCPJAM_BUILD_SURFACE" npm run build:client -w @mcpjam/inspector
 
 ################################################################################
