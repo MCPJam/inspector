@@ -39,11 +39,13 @@ import { isCallToolResult, type MCPClientManager } from "@mcpjam/sdk";
 
 import type { EvalTraceSpan } from "@/shared/eval-trace";
 import type {
+  TranscriptToolCall,
   TranscriptToolCallTiming,
+  TranscriptToolDeclaration,
   TranscriptToolInventoryEntry,
   TranscriptToolResult,
 } from "@mcpjam/sdk/predicates";
-import type { AccountRouting } from "./account-routing";
+import { serverToolName, type AccountRouting } from "./account-routing";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -295,7 +297,36 @@ export type SelectionToolLike = {
   description?: unknown;
   inputSchema?: unknown;
   annotations?: unknown;
+  _mcpToolName?: unknown;
+  _connectionId?: unknown;
+  _connectionIds?: unknown;
 };
+
+/** Optional per-connection raw declarations, for multi-account inventory lookup. */
+export type ToolInventoryDeclarationsContext = {
+  toolDeclarations?: readonly TranscriptToolDeclaration[];
+  connectionKeys?: ReadonlyMap<string, string>;
+};
+
+function withoutSyntheticAccountSelectorSchema(inputSchema: unknown): unknown {
+  if (!isRecord(inputSchema)) return inputSchema;
+  const props = isRecord(inputSchema.properties)
+    ? inputSchema.properties
+    : undefined;
+  const required = Array.isArray(inputSchema.required)
+    ? inputSchema.required
+    : undefined;
+  if (!props?.link_id && !required?.includes("link_id")) return inputSchema;
+  const next: Record<string, unknown> = { ...inputSchema };
+  if (props && Object.hasOwn(props, "link_id")) {
+    const { link_id: _linkId, ...restProps } = props;
+    next.properties = restProps;
+  }
+  if (required) {
+    next.required = required.filter((field) => field !== "link_id");
+  }
+  return next;
+}
 
 /**
  * The JSON Schema BEHIND an AI SDK tool's `inputSchema`.
@@ -404,13 +435,31 @@ export function collectToolAnnotations(
 export function toTranscriptToolInventory(
   tools: Record<string, SelectionToolLike> | undefined,
   annotationsByTool?: Record<string, Record<string, unknown>> | undefined,
+  declarationsContext?: ToolInventoryDeclarationsContext,
 ): TranscriptToolInventoryEntry[] | undefined {
   if (!tools) return undefined;
+  const declarationsByServerAndName = new Map<string, TranscriptToolDeclaration>();
+  for (const decl of declarationsContext?.toolDeclarations ?? []) {
+    declarationsByServerAndName.set(`${decl.serverKey}\0${decl.name}`, decl);
+  }
   return Object.entries(tools).map(([name, tool]) => {
-    const inputSchema = unwrapInputSchema(tool?.inputSchema);
+    const bareName = serverToolName(tool, name);
+    const rawInputSchema = unwrapInputSchema(tool?.inputSchema);
+    const inputSchema = Array.isArray(tool?._connectionIds)
+      ? withoutSyntheticAccountSelectorSchema(rawInputSchema)
+      : rawInputSchema;
+    const serverKey =
+      typeof tool?._connectionId === "string"
+        ? declarationsContext?.connectionKeys?.get(tool._connectionId)
+        : undefined;
+    const matchedDecl = serverKey
+      ? declarationsByServerAndName.get(`${serverKey}\0${bareName}`)
+      : undefined;
     const annotations = isRecord(tool?.annotations)
       ? tool.annotations
-      : annotationsByTool?.[name];
+      : isRecord(matchedDecl?.annotations)
+        ? matchedDecl.annotations
+        : (annotationsByTool?.[name] ?? annotationsByTool?.[bareName]);
     return {
       name,
       ...(typeof tool?.description === "string"
@@ -424,6 +473,96 @@ export function toTranscriptToolInventory(
           }
         : {}),
     };
+  });
+}
+
+/**
+ * Project raw `tools/list` declarations into inventory entries for model-free
+ * iterations that never ran `prepareChatV2`.
+ */
+export function declarationsToToolInventory(
+  declarations: readonly TranscriptToolDeclaration[] | undefined,
+): TranscriptToolInventoryEntry[] {
+  return (declarations ?? []).map((tool) => ({
+    name: tool.name,
+    ...(tool.description !== undefined
+      ? { description: tool.description }
+      : {}),
+    ...(tool.inputSchema !== undefined
+      ? { inputSchema: tool.inputSchema }
+      : {}),
+    ...(tool.annotations !== undefined
+      ? { annotations: tool.annotations }
+      : {}),
+  }));
+}
+
+/**
+ * Stamp `inventoryKey` on in-memory routed tool calls (e.g. `edit__work` ->
+ * `edit`) using the trace's original model-visible tool names so inventory
+ * checks validate each call against the exact account variant it invoked.
+ */
+export function annotateToolCallsWithInventoryKeys(
+  toolCalls: readonly TranscriptToolCall[],
+  trace: unknown,
+  accountRouting?: AccountRouting,
+): TranscriptToolCall[] {
+  if (!accountRouting || accountRouting.size === 0 || toolCalls.length === 0) {
+    return toolCalls as TranscriptToolCall[];
+  }
+  const messages = isRecord(trace)
+    ? trace.messages
+    : Array.isArray(trace)
+      ? trace
+      : undefined;
+  if (!Array.isArray(messages)) return toolCalls as TranscriptToolCall[];
+
+  const byId = new Map<string, string>();
+  const byServerName = new Map<string, string[]>();
+  const recordModelCall = (modelToolName: string, toolCallId?: string) => {
+    const route = accountRouting.get(modelToolName);
+    if (!route || route.serverToolName === modelToolName) return;
+    if (toolCallId && !byId.has(toolCallId)) {
+      byId.set(toolCallId, modelToolName);
+    }
+    const queue = byServerName.get(route.serverToolName) ?? [];
+    queue.push(modelToolName);
+    byServerName.set(route.serverToolName, queue);
+  };
+
+  for (const message of messages) {
+    if (!isRecord(message) || !Array.isArray(message.content)) continue;
+    if (message.role === "assistant") {
+      for (const part of message.content) {
+        if (!isRecord(part) || part.type !== "tool-call") continue;
+        if (typeof part.toolName !== "string") continue;
+        recordModelCall(
+          part.toolName,
+          typeof part.toolCallId === "string" ? part.toolCallId : undefined,
+        );
+      }
+    }
+  }
+  if (byId.size === 0 && byServerName.size === 0) {
+    for (const message of messages) {
+      if (!isRecord(message) || message.role !== "tool" || !Array.isArray(message.content)) continue;
+      for (const part of message.content) {
+        if (!isRecord(part) || part.type !== "tool-result") continue;
+        if (typeof part.toolName !== "string") continue;
+        recordModelCall(
+          part.toolName,
+          typeof part.toolCallId === "string" ? part.toolCallId : undefined,
+        );
+      }
+    }
+  }
+
+  return toolCalls.map((call) => {
+    const byCallId =
+      call.toolCallId !== undefined ? byId.get(call.toolCallId) : undefined;
+    const modelKey = byCallId ?? byServerName.get(call.toolName)?.shift();
+    if (!modelKey || modelKey === call.toolName) return call;
+    return { ...call, inventoryKey: modelKey };
   });
 }
 

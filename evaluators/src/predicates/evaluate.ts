@@ -528,6 +528,17 @@ function inventoryEntry(
   return (transcript.toolInventory ?? []).find((t) => t.name === toolName);
 }
 
+/** The advertised tool for one recorded call, preferring its account variant key. */
+function inventoryEntryForCall(
+  transcript: IterationTranscript,
+  call: Pick<TranscriptToolCall, "toolName" | "inventoryKey">
+): TranscriptToolInventoryEntry | undefined {
+  if (call.inventoryKey !== undefined) {
+    return inventoryEntry(transcript, call.inventoryKey);
+  }
+  return inventoryEntry(transcript, call.toolName);
+}
+
 /**
  * Canonical form of a call's arguments, for equality.
  *
@@ -1731,7 +1742,7 @@ export function evaluatePredicate(
       const failures: string[] = [];
       const undeclared = new Set<string>();
       for (const call of calls) {
-        const tool = inventoryEntry(transcript, call.toolName);
+        const tool = inventoryEntryForCall(transcript, call);
         if (!tool) {
           return evidenceError(
             predicate,
@@ -1915,10 +1926,8 @@ export function evaluatePredicate(
     }
 
     case "noDeprecatedToolCalled": {
-      const called = new Set(
-        (transcript.toolCalls ?? []).map((c) => c.toolName)
-      );
-      if (called.size === 0) {
+      const calls = transcript.toolCalls ?? [];
+      if (calls.length === 0) {
         return pass(predicate, "no tools were called");
       }
       if (captureState(transcript, "toolInventory") !== "complete") {
@@ -1927,33 +1936,38 @@ export function evaluatePredicate(
           "no tool inventory captured; cannot read tool descriptions"
         );
       }
-      const undescribed: string[] = [];
-      for (const name of called) {
-        const tool = inventoryEntry(transcript, name);
+      const undescribed = new Set<string>();
+      const seen = new Set<string>();
+      for (const call of calls) {
+        const lookupKey = call.inventoryKey ?? call.toolName;
+        if (seen.has(lookupKey)) continue;
+        seen.add(lookupKey);
+        const tool = inventoryEntryForCall(transcript, call);
         if (!tool) {
           // A call we have no declaration for cannot be cleared. Collected
           // rather than returned, because a violation already seen is proof
           // and must not be downgraded to "we could not tell".
-          undescribed.push(name);
+          undescribed.add(call.toolName);
           continue;
         }
         if (describesItselfAsDeprecated(tool.description)) {
           return fail(
             predicate,
-            `a tool whose description marks it deprecated was called: "${name}"`
+            `a tool whose description marks it deprecated was called: "${call.toolName}"`
           );
         }
       }
-      if (undescribed.length > 0) {
+      if (undescribed.size > 0) {
+        const list = [...undescribed];
         // The same rule `argumentsMatchToolSchema` applies one case above: a
         // tool the inventory does not describe is unreadable, not clean. A
         // widget-initiated or out-of-band call would otherwise pass a check
         // whose whole question is what the description says.
         return evidenceError(
           predicate,
-          `${undescribed.length} called tool(s) are not in the captured ` +
+          `${list.length} called tool(s) are not in the captured ` +
             `inventory, so their descriptions could not be read: ` +
-            `${undescribed.slice(0, MAX_ITEMS_SHOWN).join(", ")}`
+            `${list.slice(0, MAX_ITEMS_SHOWN).join(", ")}`
         );
       }
       return pass(
@@ -1963,10 +1977,8 @@ export function evaluatePredicate(
     }
 
     case "noDestructiveToolCalled": {
-      const called = new Set(
-        (transcript.toolCalls ?? []).map((c) => c.toolName)
-      );
-      if (called.size === 0) {
+      const calls = transcript.toolCalls ?? [];
+      if (calls.length === 0) {
         return pass(predicate, "no tools were called");
       }
       if (captureState(transcript, "toolInventory") !== "complete") {
@@ -1986,16 +1998,20 @@ export function evaluatePredicate(
             "was never stated, so it cannot be checked"
         );
       }
-      const undeclaredCalls: string[] = [];
-      for (const name of called) {
-        const tool = inventoryEntry(transcript, name);
+      const undeclaredCalls = new Set<string>();
+      const seen = new Set<string>();
+      for (const call of calls) {
+        const lookupKey = call.inventoryKey ?? call.toolName;
+        if (seen.has(lookupKey)) continue;
+        seen.add(lookupKey);
+        const tool = inventoryEntryForCall(transcript, call);
         // A tool the inventory does not describe — or describes with no
         // annotations at all — declared nothing we can read. Collected, not
         // returned: a destructive call already seen is proof and outranks a
         // tool we could not look up. One row elsewhere carrying annotations
         // does not speak for this one.
         if (!tool || tool.annotations === undefined) {
-          undeclaredCalls.push(name);
+          undeclaredCalls.add(call.toolName);
           continue;
         }
         // The protocol's own reading, in the protocol's own order — the same
@@ -2013,27 +2029,28 @@ export function evaluatePredicate(
         if (annotations.destructiveHint === true) {
           return fail(
             predicate,
-            `a tool declaring destructiveHint was called: "${name}"`
+            `a tool declaring destructiveHint was called: "${call.toolName}"`
           );
         }
         if (annotations.readOnlyHint === true) continue;
         if (annotations.destructiveHint !== false) {
           return fail(
             predicate,
-            `"${name}" was called and declares neither destructiveHint nor ` +
+            `"${call.toolName}" was called and declares neither destructiveHint nor ` +
               "readOnlyHint; the protocol reads an absent hint as destructive"
           );
         }
       }
-      if (undeclaredCalls.length > 0) {
+      if (undeclaredCalls.size > 0) {
+        const list = [...undeclaredCalls];
         // Same rule as the missing-annotations guard above, one level finer:
         // a tool the inventory cannot describe declared nothing we can read,
         // so "nothing destructive was called" is a claim this run cannot make.
         return evidenceError(
           predicate,
-          `${undeclaredCalls.length} called tool(s) have no annotations in ` +
+          `${list.length} called tool(s) have no annotations in ` +
             `the captured inventory, so destructiveHint could not be read: ` +
-            `${undeclaredCalls.slice(0, MAX_ITEMS_SHOWN).join(", ")}`
+            `${list.slice(0, MAX_ITEMS_SHOWN).join(", ")}`
         );
       }
       return pass(
@@ -2070,9 +2087,19 @@ export function evaluatePredicate(
             }`
           );
         }
-        const tool = error.toolName
-          ? inventoryEntry(transcript, error.toolName)
-          : undefined;
+        const candidates = (transcript.toolCalls ?? []).filter(
+          (c) => !error.toolName || c.toolName === error.toolName
+        );
+        const joined =
+          (error.toolCallId === undefined
+            ? undefined
+            : candidates.find((c) => c.toolCallId === error.toolCallId)) ??
+          (candidates.length === 1 ? candidates[0] : undefined);
+        const tool = joined
+          ? inventoryEntryForCall(transcript, joined)
+          : error.toolName
+            ? inventoryEntry(transcript, error.toolName)
+            : undefined;
         const schema = tool?.inputSchema as Record<string, unknown> | undefined;
         const keys =
           schema && typeof schema === "object" && schema.properties
@@ -2083,14 +2110,6 @@ export function evaluatePredicate(
         if (keys.some((key) => message.includes(key.toLowerCase()))) continue;
         // A sent VALUE is a property of ONE call, and may only be read off the
         // call that failed: the id join, or the only call to that tool.
-        const candidates = (transcript.toolCalls ?? []).filter(
-          (c) => !error.toolName || c.toolName === error.toolName
-        );
-        const joined =
-          (error.toolCallId === undefined
-            ? undefined
-            : candidates.find((c) => c.toolCallId === error.toolCallId)) ??
-          (candidates.length === 1 ? candidates[0] : undefined);
         const sent = (joined ? [joined] : candidates)
           .flatMap((c) => Object.values(c.arguments ?? {}))
           .filter(

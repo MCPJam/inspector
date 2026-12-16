@@ -33,6 +33,7 @@ import {
 } from "@/shared/eval-matching";
 import { finalizePassedForEval } from "@mcpjam/sdk";
 import {
+  annotateToolCallsWithInventoryKeys,
   extractTranscriptEvidence,
   toTranscriptToolInventory,
   type SelectionToolLike,
@@ -172,7 +173,11 @@ export function buildEvalIterationVerdict(
           trace: input.trace as TranscriptArgs["trace"],
           // `evaluation.toolsCalled` already includes widget calls (merged into
           // the matcher input by the caller).
-          toolCalls: evaluation.toolsCalled,
+          toolCalls: annotateToolCallsWithInventoryKeys(
+            evaluation.toolsCalled,
+            input.trace,
+            input.accountRouting,
+          ),
           usage: input.usage,
           renderObservations: input.renderObservations,
           // Pinned turns have no trace; thread their tool errors explicitly.
@@ -190,6 +195,10 @@ export function buildEvalIterationVerdict(
                 toolInventory: toTranscriptToolInventory(
                   input.selectionTools,
                   input.selectionToolAnnotations,
+                  {
+                    toolDeclarations: input.toolDeclarations,
+                    connectionKeys: input.connectionKeys,
+                  },
                 ),
               }
             : {}),

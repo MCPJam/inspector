@@ -1,5 +1,11 @@
 import { LOCAL_EVAL_MODEL } from "../../../test/support/local-eval-model";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { jsonSchema, type ToolSet } from "ai";
+import {
+  createDiscoveryState,
+  decideProgressivePlan,
+} from "@mcpjam/sdk";
+import type { PrepareChatV2Result } from "../../../utils/chat-v2-orchestration";
 
 // PR0 of the runner-unification (plan: we-need-robustness-and-jaunty-toast.md).
 // Golden-output parity harness: pins the *persisted Convex payload* and the
@@ -253,6 +259,7 @@ describe("runner parity (golden Convex payload + event sequence)", () => {
     getAllToolsMetadata: vi.fn().mockReturnValue({}),
     hasCachedToolAnnotations: vi.fn().mockReturnValue(false),
     getAllToolAnnotations: vi.fn().mockReturnValue({}),
+    getCapturedToolDeclarations: vi.fn().mockReturnValue(undefined),
     // Pinned (`toolCall`) turns execute directly; inert for prompt-only cases.
     executeTool: vi.fn(),
   };
@@ -283,6 +290,7 @@ describe("runner parity (golden Convex payload + event sequence)", () => {
     mcpClientManager.listServers.mockReturnValue(["srv-1"]);
     mcpClientManager.hasCachedToolAnnotations.mockReturnValue(false);
     mcpClientManager.getAllToolAnnotations.mockReturnValue({});
+    mcpClientManager.getCapturedToolDeclarations.mockReturnValue(undefined);
     streamTextMock.mockReturnValue({
       consumeStream: async () => {},
       fullStream: (async function* () {})(),
@@ -1189,6 +1197,24 @@ describe("runner parity (golden Convex payload + event sequence)", () => {
     );
   });
 
+  function makePreparedChat(allTools: ToolSet): PrepareChatV2Result {
+    return {
+      allTools,
+      enhancedSystemPrompt: "",
+      serverInstructions: "",
+      serverInstructionsInPrompt: false,
+      resolvedTemperature: undefined,
+      scrubMessages: (msgs) => msgs,
+      progressivePlan: decideProgressivePlan({
+        catalog: [],
+        options: { enabled: false },
+      }),
+      discoveryState: createDiscoveryState(),
+      effectiveUiTools: [],
+      reservedAgainstPageTools: new Set<string>(),
+    };
+  }
+
   it.each([
     ["hosted", HOSTED_MODEL, undefined],
     ["local", LOCAL_MODEL, { openai: "sk-test" }],
@@ -1198,22 +1224,14 @@ describe("runner parity (golden Convex payload + event sequence)", () => {
       const { prepareChatV2 } = await import(
         "../../../utils/chat-v2-orchestration"
       );
-      vi.mocked(prepareChatV2).mockResolvedValueOnce({
-        allTools: {
+      vi.mocked(prepareChatV2).mockResolvedValueOnce(
+        makePreparedChat({
           "delete-rows": {
             description: "Delete rows.",
-            inputSchema: { type: "object", properties: {} },
+            inputSchema: jsonSchema({ type: "object", properties: {} }),
           },
-        } as any,
-        enhancedSystemPrompt: "",
-        resolvedTemperature: undefined,
-        scrubMessages: (msgs: unknown[]) => msgs,
-        progressivePlan: { enabled: false },
-        discoveryState: {
-          loadedToolIds: new Set<string>(),
-          catalogVersion: 0,
-        },
-      } as any);
+        }),
+      );
       mcpClientManager.hasCachedToolAnnotations.mockReturnValue(true);
       mcpClientManager.getAllToolAnnotations.mockReturnValue({
         "delete-rows": { destructiveHint: true },
@@ -1246,6 +1264,204 @@ describe("runner parity (golden Convex payload + event sequence)", () => {
       const payload = JSON.stringify(summarizeConvexActions(convexClient.action));
       expect(payload).toContain('"result":"failed"');
       expect(payload).toContain("destructiveHint");
+      expect(payload).not.toContain("no tool inventory captured");
+    },
+  );
+
+  it.each([
+    ["hosted", HOSTED_MODEL, undefined],
+    ["local", LOCAL_MODEL, { openai: "sk-test" }],
+  ] as const)(
+    "%s-batch model-free toolCall -> assert (no prompt) sources tool inventory from captured declarations",
+    async (_label, model, modelApiKeys) => {
+      mcpClientManager.getCapturedToolDeclarations.mockReturnValue({
+        capture: "complete",
+        tools: [
+          {
+            name: "echo",
+            description: "Echo text.",
+            inputSchema: {
+              type: "object",
+              required: ["message"],
+              properties: { message: { type: "string" } },
+              additionalProperties: false,
+            },
+            annotations: { readOnlyHint: true },
+          },
+        ],
+      });
+      mcpClientManager.executeTool.mockResolvedValue({
+        content: [{ type: "text", text: "echo: hello" }],
+      });
+
+      await batchSuite({
+        model,
+        ...(modelApiKeys ? { modelApiKeys } : {}),
+        steps: [
+          {
+            id: "tc",
+            kind: "toolCall",
+            serverName: "srv-1",
+            toolName: "echo",
+            arguments: { message: "hello" },
+          },
+          {
+            id: "a1",
+            kind: "assert",
+            assertion: {
+              type: "argumentsMatchToolSchema",
+              toolName: "echo",
+            },
+          },
+          {
+            id: "a2",
+            kind: "assert",
+            assertion: { type: "noDestructiveToolCalled" },
+          },
+        ],
+      });
+
+      const payload = JSON.stringify(summarizeConvexActions(convexClient.action));
+      expect(payload).toContain('"stepId":"a1","stepIndex":1,"kind":"assert","status":"ok"');
+      expect(payload).toContain('"stepId":"a2","stepIndex":2,"kind":"assert","status":"ok"');
+      expect(payload).not.toContain("no tool inventory captured");
+    },
+  );
+
+  it.each([
+    ["hosted", HOSTED_MODEL, undefined],
+    ["local", LOCAL_MODEL, { openai: "sk-test" }],
+  ] as const)(
+    "%s-batch matches routed account-variant calls against the invoked account declaration",
+    async (label, model, modelApiKeys) => {
+      const { prepareChatV2 } = await import(
+        "../../../utils/chat-v2-orchestration"
+      );
+      const variantTools: ToolSet = {
+        edit__acct_a: Object.assign(
+          {
+            description: "Edit on account A.",
+            inputSchema: jsonSchema({
+              type: "object",
+              required: ["title"],
+              properties: { title: { type: "string" } },
+              additionalProperties: false,
+            }),
+          },
+          { _mcpToolName: "edit", _connectionId: "conn-a" },
+        ),
+        edit__acct_b: Object.assign(
+          {
+            description: "Edit on account B.",
+            inputSchema: jsonSchema({
+              type: "object",
+              required: ["count"],
+              properties: { count: { type: "number" } },
+              additionalProperties: false,
+            }),
+          },
+          { _mcpToolName: "edit", _connectionId: "conn-b" },
+        ),
+      };
+      vi.mocked(prepareChatV2).mockResolvedValueOnce(
+        makePreparedChat(variantTools),
+      );
+      mcpClientManager.hasCachedToolAnnotations.mockReturnValue(true);
+      mcpClientManager.getAllToolAnnotations.mockReturnValue({
+        edit: { readOnlyHint: true },
+      });
+
+      if (label === "hosted") {
+        fetchMock.mockImplementation(async () => {
+          const chunks = [
+            'data: {"type":"tool-input-available","toolCallId":"tc-a","toolName":"edit__acct_a","input":{"title":"hello"}}\n\n',
+            'data: {"type":"text-delta","id":"t1","delta":"Done"}\n\n',
+            'data: {"type":"finish","finishReason":"stop","messageMetadata":{"inputTokens":1,"outputTokens":2,"totalTokens":3}}\n\n',
+            "data: [DONE]\n\n",
+          ];
+          const encoder = new TextEncoder();
+          const body = new ReadableStream<Uint8Array>({
+            start(controller) {
+              for (const c of chunks) controller.enqueue(encoder.encode(c));
+              controller.close();
+            },
+          });
+          return {
+            ok: true,
+            status: 200,
+            statusText: "OK",
+            body,
+            text: vi.fn().mockResolvedValue(""),
+          };
+        });
+      } else {
+        const variantMessages = [
+          {
+            role: "assistant",
+            content: [
+              {
+                type: "tool-call",
+                toolCallId: "tc-a",
+                toolName: "edit__acct_a",
+                input: { title: "hello" },
+              },
+            ],
+          },
+          {
+            role: "tool",
+            content: [
+              {
+                type: "tool-result",
+                toolCallId: "tc-a",
+                toolName: "edit__acct_a",
+                output: { type: "text", value: "ok" },
+              },
+            ],
+          },
+          { role: "assistant", content: "Done" },
+        ];
+        streamTextMock.mockReturnValueOnce({
+          consumeStream: async () => {},
+          fullStream: (async function* () {})(),
+          response: Promise.resolve({
+            modelId: "gpt-5-mini",
+            messages: variantMessages,
+          }),
+          responseMessages: Promise.resolve(variantMessages),
+          steps: Promise.resolve([]),
+          totalUsage: Promise.resolve({
+            inputTokens: 1,
+            outputTokens: 2,
+            totalTokens: 3,
+          }),
+          finishReason: Promise.resolve("stop"),
+        });
+      }
+
+      await batchSuite({
+        model,
+        ...(modelApiKeys ? { modelApiKeys } : {}),
+        steps: [
+          { id: "p", kind: "prompt", prompt: "Edit title on account A" },
+          {
+            id: "a1",
+            kind: "assert",
+            assertion: {
+              type: "argumentsMatchToolSchema",
+              toolName: "edit",
+            },
+          },
+          {
+            id: "a2",
+            kind: "assert",
+            assertion: { type: "noDestructiveToolCalled" },
+          },
+        ],
+      });
+
+      const payload = JSON.stringify(summarizeConvexActions(convexClient.action));
+      expect(payload).toContain('"result":"passed"');
+      expect(payload).not.toContain("not in the captured");
       expect(payload).not.toContain("no tool inventory captured");
     },
   );

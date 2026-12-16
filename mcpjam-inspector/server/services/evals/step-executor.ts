@@ -68,7 +68,10 @@ import {
   type PinnedCallRecord,
 } from "./pinned-call-grading";
 import type { PinnedCallEvidence } from "./pinned-turn";
-import { extractTranscriptEvidence } from "./transcript-evidence";
+import {
+  annotateToolCallsWithInventoryKeys,
+  extractTranscriptEvidence,
+} from "./transcript-evidence";
 import type { AccountRouting } from "./account-routing";
 import { logger } from "../../utils/logger.js";
 import { runAgentStep, type AgentStepBrowser } from "./agent-step/driver";
@@ -162,7 +165,6 @@ export interface StepExecutionState {
    */
   toolDeclarations?: TranscriptToolDeclaration[];
   declarationsCaptured?: "complete" | "partial" | "absent";
-  toolInventory?: TranscriptToolInventoryEntry[];
   getToolInventory?: () => TranscriptToolInventoryEntry[] | undefined;
   accountRouting?: AccountRouting;
   connectionKeys?: ReadonlyMap<string, string>;
@@ -182,7 +184,6 @@ export interface SkippedStep {
 type DeclarationField =
   | "toolDeclarations"
   | "declarationsCaptured"
-  | "toolInventory"
   | "getToolInventory"
   | "accountRouting"
   | "connectionKeys";
@@ -386,11 +387,14 @@ function snapshotTranscript(
     state.accountRouting,
     state.connectionKeys,
   );
-  const toolInventory = state.getToolInventory
-    ? state.getToolInventory()
-    : state.toolInventory;
+  const toolInventory = state.getToolInventory?.();
+  const toolCalls = annotateToolCallsWithInventoryKeys(
+    state.toolCalls,
+    { messages: state.messages },
+    state.accountRouting,
+  );
   const transcript = buildIterationTranscript({
-    toolCalls: state.toolCalls,
+    toolCalls,
     toolResults: evidence.toolResults,
     resultsCaptured: evidence.resultsCaptured,
     toolCallTimings: evidence.toolCallTimings,
