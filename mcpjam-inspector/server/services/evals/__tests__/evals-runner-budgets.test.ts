@@ -501,6 +501,7 @@ describe.each(["local", "hosted"] as const)(
         runDeadline?: boolean;
         turnTimeout?: boolean;
         capacity?: boolean;
+        cancelOnGrant?: boolean;
         capacityAbort?: boolean;
         modelFree?: boolean;
         attemptId?: string;
@@ -663,6 +664,20 @@ describe.each(["local", "hosted"] as const)(
           ),
         );
       }
+      const releases: string[] = [];
+      if (options.cancelOnGrant) {
+        vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+          if (url.endsWith("/release")) {
+            releases.push(JSON.parse(String(init.body)).sandboxRowId);
+            return Response.json({});
+          }
+          abortController.abort();
+          return Response.json({
+            sandboxId: "box", sandboxRowId: "row",
+            browser: { sandboxId: "browser", sandboxRowId: "paired", runtimeKind: "desktop-browser" },
+          });
+        });
+      }
       if (options.capacityAbort) {
         vi.stubGlobal(
           "fetch",
@@ -734,7 +749,7 @@ describe.each(["local", "hosted"] as const)(
         options.capacity ? 30 * 60_000 + 150 : options.capacityAbort ? 91_000 : 150,
       );
       await pending;
-      return { rows, recorder, convexClient };
+      return { rows, recorder, convexClient, releases };
     }
 
     // Each iteration's plan, keyed by its own row, reaches the handlers that
@@ -782,6 +797,12 @@ describe.each(["local", "hosted"] as const)(
           elapsedMs: 20,
         });
       }
+    });
+
+    it("rechecks cancellation on grant before the next poll and releases both boxes", async () => {
+      const { rows, releases } = await startRun({ capacity: true, cancelOnGrant: true });
+      expect(rows[0].status).toBe("cancelled");
+      expect(releases).toEqual(expect.arrayContaining(["row", "paired"]));
     });
 
     it("records cancellation, never setup failure, during sandbox backoff", async () => {

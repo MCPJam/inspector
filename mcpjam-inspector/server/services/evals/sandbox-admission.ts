@@ -36,6 +36,7 @@ export function caseAdmission(lane: AdmissionLane): CaseAdmission {
 
 export type SandboxWait = {
   admission: CaseAdmission;
+  checkRun?: () => Promise<void>;
   clock: DeadlineHandle;
   client: ConvexHttpClient;
   attemptIdFor?: (id: string) => string | undefined;
@@ -181,7 +182,14 @@ export async function admitSandbox(
   if (result.ok && resumeCase && request.iterationId && !clock.signal.aborted) {
     await markWaiting(wait, request.iterationId, false);
   }
-  if (clock.signal.aborted && result.ok) await releaseLate(result.value);
-  clock.signal.throwIfAborted();
+  try {
+    clock.signal.throwIfAborted();
+    // A grant can beat the next cancellation poll.
+    if (result.ok) await wait.checkRun?.();
+    clock.signal.throwIfAborted();
+  } catch (error) {
+    if (result.ok) await releaseLate(result.value);
+    throw error;
+  }
   return result;
 }

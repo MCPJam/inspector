@@ -3502,6 +3502,7 @@ const executeTestCase = async (params: {
         inputAnswerResolverOf(mcpClientManager),
         () => runner(signal, deadline, noteIterationStarted, params.admission ? {
           admission: params.admission,
+          checkRun: runLiveness?.check,
           clock,
           client: convexClient,
           attemptIdFor: recorder?.executionAttemptIdFor,
