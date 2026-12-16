@@ -92,6 +92,9 @@ import { stageFloor, type StageFloorTrace } from "./stage-floor";
 import { FindingText } from "@/components/shared/actionable-insights/finding-text";
 import type { ScorecardRow } from "./case-scorecard-model";
 
+const UNMATCHED_CODE_RESULT =
+  "Couldn't match this code evaluator result to its definition. Run the case again for a new result.";
+
 /**
  * The chain's own account of a failed stage, as a sentence.
  *
@@ -481,15 +484,14 @@ export function TrialScorecard({
             : {}),
           tooltip: definition
             ? "Recorded suite code evaluator result."
-            : "The stored code evaluator result could not be matched to its definition.",
+            : UNMATCHED_CODE_RESULT,
         };
         const result = definition
           ? resultFromScore(score, definition)
           : {
               state: "failed" as const,
               source: "scoreRow" as const,
-              reason:
-                "The stored code evaluator result could not be matched to its definition.",
+              reason: UNMATCHED_CODE_RESULT,
             };
         const joinedRow: JoinedScorecardRow = {
           ...row,

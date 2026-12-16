@@ -209,7 +209,7 @@ describe("TrialScorecard inspector and chain views", () => {
     expect(detail).toHaveAttribute("data-role", "required");
     expect(detail).toHaveAttribute("data-state", "failed");
     expect(detail).toHaveTextContent(
-      "The stored code evaluator result could not be matched to its definition.",
+      "Couldn't match this code evaluator result to its definition. Run the case again for a new result.",
     );
     expect(detail).not.toHaveTextContent("Pass threshold 1");
   });
