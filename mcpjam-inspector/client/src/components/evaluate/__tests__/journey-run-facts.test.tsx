@@ -1,7 +1,9 @@
 import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 import { JourneyRunFacts } from "../journey-run-facts";
 
+const projectId = "k5700000000000000000000000a";
 const mocks = vi.hoisted(() => ({ enabled: true, query: vi.fn() }));
 vi.mock("@/hooks/useEvalsPreview", () => ({ useEvalsPreview: () => mocks.enabled }));
 vi.mock("@/hooks/use-soft-query", () => ({ useSoftQuery: mocks.query }));
@@ -15,16 +17,28 @@ it("uses the run’s exact saved revision and hides it when Preview access is lo
   mocks.query.mockReturnValue({
     data: { _id: "r1", revision: 1, goal: { goal: "Return the original echo." } },
   });
-  const { rerender } = render(<JourneyRunFacts projectId="project" revisionId="r1" />);
+  const facts = (
+    <MemoryRouter>
+      <JourneyRunFacts projectId={projectId} revisionId="r1" />
+    </MemoryRouter>
+  );
+  const { rerender } = render(facts);
   expect(mocks.query).toHaveBeenCalledWith(
     "testSuites:getEvalScenarioRevision",
-    { projectId: "project", revisionId: "r1" },
+    { projectId, revisionId: "r1" },
   );
-  expect(screen.getByText("Revision 1")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Revision 1" })).toHaveAttribute(
+    "href",
+    `/p/${projectId}/evaluate/preview?revision=r1`,
+  );
   expect(screen.getByText("Return the original echo.")).toBeVisible();
 
   mocks.enabled = false;
-  rerender(<JourneyRunFacts projectId="project" revisionId="r1" />);
+  rerender(
+    <MemoryRouter>
+      <JourneyRunFacts projectId={projectId} revisionId="r1" />
+    </MemoryRouter>,
+  );
   expect(mocks.query).toHaveBeenLastCalledWith("testSuites:getEvalScenarioRevision", "skip");
   expect(screen.queryByText("Return the original echo.")).toBeNull();
 });
