@@ -3,6 +3,9 @@ import { ConvexHttpClient } from "convex/browser";
 import { ConvexError } from "convex/values";
 import { describe, expect, it, vi } from "vitest";
 import type { ModelMessage } from "ai";
+import { managerAccountsAtRun } from "../../../utils/mcp-connections.js";
+import { serveMock } from "../../mock/route.js";
+import { dialMock, resolvedMock } from "../../mock/__tests__/helpers.js";
 import { logger } from "../../../utils/logger";
 import { bearerNow, followBearer, startRefreshingBearer } from "../../../utils/run-bearer.js";
 import * as scriptedJourney from "../scripted-journey-launch.js";
@@ -12,6 +15,62 @@ import {
 } from "../recorder.js";
 
 describe("startSuiteRunWithRecorder", () => {
+  it("sends the unauthenticated round mock's empty account row to the experiment writer", async () => {
+    const manager = await dialMock((request) =>
+      serveMock(
+        request,
+        "mock",
+        {
+          kind: "in-process",
+          grant: "fixture-grant",
+          caller: { authMethod: "authkit_jwt", workosUserId: "member" },
+          bearerToken: "fixture-bearer",
+          projectId: "proj1",
+          profile: { timeoutMs: 5_000 },
+        },
+        { resolve: async () => resolvedMock({ mockId: "mock" }) },
+      ),
+    );
+    const client = new ConvexHttpClient("https://experiment.test");
+    const request = {
+      version: 1 as const,
+      requestKey: "unchanged",
+      climbId: "climb",
+      baselineRunId: "original",
+      parentRunId: "original",
+      mockServerId: "mock",
+      mockVersion: 1,
+      kind: "baseline" as const,
+      summary: "Unchanged reference mock",
+      removals: [],
+    };
+    const mutation = vi.spyOn(client, "mutation").mockResolvedValue({
+      runId: "round",
+      testCases: [],
+      experimentOrigin: { ...request, serverId: "real" },
+    });
+    vi.spyOn(client, "action").mockResolvedValue(undefined);
+    try {
+      await startSuiteRunWithRecorder({
+        convexClient: client,
+        suiteId: "suite",
+        accountsAtRun: managerAccountsAtRun(manager),
+        experiment: {
+          request,
+          serverId: "real",
+          register: async () => ({ number: 0, ownsExecution: true }),
+        },
+      });
+      const [fn, args] = mutation.mock.calls[0]!;
+      expect(getFunctionName(fn)).toBe("testSuites:startExperimentRun");
+      expect(args).toMatchObject({
+        launch: { accountsAtRun: [{ serverId: "mock", connectionIds: [] }] },
+      });
+    } finally {
+      await manager.disconnectAllServers();
+    }
+  });
+
   it("uses the original member credential for Journey admission after worker renewal", async () => {
     const admissionClient = new ConvexHttpClient("https://admission.test");
     admissionClient.setAuth("member-bearer");
