@@ -220,9 +220,9 @@ export function ScenarioEditor({
         </div>
         <section className="space-y-3">
           <div>
-            <h2 className="text-sm font-semibold">Scripted prompts</h2>
+            <h2 className="text-sm font-semibold">Scripted steps</h2>
             <p className="text-xs text-muted-foreground">
-              Each prompt is a message from the persona, in order.
+              Prompts and tool calls run in this order.
             </p>
           </div>
           <CheckDraftBoundary onValidityChange={setInvalidDraft}>
