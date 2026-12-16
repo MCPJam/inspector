@@ -691,6 +691,7 @@ export type EvalRunProvenance =
 export const startSuiteRunWithRecorder = async ({
   experiment,
   manualSkills,
+  manualStartClient,
   convexClient,
   suiteId,
   notes,
@@ -735,6 +736,7 @@ export const startSuiteRunWithRecorder = async ({
   convexClient: ConvexHttpClient;
   experiment?: RoundLaunch;
   manualSkills?: ManualSkills;
+  manualStartClient?: ConvexHttpClient;
   suiteId: string;
   notes?: string;
   passCriteria?: {
@@ -979,11 +981,12 @@ export const startSuiteRunWithRecorder = async ({
         ...(runtimeVenue === "local" ? localHarnessCapabilities(localHarnessIds) : []),
       ],
     };
+    const startClient = manualSkills && manualStartClient ? manualStartClient : convexClient;
     const start = (args: Record<string, unknown>) =>
       retrySuiteStartOnConflict(() =>
         experiment
           ? convexClient.mutation(makeFunctionReference<"mutation">("testSuites:startExperimentRun"), { launch: args, experiment: experiment.request })
-          : convexClient.mutation("testSuites:startTestSuiteRun" as any, args),
+          : startClient.mutation("testSuites:startTestSuiteRun" as any, args),
       );
     response = await start(mutationArgs).catch((error: unknown) => {
       // A backend that predates run accounts rejects the argument outright.
