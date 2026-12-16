@@ -48,6 +48,14 @@ function fixture() {
   const client = new ConvexHttpClient("https://fixture.test");
   const mutation = vi.spyOn(client, "mutation").mockResolvedValue(writer);
   const action = vi.spyOn(client, "action").mockResolvedValue(undefined);
+  // Keep the baseline lookup off the fetch stub that counts evidence posts.
+  vi.spyOn(client, "query").mockResolvedValue({
+    configSnapshot: {
+      environment: {
+        serverBindings: [{ serverName: "Source", projectServerId: "source" }],
+      },
+    },
+  });
   const register = vi.fn(async () => ({ number: 1, ownsExecution: true }));
   const start = () =>
     startSuiteRunWithRecorder({
