@@ -46,7 +46,6 @@ import type {
 import type { PlatformExperimentLaunch } from "./climb-types.js";
 import { PlatformApiError } from "./errors.js";
 import {
-  DEFAULT_RATE_LIMIT_RETRIES,
   rateLimitRetryDelayMs,
   waitUnlessAborted,
 } from "./rate-limit-retry.js";
@@ -256,7 +255,8 @@ export interface PlatformApiClientOptions {
   timeoutMs?: number;
   /**
    * Times a request the API refused with 429 and a short Retry-After is sent
-   * again after that wait (`rate-limit-retry.ts`). Defaults to 2; 0 never does.
+   * again after that wait. Defaults to waiting within the request deadline
+   * (at most two retries for subsecond delays). Set to 0 to disable retries.
    */
   rateLimitRetries?: number;
   /**
@@ -760,7 +760,7 @@ export class PlatformApiClient extends ReportClient {
   private readonly getAuth: () => string | Promise<string>;
   private readonly fetchFn: typeof fetch;
   private readonly timeoutMs: number;
-  private readonly rateLimitRetries: number;
+  private readonly rateLimitRetries?: number;
   private readonly userAgent?: string;
   private readonly extraHeaders?: Record<string, string>;
   /**
@@ -798,12 +798,15 @@ export class PlatformApiClient extends ReportClient {
     // client instance, which throws "Illegal invocation" in Workers/browsers.
     this.fetchFn = options.fetch ?? fetch.bind(globalThis);
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    const retries = options.rateLimitRetries ?? DEFAULT_RATE_LIMIT_RETRIES;
-    // Not a finite number, the retry loop would never run out.
-    if (!Number.isFinite(retries)) {
-      throw new RangeError("rateLimitRetries must be a finite number; 0 turns retries off.");
+    const retries = options.rateLimitRetries;
+    if (retries !== undefined) {
+      if (!Number.isFinite(retries)) {
+        throw new RangeError(
+          "rateLimitRetries must be a finite number; 0 turns retries off."
+        );
+      }
+      this.rateLimitRetries = Math.max(0, Math.floor(retries));
     }
-    this.rateLimitRetries = Math.max(0, Math.floor(retries));
     this.userAgent = isBrowserPage()
       ? options.userAgent
       : options.userAgent
@@ -6818,15 +6821,21 @@ export class PlatformApiClient extends ReportClient {
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
       onStatus: init.onStatus,
     };
-    for (let retriesLeft = this.rateLimitRetries; ; retriesLeft -= 1) {
+    for (let retries = 0; ; retries += 1) {
       try {
         return await this.send<T>(method, url, path, headers, sent, timeout, options);
       } catch (error) {
         const waitMs =
           error instanceof PlatformApiError
-            ? rateLimitRetryDelayMs(error, retriesLeft)
+            ? rateLimitRetryDelayMs(error, retries, this.rateLimitRetries)
             : undefined;
-        if (waitMs === undefined || Date.now() + waitMs >= timeout.at) throw error;
+        if (
+          waitMs === undefined ||
+          !Number.isFinite(timeout.at) ||
+          Date.now() + waitMs >= timeout.at
+        ) {
+          throw error;
+        }
         await waitUnlessAborted(waitMs, options?.signal);
         // A timer can fire late, and no try starts once the deadline has passed.
         if (Date.now() >= timeout.at) throw error;
