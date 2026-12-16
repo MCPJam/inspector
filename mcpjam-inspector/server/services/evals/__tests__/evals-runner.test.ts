@@ -2909,6 +2909,70 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
     expect(Object.keys(options.builtInTools!)).toEqual(["web_search"]);
   });
 
+  it.each(["hosted", "local"] as const)(
+    "uses the frozen Climb heading for the target only on the %s path",
+    async (venue) => {
+      const config = buildQuickRunConfig("mock");
+      const mockBinding = { projectServerId: "mock", serverName: "Stateless (renamed mock)" };
+      const serverBindings = [
+        mockBinding,
+        { projectServerId: "second", serverName: "Second server" },
+      ];
+      config.config.environment = { servers: ["mock", "second"], serverBindings };
+      mcpClientManager.listServers.mockReturnValue(["mock", "second"]);
+      if (venue === "hosted") {
+        config.config.tests[0].provider = "anthropic";
+        config.config.tests[0].model = "claude-haiku-4.5";
+        fetchMock.mockImplementation(async () => createBackendStreamResponse());
+      }
+      const { prepareChatV2 } = await import("../../../utils/chat-v2-orchestration");
+      const prepare = vi.mocked(prepareChatV2);
+      const recorder = {
+        runId: "run",
+        suiteId: config.suiteId,
+        startIteration: async () => "iteration",
+        finishIteration: async () => {},
+        finalize: async () => {},
+        climbServerInstructionLabel: { serverId: "mock", label: "Original stateless" },
+      } satisfies SuiteRunRecorder;
+      const args = {
+        ...config,
+        runId: recorder.runId,
+        modelApiKeys: venue === "hosted" ? {} : config.modelApiKeys,
+      };
+      await runEvalSuiteWithAiSdk({ ...args, recorder });
+
+      expect(prepare).toHaveBeenLastCalledWith(expect.objectContaining({
+        selectedServers: ["mock", "second"],
+        serverNames: { mock: "Original stateless", second: "Second server" },
+      }));
+      expect(config.config.environment.serverBindings).toBe(serverBindings);
+      expect(serverBindings[0]?.serverName).toBe("Stateless (renamed mock)");
+
+      config.config.environment.serverBindings = [
+        mockBinding,
+        { projectServerId: "second", serverName: " Original stateless " },
+      ];
+      prepare.mockClear();
+      await runEvalSuiteWithAiSdk({ ...args, recorder });
+      expect(prepare).toHaveBeenLastCalledWith(expect.objectContaining({
+        selectedServers: ["mock", "second"],
+        serverNames: { mock: "Stateless (renamed mock)", second: " Original stateless " },
+      }));
+
+      config.config.environment.serverBindings = serverBindings;
+      prepare.mockClear();
+      await runEvalSuiteWithAiSdk({
+        ...args,
+        recorder: { ...recorder, climbServerInstructionLabel: undefined },
+      });
+      expect(prepare).toHaveBeenLastCalledWith(expect.objectContaining({
+        selectedServers: ["mock", "second"],
+        serverNames: { mock: "Stateless (renamed mock)", second: "Second server" },
+      }));
+    },
+  );
+
   it("threads the host progressiveToolDiscovery toggle into prepareChatV2 on the backend path", async () => {
     // The host page's "progressive tool discovery" switch must reach the
     // eval engine. Pre-fix the runner dropped it, so prepareChatV2 fell
