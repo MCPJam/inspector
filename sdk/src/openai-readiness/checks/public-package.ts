@@ -1,4 +1,5 @@
 import { openaiPolicySource } from "../manifest.js";
+import { selectPluginMcpServerMap } from "../../plugin-bundle/mcp-config.js";
 import type { OpenAIPackageManifest } from "../package/reader.js";
 import { HTTPS_URL } from "../portal-codes/define.js";
 import {
@@ -30,17 +31,11 @@ function nonempty(value: unknown) {
 }
 
 function servers(manifest: OpenAIPackageManifest) {
-  const config = manifest.mcpConfig?.document;
-  return Object.values(
-    record(
-      config?.mcpServers ??
-        config?.mcp_servers ??
-        config?.servers ??
-        (manifest.location.path === "plugin.json"
-          ? undefined
-          : manifest.raw?.mcpServers)
-    )
-  ).map(record);
+  const selected = selectPluginMcpServerMap(
+    manifest.mcpConfig?.document ??
+      (manifest.location.path === "plugin.json" ? undefined : manifest.raw?.mcpServers)
+  );
+  return selected.ok ? selected.servers.map(s => record(s.config)) : [];
 }
 
 export function packageNeedsSignIn(manifest?: OpenAIPackageManifest) {

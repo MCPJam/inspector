@@ -261,7 +261,7 @@ describe("manifest locations", () => {
     expect(codes(evidence)).toContain("manifest-version-invalid");
   });
 
-  it("collects MCP server names from the manifest and .mcp.json", async () => {
+  it("prefers the inline MCP declaration over an unused .mcp.json", async () => {
     const evidence = await read({
       ...cleanSkillsPackage(),
       [CANONICAL_MANIFEST_PATH]: manifestJson({
@@ -270,9 +270,20 @@ describe("manifest locations", () => {
       ".mcp.json": JSON.stringify({ mcpServers: { fromConfig: {} } }),
     });
     expect(evidence.manifest?.mcpServerNames).toEqual([
-      "fromConfig",
       "fromManifest",
     ]);
+  });
+
+  it("only uses the declared Codex MCP path, even if it is missing", async () => {
+    for (const path of ["./configs/server.json", "../escape.json", "./missing.json"]) {
+      const evidence = await read({
+        ...cleanSkillsPackage(),
+        [CANONICAL_MANIFEST_PATH]: manifestJson({ mcpServers: path }),
+        ".mcp.json": JSON.stringify({ mcpServers: { unused: {} } }),
+        "configs/server.json": JSON.stringify({ chosen: { url: "https://example.com/mcp" } }),
+      });
+      expect(evidence.manifest?.mcpServerNames).toEqual(path.startsWith("./configs") ? ["chosen"] : []);
+    }
   });
 });
 
