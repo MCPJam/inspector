@@ -100,6 +100,33 @@ describe("SwarmServerAvailabilityBanner", () => {
     ).toBeInTheDocument();
   });
 
+  it("names the slow tool when timed out with UND_ERR_HEADERS_TIMEOUT", () => {
+    const summary: RunServerAvailabilitySummary = {
+      totalSessions: 2,
+      analyzedSessions: 2,
+      updatedAt: 1000,
+      servers: [
+        {
+          serverId: "srv_orders",
+          serverName: "orders-server",
+          warn: true,
+          affectedSessions: 2,
+          totalSessions: 2,
+          unansweredCalls: 4,
+          primaryErrorType: "UND_ERR_HEADERS_TIMEOUT",
+          primaryErrorReason: "timed out",
+          slowToolName: "check_inventory",
+        },
+      ],
+    };
+    render(<SwarmServerAvailabilityBanner summary={summary} />);
+    expect(
+      screen.getByText(
+        "check_inventory on orders-server timed out in 2 of 2 sessions (4 unanswered calls).",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("renders Case 5 (two servers, only orders-server down) naming the healthy server separately", () => {
     const summary: RunServerAvailabilitySummary = {
       totalSessions: 1,

@@ -24,12 +24,10 @@ function plural(n: number, singular: string): string {
 
 function isSingleSlowToolTimeout(entry: {
   slowToolName?: string;
-  primaryErrorType?: string;
+  primaryErrorReason?: string;
 }): boolean {
   return Boolean(
-    entry.slowToolName &&
-      (entry.primaryErrorType === "timeout" ||
-        entry.primaryErrorType?.toUpperCase() === "ETIMEDOUT"),
+    entry.slowToolName && entry.primaryErrorReason === "timed out",
   );
 }
 
