@@ -1031,11 +1031,27 @@ describe("study routes and their deprecated aliases", () => {
     }
   });
 
-  it("answers GET /studies/:studyId with the exact same 'Study not found' 404 for missing and cross-project IDs", async () => {
+  it("answers GET /studies/:studyId with the exact same 'Study not found' 404 for malformed, missing, and cross-project IDs", async () => {
     vi.stubEnv("CONVEX_HTTP_URL", "https://convex-http.test");
     const validProjectId = "p".repeat(32);
     const otherProjectId = "q".repeat(32);
     const detailPath = `/api/v1/projects/${validProjectId}/studies/${SCENARIO}`;
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          code: "VALIDATION_ERROR",
+          message: "One or more request parameters were invalid.",
+        }),
+        { status: 400, headers: { "content-type": "application/json" } },
+      ),
+    );
+    const malformed = await call(studies, "GET", detailPath);
+    expect(malformed.status).toBe(404);
+    expect(await malformed.json()).toMatchObject({
+      code: "NOT_FOUND",
+      message: "Study not found",
+    });
 
     fetchMock.mockResolvedValueOnce(
       new Response(
@@ -1045,8 +1061,7 @@ describe("study routes and their deprecated aliases", () => {
     );
     const missing = await call(studies, "GET", detailPath);
     expect(missing.status).toBe(404);
-    const missingBody = (await missing.json()) as Record<string, unknown>;
-    expect(missingBody).toMatchObject({
+    expect(await missing.json()).toMatchObject({
       code: "NOT_FOUND",
       message: "Study not found",
     });
@@ -1059,11 +1074,7 @@ describe("study routes and their deprecated aliases", () => {
     );
     const crossProject = await call(studies, "GET", detailPath);
     expect(crossProject.status).toBe(404);
-    const crossProjectBody = (await crossProject.json()) as Record<
-      string,
-      unknown
-    >;
-    expect(crossProjectBody).toMatchObject({
+    expect(await crossProject.json()).toMatchObject({
       code: "NOT_FOUND",
       message: "Study not found",
     });

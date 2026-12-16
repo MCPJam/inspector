@@ -400,7 +400,7 @@ studies.get(STUDY_BASE, async (c) => {
     target.searchParams.set("scenarioId", studyId),
   );
   if (status !== 200) {
-    if (status === 404) {
+    if (status === 400 || status === 404) {
       throw new WebRouteError(404, ErrorCode.NOT_FOUND, "Study not found");
     }
     return c.json(body as Record<string, unknown>, status as 200);
