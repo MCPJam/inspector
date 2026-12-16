@@ -348,6 +348,11 @@ export function DirectoryChecks({
         >
           {packageControls}
           {runNotice}
+          {session.error && (
+            <p role="alert" className="text-sm text-destructive">
+              {session.error}
+            </p>
+          )}
           {recordState === "loading" && (
             <p role="status" className="text-sm text-muted-foreground">
               Loading saved checks…
