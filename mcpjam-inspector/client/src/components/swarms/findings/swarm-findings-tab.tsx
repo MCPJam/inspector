@@ -190,7 +190,10 @@ export function SwarmFindingsView({
   launchFailures,
   reads,
 }: SwarmFindingsTabProps & {
-  /** True on live views (`SwarmFindingsTab`); omitted on saved reports. */
+  /**
+   * Defaults to false so tests can render `SwarmFindingsView` without a
+   * Convex provider; the retry hook needs one.
+   */
   allowRetry?: boolean;
   /** Each run's stage funnel by run id, for a wave without shared findings. */
   funnels: Readonly<Record<string, ChatSessionStageFunnel | null>>;
@@ -569,7 +572,8 @@ function FailedFindingsRetryStatus({
   if (!retry.canRetry) {
     return (
       <p className="mb-3 text-sm text-muted-foreground">
-        Couldn't finish session analysis.
+        Couldn't finish session analysis. A signed-in project member can run it
+        again.
       </p>
     );
   }
@@ -583,7 +587,6 @@ function FailedFindingsRetryStatus({
           variant="outline"
           size="sm"
           onClick={retry.onRetry}
-          disabled={retry.pending}
         >
           Try again
         </Button>

@@ -238,7 +238,9 @@ describe("SwarmFindingsTab Try again button", () => {
     );
 
     expect(
-      screen.getByText("Couldn't finish session analysis."),
+      screen.getByText(
+        "Couldn't finish session analysis. A signed-in project member can run it again.",
+      ),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Try again" }),
@@ -259,6 +261,11 @@ describe("SwarmFindingsTab Try again button", () => {
         }}
       />,
     );
+    expect(
+      screen.getByText(
+        "Couldn't finish session analysis. A signed-in project member can run it again.",
+      ),
+    ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Try again" }),
     ).not.toBeInTheDocument();
