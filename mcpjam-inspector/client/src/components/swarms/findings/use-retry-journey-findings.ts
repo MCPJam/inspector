@@ -52,15 +52,15 @@ export function classifyJourneyFindingsRetryError(err: unknown): string {
     raw.includes("billing_limit_reached") ||
     raw.includes("insightsPerDay")
   ) {
-    return "Couldn't start analysis because this organization has used all of its daily analysis runs. Try again tomorrow.";
+    return "Couldn't start session analysis because this organization has used all of its daily analysis runs. Try again tomorrow.";
   }
 
   if (raw.includes("grading_pending")) {
-    return "Couldn't start analysis while session grading is still running. Wait for grading to finish, then try again.";
+    return "Couldn't start session analysis while session grading is still running. Wait for grading to finish, then try again.";
   }
 
   if (raw.includes("wave_not_terminal")) {
-    return "Couldn't start analysis because this swarm run hasn't finished yet. Wait for it to finish, then try again.";
+    return "Couldn't start session analysis because this swarm run hasn't finished yet. Wait for it to finish, then try again.";
   }
 
   const refusalCode = orgKeysRefusalCodeFromError(err);
@@ -82,7 +82,7 @@ export function classifyJourneyFindingsRetryError(err: unknown): string {
   }
 
   if (raw.includes("rate_limited") || raw.includes("Too many requests")) {
-    return "Couldn't start analysis because too many requests were sent. Wait a moment and try again.";
+    return "Couldn't start session analysis because too many requests were sent. Wait a moment and try again.";
   }
 
   return "Couldn't start session analysis. Try again in a moment.";

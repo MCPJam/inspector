@@ -270,21 +270,21 @@ describe("SwarmFindingsTab Try again button", () => {
       new Error(
         '[CONVEX M(swarmJourneyFindings:requestJourneyFindings)] Uncaught ConvexError: {"code":"billing_limit_reached","limit":"insightsPerDay"}',
       ),
-      "Couldn't start analysis because this organization has used all of its daily analysis runs. Try again tomorrow.",
+      "Couldn't start session analysis because this organization has used all of its daily analysis runs. Try again tomorrow.",
     ],
     [
       "grading still running",
       new Error(
         "[CONVEX M(swarmJourneyFindings:requestJourneyFindings)] Uncaught ConvexError: grading_pending",
       ),
-      "Couldn't start analysis while session grading is still running. Wait for grading to finish, then try again.",
+      "Couldn't start session analysis while session grading is still running. Wait for grading to finish, then try again.",
     ],
     [
       "run not finished",
       new Error(
         "[CONVEX M(swarmJourneyFindings:requestJourneyFindings)] Uncaught ConvexError: wave_not_terminal",
       ),
-      "Couldn't start analysis because this swarm run hasn't finished yet. Wait for it to finish, then try again.",
+      "Couldn't start session analysis because this swarm run hasn't finished yet. Wait for it to finish, then try again.",
     ],
   ])("shows plain-language error when %s", async (_label, err, expected) => {
     authState.requestJourneyFindings.mockRejectedValueOnce(err);
