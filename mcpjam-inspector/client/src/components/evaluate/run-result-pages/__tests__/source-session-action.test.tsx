@@ -257,7 +257,7 @@ describe("selected result source session", () => {
       screen.getByRole("heading", { name: "Selected result a" }),
     ).toBeVisible();
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Source session is unavailable.",
+      "Couldn't open the source session for this result. Go back to the run results.",
     );
     expect(screen.queryByRole("link", { name: "Open session" })).toBeNull();
     expect(

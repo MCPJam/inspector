@@ -125,7 +125,7 @@ function AuthorizedSourceSessionAction({
             <p role="status" className="text-sm text-muted-foreground">
               {origin === undefined
                 ? "Loading source session…"
-                : "Source session is unavailable."}
+                : "Couldn't open the source session for this result. Go back to the run results."}
             </p>
           ) : (
             <>
