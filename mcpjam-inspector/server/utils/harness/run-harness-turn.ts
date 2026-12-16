@@ -3476,7 +3476,10 @@ export async function runHarnessTurn(
                 if (proxyDecidesCaseTools && caseApproval.applies(serverId, toolName)) return APPROVE_NATIVE_REQUEST;
                 return nativeCaseApprovalAnswer(await caseApproval.decide(decision));
               }
-              const answer = await savedApprovalDriver?.(decision);
+              const answer = await savedApprovalDriver?.({
+                ...decision,
+                ...(nativeMcpDelivery && !localMcpPlane && { unboundProxy: true }),
+              });
               if (answer === "denied") nativePersonaDenials.add(request.toolCallId);
               return answer === true ? APPROVE_NATIVE_REQUEST : answer === "denied" ? DENIED_BY_PERSONA : DENY_UNANSWERED;
             }, { pendingApprovalIds: answeredByPerson, onAnswer: logNativeAnswer("client-driver"), onClientDenial: rememberClientDenial })
@@ -3537,8 +3540,11 @@ export async function runHarnessTurn(
                 const identity = hostExecutedMcp.toolRegistry.get(name);
                 if (!identity || ownHostTools[name] !== hostExecutedMcp.tools[name] ||
                     !selectedServers?.includes(identity.serverId)) return false;
+                const tool = hostExecutedMcp.tools[name] as import("@mcpjam/sdk").ConnectionToolMetadata;
                 return savedApprovalDriver({
                   ...identity,
+                  toolName: tool._mcpToolName ?? identity.toolName,
+                  connectionForInput: tool._connectionForInput,
                   input,
                   invocationId: execution.toolCallId,
                   signal: execution.abortSignal ?? effectiveAbortSignal,

@@ -318,6 +318,12 @@ function baseOpts(
     managerFactory: async () => ({
       manager: {
         hasServer: () => false,
+        getManagedClient: vi.fn().mockReturnValue({}),
+        listTools: async () => ({
+          tools: ["open_view_a", "open_view_b"].map(name => ({
+            name, annotations: { readOnlyHint: true },
+          })),
+        }),
         executeTool: vi.fn(),
         getAllToolsMetadata: vi.fn().mockReturnValue({}),
       } as never,
@@ -1634,6 +1640,12 @@ describe("swarm runner — harness preflight parity with interactive chat", () =
           }),
           await approve({
             serverId: "server-1",
+            toolName: "open_view_a",
+            invocationId: "call-a-again",
+            input: { page: 2 },
+          }),
+          await approve({
+            serverId: "server-1",
             toolName: "open_view_b",
             invocationId: "call-b",
             input: { transition: "from-app" },
@@ -1657,7 +1669,7 @@ describe("swarm runner — harness preflight parity with interactive chat", () =
         expect(startWorkspace).toHaveBeenCalledWith(
           expect.objectContaining({ hasClientDecisions: true }),
         );
-        expect(decisions).toEqual([true, "denied"]);
+        expect(decisions).toEqual([true, true, "denied"]);
         expect(persistChatSessionToConvexMock).toHaveBeenCalledWith(expect.objectContaining({
           turnTrace: expect.objectContaining({
             clientActions: [

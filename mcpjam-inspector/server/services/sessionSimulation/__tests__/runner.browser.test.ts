@@ -1075,6 +1075,55 @@ describe("runSyntheticHostSession — browser pipeline wiring", () => {
     expect(runAssistantTurnMock).toHaveBeenCalledTimes(1);
   });
 
+  it("updates the saved turn after a final App reuse with no additional receipt", async () => {
+    const args = baseAdapter({ runtime: { requireToolApproval: true } });
+    const choose = vi.fn(async () => '{"action":"approve"}');
+    const performClientAction = vi.fn();
+    const generation = {};
+    const control = { toolCallId: "app-call", role: "button", name: "Look up" };
+    createBrowserSessionContextMock.mockReturnValue({
+      ...buildFakeBrowserContext({ computerUse: true }), performClientAction, startWorkspace: vi.fn(),
+      listPersonaAppControls: async () => [control],
+      clickPersonaAppControl: async () => {
+        await createBrowserSessionContextMock.mock.calls[0]![0].callWidgetTool("server-1", "lookup", {}, () => true, control.toolCallId);
+        return { ok: true };
+      },
+    });
+    args.nextPersonaTurn.mockReset()
+      .mockResolvedValueOnce({ message: "lookup", endSession: false })
+      .mockResolvedValueOnce({ message: "", endSession: true, clickIndex: 0 });
+    let client: PersonaClientDriver | undefined;
+    runAssistantTurnMock.mockImplementationOnce(async opts => {
+      await client?.approve("lookup", "server-1", "first");
+      await client?.approve("lookup", "server-1", "app-call");
+      return {
+        messages: [...opts.messages, { role: "assistant", content: "done" }],
+        assistantMessages: [], toolCalls: [], toolResults: [],
+        turnTrace: { ...TURN_TRACE, spans: [{ id: "second", category: "tool", toolCallId: "app-call",
+          name: "lookup", startMs: 0, endMs: 1 }] },
+      };
+    });
+    const result = await runSyntheticHostSession({
+      ...args, enablePersonaAppClicks: true, personaApprovalPresentationAdmitted: true,
+      nextPersonaClientAction: choose,
+      preferenceBinding: () => async () => ({ generation, key: "server-1", label: "readOnly" }),
+      managerFactory: async driver => {
+        client = driver;
+        const result = await args.managerFactory();
+        return { ...result, manager: Object.assign(result.manager, {
+          listTools: async () => ({ tools: [{ name: "lookup" }] }),
+        }) };
+      },
+    });
+    expect(result, JSON.stringify(result)).toMatchObject({ outcome: "succeeded" });
+    const traces = persistChatSessionToConvexMock.mock.calls.map(([arg]) => arg.turnTrace!);
+    expect(traces.map(trace => trace.clientActions?.length)).toEqual([1, 1]);
+    expect(traces[0].spans[0]).toMatchObject({ reusedApproval: true });
+    expect(traces[0].spans[0].appApprovalReuses).toBeUndefined();
+    expect(traces[1].spans[0].appApprovalReuses).toMatchObject([{ toolName: "lookup" }]);
+    expect(performClientAction).toHaveBeenCalledOnce();
+  });
+
   it("keeps questions asked during the last click without starting another assistant turn", async () => {
     const context = buildFakeBrowserContext({ computerUse: true });
     const control = { toolCallId: "app-call", role: "button", name: "Save" };

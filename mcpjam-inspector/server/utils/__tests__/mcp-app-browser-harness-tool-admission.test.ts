@@ -117,7 +117,7 @@ describe("headless App server-tool admission", () => {
         resolveToolVisibility: () => visibility ? [...visibility] : undefined,
       });
       expect(await f.invoke()).toEqual({ result: { content: [] } });
-      expect(f.callTool).toHaveBeenCalledWith("saved", "refresh", { value: 1 }, expect.any(Function));
+      expect(f.callTool).toHaveBeenCalledWith("saved", "refresh", { value: 1 }, expect.any(Function), "view");
     },
   );
 
