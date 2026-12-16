@@ -58,7 +58,7 @@ export function describeTraceTransportErrorReason(
   if (upper === "ECONNREFUSED") return "connection refused (ECONNREFUSED)";
   if (upper === "ECONNRESET") return "connection reset (ECONNRESET)";
   if (upper === "ETIMEDOUT" || type === "timeout") return "timed out";
-  if (upper === "ENOTFOUND") return "host not found (ENOTFOUND)";
+  if (upper === "ENOTFOUND") return "server address not found (ENOTFOUND)";
   if (type === "connection_closed") return "connection closed";
   if (/^5\d{2}$/.test(type)) return `HTTP ${type}`;
   if (/^4\d{2}$/.test(type)) return undefined;
