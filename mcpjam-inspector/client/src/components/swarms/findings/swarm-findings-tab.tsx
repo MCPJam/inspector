@@ -352,10 +352,12 @@ export function SwarmFindingsView({
       <div data-testid="swarm-findings-tab">
         {launchFailuresRead}
         {jobStatus}
-        <SwarmServerAvailabilityBanner
-          summary={wave.serverAvailabilitySummary}
-          className="mb-3"
-        />
+        {!overview ? (
+          <SwarmServerAvailabilityBanner
+            summary={wave.serverAvailabilitySummary}
+            className="mb-3"
+          />
+        ) : null}
         {summaryCard ?? launchStatus ?? (
           <p className="text-sm text-muted-foreground">
             No session evidence available.
@@ -370,10 +372,12 @@ export function SwarmFindingsView({
       {journeyFindings ? null : reads?.funnels}
       {launchFailuresRead}
       {jobStatus}
-      <SwarmServerAvailabilityBanner
-        summary={wave.serverAvailabilitySummary}
-        className="mb-3"
-      />
+      {!overview ? (
+        <SwarmServerAvailabilityBanner
+          summary={wave.serverAvailabilitySummary}
+          className="mb-3"
+        />
+      ) : null}
       {summaryCard ?? launchStatus}
       {overview ? (
         <ul

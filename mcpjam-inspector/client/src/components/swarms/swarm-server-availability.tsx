@@ -111,7 +111,7 @@ export function SwarmServerAvailabilityBanner({
   if (warned.length === 0 || !summary) return null;
 
   const healthyServers = summary.servers
-    .filter((server) => !server.warn)
+    .filter((server) => !server.warn && server.affectedSessions === 0)
     .map((server) => server.serverName);
 
   return (

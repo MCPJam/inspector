@@ -19,6 +19,7 @@ import type { FindingsPersonaDoc } from "./findings/findings-derivation";
 import { narratedWaveSummary } from "./findings/findings-headline";
 import { SwarmFindingsTab } from "./findings/swarm-findings-tab";
 import { SwarmRunMetadata } from "./swarm-run-header";
+import { SwarmServerAvailabilityBanner } from "./swarm-server-availability";
 import type { OverviewWave } from "./swarm-overview-workspace";
 
 const waveSignalsQuery = makeFunctionReference<
@@ -76,6 +77,10 @@ export function SwarmOverviewReport({
           goalJudge={goalJudge}
         />
       </header>
+      <SwarmServerAvailabilityBanner
+        summary={row.wave.serverAvailabilitySummary}
+        className="mb-5"
+      />
       <section aria-labelledby="swarm-overview-findings" className="mb-5 space-y-2">
         <h3 id="swarm-overview-findings" className="px-0.5 text-sm font-semibold">
           {SHOW_RUN_REPORT_FINDINGS ? "Findings" : "Persona sentiment"}
