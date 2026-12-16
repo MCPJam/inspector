@@ -131,4 +131,36 @@ describe("overviewWaves", () => {
     expect(waves[1]).not.toHaveProperty("swarmName");
     expect(waves[2]).not.toHaveProperty("swarmName");
   });
+
+  it("keeps serverAvailabilitySummary from overview swarmRuns and omits it when absent", () => {
+    const availabilitySummary = {
+      totalSessions: 2,
+      analyzedSessions: 2,
+      updatedAt: NOW + 2,
+      servers: [
+        {
+          serverId: "srv_orders",
+          serverName: "orders-server",
+          warn: true,
+          affectedSessions: 2,
+          totalSessions: 2,
+          unansweredCalls: 6,
+          primaryErrorType: "ECONNREFUSED",
+          primaryErrorReason: "unreachable",
+        },
+      ],
+    };
+    const waves = overviewWaves({
+      ...overview,
+      swarmRuns: [
+        {
+          ...overview.swarmRuns![0]!,
+          serverAvailabilitySummary: availabilitySummary,
+        },
+        overview.swarmRuns![2]!,
+      ],
+    });
+    expect(waves[0]!.serverAvailabilitySummary).toEqual(availabilitySummary);
+    expect(waves[1]).not.toHaveProperty("serverAvailabilitySummary");
+  });
 });

@@ -203,6 +203,46 @@ describe("SwarmServerAvailabilityBanner", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("omits warn:false servers with affectedSessions === 0 but unansweredCalls > 0 (slow_tool_timeout) from 'Still answering'", () => {
+    const summary: RunServerAvailabilitySummary = {
+      totalSessions: 2,
+      analyzedSessions: 2,
+      updatedAt: 1000,
+      servers: [
+        {
+          serverId: "srv_orders",
+          serverName: "orders-server",
+          warn: true,
+          affectedSessions: 2,
+          totalSessions: 2,
+          unansweredCalls: 4,
+          primaryErrorType: "ECONNREFUSED",
+          primaryErrorReason: "unreachable",
+        },
+        {
+          serverId: "srv_search",
+          serverName: "search-server",
+          warn: false,
+          affectedSessions: 0,
+          totalSessions: 2,
+          unansweredCalls: 2,
+          primaryErrorType: "timeout",
+          primaryErrorReason: "timed out",
+          slowToolName: "search_docs",
+        },
+      ],
+    };
+    render(<SwarmServerAvailabilityBanner summary={summary} />);
+    expect(
+      screen.getByText(
+        "orders-server unreachable in 2 of 2 sessions (4 unanswered calls).",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("swarm-server-availability-healthy"),
+    ).not.toBeInTheDocument();
+  });
+
   it("renders 3-goal Case 6 (HTTP 503 across 3 goals) with 3 of 3 sessions", () => {
     const summary: RunServerAvailabilitySummary = {
       totalSessions: 3,
