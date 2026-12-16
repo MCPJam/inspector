@@ -455,6 +455,15 @@ describe("SwarmsTab — persona create/edit", () => {
     });
     await user.click(save);
     await waitFor(() => expect(save).toBeEnabled());
+    expect(within(form).getByRole("alert")).toHaveTextContent(
+      "This goal has 26 parts, but the limit is 25. Shorten or split it into separate goals.",
+    );
+    updateJourneyMutation.mockRejectedValueOnce(new Error("Connection dropped"));
+    await user.click(save);
+    await waitFor(() => expect(save).toBeEnabled());
+    expect(within(form).getByRole("alert")).toHaveTextContent(
+      "Couldn’t save goal changes. Try again.",
+    );
     expect(goal).toHaveValue("Reconcile last month's payouts");
     await user.click(save);
     expect(updateJourneyMutation).toHaveBeenCalledWith({
