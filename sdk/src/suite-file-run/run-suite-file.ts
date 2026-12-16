@@ -1,4 +1,11 @@
 import { assertLocalCodeGradingSupported } from "./code-grading-gate.js";
+import { iterationToEvalResult } from "../eval-result-mapping.js";
+import type { EvalResultInput } from "../eval-reporting-types.js";
+import {
+  applyUploadOutcomeToReport,
+  uploadLocalEvalRun,
+  type LocalEvalRunUploadContext,
+} from "./upload.js";
 import {
   startEvalRun,
   EvalRunStartError,
@@ -260,6 +267,7 @@ type IterationContext = {
 type CaseOutcome = {
   run: SuiteFileCaseRun;
   observations: EvalTrialObservation[];
+  evalResults: EvalResultInput[];
   blocks: SuiteFileToolPolicyBlock[];
   refusals: SuiteFileRefusalAttribution[];
   issues: SuiteFileRunIssue[];
@@ -324,6 +332,7 @@ async function executeSuiteFile(
 
   let manager: MCPClientManager | undefined;
   let leaseScope: McpjamModelLeaseScope | undefined;
+  let resolvedMcpjam: ResolvedInferenceCredentials["mcpjam"];
   let executed: Awaited<ReturnType<typeof executeCases>> | undefined;
   let failure: unknown;
   let snapshot: ToolPolicySnapshot | undefined;
@@ -360,6 +369,7 @@ async function executeSuiteFile(
           },
         },
       };
+      resolvedMcpjam = credentials.mcpjam;
     }
 
     const started = await startEvalRun({
@@ -683,8 +693,9 @@ async function executeSuiteFile(
   // validates exactly what is emitted, and nothing else is: identity and
   // closed vocabularies cannot carry a secret (see `./secrets.ts`).
   const observed = executed!;
+  let result: SuiteFileRunResult;
   try {
-    return finalize({
+    result = finalize({
       plan,
       executed: {
         ...observed,
@@ -715,6 +726,54 @@ async function executeSuiteFile(
       details: scrubErrorDetails(secrets, error.details),
     });
   }
+
+  const uploadContext: LocalEvalRunUploadContext = {
+    suiteId: plan.loaded.resolved.suite.id,
+    suiteName: plan.loaded.resolved.suite.name,
+    ...(options.filePath ? { filePath: options.filePath } : {}),
+    ...(resolvedMcpjam
+      ? {
+          projectId: resolvedMcpjam.projectId,
+          baseUrl: resolveMcpjamBaseUrl(resolvedMcpjam.baseUrl),
+          getAuth: resolvedMcpjam.getAuth,
+          ...(resolvedMcpjam.headers
+            ? { headers: { ...resolvedMcpjam.headers } }
+            : {}),
+        }
+      : {}),
+    serverNames: Object.keys(options.servers),
+    expectedIterations: plan.cases.reduce(
+      (total, entry) => total + entry.testCase.iterations,
+      0
+    ),
+    ...(result.termination === "aborted"
+      ? { terminalStatus: "cancelled" as const }
+      : {}),
+    results: observed.outcomes.flatMap((outcome) => outcome.evalResults),
+  };
+
+  const uploadTarget = {
+    ...(resolvedMcpjam?.projectId ? { projectId: resolvedMcpjam.projectId } : {}),
+    ...(plan.loaded.resolved.suite.id
+      ? { suiteId: plan.loaded.resolved.suite.id }
+      : {}),
+    ...(options.filePath ? { filePath: options.filePath } : {}),
+  };
+  const uploadRun = (reporter = options.uploadReporter) =>
+    uploadLocalEvalRun(uploadContext, reporter);
+
+  if (options.upload) {
+    const upload = await uploadRun();
+    return {
+      ...result,
+      report: applyUploadOutcomeToReport(result.report, upload),
+      upload,
+      uploadTarget,
+      uploadRun,
+    };
+  }
+
+  return { ...result, uploadTarget, uploadRun };
 }
 
 async function executeCases(args: {
@@ -855,6 +914,7 @@ function notStartedCase(
       iterations: iterations.map((entry) => entry.evidence),
     },
     observations: iterations.map((entry) => entry.observation),
+    evalResults: [],
     blocks: [],
     refusals: [],
     issues: [],
@@ -1081,6 +1141,7 @@ async function executeCase(args: {
   }
 
   const observations: EvalTrialObservation[] = [];
+  const evalResults: EvalResultInput[] = [];
   const evidence: SuiteFileIterationEvidence[] = [];
   const blocks: SuiteFileToolPolicyBlock[] = [];
   const refusals: SuiteFileRefusalAttribution[] = [];
@@ -1196,6 +1257,21 @@ async function executeCase(args: {
       });
     }
     observations.push(observed.observation);
+    evalResults.push(
+      iterationToEvalResult(iteration, index, {
+        caseId,
+        caseTitle: planned.testCase.title,
+        ...(planned.testCase.intent !== undefined
+          ? { intent: planned.testCase.intent }
+          : {}),
+        provider: model.provider,
+        model: model.canonicalModel ?? model.effectiveModel,
+        ...(planned.expectedToolCalls
+          ? { expectedToolCalls: planned.expectedToolCalls }
+          : {}),
+        failOnToolError: true,
+      })
+    );
     const authRequired = context?.authChallenges.authRequired();
     evidence.push(
       authRequired ? { ...observed.evidence, authRequired } : observed.evidence
@@ -1276,7 +1352,7 @@ async function executeCase(args: {
     iterations: evidence,
   };
   args.progress({ type: "caseFinish", caseId, state: run.state });
-  return { run, observations, blocks, refusals, issues };
+  return { run, observations, evalResults, blocks, refusals, issues };
 }
 
 function finalize(args: {

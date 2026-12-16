@@ -66,7 +66,7 @@ describe("local report iteration evidence — HTML", () => {
     expect(passing).toContain("<code>get_shipment</code>");
     expect(passing).toContain("&quot;carrier&quot;");
     expect(passing).toContain(
-      "<tr><td>predicate:toolCalledAtLeastOnce#1</td><td>gating</td><td>scored</td><td>pass</td><td>get_shipment was called 1 time</td></tr>"
+      "<tr><td>toolCalledAtLeastOnce#1</td><td>gating</td><td>scored</td><td>pass</td><td>get_shipment was called 1 time</td></tr>"
     );
 
     const failing = evidenceBlock(html, "c_refund");

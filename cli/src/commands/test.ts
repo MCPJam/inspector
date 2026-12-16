@@ -3,11 +3,13 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
   SuiteFileRunError,
+  applyUploadOutcomeToReport,
   createSuiteFileRunner,
   formatLocalEvalRunSummary,
   loadEvalSuiteFile,
   renderStructuredRunJson,
   runSuiteFile,
+  type LocalEvalRunReporter,
   type RunSuiteFileOptions,
   type SuiteFileAuthRequired,
   type SuiteFileRunProgressEvent,
@@ -28,6 +30,13 @@ import {
   localTestExitCodeForError,
   localTestExitCodeForResult,
 } from "../lib/local-test-exit-code.js";
+import {
+  buildLocalUploadPromptQuestion,
+  formatPostPromptUploadOutcome,
+  isAffirmativeUploadAnswer,
+  promptLocalUploadOnTty,
+  shouldPromptForLocalUpload,
+} from "../lib/local-test-upload.js";
 import {
   CliError,
   authChallengeHint,
@@ -77,6 +86,9 @@ export interface LocalTestDependencies {
   runtime?: SuiteFileRunnerRuntime;
   cwd?: string;
   env?: NodeJS.ProcessEnv;
+  isTTY?: boolean;
+  promptUpload?: (question: string) => Promise<string>;
+  uploadReporter?: LocalEvalRunReporter;
 }
 
 type TestCommandOptions = SharedServerTargetOptions & {
@@ -91,6 +103,7 @@ type TestCommandOptions = SharedServerTargetOptions & {
   maxSteps?: string;
   reporter?: string;
   out?: string;
+  upload?: boolean;
   apiKey?: string;
   apiUrl?: string;
   apiHeader?: string[];
@@ -159,7 +172,8 @@ function readSuiteFile(
 
 function progressWriter(
   quiet: boolean,
-  credentialSource: string
+  credentialSource: string,
+  uploadRequested: boolean
 ): (event: SuiteFileRunProgressEvent) => void {
   return (event) => {
     if (quiet) return;
@@ -169,7 +183,9 @@ function progressWriter(
           `MCPJam identity: ${credentialSource}; organization ${event.organizationId}; project ${event.projectId}.\n`
         );
         process.stderr.write(
-          "Run start recorded. Planned iterations are not completed usage. Results remain local.\n"
+          uploadRequested
+            ? "Run start recorded. Planned iterations are not completed usage. Results will be uploaded to MCPJam after the run.\n"
+            : "Run start recorded. Planned iterations are not completed usage. Results stay local unless uploaded.\n"
         );
         return;
       case "setup":
@@ -328,7 +344,7 @@ export function registerTestCommand(
   const command = program
     .command("test")
     .description(
-      "Run a suite file locally against your MCP servers (BYOK or MCPJam-hosted inference). Results are never uploaded."
+      "Run a suite file locally against your MCP servers (BYOK or MCPJam-hosted inference). Results stay local unless you pass --upload or confirm at the prompt."
     )
     .argument(
       "<file>",
@@ -381,6 +397,14 @@ export function registerTestCommand(
     .option(
       "--out <path>",
       "Write the report to this file (the --reporter format, or JSON)"
+    )
+    .option(
+      "--upload",
+      "Upload results (including conversation and tool results) to MCPJam, bound to the suite file's suite.id"
+    )
+    .option(
+      "--no-upload",
+      "Keep results local and skip the interactive upload prompt"
     );
   addProjectOption(addPlatformOptions(addSharedServerOptions(command)));
 
@@ -481,6 +505,11 @@ export function registerTestCommand(
         }
         const runOptions: RunSuiteFileOptions = {
           surface: "cli", clientVersion: program.version(),
+          filePath: file,
+          ...(options.upload === true ? { upload: true } : {}),
+          ...(dependencies.uploadReporter
+            ? { uploadReporter: dependencies.uploadReporter }
+            : {}),
           servers,
           ...(caseIds ? { caseIds } : {}),
           inference: {
@@ -513,7 +542,8 @@ export function registerTestCommand(
           // Progress is always stderr, so stdout stays one document.
           onProgress: progressWriter(
             globalOptions.quiet,
-            describeCloudCredential(options, { env }).credential.source
+            describeCloudCredential(options, { env }).credential.source,
+            options.upload === true
           ),
         };
         const runner = dependencies.runtime
@@ -594,6 +624,38 @@ export function registerTestCommand(
       if (!globalOptions.quiet) {
         for (const hint of localSignInHints(result, servers)) {
           process.stderr.write(`${hint}\n`);
+        }
+      }
+      const isTTY =
+        dependencies.isTTY ??
+        Boolean(process.stdin.isTTY && process.stdout.isTTY);
+      if (
+        shouldPromptForLocalUpload({
+          uploadFlag: options.upload,
+          isTTY,
+          env,
+          quiet: globalOptions.quiet,
+          reporter,
+          format: globalOptions.format,
+          hasUploader: Boolean(result.uploadRun),
+          projectId: result.uploadTarget?.projectId,
+        })
+      ) {
+        const projectId = result.uploadTarget!.projectId!;
+        const promptFn = dependencies.promptUpload ?? promptLocalUploadOnTty;
+        const answer = await promptFn(
+          buildLocalUploadPromptQuestion(projectId)
+        );
+        if (isAffirmativeUploadAnswer(answer) && result.uploadRun) {
+          const outcome = await result.uploadRun(dependencies.uploadReporter);
+          result = {
+            ...result,
+            report: applyUploadOutcomeToReport(result.report, outcome),
+            upload: outcome,
+          };
+          for (const line of formatPostPromptUploadOutcome(outcome)) {
+            process.stderr.write(`${line}\n`);
+          }
         }
       }
       const exitCode = localTestExitCodeForResult(result, {

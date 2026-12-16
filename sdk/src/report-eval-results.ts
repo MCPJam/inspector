@@ -81,7 +81,10 @@ export const DEFAULT_MCPJAM_PROJECT = "default";
 
 type RuntimeConfig = ReportingTransportOptions & {
   warnings?: EvalReportingWarning[];
-  apiKey: string;
+  apiKey?: string;
+  getAuth?: () => Promise<string>;
+  headers?: Record<string, string>;
+  suppressRunUrlLog?: boolean;
   baseUrl: string;
   project: string;
   timeoutMs: number;
@@ -287,7 +290,7 @@ export function buildRunUrl(
 }
 
 export function printRunUrl(
-  config: Pick<RuntimeConfig, "baseUrl" | "project">,
+  config: Pick<RuntimeConfig, "baseUrl" | "project" | "suppressRunUrlLog">,
   run: { suiteId?: string; runId?: string; projectId?: string }
 ): void {
   const suiteId = run.suiteId?.trim();
@@ -299,16 +302,16 @@ export function printRunUrl(
     { suiteId, runId, projectId: run.projectId },
     config
   );
+  const url = buildRunUrl({ suiteId, runId, projectId: run.projectId }, config);
+  if (!url) return;
+  (run as { url?: string }).url = url;
+  if (config.suppressRunUrlLog) return;
   if (printedRunUrls.has(runId)) return;
   printedRunUrls.add(runId);
   if (printedRunUrls.size > PRINTED_RUN_URL_CAP) {
     const oldest = printedRunUrls.values().next();
     if (!oldest.done) printedRunUrls.delete(oldest.value);
   }
-
-  const url = buildRunUrl({ suiteId, runId, projectId: run.projectId }, config);
-  if (!url) return;
-  (run as { url?: string }).url = url;
 
   try {
     console.log(`[mcpjam/sdk] View run: ${url}`);
@@ -645,17 +648,35 @@ function chunkResultsForUpload(
 
 function createRuntimeConfig(input: ReportEvalResultsInput): RuntimeConfig {
   const apiKey = resolveApiKey(input);
-  if (!apiKey) {
+  if (!apiKey && !input.getAuth) {
     throw new Error("Missing MCPJAM API key");
   }
 
   return {
     apiKey,
+    getAuth: input.getAuth,
+    headers: input.headers ? { ...input.headers } : undefined,
+    suppressRunUrlLog: input.suppressRunUrlLog,
     baseUrl: resolveBaseUrl(input),
     project: resolveProject(input),
     ...input.transport,
     timeoutMs: input.transport?.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
     retryDelaysMs: DEFAULT_RETRY_DELAYS_MS,
+  };
+}
+
+async function buildAuthHeaders(
+  config: RuntimeConfig,
+  contentType: string
+): Promise<Record<string, string>> {
+  const bearer = config.getAuth ? await config.getAuth() : config.apiKey;
+  if (!bearer) {
+    throw new Error("Missing MCPJAM API key");
+  }
+  return {
+    ...config.headers,
+    "Content-Type": contentType,
+    Authorization: `Bearer ${bearer}`,
   };
 }
 
@@ -787,15 +808,13 @@ async function requestWithRetry<T>(
     );
   let attemptCount = 0;
   try {
+    const headers = await buildAuthHeaders(config, "application/json");
     return await reportingRequest(
       config,
       `${config.baseUrl}${path}`,
       {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${config.apiKey}`,
-        },
+        headers,
         body: serialized,
       },
       (response) => {
@@ -910,15 +929,13 @@ async function uploadIngestArtifact(
   const path = ingestPath(config, "artifacts");
   let attemptCount = 0;
   try {
+    const headers = await buildAuthHeaders(config, contentType);
     return await reportingRequest(
       config,
       `${config.baseUrl}${path}`,
       {
         method: "POST",
-        headers: {
-          "Content-Type": contentType,
-          Authorization: `Bearer ${config.apiKey}`,
-        },
+        headers,
         body,
       },
       (response) => {
@@ -1183,7 +1200,10 @@ async function reportEvalResultsInternal(
     ...input,
     externalRunId: input.externalRunId ?? generateExternalRunId(),
   });
-  if (!input.suiteName || input.suiteName.trim().length === 0) {
+  if (
+    !input.declaredSuiteId?.trim() &&
+    (!input.suiteName || input.suiteName.trim().length === 0)
+  ) {
     throw new Error("suiteName is required");
   }
   if (

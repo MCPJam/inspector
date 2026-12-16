@@ -6,7 +6,7 @@ icon: "flask"
 
 `mcpjam test <file>` runs an MCPJam suite file locally: it connects your MCP servers, drives each case's prompts through a model, grades the transcript with the same assertions a hosted run uses, and decides the run with the same verdict policy. Bring your own provider key and authenticate the run with MCPJam. With MCPJam-hosted inference it uses your existing CLI login and billing.
 
-Results are **never uploaded**. The command writes results to your terminal and, if you ask, to a report file. It records the run start with MCPJam. Like every command, it sends the CLI's single anonymous [telemetry](/cli/telemetry) event, which `--no-telemetry` or `DO_NOT_TRACK=1` turns off; the run adds no telemetry of its own.
+Results stay local by default. The command writes results to your terminal and, if you ask, to a report file. Pass `--upload` (or answer `y` at the interactive TTY prompt after the run) to upload the run — including conversation and tool results — to MCPJam, bound strictly to the suite file's `suite.id` in the target project. It records the run start with MCPJam. Like every command, it sends the CLI's single anonymous [telemetry](/cli/telemetry) event, which `--no-telemetry` or `DO_NOT_TRACK=1` turns off; the run adds no telemetry of its own.
 
 ## Eval identity and local data
 

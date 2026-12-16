@@ -158,6 +158,13 @@ function toolCallHtml(
   return `<li><code>${escapeHtml(call.toolName)}</code>${raw}<pre class="details">${escapeHtml(shown.text)}</pre>${cut}</li>`;
 }
 
+function formatScorerLabel(scorerId: string): string {
+  if (scorerId === "platform:toolExecution") return "Tool execution";
+  if (scorerId === "platform:iterationError") return "Iteration error";
+  if (scorerId === "platform:toolCallMatch") return "Tool call match";
+  return scorerId.replace(/^(?:platform|predicate|code):/u, "");
+}
+
 function scoreRowHtml(
   score: LocalScore,
   escapeHtml: LocalRunHtmlEscaper
@@ -168,7 +175,7 @@ function scoreRowHtml(
   const reasonCell = reason
     ? `${escapeHtml(reason.text)}${reason.omitted > 0 ? ` <span class="note">(${truncationNote(reason)})</span>` : ""}`
     : "";
-  return `<tr><td>${escapeHtml(score.scorerId)}</td><td>${escapeHtml(score.role ?? "—")}</td><td>${escapeHtml(score.status.replace(/_/gu, " "))}</td><td>${scoreResult(score)}</td><td>${reasonCell}</td></tr>`;
+  return `<tr><td>${escapeHtml(formatScorerLabel(score.scorerId))}</td><td>${escapeHtml(score.role ?? "—")}</td><td>${escapeHtml(score.status.replace(/_/gu, " "))}</td><td>${scoreResult(score)}</td><td>${reasonCell}</td></tr>`;
 }
 
 function iterationHtml(

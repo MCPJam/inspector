@@ -99,7 +99,12 @@ type _RunSuiteFileKeys = Expect<
   KeysCovered<
     z.infer<typeof runSuiteFileOptions>,
     RunSuiteFileOptions,
-    "signal" | "surface" | "clientVersion"
+    | "signal"
+    | "surface"
+    | "clientVersion"
+    | "filePath"
+    | "upload"
+    | "uploadReporter"
   >
 >;
 

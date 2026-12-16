@@ -584,7 +584,7 @@ mcpjam conformance run --url https://mcp.example.com/mcp \
 
 ## `test` command
 
-Run a suite file locally; see [Local evals](/cli/local-evals). Results are never uploaded.
+Run a suite file locally; see [Local evals](/cli/local-evals). Results stay local unless you pass `--upload` or confirm at the interactive prompt.
 
 ```bash
 mcpjam test .mcpjam/evals/example.yaml
@@ -606,7 +606,9 @@ mcpjam test .mcpjam/evals/example.yaml --case c_reads_a_note --reporter junit-xm
 | `--max-steps <n>` | `10` | Model steps per prompt. |
 | `--reporter <format>` | | `json-summary`, `junit-xml` or `html` document on stdout. |
 | `--out <path>` | | Write the report atomically (the `--reporter` format, else JSON). |
-| `--api-key`, `--api-url`, `--api-header`, `--project` | | MCPJam-hosted inference only; resolved only when a case needs it. |
+| `--upload` | `false` | Upload results (including conversation and tool results) to MCPJam, bound strictly to the suite file's `suite.id` in the target project. |
+| `--no-upload` | | Keep results local and skip the interactive upload prompt. |
+| `--api-key`, `--api-url`, `--api-header`, `--project` | | Used for MCPJam identity, hosted inference, and opt-in `--upload`. |
 | `--url`, `--command`, … | | The shared connection flags (see [`server` commands](#server-commands)), for a suite with exactly one target server. Without `--url` or `--command`, the flags that configure that one server (`--header`, `--env`, `--cwd`, `--args`, `--transport`, `--client-capabilities` and the credential flags) are refused rather than ignored: configure a server bound with `--server` or an MCP config file in its config entry. |
 
 Global `--timeout` bounds each setup operation and MCP request, not the whole run. Exit codes: `0` passed, `1` failed, `2` usage/unsupported/import/policy, `3` credentials, `4` setup/billing/artifact, `5` inconclusive or interrupted; see [Exit codes](/cli/local-evals#exit-codes).
