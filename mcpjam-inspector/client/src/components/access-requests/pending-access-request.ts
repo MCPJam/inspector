@@ -146,21 +146,20 @@ export function rememberSentRequest(
 }
 
 /**
- * Returns true (and clears the remembered entry) if this browser sent an access
+ * Returns true (and clears the remembered entry) if `userId` sent an access
  * request for `projectId` within the request window — used to tag
  * `project_route_resolved` with `after_access_grant: true` once access lands.
  */
 export function consumeRememberedSentForProject(
+  userId: string | null | undefined,
   projectId: string,
   now: number = Date.now(),
 ): boolean {
+  if (!userId) return false;
   const sent = readSentRequests(now);
-  const suffix = `:${projectId}`;
-  const matchingKeys = Object.keys(sent).filter((key) => key.endsWith(suffix));
-  if (matchingKeys.length === 0) return false;
-  for (const key of matchingKeys) {
-    delete sent[key];
-  }
+  const key = `${userId}:${projectId}`;
+  if (!(key in sent)) return false;
+  delete sent[key];
   try {
     window.localStorage.setItem(SENT_STORAGE_KEY, JSON.stringify(sent));
     return true;

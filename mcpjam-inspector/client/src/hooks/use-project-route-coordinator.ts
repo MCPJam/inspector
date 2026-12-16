@@ -30,6 +30,7 @@ const MAX_SWITCH_ATTEMPTS = 3;
 export interface ProjectRouteCoordinatorInput {
   isAuthenticated: boolean;
   isAuthLoading: boolean;
+  userId?: string | null;
   isLoadingRemoteProjects: boolean;
   /** Projects visible under the ACTIVE organization, keyed by id. */
   projects: Record<string, unknown>;
@@ -230,11 +231,21 @@ export function useProjectRouteCoordinator(
         return;
       }
       reportedRef.current = { projectId: state.projectId, outcome: "ready" };
+      const afterAccessGrant = consumeRememberedSentForProject(
+        input.userId,
+        state.projectId,
+      );
       if (
         reported?.projectId === state.projectId &&
         reported.outcome === "inaccessible"
       ) {
         trackProjectRouteRecovered();
+        if (afterAccessGrant) {
+          trackProjectRouteResolved(0, {
+            afterAccessGrant: true,
+            projectIdHash: sha256HexClient(state.projectId),
+          });
+        }
         return;
       }
       const pending = consumePendingAccessRequest(state.projectId);
@@ -250,7 +261,6 @@ export function useProjectRouteCoordinator(
         started && started.projectId === state.projectId
           ? Date.now() - started.at
           : 0;
-      const afterAccessGrant = consumeRememberedSentForProject(state.projectId);
       trackProjectRouteResolved(
         durationMs,
         afterAccessGrant
@@ -277,7 +287,7 @@ export function useProjectRouteCoordinator(
         signedIn: input.isAuthenticated,
       });
     }
-  }, [state, input.isAuthenticated]);
+  }, [state, input.isAuthenticated, input.userId]);
 
   return state;
 }

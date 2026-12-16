@@ -150,7 +150,7 @@ describe("RequestAccessAction signed-out resume", () => {
     expect(toastError).toHaveBeenCalledTimes(1);
   });
 
-  it("emits outcome=not_ready when the Convex user row never becomes ready", async () => {
+  it("emits outcome=not_ready once on timeout and still sends when ready arrives later", async () => {
     vi.useFakeTimers();
     const projectId = "proj_resume_not_ready";
     savePendingAccessRequest(projectId, "anon_pre_signin_123");
@@ -158,7 +158,7 @@ describe("RequestAccessAction signed-out resume", () => {
     authState.user = { id: "user_1" };
     dbUserState.ready = false;
 
-    render(<RequestAccessAction projectId={projectId} />);
+    const { rerender } = render(<RequestAccessAction projectId={projectId} />);
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(15_001);
@@ -172,6 +172,36 @@ describe("RequestAccessAction signed-out resume", () => {
       }),
     );
     expect(requestAccessMock).not.toHaveBeenCalled();
+    expect(readPendingAccessRequest(projectId)).not.toBeNull();
+
+    // Still not ready after another timeout window: do not double-report.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_001);
+    });
+    const notReadyCalls = analyticsMocks.track.mock.calls.filter(
+      ([event, props]) =>
+        event === "project_access_request_resumed" &&
+        (props as { outcome?: string })?.outcome === "not_ready",
+    );
+    expect(notReadyCalls).toHaveLength(1);
+
+    // Once the Convex user row arrives, the pending request is sent automatically.
+    dbUserState.ready = true;
+    rerender(<RequestAccessAction projectId={projectId} />);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(requestAccessMock).toHaveBeenCalledTimes(1);
+    expect(requestAccessMock).toHaveBeenCalledWith({
+      projectId,
+      fromSigninResume: true,
+    });
+    expect(
+      screen.getByRole("button", { name: "Request sent" }),
+    ).toBeDisabled();
+    expect(readPendingAccessRequest(projectId)).toBeNull();
   });
 
   it("does not resend or restart cooldown when a request was already sent in the window", () => {

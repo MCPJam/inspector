@@ -6030,6 +6030,7 @@ export default function App() {
   const projectRouteState = useProjectRouteCoordinator({
     isAuthenticated,
     isAuthLoading,
+    userId: workOsUser?.id ?? null,
     isLoadingRemoteProjects,
     projects,
     allProjects: allMembershipProjects,

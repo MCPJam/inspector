@@ -74,6 +74,7 @@ function SignedInRequestButton({
   );
   const [sending, setSending] = useState(false);
   const resumedRef = useRef(false);
+  const notReadyReportedRef = useRef(false);
   const sent = sentAt !== null;
   const hasPendingResume = readPendingAccessRequest(projectId) !== null;
 
@@ -142,7 +143,7 @@ function SignedInRequestButton({
     }
 
     const delayMs =
-      !ready && hasPendingResume
+      !ready && hasPendingResume && !notReadyReportedRef.current
         ? DB_USER_READY_TIMEOUT_MS
         : sentAt !== null
           ? sentAt + REQUEST_WINDOW_MS - Date.now()
@@ -151,8 +152,10 @@ function SignedInRequestButton({
 
     const timer = window.setTimeout(() => {
       if (!ready) {
-        const pending = consumePendingAccessRequest(projectId);
+        if (notReadyReportedRef.current) return;
+        const pending = readPendingAccessRequest(projectId);
         if (pending) {
+          notReadyReportedRef.current = true;
           trackProjectAccessRequestResumed({
             outcome: "not_ready",
             projectIdHash: sha256HexClient(projectId),
