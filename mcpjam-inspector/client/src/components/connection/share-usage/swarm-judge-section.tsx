@@ -121,7 +121,10 @@ export function SwarmJudgeSection({
         // "below threshold" (same guard as the list badge).
         <div className="flex items-start gap-1.5">
           <div className="min-w-0 flex-1">
-            <JudgeVerdictCard verdict={verdict} />
+            <JudgeVerdictCard
+              source={goalScore?.generationId ? { sessionId: threadId, generationId: goalScore.generationId } : undefined}
+              verdict={verdict}
+            />
           </div>
           <Button
             type="button"
@@ -175,7 +178,7 @@ export function SwarmJudgeSection({
   );
 
   if (!compact) {
-    return <div className="shrink-0 space-y-1.5 px-4 pt-2">{details}</div>;
+    return <div className="max-h-[50%] shrink-0 overflow-y-auto space-y-1.5 px-4 pt-2">{details}</div>;
   }
 
   const value = judging ? "Grading" : verdict ? formatScore(verdict.score) : "Ungraded";

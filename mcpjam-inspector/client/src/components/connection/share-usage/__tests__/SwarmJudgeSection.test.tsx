@@ -15,8 +15,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  * the automatic request for automatic grading and the forced request only for
  * explicit Grade or Re-grade actions.
  */
-const { requestJudgeMock, requestAutomaticJudgeMock, checkRunsMock, toastMock } = vi.hoisted(() => ({
+const { requestJudgeMock, requestAutomaticJudgeMock, checkRunsMock, toastMock, useQueriesMock } = vi.hoisted(() => ({
   requestJudgeMock: vi.fn().mockResolvedValue(null),
+  useQueriesMock: vi.fn((_requests: unknown): Record<string, unknown> => ({})),
   requestAutomaticJudgeMock: vi.fn().mockResolvedValue({ ok: true }),
   checkRunsMock: vi.fn(),
   toastMock: { error: vi.fn(), success: vi.fn() },
@@ -24,7 +25,7 @@ const { requestJudgeMock, requestAutomaticJudgeMock, checkRunsMock, toastMock } 
 
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: false, isLoading: false }),
-  useQueries: () => ({}),
+  useQueries: useQueriesMock,
   useAction: (action: unknown) => {
     const actionPath =
       action && typeof action === "object"
@@ -234,6 +235,7 @@ describe("SwarmJudgeSection", () => {
     requestAutomaticJudgeMock.mockReset().mockResolvedValue({ ok: true });
     checkRunsMock.mockReset();
     toastMock.error.mockClear();
+    useQueriesMock.mockReset().mockReturnValue({});
   });
 
   it("shows supported citations for the active ungraded check", async () => {
@@ -568,6 +570,30 @@ describe("SwarmJudgeSection", () => {
 
     await user.click(screen.getByTitle("Re-run the judge on this session"));
     expect(requestJudgeMock).toHaveBeenCalledWith({ sessionId: "session-1" });
+  });
+
+  it("completed verdict shows what the judge saw for its grade", () => {
+    useQueriesMock.mockReturnValue({
+      summary: { messageCount: 2, toolResultCount: 1, screenshotCount: 0, revision: "grade" },
+    });
+    render(
+      <SwarmJudgeSection
+        threadId="session-1"
+        goalScore={{
+          status: "completed",
+          generationId: "sched:current",
+          score: 0.82,
+          passed: true,
+          reason: "accomplished the goal",
+        }}
+      />,
+    );
+    expect(useQueriesMock).toHaveBeenCalledWith({
+      summary: expect.objectContaining({
+        args: { source: { sessionId: "session-1", generationId: "sched:current" } },
+      }),
+    });
+    expect(screen.getByText("What the judge saw")).toBeVisible();
   });
 
   it("failed → 'Ungraded' + error + Retry invoking the action", async () => {
