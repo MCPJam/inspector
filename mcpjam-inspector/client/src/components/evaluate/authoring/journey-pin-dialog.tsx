@@ -78,7 +78,7 @@ export function JourneyPinDialog({
     setPinned(false);
   };
   const readCase = async () => {
-    if (!selectedBenchmark || !selectedCase || pending.current) return;
+    if (disabled || !selectedBenchmark || !selectedCase || pending.current) return;
     pending.current = true;
     resetReview();
     setBusy("review");
@@ -94,7 +94,7 @@ export function JourneyPinDialog({
     }
   };
   const pin = async () => {
-    if (!adoption || !selectedBenchmark || !selectedCase || pending.current)
+    if (disabled || !adoption || !selectedBenchmark || !selectedCase || pending.current)
       return;
     pending.current = true;
     setBusy("pin");
@@ -222,8 +222,10 @@ export function JourneyPinDialog({
           ) : review ? (
             <p role="status" className="text-sm text-muted-foreground">
               {review.previousRevision === undefined
-                ? "This case has no Journey pin. Pinning replaces its saved steps with this revision."
-                : `This case uses revision ${review.previousRevision}. Pin revision ${revision.revision} to update it.`}
+                ? "This case has no Journey pin."
+                : `This case uses revision ${review.previousRevision}.`}{" "}
+              Pinning replaces the case title, query, expected output, steps,
+              input answers, tool approvals, intent, scenario, and negative test setting.
             </p>
           ) : null}
         </div>
@@ -236,7 +238,7 @@ export function JourneyPinDialog({
           {!pinned && (adoption || !review) && (
             <Button
               variant={adoption ? "outline" : "default"}
-              disabled={!selectedBenchmark || !selectedCase || busy !== null || !!readError}
+              disabled={disabled || !selectedBenchmark || !selectedCase || busy !== null || !!readError}
               onClick={readCase}
             >
               {busy === "review" ? "Reading case…" : adoption ? "Refresh case" : "Review case"}
@@ -244,7 +246,7 @@ export function JourneyPinDialog({
           )}
           {!pinned && adoption && (
             <Button
-              disabled={!selectedBenchmark || !selectedCase || busy !== null || !!readError}
+              disabled={disabled || !selectedBenchmark || !selectedCase || busy !== null || !!readError}
               onClick={pin}
             >
               {busy === "pin" ? "Pinning…" : "Pin revision"}

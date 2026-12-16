@@ -1,6 +1,6 @@
 import { renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { useEvalsPreview } from "../useEvalsPreview";
+import { useEvalsPreview, useEvalsPreviewStatus } from "../useEvalsPreview";
 
 const mocks = vi.hoisted(() => ({
   useIsMemberActor: vi.fn<() => boolean | undefined>(),
@@ -38,22 +38,22 @@ describe("useEvalsPreview", () => {
     expect(result.current).toBe(false);
   });
 
-  it("withholds an older backend without treating errors as explicit denial; skips guest/local projects", () => {
+  it("fails closed on a query error and preserves the error for recovery; skips guest/local projects", () => {
     mocks.useIsMemberActor.mockReturnValue(true);
     mocks.useQueries.mockReturnValue({
       result: new Error("Function unavailable"),
     });
     const { result, rerender } = renderHook(
-      ({ projectId }) => useEvalsPreview(projectId),
+      ({ projectId }) => useEvalsPreviewStatus(projectId),
       { initialProps: { projectId: "enabled-project" } },
     );
-    expect(result.current).toBeUndefined();
+    expect(result.current).toEqual({ enabled: false, error: new Error("Function unavailable") });
     rerender({ projectId: "local_project" });
     expect(mocks.useQueries).toHaveBeenLastCalledWith({});
 
     mocks.useIsMemberActor.mockReturnValue(false);
     rerender({ projectId: "enabled-project" });
     expect(mocks.useQueries).toHaveBeenLastCalledWith({});
-    expect(result.current).toBe(false);
+    expect(result.current).toEqual({ enabled: false });
   });
 });

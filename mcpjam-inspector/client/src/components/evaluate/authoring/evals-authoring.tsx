@@ -1,24 +1,41 @@
 import { useState } from "react";
 import { useQuery, usePaginatedQuery } from "convex/react";
-import { makeFunctionReference } from "convex/server";
+import { getFunctionName, makeFunctionReference } from "convex/server";
 import { Navigate, useLocation, useSearchParams } from "react-router";
 import { ArrowLeft, ChevronRight, FileText, Plus, Users } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { Badge } from "@mcpjam/design-system/badge";
 import { Skeleton } from "@mcpjam/design-system/skeleton";
-import { useEvalsPreview } from "@/hooks/useEvalsPreview";
+import { useEvalsPreviewStatus } from "@/hooks/useEvalsPreview";
+import { useSoftQuery } from "@/hooks/use-soft-query";
 import { useAppNavigate } from "@/lib/app-navigation";
 import { buildProjectPath } from "@/lib/project-route";
 import { PersonaPixelAvatar } from "@/components/swarms/persona-pixel-avatar";
 import { AuthoringForm } from "./authoring-form";
 import { ScenarioEditor } from "./scenario-editor";
-import { authoringApi, type Persona } from "./authoring-api";
+import { authoringApi, type Persona, type Revision } from "./authoring-api";
 
 const clientsQuery = makeFunctionReference<
   "query",
   { projectId: string },
   { hostId: string; name: string }[]
 >("hosts:listHosts");
+
+function ReadRecovery({ title, backLabel, onBack }: {
+  title: string;
+  backLabel: string;
+  onBack: () => void;
+}) {
+  return (
+    <div className="space-y-4 p-6">
+      <h1 role="alert" className="text-xl font-semibold">{title}</h1>
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={() => window.location.reload()}>Retry</Button>
+        <Button variant="outline" onClick={onBack}>{backLabel}</Button>
+      </div>
+    </div>
+  );
+}
 
 export function EvalsAuthoring({
   projectId,
@@ -27,8 +44,16 @@ export function EvalsAuthoring({
 }) {
   const privateAuthoringEnabled =
     import.meta.env.VITE_MCPJAM_PRIVATE_EVAL_AUTHORING === "true";
-  const enabled = useEvalsPreview(privateAuthoringEnabled ? projectId : null);
+  const { enabled, error } = useEvalsPreviewStatus(
+    privateAuthoringEnabled ? projectId : null,
+  );
   const navigate = useAppNavigate();
+  if (privateAuthoringEnabled && error)
+    return <ReadRecovery
+      title="Couldn't check access to Evals Preview."
+      backLabel="Back to Evaluate"
+      onBack={() => navigate("/evaluate")}
+    />;
   if (projectId && (!privateAuthoringEnabled || enabled === false))
     return <Navigate replace to={buildProjectPath(projectId, "/evaluate")} />;
   if (privateAuthoringEnabled && enabled === undefined)
@@ -68,8 +93,8 @@ function AuthoringWorkspace({ projectId }: { projectId: string }) {
   );
   const goalId = search.get("goal");
   const revisionId = search.get("revision");
-  const revision = useQuery(
-    authoringApi.revision,
+  const { data: revision, error: revisionError } = useSoftQuery<Revision | null>(
+    getFunctionName(authoringApi.revision),
     revisionId ? { projectId, revisionId } : "skip",
   );
   const [form, setForm] = useState<Persona | "persona" | null>(null);
@@ -83,6 +108,12 @@ function AuthoringWorkspace({ projectId }: { projectId: string }) {
     goals === undefined ||
     clients === undefined ||
     scenarios.status === "LoadingFirstPage";
+  if (revisionError)
+    return <ReadRecovery
+      title="Couldn't open this Journey revision."
+      backLabel="Back to goals"
+      onBack={() => navigate("/evaluate/preview")}
+    />;
   if (loading || (revisionId && revision === undefined))
     return (
       <div className="space-y-4 p-6">
@@ -116,7 +147,7 @@ function AuthoringWorkspace({ projectId }: { projectId: string }) {
         projectId={projectId}
         goal={goal}
         revision={revision ?? undefined}
-        personaName={revision?.persona.name ?? persona?.name ?? "Persona"}
+        persona={persona}
         onBack={() => navigate("/evaluate/preview")}
         onSaved={(id) =>
           setSearch({ goal: goal._id, revision: id }, { replace: true })
@@ -313,10 +344,6 @@ function AuthoringWorkspace({ projectId }: { projectId: string }) {
             : "Load more saved journeys"}
         </Button>
       )}
-      <p className="text-xs text-muted-foreground">
-        Private authoring only. Running journeys and adding them to benchmarks
-        are not available in this preview.
-      </p>
       {form && (
         <AuthoringForm
           projectId={projectId}

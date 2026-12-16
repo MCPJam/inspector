@@ -1,25 +1,34 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { getFunctionName } from "convex/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import { ScenarioEditor } from "../scenario-editor";
-import type { Revision } from "../authoring-api";
+import { journeySources, readJourneySources, type Revision } from "../authoring-api";
 
-const save = vi.hoisted(() => vi.fn());
-vi.mock("convex/react", () => ({ useMutation: () => save }));
-vi.mock("@/components/evals/step-list-editor", () => ({
-  StepListEditor: () => <div>Existing step editor</div>,
+const { save, query, useQueries } = vi.hoisted(() => ({ save: vi.fn(), query: vi.fn(), useQueries: vi.fn() }));
+vi.mock("convex/react", () => ({
+  useMutation: () => save,
+  useConvex: () => ({ query, url: "https://example.convex.cloud" }),
+  useQueries,
+}));
+vi.mock("@/hooks/use-convex-access-token", () => ({ useConvexAccessToken: () => async () => "test-token" }));
+vi.mock("../authoring-api", async (original) => ({
+  ...await original<typeof import("../authoring-api")>(),
+  readJourneySources: vi.fn(),
 }));
 const goal = {
   _id: "goal-1",
   personaRefId: "persona-1",
   goal: "Find an accessible hotel",
 };
+const persona = { _id: "persona-1", personaId: "jules", name: "Jules", role: "Planner", notes: "Notes" };
 const original = {
   _id: "r1",
   scenarioId: "s1",
   journeyId: goal._id,
   revision: 1,
   goalCompletion: { role: "required", threshold: 0.8 },
-  persona: { name: "Jules" },
+  persona: { personaRefId: persona._id, personaId: persona.personaId, name: persona.name, role: persona.role, notes: persona.notes },
   goal: { goal: goal.goal },
   content: {
     caseDefinition: {
@@ -39,6 +48,84 @@ const original = {
 } satisfies Revision;
 beforeEach(() => {
   save.mockReset();
+  query.mockReset();
+  useQueries.mockReset().mockReturnValue({});
+  vi.mocked(readJourneySources).mockReset();
+  vi.mocked(readJourneySources).mockResolvedValue(journeySources(goal, persona));
+});
+
+it("warns which case data will be replaced before writing an explicitly selected pin", async () => {
+  const benchmark = { _id: "benchmark", projectId: "project", name: "Mobile Benchmark" };
+  const row = { _id: "case", testSuiteId: benchmark._id, title: "Mobile case", revisionNumber: 8 };
+  useQueries.mockImplementation(({ result }) => {
+    if (!result) return {};
+    return { result: getFunctionName(result.query) === "testSuites:getTestSuitesOverview" ? [{ suite: benchmark }] : [row] };
+  });
+  query.mockResolvedValue(row);
+  save.mockResolvedValue({ ...row, evalScenarioRevisionId: original._id });
+  const revision = { ...original, content: { ...original.content, caseDefinition: { ...original.content.caseDefinition, rubric: [] } } };
+  render(<ScenarioEditor projectId="project" goal={goal} revision={revision} persona={persona} onBack={vi.fn()} onSaved={vi.fn()} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Pin to Benchmark" }));
+  await user.click(screen.getByRole("combobox", { name: "Benchmark" }));
+  await user.click(await screen.findByRole("option", { name: benchmark.name }));
+  await user.click(screen.getByRole("combobox", { name: "Case" }));
+  await user.click(await screen.findByRole("option", { name: row.title }));
+  await user.click(screen.getByRole("button", { name: "Review case" }));
+  expect(await screen.findByText(/Pinning replaces the case title/)).toHaveTextContent(
+    "title, query, expected output, steps, input answers, tool approvals, intent, scenario, and negative test setting",
+  );
+  expect(getFunctionName(query.mock.calls[0][0])).toBe("testSuites:getTestCase");
+  expect(query.mock.calls[0][1]).toEqual({ testCaseId: row._id, includeRevisionNumber: true });
+  expect(save).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Pin revision" }));
+  expect(save).toHaveBeenCalledWith({ testCaseId: row._id, adoptJourney: { revisionId: revision._id, previous: null, expectedCaseRevisionNumber: 8 } });
+});
+
+it("opens a saved tool call without dirtying its binding and blocks invalid arguments", async () => {
+  const toolCall = { id: "t1", kind: "toolCall" as const, serverId: "stable-server", serverName: "Hotels", toolName: "search", arguments: { location: "Paris" } };
+  const revision = { ...original, content: { ...original.content, caseDefinition: { title: "Hotel search", steps: [toolCall] } } };
+  save.mockResolvedValue({ revisionId: "r2" });
+  render(<ScenarioEditor projectId="project" goal={goal} revision={revision} persona={persona} onBack={vi.fn()} onSaved={vi.fn()} />);
+  const saveButton = screen.getByRole("button", { name: "Save journey" });
+  const pinButton = screen.getByRole("button", { name: "Pin to Benchmark" });
+  expect(saveButton).toBeDisabled();
+  expect(pinButton).toBeEnabled();
+  const args = screen.getByLabelText("Arguments (JSON)");
+  fireEvent.change(args, { target: { value: "{" } });
+  expect(saveButton).toBeDisabled();
+  expect(pinButton).toBeDisabled();
+  fireEvent.click(saveButton);
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.change(args, { target: { value: '{"location":"Paris"}' } });
+  expect(pinButton).toBeEnabled();
+  fireEvent.change(screen.getByLabelText("Journey name"), { target: { value: "New title" } });
+  fireEvent.change(args, { target: { value: "{" } });
+  expect(saveButton).toBeDisabled();
+  fireEvent.change(args, { target: { value: '{"location":"Lyon"}' } });
+  fireEvent.click(saveButton);
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+  expect(save.mock.calls[0][0].content.caseDefinition.steps).toEqual([{ ...toolCall, arguments: { location: "Lyon" } }]);
+});
+
+it("shows both saved and live sources and blocks writing until the changed sources are reviewed", async () => {
+  const current = { ...goal, goal: "Compare hotels near transit" };
+  const latest = { ...current, goal: "Book a hotel near transit" };
+  const latestPersona = { ...persona, name: "Sam" };
+  vi.mocked(readJourneySources).mockResolvedValue(journeySources(latest, latestPersona));
+  save.mockResolvedValue({ revisionId: "r2" });
+  render(<ScenarioEditor projectId="project" goal={current} revision={original} persona={persona} onBack={vi.fn()} onSaved={vi.fn()} />);
+  expect(screen.getByText(goal.goal)).toBeVisible();
+  expect(screen.getByText(current.goal)).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Journey name"), { target: { value: "Keep this draft" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save journey" }));
+  expect(await screen.findByText(latest.goal)).toBeVisible();
+  expect(screen.getByText(/Sam · Planner/)).toBeVisible();
+  expect(screen.getByRole("alert")).toHaveTextContent("Review the updated sources");
+  expect(save).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("Journey name")).toHaveValue("Keep this draft");
+  fireEvent.click(screen.getByRole("button", { name: "Save journey" }));
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
 });
 
 it("saves a new immutable revision, preserves non-editor fields and never launches", async () => {
@@ -49,7 +136,7 @@ it("saves a new immutable revision, preserves non-editor fields and never launch
       projectId="project"
       goal={goal}
       revision={original}
-      personaName="Jules"
+      persona={persona}
       onBack={vi.fn()}
       onSaved={onSaved}
     />,
@@ -80,7 +167,6 @@ it("saves a new immutable revision, preserves non-editor fields and never launch
     }),
   );
   expect(original.content.caseDefinition.title).toBe("Hotel search");
-  expect(screen.getByRole("status")).toHaveTextContent("revision 2");
   expect(save).toHaveBeenCalledTimes(1);
 });
 
@@ -100,7 +186,7 @@ it("retries an uncertain save with the same key and preserves drafts on conflict
       projectId="project"
       goal={goal}
       revision={original}
-      personaName="Jules"
+      persona={persona}
       onBack={vi.fn()}
       onSaved={vi.fn()}
     />,

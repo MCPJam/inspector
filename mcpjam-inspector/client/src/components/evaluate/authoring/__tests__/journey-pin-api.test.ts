@@ -9,7 +9,7 @@ const v1 = {
   journeyId: "goal-1",
   revision: 1,
   goalCompletion: { role: "required" },
-  persona: { name: "Jules" },
+  persona: { personaRefId: "persona-1", personaId: "jules", name: "Jules", role: "Planner", notes: "" },
   goal: { goal: "Find an accessible hotel" },
   content: {
     caseDefinition: {

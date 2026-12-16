@@ -1,4 +1,5 @@
 import { makeFunctionReference } from "convex/server";
+import { ConvexHttpClient } from "convex/browser";
 import type { TestStep } from "@/shared/steps";
 import type { JourneyCriterion } from "@/shared/journey-rubric";
 import type { InputAnswer, ToolApproval } from "@mcpjam/sdk/contract";
@@ -10,12 +11,47 @@ export type Persona = {
   role: string;
   notes: string;
 };
-export type Goal = {
-  _id: string;
-  personaRefId: string;
+type GoalSnapshot = {
   name?: string;
   goal: string;
+  judgeNote?: string;
+  sources?: { url: string; title?: string }[];
+  possibleGap?: boolean;
 };
+export type Goal = GoalSnapshot & {
+  _id: string;
+  personaRefId: string;
+};
+export function journeySources(goal: Goal, persona: Persona | undefined) {
+  const { name, judgeNote, sources, possibleGap } = goal;
+  if (!persona || persona._id !== goal.personaRefId) return undefined;
+  const { _id: personaRefId, personaId, name: personaName, role, notes } = persona;
+  return {
+    goal: { name, goal: goal.goal, judgeNote, sources, possibleGap },
+    persona: { personaRefId, personaId, name: personaName, role, notes },
+  };
+}
+
+export async function readJourneySources(
+  url: string,
+  token: string | null,
+  projectId: string,
+  goalId: string,
+) {
+  if (!token) throw new Error("Sign in again before saving this journey.");
+  // The live subscription may still hold an older value when Save is clicked.
+  const client = new ConvexHttpClient(url);
+  client.setAuth(token);
+  const [goals, personas] = await Promise.all([
+    client.query(authoringApi.goals, { projectId }),
+    client.query(authoringApi.personas, { projectId }),
+  ]);
+  const goal = goals.find(({ _id }) => _id === goalId);
+  return goal && journeySources(
+    goal,
+    personas.find(({ _id }) => _id === goal.personaRefId),
+  );
+}
 export type ScenarioHead = {
   scenarioId: string;
   journeyId: string;
@@ -48,8 +84,8 @@ export type Revision = {
   revision: number;
   content: ScenarioContent;
   goalCompletion?: GoalCompletion;
-  goal: { goal: string };
-  persona: { name: string };
+  goal: GoalSnapshot;
+  persona: Omit<Persona, "_id"> & { personaRefId: string };
 };
 export const authoringApi = {
   personas: makeFunctionReference<"query", { projectId: string }, Persona[]>(

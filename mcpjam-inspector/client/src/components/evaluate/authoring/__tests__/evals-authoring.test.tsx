@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
@@ -12,17 +12,21 @@ function CurrentPath() {
 
 const mocks = vi.hoisted(() => ({
   enabled: true as boolean | undefined,
+  gateError: undefined as Error | undefined,
+  navigate: vi.fn(),
   read: vi.fn(),
   scenarioStatus: "Exhausted",
   heads: [] as ScenarioHead[],
 }));
 vi.mock("@/hooks/useEvalsPreview", () => ({
-  useEvalsPreview: () => mocks.enabled,
+  useEvalsPreviewStatus: () => ({ enabled: mocks.enabled, error: mocks.gateError }),
 }));
-vi.mock("@/lib/app-navigation", () => ({ useAppNavigate: () => vi.fn() }));
+vi.mock("@/lib/app-navigation", () => ({ useAppNavigate: () => mocks.navigate }));
 vi.mock("convex/react", () => ({
   useQuery: (ref: Parameters<typeof getFunctionName>[0]) =>
     mocks.read(getFunctionName(ref)),
+  useQueries: (queries: Record<string, { query: Parameters<typeof getFunctionName>[0] }>) =>
+    queries.result ? { result: mocks.read(getFunctionName(queries.result.query)) } : {},
   usePaginatedQuery: () => ({
     results: mocks.heads,
     status: mocks.scenarioStatus,
@@ -31,6 +35,8 @@ vi.mock("convex/react", () => ({
 beforeEach(() => {
   mocks.read.mockReset();
   mocks.enabled = true;
+  mocks.gateError = undefined;
+  mocks.navigate.mockClear();
   mocks.scenarioStatus = "Exhausted";
   mocks.heads = [];
   vi.stubEnv("VITE_MCPJAM_PRIVATE_EVAL_AUTHORING", "true");
@@ -164,4 +170,27 @@ it("offers a dedicated Personas page with the real creation action", () => {
   expect(screen.getAllByRole("button", { name: "New persona" })).toHaveLength(
     1,
   );
+});
+
+it("fails closed on an access error and offers retry and Back to Evaluate", () => {
+  mocks.enabled = false;
+  mocks.gateError = new Error("Backend response");
+  render(<MemoryRouter><EvalsAuthoring projectId={PROJECT_ID} /></MemoryRouter>);
+  expect(screen.getByRole("alert")).toHaveTextContent("Couldn't check access");
+  expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "Back to Evaluate" }));
+  expect(mocks.navigate).toHaveBeenCalledWith("/evaluate");
+  expect(mocks.read).not.toHaveBeenCalled();
+});
+
+it("recovers from an exact revision read failure without opening another revision", () => {
+  mocks.read.mockImplementation((name: string) =>
+    name === "testSuites:getEvalScenarioRevision" ? new Error("Revision unavailable") : [],
+  );
+  render(<MemoryRouter initialEntries={["/evaluate/preview?goal=goal&revision=r1"]}><EvalsAuthoring projectId={PROJECT_ID} /></MemoryRouter>);
+  expect(screen.getByRole("alert")).toHaveTextContent("Couldn't open this Journey revision");
+  expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "Back to goals" }));
+  expect(mocks.navigate).toHaveBeenCalledWith("/evaluate/preview");
+  expect(screen.queryByRole("button", { name: "Save journey" })).not.toBeInTheDocument();
 });
