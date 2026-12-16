@@ -10,6 +10,8 @@ export type JudgeEvidenceChange = {
   reason: "widget_html" | "context_limit" | "unsupported_media";
   originalBytes: number;
   sentBytes: number;
+  /** Persisted only. UTF-16 units per end before surrogate adjustment. */
+  keepPerEnd?: number;
 };
 
 type Row = Record<string, unknown>;
@@ -74,7 +76,7 @@ export function omitResolvedWidgetHtml<T extends Evidence>(evidence: T): T {
   return { ...evidence, trace: next, changes };
 }
 
-function cut(candidate: Candidate, length: number) {
+export function cut(candidate: Candidate, length: number) {
   const { text, size, item } = candidate;
   let left = length,
     right = text.length - length;
@@ -122,7 +124,7 @@ export function fitJudgeEvidence<T extends Evidence, R extends object>(
   } = results(trace, typeof initial === "string");
   const counts = { screenshotCount, toolResultCount };
   if (typeof initial !== "string")
-    return { evidence, request: initial, ...counts };
+    return { evidence, request: initial, changes: evidence.changes, ...counts };
   const changes = [...(evidence.changes ?? [])];
   // Find the first prefix of longest results whose minimum excerpts fit.
   // Bisect, never rebuilding once per result.
@@ -219,5 +221,18 @@ export function fitJudgeEvidence<T extends Evidence, R extends object>(
     if (probe(hi, mid)) keep = mid;
     else end = mid;
   }
-  return probe(hi, keep);
+  const fitted = probe(hi, keep);
+  if (!fitted) return;
+  // Positions describe the replay, not the evidence sent to the judge.
+  return {
+    ...fitted,
+    changes: changes.map((change, index) =>
+      change.action === "shortened"
+        ? {
+            ...change,
+            keepPerEnd: index === changes.length - 1 ? keep : minimumLength,
+          }
+        : change
+    ),
+  };
 }

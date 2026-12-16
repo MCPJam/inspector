@@ -16,6 +16,7 @@ import { Gavel } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
 import { cn } from "@/lib/utils";
 import { RoleChip } from "@/components/evals/scorer-role-control";
+import { JudgeEvidence } from "@/components/shared/session-quality/judge-evidence";
 import type { JudgeAnswerState } from "@/components/shared/session-quality/goal-judge-display";
 
 /** The band a score falls in, in the words a reader would use. */
@@ -27,6 +28,7 @@ function answerWord(passed: boolean, score: number, threshold: number): string {
 }
 
 export function JudgeAnswerRow({
+  iterationId,
   state,
   model,
   inline = false,
@@ -34,6 +36,7 @@ export function JudgeAnswerRow({
   onOpenSuiteSettings,
   children,
 }: {
+  iterationId?: string;
   state: JudgeAnswerState;
   /** The judge model's display name, when the run recorded one. */
   model?: string;
@@ -46,22 +49,32 @@ export function JudgeAnswerRow({
 }) {
   if (inline) {
     return (
-      <div
-        data-testid="judge-answer-row"
-        data-judge-state={state.kind}
-        className="space-y-1.5"
+      <JudgeEvidence
+        source={
+          state.kind === "scored" && iterationId ? { iterationId } : undefined
+        }
       >
-        <div className="flex flex-wrap items-center gap-2">
-          <Gavel className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-          <Body
-            state={state}
-            model={model}
-            onRetry={onRetry}
-            onOpenSuiteSettings={onOpenSuiteSettings}
-          />
-        </div>
-        {state.kind === "withheld" ? children : null}
-      </div>
+        {({ warning, disclosure }) => (
+          <div
+            data-testid="judge-answer-row"
+            data-judge-state={state.kind}
+            className="space-y-1.5"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <Gavel className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+              <Body
+                state={state}
+                model={model}
+                onRetry={onRetry}
+                onOpenSuiteSettings={onOpenSuiteSettings}
+              />
+              {warning}
+            </div>
+            {disclosure}
+            {state.kind === "withheld" ? children : null}
+          </div>
+        )}
+      </JudgeEvidence>
     );
   }
   return (

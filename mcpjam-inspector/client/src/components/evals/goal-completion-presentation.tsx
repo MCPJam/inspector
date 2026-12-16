@@ -348,6 +348,7 @@ export function JudgeVerdictPanel({
         // Swarms session viewer); this keeps the historical eval-shaped
         // signature.
         <JudgeVerdictCard
+          source={judgeCase.iterationId ? {iterationId:judgeCase.iterationId} : undefined}
           verdict={{
             score: judgeCase.score,
             passed: judgeCase.passed,

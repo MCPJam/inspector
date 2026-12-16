@@ -65,6 +65,7 @@ it("cuts identical fields together on Unicode boundaries and accounts for the ma
       reason: "context_limit",
       originalBytes: Buffer.byteLength(big),
       sentBytes: Buffer.byteLength(output.value),
+      keepPerEnd: 234,
     },
   ]);
   expect(request.manifest.toolResultCount).toBe(1);
@@ -80,7 +81,7 @@ it("cuts identical fields together on Unicode boundaries and accounts for the ma
     "18755edd3ca822f983616b94e3cead9c23f35fcab313b9c80b5b7616e3fef954"
   );
   expect(sha256Hex(JSON.stringify(request))).toBe(
-    "f69bfd8b88801b914d456ae842902bff3cbe8760a3c1ab37c031d2240a2460c5"
+    "0922a7471da5d6039962f7e78229e7e6796d4f25de45b311ec948d18446bcde5"
   );
 });
 it("keeps distinct values, largest first with stable ties", () => {

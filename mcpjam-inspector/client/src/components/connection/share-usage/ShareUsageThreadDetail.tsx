@@ -184,6 +184,7 @@ export function SwarmJudgeSection({
         <div className="flex items-start gap-1.5">
           <div className="min-w-0 flex-1">
             <JudgeVerdictCard
+              source={goalScore.generationId ? {sessionId:threadId,generationId:goalScore.generationId} : undefined}
               verdict={{
                 score: goalScore.score,
                 passed: goalScore.passed,

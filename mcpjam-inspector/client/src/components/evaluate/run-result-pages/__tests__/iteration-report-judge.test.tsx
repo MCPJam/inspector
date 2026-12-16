@@ -7,6 +7,8 @@ import type { IterationDetails } from "../../../evals/iteration-details";
 import { buildRunResultsMatrix } from "../../run-results-matrix-model";
 import { IterationReport } from "../iteration-report";
 
+vi.mock("@/hooks/use-actor-can-query", () => ({ useActorCanQuery: () => true }));
+vi.mock("convex/react", () => ({ useQueries: () => ({}) }));
 const requestGoalCompletion = vi.hoisted(() => vi.fn());
 vi.mock("../../../evals/use-goal-completion", () => ({
   useGoalCompletion: () => ({ canRequest: true, requestGoalCompletion }),
