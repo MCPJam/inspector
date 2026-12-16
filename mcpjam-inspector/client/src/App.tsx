@@ -186,6 +186,7 @@ import {
 import { useAppState, type ServerWithName } from "./hooks/use-app-state";
 import { useActorKey } from "./hooks/use-actor-key";
 import { useIsMemberActor } from "./hooks/use-is-member-actor";
+import { EvalsAuthoring } from "./components/evaluate/authoring/evals-authoring";
 import { FeedbackReporterProvider } from "./components/support/FeedbackReporterContext";
 import {
   PreferencesStoreProvider,
@@ -1687,6 +1688,7 @@ export function EvaluateRoute() {
 }
 
 function EvaluateRouteContent() {
+  const pathname = useCurrentPathname();
   const {
     activeTabBillingLocked,
     activeTabBillingFeature,
@@ -1697,6 +1699,10 @@ function EvaluateRouteContent() {
   } = useAppRouteContext();
   if (activeTabBillingLocked && activeTabBillingFeature) {
     return <ActiveBillingUpsellGate />;
+  }
+
+  if (pathname.includes("/evaluate/preview")) {
+    return <EvalsAuthoring projectId={convexProjectId} />;
   }
 
   return (
