@@ -48,6 +48,7 @@ function CollapsedMetricsSummary({
   const {
     toolErrorRate,
     latencyP50Ms,
+    maxTurnLatencyP50Ms,
     avgToolCallsPerSession,
     avgTokensPerSession,
   } = metrics;
@@ -67,9 +68,17 @@ function CollapsedMetricsSummary({
         }
       />
       <CollapsedMetricChip
-        label="P50"
+        label="Agent time"
         value={
           latencyP50Ms != null ? formatDurationMs(latencyP50Ms) : "—"
+        }
+      />
+      <CollapsedMetricChip
+        label="Slowest turn"
+        value={
+          maxTurnLatencyP50Ms != null
+            ? formatDurationMs(maxTurnLatencyP50Ms)
+            : "—"
         }
       />
       <CollapsedMetricChip
