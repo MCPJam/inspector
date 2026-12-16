@@ -150,7 +150,7 @@ it("rejects a success when validation reaches the absolute deadline", async () =
     const end = Date.now() + 20;
     vi.stubGlobal("fetch", vi.fn(async () => response({})));
     await expect(reportingRequest(
-      { ...config, deadlineAt: end }, "http://localhost", {},
+      { ...config, deadlineAt: end, enforceElapsedDeadline: true }, "http://localhost", {},
       (body) => { vi.setSystemTime(end); return body; }, () => false
     )).rejects.toMatchObject({ name: "TimeoutError" });
   } finally {
@@ -269,22 +269,26 @@ it("does not start transport for an already cancelled operation", async () => {
   expect(fetch).not.toHaveBeenCalled();
 });
 it("shares one absolute deadline across requests", async () => {
-  const deadlineAt = Date.now() + 40;
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => {
+  vi.useFakeTimers();
+  try {
+    const deadlineAt = Date.now() + 40;
+    vi.stubGlobal("fetch", vi.fn(async () => {
       await new Promise((resolve) => setTimeout(resolve, 25));
       return response({ suiteId: "suite", runId: "run" });
-    })
-  );
-  await startEvalRun(
-    { ...config, timeoutMs: 100, deadlineAt },
-    { suiteName: "test", externalRunId: "run" }
-  );
-  await expect(
-    startEvalRun(
+    }));
+    const first = startEvalRun(
       { ...config, timeoutMs: 100, deadlineAt },
       { suiteName: "test", externalRunId: "run" }
-    )
-  ).rejects.toThrow("deadline");
+    );
+    await vi.advanceTimersByTimeAsync(25);
+    await first;
+    const second = expect(startEvalRun(
+      { ...config, timeoutMs: 100, deadlineAt },
+      { suiteName: "test", externalRunId: "run" }
+    )).rejects.toThrow("deadline");
+    await vi.advanceTimersByTimeAsync(15);
+    await second;
+  } finally {
+    vi.useRealTimers();
+  }
 });

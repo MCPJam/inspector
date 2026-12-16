@@ -19,6 +19,8 @@ export interface ReportingTransportOptions {
   retryTimeoutMs?: number;
   retryDelaysMs: number[];
   operationTimeoutMs?: number;
+  /** Admission calls must check elapsed time before sending or accepting work. */
+  enforceElapsedDeadline?: boolean;
   /** Optional caller-provided absolute ceiling, in addition to the per-request budget. */
   deadlineAt?: number;
   signal?: AbortSignal;
@@ -213,6 +215,7 @@ export async function reportingRequest<T>(
   const deadline = setTimeout(() => operation.abort(operationTimeout), budget);
   const remaining = () => {
     operation.signal.throwIfAborted();
+    if (!options.enforceElapsedDeadline) return budget;
     const time = Math.ceil(endAt - Date.now());
     if (time <= 0) throw operationTimeout;
     return time;
@@ -238,7 +241,8 @@ export async function reportingRequest<T>(
             const prepared = await prepare();
             remaining();
             controller.signal.throwIfAborted();
-            if (Date.now() >= attemptEndAt) throw requestTimeout;
+            if (options.enforceElapsedDeadline && Date.now() >= attemptEndAt)
+              throw requestTimeout;
             const response = await sendReportingRequest(url, {
               ...init,
               ...prepared,
@@ -276,7 +280,8 @@ export async function reportingRequest<T>(
         );
         remaining();
         controller.signal.throwIfAborted();
-        if (Date.now() >= attemptEndAt) throw requestTimeout;
+        if (options.enforceElapsedDeadline && Date.now() >= attemptEndAt)
+          throw requestTimeout;
         return result;
       } catch (error) {
         // The caller and the overall deadline outrank an attempt timer or a
@@ -295,10 +300,9 @@ export async function reportingRequest<T>(
         const advertised =
           error instanceof ReportingHttpError ? error.retryAfterMs : undefined;
         if (advertised !== undefined) {
-          const spread = Math.max(
-            0,
-            Math.min(base * 0.2, remaining() - advertised - 1)
-          );
+          const spread = options.enforceElapsedDeadline
+            ? Math.max(0, Math.min(base * 0.2, remaining() - advertised - 1))
+            : 0;
           retryDelay = advertised + Math.floor(Math.random() * spread);
         } else {
           retryDelay = Math.max(

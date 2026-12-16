@@ -46,6 +46,7 @@ export async function payEvalIteration(
         timeoutMs: 3000,
         retryTimeoutMs: 6000,
         operationTimeoutMs: 10_000,
+        enforceElapsedDeadline: true,
         deadlineAt,
         retryDelaysMs: [100, 300],
         maxResponseBytes: 16_384,

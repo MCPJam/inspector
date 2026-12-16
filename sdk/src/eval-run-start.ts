@@ -86,6 +86,7 @@ export async function startEvalRun(
       {
         timeoutMs: 20_000,
         operationTimeoutMs: 60_000,
+        enforceElapsedDeadline: true,
         deadlineAt,
         retryDelaysMs: [100, 300],
         maxResponseBytes: 16_384,
