@@ -252,7 +252,7 @@ export class StreamTurnDriver {
   /** Assemble the `PersistedTurnTrace` from the accumulated spans + usage. */
   buildPersistedTrace(): PersistedTurnTrace {
     return {
-      ...(this.claudeInventory ? { claudeInventory: this.claudeInventory } : {}),
+      ...(this.claudeInventory?.source === "local" ? { claudeInventory: this.claudeInventory } : {}),
       turnId: this.turnId,
       startedAt: this.traceBaseMs,
       promptIndex: this.promptIndex,
