@@ -63,6 +63,9 @@ export function TrialScorecardTabs({
     selection?.iterationId === iterationId ? selection.key : undefined;
   const selected =
     evaluatorEntries.find((entry) => entry.key === selectedKey) ??
+    (judgeHidden && judgeSlot
+      ? evaluatorEntries.find(({ row }) => row.key === "judge:goalCompletion")
+      : undefined) ??
     evaluatorEntries[0] ??
     null;
   const visibleRows = evaluatorEntries
@@ -110,9 +113,9 @@ export function TrialScorecardTabs({
     <Tabs
       value={view}
       onValueChange={(value) => setView(value as ScorecardView)}
-      className="gap-4"
+      className="@container gap-4"
     >
-      <div className="flex min-w-0 flex-col gap-1.5 border-b border-border sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex min-w-0 flex-col gap-1.5 border-b border-border @min-[32rem]:flex-row @min-[32rem]:items-center @min-[32rem]:justify-between">
         <TabsList
           aria-label="Scorecard views"
           className="h-auto w-fit min-w-0 max-w-full justify-start gap-1 overflow-x-auto rounded-none bg-transparent p-0"
@@ -131,7 +134,7 @@ export function TrialScorecardTabs({
           </TabsTrigger>
         </TabsList>
         <span
-          className="shrink-0 self-end pb-1 text-xs text-muted-foreground sm:self-auto sm:pb-2"
+          className="shrink-0 self-end pb-1 text-xs text-muted-foreground @min-[32rem]:self-auto @min-[32rem]:pb-2"
           data-testid="scorecard-view-count"
           aria-live="polite"
         >
@@ -139,49 +142,51 @@ export function TrialScorecardTabs({
         </span>
       </div>
       <TabsContent value="evaluators" className="space-y-4">
-        <OutcomeBanner
-          tone={verdictPassed ? "passed" : verdictFailed ? "failed" : "neutral"}
-          data-testid="iteration-verdict-band"
-          data-verdict={verdict.result}
-          heading={failedCheck ? `${failedCheck.label} failed` : (
-            <>
-              Iteration verdict
-              <IterationResultBadge
-                result={verdict.result}
-                label={verdict.label}
-                className={verdictPassed || verdictFailed ? "bg-transparent" : undefined}
-                data-testid="iteration-verdict-label"
-              />
-            </>
-          )}
-          description={failedCheck && "reason" in failedCheck.result ? failedCheck.result.reason : undefined}
-          summary={
-            <div className="min-w-0 sm:text-right">
-              <p
-                className="text-sm font-medium text-foreground"
-                data-testid="required-evaluator-count"
-              >
-                {requiredCountLabel}
-              </p>
-              {additionalCounts.length > 0 ? (
-                <p className="mt-1 text-xs text-foreground">
-                  {additionalCounts
-                    .map(({ count, label }) => `${count} ${label}`)
-                    .join(" · ")}
+        {!judgeHidden && (
+          <OutcomeBanner
+            tone={verdictPassed ? "passed" : verdictFailed ? "failed" : "neutral"}
+            data-testid="iteration-verdict-band"
+            data-verdict={verdict.result}
+            heading={failedCheck ? `${failedCheck.label} failed` : (
+              <>
+                Iteration verdict
+                <IterationResultBadge
+                  result={verdict.result}
+                  label={verdict.label}
+                  className={verdictPassed || verdictFailed ? "bg-transparent" : undefined}
+                  data-testid="iteration-verdict-label"
+                />
+              </>
+            )}
+            description={failedCheck && "reason" in failedCheck.result ? failedCheck.result.reason : undefined}
+            summary={
+              <div className="min-w-0 @min-[32rem]:text-right">
+                <p
+                  className="text-sm font-medium text-foreground"
+                  data-testid="required-evaluator-count"
+                >
+                  {requiredCountLabel}
                 </p>
-              ) : null}
-            </div>
-          }
-        />
+                {additionalCounts.length > 0 ? (
+                  <p className="mt-1 text-xs text-foreground">
+                    {additionalCounts
+                      .map(({ count, label }) => `${count} ${label}`)
+                      .join(" · ")}
+                  </p>
+                ) : null}
+              </div>
+            }
+          />
+        )}
         <section
           className={cn(
-            "flex flex-col gap-3 rounded-lg border border-border md:grid md:grid-cols-[minmax(13rem,0.8fr)_minmax(0,1.2fr)] md:gap-0",
+            "flex flex-col gap-3 rounded-lg border border-border @min-[42rem]:grid @min-[42rem]:grid-cols-[minmax(13rem,0.8fr)_minmax(0,1.2fr)] @min-[42rem]:gap-0",
           )}
           data-testid="evaluator-inspector-panel"
         >
           <section
             aria-label="Evaluator results"
-            className="min-w-0 border-b border-border/70 p-3 md:border-b-0 md:border-r"
+            className="min-w-0 border-b border-border/70 p-3 @min-[42rem]:border-b-0 @min-[42rem]:border-r"
           >
             <h3 className="mb-2 text-sm font-semibold text-foreground">
               Evaluator results

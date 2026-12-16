@@ -148,6 +148,35 @@ describe("a run's URL", () => {
   });
 });
 
+describe("a hosted Journey's private mock binding", () => {
+  const inProcess: Extract<MockDoor, { kind: "in-process" }> = {
+    kind: "in-process",
+    bearerToken: "ann",
+    caller: { authMethod: "authkit_jwt", workosUserId: "ann" },
+    profile: { timeoutMs: 5_000 },
+    projectId: "proj1",
+    pinnedVersion: 7,
+    grant: "bootstrap-grant",
+    journeyRun: null,
+  };
+
+  it("allows discovery before admission and scopes tool calls after admission", async () => {
+    const resolve = resolveStub();
+    const client = await dialMock((request) => serveMock(request, "mock1", inProcess, { resolve }));
+    try {
+      await expect(client.executeTool("mock", "close_ticket", { id: "123" })).rejects.toThrow();
+      expect(backend.writes).toEqual([]);
+      inProcess.journeyRun = { runId: "private-run", epoch: 1 };
+      const scoped = await client.executeTool("mock", "close_ticket", { id: "123" });
+      expect(scoped).toMatchObject({ structuredContent: { id: "123", status: "closed" } });
+      expect(backend.writes).toEqual([{ op: "patch", context: { scope: "run", runId: "private-run", epoch: 1 } }]);
+      expect(resolve).toHaveBeenLastCalledWith(expect.objectContaining({ grant: undefined, run: inProcess.journeyRun }));
+    } finally {
+      await client.disconnectAllServers();
+    }
+  });
+});
+
 describe("a run that cannot be used is refused at once, before anything is served", () => {
   const refuse = async (code: string, status: number, run = "?run=run-a&epoch=1") => {
     const resolve = resolveStub({ refuse: { code, status } });

@@ -134,7 +134,6 @@ export function IterationReport({
                   />
                 )}
                 <IterationReportScorecard
-                  presentation={fullIterationPage ? "inspector" : "legacy"}
                   authored={authored}
                   iteration={iteration}
                   judgeCase={judgeCase}
