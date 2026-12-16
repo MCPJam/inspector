@@ -9,7 +9,7 @@ import { PersonaPixelAvatar } from "@/components/swarms/persona-pixel-avatar";
 import { buildProjectPath } from "@/lib/project-route";
 import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes-guard";
 import { authoringApi, type Persona, type Goal } from "./authoring-api";
-import { AuthoringForm, personaLimitError } from "./authoring-form";
+import { AuthoringForm, personaLimitErrors } from "./authoring-form";
 import { GoalCoverage, type CoverageData } from "./goal-coverage";
 
 type Props = CoverageData & {
@@ -52,7 +52,7 @@ function Profile({ persona }: { persona: Persona }) {
   return (
     <PersonaProfileForm
       persona={persona}
-      validate={personaLimitError}
+      validate={personaLimitErrors}
       draftGuard={(discard, saving) => (
         <DraftGuard discard={discard} saving={saving} />
       )}

@@ -1,3 +1,4 @@
+import { FieldError } from "@mcpjam/design-system/field-error";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, Ellipsis, MessageSquare, Plus, Sparkles, Trash2, UserRound } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
@@ -58,7 +59,7 @@ export function PersonaProfileForm({
   persona: SwarmPersona;
   autoEditName?: boolean;
   draftGuard?: (discard: () => void, saving: boolean) => ReactNode;
-  validate?: (fields: SwarmPersonaIdentity) => string;
+  validate?: (fields: SwarmPersonaIdentity) => Partial<SwarmPersonaIdentity>;
   onSave: (patch: Partial<SwarmPersonaIdentity>) => Promise<void>;
 }) {
   const [drafts, setDrafts] = useState<Record<string, Partial<SwarmPersonaIdentity>>>({});
@@ -70,8 +71,9 @@ export function PersonaProfileForm({
   const [saveError, setSaveError] = useState<{ personaId: string; message: string }>();
   const draft = drafts[persona._id];
   const fields = { ...persona, notes: persona.notes ?? "", ...draft };
-  const validation = validate?.(fields);
-  const error = validation || (saveError?.personaId === persona._id && saveError.message);
+  const errors = validate?.(fields);
+  const validation = errors && Object.values(errors).some(Boolean);
+  const error = saveError?.personaId === persona._id && saveError.message;
   const changed = (["name", "role", "notes"] as const).filter(
     (field) => fields[field].trim() !== (persona[field] ?? "").trim(),
   );
@@ -123,18 +125,23 @@ export function PersonaProfileForm({
                 {field === "name" ? "Name" : "Role"}
               </Label>
               <Input
+                aria-invalid={errors?.[field] ? true : undefined}
+                aria-describedby={errors?.[field] ? `${formId}-${field}-error` : undefined}
                 id={`${formId}-${field}`}
                 value={fields[field]}
                 autoFocus={field === "name" && autoEditName}
                 required={field === "name"}
                 onChange={(event) => setField(field, event.target.value)}
               />
+              <FieldError id={`${formId}-${field}-error`}>{errors?.[field]}</FieldError>
             </div>
           ))}
         </div>
         <div className="space-y-1.5">
           <Label htmlFor={`${formId}-context`}>Use cases &amp; context</Label>
           <TextareaAutosize
+            aria-invalid={errors?.notes ? true : undefined}
+            aria-describedby={errors?.notes ? `${formId}-context-error` : undefined}
             id={`${formId}-context`}
             aria-label="Use cases and context"
             value={fields.notes}
@@ -143,6 +150,7 @@ export function PersonaProfileForm({
             maxRows={10}
             className="resize-none text-sm leading-relaxed"
           />
+          <FieldError id={`${formId}-context-error`}>{errors?.notes}</FieldError>
         </div>
       </fieldset>
       {error && (

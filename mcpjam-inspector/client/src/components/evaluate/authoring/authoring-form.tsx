@@ -1,3 +1,4 @@
+import { FieldError } from "@mcpjam/design-system/field-error";
 import { useId, useState } from "react";
 import { useMutation } from "convex/react";
 import {
@@ -25,11 +26,12 @@ import {
 } from "@mcpjam/design-system/dialog";
 import { authoringApi, type Goal, type Persona } from "./authoring-api";
 
-export function personaLimitError({ name, role, notes }: Pick<Persona, "name" | "role" | "notes">) {
-  if (name.trim().length > 120) return "Shorten the name to 120 characters or fewer.";
-  if (role.trim().length > 120) return "Shorten the role to 120 characters or fewer.";
-  if (notes.trim().length > 2000) return "Shorten the persona context to 2,000 characters or fewer.";
-  return "";
+export function personaLimitErrors({ name, role, notes }: Pick<Persona, "name" | "role" | "notes">) {
+  return {
+    name: name.trim().length > 120 ? "Shorten the name to 120 characters or fewer." : "",
+    role: role.trim().length > 120 ? "Shorten the role to 120 characters or fewer." : "",
+    notes: notes.trim().length > 2000 ? "Shorten the context to 2,000 characters or fewer." : "",
+  };
 }
 
 export function AuthoringForm({
@@ -59,13 +61,10 @@ export function AuthoringForm({
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const limitError = !persona
-    ? personaLimitError({ name, role, notes: description })
-    : name.trim().length > 120
-      ? "Shorten the goal name to 120 characters or fewer."
-      : description.trim().length > 1000
-        ? "Shorten the goal to 1,000 characters or fewer."
-        : "";
+  const errors = personaLimitErrors({ name, role, notes: description });
+  if (persona && description.trim().length > 1000)
+    errors.notes = "Shorten the goal to 1,000 characters or fewer.";
+  const limitError = Object.values(errors).some(Boolean);
   return (
     <Dialog
       open
@@ -144,47 +143,44 @@ export function AuthoringForm({
             }
           }}
         >
-          {goal && (
+          {(!persona || goal) && (
             <div className="space-y-2">
-              <Label htmlFor={`${id}-name`}>Goal name (optional)</Label>
+              <Label htmlFor={`${id}-name`}>{goal ? "Goal name (optional)" : "Name"}</Label>
               <Input
+                aria-invalid={errors.name ? true : undefined}
+                aria-describedby={errors.name ? `${id}-name-error` : undefined}
                 id={`${id}-name`}
                 value={name}
-                onChange={(event) => setName(event.target.value)}
+                onChange={(e) => setName(e.target.value)}
+                required={!goal}
                 disabled={saving}
               />
+              <FieldError id={`${id}-name-error`}>{errors.name}</FieldError>
             </div>
           )}
           {!persona && (
-            <>
-              <div className="space-y-2">
-                <Label htmlFor={`${id}-name`}>Name</Label>
-                <Input
-                  id={`${id}-name`}
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  required
-                  disabled={saving}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor={`${id}-role`}>Role</Label>
-                <Input
-                  id={`${id}-role`}
-                  value={role}
-                  onChange={(e) => setRole(e.target.value)}
-                  required
-                  disabled={saving}
-                  placeholder="e.g. First-time customer"
-                />
-              </div>
-            </>
+            <div className="space-y-2">
+              <Label htmlFor={`${id}-role`}>Role</Label>
+              <Input
+                aria-invalid={errors.role ? true : undefined}
+                aria-describedby={errors.role ? `${id}-role-error` : undefined}
+                id={`${id}-role`}
+                value={role}
+                onChange={(e) => setRole(e.target.value)}
+                required
+                disabled={saving}
+                placeholder="e.g. First-time customer"
+              />
+              <FieldError id={`${id}-role-error`}>{errors.role}</FieldError>
+            </div>
           )}
           <div className="space-y-2">
             <Label htmlFor={`${id}-description`}>
               {persona ? "Goal" : "Background"}
             </Label>
             <Textarea
+              aria-invalid={errors.notes ? true : undefined}
+              aria-describedby={errors.notes ? `${id}-description-error` : undefined}
               id={`${id}-description`}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
@@ -197,6 +193,7 @@ export function AuthoringForm({
                   : "What do they know, need and care about?"
               }
             />
+            <FieldError id={`${id}-description-error`}>{errors.notes}</FieldError>
           </div>
           {persona && !goal && (
             <div className="space-y-2">
@@ -224,9 +221,9 @@ export function AuthoringForm({
               </p>
             </div>
           )}
-          {(limitError || error) && (
+          {error && (
             <p role="alert" className="text-sm text-destructive">
-              {limitError || error}
+              {error}
             </p>
           )}
           <DialogFooter>
@@ -242,7 +239,7 @@ export function AuthoringForm({
               type="submit"
               disabled={
                 saving ||
-                !!limitError ||
+                limitError ||
                 !description.trim() ||
                 (goal
                   ? name.trim() === (goal.name ?? "") &&

@@ -44,7 +44,8 @@ it.each([
     await user.paste("a".repeat(limit + 1));
     expect(field).toHaveValue("a".repeat(limit + 1));
     expect(save).toBeDisabled();
-    expect(screen.getByRole("alert")).toHaveTextContent("Shorten");
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    expect(field).toHaveAccessibleDescription(/Shorten/);
     await user.keyboard("{Backspace}");
     expect(save).toBeEnabled();
     expect(screen.queryByRole("alert")).toBeNull();

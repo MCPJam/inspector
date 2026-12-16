@@ -138,8 +138,7 @@ it.each([
         <Path />
       </MemoryRouter>,
     );
-    if (path.startsWith("?"))
-      fireEvent.click(screen.getByText("View Journeys"));
+    if (path.startsWith("?")) fireEvent.click(screen.getByText("View Journeys"));
     fireEvent.click(screen.getByText("Review forecast"));
     const url = () => screen.getByRole("status").textContent;
     expect(url()).toBe(base + path + "&goal=g1&revision=r4");
@@ -275,7 +274,8 @@ it.each([
   renderProfile();
   const field = screen.getByLabelText(label);
   fireEvent.change(field, { target: { value: "a".repeat(limit + 1) } });
-  expect(screen.getByRole("alert")).toHaveTextContent("Shorten");
+  expect(field).toHaveAttribute("aria-invalid", "true");
+  expect(field).toHaveAccessibleDescription(/Shorten/);
   expect(field).toHaveValue("a".repeat(limit + 1));
   expect(screen.getByText("Save changes")).toBeDisabled();
   fireEvent.change(field, { target: { value: "a".repeat(limit) } });
