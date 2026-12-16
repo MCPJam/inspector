@@ -469,15 +469,18 @@ function SuiteProbe({
   planCount,
   iterationOverride,
   environmentIds,
+  caseIds,
 }: {
-  planCount: number;
+  planCount?: number;
   iterationOverride?: number;
   environmentIds?: string[];
+  caseIds?: string[];
 }) {
   const state = useSuiteRunCostEstimate({
     enabled: true,
     suiteId: "suite-1",
     planCount,
+    caseIds,
     ...(environmentIds ? { environmentIds } : {}),
     ...(iterationOverride !== undefined ? { iterationOverride } : {}),
   });
@@ -488,6 +491,37 @@ function SuiteProbe({
 }
 
 describe("surface-specific query dispatch", () => {
+  it("re-estimates when the case changes on the same environment", async () => {
+    const { rerender } = render(
+      <SuiteProbe
+        caseIds={["case-1"]}
+        environmentIds={["env-a"]}
+        iterationOverride={1}
+      />,
+    );
+    await waitFor(() => expect(queryCalls).toHaveLength(1));
+
+    rerender(
+      <SuiteProbe
+        caseIds={["case-2"]}
+        environmentIds={["env-a"]}
+        iterationOverride={1}
+      />,
+    );
+    await waitFor(() => expect(queryCalls).toHaveLength(2));
+    expect(queryCalls).toStrictEqual(
+      ["case-1", "case-2"].map((caseId) => ({
+        name: RUN_COST_ESTIMATE_QUERIES.suite,
+        args: {
+          suiteId: "suite-1",
+          caseIds: [caseId],
+          environmentIds: ["env-a"],
+          iterationOverride: 1,
+        },
+      })),
+    );
+  });
+
   it("sends the suite fan-out width as planCount", async () => {
     render(<SuiteProbe planCount={3} />);
     await waitFor(() => expect(queryCalls).toHaveLength(1));

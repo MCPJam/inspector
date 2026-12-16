@@ -93,6 +93,64 @@ describe("evals-api hosted mode", () => {
     expect(body).not.toHaveProperty("convexAuthToken");
   });
 
+  it("sends an ordinary one-case environment run with one iteration", async () => {
+    const selection = {
+      projectId: "project-1",
+      suiteId: "suite-1",
+      environmentId: "env-a",
+      caseIds: ["case-1"],
+      iterationOverride: 1,
+      suiteRerun: true,
+    };
+    authFetchMock.mockResolvedValue(
+      createFetchResponse({ success: true, runId: "run-1" }, 202),
+    );
+
+    await expect(
+      runEvals({ ...selection, tests: [{ testCaseId: "case-1" }], serverIds: [] }),
+    ).resolves.toMatchObject({ runId: "run-1" });
+
+    expect(authFetchMock).toHaveBeenCalledTimes(1);
+    const [route, request] = authFetchMock.mock.calls[0];
+    expect(route).toBe("/api/web/evals/run");
+    const body = JSON.parse(request.body);
+    expect(body).toMatchObject(selection);
+    expect(body).not.toHaveProperty("scenarioSelection");
+  });
+
+  it.each([
+    [403, "JOURNEY_ACCESS_DENIED", "You no longer have access to this Journey."],
+    [
+      409,
+      "JOURNEY_STALE_PIN",
+      "Refresh the Benchmark and select the Journey revision again.",
+    ],
+    [
+      409,
+      "JOURNEY_REQUIRED_JUDGE_UNAVAILABLE",
+      "Choose an environment with the required judge available.",
+    ],
+  ])("preserves a hosted launch refusal (%i %s)", async (status, code, message) => {
+    authFetchMock.mockResolvedValue(
+      createFetchResponse({ code, message }, status),
+    );
+
+    await expect(
+      runEvals({
+        projectId: "project-1",
+        suiteId: "suite-1",
+        environmentId: "env-a",
+        caseIds: ["case-1"],
+        iterationOverride: 1,
+        suiteRerun: true,
+        tests: [{ testCaseId: "case-1" }],
+        serverIds: [],
+      }),
+    ).rejects.toMatchObject({ code, message });
+
+    expect(authFetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("posts guest full-suite runs through the unified hosted payload", async () => {
     await runEvals({
       projectId: "guest-project",
