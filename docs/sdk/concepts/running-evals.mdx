@@ -34,7 +34,7 @@ const test = new EvalTest({
   name: "addition-accuracy",
   test: async (agent) => {
     const result = await agent.run("Add 2 and 3");
-    return result.hasToolCall("add"); // Return true/false
+    return result.hasToolCall("get-sum"); // Return true/false
   },
 });
 
@@ -53,13 +53,13 @@ Test functions receive an `HostExecutor` (implemented by `HostRunner` and mock a
 // Simple: did the right tool get called?
 test: async (agent) => {
   const result = await agent.run("Add 5 and 3");
-  return result.hasToolCall("add");
+  return result.hasToolCall("get-sum");
 }
 
 // Detailed: check arguments too
 test: async (agent) => {
   const result = await agent.run("Add 10 and 20");
-  const args = result.getToolArguments("add");
+  const args = result.getToolArguments("get-sum");
   return args?.a === 10 && args?.b === 20;
 }
 
@@ -115,7 +115,7 @@ suite.add(new EvalTest({
   name: "addition",
   test: async (agent) => {
     const r = await agent.run("Add 5 and 3");
-    return r.hasToolCall("add");
+    return r.hasToolCall("get-sum");
   },
 }));
 
@@ -319,7 +319,7 @@ suite.add(new EvalTest({
   name: "handles-large-numbers",
   test: async (agent) => {
     const r = await agent.run("Add 999999999 and 1");
-    return r.hasToolCall("add");
+    return r.hasToolCall("get-sum");
   },
 }));
 ```
