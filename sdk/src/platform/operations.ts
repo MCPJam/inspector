@@ -13925,9 +13925,25 @@ export const updateGoalOperation: PlatformOperation<
         (error.message.includes("Cannot clear environmentIds") ||
           error.message.includes("Clearing environments needs at least one host"))
       ) {
-        throw operationInputError(
-          "Cannot clear environmentIds on an environment-only goal; pass at least one ID in environmentIds to replace targets."
-        );
+        const message =
+          "Cannot clear environmentIds on an environment-only goal; pass at least one ID in environmentIds to replace targets.";
+        if (error instanceof PlatformApiError) {
+          throw new PlatformApiError(message, error.code, {
+            status: error.status,
+            ...(error.details !== undefined ? { details: error.details } : {}),
+            ...(error.retryAfter !== undefined
+              ? { retryAfter: error.retryAfter }
+              : {}),
+            ...(error.endpoint !== undefined ? { endpoint: error.endpoint } : {}),
+            ...(error.codeSource !== undefined
+              ? { codeSource: error.codeSource }
+              : {}),
+            ...(error.requestId !== undefined
+              ? { requestId: error.requestId }
+              : {}),
+          });
+        }
+        throw operationInputError(message);
       }
       throw error;
     }
