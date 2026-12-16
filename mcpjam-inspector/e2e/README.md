@@ -37,18 +37,21 @@ PLAYWRIGHT_BASE_URL=https://staging.mcpjam.com npm run test:e2e -w @mcpjam/inspe
 
 ## App lifecycle across a chat conflict
 
-The App lifecycle check runs separately from the community-backend smoke tests:
+The App lifecycle check runs separately from the community-backend smoke tests.
+On a fresh checkout, build the SDK runtimes first:
 
 ```bash
+npm run bundle:runtimes -w @mcpjam/sdk
 npm run build:client:app-lifecycle -w @mcpjam/inspector
 npm run test:e2e:app-lifecycle -w @mcpjam/inspector
 ```
 
 It drives the real hosted client, mounted counter App, iframe bridge and tool
 alias. Convex and chat responses are fixtures, so this does not prove real
-backend concurrency. The `telemetry-egress` job in `test.yml` runs it on pull
-requests (including fork PRs) and reusable workflow calls, including the release
-workflow, without a guest-session secret or visual approval.
+backend concurrency. In `test.yml`, shard 1 of `telemetry-egress` runs this check
+when Main Tests or Release calls the test workflow. Pull requests, including
+fork PRs, skip that job. Run the commands above to check a PR locally. No
+guest-session secret or visual approval is required.
 
 ## The local-access spec
 

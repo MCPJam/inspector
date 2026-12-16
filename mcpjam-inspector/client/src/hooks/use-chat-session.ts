@@ -774,7 +774,10 @@ export interface UseChatSessionOptions {
     ) => Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>;
   };
   /** Callback when chat is reset */
-  onReset?: (reason?: ChatSessionResetReason, hydration?: ChatSessionHydration) => void;
+  onReset?: (
+    reason?: ChatSessionResetReason,
+    hydration?: ChatSessionHydration,
+  ) => void;
 }
 
 export interface ChatSessionHydration {
@@ -5990,8 +5993,10 @@ export function useChatSession(
     traceAppSessionScopeRef.current = appSessionScopeId;
     const hydratedState = pendingLiveTraceStateRef.current;
     pendingLiveTraceStateRef.current = null;
-    setLiveTraceState((previous) =>
-      hydratedState ?? (preserveAppTrace ? previous : createEmptyLiveTraceState()),
+    setLiveTraceState(
+      (previous) =>
+        hydratedState ??
+        (preserveAppTrace ? previous : createEmptyLiveTraceState()),
     );
   }, [chatSessionId, appSessionScopeId]);
 
@@ -6778,7 +6783,9 @@ export function useChatSession(
       // proves nothing — hence the boolean. The try/catch covers the remaining
       // case where the underlying send throws, which would otherwise escape as
       // an unhandled rejection.
-      const restoreUnsentContext = captureContextRestore(options.onDispatchRefused);
+      const restoreUnsentContext = captureContextRestore(
+        options.onDispatchRefused,
+      );
       let dispatched = false;
       try {
         dispatched = await sendMessageRef.current({
@@ -7160,8 +7167,10 @@ export function useChatSession(
         persistedSnapshotToolCallIds,
         turnTraces: hydratedTurnTraces,
       });
-      if (chatSessionIdRef.current === session.chatSessionId &&
-          (!options?.shouldApply || options.shouldApply())) {
+      if (
+        chatSessionIdRef.current === session.chatSessionId &&
+        (!options?.shouldApply || options.shouldApply())
+      ) {
         const hydration = {
           persistedSnapshotToolCallIds,
           appSessionScopeId: appSessionScopeIdRef.current,

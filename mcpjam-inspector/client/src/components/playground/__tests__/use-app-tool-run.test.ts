@@ -3,6 +3,7 @@ import { act, renderHook } from "@testing-library/react";
 import { flushSync } from "react-dom";
 import { useAppToolRun } from "../use-app-tool-run";
 import { makeAppInstance } from "@/test/factories";
+import { createDeferred } from "@/test/utils";
 import {
   useAppToolsRegistry,
   useAppToolInvocationLog,
@@ -300,6 +301,51 @@ describe("manual app runs", () => {
       );
     },
   );
+
+  it("stops waiting on source reopen even when the App scope stays the same", async () => {
+    const addLog = vi.spyOn(useTrafficLogStore.getState(), "addLog");
+    const { result, call, instance } = await mount();
+    const reply = createDeferred<typeof answer>();
+    call.mockReturnValueOnce(reply.promise);
+    let pending: Promise<void>;
+    act(() => {
+      pending = result.current.run();
+    });
+    const [controller] =
+      registry.getState().pendingControllers.get(instance.bridgeId) ?? [];
+    act(() => useActiveChatSessionStore.setState({ sessionId: "fork-row" }));
+    expect(controller.signal.aborted).toBe(false);
+    expect(result.current.invoking).toBe(true);
+
+    act(() => useActiveChatSessionStore.setState({ sessionId: "chat-1" }));
+    expect(useActiveChatSessionStore.getState().appSessionScopeId).toBe(
+      "chat-1",
+    );
+    expect(controller.signal.aborted).toBe(true);
+    await act(async () => pending);
+    expect(result.current.invoking).toBe(false);
+    expect(result.current.selectedKey).toBeNull();
+    expect(addLog).not.toHaveBeenCalled();
+
+    await act(async () => {
+      reply.resolve(answer);
+      await reply.promise;
+    });
+    expect(result.current.result).toBeNull();
+    expect(useAppToolInvocationLog.getState().records).toEqual([
+      expect.objectContaining({ chatSessionId: "chat-1", raw: answer }),
+    ]);
+    expect(addLog).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        method: "tools/call",
+        message: expect.objectContaining({
+          chatSessionId: "chat-1",
+          appSessionScopeId: "chat-1",
+          result: { content: answer.content },
+        }),
+      }),
+    );
+  });
 
   it("keeps the rail on a conflict but clears it when the user reopens the source", async () => {
     const { result, call } = await mount();

@@ -1739,7 +1739,10 @@ export function PlaygroundMain({
       ? { harnessId: previewedHarnessId }
       : null,
     preferredModelId: tester ? null : (previewedHost?.config?.modelId ?? null),
-    onReset: (reason?: ChatSessionResetReason, hydration?: ChatSessionHydration) => {
+    onReset: (
+      reason?: ChatSessionResetReason,
+      hydration?: ChatSessionHydration,
+    ) => {
       if (reason === "hydrate" && hydration) {
         retainModelContextForMessages(hydration.messages);
       } else if (reason !== "conflict-fork") {
@@ -2266,7 +2269,8 @@ export function PlaygroundMain({
   // App at its top and the footer composer, though it has no messages yet.
   const showsInlineApp =
     useExtensionWorkspaceState(
-      (state) => !!state.chats[appSessionScopeId]?.apps.some((row) => row.inline),
+      (state) =>
+        !!state.chats[appSessionScopeId]?.apps.some((row) => row.inline),
     ) === true;
   const releaseExtensionChat = useExtensionChatRelease();
   // A global App takes the client area over; closing it returns to the chat.
@@ -2903,7 +2907,10 @@ export function PlaygroundMain({
   // WHICH compare grid is up (e.g. the per-column derivation memos).
   const isCompareMode = isMultiModelMode || isMultiHostMode;
   usePublishActiveChatSession(
-    chatSessionId, appSessionScopeId, isCompareMode, apiSessionViewOnly,
+    chatSessionId,
+    appSessionScopeId,
+    isCompareMode,
+    apiSessionViewOnly,
   );
   const { isMultiModelLayoutMode, onModelSelectorOpenChange } =
     useModelSelectorLayoutLock(isCompareMode);
@@ -4023,7 +4030,10 @@ export function PlaygroundMain({
   suppressHistoryConflictToastRef.current = suppressHistoryConflictToast;
 
   const detachHistorySession = useCallback(
-    (toastMessage: string, opts?: { silent?: boolean; preserveAppSession?: boolean }) => {
+    (
+      toastMessage: string,
+      opts?: { silent?: boolean; preserveAppSession?: boolean },
+    ) => {
       resumedThreadSendBaselineRef.current = null;
       cancelPendingHistorySelection({
         stay: true,
@@ -4072,7 +4082,9 @@ export function PlaygroundMain({
         preserveAppSession: opts?.preserveAppSession,
         toolRenderOverrides: {
           ...restoredToolRenderOverrides,
-          ...(opts?.preserveAppSession ? activeInjectedToolRenderOverrides : {}),
+          ...(opts?.preserveAppSession
+            ? activeInjectedToolRenderOverrides
+            : {}),
         },
       })
         .then((fork) => {

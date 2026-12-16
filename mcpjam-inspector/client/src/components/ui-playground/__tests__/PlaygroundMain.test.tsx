@@ -26,7 +26,12 @@ import { OUT_OF_CREDITS_MODEL_REASON } from "@/components/chat-v2/shared/availab
 import { useHostContextStore } from "@/stores/client-context-store";
 import { usePlaygroundChatHistoryBridgeStore } from "@/components/playground/playground-chat-history-bridge";
 import { useEventAgentBridge } from "@/components/playground/events/event-agent-bridge";
-import * as extensionOwners from "@/components/host-workspace/extension-owners";
+import { chatOwnerWorkspace } from "@/components/host-workspace/extension-owners";
+import {
+  registerComposerForm,
+  useComposerFormStore,
+} from "@/components/elicitation/composer-form-store";
+import { getFunctionName, type FunctionReference } from "convex/server";
 import { saveSelectedModelId } from "@/lib/selected-model-storage";
 import { invalidateChatHistoryPrefetch } from "@/components/chat-v2/history/chat-history-prefetch";
 import { useAgentToolPromptBridge } from "@/stores/agent-tool-prompt-bridge";
@@ -71,7 +76,10 @@ const mockChatHistoryAction = vi.hoisted(() => vi.fn());
 // from a branch — is reachable at all. Mutable so the edit/branch tests can
 // exercise both sides of that gate. Defaults to signed out, which is what every
 // other test in this file has always run as.
-const mockConvexAuthState = vi.hoisted(() => ({ isAuthenticated: false }));
+const mockConvexAuthState = vi.hoisted(() => ({
+  isAuthenticated: false,
+  user: null as { _id: string } | null,
+}));
 // The real App draft hook, with a count of the holds a send has not released.
 const appDraftHolds = vi.hoisted(() => ({ active: 0 }));
 vi.mock(
@@ -328,11 +336,16 @@ vi.mock("convex/react", async () =>
     isAuthenticated: mockConvexAuthState.isAuthenticated,
     isLoading: false,
   }),
-  // `useHost` (and any other Convex-backed hook PlaygroundMain pulls in)
-  // calls useQuery. The test doesn't exercise auth flows, so a static
-  // null is enough — the consumer treats it as "no host resolved yet".
-  useQuery: (name: string, args: unknown) => {
+  useQuery: (name: string | FunctionReference<"query">, args: unknown) => {
     if (args === "skip") return undefined;
+    if (name === "users:getCurrentUser") return mockConvexAuthState.user;
+    if (
+      mockConvexAuthState.user &&
+      typeof name !== "string" &&
+      getFunctionName(name) === "plugins:getPluginExtensionAccess"
+    ) {
+      return { enabled: true };
+    }
     if (name === "hosts:getHost") {
       const hostId = (args as { hostId: string }).hostId;
       return mockHostQueryState.byId.get(hostId) ?? mockHostQueryState.result;
@@ -858,6 +871,7 @@ vi.mock("@/stores/preferences/preferences-provider", () => ({
 
 // Mock UI Playground store
 const mockUIPlaygroundStore = {
+  globals: { locale: "en-US", timeZone: "UTC" },
   deviceType: "mobile",
   customViewport: { width: 375, height: 667 },
   setCustomViewport: vi.fn(),
@@ -1147,7 +1161,39 @@ describe("PlaygroundMain", () => {
   it("preserves the reopened source's forms when the fork's archive finishes later", async () => {
     mockUseChatSession.chatSessionId = "fork";
     mockUseChatSession.appSessionScopeId = "source";
-    const scope = vi.spyOn(extensionOwners, "archivedChatAppScope");
+    const identity = {
+      actorId: "user-1",
+      projectId: "project-1",
+      hostId: "hlk3m9x2q7v5b8n1t4r6s0dc",
+    };
+    mockPosthogFlags.add("plugin-extensions-enabled");
+    mockConvexAuthState.isAuthenticated = true;
+    mockConvexAuthState.user = { _id: identity.actorId };
+    mockSharedAppState.projects = {
+      default: { sharedProjectId: identity.projectId },
+    };
+    localStorage.setItem(
+      "mcp-previewed-host-id",
+      JSON.stringify({ [identity.projectId]: identity.hostId }),
+    );
+    mockHostQueryState.result = {
+      hostId: identity.hostId,
+      name: "Claude",
+      config: { hostStyle: "claude" },
+    };
+    const pendingForm = (chatId: string) => {
+      const cancel = vi.fn();
+      const id = crypto.randomUUID();
+      const unregister = registerComposerForm({
+        id,
+        workspaceId: chatOwnerWorkspace(identity, chatId).workspaceId,
+        serverName: "test-server",
+        cancel,
+      });
+      return { id, cancel, unregister };
+    };
+    const source = pendingForm("source");
+    const fork = pendingForm("fork");
     try {
       const { rerender } = render(<PlaygroundMain {...defaultProps} />);
       const finishArchive =
@@ -1155,6 +1201,7 @@ describe("PlaygroundMain", () => {
       expect(finishArchive).toBeDefined();
       mockUseChatSession.chatSessionId = "source";
       rerender(<PlaygroundMain {...defaultProps} />);
+      expect(fork.cancel).not.toHaveBeenCalled();
       await act(async () => {
         await finishArchive!({
           action: "archive",
@@ -1174,10 +1221,17 @@ describe("PlaygroundMain", () => {
           },
         });
       });
-      expect(scope).toHaveBeenCalledWith("fork", "source", "source");
-      expect(scope).toHaveReturnedWith("fork");
+      expect(fork.cancel).toHaveBeenCalledOnce();
+      expect(source.cancel).not.toHaveBeenCalled();
+      expect(useComposerFormStore.getState().forms).toContainEqual(
+        expect.objectContaining({ id: source.id }),
+      );
     } finally {
-      scope.mockRestore();
+      source.unregister();
+      fork.unregister();
+      mockPosthogFlags.delete("plugin-extensions-enabled");
+      mockConvexAuthState.user = null;
+      mockSharedAppState.projects = {};
     }
   });
 

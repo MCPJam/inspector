@@ -732,7 +732,9 @@ export function recordAppToolInvocation(
       method: "tools/call",
       message: {
         ...(args.chatSessionId ? { chatSessionId: args.chatSessionId } : {}),
-        ...(args.appSessionScopeId ? { appSessionScopeId: args.appSessionScopeId } : {}),
+        ...(args.appSessionScopeId
+          ? { appSessionScopeId: args.appSessionScopeId }
+          : {}),
         alias: args.alias,
         toolName: args.rawName,
         appName: args.appName,

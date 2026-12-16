@@ -171,7 +171,8 @@ export function useAppToolRun() {
       const raw = await dispatchAppToolCall(entry, input, {
         waitSignal: controller.signal,
         onSettled(outcome) {
-          const completed = outcome.status === "fulfilled" ? outcome.value : null;
+          const completed =
+            outcome.status === "fulfilled" ? outcome.value : null;
           try {
             if (completed) {
               recordAppToolInvocation(
