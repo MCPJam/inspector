@@ -429,8 +429,8 @@ describe("SwarmsTab — persona create/edit", () => {
       screen.queryByRole("button", { name: /remove goal/i })
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: /delete goal/i })
-    ).not.toBeInTheDocument();
+      screen.getByRole("button", { name: /delete goal: reconcile/i })
+    ).toBeVisible();
     const user = userEvent.setup();
     const edit = () => screen.getByRole("button", { name: /edit goal: reconcile/i });
     await user.click(edit());
