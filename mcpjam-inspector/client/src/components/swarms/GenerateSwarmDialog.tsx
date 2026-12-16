@@ -273,13 +273,9 @@ export function GenerateSwarmDialog({
           const reason =
             shaped && !/[.!?]$/.test(shaped) ? `${shaped}.` : shaped;
           setErrorMessage(
-            [
-              "Created the persona, but no goals could be saved.",
-              reason,
-              "Close this dialog and use Generate goals on the new persona to retry.",
-            ]
-              .filter(Boolean)
-              .join(" "),
+            `Created the persona, but no goals could be saved.${
+              reason ? ` ${reason}` : ""
+            } Close this dialog and use Generate goals on the new persona to retry.`,
           );
           return;
         }
