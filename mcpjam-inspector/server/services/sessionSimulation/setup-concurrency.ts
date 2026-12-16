@@ -62,21 +62,25 @@ export async function withSetupSlot<T>(
     serverIds: readonly string[];
     requestsPerMinute?: number;
     signal: AbortSignal;
+    onSlotAcquired?: (waitedMs: number) => void;
   },
   fn: () => Promise<T>,
 ): Promise<T> {
   const limit = setupConcurrencyForRate(args.requestsPerMinute);
   if (!limit || !args.swarmRunId || args.serverIds.length === 0) {
+    args.onSlotAcquired?.(0);
     return fn();
   }
   const keys = [...new Set(args.serverIds)]
     .sort()
     .map((serverId) => `${args.swarmRunId}:${serverId}`);
   const releases: Array<() => void> = [];
+  const waitStartedAt = Date.now();
   try {
     for (const key of keys) {
       releases.push(await acquireKey(key, limit, args.signal));
     }
+    args.onSlotAcquired?.(Date.now() - waitStartedAt);
     return await fn();
   } finally {
     for (let i = releases.length - 1; i >= 0; i--) {

@@ -15,7 +15,11 @@ import { abortableSleep } from "../../utils/run-supervisor/backoff";
 import { withSetupSlot } from "./setup-concurrency";
 import type { JourneyManagerFactory } from "./swarm-runner";
 import { abortable, probeReadOnlyTools } from "./target-discovery";
-import { runSwarmSetupTurn, SwarmSetupError } from "./swarm-setup-turn";
+import {
+  runSwarmSetupTurn,
+  SwarmSetupError,
+  swarmSetupChatSessionId,
+} from "./swarm-setup-turn";
 import type { SponsoredPlatformFailure } from "../../../shared/swarm-sponsorship";
 import {
   isStandingXaaFailure,
@@ -37,6 +41,8 @@ export async function prepareTargetGrounding(args: {
   /** The target has sponsored conversations (setup and grounding are sponsored). */
   sponsored?: boolean;
   swarmMcpTraffic?: { swarmRunId: string; requestsPerMinute?: number };
+  /** True when `signal` aborted because `runTimeoutMs` expired (not Stop Run). */
+  isRunTimeout?: () => boolean;
 }) {
   if (!args.target.targetId || args.signal.aborted) return;
   const identity = {
@@ -65,6 +71,8 @@ export async function prepareTargetGrounding(args: {
   };
   if (args.setupWrites) {
     const setupArgs = { ...args, authHeader: `Bearer ${args.bearer}` };
+    const slotWaitStartedAt = Date.now();
+    let acquiredSlot = false;
     const slotArgs = {
       swarmRunId: args.swarmMcpTraffic?.swarmRunId,
       serverIds: [
@@ -73,6 +81,15 @@ export async function prepareTargetGrounding(args: {
       ],
       requestsPerMinute: args.swarmMcpTraffic?.requestsPerMinute,
       signal: args.signal,
+      onSlotAcquired: (waitedMs: number) => {
+        acquiredSlot = true;
+        if (waitedMs > 0) {
+          logger.info("[swarm.runner] setup slot acquired", {
+            ...identity,
+            slotWaitMs: waitedMs,
+          });
+        }
+      },
     };
     const NON_RETRYABLE_REASONS = new Set([
       "queue_full",
@@ -84,6 +101,41 @@ export async function prepareTargetGrounding(args: {
     try {
       setup = await withSetupSlot(slotArgs, () => runSwarmSetupTurn(setupArgs));
     } catch (error) {
+      if (!acquiredSlot && args.isRunTimeout?.()) {
+        const slotTimedOut: SetupRecord = {
+          status: "failed",
+          readiness: "unavailable",
+          reason: "queue_wait_exhausted",
+          prefix: `swarm-${args.runId.slice(-8)}-`,
+          createdEntities: [],
+          observedCreatedEntityCount: 0,
+          unsupportedClaims: 0,
+          missing: [],
+          toolCalls: [],
+          writeCallsDispatched: 0,
+          retried: false,
+          admittedWriteTools: [],
+          excludedToolCount: 0,
+          startedAt: slotWaitStartedAt,
+          durationMs: Date.now() - slotWaitStartedAt,
+          chatSessionId: swarmSetupChatSessionId(args.runId, args.target),
+        };
+        try {
+          await reportTargetGrounding(
+            args.convexHttpUrl,
+            args.bearer,
+            { ...identity, setup: slotTimedOut },
+            undefined,
+            args.sponsored,
+          );
+        } catch {
+          logger.warn(
+            "[swarm.runner] target grounding report unavailable",
+            identity,
+          );
+        }
+        throw new SwarmSetupError(slotTimedOut, undefined, error, false);
+      }
       if (!(error instanceof SwarmSetupError)) throw error;
       setup = error.partial;
       platformFailure = error.platformFailure;

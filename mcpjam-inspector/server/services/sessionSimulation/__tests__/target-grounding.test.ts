@@ -7,10 +7,14 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../../swarm-agent", () => ({ reportTargetGrounding: mocks.report }));
 vi.mock("../swarm-setup-turn", () => ({
   runSwarmSetupTurn: mocks.setup,
+  swarmSetupChatSessionId: (runId: string, target: { targetId?: string; hostId: string }) =>
+    `swarm-setup:${runId}:${target.targetId ?? target.hostId}`,
   SwarmSetupError: class extends Error {
     constructor(
       public partial: unknown,
       public platformFailure?: unknown,
+      public cause?: unknown,
+      public fromTargetServer = false,
     ) {
       super("setup failed");
     }
@@ -309,5 +313,79 @@ describe("target preparation", () => {
     await Promise.all([p1, p2]);
     expect(peak).toBe(1);
     expect(mocks.setup).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives a goal its full setup time even after waiting >15 min for a setup slot", async () => {
+    vi.useFakeTimers();
+    try {
+      let releaseFirst!: () => void;
+      let secondStartedAt = 0;
+      mocks.setup
+        .mockImplementationOnce(
+          () =>
+            new Promise<SetupRecord>((resolve) => {
+              releaseFirst = () => resolve(empty);
+            }),
+        )
+        .mockImplementationOnce(async () => {
+          secondStartedAt = Date.now();
+          await new Promise((r) => setTimeout(r, 60_000));
+          return empty;
+        });
+
+      const startedAt = Date.now();
+      const shared = {
+        ...args(),
+        target: { hostId: "h", targetId: "env-long-slot", serverIds: ["srv-long"] },
+        swarmMcpTraffic: { swarmRunId: "sr-long-slot", requestsPerMinute: 10 },
+      } as unknown as Parameters<typeof prepareTargetGrounding>[0];
+
+      const first = prepareTargetGrounding(shared);
+      const second = prepareTargetGrounding(shared);
+      // First goal holds the single slot for 20 minutes (> 15-minute setup cap).
+      await vi.advanceTimersByTimeAsync(20 * 60_000);
+      releaseFirst();
+      await first;
+      // Second goal now gets its slot and runs a full 60s setup cleanly.
+      await vi.advanceTimersByTimeAsync(60_000);
+      await second;
+      expect(secondStartedAt - startedAt).toBeGreaterThanOrEqual(20 * 60_000);
+      expect(mocks.setup).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("classifies runTimeoutMs during a slot wait as queue_wait_exhausted with fromTargetServer=false and no retry", async () => {
+    const ac = new AbortController();
+    let releaseFirst!: () => void;
+    mocks.setup.mockImplementationOnce(
+      () =>
+        new Promise<SetupRecord>((resolve) => {
+          releaseFirst = () => resolve(empty);
+        }),
+    );
+    const base = {
+      ...args(),
+      target: { hostId: "h", targetId: "env-timeout", serverIds: ["srv-timeout"] },
+      swarmMcpTraffic: { swarmRunId: "sr-run-timeout", requestsPerMinute: 10 },
+    } as unknown as Parameters<typeof prepareTargetGrounding>[0];
+
+    const first = prepareTargetGrounding(base);
+    const second = prepareTargetGrounding({
+      ...base,
+      signal: ac.signal,
+      isRunTimeout: () => true,
+    });
+    await Promise.resolve();
+    ac.abort(new DOMException("run timed out", "AbortError"));
+    const err = await second.catch((e) => e);
+    expect(err).toBeInstanceOf(SwarmSetupError);
+    expect(err.partial.reason).toBe("queue_wait_exhausted");
+    expect(err.partial.writeCallsDispatched).toBe(0);
+    expect(err.fromTargetServer).toBe(false);
+    expect(mocks.setup).toHaveBeenCalledTimes(1);
+    releaseFirst();
+    await first;
   });
 });

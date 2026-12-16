@@ -1241,6 +1241,8 @@ async function runJourneyFanOut(
           signal: targetSignal,
           sponsored: targetSponsored,
           swarmMcpTraffic: opts.swarmMcpTraffic,
+          isRunTimeout: () =>
+            runDeadline.firedClock() === "run" && !abortSignal?.aborted,
         });
       }
 
@@ -2309,7 +2311,12 @@ async function runJourneyFanOut(
       // a misleading terminal on a cancelled run. Leave them `pending` and let
       // `finalizeRun` (or the spend-cap path) classify them — the same
       // reasoning as the `stopScheduling()` early return in the session loop.
-      if (targetSignal.aborted) {
+      const slotWaitExhaustedOnRunTimeout =
+        err instanceof SwarmSetupError &&
+        err.partial.reason === "queue_wait_exhausted" &&
+        runDeadline.firedClock() === "run" &&
+        !abortSignal?.aborted;
+      if (targetSignal.aborted && !slotWaitExhaustedOnRunTimeout) {
         logEvent("target.worker_aborted", {
           runId,
           hostId,
