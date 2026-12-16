@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ALL_OPERATIONS,
   PLATFORM_FEATURE_KEYS,
+  compareEvalRunOperation,
   expandComposeModelChoices,
   generateGoalsOperation,
   getPluginVersionOperation,
@@ -9,6 +10,7 @@ import {
   listProjectServersOperation,
   listProjectsOperation,
   listStudiesOperation,
+  proposeEvalCasesOperation,
   runEvalSuiteOperation,
   showServersOperation,
 } from "@mcpjam/sdk/platform";
@@ -183,9 +185,15 @@ const PLAIN_TOOLS = [
   "list_review_findings",
   "start_climb",
   "get_climb",
+  "get_climb_changes",
   "list_climbs",
   "submit_climb_round",
   "stop_climb",
+  "create_report",
+  "get_report",
+  "list_reports",
+  "continue_report",
+  "export_report",
   // Server accounts: metadata reads and the delete, no widget view.
   "list_server_accounts",
   "get_server_account",
@@ -308,6 +316,7 @@ const PLAIN_TOOLS = [
   "list_project_skills",
   "get_project_skill",
   "get_eval_iteration_trace",
+  "get_eval_iteration_origin",
   "compare_eval_run",
   // The gate-waiver read: an agent-oriented payload, no widget view.
   "get_eval_gate_waiver",
@@ -369,10 +378,12 @@ const PLAIN_TOOLS = [
   "cancel_goal_run",
   "get_swarm_run",
   "list_swarm_run_sessions",
+  "get_tool_errors",
   "plan_swarm_run",
   "launch_swarm_run",
   "stop_swarm_run",
   "resume_swarm_run",
+  "request_swarm_run_judge",
   "list_swarms",
   "get_swarm",
   "create_swarm",
@@ -539,12 +550,44 @@ describe("platform tool registration", () => {
     expect(released).toContain("list_projects");
     expect(released).not.toContain("create_mock_server");
     expect(released).not.toContain("list_directory_submissions");
+    expect(released).not.toContain("get_eval_iteration_origin");
+    expect(listed({ "evals-preview": true })).toContain("get_eval_iteration_origin");
     expect(listed({ "mock-servers": true })).toEqual(
       expect.arrayContaining(["create_mock_server", "close_mock_run"]),
     );
     expect(listed({ "mock-servers": true })).not.toContain(
       "list_directory_submissions",
     );
+  });
+
+  it("the hosted origin tool returns the verified source using only the origin read", async () => {
+    const body = {
+      origin: {
+        sourceSessionId: "session-1",
+        goalRunId: "goal-run-1",
+        personaName: "Original persona",
+        goal: "Original goal",
+      },
+    };
+    const fetcher = vi.fn(async (target: URL) =>
+      new URL(target).pathname.endsWith("/projects")
+        ? Response.json({ items: [{ id: "p1", name: "Fixture" }] })
+        : Response.json(body)
+    );
+    vi.stubGlobal("fetch", fetcher);
+    const { registrar, registrations } = fakeRegistrar();
+    registerPlatformCatalogTools(registrar, fakeToolContext({
+      bearerToken: "jwt",
+      features: { "evals-preview": true },
+    }));
+    const tool = registrations.find(({ name }) => name === "get_eval_iteration_origin");
+    expect(tool).toBeDefined();
+    const result = await tool?.callback({ project: "p1", runId: "r1", iterationId: "i1" });
+    expect(result).toMatchObject({ structuredContent: body });
+    expect(fetcher.mock.calls.map(([target]) => new URL(target).pathname)).toEqual([
+      "/api/v1/projects",
+      "/api/v1/projects/p1/eval-runs/r1/iterations/i1/origin",
+    ]);
   });
 
   it("registers the whole operation catalog in order", () => {
@@ -597,9 +640,15 @@ describe("platform tool registration", () => {
       "list_review_findings",
       "start_climb",
       "get_climb",
+      "get_climb_changes",
       "list_climbs",
       "submit_climb_round",
       "stop_climb",
+      "create_report",
+      "get_report",
+      "list_reports",
+      "continue_report",
+      "export_report",
       "list_server_accounts",
       "get_server_account",
       "delete_server_account",
@@ -694,6 +743,7 @@ describe("platform tool registration", () => {
       "get_eval_gate_waiver",
       "list_eval_run_iterations",
       "get_eval_iteration_trace",
+      "get_eval_iteration_origin",
       "get_eval_run_steps",
       "cancel_eval_run",
       "backtest_eval_run",
@@ -736,6 +786,7 @@ describe("platform tool registration", () => {
       "test_export_destination",
       "summarize_recorded_app_actions",
       "propose_eval_case",
+      "propose_eval_cases",
       "get_capabilities",
       "list_personas",
       "get_persona",
@@ -759,10 +810,12 @@ describe("platform tool registration", () => {
       "cancel_goal_run",
       "get_swarm_run",
       "list_swarm_run_sessions",
+      "get_tool_errors",
       "plan_swarm_run",
       "launch_swarm_run",
       "stop_swarm_run",
       "resume_swarm_run",
+      "request_swarm_run_judge",
       "list_swarms",
       "get_swarm",
       "create_swarm",
@@ -1108,6 +1161,33 @@ describe("widget payload tagging", () => {
     expect(result.isError).toBeUndefined();
     expect(result.structuredContent?.widget).toBe("servers");
     expect(result.structuredContent?.servers).toEqual([]);
+  });
+});
+
+describe("eval compare tool", () => {
+  it("preserves the optional environment summary in both result channels", async () => {
+    const environmentSummary = {
+      client: "same",
+      model: "changed",
+      serverVersions: "unknown",
+      skillPins: "same",
+      accounts: "redacted",
+    };
+    stubPlatformFetch({
+      "/projects": PROJECTS_PAGE,
+      "/projects/project-1/eval-runs/run-1/compare": { environmentSummary },
+    });
+
+    const result = (await runPlatformOperation(
+      fakeToolContext({ bearerToken: "user-jwt" }),
+      compareEvalRunOperation,
+      { project: "project-1", runId: "run-1" },
+    )) as ToolResult;
+
+    const expected = { compare: { environmentSummary } };
+    expect(result.isError).toBeUndefined();
+    expect(result.structuredContent).toMatchObject(expected);
+    expect(jsonBodyOf(result)).toMatchObject(expected);
   });
 });
 
@@ -1597,6 +1677,28 @@ describe("the permalink envelope", () => {
     );
   });
 
+  it("keeps a propose_eval_cases page at its size budget under the text cap, links included", async () => {
+    const ids = Array.from({ length: 20 }, (_, i) => `s${i}`);
+    const routes: Record<string, unknown> = { "/projects": PROJECTS_PAGE, "/servers": { items: [] } };
+    for (const id of ids) {
+      const prompt = `${id} ${"x".repeat(3_000)}`;
+      routes[`/chat-sessions/${id}/trace`] = { sessionId: id, projectId: "project-1", turnCount: 1, turns: [], clientActions: [] };
+      routes[`/chat-sessions/${id}`] = {
+        sessionId: id, projectId: "project-1", goalRunId: null, messageCount: 1,
+        messages: [{ index: 0, role: "user", content: [{ type: "text", text: prompt }] }],
+      };
+    }
+    stubPlatformFetch(routes);
+    const result = (await runPlatformOperation(fakeToolContext({ bearerToken: "jwt" }), proposeEvalCasesOperation, { sessionIds: ids })) as ToolResult;
+    const page = result.structuredContent as { nextCursor?: string; cases: unknown[] };
+    expect(page.nextCursor).toBeDefined();
+    expect(page.cases.length).toBeGreaterThan(1);
+    const text = result.content[0]!.text;
+    expect(text.startsWith("Open session: ")).toBe(true);
+    expect(text).not.toContain("…[truncated");
+    expect(text.length).toBeLessThan(24_000);
+  });
+
   it("honors a staging app origin rather than the hosted default", async () => {
     stubPlatformFetch({
       "/projects": { items: [{ id: "proj_demo", name: "Demo", updatedAt: 2 }] },
@@ -1919,7 +2021,11 @@ describe("swarm run launch tools", () => {
       readOnlyHint: true,
       openWorldHint: false,
     });
-    for (const name of ["launch_swarm_run", "resume_swarm_run"]) {
+    for (const name of [
+      "launch_swarm_run",
+      "resume_swarm_run",
+      "request_swarm_run_judge",
+    ]) {
       expect(registered(name).config.description, name).toContain(
         "COSTS MONEY",
       );

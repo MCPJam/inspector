@@ -172,6 +172,23 @@ describe("ConformanceRunInCi", () => {
     ).toBe(null);
   });
 
+  it.each([
+    { hasLogin: false, eligible: true },
+    { hasLogin: true, eligible: false },
+  ])("allows Auto in CI only without a saved hosted login: $hasLogin", ({ hasLogin, eligible }) => {
+    const target = conformanceCiTarget(
+      {
+        ...server({ url: "https://mcp.example.com/mcp" }),
+        authMethod: "auto",
+        useOAuth: true,
+      },
+      ["protocol"],
+      undefined,
+      hasLogin,
+    );
+    expect(target?.tokenHeader).toBe(eligible ? null : undefined);
+  });
+
   it("is unavailable for a saved refresh token", () => {
     expect(
       conformanceCiTarget(

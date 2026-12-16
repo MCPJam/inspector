@@ -16,6 +16,7 @@ import type { MatrixTarget } from "./result-page-links";
 export function IterationResultsPage({
   iteration,
   iterationNumber,
+  sourceProjectId,
   target,
   diagnostic,
   chain,
@@ -31,6 +32,7 @@ export function IterationResultsPage({
 }: {
   iteration: EvalIteration;
   iterationNumber: number;
+  sourceProjectId?: string | null;
   target: MatrixTarget;
   diagnostic?: EvalRunDecisionDiagnostic;
   chain?: EvalRunDecisionChain;
@@ -75,6 +77,7 @@ export function IterationResultsPage({
         <IterationReport
           fullIterationPage
           iteration={iteration}
+          sourceProjectId={sourceProjectId}
           target={target}
           diagnostic={diagnostic}
           chain={chain}

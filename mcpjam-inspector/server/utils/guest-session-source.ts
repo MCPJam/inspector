@@ -186,10 +186,10 @@ function parseSessionPayload(raw: unknown): RemoteGuestSession | null {
   };
 }
 
-// The backend's non-production lockdown answers every mint with this body.
-// A hosted Inspector authority relays the same refusal as its own error code.
-const BACKEND_GUEST_ACCESS_DISABLED_ERROR =
+// The backend sends distinct 403 messages for lockdown and guest policy.
+const BACKEND_GUEST_LOCKDOWN_ERROR =
   "Guest access is disabled in non-production environments";
+const BACKEND_GUEST_ACCESS_OFF_ERROR = "Guest access is off. Sign in to continue.";
 
 // The backend's answers for a guest that can never be used again.
 const BACKEND_GUEST_REVOKED_MESSAGE = "Guest session revoked";
@@ -221,7 +221,8 @@ async function classifyForbiddenResponse(
     if (!raw || typeof raw !== "object") return undefined;
     const { error, code, message } = raw as Record<string, unknown>;
     if (
-      error === BACKEND_GUEST_ACCESS_DISABLED_ERROR ||
+      error === BACKEND_GUEST_LOCKDOWN_ERROR ||
+      error === BACKEND_GUEST_ACCESS_OFF_ERROR ||
       code === GUEST_ACCESS_DISABLED_CODE
     ) {
       return "guest_access_disabled";

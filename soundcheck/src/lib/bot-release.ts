@@ -99,8 +99,7 @@ export function parseBotDispatch(body: unknown): BotDispatch | null {
 }
 
 type Authorization =
-  | { user: string; inputs: DispatchRequest }
-  | { error: string; status: number };
+  { user: string; inputs: DispatchRequest } | { error: string; status: number };
 
 function isOriginalOperatorMessage(
   message: SlackMessage,
@@ -122,6 +121,21 @@ export async function authorizeReleaseMessage(
   available: (action: DispatchRequest["action"]) => Promise<boolean>,
   callSlack = slack
 ): Promise<Authorization> {
+  const auth = await claimOperatorMessage(
+    ts,
+    settings,
+    () => available(inputs.action),
+    callSlack
+  );
+  return "error" in auth ? auth : { ...auth, inputs };
+}
+
+export async function claimOperatorMessage(
+  ts: string,
+  settings: BotSettings,
+  available: () => Promise<boolean>,
+  callSlack = slack
+): Promise<{ user: string } | { error: string; status: number }> {
   const age = Date.now() / 1000 - Number(ts);
   if (age < 0 || age > 600)
     return {
@@ -182,7 +196,7 @@ export async function authorizeReleaseMessage(
       };
     }
   }
-  if (!(await available(inputs.action)))
+  if (!(await available()))
     return {
       status: 409,
       error: "Soundcheck does not currently offer that release action."
@@ -200,5 +214,5 @@ export async function authorizeReleaseMessage(
             "This request was already claimed. Check Actions for its outcome."
         }
       : { status: 503, error: "Could not claim the release request in Slack." };
-  return { user: m.user, inputs };
+  return { user: m.user };
 }

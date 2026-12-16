@@ -7,11 +7,8 @@ import { runHostSnapshot } from "@/lib/host-snapshot";
 import type { IterationTab } from "@/lib/eval-route-types";
 import { runClientIdentity } from "../../evals/helpers";
 import type { EvalIteration, EvalSuiteRun } from "../../evals/types";
-import {
-  awaitingJudgeEvidence,
-  CaseJudgeAnswer,
-  caseJudgeAnswerState,
-} from "../case-scorecard/case-judge-answer";
+import { CaseJudgeAnswer } from "../case-scorecard/case-judge-answer";
+import { goalJudgeAwaiting } from "../../shared/session-quality/goal-judge-display";
 import { resolveIterationJudge } from "../../evals/goal-completion-presentation";
 import { IterationDetails } from "../../evals/iteration-details";
 import { setupScriptFailures } from "../../evals/code-grading/script-failures";
@@ -26,6 +23,7 @@ import type { TrialChainDisplay } from "../case-scorecard/trial-chain-state";
 import { readRunExecutionEngine } from "../description-experiment-model";
 import { iterationOutcome, outcomeLabel } from "./outcome";
 import { modeForTab, tabForMode } from "./iteration-tab";
+import { SourceSessionAction } from "./source-session-action";
 
 /**
  * One iteration's full report: tabs, scorecard and trace. The caller gives it
@@ -35,6 +33,7 @@ export function IterationReport({
   iteration,
   target,
   fullIterationPage = false,
+  sourceProjectId,
   diagnostic,
   chain,
   chainDisplay = "settled",
@@ -49,6 +48,7 @@ export function IterationReport({
   iteration: EvalIteration;
   target: RunResultsMatrixData["targets"][number];
   fullIterationPage?: boolean;
+  sourceProjectId?: string | null;
   diagnostic?: EvalRunDecisionDiagnostic;
   chain?: EvalRunDecisionChain;
   /** The chain read's state, so a failed read shows its retry, not a blank. */
@@ -89,17 +89,8 @@ export function IterationReport({
     forceSnapshot: true,
   }).authored;
   const decisionChain = diagnostic?.chain ?? chain;
-  const skippedForCase =
-    authored.judgeConfigOverride?.goalCompletion?.enabled === false;
-  const awaitingJudge = awaitingJudgeEvidence({
-    answer: caseJudgeAnswerState({
-      run: fullRun ?? null,
-      iteration,
-      isQuickRun: false,
-      skippedForCase,
-    }),
-    run: fullRun,
-  });
+  const goalJudge = iteration.judges?.goalCompletion;
+  const awaitingJudge = goalJudgeAwaiting(goalJudge);
 
   return (
     // The trace below names the account each tool call ran on.
@@ -135,6 +126,13 @@ export function IterationReport({
           scorecard={{
             render: (context) => (
               <>
+                {fullIterationPage && (
+                  <SourceSessionAction
+                    iterationId={iteration._id}
+                    projectId={sourceProjectId}
+                    reviewActive={context.reviewActive}
+                  />
+                )}
                 <IterationReportScorecard
                   presentation={fullIterationPage ? "inspector" : "legacy"}
                   authored={authored}
@@ -148,10 +146,13 @@ export function IterationReport({
                       "Judge unavailable"
                     ) : (
                       <CaseJudgeAnswer
+                        iterationId={iteration._id}
+                        goalRole={
+                          iteration.testCaseSnapshot?.acceptancePolicy
+                            ?.goalCompletion.role
+                        }
                         run={fullRun}
-                        iteration={iteration}
-                        isQuickRun={false}
-                        skippedForCase={skippedForCase}
+                        goalJudge={goalJudge}
                         hidden={context.reviewActive && context.judgeHidden}
                         onOpenSuiteSettings={onEditJudge}
                       />

@@ -1,4 +1,5 @@
 import { ArrowLeft } from "lucide-react";
+import type { ReactNode } from "react";
 import { Badge } from "@mcpjam/design-system/badge";
 import { Button } from "@mcpjam/design-system/button";
 import { ClimbFromRunAction } from "@/components/climbs/ClimbFromRunButton";
@@ -12,6 +13,7 @@ export function ResultStep({
   projectId,
   runId,
   serverNames,
+  journeyClimbAction,
 }: {
   cards: SortCard[];
   noteCount: number;
@@ -19,6 +21,7 @@ export function ResultStep({
   projectId?: string;
   runId: string;
   serverNames?: string[];
+  journeyClimbAction?: ReactNode;
 }) {
   const accepted = cards.filter((c) => c.status === "accepted");
   const dismissed = cards.filter((c) => c.status === "dismissed");
@@ -71,11 +74,13 @@ export function ResultStep({
             </ul>
           </>
         ) : null}
-        <div className="mt-6 flex items-center gap-2">
+        <div className="mt-6 flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" onClick={onBackToSort}>
             <ArrowLeft /> Back to sorting
           </Button>
-          <ClimbFromRunAction projectId={projectId} runId={runId} serverNames={serverNames} />
+          {journeyClimbAction ?? (
+            <ClimbFromRunAction projectId={projectId} runId={runId} serverNames={serverNames} />
+          )}
         </div>
       </div>
     </div>

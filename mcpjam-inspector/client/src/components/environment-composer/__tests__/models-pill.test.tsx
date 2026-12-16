@@ -113,7 +113,7 @@ describe("modelsPillTriggerLabel", () => {
     expect(
       modelsPillTriggerLabel(
         { includeClientDefaults: true, explicitTargets: [] },
-        { clientDefaultLabel: "gpt-4", modelName: () => "GPT-4" }
+        { clientDefaultLabel: "GPT-4" }
       )
     ).toBe("GPT-4");
     expect(
@@ -125,7 +125,7 @@ describe("modelsPillTriggerLabel", () => {
     expect(
       modelsPillTriggerLabel(
         { includeClientDefaults: true, explicitTargets: [{ modelId: "a" }, { modelId: "b" }] },
-        { clientDefaultLabel: "gpt-4", modelName: () => "GPT-4" }
+        { clientDefaultLabel: "GPT-4" }
       )
     ).toBe("GPT-4 +2");
     expect(
@@ -289,32 +289,69 @@ describe("ModelsPill", () => {
     const user = userEvent.setup();
     const onChange = renderPill({
       includeClientDefaults: false,
-      explicitTargets: [{ modelId: "anthropic/claude-haiku-4.5" }],
+      explicitTargets: [
+        { modelId: "anthropic/claude-haiku-4.5" },
+        { modelId: "anthropic/claude-sonnet-4" },
+      ],
     });
     const trigger = screen.getByRole("button", { name: "Models" });
     expect(trigger).toHaveAttribute(
       "title",
-      "Claude Haiku 4.5 isn't allowed here. Choose an organization model.",
+      "Choose an organization model",
     );
-    expect(trigger).toHaveTextContent("Claude Haiku 4.5");
+    expect(trigger).not.toHaveTextContent("Claude Haiku 4.5");
     expect(
       screen.getByTestId("models-pill-org-keys-warning"),
     ).toBeInTheDocument();
 
     await user.click(trigger);
-    // Removable by its catalog name, never offered as a model row.
-    const stale = option("Claude Haiku 4.5");
-    expect(stale).toHaveTextContent(
-      "Not allowed here. Choose an organization model.",
-    );
-    expect(
-      screen.queryByRole("option", { name: /anthropic\/claude-haiku-4\.5/ }),
-    ).not.toBeInTheDocument();
+    const stale = option(/Remove unavailable model.*anthropic\/claude-haiku-4\.5/);
+    expect(option(/Remove unavailable model.*anthropic\/claude-sonnet-4/)).toBeVisible();
     await user.click(stale);
     expect(onChange).toHaveBeenCalledWith({
       includeClientDefaults: false,
-      explicitTargets: [],
+      explicitTargets: [{ modelId: "anthropic/claude-sonnet-4" }],
     });
+  });
+
+  it("shows the saved client model when its organization connection is allowed", async () => {
+    mockModels.requireOrgKeys = true;
+    mockModels.availableModels = [{
+      id: "gpt-5",
+      name: "GPT-5",
+      provider: "openai",
+      hosted: false,
+      orgProvider: { providerKey: "openai", id: "conn_1" },
+    }];
+    renderPill({ includeClientDefaults: true, explicitTargets: [] }, {
+      clientDefaultHost: {
+        config: {
+          modelId: "openai/gpt-5",
+          modelSelection: {
+            modelId: "openai/gpt-5",
+            nativeModelId: "gpt-5",
+            source: "org",
+            connectionRef: { kind: "orgProvider", id: "conn_1" },
+          },
+        },
+      },
+    });
+    const trigger = screen.getByRole("button", { name: "Models" });
+    expect(trigger).toHaveTextContent("GPT-5");
+    await userEvent.setup().click(trigger);
+    expect(option("Client default")).toHaveTextContent("GPT-5");
+  });
+
+  it("describes the blocked client model only in the picker", async () => {
+    mockModels.requireOrgKeys = true;
+    renderPill({ includeClientDefaults: true, explicitTargets: [] }, {
+      clientDefaultHost: { config: { modelId: "anthropic/claude-haiku-4.5" } },
+    });
+    const trigger = screen.getByRole("button", { name: "Models" });
+    expect(trigger).toHaveTextContent("Choose an organization model");
+    expect(trigger).not.toHaveTextContent("claude-haiku");
+    await userEvent.setup().click(trigger);
+    expect(option("Client default")).toHaveTextContent("anthropic/claude-haiku-4.5");
   });
 
   it("saves an org pick with its connection and offers no row it can't save", async () => {
@@ -373,11 +410,7 @@ describe("ModelsPill", () => {
       explicitTargets: [{ modelId: "openai/gpt-5" }],
     });
     await user.click(screen.getByRole("button", { name: "Models" }));
-    const stale = screen
-      .getAllByRole("option", { name: /^GPT-5/ })
-      .find((row) => row.textContent?.includes("Not allowed here"));
-    expect(stale).toBeDefined();
-    await user.click(stale!);
+    await user.click(option("Remove unavailable model"));
     expect(onChange).toHaveBeenCalledWith({
       includeClientDefaults: false,
       explicitTargets: [],
@@ -415,11 +448,7 @@ describe("ModelsPill", () => {
       ],
     });
     await user.click(screen.getByRole("button", { name: "Models" }));
-    const stale = screen
-      .getAllByRole("option", { name: /^Claude Haiku 4\.5/ })
-      .find((row) => row.textContent?.includes("Not allowed here"));
-    expect(stale).toBeDefined();
-    await user.click(stale!);
+    await user.click(option("Remove unavailable model"));
     expect(onChange).toHaveBeenCalledWith({
       includeClientDefaults: false,
       explicitTargets: [orgTarget],

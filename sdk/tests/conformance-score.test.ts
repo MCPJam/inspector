@@ -778,6 +778,31 @@ describe("suite adapters", () => {
     expect(score.outcome).toBe("passed");
   });
 
+  it.each([
+    ["passed", undefined, "passed", 0, 0],
+    ["failed", undefined, "failed", 0, 0],
+    ["skipped", "could-not-run", "incomplete", 1, 0],
+    ["skipped", "not-applicable", "passed", 0, 1],
+  ] as const)(
+    "scores OAuth HTTPS checks using the normal status rules (%s, %s)",
+    (status, skipReason, outcome, couldNotRun, notApplicable) => {
+      const passedStep = oauthResult().steps[0]!;
+      const result = oauthResult({
+        outcome,
+        passed: outcome === "passed",
+        steps: [
+          passedStep,
+          { ...passedStep, step: "oauth_as_endpoints_https", status, skipReason },
+        ],
+      });
+      const score = scoreFromOAuthResult(result);
+      expect(score).toMatchObject({ pending: 0, notApplicable, couldNotRun, outcome });
+      const report = toConformanceReport(result);
+      expect(report.score).toEqual(score);
+      expect(report.groups[0]?.cases[1]?.pending).toBeUndefined();
+    }
+  );
+
   it("returns a scoreless result for a server without auth — OPTIONAL costs nothing", () => {
     const score = scoreFromOAuthResult(
       oauthResult({ outcome: "not-applicable" }),

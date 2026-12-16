@@ -524,6 +524,8 @@ export {
   evaluateResourceIndicator,
   resolveResourceIndicatorValue,
 } from "./oauth/resource-policy.js";
+export { RESOURCE_HTTP_SCHEME_LOG_ID } from "./oauth/state-machines/shared/logging.js";
+export { authorizationServerEndpoints } from "./oauth-conformance/checks/oauth-as-endpoints-https.js";
 export type {
   ResourceIndicatorDecision,
   ResourceIndicatorSource,
