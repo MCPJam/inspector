@@ -23,6 +23,7 @@ export interface MockDialProfile {
 }
 
 export interface MockDoorContext {
+  journeyReferenceBase?: import("../evals/journey-reference-server.js").JourneyReferencePin;
   journeyRun?: { runId: string; epoch: number } | null;
   pinnedVersion?: number;
   /** The grant the backend minted for this dialer; never sent over a wire. */
