@@ -20,7 +20,7 @@ export type JudgeAnswerState =
       gating: boolean;
     }
   | { kind: "judging" }
-  | { kind: "failed"; notGraded?: boolean }
+  | { kind: "failed"; notGradedReason?: string }
   | { kind: "needsOrgModel"; gating: boolean }
   | { kind: "notRun" }
   | { kind: "quickRun" }
@@ -79,7 +79,15 @@ export function goalJudgeDisplay(
       return result.errorCode === "org_keys_required"
         ? { kind: "needsOrgModel", gating: overlay.gating }
         : overlay.requiredCase
-          ? { kind: "failed", notGraded: true }
+          ? {
+              kind: "failed",
+              notGradedReason:
+                result.errorCode === "judge_job_cap_reached"
+                  ? "The judge reached its grading budget."
+                  : result.errorCode === "judge_context_limit"
+                    ? "The evidence exceeded the judge’s context limit."
+                    : "The required grade is missing or invalid.",
+            }
           : { kind: "failed" };
     default:
       return newerStatus(result);

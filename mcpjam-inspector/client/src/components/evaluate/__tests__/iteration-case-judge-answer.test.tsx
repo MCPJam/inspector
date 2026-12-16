@@ -51,10 +51,10 @@ afterEach(() => {
 
 describe("IterationCaseJudgeAnswer", () => {
   it.each([
-    "judge_job_cap_reached",
-    "judge_gate_unresolved",
-    "judge_context_limit",
-  ])("shows Not graded on reload for a required case with %s", (errorCode) => {
+    ["judge_job_cap_reached", /grading budget/],
+    ["judge_gate_unresolved", /missing or invalid/],
+    ["judge_context_limit", /context limit/],
+  ] as const)("shows Not graded and a reason for %s", (errorCode, reason) => {
     useQueriesMock.mockReturnValue({
       goalJudge: { status: "error", errorCode, stageDelivery: null },
     });
@@ -66,6 +66,7 @@ describe("IterationCaseJudgeAnswer", () => {
       />,
     );
     expect(screen.getByText("Not graded")).toBeVisible();
+    expect(screen.getByText(reason)).toBeVisible();
     expect(screen.queryByTestId("judge-answer-word")).toBeNull();
   });
   it("shows the platform's answer for the selected iteration", () => {
