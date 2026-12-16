@@ -411,20 +411,12 @@ function ToolCallStepBody({
             ? { renderTimeoutMs: step.renderTimeoutMs }
             : {}),
         }}
-        onChange={(cfg) =>
-          onChange({
-            ...step,
-            ...(cfg.serverId
-              ? { serverId: cfg.serverId }
-              : { serverId: undefined }),
-            serverName: cfg.serverName,
-            toolName: cfg.toolName,
-            arguments: cfg.arguments as Record<string, unknown>,
-            ...(cfg.renderTimeoutMs
-              ? { renderTimeoutMs: cfg.renderTimeoutMs }
-              : { renderTimeoutMs: undefined }),
-          })
-        }
+        onChange={(cfg) => {
+          const next = { ...step, ...cfg };
+          if (!cfg.serverId) delete next.serverId;
+          if (cfg.renderTimeoutMs === undefined) delete next.renderTimeoutMs;
+          onChange(next);
+        }}
         suiteServers={suiteServers}
         availableTools={invokableTools(availableTools)}
         projectServers={projectServers}

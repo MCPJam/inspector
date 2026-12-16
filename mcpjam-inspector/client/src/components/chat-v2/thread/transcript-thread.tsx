@@ -130,6 +130,11 @@ export interface TranscriptThreadProps extends MessageViewPassthroughProps {
   showSenderAvatars?: boolean;
   resolveSenderAvatar?: (senderUserId?: string) => ProjectThreadOwnerAvatar;
   /**
+   * Message ID whose inline edit action should be hidden (e.g. a rejected
+   * latest turn whose prior history already exceeds the chat size limit).
+   */
+  disabledEditMessageId?: string;
+  /**
    * The message to show the "earlier replies aren't sent to the model"
    * notice above, once. Unset: no notice.
    */
@@ -274,6 +279,7 @@ export function TranscriptThread({
   renderUserMessageActions,
   onEditUserMessage,
   editDisabled,
+  disabledEditMessageId,
   showSenderAvatars = false,
   resolveSenderAvatar,
   recorder,
@@ -605,7 +611,11 @@ export function TranscriptThread({
                   ? undefined
                   : renderAssistantTurnFooter
               }
-              onEditUserMessage={onEditUserMessage}
+              onEditUserMessage={
+                disabledEditMessageId && message.id === disabledEditMessageId
+                  ? undefined
+                  : onEditUserMessage
+              }
               editDisabled={editDisabled}
               senderAvatar={senderAvatar}
               showSenderAvatar={showSenderAvatarForMessage}

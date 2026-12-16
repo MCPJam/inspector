@@ -1,0 +1,217 @@
+import type { ConvexHttpClient } from "convex/browser";
+import { makeFunctionReference } from "convex/server";
+import {
+  provisionEvalSandbox,
+  releaseEvalSandbox,
+  type ControlPlaneResult,
+  type EvalSandbox,
+} from "../../utils/computers/control-plane-client.js";
+import { logger } from "../../utils/logger.js";
+import { EVAL_SANDBOX_CAPACITY_POLICY } from "../../utils/run-supervisor/capacity-retry.js";
+import {
+  runWithDeadline,
+  withDeadline,
+  type DeadlineHandle,
+} from "../../utils/run-supervisor/deadline.js";
+import { createAdmissionLine, type AdmissionLane } from "./admission-line.js";
+
+// Pace recovery probes, not live boxes. First requests still run in parallel.
+const retries = createAdmissionLine(1);
+export const CASE_WAIT_MS = 30 * 60_000;
+export const CAPACITY_TIMEOUT =
+  "No sandbox became available within 30 minutes. Retry the run.";
+const update = makeFunctionReference<"action">(
+  "testSuites:updateTestIteration",
+);
+type Request = Parameters<typeof provisionEvalSandbox>[0];
+type Result = ControlPlaneResult<EvalSandbox>;
+type CaseAdmission = {
+  lane: AdmissionLane;
+  remainingMs: number;
+};
+
+export function caseAdmission(lane: AdmissionLane): CaseAdmission {
+  return { lane, remainingMs: CASE_WAIT_MS };
+}
+
+export type SandboxWait = {
+  admission: CaseAdmission;
+  checkRun?: () => Promise<void>;
+  clock: DeadlineHandle;
+  client: ConvexHttpClient;
+  attemptIdFor?: (id: string) => string | undefined;
+  bearer: () => string;
+};
+
+// Harness provisioning requires a running row. Keep its lifecycle intact and
+// report the wait separately, only on the transition into/out of contention.
+async function markWaiting(
+  wait: SandboxWait,
+  iterationId: string,
+  waitingForSandbox: boolean,
+) {
+  const attemptId = wait.attemptIdFor?.(iterationId);
+  try {
+    await wait.client.action(update, {
+      iterationId,
+      ...(attemptId ? { attemptId } : {}),
+      status: "running",
+      result: "pending",
+      metadata: { waitingForSandbox },
+    });
+  } catch (error) {
+    logger.warn("[evals] Could not display sandbox wait", {
+      iterationId,
+      error,
+    });
+  }
+}
+
+async function releaseLate(box: EvalSandbox) {
+  const rows = box.browser ? [box, box.browser] : [box];
+  await Promise.all(
+    rows.map(async ({ sandboxRowId }) => {
+      try {
+        await releaseEvalSandbox({ sandboxRowId });
+      } catch (error) {
+        logger.warn("[evals] Late sandbox release failed", {
+          sandboxRowId,
+          error,
+        });
+      }
+    }),
+  );
+}
+
+function exhausted(): Result {
+  return {
+    ok: false,
+    status: 503,
+    code: "at_capacity",
+    error: CAPACITY_TIMEOUT,
+  };
+}
+
+export async function admitSandbox(
+  wait: SandboxWait | undefined,
+  request: Request,
+  phases?: { deadlineAt: number },
+): Promise<Result> {
+  if (!wait) return provisionEvalSandbox(request);
+  const { admission, clock } = wait;
+  clock.signal.throwIfAborted();
+  if (admission.remainingMs <= 0) return exhausted();
+  const started = Date.now();
+  const deadline = withDeadline(
+    clock.signal,
+    admission.remainingMs,
+    "sandboxCapacity",
+  );
+  const resumeIteration = clock.pause();
+  const lane = retries.join();
+  let resumeCase: (() => void) | undefined;
+  // The status write is not abortable. Bound the whole operation and retain
+  // ownership of a grant that arrives after the runner stopped waiting.
+  async function provision(wait: SandboxWait): Promise<Result> {
+    const result = await provisionEvalSandbox({
+      ...request,
+      signal: deadline.signal,
+      timeoutMs: admission.remainingMs,
+      admission: {
+        bearer: wait.bearer,
+        async attempt(work, signal, retry) {
+          const send = () => {
+            signal.throwIfAborted();
+            // Once sent, drain the bounded response even on cancellation:
+            // aborting fetch would discard the row ID needed for release.
+            return runWithDeadline(
+              undefined,
+              EVAL_SANDBOX_CAPACITY_POLICY.attemptTimeoutMs,
+              "sandboxCapacity",
+              ({ signal }) => work(signal),
+            );
+          };
+          const response = await (retry ? lane.admit(send, signal) : send());
+          if (
+            !resumeCase &&
+            !response.ok &&
+            response.status === 503 &&
+            response.code === "at_capacity" &&
+            !signal.aborted
+          ) {
+            resumeCase = admission.lane.suspend();
+            if (request.iterationId)
+              await markWaiting(wait, request.iterationId, true);
+          }
+          return response;
+        },
+      },
+    });
+    if (deadline.signal.aborted || deadline.remainingMs() === 0) {
+      if (result.ok) await releaseLate(result.value);
+      return exhausted();
+    }
+    if (!result.ok && result.status === 503 && result.code === "at_capacity") {
+      admission.remainingMs = 0;
+      return exhausted();
+    }
+    return result;
+  }
+  async function acquire(wait: SandboxWait): Promise<Result> {
+    try {
+      const stopped = new Promise<Result>((resolve) => {
+        deadline.signal.addEventListener("abort", () => resolve(exhausted()), {
+          once: true,
+        });
+      });
+      return await Promise.race([provision(wait), stopped]);
+    } catch (error) {
+      clock.signal.throwIfAborted();
+      if (deadline.remainingMs() === 0) return exhausted();
+      throw error;
+    } finally {
+      deadline.dispose();
+      lane.leave();
+      admission.remainingMs = Math.max(
+        0,
+        admission.remainingMs - (Date.now() - started),
+      );
+    }
+  }
+  let result: Result | undefined;
+  try {
+    try {
+      result = await acquire(wait);
+      clock.signal.throwIfAborted();
+      // Admission ends at grant. Keep the clear ordered before terminal writes
+      // without charging either execution clock or delaying cancellation.
+      if (result.ok && resumeCase && request.iterationId) {
+        let onAbort: (() => void) | undefined;
+        const stopped = new Promise<void>((resolve) => {
+          onAbort = resolve;
+          clock.signal.addEventListener("abort", onAbort, { once: true });
+        });
+        try {
+          await Promise.race([
+            markWaiting(wait, request.iterationId, false),
+            stopped,
+          ]);
+        } finally {
+          if (onAbort) clock.signal.removeEventListener("abort", onAbort);
+        }
+      }
+    } finally {
+      if (phases) phases.deadlineAt += Date.now() - started;
+      resumeCase?.();
+      resumeIteration();
+    }
+    clock.signal.throwIfAborted();
+    // A grant can beat the next cancellation poll.
+    if (result.ok) await wait.checkRun?.();
+    clock.signal.throwIfAborted();
+  } catch (error) {
+    if (result?.ok) await releaseLate(result.value);
+    throw error;
+  }
+  return result;
+}

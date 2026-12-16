@@ -245,6 +245,7 @@ import {
 } from "./config";
 import {
   DEFAULT_DOCUMENT_TITLE_TAG,
+  CANIUSE_THEME_SCRIPT,
   getCaniuseMetaTagsHtml,
   getCaniuseTitleTag,
 } from "./utils/caniuse-meta-tags";
@@ -844,8 +845,9 @@ app.post("/api/shutdown", (c) => {
   return c.json({ ok: true });
 });
 
-// API endpoint to get MCP CLI config (for development mode)
+// CLI settings may contain credentials. Keep them out of the public HTML.
 app.get("/api/mcp-cli-config", (c) => {
+  c.header("Cache-Control", "no-store");
   const mcpConfig = getMCPConfigFromEnv();
   return c.json({ config: mcpConfig });
 });
@@ -896,11 +898,9 @@ if (process.env.NODE_ENV === "production") {
       if (CANIUSE_LANDING_HOSTS.has(landingHost)) {
         htmlContent = htmlContent.replace(
           DEFAULT_DOCUMENT_TITLE_TAG,
-          getCaniuseTitleTag(),
-        );
-        htmlContent = htmlContent.replace(
-          "</head>",
-          `${getCaniuseMetaTagsHtml()}</head>`,
+          getCaniuseTitleTag() +
+            getCaniuseMetaTagsHtml() +
+            withScriptNonce(CANIUSE_THEME_SCRIPT, documentScriptNonce(c)),
         );
       }
 
@@ -934,18 +934,6 @@ if (process.env.NODE_ENV === "production") {
           "</head>",
           `${withScriptNonce(runtimeConfigScript, scriptNonce)}</head>`,
         );
-      }
-
-      // Inject MCP server config if provided via CLI
-      const mcpConfig = getMCPConfigFromEnv();
-      if (mcpConfig) {
-        const configScript = withScriptNonce(
-          `<script>window.MCP_CLI_CONFIG = ${JSON.stringify(
-            mcpConfig,
-          )};</script>`,
-          scriptNonce,
-        );
-        htmlContent = htmlContent.replace("</head>", `${configScript}</head>`);
       }
 
       // Guest bootstrap blob: mint a guest bearer server-side and inject it so
