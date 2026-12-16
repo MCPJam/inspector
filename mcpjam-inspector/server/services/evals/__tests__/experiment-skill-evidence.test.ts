@@ -119,6 +119,29 @@ describe("manual suite discovery", () => {
     });
   });
 
+  it("starts manual discovery as the signed-in member after background renewal", async () => {
+    const session = fixture();
+    const background = fixture();
+    session.mutation.mockResolvedValueOnce(saved);
+    background.mutation.mockRejectedValue(new Error("EVAL_SERVER_SKILL_DENIED"));
+
+    const { recorder } = await startSuiteRunWithRecorder({
+      convexClient: background.client,
+      manualStartClient: session.client,
+      suiteId: "s",
+      idempotencyKey: "key",
+      manualSkills,
+    });
+
+    expect(session.mutation).toHaveBeenCalledWith(
+      "testSuites:startTestSuiteRun",
+      expect.objectContaining({ manualSkills, idempotencyKey: "key" }),
+    );
+    expect(session.action).not.toHaveBeenCalled();
+    expect(background.action).toHaveBeenCalledOnce();
+    expect(recorder.previewSkillTarget?.manual).toBe(true);
+  });
+
   it("uses only the confirmed run binding and exclusions", async () => {
     const { action, mutation, client } = fixture();
     mutation.mockResolvedValueOnce(saved);

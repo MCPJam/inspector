@@ -710,6 +710,7 @@ export type EvalRunProvenance =
 export const startSuiteRunWithRecorder = async ({
   experiment,
   manualSkills,
+  manualStartClient,
   convexClient,
   suiteId,
   notes,
@@ -756,6 +757,7 @@ export const startSuiteRunWithRecorder = async ({
   convexClient: ConvexHttpClient;
   experiment?: RoundLaunch;
   manualSkills?: ManualSkills;
+  manualStartClient?: ConvexHttpClient;
   suiteId: string;
   notes?: string;
   passCriteria?: {
@@ -1009,14 +1011,15 @@ export const startSuiteRunWithRecorder = async ({
         ...(runtimeVenue === "local" ? localHarnessCapabilities(localHarnessIds) : []),
       ],
     };
-    // A renewed worker bearer is delegated. Saved Journey admission checks
-    // the member's interactive credential, even if renewal already finished.
-    const admissionClient = journey?.admissionClient ?? convexClient;
+    // Journey and manual skill admission require the member's interactive
+    // credential, even if the worker's delegated bearer has already renewed.
+    const startClient = journey?.admissionClient ??
+      (manualSkills && manualStartClient ? manualStartClient : convexClient);
     const start = (args: Record<string, unknown>) =>
       retrySuiteStartOnConflict(() =>
         experiment
           ? convexClient.mutation(makeFunctionReference<"mutation">("testSuites:startExperimentRun"), { launch: args, experiment: experiment.request })
-          : admissionClient.mutation("testSuites:startTestSuiteRun" as any, args),
+          : startClient.mutation("testSuites:startTestSuiteRun" as any, args),
       );
     response = await start(mutationArgs).catch((error: unknown) => {
       // A backend that predates run accounts rejects the argument outright.

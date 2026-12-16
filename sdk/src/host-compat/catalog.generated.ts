@@ -4773,7 +4773,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       provenance: "probe",
       rendersMcpApps: true,
       supportedProtocolVersions: ["2025-03-26"],
-      verifiedAt: 1786665600000,
+      verifiedAt: 1797379200000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: true,
@@ -4840,7 +4840,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         locale: "en-US",
         timeZone: "America/Los_Angeles",
         userAgent:
-          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Goose/1.38.0 Chrome/146.0.7680.65 Electron/41.0.0 Safari/537.36",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Goose/1.63.0 Chrome/156.0.8078.100 Electron/45.4.1 Safari/537.36",
         platform: "desktop",
         deviceCapabilities: {
           touch: false,
@@ -4949,8 +4949,8 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         initialize: {
           supportedProtocolVersions: ["2025-03-26"],
           clientInfo: {
-            name: "goose-desktop",
-            version: "1.38.0",
+            name: "goose-app",
+            version: "1.63.0",
           },
         },
         apps: {
@@ -4964,15 +4964,15 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             availableDisplayModes: ["inline", "fullscreen", "pip"],
             toolInputPartial: false,
             toolCancelled: false,
-            hostContextChanged: false,
+            hostContextChanged: true,
             resourceTeardown: false,
             toolInfo: true,
             openLinks: true,
-            serverTools: false,
+            serverTools: true,
             serverResources: false,
             logging: false,
             updateModelContext: false,
-            message: false,
+            message: true,
             sandboxPermissions: false,
             cspFrameDomains: false,
             cspBaseUriDomains: false,
@@ -4988,6 +4988,16 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               font: false,
               media: false,
             },
+            toolResult: {
+              structuredContent: true,
+              content: {
+                text: true,
+                image: true,
+                audio: true,
+                resource: true,
+                resourceLink: true,
+              },
+            },
             resourcePrefersBorder: true,
             downloadFile: false,
             requestTeardown: false,
@@ -4997,6 +5007,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             openaiApps: false,
           },
           sandbox: {
+            sameOriginAppIframe: true,
             csp: {
               mode: "declared",
               cspDirectives: {
@@ -5624,6 +5635,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       },
       clientCapabilities: {
         extensions: {
+          "io.modelcontextprotocol/tasks": {},
           "io.modelcontextprotocol/ui": {
             mimeTypes: ["text/html;profile=mcp-app"],
           },
@@ -5665,6 +5677,9 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           left: 0,
         },
         locale: "en-US",
+        timeZone: "America/Los_Angeles",
+        userAgent:
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
         containerDimensions: {
           width: 724,
           maxHeight: 6000,
@@ -5672,6 +5687,10 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         displayMode: "inline",
         availableDisplayModes: ["inline", "fullscreen"],
         styles: {
+          css: {
+            fonts:
+              '@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:400;font-display:swap;src:local("MonaspaceNeon-Regular"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Regular.woff2") format("woff2")}\n@font-face{font-family:"Monaspace Neon";font-style:italic;font-weight:400;font-display:swap;src:local("MonaspaceNeon-Italic"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Italic.woff2") format("woff2")}\n@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:500;font-display:swap;src:local("MonaspaceNeon-Medium"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Medium.woff2") format("woff2")}\n@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:600;font-display:swap;src:local("MonaspaceNeon-SemiBold"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-SemiBold.woff2") format("woff2")}\n@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:700;font-display:swap;src:local("MonaspaceNeon-Bold"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Bold.woff2") format("woff2")}\n@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:400;font-display:swap;src:local("MonaspaceNeon-Regular"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Regular.woff2") format("woff2");unicode-range:U+0129, U+01A0-01A1, U+01AF-01B0, U+0370-03FF, U+0400-04FF, U+1E00-1EFF, U+2190-22FF, U+2500-25FC, U+25FF, U+2700-27FF}\n@font-face{font-family:"Monaspace Neon";font-style:italic;font-weight:400;font-display:swap;src:local("MonaspaceNeon-Italic"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Italic.woff2") format("woff2");unicode-range:U+0129, U+01A0-01A1, U+01AF-01B0, U+0370-03FF, U+0400-04FF, U+1E00-1EFF, U+2190-22FF, U+2500-25FC, U+25FF, U+2700-27FF}\n@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:500;font-display:swap;src:local("MonaspaceNeon-Medium"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Medium.woff2") format("woff2");unicode-range:U+0129, U+01A0-01A1, U+01AF-01B0, U+0370-03FF, U+0400-04FF, U+1E00-1EFF, U+2190-22FF, U+2500-25FC, U+25FF, U+2700-27FF}\n@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:600;font-display:swap;src:local("MonaspaceNeon-SemiBold"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-SemiBold.woff2") format("woff2");unicode-range:U+0129, U+01A0-01A1, U+01AF-01B0, U+0370-03FF, U+0400-04FF, U+1E00-1EFF, U+2190-22FF, U+2500-25FC, U+25FF, U+2700-27FF}\n@font-face{font-family:"Monaspace Neon";font-style:normal;font-weight:700;font-display:swap;src:local("MonaspaceNeon-Bold"),url("https://cdn.jsdelivr.net/gh/githubnext/monaspace@v1.400/fonts/Web%20Fonts/Static%20Web%20Fonts/Monaspace%20Neon/MonaspaceNeon-Bold.woff2") format("woff2");unicode-range:U+0129, U+01A0-01A1, U+01AF-01B0, U+0370-03FF, U+0400-04FF, U+1E00-1EFF, U+2190-22FF, U+2500-25FC, U+25FF, U+2700-27FF}',
+          },
           variables: {
             "--color-background-primary": "light-dark(#fff, #101112)",
             "--color-background-secondary": "light-dark(#f7f8f8, #191b1d)",
@@ -5753,10 +5772,15 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       mcpProfile: {
         profileVersion: 1,
         paginationTraversal: "full",
+        extensions: {
+          "com.mcpjam/tasks": {
+            enabled: true,
+          },
+        },
         initialize: {
           clientInfo: {
             name: "github/autopilot",
-            version: "1.7.0",
+            version: "1.8.0",
           },
           supportedProtocolVersions: ["2025-11-25"],
         },
@@ -5773,6 +5797,8 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
           sandbox: {
             browserStorage: {
               localStorage: true,
+              sessionStorage: true,
+              indexedDB: true,
             },
             sameOriginAppIframe: true,
             csp: {

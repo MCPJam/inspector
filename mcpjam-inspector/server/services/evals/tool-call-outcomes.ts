@@ -93,14 +93,27 @@ type ArgumentMismatchLike = {
 };
 
 export type ToolArgumentsOutcome = {
-  /** Expected calls the matcher paired with a call, rightly or wrongly. */
+  /** Paired calls whose effective mode checks arguments. */
   compared: number;
   mismatches: Array<{ turn?: number; toolName: string; keys: string[] }>;
 };
 
+/** The scorer is declared from expectations, even if all checked calls are missing. */
+export function hasToolArgumentExpectations(
+  evaluation: HostedEvaluationLike,
+  matchOptions: Record<string, unknown> | undefined,
+): boolean {
+  return matcherTurns(evaluation).some((turn) =>
+    turn.argumentComparisons
+      ? turn.argumentComparisons.expected > 0
+      : matchOptions?.argumentMatching !== "ignore" &&
+        (turn.expectedToolCalls?.length ?? 0) > 0,
+  );
+}
+
 /**
- * `toolCalls:arguments`: every expected call the matcher paired with an actual
- * one was made with the expected arguments.
+ * `toolCalls:arguments`: every paired call with argument checking used the
+ * expected arguments.
  *
  * The verdict is the matcher's own `argumentMismatches`. The argument NAMES
  * each mismatch reports are recovered only for the reason line, and through
@@ -116,10 +129,14 @@ export function toolArgumentsOutcome(
   let compared = 0;
   const mismatches: ToolArgumentsOutcome["mismatches"] = [];
   for (const turn of turns) {
-    compared += Math.max(
-      0,
-      (turn.expectedToolCalls?.length ?? 0) - (turn.missing?.length ?? 0),
-    );
+    compared +=
+      turn.argumentComparisons?.compared ??
+      (matchOptions?.argumentMatching === "ignore"
+        ? 0
+        : Math.max(
+            0,
+            (turn.expectedToolCalls?.length ?? 0) - (turn.missing?.length ?? 0),
+          ));
     for (const raw of turn.argumentMismatches ?? []) {
       const mismatch = (raw ?? {}) as ArgumentMismatchLike;
       const toolName =
@@ -177,8 +194,8 @@ const MAX_NAMED_MISMATCHES = 3;
 export function describeToolArguments(outcome: ToolArgumentsOutcome): string {
   if (outcome.mismatches.length === 0) {
     return outcome.compared === 0
-      ? "no expected call was matched, so there were no arguments to compare"
-      : "every expected tool was called with the expected arguments";
+      ? "no expected call with argument checks was matched"
+      : "every compared tool call used the expected arguments";
   }
   const named = outcome.mismatches
     .slice(0, MAX_NAMED_MISMATCHES)

@@ -49,9 +49,13 @@ export function LatencyTrendMetric({
   layout = "horizontal",
   matrixCell = false,
   subLabel = "per run",
+  label = "Latency",
+  testId = "metric-strip-latency",
+  sparklineTestId = "metric-sparkline-latency",
   divider,
   bars = false,
   hint,
+  className,
 }: {
   p50: number | null;
   p95: number | null;
@@ -64,10 +68,15 @@ export function LatencyTrendMetric({
   matrixCell?: boolean;
   /** Caption under the P50/P95 pair. Defaults to "per run" (evals context). */
   subLabel?: string;
+  /** Heading label. Defaults to "Latency" (evals context). */
+  label?: string;
+  testId?: string;
+  sparklineTestId?: string;
   /** Draw the left divider. Defaults to the horizontal-layout behavior. */
   divider?: boolean;
   bars?: boolean;
   hint?: string;
+  className?: string;
 }) {
   const valueClass = cn(
     "font-semibold leading-none tabular-nums tracking-tight text-foreground",
@@ -91,11 +100,12 @@ export function LatencyTrendMetric({
         "flex min-w-0 flex-col justify-between",
         (divider ?? layout === "horizontal") && "border-l border-border/60",
         matrixCell ? "px-2 py-2" : compact ? "px-3 py-2.5" : "px-4 py-3.5",
+        className,
       )}
-      data-testid="metric-strip-latency"
+      data-testid={testId}
     >
       <div className="min-w-0">
-        <MetricLabel label="Latency" hint={hint} />
+        <MetricLabel label={label} hint={hint} />
         <div
           className={cn(
             matrixCell
@@ -161,7 +171,7 @@ export function LatencyTrendMetric({
             pointLabels={pointLabels}
             formatPrimary={formatDurationMs}
             formatSecondary={formatDurationMs}
-            testId="metric-sparkline-latency"
+            testId={sparklineTestId}
           />
         </div>
       ) : null}
@@ -179,6 +189,7 @@ export function TrendMetric({
   matrixCell = false,
   divider,
   hint,
+  className,
 }: {
   label: string;
   value: string;
@@ -190,6 +201,7 @@ export function TrendMetric({
   /** Draw the left divider. Defaults to the horizontal-layout behavior. */
   divider?: boolean;
   hint?: string;
+  className?: string;
 }) {
   return (
     <div
@@ -197,6 +209,7 @@ export function TrendMetric({
         "flex min-w-0 flex-col justify-between",
         (divider ?? layout === "horizontal") && "border-l border-border/60",
         matrixCell ? "px-2 py-2" : compact ? "px-3 py-2.5" : "px-4 py-3.5",
+        className,
       )}
     >
       <div className="min-w-0">
