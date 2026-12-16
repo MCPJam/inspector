@@ -53,6 +53,7 @@ export function createAgentStepDecider(options: {
   const driver = createPersonaClientDriver({
     choose: (request, signal) => options.choose(decisionPrompt(request), signal),
     turnSignal: options.signal,
+    decisionBudget: { attempts: 64, replies: 20 },
   });
   return {
     canApprove: options.canApprove,

@@ -161,6 +161,7 @@ import {
   isScreenshotOnlyComputerAction,
   markInternalComputerScreenshotSpans,
 } from "../../utils/computer-use-tool.js";
+import { appendClientActions, type ClientActionSnapshot } from "./client-action-snapshot.js";
 import type { BrowserArtifactOutbox } from "../browser-artifact-outbox.js";
 import { finalizeWithBrowserArtifacts } from "../browser-artifact-finalize.js";
 import {
@@ -885,18 +886,23 @@ export async function runSyntheticHostSession(
     sessionRowEnsured = true;
   };
 
+  let actionSnapshot: ClientActionSnapshot | undefined;
+  function drainClientActions() {
+    const actions = clientDriver?.takeReceipts();
+    if (!actions?.length) return;
+    actionSnapshot = appendClientActions(actionSnapshot, actions);
+    browserArtifacts?.enqueueClientActions?.(lastPromptIndex, actionSnapshot);
+    return actionSnapshot;
+  }
+
   const updateLastPersistedTurnAppEvidence = async (
-    clientActions: NonNullable<PersistedTurnTrace["clientActions"]>,
+    snapshot: ClientActionSnapshot | undefined,
     refusedAppTool?: RefusedAppTool,
   ): Promise<void> => {
-    if (
-      !lastPersistedTurnTrace ||
-      !lastPersistedTurnTraceReceipt ||
-      (clientActions.length === 0 && !refusedAppTool)
-    ) return;
+    if (!lastPersistedTurnTrace || !lastPersistedTurnTraceReceipt) return;
     const updatedTrace: PersistedTurnTrace = {
       ...lastPersistedTurnTrace,
-      clientActions: [...(lastPersistedTurnTrace.clientActions ?? []), ...clientActions],
+      ...snapshot,
     };
     if (refusedAppTool) {
       const offsetMs = lastPersistedTurnTrace.endedAt - lastPersistedTurnTrace.startedAt;
@@ -1363,9 +1369,8 @@ export async function runSyntheticHostSession(
     let personaToolObservations = "";
     const activeBrowser = browser;
     const saveClickEvidence = async (refusal?: RefusedAppTool) => {
-      const actions = clientDriver?.takeReceipts() ?? [];
-      if (actions.length) browserArtifacts?.enqueueClientActions?.(lastPromptIndex, actions);
-      await updateLastPersistedTurnAppEvidence(actions, refusal);
+      const snapshot = drainClientActions();
+      if (snapshot || refusal) await updateLastPersistedTurnAppEvidence(snapshot, refusal);
     };
     const approvalBlocked = (turn: number): SessionResult => {
       logger.info("[sessionSimulation.runner] session ended: a call needed an approver", {
@@ -1528,6 +1533,7 @@ export async function runSyntheticHostSession(
       // be advertised/targeted before this turn's own MCP App tool runs
       // (same per-turn hygiene as the eval runners).
       lastPromptIndex = turn;
+      actionSnapshot = undefined;
       browser.setActivePromptIndex(turn);
       if (!clickMessages) await browser.dismissCarriedWidget();
       const harnessBuiltInTools = buildSwarmNativeBuiltInTools({
@@ -1784,10 +1790,7 @@ export async function runSyntheticHostSession(
         }
         const screenshotToolCallIds = [...internalComputerScreenshotToolCallIds];
         internalComputerScreenshotToolCallIds.clear();
-        const clientActions = clientDriver?.takeReceipts();
-        if (clientActions?.length) {
-          browserArtifacts?.enqueueClientActions?.(lastPromptIndex, clientActions);
-        }
+        drainClientActions();
         if (!turn.turnTrace) return turn;
         return {
           ...turn,
@@ -1801,7 +1804,7 @@ export async function runSyntheticHostSession(
                   ),
                 }
               : {}),
-            ...(clientActions?.length ? { clientActions } : {}),
+            ...actionSnapshot,
             ...(sessionSkills.skillsAtTurn
               ? { skillsAtTurn: sessionSkills.skillsAtTurn }
               : {}),
@@ -1833,16 +1836,15 @@ export async function runSyntheticHostSession(
         if (nativeSwarmAppActions && requireToolApproval) {
           await Promise.allSettled(pendingWidgetCalls);
         }
-        const actions = clientDriver?.takeReceipts();
-        if (!actions?.length) return;
-        browserArtifacts?.enqueueClientActions?.(lastPromptIndex, actions);
+        const snapshot = drainClientActions();
+        if (!snapshot) return;
         const { turnTrace } = latestTurn;
         if (turnTrace) {
           latestTurn = {
             ...latestTurn,
             turnTrace: {
               ...turnTrace,
-              clientActions: [...(turnTrace.clientActions ?? []), ...actions],
+              ...snapshot,
             },
           };
         }
@@ -2305,7 +2307,7 @@ export async function runSyntheticHostSession(
     widgetToolCallPolicy = undefined;
     turnDeadline?.dispose();
     sessionDeadline.dispose();
-    browserArtifacts?.enqueueClientActions?.(lastPromptIndex, clientDriver?.takeReceipts() ?? []);
+    drainClientActions();
     // Tear down the browser harness (and its headless Chromium, if launched)
     // before the manager: the harness's widget bridge dispatches tools/call
     // through the manager, so it must die first.

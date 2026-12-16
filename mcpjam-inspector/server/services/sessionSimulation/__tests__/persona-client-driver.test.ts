@@ -132,6 +132,27 @@ describe("goal-run client actions", () => {
     ]);
   });
 
+  it("expires an unanswered approval after 30 seconds without attributing a denial", async () => {
+    const timeout = new AbortController();
+    const deadline = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockReturnValue(timeout.signal);
+    try {
+      const driver = createPersonaClientDriver({
+        choose: () => new Promise<string>(() => {}),
+        turnSignal: () => new AbortController().signal,
+      });
+      const pending = driver.approve("lookup", "fixture", "slow");
+      expect(deadline).toHaveBeenCalledWith(30_000);
+      timeout.abort();
+      await expect(pending).resolves.toBe(false);
+      expect(driver.deniedByPersona("slow")).toBe(false);
+      expect(driver.takeReceipts()).toMatchObject([{ outcome: "expired" }]);
+    } finally {
+      deadline.mockRestore();
+    }
+  });
+
   it("declines if the turn expires while a decision is being presented", async () => {
     const controller = new AbortController();
     const started = Promise.withResolvers<void>();
