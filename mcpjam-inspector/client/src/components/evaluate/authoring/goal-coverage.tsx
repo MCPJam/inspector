@@ -156,6 +156,12 @@ function GoalRow({
   );
 }
 
+export type CoverageData = {
+  personas: Persona[];
+  goals: Goal[];
+  scenarios: Pick<UsePaginatedQueryResult<ScenarioHead>, "results" | "status" | "loadMore">;
+};
+
 export function GoalCoverage({
   personas,
   goals,
@@ -166,13 +172,7 @@ export function GoalCoverage({
   gaps,
   query,
   setFilter,
-}: {
-  personas: Persona[];
-  goals: Goal[];
-  scenarios: Pick<
-    UsePaginatedQueryResult<ScenarioHead>,
-    "results" | "status" | "loadMore"
-  >;
+}: CoverageData & {
   actions: Actions;
   profile?: Persona;
   byGoal: boolean;
@@ -181,6 +181,22 @@ export function GoalCoverage({
   setFilter: (key: "by" | "gaps" | "q", value?: string) => void;
 }) {
   const people = new Map(personas.map((p) => [p._id, p]));
+  function toggleFilter(key: "by" | "gaps", label: string, active: boolean, off: string, on: string) {
+    const enabled = key === "by" ? "goal" : "1";
+    return (
+      <ToggleGroup
+        type="single"
+        size="sm"
+        variant="outline"
+        aria-label={label}
+        value={active ? enabled : "off"}
+        onValueChange={(value) => value && setFilter(key, value === enabled ? value : undefined)}
+      >
+        <ToggleGroupItem className="flex-none" value="off">{off}</ToggleGroupItem>
+        <ToggleGroupItem className="flex-none" value={enabled}>{on}</ToggleGroupItem>
+      </ToggleGroup>
+    );
+  }
   const { status, results: heads } = scenarios;
   const complete = status === "Exhausted";
   const load = !complete && (
@@ -235,40 +251,8 @@ export function GoalCoverage({
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-3">
-          <ToggleGroup
-            type="single"
-            size="sm"
-            variant="outline"
-            aria-label="Group goals"
-            value={byGoal ? "goal" : "persona"}
-            onValueChange={(value) =>
-              value && setFilter("by", value === "goal" ? value : undefined)
-            }
-          >
-            <ToggleGroupItem className="flex-none" value="persona">
-              By persona
-            </ToggleGroupItem>
-            <ToggleGroupItem className="flex-none" value="goal">
-              By goal
-            </ToggleGroupItem>
-          </ToggleGroup>
-          <ToggleGroup
-            type="single"
-            size="sm"
-            variant="outline"
-            aria-label="Filter goals"
-            value={gaps ? "gaps" : "all"}
-            onValueChange={(value) =>
-              value && setFilter("gaps", value === "gaps" ? "1" : undefined)
-            }
-          >
-            <ToggleGroupItem className="flex-none" value="all">
-              All
-            </ToggleGroupItem>
-            <ToggleGroupItem className="flex-none" value="gaps">
-              Gaps
-            </ToggleGroupItem>
-          </ToggleGroup>
+          {toggleFilter("by", "Group goals", byGoal, "By persona", "By goal")}
+          {toggleFilter("gaps", "Filter goals", gaps, "All", "Gaps")}
           {load}
           <Input
             className="@2xl:ml-auto @2xl:w-60"

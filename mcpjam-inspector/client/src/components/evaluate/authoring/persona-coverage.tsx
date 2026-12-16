@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
-import { useMutation, type UsePaginatedQueryResult } from "convex/react";
+import { useMutation } from "convex/react";
 import { ArrowLeft, ChevronRight, Plus } from "lucide-react";
 import { PersonaPickerPopover } from "@/components/swarms/persona-picker-popover";
 import { Button } from "@mcpjam/design-system/button";
@@ -8,24 +8,13 @@ import { PersonaProfileForm } from "@/components/swarms/swarm-persona-workspace"
 import { PersonaPixelAvatar } from "@/components/swarms/persona-pixel-avatar";
 import { buildProjectPath } from "@/lib/project-route";
 import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes-guard";
-import {
-  authoringApi,
-  type Persona,
-  type Goal,
-  type ScenarioHead,
-} from "./authoring-api";
+import { authoringApi, type Persona, type Goal } from "./authoring-api";
 import { AuthoringForm, personaLimitError } from "./authoring-form";
-import { GoalCoverage } from "./goal-coverage";
+import { GoalCoverage, type CoverageData } from "./goal-coverage";
 
-type Props = {
+type Props = CoverageData & {
   projectId: string;
-  personas: Persona[];
-  goals: Goal[];
   clients: { hostId: string; name: string }[];
-  scenarios: Pick<
-    UsePaginatedQueryResult<ScenarioHead>,
-    "status" | "loadMore" | "results"
-  >;
   openEditor: (goalId: string, revisionId?: string) => void;
 };
 
