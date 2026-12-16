@@ -178,6 +178,7 @@ import {
 } from "../../utils/org-bound-credential.js";
 import { carryMockTransport, dialMockOr, type MockAuthorizeEntry, type MockDial } from "../../utils/mock-servers.js";
 import type { MockRunBinding } from "../../services/mock/registry.js";
+import { bindJourneyReferenceServer, usesJourneyReferenceAddress } from "../../services/evals/journey-reference-server.js";
 import { observeMockAnswered } from "../../services/mock/answer-marks.js";
 import {
   deliveryContractHeaders,
@@ -562,6 +563,7 @@ export type ConvexAuthorizeResponse = {
     name?: string;
     transportType: "stdio" | "http";
     pluginComponent?: true;
+    journeyReferenceVersion?: string;
     url?: string;
     // Declared wire transport from a plugin manifest (parser `httpVariant`),
     // once the backend persists + serves it. Absent on every ordinary row
@@ -1466,6 +1468,13 @@ export function toHttpConfig(
       ? { toolCallCancellation: initializePins.toolCallCancellation }
       : {}),
   };
+  if (authResponse.serverConfig.journeyReferenceVersion !== undefined ||
+      usesJourneyReferenceAddress(config.url)) {
+    return bindJourneyReferenceServer(
+      config,
+      authResponse.serverConfig.journeyReferenceVersion ?? "",
+    );
+  }
   // A mock's saved address is a placeholder: dial the mock route instead.
   return dialMockOr(config, authResponse, { timeoutMs, clientCapabilities, initializePins }, mockDial);
 }
@@ -1647,6 +1656,7 @@ export async function createAuthorizedManager(
   options?: {
     mockPin?: { mockServerId: string; mockVersion: number };
     journeyBinding?: MockRunBinding;
+    journeyReferencePin?: { serverId: string; version: string };
     /** Authorize fully, but let a request owner decide when to connect. */
     lazyConnect?: boolean;
     /** Set only from the server-resolved host Computer setting. */
@@ -1938,6 +1948,13 @@ export async function createAuthorizedManager(
         409, ErrorCode.FEATURE_NOT_SUPPORTED,
         "MCPJam couldn't verify the mock version. Check the saved version before starting the round.",
       );
+    }
+  }
+  const referencePin = options?.journeyReferencePin;
+  if (referencePin) {
+    const entry = batch.results[referencePin.serverId];
+    if (!entry?.ok || entry.serverConfig.journeyReferenceVersion !== referencePin.version) {
+      throw new WebRouteError(409, ErrorCode.FEATURE_NOT_SUPPORTED, "The journey reference server identity changed.");
     }
   }
   // A mock's dialer authorizes it again for a fresh grant.
