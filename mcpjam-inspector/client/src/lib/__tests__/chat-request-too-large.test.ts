@@ -89,6 +89,27 @@ describe("chat-request-too-large", () => {
     });
   });
 
+  it("drops prepended MCP prompt/skill user messages along with the rejected turn", () => {
+    const history: UIMessage[] = [
+      userMessage("u1", "Hello"),
+      assistantToolMessage("a1", "short output"),
+    ];
+    const prependedPrompt = userMessage("mcp-prompt-1", "x".repeat(150_000));
+    const prependedSkill = userMessage("skill-1", "y".repeat(150_000));
+    const finalPrompt = userMessage("u2", "Run this");
+
+    const turn = extractRejectedChatTurn(
+      [...history, prependedPrompt, prependedSkill, finalPrompt],
+      512 * 1024,
+    );
+    expect(turn).toEqual({
+      canEditLastMessage: true,
+      historyExceedsLimit: false,
+      priorMessages: history,
+      draftText: "Run this",
+    });
+  });
+
   it("flags history as exceeding the cap when prior tool results already fill it", () => {
     const history: UIMessage[] = [
       userMessage("u1", "Search flights"),

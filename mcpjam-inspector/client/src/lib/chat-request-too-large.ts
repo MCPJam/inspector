@@ -117,7 +117,15 @@ export function extractRejectedChatTurn(
   const index = lastUserTurnIndex(messages);
   if (index < 0) return null;
 
-  const priorMessages = messages.slice(0, index);
+  // A single send with attached MCP prompts or skills prepends extra user
+  // messages immediately before the prompt turn; drop the whole contiguous
+  // trailing user-turn group so none of it lingers in history on edit.
+  let turnStart = index;
+  while (turnStart > 0 && messages[turnStart - 1].role === "user") {
+    turnStart--;
+  }
+
+  const priorMessages = messages.slice(0, turnStart);
   const draftText = extractUserText(messages[index]);
 
   if (toolsRanAfter(messages, index)) {

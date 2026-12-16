@@ -251,6 +251,7 @@ import type { SkillResult } from "@/components/chat-v2/chat-input/skills/skill-t
 import {
   type FileAttachment,
   attachmentsToFileUIParts,
+  createFileAttachment,
   revokeFileAttachmentUrls,
 } from "@/components/chat-v2/chat-input/attachments/file-utils";
 import { keepUnsent, keepUnsentText } from "@/components/chat-v2/composer-sent";
@@ -6185,6 +6186,11 @@ export function PlaygroundMain({
         left,
       });
       if (!sent) return false;
+      lastSubmittedExtrasRef.current = {
+        files: fileAttachments.map((a) => a.file),
+        mcpPromptResults,
+        skillResults,
+      };
       composerMentions.discard(composerMentions.selections);
       appMessageDraft.discard(draftItems);
       setModelContextQueue(keepUnsent(modelContextQueue));
@@ -6511,6 +6517,11 @@ export function PlaygroundMain({
       studyTransientFailure)
       ? handleRetryLastMessage
       : undefined;
+  const lastSubmittedExtrasRef = useRef<{
+    files: File[];
+    mcpPromptResults: MCPPromptResult[];
+    skillResults: SkillResult[];
+  } | null>(null);
   const requestTooLargeTurn = useMemo(
     () =>
       !isCompareMode && isRequestBodyTooLargeError(errorMessage)
@@ -6525,6 +6536,11 @@ export function PlaygroundMain({
     if (!requestTooLargeTurn?.canEditLastMessage) return;
     discardRejectedTurn(requestTooLargeTurn.priorMessages);
     if (requestTooLargeTurn.draftText) composer.setInput(requestTooLargeTurn.draftText);
+    const extras = lastSubmittedExtrasRef.current;
+    lastSubmittedExtrasRef.current = null;
+    if (extras?.files.length) setFileAttachments(extras.files.map(createFileAttachment));
+    if (extras?.mcpPromptResults.length) setMcpPromptResults(extras.mcpPromptResults);
+    if (extras?.skillResults.length) setSkillResults(extras.skillResults);
   }, [composer, discardRejectedTurn, requestTooLargeTurn]);
   const requestTooLargeEditHandler = requestTooLargeTurn?.canEditLastMessage
     ? handleEditOversizedMessage
