@@ -1,0 +1,60 @@
+import { Link } from "react-router";
+import { Badge } from "@mcpjam/design-system/badge";
+import { Button } from "@mcpjam/design-system/button";
+import { buildProjectPath } from "@/lib/project-route";
+
+export type PreviewTab =
+  | "benchmarks"
+  | "personas"
+  | "coverage"
+  | "experiments"
+  | "journeys";
+
+const tabs = [
+  { id: "benchmarks", label: "Benchmarks", path: "/evaluate/preview" },
+  { id: "personas", label: "Personas", path: "/evaluate/preview/personas" },
+  { id: "coverage", label: "Goals", path: "/evaluate/preview?tab=coverage" },
+  { id: "experiments", label: "Climbs", path: "/evaluate/preview?tab=experiments" },
+  { id: "journeys", label: "Journeys", path: "/evaluate/preview?tab=journeys" },
+] as const;
+
+export function PreviewNavigation({
+  projectId,
+  activeTab,
+  personaCount,
+}: {
+  projectId: string;
+  activeTab: PreviewTab;
+  personaCount?: number;
+}) {
+  return (
+    <nav aria-label="Evals Preview" className="flex flex-wrap gap-2 border-b pb-3">
+      {tabs.map(({ id, label, path }) => (
+        <Button key={id} variant={activeTab === id ? "secondary" : "ghost"} size="sm" asChild>
+          <Link to={buildProjectPath(projectId, path)} aria-current={activeTab === id ? "page" : undefined}>
+            {label}{" "}
+            {id === "personas" && personaCount !== undefined && (
+              <Badge variant="outline">{personaCount}</Badge>
+            )}
+          </Link>
+        </Button>
+      ))}
+    </nav>
+  );
+}
+
+/** Editor links retain their panel's filters and origin without accepting a return URL. */
+export function previewEditorSearch(search: URLSearchParams, goalId: string, revisionId?: string) {
+  const next = new URLSearchParams(search);
+  next.set("goal", goalId);
+  if (revisionId) next.set("revision", revisionId);
+  else next.delete("revision");
+  return next;
+}
+
+export function previewPanelSearch(search: URLSearchParams) {
+  const next = new URLSearchParams(search);
+  next.delete("goal");
+  next.delete("revision");
+  return next;
+}
