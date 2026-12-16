@@ -204,6 +204,34 @@ describe("SwarmsTab — persona create/edit", () => {
     expect(within(roster).getByRole("menuitemradio", { name: "New persona", checked: true })).toBeVisible();
   });
 
+  it("leaves the goal form closed after creating and deleting another persona", async () => {
+    const user = userEvent.setup();
+    const created = { ...persona, _id: "persona-new", name: "New persona" };
+    createPersonaMutation.mockImplementationOnce(async () => {
+      personaRows.current = [persona, created];
+      return created;
+    });
+    deletePersonaMutation.mockImplementationOnce(async () => {
+      personaRows.current = [persona];
+    });
+    renderPersonasTab();
+    await user.click(await screen.findByRole("button", { name: "New goal" }));
+    fireEvent.change(screen.getByLabelText("Goal"), {
+      target: { value: "Draft for Persona One" },
+    });
+
+    await user.click(screen.getByRole("button", { name: "New persona" }));
+    await screen.findByRole("button", { name: "Switch persona: New persona" });
+    await user.click(screen.getByRole("button", { name: "Persona actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Delete persona" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Delete persona" }));
+
+    await screen.findByRole("button", { name: "Switch persona: Persona One" });
+    expect(screen.getByRole("button", { name: "New goal" })).toBeVisible();
+    expect(screen.queryByLabelText("Goal")).not.toBeInTheDocument();
+  });
+
   it("shows save actions only when the draft changes and clears them on cancel", async () => {
     renderPersonasTab();
     const notes = await screen.findByLabelText("Use cases and context");
@@ -219,7 +247,10 @@ describe("SwarmsTab — persona create/edit", () => {
     expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
   });
 
-  it("keeps a failed draft and retries the changed field", async () => {
+  it("keeps a failed draft across persona switches and retries the changed field", async () => {
+    const user = userEvent.setup();
+    const second = { ...persona, _id: "persona-2", name: "Persona Two" };
+    personaRows.current = [persona, second];
     updatePersonaMutation.mockRejectedValueOnce(new Error("Unavailable"));
     renderPersonasTab();
     const role = await screen.findByLabelText("Role");
@@ -229,8 +260,13 @@ describe("SwarmsTab — persona create/edit", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Couldn’t save persona changes. Try again.",
     );
+    await user.click(screen.getByRole("button", { name: "Switch persona: Persona One" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Persona Two" }));
+    expect(screen.getByLabelText("Role")).toHaveValue("tester");
+    await user.click(screen.getByRole("button", { name: "Switch persona: Persona Two" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Persona One" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled());
-    expect(role).toHaveValue("finance ops");
+    expect(screen.getByLabelText("Role")).toHaveValue("finance ops");
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
     await waitFor(() => expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument());
@@ -240,6 +276,31 @@ describe("SwarmsTab — persona create/edit", () => {
       role: "finance ops",
     });
   });
+
+  it.each(["tester", "tester "])(
+    "keeps a newer saved role when the local role was reverted to %j",
+    async (revertedRole) => {
+      const tab = <SwarmsTab projectId="proj-1" isAuthenticated />;
+      const { rerender } = render(tab);
+      openPersonasTab();
+      const role = await screen.findByLabelText("Role");
+      fireEvent.change(role, { target: { value: "reviewer" } });
+      fireEvent.change(role, { target: { value: revertedRole } });
+      expect(role).toHaveValue(revertedRole);
+
+      personaRows.current = [{ ...persona, role: "auditor" }];
+      rerender(<SwarmsTab projectId="proj-1" isAuthenticated />);
+      expect(role).toHaveValue("auditor");
+      fireEvent.change(screen.getByLabelText("Use cases and context"), {
+        target: { value: "Review disputed payouts" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+      await waitFor(() => expect(updatePersonaMutation).toHaveBeenCalledWith({
+        personaRefId: "persona-1",
+        notes: "Review disputed payouts",
+      }));
+    },
+  );
 
   it("requires a role before saving and keeps edits to other fields", async () => {
     renderPersonasTab();
