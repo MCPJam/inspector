@@ -23,6 +23,7 @@ import { Clock3 } from "lucide-react";
 import {
   isCanceledSwarmAttempt,
   sessionStatusPresentation,
+  swarmAttemptExecution,
 } from "./swarm-verdict-presentation";
 import { toast } from "@/lib/toast";
 import { isCreditExhaustion } from "@/shared/credit-exhaustion";
@@ -432,8 +433,20 @@ function executionFingerprint(execution: unknown): string {
 export function sessionChipTone(args: {
   outcome: CellView["outcome"];
   verdict?: JourneySessionRow["verdict"];
+  errorCode?: string | null;
 }): string {
-  if (args.verdict?.lifecycle === "withdrawn") {
+  // A run canceled before an attempt started settles it as failed with no
+  // session row, so the error code is the only sign it was not a failure.
+  const execution = swarmAttemptExecution(
+    args.outcome,
+    args.verdict,
+    args.errorCode,
+  );
+  if (
+    args.verdict?.lifecycle === "withdrawn" ||
+    execution === "canceled" ||
+    execution === "stopped"
+  ) {
     return "border-border/50 bg-muted/15";
   }
   switch (args.outcome) {
@@ -1718,6 +1731,7 @@ export function NewSwarmRunningStep({
                                         sessionChipTone({
                                           outcome: slot.view.outcome,
                                           verdict: slot.view.verdict,
+                                          errorCode: slot.view.errorCode,
                                         }),
                                         selected &&
                                           "ring-2 ring-primary ring-offset-1 ring-offset-background",

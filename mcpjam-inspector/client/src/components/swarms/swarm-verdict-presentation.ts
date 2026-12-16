@@ -52,20 +52,30 @@ export function isCanceledSwarmAttempt(errorCode?: string | null) {
   return errorCode === "canceled";
 }
 
+type SwarmAttemptCellOutcome =
+  Exclude<keyof typeof executionDisplay, "canceled" | "stopped"> | "queued";
+
+export function swarmAttemptExecution(
+  outcome: SwarmAttemptCellOutcome,
+  verdict?: SwarmSessionVerdict,
+  errorCode?: string | null,
+): keyof typeof executionDisplay {
+  if (isCanceledSwarmAttempt(errorCode)) return "canceled";
+  if (
+    (outcome === "failed" && errorCode === "stale_runner") ||
+    (!errorCode && verdict?.lifecycle === "withdrawn")
+  ) {
+    return "stopped";
+  }
+  return outcome === "queued" ? "pending" : outcome;
+}
+
 export function sessionStatusPresentation(
-  outcome: Exclude<keyof typeof executionDisplay, "canceled" | "stopped"> | "queued",
+  outcome: SwarmAttemptCellOutcome,
   verdict?: SwarmSessionVerdict,
   errorCode?: string | null,
 ) {
-  const execution =
-    isCanceledSwarmAttempt(errorCode)
-      ? "canceled"
-      : (outcome === "failed" && errorCode === "stale_runner") ||
-          (!errorCode && verdict?.lifecycle === "withdrawn")
-        ? "stopped"
-        : outcome === "queued"
-          ? "pending"
-          : outcome;
+  const execution = swarmAttemptExecution(outcome, verdict, errorCode);
   const { label, Icon } = executionDisplay[execution];
   if (execution === "pending" || execution === "running") return { label, Icon };
   if (execution === "canceled") {

@@ -147,6 +147,12 @@ it("shows terminal attempt status alongside any recorded goal result", () => {
   expect(sessionStatusPresentation("rate_limited").label)
     .toBe("Rate limited · Not graded");
   expect(sessionChipTone({ outcome: "running" })).toContain("border-primary");
+  expect(
+    sessionChipTone({ outcome: "failed", errorCode: "canceled" }),
+  ).toContain("border-border");
+  expect(
+    sessionChipTone({ outcome: "failed", errorCode: "stale_runner" }),
+  ).toContain("border-border");
   expect(sessionGoalResultAttr(passedBroke)).toBe("passed");
   expect(sessionGoalResultAttr()).toBe("unknown");
 });
