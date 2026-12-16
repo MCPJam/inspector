@@ -1101,7 +1101,9 @@ export async function runHarnessTurn(
   // multi-turn session: persisted traces rehydrate sorted by promptIndex, so
   // every turn claiming 0 mislabels/merges them in the Trace tab.
   const promptIndex = getPromptIndex(messages);
-  const gate = streamSink === "none" && promptIndex === 0 && (sourceType === "eval" || sourceType === "swarm") &&
+  // Native Eval turns carry only the latest user message, even on resume.
+  const gate = streamSink === "none" && promptIndex === 0 &&
+    ((sourceType === "eval" && !options.evalRequireResume) || sourceType === "swarm") &&
     selectedServers && needsFirstPromptGate(harness, selectedServers.length)
       ? firstPromptGate(harnessAdapter.displayName, selectedServers, options.firstPersonaMessage, options.harnessServerNames, options.harnessDeadlineAt)
       : undefined;

@@ -298,6 +298,18 @@ afterEach(() => {
 });
 
 describe("a harness turn with a server skill", () => {
+  it("checks the resume checkpoint instead of expiring a follow-up", async () => {
+    const onEngineError = vi.fn();
+    await evalTurn({
+      evalRequireResume: true,
+      harnessDeadlineAt: Date.now() - 1,
+      onEngineError,
+    });
+    expect(onEngineError).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringContaining("checkpoint"),
+    }));
+  });
+
   it("hands the runtime MCPJam's skill tools, which never ask", async () => {
     const agent = await evalTurn();
     const tools = agent.tools as Record<string, Record<string, unknown>>;
