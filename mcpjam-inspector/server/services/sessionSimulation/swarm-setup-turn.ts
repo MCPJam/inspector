@@ -236,10 +236,16 @@ export function createSetupToolGate(args: {
             abortSignal: args.signal,
           });
         } catch (err) {
-          if (admissionCodeOf(err)) {
-            if (isWrite) args.setup.writeCallsDispatched--;
-            call.dispatched = false;
-            args.onQueueError?.(err);
+          const code = admissionCodeOf(err);
+          if (code) {
+            const rejectedBeforeSend =
+              code === "mcp_admission_queue_full" ||
+              code === "mcp_admission_wait_exhausted";
+            if (rejectedBeforeSend) {
+              if (isWrite) args.setup.writeCallsDispatched--;
+              call.dispatched = false;
+            }
+            if (isWrite) args.onQueueError?.(err);
           }
           throw err;
         }
@@ -249,9 +255,16 @@ export function createSetupToolGate(args: {
         if (!call.ok) {
           const resultAdmissionCode = admissionCodeFromToolResult(result);
           if (resultAdmissionCode) {
-            if (isWrite) args.setup.writeCallsDispatched--;
-            call.dispatched = false;
-            args.onQueueError?.(new McpAdmissionError(resultAdmissionCode));
+            const rejectedBeforeSend =
+              resultAdmissionCode === "mcp_admission_queue_full" ||
+              resultAdmissionCode === "mcp_admission_wait_exhausted";
+            if (rejectedBeforeSend) {
+              if (isWrite) args.setup.writeCallsDispatched--;
+              call.dispatched = false;
+            }
+            if (isWrite) {
+              args.onQueueError?.(new McpAdmissionError(resultAdmissionCode));
+            }
           }
         }
         args.results.set(index, result);

@@ -794,6 +794,66 @@ describe("which setup step failed", () => {
     expect(setupFailureMessage(err.partial, undefined, 30)).toContain(
       "Some test data may already have been created",
     );
+
+    // mcp_admission_unavailable can occur after the request was sent (report failure), so it keeps writeCallsDispatched counted.
+    const unavailSetup = setup();
+    const unavailGate = createSetupToolGate({
+      tools: {
+        create_project: {
+          inputSchema: {} as never,
+          execute: vi.fn(async () => {
+            throw new McpAdmissionError("mcp_admission_unavailable");
+          }),
+        },
+        list_projects: {
+          inputSchema: {} as never,
+          execute: vi.fn(async () => {
+            throw new McpAdmissionError("mcp_admission_wait_exhausted");
+          }),
+        },
+      },
+      catalog: [
+        tool("create_project", write),
+        tool("list_projects", { readOnlyHint: true }),
+      ],
+      setup: unavailSetup,
+      results: new Map(),
+      signal: new AbortController().signal,
+      onQueueError: vi.fn(),
+    });
+    await expect(
+      unavailGate.create_project.execute!(
+        {},
+        { toolCallId: "u1", messages: [], context: {} },
+      ),
+    ).rejects.toThrow();
+    expect(unavailSetup.writeCallsDispatched).toBe(1);
+    expect(unavailSetup.toolCalls[0]?.dispatched).toBe(true);
+
+    // A queue error on a read tool call does not trigger onQueueError (matches judgeReadiness).
+    const readQueueErrors: unknown[] = [];
+    const readGate = createSetupToolGate({
+      tools: {
+        list_projects: {
+          inputSchema: {} as never,
+          execute: vi.fn(async () => {
+            throw new McpAdmissionError("mcp_admission_wait_exhausted");
+          }),
+        },
+      },
+      catalog: [tool("list_projects", { readOnlyHint: true })],
+      setup: setup(),
+      results: new Map(),
+      signal: new AbortController().signal,
+      onQueueError: (e) => readQueueErrors.push(e),
+    });
+    await expect(
+      readGate.list_projects.execute!(
+        {},
+        { toolCallId: "r1", messages: [], context: {} },
+      ),
+    ).rejects.toThrow();
+    expect(readQueueErrors).toHaveLength(0);
   });
 
   it("succeeds after a long queue wait (>90s), still times out a slow server at 90s, and stops at 15 min total", async () => {
