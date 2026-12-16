@@ -1,4 +1,5 @@
 import { useAppSessionIdentity } from "./use-app-session-identity";
+import { claudeInventoryPartSchema, type ClaudeInventory } from "@/shared/claude-inventory";
 import { useCursorModels } from "./use-cursor-models";
 import type { AppMessageReplyState } from "@/lib/app-message-dispatch";
 import { claudeWebModelRows, withClaudeWebRows } from "@/lib/claude-web-models";
@@ -606,6 +607,7 @@ export interface UseChatSessionOptions {
   harnessModelTarget?: HarnessModelTarget | null;
   /** The client's own configured model: the harness fallback's first choice. */
   preferredModelId?: string | null;
+  claudeRawScope?: string | null;
   /** Visibility to apply when persisting a new direct chat */
   directVisibility?: "private" | "project";
   /** Sanitized organization provider config for org-backed projects */
@@ -956,6 +958,7 @@ export interface UseChatSessionReturn {
       },
   ) => Promise<{ previousChatSessionId: string } | null>;
   stop: () => void;
+  discardRejectedTurn: (priorMessages: UIMessage[]) => void;
   status: "submitted" | "streaming" | "ready" | "error";
   error: Error | undefined;
   /**
@@ -1178,6 +1181,11 @@ export interface UseChatSessionReturn {
 
   // Live trace state
   liveTraceEnvelope: LiveChatTraceEnvelope | null;
+  claudeRaw?: {
+    entries: LiveChatTraceRequestPayloadEntry[];
+    turns: { turnId: string; inventory?: ClaudeInventory }[];
+    generatedPreview?: LiveChatTraceRequestPayloadEntry["payload"];
+  };
   requestPayloadHistory: LiveChatTraceRequestPayloadEntry[];
   hasTraceSnapshot: boolean;
   /** True when Timeline can show recorded and/or preview waterfall rows. */
@@ -1253,7 +1261,15 @@ function createLockedInitialModel(modelId: string): ModelDefinition {
   };
 }
 
+interface ClaudeRawScope {
+  viewer: string;
+  chatSessionId: string;
+  workOsUserId?: string | null;
+  hostedHostId?: string | null;
+}
+
 interface LiveTraceTurnState {
+  claude?: { scope: ClaudeRawScope; inventory: ClaudeInventory };
   turnId: string;
   promptIndex: number;
   spans: EvalTraceSpan[];
@@ -1543,7 +1559,7 @@ function buildLiveTraceStateFromTurnTraces(
     messages: [],
     events: [],
     requestPayloadHistory: ordered.flatMap(
-      (trace) => trace.requestPayloads ?? [],
+      (trace) => trace.requestPayloads?.filter(entry => entry.turnId === trace.turnId) ?? [],
     ),
     activeTurnId: null,
     activeTurnHasSnapshot: false,
@@ -2475,6 +2491,14 @@ export function useChatSession(
   const [recoverPersistReceipt] = useState(() => createPersistReceiptRecovery(authFetch));
   const persistReceiptGenerationRef = useRef(0);
   const workOsUserId = workOsUser?.id;
+  // Returning to the same actor after losing access must not revive live names.
+  const claudeScope = useMemo(
+    () =>
+      options.claudeRawScope
+        ? { viewer: options.claudeRawScope, chatSessionId, workOsUserId, hostedHostId }
+        : undefined,
+    [options.claudeRawScope, chatSessionId, workOsUserId, hostedHostId],
+  );
   const recoverStoppedChat = useCallback(async (targetChatId: string) => {
     if (!workOsUserId || !hostedProjectId) return false;
     try {
@@ -2505,6 +2529,7 @@ export function useChatSession(
     chatSessionId: string;
     turnId: string;
     requestId: string | null;
+    claudeRawScope?: ClaudeRawScope;
   } | null>(null);
   /**
    * Whether the turn that just ended was ABORTED rather than allowed to finish.
@@ -3052,6 +3077,24 @@ export function useChatSession(
         }
         return;
       }
+      if (part && typeof part === "object" && "type" in part && part.type === "data-claudeInventory") {
+        const scope = claudeScope;
+        const expected = receiptTurnIdentityRef.current;
+        const parsed = claudeInventoryPartSchema.safeParse(part);
+        if (!scope || !parsed.success || expected?.claudeRawScope !== scope ||
+            expected.chatSessionId !== chatSessionIdRef.current) return;
+        const { turnId, claudeInventory: inventory } = parsed.data.data;
+        if (turnId !== expected.turnId) return;
+        setLiveTraceState(current => {
+          const turn = current.turns[turnId];
+          if (!turn) return current;
+          return {
+            ...current,
+            turns: { ...current.turns, [turnId]: { ...turn, claude: { scope, inventory } } },
+          };
+        });
+        return;
+      }
       if (!isTraceEventDataPart(part)) {
         if (isScopeStepUpFinishedDataPart(part)) {
           const event = part.data;
@@ -3377,6 +3420,7 @@ export function useChatSession(
         receiptTurnIdentityRef.current = {
           chatSessionId: chatSessionIdRef.current,
           turnId: part.data.turnId,
+          claudeRawScope: claudeScope,
           requestId: harnessStartupRequestRef.current,
         };
         persistReceiptRef.current = null;
@@ -3392,6 +3436,7 @@ export function useChatSession(
     },
     [
       appSessionScopeIdRef,
+      claudeScope,
       hostedProjectId,
       hostedHostId,
       hostedPresentationHostId,
@@ -4852,6 +4897,7 @@ export function useChatSession(
     messages,
     sendMessage: baseSendMessage,
     stop,
+    clearError,
     status,
     error,
     setMessages: baseSetMessages,
@@ -5870,15 +5916,13 @@ export function useChatSession(
    * session originally ran, since they're fetched from currently-connected
    * servers.
    */
-  const requestPayloadHistory = useMemo<
-    LiveChatTraceRequestPayloadEntry[]
-  >(() => {
+  const { requestPayloadHistory, generatedPreview } = useMemo(() => {
     const live = liveTraceState.requestPayloadHistory;
     if (live.length > 0) {
-      return live;
+      return { requestPayloadHistory: live };
     }
     if (!traceTranscriptFromUi || traceTranscriptFromUi.length === 0) {
-      return live;
+      return { requestPayloadHistory: live };
     }
     // Host-executed built-ins (today: the six `browser_*` tools) are advertised
     // by the SERVER from the host's config, so they never appear in the
@@ -5915,18 +5959,17 @@ export function useChatSession(
       },
       options.builtInToolDefinitions,
     );
-    return [
-      {
-        turnId: "rehydrated",
-        promptIndex: 0,
-        stepIndex: 0,
-        payload: {
-          system: systemPrompt ?? "",
-          tools,
-          messages: traceTranscriptFromUi,
-        },
-      },
-    ];
+    const generatedPreview = {
+      system: systemPrompt ?? "",
+      tools,
+      messages: traceTranscriptFromUi,
+    };
+    return {
+      generatedPreview,
+      requestPayloadHistory: [
+        { turnId: "rehydrated", promptIndex: 0, stepIndex: 0, payload: generatedPreview },
+      ],
+    };
   }, [
     liveTraceState.requestPayloadHistory,
     liveTraceState.turns,
@@ -5975,6 +6018,14 @@ export function useChatSession(
     messages,
     persistedSnapshotToolCallIds,
   });
+
+  const discardRejectedTurn = useCallback(
+    (priorMessages: UIMessage[]) => {
+      baseSetMessages(priorMessages);
+      clearError();
+    },
+    [baseSetMessages, clearError],
+  );
 
   const setMessages = useCallback<
     React.Dispatch<React.SetStateAction<UIMessage[]>>
@@ -7821,6 +7872,7 @@ export function useChatSession(
     addToolApprovalResponse,
 
     // Actions
+    discardRejectedTurn,
     resetChat,
     startChatWithMessages,
     detachToLocalFork,
@@ -7838,6 +7890,14 @@ export function useChatSession(
 
     // Live trace state
     liveTraceEnvelope,
+    claudeRaw: options.claudeRawScope !== undefined ? {
+      entries: liveTraceState.requestPayloadHistory,
+      turns: liveTraceState.turnOrder.map(turnId => {
+        const claude = liveTraceState.turns[turnId]?.claude;
+        return { turnId, inventory: claude && claude.scope === claudeScope ? claude.inventory : undefined };
+      }),
+      generatedPreview,
+    } : undefined,
     requestPayloadHistory,
     hasTraceSnapshot,
     hasLiveTimelineContent,

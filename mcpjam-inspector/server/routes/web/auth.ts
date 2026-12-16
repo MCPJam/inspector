@@ -980,6 +980,7 @@ export async function authorizeBatch(
   projectId: string,
   serverIds: string[],
   options?: {
+    mockVersions?: Record<string, number>;
     pluginComputerRuntime?: boolean;
     connectionId?: string;
     connectionIds?: Record<string, string>;
@@ -1017,6 +1018,7 @@ export async function authorizeBatch(
           ? { connectionIdSets: options.connectionIdSets }
           : {}),
         serverIds,
+        ...(options?.mockVersions ? { mockVersions: options.mockVersions } : {}),
         ...(options?.accessScope ? { accessScope: options.accessScope } : {}),
         ...(options?.scenarioId ? { scenarioId: options.scenarioId } : {}),
         ...(typeof options?.accessVersion === "number"
@@ -1642,6 +1644,7 @@ export async function createAuthorizedManager(
   oauthTokens?: Record<string, string>,
   clientCapabilities?: Record<string, unknown>,
   options?: {
+    mockPin?: { mockServerId: string; mockVersion: number };
     /** Authorize fully, but let a request owner decide when to connect. */
     lazyConnect?: boolean;
     /** Set only from the server-resolved host Computer setting. */
@@ -1898,6 +1901,8 @@ export async function createAuthorizedManager(
 
   const oauthServerUrls: Record<string, string> = {};
   let authorizedUserId: string | null = null;
+  const pin = options?.mockPin;
+  const mockVersions = pin ? { [pin.mockServerId]: pin.mockVersion } : undefined;
   const batch = await authorizeBatch(
     {
       ...caller,
@@ -1910,6 +1915,7 @@ export async function createAuthorizedManager(
     projectId,
     uniqueServerIds,
     {
+      ...(mockVersions ? { mockVersions } : {}),
       pluginComputerRuntime: options?.pluginComputerRuntime,
       includeConnections: options?.multiConnection,
       connectionIds: options?.connectionIds,
@@ -1919,14 +1925,32 @@ export async function createAuthorizedManager(
       accessVersion: options?.accessVersion,
     },
   );
+  if (pin) {
+    const entry = batch.results[pin.mockServerId];
+    // A rejected entry carries its own status and recovery advice in pass 1.
+    if (!entry || (entry.ok && (
+      entry.serverConfig.mock?.mockId !== pin.mockServerId ||
+      entry.serverConfig.mock.version !== pin.mockVersion
+    ))) {
+      throw new WebRouteError(
+        409, ErrorCode.FEATURE_NOT_SUPPORTED,
+        "MCPJam couldn't verify the mock version. Check the saved version before starting the round.",
+      );
+    }
+  }
   // A mock's dialer authorizes it again for a fresh grant.
   const mockDialFor = (serverId: string): MockDial => ({
     caller,
+    ...(pin?.mockServerId === serverId ? { pinnedVersion: pin.mockVersion } : {}),
+    ...(pin?.mockServerId === serverId && options?.advertiseSkillsExtension
+      ? { advertiseSkillsExtension: true }
+      : {}),
     bearerToken: bearerNow(bearerToken),
     projectId,
     xaaIssuer: options?.xaaIssuer,
     reauthorize: async () =>
       (await authorizeBatch(caller, bearerNow(bearerToken), projectId, [serverId], {
+        ...(pin?.mockServerId === serverId ? { mockVersions } : {}),
         accessScope: options?.accessScope,
         scenarioId: options?.scenarioId,
         accessVersion: options?.accessVersion,

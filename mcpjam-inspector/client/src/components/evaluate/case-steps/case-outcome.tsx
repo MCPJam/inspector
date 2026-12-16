@@ -4,6 +4,7 @@
  * whether a tool error fails the case.
  */
 import { Scale } from "lucide-react";
+import type { Predicate } from "@/shared/eval-matching";
 import { Button } from "@mcpjam/design-system/button";
 import { Label } from "@mcpjam/design-system/label";
 import { Switch } from "@mcpjam/design-system/switch";
@@ -16,6 +17,8 @@ import {
 } from "../case-scorecard/case-scorecard-model";
 import {
   failsOnToolError,
+  ownsToolCheck,
+  withToolCheck,
   withFailOnToolError,
 } from "@/shared/tool-error-policy";
 import { ToolErrorSwitch } from "../tool-error-switch";
@@ -35,6 +38,8 @@ export function judgeFactsLine(card: CaseScorecard): string | null {
 }
 
 export function CaseOutcome({
+  outcomePolicy,
+  suiteChecks,
   ordinal,
   draft,
   card,
@@ -45,6 +50,8 @@ export function CaseOutcome({
   suiteSettingsDisabled,
 }: {
   ordinal: number;
+  outcomePolicy?: boolean;
+  suiteChecks?: Predicate[];
   draft: CaseStepsDraft;
   card: CaseScorecard;
   readOnly: boolean;
@@ -141,15 +148,30 @@ export function CaseOutcome({
       {readOnly || !caseOverrides ? null : (
         <div className="mt-2">
           <ToolErrorSwitch
-            checked={failsOnToolError(draft.advancedConfig)}
+            outcomePolicy={outcomePolicy}
+            suiteChecks={suiteChecks}
+            checked={
+              outcomePolicy
+                ? ownsToolCheck(draft.predicates)
+                : failsOnToolError(draft.advancedConfig)
+            }
             onCheckedChange={(failOnToolError) =>
-              onEdit((current) => ({
-                ...current,
-                advancedConfig: withFailOnToolError(
-                  current.advancedConfig,
-                  failOnToolError,
-                ),
-              }))
+              onEdit((current) =>
+                outcomePolicy
+                  ? {
+                      ...current,
+                      predicates:
+                        withToolCheck(current.predicates, failOnToolError) ??
+                        undefined,
+                    }
+                  : {
+                      ...current,
+                      advancedConfig: withFailOnToolError(
+                        current.advancedConfig,
+                        failOnToolError,
+                      ),
+                    },
+              )
             }
           />
         </div>

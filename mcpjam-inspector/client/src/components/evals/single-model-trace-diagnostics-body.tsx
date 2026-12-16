@@ -1,3 +1,4 @@
+import { ClaudeRawTree, type ClaudeRawProps } from "./claude-raw-tree";
 import type { ComponentProps } from "react";
 import { StickToBottom } from "use-stick-to-bottom";
 import { ScrollToBottomButton } from "@/components/chat-v2/shared/scroll-to-bottom-button";
@@ -25,7 +26,6 @@ type ForwardedTraceViewerProps = Pick<
   | "onDisplayModeChange"
   | "onFullscreenChange"
   | "rawRequestPayloadHistory"
-  | "harnessBuiltinTools"
 >;
 
 export interface SingleModelTraceDiagnosticsBodyProps
@@ -33,6 +33,7 @@ export interface SingleModelTraceDiagnosticsBodyProps
   activeTraceViewMode: SingleModelTraceDiagnosticsMode;
   isThreadEmpty: boolean;
   showLiveTracePending: boolean;
+  claudeRaw?: ClaudeRawProps;
   rawEmptyTestId: string;
   timelineEmptyTestId: string;
   nonRawShellClassName?: string;
@@ -42,6 +43,7 @@ export function SingleModelTraceDiagnosticsBody({
   activeTraceViewMode,
   isThreadEmpty,
   showLiveTracePending,
+  claudeRaw,
   rawEmptyTestId,
   timelineEmptyTestId,
   nonRawShellClassName = "flex min-h-64 flex-1 flex-col overflow-hidden px-4 py-4",
@@ -57,7 +59,9 @@ export function SingleModelTraceDiagnosticsBody({
         <div className="relative flex flex-1 min-h-0 overflow-hidden">
           <StickToBottom.Content className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-4">
             <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col">
-              {isThreadEmpty ? (
+              {claudeRaw && (!isThreadEmpty || claudeRaw.turns.length > 0) ? (
+                <ClaudeRawTree {...claudeRaw} />
+              ) : isThreadEmpty ? (
                 <LiveTraceRawEmptyState testId={rawEmptyTestId} />
               ) : (
                 <TraceViewer

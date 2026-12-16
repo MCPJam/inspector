@@ -533,6 +533,10 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "builtInToolIds": [],
     "chatUiOverride": undefined,
     "clientCapabilities": {
+      "elicitation": {
+        "form": {},
+        "url": {},
+      },
       "experimental": {
         "openai/visibility": {
           "enabled": true,
@@ -543,6 +547,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "mimeTypes": [
             "text/html;profile=mcp-app",
           ],
+        },
+        "openai/elicitation": {
+          "userVerification": {},
         },
       },
     },
@@ -619,19 +626,28 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "script": true,
             "stylesheet": true,
           },
-          "downloadFile": false,
+          "downloadFile": true,
           "hostContextChanged": true,
           "logging": true,
           "message": true,
           "openLinks": true,
           "safeAreaInsets": true,
-          "sandboxPermissions": false,
+          "sandboxPermissions": true,
           "serverResources": true,
           "serverTools": true,
+          "toolInfo": false,
           "toolResult": {
+            "content": {
+              "audio": true,
+              "image": true,
+              "resource": true,
+              "resourceLink": true,
+              "text": true,
+            },
             "structuredContent": true,
           },
           "updateModelContext": true,
+          "widgetDisplayModeRequests": "accept",
         },
         "pluginExtensions": {
           "enabled": true,
@@ -644,6 +660,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           },
           "csp": {
             "cspDirectives": {
+              "base-uri": [
+                "'none'",
+              ],
               "frame-src": [
                 "'self'",
                 "data:",
@@ -653,7 +672,10 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "mode": "declared",
           },
           "permissions": {
-            "allow": {},
+            "allow": {
+              "clipboardWrite": true,
+              "microphone": true,
+            },
             "mode": "custom",
           },
           "sameOriginAppIframe": true,
@@ -666,16 +688,18 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "uiInitialize": {
           "hostInfo": {
             "name": "chatgpt",
-            "version": "26.1103.60933",
+            "version": "26.1212.21740",
           },
         },
       },
       "extensions": {
-        "com.mcpjam/events": {},
+        "com.mcpjam/events": {
+          "webhook": true,
+        },
       },
       "initialize": {
         "clientInfo": {
-          "name": "openai-mcp",
+          "name": "openai-mcp (Codex)",
           "version": "1.0.0",
         },
         "supportedProtocolVersions": [
@@ -704,6 +728,10 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "builtInToolIds": [],
     "chatUiOverride": undefined,
     "clientCapabilities": {
+      "elicitation": {
+        "form": {},
+        "url": {},
+      },
       "experimental": {
         "openai/visibility": {
           "enabled": true,
@@ -714,6 +742,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "mimeTypes": [
             "text/html;profile=mcp-app",
           ],
+        },
+        "openai/elicitation": {
+          "userVerification": {},
         },
       },
     },
@@ -790,19 +821,28 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "script": true,
             "stylesheet": true,
           },
-          "downloadFile": false,
+          "downloadFile": true,
           "hostContextChanged": true,
           "logging": true,
           "message": true,
           "openLinks": true,
           "safeAreaInsets": true,
-          "sandboxPermissions": false,
+          "sandboxPermissions": true,
           "serverResources": true,
           "serverTools": true,
+          "toolInfo": false,
           "toolResult": {
+            "content": {
+              "audio": true,
+              "image": true,
+              "resource": true,
+              "resourceLink": true,
+              "text": true,
+            },
             "structuredContent": true,
           },
           "updateModelContext": true,
+          "widgetDisplayModeRequests": "accept",
         },
         "pluginExtensions": {
           "enabled": true,
@@ -815,6 +855,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           },
           "csp": {
             "cspDirectives": {
+              "base-uri": [
+                "'none'",
+              ],
               "frame-src": [
                 "'self'",
                 "data:",
@@ -824,7 +867,10 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "mode": "declared",
           },
           "permissions": {
-            "allow": {},
+            "allow": {
+              "clipboardWrite": true,
+              "microphone": true,
+            },
             "mode": "custom",
           },
           "sameOriginAppIframe": true,
@@ -837,16 +883,18 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "uiInitialize": {
           "hostInfo": {
             "name": "chatgpt",
-            "version": "26.1103.60933",
+            "version": "26.1212.21740",
           },
         },
       },
       "extensions": {
-        "com.mcpjam/events": {},
+        "com.mcpjam/events": {
+          "webhook": true,
+        },
       },
       "initialize": {
         "clientInfo": {
-          "name": "openai-mcp",
+          "name": "openai-mcp (Codex)",
           "version": "1.0.0",
         },
         "supportedProtocolVersions": [
@@ -1308,753 +1356,15 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "systemPrompt": "",
     "temperature": 0.7,
   },
-  "chatgpt-work-desktop/dark": {
-    "browserProfileId": undefined,
-    "builtInToolIds": [],
-    "chatUiOverride": undefined,
-    "clientCapabilities": {
-      "elicitation": {
-        "form": {},
-      },
-      "experimental": {
-        "openai/visibility": {
-          "enabled": true,
-        },
-      },
-      "extensions": {
-        "io.modelcontextprotocol/ui": {
-          "mimeTypes": [
-            "text/html;profile=mcp-app",
-            "text/html+skybridge",
-          ],
-        },
-        "openai/elicitation": {
-          "form": {},
-        },
-      },
-    },
-    "computer": undefined,
-    "connectionDefaults": {
-      "headers": {},
-      "requestTimeout": 10000,
-    },
-    "harness": undefined,
-    "hostCapabilitiesOverride": {
-      "logging": {},
-      "message": {},
-      "openLinks": {},
-      "serverResources": {},
-      "serverTools": {},
-      "updateModelContext": {},
-    },
-    "hostContext": {
-      "availableDisplayModes": [
-        "inline",
-        "fullscreen",
-      ],
-      "containerDimensions": {
-        "height": 400,
-        "maxWidth": 768,
-      },
-      "deviceCapabilities": {
-        "hover": true,
-        "touch": false,
-      },
-      "displayMode": "inline",
-      "locale": "en-US",
-      "platform": "desktop",
-      "safeAreaInsets": {
-        "bottom": 0,
-        "left": 0,
-        "right": 0,
-        "top": 0,
-      },
-      "theme": "dark",
-      "timeZone": "America/Los_Angeles",
-      "userAgent": "chatgpt",
-    },
-    "hostStyle": "chatgpt-work-desktop",
-    "mcpProfile": {
-      "apps": {
-        "compatRuntime": {
-          "openaiApps": true,
-          "openaiAppsOverrides": {
-            "getFileDownloadUrl": false,
-            "notifyIntrinsicHeight": false,
-            "requestCheckout": false,
-            "selectFiles": false,
-            "setOpenInAppUrl": false,
-            "uploadFile": false,
-          },
-        },
-        "mcpAppsOverrides": {
-          "availableDisplayModes": [
-            "inline",
-            "fullscreen",
-          ],
-          "cspBaseUriDomains": true,
-          "cspConnectDomains": {
-            "fetch": true,
-            "websocket": true,
-            "xhr": true,
-          },
-          "cspFrameDomains": true,
-          "cspResourceDomains": {
-            "font": true,
-            "image": true,
-            "media": true,
-            "script": true,
-            "stylesheet": true,
-          },
-          "downloadFile": false,
-          "hostContextChanged": true,
-          "logging": true,
-          "message": true,
-          "openLinks": true,
-          "safeAreaInsets": true,
-          "sandboxPermissions": false,
-          "serverResources": true,
-          "serverTools": true,
-          "toolResult": {
-            "structuredContent": true,
-          },
-          "updateModelContext": true,
-        },
-        "pluginExtensions": {
-          "enabled": true,
-        },
-        "sandbox": {
-          "browserStorage": {
-            "indexedDB": true,
-            "localStorage": true,
-            "sessionStorage": true,
-          },
-          "csp": {
-            "cspDirectives": {
-              "frame-src": [
-                "'self'",
-                "data:",
-                "blob:",
-              ],
-            },
-            "mode": "declared",
-          },
-          "permissions": {
-            "allow": {
-              "clipboardWrite": true,
-            },
-            "mode": "custom",
-          },
-          "sameOriginAppIframe": true,
-          "sandboxAttrs": [
-            "allow-forms",
-            "allow-popups",
-            "allow-popups-to-escape-sandbox",
-          ],
-        },
-        "uiInitialize": {
-          "hostInfo": {
-            "name": "chatgpt",
-            "version": "26.1106.51428",
-          },
-        },
-      },
-      "extensions": {
-        "com.mcpjam/events": {
-          "webhook": true,
-        },
-      },
-      "initialize": {
-        "clientInfo": {
-          "name": "openai-mcp (Codex)",
-          "version": "1.0.0",
-        },
-        "supportedProtocolVersions": [
-          "2025-03-26",
-          "2025-06-18",
-          "2025-11-25",
-        ],
-      },
-      "mcpProtocolVersion": "auto",
-      "profileVersion": 1,
-      "toolResultAuthChallenge": "prompt",
-    },
-    "modelId": "openai/gpt-6-luna",
-    "optionalServerIds": [],
-    "progressiveToolDiscovery": true,
-    "requireToolApproval": false,
-    "respectToolVisibility": true,
-    "runUnloadedToolCalls": true,
-    "serverConnectionOverrides": undefined,
-    "serverIds": [],
-    "systemPrompt": "",
-    "temperature": 0.7,
-  },
-  "chatgpt-work-desktop/light": {
-    "browserProfileId": undefined,
-    "builtInToolIds": [],
-    "chatUiOverride": undefined,
-    "clientCapabilities": {
-      "elicitation": {
-        "form": {},
-      },
-      "experimental": {
-        "openai/visibility": {
-          "enabled": true,
-        },
-      },
-      "extensions": {
-        "io.modelcontextprotocol/ui": {
-          "mimeTypes": [
-            "text/html;profile=mcp-app",
-            "text/html+skybridge",
-          ],
-        },
-        "openai/elicitation": {
-          "form": {},
-        },
-      },
-    },
-    "computer": undefined,
-    "connectionDefaults": {
-      "headers": {},
-      "requestTimeout": 10000,
-    },
-    "harness": undefined,
-    "hostCapabilitiesOverride": {
-      "logging": {},
-      "message": {},
-      "openLinks": {},
-      "serverResources": {},
-      "serverTools": {},
-      "updateModelContext": {},
-    },
-    "hostContext": {
-      "availableDisplayModes": [
-        "inline",
-        "fullscreen",
-      ],
-      "containerDimensions": {
-        "height": 400,
-        "maxWidth": 768,
-      },
-      "deviceCapabilities": {
-        "hover": true,
-        "touch": false,
-      },
-      "displayMode": "inline",
-      "locale": "en-US",
-      "platform": "desktop",
-      "safeAreaInsets": {
-        "bottom": 0,
-        "left": 0,
-        "right": 0,
-        "top": 0,
-      },
-      "theme": "light",
-      "timeZone": "America/Los_Angeles",
-      "userAgent": "chatgpt",
-    },
-    "hostStyle": "chatgpt-work-desktop",
-    "mcpProfile": {
-      "apps": {
-        "compatRuntime": {
-          "openaiApps": true,
-          "openaiAppsOverrides": {
-            "getFileDownloadUrl": false,
-            "notifyIntrinsicHeight": false,
-            "requestCheckout": false,
-            "selectFiles": false,
-            "setOpenInAppUrl": false,
-            "uploadFile": false,
-          },
-        },
-        "mcpAppsOverrides": {
-          "availableDisplayModes": [
-            "inline",
-            "fullscreen",
-          ],
-          "cspBaseUriDomains": true,
-          "cspConnectDomains": {
-            "fetch": true,
-            "websocket": true,
-            "xhr": true,
-          },
-          "cspFrameDomains": true,
-          "cspResourceDomains": {
-            "font": true,
-            "image": true,
-            "media": true,
-            "script": true,
-            "stylesheet": true,
-          },
-          "downloadFile": false,
-          "hostContextChanged": true,
-          "logging": true,
-          "message": true,
-          "openLinks": true,
-          "safeAreaInsets": true,
-          "sandboxPermissions": false,
-          "serverResources": true,
-          "serverTools": true,
-          "toolResult": {
-            "structuredContent": true,
-          },
-          "updateModelContext": true,
-        },
-        "pluginExtensions": {
-          "enabled": true,
-        },
-        "sandbox": {
-          "browserStorage": {
-            "indexedDB": true,
-            "localStorage": true,
-            "sessionStorage": true,
-          },
-          "csp": {
-            "cspDirectives": {
-              "frame-src": [
-                "'self'",
-                "data:",
-                "blob:",
-              ],
-            },
-            "mode": "declared",
-          },
-          "permissions": {
-            "allow": {
-              "clipboardWrite": true,
-            },
-            "mode": "custom",
-          },
-          "sameOriginAppIframe": true,
-          "sandboxAttrs": [
-            "allow-forms",
-            "allow-popups",
-            "allow-popups-to-escape-sandbox",
-          ],
-        },
-        "uiInitialize": {
-          "hostInfo": {
-            "name": "chatgpt",
-            "version": "26.1106.51428",
-          },
-        },
-      },
-      "extensions": {
-        "com.mcpjam/events": {
-          "webhook": true,
-        },
-      },
-      "initialize": {
-        "clientInfo": {
-          "name": "openai-mcp (Codex)",
-          "version": "1.0.0",
-        },
-        "supportedProtocolVersions": [
-          "2025-03-26",
-          "2025-06-18",
-          "2025-11-25",
-        ],
-      },
-      "mcpProtocolVersion": "auto",
-      "profileVersion": 1,
-      "toolResultAuthChallenge": "prompt",
-    },
-    "modelId": "openai/gpt-6-luna",
-    "optionalServerIds": [],
-    "progressiveToolDiscovery": true,
-    "requireToolApproval": false,
-    "respectToolVisibility": true,
-    "runUnloadedToolCalls": true,
-    "serverConnectionOverrides": undefined,
-    "serverIds": [],
-    "systemPrompt": "",
-    "temperature": 0.7,
-  },
-  "chatgpt-work/dark": {
-    "browserProfileId": undefined,
-    "builtInToolIds": [],
-    "chatUiOverride": undefined,
-    "clientCapabilities": {
-      "elicitation": {
-        "form": {},
-      },
-      "experimental": {
-        "openai/visibility": {
-          "enabled": true,
-        },
-      },
-      "extensions": {
-        "io.modelcontextprotocol/ui": {
-          "mimeTypes": [
-            "text/html;profile=mcp-app",
-            "text/html+skybridge",
-          ],
-        },
-        "openai/elicitation": {
-          "form": {},
-        },
-      },
-    },
-    "computer": undefined,
-    "connectionDefaults": {
-      "headers": {},
-      "requestTimeout": 10000,
-    },
-    "harness": undefined,
-    "hostCapabilitiesOverride": {
-      "logging": {},
-      "message": {},
-      "openLinks": {},
-      "serverResources": {},
-      "serverTools": {},
-      "updateModelContext": {},
-    },
-    "hostContext": {
-      "availableDisplayModes": [
-        "inline",
-        "fullscreen",
-      ],
-      "containerDimensions": {
-        "height": 400,
-        "maxWidth": 768,
-      },
-      "deviceCapabilities": {
-        "hover": true,
-        "touch": false,
-      },
-      "displayMode": "inline",
-      "locale": "en-US",
-      "platform": "web",
-      "safeAreaInsets": {
-        "bottom": 0,
-        "left": 0,
-        "right": 0,
-        "top": 0,
-      },
-      "theme": "dark",
-      "timeZone": "America/Los_Angeles",
-      "userAgent": "chatgpt",
-    },
-    "hostStyle": "chatgpt-work",
-    "mcpProfile": {
-      "apps": {
-        "compatRuntime": {
-          "openaiApps": true,
-          "openaiAppsOverrides": {
-            "notifyIntrinsicHeight": false,
-          },
-        },
-        "mcpAppsOverrides": {
-          "availableDisplayModes": [
-            "inline",
-            "fullscreen",
-          ],
-          "cspBaseUriDomains": true,
-          "cspConnectDomains": {
-            "fetch": true,
-            "websocket": true,
-            "xhr": true,
-          },
-          "cspFrameDomains": true,
-          "cspResourceDomains": {
-            "font": true,
-            "image": true,
-            "media": true,
-            "script": true,
-            "stylesheet": true,
-          },
-          "downloadFile": true,
-          "hostContextChanged": true,
-          "logging": true,
-          "message": true,
-          "openLinks": true,
-          "safeAreaInsets": true,
-          "sandboxPermissions": true,
-          "serverResources": true,
-          "serverTools": true,
-          "toolResult": {
-            "structuredContent": true,
-          },
-          "updateModelContext": true,
-        },
-        "modelContextPolicy": {
-          "maxBlocks": 256,
-          "turnMaxBytes": 8388608,
-          "updateMaxBytes": 2548000,
-        },
-        "pluginExtensions": {
-          "capabilities": {
-            "fileResources": false,
-            "fileViewers": false,
-            "localFiles": false,
-            "mentions": false,
-          },
-          "enabled": true,
-        },
-        "sandbox": {
-          "browserStorage": {
-            "indexedDB": true,
-            "localStorage": true,
-            "sessionStorage": true,
-          },
-          "csp": {
-            "cspDirectives": {
-              "frame-src": [
-                "'self'",
-                "data:",
-                "blob:",
-              ],
-            },
-            "mode": "declared",
-          },
-          "permissions": {
-            "allow": {
-              "clipboardWrite": true,
-              "microphone": true,
-            },
-            "mode": "custom",
-          },
-          "sameOriginAppIframe": true,
-          "sandboxAttrs": [
-            "allow-forms",
-            "allow-popups",
-            "allow-popups-to-escape-sandbox",
-          ],
-        },
-        "uiInitialize": {
-          "hostInfo": {
-            "name": "chatgpt",
-            "version": "unknown",
-          },
-        },
-      },
-      "extensions": {
-        "com.mcpjam/events": {
-          "webhook": true,
-        },
-      },
-      "initialize": {
-        "clientInfo": {
-          "name": "openai-mcp (Codex)",
-          "version": "1.0.0",
-        },
-        "supportedProtocolVersions": [
-          "2025-03-26",
-          "2025-06-18",
-          "2025-11-25",
-        ],
-      },
-      "mcpProtocolVersion": "auto",
-      "profileVersion": 1,
-      "toolResultAuthChallenge": "prompt",
-    },
-    "modelId": "openai/gpt-6-luna",
-    "optionalServerIds": [],
-    "progressiveToolDiscovery": true,
-    "requireToolApproval": false,
-    "respectToolVisibility": true,
-    "runUnloadedToolCalls": true,
-    "serverConnectionOverrides": undefined,
-    "serverIds": [],
-    "systemPrompt": "",
-    "temperature": 0.7,
-  },
-  "chatgpt-work/light": {
-    "browserProfileId": undefined,
-    "builtInToolIds": [],
-    "chatUiOverride": undefined,
-    "clientCapabilities": {
-      "elicitation": {
-        "form": {},
-      },
-      "experimental": {
-        "openai/visibility": {
-          "enabled": true,
-        },
-      },
-      "extensions": {
-        "io.modelcontextprotocol/ui": {
-          "mimeTypes": [
-            "text/html;profile=mcp-app",
-            "text/html+skybridge",
-          ],
-        },
-        "openai/elicitation": {
-          "form": {},
-        },
-      },
-    },
-    "computer": undefined,
-    "connectionDefaults": {
-      "headers": {},
-      "requestTimeout": 10000,
-    },
-    "harness": undefined,
-    "hostCapabilitiesOverride": {
-      "logging": {},
-      "message": {},
-      "openLinks": {},
-      "serverResources": {},
-      "serverTools": {},
-      "updateModelContext": {},
-    },
-    "hostContext": {
-      "availableDisplayModes": [
-        "inline",
-        "fullscreen",
-      ],
-      "containerDimensions": {
-        "height": 400,
-        "maxWidth": 768,
-      },
-      "deviceCapabilities": {
-        "hover": true,
-        "touch": false,
-      },
-      "displayMode": "inline",
-      "locale": "en-US",
-      "platform": "web",
-      "safeAreaInsets": {
-        "bottom": 0,
-        "left": 0,
-        "right": 0,
-        "top": 0,
-      },
-      "theme": "light",
-      "timeZone": "America/Los_Angeles",
-      "userAgent": "chatgpt",
-    },
-    "hostStyle": "chatgpt-work",
-    "mcpProfile": {
-      "apps": {
-        "compatRuntime": {
-          "openaiApps": true,
-          "openaiAppsOverrides": {
-            "notifyIntrinsicHeight": false,
-          },
-        },
-        "mcpAppsOverrides": {
-          "availableDisplayModes": [
-            "inline",
-            "fullscreen",
-          ],
-          "cspBaseUriDomains": true,
-          "cspConnectDomains": {
-            "fetch": true,
-            "websocket": true,
-            "xhr": true,
-          },
-          "cspFrameDomains": true,
-          "cspResourceDomains": {
-            "font": true,
-            "image": true,
-            "media": true,
-            "script": true,
-            "stylesheet": true,
-          },
-          "downloadFile": true,
-          "hostContextChanged": true,
-          "logging": true,
-          "message": true,
-          "openLinks": true,
-          "safeAreaInsets": true,
-          "sandboxPermissions": true,
-          "serverResources": true,
-          "serverTools": true,
-          "toolResult": {
-            "structuredContent": true,
-          },
-          "updateModelContext": true,
-        },
-        "modelContextPolicy": {
-          "maxBlocks": 256,
-          "turnMaxBytes": 8388608,
-          "updateMaxBytes": 2548000,
-        },
-        "pluginExtensions": {
-          "capabilities": {
-            "fileResources": false,
-            "fileViewers": false,
-            "localFiles": false,
-            "mentions": false,
-          },
-          "enabled": true,
-        },
-        "sandbox": {
-          "browserStorage": {
-            "indexedDB": true,
-            "localStorage": true,
-            "sessionStorage": true,
-          },
-          "csp": {
-            "cspDirectives": {
-              "frame-src": [
-                "'self'",
-                "data:",
-                "blob:",
-              ],
-            },
-            "mode": "declared",
-          },
-          "permissions": {
-            "allow": {
-              "clipboardWrite": true,
-              "microphone": true,
-            },
-            "mode": "custom",
-          },
-          "sameOriginAppIframe": true,
-          "sandboxAttrs": [
-            "allow-forms",
-            "allow-popups",
-            "allow-popups-to-escape-sandbox",
-          ],
-        },
-        "uiInitialize": {
-          "hostInfo": {
-            "name": "chatgpt",
-            "version": "unknown",
-          },
-        },
-      },
-      "extensions": {
-        "com.mcpjam/events": {
-          "webhook": true,
-        },
-      },
-      "initialize": {
-        "clientInfo": {
-          "name": "openai-mcp (Codex)",
-          "version": "1.0.0",
-        },
-        "supportedProtocolVersions": [
-          "2025-03-26",
-          "2025-06-18",
-          "2025-11-25",
-        ],
-      },
-      "mcpProtocolVersion": "auto",
-      "profileVersion": 1,
-      "toolResultAuthChallenge": "prompt",
-    },
-    "modelId": "openai/gpt-6-luna",
-    "optionalServerIds": [],
-    "progressiveToolDiscovery": true,
-    "requireToolApproval": false,
-    "respectToolVisibility": true,
-    "runUnloadedToolCalls": true,
-    "serverConnectionOverrides": undefined,
-    "serverIds": [],
-    "systemPrompt": "",
-    "temperature": 0.7,
-  },
   "chatgpt/dark": {
     "browserProfileId": undefined,
     "builtInToolIds": [],
     "chatUiOverride": undefined,
     "clientCapabilities": {
+      "elicitation": {
+        "form": {},
+        "url": {},
+      },
       "experimental": {
         "openai/visibility": {
           "enabled": true,
@@ -2065,6 +1375,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "mimeTypes": [
             "text/html;profile=mcp-app",
           ],
+        },
+        "openai/elicitation": {
+          "userVerification": {},
         },
       },
     },
@@ -2137,6 +1450,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "stylesheet": true,
           },
           "safeAreaInsets": true,
+          "toolInfo": false,
           "toolResult": {
             "content": {
               "audio": true,
@@ -2170,6 +1484,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           },
           "csp": {
             "cspDirectives": {
+              "base-uri": [
+                "'none'",
+              ],
               "frame-src": [
                 "'self'",
                 "data:",
@@ -2200,11 +1517,13 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         },
       },
       "extensions": {
-        "com.mcpjam/events": {},
+        "com.mcpjam/events": {
+          "webhook": true,
+        },
       },
       "initialize": {
         "clientInfo": {
-          "name": "openai-mcp",
+          "name": "openai-mcp (Codex)",
           "version": "1.0.0",
         },
         "supportedProtocolVersions": [
@@ -2237,6 +1556,10 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "builtInToolIds": [],
     "chatUiOverride": undefined,
     "clientCapabilities": {
+      "elicitation": {
+        "form": {},
+        "url": {},
+      },
       "experimental": {
         "openai/visibility": {
           "enabled": true,
@@ -2247,6 +1570,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "mimeTypes": [
             "text/html;profile=mcp-app",
           ],
+        },
+        "openai/elicitation": {
+          "userVerification": {},
         },
       },
     },
@@ -2319,6 +1645,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "stylesheet": true,
           },
           "safeAreaInsets": true,
+          "toolInfo": false,
           "toolResult": {
             "content": {
               "audio": true,
@@ -2352,6 +1679,9 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           },
           "csp": {
             "cspDirectives": {
+              "base-uri": [
+                "'none'",
+              ],
               "frame-src": [
                 "'self'",
                 "data:",
@@ -2382,11 +1712,13 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         },
       },
       "extensions": {
-        "com.mcpjam/events": {},
+        "com.mcpjam/events": {
+          "webhook": true,
+        },
       },
       "initialize": {
         "clientInfo": {
-          "name": "openai-mcp",
+          "name": "openai-mcp (Codex)",
           "version": "1.0.0",
         },
         "supportedProtocolVersions": [
@@ -6817,6 +6149,12 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "clientCapabilities": {
       "elicitation": {
         "form": {},
+        "url": {},
+      },
+      "experimental": {
+        "openai/visibility": {
+          "enabled": true,
+        },
       },
       "extensions": {
         "io.modelcontextprotocol/ui": {
@@ -6827,6 +6165,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         },
         "openai/elicitation": {
           "form": {},
+          "userVerification": {},
         },
         "openai/form": {},
       },
@@ -6956,7 +6295,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "uiInitialize": {
           "hostInfo": {
             "name": "chatgpt",
-            "version": "26.1120.50957",
+            "version": "26.1212.21740",
           },
         },
       },
@@ -6997,6 +6336,12 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "clientCapabilities": {
       "elicitation": {
         "form": {},
+        "url": {},
+      },
+      "experimental": {
+        "openai/visibility": {
+          "enabled": true,
+        },
       },
       "extensions": {
         "io.modelcontextprotocol/ui": {
@@ -7007,6 +6352,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         },
         "openai/elicitation": {
           "form": {},
+          "userVerification": {},
         },
         "openai/form": {},
       },
@@ -7136,7 +6482,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
         "uiInitialize": {
           "hostInfo": {
             "name": "chatgpt",
-            "version": "26.1120.50957",
+            "version": "26.1212.21740",
           },
         },
       },
@@ -8294,18 +7640,32 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "fullscreen",
           ],
           "cspBaseUriDomains": true,
+          "cspConnectDomains": {
+            "fetch": true,
+            "websocket": true,
+            "xhr": true,
+          },
           "cspFrameDomains": true,
+          "cspResourceDomains": {
+            "font": true,
+            "image": true,
+            "media": true,
+            "script": true,
+            "stylesheet": true,
+          },
           "downloadFile": true,
           "hostContextChanged": true,
           "logging": true,
           "message": true,
           "openLinks": true,
           "requestTeardown": true,
+          "resourcePrefersBorder": true,
           "resourceTeardown": true,
           "safeAreaInsets": true,
           "sandboxPermissions": true,
           "serverResources": true,
           "serverTools": true,
+          "toolCancelled": true,
           "toolInfo": true,
           "toolResult": {
             "content": {
@@ -8321,12 +7681,16 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "widgetDisplayModeRequests": "accept",
         },
         "sandbox": {
+          "browserStorage": {
+            "localStorage": true,
+          },
           "csp": {
             "mode": "declared",
           },
           "permissions": {
             "mode": "resource-declared",
           },
+          "sameOriginAppIframe": true,
         },
         "uiInitialize": {
           "hostInfo": {
@@ -8517,18 +7881,32 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "fullscreen",
           ],
           "cspBaseUriDomains": true,
+          "cspConnectDomains": {
+            "fetch": true,
+            "websocket": true,
+            "xhr": true,
+          },
           "cspFrameDomains": true,
+          "cspResourceDomains": {
+            "font": true,
+            "image": true,
+            "media": true,
+            "script": true,
+            "stylesheet": true,
+          },
           "downloadFile": true,
           "hostContextChanged": true,
           "logging": true,
           "message": true,
           "openLinks": true,
           "requestTeardown": true,
+          "resourcePrefersBorder": true,
           "resourceTeardown": true,
           "safeAreaInsets": true,
           "sandboxPermissions": true,
           "serverResources": true,
           "serverTools": true,
+          "toolCancelled": true,
           "toolInfo": true,
           "toolResult": {
             "content": {
@@ -8544,12 +7922,16 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "widgetDisplayModeRequests": "accept",
         },
         "sandbox": {
+          "browserStorage": {
+            "localStorage": true,
+          },
           "csp": {
             "mode": "declared",
           },
           "permissions": {
             "mode": "resource-declared",
           },
+          "sameOriginAppIframe": true,
         },
         "uiInitialize": {
           "hostInfo": {

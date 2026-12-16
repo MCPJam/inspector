@@ -131,19 +131,6 @@ const mockHostQueryState = vi.hoisted(() => ({
   byId: new Map<string, unknown>(),
 }));
 const mockDefaultHostConfig = vi.hoisted(() => ({ result: null as unknown }));
-// Non-null `harnessId` means the chat executes inside a harness runtime
-// (Claude Code, Codex). Default null = an ordinary model host.
-const mockHarnessState = vi.hoisted(() => ({
-  harnessId: null as string | null,
-}));
-vi.mock("@/hooks/useHarnessBuiltinTools", () => ({
-  useHarnessBuiltinTools: () => ({
-    harnessId: mockHarnessState.harnessId,
-    tools: [],
-    loading: false,
-  }),
-  useHarnessBuiltinToolCatalog: () => ({ tools: [], loading: false }),
-}));
 
 // Mock lucide-react icons
 vi.mock("lucide-react", async (importOriginal) => ({
@@ -992,7 +979,6 @@ describe("PlaygroundMain", () => {
     mockDefaultHostConfig.result = null;
     mockReactiveHistoryState.session = undefined;
     mockReactiveHistoryState.widgetSnapshots = undefined;
-    mockHarnessState.harnessId = null;
     capturedChatSessionOptions = null;
     usePlaygroundChatHistoryBridgeStore.getState().setBridge(null);
     mockReadHistory.mockReset();
@@ -5067,9 +5053,18 @@ describe("PlaygroundMain", () => {
       // message with no memory of the conversation while the persisted
       // transcript still shows the whole history.
       mockConvexAuthState.isAuthenticated = true;
-      mockHarnessState.harnessId = "claude-code";
+      const hostId = "hlk3m9x2q7v5b8n1t4r6s0dc";
+      localStorage.setItem(
+        "mcp-previewed-host-id",
+        JSON.stringify({ "project-1": hostId }),
+      );
+      mockHostQueryState.result = {
+        hostId,
+        runtime: "claude-code",
+        config: { id: "config-1", serverIds: [], optionalServerIds: [] },
+      };
 
-      render(<PlaygroundMain {...defaultProps} />);
+      render(<PlaygroundMain {...defaultProps} activeProjectId="project-1" />);
 
       expect(
         screen.queryByTestId("edit-first-message")
@@ -5121,7 +5116,6 @@ describe("PlaygroundMain", () => {
     it("keeps the edit affordance on ordinary model hosts", () => {
       // Guards the gate above against over-reach: no harness, pencil stays.
       mockConvexAuthState.isAuthenticated = true;
-      mockHarnessState.harnessId = null;
 
       render(<PlaygroundMain {...defaultProps} />);
 
@@ -5826,6 +5820,24 @@ describe("PlaygroundMain", () => {
         screen.getByTestId("playground-trace-diagnostics")
       ).toHaveAttribute("data-theme-preset", "soft-pop");
       expect(screen.getByTestId("thread")).toBeInTheDocument();
+    });
+
+    it("shows a rename above chat before the user opens Trace", () => {
+      Object.assign(mockUseChatSession, {
+        messages: [{ id: "1", role: "user", parts: [{ type: "text", text: "Hello" }] }],
+        traceViewsSupported: true,
+        hasTraceSnapshot: true,
+        liveTraceEnvelope: {
+          ...sampleLiveTraceEnvelope,
+          spans: [{
+            id: "model", category: "llm", name: "LLM", startMs: 0, endMs: 1,
+            toolRenames: [{ originalName: "cart.add", modelName: "cart_add" }],
+          }],
+        },
+      });
+      render(<PlaygroundMain {...defaultProps} enableTraceViews={true} />);
+      expect(screen.getByText("cart.add")).toBeInTheDocument();
+      expect(screen.getByText("cart_add")).toBeInTheDocument();
     });
 
     it("passes controlled display mode props into live trace viewers", () => {
@@ -8414,7 +8426,6 @@ describe("multi-model columns", () => {
     it("a harness host never uploads to the personal computer and sends the file as a file part", async () => {
       // The harness runs on the conversation's own box; the server writes the
       // file there from this part.
-      mockHarnessState.harnessId = "claude-code";
       previewComputerHost({ harness: "claude-code" });
 
       const sent = await sendWithAttachment();

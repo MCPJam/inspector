@@ -123,19 +123,6 @@ const mockReactiveHistoryState = vi.hoisted(() => ({
 }));
 
 const mockHostQueryState = vi.hoisted(() => ({ result: null as unknown }));
-// Non-null `harnessId` means the chat executes inside a harness runtime
-// (Claude Code, Codex). Default null = an ordinary model host.
-const mockHarnessState = vi.hoisted(() => ({
-  harnessId: null as string | null,
-}));
-vi.mock("@/hooks/useHarnessBuiltinTools", () => ({
-  useHarnessBuiltinTools: () => ({
-    harnessId: mockHarnessState.harnessId,
-    tools: [],
-    loading: false,
-  }),
-  useHarnessBuiltinToolCatalog: () => ({ tools: [], loading: false }),
-}));
 
 // Mock lucide-react icons
 vi.mock("lucide-react", async (importOriginal) => ({
@@ -844,6 +831,19 @@ describe("PlaygroundMain — local Claude Code", () => {
     onExecutionInjected: vi.fn(),
   };
 
+  function previewHost(runtime: string | null) {
+    const hostId = "hlk3m9x2q7v5b8n1t4r6s0dc";
+    localStorage.setItem(
+      "mcp-previewed-host-id",
+      JSON.stringify({ "project-1": hostId }),
+    );
+    mockHostQueryState.result = {
+      hostId,
+      runtime,
+      config: { id: "config-1", serverIds: [], optionalServerIds: [] },
+    };
+  }
+
   beforeEach(() => {
     vi.clearAllMocks();
     setHostedModeForTest(false);
@@ -854,12 +854,11 @@ describe("PlaygroundMain — local Claude Code", () => {
     autoConsentMocks.acknowledge.mockResolvedValue(undefined);
     localStorage.clear();
     mockConvexAuthState.isAuthenticated = true;
-    mockHostQueryState.result = null;
     mockReactiveHistoryState.session = undefined;
     mockReactiveHistoryState.widgetSnapshots = undefined;
     mockCurrentUser.value = null;
     // A Claude Code host, unless a test previews another local harness.
-    mockHarnessState.harnessId = "claude-code";
+    previewHost("claude-code");
     capturedChatSessionOptions = null;
     usePlaygroundChatHistoryBridgeStore.getState().setBridge(null);
     mockGetChatHistoryDetail.mockReset();
@@ -947,7 +946,7 @@ describe("PlaygroundMain — local Claude Code", () => {
     it("asks the previewed harness's own controller", () => {
       // Each local harness has its own runtime, rollout and authorization, so
       // a Codex host must never be answered by Claude Code's controller.
-      mockHarnessState.harnessId = "codex";
+      previewHost("codex");
       (mockLocalHarness.state as Record<string, unknown>).harnessName = "Codex";
       try {
         render(<PlaygroundMain {...defaultProps} />);
@@ -961,14 +960,14 @@ describe("PlaygroundMain — local Claude Code", () => {
     it("is not offered on a harness this machine cannot run locally", () => {
       // What the controller answers when that harness's rollout is off or it
       // has no runtime for this platform.
-      mockHarnessState.harnessId = "codex";
+      previewHost("codex");
       mockLocalHarness.state.phase = "unavailable";
       render(<PlaygroundMain {...defaultProps} />);
       expect(chipData()).toBeUndefined();
     });
 
     it("is not offered on an ordinary model host", () => {
-      mockHarnessState.harnessId = null;
+      previewHost(null);
       render(<PlaygroundMain {...defaultProps} />);
       expect(chipData()).toBeUndefined();
     });
@@ -1113,7 +1112,7 @@ describe("PlaygroundMain — local Claude Code", () => {
     it("repairs and renews the previewed harness", async () => {
       // A Codex host's Set up and Send must reach Codex's own readiness:
       // Claude Code's would store a consent the Codex transport never reads.
-      mockHarnessState.harnessId = "codex";
+      previewHost("codex");
       const state = mockLocalHarness.state as Record<string, unknown>;
       state.harnessId = "codex";
       state.harnessName = "Codex";
