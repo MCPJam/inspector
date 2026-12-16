@@ -948,7 +948,7 @@ export interface UseChatSessionReturn {
       },
   ) => Promise<{ previousChatSessionId: string } | null>;
   stop: () => void;
-  clearError: () => void;
+  discardRejectedTurn: (priorMessages: UIMessage[]) => void;
   status: "submitted" | "streaming" | "ready" | "error";
   error: Error | undefined;
   /**
@@ -5935,6 +5935,14 @@ export function useChatSession(
     persistedSnapshotToolCallIds,
   });
 
+  const discardRejectedTurn = useCallback(
+    (priorMessages: UIMessage[]) => {
+      baseSetMessages(priorMessages);
+      clearError();
+    },
+    [baseSetMessages, clearError],
+  );
+
   const setMessages = useCallback<
     React.Dispatch<React.SetStateAction<UIMessage[]>>
   >(
@@ -7754,7 +7762,7 @@ export function useChatSession(
     addToolApprovalResponse,
 
     // Actions
-    clearError,
+    discardRejectedTurn,
     resetChat,
     startChatWithMessages,
     detachToLocalFork,

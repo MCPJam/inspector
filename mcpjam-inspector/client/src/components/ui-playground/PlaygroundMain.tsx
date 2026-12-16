@@ -1579,7 +1579,7 @@ export function PlaygroundMain({
     mcpToolsTokenCount,
     mcpToolsTokenCountLoading,
     mcpToolsTokenCountErrors,
-    clearError,
+    discardRejectedTurn,
     resetChat,
     startChatWithMessages,
     detachToLocalFork,
@@ -6523,10 +6523,9 @@ export function PlaygroundMain({
   );
   const handleEditOversizedMessage = useCallback(() => {
     if (!requestTooLargeTurn?.canEditLastMessage) return;
-    setMessages(requestTooLargeTurn.priorMessages);
-    clearError();
+    discardRejectedTurn(requestTooLargeTurn.priorMessages);
     if (requestTooLargeTurn.draftText) composer.setInput(requestTooLargeTurn.draftText);
-  }, [clearError, composer, requestTooLargeTurn, setMessages]);
+  }, [composer, discardRejectedTurn, requestTooLargeTurn]);
   const requestTooLargeEditHandler = requestTooLargeTurn?.canEditLastMessage
     ? handleEditOversizedMessage
     : undefined;
