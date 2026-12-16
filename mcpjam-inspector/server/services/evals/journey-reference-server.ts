@@ -72,12 +72,12 @@ export function bindJourneyReferenceServer(
     },
     { legacy: "stateless" },
   );
-  const bound = {
+  const bound: HttpServerConfig & { [boundVersion]: string } = {
     ...config,
     [boundVersion]: version,
     preferSSE: false,
     disableSseFallback: true,
-    baseFetch: (input: RequestInfo | URL, init?: RequestInit) => {
+    baseFetch: (input, init) => {
       const request = new Request(input, init);
       if (
         request.url !== REFERENCE_URL ||
