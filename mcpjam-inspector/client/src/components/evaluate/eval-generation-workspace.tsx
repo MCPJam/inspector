@@ -67,8 +67,8 @@ function MemberEvalGenerationWorkspace({
   config,
   environmentId,
   onChangeSettings,
-  onDone,
   onChangeServers,
+  onDone,
   started,
   startError,
   onStartError,
@@ -82,10 +82,10 @@ function MemberEvalGenerationWorkspace({
   environmentId?: string;
   /** Reopen the scope dialog, for a failure that retrying cannot fix. */
   onChangeSettings?: () => void;
+  /** Open suite settings so the user can pick another server when one is unreachable. */
+  onChangeServers?: () => void;
   /** Back to the suite, once there is nothing left to do here. */
   onDone?: () => void;
-  /** Open suite settings so the user can pick another server. */
-  onChangeServers?: () => void;
   started: RefObject<boolean>;
   startError?: string;
   onStartError: (error: string | undefined) => void;

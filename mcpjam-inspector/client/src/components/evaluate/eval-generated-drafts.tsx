@@ -123,6 +123,7 @@ export function EvalGeneratedDrafts({
   hideChat = false,
   saveVisibleOnly = false,
   defaultOpen = true,
+  onChangeServers,
 }: {
   projectId: string;
   suiteId: string;
@@ -131,6 +132,8 @@ export function EvalGeneratedDrafts({
   hideChat?: boolean;
   saveVisibleOnly?: boolean;
   defaultOpen?: boolean;
+  /** Open suite settings when a saved authoring job failed due to a deleted server. */
+  onChangeServers?: () => void;
 }) {
   const scope: EvalAgentScope = {
     kind: "evals",
@@ -280,19 +283,31 @@ export function EvalGeneratedDrafts({
             </p>
           )}
           {state.authoringJobId &&
-            (running || !isDeletedServerError(state.error)) && (
+            (running ? (
               <Button
                 // Stopping is the way out, not the thing the reader came to do,
                 // so it does not carry an outline against the primary action.
                 variant="ghost"
                 size="sm"
-                onClick={() =>
-                  void controlAuthoringJob(scope, running ? "cancel" : "retry")
-                }
+                onClick={() => void controlAuthoringJob(scope, "cancel")}
               >
-                {running ? `Cancel ${noun}` : `Try the ${noun} again`}
+                {`Cancel ${noun}`}
               </Button>
-            )}
+            ) : isDeletedServerError(state.error) ? (
+              onChangeServers && (
+                <Button variant="outline" size="sm" onClick={onChangeServers}>
+                  Suite settings
+                </Button>
+              )
+            ) : (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => void controlAuthoringJob(scope, "retry")}
+              >
+                {`Try the ${noun} again`}
+              </Button>
+            ))}
           {state.drafts.length > 0 && (
             <Button
               size="sm"

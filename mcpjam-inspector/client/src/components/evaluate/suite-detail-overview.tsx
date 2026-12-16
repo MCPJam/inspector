@@ -802,6 +802,14 @@ export function SuiteDetailOverview({
             projectId={projectId}
             suiteId={suite._id}
             suiteName={suite.name}
+            onChangeServers={
+              openSettings
+                ? () => {
+                    exitImportReview();
+                    openSettings();
+                  }
+                : undefined
+            }
           />
         </div>
       </div>

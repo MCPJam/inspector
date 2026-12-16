@@ -1107,6 +1107,69 @@ it("lands on the drafts an import just staged", () => {
   expect(screen.getByTestId("suite-import-review")).toBeVisible();
 });
 
+it("offers Suite settings instead of Retry on the import review screen when a saved import failed due to a deleted server", () => {
+  const onEditSuite = vi.fn();
+  const onClearImportJob = vi.fn();
+  useEvalGeneration.setState({
+    suites: {
+      [evalSuiteKey({ projectId: "project-1", suiteId: "suite-1" })]: {
+        status: "failed",
+        authoringJobId: "job_deleted_1",
+        authoringSource: "import",
+        reviewRequestId: "review-3",
+        error:
+          'Server "billing" in this environment\'s server group was deleted. Pick the servers again before running.',
+        drafts: [
+          {
+            id: "draft-1",
+            revision: "r1",
+            authoring: {
+              draftId: "d1",
+              source: { fileName: "cases.md" },
+              issues: [],
+              additions: [],
+            },
+            input: {
+              suiteId: "suite-1",
+              title: "Imported billing case",
+              query: "Fetch the latest invoice.",
+              expectedOutput: "The latest invoice renders.",
+              steps: [],
+            },
+          },
+        ],
+      } as never,
+    },
+  });
+  renderWithProviders(
+    <SuiteDetailOverview
+      projectId="project-1"
+      suite={makeSuite()}
+      cases={[makeCase({ _id: "case-1" })]}
+      runs={[]}
+      runsLoading={false}
+      metricsByRun={metricsByRunFromIterations([])}
+      hostNamesById={hostNamesById}
+      onRerun={vi.fn()}
+      onEditSuite={onEditSuite}
+      onClearImportJob={onClearImportJob}
+      onRunClick={vi.fn()}
+      onTestCaseClick={vi.fn()}
+      rerunningSuiteId={null}
+    />,
+  );
+  expect(screen.getByTestId("suite-import-review")).toBeVisible();
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    'Server "billing" in this environment\'s server group was deleted.',
+  );
+  expect(
+    screen.queryByRole("button", { name: "Try the import again" }),
+  ).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Suite settings" }));
+  expect(onClearImportJob).toHaveBeenCalledOnce();
+  expect(onEditSuite).toHaveBeenCalledOnce();
+});
+
 /**
  * A suite whose configuration lives in a repository.
  *
