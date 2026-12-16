@@ -7996,6 +7996,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "harness": undefined,
     "hostCapabilitiesOverride": {
       "openLinks": {},
+      "serverTools": {},
     },
     "hostContext": {
       "availableDisplayModes": [
@@ -8133,7 +8134,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       },
       "theme": "dark",
       "timeZone": "America/Los_Angeles",
-      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Goose/1.38.0 Chrome/146.0.7680.65 Electron/41.0.0 Safari/537.36",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Goose/1.63.0 Chrome/156.0.8078.100 Electron/45.4.1 Safari/537.36",
     },
     "hostStyle": "goose",
     "mcpProfile": {
@@ -8161,7 +8162,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "stylesheet": false,
           },
           "downloadFile": false,
-          "hostContextChanged": false,
+          "hostContextChanged": true,
           "logging": false,
           "message": false,
           "openLinks": true,
@@ -8170,10 +8171,20 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "resourceTeardown": false,
           "sandboxPermissions": false,
           "serverResources": false,
-          "serverTools": false,
+          "serverTools": true,
           "toolCancelled": false,
           "toolInfo": true,
           "toolInputPartial": false,
+          "toolResult": {
+            "content": {
+              "audio": true,
+              "image": true,
+              "resource": true,
+              "resourceLink": true,
+              "text": true,
+            },
+            "structuredContent": true,
+          },
           "updateModelContext": false,
           "widgetDisplayModeRequests": "accept",
         },
@@ -8190,6 +8201,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "allow": {},
             "mode": "custom",
           },
+          "sameOriginAppIframe": true,
           "sandboxAttrs": [
             "allow-forms",
           ],
@@ -8208,8 +8220,8 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       },
       "initialize": {
         "clientInfo": {
-          "name": "goose-desktop",
-          "version": "1.38.0",
+          "name": "goose-app",
+          "version": "1.63.0",
         },
         "supportedProtocolVersions": [
           "2025-03-26",
@@ -8252,6 +8264,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
     "harness": undefined,
     "hostCapabilitiesOverride": {
       "openLinks": {},
+      "serverTools": {},
     },
     "hostContext": {
       "availableDisplayModes": [
@@ -8389,7 +8402,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       },
       "theme": "light",
       "timeZone": "America/Los_Angeles",
-      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Goose/1.38.0 Chrome/146.0.7680.65 Electron/41.0.0 Safari/537.36",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Goose/1.63.0 Chrome/156.0.8078.100 Electron/45.4.1 Safari/537.36",
     },
     "hostStyle": "goose",
     "mcpProfile": {
@@ -8417,7 +8430,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "stylesheet": false,
           },
           "downloadFile": false,
-          "hostContextChanged": false,
+          "hostContextChanged": true,
           "logging": false,
           "message": false,
           "openLinks": true,
@@ -8426,10 +8439,20 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
           "resourceTeardown": false,
           "sandboxPermissions": false,
           "serverResources": false,
-          "serverTools": false,
+          "serverTools": true,
           "toolCancelled": false,
           "toolInfo": true,
           "toolInputPartial": false,
+          "toolResult": {
+            "content": {
+              "audio": true,
+              "image": true,
+              "resource": true,
+              "resourceLink": true,
+              "text": true,
+            },
+            "structuredContent": true,
+          },
           "updateModelContext": false,
           "widgetDisplayModeRequests": "accept",
         },
@@ -8446,6 +8469,7 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
             "allow": {},
             "mode": "custom",
           },
+          "sameOriginAppIframe": true,
           "sandboxAttrs": [
             "allow-forms",
           ],
@@ -8464,8 +8488,8 @@ exports[`seedHostTemplate > seed output matches the committed golden snapshot 1`
       },
       "initialize": {
         "clientInfo": {
-          "name": "goose-desktop",
-          "version": "1.38.0",
+          "name": "goose-app",
+          "version": "1.63.0",
         },
         "supportedProtocolVersions": [
           "2025-03-26",

@@ -869,7 +869,9 @@ export function ProjectRunsTable({
     );
   }
 
-  if (rows.length === 0 && !isLoadingFirstPage && !isFiltering) {
+  // Benchmark runs are hidden after pagination. An empty page can still have a cursor.
+  const emptyPage = rows.length === 0 && !isLoadingFirstPage && !isFiltering;
+  if (emptyPage && status === "Exhausted") {
     if (emptyState) {
       return (
         <div className="flex flex-1 flex-col">
@@ -906,7 +908,7 @@ export function ProjectRunsTable({
         !embedded && "h-full min-h-0 overflow-y-auto px-6 pb-6 pt-5",
       )}
     >
-      {evaluateLayout && (
+      {evaluateLayout && !emptyPage && (
         <SuiteHealth
           key={projectId}
           rows={rows}
@@ -1293,11 +1295,13 @@ export function ProjectRunsTable({
                     }
                     className="h-24 text-center text-sm text-muted-foreground"
                   >
-                    {history.loading &&
-                    (clientFilter !== ALL_EVAL_FILTER_VALUES ||
-                      serverFilter !== ALL_EVAL_FILTER_VALUES)
-                      ? "Loading matching runs…"
-                      : "No runs match these filters."}
+                    {emptyPage
+                      ? "No runs to show on this page."
+                      : history.loading &&
+                          (clientFilter !== ALL_EVAL_FILTER_VALUES ||
+                            serverFilter !== ALL_EVAL_FILTER_VALUES)
+                        ? "Loading matching runs…"
+                        : "No runs match these filters."}
                   </TableCell>
                 </TableRow>
               ) : evaluateLayout ? (

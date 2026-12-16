@@ -146,16 +146,16 @@ export const MCP_APPS_CURSOR: McpAppsCapabilities = frozen({
   safeAreaInsets: false,
 });
 
-/** Goose Desktop 1.38.0 capture — only openLinks (+ toolInfo) advertised. */
+/** Goose Desktop supports widget tool calls and live theme changes. */
 export const MCP_APPS_GOOSE: McpAppsCapabilities = frozen({
   availableDisplayModes: ["inline", "fullscreen", "pip"],
   toolInputPartial: false,
   toolCancelled: false,
-  hostContextChanged: false,
+  hostContextChanged: true,
   resourceTeardown: false,
   toolInfo: true,
   openLinks: true,
-  serverTools: false,
+  serverTools: true,
   serverResources: false,
   logging: false,
   updateModelContext: false,

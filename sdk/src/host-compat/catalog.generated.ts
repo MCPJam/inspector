@@ -4773,7 +4773,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
       provenance: "probe",
       rendersMcpApps: true,
       supportedProtocolVersions: ["2025-03-26"],
-      verifiedAt: 1786665600000,
+      verifiedAt: 1797292800000,
       modelVisibleMcpToolResults: {
         directContent: {
           image: true,
@@ -4840,7 +4840,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         locale: "en-US",
         timeZone: "America/Los_Angeles",
         userAgent:
-          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Goose/1.38.0 Chrome/146.0.7680.65 Electron/41.0.0 Safari/537.36",
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Goose/1.63.0 Chrome/156.0.8078.100 Electron/45.4.1 Safari/537.36",
         platform: "desktop",
         deviceCapabilities: {
           touch: false,
@@ -4949,8 +4949,8 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
         initialize: {
           supportedProtocolVersions: ["2025-03-26"],
           clientInfo: {
-            name: "goose-desktop",
-            version: "1.38.0",
+            name: "goose-app",
+            version: "1.63.0",
           },
         },
         apps: {
@@ -4964,11 +4964,11 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             availableDisplayModes: ["inline", "fullscreen", "pip"],
             toolInputPartial: false,
             toolCancelled: false,
-            hostContextChanged: false,
+            hostContextChanged: true,
             resourceTeardown: false,
             toolInfo: true,
             openLinks: true,
-            serverTools: false,
+            serverTools: true,
             serverResources: false,
             logging: false,
             updateModelContext: false,
@@ -4988,6 +4988,16 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
               font: false,
               media: false,
             },
+            toolResult: {
+              structuredContent: true,
+              content: {
+                text: true,
+                image: true,
+                audio: true,
+                resource: true,
+                resourceLink: true,
+              },
+            },
             resourcePrefersBorder: true,
             downloadFile: false,
             requestTeardown: false,
@@ -4997,6 +5007,7 @@ export const BUNDLED_HOST_COMPAT_CATALOG = {
             openaiApps: false,
           },
           sandbox: {
+            sameOriginAppIframe: true,
             csp: {
               mode: "declared",
               cspDirectives: {
