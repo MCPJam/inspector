@@ -42,6 +42,13 @@ it.each([
     const save = screen.getByText(editing ? "Save goal" : "Save persona");
     await user.clear(field);
     await user.paste("a".repeat(limit + 1));
+    if (label === "Background" || label === "Goal") {
+      expect(screen.getByRole("dialog")).toHaveClass(
+        "max-h-[calc(100dvh-2rem)]",
+        "overflow-y-auto",
+      );
+      expect(field).toHaveClass("max-h-40", "overflow-y-auto");
+    }
     expect(field).toHaveValue("a".repeat(limit + 1));
     expect(save).toBeDisabled();
     expect(field).toHaveAttribute("aria-invalid", "true");
