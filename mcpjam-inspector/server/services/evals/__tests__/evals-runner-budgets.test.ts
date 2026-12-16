@@ -722,7 +722,7 @@ describe.each(["local", "hosted"] as const)(
           ...defaultEvalExecutionBudgets(),
           turnTimeoutMs: options.turnTimeout ? 20 : 1000,
           unitTimeoutMs: 100,
-          runTimeoutMs: options.runDeadline ? 50 : 1000,
+          runTimeoutMs: options.runDeadline ? 50 : options.capacityAbort ? 120_000 : 1000,
         },
       } as any);
       if (options.cancel && options.capacity) {

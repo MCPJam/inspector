@@ -119,13 +119,17 @@ export async function admitSandbox(
       admission: {
         bearer: wait.bearer,
         async attempt(work, signal, retry) {
-          const send = () =>
-            runWithDeadline(
-              signal,
+          const send = () => {
+            signal.throwIfAborted();
+            // Once sent, drain the bounded response even on cancellation:
+            // aborting fetch would discard the row ID needed for release.
+            return runWithDeadline(
+              undefined,
               EVAL_SANDBOX_CAPACITY_POLICY.attemptTimeoutMs,
               "sandboxCapacity",
               ({ signal }) => work(signal),
             );
+          };
           const response = await (retry ? lane.admit(send, signal) : send());
           if (
             !resumeCase &&
@@ -135,7 +139,8 @@ export async function admitSandbox(
             !signal.aborted
           ) {
             resumeCase = admission.lane.suspend();
-            if (request.iterationId) await markWaiting(wait, request.iterationId, true);
+            if (request.iterationId)
+              await markWaiting(wait, request.iterationId, true);
           }
           return response;
         },

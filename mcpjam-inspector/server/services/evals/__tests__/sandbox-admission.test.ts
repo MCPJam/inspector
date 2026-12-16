@@ -183,14 +183,21 @@ it("releases a late allocation rather than starting the cancelled iteration", as
   const { launch, controller } = fixture();
   const fetch = vi
     .fn()
-    .mockImplementationOnce(() => {
-      controller.abort(new Error("cancelled"));
-      return grant();
-    })
+    .mockImplementationOnce(full)
+    .mockImplementationOnce(
+      (_url, { signal }) =>
+        new Promise((resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason));
+          setTimeout(() => resolve(grant()), 100);
+        }),
+    )
     .mockImplementation(() => Response.json({}));
   vi.stubGlobal("fetch", fetch);
-  await expect(launch()).rejects.toThrow("cancelled");
-  await vi.advanceTimersByTimeAsync(0);
+  const pending = launch();
+  await vi.advanceTimersByTimeAsync(10_010);
+  controller.abort(new Error("cancelled"));
+  await expect(pending).rejects.toThrow("cancelled");
+  await vi.advanceTimersByTimeAsync(100);
   expect(fetch).toHaveBeenCalledWith(
     expect.stringContaining("/sandbox/release"),
     expect.objectContaining({ body: JSON.stringify({ sandboxRowId: "row" }) }),
