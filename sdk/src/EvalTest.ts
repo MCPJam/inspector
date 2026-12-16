@@ -525,9 +525,12 @@ export interface IterationResult {
    * What happened to this iteration's EXECUTION, independent of `passed`.
    *
    * Always set on a terminal iteration: `completed` once the iteration ran and
-   * was graded (including when it graded FAILED — that is the server's verdict,
-   * not an execution failure), `timed_out` when the iteration budget expired,
-   * and `failed` when it threw and retries were exhausted.
+   * was graded with no execution error (including when it graded FAILED — that
+   * is the server's verdict, not an execution failure), `timed_out` when the
+   * iteration budget expired, and `failed` when it threw and retries were
+   * exhausted or a prompt recorded an execution error (`iterationError`). With
+   * `failOnToolError: false`, a prompt error can produce `passed: true` with
+   * `status: "failed"` because `platform:iterationError` is advisory.
    *
    * Optional only because `IterationResult` is also constructed by callers
    * outside this file; consumers that need a status use

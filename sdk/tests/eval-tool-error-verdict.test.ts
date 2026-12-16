@@ -124,6 +124,41 @@ function scriptedAgent(erroredCalls?: ReadonlySet<number>): HostRunner {
   return create();
 }
 
+function promptErrorResult(prompt: string, error: string): PromptResult {
+  return PromptResult.from({
+    prompt,
+    messages: [{ role: "user", content: prompt }],
+    text: "",
+    toolCalls: [],
+    usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+    latency: { e2eMs: 10, llmMs: 10, mcpMs: 0 },
+    error,
+  } as Parameters<typeof PromptResult.from>[0]);
+}
+
+function scriptedPromptSequenceAgent(
+  results: readonly PromptResult[]
+): HostRunner {
+  let index = 0;
+  const create = (): HostRunner => {
+    let history: PromptResult[] = [];
+    return {
+      run: async () => {
+        const result = results[index] ?? cleanResult("fallback");
+        index += 1;
+        history.push(result);
+        return result;
+      },
+      resetPromptHistory: () => {
+        history = [];
+      },
+      getPromptHistory: () => [...history],
+      withOptions: () => create(),
+    } as unknown as HostRunner;
+  };
+  return create();
+}
+
 function customerCase(): EvalTest {
   return new EvalTest({
     id: "c_recovered_tool_error",
@@ -440,6 +475,96 @@ describe("every SDK upload path sends the verdict its rows give", () => {
     expect(uploaded.passed).toBe(true);
     expect(capture.mock.calls[0][0].results[0].status).toBe("completed");
     expect(capture.mock.calls[0][0].results[0].error).toBeUndefined();
+    expectVerdictFromRows(uploaded);
+  });
+
+  it("fails an iteration when an earlier prompt errors even if a later prompt succeeds and test() returns true", async () => {
+    const evalCase = new EvalTest({
+      id: "c_prompt_error_then_success",
+      name: "prompt error then success",
+      billableSteps: 2,
+      test: async (a) => {
+        await a.run("first attempt");
+        const second = await a.run("retry attempt");
+        return second.text.includes("Found 3 open tasks.");
+      },
+    });
+    const agent = scriptedPromptSequenceAgent([
+      promptErrorResult("first attempt", "429 rate limited"),
+      cleanResult("retry attempt"),
+    ]);
+
+    const runResult = await evalCase.run(agent, {
+      iterations: 1,
+      concurrency: 1,
+      retries: 0,
+      mcpjam: { apiKey: "test-key", ci: {} },
+    });
+
+    const local = runResult.iterationDetails[0]!;
+    expect(local.passed).toBe(false);
+    expect(local.status).toBe("failed");
+    expect(local.error).toBe("429 rate limited");
+    expect(
+      local.scores?.find(
+        (score) => score.scorerId === "platform:iterationError"
+      )
+    ).toMatchObject({
+      status: "scored",
+      value: 0,
+      passed: false,
+      rationale: "429 rate limited",
+    });
+
+    const [uploaded] = capture.mock.calls[0][0].results.map(uploadedRow);
+    expect(uploaded.passed).toBe(false);
+    expect(capture.mock.calls[0][0].results[0].status).toBe("failed");
+    expect(capture.mock.calls[0][0].results[0].error).toBe("429 rate limited");
+    expectVerdictFromRows(uploaded);
+  });
+
+  it("records passed: true with status: failed on a prompt error when failOnToolError is false", async () => {
+    const evalCase = new EvalTest({
+      id: "c_prompt_error_advisory",
+      name: "prompt error advisory",
+      billableSteps: 2,
+      test: async (a) => {
+        await a.run("first attempt");
+        const second = await a.run("retry attempt");
+        return second.text.includes("Found 3 open tasks.");
+      },
+    });
+    const agent = scriptedPromptSequenceAgent([
+      promptErrorResult("first attempt", "429 rate limited"),
+      cleanResult("retry attempt"),
+    ]);
+
+    const runResult = await evalCase.run(agent, {
+      iterations: 1,
+      concurrency: 1,
+      retries: 0,
+      mcpjam: { apiKey: "test-key", ci: {}, failOnToolError: false },
+    });
+
+    const local = runResult.iterationDetails[0]!;
+    expect(local.passed).toBe(true);
+    expect(local.status).toBe("failed");
+    expect(local.error).toBe("429 rate limited");
+    expect(
+      local.scores?.find(
+        (score) => score.scorerId === "platform:iterationError"
+      )
+    ).toMatchObject({
+      status: "scored",
+      value: 0,
+      passed: false,
+      rationale: "429 rate limited",
+    });
+
+    const [uploaded] = capture.mock.calls[0][0].results.map(uploadedRow);
+    expect(uploaded.passed).toBe(true);
+    expect(capture.mock.calls[0][0].results[0].status).toBe("failed");
+    expect(capture.mock.calls[0][0].results[0].error).toBe("429 rate limited");
     expectVerdictFromRows(uploaded);
   });
 
