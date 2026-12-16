@@ -2092,7 +2092,10 @@ async function persistSetupFailedIteration(args: {
     // says the harness never got to the question, which is what validity
     // aggregation needs in order to withhold a verdict instead of inventing one.
     status: "setup_failed" as const,
-    ...(args.incompleteToolListing ? { incompleteToolListing: true } : {}),
+    ...(args.incompleteToolListing ? {
+      incompleteToolListing: true,
+      errorDetails: JSON.stringify({ code: "server_not_connected" }),
+    } : {}),
     startedAt: args.runStartedAt,
     error: args.errorMessage,
     ...(args.errorDetails ? { errorDetails: args.errorDetails } : {}),
@@ -2181,6 +2184,7 @@ async function persistCaseRefusal(args: {
         runStartedAt: args.runStartedAt,
         errorMessage,
         expectedRefusal,
+        incompleteToolListing: args.refusal instanceof ServerNotConnected,
         iterationMetadataBase: {},
         stageCase: buildStageAuthoredCase({
           test: args.test,
@@ -2205,6 +2209,7 @@ async function persistCaseRefusal(args: {
  * whose write failed.
  */
 async function persistRunSetupFailure(args: {
+  incompleteToolListing: boolean;
   runId: string;
   convexClient: ConvexHttpClient;
   recorder: SuiteRunRecorder | null;
@@ -2257,6 +2262,7 @@ async function persistRunSetupFailure(args: {
           iterationId,
           runStartedAt: args.runStartedAt,
           errorMessage: args.errorMessage,
+          incompleteToolListing: args.incompleteToolListing,
           iterationMetadataBase: {},
           ...(test
             ? {
@@ -4898,6 +4904,7 @@ export const runEvalSuiteWithAiSdk = async ({
             replySetup = await setupFor(manager);
           } catch (cause) {
             abortController.signal.throwIfAborted();
+            if (cause instanceof ServerNotConnected) throw cause;
             throw new SavedReplyConnectionError(
               "MCPJam couldn't connect with this case's saved replies. Check the case's servers and try again.",
               { cause },
@@ -5096,6 +5103,7 @@ export const runEvalSuiteWithAiSdk = async ({
         if (
           runId === null &&
           (result.reason instanceof HarnessIterationRecordError ||
+            result.reason instanceof ServerNotConnected ||
             result.reason instanceof SavedReplyConnectionError)
         ) {
           throw result.reason;
@@ -5120,9 +5128,10 @@ export const runEvalSuiteWithAiSdk = async ({
         } else {
           logger.error("[evals] Test case failed:", result.reason);
         }
-        // Count as one failed test
-        summary.total += 1;
-        summary.failed += 1;
+        if (!(result.reason instanceof ServerNotConnected)) {
+          summary.total += 1;
+          summary.failed += 1;
+        }
         // A refused model selection or an unreadable client profile never
         // started an iteration, and a refused job token stops the case's loop
         // with its later rows unstarted. Without this, those pre-created rows
@@ -5134,6 +5143,7 @@ export const runEvalSuiteWithAiSdk = async ({
           refusedTest &&
           (result.reason instanceof ModelResolutionRefusalError ||
             result.reason instanceof InvalidClientProfileError ||
+            result.reason instanceof ServerNotConnected ||
             result.reason instanceof SavedReplyConnectionError ||
             result.reason instanceof FrozenRunRefusalError ||
             result.reason instanceof LiveSkillStartError ||
@@ -5200,6 +5210,7 @@ export const runEvalSuiteWithAiSdk = async ({
     if (runId !== null) {
       try {
         await persistRunSetupFailure({
+          incompleteToolListing: error instanceof ServerNotConnected,
           runId,
           convexClient,
           recorder,

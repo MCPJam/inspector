@@ -1257,6 +1257,37 @@ describe("runEvalSuiteWithAiSdk compare session metadata", () => {
     );
   });
 
+  it("withholds the verdict when native suite discovery stalls", async () => {
+    vi.useFakeTimers();
+    try {
+      mcpClientManager.getToolsForAiSdk.mockReturnValueOnce(new Promise(() => {}));
+      convexClient.query.mockResolvedValueOnce({
+        iterations: [{ _id: "row", testCaseId: "case-1", status: "pending" }],
+      });
+      const recorder = {
+        runId: "run-1", suiteId: "suite-1", startIteration: vi.fn(),
+        finishIteration: vi.fn(), finalize: vi.fn(),
+      };
+      const stopped = expect(runEvalSuiteWithAiSdk({
+        ...buildQuickRunConfig(),
+        runId: "run-1",
+        harnessRuntimeVenue: "hosted",
+        suiteHostConfig: { harness: "claude-code" },
+        recorder,
+      })).rejects.toMatchObject({ code: "server_not_connected" });
+      await vi.advanceTimersByTimeAsync(30_000);
+      await stopped;
+      expect(recorder.finishIteration).toHaveBeenCalledWith(expect.objectContaining({
+        status: "setup_failed",
+        incompleteToolListing: true,
+        error: expect.stringContaining("Asana"),
+        errorDetails: JSON.stringify({ code: "server_not_connected" }),
+      }));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("marks suite runs failed when tool loading fails", async () => {
     mcpClientManager.getToolsForAiSdk.mockRejectedValueOnce(
       new Error("tools/list exploded"),
