@@ -18,6 +18,26 @@ async function toZip(files: Record<string, string>) {
 }
 
 describe("publishing pack artifacts", () => {
+  it("reads and edits the effective namespaced Codex listing", async () => {
+    const original = await toZip({
+      ".codex-plugin/plugin.json": JSON.stringify({
+        name: "notes", version: "1.0.0", description: "Notes",
+        interface: { category: "Other" },
+        extensions: { "com.openai": { interface: {
+          category: "Productivity", capabilities: ["Search"], defaultPrompt: "Find notes",
+        } } },
+      }),
+    });
+    const plugin = await inspectPublishingPlugin(original);
+    expect(plugin).toMatchObject({
+      category: "Productivity", capabilities: ["Search"], starterPrompts: ["Find notes"],
+    });
+    const edited = editPublishingDraft(generatePublishingDraft({ ...source, plugin }), {
+      listing: { description: "New notes description" },
+    });
+    const artifact = await buildPublishingArtifacts(edited, { sourcePluginZip: original });
+    expect((await inspectPublishingPlugin(artifact.pluginZip!)).listing.description).toBe("New notes description");
+  });
   it("builds the two native manifests from an authenticated URL and checks the exact archived bytes", async () => {
     const a = await buildPublishingArtifacts(draft());
     expect(a.pluginZip).toBeDefined();
