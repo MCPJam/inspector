@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: true }),
+  useMutation: () => vi.fn(),
 }));
 vi.mock("@/components/environment-composer/use-eval-compose-capable", () => ({
   useEvalComposeCapable: () => ({ capable: true, pending: false }),
@@ -29,6 +30,12 @@ vi.mock("@/hooks/useViews", () => ({
   useProjectServerAttachments: () => ({
     serverAttachments: [{ _id: "group", name: "Support", serverIds: ["crm"] }],
     isLoading: false,
+    isBootstrapping: false,
+  }),
+  useProjectServers: () => ({
+    servers: [],
+    isLoading: false,
+    isBootstrapping: false,
   }),
 }));
 vi.mock("@/hooks/useClients", () => ({

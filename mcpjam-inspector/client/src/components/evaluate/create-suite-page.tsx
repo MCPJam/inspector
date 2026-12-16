@@ -7,7 +7,8 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { useConvexAuth } from "convex/react";
+import { useConvexAuth, useMutation } from "convex/react";
+import { makeFunctionReference } from "convex/server";
 import { Button } from "@mcpjam/design-system/button";
 import { Input } from "@mcpjam/design-system/input";
 import { Label } from "@mcpjam/design-system/label";
@@ -24,7 +25,12 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@mcpjam/design-system/tooltip";
-import { useProjectServerAttachments } from "@/hooks/useViews";
+import {
+  useProjectServerAttachments,
+  useProjectServers,
+} from "@/hooks/useViews";
+import { deriveServerGroupName } from "@/components/hosts/server-group-name";
+import { findSoloGroup } from "@/components/hosts/server-picker-model";
 import { useHostList } from "@/hooks/useClients";
 import { usePreviewedHostId } from "@/hooks/use-previewed-client-id";
 import {
@@ -81,6 +87,12 @@ export type CreateSuitePayload = {
   environmentIds?: string[];
 };
 
+const CREATE_SERVER_ATTACHMENT = makeFunctionReference<
+  "mutation",
+  { projectId: string; name: string; serverIds: string[] },
+  { _id: string }
+>("serverAttachments:createServerAttachment");
+
 /** Servers as its own required field — one pill, matching the evals mock. */
 export const EVALS_CREATE_SERVER_SLOTS: readonly ComposerSlot[] = ["servers"];
 
@@ -127,6 +139,12 @@ export function CreateSuitePage({
   const [isSaving, setIsSaving] = useState(false);
   const [target, setTarget] =
     useState<EnvironmentComposerState>(emptyComposerState);
+  const [pendingServerId, setPendingServerId] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<{
+    name?: string;
+    servers?: string;
+    clients?: string;
+  }>({});
 
   /**
    * Born in environment mode. A suite created legacy can be converted from the
@@ -164,10 +182,25 @@ export function CreateSuitePage({
 
   const { isAuthenticated } = useConvexAuth();
   const shouldFetchDefaults = hostsEnabled && projectId !== null;
-  const { serverAttachments } = useProjectServerAttachments({
+  const {
+    serverAttachments,
+    isLoading: attachmentsLoading,
+    isBootstrapping: attachmentsBootstrapping,
+  } = useProjectServerAttachments({
     isAuthenticated: isAuthenticated && shouldFetchDefaults,
     projectId: shouldFetchDefaults ? projectId : null,
   });
+  const { servers: projectServers = [] } = useProjectServers({
+    isAuthenticated: isAuthenticated && shouldFetchDefaults,
+    projectId: shouldFetchDefaults ? projectId : null,
+  });
+  const createServerAttachment = useMutation(CREATE_SERVER_ATTACHMENT);
+  const attachmentsKnown = !attachmentsLoading && !attachmentsBootstrapping;
+  const pendingServer =
+    target.stack.serverAttachmentId === null && pendingServerId !== null
+      ? (projectServers.find((server) => server._id === pendingServerId) ??
+        null)
+      : null;
   const { hosts } = useHostList({
     isAuthenticated: isAuthenticated && shouldFetchDefaults,
     projectId: shouldFetchDefaults ? projectId : null,
@@ -194,37 +227,77 @@ export function CreateSuitePage({
       serverAttachments,
       initialServerId,
     );
-    if (!match) return;
+    if (match) {
+      appliedInitialServerRef.current = true;
+      setPendingServerId(null);
+      setFieldErrors((prev) =>
+        prev.servers ? { ...prev, servers: undefined } : prev,
+      );
+      setTarget((current) => ({
+        ...current,
+        stack: { ...current.stack, serverAttachmentId: match },
+        customized: true,
+      }));
+      return;
+    }
+    if (!attachmentsKnown) return;
+    const server = projectServers.find((s) => s._id === initialServerId);
+    if (!server) return;
     appliedInitialServerRef.current = true;
-    setTarget((current) => ({
-      ...current,
-      stack: { ...current.stack, serverAttachmentId: match },
-      customized: true,
-    }));
-  }, [initialServerId, shouldFetchDefaults, serverAttachments]);
+    setPendingServerId(server._id);
+    setFieldErrors((prev) =>
+      prev.servers ? { ...prev, servers: undefined } : prev,
+    );
+  }, [
+    initialServerId,
+    shouldFetchDefaults,
+    serverAttachments,
+    attachmentsKnown,
+    projectServers,
+  ]);
 
+  const seededServerRef = useRef(false);
   useEffect(() => {
     if (!shouldFetchDefaults) return;
     if (initialServerId) return;
-    if (target.stack.serverAttachmentId !== null) return;
-    if (serverAttachments.length === 0) return;
-    setTarget((current) =>
-      current.stack.serverAttachmentId !== null
-        ? current
-        : {
-            ...current,
-            stack: {
-              ...current.stack,
-              serverAttachmentId: serverAttachments[0]._id,
+    if (target.stack.serverAttachmentId !== null || pendingServerId !== null) {
+      seededServerRef.current = true;
+      return;
+    }
+    if (seededServerRef.current) return;
+    if (serverAttachments.length > 0) {
+      seededServerRef.current = true;
+      setFieldErrors((prev) =>
+        prev.servers ? { ...prev, servers: undefined } : prev,
+      );
+      setTarget((current) =>
+        current.stack.serverAttachmentId !== null
+          ? current
+          : {
+              ...current,
+              stack: {
+                ...current.stack,
+                serverAttachmentId: serverAttachments[0]._id,
+              },
+              customized: true,
             },
-            customized: true,
-          },
+      );
+      return;
+    }
+    if (!attachmentsKnown || projectServers.length === 0) return;
+    seededServerRef.current = true;
+    setPendingServerId(projectServers[0]._id);
+    setFieldErrors((prev) =>
+      prev.servers ? { ...prev, servers: undefined } : prev,
     );
   }, [
     shouldFetchDefaults,
     initialServerId,
     serverAttachments,
+    attachmentsKnown,
+    projectServers,
     target.stack.serverAttachmentId,
+    pendingServerId,
   ]);
 
   const seededHostRef = useRef(false);
@@ -266,34 +339,28 @@ export function CreateSuitePage({
 
   const attachmentsRequired = hostsEnabled && projectId !== null;
   const composeHasTarget = composerHasTarget(target);
-  const hasServer = target.stack.serverAttachmentId !== null;
-  const hasRequiredAttachments = attachmentsRequired
-    ? hasServer &&
-      (composeMode ? composeHasTarget : target.stack.hostIds.length > 0)
-    : true;
+  const hasServer =
+    target.stack.serverAttachmentId !== null || pendingServer !== null;
   const composerReady = !composeMode || composerEnvironments !== undefined;
-  const canSubmit =
-    name.trim().length > 0 &&
-    hasRequiredAttachments &&
-    composerReady &&
-    !isSaving;
+  const loadingTooltip =
+    !composerReady && !isSaving ? "Loading this project's clients…" : null;
 
-  const blockReason: string | null = (() => {
-    if (canSubmit || isSaving) return null;
-    if (name.trim().length === 0) return "Add a suite name first.";
-    if (!composerReady) return "Loading this project's clients…";
-    if (attachmentsRequired && !hasServer) {
-      return target.stack.hostIds.length === 0
-        ? "Pick a server or group and a client first."
-        : "Pick a server or group first.";
+  const handleTargetChange = (next: EnvironmentComposerState) => {
+    if (next.stack.serverAttachmentId !== null) {
+      setPendingServerId(null);
+      setFieldErrors((prev) =>
+        prev.servers ? { ...prev, servers: undefined } : prev,
+      );
     }
-    if (attachmentsRequired && target.stack.hostIds.length === 0) {
-      return "Choose a client first.";
-    }
-    return null;
-  })();
+    setTarget(next);
+  };
 
   const handleHostsChange = (hostIds: string[]) => {
+    if (hostIds.length > 0) {
+      setFieldErrors((prev) =>
+        prev.clients ? { ...prev, clients: undefined } : prev,
+      );
+    }
     setTarget((current) => {
       const modelSelectionsByHost = Object.fromEntries(
         hostIds.map((hostId) => {
@@ -341,16 +408,77 @@ export function CreateSuitePage({
   };
 
   const handleSubmit = async () => {
-    if (!canSubmit) {
+    if (isSaving || !composerReady) {
       return;
     }
 
+    const nextErrors: { name?: string; servers?: string; clients?: string } =
+      {};
+    if (name.trim().length === 0) {
+      nextErrors.name = "Add a suite name.";
+    }
+    if (attachmentsRequired && !hasServer) {
+      nextErrors.servers = "Pick a server or group.";
+    }
+    if (
+      attachmentsRequired &&
+      (composeMode ? !composeHasTarget : target.stack.hostIds.length === 0)
+    ) {
+      nextErrors.clients = "Choose a client.";
+    }
+    if (nextErrors.name || nextErrors.servers || nextErrors.clients) {
+      setFieldErrors(nextErrors);
+      return;
+    }
+    setFieldErrors({});
+
     setIsSaving(true);
+    let effectiveTarget = target;
+    if (
+      effectiveTarget.stack.serverAttachmentId === null &&
+      pendingServer !== null &&
+      projectId !== null
+    ) {
+      const existing = findSoloGroup(serverAttachments, pendingServer._id);
+      let attachmentId = existing?._id ?? null;
+      if (!attachmentId) {
+        try {
+          const created = await createServerAttachment({
+            projectId,
+            name: deriveServerGroupName(
+              [pendingServer.name],
+              serverAttachments.map((a) => a.name ?? ""),
+            ),
+            serverIds: [pendingServer._id],
+          });
+          attachmentId = created._id;
+        } catch (err) {
+          toast.error(
+            err instanceof Error
+              ? err.message
+              : `Couldn't attach ${pendingServer.name}.`,
+          );
+          setIsSaving(false);
+          return;
+        }
+      }
+      effectiveTarget = {
+        ...effectiveTarget,
+        customized: true,
+        stack: {
+          ...effectiveTarget.stack,
+          serverAttachmentId: attachmentId,
+        },
+      };
+      setTarget(effectiveTarget);
+      setPendingServerId(null);
+    }
+
     let payload: CreateSuitePayload;
     if (composeMode) {
       try {
         const resolved = await resolveTargets({
-          state: target,
+          state: effectiveTarget,
           liveEnvironments: composerEnvironments ?? [],
           max: MAX_SUITE_ENVIRONMENTS,
         });
@@ -396,21 +524,23 @@ export function CreateSuitePage({
     } else {
       payload = {
         name: name.trim(),
-        ...(target.stack.hostIds.length > 0
+        ...(effectiveTarget.stack.hostIds.length > 0
           ? {
               // Empty, like every other creation path. `initialServerId` is the
               // server whose empty-hero card started this flow; it seeds the
               // composer's server group above and is never cleared when the
               // user picks a different one, so pinning it here would attach a
               // server the user has since navigated away from.
-              hostAttachments: target.stack.hostIds.map((namedHostId) => ({
-                namedHostId,
-                enabledOptionalServerIds: [],
-              })),
+              hostAttachments: effectiveTarget.stack.hostIds.map(
+                (namedHostId) => ({
+                  namedHostId,
+                  enabledOptionalServerIds: [],
+                }),
+              ),
             }
           : {}),
-        ...(target.stack.serverAttachmentId
-          ? { serverAttachmentId: target.stack.serverAttachmentId }
+        ...(effectiveTarget.stack.serverAttachmentId
+          ? { serverAttachmentId: effectiveTarget.stack.serverAttachmentId }
           : {}),
       };
     }
@@ -479,14 +609,30 @@ export function CreateSuitePage({
                 id="create-suite-name"
                 data-testid="create-suite-name"
                 aria-required
+                aria-invalid={Boolean(fieldErrors.name)}
+                aria-describedby={
+                  fieldErrors.name ? "create-suite-name-error" : undefined
+                }
                 value={name}
                 onChange={(event) => {
                   nameEditedRef.current = true;
                   setName(event.target.value);
+                  setFieldErrors((prev) =>
+                    prev.name ? { ...prev, name: undefined } : prev,
+                  );
                 }}
                 placeholder={numberedDefault}
                 disabled={isSaving}
               />
+              {fieldErrors.name ? (
+                <p
+                  id="create-suite-name-error"
+                  role="alert"
+                  className="text-xs text-destructive"
+                >
+                  {fieldErrors.name}
+                </p>
+              ) : null}
             </div>
 
             {hostsEnabled && projectId ? (
@@ -499,7 +645,7 @@ export function CreateSuitePage({
                     projectId={projectId}
                     environments={composerEnvironments ?? []}
                     value={target}
-                    onChange={setTarget}
+                    onChange={handleTargetChange}
                     maxTargets={MAX_SUITE_ENVIRONMENTS}
                     disabled={isSaving}
                     testIdPrefix="create-suite-servers"
@@ -510,7 +656,27 @@ export function CreateSuitePage({
                     emptyServerLabel="Pick a server or group"
                     serverOptional={false}
                     environmentsVocabulary="client"
+                    pendingServer={
+                      pendingServer
+                        ? { id: pendingServer._id, name: pendingServer.name }
+                        : null
+                    }
+                    serverInvalid={Boolean(fieldErrors.servers)}
+                    serverDescribedBy={
+                      fieldErrors.servers
+                        ? "create-suite-servers-error"
+                        : undefined
+                    }
                   />
+                  {fieldErrors.servers ? (
+                    <p
+                      id="create-suite-servers-error"
+                      role="alert"
+                      className="text-xs text-destructive"
+                    >
+                      {fieldErrors.servers}
+                    </p>
+                  ) : null}
                 </div>
 
                 {composeMode ? (
@@ -548,6 +714,15 @@ export function CreateSuitePage({
                       )
                     }
                   />
+                  {fieldErrors.clients ? (
+                    <p
+                      id="create-suite-clients-error"
+                      role="alert"
+                      className="text-xs text-destructive"
+                    >
+                      {fieldErrors.clients}
+                    </p>
+                  ) : null}
                 </div>
               </>
             ) : null}
@@ -565,11 +740,11 @@ export function CreateSuitePage({
             </Button>
             <Tooltip>
               <TooltipTrigger asChild>
-                <span tabIndex={blockReason ? 0 : -1}>
+                <span tabIndex={loadingTooltip ? 0 : -1}>
                   <Button
                     type="button"
                     onClick={() => void handleSubmit()}
-                    disabled={!canSubmit}
+                    disabled={isSaving || !composerReady}
                     data-testid="create-suite-continue"
                   >
                     {isSaving ? (
@@ -579,9 +754,9 @@ export function CreateSuitePage({
                   </Button>
                 </span>
               </TooltipTrigger>
-              {blockReason ? (
+              {loadingTooltip ? (
                 <TooltipContent side="top">
-                  <p className="text-xs">{blockReason}</p>
+                  <p className="text-xs">{loadingTooltip}</p>
                 </TooltipContent>
               ) : null}
             </Tooltip>

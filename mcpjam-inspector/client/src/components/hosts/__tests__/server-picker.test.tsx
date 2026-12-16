@@ -2477,3 +2477,27 @@ describe("ServerPicker — long lists", () => {
     );
   });
 });
+
+describe("ServerPicker — pending bare server", () => {
+  it("displays the pending server name on the trigger and marks it current without mutating", async () => {
+    mockState.attachments = [];
+    mockState.servers = [{ _id: "srv_1", name: "alpha" }];
+    render(
+      <ServerPicker
+        projectId="p_1"
+        value={null}
+        onChange={vi.fn()}
+        emptyTriggerLabel="Pick a server or group"
+        pendingServer={{ id: "srv_1", name: "alpha" }}
+      />,
+    );
+
+    const trigger = screen.getByTestId("server-picker-trigger");
+    expect(trigger).toHaveTextContent("alpha");
+    expect(mockState.createSpy).not.toHaveBeenCalled();
+
+    await userEvent.click(trigger);
+    expect(await serverRow("srv_1")).toHaveAttribute("aria-current", "true");
+    expect(mockState.createSpy).not.toHaveBeenCalled();
+  });
+});

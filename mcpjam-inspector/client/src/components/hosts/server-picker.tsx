@@ -109,6 +109,12 @@ export type ServerPickerProps = {
    * label does NOT vary — one vocabulary is what BB-142 was for.
    */
   variant?: "pill" | "field";
+  /**
+   * Bare project server preselected before a solo `serverAttachments` row
+   * exists for it. Shown in the trigger and marked current on the Servers tab;
+   * the caller mints the row on submit so Cancel writes nothing.
+   */
+  pendingServer?: { id: string; name: string } | null;
 };
 
 export function ServerPicker({
@@ -125,6 +131,7 @@ export function ServerPicker({
   "aria-invalid": ariaInvalid,
   "aria-describedby": ariaDescribedBy,
   variant = "pill",
+  pendingServer = null,
 }: ServerPickerProps) {
   const { isAuthenticated, isLoading: authLoading } = useConvexAuth();
   /**
@@ -744,7 +751,10 @@ export function ServerPicker({
     ? resolved.label
     : !attachmentsKnown && value
       ? "Loading…"
-      : emptyTriggerLabel;
+      : pendingServer
+        ? pendingServer.name
+        : emptyTriggerLabel;
+  const hasDisplaySelection = Boolean(resolved || pendingServer);
 
   // Bound once: the trigger's class groups and the wrapper below all ask the
   // same question, and four copies of it can drift apart.
@@ -783,7 +793,7 @@ export function ServerPicker({
                 : "h-8 max-w-[260px] shrink-0 rounded-full px-2.5",
               field
                 ? "border-input bg-transparent hover:bg-muted/30"
-                : resolved
+                : hasDisplaySelection
                   ? "border-border/60 bg-muted/40 hover:bg-muted/60"
                   : "border-dashed border-border/60 bg-muted/30 hover:bg-muted/45",
               disabled && "cursor-not-allowed opacity-50",
@@ -801,7 +811,7 @@ export function ServerPicker({
                 field
                   ? cn(
                       "text-left text-sm",
-                      !resolved && "text-muted-foreground",
+                      !hasDisplaySelection && "text-muted-foreground",
                     )
                   : "text-xs font-medium",
               )}
@@ -854,7 +864,9 @@ export function ServerPicker({
           servers={serverRows}
           groups={groupRows}
           selectedServerId={
-            selection?.kind === "server" ? selection.serverId : null
+            selection?.kind === "server"
+              ? selection.serverId
+              : (pendingServer?.id ?? null)
           }
           selectedGroupId={
             selection && selection.kind !== "dangling"
