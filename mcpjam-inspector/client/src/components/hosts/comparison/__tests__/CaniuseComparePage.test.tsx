@@ -22,7 +22,10 @@ vi.mock("@/lib/host-compat/use-host-catalog", async () => {
 describe("CaniuseComparePage", () => {
   it("redraws the open comparison artwork when the system theme changes", async () => {
     const media = Object.assign(new EventTarget(), { matches: false });
-    vi.stubGlobal("matchMedia", () => media);
+    const matchMedia = window.matchMedia;
+    vi.stubGlobal("matchMedia", (query: string) =>
+      query === "(prefers-color-scheme: dark)" ? media : matchMedia(query),
+    );
     const draw = vi.spyOn(comparisonCard, "drawCaniuseComparisonCard").mockResolvedValue(undefined);
     try {
       render(
