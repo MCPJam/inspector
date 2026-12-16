@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { useMutation, type UsePaginatedQueryResult } from "convex/react";
-import { ArrowLeft, ChevronRight, Plus, Users } from "lucide-react";
+import { ArrowLeft, ChevronRight, Plus } from "lucide-react";
+import { PersonaPickerPopover } from "@/components/swarms/persona-picker-popover";
 import { Button } from "@mcpjam/design-system/button";
 import { PersonaProfileForm } from "@/components/swarms/swarm-persona-workspace";
 import { PersonaPixelAvatar } from "@/components/swarms/persona-pixel-avatar";
 import { buildProjectPath } from "@/lib/project-route";
+import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes-guard";
 import {
   authoringApi,
   type Persona,
@@ -38,11 +40,32 @@ function Avatar({ persona, large }: { persona: Persona; large?: boolean }) {
   );
 }
 
+function DraftGuard({
+  discard,
+  saving,
+}: {
+  discard: () => void;
+  saving: boolean;
+}) {
+  useUnsavedChangesGuard(
+    true,
+    discard,
+    "Leave without saving your persona changes?",
+    saving,
+    undefined,
+    "Wait for your persona changes to finish saving.",
+  );
+  return null;
+}
+
 function Profile({ persona }: { persona: Persona }) {
   const update = useMutation(authoringApi.updatePersona);
   return (
     <PersonaProfileForm
       persona={persona}
+      draftGuard={(discard, saving) => (
+        <DraftGuard discard={discard} saving={saving} />
+      )}
       onSave={async (patch) => {
         await update({ personaRefId: persona._id, ...patch });
       }}
@@ -64,6 +87,7 @@ export function PersonaCoverage({
   const id = isPersonas ? search.get("persona") : null;
   const profile = personas.find((persona) => persona._id === id);
   const [form, setForm] = useState<{ persona?: Persona; goal?: Goal }>();
+  const [picking, setPicking] = useState(false);
   const base = buildProjectPath(projectId, "/evaluate/preview");
   const directory = base + "/personas";
   const filters = new URLSearchParams();
@@ -83,7 +107,6 @@ export function PersonaCoverage({
       "?" +
       new URLSearchParams({ tab: "coverage", ...Object.fromEntries(filters) })
     : directory;
-  const complete = scenarios.status === "Exhausted";
   const newPersona = (
     <Button size="sm" variant="outline" onClick={() => setForm({})}>
       <Plus /> New persona
@@ -141,11 +164,22 @@ export function PersonaCoverage({
           {isPersonas || !personas.length ? (
             newPersona
           ) : (
-            <Button asChild variant="outline" size="sm">
-              <Link to={directory}>
-                <Users /> Personas
-              </Link>
-            </Button>
+            <PersonaPickerPopover
+              personas={personas}
+              open={picking}
+              onOpenChange={setPicking}
+              triggerLabel="New goal"
+              triggerSize="sm"
+              groupLabel="Choose a persona for this goal"
+              mode={{
+                kind: "add",
+                onCreate: () => setForm({}),
+                onAdd: (id) => {
+                  const persona = personas.find((p) => p._id === id);
+                  if (persona) setForm({ persona });
+                },
+              }}
+            />
           )}
         </div>
       )}
@@ -181,7 +215,7 @@ export function PersonaCoverage({
             <GoalCoverage
               personas={personas}
               goals={goals}
-              heads={scenarios.results}
+              scenarios={scenarios}
               profile={profile}
               byGoal={!profile && filters.has("by")}
               gaps={!profile && filters.has("gaps")}
@@ -193,7 +227,6 @@ export function PersonaCoverage({
                 setSearch(next, { replace: key === "q" });
               }}
               actions={{
-                complete,
                 openEditor,
                 edit: (persona, goal) => setForm({ persona, goal }),
                 profileLink: (persona) => (
@@ -207,20 +240,6 @@ export function PersonaCoverage({
                 ),
               }}
             />
-            {!complete && (
-              <Button
-                variant="outline"
-                disabled={scenarios.status !== "CanLoadMore"}
-                onClick={() => scenarios.loadMore(50)}
-              >
-                {scenarios.status === "CanLoadMore"
-                  ? "Load more Journeys"
-                  : "Loading Journeys…"}
-              </Button>
-            )}
-            {!profile && personas.length > 0 && (
-              <div className="flex justify-end border-t pt-4">{newPersona}</div>
-            )}
           </>
         )}
       {form && (

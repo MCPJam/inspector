@@ -51,10 +51,12 @@ export type SwarmPersona = SwarmPersonaIdentity & {
 export function PersonaProfileForm({
   persona,
   autoEditName = false,
+  draftGuard,
   onSave,
 }: {
   persona: SwarmPersona;
   autoEditName?: boolean;
+  draftGuard?: (discard: () => void, saving: boolean) => ReactNode;
   onSave: (patch: Partial<SwarmPersonaIdentity>) => Promise<void>;
 }) {
   const [drafts, setDrafts] = useState<Record<string, Partial<SwarmPersonaIdentity>>>({});
@@ -107,6 +109,7 @@ export function PersonaProfileForm({
         }
       }}
     >
+      {(changed.length > 0 || saving) && draftGuard?.(() => resetProfile(null), saving)}
       <h3 id={`${formId}-profile`} className="text-base font-semibold">Persona profile</h3>
       <fieldset disabled={saving} className="min-w-0 space-y-3">
         <div className="grid gap-3 sm:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">

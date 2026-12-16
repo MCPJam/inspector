@@ -1,13 +1,54 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
-import { MemoryRouter, useLocation } from "react-router";
-import { beforeEach, expect, it, vi } from "vitest";
+import {
+  createMemoryRouter,
+  RouterProvider,
+  MemoryRouter,
+  useLocation,
+} from "react-router";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PersonaCoverage } from "../persona-coverage";
+import { EvalsAuthoring } from "../evals-authoring";
 import type { Goal, ScenarioHead } from "../authoring-api";
 
 const mutation = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/useEvalsPreview", () => ({
+  useEvalsPreviewStatus: () => ({ enabled: true }),
+}));
+vi.mock("../scenario-editor", () => ({
+  ScenarioEditor: ({
+    onBack,
+    onSaved,
+  }: React.ComponentProps<
+    typeof import("../scenario-editor").ScenarioEditor
+  >) => (
+    <>
+      <button onClick={() => onSaved("r5")}>Save revision</button>
+      <button onClick={onBack}>Back</button>
+    </>
+  ),
+}));
 vi.mock("convex/react", () => ({
+  useQuery: (ref: Parameters<typeof getFunctionName>[0]) => {
+    switch (getFunctionName(ref)) {
+      case "personas:listPersonas":
+        return people;
+      case "journeys:listJourneysByProject":
+        return goals;
+      default:
+        return [];
+    }
+  },
+  useQueries: (queries: Record<string, unknown>) =>
+    queries.result ? { result: { journeyId: "g1" } } : {},
+  usePaginatedQuery: () => ({ results: [head], status: "Exhausted" }),
   useMutation:
     (ref: Parameters<typeof getFunctionName>[0]) => (patch: unknown) =>
       mutation(getFunctionName(ref), patch),
@@ -75,10 +116,51 @@ function panel(
     </MemoryRouter>
   );
 }
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
 beforeEach(() => {
   mutation.mockReset();
   openEditor.mockClear();
   loadMore.mockClear();
+});
+it.each([
+  "/personas?persona=one&from=coverage&by=goal&gaps=1&q=Ann",
+  "?tab=coverage&by=goal&gaps=1&q=Ann",
+])(
+  "keeps the exact panel URL through Journey open, save and Back: %s",
+  (path) => {
+    vi.stubEnv("VITE_MCPJAM_PRIVATE_EVAL_AUTHORING", "true");
+    render(
+      <MemoryRouter initialEntries={[base + path]}>
+        <EvalsAuthoring projectId={projectId} />
+        <Path />
+      </MemoryRouter>,
+    );
+    if (path.startsWith("?"))
+      fireEvent.click(screen.getByText("View Journeys"));
+    fireEvent.click(screen.getByText("Review forecast"));
+    const url = () => screen.getByRole("status").textContent;
+    expect(url()).toBe(base + path + "&goal=g1&revision=r4");
+    fireEvent.click(screen.getByText("Save revision"));
+    expect(url()).toBe(base + path + "&goal=g1&revision=r5");
+    fireEvent.click(screen.getByText("Back"));
+    expect(url()).toBe(base + path);
+    expect(
+      screen.getByText(path.startsWith("?") ? "Gaps" : "Persona profile"),
+    ).toBeVisible();
+  },
+);
+it("lets an author add a first goal without counting empty profiles as gaps", () => {
+  render(panel(undefined, "Exhausted", [], people, []));
+  fireEvent.click(screen.getByText("New goal"));
+  fireEvent.click(screen.getByRole("button", { name: "Add Ann" }));
+  expect(screen.getByRole("dialog")).toHaveAccessibleName("New goal for Ann");
+  fireEvent.click(screen.getByText("Cancel"));
+  fireEvent.click(screen.getByText("Gaps"));
+  expect(screen.queryByText("Ann")).toBeNull();
+  expect(screen.queryByText("No Journey")).toBeNull();
 });
 it("groups equal goals without merging IDs, including two from one persona", async () => {
   const user = userEvent.setup();
@@ -103,7 +185,11 @@ it("groups equal goals without merging IDs, including two from one persona", asy
 it("waits for the last page, even under Gaps, and keeps possible tool gaps distinct", () => {
   const { rerender } = render(panel(undefined, "CanLoadMore"));
   expect(screen.queryByText("No Journey")).toBeNull();
-  expect(screen.getAllByText("Checking Journeys…")).toHaveLength(2);
+  expect(screen.getAllByText("More to check")).toHaveLength(2);
+  expect(screen.queryByText("Checking Journeys…")).toBeNull();
+  expect(screen.getByText("Load more Journeys").parentElement).toContainElement(
+    screen.getByText("Gaps"),
+  );
   expect(
     screen.getAllByRole("button", { name: "New Journey" })[0],
   ).toBeDisabled();
@@ -113,6 +199,8 @@ it("waits for the last page, even under Gaps, and keeps possible tool gaps disti
   fireEvent.click(screen.getByText("Load more Journeys"));
   expect(loadMore).toHaveBeenCalledWith(50);
   rerender(panel(undefined, "LoadingMore"));
+  expect(screen.getByText("Loading Journeys…")).toBeDisabled();
+  expect(screen.queryByText("Load more Journeys")).toBeNull();
   expect(screen.queryByText("No Journey")).toBeNull();
   rerender(
     panel(undefined, "Exhausted", [
@@ -151,8 +239,61 @@ it("opens the full profile by keyboard and returns to filtered coverage", async 
   expect(screen.getByText("By goal")).toHaveAttribute("aria-checked", "true");
   expect(screen.getByText("Gaps")).toHaveAttribute("aria-checked", "true");
 });
+function renderProfile() {
+  vi.stubEnv("VITE_MCPJAM_PRIVATE_EVAL_AUTHORING", "true");
+  const router = createMemoryRouter(
+    [{ path: "*", element: <EvalsAuthoring projectId={projectId} /> }],
+    {
+      initialEntries: [base + "?tab=coverage", base + "/personas?persona=one"],
+    },
+  );
+  render(<RouterProvider router={router} />);
+  return router;
+}
+it("guards drafts on Journey open, Back, tab change, history and reload until discarded", async () => {
+  const router = renderProfile();
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const notes = screen.getByLabelText("Use cases and context");
+  fireEvent.change(notes, { target: { value: "Draft notes" } });
+  fireEvent.click(screen.getByText("Review forecast"));
+  fireEvent.click(screen.getByText("New Journey"));
+  fireEvent.click(screen.getByText("Back to Personas"));
+  fireEvent.click(screen.getByRole("link", { name: "Benchmarks" }));
+  await act(async () => {
+    await router.navigate(-1);
+  });
+  expect(confirm).toHaveBeenCalledTimes(5);
+  expect(notes).toHaveValue("Draft notes");
+  expect(
+    window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+  ).toBe(false);
+  confirm.mockReturnValue(true);
+  fireEvent.click(screen.getByText("Review forecast"));
+  fireEvent.click(await screen.findByText("Back"));
+  expect(await screen.findByLabelText("Use cases and context")).toHaveValue(
+    people[0].notes,
+  );
+});
+it("blocks opening a Journey while the profile is saving", async () => {
+  renderProfile();
+  const alert = vi.spyOn(window, "alert").mockImplementation(() => {});
+  const pending = Promise.withResolvers<void>();
+  mutation.mockReturnValueOnce(pending.promise);
+  fireEvent.change(screen.getByLabelText("Role"), {
+    target: { value: "Analyst" },
+  });
+  fireEvent.click(screen.getByText("Save changes"));
+  fireEvent.click(screen.getByText("New Journey"));
+  expect(alert).toHaveBeenCalledWith(
+    "Wait for your persona changes to finish saving.",
+  );
+  expect(screen.queryByText("Save revision")).toBeNull();
+  await act(async () => pending.resolve());
+  fireEvent.click(screen.getByText("New Journey"));
+  expect(await screen.findByText("Save revision")).toBeVisible();
+});
 it("patches only edited fields and leaves a denied goal edit open for retry", async () => {
-  render(panel("/personas?persona=one"));
+  renderProfile();
   fireEvent.change(screen.getByLabelText("Role"), {
     target: { value: "Analyst" },
   });

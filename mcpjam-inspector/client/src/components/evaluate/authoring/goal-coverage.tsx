@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import type { UsePaginatedQueryResult } from "convex/react";
 import { ChevronRight, Pencil, Plus, Target } from "lucide-react";
 import { Badge } from "@mcpjam/design-system/badge";
 import { Button } from "@mcpjam/design-system/button";
@@ -12,7 +13,6 @@ import type { Goal, Persona, ScenarioHead } from "./authoring-api";
 type Row = { persona?: Persona; goal: Goal; saved: ScenarioHead[] };
 const unavailable = "Unavailable persona";
 type Actions = {
-  complete: boolean;
   openEditor: (goalId: string, revisionId?: string) => void;
   edit: (persona: Persona, goal?: Goal) => void;
   profileLink: (persona: Persona) => ReactNode;
@@ -24,24 +24,27 @@ function goalLabel(goal: Goal) {
 
 function GoalRow({
   row,
+  status,
   actions,
   byGoal,
   profile,
 }: {
   row: Row;
+  status: UsePaginatedQueryResult<ScenarioHead>["status"];
   actions: Actions;
   byGoal: boolean;
   profile: boolean;
 }) {
   const [expanded, setExpanded] = useState(profile);
   const { persona, goal, saved } = row;
-  const { complete, openEditor, edit, profileLink } = actions;
+  const { openEditor, edit, profileLink } = actions;
+  const complete = status === "Exhausted";
   const toggle = () => setExpanded(!expanded);
   const add = (
     <Button
       size="sm"
       variant="outline"
-      disabled={!persona || (!complete && !saved.length)}
+      disabled={!persona || !complete}
       onClick={() => openEditor(goal._id)}
     >
       <Plus /> New Journey
@@ -85,7 +88,9 @@ function GoalRow({
             ? `${saved.length}${complete ? "" : "+"} ${complete && saved.length === 1 ? "Journey" : "Journeys"}`
             : complete
               ? "No Journey"
-              : "Checking Journeys…"}
+              : status === "CanLoadMore"
+                ? "More to check"
+                : "Checking Journeys…"}
         </span>
         <div className="flex @2xl:justify-end">
           {saved.length ? (
@@ -154,7 +159,7 @@ function GoalRow({
 export function GoalCoverage({
   personas,
   goals,
-  heads,
+  scenarios,
   actions,
   profile,
   byGoal,
@@ -164,7 +169,10 @@ export function GoalCoverage({
 }: {
   personas: Persona[];
   goals: Goal[];
-  heads: ScenarioHead[];
+  scenarios: Pick<
+    UsePaginatedQueryResult<ScenarioHead>,
+    "results" | "status" | "loadMore"
+  >;
   actions: Actions;
   profile?: Persona;
   byGoal: boolean;
@@ -173,6 +181,18 @@ export function GoalCoverage({
   setFilter: (key: "by" | "gaps" | "q", value?: string) => void;
 }) {
   const people = new Map(personas.map((p) => [p._id, p]));
+  const { status, results: heads } = scenarios;
+  const complete = status === "Exhausted";
+  const load = !complete && (
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={status !== "CanLoadMore"}
+      onClick={() => scenarios.loadMore(50)}
+    >
+      {status === "CanLoadMore" ? "Load more Journeys" : "Loading Journeys…"}
+    </Button>
+  );
   const journeys = new Map<string, ScenarioHead[]>();
   for (const head of heads) {
     const list = journeys.get(head.journeyId) ?? [];
@@ -184,8 +204,7 @@ export function GoalCoverage({
     const persona = people.get(goal.personaRefId);
     if (profile && profile._id !== goal.personaRefId) continue;
     const saved = journeys.get(goal._id) ?? [];
-    if (gaps && !goal.possibleGap && (!actions.complete || saved.length))
-      continue;
+    if (gaps && !goal.possibleGap && (!complete || saved.length)) continue;
     if (
       !profile &&
       ![persona?.name ?? unavailable, goal.name, goal.goal]
@@ -203,8 +222,9 @@ export function GoalCoverage({
   return (
     <div className="@container space-y-5">
       {profile ? (
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-semibold">Goals</h3>
+          {load}
           <Button
             size="sm"
             variant="outline"
@@ -249,6 +269,7 @@ export function GoalCoverage({
               Gaps
             </ToggleGroupItem>
           </ToggleGroup>
+          {load}
           <Input
             className="@2xl:ml-auto @2xl:w-60"
             type="search"
@@ -299,6 +320,7 @@ export function GoalCoverage({
                 <GoalRow
                   key={row.goal._id}
                   row={row}
+                  status={status}
                   actions={actions}
                   byGoal={byGoal}
                   profile={!!profile}
@@ -312,8 +334,10 @@ export function GoalCoverage({
         <p className="text-sm text-muted-foreground">
           {profile || !goals.length
             ? "No goals yet. Add a goal to describe what this person wants to do."
-            : gaps && !actions.complete
-              ? "Load all Journeys to check for gaps."
+            : gaps && !complete
+              ? status === "CanLoadMore"
+                ? "Load all Journeys to check for gaps."
+                : "Checking Journeys…"
               : query
                 ? "No goals match this search."
                 : "No known gaps."}
