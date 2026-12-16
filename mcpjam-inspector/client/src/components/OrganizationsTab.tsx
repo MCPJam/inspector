@@ -85,6 +85,7 @@ import {
   formatPlanName,
   canShowSubscriptionNotices,
   getBillingErrorMessage,
+  getBillingFlowErrorTelemetry,
   isGateAccessDenied,
 } from "@/lib/billing-entitlements";
 import type { CheckoutIntentWithOrganization } from "@/lib/billing-deep-link";
@@ -1042,6 +1043,7 @@ function OrganizationPage({
         source: surface,
         failure_kind: "request_failed",
         current_plan: billingStatus?.plan ?? "unknown",
+        ...getBillingFlowErrorTelemetry(error),
       });
       toast.error(
         getBillingErrorMessage(
@@ -1105,6 +1107,7 @@ function OrganizationPage({
         source: surface,
         failure_kind: "request_failed",
         current_plan: billingStatus?.plan ?? "unknown",
+        ...getBillingFlowErrorTelemetry(error),
       });
       toast.error(
         getBillingErrorMessage(
@@ -1206,6 +1209,7 @@ function OrganizationPage({
         source: surface,
         failure_kind: "request_failed",
         current_plan: billingStatus?.plan ?? "unknown",
+        ...getBillingFlowErrorTelemetry(error),
       });
       toast.error(
         getBillingErrorMessage(
@@ -1422,6 +1426,7 @@ function OrganizationPage({
         source: sharedBillingSource,
         failure_kind: getBillingNavigationFailureKind(error),
         current_plan: billingStatus?.plan ?? "unknown",
+        ...getBillingFlowErrorTelemetry(error),
       });
       toast.error(
         getBillingErrorMessage(
@@ -1469,6 +1474,7 @@ function OrganizationPage({
         failure_kind: getBillingNavigationFailureKind(error),
         current_plan: billingStatus?.plan ?? "unknown",
         target_interval: targetBillingInterval,
+        ...getBillingFlowErrorTelemetry(error),
       });
       toast.error(
         getBillingErrorMessage(
@@ -1552,6 +1558,7 @@ function OrganizationPage({
         source: sharedBillingSource,
         failure_kind: "request_failed",
         current_plan: billingStatus?.plan ?? "unknown",
+        ...getBillingFlowErrorTelemetry(error),
       });
       toast.error(
         getBillingErrorMessage(
@@ -1607,6 +1614,7 @@ function OrganizationPage({
         failure_kind: getBillingNavigationFailureKind(error),
         current_plan: billingStatus?.plan ?? "unknown",
         target_plan: "free",
+        ...getBillingFlowErrorTelemetry(error),
       });
       toast.error(
         getBillingErrorMessage(
@@ -1702,6 +1710,7 @@ function OrganizationPage({
         current_plan: billingStatus?.plan ?? "unknown",
         target_plan: tier,
         target_interval: billingInterval,
+        ...getBillingFlowErrorTelemetry(error),
       });
       toast.error(
         getBillingErrorMessage(
