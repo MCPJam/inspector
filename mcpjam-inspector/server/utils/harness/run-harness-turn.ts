@@ -1078,13 +1078,22 @@ export async function runHarnessTurn(
   const remember = (authorization: string) => (lastAuthorization = authorization);
   const currentAuthorization = () => runtimeAuthorization().then(remember);
   const cleanupAuthorization = () => (options.turnAuthorization?.getCleanupAuthorization ?? runtimeAuthorization)().then(remember);
+  // A stopped turn is saved under its request ID, so a resent Stop cannot add
+  // a second turn.
+  const interruptedRequestId =
+    streamSink === "ui" && sourceType === "direct" && chatSessionId && projectId
+      ? harnessRequestId
+      : undefined;
   const claudeCapture = streamSink === "ui" && sourceType === "direct" &&
     harnessAdapter.id === "claude-code" && !options.harnessApiInput && !options.harnessApiApproval &&
     options.isGuest === false && authHeader && chatSessionId && projectId &&
     !scenarioId && !evalIterationId && !journeyRunId &&
     (!executionScope || (executionScope.kind === "project" && executionScope.projectId === projectId))
-    ? new ClaudeTurnCapture({ sessionId: chatSessionId, turnId }, projectId, async () => lastAuthorization, options.claudeEvidence)
+    ? new ClaudeTurnCapture({ sessionId: chatSessionId, turnId: interruptedRequestId ?? turnId }, projectId, async () => lastAuthorization, options.claudeEvidence)
     : undefined;
+  // A captured Claude turn uses that request ID from the start. Live Raw and
+  // every save of the turn, including a Stop save, then agree on one turn.
+  const traceTurnId = claudeCapture ? interruptedRequestId ?? turnId : turnId;
   // Per-turn prompt index (user-message count − 1), computed from the inbound
   // history like runChatEngineLoop's getPromptIndex. Hardcoding 0 collapses a
   // multi-turn session: persisted traces rehydrate sorted by promptIndex, so
@@ -1366,10 +1375,6 @@ export async function runHarnessTurn(
   let driver: StreamTurnDriver | undefined;
   // A Stop can arrive before the current assistant/tool segment has been flushed.
   let flushInterruptedSegment: (() => void) | undefined;
-  const interruptedRequestId =
-    streamSink === "ui" && sourceType === "direct" && chatSessionId && projectId
-      ? harnessRequestId
-      : undefined;
   // The route decided after servers connect, recorded on the turn trace.
   let turnMcpPlan: HarnessMcpPlan | undefined;
   /**
@@ -4209,7 +4214,7 @@ export async function runHarnessTurn(
         // Anchor the trace clock to stream start so setup latency isn't a gap.
         traceBaseMs = Date.now();
         const activeDriver = new StreamTurnDriver({
-          turnId,
+          turnId: traceTurnId,
           promptIndex,
           modelId,
           engine: "harness",
