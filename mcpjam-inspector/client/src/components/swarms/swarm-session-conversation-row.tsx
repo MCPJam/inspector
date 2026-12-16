@@ -21,6 +21,7 @@ export function openingMessagePreview(row: JourneySessionRow) {
 
 export function SwarmSessionConversationRow({
   row,
+  showRun,
   goalLabel,
   hostName,
   persona,
@@ -29,6 +30,7 @@ export function SwarmSessionConversationRow({
   onSelect,
 }: {
   row: JourneySessionRow;
+  showRun?: boolean;
   goalLabel?: string;
   hostName?: string;
   persona?: SwarmPersonaIdentity;
@@ -68,6 +70,7 @@ export function SwarmSessionConversationRow({
           dateTime={new Date(row.startedAt).toISOString()}
         >
           {startTime.format(row.startedAt)}
+          {showRun && row.journeyRunId && ` · Run ${row.journeyRunId.slice(-6)}`}
         </time>
         <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
           <SwarmPersonaPill name={personaName} persona={persona} />

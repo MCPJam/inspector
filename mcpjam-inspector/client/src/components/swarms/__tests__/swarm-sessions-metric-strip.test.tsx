@@ -280,8 +280,8 @@ describe("SwarmSessionsMetricStrip", () => {
     expect(strip.queryByText("—")).toBeNull();
     expect(strip.getByRole("button", { name: "Goal score" })).toBe(score);
     expect(strip.getByText("8/100 calls failed")).toBeVisible();
-    expect(strip.getByText("P50")).toBeVisible();
-    expect(strip.getByText("P95")).toBeVisible();
+    expect(strip.getAllByText("P50")).toHaveLength(2);
+    expect(strip.getAllByText("P95")).toHaveLength(2);
     expect(strip.queryByTestId("swarm-sessions-metric-toggle")).toBeNull();
   });
 

@@ -3,6 +3,7 @@ import type {
   JourneySessionRow,
   SwarmOverview,
 } from "../../client/src/lib/swarm-api";
+import type { SessionHistoricalHostConfig } from "../../client/src/hooks/useSharedChatThreads";
 import type { UsageBreakdown } from "../../client/src/hooks/useUsageInsights";
 import { FIXED_TIME, PROJECT_ID } from "./app-data";
 import { memberFixture } from "./product-data";
@@ -243,7 +244,18 @@ export const swarmFixture: AppFixture = {
         reason: "The session ended before a weather recommendation was given.",
       },
     },
-    "chatSessions:getSessionHistoricalHostConfig": null,
+    "chatSessions:getSessionHistoricalHostConfig": {
+      hostConfigId: "visual-weather-host-config",
+      hostStyle: "chatgpt",
+      modelId: "openai/gpt-4o-mini",
+      systemPrompt: "Help travelers check the weather.",
+      temperature: 0,
+      requireToolApproval: false,
+      serverIds: [],
+      optionalServerIds: [],
+      serverCount: 0,
+      currentHostName: "Weather assistant",
+    } satisfies SessionHistoricalHostConfig,
     "chatSessions:getWidgetSnapshots": [],
     "chatSessions:getSessionTurnTraces": [],
     "sessionScores:listBySession": [],
