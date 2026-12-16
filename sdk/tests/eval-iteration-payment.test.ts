@@ -133,6 +133,42 @@ it("replays an accepted payment when fetch rejects from a different realm", asyn
   expect(result.iterationDetails[0].billingPaymentId).toBe("accepted-payment");
 });
 
+it("reports pre-cancelled iterations without admission or payment", async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  const execute = vi.fn(async () => {});
+  const capture = vi.spyOn(reporting, "captureEvalReporting").mockResolvedValue({
+    receipt: {
+      schemaVersion: 1,
+      state: "persisted",
+      acceptedIterations: 3,
+      acknowledgedIterations: 3,
+      pendingIterations: 0,
+    },
+  });
+  const test = new EvalTest({ id: "case_a", name: "cancelled before start", execute });
+
+  const result = await test.run(executor(), {
+    ...options,
+    iterations: 3,
+    signal: AbortSignal.abort(new Error("cancelled before run")),
+    mcpjam: { ...options.mcpjam, enabled: true, apiKey: "sk_test", strict: true },
+  });
+
+  expect(result).toMatchObject({ iterations: 3, failures: 3 });
+  expect(test.getResults()).toBe(result);
+  for (const row of result.iterationDetails) {
+    expect(row.status).toBe("cancelled");
+    expect(row.billingPaymentId).toBeUndefined();
+  }
+  expect(capture).toHaveBeenCalledWith(expect.objectContaining({
+    expectedIterations: 3,
+    results: expect.arrayContaining([expect.objectContaining({ passed: false })]),
+  }));
+  expect(fetch).not.toHaveBeenCalled();
+  expect(execute).not.toHaveBeenCalled();
+});
+
 it("allows a payment retry more time than the initial attempt", async () => {
   vi.useFakeTimers();
   const payments = online(async (body) => {

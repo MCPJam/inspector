@@ -885,9 +885,10 @@ export class EvalTest {
     }
     this.running = true;
     const externalSignal = options.signal;
+    const cancelledBeforeRun = externalSignal?.aborted === true;
     const controller = new AbortController();
     const cancel = () => controller.abort(externalSignal?.reason);
-    if (externalSignal?.aborted) cancel();
+    if (cancelledBeforeRun) cancel();
     else externalSignal?.addEventListener("abort", cancel, { once: true });
     let started = false;
     const deadline =
@@ -902,9 +903,6 @@ export class EvalTest {
     options = { ...options, signal: controller.signal };
     const identityOptions = options;
     try {
-      // A suite has already started these cases. Let its cancelled cases
-      // retain their existing execution and reporting path.
-      if (!identityOptions.__evalRunContext) controller.signal.throwIfAborted();
       if (
         !options.__suppressMcpjamAutoSave &&
         options.mcpjam?.enabled !== false
@@ -924,18 +922,22 @@ export class EvalTest {
               ...options.mcpjam,
               apiKey: options.mcpjam?.apiKey ?? process.env.MCPJAM_API_KEY ?? "",
             }),
-            controller.signal
+            cancelledBeforeRun ? undefined : controller.signal
           ),
         };
       }
-      const runContext =
-        options.__evalRunContext ??
-        (await startEvalRun({
-          ...identityOptions,
-          plannedIterations: options.iterations,
-          providers: executorProviders(executor),
-        }));
-      if (!identityOptions.__evalRunContext) controller.signal.throwIfAborted();
+      // Pre-cancelled cases still report cancelled results and telemetry.
+      // They do not need admission, even if a containing suite has started.
+      const runContext = cancelledBeforeRun
+        ? undefined
+        : (options.__evalRunContext ??
+          (await startEvalRun({
+            ...identityOptions,
+            plannedIterations: options.iterations,
+            providers: executorProviders(executor),
+          })));
+      if (runContext && !identityOptions.__evalRunContext)
+        controller.signal.throwIfAborted();
       started = true;
       this.lastReportingReceipt = notRequestedReceipt("disabled");
       const observerErrors: NonNullable<EvalRunResult["observerErrors"]> = [];
@@ -1005,7 +1007,7 @@ export class EvalTest {
             let reportedEvidence: readonly ReportedEvidence[] = [];
 
             for (let attempt = 0; attempt <= retries; attempt++) {
-              if (controller.signal.aborted) {
+              if (!runContext || controller.signal.aborted) {
                 lastError = "Eval run cancelled";
                 break;
               }
@@ -1305,20 +1307,26 @@ export class EvalTest {
           }
         };
 
-        iterationResults.push(
-          ...(await executePaidIterations(
-            runContext,
-            {
-              total,
-              concurrency,
-              caseId: this.config.id,
-              billableSteps: this.config.billableSteps ?? 1,
-              signal: options.signal,
-            },
-            runSingleIteration,
-            billingState
-          ))
-        );
+        if (runContext) {
+          iterationResults.push(
+            ...(await executePaidIterations(
+              runContext,
+              {
+                total,
+                concurrency,
+                caseId: this.config.id,
+                billableSteps: this.config.billableSteps ?? 1,
+                signal: options.signal,
+              },
+              runSingleIteration,
+              billingState
+            ))
+          );
+        } else {
+          for (let index = 0; index < total; index++) {
+            iterationResults.push(await runSingleIteration(index));
+          }
+        }
 
         const runResult = this.aggregateResults(
           iterationResults,
