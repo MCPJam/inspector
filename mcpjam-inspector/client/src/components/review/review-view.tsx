@@ -36,18 +36,16 @@ import { SortStep } from "./review-sort";
 
 type Step = "queue" | "sort" | "result";
 
-export function ReviewView({
-  runId,
-  projectId,
-  serverNames,
-  journeyClimbAction,
-}: {
+type ReviewProps = {
+  blind?: boolean;
   runId: string;
   projectId?: string;
   /** The names of the servers the run used, so Climb offers only those. */
   serverNames?: string[];
   journeyClimbAction?: ReactNode;
-}) {
+};
+
+export function ReviewView(props: ReviewProps) {
   return (
     <ErrorBoundary
       name="review"
@@ -65,27 +63,18 @@ export function ReviewView({
         </div>
       )}
     >
-      <ReviewBody
-        runId={runId}
-        projectId={projectId}
-        serverNames={serverNames}
-        journeyClimbAction={journeyClimbAction}
-      />
+      <ReviewBody {...props} />
     </ErrorBoundary>
   );
 }
 
 function ReviewBody({
+  blind = false,
   runId,
   projectId,
   serverNames,
   journeyClimbAction,
-}: {
-  runId: string;
-  projectId?: string;
-  serverNames?: string[];
-  journeyClimbAction?: ReactNode;
-}) {
+}: ReviewProps) {
   const run = useMemo(() => ({ runKind: "eval" as const, runId }), [runId]);
   const queue = useQuery(getQueue, { runId });
   const notes = useQuery(listRunNotes, run);
@@ -352,6 +341,7 @@ function ReviewBody({
           </div>
           <div className="min-h-0 flex-1 overflow-auto">
             <ReviewQueue
+              blind={blind}
               items={items}
               currentId={currentId}
               markOf={markOf}
@@ -362,6 +352,7 @@ function ReviewBody({
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">
           {current ? (
             <SessionReader
+              blind={blind}
               item={current}
               position={index + 1}
               total={items.length}
@@ -371,8 +362,9 @@ function ReviewBody({
           ) : (
             <div className="min-h-0 flex-1 overflow-auto">
               <ReviewOverview
+                blind={blind}
                 items={items}
-                suggestions={found.suggestions}
+                suggestions={blind ? [] : found.suggestions}
                 onStart={() => go(1)}
               />
             </div>
@@ -381,12 +373,13 @@ function ReviewBody({
         {current ? (
           <aside className="min-h-0 w-[340px] shrink-0 overflow-auto border-l border-border">
             <NotesPane
+              blind={blind}
               key={current.sessionId}
               item={current}
               notes={noteCountOf(current.sessionId)}
               isMine={isMine}
               authorOf={authorOf}
-              guess={guess ?? null}
+              guess={blind && markOf(current.sessionId) === "unread" ? null : guess ?? null}
               turns={turnCountOf(traces[current.iterationId]?.trace)}
               composing={composing === current.sessionId}
               onCompose={(open) =>

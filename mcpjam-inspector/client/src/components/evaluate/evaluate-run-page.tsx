@@ -494,6 +494,7 @@ export function EvaluateRunPage({
                 ) : null}
                 {reviewTab && view === "review" ? (
                   <ReviewView
+                    blind={blindPreview}
                     runId={run._id}
                     projectId={run.projectId}
                     serverNames={run.configSnapshot?.environment?.servers}

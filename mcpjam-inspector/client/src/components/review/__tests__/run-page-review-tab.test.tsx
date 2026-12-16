@@ -5,6 +5,7 @@ import { EvaluateRunPage } from "../../evaluate/evaluate-run-page";
 import type { EvalSuiteRun } from "../../evals/types";
 
 import { MemoryRouter } from "react-router";
+import { getFunctionName } from "convex/server";
 import { useVerifiedPreviewResultOrigin } from "../../evaluate/authoring/use-preview-result-origin";
 
 const flag = vi.hoisted(() => ({
@@ -31,8 +32,42 @@ vi.mock("../../evaluate/evaluate-run-compare", () => ({
   EvaluateRunCompare: () => <div>Compare picker</div>,
 }));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
-vi.mock("../review-view", () => ({
-  ReviewView: ({ runId }: { runId: string }) => <div>review of {runId}</div>,
+vi.mock("../../evals/trace-viewer", () => ({ TraceViewer: () => <div>Transcript</div> }));
+vi.mock("convex/react", () => ({
+  useMutation: () => vi.fn(),
+  useAction: () => async () => ({ messages: [] }),
+  useQuery: (ref: never) => {
+    switch (getFunctionName(ref)) {
+      case "reviewQueue:getForRun":
+        return {
+          total: 2,
+          items: ["failed", "passed"].map((result, i) => ({
+            sessionId: `s${i}`,
+            iterationId: `it${i}`,
+            caseKey: "case",
+            caseTitle: "Book",
+            environment: `Client ${i}`,
+            result,
+            reason: i ? { kind: "same_case" } : { kind: "spread" },
+            digest: { error: i ? undefined : "Judged error" },
+          })),
+        };
+      case "users:getCurrentUser":
+        return { _id: "u1" };
+      case "sessionNotes:listForRun":
+      case "projects:getProjectMembers":
+        return [];
+      default:
+        return {
+          suggestions: [{
+            id: "guess",
+            title: "Failed booking",
+            affected: [{ sessionId: "s0", caseKey: "case" }],
+          }],
+          findings: [],
+        };
+    }
+  },
 }));
 // Every flag is on here, climbs too, and the climb button reads Convex.
 vi.mock("../../climbs/ClimbFromRunButton", () => ({
@@ -85,7 +120,10 @@ beforeEach(() => {
 });
 
 describe("Review tab on the run page", () => {
-  it("keeps cached Journey outcomes blind while access resolves and after revocation", () => {
+  it.each([
+    ["benchmarks&benchmark=suite-1", "Back to Benchmark"],
+    ["experiments&climb=c1", "Back to Experiments"],
+  ])("keeps cached Journey outcomes blind through access changes for %s", async (hint, back) => {
     vi.stubEnv("VITE_MCPJAM_PRIVATE_EVAL_AUTHORING", "true");
     const projectId = "a".repeat(32);
     const cached = {
@@ -107,14 +145,24 @@ describe("Review tab on the run page", () => {
       return <>{origin?.label}{page("review", changeView, !!origin, cached)}</>;
     }
     const review = () => (
-      <MemoryRouter initialEntries={[`/p/${projectId}/evaluate?view=review&previewTab=experiments&climb=c1`]}>
+      <MemoryRouter initialEntries={[`/p/${projectId}/evaluate/suite/suite-1/runs/run-1?view=review&previewTab=${hint}`]}>
         <CachedReview />
       </MemoryRouter>
     );
     try {
       flag.access = undefined;
       flag.on = undefined;
-      const { rerender } = render(review());
+      const { rerender, container } = render(review());
+      const expectBlind = () => {
+        const outcome = /\b(pass(ed)?|fail(ed|ures?)?|Judged error)\b/i;
+        expect(container.textContent).not.toMatch(outcome);
+        for (const node of container.querySelectorAll("[aria-label], [title], [alt]")) {
+          for (const name of ["aria-label", "title", "alt"]) {
+            expect(node.getAttribute(name) ?? "").not.toMatch(outcome);
+          }
+        }
+        expect(screen.queryByTestId("guess-switch")).toBeNull();
+      };
       expect(screen.queryByText("results body")).toBeNull();
       expect(screen.queryByTestId("evaluate-run-header")).toBeNull();
       flag.on = true;
@@ -122,8 +170,18 @@ describe("Review tab on the run page", () => {
         flag.access = access;
         flag.climbs = climbs;
         rerender(review());
-        expect(!!screen.queryByText("Back to Experiments")).toBe(!!(access && climbs));
-        expect(screen.getByText("review of run-1")).toBeVisible();
+        expect(!!screen.queryByText(back)).toBe(!!access && (hint.startsWith("benchmarks") || !!climbs));
+        expect(screen.getByTestId("progress")).toHaveTextContent("0 of 2 read, 0 with notes");
+        expectBlind();
+        if (screen.queryByTestId("start-reading")) {
+          await userEvent.click(screen.getByTestId("start-reading"));
+          expect(screen.getByTestId("queue-row-s0")).toHaveAttribute("aria-current", "true");
+          expectBlind();
+          await userEvent.click(screen.getByTestId("queue-row-s1"));
+        }
+        expect(screen.getByTestId("queue-row-s1")).toHaveAttribute("aria-current", "true");
+        expect(screen.getByText("Transcript")).toBeVisible();
+        expectBlind();
         expect(screen.queryByTestId("evaluate-run-header")).toBeNull();
         expect(screen.queryByText("Skill outcomes")).toBeNull();
         expect(envelope).not.toHaveBeenCalled();
@@ -210,10 +268,13 @@ describe("Review tab on the run page", () => {
     expect(onViewChange).toHaveBeenCalledWith("review");
   });
 
-  it("renders the review when the route says so", () => {
+  it("keeps outcomes in ordinary review", async () => {
     render(page("review"));
     expect(screen.getByTestId("evaluate-run-header")).toBeVisible();
-    expect(screen.getByText("review of run-1")).toBeTruthy();
+    expect(screen.getByText("Passed")).toBeVisible();
+    await userEvent.click(screen.getByTestId("start-reading"));
+    expect(screen.getAllByText("Failed")).toHaveLength(2);
+    expect(screen.getByText("Judged error")).toBeVisible();
     expect(screen.queryByText("results body")).toBeNull();
   });
 
