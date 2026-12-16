@@ -1819,7 +1819,7 @@ jobs:
   # tags, the hosted template roll-out and the evals action can each still be
   # running, or fail, after `finalize` succeeds.
   announce-finish:
-    needs: [preflight, announce-start, finalize, docker-publish, roll-out-hosted-template, publish-evals-action, byoc-candidate, catalog-parity, publish-python]
+    needs: [preflight, announce-start, finalize, docker-publish, roll-out-hosted-template, publish-evals-action, byoc-candidate, catalog-parity, publish-python, python-storage, shipped]
     if: always() && needs.announce-start.result == 'success'
     runs-on: ${{ vars.RELEASE_RUNNER || 'ubuntu-latest' }}
     permissions:
@@ -1835,6 +1835,7 @@ jobs:
           KIND: ${{ needs.announce-start.outputs.kind || format('Release {0}', needs.preflight.outputs.release_tag || inputs.versions || (needs.preflight.outputs.publish_python == 'true' && 'Python SDK' || 'packages')) }}
           NAME: ${{ needs.preflight.outputs.release_tag || inputs.versions || (needs.preflight.outputs.publish_python == 'true' && 'Python SDK' || 'packages') }}
           STARTED_AT: ${{ needs.announce-start.outputs.started_at }}
+          SHIPPED: ${{ needs.shipped.result }}
           FINALIZE: ${{ needs.finalize.result }}
           PUBLISH_PYTHON: ${{ needs.preflight.outputs.publish_python }}
           PYTHON: ${{ needs.publish-python.result }}
@@ -1845,11 +1846,13 @@ jobs:
           mins=$(( ( $(date -u +%s) - ${STARTED_AT:-$(date -u +%s)} ) / 60 ))
           # A failed lookup is not "no failed jobs": `finalize` can succeed while
           # a deploy it does not require failed, so say the outcome is unknown.
-          if ! failed="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
-            --jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | .name] | join(", ")')"; then
+          if ! failed="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=50" \
+            | jq -r '[.[].jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | .name] | join(", ")')"; then
             text="⚠️ *$KIND* ended (${mins}m), job results unreadable · <$RUN_URL|run>"
           elif [ -n "$failed" ]; then
             text="❌ *$KIND* failed (${mins}m) at $failed · <$RUN_URL|run>"
+          elif [ "$SHIPPED" != success ]; then
+            text="⚠️ *$KIND* ended (${mins}m) · shipped was $SHIPPED · <$RUN_URL|run>"
           # A Python-only run skips `finalize`; its upload succeeding is the release.
           elif [ "$FINALIZE" = success ] || { [ "$FINALIZE" = skipped ] && [ "$PUBLISH_PYTHON" = true ] && [ "$PYTHON" = success ]; }; then
             text="✅ *$KIND* done (${mins}m) · <$RUN_URL|run>"
