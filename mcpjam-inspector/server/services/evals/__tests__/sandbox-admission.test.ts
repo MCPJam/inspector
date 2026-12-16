@@ -61,6 +61,21 @@ function fixture(runId = "run") {
   return { launch, writes, lane, controller, clock, admission };
 }
 
+it("charges uncontended sandbox boot to the run clock", async () => {
+  vi.stubGlobal(
+    "fetch",
+    () => new Promise((resolve) => setTimeout(() => resolve(grant()), 75)),
+  );
+  const { launch, lane } = fixture();
+  const expire = vi.fn();
+  const stop = startRunDeadline(lane, 50, expire);
+  const pending = launch();
+  await vi.advanceTimersByTimeAsync(75);
+  await pending;
+  expect(expire).toHaveBeenCalledOnce();
+  stop();
+});
+
 it("pauses the run when its last active case finishes during backoff", async () => {
   const fetch = vi.fn().mockImplementationOnce(full).mockImplementation(grant);
   vi.stubGlobal("fetch", fetch);

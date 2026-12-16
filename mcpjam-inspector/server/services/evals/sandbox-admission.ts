@@ -107,9 +107,8 @@ export async function admitSandbox(
     "sandboxCapacity",
   );
   const resumeIteration = clock.pause();
-  const resumeCase = admission.lane.suspend();
   const lane = retries.join();
-  let queued = false;
+  let resumeCase: (() => void) | undefined;
   // The status write is not abortable. Bound the whole operation and retain
   // ownership of a grant that arrives after the runner stopped waiting.
   async function provision(wait: SandboxWait): Promise<Result> {
@@ -129,15 +128,14 @@ export async function admitSandbox(
             );
           const response = await (retry ? lane.admit(send, signal) : send());
           if (
-            !queued &&
+            !resumeCase &&
             !response.ok &&
             response.status === 503 &&
             response.code === "at_capacity" &&
-            request.iterationId &&
             !signal.aborted
           ) {
-            queued = true;
-            await markWaiting(wait, request.iterationId, true);
+            resumeCase = admission.lane.suspend();
+            if (request.iterationId) await markWaiting(wait, request.iterationId, true);
           }
           return response;
         },
@@ -145,7 +143,7 @@ export async function admitSandbox(
     });
     if (
       result.ok &&
-      queued &&
+      resumeCase &&
       request.iterationId &&
       !deadline.signal.aborted
     ) {
@@ -180,7 +178,7 @@ export async function admitSandbox(
     const elapsed = Date.now() - started;
     admission.remainingMs = Math.max(0, admission.remainingMs - elapsed);
     if (phases) phases.deadlineAt += elapsed;
-    resumeCase();
+    resumeCase?.();
     resumeIteration();
   }
 }
