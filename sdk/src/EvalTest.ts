@@ -1124,15 +1124,18 @@ export class EvalTest {
                   passed: graded.passed,
                   // The iteration RAN. `graded.passed === false` is the server
                   // under test failing its task, which is not an execution
-                  // failure — only the timeout stopped execution short. Bound to
-                  // the same condition that stamps the timeout error, so a test
-                  // that finished DESPITE a fired abort is not retroactively
-                  // reclassified as stopped.
+                  // failure — only a timeout or prompt-level execution error
+                  // (`iterationError`) marks execution as stopped/failed. Bound
+                  // to the same condition that stamps the timeout error, so a
+                  // test that finished DESPITE a fired abort is not
+                  // retroactively reclassified as stopped.
                   status: controller.signal.aborted
                     ? "cancelled"
                     : timeoutTriggered && !passed
                       ? "timed_out"
-                      : "completed",
+                      : iterationError
+                        ? "failed"
+                        : "completed",
                   ...promptMetrics,
                   ...(iterationError ? { error: iterationError } : {}),
                   retryCount: attempt,

@@ -377,6 +377,7 @@ describe("every SDK upload path sends the verdict its rows give", () => {
 
       const local = runResult.iterationDetails[0]!;
       expect(local.passed).toBe(false);
+      expect(local.status).toBe("failed");
       expect(local.error).toContain(
         'An MCPJam API key is required for "mcpjam/anthropic/claude-haiku-4.5"'
       );
@@ -392,6 +393,7 @@ describe("every SDK upload path sends the verdict its rows give", () => {
 
       const [uploaded] = capture.mock.calls[0][0].results.map(uploadedRow);
       expect(uploaded.passed).toBe(false);
+      expect(capture.mock.calls[0][0].results[0].status).toBe("failed");
       expect(capture.mock.calls[0][0].results[0].error).toBe(local.error);
       expect(
         uploaded.scores.find(
@@ -426,6 +428,7 @@ describe("every SDK upload path sends the verdict its rows give", () => {
 
     const local = runResult.iterationDetails[0]!;
     expect(local.passed).toBe(true);
+    expect(local.status).toBe("completed");
     expect(local.error).toBeUndefined();
     expect(
       local.scores?.find(
@@ -435,6 +438,7 @@ describe("every SDK upload path sends the verdict its rows give", () => {
 
     const [uploaded] = capture.mock.calls[0][0].results.map(uploadedRow);
     expect(uploaded.passed).toBe(true);
+    expect(capture.mock.calls[0][0].results[0].status).toBe("completed");
     expect(capture.mock.calls[0][0].results[0].error).toBeUndefined();
     expectVerdictFromRows(uploaded);
   });
