@@ -1,3 +1,4 @@
+import { useCaniuseTheme } from "@/lib/use-caniuse-theme";
 import { useMemo, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 import { ArrowUpRight, ChevronDown, ChevronRight, FlaskConical } from "lucide-react";
@@ -86,6 +87,7 @@ export function CaniuseCapabilityPage({
 }: {
   capabilitySlug: string | null | undefined;
 }) {
+  const theme = useCaniuseTheme();
   const { catalog } = useHostCatalog();
   const source = catalog ?? bundledHostCompatCatalog();
   const { hosts, subjects } = useMemo(
@@ -190,7 +192,7 @@ export function CaniuseCapabilityPage({
   }
 
   return (
-    <CaniuseSite current="capabilities">
+    <CaniuseSite theme={theme} current="capabilities">
       <div className="grid gap-5 py-6 md:grid-cols-[220px_minmax(0,1fr)] lg:gap-8 lg:py-9">
         <label className="grid min-w-0 gap-1.5 text-xs text-muted-foreground md:hidden">
           Browse capabilities

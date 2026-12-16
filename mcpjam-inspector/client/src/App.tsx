@@ -53,7 +53,10 @@ import { useLauncherAttach } from "./hooks/use-launcher-attach";
 import { isSignOutInProgress } from "./lib/auth/sign-out-latch";
 import { useAuthExitCleanup } from "./hooks/use-sign-out";
 import { PendingOrganizationDeletions } from "./components/organization/PendingOrganizationDeletions";
-import { UnavailableOrganizationDialog } from "./components/organization/UnavailableOrganizationDialog";
+import {
+  isOrganizationRouteMemberAuthenticated,
+  UnavailableOrganizationDialog,
+} from "./components/organization/UnavailableOrganizationDialog";
 import { SessionRefreshBanner } from "./components/session-refresh-banner";
 import { GuestSessionRefusedBanner } from "./components/guest-session-refused-banner";
 import { PastDueBanner } from "./components/billing/PastDueBanner";
@@ -222,6 +225,7 @@ import {
   setTelemetryIdentity,
 } from "./lib/telemetry-context";
 import { usePostHogOrgContext } from "./hooks/usePostHogOrgContext";
+import { setBillingErrorContext } from "./lib/billing-error-telemetry";
 import { PostHogThemeContext } from "./hooks/usePostHogThemeContext";
 import { DarkDefaultNudge } from "./components/DarkDefaultNudge";
 import { useSentryOrgContext } from "./hooks/useSentryOrgContext";
@@ -326,6 +330,7 @@ import { type ProjectSignInReturnRecoveryIntent } from "./lib/project-route-reco
 import {
   captureAppSignInReturnPath,
   isAccessRequestPathname,
+  readAppSignInReturnPath,
   writeAppSignInReturnPath,
 } from "./lib/app-signin-return-path";
 import { isHostedTabBlocked } from "./lib/hosted-tab-policy";
@@ -3183,6 +3188,12 @@ export default function App() {
   // Gates the error card's "Report this": reports need an account, and the
   // identity Convex holds (not WorkOS's) is the one the write would run as.
   const isFeedbackMember = useIsMemberActor();
+  const isMemberAuthenticated = isOrganizationRouteMemberAuthenticated({
+    isConvexAuthenticated: isAuthenticated,
+    isWorkOsLoading,
+    hasWorkOsUser: Boolean(workOsUser),
+    isMemberActor: isFeedbackMember,
+  });
   const currentUser = useQuery(
     "users:getCurrentUser" as any,
     isAuthenticated ? ({} as any) : "skip",
@@ -3682,10 +3693,17 @@ export default function App() {
       !!readBillingSignInReturnPath() &&
       !workOsUser;
     // Convex can still be authenticated as a guest while AuthKit settles.
-    // Preserve the scenario destination until the account sign-in completes.
+    // Preserve the scenario and generic app return destinations until the
+    // account sign-in completes.
     const isScenarioReturnWaitingForWorkOs =
       !!readScenarioSignInReturnPath() && (!workOsUser || isWorkOsLoading);
-    if (isBillingReturnWaitingForWorkOs || isScenarioReturnWaitingForWorkOs)
+    const isAppReturnWaitingForWorkOs =
+      !!readAppSignInReturnPath() && (!workOsUser || isWorkOsLoading);
+    if (
+      isBillingReturnWaitingForWorkOs ||
+      isScenarioReturnWaitingForWorkOs ||
+      isAppReturnWaitingForWorkOs
+    )
       return;
 
     // Select the return exactly once after AuthKit + Convex auth settle. A
@@ -5020,6 +5038,13 @@ export default function App() {
     isOpeningPortal: isOpeningShellBillingPortal,
   } = useOrganizationBilling(isAuthenticated ? billingOrganizationId : null, {
     projectId: billingProjectId,
+  });
+  // Plain assignment, like the refs above: billing refusals read it later.
+  setBillingErrorContext({
+    organizationId: billingOrganizationId,
+    plan: shellBillingStatus?.effectivePlan ?? shellBillingStatus?.plan,
+    role: effectiveOrganizations.find((org) => org._id === billingOrganizationId)
+      ?.myRole,
   });
   setFreeHistoryAccessState({
     organizationId: billingOrganizationId ?? null,
@@ -7045,7 +7070,7 @@ export default function App() {
             <AutoOAuthAuthorizationDialog />
             <LauncherProjectChoiceDialog />
             <UnavailableOrganizationDialog
-              isAuthenticated={isAuthenticated}
+              isAuthenticated={isMemberAuthenticated}
               routeTab={activeTab}
               routeOrganizationId={routeOrganizationId}
               isLoadingOrganizations={isLoadingOrganizations}

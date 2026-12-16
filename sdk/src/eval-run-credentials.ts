@@ -1,6 +1,7 @@
 import type { EvalRunContext } from "./eval-run-start.js";
 import { resolveDeployment } from "./deployment/resolve.js";
 import { SdkError } from "./errors.js";
+import { PlatformAuthConnectionError } from "./platform-auth-errors.js";
 import type { McpjamAuthContext } from "./mcpjam-model-lease.js";
 import {
   assertSecureCallbackOrigin,
@@ -71,9 +72,7 @@ export async function resolveEvalRunCredential(
         try {
           return await getOAuthAccessToken({ authFilePath });
         } catch (error) {
-          if (error instanceof Error && error.message.includes("Could not reach")) {
-            throw new TypeError("Could not refresh the MCPJam login", { cause: error });
-          }
+          if (error instanceof PlatformAuthConnectionError) throw error;
           throw new EvalRunStartError(
             "Your MCPJam login could not be refreshed. Run `mcpjam cloud login` again.",
             "SESSION_REVOKED",

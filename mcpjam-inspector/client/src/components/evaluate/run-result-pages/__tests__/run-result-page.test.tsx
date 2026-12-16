@@ -305,7 +305,7 @@ describe("RunResultPage", () => {
         ],
       },
     );
-    expect(screen.getByText("1 of 2")).toBeVisible();
+    expect(screen.getByText("Iteration 1 of 2")).toBeVisible();
     expect(
       screen.getByRole("button", { name: "Previous iteration" }),
     ).toBeDisabled();
@@ -323,7 +323,7 @@ describe("RunResultPage", () => {
 
   it("does not page into another test case", () => {
     renderPage({ caseKey: "refund", iterationId: "it1" });
-    expect(screen.getByText("1 of 1")).toBeVisible();
+    expect(screen.getByText("Iteration 1 of 1")).toBeVisible();
     expect(
       screen.getByRole("button", { name: "Next iteration" }),
     ).toBeDisabled();
