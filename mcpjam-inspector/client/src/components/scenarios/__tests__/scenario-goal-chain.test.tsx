@@ -31,11 +31,13 @@ const {
   mockUseGoalOutcomeDrilldown,
   mockUseUsageInsights,
   mockReportBoundaryError,
+  mockUseIsMemberActor,
 } = vi.hoisted(() => ({
   mockUseQuery: vi.fn(),
   mockUseGoalOutcomeDrilldown: vi.fn(),
   mockUseUsageInsights: vi.fn(),
   mockReportBoundaryError: vi.fn(),
+  mockUseIsMemberActor: vi.fn(),
 }));
 
 vi.mock("convex/react", () => ({
@@ -56,7 +58,7 @@ vi.mock("@/lib/error-reporting", () => ({
 
 // Analyze now is offered to members only; the check is a Convex query.
 vi.mock("@/hooks/use-is-member-actor", () => ({
-  useIsMemberActor: () => true,
+  useIsMemberActor: () => mockUseIsMemberActor(),
 }));
 
 // ── fixtures ────────────────────────────────────────────────────────────────
@@ -156,6 +158,8 @@ beforeEach(() => {
   mockUseGoalOutcomeDrilldown.mockReset();
   mockUseUsageInsights.mockReset();
   mockReportBoundaryError.mockReset();
+  mockUseIsMemberActor.mockReset();
+  mockUseIsMemberActor.mockReturnValue(true);
   // A study already analyzed: these tests are about the chain, not about the
   // first-analysis start, so `latestRun` keeps that path out of them.
   mockUseUsageInsights.mockReturnValue({
@@ -497,6 +501,182 @@ describe("the Findings tab observes server-owned analysis", () => {
     render(<ScenarioFindingsTab scenarioId="scn-1" />);
 
     expect(rebuild).not.toHaveBeenCalled();
+  });
+
+  it("shows the provisional banner above the summary card with Analyze now for members when outcomes are still pending", async () => {
+    const user = userEvent.setup();
+    mockUseGoalOutcomeDrilldown.mockReturnValue({
+      drilldown: {
+        sessions: [
+          {
+            _id: "sess-1",
+            sentiment: "neutral" as const,
+            themeClusterId: "cluster-export",
+            themeClusterLabel: "Export the board",
+            outcome: "unclear" as const,
+          },
+        ],
+        nextBefore: null,
+        total: 1,
+        totalTruncated: false,
+      },
+      isLoading: false,
+    });
+    const rebuild = vi.fn().mockResolvedValue({
+      status: "queued",
+      alreadyRunning: false,
+    });
+    mockUseUsageInsights.mockReturnValue({
+      threads: undefined,
+      breakdown: {
+        totalSessions: 1,
+        analysis: summary({
+          total: 1,
+          analyzed: 1,
+          provisional: 1,
+          nextAnalysisAt: Date.now() + 20 * 60_000,
+          themes: { reason: "draft", sessionsUntilStable: 7 },
+          taxonomies: [
+            {
+              dimension: "goal",
+              version: 1,
+              status: "idle",
+              draft: true,
+              assigned: 1,
+              unassigned: 0,
+            },
+          ],
+        }),
+      },
+      rebuild,
+    });
+
+    render(<ScenarioFindingsTab scenarioId="scn-1" />);
+
+    const banner = screen.getByTestId("scenario-findings-status");
+    const summaryCard = screen.getByTestId("findings-summary-card");
+    expect(banner).toHaveAttribute("data-status", "provisional");
+    expect(banner).toHaveTextContent("Outcomes are still coming");
+    expect(banner).toHaveTextContent("30 minutes after the last message.");
+    expect(
+      banner.compareDocumentPosition(summaryCard) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: /Analyze now/ }));
+    expect(rebuild).toHaveBeenCalledWith({ settled: true });
+  });
+
+  it("hides Analyze now on the provisional banner for guests", () => {
+    mockUseIsMemberActor.mockReturnValue(false);
+    mockUseGoalOutcomeDrilldown.mockReturnValue({
+      drilldown: {
+        sessions: [
+          {
+            _id: "sess-1",
+            sentiment: "neutral" as const,
+            themeClusterId: "cluster-export",
+            themeClusterLabel: "Export the board",
+            outcome: "unclear" as const,
+          },
+        ],
+        nextBefore: null,
+        total: 1,
+        totalTruncated: false,
+      },
+      isLoading: false,
+    });
+    mockUseUsageInsights.mockReturnValue({
+      threads: undefined,
+      breakdown: {
+        totalSessions: 1,
+        analysis: summary({
+          total: 1,
+          analyzed: 1,
+          provisional: 1,
+          nextAnalysisAt: Date.now() + 20 * 60_000,
+          themes: { reason: "draft", sessionsUntilStable: 7 },
+          taxonomies: [
+            {
+              dimension: "goal",
+              version: 1,
+              status: "idle",
+              draft: true,
+              assigned: 1,
+              unassigned: 0,
+            },
+          ],
+        }),
+      },
+      rebuild: vi.fn(),
+    });
+
+    render(<ScenarioFindingsTab scenarioId="scn-1" />);
+
+    const banner = screen.getByTestId("scenario-findings-status");
+    expect(banner).toHaveAttribute("data-status", "provisional");
+    expect(
+      screen.queryByRole("button", { name: /Analyze now/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows a live banner above the summary card in a mixed state when another session is owed", () => {
+    mockUseGoalOutcomeDrilldown.mockReturnValue({
+      drilldown: {
+        sessions: [
+          {
+            _id: "sess-1",
+            sentiment: "frustrated" as const,
+            themeClusterId: "cluster-export",
+            themeClusterLabel: "Export the board",
+            outcome: "unresolved" as const,
+          },
+          { _id: "sess-2" },
+        ],
+        nextBefore: null,
+        total: 2,
+        totalTruncated: false,
+      },
+      isLoading: false,
+    });
+    mockUseUsageInsights.mockReturnValue({
+      threads: undefined,
+      breakdown: {
+        totalSessions: 2,
+        analysis: summary({
+          total: 2,
+          analyzed: 1,
+          owed: 1,
+          pending: 1,
+          nextAnalysisAt: Date.now() + 2 * 60_000,
+        }),
+      },
+      rebuild: vi.fn(),
+    });
+
+    render(<ScenarioFindingsTab scenarioId="scn-1" />);
+
+    const banner = screen.getByTestId("scenario-findings-status");
+    expect(banner).toHaveAttribute("data-status", "waiting");
+    expect(banner).toHaveTextContent("Waiting for the session to go quiet");
+  });
+
+  it("keeps reading state while breakdown is still loading for unanalyzed sessions", () => {
+    unanalyzed();
+    mockUseUsageInsights.mockReturnValue({
+      threads: undefined,
+      breakdown: undefined,
+      rebuild: vi.fn(),
+    });
+
+    render(<ScenarioFindingsTab scenarioId="scn-1" />);
+
+    expect(screen.getByTestId("scenario-findings-loading")).toHaveTextContent(
+      "Reading sessions…",
+    );
+    expect(
+      screen.queryByText("No session has been analyzed yet."),
+    ).not.toBeInTheDocument();
   });
 });
 

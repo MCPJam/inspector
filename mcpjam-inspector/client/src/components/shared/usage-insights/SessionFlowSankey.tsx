@@ -28,6 +28,7 @@ import {
 import { useSankeyStageOrder } from "@/components/shared/usage-insights/sankey-stage-order";
 import {
   analysisStatus,
+  isLiveAnalysisStatus,
   notRunNote,
   themesNote,
   type AnalysisStatus,
@@ -534,14 +535,7 @@ export function SessionFlowSankey({
   // provisional state is the common one for the first half hour of a study:
   // goal, behavior and sentiment are in, and the outcome column waits.
   const liveStatus = analysisStatus(breakdown.analysis, Date.now());
-  const liveBanner =
-    liveStatus &&
-    (liveStatus.kind === "analyzing" ||
-      liveStatus.kind === "waiting" ||
-      liveStatus.kind === "deferred" ||
-      liveStatus.kind === "provisional")
-      ? liveStatus
-      : null;
+  const liveBanner = isLiveAnalysisStatus(liveStatus) ? liveStatus : null;
   const note = themesNote(breakdown.analysis);
   const notRunLine = notRunNote(breakdown.analysis);
 
