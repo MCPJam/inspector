@@ -678,8 +678,10 @@ describe("run results matrix", () => {
     expect(
       drawer.getByRole("heading", { name: "#1 excalidraw" }),
     ).toBeVisible();
-    expect(drawer.getByText("Failed")).toBeVisible();
+    expect(drawer.getByTestId("iteration-verdict-label")).toHaveTextContent("Failed");
     expect(drawer.getByRole("button", { name: "Scorecard" })).toBeVisible();
+    expect(drawer.getByRole("tab", { name: "Evaluator results" })).toBeVisible();
+    expect(drawer.getByRole("tab", { name: "User-value chain" })).toBeVisible();
   });
 
   it.each([

@@ -144,7 +144,6 @@ export const IterationScorecard: Story = {
     <div className="max-w-5xl space-y-3">
       <h2 className="font-semibold">Iteration 2</h2>
       <TrialScorecard
-        presentation="inspector"
         authored={{
           steps: orderSteps,
           toolsChoice: "unset",

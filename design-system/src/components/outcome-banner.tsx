@@ -31,7 +31,7 @@ export function OutcomeBanner({
       {...props}
     >
       {tone !== "neutral" && <OutcomeIcon tone={tone} className="mt-0.5" />}
-      <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:justify-between">
+      <div className="flex min-w-0 flex-1 flex-col gap-2 @min-[32rem]:flex-row @min-[32rem]:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
             {heading}

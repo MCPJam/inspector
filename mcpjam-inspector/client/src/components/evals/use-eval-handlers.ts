@@ -85,11 +85,11 @@ const findJourneyRun = makeFunctionReference<
   { runId: string } | null
 >("testSuites:findSuiteRunByIdempotencyKey");
 
-export function useJourneyRunLaunch(projectId: string) {
+export function useJourneyRunLaunch(projectId: string, onResult?: (suiteId: string, runId: string) => void) {
   const navigate = useAppNavigate();
   const convex = useConvex();
   const open = (suiteId: string, runId: string) =>
-    navigate(buildEvaluatePath({ type: "run-detail", suiteId, runId }));
+    onResult ? onResult(suiteId, runId) : navigate(buildEvaluatePath({ type: "run-detail", suiteId, runId }));
   return {
     async start(selection: JourneyRunSelection, idempotencyKey: string, capability: JourneyCapability) {
       const runId = await runPinnedJourney(projectId, selection, idempotencyKey, capability);
