@@ -100,7 +100,6 @@ import { webTurnStepsFor } from "./evals/web-turn-steps";
 import { createWebTurnVideos } from "./evals/web-turn-video";
 import { vendorVideoMeta } from "./evals/vendor-video-meta";
 import type { ScreenVideo } from "../utils/harness/real-ui/screen-recording";
-import { caseConcurrencyForRun } from "./evals/run-sandbox-slots";
 import { classifyEvalInfraError } from "./evals/infra-error-classification";
 import type { EvalInfraError } from "@/shared/eval-infra-error";
 import { UNCERTAIN_WRITES_KEY, type UncertainWrite } from "@/shared/eval-uncertain-writes";
@@ -4631,7 +4630,8 @@ export const runEvalSuiteWithAiSdk = async ({
     // Note: Iterations are now pre-created in startSuiteRunWithRecorder
     // This code is no longer needed as precreateIterationsForRun is called there
 
-    // Check if run has been cancelled before starting (only for suite runs)
+    // Scope retries to the authorized run, never to caller-supplied config.
+    let sandboxOrganizationId: string | undefined;
     if (runId !== null) {
       const currentRun = await convexClient.query(
         "testSuites:getTestSuiteRun" as any,
@@ -4640,6 +4640,9 @@ export const runEvalSuiteWithAiSdk = async ({
         },
       );
 
+      if (typeof currentRun?.organizationId === "string") {
+        sandboxOrganizationId = currentRun.organizationId;
+      }
       if (currentRun?.status === "cancelled") {
         if (recorder) {
           await recorder.finalize({
@@ -4785,7 +4788,9 @@ export const runEvalSuiteWithAiSdk = async ({
         resolvedSetupAudit,
       } = setup;
       return runTestCase({
-        ...(runId ? { admission: caseAdmission(caseLane) } : {}),
+        ...(runId
+          ? { admission: caseAdmission(caseLane, sandboxOrganizationId) }
+          : {}),
         test,
         budgets,
         tools,
@@ -4888,21 +4893,12 @@ export const runEvalSuiteWithAiSdk = async ({
       }));
     };
     // A web client's account runs one turn per server at a time (a second
-    // is refused as turn_running), so its cases take turns. Otherwise cases
-    // that boot boxes wait for one of the run's box slots before their first
-    // iteration (and its clock) starts; see `run-sandbox-slots.ts`.
-    const sandboxSlots = caseConcurrencyForRun({
-      suiteHostConfig,
-      environment: config.environment,
-      runId,
-    });
+    // is refused as turn_running), so its cases take turns.
     const caseLimit = isWebClientRuntimeId(
       harnessOfHostConfig(suiteHostConfig),
     )
       ? createConcurrencyLimiter(1)
-      : sandboxSlots
-        ? createConcurrencyLimiter(sandboxSlots)
-        : undefined;
+      : undefined;
     runPhases = runPhaseContext({
       config: recorder?.codeGrading,
       runId,

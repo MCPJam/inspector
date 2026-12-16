@@ -4,13 +4,12 @@
  * A case's iterations used to run strictly one after another. On a local
  * Inspector they may overlap, up to `MCPJAM_EVAL_ITERATION_CONCURRENCY`
  * (default 1, the old behaviour, and never more than 8). The limit is per
- * case; the run's own case gates (Max concurrent cases, render checks, box
- * slots) still sit in front.
+ * case; Max concurrent cases and render checks still sit in front.
  *
  * Iterations stay one at a time wherever overlapping would share something
- * that only one iteration may hold: a booted box (the run's box slots assume
- * one per case), a local harness (one workspace per case), a web client (one
- * signed-in browser), or a streamed single case (its events would interleave).
+ * that only one iteration may hold: a booted box, a local harness
+ * (one workspace per case), a web client (one signed-in browser),
+ * or a streamed single case (its events would interleave).
  */
 import { isWebClientRuntimeId } from "@/shared/web-clients";
 import { needsEphemeralEvalSandbox } from "./needs-ephemeral-sandbox.js";

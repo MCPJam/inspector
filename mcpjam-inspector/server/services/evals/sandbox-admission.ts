@@ -13,10 +13,17 @@ import {
   withDeadline,
   type DeadlineHandle,
 } from "../../utils/run-supervisor/deadline.js";
-import { createAdmissionLine, type AdmissionLane } from "./admission-line.js";
+import {
+  createAdmissionLine,
+  type AdmissionLane,
+  type AdmissionLine,
+} from "./admission-line.js";
 
-// Pace recovery probes, not live boxes. First requests still run in parallel.
-const retries = createAdmissionLine(1);
+const PARALLEL_RETRIES = 2;
+type RetryRun = { lane: AdmissionLane; pending: number };
+type RetryLine = { line: AdmissionLine; runs: Map<AdmissionLane, RetryRun> };
+// Older runs without an organization share one bounded fallback line.
+const retries = new Map<string | undefined, RetryLine>();
 export const CASE_WAIT_MS = 30 * 60_000;
 export const CAPACITY_TIMEOUT =
   "No sandbox became available within 30 minutes. Retry the run.";
@@ -27,11 +34,45 @@ type Request = Parameters<typeof provisionEvalSandbox>[0];
 type Result = ControlPlaneResult<EvalSandbox>;
 type CaseAdmission = {
   lane: AdmissionLane;
+  organizationId: string | undefined;
   remainingMs: number;
 };
 
-export function caseAdmission(lane: AdmissionLane): CaseAdmission {
-  return { lane, remainingMs: CASE_WAIT_MS };
+export function caseAdmission(
+  lane: AdmissionLane,
+  organizationId: string | undefined,
+): CaseAdmission {
+  return { lane, organizationId, remainingMs: CASE_WAIT_MS };
+}
+
+// All cases of a run share its case lane. Give that run one turn in the
+// rotation regardless of how many cases are waiting for a box.
+async function retrySandbox<T>(
+  { lane, organizationId }: CaseAdmission,
+  send: () => Promise<T>,
+  signal: AbortSignal,
+): Promise<T> {
+  let org = retries.get(organizationId);
+  if (!org) {
+    org = { line: createAdmissionLine(PARALLEL_RETRIES), runs: new Map() };
+    retries.set(organizationId, org);
+  }
+  let run = org.runs.get(lane);
+  if (!run) {
+    run = { lane: org.line.join(), pending: 0 };
+    org.runs.set(lane, run);
+  }
+  run.pending++;
+  try {
+    return await run.lane.admit(send, signal);
+  } finally {
+    // Count sent requests until they drain, even if the caller cancelled.
+    if (--run.pending === 0) {
+      run.lane.leave();
+      org.runs.delete(lane);
+      if (!org.runs.size) retries.delete(organizationId);
+    }
+  }
 }
 
 export type SandboxWait = {
@@ -108,7 +149,6 @@ export async function admitSandbox(
     "sandboxCapacity",
   );
   const resumeIteration = clock.pause();
-  const lane = retries.join();
   let resumeCase: (() => void) | undefined;
   // The status write is not abortable. Bound the whole operation and retain
   // ownership of a grant that arrives after the runner stopped waiting.
@@ -131,7 +171,9 @@ export async function admitSandbox(
               ({ signal }) => work(signal),
             );
           };
-          const response = await (retry ? lane.admit(send, signal) : send());
+          const response = await (retry
+            ? retrySandbox(admission, send, signal)
+            : send());
           if (
             !resumeCase &&
             !response.ok &&
@@ -171,7 +213,6 @@ export async function admitSandbox(
       throw error;
     } finally {
       deadline.dispose();
-      lane.leave();
       admission.remainingMs = Math.max(
         0,
         admission.remainingMs - (Date.now() - started),

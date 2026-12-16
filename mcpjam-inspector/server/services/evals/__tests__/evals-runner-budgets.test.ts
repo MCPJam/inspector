@@ -1325,11 +1325,7 @@ describe("hosted iteration on a pinned box with a paired desktop", () => {
   });
 });
 
-// PLB-579 (INSPECTOR-HONO-97): a Browser run with more cases than the backend
-// lets one run hold boxes. The wire is answered by the backend's per-run rule
-// (`PER_RUN_SANDBOX_CONCURRENCY`): a fifth box in flight is a 503 `at_capacity`
-// with `resource: "run"` and `Retry-After: 30`.
-describe("hosted Browser run with more cases than its box budget", () => {
+describe("hosted Browser run with shared sandbox capacity", () => {
   afterEach(() => {
     harnessBoxOptionsOverride.current = undefined;
     seedAttachmentsOverride.current = undefined;
@@ -1345,6 +1341,8 @@ describe("hosted Browser run with more cases than its box budget", () => {
     holdMs: number;
     /** The first box's release is lost, so the backend keeps counting it. */
     leakFirstBox?: boolean;
+    maxConcurrentCases?: number;
+    capacity?: number;
     runTimeoutMs?: number;
   }) {
     vi.useFakeTimers();
@@ -1353,7 +1351,7 @@ describe("hosted Browser run with more cases than its box budget", () => {
     vi.stubEnv("E2B_API_KEY", "test-key");
     vi.stubEnv("COMPUTERS_TERMINAL_TOKEN_SECRET", "test-secret");
     vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "test-token");
-    const perRunCap = 4;
+    const capacity = args.capacity ?? 4;
     const live = new Set<string>();
     const wire = { booted: 0, refused: 0, peak: 0 };
     let nextBox = 0;
@@ -1366,13 +1364,13 @@ describe("hosted Browser run with more cases than its box budget", () => {
             headers: { "content-type": "application/json", ...headers },
           });
         if (!String(url).endsWith("/evals/sandbox/provision")) return json({});
-        if (live.size >= perRunCap) {
+        if (live.size >= capacity) {
           wire.refused++;
           return json(
             {
-              error: `This run already has ${perRunCap} sandboxes in flight. Wait for a session to finish.`,
+              error: "No desktop capacity available.",
               code: "at_capacity",
-              resource: "run",
+              resource: "desktop",
             },
             503,
             { "retry-after": "30" },
@@ -1466,6 +1464,7 @@ describe("hosted Browser run with more cases than its box budget", () => {
       },
       executionBudgets: {
         ...defaultEvalExecutionBudgets(),
+        maxConcurrentCases: args.maxConcurrentCases,
         ...(args.runTimeoutMs ? { runTimeoutMs: args.runTimeoutMs } : {}),
       },
     } as any);
@@ -1481,10 +1480,10 @@ describe("hosted Browser run with more cases than its box budget", () => {
     return { rows, wire, setupFailed, finalize };
   }
 
-  it("queues cases at the run's box budget instead of failing them at setup", async () => {
-    // The incident's shape: twice the budget in cases, iterations that hold
-    // their desktop longer than four 30s capacity retries.
+  it("uses Max concurrent cases above four when capacity is available", async () => {
     const { rows, wire, setupFailed } = await runBrowserSuite({
+      capacity: 8,
+      maxConcurrentCases: 6,
       cases: 8,
       runsPerCase: 4,
       holdMs: 60_000,
@@ -1492,7 +1491,7 @@ describe("hosted Browser run with more cases than its box budget", () => {
     expect(setupFailed.map((row) => row.error)).toEqual([]);
     expect(rows.size).toBe(32);
     expect(wire.booted).toBe(32);
-    expect(wire.peak).toBe(4);
+    expect(wire.peak).toBe(6);
     expect(wire.refused).toBe(0);
   });
 
@@ -1516,6 +1515,7 @@ describe("hosted Browser run with more cases than its box budget", () => {
     // `timed_out` and the backend's timeout sweep closes those cases' rows.
     const { rows, wire, setupFailed, finalize } = await runBrowserSuite({
       cases: 12,
+      maxConcurrentCases: 4,
       runsPerCase: 1,
       holdMs: 6 * 60_000,
       runTimeoutMs: 8 * 60_000,
