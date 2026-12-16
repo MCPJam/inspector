@@ -136,7 +136,10 @@ import { EvalExportModal } from "./eval-export-modal";
 import { ExportTracesModal } from "./export-traces-modal";
 import { ShareDialog } from "@/components/sharing/ShareDialog";
 import { ResourceSharePanel } from "@/components/sharing/ResourceSharePanel";
-import { buildEvalSharePath, buildEvaluatePath } from "@/lib/app-navigation";
+import { buildEvalSharePath, buildEvaluatePath, useAppNavigate } from "@/lib/app-navigation";
+import { useVerifiedPreviewResultOrigin } from "../evaluate/authoring/use-preview-result-origin";
+import { PreviewResultSearch } from "../evaluate/run-result-pages/result-page-links";
+import { withPreviewResultOrigin } from "../evaluate/authoring/preview-result-navigation";
 import { ProjectLinkShareButton } from "@/components/sharing/project-link-share";
 import {
   useSuiteData,
@@ -779,6 +782,8 @@ export function SuiteIterationsView({
   const routeContext = useAppRouteContext() as
     | ReturnType<typeof useAppRouteContext>
     | undefined;
+  const previewOrigin = useVerifiedPreviewResultOrigin({ projectId, suite, experimentsAvailable: true });
+  const navigatePreview = useAppNavigate();
 
   // ── CASE AUTHORING, WITHHELD RATHER THAN GATED ────────────────────────────
   //
@@ -1884,7 +1889,7 @@ export function SuiteIterationsView({
     (test) => test.evalScenarioRevisionId,
   );
   const showEvaluateRunPage =
-    (pinnedJourneyResult || (suiteDetailOverview && hideRunActions && !caseListInSidebar)) &&
+    (previewOrigin || pinnedJourneyResult || (suiteDetailOverview && hideRunActions && !caseListInSidebar)) &&
     !isEditMode &&
     viewMode === "run-detail" &&
     Boolean(selectedRunDetails) &&
@@ -2499,7 +2504,7 @@ export function SuiteIterationsView({
               (route.resultPage ||
                 (resultPagesEnabled === true &&
                   (route.testCaseId || route.iteration))) &&
-              suiteDetailOverview &&
+              (suiteDetailOverview || previewOrigin) &&
               !selectedRunState.isUnavailable ? (
               <RunResultPage
                 key={`${contentKey}-result`}
@@ -2580,7 +2585,9 @@ export function SuiteIterationsView({
                 }
                 className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
               >
+                {previewOrigin && <Button className="self-start" size="sm" variant="ghost" onClick={() => navigatePreview(previewOrigin.path)}>{previewOrigin.label}</Button>}
                 <EvaluateRunPage
+                  preview={!!previewOrigin}
                   suiteName={suite.name}
                   ciTarget={
                     projectId
@@ -2615,7 +2622,9 @@ export function SuiteIterationsView({
                   run={selectedRunDetails}
                   view={route.type === "run-detail" ? route.view : undefined}
                   onViewChange={(view) =>
-                    navigation.toRunDetail(suite._id, selectedRunDetails._id, undefined, { view })
+                    previewOrigin
+                      ? navigatePreview(withPreviewResultOrigin(buildEvaluatePath({ type: "run-detail", suiteId: suite._id, runId: selectedRunDetails._id, view }), previewOrigin))
+                      : navigation.toRunDetail(suite._id, selectedRunDetails._id, undefined, { view })
                   }
                   onCancelRun={onCancelRun}
                   cancellingRunId={cancellingRunId}
@@ -3688,6 +3697,8 @@ export function SuiteIterationsView({
       {content}
     </SharedSettingsGate>
   ) : (
-    content
+    <PreviewResultSearch.Provider value={previewOrigin?.search ?? ""}>
+      {content}
+    </PreviewResultSearch.Provider>
   );
 }

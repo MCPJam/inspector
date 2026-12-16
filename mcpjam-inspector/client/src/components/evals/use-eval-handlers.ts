@@ -65,6 +65,7 @@ import { serverIdsForRefs, type SharedEvalAccountSelection } from "@/lib/evals/e
 import { normalizeHostedServerNames } from "@/lib/apis/web/context";
 import { generateAndPersistEvalTests } from "@/lib/evals/generate-and-persist-tests";
 import { useConvexAccessToken } from "@/hooks/use-convex-access-token";
+import type { JourneyCapability, JourneyRunSelection } from "@/lib/evals/journey-run-selection";
 import {
   getDefaultTestCaseModelValue,
   getRunnableCaseModels,
@@ -78,23 +79,28 @@ import {
 } from "./environment-quick-run";
 import type { EnsureServersReadyResult } from "@/hooks/use-app-state";
 
-export function useJourneyRunLaunch(projectId: string) {
+const findJourneyRun = makeFunctionReference<
+  "query",
+  { suiteId: string; idempotencyKey: string },
+  { runId: string } | null
+>("testSuites:findSuiteRunByIdempotencyKey");
+
+export function useJourneyRunLaunch(projectId: string, onResult?: (suiteId: string, runId: string) => void) {
   const navigate = useAppNavigate();
-  const pending = useRef(false);
-  const start = useCallback(
-    async (selection: Parameters<typeof runPinnedJourney>[1], idempotencyKey: string) => {
-      if (pending.current) return;
-      pending.current = true;
-      try {
-        const runId = await runPinnedJourney(projectId, selection, idempotencyKey);
-        navigate(buildEvaluatePath({ type: "run-detail", suiteId: selection.suiteId, runId }));
-      } finally {
-        pending.current = false;
-      }
+  const convex = useConvex();
+  const open = (suiteId: string, runId: string) =>
+    onResult ? onResult(suiteId, runId) : navigate(buildEvaluatePath({ type: "run-detail", suiteId, runId }));
+  return {
+    async start(selection: JourneyRunSelection, idempotencyKey: string, capability: JourneyCapability) {
+      const runId = await runPinnedJourney(projectId, selection, idempotencyKey, capability);
+      open(selection.suiteId, runId);
     },
-    [navigate, projectId],
-  );
-  return start;
+    async recover(suiteId: string, idempotencyKey: string) {
+      const match = await convex.query(findJourneyRun, { suiteId, idempotencyKey });
+      if (match) open(suiteId, match.runId);
+      return Boolean(match);
+    },
+  };
 }
 
 /**

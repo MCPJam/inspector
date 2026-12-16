@@ -11,7 +11,7 @@ import { AppRouteReactContext } from "@/lib/app-route-context";
 import { copyToClipboard } from "@/lib/clipboard";
 import { RunResultsMatrix } from "../../run-results-matrix";
 import { RunResultPage } from "../run-result-page";
-import { useCaseResultLinks } from "../result-page-links";
+import { PreviewResultSearch, useCaseResultLinks } from "../result-page-links";
 import { readRunView, rememberRunView } from "../run-view-memory";
 
 const mocks = vi.hoisted(() => ({
@@ -150,6 +150,7 @@ const names = new Map([
 function renderPage(
   resultPage: RunResultPageRoute,
   overrides: Partial<Parameters<typeof RunResultPage>[0]> = {},
+  search = "",
 ) {
   const onEditCase = vi.fn();
   const onCrumbsChange = vi.fn();
@@ -169,6 +170,7 @@ function renderPage(
       onCrumbsChange={onCrumbsChange}
       {...overrides}
     />,
+    { wrapper: ({ children }) => <PreviewResultSearch.Provider value={search}>{children}</PreviewResultSearch.Provider> },
   );
   return { ...view, onEditCase, onCrumbsChange };
 }
@@ -185,6 +187,30 @@ beforeEach(() => {
 });
 
 describe("RunResultPage", () => {
+  it.each(["previewTab=experiments&climb=c1", "previewTab=benchmarks&benchmark=suite"])(
+    "keeps %s on grid, case, iteration, rewrite and Back",
+    (search) => {
+      const run = "/evaluate/suite/suite/runs/one";
+      const links = renderHook(() => useCaseResultLinks(routeRun), {
+        wrapper: ({ children }) => <PreviewResultSearch.Provider value={search}>{children}</PreviewResultSearch.Provider>,
+      }).result.current;
+      expect(links.caseResultHref?.("refund", null)).toBe(`${run}/cases/refund?${search}`);
+      const page = renderPage({ caseKey: "refund" }, {}, search);
+      expect(screen.getByRole("link", { name: "Open iteration 1 details" }))
+        .toHaveAttribute("href", `${run}/cases/refund/iterations/it1?${search}`);
+      page.unmount();
+      const detail = renderPage({ caseKey: "refund", iterationId: "it1" }, {}, search);
+      const crumbs = detail.onCrumbsChange.mock.calls.at(-1)?.[0];
+      crumbs.crumbs[0].onClick();
+      expect(mocks.navigateApp.mock.lastCall?.[0]).toContain(`&${search}`);
+      crumbs.onOpenRun();
+      expect(mocks.navigateApp.mock.lastCall?.[0]).toBe(`${run}?${search}`);
+      detail.unmount();
+      renderPage({ caseKey: "", iterationId: "it1" }, { fromOldLink: true }, search);
+      expect(mocks.navigateApp.mock.lastCall?.[0]).toBe(`${run}/cases/refund/iterations/it1?${search}`);
+    },
+  );
+
   it("shows a skeleton while the flag loads", () => {
     mocks.flag.value = undefined;
     renderPage({ caseKey: "refund" });

@@ -95,13 +95,21 @@ describe("evals-api hosted mode", () => {
     expect(body).not.toHaveProperty("convexAuthToken");
   });
 
-  it("launches the exact quoted pin with the strict hosted body", async () => {
+  it.each([
+    { mockId: "mock-1", mockVersion: 4 },
+    { reference: { serverId: "reference-1", version: "echo-add-v1" } },
+  ])("launches the exact reviewed target and grading with the strict hosted body (%j)", async (target) => {
     const selection = journeyRunSelection("suite-1", "env-a", "case-1", "r1");
+    const capability = {
+      available: true,
+      goalCompletion: { role: "advisory", threshold: 0.73 },
+      ...target,
+    } as const;
     authFetchMock.mockResolvedValue(
       createFetchResponse({ success: true, suiteId: "suite-1", runId: "run-1" }, 202),
     );
 
-    await expect(runPinnedJourney("project-1", selection, "click-1")).resolves.toBe("run-1");
+    await expect(runPinnedJourney("project-1", selection, "click-1", capability)).resolves.toBe("run-1");
 
     expect(authFetchMock).toHaveBeenCalledTimes(1);
     const [route, request] = authFetchMock.mock.calls[0];
@@ -112,8 +120,28 @@ describe("evals-api hosted mode", () => {
       tests: [],
       suiteRerun: true,
       idempotencyKey: "click-1",
+      reviewedCapability: capability,
     });
     expect(buildServerBatchRequestMock).not.toHaveBeenCalled();
+  });
+
+  it("retains the typed response to review again after capability drift", async () => {
+    const selection = journeyRunSelection("suite-1", "env-a", "case-1", "r1");
+    authFetchMock.mockResolvedValue(createFetchResponse({
+      code: "JOURNEY_STALE_PIN",
+      details: { reason: "JOURNEY_CAPABILITY_CHANGED" },
+      message: "Journey target or grading changed.",
+    }, 409));
+
+    await expect(runPinnedJourney("project-1", selection, "click-1", {
+      available: true,
+      mockId: "mock-1",
+      mockVersion: 4,
+      goalCompletion: { role: "required", threshold: 0.8 },
+    })).rejects.toMatchObject({
+      code: "JOURNEY_STALE_PIN",
+      reason: "JOURNEY_CAPABILITY_CHANGED",
+    });
   });
 
   it("sends an ordinary one-case environment run with one iteration", async () => {

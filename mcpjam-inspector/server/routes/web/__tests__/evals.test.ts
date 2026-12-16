@@ -3,6 +3,7 @@ vi.mock("../../../config.js", async (importOriginal) => ({
   HOSTED_MODE: true,
 }));
 import { Hono } from "hono";
+import { getFunctionName } from "convex/server";
 import { mkdtempSync, rmSync } from "fs";
 import os from "os";
 import path from "path";
@@ -245,6 +246,53 @@ const runSuiteBody = {
     },
   ],
 };
+
+const scriptedJourneyBody = {
+  projectId: "project-1",
+  suiteId: "suite-1",
+  environmentId: "environment-1",
+  tests: [],
+  suiteRerun: true,
+  caseIds: ["case"],
+  iterationOverride: 1,
+  idempotencyKey: "same-review",
+  scenarioSelection: {
+    runner: "scripted-v1",
+    pins: [{ testCaseId: "case", evalScenarioRevisionId: "revision" }],
+  },
+};
+const reviewedMock = {
+  available: true,
+  goalCompletion: { role: "required", threshold: 0.8 },
+  mockId: "mock-1",
+  mockVersion: 2,
+};
+const reviewedReference = {
+  available: true,
+  goalCompletion: reviewedMock.goalCompletion,
+  reference: { serverId: "reference-1", version: "echo-add-v1" },
+};
+
+function postScriptedJourney(reviewedCapability: unknown) {
+  vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "fixture-service-credential");
+  const token = "fixture-member-bearer";
+  const app = new Hono<{
+    Variables: { authMethod: "authkit_jwt"; workosUserId: string; bearerToken: string };
+  }>();
+  app.use("*", async (c, next) => {
+    c.set("authMethod", "authkit_jwt");
+    c.set("workosUserId", "fixture-member");
+    c.set("bearerToken", token);
+    await next();
+  });
+  app.route("/api/web/evals", evalsRoutes);
+  return postJson(
+    app,
+    "/api/web/evals/run",
+    { ...scriptedJourneyBody, reviewedCapability },
+    token,
+  );
+}
 
 function deferred<T = void>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -601,32 +649,65 @@ describe("web routes — evals", () => {
     expect(prepareEvalRunMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["mock version", reviewedMock, { ...reviewedMock, mockVersion: 3 }],
+    [
+      "grading role",
+      reviewedMock,
+      {
+        ...reviewedMock,
+        goalCompletion: { ...reviewedMock.goalCompletion, role: "advisory" },
+      },
+    ],
+    [
+      "grading threshold",
+      reviewedMock,
+      {
+        ...reviewedMock,
+        goalCompletion: { ...reviewedMock.goalCompletion, threshold: 0.85 },
+      },
+    ],
+    [
+      "reference version",
+      reviewedReference,
+      {
+        ...reviewedReference,
+        reference: { ...reviewedReference.reference, version: "echo-add-v2" },
+      },
+    ],
+  ])(
+    "refuses a changed %s before opening or starting a run",
+    async (_field, reviewed, fresh) => {
+      environmentQueryMock
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ journeyCapability: fresh });
+
+      const response = await postScriptedJourney(reviewed);
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({
+        code: "JOURNEY_STALE_PIN",
+        details: { reason: "JOURNEY_CAPABILITY_CHANGED" },
+      });
+      expect(
+        environmentQueryMock.mock.calls.map(([ref]) => getFunctionName(ref)),
+      ).toEqual([
+        "testSuites:findSuiteRunByIdempotencyKey",
+        "testSuites:estimateSuiteRunCredits",
+      ]);
+      expect(journeyMutationMock).not.toHaveBeenCalled();
+      expect(managerConfigsMock).not.toHaveBeenCalled();
+      expect(prepareEvalRunMock).not.toHaveBeenCalled();
+    },
+  );
+
   it.each(["running", "completed", "timed_out"])(
     "returns an existing %s Journey without opening a connection or executing again",
     async (status) => {
-      vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "fixture-service-credential");
       environmentQueryMock.mockResolvedValueOnce({ runId: "existing-run" });
       journeyMutationMock.mockResolvedValueOnce({
         suiteId: "suite-1", runId: "existing-run", status, deduped: true,
       });
-      const app = new Hono<{
-        Variables: { authMethod: "authkit_jwt"; workosUserId: string; bearerToken: string };
-      }>();
-      app.use("*", async (c, next) => {
-        c.set("authMethod", "authkit_jwt");
-        c.set("workosUserId", "fixture-member");
-        c.set("bearerToken", "fixture-member-bearer");
-        await next();
-      });
-      app.route("/api/web/evals", evalsRoutes);
-      const response = await postJson(app, "/api/web/evals/run", {
-        projectId: "project-1", suiteId: "suite-1", environmentId: "environment-1",
-        tests: [], suiteRerun: true, caseIds: ["case"], iterationOverride: 1,
-        idempotencyKey: "same-review",
-        scenarioSelection: {
-          runner: "scripted-v1", pins: [{ testCaseId: "case", evalScenarioRevisionId: "revision" }],
-        },
-      }, "fixture-member-bearer");
+      const response = await postScriptedJourney(reviewedMock);
       expect(response.status).toBe(202);
       expect(await response.json()).toMatchObject({ runId: "existing-run", status });
       expect(environmentQueryMock).toHaveBeenCalledTimes(1);
@@ -634,6 +715,9 @@ describe("web routes — evals", () => {
         replayRunId: "existing-run",
         runnerCapabilities: expect.arrayContaining(["case-concurrency-limit"]),
       }));
+      expect(journeyMutationMock.mock.calls[0]?.[1]).not.toHaveProperty(
+        "reviewedCapability",
+      );
       expect(managerConfigsMock).not.toHaveBeenCalled();
       expect(prepareEvalRunMock).not.toHaveBeenCalled();
     },
