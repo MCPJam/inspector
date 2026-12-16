@@ -16,6 +16,7 @@ import {
 import { EvalGeneratedDrafts } from "./eval-generated-drafts";
 import { describeMCPJamLimitMessage } from "@/lib/mcpjam-limit";
 import { isUnretryableGenerationScope } from "@/shared/eval-generation-errors";
+import { isDeletedServerError } from "../evals/deleted-server-helpers";
 import { useIsMemberActor } from "@/hooks/use-is-member-actor";
 import { GuestSignInMessage } from "@/components/auth/GuestSignInMessage";
 
@@ -66,6 +67,7 @@ function MemberEvalGenerationWorkspace({
   config,
   environmentId,
   onChangeSettings,
+  onChangeServers,
   onDone,
   started,
   startError,
@@ -80,6 +82,8 @@ function MemberEvalGenerationWorkspace({
   environmentId?: string;
   /** Reopen the scope dialog, for a failure that retrying cannot fix. */
   onChangeSettings?: () => void;
+  /** Open suite settings so the user can pick another server when one is deleted. */
+  onChangeServers?: () => void;
   /** Back to the suite, once there is nothing left to do here. */
   onDone?: () => void;
   started: RefObject<boolean>;
@@ -229,6 +233,15 @@ function MemberEvalGenerationWorkspace({
                 disabled={busy}
               >
                 Change generation settings
+              </Button>
+            ) : isDeletedServerError(error) && onChangeServers ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={onChangeServers}
+                disabled={busy}
+              >
+                Suite settings
               </Button>
             ) : (
               <Button

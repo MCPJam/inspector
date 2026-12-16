@@ -3,6 +3,10 @@ import { useRunGroupSummaries } from "./use-run-group-summaries";
 import { useSelectedRun } from "./use-selected-run";
 import { JudgeInstructionsEditor } from "./judge-instructions-editor";
 import { SharedSettingsGate } from "@/components/billing/SharedSettingsGate";
+import {
+  formatDeletedServerActionReason,
+  suiteDeletedServerNames,
+} from "./deleted-server-helpers";
 import { ImportDatasetDialog } from "../evaluate/import-dataset-dialog";
 import { SuiteClientsSettings } from "./suite-clients-settings";
 import { SuiteAccountsRow } from "./suite-accounts-row";
@@ -2161,6 +2165,19 @@ export function SuiteIterationsView({
           }
           onReconnectServer={routeContext?.reconnectServerWithResult}
           returnedFrom={importReturn}
+          deletedServerReason={(() => {
+            if (generationEnvironmentChoices(suite)?.length) return undefined;
+            if (generationEnvironmentId(suite)) return undefined;
+            const deleted = suiteDeletedServerNames(suite);
+            return deleted.length > 0
+              ? formatDeletedServerActionReason(deleted)
+              : undefined;
+          })()}
+          onOpenSettings={
+            editingDisabled
+              ? undefined
+              : () => navigation.toSuiteEdit(suite._id)
+          }
         />
       )}
       {/* Header */}

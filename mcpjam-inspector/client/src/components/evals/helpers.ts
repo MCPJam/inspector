@@ -1,4 +1,8 @@
 import {
+  formatDeletedServerActionReason,
+  suiteDeletedServerNames,
+} from "./deleted-server-helpers";
+import {
   iterationDurationMs,
   iterationFinishedAt,
 } from "@/shared/eval-iteration-times";
@@ -1745,9 +1749,18 @@ export function generationEnvironmentTarget(
     };
   }
   const runnable = targets.filter(
-    (target) => target.serverNames.length > 0 || target.pluginVersionCount > 0,
+    (target) =>
+      !(target.deletedServerNames && target.deletedServerNames.length > 0) &&
+      (target.serverNames.length > 0 || target.pluginVersionCount > 0),
   );
   if (runnable.length === 0) {
+    const deletedNames = suiteDeletedServerNames(suite);
+    if (deletedNames.length > 0) {
+      return {
+        kind: "none",
+        reason: formatDeletedServerActionReason(deletedNames),
+      };
+    }
     return {
       kind: "none",
       reason:

@@ -262,6 +262,8 @@ export type EvalSuiteEnvironmentTarget = {
   serverAttachmentId?: string;
   /** The server group's live server names. */
   serverNames: string[];
+  /** Stored names of deleted servers in this environment's group, if any. */
+  deletedServerNames?: string[];
   /** Pinned plugin versions, which contribute more servers at launch. */
   pluginVersionCount: number;
   /** The sandbox image the environment pins, if any. */
@@ -484,6 +486,8 @@ export type EvalServerAttachment = {
   name: string;
   serverIds: string[];
   resolvedServerNames: string[];
+  /** Stored names of deleted servers in this group, if any. */
+  deletedServerNames?: string[];
   /** A live suite, journey, or environment still uses it; delete would fail. */
   inUse?: boolean;
 };
