@@ -1,3 +1,5 @@
+import { finalizeEvalIteration } from "../finalize-iteration";
+import type { PreviewSkillEvidence } from "../preview-skill-turn";
 import { LOCAL_EVAL_MODEL } from "../../../test/support/local-eval-model";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -136,8 +138,10 @@ vi.mock("@/shared/http-tool-calls", () => ({
   executeToolCallsFromMessages: vi.fn().mockResolvedValue([]),
 }));
 
+const catalog = vi.hoisted(() => vi.fn<() => PreviewSkillEvidence>());
 vi.mock("../../../utils/chat-v2-orchestration", () => ({
   prepareChatV2: vi.fn(async (options: any) => ({
+    ...(options.previewSkillTarget ? { previewSkillEvidence: catalog } : {}),
     allTools: {},
     enhancedSystemPrompt: options?.systemPrompt ?? "",
     resolvedTemperature: options?.temperature,
@@ -153,6 +157,7 @@ vi.mock("../../../utils/chat-v2-orchestration", () => ({
 import {
   defaultEvalExecutionBudgets,
   runEvalSuiteWithAiSdk,
+  summarizeGradeableEvalIterations,
   streamTestCase,
 } from "../../evals-runner";
 import type { EvalStreamEvent } from "@/shared/eval-stream-events";
@@ -334,6 +339,7 @@ describe("runner parity (golden Convex payload + event sequence)", () => {
   } as const;
 
   function streamCase(args: {
+    manual?: boolean;
     model: { model: string; provider: string };
     promptTurns: unknown[];
     modelApiKeys?: Record<string, string>;
@@ -357,7 +363,14 @@ describe("runner parity (golden Convex payload + event sequence)", () => {
       selectedServers: args.selectedServers ?? [],
       ...(args.environment ? { environment: args.environment } : {}),
       mcpClientManager: mcpClientManager as any,
-      recorder: null,
+      recorder: args.manual ? {
+        runId: "run",
+        previewSkillTarget: { serverId: "srv-1", serverName: "Acme", manual: true, excludedUris: [] },
+        executionAttemptIdFor: () => "attempt",
+        startIteration: async () => "iter-1",
+        finishIteration: (params: Omit<Parameters<typeof finalizeEvalIteration>[0], "convexClient">) =>
+          finalizeEvalIteration({ ...params, convexClient }),
+      } : null,
       modelApiKeys: args.modelApiKeys ?? {},
       convexClient: convexClient as any,
       convexHttpUrl: "https://example.convex.site",
@@ -479,6 +492,47 @@ describe("runner parity (golden Convex payload + event sequence)", () => {
     expect(summarizeConvexActions(convexClient.action)).toMatchSnapshot(
       "convex",
     );
+  });
+
+  it.each([
+    ["partial", false, "was incomplete"],
+    ["error", true, "timed out"],
+    ["error", false, "failed"],
+    ["complete", false, ""],
+  ] as const)("manual listing %s (timeout: %s) controls grading", async (discovery, timedOut, reason) => {
+    vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "fixture-service-token");
+    catalog.mockReturnValue({
+      discovery, serverName: "Acme", turnIndex: 0, skills: [], reads: [],
+      ...(timedOut ? { timedOut: true } : {}),
+    });
+    const stream = vi.fn(backendStreamResponse);
+    fetchMock.mockImplementation(async (url: string) =>
+      String(url).endsWith("/eval-server-skills/evidence")
+        ? Response.json({ status: "stored" })
+        : stream(),
+    );
+    const outcome = await streamCase({
+      manual: true,
+      model: HOSTED_MODEL,
+      promptTurns: PROMPT_ONLY,
+      selectedServers: ["srv-1"],
+      emit: vi.fn(),
+    });
+    vi.unstubAllEnvs();
+    const graded = discovery === "complete";
+    expect(stream).toHaveBeenCalledTimes(Number(graded));
+    expect(streamTextMock).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.any(URL), expect.objectContaining({body: expect.stringContaining(JSON.stringify(discovery))}),
+    );
+    expect(convexClient.action).toHaveBeenCalledWith("testSuites:updateTestIteration",
+      expect.objectContaining(graded ? { status: "completed", result: "passed" } : {
+        status: "setup_failed", result: "pending", error: expect.stringContaining("Acme " + reason),
+      }),
+    );
+    expect(summarizeGradeableEvalIterations(outcome)).toEqual({
+      total: Number(graded), passed: Number(graded), failed: 0,
+    });
   });
 
   it("hosted-stream prompt-only: events + convex payload", async () => {

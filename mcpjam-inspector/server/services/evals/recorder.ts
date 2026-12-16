@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { liveSkillTarget, previewTrace, type PreviewSkillTarget } from "./experiment-skill-evidence.js";
+import { liveSkillTarget, previewTrace, type ManualSkills, type PreviewSkillTarget } from "./experiment-skill-evidence.js";
 import type { EvalAccountPlan, EvalAccountSelection } from "./suite-account-choices.js";
 import {
   readFrozenCodeGrading,
@@ -166,6 +166,7 @@ export type SuiteRunRecorder = {
     requireRuntimeStartAck?: boolean;
   }): Promise<string | undefined>;
   finishIteration(args: {
+    incompleteSkillListing?: boolean;
     iterationId?: string;
     passed: boolean;
     toolsCalled: Array<{
@@ -689,6 +690,7 @@ export type EvalRunProvenance =
 
 export const startSuiteRunWithRecorder = async ({
   experiment,
+  manualSkills,
   convexClient,
   suiteId,
   notes,
@@ -732,6 +734,7 @@ export const startSuiteRunWithRecorder = async ({
 }: EvalRunProvenance & {
   convexClient: ConvexHttpClient;
   experiment?: RoundLaunch;
+  manualSkills?: ManualSkills;
   suiteId: string;
   notes?: string;
   passCriteria?: {
@@ -955,6 +958,7 @@ export const startSuiteRunWithRecorder = async ({
       ...(idempotencyKey ? { idempotencyKey } : {}),
       ...(sourceHash ? { sourceHash } : {}),
       ...(skillsOverride ? { skillsOverride } : {}),
+      ...(manualSkills ? { manualSkills } : {}),
       ...(evalServerSkillObservationId ? { evalServerSkillObservationId } : {}),
       ...(toolDescriptionOverride ? { toolDescriptionOverride } : {}),
       ...(ephemeralEnvironment === true ? { ephemeralEnvironment: true } : {}),
@@ -1088,7 +1092,7 @@ export const startSuiteRunWithRecorder = async ({
   }
 
   const recorder = createSuiteRunRecorder({
-    liveSkillsEnabled: experiment?.request.liveSkillsEnabled,
+    liveSkillsEnabled: manualSkills ? true : experiment?.request.liveSkillsEnabled,
     convexClient,
     suiteId,
     runId,
@@ -1114,7 +1118,12 @@ export const startSuiteRunWithRecorder = async ({
     // conflict server-side; the mutation it wraps still exists and is what
     // older inspector builds call.
     if (deduped !== true) {
-      if (recorder.experiment?.liveSkillsEnabled) {
+      if (manualSkills) {
+        if (origin || experiment || !isDeepStrictEqual(response.manualSkills, manualSkills)) {
+          throw new Error("The writer did not confirm the selected skill server.");
+        }
+        recorder.previewSkillTarget = { ...liveSkillTarget(manualSkills, response), manual: true };
+      } else if (recorder.experiment?.liveSkillsEnabled) {
         recorder.previewSkillTarget = liveSkillTarget(recorder.experiment, response);
       }
       await convexClient.action("testSuites:startSuiteRunIterations" as any, {
@@ -1174,7 +1183,7 @@ export const startSuiteRunWithRecorder = async ({
     if (refusal) {
       throw refusal;
     }
-    if (recorder.experiment?.liveSkillsEnabled && error instanceof WebRouteError) throw error;
+    if ((manualSkills || recorder.experiment?.liveSkillsEnabled) && error instanceof WebRouteError) throw error;
     // `cause` is logged above and recorded on the run; the response carries
     // only the run id (MJ-020, MJ-021).
     throw new WebRouteError(

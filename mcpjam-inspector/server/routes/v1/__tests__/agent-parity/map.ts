@@ -73,6 +73,8 @@ export const COVERED: Readonly<Record<string, string>> = {
  * module → a one-line reason.
  */
 export const NOT_EXPOSED: Readonly<Record<string, string>> = {
+  "serverSkills:manualSkillReport":
+    "Signed-in manual Preview results only. Agent launches do not opt into live skill discovery.",
   "featureAvailability:getProjectEvalsPreview":
     "Follows the active project in Inspector. Agents discover organization flags through /v1/me/features, and preview handlers check access to the target project.",
   "serverSkills:listEvalServerSkillVersions":

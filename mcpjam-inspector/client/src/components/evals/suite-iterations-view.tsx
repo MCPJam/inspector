@@ -88,6 +88,7 @@ import { shouldShowRunAccuracyHero } from "./run-insight-rail";
 import { RunTestCaseDetailView } from "./run-test-case-detail-view";
 import type { RunCaseGroup } from "./run-case-groups";
 import { RunDiffView } from "./run-diff-view";
+import { ManualSkillReport } from "./manual-skill-report";
 import { TestTemplateEditor } from "./test-template-editor";
 import { useEvalRunIterationChains } from "@/hooks/use-eval-run-iteration-chains";
 import { PassCriteriaSelector } from "./pass-criteria-selector";
@@ -2968,6 +2969,9 @@ export function SuiteIterationsView({
                 }
                 className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
               >
+                {selectedCompareBaseRunId && selectedRunDetails.manualSkills && (
+                  <ManualSkillReport baseRunId={selectedCompareBaseRunId} runId={selectedRunDetails._id} />
+                )}
                 {selectedCompareBaseRunId ? (
                   <RunDiffView
                     baseRunId={selectedCompareBaseRunId}
