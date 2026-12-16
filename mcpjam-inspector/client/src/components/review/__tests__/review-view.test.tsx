@@ -84,6 +84,49 @@ beforeEach(() => {
 });
 
 describe("ReviewView", () => {
+  it("keeps the blind sample in session order across rows, reading and shortcuts", async () => {
+    state.queue = {
+      total: 3,
+      items: [
+        item("s3", "failed", { kind: "group", groupSize: 4, groupIndex: 0 }),
+        item("s1", "passed", { kind: "same_case" }),
+        item("s2", "passed", { kind: "random" }),
+      ],
+    };
+    const user = userEvent.setup();
+    render(<ReviewView runId="r1" blind />);
+    expect(screen.getAllByTestId(/^queue-row-/).map((row) => row.dataset.testid))
+      .toEqual(["queue-row-s1", "queue-row-s2", "queue-row-s3"]);
+    await user.click(screen.getByTestId("start-reading"));
+    for (const id of ["s1", "s2", "s3"]) {
+      expect(screen.getByRole("heading", { name: `Case ${id}` })).toBeVisible();
+      expect(screen.getByTestId(`queue-row-${id}`)).toHaveAttribute("aria-current", "true");
+      await user.keyboard("j");
+    }
+    await user.keyboard("k");
+    expect(screen.getByRole("heading", { name: "Case s2" })).toBeVisible();
+  });
+
+  it.each(["button", "shortcut"])("requires an explicit reveal before blind Sort via %s", async (via) => {
+    const user = userEvent.setup();
+    render(<ReviewView runId="r1" blind />);
+    const sort = async () => {
+      if (via === "button") await user.click(screen.getByRole("button", { name: /Sort your notes/ }));
+      else {
+        screen.getByTestId("review-view").focus();
+        await user.keyboard("s");
+      }
+      expect(screen.queryByText(suggestion.title)).toBeNull();
+      expect(screen.queryByTestId("sort-progress")).toBeNull();
+    };
+    await sort();
+    await user.click(screen.getByRole("button", { name: "Keep reading" }));
+    expect(screen.getByTestId("start-reading")).toBeVisible();
+    await sort();
+    await user.click(screen.getByRole("button", { name: "Reveal suggestions" }));
+    expect(screen.getByText(suggestion.title)).toBeVisible();
+  });
+
   it("groups the queue by reason and counts progress", () => {
     render(<ReviewView runId="r1" />);
     expect(screen.getByRole("region", { name: "Failed, from each group" })).toBeTruthy();
