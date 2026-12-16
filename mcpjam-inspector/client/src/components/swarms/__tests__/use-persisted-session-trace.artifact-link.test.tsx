@@ -147,36 +147,53 @@ describe("usePersistedSessionTrace — transcript links", () => {
 
   it("shows readable copy without status codes for 403, network throws, and empty blobs", async () => {
     fetchMock.mockResolvedValueOnce({ ok: false, status: 403 });
-    mockThread.current = {
-      messagesBlobUrl: "https://storage.example.com/thread-403.json",
-    };
-    const { rerender } = render(<Probe threadId="t-403" />);
-    await waitFor(() =>
-      expect(last?.error).toBe(SAVED_CONVERSATION_LOAD_ERROR),
-    );
-    expect(last?.error).not.toContain("403");
-    expect(last?.error).not.toContain("[CONVEX");
-    expect(last?.error).not.toContain("Called by client");
+    const consoleErrorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    try {
+      mockThread.current = {
+        messagesBlobUrl: "https://storage.example.com/thread-403.json",
+      };
+      const { rerender } = render(<Probe threadId="t-403" />);
+      await waitFor(() =>
+        expect(last?.error).toBe(SAVED_CONVERSATION_LOAD_ERROR),
+      );
+      expect(last?.error).not.toContain("403");
+      expect(last?.error).not.toContain("[CONVEX");
+      expect(last?.error).not.toContain("Called by client");
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        "Failed to load saved conversation messages:",
+        expect.objectContaining({ message: "Failed to fetch messages: 403" }),
+      );
 
-    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
-    mockThread.current = { messagesBlobUrl: signedLink("kg-net", T0) };
-    rerender(<Probe threadId="t-net" />);
-    await waitFor(() =>
-      expect(last?.error).toBe(SAVED_CONVERSATION_LOAD_ERROR),
-    );
-    expect(last?.error).not.toContain("Failed to fetch");
+      consoleErrorSpy.mockClear();
+      const networkErr = new TypeError("Failed to fetch");
+      fetchMock.mockRejectedValueOnce(networkErr);
+      mockThread.current = { messagesBlobUrl: signedLink("kg-net", T0) };
+      rerender(<Probe threadId="t-net" />);
+      await waitFor(() =>
+        expect(last?.error).toBe(SAVED_CONVERSATION_LOAD_ERROR),
+      );
+      expect(last?.error).not.toContain("Failed to fetch");
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        "Failed to load saved conversation messages:",
+        networkErr,
+      );
 
-    fetchMock.mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({}),
-    });
-    mockThread.current = { messagesBlobUrl: signedLink("kg-empty", T0) };
-    rerender(<Probe threadId="t-empty" />);
-    await waitFor(() =>
-      expect(last?.error).toBe(
-        "Couldn't read this saved conversation because it has no messages. Open another conversation instead.",
-      ),
-    );
-    expect(last?.error).not.toContain("Transcript blob");
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({}),
+      });
+      mockThread.current = { messagesBlobUrl: signedLink("kg-empty", T0) };
+      rerender(<Probe threadId="t-empty" />);
+      await waitFor(() =>
+        expect(last?.error).toBe(
+          "Couldn't read this saved conversation because it has no messages. Open another conversation instead.",
+        ),
+      );
+      expect(last?.error).not.toContain("Transcript blob");
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
   });
 });

@@ -267,15 +267,17 @@ export function GenerateSwarmDialog({
         // Nothing to celebrate if no journey survived: keep the dialog open
         // and show why, rather than closing on a "0 of N" success toast.
         if (created === 0 && result.journeys.length > 0) {
+          const reason = firstError
+            ? convexErrMessage(firstError, "").trim()
+            : "";
           setErrorMessage(
-            `Created the persona, but no goals could be saved. ${
-              firstError
-                ? convexErrMessage(
-                    firstError,
-                    "Couldn't save the generated goals.",
-                  )
-                : "Couldn't save the generated goals."
-            } Close this dialog and use Generate goals on the new persona to retry.`,
+            [
+              "Created the persona, but no goals could be saved.",
+              reason,
+              "Close this dialog and use Generate goals on the new persona to retry.",
+            ]
+              .filter(Boolean)
+              .join(" "),
           );
           return;
         }

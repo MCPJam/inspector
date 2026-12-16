@@ -165,6 +165,7 @@ export function usePersistedSessionTrace(threadId: string | null): {
       } catch (err) {
         if (!active) return;
         if (err instanceof DOMException && err.name === "AbortError") return;
+        console.error("Failed to load saved conversation messages:", err);
         setMessages(null);
         setError(SAVED_CONVERSATION_LOAD_ERROR);
       } finally {
