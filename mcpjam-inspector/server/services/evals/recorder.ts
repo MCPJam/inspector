@@ -166,6 +166,7 @@ export type SuiteRunRecorder = {
     requireRuntimeStartAck?: boolean;
   }): Promise<string | undefined>;
   finishIteration(args: {
+    incompleteSkillListing?: boolean;
     iterationId?: string;
     passed: boolean;
     toolsCalled: Array<{

@@ -49,6 +49,7 @@ export interface PreviewSkillEvidence {
     delivery: "delivered" | "omitted" | "filtered";
   }>;
   reads: SkillRead[];
+  readsTruncated?: true;
 }
 
 async function discover(
@@ -106,7 +107,6 @@ function evidenceWriter(evidence: PreviewSkillEvidence) {
     const bytes =
       Buffer.byteLength(JSON.stringify(row)) + Number(rows.length > 0);
     if (rows.length >= limit || bytes > remaining) {
-      evidence.discovery = "partial";
       return false;
     }
     remaining -= bytes;
@@ -217,8 +217,10 @@ export async function preparePreviewSkillTurn(args: {
         },
         128,
       )
-    )
+    ) {
+      evidence.discovery = "partial";
       continue;
+    }
     const filtered = excluded.has(uri) || files.some((file) => excluded.has(file.uri));
     if (
       filtered ||
@@ -237,7 +239,7 @@ export async function preparePreviewSkillTurn(args: {
         const file = files.find((f) => f.uri === fileUri);
         // An arbitrary tool argument is not evidence of a server file.
         if (!file) return;
-        append(
+        const recorded = append(
           evidence.reads,
           {
             skillUri: uri,
@@ -248,6 +250,7 @@ export async function preparePreviewSkillTurn(args: {
           },
           256,
         );
+        if (!recorded) evidence.readsTruncated = true;
       },
     });
   }

@@ -214,7 +214,11 @@ export function EvaluateRunPage({
   const [headerActions, setHeaderActions] =
     useState<EvaluateRunPageHeaderActions | null>(null);
   const [, setHeaderVerdict] = useState<HeaderVerdict | null>(null);
-  const canCompare = otherRuns.length >= 1;
+  const comparisonRuns = run.manualSkills
+    ? otherRuns.filter(other => run.status === "completed" &&
+        other.status === "completed" && other.suiteId === run.suiteId && !other.experimentOrigin)
+    : otherRuns;
+  const canCompare = comparisonRuns.length >= 1;
   const showRanAs =
     useEvalAccountSelectionEnabled() && launchAccounts(targets) !== null;
 
@@ -426,7 +430,7 @@ export function EvaluateRunPage({
             {comparing ? (
               <EvaluateRunCompare
                 thisRun={run}
-                otherRuns={otherRuns}
+                otherRuns={comparisonRuns}
                 defaultOtherRunId={defaultCompareRunId}
                 hostNamesById={hostNamesById}
                 onSelect={(baseRunId) => {

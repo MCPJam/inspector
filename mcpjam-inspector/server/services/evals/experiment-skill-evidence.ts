@@ -209,11 +209,11 @@ export function previewSkillCapture(
       };
     },
     async persist() {
-      const { reads, serverName, skills, discovery } = snapshot();
+      const { reads, serverName, skills, discovery, readsTruncated } = snapshot();
       let start = 0;
       for (const [turnIndex, end] of offsets) {
         const evidence = {
-          serverName, skills, discovery,
+          serverName, skills, discovery, readsTruncated,
           turnIndex,
           reads: reads.slice(start, end),
         };

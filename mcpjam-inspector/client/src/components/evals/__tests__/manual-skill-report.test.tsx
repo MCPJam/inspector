@@ -11,6 +11,8 @@ vi.mock("@/hooks/use-soft-query", () => ({
 
 function report(manifestDigest: string, discovery = "complete") {
   return {
+    status: "completed",
+    suiteId: "suite",
     serverId: "id",
     truncated: false,
     turns: [
@@ -53,6 +55,18 @@ it("compares saved revisions without replacing the first observation", () => {
   expect(screen.getByText("alpha")).toBeTruthy();
   expect(screen.queryByText("beta")).toBeNull();
 });
+
+it.each([{ status: "running" }, { status: "failed" }, { suiteId: "other" }])(
+  "does not compare ineligible saved runs: %o",
+  (change) => {
+    saved.set("original", report("alpha"));
+    saved.set("other", { ...report("beta"), ...change });
+    const { container } = render(
+      <ManualSkillReport baseRunId="other" runId="original" />,
+    );
+    expect(container.textContent).toBe("");
+  },
+);
 
 it("never equates incomplete evidence with a completed empty catalog", () => {
   saved.set("empty", report(""));

@@ -771,12 +771,13 @@ export type EvalIterationOutcome = {
    * backend's verdict does.
    */
   leftRecording?: true;
+  incompleteSkillListing?: boolean;
 };
 
 type GradeableEvalIterationOutcome =
   Pick<
     EvalIterationOutcome,
-    "infraError" | "leftRecording" | "skipped" | "timedOut"
+    "infraError" | "leftRecording" | "skipped" | "timedOut" | "incompleteSkillListing"
   > & { evaluation: Pick<EvaluationResult, "passed"> };
 
 export function summarizeGradeableEvalIterations(
@@ -787,6 +788,7 @@ export function summarizeGradeableEvalIterations(
     if (
       outcome.infraError ||
       outcome.leftRecording ||
+      outcome.incompleteSkillListing ||
       outcome.skipped
     ) continue;
     summary.total += 1;
@@ -6482,15 +6484,17 @@ const runLocalIteration = async ({
     // MATCHER's answer at derivation time.
     evaluation.passed = finishParams.passed;
 
+    const incompleteSkillListing = !!capture?.setupFailure;
     await finalizeIterationWithBrowserArtifacts({
       browser,
       recorder,
       convexClient,
       convexAuthToken,
-      finishParams,
+      finishParams: { ...finishParams, incompleteSkillListing },
     });
 
     return {
+      incompleteSkillListing,
       creditsExhausted: isCreditExhaustion({
         message: acc.iterationError,
         details: acc.iterationErrorDetails,
@@ -8554,12 +8558,13 @@ const runHostedIterationWithBrowser = async (
   // MATCHER's answer at derivation time.
   evaluation.passed = finishParams.passed;
 
+  const incompleteSkillListing = !!capture?.setupFailure;
   await finalizeIterationWithBrowserArtifacts({
     browser,
     recorder,
     convexClient,
     convexAuthToken,
-    finishParams,
+    finishParams: { ...finishParams, incompleteSkillListing },
     // Collected by `releaseEvalSandboxIfAny` before the box went away — the
     // file only ever existed there, so it had to come off ahead of the
     // release, several hundred lines above this line.
@@ -8568,6 +8573,7 @@ const runHostedIterationWithBrowser = async (
   });
 
   return {
+    incompleteSkillListing,
     // An external-account turn spends no MCPJam credits, so its errors (the
     // vendor's own words) never stop the run as if MCPJam's had run out.
     creditsExhausted:
