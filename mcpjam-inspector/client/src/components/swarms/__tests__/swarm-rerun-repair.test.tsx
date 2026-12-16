@@ -614,7 +614,7 @@ it("shows each failed goal with its own reason when multiple bulk saves fail", a
   await waitFor(() =>
     expect(onDone).toHaveBeenCalledWith(
       true,
-      "Saved 1 goal. Couldn't save 2 goals. Try saving them again. Goal 2: Goal 2 setup changed.; Goal 3: Goal 3 connection was removed.",
+      "Saved 1 goal. Could not save 2 goals. Goal 2: Goal 2 setup changed. Goal 3: Goal 3 connection was removed.",
     ),
   );
 });
