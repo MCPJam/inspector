@@ -85,6 +85,7 @@ describe("chat-request-too-large", () => {
     expect(turn).toEqual({
       canEditLastMessage: true,
       historyExceedsLimit: false,
+      priorHistoryExceedsLimit: false,
       priorMessages: history,
       draftText: "x".repeat(200_000),
       rejectedMessageId: "u2",
@@ -107,6 +108,7 @@ describe("chat-request-too-large", () => {
     expect(turn).toEqual({
       canEditLastMessage: true,
       historyExceedsLimit: false,
+      priorHistoryExceedsLimit: false,
       priorMessages: history,
       draftText: "Run this",
       rejectedMessageId: "u2",
@@ -124,6 +126,7 @@ describe("chat-request-too-large", () => {
     expect(turn).toEqual({
       canEditLastMessage: true,
       historyExceedsLimit: false,
+      priorHistoryExceedsLimit: false,
       priorMessages: [earlierPrompt],
       draftText: "Latest oversized prompt",
       rejectedMessageId: "u2",
@@ -159,6 +162,7 @@ describe("chat-request-too-large", () => {
     expect(turn).toEqual({
       canEditLastMessage: false,
       historyExceedsLimit: true,
+      priorHistoryExceedsLimit: true,
       priorMessages: history,
       draftText: "***",
       rejectedMessageId: "u2",
@@ -174,6 +178,7 @@ describe("chat-request-too-large", () => {
     const turn = extractRejectedChatTurn(messages, DEFAULT_CHAT_REQUEST_LIMIT_BYTES);
     expect(turn?.canEditLastMessage).toBe(false);
     expect(turn?.historyExceedsLimit).toBe(true);
+    expect(turn?.priorHistoryExceedsLimit).toBe(false);
   });
 
   it("formats chat size limits and includes the limit in DESIGN.md-compliant copy", () => {

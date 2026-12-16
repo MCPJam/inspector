@@ -100,6 +100,9 @@ function serializedMessagesBytes(messages: UIMessage[]): number {
 export interface RejectedChatTurn {
   canEditLastMessage: boolean;
   historyExceedsLimit: boolean;
+  /** True when messages strictly before the latest user turn already fill the
+   * body cap, so even rewinding/editing the latest user message would fail. */
+  priorHistoryExceedsLimit: boolean;
   priorMessages: UIMessage[];
   draftText: string;
   rejectedMessageId: string;
@@ -136,25 +139,29 @@ export function extractRejectedChatTurn(
   const priorMessages = messages.slice(0, turnStart);
   const draftText = extractUserText(messages[index]);
   const rejectedMessageId = messages[index].id;
+  const effectiveCeiling = Math.max(
+    0,
+    limitBytes - REQUEST_ENVELOPE_RESERVE_BYTES,
+  );
+  const priorHistoryExceedsLimit =
+    priorMessages.length > 0 &&
+    serializedMessagesBytes(priorMessages) >= effectiveCeiling;
 
   if (toolsRanAfter(messages, index)) {
     return {
       canEditLastMessage: false,
       historyExceedsLimit: true,
+      priorHistoryExceedsLimit,
       priorMessages,
       draftText,
       rejectedMessageId,
     };
   }
 
-  const effectiveCeiling = Math.max(0, limitBytes - REQUEST_ENVELOPE_RESERVE_BYTES);
-  const historyExceedsLimit =
-    priorMessages.length > 0 &&
-    serializedMessagesBytes(priorMessages) >= effectiveCeiling;
-
   return {
-    canEditLastMessage: !historyExceedsLimit,
-    historyExceedsLimit,
+    canEditLastMessage: !priorHistoryExceedsLimit,
+    historyExceedsLimit: priorHistoryExceedsLimit,
+    priorHistoryExceedsLimit,
     priorMessages,
     draftText,
     rejectedMessageId,

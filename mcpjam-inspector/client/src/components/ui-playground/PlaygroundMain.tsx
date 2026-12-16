@@ -7555,7 +7555,7 @@ export function PlaygroundMain({
                     }
                     editDisabled={sendBlocked || needsConversationTargetAck}
                     disabledEditMessageId={
-                      requestTooLargeTurn?.historyExceedsLimit
+                      requestTooLargeTurn?.priorHistoryExceedsLimit
                         ? requestTooLargeTurn.rejectedMessageId
                         : undefined
                     }
