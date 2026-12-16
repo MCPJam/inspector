@@ -29,13 +29,7 @@ function Avatar({ persona, large }: { persona: Persona; large?: boolean }) {
   );
 }
 
-function DraftGuard({
-  discard,
-  saving,
-}: {
-  discard: () => void;
-  saving: boolean;
-}) {
+function DraftGuard({ discard, saving }: { discard: () => void; saving: boolean }) {
   useUnsavedChangesGuard(
     true,
     discard,
@@ -63,14 +57,8 @@ function Profile({ persona }: { persona: Persona }) {
   );
 }
 
-export function PersonaCoverage({
-  projectId,
-  personas,
-  goals,
-  clients,
-  scenarios,
-  openEditor,
-}: Props) {
+export function PersonaCoverage(props: Props) {
+  const { projectId, personas, goals, clients, scenarios, openEditor } = props;
   const navigate = useNavigate();
   const [search, setSearch] = useSearchParams();
   const isPersonas = useLocation().pathname.endsWith("/personas");
@@ -100,6 +88,11 @@ export function PersonaCoverage({
       "?" +
       new URLSearchParams({ tab: "coverage", ...Object.fromEntries(filters) })
     : directoryLink;
+  const newGoal = (persona: Persona, variant: "outline" | "ghost" = "outline") => (
+    <Button size="sm" variant={variant} onClick={() => setForm({ persona })}>
+      <Plus /> New goal
+    </Button>
+  );
   const newPersona = (
     <Button size="sm" variant="outline" onClick={() => setForm({})}>
       <Plus /> New persona
@@ -191,13 +184,7 @@ export function PersonaCoverage({
                 </div>
                 <ChevronRight className="size-4 shrink-0" />
               </Link>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setForm({ persona })}
-              >
-                <Plus /> New goal
-              </Button>
+              {newGoal(persona)}
             </div>
           ))}
         </div>
@@ -220,6 +207,7 @@ export function PersonaCoverage({
             }}
             actions={{
               openEditor,
+              newGoal,
               edit: (persona, goal) => setForm({ persona, goal }),
               profileLink: (persona) => (
                 <Link

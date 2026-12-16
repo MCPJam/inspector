@@ -14,7 +14,8 @@ type Row = { persona?: Persona; goal: Goal; saved: ScenarioHead[] };
 const unavailable = "Unavailable persona";
 type Actions = {
   openEditor: (goalId: string, revisionId?: string) => void;
-  edit: (persona: Persona, goal?: Goal) => void;
+  edit: (persona: Persona, goal: Goal) => void;
+  newGoal: (persona: Persona, variant?: "ghost") => ReactNode;
   profileLink: (persona: Persona) => ReactNode;
 };
 
@@ -22,13 +23,7 @@ function goalLabel(goal: Goal) {
   return goal.name || goal.goal;
 }
 
-function GoalRow({
-  row,
-  status,
-  actions,
-  byGoal,
-  profile,
-}: {
+function GoalRow({ row, status, actions, byGoal, profile }: {
   row: Row;
   status: UsePaginatedQueryResult<ScenarioHead>["status"];
   actions: Actions;
@@ -94,12 +89,7 @@ function GoalRow({
         </span>
         <div className="flex @2xl:justify-end">
           {saved.length ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-expanded={expanded}
-              onClick={toggle}
-            >
+            <Button variant="ghost" size="sm" aria-expanded={expanded} onClick={toggle}>
               {expanded ? "Hide Journeys" : "View Journeys"}
             </Button>
           ) : (
@@ -141,11 +131,7 @@ function GoalRow({
           {persona && (
             <div className="flex flex-wrap gap-2">
               {saved.length > 0 && add}
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => edit(persona, goal)}
-              >
+              <Button size="sm" variant="ghost" onClick={() => edit(persona, goal)}>
                 <Pencil /> Edit goal
               </Button>
             </div>
@@ -241,13 +227,7 @@ export function GoalCoverage({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-semibold">Goals</h3>
           {load}
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => actions.edit(profile)}
-          >
-            <Plus /> New goal
-          </Button>
+          {actions.newGoal(profile)}
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-3">
@@ -282,21 +262,10 @@ export function GoalCoverage({
                     unavailable
                   )}
                 </h3>
-                <span className="hidden text-xs text-muted-foreground @2xl:block">
-                  MCP tool
-                </span>
-                <span className="hidden text-xs text-muted-foreground @2xl:block">
-                  Coverage
-                </span>
-                {!byGoal && person && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => actions.edit(person)}
-                  >
-                    <Plus /> New goal
-                  </Button>
-                )}
+                {["MCP tool", "Coverage"].map((label) => (
+                  <span key={label} className="hidden text-xs text-muted-foreground @2xl:block">{label}</span>
+                ))}
+                {!byGoal && person && actions.newGoal(person, "ghost")}
               </div>
             )}
             <div className="divide-y">
