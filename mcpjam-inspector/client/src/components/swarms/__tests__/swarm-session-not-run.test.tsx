@@ -263,6 +263,21 @@ describe("describeLaunchFailures", () => {
         ]),
       ]),
     ).toBe("orders-server: timed out.");
+
+    expect(
+      describeLaunchFailures([
+        run("d", 1, [
+          {
+            errorCode: "mcp_unreachable",
+            errorMessage:
+              'Couldn\'t reach MCP server "srv-orders": getaddrinfo ENOTFOUND orders.example.com',
+            serverId: "srv-orders",
+            serverName: "orders-server",
+            count: 1,
+          },
+        ]),
+      ]),
+    ).toBe("orders-server: server address not found.");
   });
 
   it("names both servers when two servers fail", () => {

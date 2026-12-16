@@ -198,7 +198,7 @@ function conciseServerLaunchReason(
     return "connection reset";
   }
   if (/\bENOTFOUND\b|host not found/i.test(msg)) {
-    return "host not found";
+    return "server address not found";
   }
   return fallbackOneLine.replace(/\.$/, "");
 }

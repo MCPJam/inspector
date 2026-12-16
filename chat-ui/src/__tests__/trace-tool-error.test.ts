@@ -58,7 +58,7 @@ describe("trace-tool-error display enrichment", () => {
       errorReason: "connection refused (ECONNREFUSED)",
     });
     expect(textPart && "text" in textPart ? textPart.text : "").toBe(
-      "orders-server (connection refused (ECONNREFUSED)): fetch failed",
+      "orders-server · connection refused (ECONNREFUSED): fetch failed",
     );
   });
 
@@ -81,7 +81,7 @@ describe("trace-tool-error display enrichment", () => {
       (p) => p.type === "text",
     );
     expect(text1 && "text" in text1 ? text1.text : "").toBe(
-      "server-a (HTTP 503): fetch failed",
+      "server-a · HTTP 503: fetch failed",
     );
 
     const withIdOnly = adaptTraceToUiMessages({
@@ -99,7 +99,7 @@ describe("trace-tool-error display enrichment", () => {
     });
     const text2 = withIdOnly.messages[0]?.parts.find((p) => p.type === "text");
     expect(text2 && "text" in text2 ? text2.text : "").toBe(
-      "srv-orders (timed out): fetch failed",
+      "srv-orders · timed out: fetch failed",
     );
   });
 
@@ -167,7 +167,7 @@ describe("trace-tool-error display enrichment", () => {
     });
     const textPart = messages[0]?.parts.find((p) => p.type === "text");
     expect(textPart && "text" in textPart ? textPart.text : "").toBe(
-      "server-a (timed out): fetch failed",
+      "server-a · timed out: fetch failed",
     );
   });
 
