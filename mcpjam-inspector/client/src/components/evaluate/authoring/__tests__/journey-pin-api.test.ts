@@ -92,8 +92,8 @@ it("retains the previous pin and case revision from the selected Benchmark alone
 it.each([
   [{ revisionNumber: undefined }, "This case is unavailable"],
   [{ testSuiteId: "benchmark-b" }, "This case is unavailable"],
-  [{ lastSdkWriteAt: 0 }, "SDK reports update this case"],
-  [{ caseKey: "external:report" }, "SDK reports update this case"],
+  [{ lastSdkWriteAt: 0 }, "Automated reports update this case"],
+  [{ caseKey: "external:report" }, "Automated reports update this case"],
   [
     { judgeConfigOverride: { goalCompletion: { enabled: false } } },
     "Enable the goal judge",

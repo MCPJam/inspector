@@ -62,7 +62,7 @@ export async function readPinSelection(
   )
     throw new Error("This case is unavailable. Select it again from the Benchmark.");
   if (isSdkManagedCase(row))
-    throw new Error("SDK reports update this case. Choose a separate case for the Journey.");
+    throw new Error("Automated reports update this case. Choose a case you can edit in Inspector.");
 
   const previous = row.evalScenarioRevisionId ?? null;
   if (previous === revision._id)
