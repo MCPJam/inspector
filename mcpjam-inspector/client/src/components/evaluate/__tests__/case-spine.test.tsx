@@ -371,7 +371,7 @@ describe("Paper authoring rows", () => {
     await add(user, "check:turnCountUnder");
     expect(marked()).toHaveLength(1);
     expect(marked()[0]).toHaveTextContent("Fewer than N user turns");
-    const afterRun = screen.getByRole("region", { name: "After run checks" });
+    const afterRun = screen.getByRole("region", { name: "After-run evaluators" });
     expect(afterRun).toContainElement(marked()[0]!);
     expect(
       screen
@@ -541,11 +541,6 @@ describe("the spine", () => {
       name: "Fail this case when a tool call returns an error",
     });
     expect(toggle).toBeChecked();
-    expect(
-      within(section).getByText(
-        "Any tool error fails this case, even if the model recovers.",
-      ),
-    ).toBeInTheDocument();
 
     await user.click(toggle);
     expect(onFailOnToolErrorChange).toHaveBeenLastCalledWith(false);
@@ -562,7 +557,7 @@ describe("the spine", () => {
     ).not.toBeChecked();
     expect(
       screen.getByText(
-        "Tool errors alone don't fail this case. They still show in the trace.",
+        "Tool errors still appear in the trace.",
       ),
     ).toBeInTheDocument();
   });
