@@ -8,7 +8,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 
+import { MCP_APPS_READINESS_IDS } from "../src/apps-conformance/types.js";
 import { STANDARD_CHECKS } from "../src/contract/standard-checks.js";
+import { DRAFT_PROFILE_ID } from "../src/events/profiles.js";
+import { HostCompatBridge } from "../src/host-compat/ui-detection.js";
 import {
   callbackInvoke,
   DRIVER_PROTOCOL_VERSION,
@@ -34,7 +37,12 @@ const document = {
   ),
   callbacks: { "callback.invoke": toJson(callbackInvoke) },
   /** Engine constants the Python SDK exposes as module constants. */
-  constants: { STANDARD_CHECKS },
+  constants: {
+    DRAFT_PROFILE_ID,
+    HostCompatBridge,
+    MCP_APPS_READINESS_IDS,
+    STANDARD_CHECKS,
+  },
 };
 const text = `${JSON.stringify(document, null, 2)}\n`;
 

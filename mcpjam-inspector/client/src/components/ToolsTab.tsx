@@ -3,10 +3,9 @@ import {
   recordChatAuthRecoveryFailure,
   traceChatAuthRecovery,
 } from "@/lib/chat-auth-recovery";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   CallToolResult,
-  ElicitResult,
   Tool,
 } from "@modelcontextprotocol/client";
 import type { ActiveElicitation } from "./tools/active-elicitation";
@@ -36,19 +35,35 @@ import {
 } from "@/lib/request-storage";
 import type { SavedRequest } from "@/lib/types/request-types";
 import { useLogger } from "@/hooks/use-logger";
+import { useTaskElicitation } from "@/hooks/use-task-elicitation";
+import {
+  useToolExecutionResultRecovery,
+  type CompletedToolExecutionHandler,
+} from "@/hooks/use-tool-execution-result-recovery";
+import {
+  matchesElicitationExecution,
+  type ToolExecutionContext,
+} from "./tools/active-elicitation";
+import { trackCreatedToolTask } from "./tools/track-created-tool-task";
+import {
+  useToolElicitationResponse,
+  type ElicitationResponseHandler,
+} from "@/hooks/use-tool-elicitation-response";
 import {
   executeToolApi,
+  getToolElicitationStatusApi,
   listTools,
-  respondToElicitationApi,
+  type ToolExecutionResultResponse,
   type ToolExecutionResponse,
   type TaskOptions,
   type ServedFromCache,
 } from "@/lib/apis/mcp-tools-api";
+import { isHostedMode } from "@/lib/apis/mode-client";
 import {
   getTaskCapabilities,
   type TasksSupport,
 } from "@/lib/apis/mcp-tasks-api";
-import { getTrackedTaskScope, trackTask } from "@/lib/task-tracker";
+import { getTrackedTaskScope } from "@/lib/task-tracker";
 import { validateToolOutput } from "@/lib/schema-utils";
 import {
   driveScopeStepUpFromChallenge,
@@ -61,6 +76,7 @@ import {
 import {
   claimPendingDirectScopeStepUpReplay,
   clearPendingDirectScopeStepUpReplay,
+  subscribeToToolRestoreReady,
   savePendingDirectScopeStepUpReplay,
   PendingDirectReplayConflictError,
   SAVE_CALL_FOR_SIGN_IN_FAILED_MESSAGE,
@@ -149,30 +165,6 @@ export type DialogElicitation = {
   serverName?: string;
 };
 
-function normalizeElicitationContent(
-  parameters?: Record<string, unknown>,
-): ElicitResult["content"] | undefined {
-  if (!parameters) return undefined;
-  const content: ElicitResult["content"] = {};
-  for (const [key, value] of Object.entries(parameters)) {
-    if (
-      typeof value === "string" ||
-      typeof value === "number" ||
-      typeof value === "boolean"
-    ) {
-      content[key] = value;
-    } else if (
-      Array.isArray(value) &&
-      value.every((v): v is string => typeof v === "string")
-    ) {
-      content[key] = value;
-    } else if (value !== undefined) {
-      content[key] = JSON.stringify(value);
-    }
-  }
-  return content;
-}
-
 interface ToolsTabProps {
   serverConfig?: MCPServerConfig;
   serverName?: string;
@@ -206,10 +198,10 @@ export function ToolsTab({
   // The last page arrived since the list was cleared; a failed fetch says none.
   const [toolListComplete, setToolListComplete] = useState(false);
   const formSelectionRef = useRef("");
-  const restoringInputsRef = useRef<{
-    toolName: string;
-    parameters: Record<string, unknown>;
-  } | null>(null);
+  const [restoringInputs, setRestoringInputs] = useState<Extract<
+    DirectScopeStepUpReplayDescriptor,
+    { kind: "tool" }
+  > | null>(null);
   // A list fetch reads these refs after its `await`, a render ahead of state.
   const [selectedTool, setSelectedTool, selectedToolRef] =
     useStateWithRef<string>("");
@@ -237,7 +229,92 @@ export function ToolsTab({
   // A call waiting on its elicitation still runs, as far as a refresh sees.
   const [activeElicitation, setActiveElicitation, activeElicitationRef] =
     useStateWithRef<ActiveElicitation | null>(null);
-  const [elicitationLoading, setElicitationLoading] = useState(false);
+  const [elicitationExpired, setElicitationExpired] = useState(false);
+  const executionGenerationRef = useRef(0);
+  const elicitationStreamSignalRef = useRef<AbortSignal | null>(null);
+  const loggerRef = useRef(logger);
+  loggerRef.current = logger;
+  const lateResultHandlerRef = useRef<CompletedToolExecutionHandler | null>(null);
+  const elicitationResponseHandlerRef = useRef<ElicitationResponseHandler | null>(
+    null,
+  );
+  const {
+    pendingCount: pendingExecutionResultCount,
+    trackExecution: trackExecutionResult,
+    clearExecution: clearExecutionResult,
+    clearAllExecutions: clearAllExecutionResults,
+    retrieveAfterNotification: retrieveExecutionResultAfterNotification,
+    retrievePending: retrievePendingExecutionResults,
+  } = useToolExecutionResultRecovery(lateResultHandlerRef);
+  const {
+    loading: elicitationLoading,
+    respond: handleElicitationResponse,
+    resetLoading: resetElicitationLoading,
+    markRecoveredTerminalResult,
+  } = useToolElicitationResponse({
+      activeElicitationRef,
+      executionGenerationRef,
+      handlerRef: elicitationResponseHandlerRef,
+      clearExecution: clearExecutionResult,
+      setExpired: setElicitationExpired,
+      setError,
+      logger,
+    });
+
+  const handleElicitationExpired = useCallback(
+    ({
+      executionId,
+      requestId,
+    }: {
+      executionId: string;
+      requestId: string;
+    }) => {
+      const current = activeElicitationRef.current;
+      if (
+        current?.executionId === executionId &&
+        current.requestId === requestId
+      ) {
+        setElicitationExpired(true);
+      }
+    },
+    [activeElicitationRef],
+  );
+  const checkActiveElicitation = useCallback((signal?: AbortSignal) => {
+    if (signal) elicitationStreamSignalRef.current = signal;
+    const activeSignal = signal ?? elicitationStreamSignalRef.current;
+    if (activeSignal && !activeSignal.aborted) {
+      retrievePendingExecutionResults(activeSignal);
+    }
+    const current = activeElicitationRef.current;
+    if (!current) return;
+    void getToolElicitationStatusApi(current.executionId, current.requestId)
+      .then(({ pending }) => {
+        const latest = activeElicitationRef.current;
+        if (
+          !pending &&
+          latest?.executionId === current.executionId &&
+          latest.requestId === current.requestId
+        ) {
+          setElicitationExpired(true);
+        }
+      })
+      .catch(() => {
+        loggerRef.current.warn(
+          "Couldn't check the tool request status. Reconnect to retry.",
+          {
+            requestId: current.requestId,
+          },
+        );
+      });
+  }, [activeElicitationRef, retrievePendingExecutionResults]);
+  useTaskElicitation(
+    ((Boolean(activeElicitation) && !elicitationExpired) ||
+      pendingExecutionResultCount > 0) &&
+      !isHostedMode(),
+    handleElicitationExpired,
+    checkActiveElicitation,
+    retrieveExecutionResultAfterNotification,
+  );
   /**
    * Why a sign-in challenge did not become a Connect card (the host passes it
    * through, the server's auth method cannot sign in, "Not now", a repeat
@@ -262,9 +339,8 @@ export function ToolsTab({
   const extensionTaskDefaultAppliedRef = useRef<string | undefined>(undefined);
   const [isSidebarVisible, setIsSidebarVisible] = useState(true);
   // Task capabilities from server (MCP Tasks spec 2025-11-25)
-  const [taskCapabilities, setTaskCapabilities] = useState<TasksSupport | null>(
-    null,
-  );
+  const [taskCapabilities, setTaskCapabilities] =
+    useState<TasksSupport | null>();
   // TTL for task execution (milliseconds, 0 = no expiration)
   const [taskTtl, setTaskTtl] = useState<number>(0);
   // Infinite scroll state
@@ -354,15 +430,26 @@ export function ToolsTab({
   // Kept for its running call's result, but it cannot run or be saved again.
   const selectedToolUnlisted =
     !!selectedTool && toolListComplete && !Object.hasOwn(tools, selectedTool);
+  const selectedToolReady =
+    !!selectedTool &&
+    !selectedToolUnlisted &&
+    restoringInputs?.toolName !== selectedTool;
+  const waitingForRestoredTaskCapabilities =
+    restoringInputs?.restoreOnly &&
+    (restoringInputs.taskOptions !== undefined ||
+      restoringInputs.allowTaskResult !== undefined) &&
+    taskCapabilities == null;
   const executeDisabledReason = taskRequiredButTasksOff
     ? "This tool requires task execution, and tasks are disabled by the host configuration."
     : selectedToolUnlisted
       ? "The server no longer lists this tool. Pick another tool."
-      : undefined;
+      : waitingForRestoredTaskCapabilities && taskCapabilities === null
+        ? "Couldn't verify task support. Refresh to try again."
+        : undefined;
 
   const clearSelectedTool = () => {
     formSelectionRef.current = "";
-    restoringInputsRef.current = null;
+    setRestoringInputs(null);
     setSelectedTool("");
     setFormFields([]);
     setResult(null);
@@ -393,7 +480,7 @@ export function ToolsTab({
       setFetchingTools(false);
       if (clearSelection) {
         setToolCallRunning(false);
-        setElicitationLoading(false);
+        resetElicitationLoading();
       }
     }
     if (clearTools) {
@@ -405,7 +492,7 @@ export function ToolsTab({
       setActiveElicitation(null);
     }
     if (clearTaskCapabilities) {
-      setTaskCapabilities(null);
+      setTaskCapabilities(undefined);
     }
     setCursor(undefined);
     // SEP-2549 provenance describes the currently displayed list; once that
@@ -421,7 +508,11 @@ export function ToolsTab({
   useEffect(() => {
     const switched = loadedIdentityRef.current !== selectionIdentity;
     loadedIdentityRef.current = selectionIdentity;
-    if (switched) resetLoadedToolState();
+    if (switched) {
+      executionGenerationRef.current += 1;
+      clearAllExecutionResults();
+      resetLoadedToolState();
+    }
     if (!serverConfig || !serverName || !isServerConnected) {
       resetLoadedToolState({ clearSelection: switched });
       return;
@@ -501,7 +592,7 @@ export function ToolsTab({
       observer.unobserve(element);
       observer.disconnect();
     };
-  }, [filteredToolNames.length, activeTab, cursor, fetchingTools]);
+  }, [filteredToolNames.length, activeTab, cursor, fetchingTools, selectedTool]);
 
   // Fetch task capabilities for the server
   const fetchTaskCapabilities = async () => {
@@ -545,27 +636,51 @@ export function ToolsTab({
   }, [serverConfig, serverKey]);
 
   useEffect(() => {
+    if (
+      restoringInputs?.toolName === selectedTool &&
+      waitingForRestoredTaskCapabilities
+    )
+      return;
     if (selectedTool && tools[selectedTool]) {
       const sameTool = formSelectionRef.current === selectedTool;
-      const restoring = restoringInputsRef.current;
       const restoredParameters =
-        restoring?.toolName === selectedTool ? restoring.parameters : undefined;
-      restoringInputsRef.current = null;
+        restoringInputs?.toolName === selectedTool
+          ? restoringInputs.parameters
+          : undefined;
+      if (restoringInputs) setRestoringInputs(null);
       formSelectionRef.current = selectedTool;
-      setFormFields((current) =>
-        applyParamsToFields(
-          generateFormFieldsFromSchema(tools[selectedTool].inputSchema),
+      setFormFields((current) => {
+        const fields = generateFormFieldsFromSchema(
+          tools[selectedTool].inputSchema,
+        );
+        const parameters =
           restoredParameters ??
-            (sameTool ? buildParametersFromFields(current) : {}),
-        ),
-      );
+          (sameTool ? buildParametersFromFields(current) : undefined);
+        if (!parameters) return fields;
+        const skipped = new Set(
+          current
+            .filter((field) => field.isSet === false)
+            .map((field) => field.name),
+        );
+        return applyParamsToFields(fields, parameters).map((field) =>
+          !field.required &&
+          (restoredParameters
+            ? !Object.hasOwn(restoredParameters, field.name)
+            : skipped.has(field.name))
+            ? { ...field, isSet: false }
+            : field,
+        );
+      });
     }
-  }, [selectedTool, tools]);
+  }, [selectedTool, tools, restoringInputs, waitingForRestoredTaskCapabilities]);
 
   useEffect(() => {
     track("tools_tab_viewed", {
       location: "tools_tab",
     });
+    return () => {
+      executionGenerationRef.current += 1;
+    };
   }, []);
 
   // Clicking the sidebar's "Tools" tab returns to the tool list (the tool
@@ -755,22 +870,63 @@ export function ToolsTab({
   // execution started while an elicitation was pending overwrote it, so the
   // resumed first execution's task was filed under the second call's scope.
   const handleExecutionResponse = (
-    response: ToolExecutionResponse,
+    response: ToolExecutionResponse | ToolExecutionResultResponse,
     toolName: string,
     scopeAtCall: string | undefined,
     replayDescriptor?: DirectScopeStepUpReplayDescriptor,
     options?: {
       pendingReplay?: PendingDirectScopeStepUpReplay;
       outputSchema?: Tool["outputSchema"];
+      executionGeneration?: number;
+      executionContext?: ToolExecutionContext;
+      recoveredTerminalResult?: boolean;
     },
   ) => {
+    const isStaleExecution =
+      (options?.executionGeneration !== undefined &&
+        options.executionGeneration !== executionGenerationRef.current) ||
+      (options?.executionContext?.serverId !== undefined &&
+        options.executionContext.serverId !== serverName);
+    if (isStaleExecution) {
+      if ("status" in response && response.status === "task_created") {
+        trackCreatedToolTask(
+          response,
+          options?.executionContext ?? {
+            executionGeneration: options?.executionGeneration ?? 0,
+            serverId: serverName,
+            tasksWire,
+            toolName,
+            scope: scopeAtCall,
+          },
+        );
+      }
+      return;
+    }
+    const isTerminalOrigin =
+      options?.recoveredTerminalResult === true ||
+      ("terminalExecutionFailure" in response &&
+        response.terminalExecutionFailure === true);
+    const matchesActiveElicitation = matchesElicitationExecution(
+      activeElicitationRef.current,
+      options?.executionContext,
+    );
+    if (isTerminalOrigin && matchesActiveElicitation) {
+      setElicitationExpired(true);
+    }
     const durationMs =
       "durationMs" in response && typeof response.durationMs === "number"
         ? response.durationMs
         : null;
 
     if ("result" in response && response.status === "completed") {
-      setActiveElicitation(null);
+      const preserveTerminalElicitation =
+        matchesActiveElicitation && isTerminalOrigin;
+      if (!preserveTerminalElicitation && matchesActiveElicitation) {
+        setActiveElicitation(null);
+        setElicitationExpired(false);
+      }
+      setError("");
+      setNormalizedError(null);
       setResponseDurationMs(durationMs);
       const callResult = response.result;
       setResult(callResult);
@@ -799,19 +955,50 @@ export function ToolsTab({
       return;
     }
 
+    if ("status" in response && response.status === "result_too_large") {
+      setResponseDurationMs(response.durationMs);
+      setNormalizedError(null);
+      const maxResultMiB = Math.floor(response.maxBytes / (1024 * 1024));
+      setError(
+        `Couldn't keep the tool result because it exceeded the ${maxResultMiB} MiB limit. Check the original operation for its outcome.`,
+      );
+      return;
+    }
+
+    if ("status" in response && response.status === "result_unavailable") {
+      setNormalizedError(null);
+      setError(
+        "Couldn't retrieve the tool result. The tool may have completed; check the original operation for its outcome.",
+      );
+      return;
+    }
+
     if ("status" in response && response.status === "elicitation_required") {
-      setResponseDurationMs(durationMs);
-      setActiveElicitation({
+      const executionGeneration =
+        options?.executionGeneration ??
+        options?.executionContext?.executionGeneration ??
+        executionGenerationRef.current;
+      const executionContext = {
+        ...options?.executionContext,
         executionId: response.executionId,
         requestId: response.requestId,
+        executionGeneration,
+        serverId: options?.executionContext?.serverId ?? serverName,
+        tasksWire: options?.executionContext?.tasksWire ?? tasksWire,
+        toolName,
+        outputSchema:
+          options?.executionContext?.outputSchema ?? tools[toolName]?.outputSchema,
+        scope: scopeAtCall,
+      };
+      trackExecutionResult(executionContext);
+      setResponseDurationMs(durationMs);
+      setElicitationExpired(false);
+      setActiveElicitation({
+        ...executionContext,
         request: response.request,
         timestamp: response.timestamp,
-        toolName,
-        outputSchema: tools[toolName]?.outputSchema,
-        // Rides on the record so the resume files any task_created under the
-        // originating call's scope.
-        ...(scopeAtCall !== undefined ? { scope: scopeAtCall } : {}),
       });
+      checkActiveElicitation();
       return;
     }
 
@@ -824,20 +1011,16 @@ export function ToolsTab({
       // count doesn't prematurely throw a later legitimate step-up.
       resetStepUpOnSuccess(toolName, replayDescriptor);
 
-      // Track the task locally so it appears in the Tasks tab, under the
-      // scope captured when the originating call started (`scopeAtCall`).
-      if (serverName) {
-        trackTask({
-          taskId: task.taskId,
+      trackCreatedToolTask(
+        response,
+        options?.executionContext ?? {
+          executionGeneration: options?.executionGeneration ?? 0,
           serverId: serverName,
-          wire: response.wire ?? (tasksWire === "none" ? "legacy" : tasksWire),
-          createdAt: task.createdAt,
+          tasksWire,
           toolName,
-          primitiveType: "tool",
-          primitiveName: toolName,
-          ...(scopeAtCall !== undefined ? { scope: scopeAtCall } : {}),
-        });
-      }
+          scope: scopeAtCall,
+        },
+      );
 
       logger.info("Background task created", {
         toolName,
@@ -960,13 +1143,47 @@ export function ToolsTab({
     }
   };
 
+  lateResultHandlerRef.current = (execution, response) => {
+    if (
+      execution.executionGeneration !== executionGenerationRef.current ||
+      execution.serverId !== serverName ||
+      (activeElicitationRef.current?.executionId === execution.executionId &&
+        activeElicitationRef.current.requestId !== execution.requestId)
+    )
+      return;
+    if (response.status === "completed" || response.status === "failed") {
+      markRecoveredTerminalResult(execution);
+    }
+    handleExecutionResponse(
+      response,
+      execution.toolName,
+      execution.scope,
+      undefined,
+      {
+        outputSchema: execution.outputSchema,
+        executionGeneration: execution.executionGeneration,
+        executionContext: execution,
+        recoveredTerminalResult: true,
+      },
+    );
+  };
+  elicitationResponseHandlerRef.current = (response, elicitation) =>
+    handleExecutionResponse(
+      response,
+      elicitation.toolName,
+      elicitation.scope,
+      undefined,
+      {
+        outputSchema: elicitation.outputSchema,
+        executionGeneration: elicitation.executionGeneration,
+        executionContext: elicitation,
+      },
+    );
+
   const restoreReplaySelection = (
     descriptor: Extract<DirectScopeStepUpReplayDescriptor, { kind: "tool" }>,
   ) => {
-    restoringInputsRef.current = {
-      toolName: descriptor.toolName,
-      parameters: descriptor.parameters,
-    };
+    setRestoringInputs(descriptor);
     setLastToolName(descriptor.toolName);
     setSelectedTool(descriptor.toolName);
   };
@@ -977,6 +1194,16 @@ export function ToolsTab({
   const replayToolCall = (pending: PendingDirectScopeStepUpReplay) => {
     if (pending.descriptor.kind !== "tool") return;
     const descriptor = pending.descriptor;
+    const executionGeneration = ++executionGenerationRef.current;
+    const scopeAtReplay = getTrackedTaskScope();
+    const executionContext: ToolExecutionContext = {
+      executionGeneration,
+      serverId: descriptor.serverName,
+      tasksWire,
+      toolName: descriptor.toolName,
+      scope: scopeAtReplay,
+      outputSchema: tools[descriptor.toolName]?.outputSchema,
+    };
     traceChatAuthRecovery("direct_resume", {
       toolCallId: pending.callId,
       projectId: pending.projectId,
@@ -1000,9 +1227,9 @@ export function ToolsTab({
         handleExecutionResponse(
           response,
           descriptor.toolName,
-          getTrackedTaskScope(),
+          scopeAtReplay,
           descriptor,
-          { pendingReplay: pending },
+          { pendingReplay: pending, executionGeneration, executionContext },
         );
       })
       .catch((error) => {
@@ -1027,14 +1254,27 @@ export function ToolsTab({
   };
 
   useEffect(() => {
-    if (!serverName || !isServerConnected) return;
-    const pending = claimPendingDirectScopeStepUpReplay({
-      serverName,
-      surface: "tools",
-    });
-    if (!pending) return;
-    replayToolCall(pending);
-  }, [isServerConnected, serverName]);
+    if (!serverName || !isServerConnected || !serverConfig) return;
+    const resume = () => {
+      const pending = claimPendingDirectScopeStepUpReplay({
+        serverName,
+        surface: "tools",
+      });
+      if (!pending) return;
+      if (pending.descriptor.kind === "tool" && pending.descriptor.restoreOnly) {
+        const { allowTaskResult, taskOptions } = pending.descriptor;
+        extensionTaskDefaultAppliedRef.current = serverName;
+        setExecuteAsTask(allowTaskResult ?? (taskOptions !== undefined));
+        setTaskTtl(taskOptions?.ttl ?? 0);
+        restoreReplaySelection(pending.descriptor);
+        clearPendingDirectScopeStepUpReplay(pending);
+        return;
+      }
+      replayToolCall(pending);
+    };
+    resume();
+    return subscribeToToolRestoreReady(resume);
+  }, [isServerConnected, serverName, selectionIdentity]);
 
   const executeTool = async () => {
     // Captured before ANY await, as a local owned by THIS execution: the
@@ -1042,8 +1282,8 @@ export function ToolsTab({
     // not the one active when the (possibly much later) task_created
     // response arrives — and a concurrent execution must not clobber it.
     const scopeAtCall = getTrackedTaskScope();
-    if (!selectedTool || selectedToolUnlisted) {
-      logger.warn("Cannot execute tool: no listed tool selected");
+    if (!selectedTool || !selectedToolReady) {
+      logger.warn("Cannot execute tool: selected tool is not ready");
       return;
     }
     // Guarded HERE, not only at the button: the global Enter keydown and
@@ -1069,6 +1309,15 @@ export function ToolsTab({
       return;
     }
 
+    const executionGeneration = ++executionGenerationRef.current;
+    const executionContext: ToolExecutionContext = {
+      executionGeneration,
+      serverId: serverName,
+      tasksWire,
+      toolName: selectedTool,
+      scope: scopeAtCall,
+      outputSchema: tools[selectedTool]?.outputSchema,
+    };
     setToolCallRunning(true);
     setError("");
     setNormalizedError(null);
@@ -1096,6 +1345,8 @@ export function ToolsTab({
         !tasksDisabledByHost &&
         tasksWire === "legacy" &&
         serverSupportsTaskToolCalls &&
+        (selectedToolTaskSupport !== "forbidden" ||
+          !Object.hasOwn(tools, selectedTool)) &&
         (executeAsTask || selectedToolTaskSupport === "required");
       // Per MCP spec: ttl is optional. Only include if user specified a non-zero value.
       // 0 could be misinterpreted by servers, so we use undefined to let server decide.
@@ -1118,7 +1369,7 @@ export function ToolsTab({
         parameters: params,
         ...(taskOptions ? { taskOptions } : {}),
         ...(allowTaskResult !== undefined ? { allowTaskResult } : {}),
-      });
+      }, { executionGeneration, executionContext });
     } catch (err) {
       const message = err instanceof Error ? err.message : "Unknown error";
       logger.error("Tool execution network error", {
@@ -1132,9 +1383,13 @@ export function ToolsTab({
         source: "tools_tab_execute",
         extra: { toolName: selectedTool },
       });
-      setError(message);
+      if (executionGenerationRef.current === executionGeneration) {
+        setError(message);
+      }
     } finally {
-      setToolCallRunning(false);
+      if (executionGenerationRef.current === executionGeneration) {
+        setToolCallRunning(false);
+      }
     }
   };
 
@@ -1146,7 +1401,7 @@ export function ToolsTab({
         e.key === "Enter" &&
         !e.shiftKey &&
         selectedTool &&
-        !selectedToolUnlisted &&
+        selectedToolReady &&
         isServerConnected &&
         !loadingExecuteTool
       ) {
@@ -1155,7 +1410,13 @@ export function ToolsTab({
         const tagName = target.tagName;
         const isEditable = target.isContentEditable;
 
-        if (tagName === "INPUT" || tagName === "TEXTAREA" || isEditable) {
+        if (
+          tagName === "INPUT" ||
+          tagName === "TEXTAREA" ||
+          isEditable ||
+          (typeof target.closest === "function" &&
+            target.closest('[role="dialog"]'))
+        ) {
           return;
         }
 
@@ -1166,55 +1427,7 @@ export function ToolsTab({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [
-    selectedTool,
-    selectedToolUnlisted,
-    isServerConnected,
-    loadingExecuteTool,
-  ]);
-
-  const handleElicitationResponse = async (
-    action: "accept" | "decline" | "cancel",
-    parameters?: Record<string, unknown>,
-  ) => {
-    if (!activeElicitation) {
-      logger.warn("Cannot handle elicitation response: no active request");
-      return;
-    }
-
-    setElicitationLoading(true);
-    try {
-      const content = normalizeElicitationContent(parameters);
-      const payload: ElicitResult =
-        action === "accept" && content
-          ? { action: "accept", content }
-          : { action };
-      const response = await respondToElicitationApi(
-        activeElicitation.executionId,
-        activeElicitation.requestId,
-        payload,
-      );
-      // The resume reads the scope from ITS OWN execution's record, not from
-      // any shared state a later execution could have overwritten.
-      handleExecutionResponse(
-        response,
-        activeElicitation.toolName,
-        activeElicitation.scope,
-        undefined,
-        { outputSchema: activeElicitation.outputSchema },
-      );
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Unknown error";
-      logger.error("Error responding to elicitation", {
-        requestId: activeElicitation.requestId,
-        action,
-        error: message,
-      });
-      setError(message);
-    } finally {
-      setElicitationLoading(false);
-    }
-  };
+  }, [executeTool]);
 
   const handleSaveCurrent = () => {
     if (!selectedTool) return;
@@ -1252,6 +1465,9 @@ export function ToolsTab({
     // Explicit user "Refresh" click ⇒ cacheMode: "refresh" server-side, so it
     // always re-fetches even if a still-fresh cached entry exists.
     void fetchTools(true, true);
+    if (waitingForRestoredTaskCapabilities && taskCapabilities === null) {
+      void fetchTaskCapabilities();
+    }
   };
 
   const filteredSavedRequests = searchQuery.trim()
@@ -1354,7 +1570,7 @@ export function ToolsTab({
       loading={loadingExecuteTool}
       waitingOnElicitation={!!activeElicitation}
       onExecute={executeTool}
-      onSave={selectedToolUnlisted ? undefined : handleSaveCurrent}
+      onSave={selectedToolReady ? handleSaveCurrent : undefined}
       executeAsTask={
         serverSupportsTaskToolCalls &&
         (tasksWire === "extension" || selectedToolTaskSupport !== "forbidden")
@@ -1376,7 +1592,7 @@ export function ToolsTab({
       taskTtl={taskTtl}
       taskWire={tasksWire}
       tasksDisabledByHost={tasksDisabledByHost}
-      executeDisabled={taskRequiredButTasksOff || selectedToolUnlisted}
+      executeDisabled={taskRequiredButTasksOff || !selectedToolReady}
       executeDisabledReason={executeDisabledReason}
       onTaskTtlChange={tasksWire === "extension" ? undefined : setTaskTtl}
       serverSupportsTaskToolCalls={serverSupportsTaskToolCalls}
@@ -1455,8 +1671,19 @@ export function ToolsTab({
 
       <ElicitationDialog
         elicitationRequest={dialogElicitation}
-        onResponse={handleElicitationResponse}
+        onResponse={async (action, parameters) => {
+          if (elicitationExpired) {
+            if (action === "cancel") {
+              resetElicitationLoading(activeElicitationRef.current?.requestId);
+              setActiveElicitation(null);
+              setElicitationExpired(false);
+            }
+            return;
+          }
+          await handleElicitationResponse(action, parameters);
+        }}
         loading={elicitationLoading}
+        expired={elicitationExpired}
       />
 
       {/* Modern MRTR (`input_required`) input rail. When the running tool
@@ -1485,8 +1712,7 @@ export function ToolsTab({
             return;
           }
 
-          // The tool can leave the list while the dialog is open.
-          if (!selectedTool) {
+          if (!selectedToolReady) {
             setIsSaveDialogOpen(false);
             return;
           }

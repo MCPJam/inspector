@@ -17,7 +17,12 @@ import {
 } from "@/shared/model-provider";
 import { decideTurnRail } from "./selection-rail.js";
 import type { OrgProviderResolvedConfig } from "@mcpjam/sdk/model-factory";
-import type { ModelSelection, RequestedModelSelection } from "@mcpjam/sdk";
+import type { Harness, ModelSelection, RequestedModelSelection } from "@mcpjam/sdk";
+import {
+  harnessTakesOrgKeys,
+  harnessWireApi,
+} from "@/shared/harness-connection-api";
+import { isGatewayModelId } from "@/shared/harness-gateway-model";
 import type { BaseUrls, CustomProviderConfig } from "./chat-helpers";
 import { HOSTED_MODE } from "../config.js";
 import { logger } from "./logger";
@@ -728,6 +733,8 @@ export async function resolveSyntheticModelSource(args: {
    */
   modelSelection?: RequestedModelSelection;
   modelWorkload?: ModelWorkload;
+  /** Public native turn whose saved gateway is resolved by the model broker. */
+  harness?: Harness;
 }): Promise<SyntheticModelResolution> {
   const modelIdStr = String(args.modelDefinition.id);
   if (
@@ -752,25 +759,38 @@ export async function resolveSyntheticModelSource(args: {
       `Synthetic dispatch failed to derive org provider key: ${keyResult.error}`,
     );
   }
-  const orgRuntime: OrgProviderRuntime = isLocalRuntimeEligible(keyResult.key)
-    ? await resolveOrgProviderRuntime(
-        args.projectId,
-        keyResult.key,
-        modelIdStr,
-        {
-          authHeader: args.authHeader,
-          scenarioId: args.scenarioId,
-          accessVersion: args.accessVersion,
-          serverIds: args.serverIds,
-        },
-        {
-          ...(args.modelSelection?.source === "org"
-            ? { modelSelection: args.modelSelection }
-            : {}),
-          ...(args.modelWorkload ? { modelWorkload: args.modelWorkload } : {}),
-        },
-      )
-    : { runtimeLocation: "cloud", providerKey: keyResult.key };
+  // The model broker resolves the saved gateway against the native client's
+  // wire API, model mapping and credential. Text chat preflight would apply
+  // the emulated engine's protocols to Codex, which only speaks Responses.
+  const brokeredGateway =
+    args.harness !== undefined &&
+    harnessTakesOrgKeys(args.harness) &&
+    harnessWireApi(args.harness) !== null &&
+    args.modelSelection?.source === "org" &&
+    args.modelSelection.connectionRef?.kind === "orgProvider" &&
+    args.modelSelection.modelId === modelIdStr &&
+    isGatewayModelId(modelIdStr) &&
+    keyResult.key.startsWith("custom:");
+  const orgRuntime: OrgProviderRuntime =
+    !brokeredGateway && isLocalRuntimeEligible(keyResult.key)
+      ? await resolveOrgProviderRuntime(
+          args.projectId,
+          keyResult.key,
+          modelIdStr,
+          {
+            authHeader: args.authHeader,
+            scenarioId: args.scenarioId,
+            accessVersion: args.accessVersion,
+            serverIds: args.serverIds,
+          },
+          {
+            ...(args.modelSelection?.source === "org"
+              ? { modelSelection: args.modelSelection }
+              : {}),
+            ...(args.modelWorkload ? { modelWorkload: args.modelWorkload } : {}),
+          },
+        )
+      : { runtimeLocation: "cloud", providerKey: keyResult.key };
   return {
     source: orgRuntime.runtimeLocation === "local" ? "local_byok" : "byok",
     orgRuntime,

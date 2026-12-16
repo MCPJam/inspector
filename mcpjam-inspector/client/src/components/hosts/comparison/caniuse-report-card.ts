@@ -12,7 +12,7 @@ function reportThumbnails(clients: readonly Client[]) {
   const byLogo = new Map<string, Client>();
   const repeats: Client[] = [];
   for (const client of clients) {
-    const logo = clientLogo(client);
+    const logo = clientLogo(client, "dark");
     if (byLogo.has(logo)) repeats.push(client);
     else byLogo.set(logo, client);
   }
@@ -27,12 +27,23 @@ export async function drawCaniuseReportCard(
   signal: AbortSignal,
   pagePath = "",
 ) {
-  const [supported, partial, unsupported] = groupResults(coverage, coverage.probedRows);
-  const group = supported.clients.length ? supported : partial.clients.length ? partial : unsupported;
+  // By status, not position: RESULT_GROUPS order changes as levels are added.
+  const groups = groupResults(coverage, coverage.probedRows);
+  const group =
+    (["supported", "partial"] as const)
+      .map((status) => groups.find((entry) => entry.status === status))
+      .find((entry) => entry?.clients.length) ??
+    groups.find((entry) => entry.status === "unsupported");
+  if (!group) return;
   const shown = reportThumbnails(group.clients);
+  const flagged = new Set(
+    coverage.rows
+      .filter(({ evidence }) => evidence?.behindFlag)
+      .map(({ subject }) => subject.hostId),
+  );
   const card = await prepareShareCanvas(canvas, shown, signal);
   if (!card) return;
-  const { ctx, text, fit, fitSize, rect, statusPill, clientImage } = card;
+  const { ctx, text, fit, fitSize, rect, statusPill, flag, clientImage } = card;
   const muted = "--muted-foreground";
   const panelX = 615;
   const leftWidth = panelX - CARD_INSET - 35;
@@ -77,7 +88,7 @@ export async function drawCaniuseReportCard(
 
   if (shown.length) {
     rect(panelX, 161, CARD_RIGHT - panelX, 321, 22, "--background", "--border");
-    const label = group === supported
+    const label = group.status === "supported"
       ? coverage.reporting ? "Clients reporting a value" : "Clients with support"
       : group.title;
     statusPill(label, panelX + 24, 185, CARD_RIGHT - panelX - 48, 42, 25, group.status);
@@ -92,15 +103,30 @@ export async function drawCaniuseReportCard(
         continue;
       }
       clientImage(client, x + 12, y + 27, 44);
+      const behindFlag = flagged.has(client.hostId);
+      if (behindFlag) flag(x + 209, y + 10, 18);
+      const nameWidth = behindFlag ? 135 : 157;
       const badges = clientBadges(client, coverage);
       const name = publicClientIdentity(client).family === "chatgpt" ? "ChatGPT" : client.hostName;
       ctx.font = '700 24px "Caniuse Instrument Sans", sans-serif';
-      const nameLines = shareTextLines(name, (line) => ctx.measureText(line).width, 157);
+      const nameLines = shareTextLines(name, (line) => ctx.measureText(line).width, nameWidth);
       const baseline = nameLines.length === 2 ? 29 : badges.length ? 42 : 59;
       nameLines.forEach((line, index) => {
-        fit(line, x + 68, y + baseline + index * 23, 157, 24, 700);
+        fit(line, x + 68, y + baseline + index * 23, nameWidth, 24, 700);
       });
       if (badges.length) fit(badges.join(" · "), x + 68, y + 77, 157, 20, 500, muted);
+    }
+    // A still image has no tooltip, so say what the flag means. The count
+    // covers the clients folded into "+N more".
+    const flaggedCount = group.clients.filter(({ hostId }) => flagged.has(hostId)).length;
+    if (flaggedCount) {
+      flag(panelX + 24, 503, 20);
+      text(
+        flaggedCount === 1
+          ? "1 client needs a setting turned on"
+          : `${flaggedCount} clients need a setting turned on`,
+        panelX + 52, 521, 22, 500, muted,
+      );
     }
   }
 

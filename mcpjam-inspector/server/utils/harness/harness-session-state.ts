@@ -267,6 +267,7 @@ export function sessionClaimConflictMessage(reason: string | undefined): string 
 }
 
 export async function claimHarnessSessionState(args: {
+  apiInputResume?: { turnId: string; executionOwnerToken: string };
   approvalIds?: string[];
   requestId?: string;
   /** The call each decision names, so a renumbered approval id cannot take the lease. */
@@ -278,6 +279,7 @@ export async function claimHarnessSessionState(args: {
    *  backend reuses the stored hash (no resume churn). "" means an empty project. */
   skillsHash?: string;
   leaseId: string;
+  localStoppedProofHash?: string;
   leasedBy: string;
   leaseTtlMs: number;
   bearer: string;
@@ -290,10 +292,12 @@ export async function claimHarnessSessionState(args: {
       ...args.owner,
       ...(args.approvalIds !== undefined ? { approvalIds: args.approvalIds } : {}),
       ...(args.apiResume ? {apiResume: args.apiResume} : {}),
+      ...(args.apiInputResume ? { apiInputResume: args.apiInputResume } : {}),
       ...(args.approvalCalls !== undefined ? { approvalCalls: args.approvalCalls } : {}),
       runtimeFingerprint: args.runtimeFingerprint,
       ...(args.skillsHash !== undefined ? { skillsHash: args.skillsHash } : {}),
       leaseId: args.leaseId,
+      ...(args.localStoppedProofHash ? { localStoppedProofHash: args.localStoppedProofHash } : {}),
       leasedBy: args.leasedBy,
       leaseTtlMs: args.leaseTtlMs,
       ...(args.requestId ? { requestId: args.requestId } : {}),
@@ -384,6 +388,31 @@ export async function releaseHarnessSessionState(args: {
   if (!res.ok) {
     logger.warn("[harness-session-state] release failed", { error: res.error });
   }
+}
+
+export async function settleStoppedHarnessLease(args: {
+  owner: HarnessOwnerRef;
+  leaseId: string;
+  requestId: string;
+  sessionDocId: string;
+  proof: string;
+  bearer: string;
+  signal: AbortSignal;
+}): Promise<boolean> {
+  const result = await postSessionState(
+    "settle-stopped",
+    args.bearer,
+    {
+      ...args.owner, leaseId: args.leaseId, requestId: args.requestId,
+      sessionDocId: args.sessionDocId, proof: args.proof,
+    },
+    args.signal,
+  );
+  if (result.ok && result.payload.settled === true) return true;
+  logger.warn("[harness-session-state] stopped lease settlement unacknowledged", {
+    status: result.ok ? 502 : result.status,
+  });
+  return false;
 }
 
 /** One server a session-handle turn binds, with the policy digest its envelope carries. */
@@ -541,7 +570,17 @@ export async function markUncommittedHarnessLaneUnknown(args: {
   }
 }
 
+/** The backend may have committed the pause before losing the response. */
+export class ApiFormCommitUnconfirmedError extends Error {
+  static readonly code = "FORM_CHECKPOINT_UNCONFIRMED";
+
+  constructor() {
+    super("Couldn't confirm that the form was saved. Check whether the tool ran before starting another turn.");
+  }
+}
+
 export async function commitHarnessSessionState(args: {
+  apiInputPause?: import("./api-turn-mrtr-suspension.js").ApiTurnInputPause;
   guardedApprovalIds?: string[];
   apiPause?: {turnId: string; executionOwnerToken: string; hostConfigId: string; resumeRequestJson: string};
   owner: HarnessOwnerRef;
@@ -569,6 +608,7 @@ export async function commitHarnessSessionState(args: {
     ...(args.skillsHash !== undefined ? { skillsHash: args.skillsHash } : {}),
     ...(args.awaitingApproval ? { awaitingApproval: true } : {}),
     ...(args.apiPause ? {apiPause: args.apiPause} : {}),
+    ...(args.apiInputPause ? { apiInputPause: args.apiInputPause } : {}),
     ...(args.guardedApprovalIds ? { guardedApprovalIds: args.guardedApprovalIds } : {}),
   };
   // Match the backend's full commit-request limit, including the ownership envelope.
@@ -576,8 +616,28 @@ export async function commitHarnessSessionState(args: {
     throw new Error(
       "The agent could not save this approval because its conversation state is too large. Start a new chat.",
     );
-  const res = await postSessionState("commit", args.bearer, body, args.signal);
+  const formAttemptSignal = args.apiInputPause
+    ? AbortSignal.any([AbortSignal.timeout(5_000), ...(args.signal ? [args.signal] : [])])
+    : args.signal;
+  const res = await postSessionState("commit", args.bearer, body, formAttemptSignal);
   if (!res.ok) {
+    if (args.apiInputPause && res.status >= 500) {
+      logger.warn("[harness-session-state] form commit unconfirmed", { status: res.status });
+      // This only retries the backend checkpoint. The same lease and state
+      // version can apply once, and no native or MCP call is sent again.
+      if (!args.signal?.aborted) {
+        const retry = await postSessionState(
+          "commit", args.bearer, body, args.signal ?? AbortSignal.timeout(10_000),
+        );
+        if (retry.ok) return true;
+        // A lease or version rejection could mean the first write landed.
+        logger.warn("[harness-session-state] form commit retry failed", { status: retry.status });
+      }
+      throw new ApiFormCommitUnconfirmedError();
+    }
+    if (args.apiInputPause && res.status === 409) {
+      throw new ApiFormCommitUnconfirmedError();
+    }
     logger.warn("[harness-session-state] commit failed", { error: res.error });
     return false;
   }

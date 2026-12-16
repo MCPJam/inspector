@@ -8,7 +8,10 @@
  */
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { resolveBootstrapErrorScreen } from "../SessionBootstrapError";
+import {
+  GenericBootstrapError,
+  resolveBootstrapErrorScreen,
+} from "../SessionBootstrapError";
 import { SessionTokenError } from "@/lib/session-token";
 
 describe("resolveBootstrapErrorScreen", () => {
@@ -89,5 +92,19 @@ describe("resolveBootstrapErrorScreen", () => {
     render(element);
     expect(screen.getByText("MCPJam couldn't start")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Reload MCPJam" })).toBeEnabled();
+  });
+});
+
+describe("GenericBootstrapError", () => {
+  // Tailwind's preflight makes <img> a block box, which the card's
+  // textAlign: center can't move; auto side margins center it.
+  it("centers the logo with auto side margins", () => {
+    render(<GenericBootstrapError />);
+
+    expect(screen.getByAltText("MCPJam Logo")).toHaveStyle({
+      display: "block",
+      marginLeft: "auto",
+      marginRight: "auto",
+    });
   });
 });

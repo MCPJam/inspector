@@ -89,6 +89,7 @@ export async function consumeDirectChatTurnFullStream(
       spans: handle.traceContext.recordedSpans,
       turnTrace: buildDirectChatTurnTrace(handle, finishReason),
       aborted: handle.isAborted(),
+      streamError: handle.lastStreamError(),
     };
   } finally {
     handle.cleanup();

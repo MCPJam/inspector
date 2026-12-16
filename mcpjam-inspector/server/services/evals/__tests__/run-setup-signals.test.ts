@@ -679,7 +679,39 @@ describe("classifyToolAuthChallenge (mid-run sign-in)", () => {
     );
     const finding = classifyToolAuthChallenge({ error });
     expect(finding?.authChallenge.source).toBe("http_403_insufficient_scope");
-    expect(finding?.remediation).toMatch(/^Reconnect this server with OAuth/);
+    expect(finding?.remediation).toBe(
+      'Sign in to this server again in the eval environment and grant "orders:write", then run again. Evals never sign in on their own.',
+    );
+  });
+
+  it("names the missing scope when a mock with sign-in steps up in a tool result", () => {
+    const finding = classifyToolAuthChallenge(
+      {
+        result: {
+          isError: true,
+          content: [{ type: "text", text: "This tool needs more access." }],
+          _meta: {
+            "mcp/www_authenticate": [
+              'Bearer error="insufficient_scope", scope="orders:read orders:write", resource_metadata="https://app.example/.well-known/oauth-protected-resource/api/web/mock-mcp/m1"',
+            ],
+          },
+        },
+      },
+      { serverId: "acme-orders-mock", toolName: "cancel_order" },
+    );
+    expect(finding?.remediation).toBe(
+      'Sign in to this server again in the eval environment and grant "orders:read", "orders:write", then run again. Evals never sign in on their own.',
+    );
+    expect(finding?.line).toContain('scope "orders:read orders:write"');
+  });
+
+  it("keeps the generic step-up advice when the challenge names no scope", () => {
+    const error = httpError(403, "insufficient scope");
+    attachAuthChallenge(
+      error,
+      parseChallengeHeader('Bearer error="insufficient_scope"', "http_403_insufficient_scope"),
+    );
+    expect(classifyToolAuthChallenge({ error })?.remediation).toMatch(/^Reconnect this server with OAuth/);
   });
 
   it("returns undefined for ordinary failures, so they keep their own classification", () => {

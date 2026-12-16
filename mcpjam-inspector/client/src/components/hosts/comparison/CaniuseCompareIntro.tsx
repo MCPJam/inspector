@@ -1,3 +1,4 @@
+import type { ThemeMode } from "@/types/preferences/theme";
 import { useEffect, useState, type ReactNode } from "react";
 import { useReducedMotion } from "framer-motion";
 import { useAnnouncementSlot } from "@/components/announcement-slot";
@@ -12,10 +13,12 @@ const PROMPTS = [
 let introSeen = false;
 
 export function CaniuseCompareIntro({
+  mode,
   eligible,
   subjects,
   children,
 }: {
+  mode: ThemeMode;
   eligible: boolean;
   subjects: Readonly<Record<string, HostComparisonSubject>>;
   children: ReactNode;
@@ -41,7 +44,7 @@ export function CaniuseCompareIntro({
         <div
           ref={slot.contentRef}
           aria-hidden="true"
-          className="caniuse-intro absolute inset-0 z-[60]"
+          className={`${mode} caniuse-intro absolute inset-0 z-[60]`}
           data-leaving={leaving || undefined}
           onPointerDown={() => setStep(null)}
           onAnimationEnd={(event) => {
@@ -61,7 +64,7 @@ export function CaniuseCompareIntro({
                   return subject && (
                     <img
                       key={id}
-                      src={clientLogo(subject)}
+                      src={clientLogo(subject, mode)}
                       alt=""
                       className="size-11 rounded-lg border border-border bg-card p-1.5 object-contain sm:size-14"
                     />

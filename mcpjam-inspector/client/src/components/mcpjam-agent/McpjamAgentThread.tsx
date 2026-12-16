@@ -38,11 +38,16 @@ import { ShieldCheck } from "lucide-react";
 import { Switch } from "@mcpjam/design-system/switch";
 import { cn } from "@/lib/utils";
 import { McpjamAgentComposer } from "@/components/mcpjam-agent/McpjamAgentComposer";
+import { ErrorCard } from "@/components/ui/error-card";
 import { Thread } from "@/components/chat-v2/thread";
 import { MarkdownLinkBaseProvider } from "@/components/chat-v2/thread/memomized-markdown";
 import { ScrollToBottomButton } from "@/components/chat-v2/shared/scroll-to-bottom-button";
 import { LoadingIndicatorContent } from "@/components/chat-v2/shared/loading-indicator-content";
 import { formatErrorMessage } from "@/components/chat-v2/shared/chat-helpers";
+import {
+  describeAgentConnectionError,
+  isAgentConnectionError,
+} from "@/lib/mcpjam-agent/connection-error";
 import { UserMessageBubble } from "@/components/chat-v2/thread/user-message-bubble";
 import {
   ScenarioHostStyleProvider,
@@ -54,6 +59,7 @@ import { useMcpjamAgentSession } from "@/hooks/use-mcpjam-agent-session";
 import {
   conversationTooLarge,
   rejectedInputTurn,
+  lastTurnRanTools,
 } from "@/lib/mcpjam-agent/rejected-input";
 import {
   appendRecentMcpjamAgentSession,
@@ -160,6 +166,10 @@ export function McpjamAgentThread({
     session.messages,
     session.error?.message,
   );
+  const connectionFailed = !tooLarge && isAgentConnectionError(session.error);
+  // Resending would replay tools that already acted, so only a turn with no
+  // tool results gets Try again.
+  const canRetry = connectionFailed && !lastTurnRanTools(session.messages);
 
   // Both the backend route and the persistence path require a resolved
   // model + projectId. On cold load either can be undefined for a few
@@ -192,9 +202,10 @@ export function McpjamAgentThread({
         id: sessionId,
         title: existing?.title ?? title,
         ts: Date.now(),
+        ...(projectId ? { projectId } : {}),
       });
     },
-    [canAccept, isReady, session, sessionId, evalScope, tooLarge],
+    [canAccept, isReady, session, sessionId, evalScope, tooLarge, projectId],
   );
 
   useEffect(() => {
@@ -540,10 +551,18 @@ export function McpjamAgentThread({
                 <div className="pt-3">{guidanceContent}</div>
               </details>
             )}
-            <div className={evalScope ? "shrink-0 px-4 pb-4 pt-1" : "contents"}>
-              {describeFlow?.phase !== "reviewing" && composer}
-            </div>
-            {session.error && (
+            {session.error && connectionFailed && (
+              <ErrorCard
+                error={describeAgentConnectionError(session.error, canRetry)}
+                onRetry={canRetry ? session.retry : undefined}
+                className={cn(
+                  "shrink-0",
+                  isFull && "mx-auto w-full max-w-4xl",
+                  isSidebar && "mx-4 w-auto",
+                )}
+              />
+            )}
+            {session.error && !connectionFailed && (
               <div
                 className={cn(
                   "text-xs text-destructive",
@@ -604,6 +623,9 @@ export function McpjamAgentThread({
                   )}
               </div>
             )}
+            <div className={evalScope ? "shrink-0 px-4 pb-4 pt-1" : "contents"}>
+              {describeFlow?.phase !== "reviewing" && composer}
+            </div>
             {!session.error && session.autoResumeNotice && (
               <p
                 className={cn(

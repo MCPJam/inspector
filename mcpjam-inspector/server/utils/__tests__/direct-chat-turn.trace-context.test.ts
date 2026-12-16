@@ -106,14 +106,15 @@ describe("direct engine: trace context on MCP tool calls", () => {
     expect(span).toMatchObject({ category: "tool", traceparent: value });
   });
 
-  it("with no plan, the manager gets exactly what it did before", async () => {
+  it("with no plan, the manager is sent no trace context", async () => {
     const { executeTool, turnTrace } = await runOneCall();
-    expect(executeTool.mock.calls[0]).toEqual([
+    expect(executeTool.mock.calls[0]?.slice(0, 3)).toEqual([
       "srv",
       "echo_meta",
       {},
-      undefined,
     ]);
+    // The closure still passes the meter that counts the call's requests.
+    expect(executeTool.mock.calls[0]?.[3]).not.toHaveProperty("metadata");
     expect(
       turnTrace.spans.find((s) => s.id === "tool-call_1"),
     ).not.toHaveProperty("traceparent");

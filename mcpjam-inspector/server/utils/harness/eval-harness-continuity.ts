@@ -8,6 +8,7 @@ import {
   type HarnessOwnerRef,
   type HarnessResumePayload,
 } from "./harness-session-state.js";
+import type { HarnessMcpProxyStrategy } from "./harness-proxy-strategy.js";
 import type { LocalHarnessExecutionTarget } from "./local/local-turn.js";
 import type { TrustedHarnessSandboxBinding } from "./resolve-sandbox.js";
 
@@ -19,8 +20,30 @@ export type EvalHarnessTurnOptions = {
   evalRequireResume?: boolean;
 };
 
-export const deferCursorEvalContinuity = (sourceType?: string, harnessId?: string) =>
-  sourceType === "eval" && harnessId === "cursor";
+export function deferCursorEvalContinuity(
+  harnessId: string | undefined,
+  options: Pick<
+    EvalHarnessTurnOptions,
+    "evalIterationId" | "evalExecutionAttemptId"
+  > & {
+    harnessExecutionTarget?: LocalHarnessExecutionTarget;
+    harnessMcpProxy?: HarnessMcpProxyStrategy;
+  },
+): boolean {
+  const proxy = options.harnessMcpProxy;
+  // Cursor fingerprints the MCP endpoint and headers. Only the hosted direct
+  // proxy gives an Eval attempt the same MCP configuration on every turn.
+  return (
+    harnessId === "cursor" &&
+    !(
+      options.evalIterationId &&
+      options.evalExecutionAttemptId &&
+      !options.harnessExecutionTarget &&
+      proxy?.plane === "web-authorized" &&
+      proxy.mode === "direct"
+    )
+  );
+}
 
 export function evalHarnessTurnOptionsFrom(options: EvalHarnessTurnOptions) {
   return {

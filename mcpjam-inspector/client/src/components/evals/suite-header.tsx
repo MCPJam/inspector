@@ -80,6 +80,7 @@ import type { SuiteOverviewView } from "@/lib/eval-route-types";
 
 interface SuiteHeaderProps {
   suite: EvalSuite;
+  suiteShare?: ReactNode;
   viewMode: "overview" | "run-detail" | "test-detail" | "test-edit";
   selectedRunDetails: EvalSuiteRun | null;
   isEditMode: boolean;
@@ -136,6 +137,8 @@ interface SuiteHeaderProps {
   canGenerateTestCases?: boolean;
   generateTestCasesDisabledReason?: string;
   evalRunsDisabledReason?: string | null;
+  /** The reason for a replay, which leaves out what only a new run of the suite needs. */
+  evalReplayDisabledReason?: string | null;
   isGeneratingTestCases?: boolean;
   onCreateTestCase?: () => void;
   /** Per-case runs from the test cases list / sidebar; not shown in the suite header. */
@@ -171,6 +174,7 @@ interface SuiteHeaderProps {
 export function SuiteHeader(props: SuiteHeaderProps) {
   const {
     suite,
+    suiteShare,
     viewMode,
     selectedRunDetails,
     isEditMode,
@@ -204,6 +208,7 @@ export function SuiteHeader(props: SuiteHeaderProps) {
     // owns every run control, so the cloud-sandbox preflight is folded in
     // there, not here (deriving here left the per-case buttons ungated).
     evalRunsDisabledReason = null,
+    evalReplayDisabledReason,
     isGeneratingTestCases = false,
     onCreateTestCase,
     blockTestCaseRuns: _blockTestCaseRuns = false,
@@ -317,6 +322,12 @@ export function SuiteHeader(props: SuiteHeaderProps) {
   const replayableLatestRun = replayEligibility.replayableLatestRun;
   const isReplayingLatestRun =
     replayableLatestRun != null && replayingRunId === replayableLatestRun._id;
+  // A replay runs the run's frozen config, so what only a new run of the suite
+  // needs doesn't gate it. Without a replay reason it takes the shared one.
+  const latestReplayDisabledReason =
+    evalReplayDisabledReason !== undefined
+      ? evalReplayDisabledReason
+      : evalRunsDisabledReason;
 
   if (isEditMode) {
     const nameValue = settingsDraftName?.value ?? suite.name;
@@ -450,6 +461,7 @@ export function SuiteHeader(props: SuiteHeaderProps) {
               hasServersConfigured={hasServersConfigured}
               missingServers={missingServers}
               runsDisabledReason={evalRunsDisabledReason}
+              replayDisabledReason={evalReplayDisabledReason}
               showCloseButton
               onBackToOverview={() => onViewModeChange("overview")}
             />
@@ -522,6 +534,7 @@ export function SuiteHeader(props: SuiteHeaderProps) {
                 hasServersConfigured={hasServersConfigured}
                 missingServers={missingServers}
                 runsDisabledReason={evalRunsDisabledReason}
+                replayDisabledReason={evalReplayDisabledReason}
                 showCloseButton
                 onBackToOverview={() => onViewModeChange("overview")}
               />
@@ -724,6 +737,7 @@ export function SuiteHeader(props: SuiteHeaderProps) {
           // renders nothing — and fetches nothing — when the flag is off.
           return (
             <span className="inline-flex items-center gap-1.5">
+              {suiteShare}
               {runAllControl}
               <SuiteRunCostEstimateHint
                 suiteId={suite._id}
@@ -825,7 +839,7 @@ export function SuiteHeader(props: SuiteHeaderProps) {
           sideOffset={6}
           className="px-2 py-1 text-[11px]"
         >
-          Suite settings — where it runs, validators, judges
+          Suite settings: run targets, validators, and judges
         </TooltipContent>
       </Tooltip>
     ) : null;
@@ -972,7 +986,7 @@ export function SuiteHeader(props: SuiteHeaderProps) {
                   replayableLatestRun
                     ? isReplayingLatestRun ||
                       !onReplayRun ||
-                      Boolean(evalRunsDisabledReason)
+                      Boolean(latestReplayDisabledReason)
                     : !canTriggerLiveRun ||
                       isRerunning ||
                       Boolean(evalRunsDisabledReason)
@@ -998,8 +1012,8 @@ export function SuiteHeader(props: SuiteHeaderProps) {
           </TooltipTrigger>
           <TooltipContent>
             {replayableLatestRun
-              ? evalRunsDisabledReason
-                ? evalRunsDisabledReason
+              ? latestReplayDisabledReason
+                ? latestReplayDisabledReason
                 : "Replay the latest CI run"
               : evalRunsDisabledReason
                 ? evalRunsDisabledReason

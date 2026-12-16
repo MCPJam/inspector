@@ -259,20 +259,55 @@ def test_xdist_modes_that_keep_a_suite_together_make_one_hosted_run_per_suite(
     assert fixture_calls(fixtures)["startRuns"] - before["startRuns"] == 2
 
 
-def test_xdist_loadgroup_never_splits_a_suite_silently(child: pytest.Pytester, fixtures: dict[str, str]) -> None:
-    """Grouped, one hosted run per suite; where pytest-xdist can't group on
-    this pytest (3.8 on 9.2), a usage error before anything runs."""
-    two_suites(child)
+def test_xdist_loadgroup_keeps_each_suite_on_one_worker(child: pytest.Pytester, fixtures: dict[str, str]) -> None:
+    first = """
+first = sync_api.EvalSuite({"name": "first"})
+first.add(case("c_one", "one@fixture", echo))
+first.add(case("c_two", "two", echo))
+test_first = eval_suite(first, executor="runner", run={"iterations": 1}, gate={"minimum_pass_rate": 1})
+"""
+    child.makepyfile(test_grouped=module(first + SECOND_SUITE))
     before: dict[str, Any] = fixture_calls(fixtures)
     result = run(child, "-n", "4", "--dist", "loadgroup")
-    runs = fixture_calls(fixtures)["startRuns"] - before["startRuns"]
-    if result.ret == 0:
-        result.assert_outcomes(passed=4)
-        assert runs == 2
-    else:
-        result.assert_outcomes(errors=4)
-        assert "--dist loadgroup didn't group" in result.stdout.str()
-        assert runs == 0
+    assert result.ret == pytest.ExitCode.OK
+    result.assert_outcomes(passed=5)
+    result.stdout.fnmatch_lines(
+        [
+            "PASSED test_grouped.py::test_first[[]one@fixture [[]c_one[]][]]@mcpjam-*",
+            "PASSED test_grouped.py::test_first[[]eval gate[]]@mcpjam-*",
+        ]
+    )
+    assert fixture_calls(fixtures)["startRuns"] - before["startRuns"] == 2
+
+
+def test_xdist_loadgroup_rejects_missing_group_even_with_at_in_case_ids(
+    child: pytest.Pytester, fixtures: dict[str, str]
+) -> None:
+    child.makeconftest(
+        CONFTEST
+        + """
+@pytest.hookimpl(tryfirst=True)
+def pytest_collection_modifyitems(items):
+    for item in items:
+        item.own_markers[:] = [mark for mark in item.own_markers if mark.name != "xdist_group"]
+"""
+    )
+    child.makepyfile(
+        test_ungrouped=module(
+            """
+            suite = sync_api.EvalSuite({"name": "ungrouped"})
+            suite.add(case("c_one", "one@fixture", echo))
+            suite.add(case("c_two", "two@fixture", echo))
+            test_ungrouped = eval_suite(suite, executor="runner", run={"iterations": 1})
+            """
+        )
+    )
+    before = fixture_calls(fixtures)["startRuns"]
+    result = run(child, "-n", "2", "--dist", "loadgroup")
+    assert result.ret == pytest.ExitCode.TESTS_FAILED
+    result.assert_outcomes(errors=2)
+    assert "--dist loadgroup didn't group" in result.stdout.str()
+    assert fixture_calls(fixtures)["startRuns"] == before
 
 
 @pytest.mark.parametrize("mode", ["load", "worksteal", "each"])

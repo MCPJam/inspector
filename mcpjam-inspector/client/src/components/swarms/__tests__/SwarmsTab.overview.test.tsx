@@ -9,6 +9,7 @@ import { getFunctionName, type FunctionReference } from "convex/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { UsageBreakdown } from "@/hooks/useUsageInsights";
+import { AppRouteReactContext } from "@/lib/app-route-context";
 import type {
   JourneySessionRow,
   SwarmOverview,
@@ -20,6 +21,7 @@ import type {
   SwarmRunLaunch,
   SwarmRunView,
 } from "@/lib/swarm-run-view";
+import { setFreeHistoryAccessState } from "@/components/billing/HistoryAccessNotice";
 import { swarmWaveRunStateChipClass } from "../swarm-overview-panel";
 import { describeSwarmIdentity } from "../swarm-run-header";
 import {
@@ -49,6 +51,11 @@ import {
 
 vi.mock("@/hooks/use-available-models", () => ({
   useAvailableModels: () => ({ availableModels: [] }),
+}));
+
+vi.mock("@/lib/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/config")>()),
+  HOSTED_MODE: true,
 }));
 
 vi.mock("@/hooks/useProjectEnvironmentsEnabled", () => ({
@@ -352,7 +359,8 @@ vi.mock("convex/react", () => ({
   },
   useAction: () => vi.fn(),
   useConvexAuth: () => ({ isLoading: false, isAuthenticated: true }),
-  usePaginatedQuery: (name: string, args: unknown) => {
+  usePaginatedQuery: (query: string | FunctionReference<"query">, args: unknown) => {
+    const name = typeof query === "string" ? query : getFunctionName(query);
     paginatedCalls.push({ name, args });
     if (
       name === "journeyRuns:listSessionsByJourneyRun" ||
@@ -517,7 +525,7 @@ describe("Run again — one launch on the server", () => {
     const [message, options] = lastToast("success") ?? [];
     // "Started 15 goals" reported a count and stranded the viewer on the run
     // they had relaunched FROM.
-    expect(message).toBe("New swarm run started — 2 goals");
+    expect(message).toBe("New swarm run started: 2 goals");
     const action = (options as { action?: { label: string; onClick: () => void } })
       ?.action;
     expect(action?.label).toBe("View run");
@@ -741,6 +749,9 @@ describe("Overview — history and report", () => {
     expect(
       report.getByRole("group", { name: /Session flow from goal/ }),
     ).toBeInTheDocument();
+    expect(
+      report.queryByRole("button", { name: "About the session flow" }),
+    ).not.toBeInTheDocument();
     expect(report.getByTestId("scenario-insights-sankey")).not.toHaveAttribute(
       "data-fill-remaining",
     );
@@ -758,7 +769,7 @@ describe("Overview — history and report", () => {
     const newest = within(rows[0]!);
     expect(newest.getByText("Asana")).toBeTruthy();
     expect(newest.getAllByText("Nov 18")).toHaveLength(1);
-    expect(newest.getByText("20 sessions")).toBeTruthy();
+    expect(newest.getByText("20/20 sessions completed")).toBeTruthy();
     expect(newest.getByText("Persona One")).toBeTruthy();
     expect(newest.getByText("Persona Two")).toBeTruthy();
     expect(newest.getByTitle("Claude, Cursor")).toBeTruthy();
@@ -767,18 +778,54 @@ describe("Overview — history and report", () => {
 
     const report = within(screen.getByTestId("swarm-overview-report"));
     expect(report.getByRole("heading", { name: "Asana" })).toBeTruthy();
-    expect(report.getByText("20/20 complete")).toBeTruthy();
-    expect(report.getByRole("heading", { name: "Findings" })).toBeTruthy();
+    expect(report.getByText("20/20 completed")).toBeTruthy();
+    expect(report.getByText("7/10 passed")).toBeTruthy();
+    expect(report.queryByRole("heading", { name: "Findings" })).toBeNull();
+    expect(report.queryByTestId("findings-summary-card")).toBeNull();
+    expect(
+      report.getByRole("heading", { name: "Persona sentiment" }),
+    ).toBeVisible();
+    const sentiment = within(
+      report.getByRole("list", { name: "Persona sentiment" }),
+    );
+    expect(sentiment.getByText("Persona One")).toBeVisible();
+    expect(sentiment.getByText("Persona Two")).toBeVisible();
     expect(report.getByRole("heading", { name: "Session flow" })).toBeTruthy();
     expect(report.queryByText("Choose a persona")).toBeNull();
     expect(report.queryByText("Server account")).toBeNull();
   });
 
+  it("shows a completed session and a failed goal grade as separate counts", async () => {
+    const deniedRun: SwarmOverviewRun = {
+      ...overview.runs[2]!,
+      status: "completed",
+      summary: { total: 1, succeeded: 1, failed: 0, rateLimited: 0 },
+      goalScoreSummary: { gradedCount: 1, passedCount: 0, avgScore: 0.72 },
+    };
+    overviewData = {
+      ...overview,
+      runs: [deniedRun],
+      swarmRuns: overviewSwarmRuns([deniedRun]),
+    };
+    renderTab();
+
+    const history = within(await screen.findByTestId("swarm-overview-run-row"));
+    expect(history.getByText("1/1 sessions completed")).toBeTruthy();
+    const report = within(screen.getByTestId("swarm-overview-report"));
+    expect(report.getByText("Session execution")).toBeTruthy();
+    expect(report.getByText("1/1 completed")).toBeTruthy();
+    expect(report.getByText("Goal judge")).toBeTruthy();
+    expect(report.getByText("0/1 passed")).toBeTruthy();
+  });
+
   it("narrows by search and restores history when filters are cleared", async () => {
     renderTab();
     const search = await screen.findByRole("searchbox", { name: "Search runs" });
+    const filters = screen.getByRole("button", { name: "Filters" });
+    fireEvent.click(filters);
     expect(screen.getByRole("combobox", { name: "All servers" })).toBeTruthy();
     expect(screen.getByRole("combobox", { name: "All clients" })).toBeTruthy();
+    fireEvent.click(filters);
     fireEvent.change(search, { target: { value: "linear" } });
     expect(screen.getAllByTestId("swarm-overview-run-row")).toHaveLength(1);
     expect(screen.getByRole("heading", { name: "Linear" })).toBeTruthy();
@@ -813,8 +860,13 @@ describe("Overview — history and report", () => {
     fireEvent.click(waveRow("run-1"));
     expect(window.location.pathname).toBe("/swarms");
     expect(screen.getByRole("heading", { name: "Linear" })).toBeTruthy();
-    expect(screen.getByText("12/15 complete")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Open full swarm" }));
+    const report = within(screen.getByTestId("swarm-overview-report"));
+    expect(report.getByText("12/15 completed")).toBeTruthy();
+    const openSwarm = report.getByRole("button", { name: "Open full swarm" });
+    expect(openSwarm.closest("header")).toContainElement(
+      report.getByRole("heading", { name: "Linear" }),
+    );
+    fireEvent.click(openSwarm);
     expect(window.location.pathname).toBe("/swarms/run-1");
   });
 
@@ -972,12 +1024,27 @@ describe("Swarm Run detail — /swarms/:swarmId", () => {
   });
 
   it("copies the share URL", async () => {
-    renderTab("run-2b");
+    const projectId = "projectsource1234";
+    render(
+      <AppRouteReactContext.Provider
+        value={{
+          activeProject: { sharedProjectId: projectId, name: "Test project" },
+          isAuthenticated: true,
+          workOsUser: { id: "user" },
+        }}
+      >
+        <SwarmsTab projectId={projectId} isAuthenticated swarmId="run-2b" />
+      </AppRouteReactContext.Provider>,
+    );
     await screen.findByTestId("swarm-run-detail");
 
     fireEvent.click(screen.getByTestId("swarm-run-detail-share"));
+    fireEvent.click(await screen.findByRole("button", { name: "Copy link" }));
+    expect(
+      await screen.findByRole("button", { name: "Link copied" }),
+    ).toBeVisible();
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
-      "https://app.test/swarms/run-2b?tab=findings"
+      `${window.location.origin}/p/${projectId}/swarms/sr_wave?tab=findings`,
     );
   });
 
@@ -1168,10 +1235,32 @@ describe("Overview — empty and loading states", () => {
     expect(screen.queryByTestId("swarms-empty-hero")).toBeNull();
   });
 
-  it("falls back to the empty state — not a blank tab — when the query THROWS", async () => {
+  it("does not claim there were never runs when the plan hides older ones", async () => {
+    overviewData = { ...overviewData!, runs: [], swarmRuns: [] };
+    setFreeHistoryAccessState({ organizationId: "org-1", isLimited: true });
+    try {
+      renderTab();
+      const empty = await screen.findByTestId("swarm-overview-no-runs");
+      expect(empty).toHaveTextContent("No runs in the last 7 days");
+      expect(empty).not.toHaveTextContent("No runs yet");
+    } finally {
+      setFreeHistoryAccessState({ organizationId: null, isLimited: false });
+    }
+  });
+
+  it("reports a failed query as an error and recovers on retry", async () => {
     overviewThrows = true;
     renderTab();
-    expect(await screen.findByTestId("swarm-overview-no-runs")).toBeTruthy();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't load your swarm runs",
+    );
+    expect(screen.queryByTestId("swarm-overview-no-runs")).toBeNull();
+
+    overviewThrows = false;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() =>
+      expect(screen.queryByTestId("swarm-overview-error")).toBeNull(),
+    );
   });
 
   it("renders a loading shell — not a crash — while the query is undefined", async () => {
@@ -1367,7 +1456,9 @@ describe("Swarm run state and navigation", () => {
     );
     expect(banner.getAttribute("data-criterion-id")).toBe("crit-quick");
     expect(banner.textContent).toMatch(/Quick resolution/);
-    expect(banner.textContent).toMatch(/failed in 4 of 6 graded sessions/);
+    expect(banner).toHaveTextContent(
+      "4 of 6 graded sessions did not meet this criterion.",
+    );
   });
 
   it("shows no finding banner for a criterion this wave does not carry", async () => {
@@ -1653,7 +1744,7 @@ describe("Swarm run state and navigation", () => {
     renderTab();
     await screen.findByTestId("swarm-overview-runs");
     expect(within(waveRow("sr_wave")).getByText("Running")).toBeTruthy();
-    expect(within(waveRow("run-1")).getByText("12 sessions")).toBeTruthy();
+    expect(within(waveRow("run-1")).getByText("12/15 sessions completed")).toBeTruthy();
     expect(within(waveRow("run-1")).queryByText("Completed with issues")).toBeNull();
   });
 
@@ -1825,7 +1916,7 @@ describe("Swarm run page and Overview — read from the server", () => {
     const starting = within(rows()[0]!);
     expect(starting.getByText("Swarm")).toBeTruthy();
     expect(starting.getByText("Running")).toBeTruthy();
-    expect(starting.getByText("0 sessions")).toBeTruthy();
+    expect(starting.queryByText(/sessions completed/)).toBeNull();
     fireEvent.click(rows()[0]!);
     fireEvent.click(await screen.findByRole("button", { name: "Open full swarm" }));
     expect(window.location.pathname).toBe("/swarms/sr_starting");
@@ -1852,7 +1943,7 @@ describe("Swarm run page and Overview — read from the server", () => {
     await screen.findByTestId("swarm-overview-runs");
 
     expect(rows()).toHaveLength(2);
-    expect(within(waveRow("sr_both")).getByText("14 sessions")).toBeTruthy();
+    expect(within(waveRow("sr_both")).getByText("14/17 sessions completed")).toBeTruthy();
   });
 
   it("names an Overview swarm run for the swarm it was launched for", async () => {

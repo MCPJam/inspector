@@ -25,7 +25,28 @@ export interface MockBackendStub {
   placeholderRequests: string[];
   /** Backend calls: path, request headers and parsed body. */
   calls: Array<{ path: string; headers: Record<string, string>; body: Record<string, unknown> }>;
+  /** Set for a mock with sign-in: authorize answers it as a hosted OAuth server (B2). */
+  signIn?: MockSignInStub;
   restore(): void;
+}
+
+/** The person's stored sign-in to the mock, as the backend holds it. */
+export interface MockSignInStub {
+  /** The stored mock token; absent when the person has not signed in. */
+  token?: string;
+  scopes: string[];
+  /** Tokens the token door refuses (Expire, or a refresh that replaced them). */
+  refused: Set<string>;
+  refreshes: number;
+}
+
+/** The mock's hosted address, where its sign-in is bound (D16). */
+export const HOSTED_MOCK_ADDRESS = "https://inspector.example/api/web/mock-mcp/mock1";
+
+/** An unsigned JWT with the claims the dialer reads; the stub backend never checks signatures. */
+export function testMockToken(generation: number, expiresAt = Date.now() + 3_600_000): string {
+  const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  return `${part({ alg: "none", typ: "JWT" })}.${part({ exp: Math.floor(expiresAt / 1000), gen: generation, sub: "ada" })}.sig`;
 }
 
 const json = (body: unknown, status = 200) =>
@@ -70,12 +91,43 @@ export function stubMockBackend(options: {
       grantExpiresAt: Date.now() + 3_600_000,
     },
   });
+  // A mock with sign-in is a hosted OAuth server at its hosted address, with every declared scope.
+  const signInConfig = (signIn: MockSignInStub) => ({
+    ...mockConfig(),
+    url: HOSTED_MOCK_ADDRESS,
+    // No grant: the token carries its own expiry.
+    mock: { mockId: "mock1", version: stub.version, contentHash: "h".repeat(64) },
+    authMethod: "oauth",
+    useOAuth: true,
+    oauthResourceUrl: HOSTED_MOCK_ADDRESS,
+    oauthScopes: signIn.scopes,
+  });
   const serverEntry = (id: string) =>
     id === mockRowId
       ? stub.authorizeRefusal
         ? { ok: false, status: 403, code: "FORBIDDEN", message: stub.authorizeRefusal }
-        : rowEntry(mockConfig(), "grant-1")
+        : stub.signIn
+          ? rowEntry(signInConfig(stub.signIn), stub.signIn.token)
+          : rowEntry(mockConfig(), "grant-1")
       : rowEntry(stub.base);
+  const resolved = () => ({
+    mockId: "mock1",
+    projectId: "proj1",
+    name: "Tickets",
+    version: stub.version,
+    headVersion: stub.version,
+    contentHash: "h".repeat(64),
+    baseServerId: options.baseless ? null : baseRowId,
+    forwarding: { policy: stub.forwarding },
+    definition: stub.definition,
+  });
+  const tokenDoor = (signIn: MockSignInStub, token: unknown) =>
+    signIn.refused.has(String(token))
+      ? json({ code: "MOCK_TOKEN_INVALID", message: "This sign-in expired." }, 401)
+      : json({
+          ...resolved(),
+          signIn: { userId: "user_ext_1", orgId: "org_1", subject: "ada", name: "Ada", scopes: signIn.scopes },
+        });
 
   vi.stubGlobal(
     "fetch",
@@ -105,17 +157,15 @@ export function stubMockBackend(options: {
           return json({ results: Object.fromEntries(ids.map((id) => [id, serverEntry(id)])) });
         }
         case "/web/mock/resolve":
-          return json({
-            mockId: "mock1",
-            projectId: "proj1",
-            name: "Tickets",
-            version: stub.version,
-            headVersion: stub.version,
-            contentHash: "h".repeat(64),
-            baseServerId: options.baseless ? null : baseRowId,
-            forwarding: { policy: stub.forwarding },
-            definition: stub.definition,
-          });
+          return stub.signIn && "token" in body ? tokenDoor(stub.signIn, body.token) : json(resolved());
+        case "/web/oauth/force-refresh": {
+          if (!stub.signIn?.token) return json({ code: "UNAUTHORIZED", message: "No sign-in to refresh." }, 401);
+          // Rotation: the old token stops working the moment the new one exists.
+          stub.signIn.refused.add(stub.signIn.token);
+          stub.signIn.refreshes += 1;
+          stub.signIn.token = testMockToken(stub.signIn.refreshes + 1);
+          return json({ accessToken: stub.signIn.token });
+        }
         case "/web/mock/forward-check":
           return stub.forwarding === "allow"
             ? json({ allowed: true })

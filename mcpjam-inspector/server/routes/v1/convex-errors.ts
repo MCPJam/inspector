@@ -67,6 +67,7 @@ import { ErrorCode, WebRouteError, mapRuntimeError } from "../web/errors.js";
 import { logger } from "../../utils/logger.js";
 import { redactForLog } from "./redact-log-message.js";
 import { NATIVE_HARNESS_TRIAL_EXHAUSTED_CODE } from "@/shared/native-harness-trial";
+import { backendMockRunRefusal } from "./mock-sign-in-refusal.js";
 
 type ConvexErrorData = {
   code?: unknown;
@@ -206,6 +207,12 @@ export interface TranslateConvexWriteErrorOptions {
   fallbackMessage?: string;
   /** Copy for a 404 that may equally be a missing parent or no access. */
   notFoundMessage?: string;
+  /**
+   * Whether a structured `NOT_FOUND` keeps the backend's own message or
+   * collapses to `notFoundMessage` (default `false` so other routes keep their
+   * own neutral resource copy).
+   */
+  preserveNotFoundMessage?: boolean;
   /** Copy for a 409 when the backend sent none. */
   conflictMessage?: string;
   /**
@@ -388,6 +395,7 @@ export function translateConvexWriteError(
     resource,
     fallbackMessage = `${resource} write rejected by the platform`,
     notFoundMessage = `${resource} not found`,
+    preserveNotFoundMessage = false,
     conflictMessage = `${resource} changed since you loaded it.`,
     adminFailureIsForbidden = true,
   } = options;
@@ -728,7 +736,12 @@ export function translateConvexWriteError(
     );
   }
   if (code === "NOT_FOUND") {
-    return new WebRouteError(404, ErrorCode.NOT_FOUND, notFoundMessage);
+    return new WebRouteError(
+      404,
+      ErrorCode.NOT_FOUND,
+      (preserveNotFoundMessage ? structuredMessage : undefined) ??
+        notFoundMessage
+    );
   }
   if (code === "FORBIDDEN") {
     if (
@@ -740,6 +753,10 @@ export function translateConvexWriteError(
     }
     return new WebRouteError(404, ErrorCode.NOT_FOUND, notFoundMessage);
   }
+
+  // A mock's run refusal keeps its details, which name the mock to sign in to.
+  const mockRunRefusal = backendMockRunRefusal(code, structuredMessage, data);
+  if (mockRunRefusal) return mockRunRefusal;
 
   // ── A structured code with no branch of its own. ─────────────────────────
   //

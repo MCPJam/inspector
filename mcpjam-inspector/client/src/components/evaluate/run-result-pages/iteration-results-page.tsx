@@ -16,6 +16,7 @@ import type { MatrixTarget } from "./result-page-links";
 export function IterationResultsPage({
   iteration,
   iterationNumber,
+  sourceProjectId,
   target,
   diagnostic,
   chain,
@@ -23,12 +24,15 @@ export function IterationResultsPage({
   onRetryChain,
   onEditCase,
   onEditScripts,
+  onEditJudge,
   pager,
+  share,
   tab,
   onTabChange,
 }: {
   iteration: EvalIteration;
   iterationNumber: number;
+  sourceProjectId?: string | null;
   target: MatrixTarget;
   diagnostic?: EvalRunDecisionDiagnostic;
   chain?: EvalRunDecisionChain;
@@ -36,7 +40,9 @@ export function IterationResultsPage({
   onRetryChain?: () => void;
   onEditCase?: () => void;
   onEditScripts?: () => void;
+  onEditJudge?: () => void;
   pager?: ReactNode;
+  share?: ReactNode;
   tab?: IterationTab;
   onTabChange?: (tab: IterationTab) => void;
 }) {
@@ -61,6 +67,7 @@ export function IterationResultsPage({
         actions={
           <>
             {pager}
+            {share}
             {onEditCase ? (
               <Button onClick={onEditCase}>Edit test case</Button>
             ) : null}
@@ -71,12 +78,14 @@ export function IterationResultsPage({
         <IterationReport
           fullIterationPage
           iteration={iteration}
+          sourceProjectId={sourceProjectId}
           target={target}
           diagnostic={diagnostic}
           chain={chain}
           chainDisplay={chainDisplay}
           onRetryChain={onRetryChain}
           onEditScripts={onEditScripts}
+          onEditJudge={onEditJudge}
           traceDetailPlacement="auto"
           tab={tab}
           onTabChange={onTabChange}

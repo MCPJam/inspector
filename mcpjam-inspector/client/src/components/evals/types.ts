@@ -4,6 +4,7 @@ import type {
   RequestedModelSelection,
 } from "@mcpjam/sdk/browser";
 import type { CaseSource } from "@mcpjam/sdk/contract";
+import type { PlatformJudgeResults } from "@mcpjam/sdk/platform";
 import type {
   EvalSuiteFileCaseImport,
   SuiteGatePolicyV1,
@@ -210,6 +211,7 @@ export type RunClientDescriptor = {
 };
 
 export type EvalSuiteConfigTest = {
+  evalScenarioRevisionId?: string;
   title: string;
   query: string;
   /** Persisted cases use models; singular fields support older snapshots. */
@@ -270,6 +272,7 @@ export type EvalSuiteEnvironmentTarget = {
 };
 
 export type EvalSuite = {
+  defaultAcceptancePolicy?: "expectedOutcome";
   _id: string;
   accounts?: import("@/lib/evals/eval-accounts").SharedEvalAccountSelection[];
   createdBy: string;
@@ -603,10 +606,18 @@ export type EvalIterationUsage = {
 };
 export type EvalIteration = {
   _id: string;
+  /**
+   * Where this iteration stands with each judge, as the platform decides it.
+   * Absent from a platform that predates it, and from reads that don't carry it.
+   */
+  judges?: PlatformJudgeResults;
   testCaseId?: string;
   projectId?: string;
   testCaseSnapshot?: {
+    evalScenarioRevisionId?: string;
+    acceptancePolicy?: import("@mcpjam/sdk/contract").CaseAcceptancePolicy;
     caseKey?: string;
+    judgeConfigOverride?: EvalJudgeConfigOverride;
     title: string;
     query: string;
     provider: string;
@@ -651,6 +662,9 @@ export type EvalIteration = {
     probeConfig?: import("@/shared/probe-config").ProbeConfig;
   };
   suiteRunId?: string;
+  environmentRef?: { environmentId: string; revision: number };
+  quickRunEnvironment?: { hostId: string; effectiveModelId: string };
+  executionVenue?: "hosted" | "local";
   /**
    * `comparisonKey` of the selection this iteration ran with: the bare model
    * id for a default selection. Absent on older backends — read it through
@@ -666,6 +680,8 @@ export type EvalIteration = {
   startedAt?: number;
   iterationNumber: number;
   updatedAt: number;
+  /** When execution ended; read it through `iterationFinishedAt`. */
+  finishedAt?: number;
   blob?: string;
   /**
    * PR-4 R6: present on iterations whose transcript was written via the
@@ -997,6 +1013,8 @@ export type EvalRunAccountIdentity = {
 };
 
 export type EvalSuiteRun = {
+  manualSkills?: { serverId: string; excludedUris: string[] };
+  experimentOrigin?: unknown;
   name?: string;
   tags?: string[];
   runMetadata?: Record<string, string | number | boolean>;
@@ -1018,6 +1036,7 @@ export type EvalSuiteRun = {
   configRevision: string;
   configSnapshot: {
     tests: EvalSuiteConfigTest[];
+    journeyReference?: { serverId: string; version: string };
     environment: {
       servers: string[];
       serverBindings?: Array<{
@@ -1390,6 +1409,9 @@ export type EvalSuiteRun = {
     skipped: number;
   };
   goalCompletionStatus?: "pending" | "completed" | "failed";
+  goalCompletionErrorCode?: string;
+  goalCompletionStageFanout?: "pending" | "completed" | "failed";
+  metadataAttributionStageFanout?: "pending" | "completed" | "failed";
   goalCompletion?: {
     summary: string;
     generatedAt: number;
@@ -1683,6 +1705,7 @@ export type CommitGroup = {
 /** A history row is deliberately not a full run: snapshots are fetched on selection. */
 export type EvalSuiteRunListItem = Pick<
   EvalSuiteRun,
+  | "experimentOrigin"
   | "_id"
   | "_creationTime"
   | "suiteId"
@@ -1726,6 +1749,8 @@ export type EvalSuiteRunListItem = Pick<
   | "runInsightsStatus"
   | "serverQualityStatus"
   | "goalCompletionStatus"
+  | "goalCompletionStageFanout"
+  | "metadataAttributionStageFanout"
 > & {
   configSnapshot: Pick<
     EvalSuiteRun["configSnapshot"],
@@ -1741,6 +1766,8 @@ export type EvalSuiteRunListItem = Pick<
 
 /** One-case suite launch, with the same transient setup as the suite sheet. */
 export type CaseRunLaunchOptions = {
+  manualSkills?: { serverId: string; excludedUris: string[] };
+  idempotencyKey?: string;
   caseLaunchId?: string;
   runAccounts?: import("@/lib/evals/eval-accounts").SharedEvalAccountSelection[];
   iterationOverride?: number;

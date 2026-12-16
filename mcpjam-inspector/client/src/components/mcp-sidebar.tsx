@@ -25,15 +25,18 @@ import {
   Layers,
   Cable,
   MessagesSquare,
+  Mountain,
   Globe,
   Radio,
   ClipboardCheck,
+  FileText,
 } from "lucide-react";
 import { useFeatureFlagEnabled } from "@/lib/feature-flags";
 import {
   EVENTS_FEATURE_FLAG,
   useEventsEnabledState,
 } from "@/hooks/useEventsEnabled";
+import { useEventsAccess } from "@/hooks/use-events-access";
 import { track } from "@/lib/analytics";
 
 import { NavMain } from "@/components/sidebar/nav-main";
@@ -53,6 +56,7 @@ import {
 } from "@/components/ui/sidebar";
 import { cn } from "@/lib/utils";
 import { useConvexAuth } from "convex/react";
+import { useEvalsPreview } from "@/hooks/useEvalsPreview";
 import { useAuth } from "@workos-inc/authkit-react";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 import { MCPIcon } from "@/components/ui/mcp-icon";
@@ -61,6 +65,8 @@ import { SidebarContextSwitcher } from "@/components/sidebar/sidebar-context-swi
 import { SidebarTrialCountdown } from "@/components/sidebar/sidebar-trial-countdown";
 import { SidebarCredits } from "@/components/sidebar/sidebar-credits";
 import { SidebarUpgradePrompt } from "@/components/sidebar/sidebar-upgrade-prompt";
+import { buildUpgradeHref } from "@/components/billing/upgrade/upgrade-params";
+import { openUpgradePage } from "@/components/billing/upgrade/open-upgrade-page";
 import { InviteTeamMembersDialog } from "@/components/organization/InviteTeamMembersDialog";
 import { useUpdateNotification } from "@/hooks/useUpdateNotification";
 import { Button } from "@mcpjam/design-system/button";
@@ -75,7 +81,7 @@ import {
   isHostedTabBlocked,
   normalizeHostedHashTab,
 } from "@/lib/hosted-tab-policy";
-import { buildOrganizationPath, useAppNavigate } from "@/lib/app-navigation";
+import { buildOrganizationPath, useAppNavigate, useCurrentPathname } from "@/lib/app-navigation";
 import { useLearnMore } from "@/hooks/use-learn-more";
 import {
   WEBMCP_INSPECTOR_FEATURE_FLAG,
@@ -135,6 +141,9 @@ export const SIDEBAR_RESOLVED_FLAG_KEYS = [
   "home-page-enabled",
   "project-environments-enabled",
   "unified-sessions-enabled",
+  "climbs-enabled",
+  "evaluation-reports",
+  "evals-preview",
   WEBMCP_INSPECTOR_FEATURE_FLAG,
   EVENTS_FEATURE_FLAG,
 ] as const;
@@ -278,6 +287,12 @@ export const navigationSections: NavSection[] = [
         billingFeature: "scenarios",
       },
       {
+        title: "Evals Preview",
+        url: "/evaluate/preview",
+        icon: Users,
+        featureFlag: "evals-preview",
+      },
+      {
         title: "User Testing",
         url: "/user-testing",
         icon: Users,
@@ -290,6 +305,21 @@ export const navigationSections: NavSection[] = [
         url: "/sessions",
         icon: MessagesSquare,
         featureFlag: "unified-sessions-enabled",
+      },
+      {
+        // Evaluation reports for a project's servers. Route-guarded on the
+        // same flag (`ReportsRoute`).
+        title: "Reports",
+        url: "/reports",
+        icon: FileText,
+        badge: "Beta",
+        featureFlag: "evaluation-reports",
+      },
+      {
+        title: "Climb",
+        url: "/climbs",
+        icon: Mountain,
+        featureFlag: "climbs-enabled",
       },
     ],
   },
@@ -525,7 +555,16 @@ export function MCPSidebar({
   const unifiedSessionsEnabled = useFeatureFlagEnabled(
     "unified-sessions-enabled",
   );
-  const eventsEnabled = useEventsEnabledState();
+  const climbsEnabled = useFeatureFlagEnabled("climbs-enabled");
+  const reportsEnabled = useFeatureFlagEnabled("evaluation-reports");
+  const evalsPreview = useEvalsPreview(import.meta.env.VITE_MCPJAM_PRIVATE_EVAL_AUTHORING === "true" ? projects[activeProjectId]?.sharedProjectId : null);
+  const eventsFlag = useEventsEnabledState();
+  const { data: eventsAccess, error: eventsAccessError } = useEventsAccess(
+    eventsFlag && HOSTED_MODE ? projects[activeProjectId]?.sharedProjectId : null,
+  );
+  const eventsEnabled =
+    eventsFlag === true &&
+    (!HOSTED_MODE || !!eventsAccess || !!eventsAccessError);
   const webmcpInspectorEnabled = useWebmcpInspectorEnabledState();
   const { isAuthenticated, isLoading: isConvexAuthLoading } = useConvexAuth();
   const projectEnvironmentsEnabled = useProjectEnvironmentsVisible(useIsMemberActor());
@@ -578,6 +617,7 @@ export function MCPSidebar({
   const [showInviteDialog, setShowInviteDialog] = useState(false);
   const learnMore = useLearnMore();
   const appNavigate = useAppNavigate();
+  const pathname = useCurrentPathname();
   const { state, isMobile } = useSidebar();
   const isSidebarCollapsed = state === "collapsed" && !isMobile;
   const activeProject = projects[activeProjectId];
@@ -594,7 +634,14 @@ export function MCPSidebar({
     trialBilling?.trialStatus === "active" && !!trialBilling.trialEndsAt;
   const handleTrialUpgradeClick = () => {
     if (!activeProject?.organizationId) return;
-    appNavigate(`/organizations/${activeProject.organizationId}/billing`);
+    openUpgradePage(
+      buildUpgradeHref({
+        tier: trialBilling?.trialPlan === "team" ? "team" : "pro",
+        source: "sidebar_trial_countdown",
+        organizationId: activeProject.organizationId,
+        returnTo: `${window.location.pathname}${window.location.search}`,
+      }),
+    );
   };
 
   const handleNavClick = (url: string) => {
@@ -625,6 +672,10 @@ export function MCPSidebar({
       // `SessionsRoute` renders a "needs a project" empty state without one.
       "unified-sessions-enabled":
         unifiedSessionsEnabled === true && isAuthenticated,
+      "climbs-enabled": climbsEnabled === true && isAuthenticated,
+      // Reports belong to a project, like the rows above.
+      "evaluation-reports": reportsEnabled === true && isAuthenticated,
+      "evals-preview": import.meta.env.VITE_MCPJAM_PRIVATE_EVAL_AUTHORING === "true" && evalsPreview === true,
       // Hosted: the backend's availability answer, flag and readiness both.
       // Local: the local Browser rollout, which local guests may be in too.
       [WEBMCP_INSPECTOR_FEATURE_FLAG]: webmcpInspectorEnabled === true,
@@ -637,6 +688,9 @@ export function MCPSidebar({
       readinessEnabled,
       projectEnvironmentsEnabled,
       unifiedSessionsEnabled,
+      climbsEnabled,
+      reportsEnabled,
+      evalsPreview,
       webmcpInspectorEnabled,
       eventsEnabled,
       isAuthenticated,
@@ -653,11 +707,16 @@ export function MCPSidebar({
   // Suppress them while auth is resolving so they don't flash for signed-in users.
   const utilityItems = user || authResolving ? [] : signedOutUtilityItems;
 
-  const isNavItemActive = (item: NavItem) =>
+  const isNavItemActive = (item: NavItem) => {
+    if (item.url === "/evaluate/preview") return pathname.includes("/evaluate/preview");
+    if (item.url === "/evaluate" && pathname.includes("/evaluate/preview")) return false;
+    return (
     normalizeHostedHashTab(
       item.url.replace(/^[#/]+/, "").split("/")[0] || "servers",
     ) === activeTab ||
-    (activeTab !== undefined && (item.matchTabs?.includes(activeTab) ?? false));
+    (activeTab !== undefined && (item.matchTabs?.includes(activeTab) ?? false))
+    );
+  };
 
   return (
     <>

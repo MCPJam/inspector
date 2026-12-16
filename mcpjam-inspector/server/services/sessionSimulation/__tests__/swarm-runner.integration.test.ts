@@ -11,6 +11,7 @@
  * the same deterministic chatSessionId used to claim it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ModelMessage } from "ai";
 
 // This suite covers hosted boxes; local native execution has separate fixtures.
 vi.mock("../../../config.js", async () => ({
@@ -220,6 +221,7 @@ beforeEach(() => {
   localFixture.cleanup.mockClear();
   callOrder.length = 0;
   vi.stubEnv("CONVEX_HTTP_URL", "https://convex.site");
+  vi.stubGlobal("fetch", async () => Response.json({ ok: true, providers: [] }));
   reportAttemptMock.mockReset().mockResolvedValue({ ok: true, applied: true });
   heartbeatJourneyRunMock.mockReset().mockResolvedValue(undefined);
   finalizePendingAttemptsMock.mockReset().mockResolvedValue(undefined);
@@ -293,6 +295,46 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+it("passes the project's provider for a bare override to the assistant", async () => {
+  const modelId = "vendor/router";
+  const opts = baseOpts();
+  const lookup = vi.fn(async () =>
+    Response.json({
+      ok: true,
+      providers: [{ providerKey: "custom:acme", modelIds: [modelId] }],
+    }),
+  );
+  vi.stubGlobal("fetch", lookup);
+  await startJourneyRun({
+    ...opts,
+    projectId: "routing-project",
+    hosts: [
+      {
+        ...opts.hosts[0]!,
+        modelId,
+        resolvedSelection: { source: "legacy", modelId },
+      },
+    ],
+  });
+  expect(lookup).toHaveBeenCalledWith(
+    expect.any(String),
+    expect.objectContaining({
+      body: JSON.stringify({ projectId: "routing-project" }),
+      headers: expect.objectContaining({ Authorization: "Bearer token" }),
+    }),
+  );
+  expect(runAssistantTurnMock).toHaveBeenCalledWith(
+    expect.objectContaining({
+      modelDefinition: expect.objectContaining({
+        id: modelId,
+        provider: "custom",
+        customProviderName: "acme",
+        hosted: false,
+      }),
+    }),
+  );
+});
+
 describe("swarm runner — sponsored conversation, real core", () => {
   const sponsoredOpts = () => ({
     ...baseOpts(),
@@ -332,7 +374,9 @@ describe("swarm runner — sponsored conversation, real core", () => {
 
     const turnOpts = runAssistantTurnMock.mock.calls[0]![0] as any;
     expect(turnOpts.extraBodyFields).not.toHaveProperty("billingFeature");
-    expect(swarmPersonaNextTurnMock.mock.calls[0]![2].sponsored).toBeUndefined();
+    expect(
+      swarmPersonaNextTurnMock.mock.calls[0]![2].sponsored,
+    ).toBeUndefined();
   });
 
   it("ends a platform-capacity refusal as failed with platform copy, once, never as an org cap or a paid retry", async () => {
@@ -382,6 +426,85 @@ describe("swarm runner — sponsored conversation, real core", () => {
 });
 
 describe("swarm runner — real core integration", () => {
+  it("shows the persona only the latest OpenCode turn's redacted tool observations", async () => {
+    const firstTurn: ModelMessage[] = [
+      {
+        role: "assistant",
+        content: [
+          { type: "tool-call", toolCallId: "call-1", toolName: "record_marker", input: {} },
+          { type: "tool-call", toolCallId: "call-2", toolName: "read_marker", input: {} },
+        ],
+      },
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: "call-1",
+            toolName: "record_marker",
+            output: {
+              type: "json",
+              value: { receipt: "marker-001", access_token: "fixture-secret", extra: "x".repeat(800) + "past-limit" },
+            },
+          },
+          {
+            type: "tool-result",
+            toolCallId: "call-2",
+            toolName: "read_marker",
+            output: { type: "error-text", value: "read failed" },
+          },
+        ],
+      },
+      { role: "assistant", content: "I recorded it." },
+    ];
+    runAssistantTurnMock.mockImplementationOnce(async (opts: { messages: ModelMessage[] }) => ({
+      messages: [...opts.messages, ...firstTurn],
+      assistantMessages: [],
+      toolCalls: [],
+      toolResults: [],
+      turnTrace: TURN_TRACE,
+      turnResult: { state: "finished", dispatch: "not-started" },
+    }));
+    swarmPersonaNextTurnMock
+      .mockReset()
+      .mockResolvedValueOnce({ message: "record a marker", endSession: false })
+      .mockResolvedValueOnce({ message: "thanks", endSession: false })
+      .mockResolvedValue({ message: "", endSession: true });
+    const opts = baseOpts();
+    await startJourneyRun({
+      ...opts,
+      hosts: [{
+        ...opts.hosts[0]!,
+        harness: "opencode",
+        computer: { kind: "personal" },
+        computerEnvironment: { environmentId: "env-img-1", environmentBuildId: "bld-1" },
+      }],
+    });
+
+    expect(swarmPersonaNextTurnMock).toHaveBeenCalledTimes(3);
+    const secondRequest = swarmPersonaNextTurnMock.mock.calls[1]?.[2].transcriptSoFar;
+    const reply = secondRequest.at(-1).content;
+    expect(reply).toContain("I recorded it.");
+    expect(reply).toContain("Current-turn tool observations");
+    expect(reply).toContain('Tool "record_marker" — success: {"receipt":"marker-001"');
+    expect(reply).toContain('Tool "read_marker" — failure: "read failed"');
+    expect(reply).toContain("[REDACTED]");
+    expect(reply).not.toContain("fixture-secret");
+    expect(reply).not.toContain("past-limit");
+    expect(swarmPersonaNextTurnMock.mock.calls[2]?.[2].transcriptSoFar).toEqual([
+      { role: "user", content: "record a marker" },
+      { role: "assistant", content: "I recorded it." },
+      { role: "user", content: "thanks" },
+      { role: "assistant", content: "hi back" },
+    ]);
+    expect(persistChatSessionToConvexMock.mock.calls.at(-1)?.[0].sessionMessages).toEqual([
+      { role: "user", content: "record a marker" },
+      ...firstTurn,
+      { role: "user", content: "thanks" },
+      { role: "assistant", content: "hi back" },
+    ]);
+  });
+
   it("persists the transcript with swarm attribution before reporting the terminal", async () => {
     await startJourneyRun(baseOpts());
 

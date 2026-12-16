@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Commit what the caller staged to ONE bot branch and open, or refresh, its ONE
 # pull request — for the local-harness pack pins
-# (`local-harness-pack-prebuild.yml`, branch `bot/local-harness-pack-pins`) and
-# the revocation list (`local-harness-revocations.yml`).
+# (`local-harness-pack-prebuild.yml`, branch `bot/local-harness-pack-pins`),
+# the revocation list (`local-harness-revocations.yml`), and the Python SDK's
+# engine and Node security updates (`python-engine-update.yml`,
+# `python-node-security.yml`).
 #
 #   bash .github/scripts/local-harness-bot-pr.sh '<{"branch","title","body"} JSON>'
 #
@@ -31,7 +33,8 @@ title="$(jq -r .title <<<"$text")"
 body="$(jq -r .body <<<"$text")"
 case "$branch" in
   bot/local-harness-pack-*) ;;
-  *) echo "refusing to push $branch: not a local-harness pack bot branch" >&2; exit 1 ;;
+  bot/python-engine-update | bot/python-node-security) ;;
+  *) echo "refusing to push $branch: not a local-harness pack or Python release bot branch" >&2; exit 1 ;;
 esac
 
 if git diff --cached --quiet; then
@@ -62,7 +65,7 @@ if [ -n "$existing" ]; then
     # Closed BEFORE the push, so no moment exists where the new pin sits under
     # the old approval with auto-merge armed.
     gh pr merge "$existing" --disable-auto >/dev/null 2>&1 || true
-    gh pr close "$existing" --comment "Superseded by a newer pin from the pack pipeline. An approval covers the bytes it reviewed, so the new pin opens as a new PR."
+    gh pr close "$existing" --comment "Superseded by a newer run of this bot. An approval covers the bytes it reviewed, so the new change opens as a new PR."
     existing=""
   fi
 fi

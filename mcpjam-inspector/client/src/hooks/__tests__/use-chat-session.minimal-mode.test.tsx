@@ -188,6 +188,12 @@ vi.mock("@/hooks/useSharedChatWidgetCapture", () => ({
   useSharedChatWidgetCapture: vi.fn(),
 }));
 
+const billingBanner = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/billing-error-telemetry", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/billing-error-telemetry")>()),
+  trackChatBannerRefusal: billingBanner,
+}));
+
 vi.mock("@workos-inc/authkit-react", () => ({
   useAuth: () => ({
     getAccessToken: mockGetAccessToken,
@@ -763,6 +769,55 @@ describe("useChatSession minimal mode parity", () => {
     expect(getTransportRequests().at(-1)).not.toHaveProperty("eventAtTurn");
   });
 
+  it("sends the App whose message started a turn, leaves out a malformed one, and clears it on a typed send", async () => {
+    const app = {
+      toolCallId: "toolu_open",
+      toolName: "create_view",
+      serverId: "srv_1",
+    };
+    const { result } = renderHook(() =>
+      useChatSession({
+        selectedServers: ["server-1"],
+        minimalMode: true,
+        executionConfig: { systemPrompt: "Prompt" },
+      })
+    );
+
+    act(() => {
+      result.current.sendMessage({ text: "Explain this", appMessageAtTurn: app });
+    });
+    await waitFor(() => {
+      expect(getTransportRequests()).toHaveLength(1);
+    });
+    expect(getTransportRequests().at(-1)).toMatchObject({
+      appMessageAtTurn: app,
+    });
+
+    // The backend would refuse an over-long id: the chat sends without it.
+    act(() => {
+      result.current.sendMessage({
+        text: "again",
+        appMessageAtTurn: { toolCallId: "x".repeat(257) },
+      });
+    });
+    await waitFor(() => {
+      expect(getTransportRequests()).toHaveLength(2);
+    });
+    expect(getTransportRequests().at(-1)).not.toHaveProperty(
+      "appMessageAtTurn"
+    );
+
+    act(() => {
+      result.current.sendMessage({ text: "typed turn" });
+    });
+    await waitFor(() => {
+      expect(getTransportRequests()).toHaveLength(3);
+    });
+    expect(getTransportRequests().at(-1)).not.toHaveProperty(
+      "appMessageAtTurn"
+    );
+  });
+
   it("gives a restored session's continuations its latest turn's event, or none", async () => {
     const event = {
       name: "issue.opened",
@@ -922,6 +977,25 @@ describe("useChatSession minimal mode parity", () => {
     it("leaves the dialog shut when the banner names the card", async () => {
       await failStream(DECLINE);
       expect(useMCPJamLimitDialogStore.getState().isOpen).toBe(false);
+    });
+
+    it("reports the banner's billing code once", async () => {
+      await failStream(DECLINE);
+      expect(billingBanner).toHaveBeenCalledExactlyOnceWith("auto_topup_declined");
+    });
+
+    it("reports nothing from a User Testing chat, whose tester is not the payer", async () => {
+      renderHook(() =>
+        useChatSession({
+          selectedServers: [],
+          minimalMode: true,
+          executionConfig: { systemPrompt: "Prompt" },
+          hostedContext: { projectId: "project-1", selectedServerIds: [], scenarioId: "scenario-1" },
+        }),
+      );
+      await waitFor(() => expect(mockUseChatErrorHandlers.length).toBeGreaterThan(0));
+      act(() => mockUseChatErrorHandlers.at(-1)?.(new Error(DECLINE)));
+      expect(billingBanner).not.toHaveBeenCalled();
     });
 
     it("opens the dialog when the error only quotes a decline", async () => {

@@ -988,6 +988,16 @@
     "spendNotice": false
   },
   {
+    "name": "propose_eval_cases",
+    "annotations": {
+      "title": "Propose eval cases from a swarm run, goal run or sessions",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "spendNotice": false
+  },
+  {
     "name": "get_capabilities",
     "annotations": {
       "title": "Get what you may do in an MCPJam project",
@@ -1229,6 +1239,16 @@
     "spendNotice": false
   },
   {
+    "name": "get_tool_errors",
+    "annotations": {
+      "title": "Get the tool errors of an MCPJam run",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "spendNotice": false
+  },
+  {
     "name": "plan_swarm_run",
     "annotations": {
       "title": "Plan an MCPJam swarm run",
@@ -1264,6 +1284,17 @@
     "name": "resume_swarm_run",
     "annotations": {
       "title": "Resume an MCPJam swarm run",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true
+    },
+    "spendNotice": true
+  },
+  {
+    "name": "request_swarm_run_judge",
+    "annotations": {
+      "title": "Grade an MCPJam swarm run again",
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": false,

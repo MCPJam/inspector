@@ -7,6 +7,8 @@ import type {
   EvalSuiteRunListItem,
 } from "../../../evals/types";
 import type { RunResultPageRoute } from "@/lib/eval-route-types";
+import { AppRouteReactContext } from "@/lib/app-route-context";
+import { copyToClipboard } from "@/lib/clipboard";
 import { RunResultsMatrix } from "../../run-results-matrix";
 import { RunResultPage } from "../run-result-page";
 import { useCaseResultLinks } from "../result-page-links";
@@ -23,6 +25,11 @@ vi.mock("@/hooks/use-run-result-pages-enabled", () => ({
   useRunResultPagesEnabled: () => mocks.flag.value,
 }));
 vi.mock("@/lib/analytics", () => ({ track: mocks.track }));
+vi.mock("@/lib/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/config")>()),
+  HOSTED_MODE: true,
+}));
+vi.mock("@/lib/clipboard", () => ({ copyToClipboard: vi.fn() }));
 vi.mock("@/lib/app-navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/app-navigation")>()),
   navigateApp: mocks.navigateApp,
@@ -216,7 +223,7 @@ describe("RunResultPage", () => {
         ],
       },
     );
-    expect(screen.getByText("1 of 2")).toBeVisible();
+    expect(screen.getByText("Iteration 1 of 2")).toBeVisible();
     expect(
       screen.getByRole("button", { name: "Previous iteration" }),
     ).toBeDisabled();
@@ -234,7 +241,7 @@ describe("RunResultPage", () => {
 
   it("does not page into another test case", () => {
     renderPage({ caseKey: "refund", iterationId: "it1" });
-    expect(screen.getByText("1 of 1")).toBeVisible();
+    expect(screen.getByText("Iteration 1 of 1")).toBeVisible();
     expect(
       screen.getByRole("button", { name: "Next iteration" }),
     ).toBeDisabled();
@@ -387,6 +394,39 @@ describe("RunResultPage", () => {
     expect(mocks.navigateApp).toHaveBeenLastCalledWith(
       "/evaluate/suite/suite/runs/one",
       undefined,
+    );
+  });
+
+  it("shares an iteration with the column it ran on", async () => {
+    const user = userEvent.setup();
+    vi.mocked(copyToClipboard).mockResolvedValue(true);
+    const projectId = "projectsource1234";
+    render(
+      <AppRouteReactContext.Provider
+        value={{
+          activeProject: { sharedProjectId: projectId, name: "Commerce" },
+          isAuthenticated: true,
+          workOsUser: { id: "user" },
+        }}
+      >
+        <RunResultPage
+          suiteId="suite"
+          runId="one"
+          resultPage={{ caseKey: "refund", iterationId: "it2" }}
+          run={routeRun}
+          runs={runs}
+          allIterations={iterations}
+          hostNamesById={names}
+          loading={false}
+          projectId={projectId}
+          decisionSummaryEnabled
+        />
+      </AppRouteReactContext.Provider>,
+    );
+    await user.click(screen.getByRole("button", { name: "Share" }));
+    await user.click(screen.getByRole("button", { name: "Copy link" }));
+    expect(copyToClipboard).toHaveBeenCalledWith(
+      `${window.location.origin}/p/${projectId}/evaluate/suite/suite/runs/one/cases/refund/iterations/it2?target=two%7Egpt`,
     );
   });
 

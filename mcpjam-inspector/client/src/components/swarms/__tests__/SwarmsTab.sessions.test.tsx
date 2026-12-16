@@ -135,6 +135,7 @@ const projectSessionsLoadMore = vi.fn();
 let personaSessionsStatus: "CanLoadMore" | "LoadingMore" | "Exhausted" =
   "Exhausted";
 const personaSessionsLoadMore = vi.fn();
+let hasSessions = true;
 
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
@@ -225,7 +226,7 @@ vi.mock("convex/react", () => ({
     if (name === "journeyRuns:listSessionsByProject") {
       return {
         results:
-          projectSessionsStatus === "LoadingFirstPage"
+          projectSessionsStatus === "LoadingFirstPage" || !hasSessions
             ? []
             : [
                 session,
@@ -244,7 +245,7 @@ vi.mock("convex/react", () => ({
     }
     if (name === "journeyRuns:listSessionsByPersona") {
       return {
-        results: [session],
+        results: hasSessions ? [session] : [],
         status: personaSessionsStatus,
         loadMore: personaSessionsLoadMore,
         isLoading: false,
@@ -264,19 +265,19 @@ vi.mock("convex/react", () => ({
 vi.mock("@/components/connection/share-usage/ShareUsageThreadDetail", () => ({
   ShareUsageThreadDetail: ({
     threadId,
-    sessionLink,
+    shareTarget,
     promote,
     hideInternalScreenshotCalls,
   }: {
     threadId: string;
-    sessionLink: string;
+    shareTarget?: { path: string };
     promote?: { projectId: string; canPromote: boolean };
     hideInternalScreenshotCalls?: boolean;
   }) => (
     <div
       data-testid="viewer"
       data-thread-id={threadId}
-      data-link={sessionLink}
+      data-link={shareTarget?.path}
       data-promote-project={promote?.projectId ?? ""}
       data-can-promote={promote ? String(promote.canPromote) : ""}
       data-hide-internal-screenshot-calls={String(
@@ -302,6 +303,7 @@ vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
+import { setFreeHistoryAccessState } from "@/components/billing/HistoryAccessNotice";
 import { SwarmsTab } from "../SwarmsTab";
 import { SwarmsSessionsPanel } from "../SwarmsSessionsPanel";
 import { openPersonasTab } from "./swarms-tab-test-helpers";
@@ -312,6 +314,8 @@ beforeEach(() => {
   projectSessionsLoadMore.mockReset();
   personaSessionsStatus = "Exhausted";
   personaSessionsLoadMore.mockReset();
+  hasSessions = true;
+  setFreeHistoryAccessState({ organizationId: null, isLimited: false });
 });
 
 afterEach(() => {
@@ -371,7 +375,10 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
     // CONTRACT: the viewer + deep-link consume the row's `id` (thread-xyz).
     const viewer = await screen.findByTestId("viewer");
     expect(viewer.getAttribute("data-thread-id")).toBe("thread-xyz");
-    expect(viewer.getAttribute("data-link")).toContain("thread-xyz");
+    expect(viewer).toHaveAttribute(
+      "data-link",
+      "/swarms/run-1?tab=sessions&session=thread-xyz",
+    );
     expect(viewer.getAttribute("data-hide-internal-screenshot-calls")).toBe(
       "true",
     );
@@ -453,6 +460,28 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
     expect(screen.getByText("Select a conversation to view")).toBeInTheDocument();
     expect(screen.getByText("hello")).toBeInTheDocument();
   });
+
+  it.each([
+    [null, false, "No swarm sessions yet"],
+    [null, true, "No swarm sessions in the last 7 days"],
+    ["persona-1", false, "No sessions for this persona yet"],
+    ["persona-1", true, "No sessions for this persona in the last 7 days"],
+  ])(
+    "explains an empty list (persona %s, limited history %s)",
+    (personaRefId, isLimited, copy) => {
+      hasSessions = false;
+      setFreeHistoryAccessState({ organizationId: "org-1", isLimited });
+      render(
+        <SwarmsSessionsPanel
+          projectId="proj-1"
+          personas={[persona]}
+          personaRefId={personaRefId}
+          onPersonaRefIdChange={() => {}}
+        />,
+      );
+      expect(screen.getByText(copy)).toBeInTheDocument();
+    },
+  );
 
   it("keeps project-wide session metrics on the top-level Sessions tab", () => {
     render(
@@ -663,9 +692,10 @@ describe("SwarmsTab — top-level Journeys view", () => {
 
     const viewer = await screen.findByTestId("viewer");
     expect(viewer.getAttribute("data-thread-id")).toBe("thread-xyz");
-    expect(viewer.getAttribute("data-link")).toContain("persona=persona-1");
-    expect(viewer.getAttribute("data-link")).toContain("run=run-1");
-    expect(viewer.getAttribute("data-link")).toContain("session=thread-xyz");
+    expect(viewer).toHaveAttribute(
+      "data-link",
+      "/swarms/run-1?tab=sessions&session=thread-xyz",
+    );
     expect(viewer.getAttribute("data-hide-internal-screenshot-calls")).toBe(
       "true",
     );

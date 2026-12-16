@@ -25,7 +25,7 @@ import {
   evalResultInput,
   type reportingMethods,
 } from "../protocol/reporting.js";
-import { EXECUTOR_KINDS } from "./host-runner.js";
+import { EXECUTOR_KINDS, promptOverrides as overrides } from "./host-runner.js";
 
 const KIND = "EvalRunReporter";
 
@@ -73,20 +73,6 @@ function results(values: readonly WireResult[]): EvalResultInput[] {
 }
 
 const parsedResults = z.array(evalResultInput);
-
-type WireOverrides = MethodParams<"EvalRunReporter.addFromPrompt">["overrides"];
-
-/** Narrows the open widget-snapshot objects in prompt overrides. */
-function overrides(values: WireOverrides) {
-  if (!values) return undefined;
-  const { widgetSnapshots, ...rest } = values;
-  return {
-    ...rest,
-    ...(widgetSnapshots && {
-      widgetSnapshots: widgetSnapshots as EvalResultInput["widgetSnapshots"],
-    }),
-  };
-}
 
 const reporter = (ctx: DriverContext, self: HandleRef) =>
   ctx.get<EvalRunReporter>(self, KIND);
