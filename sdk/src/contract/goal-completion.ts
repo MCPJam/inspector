@@ -685,7 +685,7 @@ export function prepareJudgeRequest(
     ...request.manifest,
     screenshotCount,
     toolResultCount,
-    ...(evidence.changes ? { changes: evidence.changes } : {}),
+    ...(fitted.changes ? { changes: fitted.changes } : {}),
   };
   return { input: { ...input, evidence }, request };
 }

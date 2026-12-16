@@ -93,7 +93,9 @@ const {
 // panel's own behavior is covered in SessionChecksSection.test.tsx. The args
 // are captured so the id WIRING can be asserted here — that is the one thing
 // the panel's own suite cannot check, since it is handed the id directly.
+vi.mock("@/hooks/use-actor-can-query", () => ({ useActorCanQuery: () => true }));
 vi.mock("convex/react", () => ({
+  useQueries: () => ({}),
   useAction: (action: unknown) => {
     const actionPath =
       action && typeof action === "object"

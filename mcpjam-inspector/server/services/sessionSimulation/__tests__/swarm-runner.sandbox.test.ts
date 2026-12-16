@@ -1661,6 +1661,20 @@ describe("swarm runner — harness preflight parity with interactive chat", () =
           expect.objectContaining({ hasClientDecisions: true }),
         );
         expect(decisions).toEqual([true, "denied"]);
+        expect(persistChatSessionToConvexMock).toHaveBeenCalledWith(expect.objectContaining({
+          turnTrace: expect.objectContaining({
+            clientActions: [
+              expect.objectContaining({
+                actor: "persona", kind: "approval", outcome: "approved",
+                serverId: "server-1", toolName: "open_view_a", invocationId: "call-a",
+              }),
+              expect.objectContaining({
+                actor: "persona", kind: "approval", outcome: "denied",
+                serverId: "server-1", toolName: "open_view_b", invocationId: "call-b",
+              }),
+            ],
+          }),
+        }));
         expect(performClientAction).toHaveBeenCalledTimes(2);
         const [terminal] = terminalReports();
         expect(terminal.status, String(terminal.errorMessage)).toBe("succeeded");
