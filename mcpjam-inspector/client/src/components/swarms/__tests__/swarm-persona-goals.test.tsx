@@ -9,7 +9,7 @@ describe("SwarmPersonaGoals", () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
     const goal = (text: string) => [{ _id: "journey-1", goal: text }];
     const { rerender } = render(
-      <SwarmPersonaGoals journeys={goal("Reconcile payouts")} onSave={onSave} />,
+      <SwarmPersonaGoals journeys={goal("Reconcile payouts")} onSave={onSave} onDelete={vi.fn()} />,
     );
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: /edit goal/i }));
@@ -18,7 +18,7 @@ describe("SwarmPersonaGoals", () => {
     expect(save).toBeDisabled();
 
     rerender(
-      <SwarmPersonaGoals journeys={goal("Reconcile refunds")} onSave={onSave} />,
+      <SwarmPersonaGoals journeys={goal("Reconcile refunds")} onSave={onSave} onDelete={vi.fn()} />,
     );
     expect(within(form).getByRole("textbox", { name: "Goal" })).toHaveValue(
       "Reconcile payouts",
@@ -42,6 +42,7 @@ describe("SwarmPersonaGoals", () => {
         <SwarmPersonaGoals
           journeys={[{ _id: "journey-1", goal: "Reconcile payouts" }]}
           onSave={onSave}
+          onDelete={vi.fn()}
         />,
       );
       const user = userEvent.setup();

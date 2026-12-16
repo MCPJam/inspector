@@ -55,6 +55,7 @@ import {
 import { newGoalErrorMessage } from "./new-goal-server-setup";
 import { SwarmPersonaWorkspace, type SwarmPersona as Persona } from "./swarm-persona-workspace";
 import { SwarmPersonaGoals } from "./swarm-persona-goals";
+import { archiveJourneyRef } from "./swarm-persona-goal-delete";
 import { SwarmPersonaConversations } from "./swarm-persona-conversations";
 import {
   launchJourneyRun,
@@ -333,6 +334,7 @@ export function SwarmsTab({
   /** Authoring container written once per New-swarm run (see `swarms.ts`). */
   const createSwarm = useMutation("swarms:createSwarm" as any);
   const updateJourney = useMutation("journeys:updateJourney" as any);
+  const archiveJourney = useMutation(archiveJourneyRef);
   const createEnvironment = useCreateProjectEnvironment();
   const hostNameById = useCallback(
     (hostId: string) =>
@@ -1060,6 +1062,9 @@ export function SwarmsTab({
                       <SwarmPersonaGoals
                         journeys={journeys}
                         onSave={(journeyRefId, goal) => updateJourney({ journeyRefId, goal })}
+                        onDelete={async (journeyRefId) => {
+                          await archiveJourney({ journeyRefId });
+                        }}
                       />
                     ) : (
                       <p className="text-sm text-muted-foreground">Loading goals…</p>
