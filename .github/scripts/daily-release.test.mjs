@@ -137,6 +137,7 @@ test("the workflow isolates dispatch, pins scheduled preparation and waits for s
   const [start] = rest.split("\n  report:");
   assert.match(prepare, /actions: read/);
   assert.doesNotMatch(prepare, /actions: write|python: true/);
+  assert.match(prepare, /ref: refs\/heads\/main[\s\S]*git rev-parse HEAD.*!= "\$EXPECTED_SHA"[\s\S]*exit 1[\s\S]*npm ci/);
   assert.match(start, /actions: write/);
   assert.match(start, /event_name == 'schedule'.*run_attempt == '1'.*ready == 'true'/);
   assert.doesNotMatch(start, /npm ci/);

@@ -76,8 +76,17 @@ jobs:
       - uses: actions/checkout@v7
         if: steps.check.outputs.sha != ''
         with:
-          ref: ${{ steps.check.outputs.sha }}
+          ref: refs/heads/main
           persist-credentials: false
+      - name: Confirm this checkout passed the checks
+        if: steps.check.outputs.sha != ''
+        env:
+          EXPECTED_SHA: ${{ steps.check.outputs.sha }}
+        run: |
+          if [ "$(git rev-parse HEAD)" != "$EXPECTED_SHA" ]; then
+            echo "::error::Main moved after the daily checks. No release requested."
+            exit 1
+          fi
       - uses: actions/setup-node@v7
         if: steps.check.outputs.sha != ''
         with:
