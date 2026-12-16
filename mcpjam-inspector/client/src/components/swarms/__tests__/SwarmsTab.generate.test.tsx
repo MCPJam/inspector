@@ -631,4 +631,50 @@ describe("GenerateSwarmDialog — latch release on early rejection", () => {
       expect(generatePersonaMock).toHaveBeenCalledTimes(1);
     });
   });
+
+  it("punctuates ConvexError and plain server reasons when generated goals fail to save", async () => {
+    generatePersonaMock.mockResolvedValue({
+      persona: { name: "P", role: "R" },
+      journeys: [{ goal: "goal one" }],
+    });
+
+    const convexReject = vi
+      .fn()
+      .mockRejectedValue(new ConvexError('Environment "Staging" is archived'));
+    const { unmount } = render(
+      <GenerateSwarmDialog
+        {...baseProps}
+        personaCount={1}
+        onCreateJourney={convexReject}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
+    const convexAlert = await screen.findByRole("alert");
+    expect(convexAlert).toHaveTextContent(
+      'Created the persona, but no goals could be saved. Environment "Staging" is archived. Close this dialog and use Generate goals on the new persona to retry.',
+    );
+    unmount();
+
+    const serverReject = vi
+      .fn()
+      .mockRejectedValue(
+        new Error(
+          "[CONVEX M(journeys:createJourney)] [Request ID: da0bbc6cf9261481] Server Error\nCalled by client",
+        ),
+      );
+    render(
+      <GenerateSwarmDialog
+        {...baseProps}
+        personaCount={1}
+        onCreateJourney={serverReject}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /generate persona/i }));
+    const serverAlert = await screen.findByRole("alert");
+    expect(serverAlert).toHaveTextContent(
+      "Created the persona, but no goals could be saved. Something went wrong (ref da0bbc6cf9261481). Close this dialog and use Generate goals on the new persona to retry.",
+    );
+    expect(serverAlert.textContent).not.toContain("[CONVEX");
+    expect(serverAlert.textContent).not.toContain("Called by client");
+  });
 });

@@ -267,9 +267,11 @@ export function GenerateSwarmDialog({
         // Nothing to celebrate if no journey survived: keep the dialog open
         // and show why, rather than closing on a "0 of N" success toast.
         if (created === 0 && result.journeys.length > 0) {
-          const reason = firstError
+          const shaped = firstError
             ? convexErrMessage(firstError, "").trim()
             : "";
+          const reason =
+            shaped && !/[.!?]$/.test(shaped) ? `${shaped}.` : shaped;
           setErrorMessage(
             [
               "Created the persona, but no goals could be saved.",
