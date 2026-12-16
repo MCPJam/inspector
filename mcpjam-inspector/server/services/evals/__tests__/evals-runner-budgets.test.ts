@@ -1,3 +1,4 @@
+import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const generateTextMock = vi.hoisted(() => vi.fn());
@@ -561,10 +562,11 @@ describe.each(["local", "hosted"] as const)(
         query: vi.fn(async (name) =>
           name === "testSuites:getTestSuiteRunDetails"
             ? { iterations: rows }
-            : { status: "running" },
+            : { status: options.capacity && abortController.signal.aborted ? "cancelled" : "running" },
         ),
         mutation: vi.fn(async () => ({})),
-        action: vi.fn(async (name, args) => {
+        action: vi.fn(async (ref, args) => {
+          const name = getFunctionName(ref);
           const lifecycleWrite =
             name === "testSuites:updateTestIteration" &&
             (args.status === "timed_out" || args.status === "cancelled");
@@ -723,6 +725,11 @@ describe.each(["local", "hosted"] as const)(
           runTimeoutMs: options.runDeadline ? 50 : 1000,
         },
       } as any);
+      if (options.cancel && options.capacity) {
+        await vi.advanceTimersByTimeAsync(500);
+        expect(rows[0].metadata.waitingForSandbox).toBe(true);
+        abortController.abort(new Error("Run cancelled by user"));
+      }
       await vi.advanceTimersByTimeAsync(
         options.capacity ? 30 * 60_000 + 150 : options.capacityAbort ? 91_000 : 150,
       );
@@ -775,6 +782,15 @@ describe.each(["local", "hosted"] as const)(
           elapsedMs: 20,
         });
       }
+    });
+
+    it("records cancellation, never setup failure, during sandbox backoff", async () => {
+      const { rows, convexClient } = await startRun({ capacity: true, cancel: true });
+      expect(rows[0].status).toBe("cancelled");
+      expect(convexClient.action.mock.calls).not.toContainEqual([
+        expect.anything(),
+        expect.objectContaining({ status: "setup_failed" }),
+      ]);
     });
 
     it("persists sandbox capacity exhaustion as a setup failure", async () => {

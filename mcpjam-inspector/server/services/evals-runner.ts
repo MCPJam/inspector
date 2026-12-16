@@ -7746,6 +7746,8 @@ const runHostedIterationWithBrowser = async (
     // Release any sandbox provisioned before a later line in the try threw.
     await releaseEvalSandboxIfAny();
     await runIterationCleanupInto(phases, iterationMetadataBase);
+    // The budget wrapper records cancellation. Never overwrite it with a setup failure.
+    abortSignal?.throwIfAborted();
     if (isIterationBudgetAbort(error, abortSignal)) {
       throw abortSignal?.reason ?? error;
     }
