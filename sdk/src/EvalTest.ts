@@ -104,6 +104,7 @@ import {
 } from "./eval-reporting-receipt.js";
 import {
   actualToolCallsFromPrompts,
+  derivePromptErrors,
   iterationsToEvalResultInputs,
   iterationTraceFromPrompts,
   traceMessagesFromPrompts,
@@ -1076,15 +1077,17 @@ export class EvalTest {
                 const predicates = this.effectiveAssertions.map(
                   (value) => value.rule
                 );
+                const iterationError = timeoutTriggered
+                  ? passed
+                    ? undefined
+                    : timeoutError.message
+                  : derivePromptErrors(promptResults);
                 const graded = await this.scoreIteration({
                   iterationIndex,
                   promptResults,
                   tokens: promptMetrics.tokens,
                   legacy: { kind: "returned", passed },
-                  iterationError:
-                    timeoutTriggered && !passed
-                      ? timeoutError.message
-                      : undefined,
+                  iterationError,
                   reportedEvidence,
                   evaluationConfig,
                   options,
@@ -1131,9 +1134,7 @@ export class EvalTest {
                       ? "timed_out"
                       : "completed",
                   ...promptMetrics,
-                  ...(timeoutTriggered && !passed
-                    ? { error: timeoutError.message }
-                    : {}),
+                  ...(iterationError ? { error: iterationError } : {}),
                   retryCount: attempt,
                   ...(reportedEvidence.length ? { reportedEvidence } : {}),
                   hostSnapshot: iterationHostSnapshot,

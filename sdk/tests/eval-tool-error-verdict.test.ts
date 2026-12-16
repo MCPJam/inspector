@@ -15,7 +15,7 @@ vi.mock("../src/eval-reporting-receipt.js", async (original) => ({
 }));
 import { EvalTest } from "../src/EvalTest";
 import { PromptResult } from "../src/PromptResult";
-import type { HostRunner } from "../src/HostRunner";
+import { HostRunner } from "../src/HostRunner";
 import type { Evaluator } from "../src/evaluators/types";
 import {
   iterationToEvalResult,
@@ -352,6 +352,91 @@ describe("every SDK upload path sends the verdict its rows give", () => {
       row.scores.find((score) => score.scorerId === "platform:iterationError")
     ).toMatchObject({ status: "scored", value: 0 });
     expectVerdictFromRows(row);
+  });
+
+  it("records a failed model call (missing key) as iterationError so local and uploaded results agree", async () => {
+    vi.stubEnv("MCPJAM_API_KEY", "");
+    try {
+      const agent = new HostRunner({
+        tools: {},
+        model: "mcpjam/anthropic/claude-haiku-4.5",
+      });
+      const evalCase = new EvalTest({
+        id: "c_missing_key",
+        name: "missing key",
+        execute: async (a) => {
+          await a.run("What does note 7 say?");
+        },
+      });
+      const runResult = await evalCase.run(agent, {
+        iterations: 1,
+        concurrency: 1,
+        retries: 0,
+        mcpjam: { apiKey: "test-key", ci: {} },
+      });
+
+      const local = runResult.iterationDetails[0]!;
+      expect(local.passed).toBe(false);
+      expect(local.error).toContain(
+        'An MCPJam API key is required for "mcpjam/anthropic/claude-haiku-4.5"'
+      );
+      const localRow = local.scores?.find(
+        (score) => score.scorerId === "platform:iterationError"
+      );
+      expect(localRow).toMatchObject({
+        status: "scored",
+        value: 0,
+        passed: false,
+      });
+      expect(localRow?.rationale).toContain("An MCPJam API key is required");
+
+      const [uploaded] = capture.mock.calls[0][0].results.map(uploadedRow);
+      expect(uploaded.passed).toBe(false);
+      expect(capture.mock.calls[0][0].results[0].error).toBe(local.error);
+      expect(
+        uploaded.scores.find(
+          (score) => score.scorerId === "platform:iterationError"
+        )
+      ).toMatchObject({
+        status: "scored",
+        value: 0,
+        passed: false,
+        rationale: local.error,
+      });
+      expectVerdictFromRows(uploaded);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("leaves a passing case unchanged when prompts have no error", async () => {
+    const evalCase = new EvalTest({
+      id: "c_clean_pass",
+      name: "clean pass",
+      execute: async (a) => {
+        await a.run("What does note 7 say?");
+      },
+    });
+    const runResult = await evalCase.run(scriptedAgent(new Set()), {
+      iterations: 1,
+      concurrency: 1,
+      retries: 0,
+      mcpjam: { apiKey: "test-key", ci: {} },
+    });
+
+    const local = runResult.iterationDetails[0]!;
+    expect(local.passed).toBe(true);
+    expect(local.error).toBeUndefined();
+    expect(
+      local.scores?.find(
+        (score) => score.scorerId === "platform:iterationError"
+      )
+    ).toMatchObject({ status: "scored", value: 1, passed: true });
+
+    const [uploaded] = capture.mock.calls[0][0].results.map(uploadedRow);
+    expect(uploaded.passed).toBe(true);
+    expect(capture.mock.calls[0][0].results[0].error).toBeUndefined();
+    expectVerdictFromRows(uploaded);
   });
 
   it("recomputes built-in rows instead of trusting ones carried over", () => {
