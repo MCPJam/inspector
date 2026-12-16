@@ -64,7 +64,10 @@ import {
   type EvalCaseVerdictInput,
   type EvalTrialObservation,
 } from "../contract/verdict-aggregate.js";
-import type { EvalVerdictDecision } from "../contract/verdict-policy.js";
+import {
+  EVAL_VERDICT_POLICY_VERSION,
+  type EvalVerdictDecision,
+} from "../contract/verdict-policy.js";
 import { PREDICATES_VERSION } from "../contract/types.js";
 import { deriveIterationStageMetadata } from "../eval-result-mapping.js";
 import { readSdkVersion } from "../sdk-version.js";
@@ -763,6 +766,27 @@ async function executeSuiteFile(
     ...(result.termination === "aborted"
       ? { terminalStatus: "cancelled" as const }
       : {}),
+    verdictPolicy: {
+      verdictPolicyVersion: EVAL_VERDICT_POLICY_VERSION,
+      defaults: {
+        repetitions: plan.loaded.resolved.defaults.iterations,
+        passThreshold: plan.loaded.resolved.defaults.passThreshold,
+        ...(plan.loaded.authored.defaults?.validity
+          ? { validity: plan.loaded.authored.defaults.validity }
+          : {}),
+      },
+      cases: plan.cases.map((entry) => ({
+        caseId: entry.testCase.id,
+        repetitions: entry.testCase.iterations,
+        passThreshold: entry.testCase.passThreshold,
+        executionVariants: [
+          {
+            provider: entry.model.provider,
+            model: entry.model.canonicalModel ?? entry.model.effectiveModel,
+          },
+        ],
+      })),
+    },
     results: observed.outcomes.flatMap((outcome) =>
       outcome.evalResults.map((entry) => secrets.scrubDeep(entry))
     ),
