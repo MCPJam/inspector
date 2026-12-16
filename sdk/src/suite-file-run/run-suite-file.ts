@@ -800,9 +800,8 @@ async function executeSuiteFile(
 
   const uploadTarget = {
     ...(resolvedMcpjam?.projectId ? { projectId: resolvedMcpjam.projectId } : {}),
-    ...(plan.loaded.resolved.suite.id
-      ? { suiteId: plan.loaded.resolved.suite.id }
-      : {}),
+    ...(resolvedMcpjam?.projectName ? { projectName: resolvedMcpjam.projectName } : {}),
+    ...(plan.loaded.resolved.suite.id ? { suiteId: plan.loaded.resolved.suite.id } : {}),
     ...(options.filePath ? { filePath: options.filePath } : {}),
   };
   const uploadRun = (reporter = options.uploadReporter) =>

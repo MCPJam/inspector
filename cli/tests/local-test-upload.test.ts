@@ -239,7 +239,7 @@ test("TTY prompt names project + conversation/tool results, and Enter means no u
 
     assert.equal(process.exitCode, 0, out.stderr);
     assert.equal(questions.length, 1);
-    assert.match(questions[0]!, /project_fixture/);
+    assert.match(questions[0]!, /to project Default\?/);
     assert.match(questions[0]!, /conversation and tool results/i);
     assert.match(questions[0]!, /\[y\/N\]/);
     assert.equal(uploadCalls, 0);

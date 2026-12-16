@@ -52,6 +52,8 @@ export type McpjamInferenceConnection = {
   baseUrl: string;
   /** A concrete project id. The `default` sentinel is not accepted here. */
   projectId: string;
+  /** Human-readable project name, when resolved from the projects list. */
+  projectName?: string;
   /** Returns the CURRENT bearer; read for every mint, retry and revoke. */
   getAuth: McpjamGetAuth;
   /** Extra platform-API headers. Never sent to a provider, proxy or MCP server. */
@@ -339,6 +341,7 @@ export type SuiteFileRunResult = {
   /** Non-secret target metadata for an interactive post-run upload prompt. */
   uploadTarget?: {
     projectId?: string;
+    projectName?: string;
     suiteId?: string;
     filePath?: string;
   };

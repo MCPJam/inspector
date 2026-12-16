@@ -641,32 +641,40 @@ export function registerTestCommand(
           projectId: result.uploadTarget?.projectId,
         })
       ) {
-        const projectId = result.uploadTarget!.projectId!;
-        const promptFn = dependencies.promptUpload ?? promptLocalUploadOnTty;
-        const answer = await promptFn(
-          buildLocalUploadPromptQuestion(projectId)
-        );
-        if (isAffirmativeUploadAnswer(answer) && result.uploadRun) {
-          const outcome = await result.uploadRun(dependencies.uploadReporter);
-          result = {
-            ...result,
-            report: applyUploadOutcomeToReport(result.report, outcome),
-            upload: outcome,
-          };
-          if (artifactPath && options.out) {
-            try {
-              await writeReporterArtifact(
-                artifactPath,
-                reporter ?? "json-summary",
-                result.report
-              );
-            } catch (error) {
-              artifactWriteFailed = true;
-              writeError(error, globalOptions.format);
-            }
-          }
+        if (!result.uploadTarget?.suiteId) {
+          const outcome = await result.uploadRun!(dependencies.uploadReporter);
           for (const line of formatPostPromptUploadOutcome(outcome)) {
             process.stderr.write(`${line}\n`);
+          }
+        } else {
+          const projectLabel =
+            result.uploadTarget.projectName || result.uploadTarget.projectId!;
+          const promptFn = dependencies.promptUpload ?? promptLocalUploadOnTty;
+          const answer = await promptFn(
+            buildLocalUploadPromptQuestion(projectLabel)
+          );
+          if (isAffirmativeUploadAnswer(answer) && result.uploadRun) {
+            const outcome = await result.uploadRun(dependencies.uploadReporter);
+            result = {
+              ...result,
+              report: applyUploadOutcomeToReport(result.report, outcome),
+              upload: outcome,
+            };
+            if (artifactPath && options.out) {
+              try {
+                await writeReporterArtifact(
+                  artifactPath,
+                  reporter ?? "json-summary",
+                  result.report
+                );
+              } catch (error) {
+                artifactWriteFailed = true;
+                writeError(error, globalOptions.format);
+              }
+            }
+            for (const line of formatPostPromptUploadOutcome(outcome)) {
+              process.stderr.write(`${line}\n`);
+            }
           }
         }
       }
