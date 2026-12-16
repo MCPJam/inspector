@@ -1102,7 +1102,8 @@ export function ToolPart({
       {resultErrorText ? (
         <div
           data-testid="tool-part-result-error"
-          className="mx-3 mb-2 whitespace-pre-wrap break-words rounded border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-destructive"
+          data-ph-no-capture
+          className="ph-no-capture mx-3 mb-2whitespace-pre-wrap break-words rounded border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-destructive"
         >
           {resultErrorText}
         </div>

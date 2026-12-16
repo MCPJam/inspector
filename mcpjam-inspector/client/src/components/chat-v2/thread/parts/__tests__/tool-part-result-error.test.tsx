@@ -119,6 +119,9 @@ describe("ToolPart isError result", () => {
     const row = screen.getByTestId("tool-part-result-error");
     expect(row).toHaveTextContent("Issue 42 not found");
     expect(row.className).toContain("text-destructive");
+    // Server-controlled error text can carry a secret, so replay skips it.
+    expect(row).toHaveAttribute("data-ph-no-capture");
+    expect(row).toHaveClass("ph-no-capture");
 
     fireEvent.click(screen.getByRole("button", { expanded: false }));
     const payload = screen.getAllByTestId("json-editor").at(-1)!;
