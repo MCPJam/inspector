@@ -258,7 +258,7 @@ export function EvaluateRunPage({
     if (reviewEnabled === undefined) return <div role="status">Loading review…</div>;
     return (
       <div className="p-5" role="status">
-        Review is unavailable.
+        Review is off. Close this tab to keep the results hidden.
         {onViewChange && (
           <Button variant="link" onClick={() => onViewChange(undefined)}>
             Show results
