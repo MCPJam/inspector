@@ -106,6 +106,7 @@ describe("CollapsibleSessionMetricsShell", () => {
     );
     const panel = document.getElementById("swarm-sessions-metric-panel")!;
     expect(panel).toHaveAttribute("aria-hidden", "false");
+    expect(panel).not.toHaveAttribute("inert");
 
     rerender(
       <CollapsibleSessionMetricsShell
@@ -117,8 +118,10 @@ describe("CollapsibleSessionMetricsShell", () => {
         <div data-testid="strip-body">metrics grid</div>
       </CollapsibleSessionMetricsShell>,
     );
-    expect(
-      document.getElementById("swarm-sessions-metric-panel"),
-    ).toHaveAttribute("aria-hidden", "true");
+    const collapsedPanel = document.getElementById(
+      "swarm-sessions-metric-panel",
+    )!;
+    expect(collapsedPanel).toHaveAttribute("aria-hidden", "true");
+    expect(collapsedPanel).toHaveAttribute("inert");
   });
 });
