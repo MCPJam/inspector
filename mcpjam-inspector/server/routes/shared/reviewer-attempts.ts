@@ -105,7 +105,7 @@ export async function reviewerAttemptForRun(
 }
 
 const NO_REVIEWER_ACCOUNT =
-  "No reviewer account is connected for this submission. Rehearse the reviewer sign-in, then run again.";
+  "No reviewer account is connected. If your server requires sign-in, rehearse with a test account and run checks again. Otherwise, skip this check.";
 
 /**
  * The reviewer account a run of the submission signs in as: the one its
