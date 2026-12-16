@@ -119,7 +119,10 @@ import {
   buildHostedStepHandlers,
 } from "./evals/step-handlers";
 import { buildHostedEvalSinks } from "./evals/hosted-eval-sinks";
-import { withCaseArgumentMatching } from "./evals/tool-assertion-matching";
+import {
+  scoreMatchOptionsFor,
+  withCaseArgumentMatching,
+} from "./evals/tool-assertion-matching";
 import {
   buildStepResultRecords,
   buildStepScriptedCheckFailures,
@@ -257,7 +260,6 @@ import {
   summarizeRenderObservations,
   widgetToolCallsByPromptIndex,
   SKILL_TOOL_NAMES,
-  resolveMatchOptions,
   type PredicateResult,
   type ToolErrorRecord,
 } from "@/shared/eval-matching";
@@ -464,6 +466,7 @@ export function resolveEnforcementGate(args: {
 }
 
 export type EvalTestCase = {
+  useResolvedMatchOptions?: boolean;
   acceptancePolicy?: import("@mcpjam/sdk/contract").CaseAcceptancePolicy;
   title: string;
   query: string;
@@ -561,40 +564,6 @@ export type EvalTestCase = {
   /** Pinned tool call for `widget_probe` cases. */
   probeConfig?: import("@/shared/probe-config").ProbeConfig;
 };
-
-/**
- * The match options the `toolCalls:match` score definition hashes over.
- *
- * RESOLVED, not authored. The matcher applies `MATCH_OPTIONS_DEFAULTS` to
- * whatever the case declared, so hashing the sparse authored object would give
- * two cases that grade identically two different `implementationHash`es — and
- * would leave a case that declares nothing hashing `{}` while actually being
- * graded order-agnostic with partial argument matching. The digest is supposed
- * to answer "would this scorer decide differently?", and only the resolved
- * options can answer that.
- */
-/**
- * The resolved match options to hash into the `toolCalls:match` definition.
- *
- * MUST STAY IN LOCKSTEP with what the matcher is actually handed. Today both
- * this and `evaluateMultiTurnResults` resolve as
- * `resolveMatchOptions(undefined, test.matchOptions)` at the same call sites,
- * so the digest honestly describes the options the verdict was produced under.
- *
- * If a future path starts threading suite-level `defaultMatchOptions` into the
- * matcher without threading them here, the two silently diverge: the scorer's
- * `implementationHash` would describe options the matcher never applied, and
- * the second pass would rebuild the definition under a hash the first pass
- * never wrote. Change both, or neither.
- */
-function scoreMatchOptionsFor(
-  test: Pick<EvalTestCase, "matchOptions">,
-): Record<string, unknown> {
-  return resolveMatchOptions(undefined, test.matchOptions) as unknown as Record<
-    string,
-    unknown
-  >;
-}
 
 export type RunEvalSuiteOptions = {
   suiteId: string;
@@ -1706,7 +1675,7 @@ function resolveEvalTestCase(test: EvalTestCase): ResolvedEvalTestCase {
   // execution loops still consume `PromptTurn[]`, so bridge steps → turns here
   // (the single resolver every loop reads). Falls back to the legacy
   // promptTurns/probe path when a case carries no steps.
-  const promptTurns = resolveCasePromptTurns(test);
+  const promptTurns = resolveCasePromptTurns(test, test.useResolvedMatchOptions);
   const legacy = deriveLegacyPromptFields(promptTurns);
   return {
     promptTurns,
@@ -6397,7 +6366,7 @@ const runLocalIteration = async ({
       // THIS pass (it used to be visible only to the judge second pass, which
       // reads the run row) and so a run can reach `enforce` at all.
       ...(gradingMode ? { gradingMode } : {}),
-      scoreMatchOptions: scoreMatchOptionsFor(test),
+      scoreMatchOptions: scoreMatchOptionsFor(test.matchOptions, promptTurns),
       ...(test.isNegativeTest ? { isNegativeTest: true } : {}),
       passed,
       evaluation,
@@ -6760,7 +6729,7 @@ const runLocalIteration = async ({
         : {}),
       ...(runId !== null ? { runId: String(runId) } : {}),
       ...(gradingMode ? { gradingMode } : {}),
-      scoreMatchOptions: scoreMatchOptionsFor(test),
+      scoreMatchOptions: scoreMatchOptionsFor(test.matchOptions, promptTurns),
       ...(test.isNegativeTest ? { isNegativeTest: true } : {}),
       passed: false,
       evaluation,
@@ -8462,7 +8431,7 @@ const runHostedIterationWithBrowser = async (
     ...(codeGrading ? { codeGrading } : {}),
     ...(runId !== null ? { runId: String(runId) } : {}),
     ...(gradingMode ? { gradingMode } : {}),
-    scoreMatchOptions: scoreMatchOptionsFor(test),
+    scoreMatchOptions: scoreMatchOptionsFor(test.matchOptions, promptTurns),
     ...(test.isNegativeTest ? { isNegativeTest: true } : {}),
     passed: passed && !evidenceFailed,
     evaluation,
