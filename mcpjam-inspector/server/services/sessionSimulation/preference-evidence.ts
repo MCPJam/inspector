@@ -8,9 +8,10 @@ export function preferenceSpans(
   spans: EvalTraceSpan[],
   evidence: PersonaClientDriver["preferenceEvidence"],
 ): EvalTraceSpan[] {
-  const anchor =
-    spans.findLast((span) => span.category === "tool" && span.toolCallId) ??
-    spans.at(-1);
+  let anchor = spans.at(-1);
+  for (const span of spans) {
+    if (span.category === "tool" && span.toolCallId) anchor = span;
+  }
   return spans.map(({ reusedApproval, appApprovalReuses, ...span }, index) => ({
     ...span,
     ...(span.category === "tool" &&
