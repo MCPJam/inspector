@@ -658,49 +658,141 @@ describe("which setup step failed", () => {
     expect(setupFailureMessage(error.partial)).not.toMatch(/MCP server/);
   });
 
-  it("classifies queue errors without blaming the user's MCP server, and preserves real server errors", async () => {
-    const queueFullErr = await run(async () => {
+  it("classifies queue errors without blaming the user's MCP server, sets fromTargetServer=false, warns on partial writes, and preserves real server errors", async () => {
+    const queueFullErr = await run(async (_host, hooks) => {
+      hooks?.onConnecting?.();
       throw new McpAdmissionError("mcp_admission_queue_full");
     });
     expect(queueFullErr.partial.reason).toBe("queue_full");
-    expect(setupFailureMessage(queueFullErr.partial, undefined, 30)).toContain(
-      "30 requests/min limit",
-    );
-    expect(setupFailureMessage(queueFullErr.partial, undefined, 30)).not.toContain(
-      "Check the server's connection",
-    );
+    expect(queueFullErr.fromTargetServer).toBe(false);
+    const fullWithRpm = setupFailureMessage(queueFullErr.partial, undefined, 30);
+    expect(fullWithRpm).toContain("30 requests/min limit");
+    expect(fullWithRpm).not.toContain("Check the server's connection");
+    expect(fullWithRpm).not.toContain("didn't reach your MCP server");
     expect(setupFailureMessage(queueFullErr.partial)).toContain(
       "request queue was full",
     );
+    expect(
+      setupFailureMessage(
+        { ...queueFullErr.partial, writeCallsDispatched: 1 },
+        undefined,
+        30,
+      ),
+    ).toContain("Some test data may already have been created");
 
-    const wrappedWaitErr = await run(async () => {
+    const wrappedWaitErr = await run(async (_host, hooks) => {
+      hooks?.onConnecting?.();
       throw new Error(
         "Streamable HTTP error: The request was not sent because the MCP server wait exceeded the request budget.",
       );
     });
     expect(wrappedWaitErr.partial.reason).toBe("queue_wait_exhausted");
-    expect(setupFailureMessage(wrappedWaitErr.partial, undefined, 30)).toContain(
-      "30 requests/min limit",
+    expect(wrappedWaitErr.fromTargetServer).toBe(false);
+    const waitWithRpm = setupFailureMessage(
+      wrappedWaitErr.partial,
+      undefined,
+      30,
     );
-    expect(setupFailureMessage(wrappedWaitErr.partial, undefined, 30)).not.toContain(
-      "Check the server's connection",
-    );
+    expect(waitWithRpm).toContain("30 requests/min limit");
+    expect(waitWithRpm).not.toContain("Check the server's connection");
+    expect(waitWithRpm).not.toContain("before reaching your MCP server");
+    expect(
+      setupFailureMessage(
+        { ...wrappedWaitErr.partial, writeCallsDispatched: 2 },
+        undefined,
+        30,
+      ),
+    ).toContain("Some test data may already have been created");
 
-    const unavailableErr = await run(async () => {
+    const unavailableErr = await run(async (_host, hooks) => {
+      hooks?.onConnecting?.();
       throw new McpAdmissionError("mcp_admission_unavailable");
     });
     expect(unavailableErr.partial.reason).toBe("queue_unavailable");
-    expect(setupFailureMessage(unavailableErr.partial)).toContain(
-      "Your MCP server wasn't contacted",
-    );
+    expect(unavailableErr.fromTargetServer).toBe(false);
+    const unavailMsg = setupFailureMessage(unavailableErr.partial);
+    expect(unavailMsg).toContain("request-queuing service didn't respond");
+    expect(unavailMsg).not.toContain("wasn't contacted");
+    expect(
+      setupFailureMessage({
+        ...unavailableErr.partial,
+        writeCallsDispatched: 1,
+      }),
+    ).toContain("Some test data may already have been created");
 
     const realServerErr = await run(async (_host, hooks) => {
       hooks?.onConnecting?.();
       throw new Error("connect ECONNREFUSED 127.0.0.1:19999");
     });
     expect(realServerErr.partial.reason).toBe("transport_failed");
+    expect(realServerErr.fromTargetServer).toBe(true);
     expect(setupFailureMessage(realServerErr.partial)).toBe(
       "Setup couldn't reach the MCP server, so this target's conversations didn't run. Check the server's connection, then run it again.",
+    );
+  });
+
+  it("classifies a queue error during a setup write tool call as a queue error, not write_errored", async () => {
+    const createItemExecute = vi
+      .fn()
+      .mockResolvedValueOnce(result("swarm-r-one", "id-1"))
+      .mockRejectedValueOnce(
+        new McpAdmissionError("mcp_admission_wait_exhausted"),
+      );
+    vi.mocked(prepareChatV2).mockResolvedValue({
+      allTools: {
+        create_item: {
+          inputSchema: {} as never,
+          execute: createItemExecute,
+        },
+      },
+      enhancedSystemPrompt: "sys",
+      resolvedTemperature: undefined,
+    } as never);
+    // Simulate AI SDK catching a thrown tool error and letting the LLM finish its turn.
+    vi.mocked(drainAssistantTurn).mockImplementationOnce(async (opts) => {
+      await opts.tools.create_item.execute!(
+        { name: "one" },
+        { toolCallId: "c1", messages: [], context: {} },
+      );
+      await opts.tools.create_item
+        .execute!(
+          { name: "two" },
+          { toolCallId: "c2", messages: [], context: {} },
+        )
+        .catch(() => ({ isError: true }));
+      return {
+        history: [
+          {
+            role: "assistant",
+            content: '{"ready":false,"created":[],"missing":[]}',
+          },
+        ],
+      } as never;
+    });
+
+    const err = await run(async () => ({
+      manager: {
+        listTools: async () => ({
+          tools: [
+            {
+              name: "create_item",
+              inputSchema: { type: "object" },
+              annotations: write,
+            },
+          ],
+        }),
+      } as never,
+      connectedServerIds: ["s"],
+      dispose: async () => {},
+    }));
+
+    expect(err).toBeInstanceOf(SwarmSetupError);
+    expect(err.partial.reason).toBe("queue_wait_exhausted");
+    expect(err.fromTargetServer).toBe(false);
+    // First write succeeded (1), second write was stopped by MCPJam's queue before sending (not counted).
+    expect(err.partial.writeCallsDispatched).toBe(1);
+    expect(setupFailureMessage(err.partial, undefined, 30)).toContain(
+      "Some test data may already have been created",
     );
   });
 

@@ -73,18 +73,40 @@ export function setupFailureMessage(
   requestsPerMinute?: number,
 ): string {
   if (platformFailure) return SETUP_PLATFORM_STOPPED_MESSAGE;
+  const partialWriteWarning = setup.writeCallsDispatched > 0;
   if (setup.reason === "queue_full") {
-    return requestsPerMinute
-      ? `Setup didn't reach your MCP server because too many requests were queued under this swarm's ${requestsPerMinute} requests/min limit, so this target's conversations didn't run. Raise the requests/min limit or run fewer goals at once, then run it again.`
-      : "Setup didn't reach your MCP server because MCPJam's request queue was full, so this target's conversations didn't run. Run fewer goals at once, then run it again.";
+    const why = requestsPerMinute
+      ? `Setup was stopped by MCPJam's request queue because too many requests were queued under this swarm's ${requestsPerMinute} requests/min limit, so this target's conversations didn't run.`
+      : "Setup was stopped because MCPJam's request queue was full, so this target's conversations didn't run.";
+    const next = partialWriteWarning
+      ? requestsPerMinute
+        ? "Some test data may already have been created; check or clean it up before raising the requests/min limit or running fewer goals at once."
+        : "Some test data may already have been created; check or clean it up before running fewer goals at once."
+      : requestsPerMinute
+        ? "Raise the requests/min limit or run fewer goals at once, then run it again."
+        : "Run fewer goals at once, then run it again.";
+    return `${why} ${next}`;
   }
   if (setup.reason === "queue_wait_exhausted") {
-    return requestsPerMinute
-      ? `Setup waited in MCPJam's request queue under your ${requestsPerMinute} requests/min limit and timed out before reaching your MCP server, so this target's conversations didn't run. Raise the requests/min limit or run fewer goals at once, then run it again.`
-      : "Setup waited in MCPJam's request queue and timed out before reaching your MCP server, so this target's conversations didn't run. Run fewer goals at once, then run it again.";
+    const why = requestsPerMinute
+      ? `Setup timed out while waiting in MCPJam's request queue under your ${requestsPerMinute} requests/min limit, so this target's conversations didn't run.`
+      : "Setup timed out while waiting in MCPJam's request queue, so this target's conversations didn't run.";
+    const next = partialWriteWarning
+      ? requestsPerMinute
+        ? "Some test data may already have been created; check or clean it up before raising the requests/min limit or running fewer goals at once."
+        : "Some test data may already have been created; check or clean it up before running fewer goals at once."
+      : requestsPerMinute
+        ? "Raise the requests/min limit or run fewer goals at once, then run it again."
+        : "Run fewer goals at once, then run it again.";
+    return `${why} ${next}`;
   }
   if (setup.reason === "queue_unavailable") {
-    return "Setup couldn't start because MCPJam's request-queuing service didn't respond, so this target's conversations didn't run. Your MCP server wasn't contacted. Try again in a moment.";
+    const why =
+      "Setup stopped because MCPJam's request-queuing service didn't respond, so this target's conversations didn't run.";
+    const next = partialWriteWarning
+      ? "Some test data may already have been created; check or clean it up before running it again."
+      : "Try again in a moment.";
+    return `${why} ${next}`;
   }
   if (setup.reason === "timeout")
     return "Setup ran out of time before this target's test data was ready, so its conversations didn't run. Run it again.";
@@ -101,6 +123,23 @@ export function setupFailureMessage(
   return "Setup couldn't create this target's test data, so its conversations didn't run. Run it again.";
 }
 
+function admissionCodeFromText(text: string): McpAdmissionErrorCode | undefined {
+  if (
+    text.includes(
+      "The request was not sent because the MCP server wait exceeded the request budget.",
+    )
+  ) {
+    return "mcp_admission_wait_exhausted";
+  }
+  if (text.includes("mcp_admission_queue_full")) {
+    return "mcp_admission_queue_full";
+  }
+  if (text.includes("mcp_admission_unavailable")) {
+    return "mcp_admission_unavailable";
+  }
+  return undefined;
+}
+
 function admissionCodeOf(error: unknown): McpAdmissionErrorCode | undefined {
   let cur: unknown = error;
   for (let i = 0; i < 6 && cur; i++) {
@@ -108,18 +147,27 @@ function admissionCodeOf(error: unknown): McpAdmissionErrorCode | undefined {
     cur = cur instanceof Error ? cur.cause : undefined;
   }
   if (error instanceof Error) {
-    if (
-      error.message.includes(
-        "The request was not sent because the MCP server wait exceeded the request budget.",
-      )
-    ) {
-      return "mcp_admission_wait_exhausted";
-    }
-    if (error.message.includes("mcp_admission_queue_full")) {
-      return "mcp_admission_queue_full";
-    }
-    if (error.message.includes("mcp_admission_unavailable")) {
-      return "mcp_admission_unavailable";
+    return admissionCodeFromText(error.message);
+  }
+  return undefined;
+}
+
+function admissionCodeFromToolResult(
+  result: unknown,
+): McpAdmissionErrorCode | undefined {
+  const rec = record(result);
+  if (!rec) return undefined;
+  if (typeof rec.error === "string") {
+    const code = admissionCodeFromText(rec.error);
+    if (code) return code;
+  }
+  if (Array.isArray(rec.content)) {
+    for (const part of rec.content) {
+      const text = record(part)?.text;
+      if (typeof text === "string") {
+        const code = admissionCodeFromText(text);
+        if (code) return code;
+      }
     }
   }
   return undefined;
@@ -143,6 +191,7 @@ export function createSetupToolGate(args: {
   setup: SetupRecord;
   results: Map<number, unknown>;
   signal: AbortSignal;
+  onQueueError?: (error: unknown) => void;
 }): ToolSet {
   const tools: ToolSet = {};
   let dispatched = 0;
@@ -180,13 +229,31 @@ export function createSetupToolGate(args: {
         // Synchronous reservation before execute prevents parallel calls exceeding the cap.
         dispatched++;
         if (isWrite) args.setup.writeCallsDispatched++;
-        const result = await execute(input, {
-          ...options,
-          abortSignal: args.signal,
-        });
+        let result: unknown;
+        try {
+          result = await execute(input, {
+            ...options,
+            abortSignal: args.signal,
+          });
+        } catch (err) {
+          if (admissionCodeOf(err)) {
+            if (isWrite) args.setup.writeCallsDispatched--;
+            call.dispatched = false;
+            args.onQueueError?.(err);
+          }
+          throw err;
+        }
         call.ok =
           record(result)?.isError !== true &&
           record(result)?.error === undefined;
+        if (!call.ok) {
+          const resultAdmissionCode = admissionCodeFromToolResult(result);
+          if (resultAdmissionCode) {
+            if (isWrite) args.setup.writeCallsDispatched--;
+            call.dispatched = false;
+            args.onQueueError?.(new McpAdmissionError(resultAdmissionCode));
+          }
+        }
         args.results.set(index, result);
         return result;
       },
@@ -236,6 +303,7 @@ export async function runSwarmSetupTurn(args: {
   // be told apart from one in the Convex lookups before it or the model call
   // after it.
   let reachingTargetServer = false;
+  let toolQueueError: unknown;
   const onConnecting = () => {
     reachingTargetServer = true;
   };
@@ -314,6 +382,9 @@ Set ready false when any required prerequisite is missing. If nothing needs crea
       setup,
       results,
       signal: deadline.signal,
+      onQueueError: (err) => {
+        toolQueueError ??= err;
+      },
     });
     const turn = await abortable(
       drainAssistantTurn({
@@ -343,6 +414,7 @@ Set ready false when any required prerequisite is missing. If nothing needs crea
       }),
       deadline.signal,
     );
+    if (toolQueueError) throw toolQueueError;
     const last = turn.history.filter((m) => m.role === "assistant").at(-1);
     const text =
       typeof last?.content === "string"
@@ -380,7 +452,8 @@ Set ready false when any required prerequisite is missing. If nothing needs crea
     // sentence leaves out the "Run it again" a timeout or lost connection
     // gives: another run creates another batch. A failed model turn is the
     // engine's own error (`RecordedAssistantTurnError`), not the server's.
-    const admissionCode = admissionCodeOf(error);
+    const effectiveError = toolQueueError ?? error;
+    const admissionCode = admissionCodeOf(effectiveError);
     setup.reason = setup.createdEntitiesTruncated
       ? "entity_record_limit"
       : setup.toolCallsTruncated
@@ -394,23 +467,30 @@ Set ready false when any required prerequisite is missing. If nothing needs crea
               ? "queue_unavailable"
               : deadline.signal.aborted
                 ? "timeout"
-                : isModelTurnFailure(error)
+                : isModelTurnFailure(effectiveError)
                   ? "model_failed"
                   : "transport_failed";
+    const isQueueError =
+      setup.reason === "queue_full" ||
+      setup.reason === "queue_wait_exhausted" ||
+      setup.reason === "queue_unavailable";
     const platformFailure = args.sponsored
       ? sponsoredPlatformFailure({
           code:
-            spendRefusalOf(error)?.code ??
-            ((error as { errorRefusal?: { code?: string } })?.errorRefusal
-              ?.code),
-          message: error instanceof Error ? error.message : String(error),
+            spendRefusalOf(effectiveError)?.code ??
+            ((effectiveError as { errorRefusal?: { code?: string } })
+              ?.errorRefusal?.code),
+          message:
+            effectiveError instanceof Error
+              ? effectiveError.message
+              : String(effectiveError),
         })
       : undefined;
     throw new SwarmSetupError(
       setup,
       platformFailure,
-      error,
-      reachingTargetServer,
+      effectiveError,
+      isQueueError ? false : reachingTargetServer,
     );
   } finally {
     setup.durationMs = Date.now() - setup.startedAt;
