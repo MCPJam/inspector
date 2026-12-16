@@ -1,3 +1,7 @@
+import {
+  JUDGE_JOB_CAP_MESSAGE,
+  requiredJudgeRecoveryMessage,
+} from "@/components/shared/session-quality/goal-judge-display";
 import { useId, useMemo, useState } from "react";
 import { Loader2, RotateCw } from "lucide-react";
 import { Button } from "@mcpjam/design-system/button";
@@ -89,6 +93,13 @@ function savedJudgeEnabled(run: EvalSuiteRun) {
   );
 }
 
+function judgeJobCapReached(run: EvalSuiteRun) {
+  return (
+    run.goalCompletionStatus === "failed" &&
+    run.goalCompletionErrorCode === "judge_job_cap_reached"
+  );
+}
+
 export function SavedRunJudgeRecovery(
   props: Pick<
     GoalCompletionCardProps,
@@ -124,6 +135,7 @@ export function SavedRunJudgeRecovery(
     member &&
     !live.isUnavailable &&
     (needsOrgModel ||
+      (judgeJobCapReached(run) && goalJudgeIsRequired(run)) ||
       (submittedRunId === run._id &&
         live.run?.goalCompletionStatus === "pending") ||
       canRegrade);
@@ -306,8 +318,9 @@ export function GoalCompletionCard({
       judgeOptions.currentIneligible ||
       judgeOptions.current.disabled === true);
   const needsOrgModel = goalJudgeNeedsOrgModel(run);
+  const capped = judgeJobCapReached(run);
   const finalVerdict = goalJudgeIsRequired(run);
-  const requiresNewRun = needsOrgModel && finalVerdict;
+  const requiresNewRun = finalVerdict && (needsOrgModel || capped);
   const failed =
     failedGeneration || goalCompletion?.cases.some((c) => c.status === "error");
   const changedJudge =
@@ -479,6 +492,14 @@ export function GoalCompletionCard({
                 availableModels={availableModels}
                 managedDefaultModelId={DEFAULT_JUDGE_MODEL}
                 onChange={(row) => {
+                  if (
+                    row.hosted &&
+                    row.id === suiteModel &&
+                    (!suiteSelection || suiteSelection.source === "hosted")
+                  ) {
+                    setEdit({ modelId: suiteModel, selection: suiteSelection });
+                    return;
+                  }
                   // The picked row's selection, keeping the effort when the
                   // new model offers it (an effort belongs to its model).
                   const patch = judgeModelPatch(
@@ -586,12 +607,14 @@ export function GoalCompletionCard({
             </div>
           ) : requiresNewRun ? (
             <div className="px-3 py-4 text-sm text-muted-foreground">
-              {onEditJudge
-                ? "Grading needs an organization judge model. Choose one in suite settings, then start a new run."
-                : "Grading needs an organization judge model. Ask a suite editor to choose one before starting a new run."}
+              {requiredJudgeRecoveryMessage(capped, Boolean(onEditJudge))}
             </div>
           ) : error ? (
             <div className="px-3 py-4 text-sm text-destructive">{error}</div>
+          ) : capped ? (
+            <div className="px-3 py-4 text-sm text-muted-foreground">
+              {JUDGE_JOB_CAP_MESSAGE}
+            </div>
           ) : isJudgeConfigured && needsOrgModel && requireOrgKeys ? (
             <div className="px-3 py-4 text-sm text-muted-foreground">
               {judgeUnset

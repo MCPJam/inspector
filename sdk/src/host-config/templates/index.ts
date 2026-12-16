@@ -10,6 +10,7 @@
  * client re-exports `seedHostTemplate` from here so seed logic has one source.
  */
 
+export { retiredTemplateError } from "./retired.js";
 export {
   seedHostTemplate,
   seedFromHostTemplate,

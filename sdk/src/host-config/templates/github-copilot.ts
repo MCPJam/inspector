@@ -90,6 +90,8 @@ export const githubCopilotTemplate: HostTemplate = {
           openaiApps: false,
         },
         sandbox: {
+          browserStorage: { localStorage: true },
+          sameOriginAppIframe: true,
           csp: {
             mode: "declared",
           },
@@ -98,6 +100,16 @@ export const githubCopilotTemplate: HostTemplate = {
           },
         },
         mcpAppsOverrides: {
+          toolCancelled: true,
+          resourcePrefersBorder: true,
+          cspConnectDomains: { fetch: true, xhr: true, websocket: true },
+          cspResourceDomains: {
+            script: true,
+            stylesheet: true,
+            image: true,
+            font: true,
+            media: true,
+          },
           hostContextChanged: true,
           resourceTeardown: true,
           toolInfo: true,

@@ -103,6 +103,50 @@ function validateOpInput<TInput>(
   return parsed.data;
 }
 
+const showSession: typeof getChatSessionOperation.execute = async (
+  input,
+  context
+) => {
+  let page = await getChatSessionOperation.execute(input, context);
+  if (input.afterMessageIndex !== undefined || input.limit !== undefined) {
+    if (page.nextMessageIndex !== undefined) {
+      process.stderr.write(
+        `More messages available. Continue with --after-message ${page.nextMessageIndex}.\n`
+      );
+    }
+    return page;
+  }
+
+  if (
+    page.nextMessageIndex === undefined &&
+    (page.messages.length > 0 || !page.messageCount)
+  ) {
+    return page;
+  }
+
+  const projectId = page.projectId ?? undefined;
+  const messages = [];
+  let offset = 0;
+  while (true) {
+    if (page.messages.length === 0) {
+      throw new Error("Session pagination returned an empty page.");
+    }
+    messages.push(...page.messages);
+    const next = page.nextMessageIndex;
+    if (next === undefined) return { ...page, messages };
+    if (!Number.isSafeInteger(next) || next <= offset) {
+      throw new Error(
+        "Session pagination failed: nextMessageIndex did not advance."
+      );
+    }
+    offset = next;
+    page = await context.client.getChatSession(
+      { sessionId: input.sessionId, projectId, afterMessageIndex: offset },
+      { signal: context.signal }
+    );
+  }
+};
+
 export function registerSessionsCommands(program: Command): void {
   const sessions = program
     .command("sessions")
@@ -344,7 +388,7 @@ export function registerSessionsCommands(program: Command): void {
       sessions
         .command("show")
         .description(
-          "Print a session's metadata and a window of its raw messages. Message indices are ABSOLUTE transcript positions — the same ones `sessions trace` spans reference."
+          "Print session metadata and all raw messages. Use --after-message or --limit for one window. Absolute message indices match `sessions trace` spans."
         )
         .requiredOption("--session <sessionId>", "The session to read")
         .option(
@@ -353,7 +397,7 @@ export function registerSessionsCommands(program: Command): void {
         )
         .option("--limit <n>", "Messages to return (1-200)")
     ),
-    getChatSessionOperation,
+    { ...getChatSessionOperation, execute: showSession },
     (options: ShowOptions) => ({
       sessionId: options.session ?? "",
       project: options.project,

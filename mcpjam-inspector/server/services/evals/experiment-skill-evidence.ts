@@ -21,6 +21,12 @@ import type {
 
 export type { PreviewSkillTarget };
 
+export const manualSkillsSchema = z.object({
+  serverId: z.string().min(1),
+  excludedUris: z.array(z.string().min(1).max(2048)).max(128),
+}).strict();
+export type ManualSkills = z.infer<typeof manualSkillsSchema>;
+
 function unavailable(message: string) {
   return new WebRouteError(422, ErrorCode.FEATURE_NOT_SUPPORTED, message);
 }
@@ -30,6 +36,7 @@ function unavailable(message: string) {
 export async function checkSkillConnection(
   manager: MCPClientManager,
   id: string,
+  manual = false,
 ) {
   const accounts = getManagerConnections(manager)?.[id];
   const key = accounts?.[0]?.key ?? id;
@@ -41,11 +48,13 @@ export async function checkSkillConnection(
       !(await manager.ensureSkillsSupport(key)).active
     ) {
       throw unavailable(
-        "Choose one connected mock account with skills support for this round.",
+        manual
+          ? "Choose one connected account with skills support for this suite."
+          : "Choose one connected mock account with skills support for this round.",
       );
     }
   } catch (error) {
-    await manager.disconnectAllServers();
+    if (!manual) await manager.disconnectAllServers();
     throw error;
   }
 }
@@ -99,12 +108,12 @@ const snapshot = z.object({
 // Read the name from the writer's frozen binding even when the request used
 // different display names. Run this before iterations reserve usage.
 export function liveSkillTarget(
-  request: ExperimentLaunch,
+  request: ExperimentLaunch | ManualSkills,
   response: unknown,
 ): PreviewSkillTarget {
   const parsed = snapshot.safeParse(response);
   if (
-    !request.liveSkillsEnabled ||
+    ("mockServerId" in request && !request.liveSkillsEnabled) ||
     !parsed.success ||
     parsed.data.testCases.some(
       (row) =>
@@ -118,8 +127,9 @@ export function liveSkillTarget(
     );
   }
   const { servers, serverBindings } = parsed.data.configSnapshot.environment;
+  const serverId = "mockServerId" in request ? request.mockServerId : request.serverId;
   const bindings = serverBindings.filter(
-    (row) => row.projectServerId === request.mockServerId,
+    (row) => row.projectServerId === serverId,
   );
   const name = bindings[0]?.serverName;
   if (
@@ -128,14 +138,14 @@ export function liveSkillTarget(
     !servers.includes(name) ||
     serverBindings.filter((row) => row.serverName === name).length !== 1
   ) {
-    throw unavailable("Select the pinned mock once with a unique name.");
+    throw unavailable("Select the skill server once with a unique name.");
   }
   return {
     enabled: true,
-    serverId: request.mockServerId,
+    serverId,
     serverName: name,
     turnIndex: 0,
-    excludedUris: request.removals
+    excludedUris: "excludedUris" in request ? request.excludedUris : request.removals
       .filter((item) => item.kind === "skill")
       .map((item) => item.name),
   };
@@ -167,6 +177,15 @@ export function previewSkillCapture(
     );
   const readEvidence = snapshot;
   const offsets = new Map<number, number>();
+  const initial = recorder.previewSkillTarget.manual ? snapshot() : undefined;
+  let setupFailure: string | undefined;
+  if (initial && initial.discovery !== "complete") {
+    const reason = initial.timedOut
+      ? "timed out"
+      : initial.discovery === "partial" ? "was incomplete" : "failed";
+    setupFailure = `Ungraded: listing skills on ${initial.serverName} ${reason}. Check the connection and start a new run.`;
+    offsets.set(initial.turnIndex, 0);
+  }
   function track<T extends { turnOrdinal: number }>(
     execute: (args: T) => Promise<StepEngineOutcome>,
   ) {
@@ -179,6 +198,7 @@ export function previewSkillCapture(
     };
   }
   return {
+    setupFailure,
     observe(handlers: StepExecutorHandlers): StepExecutorHandlers {
       return {
         ...handlers,
@@ -189,11 +209,11 @@ export function previewSkillCapture(
       };
     },
     async persist() {
-      const { reads, ...catalog } = snapshot();
+      const { reads, serverName, skills, discovery, readsTruncated } = snapshot();
       let start = 0;
       for (const [turnIndex, end] of offsets) {
         const evidence = {
-          ...catalog,
+          serverName, skills, discovery, readsTruncated,
           turnIndex,
           reads: reads.slice(start, end),
         };
