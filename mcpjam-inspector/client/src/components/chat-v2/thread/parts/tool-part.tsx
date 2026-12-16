@@ -1,3 +1,4 @@
+import { readTraceToolErrorDetail } from "@mcpjam/chat-ui/trace";
 import { ToolResourceAttachments } from "@/components/host-workspace/file-actions";
 import {
   chatAuthRecoveryFailureMessage,
@@ -899,14 +900,23 @@ export function ToolPart({
     );
   };
 
-  const renderToolError = () =>
-    hasError ? (
+  const renderToolError = () => {
+    if (!hasError) return null;
+    const transportDetail = clientRefused
+      ? undefined
+      : readTraceToolErrorDetail(part);
+    const errorHeading = transportDetail
+      ? transportDetail.serverName
+        ? `${transportDetail.serverName} · ${transportDetail.errorReason}`
+        : transportDetail.errorReason
+      : "Error";
+    return (
       <div className="space-y-1">
         {clientRefused ? (
           <ClientRefusalLabel />
         ) : (
           <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/70">
-            Error
+            {errorHeading}
           </div>
         )}
         <div
@@ -921,7 +931,8 @@ export function ToolPart({
           {errorText}
         </div>
       </div>
-    ) : null;
+    );
+  };
 
   const renderToolData = () => {
     if (!hasInput && !showRawResult && !hasError && !hasAttachedTraceDisplay) {

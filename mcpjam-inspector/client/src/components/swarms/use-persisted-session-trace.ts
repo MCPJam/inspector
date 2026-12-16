@@ -262,6 +262,9 @@ export function usePersistedSessionTrace(threadId: string | null): {
           ...(thread?.recordedContext
             ? { recordedContext: thread.recordedContext }
             : {}),
+          ...(thread?.serverNamesById
+            ? { serverNamesById: thread.serverNamesById }
+            : {}),
           ...(spans.length > 0 ? { spans } : {}),
           ...(wallClock.startedAtMs !== null
             ? { traceStartedAtMs: wallClock.startedAtMs }

@@ -30,9 +30,31 @@ export function traceToolOriginServerId(
   return undefined;
 }
 
-/** The UI part's metadata naming that server, or nothing when none is known. */
-export function traceToolOriginMetadata(serverId: string | undefined): {
-  callProviderMetadata?: { mcpjam: { serverId: string } };
+import type { TraceToolErrorDetail } from "./trace-tool-error";
+
+/** The UI part's metadata naming that server (and any display-only transport error), or nothing when none is known. */
+export function traceToolOriginMetadata(
+  serverId: string | undefined,
+  errorDetail?: TraceToolErrorDetail,
+): {
+  callProviderMetadata?: {
+    mcpjam: {
+      serverId?: string;
+      serverName?: string;
+      errorType?: string;
+      errorReason?: string;
+    };
+  };
 } {
-  return serverId ? { callProviderMetadata: { mcpjam: { serverId } } } : {};
+  if (!serverId && !errorDetail) return {};
+  return {
+    callProviderMetadata: {
+      mcpjam: {
+        ...(serverId ? { serverId } : {}),
+        ...(errorDetail?.serverName ? { serverName: errorDetail.serverName } : {}),
+        ...(errorDetail?.errorType ? { errorType: errorDetail.errorType } : {}),
+        ...(errorDetail?.errorReason ? { errorReason: errorDetail.errorReason } : {}),
+      },
+    },
+  };
 }

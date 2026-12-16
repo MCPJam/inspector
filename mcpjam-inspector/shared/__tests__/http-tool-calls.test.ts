@@ -1991,4 +1991,47 @@ describe("account-aware chat execution", () => {
       ],
     });
   });
+
+  it("keeps model-visible error-text unchanged as error.message on transport failure", async () => {
+    const cause = Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:19001"), {
+      code: "ECONNREFUSED",
+    });
+    const transportError = new TypeError("fetch failed", { cause });
+    const tools = {
+      check_inventory: {
+        execute: vi.fn().mockRejectedValue(transportError),
+        _serverId: "srv-orders",
+      },
+    };
+    const messages = await executeToolCallsFromMessages(
+      [
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: "tc-err-1",
+              toolName: "check_inventory",
+              input: { sku: "SKU-1" },
+            },
+          ],
+        },
+      ] as any,
+      { tools },
+    );
+    expect(messages[0]).toMatchObject({
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          toolCallId: "tc-err-1",
+          toolName: "check_inventory",
+          output: {
+            type: "error-text",
+            value: "fetch failed",
+          },
+        },
+      ],
+    });
+  });
 });

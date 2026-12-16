@@ -217,6 +217,118 @@ describe("describeLaunchFailures", () => {
       ]),
     ).toBeNull();
   });
+
+  it("names the saved server and transport error (refused, HTTP 503, timed out)", () => {
+    expect(
+      describeLaunchFailures([
+        run("a", 2, [
+          {
+            errorCode: "mcp_unreachable",
+            errorMessage:
+              'Couldn\'t reach MCP server "srv-orders" at connection refused (ECONNREFUSED).',
+            serverId: "srv-orders",
+            serverName: "orders-server",
+            count: 2,
+          },
+        ]),
+      ]),
+    ).toBe("orders-server: connection refused.");
+
+    expect(
+      describeLaunchFailures([
+        run("b", 1, [
+          {
+            errorCode: "mcp_unreachable",
+            errorMessage:
+              'Couldn\'t reach MCP server "srv-orders": HTTP 503 Service Unavailable',
+            serverId: "srv-orders",
+            serverName: "orders-server",
+            count: 1,
+          },
+        ]),
+      ]),
+    ).toBe("orders-server: returned HTTP 503.");
+
+    expect(
+      describeLaunchFailures([
+        run("c", 1, [
+          {
+            errorCode: "mcp_unreachable",
+            errorMessage:
+              'Couldn\'t reach MCP server "srv-orders": Request timed out',
+            serverId: "srv-orders",
+            serverName: "orders-server",
+            count: 1,
+          },
+        ]),
+      ]),
+    ).toBe("orders-server: timed out.");
+  });
+
+  it("names both servers when two servers fail", () => {
+    expect(
+      describeLaunchFailures([
+        run("a", 2, [
+          {
+            errorCode: "mcp_unreachable",
+            errorMessage:
+              'Couldn\'t reach MCP server "srv-a" at connection refused (ECONNREFUSED).',
+            serverId: "srv-a",
+            serverName: "orders-server",
+            count: 1,
+          },
+          {
+            errorCode: "mcp_unreachable",
+            errorMessage:
+              'Couldn\'t reach MCP server "srv-b" at connection refused (ECONNREFUSED).',
+            serverId: "srv-b",
+            serverName: "shipping-server",
+            count: 1,
+          },
+        ]),
+      ]),
+    ).toBe("orders-server and shipping-server: connection refused.");
+
+    expect(
+      describeLaunchFailures([
+        run("b", 2, [
+          {
+            errorCode: "mcp_unreachable",
+            errorMessage:
+              'Couldn\'t reach MCP server "srv-a" at connection refused (ECONNREFUSED).',
+            serverId: "srv-a",
+            serverName: "orders-server",
+            count: 1,
+          },
+          {
+            errorCode: "mcp_unreachable",
+            errorMessage:
+              'Couldn\'t reach MCP server "srv-b": HTTP 503 Service Unavailable',
+            serverId: "srv-b",
+            serverName: "shipping-server",
+            count: 1,
+          },
+        ]),
+      ]),
+    ).toBe(
+      "orders-server: connection refused; shipping-server: returned HTTP 503.",
+    );
+  });
+
+  it("falls back to raw server ID when working against an older backend without serverName", () => {
+    expect(
+      describeLaunchFailures([
+        run("a", 2, [
+          {
+            errorCode: "mcp_unreachable",
+            errorMessage:
+              'Couldn\'t reach MCP server "xs8c7mv07818d1fwn4gdbj7v9d8m7dvk" at connection refused (ECONNREFUSED).',
+            count: 2,
+          },
+        ]),
+      ]),
+    ).toBe("xs8c7mv07818d1fwn4gdbj7v9d8m7dvk: connection refused.");
+  });
 });
 
 describe("NeverRanTag", () => {
