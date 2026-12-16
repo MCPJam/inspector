@@ -1023,7 +1023,14 @@ export class EvalTest {
                     agent.withOptions({
                       mcpjamBaseUrl: runContext.connection.baseUrl,
                       ...(runContext.connection.auth
-                        ? { mcpjamFallbackAuth: runContext.connection.auth }
+                        ? {
+                            mcpjamFallbackAuth: {
+                              ...runContext.connection.auth,
+                              ...(runContext.connection.project
+                                ? { project: runContext.connection.project }
+                                : {}),
+                            },
+                          }
                         : {}),
                     }),
                     abortController.signal

@@ -111,7 +111,7 @@ interface HostRunnerBaseConfig {
   /** @internal The eval run's server; see `CreateModelOptions.mcpjamBaseUrl`. */
   mcpjamBaseUrl?: string;
   /** @internal The eval run's fallback auth; see `CreateModelOptions.mcpjamFallbackAuth`. */
-  mcpjamFallbackAuth?: McpjamAuthContext;
+  mcpjamFallbackAuth?: McpjamAuthContext & { project?: string };
   mcpjamProject?: string;
   /**
    * For `mcpjam/…` models: mint as a caller whose credential refreshes (a CLI
@@ -344,7 +344,9 @@ export class HostRunner implements HostExecutor {
   private readonly apiKey: string;
   private readonly mcpjamLeaseScope?: McpjamModelLeaseScope;
   private readonly mcpjamBaseUrl?: string;
-  private readonly mcpjamFallbackAuth?: McpjamAuthContext;
+  private readonly mcpjamFallbackAuth?: McpjamAuthContext & {
+    project?: string;
+  };
   private readonly mcpjamProject?: string;
   private readonly mcpjamAuth?: McpjamAuthContext;
   private readonly createLanguageModel?: HostRunnerBaseConfig["createLanguageModel"];

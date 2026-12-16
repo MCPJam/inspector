@@ -317,4 +317,48 @@ describe("SDK eval CLI login fallback for mcpjam/* models", () => {
     const mint = sent.find((req) => req.url.endsWith("/model-leases"));
     expect(mint?.headers.authorization).toBe("Bearer cli_oauth_token");
   });
+
+  it("targets mcpjam.project for fallback CLI-login inference", async () => {
+    const authFile = writeSavedCliLogin("cli_oauth_token");
+    vi.stubEnv("MCPJAM_AUTH_FILE", authFile);
+    vi.stubEnv("MCPJAM_API_KEY", "");
+    vi.stubEnv("MCPJAM_PROJECT_ID", "");
+    const sent = stubPlatformAndProxy();
+
+    const runner = new HostRunner({
+      tools: {},
+      model: "mcpjam/anthropic/claude-haiku-4.5",
+      apiKey: "",
+    });
+    const suite = new EvalSuite({ name: "cli-login-project" });
+    suite.add(
+      new EvalTest({
+        id: "c_project",
+        name: "targets run project",
+        test: async (a) => {
+          const r = await a.run("What does note 7 say?");
+          expect(r.getError()).toBeUndefined();
+          return r.text.includes("hello");
+        },
+      })
+    );
+
+    const res = await suite.run(runner, {
+      iterations: 1,
+      mcpjam: {
+        baseUrl: PLATFORM_BASE,
+        project: "proj_custom",
+        enabled: false,
+      },
+    });
+
+    expect(
+      res.tests.get("targets run project")?.iterationDetails[0]?.passed
+    ).toBe(true);
+    const mint = sent.find((req) => req.url.endsWith("/model-leases"));
+    expect(mint?.url).toBe(
+      `${PLATFORM_BASE}/api/v1/projects/proj_custom/model-leases`
+    );
+    expect(mint?.headers.authorization).toBe("Bearer cli_oauth_token");
+  });
 });

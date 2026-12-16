@@ -74,9 +74,10 @@ export interface CreateModelOptions {
   /**
    * @internal Eval-run fallback credential from `EvalSuite` / `EvalTest`.
    * Used for `mcpjam/…` models only after explicit `mcpjamAuth`/`apiKey`,
-   * a bound lease scope, and `MCPJAM_API_KEY`.
+   * a bound lease scope, and `MCPJAM_API_KEY`. Carries the run's resolved
+   * project so fallback inference bills the same project as the run.
    */
-  mcpjamFallbackAuth?: McpjamAuthContext;
+  mcpjamFallbackAuth?: McpjamAuthContext & { project?: string };
   apiKey: string;
   baseUrls?: BaseUrls;
   /** Custom providers registry (name -> config) */
@@ -496,7 +497,9 @@ export function createModelFromString(
               ...(options.mcpjamFallbackAuth.headers
                 ? { headers: options.mcpjamFallbackAuth.headers }
                 : {}),
-              project: resolveMcpjamProject(mcpjamProject),
+              project: resolveMcpjamProject(
+                mcpjamProject ?? options.mcpjamFallbackAuth.project
+              ),
               model,
             },
             options.mcpjamLeaseScope
