@@ -241,6 +241,7 @@ console.log(block.text); // "The sum of 5 and 3 is 8."
 In a Vitest or Jest test, assert on `block.text` deterministically:
 
 ```typescript
+import { assertCallToolResult } from "@mcpjam/sdk";
 import { expect, test } from "vitest";
 
 test("get-sum adds two numbers", async () => {
