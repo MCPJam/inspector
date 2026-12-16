@@ -202,6 +202,8 @@ function ProjectJourneyPinDialog({
               revisionId={revision._id}
               revision={revision.revision}
               pinned={selectionReady && selectedCase?.evalScenarioRevisionId === revision._id}
+              steps={revision.content.caseDefinition.steps}
+              caseChecks={selectedCase}
               onStartingChange={setStartingRun}
               onBack={() => setReviewingRun(false)}
               onResult={onResult}
