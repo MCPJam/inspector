@@ -310,7 +310,13 @@ export function GoalCompletionCard({
     cappedCount === 1
       ? "1 iteration wasn’t graded."
       : `${cappedCount} iterations weren’t graded.`;
-  const required = goalJudgeIsRequired(run);
+  const cappedIds = new Set(
+    goalCompletion?.cases.filter(isCappedCase).map((c) => c.iterationId),
+  );
+  const required = goalJudgeIsRequired(
+    run,
+    iterations.filter((iteration) => cappedIds.has(iteration._id)),
+  );
   const requiresNewRun =
     required && (needsOrgModel || capped || cappedCount > 0);
   const finalVerdict = requiresNewRun || (required && requireOrgKeys);

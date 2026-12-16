@@ -244,6 +244,34 @@ describe("GoalCompletionCard", () => {
     expect(onRun).toHaveBeenCalledWith({ scope: "failed" }, true);
   });
 
+  it("uses the frozen required role of a capped trial without a suite role", () => {
+    const iteration = makeIteration();
+    render(
+      <GoalCompletionCard
+        {...baseProps}
+        run={makeRun({ goalCompletionStatus: "completed" })}
+        iterations={[
+          makeIteration({
+            testCaseSnapshot: {
+              ...iteration.testCaseSnapshot!,
+              acceptancePolicy: {
+                goalCompletion: { role: "required" },
+                toolExecution: { role: "advisory" },
+              },
+            },
+          }),
+        ]}
+        goalCompletion={{
+          ...partial,
+          cases: [scored, { ...capped, iterationId: iteration._id }],
+        }}
+        onEditJudge={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/start a new run/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Retry grading" })).toBeNull();
+  });
+
   it("requires a new run for a partial required judge", () => {
     render(
       <GoalCompletionCard
