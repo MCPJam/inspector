@@ -6187,6 +6187,7 @@ export function PlaygroundMain({
       });
       if (!sent) return false;
       lastSubmittedExtrasRef.current = {
+        draftText: composerText,
         files: fileAttachments.map((a) => a.file),
         mcpPromptResults,
         skillResults,
@@ -6518,6 +6519,7 @@ export function PlaygroundMain({
       ? handleRetryLastMessage
       : undefined;
   const lastSubmittedExtrasRef = useRef<{
+    draftText: string;
     files: File[];
     mcpPromptResults: MCPPromptResult[];
     skillResults: SkillResult[];
@@ -6538,9 +6540,11 @@ export function PlaygroundMain({
     if (requestTooLargeTurn.draftText) composer.setInput(requestTooLargeTurn.draftText);
     const extras = lastSubmittedExtrasRef.current;
     lastSubmittedExtrasRef.current = null;
-    if (extras?.files.length) setFileAttachments(extras.files.map(createFileAttachment));
-    if (extras?.mcpPromptResults.length) setMcpPromptResults(extras.mcpPromptResults);
-    if (extras?.skillResults.length) setSkillResults(extras.skillResults);
+    if (extras && extras.draftText === requestTooLargeTurn.draftText) {
+      if (extras.files.length) setFileAttachments(extras.files.map(createFileAttachment));
+      if (extras.mcpPromptResults.length) setMcpPromptResults(extras.mcpPromptResults);
+      if (extras.skillResults.length) setSkillResults(extras.skillResults);
+    }
   }, [composer, discardRejectedTurn, requestTooLargeTurn]);
   const requestTooLargeEditHandler = requestTooLargeTurn?.canEditLastMessage
     ? handleEditOversizedMessage
