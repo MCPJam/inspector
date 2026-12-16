@@ -204,6 +204,8 @@ jobs:
             const workspace = process.env.GITHUB_WORKSPACE;
             const { checkVersionCommitBetween } =
               await import(`${workspace}/.github/scripts/release-commit.mjs`);
+            const { selectStagingRun } =
+              await import(`${workspace}/.github/scripts/staging-gate.mjs`);
             // This polls for up to 45 min on a token whose quota every run in
             // the repo shares, so a rate limit waits for the reset.
             const { waitOutRateLimits } =
@@ -247,7 +249,7 @@ jobs:
                 if (run.head_repository?.full_name !== `${owner}/${repo}`) continue;
                 if (await containsRelease(run.head_sha)) runs.push(run);
               }
-              const green = runs.find((run) => run.conclusion === "success");
+              const { green, ownFailure } = await selectStagingRun(github, context.repo, runs, headSha);
               if (green) {
                 core.info(
                   green.head_sha === headSha
@@ -258,10 +260,9 @@ jobs:
                 );
                 return;
               }
-              const ownFailure = runs.find((run) => run.head_sha === headSha && run.conclusion === "failure");
               if (ownFailure) {
                 core.setFailed(
-                  `Deploy Staging failed on ${headSha}: ${ownFailure.html_url}. Fix or re-run it, then retry the release with Retry release in Soundcheck.`
+                  `Deploy Staging failed on ${headSha}: ${ownFailure}. Fix or re-run it, then retry the release with Retry release in Soundcheck.`
                 );
                 return;
               }

@@ -56,6 +56,39 @@ const since = "2026-12-16T00:50:00Z";
 const green = { head_sha: sha, id: 7, status: "completed", conclusion: "success", html_url: "run" };
 const smoke = ["deploy", "smoke / smoke", "smoke / e2e"].map((name) => ({ name, conclusion: "success" }));
 
+test("verified webapp releases require successful jobs, not just a green staging parent", async () => {
+  const workflow = readFileSync(new URL("../workflows/release.yml", import.meta.url), "utf8");
+  const gate = workflow.split("\n  staging:")[1].split("\n  preflight:")[0];
+  assert.match(gate, /await selectStagingRun\(github, context.repo, runs, headSha\)/);
+  const { selectStagingRun } = await import("./staging-gate.mjs");
+  for (const conclusion of ["failure", "cancelled", "skipped", null, "missing"]) {
+    const jobs = smoke.slice(0, 2);
+    if (conclusion !== "missing") jobs.push({ ...smoke[2], conclusion });
+    const { github } = fixture({ jobs });
+    const result = await selectStagingRun(github, context.repo, [green], sha);
+    assert.equal(result.green, undefined);
+    assert.match(result.ownFailure, /smoke \/ e2e/);
+    const parent = await selectStagingRun(github, context.repo, [green], "version");
+    assert.equal(parent.ownFailure, undefined);
+    assert.equal(parent.green, undefined);
+  }
+});
+
+test("a fully smoked eligible run still counts after a different run fails", async () => {
+  const { selectStagingRun } = await import("./staging-gate.mjs");
+  const { github } = fixture();
+  github.paginate = async (_, params) => {
+    assert.equal(params.filter, "latest");
+    return params.run_id === 7 ? smoke : smoke.slice(0, 2);
+  };
+  const runs = [{ ...green, id: 8, head_sha: "later" }, green];
+  for (const head of [sha, "version", "earlier"]) {
+    assert.equal((await selectStagingRun(github, context.repo, runs, head)).green, green);
+  }
+  const failed = { ...green, conclusion: "failure" };
+  assert.match((await selectStagingRun(github, context.repo, [failed], sha)).ownFailure, /run/);
+});
+
 function fixture({ tip = sha, tests = [green], staging = [green], jobs = smoke, starts = [], releases = [] } = {}) {
   const calls = [];
   const runs = {
