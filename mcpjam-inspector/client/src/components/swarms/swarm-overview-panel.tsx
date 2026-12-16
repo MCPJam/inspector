@@ -20,6 +20,7 @@ import {
   DEFAULT_PAGE_SIZE,
   SWARM_QUERIES,
   type JourneySessionRow,
+  type RunServerAvailabilitySummary,
   type SwarmOverviewFinding,
   type SwarmOverviewRun,
   type SwarmOverviewTarget,
@@ -141,6 +142,8 @@ export type SwarmWave = {
   createdAt: number;
   /** The overview's runs of this swarm run, newest first. */
   runs: SwarmOverviewRun[];
+  /** Grouped server availability across all goals in this swarm run (absent on old runs). */
+  serverAvailabilitySummary?: RunServerAvailabilitySummary;
 };
 
 export function waveSessionTotals(runs: readonly SwarmOverviewRun[]): {

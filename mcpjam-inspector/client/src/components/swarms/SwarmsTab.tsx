@@ -1330,6 +1330,7 @@ function RunSessionsView({
           <div className="h-[420px] overflow-hidden rounded-lg border">
             <ShareUsageThreadDetail
               threadId={detailSession.id}
+              serverAvailability={detailSession.serverAvailability}
               shareTarget={{
                 projectId: detailSession.projectId,
                 resourceType: "swarm session",

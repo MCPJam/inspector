@@ -43,17 +43,25 @@ export function useSwarmRunDetail(
     overviewQuery,
     queryable ? { projectId: projectId as string } : "skip",
   );
-  const wave = useMemo(
-    () =>
-      view && overview
-        ? swarmRunWave(
-            view,
-            view.runs.map((run) => run.runId),
-            overview.runs,
-            view.swarmName,
-          )
-        : null,
-    [view, overview],
-  );
+  const wave = useMemo(() => {
+    if (!view || !overview) return null;
+    const overviewSwarmRun = (overview.swarmRuns ?? []).find(
+      (sr) => sr.swarmRunId === view.swarmRunId,
+    );
+    return swarmRunWave(
+      {
+        ...view,
+        ...(overviewSwarmRun?.serverAvailabilitySummary
+          ? {
+              serverAvailabilitySummary:
+                overviewSwarmRun.serverAvailabilitySummary,
+            }
+          : {}),
+      },
+      view.runs.map((run) => run.runId),
+      overview.runs,
+      view.swarmName,
+    );
+  }, [view, overview]);
   return { view, wave };
 }

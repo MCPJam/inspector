@@ -41,6 +41,7 @@ import {
   type SwarmWaveSignals,
 } from "@/lib/swarm-api";
 import { describeLaunchFailures } from "@/components/swarms/swarm-session-not-run";
+import { SwarmServerAvailabilityBanner } from "@/components/swarms/swarm-server-availability";
 import { isConvexQueryUnavailable } from "@/lib/convex-error";
 import { reportCaught } from "@/lib/error-reporting";
 import { cn } from "@/lib/utils";
@@ -351,6 +352,10 @@ export function SwarmFindingsView({
       <div data-testid="swarm-findings-tab">
         {launchFailuresRead}
         {jobStatus}
+        <SwarmServerAvailabilityBanner
+          summary={wave.serverAvailabilitySummary}
+          className="mb-3"
+        />
         {summaryCard ?? launchStatus ?? (
           <p className="text-sm text-muted-foreground">
             No session evidence available.
@@ -365,6 +370,10 @@ export function SwarmFindingsView({
       {journeyFindings ? null : reads?.funnels}
       {launchFailuresRead}
       {jobStatus}
+      <SwarmServerAvailabilityBanner
+        summary={wave.serverAvailabilitySummary}
+        className="mb-3"
+      />
       {summaryCard ?? launchStatus}
       {overview ? (
         <ul

@@ -20,6 +20,7 @@ import {
   NeverRanTag,
   threadNeverRan,
 } from "@/components/swarms/swarm-session-not-run";
+import { SessionServerAvailabilityBadges } from "@/components/swarms/swarm-server-availability";
 import { cn } from "@/lib/utils";
 
 interface ShareUsageThreadListProps {
@@ -223,6 +224,10 @@ export function ThreadCard({
             aria-label="Needs review"
           />
         ) : null}
+        <SessionServerAvailabilityBadges
+          entries={thread.serverAvailability}
+          compact
+        />
         <SessionGoalScoreBadge goalScore={thread.goalScore} />
       </div>
       <span className="w-7 shrink-0 text-right text-[10px] leading-none text-muted-foreground">

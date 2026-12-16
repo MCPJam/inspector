@@ -8,6 +8,7 @@
  * (`shared/swarm-launch.ts`), plus whether the viewer can resume it.
  */
 import type { LaunchRecordView } from "@/shared/swarm-launch";
+import type { RunServerAvailabilitySummary } from "@/lib/swarm-api";
 
 export type SwarmRunState =
   | "launching"
@@ -104,4 +105,6 @@ export interface SwarmOverviewSwarmRun {
   /** Oldest first; empty while a launch has started no goal run. */
   runIds: string[];
   createdAt: number;
+  /** Grouped per-server availability across all goals in this swarm run (absent on old runs). */
+  serverAvailabilitySummary?: RunServerAvailabilitySummary;
 }

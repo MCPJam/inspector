@@ -25,6 +25,7 @@ import { cn } from "@/lib/utils";
 import { SwarmsEmptyHero } from "./swarms-empty-hero";
 import type { FindingsPersonaDoc } from "./findings/findings-derivation";
 import { SwarmPersonaPill } from "./swarm-persona-pill";
+import { SwarmOverviewRowAvailabilityTag } from "./swarm-server-availability";
 import { SwarmFilters } from "./swarm-filters";
 import { SwarmOverviewReport } from "./swarm-overview-report";
 import { describeSwarmIdentity } from "./swarm-run-header";
@@ -433,6 +434,7 @@ function History({
               {row.title && (
                 <span className="max-w-full truncate text-sm text-muted-foreground">{row.title}</span>
               )}
+              <SwarmOverviewRowAvailabilityTag summary={row.wave.serverAvailabilitySummary} />
               <PersonaPills names={row.personas} personas={personas} />
             </button>
             <ProjectLinkRowActions
