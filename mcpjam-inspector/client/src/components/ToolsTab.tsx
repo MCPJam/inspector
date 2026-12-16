@@ -899,6 +899,9 @@ export function ToolsTab({
         toolCallId: options?.executionContext?.executionId,
         isError:
           "error" in response ||
+          ("status" in response &&
+            (response.status === "result_too_large" ||
+              response.status === "result_unavailable")) ||
           ("result" in response &&
             response.status === "completed" &&
             response.result.isError === true),
@@ -975,7 +978,14 @@ export function ToolsTab({
       return;
     }
 
+    // The result never reaches the panel, which shows these two as errors, so
+    // they count as failed calls.
     if ("status" in response && response.status === "result_too_large") {
+      trackToolCallCompleted({
+        source: "tools_tab",
+        isError: true,
+        toolCallId: options?.executionContext?.executionId,
+      });
       setResponseDurationMs(response.durationMs);
       setNormalizedError(null);
       const maxResultMiB = Math.floor(response.maxBytes / (1024 * 1024));
@@ -986,6 +996,11 @@ export function ToolsTab({
     }
 
     if ("status" in response && response.status === "result_unavailable") {
+      trackToolCallCompleted({
+        source: "tools_tab",
+        isError: true,
+        toolCallId: options?.executionContext?.executionId,
+      });
       setNormalizedError(null);
       setError(
         "Couldn't retrieve the tool result. The tool may have completed; check the original operation for its outcome.",

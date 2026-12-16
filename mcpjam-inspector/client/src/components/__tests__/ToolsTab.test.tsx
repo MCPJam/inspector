@@ -3458,6 +3458,44 @@ describe("ToolsTab", () => {
       expect(completedEvents()[0][1]).toMatchObject({ is_error: true });
     });
 
+    it.each([
+      { status: "result_too_large", maxBytes: 8 * 1024 * 1024, durationMs: 12 },
+      { status: "result_unavailable" },
+    ])(
+      "reports one failed event when the recovered result is $status",
+      async (recovered) => {
+        const eventSources: MockEventSource[] = [];
+        class MockEventSource {
+          onopen: ((event: Event) => void) | null = null;
+          onerror: ((event: Event) => void) | null = null;
+          onmessage: ((event: MessageEvent) => void) | null = null;
+          close = vi.fn();
+
+          constructor(_url: string) {
+            eventSources.push(this);
+          }
+        }
+        vi.stubGlobal("EventSource", MockEventSource);
+        mockExecuteToolApi.mockResolvedValue({
+          status: "elicitation_required",
+          executionId: `exec-${recovered.status}`,
+          requestId: `req-${recovered.status}`,
+          request: { message: "Need input" },
+          timestamp: "2026-01-01T00:00:00Z",
+        });
+        mockGetToolElicitationStatusApi.mockResolvedValue({ pending: true });
+        mockGetToolExecutionResultApi.mockResolvedValueOnce(recovered);
+
+        await runTool("ask-tool");
+        await screen.findByTestId("elicitation-accept");
+        await waitFor(() => expect(eventSources).toHaveLength(1));
+        act(() => eventSources[0].onopen?.(new Event("open")));
+
+        await waitFor(() => expect(completedEvents()).toHaveLength(1));
+        expect(completedEvents()[0][1]).toMatchObject({ is_error: true });
+      },
+    );
+
     it("reports one failed event when the replay after sign-in rejects", async () => {
       sessionStorage.clear();
       sessionStorage.setItem(
