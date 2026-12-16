@@ -77,6 +77,15 @@ function lane(result: OpenAIReadinessResult, name: string) {
 }
 
 describe("the domain challenge before the portal has issued a token", () => {
+  it("does not fail the portal challenge from the MCP hostname alone", () => {
+    for (const evidence of [notFound, { ...notFound, status: 200, body: "other" }]) {
+      const results = runOpenAIDomainVerificationChecks({
+        evidence, declaredToken: "sample-token", declaredTokenInput: "mcp.verificationToken",
+      }, STAMP);
+      expect(results.map(f => f.status)).toEqual(["not-evaluated", "not-evaluated"]);
+      expect(results[0].notEvaluatedReason).toContain("parent domain");
+    }
+  });
   const notFound = { url: CHALLENGE, status: 404, body: "" };
 
   it("is not evaluated on a 404, with the reason and the next step", () => {

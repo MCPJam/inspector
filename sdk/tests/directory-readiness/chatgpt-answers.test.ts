@@ -87,8 +87,9 @@ describe("reviewer credentials", () => {
     expect(issues(answers())).toEqual([]);
   });
 
-  it("ask for a login URL, a dedicated account's username and its password", () => {
-    const empty = issues([], undefined).filter(
+  it("requires the rest of a test account only when sign-in details are entered", () => {
+    expect(issues([]).map(issue => issue.key)).not.toContain("reviewer.loginUrl");
+    const empty = issues([set("reviewer.loginUrl", "https://example.org")], undefined).filter(
       (issue) => issue.step === "reviewer"
     );
     expect(
@@ -100,7 +101,6 @@ describe("reviewer credentials", () => {
         .map((issue) => issue.key)
     ).toEqual(
       expect.arrayContaining([
-        "reviewer.loginUrl",
         "reviewer.username",
         "reviewer.passwordSecret",
       ])

@@ -95,6 +95,17 @@ export function runOpenAIDomainVerificationChecks(
 
   const success =
     evidence.status !== undefined && evidence.status >= 200 && evidence.status < 300;
+  // A rehearsal probes the MCP host, not necessarily the origin OpenAI assigned.
+  if (input.declaredTokenInput === "mcp.verificationToken" &&
+      (!success || !evidence.body || evidence.body.startsWith("<") ||
+        (declaredToken && evidence.body !== declaredToken))) {
+    return [CHALLENGE_SERVED, CHALLENGE_MATCHES].map(definition => ({
+      ...notEvaluated(definition, stamp,
+        "The MCP host did not confirm the challenge. OpenAI may have assigned a parent domain.",
+        { url: evidence.url, status: evidence.status }),
+      remediation: "Serve only the exact token at the challenge URL shown in OpenAI, then select Verify Domain there.",
+    }));
+  }
   // A single-page app can serve its HTML shell at every unknown path.
   const unusableBody =
     success && evidence.body !== undefined &&

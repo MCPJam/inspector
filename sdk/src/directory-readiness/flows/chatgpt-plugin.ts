@@ -63,8 +63,7 @@ const RULES: Record<FieldKey, FieldRules> = {
     ...pkg,
     maxLength: OPENAI_FIELD_LIMITS.pluginNameMaxLength,
   }),
-  // Left out of a package, the portal files the plugin under Other.
-  "listing.category": opt("select", pkg),
+  "listing.category": req("select", pkg),
   "listing.capabilities": opt("multi-select", {
     ...pkg,
     freeEntry: true,
@@ -84,10 +83,10 @@ const RULES: Record<FieldKey, FieldRules> = {
   // MCPJam's own: the token the portal shows, so a run can compare the
   // served challenge with it.
   "mcp.verificationToken": opt("text"),
-  "reviewer.loginUrl": req("text", https),
+  "reviewer.loginUrl": opt("text", { ...https, requiredWith: ["reviewer.username", "reviewer.passwordSecret"] }),
   "reviewer.tenant": opt("text"),
-  "reviewer.username": req("text"),
-  "reviewer.passwordSecret": req("secret"),
+  "reviewer.username": opt("text", { requiredWith: ["reviewer.loginUrl", "reviewer.passwordSecret"] }),
+  "reviewer.passwordSecret": opt("secret", { requiredWith: ["reviewer.loginUrl", "reviewer.username"] }),
   // An account in more than one organization needs the steps to pick one.
   "reviewer.signInSteps": opt("textarea", {
     requiredWith: ["reviewer.tenant"],
@@ -127,7 +126,7 @@ const RULES: Record<FieldKey, FieldRules> = {
     maxItems: CASES.failureCount,
   }),
   "reviewer.demoRecordingUrl": req("text", { ...pkg, format: "url" }),
-  "reviewer.releaseNotes": req("textarea", pkg),
+  "reviewer.releaseNotes": opt("textarea", pkg),
   "submit.developerIdentity": req("text"),
   "submit.attestations": req("checkbox-group", {
     declaration: true,

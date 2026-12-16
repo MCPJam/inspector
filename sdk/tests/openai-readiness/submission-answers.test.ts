@@ -30,6 +30,16 @@ const finding = (answers: DirectoryAnswer[], id: string) =>
   )!;
 
 describe("ChatGPT saved answers", () => {
+  it("asks for credentials only when a server requires them and still checks video", () => {
+    for (const [status, expected] of [[200, "satisfied"], [401, "violated"], [503, "not-evaluated"]] as const) {
+      const result = gradeOpenAIReadiness({
+        ...base,
+        auth: { enteredUrl: base.target, unauthenticated: { status } },
+        submissionAnswers: [answer("reviewer.demoRecordingUrl", "https://example.org/demo", "imported")],
+      });
+      expect(result.findings.find(f => f.id === "openai.submission.demo-access")?.status).toBe(expected);
+    }
+  });
   it("requires every attestation and a current confirmation", () => {
     const key = "submit.attestations";
     const options = directoryFlowField(CHATGPT_PLUGIN_FLOW, key)?.options ?? [];

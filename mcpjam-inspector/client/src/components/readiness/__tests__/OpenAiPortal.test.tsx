@@ -153,8 +153,7 @@ describe("OpenAiPortal", () => {
       "href",
       flow.source.url,
     );
-    // The reviewer and submit steps' missing answers list in the drawer and
-    // the dialog, not on this tab.
+    // No reviewer credentials are required just because a ZIP is selected.
     expect(screen.getByRole("tab", { name: "Metadata & Skills" })).toHaveAttribute(
       "aria-selected",
       "true",
@@ -162,7 +161,7 @@ describe("OpenAiPortal", () => {
     await userEvent.click(screen.getByRole("button", { name: "Upload new version" }));
     expect(onUpload).toHaveBeenCalledOnce();
     expect(
-      screen.getByRole("button", { name: "Review information, has findings" }),
+      screen.getByRole("button", { name: "Review information" }),
     ).toBeEnabled();
     expect(screen.getByRole("button", { name: "Submit for review" })).toBeEnabled();
 
@@ -240,8 +239,7 @@ describe("OpenAiPortal", () => {
     await userEvent.click(screen.getByRole("button", { name: /^Review information/ }));
     const drawer = within(screen.getByRole("dialog", { name: "Review information" }));
     expect(drawer.getByRole("heading", { name: "2. Reviewer credentials" })).toBeVisible();
-    // The reviewer step's missing answers, under their fields.
-    expect(drawer.getByText("Error: Login URL is required.")).toBeVisible();
+    expect(drawer.queryByText(/Error: .*login url/i)).toBeNull();
     expect(await drawer.findByRole("region", { name: "Reviewer path" })).toBeVisible();
     await userEvent.click(
       drawer.getByRole("button", { name: "Countries and translations, has findings" }),

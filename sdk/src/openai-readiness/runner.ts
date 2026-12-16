@@ -1,6 +1,7 @@
 import { runOpenAIProfileChecks } from "./checks/profile.js";
 import { openAIPackageSubmissionAnswers, openAIPackageCountries } from "./package/submission-answers.js";
 import { gradeOpenAISubmissionAnswers } from "./checks/submission-answers.js";
+import { packageNeedsSignIn } from "./checks/public-package.js";
 /**
  * The composite readiness run, split into two halves that do not resemble each
  * other.
@@ -533,6 +534,15 @@ export function gradeOpenAIReadiness(
       ]
     : [];
 
+  const protectedCall = evidence.lazyAuthProbe?.protectedCall;
+  const signInObserved =
+    evidence.auth?.unauthenticated?.status === 401 ||
+    protectedCall?.outcome === "unauthorized" ||
+    protectedCall?.challenge !== undefined ||
+    (evidence.auth?.prm && evidence.auth.prm.discoveredVia !== "not-found");
+  const anonymous = serverFindings.some(
+    (f) => f.id === "openai.auth.prm-discoverable" && f.status === "not-applicable"
+  );
   const optional = runOpenAIOptionalFeatureChecks(
     {
       lazyAuthentication: observedLazyAuthentication(
@@ -625,7 +635,15 @@ export function gradeOpenAIReadiness(
             ),
             submissionAnswers ?? [],
             stamp,
-            { hasPublishedVersion, countries: openAIPackageCountries(evidence.package), annotatedTools: evidence.toolListingComplete === false ? undefined : annotatedTools, frameDomains: evidence.frameDomains }
+            {
+              hasPublishedVersion,
+              countries: openAIPackageCountries(evidence.package),
+              annotatedTools: evidence.toolListingComplete === false ? undefined : annotatedTools,
+              frameDomains: evidence.frameDomains,
+              needsSignIn: signInObserved
+                ? true
+                : packageNeedsSignIn(evidence.package?.manifest) ?? (anonymous ? false : undefined),
+            }
           )
         : runOpenAISubmissionChecks(
             {

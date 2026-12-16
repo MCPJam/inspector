@@ -12,12 +12,14 @@ async function grade(
   raw: Record<string, unknown> | string,
   hasPublishedVersion = false,
   root?: Record<string, unknown>,
+  auth?: Record<string, unknown>,
+  headers?: Record<string, string>,
 ) {
   const source = new InMemoryOpenAIPackageSource({
     ".codex-plugin/plugin.json": typeof raw === "string" ? raw : manifestJson(raw),
     ...(root ? { "plugin.json": JSON.stringify(root) } : {}),
     ".mcp.json": JSON.stringify({
-      mcpServers: { sample: { url: "https://example.com/mcp" } },
+      mcpServers: { sample: { url: "https://example.com/mcp", headers, extensions: { "com.openai": { auth } } } },
     }),
   });
   return gradeOpenAIReadiness({
@@ -34,6 +36,7 @@ async function grade(
   });
 }
 const presentation = {
+  developerName: "Example",
   displayName: "Sample",
   shortDescription: "Find sample notes",
   longDescription: "Search a sample workspace.",
@@ -49,6 +52,51 @@ const agentPluginsRoot = {
 };
 
 describe("package evidence in a saved ChatGPT rehearsal", () => {
+  const listing = { ...presentation, capabilities: [], logo: "./logo.png", composerIcon: "./icon.png" };
+  const oauth = { type: "oauth", authorizationUrl: "https://example.org/auth", tokenUrl: "https://example.org/token" };
+  it.each([
+    [undefined, "violated"],
+    [{ type: "api_key" }, "violated"],
+    [{ type: "oauth" }, "violated"],
+    [{ ...oauth, client: { mode: "provided" } }, "violated"],
+    [{ ...oauth, client: { mode: "dcr" } }, "violated"],
+    [{ ...oauth, client: { mode: "cimd", clientId: "extra" } }, "violated"],
+    [{ ...oauth, client: { mode: "cimd" } }, "satisfied"],
+    [{ ...oauth, type: "mixed", client: { mode: "provided", clientId: "app" } }, "satisfied"],
+    [{ ...oauth, client: { mode: "dcr" }, registrationUrl: "https://example.org/register" }, "satisfied"],
+    [{ type: "none" }, "satisfied"],
+  ] as const)("checks public authentication %j", async (auth, status) => {
+    const result = await grade({ interface: listing }, false, undefined, auth);
+    expect(result.findings.find(f => f.id === "openai.package.public-submission")?.status).toBe(status);
+  });
+
+  it("does not accept missing category, Codex fields or an unassigned country", async () => {
+    const result = await grade({
+      interface: { ...presentation, category: undefined },
+      extensions: { "com.openai": { publication: { countries: ["ZZ"] } } },
+    }, false, undefined, { type: "none" });
+    for (const id of ["openai.submission.listing-fields", "openai.submission.geography"]) {
+      expect(result.findings.find(f => f.id === id)?.status).toBe("violated");
+    }
+    const problems = result.findings.find(f => f.id === "openai.package.public-submission")?.remediation;
+    for (const field of ["category", "logo", "composerIcon", "capabilities"]) expect(problems).toContain(field);
+  });
+
+  it("rejects nonempty headers without copying their values into results", async () => {
+    const result = await grade({ interface: listing }, false, undefined, { type: "none" }, { "X-Example": "private-marker" });
+    const check = result.findings.find(f => f.id === "openai.package.public-submission");
+    expect(check?.status).toBe("violated");
+    expect(check?.remediation).toContain("headers");
+    expect(JSON.stringify(result.findings)).not.toContain("private-marker");
+  });
+
+  it("checks video without requiring credentials for an anonymous server", async () => {
+    const raw = { interface: listing, extensions: { "com.openai": { review: { demo_recording_url: "https://example.com/demo" } } } };
+    for (const [type, status] of [["none", "satisfied"], ["oauth", "violated"]]) {
+      const result = await grade(raw, false, undefined, { type });
+      expect(result.findings.find(f => f.id === "openai.submission.demo-access")?.status).toBe(status);
+    }
+  });
   it("grades package listing and policy copy without importing credentials or inventing review materials", async () => {
     const result = await grade({
       interface: presentation,

@@ -21,6 +21,17 @@ import {
 import type { SubmissionView } from "@/lib/apis/directory-submissions-api";
 import { ReadinessPage, ReadinessRoute } from "../ReadinessPage";
 import { recordedEvent } from "./readiness-fixtures";
+import { packageValue } from "../SubmissionMaterials";
+
+it("shows imported category, capabilities and starter prompts in the handoff", () => {
+  const plugin = {
+    name: "notes", version: "1.0.0", bundleHash: "hash", files: {}, listing: {}, servers: {}, cases: [],
+    category: "Productivity", capabilities: ["Search", "Read"], starterPrompts: ["Find notes", "Read notes"],
+  };
+  expect(packageValue(plugin, "listing.category")).toBe("Productivity");
+  expect(packageValue(plugin, "listing.capabilities")).toBe("Search, Read");
+  expect(packageValue(plugin, "listing.starterPrompts")).toBe("Find notes\nRead notes");
+});
 
 function CurrentLocation() {
   return <output hidden data-testid="current-location">{useLocation().pathname}</output>;
@@ -469,7 +480,7 @@ describe("ReadinessRoute", () => {
 
   it("omits reviewer credentials and verification tokens from ChatGPT materials", async () => {
     const plugin = { ...pluginSubmission(), resultsRunId:"run_2" };
-    plugin.answers = ["reviewer.username", "reviewer.passwordSecret", "mcp.verificationToken"].map(
+    plugin.answers = ["reviewer.username", "reviewer.passwordSecret", "reviewer.signInSteps", "mcp.verificationToken"].map(
       (key) => ({ key, value: "private-marker", origin: "set" }),
     );
     api.listServerSubmissions.mockResolvedValue([submission(), plugin]);
@@ -484,6 +495,8 @@ describe("ReadinessRoute", () => {
     expect(await screen.findByRole("link", { name: "Open ChatGPT portal" })).toHaveAttribute(
       "href", CHATGPT_PLUGIN_FLOW.submissionUrl,
     );
+    expect(screen.getByText(/Apps Management Write/)).toBeVisible();
+    expect(screen.getByText(/Rescan in MCPs/)).toBeVisible();
     expect(screen.getByRole("button", { name: "Download ZIP" })).toBeDisabled();
     await userEvent.click(screen.getByRole("button", { name: "Download Markdown" }));
     const sheet = downloadText.mock.lastCall?.[1];
@@ -619,7 +632,7 @@ describe("ReadinessRoute", () => {
     await userEvent.click(await screen.findByRole("option", { name: "ChatGPT" }));
     await openLastResults();
     const summary = () => within(screen.getByRole("region", { name: "Readiness result summary" }));
-    expect(summary().getByText("6 to fix (1 blocker)")).toBeVisible();
+    expect(summary().getByText("3 to fix (1 blocker)")).toBeVisible();
     expect(summary().getByText("1 not checked")).toBeVisible();
     expect(summary().getByText("1 passed")).toBeVisible();
     await userEvent.click(await screen.findByRole("button", { name: "Check progress" }));
@@ -648,7 +661,7 @@ describe("ReadinessRoute", () => {
     const header = screen.getByRole("heading", { name: "Check results" }).parentElement;
     expect(header).toHaveTextContent("QA plugin · 1.2.0");
     expect(header).not.toHaveTextContent("Other QA plugin");
-    expect(summary().getByText("6 to fix (1 blocker)")).toBeVisible();
+    expect(summary().getByText("3 to fix (1 blocker)")).toBeVisible();
     expect(summary().getByText("1 not checked")).toBeVisible();
     expect(summary().getByText("1 passed")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: /Metadata & Skills/ }));

@@ -84,6 +84,9 @@ export interface PublishingPackPlugin {
   version: string;
   bundleHash: string;
   listing: Partial<PublishingPackListing>;
+  category?: string;
+  capabilities?: string[];
+  starterPrompts?: string[];
   cases: PublishingPackCase[];
   /** Root-relative file names and content hashes, never raw source or asset bytes. */
   files: Record<string, string>;

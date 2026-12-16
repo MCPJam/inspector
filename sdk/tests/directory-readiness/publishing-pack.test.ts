@@ -41,6 +41,11 @@ describe("publishing pack artifacts", () => {
     files["plugin.json"] = JSON.stringify(raw);
     const original = await toZip(files);
     const plugin = await inspectPublishingPlugin(original, SAMPLE_SERVER_URL);
+    expect(plugin).toMatchObject({
+      category: "Productivity",
+      capabilities: ["Search notes", "Read notes", "Summarize notes"],
+      starterPrompts: raw.extensions["com.openai"].interface.defaultPrompt,
+    });
     const prior = generatePublishingDraft({ ...source, plugin });
     const unchanged = await buildPublishingArtifacts(prior, { sourcePluginZip: original });
     expect(unchanged.pluginZip).toEqual(original);

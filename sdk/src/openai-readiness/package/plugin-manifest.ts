@@ -47,7 +47,7 @@ function readStringField(
 function readServerNames(document: unknown): string[] {
   if (typeof document !== "object" || document === null) return [];
   const container = document as Record<string, unknown>;
-  const map = container.mcpServers ?? container.servers;
+  const map = container.mcpServers ?? container.mcp_servers ?? container.servers;
   if (typeof map !== "object" || map === null || Array.isArray(map)) return [];
   return Object.keys(map as Record<string, unknown>);
 }

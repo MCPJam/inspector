@@ -211,15 +211,15 @@ describe("the reviewer and submit fields", () => {
     expect(
       FIELDS.filter((entry) => entry.control === "secret").map((e) => e.key)
     ).toEqual(["reviewer.passwordSecret"]);
-    expect(field("reviewer.passwordSecret")?.required).toBe(true);
+    expect(field("reviewer.passwordSecret")?.requiredWith).toContain("reviewer.loginUrl");
   });
 
   it("ask for an https login URL, a username, and sign-in steps once a tenant is named", () => {
     expect(field("reviewer.loginUrl")).toMatchObject({
-      required: true,
+      requiredWith: ["reviewer.username", "reviewer.passwordSecret"],
       format: "https-url",
     });
-    expect(field("reviewer.username")?.required).toBe(true);
+    expect(field("reviewer.username")?.requiredWith).toContain("reviewer.loginUrl");
     expect(field("reviewer.signInSteps")).toMatchObject({
       requiredWith: ["reviewer.tenant"],
     });

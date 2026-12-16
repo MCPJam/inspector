@@ -58,6 +58,11 @@ export async function inspectPublishingPlugin(bytes: Uint8Array, serverUrl?: str
     review = record(openai(record(entry)).review);
   }
   return { name: parsed.manifest.name, version: parsed.manifest.version || "", bundleHash: parsed.bundleHash,
+    ...(typeof ui.category === "string" && { category: ui.category }),
+    ...(Array.isArray(ui.capabilities) && { capabilities: strings(ui.capabilities) }),
+    ...(ui.defaultPrompt !== undefined && {
+      starterPrompts: typeof ui.defaultPrompt === "string" ? [ui.defaultPrompt] : strings(ui.defaultPrompt),
+    }),
     listing, cases: importedCases(review), files: hashes, servers };
 }
 
