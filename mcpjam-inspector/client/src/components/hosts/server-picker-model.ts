@@ -66,9 +66,9 @@ export function listGroupsForTab(
   return [...groups];
 }
 
-const DELETED_SERVER_PLACEHOLDER = "[deleted server]";
+export const DELETED_SERVER_PLACEHOLDER = "[deleted server]";
 
-function formatQuotedList(names: readonly string[]): string {
+export function formatQuotedList(names: readonly string[]): string {
   if (names.length === 1) return `"${names[0]}"`;
   if (names.length === 2) return `"${names[0]}" and "${names[1]}"`;
   return `${names
@@ -83,7 +83,7 @@ function formatQuotedList(names: readonly string[]): string {
  * backend provides it, and falls back to `[deleted server]` placeholders.
  */
 export function groupDeletedServerReason(
-  group: PickerGroup,
+  group: Pick<PickerGroup, "resolvedServerNames" | "deletedServerNames">,
 ): string | undefined {
   const deleted = group.deletedServerNames ?? [];
   if (deleted.length > 0) {

@@ -1,15 +1,8 @@
 import type { EvalSuite } from "./types";
-
-const DELETED_SERVER_PLACEHOLDER = "[deleted server]";
-
-function formatQuotedServerList(names: readonly string[]): string {
-  if (names.length === 1) return `"${names[0]}"`;
-  if (names.length === 2) return `"${names[0]}" and "${names[1]}"`;
-  return `${names
-    .slice(0, -1)
-    .map((n) => `"${n}"`)
-    .join(", ")}, and "${names[names.length - 1]}"`;
-}
+import {
+  DELETED_SERVER_PLACEHOLDER,
+  formatQuotedList,
+} from "../hosts/server-picker-model";
 
 /**
  * Deduplicated stored names of deleted servers across a suite's environment
@@ -38,7 +31,7 @@ export function formatDeletedServerSummary(
     return `Server "${named[0]}" in this suite's server group was deleted.`;
   }
   if (named.length > 1) {
-    return `Servers ${formatQuotedServerList(named)} in this suite's server group were deleted.`;
+    return `Servers ${formatQuotedList(named)} in this suite's server group were deleted.`;
   }
   return "A server in this suite's server group was deleted.";
 }

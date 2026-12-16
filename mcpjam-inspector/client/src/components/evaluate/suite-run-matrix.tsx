@@ -16,6 +16,10 @@ import { useOptionalSharedAppState } from "@/state/app-state-context";
 import { useEvalComposeCapable } from "@/components/environment-composer/use-eval-compose-capable";
 import { useEnvironmentCapabilities } from "@/hooks/use-environment-capabilities";
 import { ServerPicker } from "@/components/hosts/server-picker";
+import {
+  DELETED_SERVER_PLACEHOLDER,
+  groupDeletedServerReason,
+} from "@/components/hosts/server-picker-model";
 import { FieldError } from "@mcpjam/design-system/field-error";
 import { Label } from "@mcpjam/design-system/label";
 import { RadioGroup, RadioGroupItem } from "@mcpjam/design-system/radio-group";
@@ -200,25 +204,24 @@ export function suiteRunClients(
   return fallback ? [fallback.hostId] : [];
 }
 
-/** How the backend names a group member whose server is gone. */
-const DELETED_SERVER = "[deleted server]";
-
 /**
  * The server group a suite WITHOUT environments runs on: its own pinned
  * group, which its runs use for every attached client. Offered only while it
- * is a group of this project with a live server; otherwise the person picks.
+ * is a group of this project with all servers live; otherwise the person picks.
  * The SDK reporter's server names (`environment.servers`) are never a source.
  */
 export function seedSuiteRunGroup(
   suite: Pick<EvalSuite, "serverAttachmentId">,
-  groups: readonly Pick<EvalServerAttachment, "_id" | "resolvedServerNames">[],
+  groups: readonly Pick<
+    EvalServerAttachment,
+    "_id" | "resolvedServerNames" | "deletedServerNames"
+  >[],
 ): string | null {
   const group = suite.serverAttachmentId
     ? groups.find((row) => row._id === suite.serverAttachmentId)
     : undefined;
-  return group?.resolvedServerNames.some((name) => name !== DELETED_SERVER)
-    ? group._id
-    : null;
+  if (!group || group.resolvedServerNames.length === 0) return null;
+  return groupDeletedServerReason(group) ? null : group._id;
 }
 
 /** Each client of a suite WITHOUT environments, on the cases' models. */
@@ -499,7 +502,7 @@ export function ConfiguredSuiteRunReview(
     : [];
   const legacyServersUsable =
     legacyServers.length > 0 &&
-    !legacyServers.includes(DELETED_SERVER) &&
+    !legacyServers.includes(DELETED_SERVER_PLACEHOLDER) &&
     !runPreflight({
       serverRefs: legacyServers,
       servers: appState?.servers ?? {},
@@ -661,7 +664,7 @@ export function ConfiguredSuiteRunReview(
                   serverRefs: (
                     groups.find((row) => row._id === group)
                       ?.resolvedServerNames ?? []
-                  ).filter((name) => name !== DELETED_SERVER),
+                  ).filter((name) => name !== DELETED_SERVER_PLACEHOLDER),
                 },
               }),
     }),

@@ -63,13 +63,7 @@ export function pickServerAttachmentIdForServer(
   const containing = attachments.filter(
     (attachment) =>
       attachment.serverIds.includes(serverId) &&
-      !groupDeletedServerReason({
-        _id: attachment._id,
-        name: "",
-        serverIds: attachment.serverIds,
-        resolvedServerNames: attachment.resolvedServerNames,
-        deletedServerNames: attachment.deletedServerNames,
-      }),
+      !groupDeletedServerReason(attachment),
   );
   if (containing.length === 0) {
     return null;

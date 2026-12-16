@@ -1601,6 +1601,11 @@ describe("seeding a suite without environments", () => {
       ]),
     ).toBeNull();
     expect(
+      seedSuiteRunGroup({ serverAttachmentId: "g" }, [
+        { _id: "g", resolvedServerNames: ["billing", "[deleted server]"] },
+      ]),
+    ).toBeNull();
+    expect(
       seedSuiteRunGroup({ serverAttachmentId: "other" }, [group]),
     ).toBeNull();
     expect(seedSuiteRunGroup({}, [group])).toBeNull();
