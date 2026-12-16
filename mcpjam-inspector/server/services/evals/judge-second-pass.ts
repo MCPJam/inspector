@@ -899,7 +899,9 @@ export async function runJudgeSecondPass(
   let metadataAttributionFailed = false;
 
   for (const iteration of run.iterations ?? []) {
-    const judgeVerdict = readJudgeVerdict(iteration.metadata);
+    const saved = readJudgeVerdict(iteration.metadata);
+    const goal = iteration.authoredCase?.acceptancePolicy?.goalCompletion;
+    const judgeVerdict = saved && goal ? { ...saved, role: goal.role } : saved;
     const attributionVerdict = readMetadataAttributionVerdict(
       iteration.metadata,
     );

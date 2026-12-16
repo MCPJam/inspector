@@ -34,7 +34,10 @@ vi.mock("@/lib/app-navigation", () => ({
 vi.mock("@/lib/toast", () => ({ toast: { error: mocks.toastError } }));
 
 import { useOpenSessionDraft } from "../use-open-session-draft";
-import { setSessionCaseDraft } from "@/components/evaluate/case-steps/session-draft-store";
+import {
+  setSessionCaseDraft,
+  useSessionCaseDraft,
+} from "@/components/evaluate/case-steps/session-draft-store";
 
 const PROPOSAL = {
   sessionId: "cs_doc",
@@ -67,6 +70,32 @@ beforeEach(() => {
   setSessionCaseDraft(null);
   mocks.propose.mockResolvedValue(PROPOSAL);
   mocks.createSuite.mockResolvedValue({ _id: "suite-new" });
+});
+
+it("keeps the selected first prompt on the stored session draft", async () => {
+  const { result } = renderHook(() => ({
+    open: useOpenSessionDraft(null).open,
+    draft: useSessionCaseDraft(),
+  }));
+
+  await act(async () => {
+    await expect(
+      result.current.open({
+        projectId: "proj-1",
+        session: { sessionId: "cs_doc" },
+        suiteId: "suite-1",
+        promptIndex: 0,
+      }),
+    ).resolves.toBe("opened");
+  });
+
+  expect(mocks.propose).toHaveBeenCalledWith(
+    expect.objectContaining({ sessionId: "cs_doc", promptIndex: 0 }),
+  );
+  expect(result.current.draft).toMatchObject({
+    sessionId: "cs_doc",
+    promptIndex: 0,
+  });
 });
 
 describe("useOpenSessionDraft with a new suite", () => {

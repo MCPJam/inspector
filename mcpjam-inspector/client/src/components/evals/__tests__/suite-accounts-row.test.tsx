@@ -40,8 +40,14 @@ vi.mock("convex/react", () => ({
   useQueries: (queries: Record<string, { query: never; args: unknown }>) =>
     Object.fromEntries(
       Object.entries(queries).map(([key, { query, args }]) => {
-        state.queried.push({ name: getFunctionName(query), args });
-        return [key, state.view];
+        const name = getFunctionName(query);
+        state.queried.push({ name, args });
+        return [
+          key,
+          name === "webClientSuites:getMySuiteWebAccountChoices"
+            ? state.webSelections
+            : state.view,
+        ];
       }),
     ),
 }));

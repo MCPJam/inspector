@@ -12,7 +12,7 @@ import { SWARM_QUERIES } from "@/lib/swarm-api";
 import { cn } from "@/lib/utils";
 import { useSwarmJudgeRequest } from "./use-swarm-judge";
 import { swarmJudgeDisplayReason } from "./swarm-judge-display-reason";
-import { SwarmJudgeFindings, swarmJudgeFailureMessage, useSwarmJudgeFindings } from "./swarm-judge-findings";
+import { isSwarmJudgeRetryable, SwarmJudgeFindings, swarmJudgeFailureMessage, useSwarmJudgeFindings } from "./swarm-judge-findings";
 
 const goalRunQuery = makeFunctionReference<
   "query",
@@ -144,9 +144,9 @@ export function SwarmJudgeSection({
             />
             <span className="font-medium">Ungraded</span>
             <span className="min-w-0 flex-1 text-muted-foreground">
-              {swarmJudgeFailureMessage(partial?.reasonCodes)}
+              {swarmJudgeFailureMessage(partial?.reasonCodes, goalScore.error)}
             </span>
-            {!requestError && (
+            {!requestError && isSwarmJudgeRetryable(partial?.reasonCodes, goalScore.error) && (
               <Button
                 type="button"
                 variant="outline"
@@ -189,7 +189,7 @@ export function SwarmJudgeSection({
           <span className="flex h-5 items-center gap-1 text-[9px] leading-none font-semibold tracking-wider text-muted-foreground uppercase">
             <span>Goal score</span> <Info aria-hidden className="size-3 shrink-0" />
           </span>
-          <span className="mt-1 text-[15px] leading-none font-semibold tabular-nums tracking-tight">
+          <span className="mt-[7px] text-[15px] leading-none font-semibold tabular-nums tracking-tight">
             {value}
           </span>
           {verdict && (

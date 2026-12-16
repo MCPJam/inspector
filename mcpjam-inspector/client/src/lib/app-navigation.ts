@@ -98,6 +98,8 @@ export const routePaths = {
   root: "/",
   home: "/home",
   servers: "/servers",
+  evalsPreview: "/evaluate/preview",
+  evalsPreviewPersonas: "/evaluate/preview/personas",
   hosts: "/hosts",
   hostCompare: "/host-compare",
   /** Chrome-less host-compare for vanity domains (caniuse.dev) — no sidebar/nav, bypasses NUX. */

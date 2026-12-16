@@ -139,6 +139,7 @@ let additionalProjectSessions: JourneySessionRow[] = [];
 let personaSessionsStatus: "CanLoadMore" | "LoadingMore" | "Exhausted" =
   "Exhausted";
 const personaSessionsLoadMore = vi.fn();
+let hasSessions = true;
 
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
@@ -232,7 +233,7 @@ vi.mock("convex/react", () => ({
     if (name === "journeyRuns:listSessionsByProject") {
       return {
         results:
-          projectSessionsStatus === "LoadingFirstPage"
+          projectSessionsStatus === "LoadingFirstPage" || !hasSessions
             ? []
             : [
                 session,
@@ -256,10 +257,10 @@ vi.mock("convex/react", () => ({
         includeConversation?: boolean;
       };
       return {
-        results: [
+        results: hasSessions ? [
           { ...session, conversation: includeConversation ? { goal: "Order support" } : undefined },
           ...additionalProjectSessions.filter((row) => row.personaRefId === personaRefId),
-        ],
+        ] : [],
         status: personaSessionsStatus,
         loadMore: personaSessionsLoadMore,
         isLoading: false,
@@ -325,6 +326,7 @@ vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
+import { setFreeHistoryAccessState } from "@/components/billing/HistoryAccessNotice";
 import { SwarmsTab } from "../SwarmsTab";
 import { SwarmsSessionsPanel } from "../SwarmsSessionsPanel";
 import { openPersonasTab } from "./swarms-tab-test-helpers";
@@ -336,6 +338,8 @@ beforeEach(() => {
   projectSessionsLoadMore.mockReset();
   personaSessionsStatus = "Exhausted";
   personaSessionsLoadMore.mockReset();
+  hasSessions = true;
+  setFreeHistoryAccessState({ organizationId: null, isLimited: false });
 });
 
 afterEach(() => {
@@ -509,6 +513,28 @@ describe("SwarmsTab — sessions-by-run query contract", () => {
     rerender(panel("run-1"));
     expect(within(screen.getByRole("region", { name: "Session history" })).getByText("hello")).toBeInTheDocument();
   });
+
+  it.each([
+    [null, false, "No swarm sessions yet"],
+    [null, true, "No swarm sessions in the last 7 days"],
+    ["persona-1", false, "No sessions for this persona yet"],
+    ["persona-1", true, "No sessions for this persona in the last 7 days"],
+  ])(
+    "explains an empty list (persona %s, limited history %s)",
+    (personaRefId, isLimited, copy) => {
+      hasSessions = false;
+      setFreeHistoryAccessState({ organizationId: "org-1", isLimited });
+      render(
+        <SwarmsSessionsPanel
+          projectId="proj-1"
+          personas={[persona]}
+          personaRefId={personaRefId}
+          onPersonaRefIdChange={() => {}}
+        />,
+      );
+      expect(screen.getByText(copy)).toBeInTheDocument();
+    },
+  );
 
   it("searches the flat scoped session history and keeps the viewer mounted across selections", () => {
     additionalProjectSessions = [{

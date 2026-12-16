@@ -81,7 +81,7 @@ export function SwarmSessionsMetricStripView({
       >
         <div className={cn(
           "grid grid-cols-2 px-1 sm:px-2",
-          judge ? "@min-[34rem]:grid-cols-[1fr_1.25fr_1fr_1fr_1fr]" : "@min-[27rem]:grid-cols-[1fr_1.25fr_1fr_1fr]",
+          judge ? "@min-[43rem]:grid-cols-[1fr_1.25fr_1.25fr_1fr_1fr_1fr]" : "@min-[36rem]:grid-cols-[1fr_1.25fr_1.25fr_1fr_1fr]",
         )}>
           <SessionMetricsStripView metrics={sessionMetrics} testIdPrefix="swarm" inline />
           {judge}

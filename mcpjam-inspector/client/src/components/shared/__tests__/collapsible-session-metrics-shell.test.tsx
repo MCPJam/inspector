@@ -16,6 +16,8 @@ const metricsFixture: SessionMetricsAggregate = {
   avgToolCallsPerSession: 0.5,
   latencyP50Ms: 42_200,
   latencyP95Ms: 88_700,
+  maxTurnLatencyP50Ms: 12_400,
+  maxTurnLatencyP95Ms: 28_100,
   avgTokensPerSession: 153_600,
   tokenSampleCount: 8,
   trend: [],
@@ -58,7 +60,10 @@ describe("CollapsibleSessionMetricsShell", () => {
     );
 
     expect(screen.getByText("50%")).toBeInTheDocument();
+    expect(screen.getByText("Agent time")).toBeInTheDocument();
     expect(screen.getByText("42.2s")).toBeInTheDocument();
+    expect(screen.getByText("Slowest turn")).toBeInTheDocument();
+    expect(screen.getByText("12.4s")).toBeInTheDocument();
     expect(screen.getByTestId("swarm-sessions-metric-shell")).toHaveAttribute(
       "data-expanded",
       "false",
@@ -74,6 +79,7 @@ describe("CollapsibleSessionMetricsShell", () => {
           ...metricsFixture,
           toolErrorRate: null,
           latencyP50Ms: null,
+          maxTurnLatencyP50Ms: undefined,
           avgToolCallsPerSession: null,
           avgTokensPerSession: null,
         }}
@@ -83,8 +89,8 @@ describe("CollapsibleSessionMetricsShell", () => {
       </CollapsibleSessionMetricsShell>,
     );
 
-    // One chip per nullable metric: Errors, P50, Calls, Tokens.
-    expect(screen.getAllByText("—")).toHaveLength(4);
+    // One chip per nullable metric: Errors, Agent time, Slowest turn, Calls, Tokens.
+    expect(screen.getAllByText("—")).toHaveLength(5);
   });
 
   it("takes the collapsed panel out of the accessibility tree", () => {
@@ -100,6 +106,7 @@ describe("CollapsibleSessionMetricsShell", () => {
     );
     const panel = document.getElementById("swarm-sessions-metric-panel")!;
     expect(panel).toHaveAttribute("aria-hidden", "false");
+    expect(panel).not.toHaveAttribute("inert");
 
     rerender(
       <CollapsibleSessionMetricsShell
@@ -111,9 +118,11 @@ describe("CollapsibleSessionMetricsShell", () => {
         <div data-testid="strip-body">metrics grid</div>
       </CollapsibleSessionMetricsShell>,
     );
-    expect(
-      document.getElementById("swarm-sessions-metric-panel"),
-    ).toHaveAttribute("aria-hidden", "true");
+    const collapsedPanel = document.getElementById(
+      "swarm-sessions-metric-panel",
+    )!;
+    expect(collapsedPanel).toHaveAttribute("aria-hidden", "true");
+    expect(collapsedPanel).toHaveAttribute("inert");
   });
 
 });

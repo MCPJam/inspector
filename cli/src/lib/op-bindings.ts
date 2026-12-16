@@ -301,6 +301,7 @@ export const CLI_BINDINGS: Readonly<Record<string, CliBinding>> = {
   },
   list_eval_run_iterations: { command: "cloud eval iterations" },
   get_eval_iteration_trace: { command: "cloud eval trace" },
+  get_eval_iteration_origin: { command: "cloud eval origin" },
   get_eval_run_steps: { command: "cloud eval steps" },
   list_eval_cases: { command: "cloud eval cases list" },
   get_eval_case: { command: "cloud eval cases get" },

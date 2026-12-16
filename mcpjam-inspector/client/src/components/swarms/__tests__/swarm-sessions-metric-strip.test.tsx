@@ -48,6 +48,8 @@ function fullMetrics(
     avgToolCallsPerSession: 8.3,
     latencyP50Ms: 10500,
     latencyP95Ms: 18500,
+    maxTurnLatencyP50Ms: 4200,
+    maxTurnLatencyP95Ms: 7800,
     avgTokensPerSession: 3200,
     tokenSampleCount: 12,
     trend: [
@@ -58,6 +60,8 @@ function fullMetrics(
         avgToolCallsPerSession: 8,
         latencyP50Ms: 10000,
         latencyP95Ms: 18000,
+        maxTurnLatencyP50Ms: 4000,
+        maxTurnLatencyP95Ms: 7500,
         avgTokensPerSession: 3000,
       },
       {
@@ -67,6 +71,8 @@ function fullMetrics(
         avgToolCallsPerSession: 9,
         latencyP50Ms: 11000,
         latencyP95Ms: 19000,
+        maxTurnLatencyP50Ms: 4400,
+        maxTurnLatencyP95Ms: 8100,
         avgTokensPerSession: 3400,
       },
     ],
@@ -145,18 +151,46 @@ describe("SwarmSessionsMetricStrip", () => {
     expect(metricsCall()!.args).toEqual({ projectId: "proj-1" });
   });
 
-  it("renders all four metric tiles including both latency percentiles", () => {
+  it("renders all five metric tiles including Agent time and Slowest turn percentiles", () => {
     metricsFixture = fullMetrics();
     render(<SwarmSessionsMetricStrip projectId="proj-1" personaRefId={null} />);
     expect(screen.getByTestId("swarm-sessions-metric-strip")).toBeTruthy();
     expect(screen.getByText("Tool errors")).toBeTruthy();
-    expect(screen.getByText("Latency")).toBeTruthy();
+    expect(screen.getByText("Agent time")).toBeTruthy();
+    expect(screen.getByText("total per session")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "About Agent time" }),
+    ).toBeTruthy();
+    expect(screen.getByText("Slowest turn")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "About Slowest turn" }),
+    ).toBeTruthy();
     expect(screen.getByText("Tool calls")).toBeTruthy();
     expect(screen.getByText("Tokens")).toBeTruthy();
-    expect(screen.getByText("P50")).toBeTruthy();
-    expect(screen.getByText("P95")).toBeTruthy();
+    expect(screen.getAllByText("P50")).toHaveLength(2);
+    expect(screen.getAllByText("P95")).toHaveLength(2);
+    expect(screen.getByText("10.5s")).toBeTruthy();
+    expect(screen.getByText("4.20s")).toBeTruthy();
     expect(screen.getByText(/^8(\.0)?%$/)).toBeTruthy();
     expect(screen.getByText(/search_web/)).toBeTruthy();
+  });
+
+  it("renders em dashes for Slowest turn when the backend omits the new fields", () => {
+    const legacy = fullMetrics({
+      maxTurnLatencyP50Ms: undefined,
+      maxTurnLatencyP95Ms: undefined,
+      trend: fullMetrics().trend.map(
+        ({ maxTurnLatencyP50Ms: _a, maxTurnLatencyP95Ms: _b, ...rest }) =>
+          rest,
+      ),
+    });
+    metricsFixture = legacy;
+    render(<SwarmSessionsMetricStrip projectId="proj-1" personaRefId={null} />);
+    const tile = screen.getByTestId("swarm-metric-strip-slowest-turn");
+    expect(within(tile).getAllByText("—")).toHaveLength(2);
+    expect(
+      screen.queryByTestId("swarm-metric-sparkline-slowest-turn"),
+    ).toBeNull();
   });
 
   it("surfaces a partial token sample as 'n of m sessions'", () => {

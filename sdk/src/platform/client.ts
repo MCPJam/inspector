@@ -43,6 +43,7 @@ import type {
 import type {
   ModelSelection,
 } from "../host-config/model-selection.js";
+import type { PlatformExperimentLaunch } from "./climb-types.js";
 import { PlatformApiError } from "./errors.js";
 import {
   DEFAULT_RATE_LIMIT_RETRIES,
@@ -80,6 +81,7 @@ import type {
   PlatformWidgetRender,
   PlatformDoctorReport,
   PlatformEvalIteration,
+  PlatformEvalIterationOriginResult,
   PlatformEvalRun,
   PlatformEvalRunDecisionSummary,
   PlatformEvalRouteFacts,
@@ -2357,6 +2359,26 @@ export class PlatformApiClient extends ReportClient {
     );
   }
 
+  async launchClimbRound(
+    params: { projectId: string; climbId: string; experiment: PlatformExperimentLaunch; launch: Record<string, unknown> },
+    options?: RequestOptions
+  ): Promise<PlatformEvalRunCreated & { number: number }> {
+    const { projectId, climbId, ...body } = params;
+    const send = () => this.request<PlatformEvalRunCreated & { number: number }>(
+      "POST",
+      `/projects/${encodeURIComponent(projectId)}/climbs/${encodeURIComponent(climbId)}/launch`,
+      { body, declareLaunch: true },
+      options
+    );
+    try {
+      return await send();
+    } catch (error) {
+      if (options?.signal?.aborted || !(error instanceof PlatformApiError) ||
+          (error.status !== 0 && error.status < 500)) throw error;
+      return send();
+    }
+  }
+
   /**
    * `POST /projects/{p}/eval-runs` — validates and creates the run, then
    * detaches execution and responds 202. Poll `getEvalRun` until terminal.
@@ -3107,6 +3129,21 @@ export class PlatformApiClient extends ReportClient {
         params.projectId
       )}/eval-runs/${encodeURIComponent(params.runId)}/iterations`,
       { query: { cursor: params.cursor, limit: params.limit } },
+      options
+    );
+  }
+
+  /** Verified source of the imported case used by one saved iteration. */
+  getEvalIterationOrigin(
+    params: { projectId: string; runId: string; iterationId: string },
+    options?: RequestOptions
+  ): Promise<PlatformEvalIterationOriginResult> {
+    return this.request(
+      "GET",
+      `/projects/${encodeURIComponent(params.projectId)}/eval-runs/${encodeURIComponent(
+        params.runId
+      )}/iterations/${encodeURIComponent(params.iterationId)}/origin`,
+      {},
       options
     );
   }

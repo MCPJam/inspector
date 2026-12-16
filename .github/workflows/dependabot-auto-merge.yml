@@ -114,8 +114,9 @@ jobs:
           done
 
           # Which non-required checks exercise this update. The names must
-          # match the job names exactly: "Inspector Tests <shard>/6" in
-          # test.yml and "Build examples" in examples-build.yml. Renaming or
+          # match the job names exactly: "Inspector Tests <shard>/6" and "Run
+          # Tests" (which reports the other Inspector shards) in test.yml and
+          # "Build examples" in examples-build.yml. Renaming or
           # re-sharding either makes this list stale, which fails SAFE — the
           # update is held and the comment names the check it could not find.
           case "$DIRECTORY" in
@@ -123,7 +124,7 @@ jobs:
               covering=("Build examples")
               ;;
             *)
-              covering=()
+              covering=("Run Tests")
               for shard in 1 2 3 4 5 6; do
                 covering+=("Inspector Tests $shard/6")
               done

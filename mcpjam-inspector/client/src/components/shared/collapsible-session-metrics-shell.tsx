@@ -36,6 +36,7 @@ function CollapsedMetricsSummary({ metrics }: { metrics: SessionMetricsAggregate
   const {
     toolErrorRate,
     latencyP50Ms,
+    maxTurnLatencyP50Ms,
     avgToolCallsPerSession,
     avgTokensPerSession,
   } = metrics;
@@ -48,7 +49,15 @@ function CollapsedMetricsSummary({ metrics }: { metrics: SessionMetricsAggregate
           toolErrorRate != null ? formatPercent(toolErrorRate) : "—"
         }
       />
-      <CollapsedMetricChip label="P50" value={latencyP50Ms != null ? formatDurationMs(latencyP50Ms) : "—"} />
+      <CollapsedMetricChip label="Agent time" value={latencyP50Ms != null ? formatDurationMs(latencyP50Ms) : "—"} />
+      <CollapsedMetricChip
+        label="Slowest turn"
+        value={
+          maxTurnLatencyP50Ms != null
+            ? formatDurationMs(maxTurnLatencyP50Ms)
+            : "—"
+        }
+      />
       <CollapsedMetricChip
         label="Calls"
         value={
@@ -133,8 +142,9 @@ export function CollapsibleSessionMetricsShell({
       <div
         id={panelId}
         // Collapsed content is only visually clipped, so it stays reachable by
-        // screen readers unless it is taken out of the accessibility tree.
+        // screen readers and keyboard focus unless marked aria-hidden + inert.
         aria-hidden={!expanded}
+        inert={!expanded}
         className={cn(
           "grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none",
           expanded ? "grid-rows-[1fr]" : "grid-rows-[0fr]",

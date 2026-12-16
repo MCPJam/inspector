@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePaginatedQuery } from "convex/react";
+import { useFreeHistoryAccess } from "@/components/billing/HistoryAccessNotice";
 import {
   makeFunctionReference,
   type PaginationOptions,
@@ -312,6 +313,8 @@ export function SwarmsSessionsPanel({
     };
   }
 
+  // Older sessions can exist outside the Free plan's history window.
+  const { isLimited } = useFreeHistoryAccess();
   const renderTranscript = (row: JourneySessionRow) => (
     <ShareUsageThreadDetail
       threadId={row.id}
@@ -369,7 +372,11 @@ export function SwarmsSessionsPanel({
     : runIdSet
     ? "No sessions for this swarm run yet"
     : filtered
-    ? "No sessions for this persona yet"
+    ? isLimited
+      ? "No sessions for this persona in the last 7 days"
+      : "No sessions for this persona yet"
+    : isLimited
+    ? "No swarm sessions in the last 7 days"
     : "No swarm sessions yet";
 
   const listCountLabel =

@@ -50,6 +50,11 @@ function formatPercent(rate: number): string {
   return `${pct >= 10 || pct === 0 ? Math.round(pct) : pct.toFixed(1)}%`;
 }
 
+const AGENT_TIME_TOOLTIP =
+  "Time the agent spent on all its replies in a session. Setup and the time between messages are not counted.";
+const SLOWEST_TURN_TOOLTIP =
+  "The agent's longest single reply in each session.";
+
 export function SessionMetricsStripView({
   metrics,
   testIdPrefix,
@@ -73,10 +78,25 @@ export function SessionMetricsStripView({
   );
   const series = useMemo(() => {
     const trend = metrics?.trend ?? [];
+    const slowestTurnPoints = trend.flatMap((p) =>
+      p.maxTurnLatencyP50Ms != null && p.maxTurnLatencyP95Ms != null
+        ? [
+            {
+              label: formatDay(p.dayStartMs),
+              p50: p.maxTurnLatencyP50Ms,
+              p95: p.maxTurnLatencyP95Ms,
+            },
+          ]
+        : [],
+    );
     return {
       toolErrorPct: trend.map((p) => (p.toolErrorRate ?? 0) * 100),
       latencyP50: trend.map((p) => p.latencyP50Ms ?? 0),
       latencyP95: trend.map((p) => p.latencyP95Ms ?? 0),
+      maxTurnLatencyP50: slowestTurnPoints.map((p) => p.p50),
+      maxTurnLatencyP95: slowestTurnPoints.map((p) => p.p95),
+      maxTurnPointLabels: slowestTurnPoints.map((p) => p.label),
+      hasSlowestTurnTrend: slowestTurnPoints.length >= MIN_TREND_POINTS,
       toolCalls: trend.map((p) => p.avgToolCallsPerSession ?? 0),
       tokens: trend.map((p) => p.avgTokensPerSession ?? 0),
     };
@@ -95,6 +115,8 @@ export function SessionMetricsStripView({
     avgToolCallsPerSession,
     latencyP50Ms,
     latencyP95Ms,
+    maxTurnLatencyP50Ms,
+    maxTurnLatencyP95Ms,
     avgTokensPerSession,
     tokenSampleCount = 0,
     sessionCount = 0,
@@ -112,7 +134,7 @@ export function SessionMetricsStripView({
     <div
       className={inline
         ? "contents"
-        : cn(!embedded && evalSurfaceCardClass, "grid grid-cols-2 overflow-hidden sm:grid-cols-4")}
+        : cn(!embedded && evalSurfaceCardClass, "grid grid-cols-2 overflow-hidden sm:grid-cols-5")}
       data-testid={`${testIdPrefix}-sessions-metric-strip`}
     >
       <TrendMetric
@@ -152,19 +174,42 @@ export function SessionMetricsStripView({
         divider={inline ? false : undefined}
         valuesFirst={inline}
         tooltipPlacement={tooltipPlacement}
-        hint={inline ? "Median and 95th percentile latency across recorded sessions." : undefined}
+        label="Agent time"
+        hint={AGENT_TIME_TOOLTIP}
         p50={latencyP50Ms ?? null}
         p95={latencyP95Ms ?? null}
         p50Series={series.latencyP50}
         p95Series={series.latencyP95}
         pointLabels={pointLabels}
         showTrend={showTrend}
+        subLabel="total per session"
+        testId={`${testIdPrefix}-metric-strip-agent-time`}
+        sparklineTestId={`${testIdPrefix}-metric-sparkline-agent-time`}
+      />
+      <LatencyTrendMetric
+        divider={false}
+        compact={inline}
+        valuesFirst={inline}
+        bars={inline}
+        tooltipPlacement={tooltipPlacement}
+        className={inline ? undefined : "border-t border-border/60 sm:border-t-0 sm:border-l"}
+        label="Slowest turn"
+        hint={SLOWEST_TURN_TOOLTIP}
+        p50={maxTurnLatencyP50Ms ?? null}
+        p95={maxTurnLatencyP95Ms ?? null}
+        p50Series={series.maxTurnLatencyP50}
+        p95Series={series.maxTurnLatencyP95}
+        pointLabels={series.maxTurnPointLabels}
+        showTrend={showTrend && series.hasSlowestTurnTrend}
         subLabel="per session"
+        testId={`${testIdPrefix}-metric-strip-slowest-turn`}
+        sparklineTestId={`${testIdPrefix}-metric-sparkline-slowest-turn`}
       />
       <TrendMetric
         divider={inline ? false : undefined}
         compact={inline}
         aligned={inline}
+        className={inline ? undefined : "border-t border-border/60 sm:border-t-0"}
         label="Tool calls"
         value={
           avgToolCallsPerSession != null
@@ -186,9 +231,10 @@ export function SessionMetricsStripView({
         }
       />
       <TrendMetric
-        divider={inline ? false : undefined}
+        divider={false}
         compact={inline}
         aligned={inline}
+        className={inline ? undefined : "col-span-2 border-t border-border/60 sm:col-span-1 sm:border-t-0 sm:border-l"}
         label="Tokens"
         value={
           avgTokensPerSession != null
