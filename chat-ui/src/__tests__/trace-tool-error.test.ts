@@ -170,4 +170,22 @@ describe("trace-tool-error display enrichment", () => {
       "server-a (timed out): fetch failed",
     );
   });
+
+  it("maps _OTHER, undici transport codes, and unmapped transport errorTypes to plain labels", () => {
+    expect(describeTraceTransportErrorReason("transport", "_OTHER")).toBe(
+      "server unreachable",
+    );
+    expect(
+      describeTraceTransportErrorReason("transport", "UND_ERR_SOCKET"),
+    ).toBe("connection closed");
+    expect(
+      describeTraceTransportErrorReason("transport", "UND_ERR_CONNECT_TIMEOUT"),
+    ).toBe("timed out");
+    expect(
+      describeTraceTransportErrorReason("transport", "UND_ERR_HEADERS_TIMEOUT"),
+    ).toBe("timed out");
+    expect(describeTraceTransportErrorReason("transport", "SEND_FAILED")).toBe(
+      "transport error (SEND_FAILED)",
+    );
+  });
 });

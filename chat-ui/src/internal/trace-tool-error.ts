@@ -57,12 +57,22 @@ export function describeTraceTransportErrorReason(
   const upper = type.toUpperCase();
   if (upper === "ECONNREFUSED") return "connection refused (ECONNREFUSED)";
   if (upper === "ECONNRESET") return "connection reset (ECONNRESET)";
-  if (upper === "ETIMEDOUT" || type === "timeout") return "timed out";
+  if (
+    upper === "ETIMEDOUT" ||
+    upper === "UND_ERR_CONNECT_TIMEOUT" ||
+    upper === "UND_ERR_HEADERS_TIMEOUT" ||
+    type === "timeout"
+  ) {
+    return "timed out";
+  }
   if (upper === "ENOTFOUND") return "server address not found (ENOTFOUND)";
-  if (type === "connection_closed") return "connection closed";
+  if (type === "connection_closed" || upper === "UND_ERR_SOCKET") {
+    return "connection closed";
+  }
+  if (upper === "_OTHER") return "server unreachable";
   if (/^5\d{2}$/.test(type)) return `HTTP ${type}`;
   if (/^4\d{2}$/.test(type)) return undefined;
-  return type;
+  return `transport error (${type})`;
 }
 
 /**
