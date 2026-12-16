@@ -52,6 +52,12 @@ export function AuthoringForm({
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const limitError =
+    goal && name.trim().length > 120
+      ? "Shorten the goal name to 120 characters or fewer."
+      : persona && description.trim().length > 1000
+        ? "Shorten the goal to 1,000 characters or fewer."
+        : "";
   return (
     <Dialog
       open
@@ -80,6 +86,7 @@ export function AuthoringForm({
           className="space-y-4"
           onSubmit={async (event) => {
             event.preventDefault();
+            if (limitError) return;
             setSaving(true);
             setError("");
             try {
@@ -135,7 +142,6 @@ export function AuthoringForm({
               <Input
                 id={`${id}-name`}
                 value={name}
-                maxLength={120}
                 onChange={(event) => setName(event.target.value)}
                 disabled={saving}
               />
@@ -177,7 +183,6 @@ export function AuthoringForm({
               required
               disabled={saving}
               rows={4}
-              maxLength={persona ? 1000 : 2000}
               placeholder={
                 persona
                   ? "What does this person want to accomplish?"
@@ -211,9 +216,9 @@ export function AuthoringForm({
               </p>
             </div>
           )}
-          {error && (
+          {(limitError || error) && (
             <p role="alert" className="text-sm text-destructive">
-              {error}
+              {limitError || error}
             </p>
           )}
           <DialogFooter>
@@ -229,6 +234,7 @@ export function AuthoringForm({
               type="submit"
               disabled={
                 saving ||
+                !!limitError ||
                 !description.trim() ||
                 (goal
                   ? name.trim() === (goal.name ?? "") &&
