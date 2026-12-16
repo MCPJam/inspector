@@ -33,6 +33,8 @@ vi.mock("../../../utils/assistant-turn.js", () => ({
   runAssistantTurn: (...args: unknown[]) => assistantTurn(...args),
 }));
 
+import type { SuiteRunRecorder } from "../recorder";
+import { BODY, SKILL_URI, makeServerSkillWire } from "../../../test/support/server-skill-wire";
 import type { TurnSkills } from "../../environments/turn-skills";
 import { runEvalSuiteWithAiSdk } from "../../evals-runner";
 import {
@@ -123,11 +125,13 @@ afterEach(() => {
 async function runEval(
   suiteHostConfig: Record<string, unknown>,
   frozen?: Awaited<ReturnType<typeof preparedRunSkills>>,
+  preview?: SuiteRunRecorder,
 ) {
   const { client, turns } = recordingClient();
   await runEvalSuiteWithAiSdk({
     suiteId: "suite-1",
-    runId: null,
+    runId: preview?.runId ?? null,
+    recorder: preview,
     config: {
       tests: [
         {
@@ -141,6 +145,7 @@ async function runEval(
           expectedToolCalls: [],
           promptTurns: [
             { id: "turn-1", prompt: "Write the notes", expectedToolCalls: [] },
+            ...(preview ? [{id: "turn-2", prompt: "Confirm the notes", expectedToolCalls: []}] : []),
           ],
         },
       ],
@@ -150,10 +155,10 @@ async function runEval(
     convexClient: client as never,
     convexHttpUrl: "https://example.convex.site",
     convexAuthToken: "token",
-    mcpClientManager: manager() as never,
+    mcpClientManager: Object.assign(manager(), await makeServerSkillWire({ active: Boolean(preview) })),
     testCaseId: "case-1",
     orgModelConfigTarget: { projectId: "project-1" },
-    harnessRuntimeVenue: "local",
+    harnessRuntimeVenue: preview ? "hosted" : "local",
     suiteHostConfig,
     ...(frozen
       ? {
@@ -266,4 +271,41 @@ describe("an eval turn's skill record", () => {
     expect(turns).toHaveLength(1);
     expect(turns[0]).not.toHaveProperty("skillsAtTurn");
   });
+});
+
+it("records reads only on the prompt that used a live mock skill", async () => {
+  vi.stubEnv("INSPECTOR_SERVICE_TOKEN", "fixture-service-token");
+  const writes: unknown[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: URL, init: RequestInit) => {
+    expect(url.pathname).toBe("/internal/v1/eval-server-skills/evidence");
+    writes.push(JSON.parse(String(init.body)));
+    return Response.json({status: "stored"});
+  }));
+  assistantTurn.mockImplementationOnce(async (opts: RunAssistantTurnOptions) => {
+    const body = await opts.tools.loadSkill?.execute?.({ uri: SKILL_URI }, {
+      toolCallId: "first", messages: [], context: {},
+    });
+    expect(body).toContain(BODY);
+    return { messages: [...opts.messages, { role: "assistant", content: "Done." }],
+      turnTrace: { spans: [] }, usage: {inputTokens: 1, outputTokens: 1, totalTokens: 2} };
+  });
+  const recorder = {
+    runId: "run", suiteId: "suite-1", startIteration: vi.fn(async () => "iter"),
+    executionAttemptIdFor: () => "attempt", finishIteration: vi.fn(), finalize: vi.fn(),
+    previewSkillTarget: {
+      enabled: true, serverId: "srv-1", serverName: "Acme", excludedUris: [], turnIndex: 0,
+    },
+  } satisfies SuiteRunRecorder;
+  try {
+    await runEval({}, undefined, recorder);
+    expect(assistantTurn).toHaveBeenCalledTimes(2);
+    const scope = {runId: "run", serverId: "srv-1", iterationId: "iter", executionAttemptId: "attempt", liveSkillsEnabled: true };
+    expect(writes).toMatchObject([
+      {...scope, evidence: { turnIndex: 0, serverName: "Acme", skills: [{ delivery: "delivered" }], reads: [{status: "verified", uri: SKILL_URI}] }},
+      {...scope, evidence: { turnIndex: 1, skills: [{ delivery: "delivered" }], reads: [] }},
+    ]);
+    expect(JSON.stringify(writes)).not.toContain("Refund politely");
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

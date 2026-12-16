@@ -135,7 +135,14 @@ function Body({
         : "Grading needs an organization judge model. Choose one on the run results to grade this run.";
     return (
       <>
-        <span className="text-xs text-muted-foreground">{message}</span>
+        <span className="text-xs text-muted-foreground">
+          {capped ? (
+            <>
+              <span>Not graded</span>:{" "}
+            </>
+          ) : null}
+          {message}
+        </span>
         {state.gating && onOpenSuiteSettings ? (
           <Button
             type="button"
@@ -154,7 +161,13 @@ function Body({
     return (
       <>
         <span className="text-xs text-muted-foreground">
-          The judge could not grade this iteration
+          {state.notGradedReason ? (
+            <>
+              <span>Not graded</span>: {state.notGradedReason}
+            </>
+          ) : (
+            "The judge could not grade this iteration"
+          )}
         </span>
         {onRetry ? <RetryButton onRetry={onRetry} /> : null}
       </>

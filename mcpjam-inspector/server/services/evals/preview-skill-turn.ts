@@ -21,6 +21,7 @@ import {
 
 /** Internal only. Never derive this from a chat request or a saved skill selection. */
 export interface PreviewSkillTarget {
+  manual?: true;
   enabled: true;
   serverId: string;
   serverName: string;
@@ -37,6 +38,7 @@ interface SkillRead {
 }
 
 export interface PreviewSkillEvidence {
+  timedOut?: true;
   serverName: string;
   turnIndex: number;
   discovery: "complete" | "partial" | "error";
@@ -47,6 +49,7 @@ export interface PreviewSkillEvidence {
     delivery: "delivered" | "omitted" | "filtered";
   }>;
   reads: SkillRead[];
+  readsTruncated?: true;
 }
 
 async function discover(
@@ -72,7 +75,7 @@ async function discover(
   } catch {
     signal?.throwIfAborted();
     // Never log a server's response or treat an interrupted list as empty.
-    return { discovery: receivedPage ? "partial" : "error" } as const;
+    return { discovery: receivedPage ? "partial" : "error", timedOut: deadline.aborted } as const;
   }
 }
 
@@ -104,7 +107,6 @@ function evidenceWriter(evidence: PreviewSkillEvidence) {
     const bytes =
       Buffer.byteLength(JSON.stringify(row)) + Number(rows.length > 0);
     if (rows.length >= limit || bytes > remaining) {
-      evidence.discovery = "partial";
       return false;
     }
     remaining -= bytes;
@@ -147,8 +149,9 @@ export async function preparePreviewSkillTurn(args: {
   if (!manager.hasServer(key) || !serverSkillsActive(manager, key)) {
     throw new Error("The preview connection does not support live skills.");
   }
-  const { listing, discovery } = await discover(manager, key, args.signal);
+  const { listing, discovery, timedOut } = await discover(manager, key, args.signal);
   const evidence: PreviewSkillEvidence = {
+    ...(timedOut ? { timedOut: true } : {}),
     serverName,
     turnIndex,
     discovery,
@@ -214,15 +217,18 @@ export async function preparePreviewSkillTurn(args: {
         },
         128,
       )
-    )
+    ) {
+      evidence.discovery = "partial";
       continue;
+    }
+    const filtered = excluded.has(uri) || files.some((file) => excluded.has(file.uri));
     if (
-      excluded.has(uri) ||
+      filtered ||
       ambiguous.has(uri) ||
       skill.unloadable ||
       !files.some((file) => file.uri === uri)
     ) {
-      if (!excluded.has(uri)) evidence.discovery = "partial";
+      if (!filtered) evidence.discovery = "partial";
       continue;
     }
     entries.push({
@@ -233,7 +239,7 @@ export async function preparePreviewSkillTurn(args: {
         const file = files.find((f) => f.uri === fileUri);
         // An arbitrary tool argument is not evidence of a server file.
         if (!file) return;
-        append(
+        const recorded = append(
           evidence.reads,
           {
             skillUri: uri,
@@ -244,10 +250,12 @@ export async function preparePreviewSkillTurn(args: {
           },
           256,
         );
+        if (!recorded) evidence.readsTruncated = true;
       },
     });
   }
-  if (!entries.length) return { plan, snapshot };
+  if (!entries.length || (target.manual && evidence.discovery !== "complete"))
+    return { plan, snapshot };
   const prepared = planWithLiveServerSkills(
     { ...plan, agent: { kind: "frozen" }, serverSkillsVia: "agent-tools" },
     {

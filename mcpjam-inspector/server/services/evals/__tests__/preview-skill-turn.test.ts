@@ -222,10 +222,10 @@ describe("built-in preview skill turns", () => {
     const { prepare } = await setup({ active: false });
     await expect(prepare()).rejects.toThrow(/does not support/);
   });
-  it("keeps exclusions out of the prompt and both file tools", async () => {
+  it.each([SKILL_URI, FILE_URI])("keeps %s exclusions out of the prompt and both file tools", async (uri) => {
     const { prepare, manager } = await setup();
     const turn = await prepare({
-      previewSkillTarget: { ...target, excludedUris: [SKILL_URI] },
+      previewSkillTarget: { ...target, excludedUris: [uri] },
     });
     expect(turn.previewSkillEvidence?.().skills[0]?.delivery).toBe("filtered");
     expect(turn.enhancedSystemPrompt).not.toContain("acme/refunds");
@@ -250,6 +250,17 @@ describe("built-in preview skill turns", () => {
     expect(await call(turn, "loadSkill", { uri: SKILL_URI })).toContain(BODY);
     expect(turn.previewSkillEvidence?.().reads[0]?.status).toBe("verified");
   });
+  it("keeps a complete listing when later reads exceed the evidence limit", async () => {
+    const { prepare } = await setup();
+    const turn = await prepare();
+    for (let i = 0; i < 257; i++) {
+      await call(turn, "loadSkill", { uri: SKILL_URI });
+    }
+    const saved = turn.previewSkillEvidence?.();
+    expect(saved?.reads).toHaveLength(256);
+    expect(saved).toMatchObject({ discovery: "complete", readsTruncated: true });
+  });
+
   it("distinguishes zero, failure, malformed entries and interrupted pagination", async () => {
     const { prepare, manager } = await setup();
     manager.listServerSkills

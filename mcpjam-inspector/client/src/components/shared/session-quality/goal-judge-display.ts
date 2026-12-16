@@ -9,8 +9,10 @@
 
 import type { GoalJudgeResult } from "@mcpjam/sdk/contract";
 
+const JUDGE_LIMIT = "This run reached its judge spending limit.";
+
 export const JUDGE_JOB_CAP_MESSAGE =
-  "This run reached its judge spending limit. Try again with a smaller judge model.";
+  `${JUDGE_LIMIT} Try again with a smaller judge model.`;
 
 export function requiredJudgeRecoveryMessage(
   capped: boolean,
@@ -22,8 +24,8 @@ export function requiredJudgeRecoveryMessage(
       : "Grading needs an organization judge model. Ask a suite editor to choose one before starting a new run.";
   }
   return canEdit
-    ? "This run reached its judge spending limit. Choose a smaller judge model in suite settings, then start a new run."
-    : "This run reached its judge spending limit. Ask a suite editor to choose a smaller judge model in suite settings before starting a new run.";
+    ? `${JUDGE_LIMIT} Choose a smaller judge model in suite settings, then start a new run.`
+    : `${JUDGE_LIMIT} Ask a suite editor to choose a smaller judge model in suite settings before starting a new run.`;
 }
 
 /** The answer row's states. */
@@ -36,7 +38,7 @@ export type JudgeAnswerState =
       gating: boolean;
     }
   | { kind: "judging" }
-  | { kind: "failed" }
+  | { kind: "failed"; notGradedReason?: string }
   | { kind: "jobCapReached"; gating: boolean }
   | { kind: "needsOrgModel"; gating: boolean }
   | { kind: "notRun" }
@@ -50,6 +52,7 @@ export type JudgeAnswerState =
 export type GoalJudgeDisplayOverlay = {
   /** Withhold a score while a reviewer labels the trial blind. */
   hidden?: boolean;
+  requiredCase?: boolean;
   /** Whether the run's judge decides its verdict. */
   gating: boolean;
   /** For a verdict that saved no threshold of its own. */
@@ -96,7 +99,15 @@ export function goalJudgeDisplay(
         return { kind: "jobCapReached", gating: overlay.gating };
       return result.errorCode === "org_keys_required"
         ? { kind: "needsOrgModel", gating: overlay.gating }
-        : { kind: "failed" };
+        : overlay.requiredCase || result.errorCode === "judge_gate_unresolved"
+          ? {
+              kind: "failed",
+              notGradedReason:
+                result.errorCode === "judge_context_limit"
+                  ? "The evidence exceeded the judge’s context limit."
+                  : "The required grade is missing or invalid.",
+            }
+          : { kind: "failed" };
     default:
       return newerStatus(result);
   }

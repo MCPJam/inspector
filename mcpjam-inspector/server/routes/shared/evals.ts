@@ -1,3 +1,4 @@
+import { checkSkillConnection, checkSkillRunner, type ManualSkills } from "../../services/evals/experiment-skill-evidence.js";
 import type {
   EvalAccountPlan,
   EvalAccountSelection,
@@ -175,6 +176,7 @@ import {
   casePredicatesSchema,
   type MatchOptionsDTO,
 } from "@/shared/eval-matching";
+import { withToolCheck, withFailOnToolError } from "@/shared/tool-error-policy";
 import {
   bearerNow,
   followBearer,
@@ -698,6 +700,7 @@ type RunEvalsWithManagerRequest = Omit<RunEvalsRequest, "convexAuthToken"> & {
   /** A scheduled run's job token renews while it runs (`run-bearer.ts`). */
   convexAuthToken: RunBearer;
   sharedSkillBearer?: string;
+  manualSkills?: ManualSkills;
   evalAccounts?: {
     plan: EvalAccountPlan;
     requested?: EvalAccountSelection[];
@@ -1971,7 +1974,12 @@ export async function authorEvalSuite(args: {
    * sets it from its own validated body, and `RunEvalsRequestSchema` names
    * none, so `POST /eval-runs` cannot send one.
    */
-  tests: Array<RunEvalsRequest["tests"][number] & { source?: CaseCreateSource }>;
+  tests: Array<
+    RunEvalsRequest["tests"][number] & {
+      source?: CaseCreateSource;
+      failOnToolError?: boolean;
+    }
+  >;
   resolvedServerIds: string[];
   persistedServerRefs: string[];
   serverNames: string[] | undefined;
@@ -2056,6 +2064,7 @@ export async function authorEvalSuite(args: {
       predicates?: import("@/shared/eval-matching").CasePredicates;
       suppressedSuiteStandardCheckIds?: string[];
       source?: CaseCreateSource;
+      failOnToolError?: boolean;
     }
   >();
 
@@ -2089,6 +2098,7 @@ export async function authorEvalSuite(args: {
         inputAnswers: test.inputAnswers,
         toolApprovals: test.toolApprovals,
         advancedConfig: test.advancedConfig,
+        failOnToolError: test.failOnToolError,
         matchOptions: test.matchOptions,
         predicates: test.predicates,
         suppressedSuiteStandardCheckIds: test.suppressedSuiteStandardCheckIds,
@@ -2410,6 +2420,20 @@ export async function authorEvalSuite(args: {
       item: EvalCaseBatchItem;
     }> = [];
     for (const [caseDedupeKey, testCaseData] of testCaseMap.entries()) {
+      if (
+        createdSuite.defaultAcceptancePolicy === "expectedOutcome" &&
+        testCaseData.failOnToolError !== undefined
+      ) {
+        testCaseData.predicates =
+          withToolCheck(
+            testCaseData.predicates,
+            testCaseData.failOnToolError,
+          ) ?? undefined;
+        testCaseData.advancedConfig = withFailOnToolError(
+          testCaseData.advancedConfig,
+          true,
+        );
+      }
       pendingCreates.push({
         slot: outcomes.length,
         title: testCaseData.title,
@@ -2592,6 +2616,7 @@ async function keyedLaunchAlreadyStarted(
 export async function prepareEvalRun(
   clientManager: MCPClientManager,
   request: RunEvalsWithManagerRequest,
+  experiment?: import("../../services/evals/recorder.js").RoundLaunch,
 ): Promise<PreparedEvalRun> {
   const {
     suiteId,
@@ -2903,6 +2928,25 @@ export async function prepareEvalRun(
   if (!environmentId && venueProjectId) {
     localAvailable = await shouldUseLocalHarness(harnessOfHostConfig(launchHostConfig), bearerNow(convexAuthToken), venueProjectId, { scope: "unattended" });
   }
+  if (request.manualSkills) {
+    const { serverId } = request.manualSkills;
+    if (!request.sharedSkillBearer || !suiteId || !idempotencyKey ||
+        !resolvedServerIds.includes(serverId) || replayedFromRunId ||
+        mode === "frozen" || skillsOverride || experiment || localAvailable) {
+      throw new WebRouteError(422, ErrorCode.FEATURE_NOT_SUPPORTED,
+        "Sign in and start a new live run with a saved suite, selected server and request key.");
+    }
+    checkSkillRunner(launchHostConfig);
+    const managers = new Set([clientManager]);
+    if (request.evalAccounts) {
+      for (const row of request.evalAccounts.plan) {
+        managers.add(request.evalAccounts.managerForCase(row.testCaseId));
+      }
+    }
+    for (const selected of managers) {
+      await checkSkillConnection(selected, serverId, true);
+    }
+  }
   const launchVenue = localAvailable ? "local" as const : "hosted" as const;
   const launchLocalHarness = localAvailable
     ? localHarnessIdOf(harnessOfHostConfig(launchHostConfig))
@@ -2945,6 +2989,11 @@ export async function prepareEvalRun(
     evalServerSkills: committedEvalServerSkills,
   } = await startSuiteRunWithRecorder({
     convexClient,
+    ...(experiment ? { experiment } : {}),
+    ...(request.manualSkills ? { manualSkills: request.manualSkills } : {}),
+    ...(experiment && !environmentId ? {
+      environmentOverride: buildPersistedSuiteEnvironment({ resolvedServerIds, persistedServerRefs, serverNames }),
+    } : {}),
     suiteId: resolvedSuiteId,
     notes,
     passCriteria,
@@ -3005,7 +3054,7 @@ export async function prepareEvalRun(
     // object because the recorder's parameter list is the mutation's argument
     // list, and the backend takes the two as siblings of `source`.
     ...(launchContext?.launcher ? { launcher: launchContext.launcher } : {}),
-    ...(launchContext?.ciMetadata
+    ...(!experiment && launchContext?.ciMetadata
       ? { ciMetadata: launchContext.ciMetadata }
       : {}),
   });
