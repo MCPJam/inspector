@@ -61,6 +61,24 @@ test("waits for the registry to serve a just-published version", () => {
     /does not serve it yet/
   );
 });
+test("checks the last visibility interval without publishing twice", () => {
+  let elapsed = 0;
+  let publishes = 0;
+  const run = ([command]) => {
+    if (command === "publish") {
+      publishes++;
+      return { status: 0 };
+    }
+    return elapsed >= 900_000 ? { status: 0, stdout: '"12.5.0"' } : missing;
+  };
+  assert.equal(
+    publishFirst("@mcpjam/sdk", "12.5.0", run, (ms) => { elapsed += ms; }),
+    "published"
+  );
+  assert.equal(publishes, 1);
+  assert.equal(elapsed, 900_000);
+});
+
 test("reruns skip a version already published", () => {
   let calls = 0;
   assert.equal(

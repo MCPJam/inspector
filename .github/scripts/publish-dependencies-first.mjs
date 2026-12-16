@@ -14,7 +14,7 @@ export function publishFirst(
   run = (args) => spawnSync("npm", args, { encoding: "utf8" }),
   sleep = (ms) =>
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms),
-  { attempts = 48, intervalMs = 10_000 } = {}
+  { attempts = 91, intervalMs = 10_000 } = {}
 ) {
   const lookup = () => run(["view", `${name}@${version}`, "version", "--json"]);
   const first = lookup();
@@ -44,15 +44,13 @@ export function publishFirst(
   // fails the release after every other package has already shipped. Return
   // only once the registry serves the version we just wrote.
   //
-  // The budget must outlast npm's CDN: once the package exists, its packument
-  // is served with `cache-control: max-age=300`, so a stale copy without the
-  // new version can persist for five minutes. A 60s wait failed release
-  // 35189727013 (evaluators 0.3.0); 48 × 10s covers the TTL with margin.
+  // SDK 12.5.0 outlasted the eight-minute poll. Allow the same 15 minutes
+  // of backoff as shipped, with a read after the final interval.
   for (let i = 0; i < attempts; i++) {
+    if (i > 0) sleep(intervalMs);
     const check = lookup();
     if (check.status === 0 && JSON.parse(check.stdout) === version)
       return "published";
-    sleep(intervalMs);
   }
   throw new Error(
     `Published ${name}@${version} but the registry does not serve it yet; dependent publication must stop`
