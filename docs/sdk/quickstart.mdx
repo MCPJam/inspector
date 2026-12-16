@@ -25,7 +25,7 @@ import { MCPClientManager } from "@mcpjam/sdk";
 const manager = new MCPClientManager({
   everything: {
     command: "npx",
-    args: ["-y", "@modelcontextprotocol/server-everything@2026.8.31"],
+    args: ["-y", "@modelcontextprotocol/server-everything@2.4.1"],
   },
 });
 
@@ -66,15 +66,21 @@ import { assertCallToolResult } from "@mcpjam/sdk";
 
 // `executeTool` can also resolve to a task envelope, and a content block
 // can be an image or a resource, so narrow both before reading the text.
-const result = assertCallToolResult(
+const sum = assertCallToolResult(
   await manager.executeTool("everything", "get-sum", {
     a: 5,
     b: 3,
   }),
 );
-const [block] = result.content;
+const [block] = sum.content;
 if (block.type !== "text") throw new Error("Expected a text block");
 console.log(block.text); // "The sum of 5 and 3 is 8."
+```
+
+Close the server connection at the end of your script so the process exits cleanly (keep this as the last line as you add steps below):
+
+```typescript
+await manager.disconnectServer("everything");
 ```
 
 ## Step 3: Create a HostRunner
@@ -82,7 +88,7 @@ console.log(block.text); // "The sum of 5 and 3 is 8."
 Connect an LLM to your MCP tools:
 
 ```typescript
-import { MCPClientManager, HostRunner } from "@mcpjam/sdk";
+import { HostRunner } from "@mcpjam/sdk";
 
 const agent = new HostRunner({
   tools: await manager.getTools(),
@@ -149,7 +155,7 @@ async function main() {
   const manager = new MCPClientManager({
     everything: {
       command: "npx",
-      args: ["-y", "@modelcontextprotocol/server-everything@2026.8.31"],
+      args: ["-y", "@modelcontextprotocol/server-everything@2.4.1"],
     },
   });
   await manager.connectToServer("everything");

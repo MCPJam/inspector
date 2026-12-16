@@ -319,7 +319,7 @@ import { http1Fetch } from "../http1-fetch.js";
  * const manager = new MCPClientManager({
  *   everything: {
  *     command: "npx",
- *     args: ["-y", "@modelcontextprotocol/server-everything@2026.8.31"],
+ *     args: ["-y", "@modelcontextprotocol/server-everything@2.4.1"],
  *   },
  *   myServer: {
  *     url: "https://my-server.com/mcp",

@@ -287,7 +287,7 @@ type StartedToolCall = {
  * @example
  * ```typescript
  * const manager = new MCPClientManager({
- *   everything: { command: "npx", args: ["-y", "@modelcontextprotocol/server-everything@2026.8.31"] },
+ *   everything: { command: "npx", args: ["-y", "@modelcontextprotocol/server-everything@2.4.1"] },
  * });
  * await manager.connectToServer("everything");
  *

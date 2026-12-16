@@ -26,7 +26,7 @@ describe("Everything MCP example", () => {
     manager = new MCPClientManager();
     await manager.connectToServer("everything", {
       command: "npx",
-      args: ["-y", "@modelcontextprotocol/server-everything@2026.8.31"],
+      args: ["-y", "@modelcontextprotocol/server-everything@2.4.1"],
     });
   });
 
@@ -165,7 +165,7 @@ import { MCPClientManager, Host, EvalTest } from "@mcpjam/sdk";
 const manager = new MCPClientManager();
 await manager.connectToServer("everything", {
   command: "npx",
-  args: ["-y", "@modelcontextprotocol/server-everything@2026.8.31"],
+  args: ["-y", "@modelcontextprotocol/server-everything@2.4.1"],
 });
 
 // Build the spec — Host is just an editable wrapper around the canonical JSON.
@@ -359,7 +359,7 @@ const manager = new MCPClientManager();
 // Connect to STDIO server
 await manager.connectToServer("everything", {
   command: "npx",
-  args: ["-y", "@modelcontextprotocol/server-everything@2026.8.31"],
+  args: ["-y", "@modelcontextprotocol/server-everything@2.4.1"],
 });
 
 // Connect to HTTP/SSE server
