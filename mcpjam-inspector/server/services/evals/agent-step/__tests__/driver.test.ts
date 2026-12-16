@@ -108,10 +108,14 @@ describe("agent step driver", () => {
       '{"action":"click","target":1}',
       ...Array(70).fill('{"action":"approve"}'),
     ]);
+    const deadline = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(deadline.signal);
     const choose = model.getMockImplementation()!;
-    model.mockImplementation(request => model.mock.calls.length <= 71
-      ? choose(request)
-      : new Promise((_, reject) => request.signal.addEventListener("abort", () => reject(request.signal.reason))));
+    model.mockImplementation(request => {
+      if (model.mock.calls.length <= 71) return choose(request);
+      deadline.abort();
+      return Promise.reject(request.signal.reason);
+    });
     let approved = 0;
     const browser = browserWith({
       clickPersonaAppControl: async () => {
@@ -123,10 +127,15 @@ describe("agent step driver", () => {
       },
     });
     const { args } = run({ model, browser, step: step({ timeoutMs: 500, canApprove: true }) });
-    const result = await runAgentStep(args);
-    expect(approved).toBe(70);
-    expect(result.failure).toContain("ran out of time");
-    expect(model.mock.calls.at(-1)![0].signal.aborted).toBe(true);
+    try {
+      const result = await runAgentStep(args);
+      expect(timeout).toHaveBeenNthCalledWith(1, 500);
+      expect(approved).toBe(70);
+      expect(result.failure).toContain("ran out of time");
+      expect(model.mock.calls.at(-1)![0].signal.aborted).toBe(true);
+    } finally {
+      timeout.mockRestore();
+    }
   });
 
   it("fails when the agent runs out of time, and says so", async () => {
