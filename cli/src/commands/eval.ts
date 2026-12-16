@@ -12,6 +12,7 @@ import {
 import { basename, dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { Option, type Command } from "commander";
+import { registerEvalJourneyCommands } from "./eval-journeys.js";
 import {
   createEvalCaseOperation,
   createEvalSuiteOperation,
@@ -3440,6 +3441,7 @@ export function registerEvalCommands(program: Command): void {
   const evals = program
     .command("eval")
     .description("Author and run eval suites in your hosted MCPJam projects");
+  registerEvalJourneyCommands(evals);
 
   evals
     .command("create")
